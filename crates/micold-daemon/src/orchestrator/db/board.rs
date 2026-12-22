@@ -7,17 +7,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::orchestrator::board::{
-    absorb, observe, settle, BlockCause, Board, Change, Checks, Ending, Facts, Item, ItemState,
-    MoveCause, Open, Phase, PrFacts, Want, Worker,
+    absorb, observe, settle, BlockCause, Board, Change, Checks, Ending, Evidence, Facts, Item,
+    ItemState, MoveCause, Open, Phase, PrFacts, Want, Worker,
 };
 use micold_core::orchestrator::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
 use micold_core::orchestrator::message::Outcome;
-use micold_core::orchestrator::pr_monitor::{Ci, CiReason, PrState};
+use micold_core::orchestrator::pr_monitor::{Ci, CiReason, Mergeable, PrState};
 use micold_core::orchestrator::{StoreError, StoredUnit, UnitState};
 use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 
-use super::queue::{SqlQueueStore, StoredTask, COLUMNS};
+use super::queue::{Failure, SqlQueueStore, StoredTask, COLUMNS};
 
 /// What a board run knows from outside the queue's tables.
 #[derive(Clone, Copy)]
@@ -88,6 +88,10 @@ pub struct Loaded {
     facts: BTreeMap<String, Facts>,
     moves: Vec<Change>,
     plan_write: Option<(String, String)>,
+    /// The latest pull requests of each item whose checks fail.
+    failing: BTreeMap<String, Vec<Failure>>,
+    /// The items whose plan does not hold any more.
+    plan_dropped: Vec<String>,
 }
 
 impl Loaded {
@@ -171,6 +175,7 @@ impl Loaded {
     fn step(&mut self, reads: Reads<'_>) -> Vec<Change> {
         let mut changes = std::mem::take(&mut self.moves);
         let ids: Vec<String> = self.board.items.iter().map(|i| i.id.clone()).collect();
+        let mut evidence = BTreeMap::new();
         // Endings first: the marks of a dependent read them.
         for only_endings in [true, false] {
             for id in &ids {
@@ -199,11 +204,48 @@ impl Loaded {
                     }
                 }
                 self.checks.insert(id.clone(), seen.checks);
+                evidence.insert(id.clone(), seen.evidence.clone());
                 changes.extend(absorb(&mut self.board, id, &seen, reads.now));
             }
         }
-        changes.extend(settle(&mut self.board, reads.now));
+        let settled = settle(&mut self.board, reads.now);
+        for change in &settled {
+            if let Change::Moved {
+                item, to, cause, ..
+            } = change
+            {
+                self.moved(item, *to, *cause, evidence.remove(item).unwrap_or_default());
+            }
+        }
+        changes.extend(settled);
         changes
+    }
+
+    /// Keeps what a move of the rules rests on: the evidence, so that it returns the item once, and
+    /// what failed. Work that goes back is reported, and a plan that does not hold recorded, again.
+    fn moved(&mut self, id: &str, to: Phase, cause: MoveCause, evidence: Evidence) {
+        let failing = self.failing.get(id).cloned().unwrap_or_default();
+        let max = self
+            .board
+            .item(id)
+            .and_then(|i| self.board.limits.get(&i.project))
+            .map_or(0, |l| usize::try_from(l.max_ci_bounces).unwrap_or(0));
+        let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) else {
+            return;
+        };
+        t.evidence.add(evidence);
+        if cause == MoveCause::ChecksFailed {
+            t.failure_log.extend(failing);
+            let over = t.failure_log.len().saturating_sub(max);
+            t.failure_log.drain(..over);
+        }
+        if matches!(to, Phase::Plan | Phase::Implement) && cause.is_return() {
+            t.reported_at = None;
+        }
+        if to == Phase::Plan {
+            t.plan_invalid = None;
+            self.plan_dropped.push(id.to_owned());
+        }
     }
 
     /// Takes the board's items back into the stored tasks; the ids that changed against `before`.
@@ -215,6 +257,10 @@ impl Loaded {
                 if item.state != t.place {
                     t.since = item.open().map_or(now, |o| o.since);
                     t.place = item.state.clone();
+                }
+                t.bounces = item.bounces;
+                if t.bounces == 0 {
+                    t.failure_log.clear();
                 }
             }
             let in_ci = t.place_in(Phase::Ci);
@@ -277,6 +323,13 @@ pub struct Advanced {
 
 fn bad(reason: String) -> sqlx::Error {
     sqlx::Error::Decode(reason.into())
+}
+
+fn json_text<T: serde::Serialize>(value: &T, empty: bool) -> Result<Option<String>, sqlx::Error> {
+    (!empty)
+        .then(|| serde_json::to_string(value))
+        .transpose()
+        .map_err(|e| bad(e.to_string()))
 }
 
 fn known<T>(value: Option<T>, what: &str) -> Result<T, sqlx::Error> {
@@ -387,7 +440,7 @@ impl SqlQueueStore {
                 },
             );
         }
-        let facts = self.facts_in(&mut *conn, &tasks, &plans, reads).await?;
+        let (facts, failing) = self.facts_in(&mut *conn, &tasks, &plans, reads).await?;
         Ok(Loaded {
             board: Board {
                 items: tasks
@@ -397,8 +450,7 @@ impl SqlQueueStore {
                         coordinator: t.task.coordinator.clone(),
                         project: t.task.project.clone(),
                         after: t.task.after.clone(),
-                        // TODO(T035): `queue_tasks.bounces`.
-                        bounces: 0,
+                        bounces: t.bounces,
                         position: t.task.position,
                         state: t.place.clone(),
                     })
@@ -410,6 +462,7 @@ impl SqlQueueStore {
             plans,
             overrides,
             facts,
+            failing,
             ..Loaded::default()
         })
     }
@@ -471,7 +524,7 @@ impl SqlQueueStore {
         tasks: &[StoredTask],
         plans: &BTreeMap<String, PlanInfo>,
         reads: Reads<'_>,
-    ) -> Result<BTreeMap<String, Facts>, sqlx::Error> {
+    ) -> Result<(BTreeMap<String, Facts>, BTreeMap<String, Vec<Failure>>), sqlx::Error> {
         let questions: BTreeSet<String> = sqlx::query(
             "SELECT DISTINCT m.unit_id FROM messages m LEFT JOIN message_state s \
              ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
@@ -507,8 +560,11 @@ impl SqlQueueStore {
         }
         // Oldest monitor first: a pull request watched again has its newest record.
         let mut prs: BTreeMap<String, BTreeMap<(String, u64), PrFacts>> = BTreeMap::new();
+        let mut failures: BTreeMap<String, Vec<Failure>> = BTreeMap::new();
         for row in &sqlx::query(
-            "SELECT u.unit_id, m.repository, m.number, m.state, m.ci, m.ci_reason, m.facts_at \
+            "SELECT u.unit_id, m.repository, m.number, m.state, m.ci, m.ci_reason, m.facts_at, \
+             m.head_sha, m.check_details, m.checks_at, m.changes_review, m.mergeable, \
+             m.merge_state, m.draft \
              FROM pr_monitor_units u JOIN pr_monitors m \
              ON m.tenant_id = u.tenant_id AND m.id = u.monitor_id \
              WHERE u.tenant_id = $1 ORDER BY m.created_at, m.version",
@@ -519,6 +575,8 @@ impl SqlQueueStore {
         {
             let (state, ci): (String, String) = (row.try_get("state")?, row.try_get("ci")?);
             let reason: Option<String> = row.try_get("ci_reason")?;
+            let details = super::pr_monitors::details_of(row)?;
+            let unit: String = row.try_get("unit_id")?;
             let pr = PrFacts {
                 repository: row.try_get("repository")?,
                 number: u64::try_from(row.try_get::<i64, _>("number")?).unwrap_or(0),
@@ -526,22 +584,34 @@ impl SqlQueueStore {
                 ci: known(Ci::parse(&ci), "check state")?,
                 reason: reason.as_deref().and_then(CiReason::parse),
                 facts_at: row.try_get("facts_at")?,
-                // TODO(T035): the columns of migration 0027.
-                head: String::new(),
-                checks_key: String::new(),
-                changes_review: None,
-                conflict: false,
+                head: row
+                    .try_get::<Option<String>, _>("head_sha")?
+                    .unwrap_or_default(),
+                checks_key: details.checks_key,
+                changes_review: details.changes_review.map(|r| r.id),
+                conflict: details.mergeable == Mergeable::Conflicting,
             };
-            prs.entry(row.try_get("unit_id")?)
+            let failed = failures.entry(unit.clone()).or_default();
+            failed.retain(|f| f.pr != pr.key());
+            if pr.state == PrState::Open && pr.ci == Ci::Failing {
+                failed.push(Failure {
+                    pr: pr.key(),
+                    head: pr.head.clone(),
+                    checks: details.checks,
+                });
+            }
+            prs.entry(unit)
                 .or_default()
                 .insert((pr.repository.clone(), pr.number), pr);
         }
-        let mut facts = BTreeMap::new();
+        let (mut facts, mut failing) = (BTreeMap::new(), BTreeMap::new());
         for t in tasks.iter().filter(|t| t.is_open()) {
             let selection = reads.selections.get(&t.task.coordinator);
             let mut f = Facts {
                 plan: plans.contains_key(&t.task.id),
                 reported_at: t.reported_at,
+                evidence: t.evidence.clone(),
+                plan_invalid: t.plan_invalid.is_some(),
                 coordinator_removed: reads.removed == Some(t.task.coordinator.as_str()),
                 project_unselected: selection.is_some_and(|s| !s.contains(&t.task.project)),
                 project_removed: reads
@@ -551,6 +621,9 @@ impl SqlQueueStore {
             };
             if let Some(unit) = &t.unit {
                 f.open_question = questions.contains(unit);
+                if let Some(failed) = failures.remove(unit) {
+                    failing.insert(t.task.id.clone(), failed);
+                }
                 f.prs = prs
                     .get(unit)
                     .map(|p| p.values().cloned().collect())
@@ -578,7 +651,7 @@ impl SqlQueueStore {
             }
             facts.insert(t.task.id.clone(), f);
         }
-        Ok(facts)
+        Ok((facts, failing))
     }
 
     /// The board as stored, for readers.
@@ -672,6 +745,14 @@ impl SqlQueueStore {
                 if t.no_checks_told.is_some() && old.no_checks_told.is_none() {
                     done.no_checks.push(t.task.id.clone());
                 }
+            }
+            for task in loaded.plan_dropped.drain(..) {
+                // The comment stays on the issue: the next plan finds it by its marker.
+                sqlx::query("DELETE FROM task_plans WHERE tenant_id = $1 AND task_id = $2")
+                    .bind(self.tenant())
+                    .bind(task)
+                    .execute(&mut *tx)
+                    .await?;
             }
             if let Some((task, body)) = plan {
                 sqlx::query(
@@ -785,7 +866,8 @@ impl SqlQueueStore {
             "UPDATE queue_tasks SET phase = $3, phase_since = $4, want = $5, want_cause = $6, \
              want_since = $7, holds_slot = $8, fast_path = $9, reported_at = $10, \
              no_checks_since = $11, no_checks_told = $12, state = $13, cause = $14, \
-             version = $15, updated_at = $16, started_at = $17 \
+             version = $15, updated_at = $16, started_at = $17, bounces = $18, failure_log = $19, \
+             return_evidence = $20, plan_invalid = $21 \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -805,6 +887,10 @@ impl SqlQueueStore {
         .bind(i64::try_from(t.task.version).unwrap_or(i64::MAX))
         .bind(t.updated_at)
         .bind(t.started_at)
+        .bind(i64::from(t.bounces))
+        .bind(json_text(&t.failure_log, t.failure_log.is_empty())?)
+        .bind(json_text(&t.evidence, t.evidence.0.is_empty())?)
+        .bind(t.plan_invalid.clone())
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {

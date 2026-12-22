@@ -224,7 +224,7 @@ pub enum PrRead {
         /// The page.
         url: Option<String>,
         /// What the board needs of it (#2814).
-        details: PrDetails,
+        details: Box<PrDetails>,
     },
     /// GitHub could not be read for it.
     Unreadable(CiReason),
@@ -281,9 +281,16 @@ pub fn apply(previous: &PrRecord, read: &PrRead) -> PrRecord {
                     Ci::Unknown => previous.failed_head.clone(),
                     _ => None,
                 },
-                head,
                 url: url.clone().or_else(|| previous.url.clone()),
-                details: details.clone(),
+                details: PrDetails {
+                    // GitHub computes it later; until then what it said of this head stands.
+                    mergeable: match details.mergeable {
+                        Mergeable::Unknown if head == previous.head => previous.details.mergeable,
+                        read => read,
+                    },
+                    ..(**details).clone()
+                },
+                head,
             }
         }
         // What was known stays; only the CI is unknown (FR-078).
@@ -395,10 +402,13 @@ pub fn read_query(targets: &[PrTarget]) -> String {
     for (i, t) in targets.iter().enumerate() {
         doc.push_str(&format!(
             " pr{i}: repository(owner: {}, name: {}) {{ pullRequest(number: {}) {{ state merged \
-             url headRefOid reviewDecision commits(last: 1) {{ nodes {{ commit {{ \
-             statusCheckRollup {{ contexts(first: 100) {{ nodes {{ __typename \
-             ... on CheckRun {{ name status conclusion }} \
-             ... on StatusContext {{ context state }} }} }} }} }} }} }} }} }}",
+             url headRefOid reviewDecision isDraft mergeable mergeStateStatus \
+             latestOpinionatedReviews(first: 20) {{ nodes {{ id state submittedAt url }} }} \
+             commits(last: 1) {{ nodes {{ commit {{ \
+             statusCheckRollup {{ state contexts(first: 100) {{ totalCount nodes {{ __typename \
+             ... on CheckRun {{ name status conclusion detailsUrl startedAt }} \
+             ... on StatusContext {{ context state targetUrl createdAt }} \
+             }} }} }} }} }} }} }} }}",
             quoted(&t.owner),
             quoted(&t.name),
             t.number
@@ -416,37 +426,75 @@ const FAILED_RUNS: [&str; 5] = [
     "STARTUP_FAILURE",
 ];
 
-/// The CI and failing names of a `contexts.nodes` list.
-fn checks_of(nodes: &[Value]) -> (Ci, Vec<String>) {
+fn text_of(value: &Value) -> Option<String> {
+    value.as_str().map(str::to_owned)
+}
+
+/// The CI, the failing checks and the newest start of a `statusCheckRollup`. With more checks than
+/// the page holds, GitHub's overall state speaks for the rest, so a failure among them is no green.
+fn checks_of(rollup: &Value) -> (Ci, Vec<CheckLink>, String) {
+    let nodes = rollup["contexts"]["nodes"].as_array();
+    let nodes = nodes.map(Vec::as_slice).unwrap_or_default();
     if nodes.is_empty() {
-        return (Ci::None, vec![]);
+        return (Ci::None, vec![], String::new());
     }
+    let newest = nodes
+        .iter()
+        .filter_map(|n| n["startedAt"].as_str().or(n["createdAt"].as_str()))
+        .max()
+        .unwrap_or_default()
+        .to_owned();
+    let more = rollup["contexts"]["totalCount"]
+        .as_u64()
+        .is_some_and(|total| total > nodes.len() as u64);
+    let rest = rollup["state"].as_str().filter(|_| more);
     let mut failing = Vec::new();
     let mut unfinished = false;
     for node in nodes {
         if let Some(name) = node["name"].as_str() {
             let conclusion = node["conclusion"].as_str().unwrap_or_default();
             if FAILED_RUNS.contains(&conclusion) {
-                failing.push(name.to_owned());
+                failing.push(CheckLink {
+                    name: name.to_owned(),
+                    url: text_of(&node["detailsUrl"]),
+                });
             } else if node["status"].as_str() != Some("COMPLETED") || conclusion.is_empty() {
                 unfinished = true;
             }
         } else if let Some(context) = node["context"].as_str() {
             match node["state"].as_str().unwrap_or_default() {
-                "FAILURE" | "ERROR" => failing.push(context.to_owned()),
+                "FAILURE" | "ERROR" => failing.push(CheckLink {
+                    name: context.to_owned(),
+                    url: text_of(&node["targetUrl"]),
+                }),
                 "SUCCESS" => {}
                 _ => unfinished = true,
             }
         }
     }
-    let ci = if !failing.is_empty() {
+    let ci = if !failing.is_empty() || matches!(rest, Some("FAILURE" | "ERROR")) {
         Ci::Failing
-    } else if unfinished {
+    } else if unfinished || rest.is_some_and(|state| state != "SUCCESS") {
         Ci::Pending
     } else {
         Ci::Passing
     };
-    (ci, failing)
+    (ci, failing, newest)
+}
+
+/// The newest review that asks for changes, of the latest opinion of each reviewer.
+fn changes_review(pr: &Value) -> Option<ReviewLink> {
+    pr["latestOpinionatedReviews"]["nodes"]
+        .as_array()?
+        .iter()
+        .filter(|r| r["state"].as_str() == Some("CHANGES_REQUESTED"))
+        .max_by_key(|r| r["submittedAt"].as_str().unwrap_or_default())
+        .and_then(|r| {
+            Some(ReviewLink {
+                id: text_of(&r["id"])?,
+                url: text_of(&r["url"]),
+            })
+        })
 }
 
 /// The read of alias `pr<i>` in a GraphQL answer `data`; `None` when the PR is not in it (a PR
@@ -461,11 +509,8 @@ pub fn parse_read(data: &Value, i: usize) -> PrRead {
         (Some("CLOSED"), _) => PrState::Closed,
         _ => PrState::Open,
     };
-    let nodes = pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let (ci, failing_checks) = checks_of(&nodes);
+    let (ci, checks, checks_key) =
+        checks_of(&pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]);
     let review = match pr["reviewDecision"].as_str() {
         Some("APPROVED") => Review::Approved,
         Some("CHANGES_REQUESTED") => Review::ChangesRequested,
@@ -474,11 +519,25 @@ pub fn parse_read(data: &Value, i: usize) -> PrRead {
     PrRead::Read {
         state,
         ci,
-        failing_checks,
+        failing_checks: checks.iter().map(|c| c.name.clone()).collect(),
         review,
         head: pr["headRefOid"].as_str().map(str::to_owned),
         url: pr["url"].as_str().map(str::to_owned),
-        details: PrDetails::default(),
+        details: Box::new(PrDetails {
+            checks,
+            checks_key,
+            changes_review: changes_review(pr),
+            mergeable: match pr["mergeable"].as_str() {
+                Some("MERGEABLE") => Mergeable::Mergeable,
+                Some("CONFLICTING") => Mergeable::Conflicting,
+                _ => Mergeable::Unknown,
+            },
+            merge_state: pr["mergeStateStatus"]
+                .as_str()
+                .unwrap_or_default()
+                .to_lowercase(),
+            draft: pr["isDraft"].as_bool().unwrap_or(false),
+        }),
     }
 }
 
@@ -498,7 +557,7 @@ mod tests {
             review,
             head: Some(head.into()),
             url: Some("https://github.com/o/r/pull/1".into()),
-            details: PrDetails::default(),
+            details: Box::default(),
         }
     }
 
@@ -782,7 +841,7 @@ mod tests {
 
     fn details_of(data: &Value) -> (Ci, PrDetails) {
         match parse_read(data, 0) {
-            PrRead::Read { ci, details, .. } => (ci, details),
+            PrRead::Read { ci, details, .. } => (ci, *details),
             PrRead::Unreadable(r) => panic!("unreadable: {r:?}"),
         }
     }

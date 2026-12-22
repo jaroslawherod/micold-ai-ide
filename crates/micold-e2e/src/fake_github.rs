@@ -792,7 +792,7 @@ fn scripted_pr(repo: &str, number: u64) -> Value {
         .map(|c| {
             json!({"__typename": "CheckRun", "name": c["name"],
                 "status": c["status"].as_str().unwrap_or("COMPLETED"),
-                "conclusion": c["conclusion"]})
+                "conclusion": c["conclusion"], "detailsUrl": c["url"], "startedAt": c["started"]})
         })
         .collect();
     json!({"pullRequest": {
@@ -800,6 +800,10 @@ fn scripted_pr(repo: &str, number: u64) -> Value {
         "url": format!("https://github.com/{repo}/pull/{number}"),
         "headRefOid": script["head"].as_str().unwrap_or("h0"),
         "reviewDecision": script["review"],
+        "latestOpinionatedReviews": {"nodes": script["reviews"].as_array().cloned().unwrap_or_default()},
+        "mergeable": script["mergeable"].as_str().unwrap_or("MERGEABLE"),
+        "mergeStateStatus": script["merge_state"].as_str().unwrap_or("CLEAN"),
+        "isDraft": script["draft"].as_bool().unwrap_or(false),
         "commits": {"nodes": [{"commit": {"statusCheckRollup":
             if checks.is_empty() { Value::Null } else { json!({"contexts": {"nodes": checks}}) }}}]}
     }})

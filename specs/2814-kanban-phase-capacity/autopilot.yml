@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/kanban-m2-1797921133
 started: 2026-12-21
 phase: milestones
-next_step: "M2: T035 (migration 0027, monitor columns), after its red tests T029 to T031"
+next_step: "M2: T030, T031, T032 red, then T036"
 prs:
   - pr: 2818
     purpose: design
@@ -523,6 +523,38 @@ tasks:
       - gate: kind-e2e
         status: excluded
         reason: "covered by K2 (T026, T041), not by this task"
+  - id: T029
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "6 of 13 red before the code; micold-core --lib orchestrator:: green after it"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K2 (T026, T041), not by this task"
+  - id: T035
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "the two new board tests red before the code; orchestrator suite on both dialects 857 of 857; clippy for the workspace clean"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K2 (T026, T041), not by this task"
 decisions:
   - id: D1
     phase: spec
@@ -734,6 +766,30 @@ decisions:
     answer: "When any latest PR still fails at a head and check run that already returned the item, also when another repository got a commit: in CI that failure could return it no more and would hold it for ever"
     by: agent-resolved
     evidence: "board.rs, judge"
+  - id: D36
+    phase: milestones
+    question: "T029: latestReviews (research R6) or latestOpinionatedReviews?"
+    answer: "latestOpinionatedReviews: a later comment of the same reviewer hides the request for changes in latestReviews. Not tried against real GitHub, there is no GraphQL here"
+    by: agent-resolved
+    evidence: "pr_monitor.rs, read_query and changes_review"
+  - id: D37
+    phase: milestones
+    question: "T029: mergeable UNKNOWN on a new head?"
+    answer: "It keeps the last value for the same head only; for a new head nothing is known, else an old conflict would return the item for a commit that fixed it"
+    by: agent-resolved
+    evidence: "pr_monitor.rs, apply"
+  - id: D38
+    phase: milestones
+    question: "T035: names and columns of 0027 that data-model.md did not have"
+    answer: "pr_monitors.checks_at instead of checks_key (the key-material scan refuses that name) and queue_tasks.plan_invalid (text). A move to PLAN deletes the task_plans row; the next plan finds the comment by its marker"
+    by: agent-resolved
+    evidence: "0027_kanban_returns.sql; db/board.rs, moved; store_scan.rs"
+  - id: D39
+    phase: milestones
+    question: "What frees the place of an item whose worker failed, now that it is BLOCKED and does not end?"
+    answer: "The coordinator closes the unit: the item then ends. The M1 tests that used a failed unit to free a place now close it"
+    by: agent-resolved
+    evidence: "tests/orchestrator/{board,queue}.rs; board.rs, ending"
 reviews:
   - review: Re-review M1
     round: 2
@@ -785,25 +841,29 @@ reviews:
     verdict: "CHANGES: 2 MAJOR, 1 MINOR, fixed in the documents"
 declined: []
 handover: |
-  M2, first part. Done: T025, T027, T028, T034, the pure engine (board.rs, tests in board/returns.rs, Limits::bound).
-  Next, in order: T029, T030, T031, T032 red; T035, T036, T037, T038; T026 (K2); T033, T039, T040; the five MINOR findings of
-  the M1 re-review (/tmp/scratch-2814/m1-rereview-findings.md), each test first; T041 is CI only.
-  What the service (db/board.rs, orchestrator/board.rs) must do with the engine, as World::advance in returns.rs shows:
-  on Change::Moved add that item's Observation.evidence to return_evidence and store Item.bounces; on a return to IMPLEMENT or PLAN
-  set reported_at to null; on a move to PLAN drop the plan and plan_invalid; store the BounceLimit mark that settle sets (it is
-  kept only while it is stored and bounces > 0, so the user's answer sets bounces to 0). plan_invalid has no column in
-  data-model.md: 0027 needs one. Observation.judged: Unread waits, StillFailed is the refusal checks_still_failed or, after an
-  unreadable GitHub, a resume with the failing checks. wants_session(item, judged) is what board_sessions.rs compares.
-  Marked TODO(T035) in db/board.rs: head, checks_key, changes_review, conflict and bounces are read as empty until 0027, so the
-  branch is not shippable before T035: failed checks would return an item once per head and store nothing.
+  M2, second part. Done: T025, T027, T028, T029, T034, T035. #2812 is merged in at 9967a394c (parked units).
+  Next, in order: T030, T031, T032 red; T036, T037, T038; T026 (K2, kind test over the API, compiles only here); T033, T039, T040;
+  the five MINOR findings of the M1 re-review (/tmp/scratch-2814/m1-rereview-findings.md), each test first; T041 is CI only.
+  Then the review prompts /tmp/scratch-2814/m2-review-a.txt and m2-review-b.txt, m2-pr-title.txt, m2-pr-body.md: none is written.
+  The branch is not mergeable yet: failed checks return an item and count bounces, but nothing parks or resumes its worker, sends
+  `returned`, or stores the bounce question, so an item at the bounce limit cannot be let go on.
+  What the store does now (db/board.rs): Loaded::moved adds the evidence, keeps failure_log (at most max_ci_bounces, cleared at
+  bounces 0), nulls reported_at on a return, drops the plan and plan_invalid on a move to PLAN. The marks stay in task_blocks.
+  T036: parked check (D33) = UnitSupervisor::park, unpark(unit, now) or set_parked(unit, bool, now) of #2812; its unit rows are in
+  memory, so set it again from units.parked_at at boot. Also settle_exited and gone_sessions (messages.rs) and apply_room
+  (coordinator_calls.rs). units.parked_at, resume_started_at, resume_failures and queue_tasks.machine_wait exist and nothing reads
+  or writes them; WaitCause::Machine is to add. wants_session(item, judged) is what board_sessions.rs compares.
+  T037: judge reports with Observation.judged: Unread waits, StillFailed is checks_still_failed or, after an unreadable GitHub, a
+  resume with the failing checks. The links are in StoredTask.failure_log and Monitor.record.details (checks, changes_review); checks
+  is empty when the failure is past the first 100, so the text needs a fallback. The answer of the user sets bounces to 0.
+  report_plan_invalid sets StoredTask.plan_invalid and the fact plan_invalid. ci_failed and review_changes still go to every worker.
   The new MoveCause and BlockCause values reach the generated TypeScript, the vectors and the i18n keys in T038 and T039
-  (client_api_vectors.rs is red on purpose until a vector names the five new block causes; api-types --check was not run). The daemon crate was not tested with the engine.
-  WaitCause::Machine of data-model.md is still to add with machine_wait.
-  Parked check: UnitSupervisor::observe (D33), messages.rs settle_exited and gone_sessions, coordinator_calls.rs apply_room.
+  (client_api_vectors.rs is red on purpose until a vector names the five new block causes; api-types --check was not run).
+  The fake GitHub scripts take reviews, mergeable, merge_state, draft, and url and started per check.
   Red commit and green commit are apart. checkpoint.sh finds no transcript in this environment; estimate the context.
   When #2812 lands merge origin/main in; never rebase or force-push.
-  PostgreSQL for tests: as user postgres, /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/scratch-2814/pg/data -o "-p 55432 -k /tmp" start;
-  MICOLD_TEST_POSTGRES_URL=postgres://micold:micold-ci@127.0.0.1:55432/micold?sslmode=disable, MICOLD_REQUIRE_POSTGRES=1.
+  Environment: `. /tmp/scratch-2814/m2/env.sh` sets PATH, CARGO_INCREMENTAL and the PostgreSQL variables. PostgreSQL start, if down: as
+  user postgres, /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/scratch-2814/pg/data -o "-p 55432 -k /tmp" start.
   Playwright here: PLAYWRIGHT_BROWSERS_PATH=/tmp/scratch-2814/browsers (links to the installed Chromium), after pnpm web:export:mock.
   Known local failures from running as root: settings_refuses_save_over_failed_read, settings_write_is_logged,
   the_leftover_report_is_capped, a_directory_that_cannot_be_emptied_names_what_survived.

@@ -54,8 +54,9 @@ unreadable cycle leaves it. A stored result moves an item on only when `facts_at
 - `units.resume_started_at` (bigint, null): the claim of the run that resumes or replaces the session, stale after 60 s;
   `units.resume_failures` (bigint, default 0): resumes that were not live in time; at 3 the session is replaced.
 - `queue_tasks`: `bounces` (bigint, default 0); `failure_log` (text, JSON: the summaries since the last reset, at most
-  `max_ci_bounces`); `return_evidence` (text, JSON, null: below); `machine_wait` (bigint 0/1).
-- `pr_monitors`: `check_details` (text, JSON: name, link), `checks_key` (text: newest check start), `changes_review` (text,
+  `max_ci_bounces`); `return_evidence` (text, JSON, null: below); `machine_wait` (bigint 0/1);
+  `plan_invalid` (text, null: why the plan does not hold, until the item is in PLAN).
+- `pr_monitors`: `check_details` (text, JSON: name, link), `checks_at` (text: newest check start), `changes_review` (text,
   JSON: id, link), `mergeable` (text), `merge_state` (text), `draft` (bigint 0/1).
 
 `failed_head` and `failing_checks` keep their meaning, so events of #2778 stay as they are.
