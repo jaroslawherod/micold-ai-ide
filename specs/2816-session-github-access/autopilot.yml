@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-v4dqo7
 started: 2026-12-22
 phase: plan
-next_step: "Dispatch the plan unit (tasks/plan.md); the owner has still to confirm D1 to D5"
+next_step: "Plan review round 1 (opus, rubrics/plan.md), dispatched by the orchestrator; when clean, the tasks unit. The owner has still to confirm D1 to D5 and D10 to D12"
 prs: []
 milestones: []
 tasks:
@@ -28,6 +28,16 @@ tasks:
       - gate: ledger-schema
         status: run
         result: "valid; spec review CLEAN after round 3; clarify done in 2 rounds"
+  - id: PLAN
+    unit: Plan 2816
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: plan-artifacts
+        status: run
+        result: "plan, research, data-model, 2 contracts, quickstart written; named paths checked; the plan review has not run (no Agent tool in the unit)"
 decisions:
   - id: D1
     phase: clarify
@@ -83,6 +93,24 @@ decisions:
     answer: "No, only github.com"
     by: agent-resolved
     evidence: "crates/micold-core/src/github.rs GithubRepo::from_remote_url"
+  - id: D10
+    phase: plan
+    question: "FR-003: can one session reach another's token socket on the same daemon?"
+    answer: "Yes today (same user, no peer check). Check the peer process in M2; a hostile same-user process can still read another's memory or environment, documented. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/task_tokens.rs serve, base_dir; gh_shim.rs exports GH_TOKEN; research.md R7"
+  - id: D11
+    phase: plan
+    question: "FR-017: can a printed token be masked before the CLI's own transcript file holds it?"
+    answer: "Not in general: the CLI writes the file. It is overwritten in place after each turn; what the system stores or relays is masked first. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/provider.rs session jsonl; research.md R10"
+  - id: D12
+    phase: plan
+    question: "How many milestones, against the constitution's task-size gate?"
+    answer: "3 (M1 one repository and refusal, M2 several repositories and secrecy, M3 coordinator issues); M3 may join M2. Deviation recorded in Complexity Tracking. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "owner requirement: fewer, larger milestones; plan.md Milestones"
 reviews:
   - review: Spec review
     round: 1
