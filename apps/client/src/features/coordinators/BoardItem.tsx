@@ -18,6 +18,7 @@ import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { BLOCK_KEY, isEnded, movesOf, PHASE_KEY, WAIT_KEY } from "./board";
 import { projectLabel } from "./coordinatorCauseKey";
 import { ciReasonKey, PrChip } from "./PrChip";
+import { StartRefusal } from "./StartRefusal";
 
 export interface BoardItemProps {
   task: TaskRow;
@@ -111,6 +112,7 @@ export function BoardItem({ task, coordinator, onOpenChild }: BoardItemProps) {
           text={t("board.blocked", { cause: t(BLOCK_KEY[b.cause]) })}
         />
       ))}
+      {task.start_refusal ? <StartRefusal task={id} refusal={task.start_refusal} /> : null}
       {wait ? <Mark testID={`task-wait-${id}`} icon="timer-sand" text={wait} /> : null}
       {task.fast_path ? <Mark testID={`task-fast-path-${id}`} icon="fast-forward" text={t("board.fastPath")} /> : null}
       {task.plan?.post_error ? <Mark testID={`task-plan-unposted-${id}`} icon="comment-alert-outline" text={t("board.planNotPosted")} /> : null}

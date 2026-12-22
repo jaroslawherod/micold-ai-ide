@@ -3,7 +3,7 @@
 // moves of TODO, the plan, a phone's phase selector; a viewer reads.
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
-import type { BlockCause, Snapshot, TaskPhase, TaskRow, WaitCause } from "@micold/protocol";
+import type { BlockCause, MissingItem, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { BLOCK_KEY, boardOf, boardProjects, movesOf, PHASE_KEY, reachedCap, WAIT_KEY } from "../../src/features/coordinators/board";
 import { CoordinatorPage } from "../../src/features/coordinators/CoordinatorPage";
@@ -11,7 +11,13 @@ import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import en from "../../src/i18n/en.json";
 import pl from "../../src/i18n/pl.json";
 import { localeStore } from "../../src/i18n/localeStore";
+import { DAEMON_AUTHOR_DOCS_URL } from "../../src/platform/docs";
+import { openProjectSettings } from "../../src/features/settings/openProjectSettings";
+import { openExternalLink } from "../../src/platform/openLink";
 import { renderWithApi } from "../support/renderWithApi";
+
+jest.mock("../../src/features/settings/openProjectSettings", () => ({ openProjectSettings: jest.fn() }));
+jest.mock("../../src/platform/openLink", () => ({ openExternalLink: jest.fn() }));
 
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: jest.fn() }));
 const dims = require("react-native/Libraries/Utilities/useWindowDimensions").default as jest.Mock;
@@ -255,6 +261,51 @@ describe("the board pane (#2814 US2)", () => {
     await press(`${BOARD}-show-ci`);
     expect(screen.getByTestId("task-b")).toBeTruthy();
     expect(screen.queryByTestId("task-a")).toBeNull();
+  });
+});
+
+describe("a start refused for the project's access (#2816 FR-018)", () => {
+  // Typed as a complete record: a new reason of the wire does not compile without a line here.
+  const reasons: Record<TokenReason, { en: RegExp; pl: RegExp }> = {
+    none: { en: /app: the project has no GitHub token/, pl: /app: projekt nie ma tokenu GitHub/ },
+    unsaved: { en: /app: the GitHub token org, own has no saved value/, pl: /app: token GitHub org, own nie ma zapisanej/ },
+    ambiguous: { en: /app: several GitHub tokens match \(org, own\)/, pl: /app: pasuje kilka tokenów GitHub \(org, own\)/ },
+    rejected: { en: /app: GitHub rejects the token org, own/, pl: /app: GitHub odrzuca token org, own/ },
+    cannot_push: { en: /app: the GitHub token org, own cannot push/, pl: /app: token GitHub org, own nie może wypychać/ },
+  };
+  const refused = (...missing: MissingItem[]): Partial<TaskRow> => ({ start_refusal: { project: "app", missing } });
+  const token = (reason: TokenReason): MissingItem => ({ item: "token", repository: "app", reason, ...(reason === "none" ? {} : { names: ["org", "own"] }) });
+
+  beforeEach(() => {
+    width(1280);
+    (openProjectSettings as jest.Mock).mockClear();
+  });
+
+  it.each(["en", "pl"] as const)("names every missing item in %s, with the project's settings", async (locale) => {
+    localeStore.getState().setLocale(locale);
+    const { task, push, press } = await mounted();
+    const all = Object.keys(reasons) as TokenReason[];
+    await push(...all.map((reason, at) => task(reason, "todo", at, refused(token(reason)))));
+    for (const reason of all) {
+      expect(screen.getByTestId(`task-refusal-${reason}`)).toHaveTextContent(reasons[reason][locale]);
+      expect(screen.queryByTestId(`task-refusal-author-docs-${reason}`)).toBeNull();
+    }
+    await press("task-refusal-settings-none");
+    expect(openProjectSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("names a missing author with the guide's page too, beside a missing token", async () => {
+    localeStore.getState().setLocale("en");
+    const { task, push, press } = await mounted();
+    await push(task("a", "todo", 0, refused(token("none"), { item: "author" })));
+    const shown = screen.getByTestId("task-refusal-a");
+    expect(shown).toHaveTextContent(/no GitHub token/);
+    expect(shown).toHaveTextContent(/No Git author/);
+    await press("task-refusal-author-docs-a");
+    expect(openExternalLink).toHaveBeenCalledWith(DAEMON_AUTHOR_DOCS_URL);
+    // The next start that is not refused for it clears it.
+    await push(task("a", "plan", 0));
+    expect(screen.queryByTestId("task-refusal-a")).toBeNull();
   });
 });
 

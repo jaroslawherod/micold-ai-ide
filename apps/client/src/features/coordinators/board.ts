@@ -1,7 +1,7 @@
 // A project's board as the page shows it (#2814, FR-050, FR-051): the columns, their counts and what
 // each item waits for, from the feed's `tasks` and `projectBoards`. The only place in the client that
 // counts, by `holds_slot`: an item paused for the task it comes after holds none (FR-019).
-import type { BlockCause, ProjectBoard, Snapshot, TaskPhase, TaskRow, WaitCause } from "@micold/protocol";
+import type { BlockCause, ProjectBoard, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 
 /** The columns, in board order. `done` also holds the other endings. */
@@ -88,6 +88,15 @@ export const BLOCK_KEY: Record<BlockCause, MessageId> = {
   dependency: "board.block.dependency",
   project_unselected: "board.block.projectUnselected",
   project_removed: "board.block.projectRemoved",
+};
+
+/** Why a repository's token does not let its worker push, after a refused start (#2816 FR-018). */
+export const TOKEN_REASON_KEY: Record<TokenReason, MessageId> = {
+  none: "board.refusal.token.none",
+  unsaved: "board.refusal.token.unsaved",
+  ambiguous: "board.refusal.token.ambiguous",
+  rejected: "board.refusal.token.rejected",
+  cannot_push: "board.refusal.token.cannotPush",
 };
 
 /** The message of what an item waits for. `github_unreadable` reads the reason's own text (`ciReasonKey`). */
