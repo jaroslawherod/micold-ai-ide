@@ -63,6 +63,98 @@ retired with the desktop app (#1959).
 
 The remote-daemon-over-sshd job (feature 489) is gone (#2826): containers are the supported runtime. The `ssh_real_*` tests stay in the tree, off by default (`ssh-real-runtime`), and nothing in CI runs them.
 
+`docs check` is deliberately unconditional: it is the one gate a documentation-only change can
+actually break, so skipping the build must not skip it. Delete a required document and the run
+fails, exactly as before.
+
+For the same reason it is where the documentation site's pre-merge checks live — as steps in this
+job, never as a job of their own, which a documentation-only change would skip. Besides the
+required-document lists, `docs check` runs:
+
+- `site/checks/page-set.sh` — every page under `docs/` is listed in `SUMMARY.md` and every entry
+  names a file that exists, and the site stylesheet is still drawn from the design tokens rather
+  than from literals;
+- `site/checks/media-references.sh` — every media directive in a page names a manifest entry, and
+  every manifest entry names a scene that exists and is referenced by some page;
+- `site/checks/links.sh --sources` — every internal link and heading fragment in the sources
+  resolves, without fetching a single external URL.
+
+They fail on the pull request, where the page is still in front of its author, rather than at
+render time on the release branch after the tag. The rest of a publication — the capture, the
+render, and the checks that need a built site — is described in
+[The documentation site](docs-site.md).
+
+## What counts as documentation
+
+The declaration lives in **`.gitattributes`**, as the attribute `micold-docs`:
+
+```gitattributes
+docs/**       micold-docs
+specs/**      micold-docs
+/*.md         micold-docs
+/LICENSE      micold-docs
+/*.png        micold-docs
+.claude/skills/** micold-docs
+.specify/memory/**                micold-docs
+.specify/templates/**             micold-docs
+.specify/extensions/*/commands/** micold-docs
+.specify/extensions/*/templates/** micold-docs
+```
+
+That file is the single source of truth. Two consumers read it, both through the same matcher
+(`git check-attr micold-docs`), so they cannot drift apart:
+
+- `scripts/classify-change.sh` — which paths did this change touch?
+- `crates/micold-core/tests/documentation_is_not_read.rs` — which paths may no test read?
+
+**Anything not listed is code.** Source, manifests, `Cargo.lock`, toolchain and tool
+configuration, `scripts/`, `packaging/`, `assets/`, and the workflows themselves are all
+code-affecting — even when only their comments change.
+
+**Only `skills/` under `.claude/` is documentation.** Those files instruct the coding agent and
+nothing in the build, the suite or the package opens them. The rest of that directory is the app's
+own runtime state — `worktrees/`, local settings — which is untracked, so it stays code by default
+rather than being declared prose it is not.
+
+**Spec Kit prose under `.specify/` is documentation.** That is `memory/` (the constitution and its
+history), `templates/`, and each extension's `commands/` and `templates/` markdown. No crate, script,
+workflow or test reads them (#2523). `.specify/scripts/`, the JSON and YAML config, manifests,
+registries and workflows stay code: tooling executes or parses them.
+
+**`CHANGELOG.md` is documentation.** The desktop app compiled it into a "what's new" view
+(`metadata.rs`); nothing embeds it since that code went (#2491), so `/*.md` covers it.
+
+To check any path yourself:
+
+```bash
+git check-attr micold-docs -- path/to/file
+```
+
+`set` means documentation. `unset` and `unspecified` both mean code.
+
+## How the classification is made
+
+`scripts/classify-change.sh` diffs against the **merge base** (`base...head`, three dots), so the
+verdict comes from everything the pull request changes, not from whichever commit happened to be
+last. A pull request that changes a Rust file in its first commit and only prose afterwards is
+still code-affecting.
+
+Two rules govern it:
+
+1. A change is documentation-only only when **every** touched path is declared documentation. One
+   path outside the set makes the whole change code-affecting.
+2. **Every failure path lands on code-affecting.** A base ref that cannot be resolved, an unrelated
+   history, a diff that fails — all fall back to running everything. There is no input for which
+   "something went wrong" means "skip the build".
+
+## Path-gated jobs
+
+Beyond the docs-only verdict, `classify change` publishes more booleans. The first, `packaging`, is true when
+**any** touched path is declared `micold-packaging` in `.gitattributes` (`packaging/**`, the
+workspace `Cargo.toml` and `Cargo.lock`, `release.yml`, `LICENSE`, `remote-daemon-bundle.sh`,
+`build-lock.sh` and the toolchain pins). It is written to the run summary; since the Windows ARM64
+package job was removed with Windows support (#1897), no job is gated on it.
+
 The other, `daemon_runtime`, is true when **any** touched path is declared `micold-daemon-runtime`
 (#954): `crates/micold-core/**`, `crates/micold-daemon/**`, the workspace `Cargo.toml` and
 `Cargo.lock`, the toolchain pins (`rust-toolchain.toml`, `.cargo/config.toml`),
