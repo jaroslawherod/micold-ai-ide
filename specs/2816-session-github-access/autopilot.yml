@@ -11,20 +11,21 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-v4dqo7
+worktree_branch: claude/project-thread-r8u166
 started: 2026-12-22
-phase: tasks
-next_step: "Tasks review round 2 (sonnet) on the fix diff, then the design PR is ready for the owner. The owner has still to confirm D1 to D5 and D10 to D14; M2 needs D10, D11, D14 and the amended FR-003, FR-017, FR-020, SC-005 first"
+phase: milestones
+next_step: "M1: read the `access` kind shard of the M1 PR on the T001-T003 commit (the red run on unchanged code), record it here, decide T004, then T005 onwards. Push nothing before that run ends: a push cancels it"
 prs:
   - pr: 2833
     purpose: design
-    state: open
+    state: merged
+    sha: af7bf837040223bda529bc4d90b60a0334ea6f0b
 milestones:
   - id: M1
     tasks: T001-T029
     tier: full
     deliverable: "One-repository workers pass gh auth status, commit, merge and push; a start without a usable token or author is refused access_missing before anything is created (board, start_capacity, placement by author); several repositories refused until M2"
-    state: queued
+    state: running
   - id: M2
     tasks: T030-T056
     tier: full
@@ -67,6 +68,25 @@ tasks:
       - gate: doc-set-complete
         status: run
         result: "scripts/check-doc-set-complete.sh origin/main HEAD: complete"
+  - id: M1
+    unit: Milestone M1 2816
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: script-suites
+        status: run
+        result: "e2e-kind, e2e-images, e2e-inventory, ci-plan, ci-plan-select, ci-plan-miss, e2e-kind-common, release-e2e-gate: green (T002)"
+      - gate: fake-github-unit
+        status: run
+        result: "cargo test -p micold-e2e --lib fake_github: 6 passed (T001). gh 2.89 against the fake through gh_forward.py: gh auth status and gh api repos/octo/repo answer; a revoked token and no token exit 1"
+      - gate: kind-access
+        status: excluded
+        reason: "no kind in a cloud sandbox: the PR's `access` shard (label run-e2e) is the gate and gives the red run of T003"
+      - gate: full-gate
+        status: excluded
+        reason: "CI on the PR is the full gate"
 decisions:
   - id: D1
     phase: clarify
@@ -164,6 +184,18 @@ decisions:
     answer: "T001 to T003 write the fake's endpoint and gh route, the suite wiring, and the test with its recorded red or green run, with no daemon or orchestrator change; T004 fixes the hand-over only if its access assertions failed"
     by: agent-resolved
     evidence: "owner requirement; research R11 and R12"
+  - id: D17
+    phase: milestones
+    question: "R11: which way does gh reach the fake GitHub?"
+    answer: "The fallback, http_unix_socket with a forwarder (python3 of the daemon image) that the access suite starts in the daemon container. Proved locally with the real gh. The TLS listener needs a CA in the pod, a hosts entry and a TLS server in the fake, for the same proof"
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/access/gh.rs, gh_forward.py; research.md R11 fallback"
+  - id: D18
+    phase: milestones
+    question: "T003: how are commands run in the worker's own session, when the client API opens no shell in a worker's session?"
+    answer: "With the directory and the environment of the worker's AI CLI, read from /proc, as tests/tokens/resume.rs does. M2's peer check (R7) will deny such a process, so M2 has to change this helper (tests/access/session.rs run_in)"
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/access/session.rs"
 reviews:
   - review: Spec review
     round: 1

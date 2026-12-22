@@ -1118,6 +1118,7 @@ jobs:
     #   tokens  restart, then tokens `stateless::` only (453 s, two daemon restarts), then restart's pod-recovery
     #           case on the tokens release. Pod-recovery passes only after `stateless::` ran on the same cluster
     #           (without it: "a task was forgotten", run 49658472644, bug #2621), so the two stay together. ~14 min
+    #   access  access (#2816), on the tokens release
     #   pod     ops on the shared-pod release, the other 16 tokens tests (`--skip stateless::`, ~250 s), then
     #           #2492 M3: the release with daemons.mode=pod (ci/pod-mode.yaml)                    ~11 min
     # Each shard has its own cluster and they run in parallel. Every suite and the seeded-breakage matrix still run,
@@ -1153,6 +1154,11 @@ jobs:
             suites: restart,tokens,coordinator
             matrix: "0"
             tokens_args: "stateless::"
+          # #2816: a worker's GitHub access and git author, on the tokens release. Not on the `tokens` shard,
+          # which is near its time limit.
+          - shard: access
+            suites: access
+            matrix: "0"
           # #2492 M3 (FR-019): the daemons in pods of their own, beside the shared-pod shards; #2473: the tokens
           # tests other than `stateless::` run here first, on the tokens release, before the pod-mode upgrade.
           - shard: pod

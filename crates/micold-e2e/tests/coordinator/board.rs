@@ -5,57 +5,19 @@
 //! second client connection within 5 s and the start succeeds; a green pull request brings the item
 //! to REVIEW/SHIP. No answer names a daemon.
 
-use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use micold_e2e::cluster::{Cluster, PortForward};
 use micold_e2e::env::cluster_or_skip;
-use micold_e2e::mcp_tools::{binding_files_in, Tools};
 use serde_json::{json, Value};
 
-use crate::support::{
-    claude_sessions_lock, container_of, map_project, ok, token_id, tools_in, Api, DAEMONS, IDENTITY,
-};
-use crate::tools::{assert_no_daemon_names, clone_on_both, end_workers, refusal, Running};
+use crate::rig::{assert_no_daemon_names, clone_on_both, end_workers, refusal, start, Running};
+use crate::support::{claude_sessions_lock, map_project, ok, token_id, Api, IDENTITY};
 
 /// The fake GitHub repository behind `IDENTITY`.
 const REPO: &str = "octo/repo";
 
 /// The time a changed limit has to reach another open window (SC-006).
 const LIMIT_REACHES_OTHERS: Duration = Duration::from_secs(5);
-
-/// The binding files of every daemon's AI CLIs, with the container each is in.
-fn bindings(cluster: &Cluster) -> BTreeSet<(String, String)> {
-    DAEMONS
-        .into_iter()
-        .map(container_of)
-        .flat_map(|container| {
-            binding_files_in(cluster, &container)
-                .into_iter()
-                .map(move |file| (container.clone(), file))
-        })
-        .collect()
-}
-
-/// Starts `task` and returns its unit and its worker's tool server, on whichever daemon it landed.
-fn start(
-    cluster: &Cluster,
-    api: &Api,
-    coordinator: &Running<'_>,
-    task: &str,
-) -> (String, Tools, PortForward) {
-    let before = bindings(cluster);
-    let started = coordinator.tools.call("start_task", json!({"task": task}));
-    assert_no_daemon_names("start_task", &started);
-    let unit = started["unit"].as_str().expect("a unit").to_owned();
-    let (container, file) = api.until(
-        "the worker's MCP binding file",
-        Duration::from_secs(60),
-        || bindings(cluster).into_iter().find(|b| !before.contains(b)),
-    );
-    let (tools, forward) = tools_in(cluster, api, &container, &file);
-    (unit, tools, forward)
-}
 
 /// Sets the project's limits through the client API.
 fn set_limits(api: &Api, plan: u32, implement: u32) {

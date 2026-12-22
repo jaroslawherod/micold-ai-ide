@@ -13,8 +13,8 @@ use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::harness::{restart_orchestrator, GateOfOne};
+use crate::rig::{assert_no_daemon_names, clone_on_both, end_workers, refusal, Running};
 use crate::support::{claude_sessions_lock, Api, IDENTITY};
-use crate::tools::{assert_no_daemon_names, clone_on_both, end_workers, refusal, Running};
 
 fn enqueue(coordinator: &Running<'_>, title: &str, after: Option<&str>) -> String {
     let mut args = json!({"project":"repo","title":title,"brief":"say hello"});

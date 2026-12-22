@@ -145,7 +145,7 @@ plan "owned source runs its shards" '.e2e.kube == ["auth","auth2"]' crates/micol
 plan "daemon source with no owner floors at base" '.e2e.kube == ["base"] and (.e2e.sandbox | not) and (.e2e.prod | not)' crates/micold-daemon/src/idle.rs
 plan "sandbox source runs the sandbox job" '.e2e.sandbox and .e2e.kube == [] and (.e2e.images | not)' crates/micold-core/src/sandbox/exec.rs
 plan "two suites add up" '.e2e.kube == ["auth","auth2","coordinator"] or (.e2e.kube | sort) == ["auth","auth2","coordinator"]' crates/micold-e2e/tests/auth/new.rs crates/micold-e2e/tests/coordinator/board.rs
-ENVV="CI_PLAN_E2E_FULL=1" plan "the run-e2e label selects every e2e target" '.e2e.full and .e2e.sandbox and .e2e.browsers == ["chromium","firefox","webkit"] and (.e2e.kube | length) == 8 and (.full | not)' crates/micold-daemon/src/idle.rs
+ENVV="CI_PLAN_E2E_FULL=1" plan "the run-e2e label selects every e2e target" '.e2e.full and .e2e.sandbox and .e2e.browsers == ["chromium","firefox","webkit"] and (.e2e.kube | length) == 9 and (.full | not)' crates/micold-daemon/src/idle.rs
 ENVV="EVENT=push" plan "a push to main runs every e2e target in every browser" '.e2e.full and .e2e.images and .e2e.local and (.e2e.browsers | length) == 3' crates/tool/src/lib.rs
 # Workflow change, and unknown path: full.
 plan "workflow change" '.full and .reason != "" and .rust.crates == ["core","daemon","e2e","tool"] and .rust.shards == 4' .github/workflows/ci.yml

@@ -12,4 +12,5 @@ mod harness;
 mod messages;
 mod prs;
 mod queue;
+mod rig;
 mod tools;

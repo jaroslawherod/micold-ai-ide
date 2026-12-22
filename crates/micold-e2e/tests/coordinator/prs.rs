@@ -14,8 +14,8 @@ use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::messages::worker_on_first_daemon;
+use crate::rig::{assert_no_daemon_names, clone_on_both, end_workers, refusal, Running};
 use crate::support::{claude_sessions_lock, map_project, ok, token_id, Api, IDENTITY};
-use crate::tools::{assert_no_daemon_names, clone_on_both, end_workers, refusal, Running};
 
 /// The fake GitHub repository behind `IDENTITY`.
 const REPO: &str = "octo/repo";

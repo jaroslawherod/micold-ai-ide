@@ -14,10 +14,8 @@ use micold_e2e::env::cluster_or_skip;
 use micold_e2e::mcp_tools::{binding_files, Tools};
 use serde_json::{json, Value};
 
+use crate::rig::{assert_no_daemon_names, clone_on_both, end_workers, placed_on, refusal, Running};
 use crate::support::{claude_sessions_lock, tools_of, Api, DAEMONS, IDENTITY};
-use crate::tools::{
-    assert_no_daemon_names, clone_on_both, end_workers, placed_on, refusal, Running,
-};
 
 /// A worker of `coordinator` whose session runs on the daemon this suite can read the binding
 /// files of, with its tool server; and the worker's ref.
