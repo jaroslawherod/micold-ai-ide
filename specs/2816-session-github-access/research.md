@@ -54,9 +54,11 @@ Read at the branch's merge of `origin/main` on 2026-12-22. "Verified" means read
 
 **Finding (verified)**: yes. All sessions of a daemon run as one user; sockets are in `micold-tasks-<uid>/…/t<n>/sock`, mode 0700 for that user, and the server checks no peer.
 
-**Decision**: check the peer. `SO_PEERCRED` gives the pid; the daemon walks `/proc/<pid>/stat` parents to a registered session root and answers only when that session is bound to the task. Session roots are made child subreapers (`PR_SET_CHILD_SUBREAPER`) in the existing `pre_exec` of `micold_core::spawn`, so a detached process stays under its session. The daemon's own git children are registered by pid. Anything else is denied, naming no token.
+**Decision**: check the peer. `SO_PEERCRED` gives the pid; the daemon walks `/proc/<pid>/stat` parents to a registered session root and answers only when that session is bound to the task. The daemon's own git children are registered by pid. Anything else is denied, naming no token.
 
-**Rejected**: secret socket names (`/proc/<pid>/environ` shows them to the same user); trusting `MICOLD_TASK_ID` (the caller sets it).
+A process that detaches (a double fork) would be re-parented outside its session and be denied its own token, so each session root becomes a child subreaper (`PR_SET_CHILD_SUBREAPER`). No spawn site can do this today (verified): a terminal session starts through `portable_pty::CommandBuilder` in `supervisor.rs` (`PtySession::spawn_answering`), which offers no hook, and a structured one through `Command` in `structured.rs` (`StructuredSession::spawn`). The `pre_exec` of `micold_core::spawn` starts only the detached daemon. **New**: a subcommand `micold-daemon session-exec -- <command> <args>`, dispatched in `main.rs` like `git-credential`, that sets the attribute and then execs the command. Both spawn sites start the session through it. The attribute survives `execve`, and the pid is unchanged, so `ProcessTree::adopt`, the process group and the exit status work as today. The daemon resolves the command in the session's `PATH` before the spawn, so a missing CLI still gives today's error. The wrapper's path is a setting of the state, as `relay_exe` is for the hooks, because `current_exe` in a test is the test binary.
+
+**Rejected**: secret socket names (`/proc/<pid>/environ` shows them to the same user); trusting `MICOLD_TASK_ID` (the caller sets it); a `pre_exec` hook (possible for the structured site only); making the daemon the subreaper (it then no longer knows which session a detached process came from).
 
 **Remaining risk, for the owner**: a process of the same user can still read another's memory or environment, and the `gh` shim puts `GH_TOKEN` in `gh`'s environment while it runs. FR-003 therefore holds for every request to the system, not against a hostile agent on the same daemon. Closing that needs a user or pod per session, which this plan does not include. The guide states it.
 
@@ -76,17 +78,23 @@ Read at the branch's merge of `origin/main` on 2026-12-22. "Verified" means read
 
 ## R10. Masking a token an agent prints
 
-**Finding (verified)**: the orchestrator keeps no transcript; it relays the daemon's structured events, held in memory. The stored transcript is the CLI's own `<session>.jsonl` on the daemon's volume (`provider.rs`), which the CLI writes itself.
+**Finding (verified)**: the orchestrator keeps no transcript; it relays the daemon's structured events, which the daemon also saves to its volume (`HistoryStore::save_events`). It saves terminal history only for the terminal an AI CLI runs in, never for a shell (`state.rs`, `covered`). The CLI writes its own transcript on the same volume: Claude Code's is `<conversation>.jsonl` (`provider.rs`), and each subagent has a separate file, named by `agent_transcript_path` in the `SubagentStop` hook, which `hooks.rs` already reads.
 
 **Decision**: a `SecretMask` in new `crates/micold-core/src/secret_mask.rs`, at every place the system stores or relays text:
-1. the daemon's structured events, before they enter the session's stream;
+1. the daemon's structured events, before they enter the session's stream, and so before they are saved;
 2. the saved terminal history snapshot, before it is written;
-3. the CLI's transcript file: matches are overwritten in place with the same number of `*`, so offsets and JSON stay valid while the CLI appends; run after each turn, at session end and before a resume;
+3. every file Claude Code stores for the session: the transcript of each conversation the session ran (`/clear` starts a new one), everything under the directory `<conversation>/` beside it, and each reported `agent_transcript_path`. Matches are overwritten in place with the same number of `*`, so offsets and JSON stay valid while the CLI appends. It runs on `SubagentStop` for that agent's file, and for all files after each turn, at session end and before a resume. A reported path is used only when it resolves to a regular file inside the CLI's configuration directory;
 4. in the orchestrator, the arguments of every `CoordinatorCall` (messages, plans, task briefs, issue drafts) and every audit detail, against all stored token values.
 
 The daemon keeps each value handed to a session, replaced ones included, in memory while the session is listed.
 
-**Gap against FR-017's wording**: for item 3 the plain value is on the daemon's volume from the CLI's write until the turn ends. The first task of that work tries a `PostToolUse` hook that replaces the tool's output; if the installed CLI supports it for every tool and writes the replaced text, it closes the gap for tool output. It never covers text the model repeats.
+**Gap against FR-017's wording**: for item 3 the plain value is on the daemon's volume from the CLI's write until the turn (or the subagent) ends. It stays longer, or for good, when:
+- the daemon stops in the middle of a turn: until the session resumes, and for good if it never does;
+- the daemon stops in the middle of a turn and the token is replaced or removed before the resume: the old value is then unknown, so it stays;
+- the session runs another AI CLI: the stores of Codex, Copilot, Pi and OpenCode are not scrubbed (items 1, 2 and 4 still apply);
+- the value is in a file Claude Code shares between sessions, such as its prompt history. That holds what a user typed, not what an agent printed.
+
+The guide lists these cases. The first task of that work tries a `PostToolUse` hook that replaces the tool's output; if the installed CLI supports it for every tool and writes the replaced text, it closes the gap for tool output. It never covers text the model repeats.
 
 **Rejected**: rewriting the file through a rename (the CLI may hold it open); masking the live terminal (out of the requirement).
 
@@ -108,4 +116,5 @@ The observed worker's cause is still not established. The first test written is 
 
 - That a session at a workspace root resumes by itself after a daemon restart. The restart test of M2 decides; if not, M2 adds it.
 - That `gh auth status` succeeds with only `GH_TOKEN` against the fake: the endpoints it calls were not listed.
-- The `PostToolUse` replacement of R10, and the CLI's handling of adopted children after `PR_SET_CHILD_SUBREAPER`.
+- The `PostToolUse` replacement of R10, and which files Claude Code puts under `<conversation>/`.
+- Whether each AI CLI collects the detached children it adopts as a subreaper (R7). One that does not keeps them as zombies until the session ends. M2 checks this with Claude Code; if they pile up, the wrapper stays as the parent and collects them.

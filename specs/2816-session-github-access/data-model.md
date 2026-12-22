@@ -46,9 +46,10 @@ No token or author is stored anywhere new. The access project of a session is de
 |---|---|
 | Grants of a task | the orchestrator's order, or `WorkspaceHold` after a restart |
 | Session roots and registered git children | each spawn |
+| Files to scrub for a session (its conversations and reported subagent transcripts) | the hooks; after a restart, the session's conversation and the directory beside it |
 | Values to mask | each hand-over; a restarted daemon scrubs a transcript with the values handed again |
 
-A value replaced before a restart is unknown afterwards, which is why the transcript is scrubbed after every turn and not only at the end.
+A value replaced before a restart is unknown afterwards, which is why the files are scrubbed after every turn and not only at the end. A daemon that stops in the middle of a turn, with the token replaced before the resume, leaves the old value in them (research R10).
 
 ## Audit entries
 

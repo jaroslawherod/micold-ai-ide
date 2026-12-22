@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-v4dqo7
 started: 2026-12-22
 phase: plan
-next_step: "Plan review round 1 (opus, rubrics/plan.md), dispatched by the orchestrator; when clean, the tasks unit. The owner has still to confirm D1 to D5 and D10 to D12"
+next_step: "Plan review round 2 (sonnet, the fix diff from round 1's snapshot), dispatched by the orchestrator; when clean, the tasks unit. The owner has still to confirm D1 to D5 and D10 to D14"
 prs: []
 milestones: []
 tasks:
@@ -37,7 +37,7 @@ tasks:
     gates:
       - gate: plan-artifacts
         status: run
-        result: "plan, research, data-model, 2 contracts, quickstart written; named paths checked; the plan review has not run (no Agent tool in the unit)"
+        result: "plan, research, data-model, 2 contracts, quickstart written; named paths checked; plan review round 1 (opus) CHANGES, all fixed; round 2 pending"
 decisions:
   - id: D1
     phase: clarify
@@ -102,15 +102,27 @@ decisions:
   - id: D11
     phase: plan
     question: "FR-017: can a printed token be masked before the CLI's own transcript file holds it?"
-    answer: "Not in general: the CLI writes the file. It is overwritten in place after each turn; what the system stores or relays is masked first. To be confirmed by the owner"
+    answer: "Not in general: the CLI writes the file. Claude Code's files, subagent transcripts included, are overwritten in place after each turn; what the system stores or relays is masked first. The value stays after the turn if the daemon stops mid-turn (for good if the session never resumes or the token was replaced meanwhile), and in the stores of Codex, Copilot, Pi and OpenCode. To be confirmed by the owner"
     by: agent-resolved
-    evidence: "crates/micold-core/src/provider.rs session jsonl; research.md R10"
+    evidence: "crates/micold-core/src/provider.rs session jsonl; crates/micold-daemon/src/hooks.rs agent_transcript_path; research.md R10"
   - id: D12
     phase: plan
     question: "How many milestones, against the constitution's task-size gate?"
     answer: "3 (M1 one repository and refusal, M2 several repositories and secrecy, M3 coordinator issues); M3 may join M2. Deviation recorded in Complexity Tracking. To be confirmed by the owner"
     by: agent-resolved
     evidence: "owner requirement: fewer, larger milestones; plan.md Milestones"
+  - id: D13
+    phase: plan
+    question: "What happens to a project with several repositories between the M1 and M2 merges?"
+    answer: "M1 refuses the start with several_repositories; M2 removes the refusal. Such starts work today without GitHub access, so they stop working in between. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "plan review round 1 F6; crates/micold-daemon/src/orchestrator/directory.rs provision_workspace_of sends no order"
+  - id: D14
+    phase: plan
+    question: "FR-020: can kind show that a token a worker's tool printed is masked?"
+    answer: "Not for a tool the model runs: CI has no Claude sign-in. Kind scrubs recorded tool-output lines in a transcript and a subagent file, daemon tests cover the rest. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "plan review round 1 F3; crates/micold-daemon/src/state.rs covered: a shell's output is never saved; plan.md risk 6"
 reviews:
   - review: Spec review
     round: 1
@@ -130,7 +142,11 @@ reviews:
     snapshot: 96ea7801c7abce8df5de8abcd152e2208e4a1244:7ea88b53878aa5b4cf41765fa2c213bdedb9bab0
     head: 7ea88b53878aa5b4cf41765fa2c213bdedb9bab0
     verdict: "CLEAN: 3 MINOR (FR-011 none eligible, FR-022 named daemon, FR-022 wording and scope); all fixed in the clarify unit, no new round"
-declined: []
+declined:
+  - milestone: design
+    review: Plan review
+    finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
+    why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
 handover: None.
 escalation: None.
 followups: []

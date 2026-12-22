@@ -18,6 +18,7 @@ Before each milestone's change, run its new kind test on the code without it and
 4. Delete the daemon's pod, then its pod and volume. Repeat step 3 in the resumed worker (first case) and in a new worker (both).
 5. Two projects with different tokens on one daemon: from one worker, ask the other's socket. Denied.
 6. Ask a coordinator to read an issue, then to file one. Decline once, allow once.
-7. Search transcripts, state area, audit log and pod logs for both token values: no match.
+7. In a worker, ask Claude to run `gh auth token`, then ask a subagent to do it. When the turn has ended, both appear masked in every file under the CLI's `projects` directory.
+8. Search transcripts, state area, audit log and pod logs for both token values: no match.
 
 Visual pass: the refused board item and the issue confirmation, light and dark, in English and Polish, on Chromium, Firefox and WebKit.
