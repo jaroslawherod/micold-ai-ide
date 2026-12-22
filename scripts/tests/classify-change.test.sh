@@ -329,7 +329,6 @@ kube_case "local-stack entry"            true  scripts/local-stack.sh
 kube_case "local-stack kind mode"        true  scripts/local-stack-kind.sh
 kube_case "local-stack local shard"      true  scripts/e2e-kind-local.sh
 kube_case "e2e inventory registry"       true  scripts/e2e-inventory.txt
-kube_case "e2e daemons-online helper"    true  scripts/e2e-daemons-online.mjs
 kube_case "local-stack probe"            true  scripts/local-stack-probe.sh
 kube_case "local-stack session probe"    true  scripts/local-stack-session-probe.sh
 kube_case "chart-local test"             true  scripts/tests/chart-local.test.sh

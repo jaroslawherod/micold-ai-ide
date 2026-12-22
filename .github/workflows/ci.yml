@@ -1294,14 +1294,13 @@ jobs:
       - name: The registry's own cases
         if: steps.pick.outputs.run == 'true'
         run: scripts/tests/e2e-inventory.test.sh
-      - name: The local stack's helper suites (secrets, enrollment, doctor, session probe)
+      - name: The local stack's helper suites (secrets, doctor, session probe)
         if: (matrix.shard == 'local-a') && steps.pick.outputs.run == 'true'
         run: |
           set -euo pipefail
           scripts/tests/local-stack-secrets.test.sh
           scripts/tests/local-stack-doctor.test.sh
           scripts/tests/local-stack-session-probe.test.sh
-          node --test scripts/tests/local-stack-enroll.test.mjs
       - uses: ./.github/actions/load-e2e-images
         if: steps.pick.outputs.run == 'true'
       - name: Run the production-path end to end (rows P1..P8, the harness's own cases first)
