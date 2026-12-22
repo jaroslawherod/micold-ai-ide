@@ -128,7 +128,8 @@ e2e_owner_signin() {
   pod="$(k -n "$n" get pods -l app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator -o name | head -n1)"
   link="$(k -n "$n" exec "$pod" -c orchestrator -- /micold-daemon orchestrator auth local-link \
     --data-dir /var/lib/micold --config /etc/micold/daemon.toml)" || return 1
-  [ -z "${E2E_PF_PID:-}" ] || kill "$E2E_PF_PID" 2>/dev/null || true
+  # Waited for: the next forward needs its port.
+  [ -z "${E2E_PF_PID:-}" ] || { kill "$E2E_PF_PID" && wait "$E2E_PF_PID"; } 2>/dev/null || true
   k_bg -n "$n" port-forward "$pod" 18730:8730 >/dev/null 2>&1 &
   E2E_PF_PID=$!
   for i in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:18730/" && break; sleep 1; done

@@ -494,33 +494,35 @@ c_baseline() {
   sleep 25
   state_kept baseline
 }
-# kept_miss: names the first thing that is not as the baseline left it; nothing when all of it is.
+# kept_miss: MISS names the first thing that is not as the baseline left it; it is empty when all of it is. Call it in the main shell,
+# never in $(...): it signs in, and the token and the port-forward's pid must reach the next call, which ends that forward.
 kept_miss() {
   local rows texts
-  e2e_owner_signin "$NS" >/dev/null 2>&1 || { echo "the owner cannot sign in"; return; }
-  [ "$(co_runtime state)" = running ] || { echo "the coordinator is '$(co_runtime state)'"; return; }
-  [ "$(co_daemon_now)" = "$co_daemon" ] || { echo "the coordinator's daemon is '$(co_daemon_now)', not $co_daemon"; return; }
-  [ "$(k -n "$NS" get daemoninstances -o name | wc -l)" = 1 ] || { echo "not one DaemonInstance"; return; }
-  [ "$(co_exec "cat $CO_HOME/.claude/.credentials.json" 2>/dev/null)" = '{"sentinel":true}' ] || { echo "the Claude login file is not the one written"; return; }
+  MISS=""
+  e2e_owner_signin "$NS" >/dev/null 2>&1 || { MISS="the owner cannot sign in"; return; }
+  [ "$(co_runtime state)" = running ] || { MISS="the coordinator is '$(co_runtime state)'"; return; }
+  [ "$(co_daemon_now)" = "$co_daemon" ] || { MISS="the coordinator's daemon is '$(co_daemon_now)', not $co_daemon"; return; }
+  [ "$(k -n "$NS" get daemoninstances -o name | wc -l)" = 1 ] || { MISS="not one DaemonInstance"; return; }
+  [ "$(co_exec "cat $CO_HOME/.claude/.credentials.json" 2>/dev/null)" = '{"sentinel":true}' ] || { MISS="the Claude login file is not the one written"; return; }
   rows="$(e2e_client_call '{"id": 7, "type": "list_sessions"}')"
-  jq -e --arg s "$co_worker" '[.rows[]? | select(.id == $s and .reachable)] | length == 1' >/dev/null <<<"$rows" || { echo "the worker's session $co_worker is not listed by its daemon"; return; }
-  [ "$(co_unit)" = "$co_id running" ] || { echo "the worker's unit is '$(co_unit)'"; return; }
+  jq -e --arg s "$co_worker" '[.rows[]? | select(.id == $s and .reachable)] | length == 1' >/dev/null <<<"$rows" || { MISS="the worker's session $co_worker is not listed by its daemon"; return; }
+  [ "$(co_unit)" = "$co_id running" ] || { MISS="the worker's unit is '$(co_unit)'"; return; }
   rows="$(jq -r --arg s "$CO_TALK" '[.rows[]? | select(.id | endswith($s)) | .id][0] // empty' <<<"$rows")"
-  [ -n "$rows" ] || { echo "the recorded conversation is not listed"; return; }
+  [ -n "$rows" ] || { MISS="the recorded conversation is not listed"; return; }
   texts="$(e2e_client_call "{\"id\": 8, \"type\": \"open_transcript\", \"daemon\": \"$co_daemon\", \"project\": \"$co_talk\", \"session\": \"$rows\"}" | jq -r '[.entries[]?.text // empty] | join(" ")')"
-  grep -q 'an answer to keep' <<<"$texts" || echo "the conversation reads '$texts'"
+  grep -q 'an answer to keep' <<<"$texts" || MISS="the conversation reads '$texts'"
 }
 # state_kept <step>: everything is back within four minutes, and still there two looks of the exit watch later.
 state_kept() {
-  local t=$SECONDS miss
-  while miss="$(kept_miss)"; [ -n "$miss" ]; do
-    [ $((SECONDS - t)) -lt 240 ] || { say "$1: $miss" >&2; co_diagnose; return 1; }
+  local t=$SECONDS
+  while kept_miss; [ -n "$MISS" ]; do
+    [ $((SECONDS - t)) -lt 240 ] || { say "$1: $MISS" >&2; co_diagnose; return 1; }
     sleep 3
   done
   phase_note "kept $1" "$((SECONDS - t))"
   sleep 25
-  miss="$(kept_miss)"
-  [ -z "$miss" ] || { say "$1, 25 s later: $miss" >&2; co_diagnose; return 1; }
+  kept_miss
+  [ -z "$MISS" ] || { say "$1, 25 s later: $MISS" >&2; co_diagnose; return 1; }
 }
 # L19: `mise run local-stack` again on the running cluster.
 c_rerun() {
@@ -533,6 +535,8 @@ c_rerun() {
 c_unlinked() {
   local uid i
   uid="$(co_claim_uid)"
+  # The token lives 15 minutes and may be the baseline's.
+  e2e_owner_signin "$NS" || return 1
   k -n "$NS" scale deployment/micold-listener --replicas=0 >/dev/null && e2e_wait_gone "$NS" pod app.kubernetes.io/component=listener || return 1
   k -n "$NS" scale "deployment/micold-$co_daemon" --replicas=0 >/dev/null && e2e_wait_gone "$NS" pod "micold.dev/daemon=$co_daemon" || return 1
   for i in $(seq 1 30); do

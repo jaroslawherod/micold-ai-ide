@@ -25,7 +25,7 @@
 #   MICOLD_LOCAL_KEEP         ignored: keeping the cluster is the default
 #
 # Subcommands (FR-006, FR-010, FR-015), under the same lock, idempotent (exit 0 with nothing there):
-#   down   dump the database into dumps/ and copy coordinators' volumes of an older cluster into instance-pvc/ (refused, nothing deleted, when either fails), delete the cluster; the data directory stays (`mise run local-stack-down`)
+#   down   dump the database into dumps/ and copy coordinators' volumes of an older cluster into instance-pvc/ (refused, nothing deleted, when either fails), delete the cluster; the data directory stays (`mise run local-stack-down`). Both go to the directory the cluster mounts, also when MICOLD_LOCAL_DATA_DIR names another
 #   reset  delete the cluster and the data directory, without sudo (`mise run local-stack-reset`)
 #
 # Needs a container runtime (docker, else podman; MICOLD_CONTAINER_RUNTIME picks, scripts/container-runtime.sh),
@@ -129,14 +129,13 @@ reset_data() {
 # dump_db <data dir> [down]: the database of the running cluster into <data>/dumps/app-<UTC>-host.dump (pg_dump -Fc
 # from the primary pod; written as .tmp, then renamed, so a failed dump leaves no file). The name has its own
 # `-host` suffix: the CronJob writes app-<UTC>.dump(.tmp) there as root (the postgres image run with sh, no entrypoint), and a dump of the same second
-# would find its .tmp owned by that user in the sticky dumps/ ("Permission denied", #2657 L10). With `down` the
+# would find its .tmp owned by that user in the sticky dumps/ ("Permission denied", #2657 L10). A missing dumps/ is made. With `down` the
 # file's name is also written to dumps/LAST_DOWN, so the next `up` can tell a dump taken at down from a
-# periodic snapshot. Returns 0 only with a dump or with truly nothing to dump (no data directory, or
-# the cluster has no database release yet); 1 when the cluster holds a database that could not be
+# periodic snapshot. Returns 0 only with a dump or with truly nothing to dump (the cluster has no
+# database release yet); 1 when the cluster holds a database that could not be
 # dumped (no kubectl, a stopped node, no primary pod, a failed pg_dump): the caller then deletes nothing.
 dump_db() {
   local d="$1" pod ts out why=""
-  [ -d "$d/dumps" ] || return 0
   if ! command -v kubectl >/dev/null 2>&1; then why="kubectl is not installed"
   elif ! kubectl --context "$CONTEXT" -n "$NS" get "cluster.postgresql.cnpg.io/$RELEASE-db" -o name 9>&- >/dev/null 2>&1; then
     # No database object: either the API does not answer (a stopped node) or nothing was ever installed.
@@ -147,6 +146,9 @@ dump_db() {
   if [ -z "$why" ]; then
     pod="$(kubectl --context "$CONTEXT" -n "$NS" get pod -l "cnpg.io/cluster=$RELEASE-db,cnpg.io/instanceRole=primary" -o name 9>&- 2>/dev/null | head -1)"
     [ -n "$pod" ] || why="the database has no primary pod"
+  fi
+  if [ -z "$why" ] && [ ! -d "$d/dumps" ]; then
+    { mkdir -p "$d/dumps" && chmod 700 "$d" && chmod 1777 "$d/dumps" && echo pods-v1 >"$d/layout"; } 2>/dev/null || why="$d/dumps cannot be made"
   fi
   if [ -z "$why" ]; then
     ts="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -163,42 +165,80 @@ dump_db() {
   return 1
 }
 
-# carry_claims <data dir> (BUG-2829, D5): the volumes of listener-made pods that are not in the data directory yet (claims made
-# before the class micold-instances, which are never moved to another class) are copied to instance-pvc/<claim>/volume, where the
-# next cluster's claim of that name finds them. The orchestrator (it would replace a coordinator whose pod is stopped) and the
-# listener (it would start the pod again) stop first, then the pods, so nothing writes meanwhile. The claim in use is newer than
-# a copy left by an earlier `down` that failed later, so it replaces one. Returns 1 when a volume could not be copied, with the
-# orchestrator and the listener started again (it starts the pods): the caller then deletes nothing.
-carry_claims() {
-  local d="$1" rows deployments claim class volume from why="" kc=(kubectl --context "$CONTEXT" -n "$NS")
-  local control=("deployment/$RELEASE-orchestrator" "deployment/$RELEASE-listener")
-  [ -d "$d/dumps" ] || return 0
+# keep_state <data dir> (BUG-2829, D5): what the next cluster needs of the running one, before it is deleted: the database, and the
+# volumes of listener-made pods that are not in the data directory yet (claims made before the class micold-instances, which are
+# never moved to another class). With such volumes the orchestrator and the listener stop first, so the dump and the copies agree
+# and neither replaces nor starts a stopped pod. Returns 1 when something could not be kept, and on INT or TERM exits, with both
+# started again (the listener starts the pods): the caller then deletes nothing.
+CONTROL=("deployment/$RELEASE-orchestrator" "deployment/$RELEASE-listener")
+keep_state() {
+  local d="$1" rows why="" kc=(kubectl --context "$CONTEXT" -n "$NS")
   if ! rows="$("${kc[@]}" get pvc -l micold.dev/instance -o 'jsonpath={range .items[*]}{.metadata.name}|{.spec.storageClassName}|{.spec.volumeName}{"\n"}{end}' 9>&- 2>/dev/null)"; then
-    say "could not list the volumes of the coordinator pods; nothing was deleted (mise run local-stack-reset discards the cluster and the data)" >&2
-    return 1
+    # The dump says why a cluster cannot be asked at all.
+    dump_db "$d" down || return 1
+    why="could not list them"
   fi
   # A claim without a volume was never used.
   rows="$(printf '%s\n' "$rows" | awk -F'|' '$1 != "" && $3 != "" && $2 != "micold-instances" && $2 != "micold-hostdata"')"
-  [ -n "$rows" ] || return 0
-  say "copying the volumes of the coordinator pods into $d/instance-pvc"
-  if ! "${kc[@]}" scale "${control[@]}" --replicas=0 9>&- >/dev/null || ! pods_gone 'app.kubernetes.io/component in (orchestrator,listener)'; then
-    why="the orchestrator and the listener did not stop"
-  elif ! deployments="$("${kc[@]}" get deployment -l micold.dev/instance -o name 9>&- 2>/dev/null)" \
-    || { [ -n "$deployments" ] && ! "${kc[@]}" scale -l micold.dev/instance deployment --replicas=0 9>&- >/dev/null; } \
-    || ! "${kc[@]}" delete pod -l micold.dev/instance --ignore-not-found --wait=false 9>&- >/dev/null || ! pods_gone micold.dev/instance; then
-    why="the pods did not stop"
+  if [ -z "$why" ]; then
+    # An explicit status: in the exit trap a bare `return` gives the one from before the trap.
+    if [ -z "$rows" ]; then
+      dump_db "$d" down || return 1
+      return 0
+    fi
+    trap 'start_control; say "interrupted; nothing was deleted" >&2; exit 130' INT TERM
+    if ! "${kc[@]}" scale "${CONTROL[@]}" --replicas=0 9>&- >/dev/null || ! pods_gone 'app.kubernetes.io/component in (orchestrator,listener)'; then
+      why="the orchestrator and the listener did not stop"
+    elif ! dump_db "$d" down; then
+      start_control; trap - INT TERM
+      return 1
+    else
+      carry_claims "$d" "$rows" || why="$CARRY_WHY"
+    fi
+    [ -z "$why" ] || start_control
+    trap - INT TERM
   fi
-  while [ -z "$why" ] && IFS='|' read -r claim class volume; do
-    from="$(kubectl --context "$CONTEXT" get pv "$volume" -o 'jsonpath={.spec.hostPath.path}{.spec.local.path}' 9>&- 2>/dev/null </dev/null)" || from=""
-    [ -n "$from" ] || { why="the volume of $claim (class $class) is not a directory of the node"; break; }
-    # shellcheck disable=SC2016 # expanded by the node's shell
-    "$CONTAINER_RT" exec "$CLUSTER-control-plane" sh -ec 'grep -q " $1 " /proc/mounts; to="$1/instance-pvc/$2"; mkdir -p "$to"; rm -rf "$to/volume.new"; cp -a "$3" "$to/volume.new"; rm -rf "$to/volume"; mv "$to/volume.new" "$to/volume"' \
-      sh /var/micold-local "$claim" "$from" 9>&- >/dev/null </dev/null || why="could not copy the volume of $claim"
-  done <<<"$rows"
   [ -n "$why" ] || return 0
-  "${kc[@]}" scale "${control[@]}" --replicas=1 9>&- >/dev/null || true
   say "could not keep the volumes of the coordinator pods: $why; nothing was deleted (mise run local-stack-reset discards the cluster and the data)" >&2
   return 1
+}
+start_control() { kubectl --context "$CONTEXT" -n "$NS" scale "${CONTROL[@]}" --replicas=1 9>&- >/dev/null || true; }
+# carry_claims <data dir> <rows>: the instances' pods stop, then each claim's volume is copied to instance-pvc/<claim>/volume, where
+# the next cluster's claim of that name finds it. The claim in use is newer than a copy left by an earlier `down` that failed later,
+# so it replaces one. Returns 1 with the reason in CARRY_WHY.
+carry_claims() {
+  local d="$1" rows="$2" deployments claim class volume from kc=(kubectl --context "$CONTEXT" -n "$NS")
+  CARRY_WHY=""
+  say "copying the volumes of the coordinator pods into $d/instance-pvc"
+  if ! deployments="$("${kc[@]}" get deployment -l micold.dev/instance -o name 9>&- 2>/dev/null)" \
+    || { [ -n "$deployments" ] && ! "${kc[@]}" scale -l micold.dev/instance deployment --replicas=0 9>&- >/dev/null; } \
+    || ! "${kc[@]}" delete pod -l micold.dev/instance --ignore-not-found --wait=false 9>&- >/dev/null || ! pods_gone micold.dev/instance; then
+    CARRY_WHY="the pods did not stop"
+  fi
+  while [ -z "$CARRY_WHY" ] && IFS='|' read -r claim class volume; do
+    from="$(kubectl --context "$CONTEXT" get pv "$volume" -o 'jsonpath={.spec.hostPath.path}{.spec.local.path}' 9>&- 2>/dev/null </dev/null)" || from=""
+    [ -n "$from" ] || { CARRY_WHY="the volume of $claim (class $class) is not a directory of the node"; break; }
+    # shellcheck disable=SC2016 # expanded by the node's shell
+    "$CONTAINER_RT" exec "$CLUSTER-control-plane" sh -ec 'grep -q " $1 " /proc/mounts; to="$1/instance-pvc/$2"; mkdir -p "$to"; rm -rf "$to/volume.new"; cp -a "$3" "$to/volume.new"; rm -rf "$to/volume"; mv "$to/volume.new" "$to/volume"' \
+      sh "$NODE_DATA" "$claim" "$from" 9>&- >/dev/null </dev/null || CARRY_WHY="could not copy the volume of $claim"
+  done <<<"$rows"
+  [ -z "$CARRY_WHY" ]
+}
+# data_mounts: the node's mounts, as `<path in the node>=<directory of the host>` lines.
+NODE_DATA=/var/micold-local
+data_mounts() { "$CONTAINER_RT" inspect -f '{{range .Mounts}}{{.Destination}}={{.Source}}{{"\n"}}{{end}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true; }
+# use_mounted_data: DATA_REQ becomes the directory the running cluster mounts, when that is another one: `down` keeps the dump and
+# the volumes where the cluster's own are, whatever MICOLD_LOCAL_DATA_DIR says now (BUG-2829).
+use_mounted_data() {
+  local mounted
+  mounted="$(data_mounts | sed -n "s|^$NODE_DATA=||p" | head -1)"
+  [ -n "$mounted" ] && [ "$mounted" != "$(cd "$DATA_REQ" 2>/dev/null && pwd -P)" ] || return 0
+  if [ ! -d "$mounted" ]; then
+    say "cluster $CLUSTER keeps its data in $mounted, which is not there; nothing was deleted (mise run local-stack-reset discards the cluster and the data)" >&2
+    return 1
+  fi
+  say "cluster $CLUSTER keeps its data in $mounted, not in $DATA_REQ: using $mounted"
+  DATA_REQ="$mounted"
 }
 # pods_gone <selector>: no pod carries the labels within two minutes.
 pods_gone() {
@@ -220,11 +260,12 @@ fi
 
 if [ "$CMD" != up ]; then
   if [ "$CMD" = down ] && kind get clusters 9>&- 2>/dev/null | grep -qx "$CLUSTER"; then
+    use_mounted_data || exit 1
     if [ -e "$DATA_REQ/.restore-failed" ]; then
       say "the last restore failed, so the database in cluster $CLUSTER is half restored: not dumping it (the dumps in $DATA_REQ/dumps are untouched)"
       rm -f "$DATA_REQ/.restore-failed"
     else
-      { dump_db "$DATA_REQ" down && carry_claims "$DATA_REQ"; } || exit 1
+      keep_state "$DATA_REQ" || exit 1
     fi
   fi
   kind delete cluster --name "$CLUSTER" 9>&- || { say "kind could not delete cluster $CLUSTER" >&2; exit 1; }
@@ -265,7 +306,6 @@ rm -f "$probe"
 SECRETS="$DATA/secrets"
 secrets_init "$SECRETS" || unwritable "cannot make the generated secrets (is openssl working?)"
 CA_SHA="$(secrets_ca_sha256 "$SECRETS")"
-NODE_DATA=/var/micold-local
 
 # The CloudNativePG manifest: fetched through the pinned installer if missing, before any change to a
 # cluster (FR-019).
@@ -287,7 +327,7 @@ stop() {
   if migrate_on_exit "${1:-$rc}"; then
     :
   elif [ "${MICOLD_LOCAL_EPHEMERAL:-0}" = 1 ]; then
-    if dump_db "$DATA" down && carry_claims "$DATA"; then kind delete cluster --name "$CLUSTER" || true; fi
+    if keep_state "$DATA"; then kind delete cluster --name "$CLUSTER" || true; fi
   else
     say "kept cluster $CLUSTER (mise run local-stack-down removes it; mise run local-stack-reset also removes $DATA)"
   fi
@@ -308,7 +348,7 @@ if kind get clusters | grep -qx "$CLUSTER"; then
   say "reusing cluster $CLUSTER"
   # A cluster from before #2071, or one made for another MICOLD_LOCAL_DATA_DIR, would run without
   # this data (FR-009).
-  mounts="$("$CONTAINER_RT" inspect -f '{{range .Mounts}}{{.Destination}}={{.Source}}{{"\n"}}{{end}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)"
+  mounts="$(data_mounts)"
   if ! printf '%s\n' "$mounts" | grep -qxF "$NODE_DATA=$DATA"; then
     say "cluster $CLUSTER has no data mount for $DATA; run mise run local-stack-down, then rerun" >&2
     exit 1
@@ -497,6 +537,8 @@ enroll() {
 }
 
 if [ "$reuse" = 1 ]; then
+  # A `down` that was killed while it copied volumes left both at 0 replicas, which reads as rolled out (BUG-2829).
+  start_control
   # The orchestrator is already running (after a node restart it may still be restarting while the
   # cluster DNS comes back): wait for the database and it, enroll, then one install. Its container may
   # still be restarting after the rollout reads complete, so enroll retries for up to a minute.

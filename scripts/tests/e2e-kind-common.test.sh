@@ -178,5 +178,21 @@ for first in "failing to pull image" "migration failed at dumped"; do
     *) [ "$got" = "rc=1 runs=1" ] && ok "run_to_end does not rerun a stage that failed for another reason" || fail "no retry: $got" ;;
   esac
 done
+# BUG-2829: part c of e2e-kind-local.sh signs in again on every look; the token and the forward's pid must reach the next look, or each
+# one leaks a forward on 18730 and the row after it runs on an expired token.
+kept="$(sed -n '/^kept_miss() {/,/^}/p; /^state_kept() {/,/^}/p; /^c_unlinked() {/,/^}/p' "$ROOT/scripts/e2e-kind-local.sh")"
+got="$(
+  signins=0 NS=n co_id=c1 co_daemon=d1 co_worker=w1 CO_HOME=/h CO_TALK=t1 co_talk=p1
+  eval "$kept"
+  sleep() { :; }; say() { echo "$*"; }; phase_note() { :; }; co_diagnose() { :; }
+  e2e_owner_signin() { signins=$((signins + 1)); }
+  co_runtime() { echo running; }; co_daemon_now() { echo d1; }; k() { echo one; }; co_exec() { echo '{"sentinel":true}'; }
+  co_unit() { echo "c1 running"; }
+  e2e_client_call() { case "$1" in *open_transcript*) echo '{"entries":[{"text":"an answer to keep"}]}' ;; *) echo '{"rows":[{"id":"w1","reachable":true},{"id":"x-t1"}]}' ;; esac; }
+  state_kept test; echo "rc=$? signins=$signins"
+)"
+[ "$got" = "rc=0 signins=2" ] && ok "each look of part c signs in in the main shell" || fail "part c's sign-ins: $got"
+sed -n '/^c_unlinked() {/,/^}/p' <<<"$kept" | grep -E '^  (e2e_owner_signin|k -n )' | head -1 | grep -q e2e_owner_signin \
+  && ok "the unlinked row signs in before it waits" || fail "c_unlinked runs on the token of an earlier row"
 echo "$cases cases, $failures failures"
 [ "$failures" -eq 0 ]
