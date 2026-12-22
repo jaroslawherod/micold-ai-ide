@@ -2940,6 +2940,8 @@ fn session_summary(
         // Only a structured session has a mode to fall back from (SessionSummary.auto_unavailable).
         auto_unavailable: session.auto_unavailable && !session.kind.is_terminal(),
         lost_to_oom: session.lost_to_oom,
+        context_tokens: None,
+        last_activity_at: None,
         env_received: Vec::new(),
         binding_notice: None,
         lifecycle: wire_lifecycle(session.lifecycle.clone()),

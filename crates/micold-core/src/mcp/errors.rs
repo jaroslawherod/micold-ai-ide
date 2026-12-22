@@ -246,6 +246,18 @@ pub const REFUSALS: &[Refusal] = &[
         "do first what the message says; nothing was stored",
     ),
     row(
+        "checks_still_failed",
+        ErrorCategory::Conflict,
+        "the checks that brought the task back still fail and nothing new was pushed",
+        "push a fix or run the checks again, then report the pull request again",
+    ),
+    row(
+        "user_only",
+        ErrorCategory::RefusedByPolicy,
+        "only the user answers this question",
+        "tell the user that it waits; the worker goes on with the user's answer",
+    ),
+    row(
         "coordinator_record_plan",
         ErrorCategory::RefusedByPolicy,
         "a coordinator has no plan to record",

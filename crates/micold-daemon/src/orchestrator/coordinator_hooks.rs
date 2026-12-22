@@ -1066,6 +1066,7 @@ mod tests {
             daemon: daemon.to_owned(),
             session_id: None,
             workspace: None,
+            parking: Default::default(),
         }
     }
 

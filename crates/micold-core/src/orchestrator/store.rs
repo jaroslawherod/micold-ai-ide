@@ -540,6 +540,7 @@ impl UnitStore for MemoryUnitStore {
             daemon: new.daemon().to_owned(),
             session_id: new.session_id().map(str::to_owned),
             workspace: new.workspace().cloned(),
+            parking: Default::default(),
         };
         state.units.push(unit.clone());
         Ok(unit)

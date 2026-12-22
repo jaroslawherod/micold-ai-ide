@@ -130,6 +130,30 @@ pub struct StoredUnit {
     pub session_id: Option<String>,
     /// The workspace the unit was started in; `None` for a one-repository project (FR-090).
     pub workspace: Option<UnitWorkspace>,
+    /// Whether the board stopped its session (#2814 FR-030).
+    pub parking: Parking,
+}
+
+impl StoredUnit {
+    /// Whether the board parked it: its session is stopped on purpose, no exit and no failure
+    /// (#2814 FR-031).
+    pub fn is_parked(&self) -> bool {
+        self.parking.at.is_some()
+    }
+}
+
+/// The board stopped the session of a unit whose item needs none, and may be starting it again
+/// (#2814 FR-030 to FR-032). All of it is empty for a unit that runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Parking {
+    /// Unix seconds since when it is parked, until its session is live again.
+    pub at: Option<i64>,
+    /// When a run claimed to resume or replace the session.
+    pub resume_started_at: Option<i64>,
+    /// The resumes that were not live in time.
+    pub resume_failures: u32,
+    /// Its session is new and has not got the brief yet.
+    pub brief_due: bool,
 }
 
 /// The workspace a unit was started in, read once at start and kept (FR-097): a harness switched

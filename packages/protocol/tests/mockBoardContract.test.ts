@@ -37,6 +37,8 @@ function call(api: Api["orchestrator"], send: Json): Promise<unknown> {
       return api.reorderQueueTask(send.task as string, send.position as number);
     case "cancel_queue_task":
       return api.cancelQueueTask(send.task as string);
+    case "remove_task_dependency":
+      return api.removeTaskDependency(send.task as string);
     case "get_task_plan":
       return api.getTaskPlan(send.task as string);
     case "update_project":

@@ -599,7 +599,7 @@ mod service {
         )
         .unwrap();
         let stopped = vec!["w1".to_owned(), "w2".to_owned(), "other".to_owned()];
-        let changed = settle_exited(&w.env(11), &stopped).unwrap();
+        let changed = settle_exited(&w.env(11), &stopped, &Default::default()).unwrap();
         let Caller::Worker { unit, .. } = w.worker("w1") else {
             panic!()
         };
@@ -620,7 +620,9 @@ mod service {
             "question_closed"
         );
         // A second pass changes nothing.
-        assert!(settle_exited(&w.env(12), &stopped).unwrap().is_empty());
+        assert!(settle_exited(&w.env(12), &stopped, &Default::default())
+            .unwrap()
+            .is_empty());
     }
 
     /// A snapshot with daemon `d1` in `status` (absent: `None`) and no session.
@@ -1050,6 +1052,8 @@ mod ws {
                 "CancelQueueTask",
                 "reorder_queue_task",
                 "cancel_queue_task",
+                "RemoveTaskDependency",
+                "remove_task_dependency",
             ] {
                 assert!(!text.contains(name), "{} names {name}", source.display());
             }

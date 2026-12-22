@@ -17,7 +17,7 @@ pub const MAX_TITLE_BYTES: usize = 200;
 /// The event type of a free-capacity notice (FR-062).
 pub const CAPACITY_FREE_EVENT: &str = "capacity_free";
 /// The event type of a task that became blocked (FR-061).
-pub const TASK_BLOCKED_EVENT: &str = "task_blocked";
+pub const TASK_BLOCKED_EVENT: &str = "item_blocked";
 
 /// A task's state (FR-060).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -364,6 +364,7 @@ mod tests {
             other,
         ];
         let item = |t: &Task| Item {
+            bounces: 0,
             id: t.id.clone(),
             coordinator: t.coordinator.clone(),
             project: t.project.clone(),

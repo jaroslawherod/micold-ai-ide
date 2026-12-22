@@ -7,17 +7,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::orchestrator::board::{
-    absorb, observe, settle, BlockCause, Board, Change, Checks, Ending, Facts, Item, ItemState,
-    MoveCause, Open, Phase, PrFacts, Want, Worker,
+    absorb, observe, settle, wants_session, BlockCause, Board, Change, Checks, Ending, Evidence,
+    Facts, Item, ItemState, Judged, MoveCause, Open, Phase, PrFacts, Want, Worker,
 };
 use micold_core::orchestrator::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
 use micold_core::orchestrator::message::Outcome;
-use micold_core::orchestrator::pr_monitor::{Ci, CiReason, PrState};
+use micold_core::orchestrator::pr_monitor::{Ci, CiReason, Mergeable, PrState, ReviewLink};
 use micold_core::orchestrator::{StoreError, StoredUnit, UnitState};
 use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 
-use super::queue::{SqlQueueStore, StoredTask, COLUMNS};
+use super::super::messages::BOUNCE_QUESTION;
+use super::queue::{Failure, SqlQueueStore, StoredTask, COLUMNS};
 
 /// What a board run knows from outside the queue's tables.
 #[derive(Clone, Copy)]
@@ -31,6 +32,8 @@ pub struct Reads<'a> {
     pub registry: Option<&'a BTreeSet<String>>,
     /// The coordinator that is being removed.
     pub removed: Option<&'a str>,
+    /// The units whose workspace is gone, when the daemons were looked at. Without it a mark stays.
+    pub lost: Option<&'a BTreeSet<String>>,
     /// Unix seconds.
     pub now: i64,
 }
@@ -72,6 +75,24 @@ pub struct DuePlan {
     pub comment: Option<String>,
 }
 
+/// What the worker of an item reads about one of its latest pull requests (FR-033).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrReport {
+    /// What of it failed; its checks are empty when nothing did.
+    pub failure: Failure,
+    /// It is open and its checks fail.
+    pub failing: bool,
+    /// The review that asks for changes.
+    pub review: Option<ReviewLink>,
+    /// It conflicts with its base.
+    pub conflict: bool,
+}
+
+/// The request id of the question that the return numbered `seq` raises (FR-035).
+pub fn bounce_request(task: &str, seq: i64) -> String {
+    format!("bounce_limit:{task}:{seq}")
+}
+
 /// The board of one tenant with everything its readers show.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Loaded {
@@ -88,12 +109,51 @@ pub struct Loaded {
     facts: BTreeMap<String, Facts>,
     moves: Vec<Change>,
     plan_write: Option<(String, String)>,
+    /// How the last report of each item stands.
+    judged: BTreeMap<String, Judged>,
+    /// The latest pull requests of each item.
+    reports: BTreeMap<String, Vec<PrReport>>,
+    /// Since when each mark holds, Unix seconds.
+    block_since: BTreeMap<(String, BlockCause), i64>,
+    /// The items whose user answered the question about their failed checks.
+    let_go: BTreeSet<String>,
+    /// The items whose plan does not hold any more.
+    plan_dropped: Vec<String>,
 }
 
 impl Loaded {
     /// The stored task `id`.
     pub fn task(&self, id: &str) -> Option<&StoredTask> {
         self.tasks.iter().find(|t| t.task.id == id)
+    }
+
+    /// Whether the item `id` needs a live session of its worker (FR-030).
+    pub fn wants_session(&self, id: &str) -> bool {
+        self.board
+            .item(id)
+            .is_some_and(|i| wants_session(i, self.judged(id)))
+    }
+
+    /// How the last report of the item `id` stands.
+    pub fn judged(&self, id: &str) -> Judged {
+        self.judged.get(id).copied().unwrap_or_default()
+    }
+
+    /// The latest pull requests of the item `id`.
+    pub fn reports(&self, id: &str) -> &[PrReport] {
+        self.reports.get(id).map_or(&[], Vec::as_slice)
+    }
+
+    /// Since when `cause` blocks the item `id`, Unix seconds.
+    pub fn blocked_since(&self, id: &str, cause: BlockCause) -> i64 {
+        let key = (id.to_owned(), cause);
+        self.block_since.get(&key).copied().unwrap_or(0)
+    }
+
+    /// The limits and rules of the project of `t`.
+    pub fn limits_of(&self, t: &StoredTask) -> micold_core::orchestrator::board::Limits {
+        let limits = self.board.limits.get(&t.task.project);
+        limits.cloned().unwrap_or_default()
     }
 
     fn item_mut(&mut self, id: &str) -> Option<&mut Item> {
@@ -148,15 +208,45 @@ impl Loaded {
 
     /// Records the plan of the item `id` (FR-021).
     pub fn record_plan(&mut self, id: &str, body: &str) {
-        self.facts.entry(id.to_owned()).or_default().plan = true;
+        let facts = self.facts.entry(id.to_owned()).or_default();
+        (facts.plan, facts.plan_invalid) = (true, false);
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
+            t.plan_invalid = None;
+        }
         self.plan_write = Some((id.to_owned(), body.to_owned()));
     }
 
     /// Records that the pull requests of the item `id` were reported at `at` (Unix milliseconds).
-    pub fn report(&mut self, id: &str, at: i64) {
-        self.facts.entry(id.to_owned()).or_default().reported_at = Some(at);
+    /// Refused with the failures when the reads made since show only what already returned it
+    /// (FR-018); the item keeps the report it had.
+    pub fn report(&mut self, id: &str, at: i64) -> Result<(), Vec<Failure>> {
+        let held = self.facts.get(id).and_then(|f| f.reported_at);
+        self.set_reported(id, Some(at));
+        let facts = self.facts.get(id).cloned().unwrap_or_default();
+        let seen = self
+            .board
+            .item(id)
+            .and_then(|item| observe(&self.board, item, &facts));
+        if seen.is_some_and(|s| s.judged == Judged::StillFailed) {
+            self.set_reported(id, held);
+            let failing = self.reports(id).iter().filter(|r| r.failing);
+            return Err(failing.map(|r| r.failure.clone()).collect());
+        }
+        Ok(())
+    }
+
+    fn set_reported(&mut self, id: &str, at: Option<i64>) {
+        self.facts.entry(id.to_owned()).or_default().reported_at = at;
         if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
-            t.reported_at = Some(at);
+            t.reported_at = at;
+        }
+    }
+
+    /// Records why the plan of the item `id` does not hold: it goes back to PLAN.
+    pub fn drop_plan(&mut self, id: &str, reason: &str) {
+        self.facts.entry(id.to_owned()).or_default().plan_invalid = true;
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
+            t.plan_invalid = Some(reason.to_owned());
         }
     }
 
@@ -170,7 +260,14 @@ impl Loaded {
     /// Observes every item, then settles the board. The changes, those of the caller first.
     fn step(&mut self, reads: Reads<'_>) -> Vec<Change> {
         let mut changes = std::mem::take(&mut self.moves);
+        for id in std::mem::take(&mut self.let_go) {
+            // Its mark holds while it has bounces (FR-035).
+            if let Some(item) = self.item_mut(&id) {
+                item.bounces = 0;
+            }
+        }
         let ids: Vec<String> = self.board.items.iter().map(|i| i.id.clone()).collect();
+        let mut evidence = BTreeMap::new();
         // Endings first: the marks of a dependent read them.
         for only_endings in [true, false] {
             for id in &ids {
@@ -199,11 +296,49 @@ impl Loaded {
                     }
                 }
                 self.checks.insert(id.clone(), seen.checks);
+                self.judged.insert(id.clone(), seen.judged);
+                evidence.insert(id.clone(), seen.evidence.clone());
                 changes.extend(absorb(&mut self.board, id, &seen, reads.now));
             }
         }
-        changes.extend(settle(&mut self.board, reads.now));
+        let settled = settle(&mut self.board, reads.now);
+        for change in &settled {
+            if let Change::Moved {
+                item, to, cause, ..
+            } = change
+            {
+                self.moved(item, *to, *cause, evidence.remove(item).unwrap_or_default());
+            }
+        }
+        changes.extend(settled);
         changes
+    }
+
+    /// Keeps what a move of the rules rests on: the evidence, so that it returns the item once, and
+    /// what failed. Work that goes back is reported, and a plan that does not hold recorded, again.
+    fn moved(&mut self, id: &str, to: Phase, cause: MoveCause, evidence: Evidence) {
+        let failing = self.reports(id).iter().filter(|r| r.failing);
+        let failing: Vec<Failure> = failing.map(|r| r.failure.clone()).collect();
+        let max = self
+            .board
+            .item(id)
+            .and_then(|i| self.board.limits.get(&i.project))
+            .map_or(0, |l| usize::try_from(l.max_ci_bounces).unwrap_or(0));
+        let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) else {
+            return;
+        };
+        t.evidence.add(evidence);
+        if cause == MoveCause::ChecksFailed {
+            t.failure_log.extend(failing);
+            let over = t.failure_log.len().saturating_sub(max);
+            t.failure_log.drain(..over);
+        }
+        if matches!(to, Phase::Plan | Phase::Implement) && cause.is_return() {
+            t.reported_at = None;
+        }
+        if to == Phase::Plan {
+            self.plan_dropped.push(id.to_owned());
+        }
     }
 
     /// Takes the board's items back into the stored tasks; the ids that changed against `before`.
@@ -215,6 +350,10 @@ impl Loaded {
                 if item.state != t.place {
                     t.since = item.open().map_or(now, |o| o.since);
                     t.place = item.state.clone();
+                }
+                t.bounces = item.bounces;
+                if t.bounces == 0 {
+                    t.failure_log.clear();
                 }
             }
             let in_ci = t.place_in(Phase::Ci);
@@ -267,8 +406,10 @@ pub struct Advanced {
     pub after: Loaded,
     /// The moves and endings, each with the number of its `board_moves` row.
     pub moves: Vec<(i64, Change)>,
-    /// The items its dependency blocked in this run.
-    pub blocked: Vec<String>,
+    /// The marks this run set.
+    pub blocked: Vec<(String, BlockCause)>,
+    /// The items the user let go on after the failed checks they were asked about.
+    pub let_go: Vec<String>,
     /// The items whose missing checks are to be told now (FR-018).
     pub no_checks: Vec<String>,
     /// Whether anything was stored.
@@ -277,6 +418,13 @@ pub struct Advanced {
 
 fn bad(reason: String) -> sqlx::Error {
     sqlx::Error::Decode(reason.into())
+}
+
+fn json_text<T: serde::Serialize>(value: &T, empty: bool) -> Result<Option<String>, sqlx::Error> {
+    (!empty)
+        .then(|| serde_json::to_string(value))
+        .transpose()
+        .map_err(|e| bad(e.to_string()))
 }
 
 fn known<T>(value: Option<T>, what: &str) -> Result<T, sqlx::Error> {
@@ -331,19 +479,62 @@ impl SqlQueueStore {
         &self,
         conn: &mut AnyConnection,
     ) -> Result<BTreeMap<String, BTreeSet<BlockCause>>, sqlx::Error> {
-        let rows = sqlx::query("SELECT task_id, cause FROM task_blocks WHERE tenant_id = $1")
-            .bind(self.tenant())
-            .fetch_all(conn)
-            .await?;
         let mut blocks: BTreeMap<String, BTreeSet<BlockCause>> = BTreeMap::new();
-        for row in &rows {
-            let cause: String = row.try_get("cause")?;
-            blocks
-                .entry(row.try_get("task_id")?)
-                .or_default()
-                .insert(known(BlockCause::parse(&cause), "block cause")?);
+        for (task, cause) in self.block_since_in(conn).await?.into_keys() {
+            blocks.entry(task).or_default().insert(cause);
         }
         Ok(blocks)
+    }
+
+    async fn block_since_in(
+        &self,
+        conn: &mut AnyConnection,
+    ) -> Result<BTreeMap<(String, BlockCause), i64>, sqlx::Error> {
+        sqlx::query("SELECT task_id, cause, since FROM task_blocks WHERE tenant_id = $1")
+            .bind(self.tenant())
+            .fetch_all(conn)
+            .await?
+            .iter()
+            .map(|row| {
+                let cause: String = row.try_get("cause")?;
+                let cause = known(BlockCause::parse(&cause), "block cause")?;
+                Ok(((row.try_get("task_id")?, cause), row.try_get("since")?))
+            })
+            .collect()
+    }
+
+    /// The items marked for their failed checks whose question the user answered.
+    async fn let_go_in(
+        &self,
+        conn: &mut AnyConnection,
+        marked: Vec<String>,
+    ) -> Result<BTreeSet<String>, sqlx::Error> {
+        let mut let_go = BTreeSet::new();
+        for task in marked {
+            let seq: Option<i64> = sqlx::query_scalar(
+                "SELECT MAX(seq) FROM board_moves WHERE tenant_id = $1 AND task_id = $2 \
+                 AND to_phase = 'implement'",
+            )
+            .bind(self.tenant())
+            .bind(task.clone())
+            .fetch_one(&mut *conn)
+            .await?;
+            let answered: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM messages m JOIN message_state s \
+                 ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
+                 WHERE m.tenant_id = $1 AND m.request_id = $2 AND m.event_type = $3 \
+                 AND s.answered_by IS NOT NULL",
+            )
+            .bind(self.tenant())
+            .bind(bounce_request(&task, seq.unwrap_or(0)))
+            .bind(BOUNCE_QUESTION)
+            .fetch_one(&mut *conn)
+            .await?;
+            if answered > 0 {
+                let_go.insert(task);
+            }
+        }
+        Ok(let_go)
     }
 
     async fn load(
@@ -351,7 +542,11 @@ impl SqlQueueStore {
         conn: &mut AnyConnection,
         reads: Reads<'_>,
     ) -> Result<Loaded, sqlx::Error> {
-        let mut blocks = self.blocks_in(&mut *conn).await?;
+        let block_since = self.block_since_in(&mut *conn).await?;
+        let mut blocks: BTreeMap<String, BTreeSet<BlockCause>> = BTreeMap::new();
+        for (task, cause) in block_since.keys() {
+            blocks.entry(task.clone()).or_default().insert(*cause);
+        }
         let sql = format!(
             "SELECT {COLUMNS} FROM queue_tasks WHERE tenant_id = $1 \
              ORDER BY coordinator_id, position, created_at, id"
@@ -387,8 +582,15 @@ impl SqlQueueStore {
                 },
             );
         }
-        let facts = self.facts_in(&mut *conn, &tasks, &plans, reads).await?;
+        let (facts, reports) = self.facts_in(&mut *conn, &tasks, &plans, reads).await?;
+        let marked = |(task, cause): &(String, BlockCause)| {
+            (*cause == BlockCause::BounceLimit).then(|| task.clone())
+        };
+        let marked = block_since.keys().filter_map(marked).collect();
+        let let_go = self.let_go_in(&mut *conn, marked).await?;
         Ok(Loaded {
+            let_go,
+            block_since,
             board: Board {
                 items: tasks
                     .iter()
@@ -397,6 +599,7 @@ impl SqlQueueStore {
                         coordinator: t.task.coordinator.clone(),
                         project: t.task.project.clone(),
                         after: t.task.after.clone(),
+                        bounces: t.bounces,
                         position: t.task.position,
                         state: t.place.clone(),
                     })
@@ -408,6 +611,7 @@ impl SqlQueueStore {
             plans,
             overrides,
             facts,
+            reports,
             ..Loaded::default()
         })
     }
@@ -469,11 +673,12 @@ impl SqlQueueStore {
         tasks: &[StoredTask],
         plans: &BTreeMap<String, PlanInfo>,
         reads: Reads<'_>,
-    ) -> Result<BTreeMap<String, Facts>, sqlx::Error> {
+    ) -> Result<(BTreeMap<String, Facts>, BTreeMap<String, Vec<PrReport>>), sqlx::Error> {
         let questions: BTreeSet<String> = sqlx::query(
             "SELECT DISTINCT m.unit_id FROM messages m LEFT JOIN message_state s \
              ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
              WHERE m.tenant_id = $1 AND m.kind = 'question' AND m.unit_id IS NOT NULL \
+             AND m.event_type IS NULL \
              AND s.answered_by IS NULL AND s.dismissed_at IS NULL AND s.asker_gone_at IS NULL",
         )
         .bind(self.tenant())
@@ -505,8 +710,12 @@ impl SqlQueueStore {
         }
         // Oldest monitor first: a pull request watched again has its newest record.
         let mut prs: BTreeMap<String, BTreeMap<(String, u64), PrFacts>> = BTreeMap::new();
+        // By unit and repository, the one with the highest number.
+        let mut reports: BTreeMap<String, BTreeMap<String, (u64, PrReport)>> = BTreeMap::new();
         for row in &sqlx::query(
-            "SELECT u.unit_id, m.repository, m.number, m.state, m.ci, m.ci_reason, m.facts_at \
+            "SELECT u.unit_id, m.repository, m.number, m.state, m.ci, m.ci_reason, m.facts_at, \
+             m.head_sha, m.check_details, m.checks_at, m.changes_review, m.mergeable, \
+             m.merge_state, m.draft \
              FROM pr_monitor_units u JOIN pr_monitors m \
              ON m.tenant_id = u.tenant_id AND m.id = u.monitor_id \
              WHERE u.tenant_id = $1 ORDER BY m.created_at, m.version",
@@ -517,6 +726,8 @@ impl SqlQueueStore {
         {
             let (state, ci): (String, String) = (row.try_get("state")?, row.try_get("ci")?);
             let reason: Option<String> = row.try_get("ci_reason")?;
+            let details = super::pr_monitors::details_of(row)?;
+            let unit: String = row.try_get("unit_id")?;
             let pr = PrFacts {
                 repository: row.try_get("repository")?,
                 number: u64::try_from(row.try_get::<i64, _>("number")?).unwrap_or(0),
@@ -524,17 +735,43 @@ impl SqlQueueStore {
                 ci: known(Ci::parse(&ci), "check state")?,
                 reason: reason.as_deref().and_then(CiReason::parse),
                 facts_at: row.try_get("facts_at")?,
+                head: row
+                    .try_get::<Option<String>, _>("head_sha")?
+                    .unwrap_or_default(),
+                checks_key: details.checks_key,
+                changes_review: details.changes_review.as_ref().map(|r| r.id.clone()),
+                conflict: details.mergeable == Mergeable::Conflicting,
             };
-            prs.entry(row.try_get("unit_id")?)
+            let open = pr.state == PrState::Open;
+            let report = PrReport {
+                failing: open && pr.ci == Ci::Failing,
+                review: details.changes_review.filter(|_| open),
+                conflict: open && pr.conflict,
+                failure: Failure {
+                    pr: pr.key(),
+                    head: pr.head.clone(),
+                    checks: details.checks,
+                },
+            };
+            let read = reports.entry(unit.clone()).or_default();
+            if read
+                .get(&pr.repository)
+                .is_none_or(|(n, _)| *n <= pr.number)
+            {
+                read.insert(pr.repository.clone(), (pr.number, report));
+            }
+            prs.entry(unit)
                 .or_default()
                 .insert((pr.repository.clone(), pr.number), pr);
         }
-        let mut facts = BTreeMap::new();
+        let (mut facts, mut of_task) = (BTreeMap::new(), BTreeMap::new());
         for t in tasks.iter().filter(|t| t.is_open()) {
             let selection = reads.selections.get(&t.task.coordinator);
             let mut f = Facts {
                 plan: plans.contains_key(&t.task.id),
                 reported_at: t.reported_at,
+                evidence: t.evidence.clone(),
+                plan_invalid: t.plan_invalid.is_some(),
                 coordinator_removed: reads.removed == Some(t.task.coordinator.as_str()),
                 project_unselected: selection.is_some_and(|s| !s.contains(&t.task.project)),
                 project_removed: reads
@@ -544,6 +781,10 @@ impl SqlQueueStore {
             };
             if let Some(unit) = &t.unit {
                 f.open_question = questions.contains(unit);
+                if let Some(read) = reports.remove(unit) {
+                    let read = read.into_values().map(|(_, r)| r).collect();
+                    of_task.insert(t.task.id.clone(), read);
+                }
                 f.prs = prs
                     .get(unit)
                     .map(|p| p.values().cloned().collect())
@@ -556,8 +797,16 @@ impl SqlQueueStore {
                 {
                     None | Some(UnitState::Running) => Worker::Running,
                     Some(UnitState::Done) => Worker::Closed,
-                    Some(_) => Worker::SessionEnded,
+                    Some(UnitState::Stopped) => Worker::Stopped,
+                    Some(UnitState::Failed) => Worker::Failed,
                 };
+                let lost = reads.lost.map_or_else(
+                    || t.blocks().contains(&BlockCause::WorkspaceLost),
+                    |lost| lost.contains(unit),
+                );
+                if lost && f.worker != Worker::Closed {
+                    f.worker = Worker::WorkspaceLost;
+                }
                 if let Some((outcome, named, at)) = done.get(unit) {
                     // A `done` with pull requests whose links are not stored yet is not one
                     // without: the item would end before they are. Linking stores `reported_at`
@@ -570,7 +819,7 @@ impl SqlQueueStore {
             }
             facts.insert(t.task.id.clone(), f);
         }
-        Ok(facts)
+        Ok((facts, of_task))
     }
 
     /// The board as stored, for readers.
@@ -580,6 +829,7 @@ impl SqlQueueStore {
             selections: &BTreeMap::new(),
             registry: None,
             removed: None,
+            lost: None,
             now: 0,
         };
         self.db.run(async {
@@ -589,6 +839,7 @@ impl SqlQueueStore {
                 let facts = loaded.facts.get(&item.id).cloned().unwrap_or_default();
                 if let Some(seen) = observe(&loaded.board, item, &facts) {
                     loaded.checks.insert(item.id.clone(), seen.checks);
+                    loaded.judged.insert(item.id.clone(), seen.judged);
                 }
             }
             Ok(loaded)
@@ -626,13 +877,7 @@ impl SqlQueueStore {
     ) -> Result<(R, Advanced), StoreError> {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
-            sqlx::query(
-                "INSERT INTO board_versions (tenant_id, version) VALUES ($1, 1) \
-                 ON CONFLICT (tenant_id) DO UPDATE SET version = board_versions.version + 1",
-            )
-            .bind(self.tenant())
-            .execute(&mut *tx)
-            .await?;
+            self.lock_board(&mut tx).await?;
             let mut loaded = self.load(&mut tx, reads).await?;
             let before = loaded.tasks.clone();
             let out = f(&mut loaded);
@@ -657,13 +902,26 @@ impl SqlQueueStore {
                     continue;
                 }
                 self.store_task(&mut tx, t, old, reads.now).await?;
-                let blocked = |t: &StoredTask| t.blocks().contains(&BlockCause::Dependency);
-                if blocked(t) && !blocked(old) {
-                    done.blocked.push(t.task.id.clone());
+                for cause in t.blocks().difference(&old.blocks()) {
+                    let mark = (t.task.id.clone(), *cause);
+                    loaded.block_since.insert(mark.clone(), reads.now);
+                    done.blocked.push(mark);
+                }
+                let limited = |t: &StoredTask| t.blocks().contains(&BlockCause::BounceLimit);
+                if limited(old) && !limited(t) && t.is_open() {
+                    done.let_go.push(t.task.id.clone());
                 }
                 if t.no_checks_told.is_some() && old.no_checks_told.is_none() {
                     done.no_checks.push(t.task.id.clone());
                 }
+            }
+            for task in loaded.plan_dropped.drain(..) {
+                // The comment stays on the issue: the next plan finds it by its marker.
+                sqlx::query("DELETE FROM task_plans WHERE tenant_id = $1 AND task_id = $2")
+                    .bind(self.tenant())
+                    .bind(task)
+                    .execute(&mut *tx)
+                    .await?;
             }
             if let Some((task, body)) = plan {
                 sqlx::query(
@@ -692,7 +950,11 @@ impl SqlQueueStore {
                 })
                 .count();
             let opened = done.moves.iter().any(|(_, c)| match c {
-                Change::Moved { to, .. } => *to > Phase::Plan,
+                Change::Moved {
+                    cause: MoveCause::StartFailed,
+                    ..
+                } => false,
+                Change::Moved { from, to, .. } => *from > Phase::Plan || *to > Phase::Plan,
                 Change::Ended { from, .. } => *from != Phase::Todo,
                 Change::Slot { .. } => false,
             });
@@ -712,6 +974,43 @@ impl SqlQueueStore {
             done.after = loaded;
             Ok((out, done))
         })
+    }
+
+    /// Takes the lock of the tenant's board (research R2).
+    pub(super) async fn lock_board(&self, conn: &mut AnyConnection) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO board_versions (tenant_id, version) VALUES ($1, 1) \
+             ON CONFLICT (tenant_id) DO UPDATE SET version = board_versions.version + 1",
+        )
+        .bind(self.tenant())
+        .execute(conn)
+        .await
+        .map(|_| ())
+    }
+
+    /// Whether `task` needs a live session, read under the board's lock.
+    pub(super) async fn wants_session_in(
+        &self,
+        conn: &mut AnyConnection,
+        units: &[StoredUnit],
+        task: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let reads = Reads {
+            units,
+            selections: &BTreeMap::new(),
+            registry: None,
+            removed: None,
+            lost: None,
+            now: 0,
+        };
+        let mut loaded = self.load(conn, reads).await?;
+        if let Some(item) = loaded.board.item(task) {
+            let facts = loaded.facts.get(task).cloned().unwrap_or_default();
+            if let Some(seen) = observe(&loaded.board, item, &facts) {
+                loaded.judged.insert(task.to_owned(), seen.judged);
+            }
+        }
+        Ok(loaded.wants_session(task))
     }
 
     async fn store_moves(
@@ -777,7 +1076,8 @@ impl SqlQueueStore {
             "UPDATE queue_tasks SET phase = $3, phase_since = $4, want = $5, want_cause = $6, \
              want_since = $7, holds_slot = $8, fast_path = $9, reported_at = $10, \
              no_checks_since = $11, no_checks_told = $12, state = $13, cause = $14, \
-             version = $15, updated_at = $16, started_at = $17 \
+             version = $15, updated_at = $16, started_at = $17, bounces = $18, failure_log = $19, \
+             return_evidence = $20, plan_invalid = $21 \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -797,6 +1097,10 @@ impl SqlQueueStore {
         .bind(i64::try_from(t.task.version).unwrap_or(i64::MAX))
         .bind(t.updated_at)
         .bind(t.started_at)
+        .bind(i64::from(t.bounces))
+        .bind(json_text(&t.failure_log, t.failure_log.is_empty())?)
+        .bind(json_text(&t.evidence, t.evidence.0.is_empty())?)
+        .bind(t.plan_invalid.clone())
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {

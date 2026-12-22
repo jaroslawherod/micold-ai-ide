@@ -79,6 +79,7 @@ impl Row for Session {
     fn small(&self, old: &Self) -> Option<ChangeKind> {
         (Session {
             state: old.state,
+            process: old.process,
             ..self.clone()
         } == *old)
             .then(|| ChangeKind::SessionState {
@@ -383,6 +384,7 @@ mod tests {
             env_received: Vec::new(),
             binding_notice: None,
             start_failure: None,
+            process: Default::default(),
         }
     }
 

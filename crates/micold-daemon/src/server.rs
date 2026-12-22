@@ -336,6 +336,7 @@ pub async fn run() -> io::Result<()> {
         tracing::info!(load_status = ?catalog.load_status(), "catalog adopted");
     }
     let state = Arc::new(DaemonState::new(catalog));
+    state.enable_respawn_backoff();
     // #2081 (FR-005, FR-013): clones a stopped daemon left are settled before anyone connects.
     state.recover_clones(
         micold_core::paths::data_subdir(crate::project_clone::LEDGER_FILE),

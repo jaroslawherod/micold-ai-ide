@@ -1,0 +1,217 @@
+flow: feature
+issue: 2816
+slug: session-github-access
+input: "Spec 2816: Coordinators and workers have no GitHub access or git identity (gh unauthenticated)"
+labels:
+  - "enhancement"
+  - "flow:feature"
+  - "area:coordinator"
+  - "area:daemon"
+  - "in-progress"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-v4dqo7
+started: 2026-12-22
+phase: tasks
+next_step: "Tasks review round 2 (sonnet) on the fix diff, then the design PR is ready for the owner. The owner has still to confirm D1 to D5 and D10 to D14; M2 needs D10, D11, D14 and the amended FR-003, FR-017, FR-020, SC-005 first"
+prs:
+  - pr: 2833
+    purpose: design
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T029
+    tier: full
+    deliverable: "One-repository workers pass gh auth status, commit, merge and push; a start without a usable token or author is refused access_missing before anything is created (board, start_capacity, placement by author); several repositories refused until M2"
+    state: queued
+  - id: M2
+    tasks: T030-T056
+    tier: full
+    deliverable: "Several repositories each with their own token, sessions separated by a peer check, token values masked in transcripts, ledger and audit log, coordinators read and file issues with a confirmation"
+    state: queued
+tasks:
+  - id: SPEC
+    unit: Spec 2816
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: ledger-schema
+        status: run
+        result: "valid; spec review CLEAN after round 3; clarify done in 2 rounds"
+  - id: PLAN
+    unit: Plan 2816
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: plan-artifacts
+        status: run
+        result: "plan, research, data-model, 2 contracts, quickstart written; named paths checked; plan review round 1 (opus) CHANGES, all fixed; round 2 (sonnet) CLEAN, 1 MINOR fixed"
+  - id: TASKS
+    unit: Tasks 2816
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: speckit-analyze
+        status: run
+        result: "1 CRITICAL, 5 HIGH, 8 MEDIUM, 4 LOW; all CRITICAL and HIGH fixed except F1 (spec wording of FR-003, FR-017, FR-020 against the plan's risks 2, 3, 6: for the owner, before M2)"
+      - gate: tasks-fresh-review
+        status: excluded
+        reason: "a cloud unit has no Agent tool; the orchestrator runs tasks review round 1 (opus, rubrics/tasks.md)"
+      - gate: doc-set-complete
+        status: run
+        result: "scripts/check-doc-set-complete.sh origin/main HEAD: complete"
+decisions:
+  - id: D1
+    phase: clarify
+    question: "FR-004: what happens when a project has no author?"
+    answer: "Refuse the start; an author from the daemon's [git] config_file counts as present. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "orchestrator chose the recommended option; docs/user-guide/daemon-configuration.md Git author of a session"
+  - id: D2
+    phase: clarify
+    question: "FR-006: how does a coordinator reach GitHub issues?"
+    answer: "Tools served by the orchestrator, no token in the coordinator's session. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "orchestrator chose the recommended option; issue 2816 option 2"
+  - id: D3
+    phase: clarify
+    question: "FR-017: a credential the agent prints itself?"
+    answer: "Mask it in transcript, ledger and audit log (best effort) and document the residual risk. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: orchestrator chose the recommended option
+  - id: D4
+    phase: clarify
+    question: "FR-005: which author do a coordinator's own commits use?"
+    answer: "The runtime's fixed author, for zero, one or several projects. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "spec unit, from review finding F3; crates/micold-daemon/src/state_area.rs AUTHOR"
+  - id: D5
+    phase: clarify
+    question: "FR-022: the project has no author and only some daemons have one?"
+    answer: "Place only on a daemon that reports an author; none eligible has one: refuse for the author; those are full: no_capacity. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "spec unit, from round 2 finding F1; DaemonFacts and the capabilities carry no author today; placement.rs choose_daemon"
+  - id: D6
+    phase: clarify
+    question: "FR-007: how long does a filing wait for the user, how often may an allow be used, and who may answer?"
+    answer: "The existing confirmation rules: 60 s, then pending and answerable for 10 min; one allow files once; whoever may answer agents' requests today, never a viewer"
+    by: agent-resolved
+    evidence: "specs/2349-mcp-late-confirmation/spec.md FR-001, FR-002; crates/micold-daemon/src/mcp/confirm.rs; client_api/classify.rs AnswerConfirmation"
+  - id: D7
+    phase: clarify
+    question: "FR-023: GitHub does not answer a confirmed filing?"
+    answer: "Report the result as unknown; never repeat without a new confirmation"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/github_writes.rs NoAnswer"
+  - id: D8
+    phase: clarify
+    question: "FR-012: when does the token check give up on GitHub?"
+    answer: "After 30 s; the token is then not verified and the start is not refused for it"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/github_writes.rs TIMEOUT"
+  - id: D9
+    phase: clarify
+    question: "Does a GitHub Enterprise repository count as on GitHub?"
+    answer: "No, only github.com"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/github.rs GithubRepo::from_remote_url"
+  - id: D10
+    phase: plan
+    question: "FR-003: can one session reach another's token socket on the same daemon?"
+    answer: "Yes today (same user, no peer check). Check the peer process in M2; a hostile same-user process can still read another's memory or environment, documented. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/task_tokens.rs serve, base_dir; gh_shim.rs exports GH_TOKEN; research.md R7"
+  - id: D11
+    phase: plan
+    question: "FR-017: can a printed token be masked before the CLI's own transcript file holds it?"
+    answer: "Not in general: the CLI writes the file. Claude Code's files, subagent transcripts included, are overwritten in place after each turn; what the system stores or relays is masked first. The value stays after the turn if the daemon stops mid-turn (for good if the session never resumes or the token was replaced meanwhile), and in the stores of Codex, Copilot, Pi and OpenCode. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/provider.rs session jsonl; crates/micold-daemon/src/hooks.rs agent_transcript_path; research.md R10"
+  - id: D12
+    phase: plan
+    question: "How many milestones, against the constitution's task-size gate?"
+    answer: "2 after the tasks unit (M1 one repository and refusal, M2 several repositories, secrecy and coordinator issues; the plan first cut M3 for the issues and let it join M2, the owner asked for as few as possible). Deviation recorded in Complexity Tracking. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "owner requirement: fewer, larger milestones; plan.md Milestones"
+  - id: D13
+    phase: plan
+    question: "What happens to a project with several repositories between the M1 and M2 merges?"
+    answer: "M1 refuses the start with several_repositories; M2 removes the refusal. Such starts work today without GitHub access, so they stop working in between. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "plan review round 1 F6; crates/micold-daemon/src/orchestrator/directory.rs provision_workspace_of sends no order"
+  - id: D14
+    phase: plan
+    question: "FR-020: can kind show that a token a worker's tool printed is masked?"
+    answer: "Not for a tool the model runs: CI has no Claude sign-in. Kind scrubs recorded tool-output lines in a transcript and a subagent file, daemon tests cover the rest. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "plan review round 1 F3; crates/micold-daemon/src/state.rs covered: a shell's output is never saved; plan.md risk 6"
+  - id: D15
+    phase: tasks
+    question: "How many milestones, after the owner's request for as few as possible?"
+    answer: "2: M1 T001-T029 (one repository, refusal, start_capacity, placement), M2 T030-T056 (several repositories, separation, masking and the coordinator issue tools). The plan's M3 joined M2; plan.md, contracts/mcp-tools.md and D12 corrected, not extended. Both exceed the feature cap of about 15 tasks or 800 lines, recorded in Complexity Tracking. The issue tasks are the contiguous block T047-T055, so a split into three PRs stays cheap. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "owner requirement: fewer, larger milestones (milestones.md rules 9 and 11); plan.md Milestones, which allowed M3 to join M2"
+  - id: D16
+    phase: tasks
+    question: "How does the first task of M1 run the User Story 1 test on unchanged code when the kind support does not exist yet?"
+    answer: "T001 to T003 write the fake's endpoint and gh route, the suite wiring, and the test with its recorded red or green run, with no daemon or orchestrator change; T004 fixes the hand-over only if its access assertions failed"
+    by: agent-resolved
+    evidence: "owner requirement; research R11 and R12"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "362b27eff8dd3908d60cc70ae1f18b2f80fe4823:1428a449370103b2805a992fe12ae2365d29ed0e"
+    head: e801a223f4e2d28cc9954bc7469c8bbb5935e35f
+    verdict: "CHANGES: 5 MAJOR, 2 MINOR; all fixed, none declined"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "278bf15b1a373f2ee3e4afeec8dd453a407151bf:1c0144c474237e8ef8cbe5ed4c81765e1a1e5933"
+    head: b3a7b45a51fc657f0e7d03aa40fd44932876c9b1
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR; all fixed, none declined"
+  - review: Spec review
+    round: 3
+    scope: design
+    snapshot: 96ea7801c7abce8df5de8abcd152e2208e4a1244:7ea88b53878aa5b4cf41765fa2c213bdedb9bab0
+    head: 7ea88b53878aa5b4cf41765fa2c213bdedb9bab0
+    verdict: "CLEAN: 3 MINOR (FR-011 none eligible, FR-022 named daemon, FR-022 wording and scope); all fixed in the clarify unit, no new round"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "8febf90ac412ef6bd28d5d946998982e81332087:27fbcdfca3ef3e5964b8111bf2fe78c61aafee3f"
+    head: 5213e01ce6684f1522c72747e17e4b49b3b0c9cb
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR; all fixed, one suggested option of F3(c) declined"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "3c90eea32900c5fa7ceb23b05107c42cb9ca652c:bb48359feac5d991398bca2697c0e8f5c9b983d9"
+    head: 593c73930125a9d9091a19c27a5fa78e77b230cd
+    verdict: "CLEAN: 1 MINOR (contracts/mcp-tools.md pointer below -> above); fixed, no new round"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "218d985adfff9b91db84d0b2d6bf549bbcbda87b:d54b81039003554b78c17658f51a55728c5978fe"
+    head: 2a7cf65b8ebb848f9f28d4514a88470e48c172c3
+    verdict: "CHANGES: 4 MAJOR, 3 MINOR; all fixed, none declined"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "2d4783f55341085abf4666a1044f51a16d14c4ce:544c679e01b9015ae98db65cc2060e6dffc3e49d"
+    head: a9f26d52fd5799769bbffe600ce62851f095eb85
+    verdict: "CHANGES: 1 MAJOR (T007 marked parallel), 2 MINOR; all fixed (dependency prose only), none declined"
+declined:
+  - milestone: design
+    review: Plan review
+    finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
+    why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
+handover: None.
+escalation: None.
+followups: []
