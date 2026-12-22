@@ -106,6 +106,9 @@ tasks:
       - gate: red-run-kind-2
         status: run
         result: "PARTLY usable: runs 51120434901 (e9e5ba94f, job 157878227072) and 51131776271 (468d543a8, job 157936866392), no implementation, 1 passed and 6 failed in both. A wrong field in the test's lookup of octo/second (two wrong keys; the first fix covered one) left that repository in the project, so every later test started its worker over two repositories. Valid red: no token or author, and a rejected token: 'start_task was not refused'. The control passed. NOT valid red: several repositories (failed in its own setup), placement by author, restart and worker (US1) (all in a workspace root, which is no git repository and gets no hand-over by design, G2). For those the red evidence is the local daemon tests only: phase-3-red and D19"
+      - gate: ci-first-green
+        status: run
+        result: "run 51146641650 (91641594f, first kind run of the implementation): tokens and coordinator green; access job 157974627251 5 passed, 2 failed. The 5 refusal tests pass, and worker and restart pass on commit, merge, push, author, audit actor, resume and new worker; only the two gh checks failed. Cause: the stack's clones have the origin fake-github, the shim sets GH_HOST to it, and gh does not read GH_TOKEN for a host other than github.com or *.ghe.com (reproduced with the local gh). The checks now name GH_HOST=github.com; the token still comes from the shim"
       - gate: phase-3-tests-2
         status: run
         result: "T017: 2 daemon tests of start_capacity with a project, green (written after the code, not seen red). T018: an older daemon gets no work, no token; seen red with the version check of candidates_for taken out. T019: board and catalog tests seen red before the component (the texts themselves were already in the catalogs)"
@@ -315,5 +318,6 @@ handover: |
   No review has run. Review A (code-review high) and Review B (conformance) are the orchestrator's, after T029.
 escalation: None.
 followups:
+  - "gh in a session of a project on GitHub Enterprise Server is not signed in: the shim sets GH_TOKEN, which gh does not read for such a host (GH_ENTERPRISE_TOKEN); older than #2816: not filed"
   - "coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance is flaky under load, on main too: not filed"
   - "BoardItem's issue link does not open with Enter (a text link without an address): not filed"

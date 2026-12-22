@@ -49,10 +49,17 @@ pub(crate) fn missing_access(
     let author = format!("{0} <{1}>|{0} <{1}>", AUTHOR.0, AUTHOR.1);
     const LAST: &str = "git log -1 --format='%an <%ae>|%cn <%ce>'";
 
-    check("gh is not signed in", "gh auth status", &|_| true);
+    // A clone's origin here is the fake's own address, which `gh` takes for a GitHub Enterprise host,
+    // where it does not read `GH_TOKEN`. A project's origin is github.com, so the host is named; the
+    // token still comes from the session's shim alone.
+    check(
+        "gh is not signed in",
+        "GH_HOST=github.com gh auth status",
+        &|_| true,
+    );
     check(
         "gh cannot read the repository",
-        "gh api repos/octo/repo --jq .full_name",
+        "GH_HOST=github.com gh api repos/octo/repo --jq .full_name",
         &|p| p == "octo/repo",
     );
     check(
