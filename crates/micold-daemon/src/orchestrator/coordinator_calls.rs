@@ -1091,14 +1091,28 @@ pub fn serve_tool(
 ) -> Result<String, CoordinatorCallError> {
     let args = args_of(args)?;
     let id = coordinator_of(caller, tool)?.clone();
+    // The tool schemas name the target `session` (a session id or a unit ref); `ref` is the unit
+    // ref `list_sessions` returns. Either spelling reaches the same unit (#2815).
     let ref_of = |args: &serde_json::Value| -> Result<StoredUnit, CoordinatorCallError> {
-        Ok(resolve_unit(
-            env.units,
-            caller,
-            tool,
-            text_arg(args, "ref")?,
-            &|project| key_in(env.projects, project),
-        )?)
+        let target = match text_arg(args, "ref") {
+            Ok(value) => value,
+            Err(_) => text_arg(args, "session").map_err(|_| {
+                refusal(
+                    "invalid_argument",
+                    "session must be one non-empty string: a session id or a unit ref from list_sessions",
+                )
+            })?,
+        };
+        if split_project_ref(target).is_none() {
+            let units = env.units.units().map_err(internal)?;
+            return units
+                .into_iter()
+                .find(|u| u.session_id.as_deref() == Some(target) && u.record.coordinator == id)
+                .ok_or_else(|| CallRefusal::NotFound.into());
+        }
+        Ok(resolve_unit(env.units, caller, tool, target, &|project| {
+            key_in(env.projects, project)
+        })?)
     };
     let result = match tool {
         "neighbourhood" => {
