@@ -275,10 +275,9 @@ coordinator_steps() {
   fi
   say "coordinator: C7 done (c2 on ${d7:-none})"
 
-  if [ -n "$ws" ] && [ "$(co_daemon_status "$wd")" = offline ]; then
-    [ "$(co_child_state "$c2" "$ws")" = working ] ||
-      coord_fail "W1 the worker of a daemon that is only offline shows '$(co_child_state "$c2" "$ws")', not working"
-  fi
+  # No check here that a worker of an offline daemon still shows working: the pod comes back on an empty claim, so the daemon is
+  # online for a moment and the worker's session is rightly lost. A daemon that is only offline keeps its workers for 15 minutes:
+  # in-process (messages::service), where no pod comes back.
   if [ -n "$wd" ]; then
     # Room for C6's instances; a stop names the sessions it asks to confirm.
     reply="$(co_call "{\"id\": 87, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$wd\", \"confirm_sessions\": []}")" || reply='{}'
