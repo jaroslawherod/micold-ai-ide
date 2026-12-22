@@ -274,6 +274,20 @@ handover: |
   the author; queue.rs task_row sets start_refusal None (T020); mcp/tools.rs already passes error.access on; no row
   of several_repositories is used yet. All daemons of the kind release run in the orchestrator's pod, and
   daemon.toml is written anew by every new pod. [git] config_file is read only when a daemon starts.
+  Design notes from reading the start path (coordinator_calls.rs, no code written yet):
+  - serve_queue calls queue::claim before start_worktree, so the access decision has to run before the claim: judge
+    selection and the queue's rules without a write first (start_check over the loaded board), then the project's
+    access, then claim, which judges the rules again. A no_capacity of the board's places comes after access_missing.
+  - start_worktree builds the candidates inline, and start_capacity (T024) needs the same ones: extract that, with
+    git_author from the facts of the current link, stale or not (fresh_facts drops stale ones, R3 wants them kept).
+  - create_worktree_unit authorizes before it places: the gate goes between the two for a coordinator's own
+    create_worktree; several_repositories goes before the access check in both.
+  - github_writes::reason already maps statuses the way T016 wants (401, 403/404/410, 429, rate-limited 403); it is
+    private and answers CiReason, so reuse it for the REST check.
+  - The kind tests expect: error.access.project "repo" and items in the order token, author; project "repo" is the
+    display name; start_capacity's access.author "present" once the daemon's author is known.
+  - The red run belongs to commit d6c31a1a9. This ledger commit carries [skip ci] so it does not cancel that run;
+    the next push of code starts CI as usual.
   No review has run. Review A (code-review high) and Review B (conformance) are the orchestrator's, after T029.
 escalation: None.
 followups: []
