@@ -83,10 +83,10 @@ ENVV="CI_PLAN_SHARDS=many" plan "a malformed CI_PLAN_SHARDS is the default" '.ru
 ENVV="CI_PLAN_SHARDS=0" plan "CI_PLAN_SHARDS=0 is one job" '.rust.shards == 1' Cargo.lock
 # Client only: no Rust, jest and e2e selected by file.
 plan "client source" '.rust.crates == [] and .rust.shards == 0 and (.rust.run_lint | not) and (.rust.run_mutants | not)
-  and .client.jest == ["apps/client/src/a/b.ts"] and .client.e2e == ["*"] and .client.run_real_stack and (.full | not)' apps/client/src/a/b.ts
+  and .client.jest == ["apps/client/src/a/b.ts"] and .client.e2e == ["*"] and (.full | not)
+  and (.e2e.images | not) and .e2e.kube == [] and .e2e.browsers == ["chromium"]' apps/client/src/a/b.ts
 plan "client jest test only" '.client.jest == ["apps/client/tests/a.test.ts"] and .client.e2e == []' apps/client/tests/a.test.ts
-plan "client e2e spec only" '.client.jest == [] and .client.e2e == ["apps/client/e2e/x.spec.ts"] and .client.run_real_stack' apps/client/e2e/x.spec.ts
-plan "real-stack spec only runs the real stack, no mock spec" '.client.jest == [] and .client.e2e == [] and .client.run_real_stack' apps/client/e2e/stack/x.spec.ts
+plan "client e2e spec only" '.client.jest == [] and .client.e2e == ["apps/client/e2e/x.spec.ts"] and (.e2e.images | not)' apps/client/e2e/x.spec.ts
 plan "client config" '.client.jest == ["*"] and .client.e2e == ["*"] and .rust.crates == []' apps/client/package.json
 # Shell suites by path.
 plan "script with a suite" '.shell == ["alpha.test.sh"]' scripts/alpha.sh
@@ -129,10 +129,24 @@ check "rename selects both crates" '.rust.crates == ["core","daemon","e2e","tool
 plan "known plus unknown path" '.full and (.reason | startswith("unknown path"))' crates/tool/src/lib.rs mystery/x
 plan "path with a space" '.rust.crates == ["tool"]' "crates/tool/src/a b.rs"
 # Documentation only.
-plan "docs only" '.docs_only and (.full | not) and .rust.crates == [] and .shell == [] and (.sandbox | not)' docs/a.md
+plan "docs only" '.docs_only and (.full | not) and .rust.crates == [] and .shell == [] and (.e2e.images | not) and .e2e.kube == []' docs/a.md
 # Gates by attribute.
-plan "kube path" '.kube and (.sandbox | not) and (.full | not)' deploy/helm/Chart.yaml
-plan "daemon runtime" '.sandbox and .sshd and .client.run_real_stack and (.kube | not)' packaging/sandbox/Dockerfile
+plan "kube path" '.kube and (.e2e.sandbox | not) and (.full | not)' deploy/helm/Chart.yaml
+plan "daemon runtime" '.e2e.sandbox and (.e2e.prod | not) and (.kube | not)' packaging/sandbox/Dockerfile
+# #2826: the e2e plan of a pull request is what scripts/ci-e2e-map.txt gives the changed paths, in Chromium alone.
+plan "chart: base, prod, policy, local, no sandbox" '.e2e.images and .e2e.kube == ["base"] and .e2e.prod and .e2e.policy and .e2e.local
+  and (.e2e.compose | not) and (.e2e.sandbox | not) and .e2e.browsers == ["chromium"] and (.e2e.full | not)' deploy/helm/Chart.yaml
+plan "compose example: only compose" '.e2e.compose and (.e2e.prod | not) and .e2e.kube == [] and .e2e.images' deploy/examples/compose.yaml
+plan "a kube path no line names selects every kind job" '.e2e.kube == ["base"] and .e2e.prod and .e2e.policy and .e2e.compose and .e2e.local' scripts/chart-check.sh
+plan "an auth suite change runs the auth shards" '.e2e.kube == ["auth","auth2"] and (.e2e.prod | not) and .e2e.images' crates/micold-e2e/tests/auth/new.rs
+plan "a tokens suite change runs tokens and pod" '.e2e.kube == ["pod","tokens"] or .e2e.kube == ["tokens","pod"]' crates/micold-e2e/tests/tokens/flow.rs
+plan "a coordinator suite change runs only that shard" '.e2e.kube == ["coordinator"]' crates/micold-e2e/tests/coordinator/board.rs
+plan "owned source runs its shards" '.e2e.kube == ["auth","auth2"]' crates/micold-core/src/orchestrator/auth.rs
+plan "daemon source with no owner floors at base" '.e2e.kube == ["base"] and (.e2e.sandbox | not) and (.e2e.prod | not)' crates/micold-daemon/src/idle.rs
+plan "sandbox source runs the sandbox job" '.e2e.sandbox and .e2e.kube == [] and (.e2e.images | not)' crates/micold-core/src/sandbox/exec.rs
+plan "two suites add up" '.e2e.kube == ["auth","auth2","coordinator"] or (.e2e.kube | sort) == ["auth","auth2","coordinator"]' crates/micold-e2e/tests/auth/new.rs crates/micold-e2e/tests/coordinator/board.rs
+ENVV="CI_PLAN_E2E_FULL=1" plan "the run-e2e label selects every e2e target" '.e2e.full and .e2e.sandbox and .e2e.browsers == ["chromium","firefox","webkit"] and (.e2e.kube | length) == 8 and (.full | not)' crates/micold-daemon/src/idle.rs
+ENVV="EVENT=push" plan "a push to main runs every e2e target in every browser" '.e2e.full and .e2e.images and .e2e.local and (.e2e.browsers | length) == 3' crates/tool/src/lib.rs
 # Workflow change, and unknown path: full.
 plan "workflow change" '.full and .reason != "" and .rust.crates == ["core","daemon","e2e","tool"] and .rust.shards == 4' .github/workflows/ci.yml
 plan "unknown path" '.full and (.reason | startswith("unknown path"))' mystery/new.bin
