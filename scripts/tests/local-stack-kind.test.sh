@@ -81,7 +81,7 @@ data="$tmp/.local/share/micold/local-stack"
 start_stack() {
   local log="$1"; shift
   : >"$log"
-  env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$log" "$@" setsid "$SCRIPT" >"$log.out" 2>&1 &
+  env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$log" MICOLD_LOCAL_DAEMONS=2 "$@" setsid "$SCRIPT" >"$log.out" 2>&1 &
   stack=$!
   local i
   for i in $(seq 1 "${START_WAIT:-100}"); do
@@ -403,7 +403,7 @@ kill -KILL "$holder"; wait "$holder" 2>/dev/null
 run_stack "$tmp/after" MICOLD_LOCAL_DATA_DIR="$tmp/lk"
 has "$tmp/after" "helm upgrade" && pass "a run after a killed holder proceeds" || fail "after killed holder: $(cat "$tmp/after.out")"
 
-# MICOLD_LOCAL_DAEMONS sets daemons.count and the pod directories (0 to 8, default 2).
+# MICOLD_LOCAL_DAEMONS sets daemons.count and the pod directories (0 to 8, default 0).
 run_stack "$tmp/d-one" MICOLD_LOCAL_DAEMONS=1 MICOLD_LOCAL_DATA_DIR="$tmp/d-one-data"
 all "MICOLD_LOCAL_DAEMONS=1 gives daemons.count=1 and only daemon-pvc-0" 'has "$tmp/d-one" "--set daemons.count=1 "' '[ -d "$tmp/d-one-data/daemon-pvc-0" ]' '[ ! -e "$tmp/d-one-data/daemon-pvc-1" ]' 'has "$tmp/d-one" "enroll.mjs --api $api --count 1"'
 run_stack "$tmp/d-zero" MICOLD_LOCAL_DAEMONS=0 MICOLD_LOCAL_DATA_DIR="$tmp/d-zero-data"
@@ -413,7 +413,8 @@ run_stack "$tmp/d-three" MICOLD_LOCAL_DAEMONS=3 MICOLD_LOCAL_DATA_DIR="$tmp/d-th
 all "MICOLD_LOCAL_DAEMONS=3 gives three sign-in lines in index order" 'has "$tmp/d-three" "--set daemons.count=3 "' '[ -d "$tmp/d-three-data/daemon-pvc-2" ]' \
   '[ "$(grep "^local-stack: sign in" "$tmp/d-three.out" | grep -o -- "pod/micold-daemon-[0-9]" | tr "\n" " ")" = "pod/micold-daemon-0 pod/micold-daemon-1 pod/micold-daemon-2 " ]'
 run_stack "$tmp/d-empty" MICOLD_LOCAL_DAEMONS= MICOLD_LOCAL_DATA_DIR="$tmp/d-empty-data"
-has "$tmp/d-empty" "--set daemons.count=2 " && pass "an empty MICOLD_LOCAL_DAEMONS is the default of 2" || fail "empty daemons"
+all "an empty MICOLD_LOCAL_DAEMONS is the default of 0: no daemon pod, no enrollment, no sign-in line" 'has "$tmp/d-empty" "--set daemons.count=0 "' '! has "$tmp/d-empty" "enroll.mjs"' '[ ! -e "$tmp/d-empty-data/daemon-pvc-0" ]' '! grep -q "^local-stack: sign in.*daemon-" "$tmp/d-empty.out"'
+grep -qE '^  count: 0 ' "$ROOT/deploy/helm/micold/ci/overlays/local.yaml" && pass "the overlay default is zero daemons" || fail "overlay default is not zero"
 for v in 9 02 -1 two 1.5; do
   rm -rf "$tmp/d-bad-home"; mkdir "$tmp/d-bad-home"
   : >"$tmp/d-bad"

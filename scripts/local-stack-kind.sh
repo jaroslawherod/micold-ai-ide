@@ -19,7 +19,7 @@
 #   MICOLD_LOCAL_DATA_DIR     the host data directory (${XDG_DATA_HOME:-$HOME/.local/share}/micold/local-stack)
 #   MICOLD_LOCAL_DEMO=1       seed a demo project with two sessions (tests only; default: none)
 #   MICOLD_LOCAL_FAKES=1      a stand-in `claude` and a fake GitHub on the daemon (tests only, #2115)
-#   MICOLD_LOCAL_DAEMONS      how many daemons run, 0 to 8 (daemons.count in ci/overlays/local.yaml, 2; 0 runs none); `up` only, any other value is refused (exit 2)
+#   MICOLD_LOCAL_DAEMONS      how many daemons run, 0 to 8 (daemons.count in ci/overlays/local.yaml, default 0: no static daemon pods, coordinators come from the listener); `up` only, any other value is refused (exit 2)
 #   MICOLD_LOCAL_EPHEMERAL=1  dump the database and delete the cluster at exit (the data directory stays)
 #   MICOLD_LOCAL_KEEP         ignored: keeping the cluster is the default
 #

@@ -29,6 +29,7 @@
 
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export MICOLD_LOCAL_DAEMONS="${MICOLD_LOCAL_DAEMONS:-2}" # the default is zero (#2809); the upgrade cases carry two daemons
 PART="${MICOLD_E2E_PART:-all}"
 case "$PART" in
   a | b | c) ;;
