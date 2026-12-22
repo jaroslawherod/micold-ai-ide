@@ -74,33 +74,39 @@ un_events() {
 
 un_fail() { say "units: FAIL $*" >&2; note_rc 1; }
 
-# un_wait_respawn <unit> <old pid> <max s>: after a kill, wait for the unit's claude to be gone and
-# then to run again under a new pid; prints the seconds since the call, or returns 1 when none came.
+# un_claude_age <unit>: "<pid> <seconds the process has run>" of the unit's live claude (empty if none).
+un_claude_age() {
+  local pid
+  pid="$(un_claude_pid "$1")"
+  [ -n "$pid" ] || return 0
+  cok exec "$(un_pod "$1")" -c daemon -- ps -o etime= -p "$pid" 2>/dev/null |
+    awk -v p="$pid" '{ n = split($1, a, /[-:]/); s = 0; for (i = 1; i <= n; i++) s = s * (i == 1 && $1 ~ /-/ ? 24 : 60) + a[i]; print p, s }' || true
+}
+
+# un_wait_respawn <unit> <max s>: after a kill, wait for a claude that started after it; prints the
+# seconds from the call to that process's start, or returns 1 when none came.
 un_wait_respawn() {
-  local t0 now gone=0
+  local t0 now age pid
   t0="$(date +%s)"
-  for _ in $(seq 1 "$3"); do
-    now="$(un_claude_pid "$1")"
-    if [ -z "$now" ]; then gone=1
-    elif [ "$gone" = 1 ] && [ "$now" != "$2" ]; then echo "$(( $(date +%s) - t0 ))"; return 0
-    fi
+  for _ in $(seq 1 "$2"); do
+    read -r pid age <<<"$(un_claude_age "$1")"
+    now="$(( $(date +%s) - t0 ))"
+    if [ -n "${age:-}" ] && [ "$age" -le "$now" ]; then echo "$(( now - age ))"; return 0; fi
     sleep 1
   done
   return 1
 }
 
 unit_ladder_steps() {
-  local unit="$1" coordinator="$2" pid took n
+  local unit="$1" coordinator="$2" took n
   say "units: A kill once: resumed after 10 s at the same attempt"
   set -E; trap 'say "units: ERR line $LINENO: $BASH_COMMAND (rc $?)" >&2' ERR
-  pid="$(un_claude_pid "$unit")"
   un_kill "$unit" || return
-  took="$(un_wait_respawn "$unit" "$pid" 60)" || { un_fail "A no resume after the first kill"; return; }
+  took="$(un_wait_respawn "$unit" 60)" || { un_fail "A no resume after the first kill"; return; }
   [ "$took" -ge 8 ] || un_fail "A resumed after ${took}s, before the 10 s backoff"
   [ "$(un_unit "$unit" attempt)" = 1 ] || un_fail "A the resume changed the attempt"
-  pid="$(un_claude_pid "$unit")"
   un_kill "$unit"
-  took="$(un_wait_respawn "$unit" "$pid" 90)" || { un_dump "$unit" "no resume after the second kill"; un_fail "A no resume after the second kill"; return; }
+  took="$(un_wait_respawn "$unit" 90)" || { un_dump "$unit" "no resume after the second kill"; un_fail "A no resume after the second kill"; return; }
   [ "$took" -ge 25 ] || un_fail "A resumed after ${took}s, before the 30 s backoff"
   un_kill "$unit"
   for _ in $(seq 1 30); do [ "$(un_unit "$unit" state)" = failed ] && break; sleep 1; done
