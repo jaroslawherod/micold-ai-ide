@@ -24,8 +24,8 @@ TITLE="CI plan skipped a job that failed on the nightly run"
 # need <job name>: rust | client | shell | kube | sandbox | always | unknown.
 need() {
   case "$1" in
-    "fmt + clippy" | "build the test archive" | "build + test ("* \
-      | "core alone, doctests and release budgets" | "core, build, timed and doc tests, release checks" | "diff coverage" | "mutants on the diff"*) echo rust ;;
+    "fmt + clippy" | "build + test ("* \
+      | "build, timed and doc tests, release checks" | "mutants on the diff"*) echo rust ;;
     "web client" | "web client e2e ("*) echo client ;;
     "shell suites") echo shell ;;
     "helm chart and orchestrator image (linux)" | "orchestrator end to end on kind (linux)" | "orchestrator end to end on kind ("*  | "local stack on kind (linux)" | "production path end to end on kind (linux)" | "production path end to end on kind (linux) ("* | "network policy end to end on kind with Calico (linux)" | "compose example end to end (linux)" | "e2e images, built once (linux)") echo kube ;;

@@ -20,7 +20,7 @@ else
   fail "the own-image example starts FROM '$from', the pinned basic image is '$pinned'"
 fi
 
-if scripts/check-guide-own-image.sh --print | grep -q 'apt-get install.*libpq-dev'; then
+if scripts/check-guide-own-image.sh --print | grep 'apt-get install.*libpq-dev' >/dev/null; then
   pass "the own-image example installs libpq-dev"
 else
   fail "the own-image example does not install libpq-dev"
@@ -38,7 +38,7 @@ fi
 # A Dockerfile comment inside the example is part of it, not the section's next heading.
 awk '{ print } /^```dockerfile$/ && !done { print "# a comment inside the example"; done = 1 }' \
   docs/user-guide/sandboxed-daemon.md >"$tmp/commented.md"
-if MICOLD_GUIDE="$tmp/commented.md" scripts/check-guide-own-image.sh --print 2>/dev/null | grep -q '^FROM '; then
+if MICOLD_GUIDE="$tmp/commented.md" scripts/check-guide-own-image.sh --print 2>/dev/null | grep '^FROM ' >/dev/null; then
   pass "a comment inside the example does not end it"
 else
   fail "a comment inside the example ends it before its FROM line"
