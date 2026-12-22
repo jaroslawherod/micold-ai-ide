@@ -474,7 +474,13 @@ fn startable_after(board: &Board, after: &str) -> bool {
 /// Whether the dependency of `item` is ready (FR-019): there is none, it is DONE, or it holds a
 /// slot in REVIEW/SHIP.
 pub fn ready(board: &Board, item: &Item) -> bool {
-    unimplemented!("T011")
+    let Some(after) = &item.after else {
+        return true;
+    };
+    board.item(after).is_some_and(|dep| match &dep.state {
+        ItemState::Open(open) => open.phase == Phase::ReviewShip && open.holds_slot,
+        ItemState::Ended(ending) => *ending == Ending::Done,
+    })
 }
 
 /// Whether `coordinator` may start `task` now into `target`, PLAN or IMPLEMENT for a fast-path item
@@ -486,7 +492,47 @@ pub fn start_check(
     selection: &[String],
     target: Phase,
 ) -> Result<Phase, StartRefusal> {
-    unimplemented!("T011")
+    let item = board
+        .item(task)
+        .filter(|i| i.coordinator == coordinator)
+        .ok_or(StartRefusal::UnknownTask)?;
+    let open = item.open().ok_or(StartRefusal::TaskFinished)?;
+    if open.phase != Phase::Todo {
+        return Err(StartRefusal::TaskRunning);
+    }
+    if !open.blocks.is_empty() {
+        return Err(StartRefusal::TaskBlocked);
+    }
+    if let Some(after) = item.after.as_ref().filter(|a| !startable_after(board, a)) {
+        return Err(StartRefusal::TaskWaiting {
+            after: after.clone(),
+        });
+    }
+    if !selection.contains(&item.project) {
+        return Err(StartRefusal::ProjectNotAssigned {
+            project: item.project.clone(),
+        });
+    }
+    let held = Occupancy::of(board);
+    let count = held.count(&item.project, target);
+    if let Some(limit) = board.limit(&item.project, target).filter(|l| count >= *l) {
+        return Err(StartRefusal::NoCapacity {
+            full: Full::Phase {
+                phase: target,
+                count,
+                limit,
+            },
+        });
+    }
+    if held.active() >= board.global_cap {
+        return Err(StartRefusal::NoCapacity {
+            full: Full::GlobalCap {
+                count: held.active(),
+                limit: board.global_cap,
+            },
+        });
+    }
+    Ok(target)
 }
 
 /// One pull request of an item, as last read.
@@ -572,7 +618,39 @@ fn latest(prs: &[PrFacts]) -> Vec<&PrFacts> {
 
 /// What the checks of `facts` say. A failure wins over everything, then what is unknown.
 pub fn checks(facts: &Facts, limits: &Limits) -> Checks {
-    unimplemented!("T011")
+    let Some(reported_at) = facts.reported_at else {
+        return Checks::NotReported;
+    };
+    let latest = latest(&facts.prs);
+    if latest.is_empty() {
+        return Checks::NotReported;
+    }
+    let one = |pr: &PrFacts| match (pr.state, pr.ci) {
+        (PrState::Merged, _) => Checks::Green,
+        // A pull request closed unmerged is no finished work; the coordinator closes the unit.
+        (PrState::Closed, _) => Checks::Pending,
+        (PrState::Open, Ci::Unknown) => {
+            Checks::Unreadable(pr.reason.unwrap_or(CiReason::Unavailable))
+        }
+        (PrState::Open, _) if pr.facts_at < reported_at => Checks::Pending,
+        (PrState::Open, Ci::Failing) => Checks::Failed,
+        (PrState::Open, Ci::Pending) => Checks::Pending,
+        (PrState::Open, Ci::None) if limits.no_checks_green => Checks::Green,
+        (PrState::Open, Ci::None) => Checks::NoChecks,
+        (PrState::Open, Ci::Passing) => Checks::Green,
+    };
+    let rank = |c: &Checks| match c {
+        Checks::Failed => 0,
+        Checks::Unreadable(_) => 1,
+        Checks::Pending => 2,
+        Checks::NoChecks => 3,
+        Checks::Green | Checks::NotReported => 4,
+    };
+    latest
+        .into_iter()
+        .map(one)
+        .min_by_key(rank)
+        .unwrap_or(Checks::NotReported)
 }
 
 /// What the facts of an item mean for it. Reading the same facts twice gives the same.
@@ -656,7 +734,26 @@ fn blocks(board: &Board, item: &Item, open: &Open, facts: &Facts) -> BTreeSet<Bl
 /// What `facts` mean for `item` of `board` (FR-006, FR-018, FR-036); none for an ended item. It
 /// reads levels, not edges: a restart or a replayed event changes nothing.
 pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation> {
-    unimplemented!("T011")
+    let open = item.open()?;
+    let built_in = Limits::default();
+    let limits = board.limits.get(&item.project).unwrap_or(&built_in);
+    let checks = checks(facts, limits);
+    let want = match open.phase {
+        Phase::Plan if facts.plan && !facts.open_question => {
+            Some((Phase::Implement, MoveCause::Planned))
+        }
+        Phase::Implement if facts.reported_at.is_some() && !facts.prs.is_empty() => {
+            Some((Phase::Ci, MoveCause::Reported))
+        }
+        Phase::Ci if checks == Checks::Green => Some((Phase::ReviewShip, MoveCause::Green)),
+        _ => None,
+    };
+    Some(Observation {
+        ending: ending(open, facts),
+        want,
+        blocks: blocks(board, item, open, facts),
+        checks,
+    })
 }
 
 /// One change [`absorb`] or [`settle`] made to an item.
@@ -696,7 +793,28 @@ pub enum Change {
 /// Puts `seen` into the item `id`: its ending, its marks and the phase it waits for. The time since
 /// when it waits is kept while it waits for the same phase.
 pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Option<Change> {
-    unimplemented!("T011")
+    let item = board.items.iter_mut().find(|i| i.id == id)?;
+    let open = item.open_mut()?;
+    if let Some((ending, cause)) = seen.ending {
+        let from = open.phase;
+        item.state = ItemState::Ended(ending);
+        return Some(Change::Ended {
+            item: id.to_owned(),
+            from,
+            ending,
+            cause,
+        });
+    }
+    open.blocks.clone_from(&seen.blocks);
+    open.want = seen.want.map(|(to, cause)| match open.want {
+        Some(held) if held.to == to => held,
+        _ => Want {
+            to,
+            cause,
+            since: now,
+        },
+    });
+    None
 }
 
 /// Whether FR-019 pauses `item`: its own work is done, or it is in review, and the item it comes
@@ -833,13 +951,46 @@ fn move_one(board: &mut Board, now: i64, changes: &mut Vec<Change>) -> bool {
 /// never gets an item at or over its limit, for any reason (FR-010, FR-019). It ends: each round
 /// gives one slot back or makes one move, and a move clears its want.
 pub fn settle(board: &mut Board, now: i64) -> Vec<Change> {
-    unimplemented!("T011")
+    let mut changes = Vec::new();
+    loop {
+        take_slots(board, &mut changes);
+        if !give_slot(board, &mut changes) && !move_one(board, now, &mut changes) {
+            return changes;
+        }
+    }
 }
 
 /// What an item that is not BLOCKED waits for, as the board shows it; none when nothing outside
 /// its worker holds it.
 pub fn wait_cause(board: &Board, item: &Item, checks: Checks) -> Option<WaitCause> {
-    unimplemented!("T011")
+    let open = item.open()?;
+    if !open.blocks.is_empty() {
+        return None;
+    }
+    if paused(board, item) || (!open.holds_slot && !ready(board, item)) {
+        return Some(WaitCause::Dependency);
+    }
+    if let Some(want) = open.want {
+        return Some(WaitCause::Phase { phase: want.to });
+    }
+    if !open.holds_slot {
+        return Some(WaitCause::Phase { phase: open.phase });
+    }
+    match open.phase {
+        Phase::Todo => item
+            .after
+            .as_ref()
+            .is_some_and(|after| !startable_after(board, after))
+            .then_some(WaitCause::Dependency),
+        Phase::Ci => match checks {
+            Checks::Pending => Some(WaitCause::Checks),
+            Checks::NoChecks => Some(WaitCause::NoChecks),
+            Checks::Failed => Some(WaitCause::ChecksFailed),
+            Checks::Unreadable(reason) => Some(WaitCause::GithubUnreadable { reason }),
+            Checks::Green | Checks::NotReported => None,
+        },
+        Phase::Plan | Phase::Implement | Phase::ReviewShip => None,
+    }
 }
 
 #[cfg(test)]
