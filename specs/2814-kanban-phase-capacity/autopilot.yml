@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/kanban-m3-1797953893
 started: 2026-12-21
 phase: milestones
-next_step: "M3: T044, T045 and T049 to T051 (service), after T046 and T042 are written"
+next_step: "M3: T044, T045, T049 to T051 (migration 0028, decisions, merge_gate.rs); then T046, T052, T042, T047, T053, T054, T055"
 prs:
   - pr: 2818
     purpose: design
@@ -1188,7 +1188,7 @@ reviews:
     verdict: "CLEAN: 2 MINOR; F1 recorded in the cycle log, F2 waits for the kind run of the PR"
 declined: []
 handover: |
-  M3, no PR open. Done: T043 and T048, the engine. Open: every other task of T042 to T055. A continuing unit stays on this branch.
+  M3, no PR open. Done: T043 and T048, the engine; the daemon compiles with it, its test suite was not run after it. Open: every other task of T042 to T055. A continuing unit stays on this branch.
   The rules are in crates/micold-core/src/orchestrator/board/decision.rs (Decision, DecidedPr, Gate, gate, merged_without_approval,
   ReviewClock) and board.rs (Facts.approval_off and .decisions, Observation.void, MoveCause Behind, RejectedToTodo and Rejected).
   Nothing in the daemon fills approval_off or decisions yet, or acts on void or gate: db/board.rs facts_in sets behind, draft and
