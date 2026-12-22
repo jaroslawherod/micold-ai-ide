@@ -10,10 +10,10 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/kanban-m2-1797921133
+worktree_branch: claude/kanban-m3-1797953893
 started: 2026-12-21
 phase: milestones
-next_step: "M2: the kind run of PR #2832 after the fixes of D52 and D53; #2812 merges first"
+next_step: "M3: T042 to T055, engine first (T043, T048)"
 prs:
   - pr: 2818
     purpose: design
@@ -25,7 +25,8 @@ prs:
     sha: 5c65f83e0
   - pr: 2832
     purpose: M2
-    state: open
+    state: merged
+    sha: 03244fbdf
 milestones:
   - id: M1
     tasks: T001-T024
@@ -36,12 +37,12 @@ milestones:
     tasks: T025-T041
     tier: full
     deliverable: "Failed checks bring an item back to its parked worker; the third time the user gets one question. Needs PR #2812 merged"
-    state: running
+    state: done
   - id: M3
     tasks: T042-T055
     tier: full
     deliverable: "The owner approves on the board and the runtime merges exactly the approved commits once; a project can switch the approval off"
-    state: queued
+    state: running
 tasks:
   - id: SPEC
     unit: Spec 2814
@@ -563,14 +564,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: ci
+    state: done
     gates:
       - gate: rust
         status: run
         result: "compiles; clippy for the workspace clean"
       - gate: kind-e2e
-        status: excluded
-        reason: "no kind cluster here; the PR's CI runs it. Neither its red nor its green run was seen"
+        status: run
+        result: "green in the kind job of PR #2832 (K2 and the queue test), as the orchestrating session reports"
       - gate: client
         status: excluded
         reason: "no client code in this task"
@@ -738,11 +739,11 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: ci
+    state: done
     gates:
       - gate: kind-e2e
-        status: excluded
-        reason: "no kind cluster here; the PR's CI runs K1 and K2 and shows the times"
+        status: run
+        result: "green in the kind job of PR #2832 (K2 and the queue test), as the orchestrating session reports"
 decisions:
   - id: D1
     phase: spec
@@ -1124,20 +1125,16 @@ reviews:
     head: f26d67285
     verdict: "CLEAN: 2 MINOR; F1 recorded in the cycle log, F2 waits for the kind run of the PR"
 declined: []
-handover: |
-  M2, PR #2832. Every task is written; T026 and T041 wait for the kind run of the PR's CI, so they are unticked.
-  Review A and B are done and fixed; the re-review was MINOR-ONLY (/tmp/scratch-2814/m2-rereview-findings.md, 7 MINOR, not fixed).
-  The first kind run failed two tests, fixed (D52, D53). Next: the CI of the PR, then the ticks of T026 and T041 with the times of SC-003 and SC-005. The body is m2-pr-body.md. PR #2812 is still open and its commits are in this branch: it has to merge first; then merge origin/main in.
-  Never rebase or force-push.
-  Watch in CI: K2 from the question on, the queue test after delete_worktree (neither was seen green), Firefox and WebKit, and the stack specs in those browsers.
-  Test runs write *-record files into crates/micold-daemon/: do not commit them (git add by path).
-  Environment: `. /tmp/scratch-2814/m2/env.sh` sets PATH, CARGO_INCREMENTAL and the PostgreSQL variables; m2/ot.sh runs the
-  orchestrator suite, m2/stack.sh the stack specs in Chromium. PostgreSQL start, if down: as user postgres,
-  /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/scratch-2814/pg/data -o "-p 55432 -k /tmp" start.
-  Known local failures from running as root: settings_refuses_save_over_failed_read, settings_write_is_logged,
-  the_leftover_report_is_capped, a_directory_that_cannot_be_emptied_names_what_survived.
+handover: None.
 escalation: None.
 followups:
-  - "M1 re-review F1 (MINOR): two coordinators whose starts keep failing for a cause other than capacity wake each other with capacity_free. Needs a stored mark of who was refused for capacity; do it in M3"
-  - "M1 re-review F4 (MINOR): no test that watch_pr calls check_watched, nor that cancel_as_user and the removal of a coordinator park their pointers. Needs a TokenService fixture; do it in M3"
+  - "M1 re-review F1 (MINOR): two coordinators whose starts keep failing for a cause other than capacity wake each other with capacity_free. Needs a stored mark of who was refused for capacity; close-out unit"
+  - "M1 re-review F4 (MINOR): no test that watch_pr calls check_watched, nor that cancel_as_user and the removal of a coordinator park their pointers. Needs a TokenService fixture; close-out unit"
   - "Flaky, not of this feature: coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance fails at coordinator_pods.rs:933 (two instances) in 5 of 24 runs alone at f26d67285, before the M2 review fixes, and in 3 of 12 after them. Not checked on main; no issue filed yet"
+  - "M2 re-review F1 (MINOR), close-out unit: a go-on pointer of started_again that fails to send is never retried (board_sessions.rs)"
+  - "M2 re-review F2 (MINOR), close-out unit: started_again tells workers of items in CI or REVIEW/SHIP to go on, though they need no session"
+  - "M2 re-review F3 (MINOR), close-out unit: two orchestrator processes can both send the brief or the go-on; the result of unpark_unit is ignored"
+  - "M2 re-review F4 (MINOR), close-out unit: an online daemon that lists no project reads as Unknown for ever, so its lost workspace is never marked"
+  - "M2 re-review F5 (MINOR), close-out unit: the monitor of a closed pull request polls GitHub at full rate while its item is open"
+  - "M2 re-review F6 (MINOR), close-out unit: a CLI that crashes after two looks revives a failed unit and resets its restart ladder"
+  - "M2 re-review F7 (MINOR), close-out unit: a create_session with a lost answer whose session is not listed yet is created twice"
