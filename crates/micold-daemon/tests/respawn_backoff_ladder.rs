@@ -1,5 +1,6 @@
 //! The unit ladder's respawn backoff (#2286 M9): 10 s before the first resume, 30 s before the
 //! second, and the third crash is the give-up. Ticks carry injected clock readings, so nothing waits.
+// unix-only: the stand-in CLI is a POSIX shell script.
 #![cfg(unix)]
 
 use std::time::Duration;
