@@ -50,7 +50,21 @@ un_unit() {
 }
 
 # un_claude_pid <unit>: the pid of the unit's claude child in its pod (empty while none runs).
-un_claude_pid() { cok exec "$(un_pod "$1")" -c daemon -- sh -c 'pgrep -o -x claude' 2>/dev/null; }
+# A killed claude stays a zombie (still named claude) until the daemon reaps it, and is not running.
+un_claude_pid() {
+  cok exec "$(un_pod "$1")" -c daemon -- sh -c \
+    'for p in $(pgrep -o -x claude; pgrep -x claude); do grep -q "^State:[[:space:]]*Z" /proc/$p/status 2>/dev/null || { echo $p; break; }; done' 2>/dev/null
+}
+
+# un_dump <unit> <what>: into the job log, the unit's row, its pod's processes and the daemon's log.
+un_dump() {
+  local pod
+  say "units: dump ($2) of $1"
+  co_psql "select state, attempt from units where id = $(un_sql_quote "$1")" || true
+  pod="$(un_pod "$1")" || return 0
+  cok exec "$pod" -c daemon -- ps -eo pid,ppid,stat,etime,args || true
+  cok logs "$pod" -c daemon --tail=80 || true
+}
 
 # un_events <coordinator> <type>: the coordinator's inbox events of that type, one JSON per line.
 un_events() {
@@ -85,7 +99,7 @@ unit_ladder_steps() {
   [ "$(un_unit "$unit" attempt)" = 1 ] || un_fail "A the resume changed the attempt"
   pid="$(un_claude_pid "$unit")"
   un_kill "$unit"
-  took="$(un_wait_respawn "$unit" "$pid" 90)" || { un_fail "A no resume after the second kill"; return; }
+  took="$(un_wait_respawn "$unit" "$pid" 90)" || { un_dump "$unit" "no resume after the second kill"; un_fail "A no resume after the second kill"; return; }
   [ "$took" -ge 25 ] || un_fail "A resumed after ${took}s, before the 30 s backoff"
   un_kill "$unit"
   for _ in $(seq 1 30); do [ "$(un_unit "$unit" state)" = failed ] && break; sleep 1; done
