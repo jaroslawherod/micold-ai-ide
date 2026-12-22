@@ -135,6 +135,11 @@ after the whole `tokens` suite ran on the same cluster (#2473, run 49658472644).
 checks from the matrix that every suite and the breakage matrix run, a split suite as a filter and its `--skip`
 complement. The `auth` suite is split by module (#2633): `auth` runs `signin::`, `auth2` runs `--skip signin::`.
 
+The `listener` steps (`scripts/e2e-kind-listener.sh`) are split by step, not by suite (#2830): they took 24 to 25 minutes
+on one cluster, so `listener` runs part `a` (A1 to A7, B1 to B3, B5 to B9) and `listener2` part `b` (A3, A8, B4, A8b, A9, A10),
+each on its own cluster, with `MICOLD_E2E_LISTENER_PART`; both end with the leak check, and an unset part runs every step, as a
+local run does. `e2e-images.test.sh` checks that one shard runs each part.
+
 ## The production and policy jobs
 
 Two more CI jobs run on the same `micold-kube` paths as `kube-e2e` and need no suite shard. Both

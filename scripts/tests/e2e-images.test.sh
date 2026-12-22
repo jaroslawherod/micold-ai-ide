@@ -182,6 +182,10 @@ if not recovery:
 for name, targs in recovery:
     if targs not in ("", "stateless::"):
         problems.append("shard %s runs pod-recovery without the tokens stateless:: tests before it (#2621)" % name)
+# #2830: the listener steps run in two parts (scripts/e2e-kind-listener.sh), each in exactly one shard.
+parts = sorted(kv.get("listener_part", "") for _, kv in shards if kv.get("listener") == "1")
+if parts != ["a", "b"]:
+    problems.append("the listener shards run the parts %s, expected one of a and one of b" % parts)
 print("\n".join(problems))
 print("shards=%d" % len(shards))
 PY
