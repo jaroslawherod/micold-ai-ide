@@ -7,7 +7,8 @@
 use std::collections::BTreeMap;
 
 use micold_core::orchestrator::board::{
-    start_check, wait_cause, Checks, Ending, ItemState, MoveCause, Occupancy, Phase, WaitCause,
+    start_check, wait_cause, BlockCause, Checks, Ending, ItemState, MoveCause, Occupancy, Phase,
+    WaitCause,
 };
 use micold_core::orchestrator::message::MessageStore;
 use micold_core::orchestrator::queue::{
@@ -105,6 +106,10 @@ fn required<'a>(args: &'a Value, name: &str) -> Result<&'a str, CoordinatorCallE
 
 /// What the board of `loaded` says `t` waits for (FR-051).
 fn waiting(t: &StoredTask, loaded: &Loaded) -> Option<WaitCause> {
+    let blocked = !t.blocks().is_empty();
+    if t.machine_wait && !blocked && loaded.wants_session(&t.task.id) {
+        return Some(WaitCause::Machine);
+    }
     let checks = loaded
         .checks
         .get(&t.task.id)
@@ -128,10 +133,17 @@ pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
             "repository": repository, "number": number,
         })),
         "fast_path": t.fast_path,
+        "returning": returning(t),
+        "bounces": t.bounces,
         "after": t.task.after,
         "position": t.task.position,
         "unit": t.unit,
     })
+}
+
+/// Whether the task waits for room to come back to an earlier phase (FR-014).
+fn returning(t: &StoredTask) -> bool {
+    matches!(&t.place, ItemState::Open(o) if o.want.is_some_and(|w| w.cause.is_return()))
 }
 
 /// Whether the task is counted in its phase (FR-010).
@@ -345,8 +357,8 @@ pub fn serve(
             let after = str_arg(&args, "after").filter(|a| !a.is_empty());
             let stored = env.queue.list(Some(coordinator)).map_err(internal)?;
             let t = find(&stored, task)?;
-            if let Some(refused) = state_refusal(t.task.state) {
-                return Err(start_refusal(&refused));
+            if !t.is_open() {
+                return Err(start_refusal(&StartRefusal::TaskFinished));
             }
             let tasks = tasks_of(&stored);
             if let Some(a) = after {
@@ -367,10 +379,22 @@ pub fn serve(
 
 /// The user removes what the BLOCKED `task` comes after (`remove_task_dependency`, FR-017).
 pub fn remove_dependency(
-    _env: &QueueEnv<'_>,
-    _task: &str,
+    env: &QueueEnv<'_>,
+    task: &str,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
-    Err(internal("not built"))
+    let t = env
+        .queue
+        .get(task)
+        .map_err(internal)?
+        .ok_or_else(|| refusal("not_found", "no such task"))?;
+    if !t.blocks().contains(&BlockCause::Dependency) {
+        return Err(refusal(
+            "not_blocked",
+            "the task is not blocked by the task it comes after",
+        ));
+    }
+    env.queue.set_after(task, None).map_err(internal)?;
+    advance(env, &Projects::default())
 }
 
 fn one_value(env: &QueueEnv<'_>, id: &str) -> Result<Value, CoordinatorCallError> {
@@ -639,6 +663,34 @@ pub(super) fn board_changed(
     }
 }
 
+/// Parks and brings back the workers whose items moved ([`super::board_sessions`]). Errors are
+/// logged: the next tick looks again. **Blocking.**
+fn sessions_looked_at(
+    tokens: &super::tokens::TokenService,
+    directory: &dyn super::directory::LinkDirectory,
+    handle: &tokio::runtime::Handle,
+    room: &dyn Fn(&str) -> bool,
+) {
+    let env = super::board_sessions::SessionsEnv {
+        queue: tokens.queue_env(),
+        directory,
+        handle,
+        looks: &tokens.looks,
+        room,
+    };
+    match super::board_sessions::run(&env) {
+        Ok((pointers, changed)) => {
+            if changed || !pointers.is_empty() {
+                tokens.messages_changed();
+            }
+            super::coordinator_calls::deliver_pointers(tokens, directory, handle, &pointers);
+        }
+        Err(error) => {
+            tracing::warn!(code = %error.code, "board: sessions not looked at: {}", error.message);
+        }
+    }
+}
+
 /// Types the parked pointers whose session is placed; the others wait for the next tick.
 /// **Blocking.**
 fn deliver_parked(
@@ -662,8 +714,10 @@ pub(super) fn board_tick(
     handle: &tokio::runtime::Handle,
     seen: Option<Capacity>,
     slot_free: bool,
+    room: &dyn Fn(&str) -> bool,
 ) -> Option<Capacity> {
     board_changed(tokens, directory, handle);
+    sessions_looked_at(tokens, directory, handle, room);
     deliver_parked(tokens, directory, handle);
     // GitHub may take minutes to answer, and the watch waits for this tick.
     let posting = std::sync::Arc::clone(tokens);

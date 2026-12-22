@@ -42,6 +42,9 @@ use serde_json::{json, Value};
 
 use super::store_support::dialect_handles;
 
+/// The coordinator whose row starting a unit makes.
+const C: &str = micold_core::orchestrator::IMPLICIT_COORDINATOR;
+
 /// The directory of one daemon, `d1`, whose sessions stop and start at once unless told not to.
 #[derive(Default)]
 struct Fake {
@@ -227,7 +230,7 @@ impl World {
     fn call(&self, tool: &str, args: Value) -> Value {
         let (value, _) = serve(
             &self.env(),
-            "c1",
+            C,
             &["a".to_owned()],
             &|p| Some(p.to_owned()),
             &|_| vec!["repo".to_owned()],
@@ -245,23 +248,31 @@ impl World {
             json!({"project": "a", "title": "one", "brief": "do the thing"}),
         );
         let task = made["id"].as_str().unwrap().to_owned();
-        claim(&self.env(), "c1", &["a".to_owned()], &task, false).unwrap();
+        claim(&self.env(), C, &["a".to_owned()], &task, false).unwrap();
         let session = format!("s-{task}");
         let new = NewUnit::new("a", task_branch(&task), "d1")
             .unwrap()
-            .for_coordinator(CoordinatorId::new("c1"))
+            .for_coordinator(CoordinatorId::new(C))
             .with_session(&session);
         let unit = self.units.start_unit(new).unwrap().record.id;
         self.queue.link_unit(&task, unit.as_str()).unwrap();
         self.fake.place(&session, &task_branch(&task));
         record_plan(&self.env(), unit.as_str(), "first this").unwrap();
+        // It read that IMPLEMENT is open.
+        for (m, _) in self.messages.list(C).unwrap() {
+            let read = StatePatch {
+                acked_at: Some(self.now),
+                ..Default::default()
+            };
+            self.messages.patch(&m.id, &read).unwrap();
+        }
         (task, unit.as_str().to_owned())
     }
 
     fn report(&self, unit: &str) -> String {
         let made = self
             .prs
-            .register("c1", "a", "repo", 12, Some(unit), self.now)
+            .register(C, "a", "repo", 12, Some(unit), self.now)
             .unwrap();
         let Registered::Monitor(m) = made else {
             panic!("watched elsewhere");
@@ -302,7 +313,7 @@ impl World {
             looks: &self.looks,
             room: &|_| self.room,
         };
-        run(&env).unwrap()
+        run(&env).unwrap().0
     }
 
     fn unit(&self, unit: &str) -> StoredUnit {
@@ -333,7 +344,7 @@ impl World {
 
     fn question(&self, unit: &str, session: &str) {
         let message = NewMessage {
-            coordinator: "c1".to_owned(),
+            coordinator: C.to_owned(),
             kind: MessageKind::Question,
             from_session: session.to_owned(),
             to_session: None,
@@ -461,7 +472,7 @@ fn a_parked_unit_is_on_no_ladder_and_never_stuck() {
         let session = SessionId::new();
         let new = NewUnit::new("a", "b", "d1")
             .unwrap()
-            .for_coordinator(CoordinatorId::new("c1"))
+            .for_coordinator(CoordinatorId::new(C))
             .with_session(session.0.to_string());
         let unit = w.units.start_unit(new).unwrap().record.id;
         let supervisor = UnitSupervisor::new(3, 60);
@@ -562,7 +573,7 @@ fn a_session_that_does_not_come_back_is_replaced_and_the_new_one_reads_its_messa
         let env = w.message_env();
         let typed = answer(
             &env,
-            "c1",
+            C,
             "q1",
             &AnsweredBy::Coordinator,
             "coordinator",
@@ -589,7 +600,7 @@ fn a_crash_between_the_new_session_and_the_store_takes_that_session() {
         assert_eq!(w.unit(&unit).session_id.as_deref(), Some("s-left"));
         // An answer stored for the old session meanwhile arrives.
         let late = NewMessage {
-            coordinator: "c1".to_owned(),
+            coordinator: C.to_owned(),
             kind: MessageKind::Answer,
             from_session: "user:jo".to_owned(),
             to_session: Some(session),
@@ -637,7 +648,7 @@ fn a_pointer_that_was_never_typed_is_typed_once_its_session_is_resumed() {
         let (_, unit, session, monitor) = w.parked();
         w.read(&monitor, "h1", Ci::Failing);
         // Told while parked: the message says that a pointer is due.
-        let all = w.messages.list("c1").unwrap();
+        let all = w.messages.list(C).unwrap();
         let mine = |s: &Option<String>| s.as_deref() == Some(session.as_str());
         let due = all.iter().filter(|(m, _)| mine(&m.message.to_session));
         assert!(due.clone().count() > 0 && due.clone().all(|(_, s)| s.pointer_pending));

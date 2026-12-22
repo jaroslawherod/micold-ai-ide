@@ -181,6 +181,21 @@ impl SqlPrStore {
         self.rows(&rows)
     }
 
+    /// The units that work on a task of a queue.
+    pub fn item_units(&self) -> Result<std::collections::BTreeSet<String>, StoreError> {
+        self.db.run(async {
+            sqlx::query(
+                "SELECT unit_id FROM queue_tasks WHERE tenant_id = $1 AND unit_id IS NOT NULL",
+            )
+            .bind(self.tenant())
+            .fetch_all(self.db.pool())
+            .await?
+            .iter()
+            .map(|row| row.try_get("unit_id"))
+            .collect()
+        })
+    }
+
     /// Every monitor of `coordinator` (every coordinator with `None`), ended ones too.
     pub fn list(&self, coordinator: Option<&str>) -> Result<Vec<Monitor>, StoreError> {
         match coordinator {

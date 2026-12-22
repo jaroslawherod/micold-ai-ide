@@ -427,6 +427,7 @@ fn a_move_that_was_stored_and_not_told_is_told_at_the_next_boot() {
             selections: &Default::default(),
             registry: None,
             removed: None,
+            lost: None,
             now: w.now,
         };
         w.queue.advance(reads).unwrap();
@@ -870,6 +871,7 @@ fn a_move_inside_another_call_leaves_its_pointer_to_type() {
                 selections: &Default::default(),
                 registry: None,
                 removed: None,
+                lost: None,
                 now: w.now,
             };
             w.queue.advance(reads).unwrap();

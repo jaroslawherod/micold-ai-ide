@@ -5,21 +5,26 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use micold_core::orchestrator::board::{Change, ItemState, MoveCause, Phase};
-use micold_core::orchestrator::queue::TASK_BLOCKED_EVENT;
+use micold_core::orchestrator::board::{BlockCause, Change, ItemState, Judged, MoveCause, Phase};
 use micold_core::orchestrator::CoordinatorStore;
 use micold_core::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
-use super::db::board::{Advanced, Loaded, Reads};
-use super::db::queue::StoredTask;
-use super::messages::{store_event, store_event_for, Pointer};
+use super::db::board::{bounce_request, Advanced, Loaded, Reads};
+use super::db::queue::{Failure, StoredTask};
+use super::messages::{ask_bounces, store_event, store_event_for, Pointer};
 use super::queue::{internal, refusal, task_value, QueueEnv};
 
 /// The longest plan, in bytes (FR-021, `too_large`).
 pub const MAX_PLAN_BYTES: usize = 16 * 1024;
+/// The longest reason why a plan does not hold, in bytes.
+const MAX_REASON_BYTES: usize = 4 * 1024;
 /// The event of a worker whose item entered IMPLEMENT after its plan.
 pub const PHASE_OPEN_EVENT: &str = "phase_open";
+/// The event of a worker whose item came back to it (FR-033).
+pub const RETURNED_EVENT: &str = "returned";
+/// The event of a coordinator whose item is BLOCKED (FR-036).
+pub const ITEM_BLOCKED_EVENT: &str = "item_blocked";
 /// The event of a coordinator whose item's pull requests have no check (FR-018).
 pub const NO_CHECKS_EVENT: &str = "no_checks";
 
@@ -92,6 +97,7 @@ pub(super) fn change<R>(
         selections: &projects.selections,
         registry: projects.registry.as_ref(),
         removed,
+        lost: projects.lost.as_ref(),
         now: env.now,
     };
     let (out, done) = env.queue.change(reads, f).map_err(internal)?;
@@ -126,18 +132,22 @@ pub fn advance(
         selections: &projects.selections,
         registry: projects.registry.as_ref(),
         removed: None,
+        lost: projects.lost.as_ref(),
         now: env.now,
     };
     Ok(tell(env, &env.queue.advance(reads).map_err(internal)?))
 }
 
-/// The pointer of one event. One that could not be stored is told by [`tell_missed`]: what it is
+/// The pointer of one event. One told before with other words, as an item changed since, is told. One that could not be stored is told by [`tell_missed`]: what it is
 /// about is stored already.
 fn told(
     env: &QueueEnv<'_>,
     pointer: Result<Option<Pointer>, CoordinatorCallError>,
 ) -> Option<Pointer> {
     pointer.unwrap_or_else(|error| {
+        if error.code == "request_mismatch" {
+            return None;
+        }
         tracing::warn!(code = %error.code, "board: an event was not stored: {}", error.message);
         env.outbox.missed();
         None
@@ -147,50 +157,243 @@ fn told(
 fn tell(env: &QueueEnv<'_>, done: &Advanced) -> Vec<Pointer> {
     let board = &done.after;
     let mut pointers = Vec::new();
-    for task in done.blocked.iter().filter_map(|id| board.task(id)) {
-        pointers.extend(told(env, tell_blocked(env, board, task)));
+    for (id, cause) in &done.blocked {
+        if let Some(task) = board.task(id) {
+            pointers.extend(told(env, tell_mark(env, board, task, *cause)));
+        }
     }
     for task in done.no_checks.iter().filter_map(|id| board.task(id)) {
         pointers.extend(told(env, tell_no_checks(env, task)));
     }
     for (seq, change) in &done.moves {
-        if let Change::Moved {
-            item,
-            to: Phase::Implement,
-            cause: MoveCause::Planned,
-            ..
-        } = change
-        {
+        if let Change::Moved { item, cause, .. } = change {
             if let Some(task) = board.task(item) {
-                pointers.extend(told(env, tell_phase_open(env, task, *seq)));
+                pointers.extend(told(env, tell_move(env, board, task, *seq, *cause)));
+            }
+        }
+    }
+    for id in &done.let_go {
+        pointers.extend(tell_entered(env, board, Some(id)));
+    }
+    for task in &board.tasks {
+        if let (Judged::StillFailed, Some(at)) = (board.judged(&task.task.id), task.reported_at) {
+            let key = format!("{RETURNED_EVENT}:{}:still:{at}", task.task.id);
+            let cause = "checks_still_failed";
+            pointers.extend(told(env, tell_returned(env, board, task, &key, cause)));
+        }
+    }
+    pointers
+}
+
+/// What a move into its phase tells the worker of `task`. Nothing while the user is asked about its
+/// failed checks: the worker hears of them with the answer (FR-035).
+fn tell_move(
+    env: &QueueEnv<'_>,
+    board: &Loaded,
+    task: &StoredTask,
+    seq: i64,
+    cause: MoveCause,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    if cause == MoveCause::Planned {
+        return tell_phase_open(env, task, seq);
+    }
+    let works = task.place_in(Phase::Plan) || task.place_in(Phase::Implement);
+    if !cause.is_return() || !works || task.blocks().contains(&BlockCause::BounceLimit) {
+        return Ok(None);
+    }
+    let key = format!("{RETURNED_EVENT}:{}:{seq}", task.task.id);
+    tell_returned(env, board, task, &key, cause.as_str())
+}
+
+/// The last moves into PLAN and IMPLEMENT, told again; those of `only` when it is given.
+fn tell_entered(env: &QueueEnv<'_>, board: &Loaded, only: Option<&str>) -> Vec<Pointer> {
+    let mut pointers = Vec::new();
+    for phase in [Phase::Plan, Phase::Implement] {
+        let entered = env.queue.entered(phase).unwrap_or_else(|error| {
+            tracing::warn!(%error, "board: moves not read");
+            env.outbox.missed();
+            Vec::new()
+        });
+        for (seq, id, cause) in entered {
+            if only.is_some_and(|only| only != id) {
+                continue;
+            }
+            if let Some(task) = board.task(&id) {
+                pointers.extend(told(env, tell_move(env, board, task, seq, cause)));
             }
         }
     }
     pointers
 }
 
-/// The `task_blocked` event, keyed by the task's version (FR-061 of #2778): blocked twice gives two.
-fn tell_blocked(
+/// The `returned` event (FR-033): what brought the item back, for its worker.
+fn tell_returned(
     env: &QueueEnv<'_>,
     board: &Loaded,
     task: &StoredTask,
+    key: &str,
+    cause: &str,
 ) -> Result<Option<Pointer>, CoordinatorCallError> {
+    let Some((unit, session)) = worker_of(env, task)? else {
+        return Ok(None);
+    };
+    let failed = matches!(cause, "checks_failed" | "checks_still_failed");
+    let reports = board.reports(&task.task.id).iter();
+    let prs: Vec<Value> = reports
+        .filter(|r| r.failing && failed || r.review.is_some() || r.conflict)
+        .map(|r| {
+            json!({
+                "pr": r.failure.pr,
+                "head": r.failure.head,
+                "checks": if r.failing { json!(r.failure.checks) } else { json!([]) },
+                "review": r.review.as_ref().and_then(|v| v.url.clone()),
+                "conflict": r.conflict,
+            })
+        })
+        .collect();
+    let next = match cause {
+        "plan_invalid" => "read the reason, then call record_plan with a new plan",
+        "checks_failed" | "checks_still_failed" => {
+            "fix what failed, push, then call report_pr again; a check without a name here is on \
+             the pull request's page"
+        }
+        "conflict" => "bring the branch up to date with its base, push, then call report_pr again",
+        _ => "do what the review asks, push, then call report_pr again",
+    };
+    let body = json!({
+        "task": task.task.id,
+        "cause": cause,
+        "phase": task.phase_text(),
+        "prs": prs,
+        "reason": task.plan_invalid,
+        "bounces": task.bounces,
+        "max_ci_bounces": board.limits_of(task).max_ci_bounces,
+        "next": next,
+    });
+    let (_, pointer) = store_event_for(
+        &env.message_env(),
+        &task.task.coordinator,
+        Some(&session),
+        Some(&unit),
+        key,
+        RETURNED_EVENT,
+        &format!("your item is back: {}", cause.replace('_', " ")),
+        &body.to_string(),
+    )?;
+    Ok(pointer)
+}
+
+/// The unit of `task` and its session; none for a unit without one.
+fn worker_of(
+    env: &QueueEnv<'_>,
+    task: &StoredTask,
+) -> Result<Option<(String, String)>, CoordinatorCallError> {
+    let Some(unit) = task.unit.as_deref() else {
+        return Ok(None);
+    };
+    let units = env.units.units().map_err(internal)?;
+    Ok(units
+        .into_iter()
+        .find(|u| u.record.id.as_str() == unit)
+        .and_then(|u| Some((unit.to_owned(), u.session_id?))))
+}
+
+/// What a new mark tells: the user is asked about the failed checks, the coordinator hears of the
+/// rest (`item_blocked`), once per mark. A question of the worker is in its inbox already.
+fn tell_mark(
+    env: &QueueEnv<'_>,
+    board: &Loaded,
+    task: &StoredTask,
+    cause: BlockCause,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    let next = match cause {
+        BlockCause::BounceLimit => return ask_about_bounces(env, task),
+        BlockCause::Question | BlockCause::ProjectUnselected | BlockCause::ProjectRemoved => {
+            return Ok(None)
+        }
+        BlockCause::Dependency => {
+            "the task it comes after ended without being done: change or clear the edge with \
+             set_task_after, or cancel it"
+        }
+        BlockCause::WorkerFailed | BlockCause::WorkerStopped | BlockCause::WorkspaceLost => {
+            "its worker does not go on: close its unit with close_unit, which ends the task, and \
+             enqueue the rest of its work again"
+        }
+        BlockCause::PrClosed => {
+            "its pull request was closed unmerged: let the worker report another one, or close the \
+             unit"
+        }
+    };
     let after = task.task.after.as_deref().and_then(|a| board.task(a));
     let body = json!({
         "task": task_value(task, board),
+        "cause": cause.as_str(),
         "after": task.task.after,
         "after_state": after.map(StoredTask::phase_text),
+        "next": next,
     });
+    let since = board.blocked_since(&task.task.id, cause);
+    // Within one second another edge may block it again.
+    let what = task.task.after.as_deref();
+    let what = what.filter(|_| cause == BlockCause::Dependency);
     store_event(
         &env.message_env(),
         &task.task.coordinator,
         &format!(
-            "{TASK_BLOCKED_EVENT}:{}:v{}",
-            task.task.id, task.task.version
+            "{ITEM_BLOCKED_EVENT}:{}:{}:{}:{since}",
+            task.task.id,
+            cause.as_str(),
+            what.unwrap_or_default()
         ),
-        TASK_BLOCKED_EVENT,
-        &format!("task blocked: {}", task.task.title),
+        ITEM_BLOCKED_EVENT,
+        &format!("item blocked: {}", task.task.title),
         &body.to_string(),
+    )
+}
+
+/// Asks the user, once per time the limit is reached, whether the worker goes on after checks that
+/// failed as often as the project allows (FR-035). The answer reaches the worker.
+fn ask_about_bounces(
+    env: &QueueEnv<'_>,
+    task: &StoredTask,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    let entered = env.queue.entered(Phase::Implement).map_err(internal)?;
+    let last = entered.iter().rev().find(|(_, id, _)| *id == task.task.id);
+    let (Some((seq, _, _)), Some((unit, session))) = (last, worker_of(env, task)?) else {
+        return Ok(None);
+    };
+    let mut body = format!("Task {}\n", task.task.id);
+    for failure in &task.failure_log {
+        let checks: Vec<String> = failure
+            .checks
+            .iter()
+            .map(|c| match &c.url {
+                Some(url) => format!("{} ({url})", c.name),
+                None => c.name.clone(),
+            })
+            .collect();
+        let checks = if checks.is_empty() {
+            "see the pull request".to_owned()
+        } else {
+            checks.join(", ")
+        };
+        body.push_str(&format!(
+            "\n{} at {}: {checks}",
+            failure.pr,
+            failure.head.get(..7).unwrap_or(&failure.head)
+        ));
+    }
+    ask_bounces(
+        &env.message_env(),
+        &task.task.coordinator,
+        &session,
+        &unit,
+        &bounce_request(&task.task.id, *seq),
+        &format!(
+            "Checks failed {} times: should the worker go on with \"{}\"?",
+            task.bounces, task.task.title
+        ),
+        &body,
     )
 }
 
@@ -222,22 +425,14 @@ fn tell_phase_open(
     task: &StoredTask,
     seq: i64,
 ) -> Result<Option<Pointer>, CoordinatorCallError> {
-    let Some(unit) = task.unit.as_deref() else {
-        return Ok(None);
-    };
-    let units = env.units.units().map_err(internal)?;
-    let session = units
-        .iter()
-        .find(|u| u.record.id.as_str() == unit)
-        .and_then(|u| u.session_id.as_deref());
-    let Some(session) = session else {
+    let Some((unit, session)) = worker_of(env, task)? else {
         return Ok(None);
     };
     let (_, pointer) = store_event_for(
         &env.message_env(),
         &task.task.coordinator,
-        Some(session),
-        Some(unit),
+        Some(&session),
+        Some(&unit),
         &format!("{PHASE_OPEN_EVENT}:{}:{seq}", task.task.id),
         PHASE_OPEN_EVENT,
         "IMPLEMENT is open: go on with your plan",
@@ -257,23 +452,14 @@ pub(super) fn tell_again(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, Coordinator
     let board = env.queue.board(&units).map_err(internal)?;
     let mut pointers = Vec::new();
     for task in &board.tasks {
-        if task
-            .blocks()
-            .contains(&micold_core::orchestrator::board::BlockCause::Dependency)
-        {
-            pointers.extend(told(env, tell_blocked(env, &board, task)));
+        for cause in task.blocks() {
+            pointers.extend(told(env, tell_mark(env, &board, task, cause)));
         }
         if task.no_checks_told.is_some() {
             pointers.extend(told(env, tell_no_checks(env, task)));
         }
     }
-    for (seq, id, cause) in env.queue.entered(Phase::Implement).map_err(internal)? {
-        if cause == MoveCause::Planned {
-            if let Some(task) = board.task(&id) {
-                pointers.extend(told(env, tell_phase_open(env, task, seq)));
-            }
-        }
-    }
+    pointers.extend(tell_entered(env, &board, None));
     Ok(pointers)
 }
 
@@ -357,17 +543,6 @@ pub fn check_report(env: &QueueEnv<'_>, unit: &str) -> Result<(), CoordinatorCal
     }
 }
 
-/// `report_plan_invalid` (FR-006): the plan of an item in IMPLEMENT does not hold, `reason` says why;
-/// it goes back to PLAN when there is room. The item is `task` of `coordinator`'s queue, or the one
-/// `unit` works on.
-pub fn plan_invalid(
-    _env: &QueueEnv<'_>,
-    _item: PlanOf<'_>,
-    _reason: &str,
-) -> Result<(Value, Vec<Pointer>), CoordinatorCallError> {
-    Err(internal("not built"))
-}
-
 /// Which item a [`plan_invalid`] is about.
 #[derive(Debug, Clone, Copy)]
 pub enum PlanOf<'a> {
@@ -382,28 +557,113 @@ pub enum PlanOf<'a> {
     },
 }
 
+/// `report_plan_invalid` (FR-006): the plan of an item in IMPLEMENT does not hold, `reason` says why;
+/// it goes back to PLAN when there is room.
+pub fn plan_invalid(
+    env: &QueueEnv<'_>,
+    item: PlanOf<'_>,
+    reason: &str,
+) -> Result<(Value, Vec<Pointer>), CoordinatorCallError> {
+    if reason.trim().is_empty() {
+        return Err(refusal("invalid_argument", "reason must not be blank"));
+    }
+    if reason.len() > MAX_REASON_BYTES {
+        return Err(refusal("invalid_argument", "the reason is over 4 KiB"));
+    }
+    let (dropped, pointers, done) = change(env, &Projects::default(), None, |board| {
+        let task = board
+            .tasks
+            .iter()
+            .find(|t| match item {
+                PlanOf::Unit(unit) => t.unit.as_deref() == Some(unit),
+                PlanOf::Task { coordinator, task } => {
+                    t.task.id == task && t.task.coordinator == coordinator
+                }
+            })
+            .cloned()
+            .ok_or_else(|| match item {
+                PlanOf::Unit(_) => refusal("not_found", "you work on no task of a queue"),
+                PlanOf::Task { .. } => refusal("unknown_task", "no such task in your queue"),
+            })?;
+        if !task.place_in(Phase::Implement) {
+            return Err(refusal(
+                "wrong_phase",
+                format!(
+                    "the item is in {}: only a plan in IMPLEMENT goes back to PLAN",
+                    phase_label(&task)
+                ),
+            ));
+        }
+        board.drop_plan(&task.task.id, reason);
+        Ok(task.task.id)
+    })?;
+    let (id, pointers) = judged(env, dropped, pointers)?;
+    let task = done
+        .after
+        .task(&id)
+        .ok_or_else(|| internal("a planned task is gone"))?;
+    let next = if task.place_in(Phase::Plan) {
+        "the item is in PLAN: its worker records a new plan with record_plan"
+    } else {
+        "the item waits for room in PLAN; its worker hears of it when it is there"
+    };
+    Ok((
+        json!({ "task": id, "phase": task.phase_text(), "next": next }),
+        pointers,
+    ))
+}
+
 /// Whether failed checks, a review or a conflict already brought back the item `unit` works on: its
 /// next report is judged on a fresh read (FR-018).
-pub fn returned_before(_env: &QueueEnv<'_>, _unit: &str) -> Result<bool, CoordinatorCallError> {
-    Ok(false)
+pub fn returned_before(env: &QueueEnv<'_>, unit: &str) -> Result<bool, CoordinatorCallError> {
+    let task = env.queue.of_unit(unit).map_err(internal)?;
+    Ok(task.is_some_and(|t| t.is_open() && t.evidence.returned()))
+}
+
+/// The refusal of a report that shows only `failures`, which already brought its item back.
+fn still_failed(failures: &[Failure]) -> CoordinatorCallError {
+    let named: Vec<String> = failures
+        .iter()
+        .map(|f| {
+            let checks: Vec<&str> = f.checks.iter().map(|c| c.name.as_str()).collect();
+            let head = f.head.get(..7).unwrap_or(&f.head);
+            if checks.is_empty() {
+                format!("{} at {head}", f.pr)
+            } else {
+                format!("{} at {head}: {}", f.pr, checks.join(", "))
+            }
+        })
+        .collect();
+    refusal(
+        "checks_still_failed",
+        format!(
+            "the checks that brought the item back still fail ({}): push a fix, or run them again, \
+             and report again; after a push that GitHub does not show yet, report again in a minute",
+            named.join("; ")
+        ),
+    )
 }
 
 /// The pull requests of the item `unit` works on were reported at `at` (Unix milliseconds): it goes
-/// to CI when there is room.
+/// to CI when there is room. Refused `checks_still_failed` when what was read since shows nothing new
+/// (FR-018).
 pub fn reported(
     env: &QueueEnv<'_>,
     unit: &str,
     at: i64,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
-    let ((), pointers, _) = change(env, &Projects::default(), None, |board| {
+    let (reported, pointers, _) = change(env, &Projects::default(), None, |board| {
         let id = board
             .tasks
             .iter()
             .find(|t| t.unit.as_deref() == Some(unit) && t.is_open())
             .map(|t| t.task.id.clone());
-        if let Some(id) = id {
-            board.report(&id, at);
-        }
+        id.map_or(Ok(()), |id| board.report(&id, at))
     })?;
-    Ok(pointers)
+    judged(
+        env,
+        reported.map_err(|failures| still_failed(&failures)),
+        pointers,
+    )
+    .map(|((), pointers)| pointers)
 }

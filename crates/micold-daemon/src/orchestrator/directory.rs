@@ -1874,6 +1874,28 @@ impl InProcess {
         .await
     }
 
+    /// Stop a session's process; its record, conversation and worktree stay (#2814 FR-031).
+    async fn stop(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (_, summary) = find_session(&catalog, session).ok_or_else(|| no_session(session))?;
+        conversation
+            .send(&ClientMsg::SessionStop {
+                session: summary.id,
+            })
+            .map_err(missing)?;
+        // Leaving drops the link: wait until the daemon has read the stop.
+        conversation
+            .send(&ClientMsg::Ping { nonce: 1 })
+            .map_err(missing)?;
+        within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |m| {
+                matches!(m, DaemonMsg::Pong { .. }).then_some(())
+            }),
+        )
+        .await
+    }
+
     /// Clear a session's "lost to OOM" marker on its daemon (#2383, FR-011). The daemon answers by
     /// pushing the catalog, so the request is fire-and-forget once the session is known.
     async fn dismiss_oom(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
@@ -4969,6 +4991,14 @@ impl LinkDirectory for InProcess {
         session: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         self.end(daemon, session).boxed()
+    }
+
+    fn stop_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.stop(daemon, session).boxed()
     }
 
     fn restart_session<'a>(

@@ -108,6 +108,7 @@ fn a_task_enqueued_after_finished_ones_goes_after_every_queued_one() {
                 selections: &selections,
                 registry: None,
                 removed: None,
+                lost: None,
                 now: 11,
             };
             s.change(reads, |board| {

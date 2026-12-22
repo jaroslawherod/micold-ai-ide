@@ -23,7 +23,8 @@ pub(super) const COLUMNS: &str =
     "id, coordinator_id, project, title, brief, position, after_task, \
      version, unit_id, created_at, updated_at, started_at, phase, phase_since, want, want_cause, \
      want_since, holds_slot, issue_repository, issue_number, fast_path, reported_at, \
-     no_checks_since, no_checks_told, bounces, failure_log, return_evidence, plan_invalid";
+     no_checks_since, no_checks_told, bounces, failure_log, return_evidence, plan_invalid, \
+     machine_wait";
 
 /// One pull request whose failed checks brought its item back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,8 +72,10 @@ pub struct StoredTask {
     pub failure_log: Vec<Failure>,
     /// What already returned it (FR-018).
     pub evidence: Evidence,
-    /// Why its plan does not hold, until it is in PLAN.
+    /// Why its plan does not hold, until the next one is recorded.
     pub plan_invalid: Option<String>,
+    /// Its worker waits for room on its machine to go on.
+    pub machine_wait: bool,
 }
 
 impl StoredTask {
@@ -194,6 +197,7 @@ impl SqlQueueStore {
             failure_log: json_of(row, "failure_log")?,
             evidence: json_of(row, "return_evidence")?,
             plan_invalid: row.try_get("plan_invalid")?,
+            machine_wait: row.try_get::<i64, _>("machine_wait")? != 0,
         };
         stored.derive_state();
         Ok(stored)

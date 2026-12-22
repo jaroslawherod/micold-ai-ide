@@ -718,6 +718,13 @@ impl Evidence {
         }
     }
 
+    /// Whether something in it returned the item: `green` did not.
+    pub fn returned(&self) -> bool {
+        self.0
+            .values()
+            .any(|e| !(e.checks.is_empty() && e.reviews.is_empty() && e.conflicts.is_empty()))
+    }
+
     fn of(&self, pr: &PrFacts) -> Option<&PrEvidence> {
         self.0.get(&pr.key())
     }
@@ -1015,12 +1022,7 @@ fn returning(phase: Phase, facts: &Facts) -> Option<(Phase, MoveCause, Evidence)
 /// How the report of an item in IMPLEMENT stands. Only one that returned before is judged; the
 /// first report goes to CI unread.
 fn judge(facts: &Facts) -> Judged {
-    let returned = facts
-        .evidence
-        .0
-        .values()
-        .any(|e| !(e.checks.is_empty() && e.reviews.is_empty() && e.conflicts.is_empty()));
-    let Some(reported_at) = facts.reported_at.filter(|_| returned) else {
+    let Some(reported_at) = facts.reported_at.filter(|_| facts.evidence.returned()) else {
         return Judged::Accepted;
     };
     let unread = |pr: &&PrFacts| pr.state == PrState::Open && pr.facts_at < reported_at;

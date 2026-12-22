@@ -295,6 +295,8 @@ pub fn apply_room(
         let recorded = running
             .iter()
             .filter(|u| u.record.state == UnitState::Running && u.daemon == candidate.daemon)
+            // A parked worker has no process, until its resume is claimed (#2814 FR-031).
+            .filter(|u| !u.is_parked() || u.parking.resume_started_at.is_some())
             .count() as u64;
         let held = reservations
             .held(&candidate.daemon, now)
@@ -328,6 +330,15 @@ fn fresh_facts(
 /// Whether some online daemon of the current protocol has room for one more worker: the start gate
 /// `start_task` meets (FR-062). `capacity_free` goes out only then. **Blocking.**
 pub(super) fn slot_free(shared: &super::Shared, tokens: &super::tokens::TokenService) -> bool {
+    room_on(shared, tokens, None)
+}
+
+/// [`slot_free`] of the daemon `only` (#2814 FR-031), or of any with `None`. **Blocking.**
+pub(super) fn room_on(
+    shared: &super::Shared,
+    tokens: &super::tokens::TokenService,
+    only: Option<&str>,
+) -> bool {
     use micold_core::orchestrator::Health;
     let mut candidates: Vec<Candidate> = shared
         .registry()
@@ -337,6 +348,7 @@ pub(super) fn slot_free(shared: &super::Shared, tokens: &super::tokens::TokenSer
             d.health == Health::Online
                 && d.protocol_version == micold_core::protocol::version::PROTOCOL_VERSION
         })
+        .filter(|d| only.is_none_or(|only| d.id.as_str() == only))
         .map(|d| Candidate {
             daemon: d.id.as_str().to_owned(),
             healthy: true,
@@ -864,11 +876,7 @@ async fn serve_messages(
                 };
                 value["prs"] =
                     serde_json::Value::Array(super::pr_watch::link_done(&env, unit, &prs));
-                let told = super::board::reported(
-                    &tokens.queue_env(),
-                    unit.record.id.as_str(),
-                    super::board::wall_ms(),
-                )?;
+                let told = super::pr_watch::reported_fresh(&tokens, &env, unit.record.id.as_str())?;
                 deliver_pointers(&tokens, &*directory, &handle, &told);
                 tokens.prs_wake.notify_one();
                 tokens.messages_changed();
@@ -993,7 +1001,7 @@ async fn serve_prs(
                 .map_err(internal)?;
         }
         if let (Some(unit), true) = (&unit, registered) {
-            let pointers = super::board::reported(&queue, unit, super::board::wall_ms())?;
+            let pointers = super::pr_watch::reported_fresh(&tokens, &env, unit)?;
             deliver_pointers(&tokens, &*directory, &handle, &pointers);
         }
         if registered {
@@ -1093,7 +1101,19 @@ pub(super) fn deliver_pointers(
     }
     let snapshot = handle.block_on(directory.list());
     let live = tokens.coordinator_runtime.live().unwrap_or_default();
+    let parked: Vec<String> = tokens
+        .units
+        .units()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(StoredUnit::is_parked)
+        .filter_map(|u| u.session_id)
+        .collect();
     for pointer in pointers {
+        // Typing would start a parked session; its resume types what is unread (#2814 FR-032).
+        if pointer.session.as_ref().is_some_and(|s| parked.contains(s)) {
+            continue;
+        }
         let session = pointer.session.clone().or_else(|| {
             live.iter()
                 .find(|r| r.coordinator == pointer.coordinator)

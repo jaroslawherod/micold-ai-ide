@@ -242,6 +242,11 @@ impl UnitSupervisor {
             return UnitAction::None;
         };
         let key = unit.record.id.to_string();
+        // The row is the truth: a boot starts with no unit parked here (#2814 FR-031).
+        self.set_parked(&key, unit.is_parked(), env.now);
+        if unit.is_parked() {
+            return UnitAction::None;
+        }
         let action = match &summary.lifecycle {
             WireLifecycle::Restarting { attempts } => self.catch_up(&key, *attempts, env.now),
             WireLifecycle::Failed { .. } => self.catch_up(&key, u8::MAX, env.now),

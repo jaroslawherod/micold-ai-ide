@@ -1,17 +1,210 @@
-//! What the board keeps of its workers' sessions (#2814 M2).
+//! What the board keeps of its workers' sessions (#2814 M2, migration 0027): that one is parked, who
+//! claimed its resume, and the move of a unit and its messages to a session that replaces it.
 
-use micold_core::orchestrator::{StoreError, UnitId};
+use micold_core::orchestrator::{StoreError, StoredUnit, UnitId};
+use sqlx::Row;
 
 use super::queue::SqlQueueStore;
 
 impl SqlQueueStore {
-    /// Marks `unit` parked at `now`.
-    pub fn park_unit(&self, _unit: &UnitId, _now: i64) -> Result<bool, StoreError> {
-        Ok(false)
+    /// Runs one statement about `unit`, whose `$1` is the tenant and `$2` the unit; whether it
+    /// changed the row.
+    fn on_unit(&self, unit: &UnitId, sql: &str, at: Option<i64>) -> Result<bool, StoreError> {
+        let changed = self.db.run(async {
+            let mut query = sqlx::query(sql).bind(self.tenant()).bind(unit.as_str());
+            if let Some(at) = at {
+                query = query.bind(at);
+            }
+            query.execute(self.db.pool()).await
+        })?;
+        Ok(changed.rows_affected() == 1)
+    }
+
+    /// Marks `unit` parked at `now`; a claimed resume of it is over.
+    pub fn park_unit(&self, unit: &UnitId, now: i64) -> Result<bool, StoreError> {
+        self.on_unit(unit, PARK, Some(now))
+    }
+
+    /// [`Self::park_unit`] unless its item `task` needs a session by now: judged under the lock of
+    /// the board, so a return stored meanwhile is not parked.
+    pub fn park(
+        &self,
+        units: &[StoredUnit],
+        task: &str,
+        unit: &UnitId,
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            self.lock_board(&mut tx).await?;
+            if self.wants_session_in(&mut tx, units, task).await? {
+                return Ok(false);
+            }
+            let done = sqlx::query(PARK)
+                .bind(self.tenant())
+                .bind(unit.as_str())
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            Ok(done.rows_affected() == 1)
+        })
     }
 
     /// The session of `unit` is live again.
-    pub fn unpark_unit(&self, _unit: &UnitId) -> Result<bool, StoreError> {
-        Ok(false)
+    pub fn unpark_unit(&self, unit: &UnitId) -> Result<bool, StoreError> {
+        self.on_unit(
+            unit,
+            "UPDATE units SET parked_at = NULL, resume_started_at = NULL, resume_failures = 0 \
+             WHERE tenant_id = $1 AND id = $2 AND parked_at IS NOT NULL",
+            None,
+        )
+    }
+
+    /// Claims the resume of the parked `unit` at `now`. Whether this run holds it.
+    pub fn claim_resume(&self, unit: &UnitId, now: i64) -> Result<bool, StoreError> {
+        self.on_unit(
+            unit,
+            "UPDATE units SET resume_started_at = $3 WHERE tenant_id = $1 AND id = $2 \
+             AND state = 'running' AND parked_at IS NOT NULL AND resume_started_at IS NULL",
+            Some(now),
+        )
+    }
+
+    /// The resume claimed at `claimed` did not bring the session back: it counts, and the claim is
+    /// free.
+    pub fn resume_failed(&self, unit: &UnitId, claimed: i64) -> Result<bool, StoreError> {
+        self.on_unit(
+            unit,
+            "UPDATE units SET resume_started_at = NULL, resume_failures = resume_failures + 1 \
+             WHERE tenant_id = $1 AND id = $2 AND resume_started_at = $3",
+            Some(claimed),
+        )
+    }
+
+    /// `task` waits, or does not, for room on its machine. Whether that is new.
+    pub fn set_machine_wait(&self, task: &str, waits: bool) -> Result<bool, StoreError> {
+        let changed = self.db.run(async {
+            sqlx::query(
+                "UPDATE queue_tasks SET machine_wait = $3 \
+                 WHERE tenant_id = $1 AND id = $2 AND machine_wait <> $3",
+            )
+            .bind(self.tenant())
+            .bind(task.to_owned())
+            .bind(i64::from(waits))
+            .execute(self.db.pool())
+            .await
+        })?;
+        Ok(changed.rows_affected() == 1)
+    }
+
+    /// Makes `new` the session of `unit` in place of `old`, for the run that claimed it at
+    /// `claimed`: its unread messages and its open questions move with it, in one transaction.
+    pub fn replace_session(
+        &self,
+        unit: &UnitId,
+        old: &str,
+        new: &str,
+        claimed: i64,
+    ) -> Result<bool, StoreError> {
+        self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            let done = sqlx::query(
+                "UPDATE units SET session_id = $5, parked_at = NULL, resume_started_at = NULL, \
+                 resume_failures = 0 WHERE tenant_id = $1 AND id = $2 AND session_id = $3 \
+                 AND resume_started_at = $4",
+            )
+            .bind(self.tenant())
+            .bind(unit.as_str())
+            .bind(old.to_owned())
+            .bind(claimed)
+            .bind(new.to_owned())
+            .execute(&mut *tx)
+            .await?;
+            if done.rows_affected() != 1 {
+                return Ok(false);
+            }
+            sqlx::query(
+                "UPDATE messages SET from_session = $4 WHERE tenant_id = $1 AND unit_id = $2 \
+                 AND from_session = $3 AND kind = 'question' AND id IN (SELECT message_id \
+                 FROM message_state WHERE tenant_id = $1 AND answered_by IS NULL)",
+            )
+            .bind(self.tenant())
+            .bind(unit.as_str())
+            .bind(old.to_owned())
+            .bind(new.to_owned())
+            .execute(&mut *tx)
+            .await?;
+            self.forward_in(&mut tx).await?;
+            tx.commit().await?;
+            Ok(true)
+        })
+    }
+
+    /// Sends the unread messages of a session that a unit no longer has to the one it has now: an
+    /// answer may be stored while the session is replaced. The coordinator and the session of each.
+    pub fn forward_messages(&self) -> Result<Vec<(String, String)>, StoreError> {
+        let stray = self.db.run(async {
+            sqlx::query(&format!("SELECT m.id {STRAY} LIMIT 1"))
+                .bind(self.tenant())
+                .fetch_optional(self.db.pool())
+                .await
+        })?;
+        if stray.is_none() {
+            return Ok(Vec::new());
+        }
+        self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            let moved = self.forward_in(&mut tx).await?;
+            tx.commit().await?;
+            Ok(moved)
+        })
+    }
+
+    async fn forward_in(
+        &self,
+        conn: &mut sqlx::AnyConnection,
+    ) -> Result<Vec<(String, String)>, sqlx::Error> {
+        let rows = sqlx::query(&format!(
+            "SELECT m.id, m.coordinator_id, u.session_id {STRAY}"
+        ))
+        .bind(self.tenant())
+        .fetch_all(&mut *conn)
+        .await?;
+        let mut readers = Vec::new();
+        for row in &rows {
+            let (id, session): (String, String) = (row.try_get("id")?, row.try_get("session_id")?);
+            sqlx::query("UPDATE messages SET to_session = $3 WHERE tenant_id = $1 AND id = $2")
+                .bind(self.tenant())
+                .bind(id.clone())
+                .bind(session.clone())
+                .execute(&mut *conn)
+                .await?;
+            sqlx::query(
+                "UPDATE message_state SET pointer_pending = 1 \
+                 WHERE tenant_id = $1 AND message_id = $2",
+            )
+            .bind(self.tenant())
+            .bind(id)
+            .execute(&mut *conn)
+            .await?;
+            let reader = (row.try_get("coordinator_id")?, session);
+            if !readers.contains(&reader) {
+                readers.push(reader);
+            }
+        }
+        Ok(readers)
     }
 }
+
+const PARK: &str = "UPDATE units SET parked_at = COALESCE(parked_at, $3), \
+     resume_started_at = NULL, resume_failures = 0 \
+     WHERE tenant_id = $1 AND id = $2 AND state = 'running'";
+
+/// The unread messages to a session that is not, or no longer, their unit's.
+const STRAY: &str = "FROM messages m JOIN message_state s \
+     ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
+     JOIN units u ON u.tenant_id = m.tenant_id AND u.id = m.unit_id \
+     WHERE m.tenant_id = $1 AND u.state = 'running' AND u.session_id IS NOT NULL \
+     AND m.to_session IS NOT NULL AND m.to_session <> u.session_id \
+     AND s.acked_at IS NULL AND s.asker_gone_at IS NULL";
