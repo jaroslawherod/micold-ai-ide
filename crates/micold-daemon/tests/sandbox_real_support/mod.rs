@@ -232,7 +232,7 @@ impl<'a> Terminal<'a> {
                 ),
                 Err(_) => panic!(
                     "{cmd:?} did not finish within {budget:?}.\n--- typed ---\n{typed:?}\n\
-                     --- screen ---\n{}\n--- container processes ---\n{}\n--- daemon log ---\n{}",
+                     --- screen ---\n{}\n--- container processes ---\n{}\n--- daemon log ---\n{}\n{}",
                     self.screen.all(),
                     String::from_utf8_lossy(
                         &runtime_cmd(dialect().program)
@@ -243,6 +243,7 @@ impl<'a> Terminal<'a> {
                     ),
                     std::fs::read_to_string(&self.log)
                         .unwrap_or_else(|e| format!("<unreadable: {e}>")),
+                    memory_kill_evidence(&self.container),
                 ),
             }
         }
@@ -311,11 +312,24 @@ pub fn memory_kill_evidence(container: &str) -> String {
         "cat",
         "/sys/fs/cgroup/memory.events",
     ]));
+    // Where the container's memory stood, and what held it: a limit that leaves the daemon no room
+    // shows as `current` at `max` with the bytes in `file` or `shmem`, which is not reclaimed.
+    let usage = run(runtime_cmd(dialect().program).args([
+        "exec",
+        container,
+        "sh",
+        "-c",
+        "echo current=$(cat /sys/fs/cgroup/memory.current) max=$(cat /sys/fs/cgroup/memory.max); \
+         grep -E '^(anon|file|shmem|file_dirty|file_writeback) ' /sys/fs/cgroup/memory.stat",
+    ]));
     let kernel = run(Command::new("sh").args([
         "-c",
         "sudo -n dmesg 2>/dev/null | grep -iE 'oom|killed process' | tail -n 20",
     ]));
-    format!("--- {container} memory.events ---\n{events}\n--- kernel OOM lines ---\n{kernel}")
+    format!(
+        "--- {container} memory.events ---\n{events}\n--- memory usage ---\n{usage}\n\
+         --- kernel OOM lines ---\n{kernel}"
+    )
 }
 
 pub fn runtime_cmd(program: &str) -> Command {

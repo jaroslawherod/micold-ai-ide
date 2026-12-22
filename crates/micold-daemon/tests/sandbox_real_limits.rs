@@ -23,7 +23,7 @@ mod sandbox_real_support;
 use std::time::Duration;
 
 use sandbox_real_support::{
-    cli, cli_out, input_serial, open_session, seed, start_sandbox, wait_for_accept, SandboxSpec,
+    cli_out, input_serial, open_session, seed, start_sandbox, wait_for_accept, SandboxSpec,
     Terminal,
 };
 
@@ -32,19 +32,20 @@ const NETWORK: &str = "micold-limits-probe-net";
 /// Not 7727, and not any other probe's port: these tests may run beside each other.
 const PORT: u16 = 17732;
 
-/// Small enough that a single allocation passes it in well under a second, large enough that the
-/// daemon and a shell fit inside it comfortably — if the daemon itself could not run in this much,
-/// the test would be measuring the wrong death.
-const MEMORY_MIB: u64 = 256;
+/// Small enough that one allocation passes it in well under a second, large enough that the daemon,
+/// a shell and the page cache of what they read fit inside it with room to spare — if the daemon
+/// itself could not run in this much, the test would be measuring the wrong death. 256 MiB left no
+/// such room on CI runners (#2834): the cgroup sat at its limit and the kernel killed the session's
+/// shell before the probe ran.
+const MEMORY_MIB: u64 = 512;
 /// What the session tries to allocate. Twice the cap, in one string, so there is no gradual growth
 /// for the kernel to reclaim its way out of.
-const ASK_MIB: u64 = 512;
+const ASK_MIB: u64 = 1024;
 
-/// What `cli update` applies for a memory limit, plus the swap flag `argv::budget_args` does not
-/// pass.
+/// The memory limit as `argv::budget_args` passes it, plus the swap flag it does not pass.
 ///
 /// `--memory-swap` equal to `--memory` is what makes this a *memory* limit rather than a swap
-/// limit: Docker's default is twice the memory, so without it a 512 MiB allocation under a 256 MiB
+/// limit: Docker's default is twice the memory, so without it a 1 GiB allocation under a 512 MiB
 /// cap succeeds — slowly, on disk — and the test proves nothing while looking like it passed.
 /// The production argv does not pass it, so the failure it prevents is the test's, not the
 /// application's: see the note in `evidence/us4-limits.md`.
@@ -68,6 +69,11 @@ async fn sandbox_real_limits_stop_the_session_not_the_daemon() {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
     let daemon_log = data.join("micold-ai-ide").join("micold-daemon.log");
 
+    // The limit is set when the container is created, as in the next test, and not applied to the
+    // running one with `update`: lowering a limit under a daemon that has just started makes the
+    // kernel reclaim and, failing that, kill inside the cgroup on the spot. CI's failures all show the
+    // session's first shell dying 0.2 s after it started and the probe going unanswered (#2834).
+    let flags = memory_flags();
     let _sandbox = start_sandbox(&SandboxSpec {
         container: CONTAINER,
         network: NETWORK,
@@ -76,17 +82,9 @@ async fn sandbox_real_limits_stop_the_session_not_the_daemon() {
         project: &project,
         home: &home,
         survive_logout: false,
-        extra: &[],
+        extra: &flags,
     });
-
-    // Provisioning runs `npm install` in the container, which does not fit in this cap, so the
-    // daemon is provisioned first and the cap applied to the running container. That the limit is
-    // fixed at creation is the next test's subject, and the one after it.
     let (mut conn, catalog) = wait_for_accept(PORT).await;
-    let mut update = vec!["update".to_string()];
-    update.extend(memory_flags());
-    update.push(CONTAINER.to_string());
-    cli(&update.iter().map(String::as_str).collect::<Vec<_>>());
 
     // The limit reached the container, not just the argv (FR-015) -------------------------------
     let enforced = cli_out(&["inspect", "-f", "{{.HostConfig.Memory}}", CONTAINER]);
