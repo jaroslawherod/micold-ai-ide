@@ -41,6 +41,7 @@ test("FR-051: create, goal, task, start_task, child, PR, question, answer, done"
   // The coordinator enqueues a task whose brief plays the worker's run, then starts it.
   const ask = { subject: "Which base?", body: "main or next", options: ["main", "next"], request_id: "rq-journey-1" };
   const brief = `@tools ${JSON.stringify([
+    ["record_plan", { plan: "Read the login form, then fix it." }],
     ["report_pr", { number: 7 }],
     ["ask_coordinator", ask],
     ["@await", ask.request_id],
@@ -55,7 +56,8 @@ test("FR-051: create, goal, task, start_task, child, PR, question, answer, done"
   const list = page.getByTestId("children-list");
   await expect(list.locator('[data-testid^="child-row-"]')).toHaveCount(1, { timeout: 30_000 });
   await expect(list.locator('[data-testid^="child-pr-"]').first()).toContainText("#7", { timeout: 60_000 });
-  await expect(page.getByTestId("coordinator-queue")).toContainText("Running");
+  // Planned, so past PLAN and IMPLEMENT; its pull request cannot be read here, so it stays in CI (#2814).
+  await expect(page.getByTestId("coordinator-board").locator('[data-testid^="board-"][data-testid$="-ci"]')).toContainText("Fix login");
   await say(page, `@tool escalate_question ${JSON.stringify({ request_id: ask.request_id })}`, "tool escalate_question");
   await expect(list).toContainText("waiting on you", { timeout: 30_000 });
 
