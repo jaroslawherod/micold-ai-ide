@@ -20,6 +20,7 @@ mod ws_support;
 
 mod access_gate;
 mod access_github;
+mod access_placement;
 mod access_start;
 mod board;
 mod claude_state_relay;

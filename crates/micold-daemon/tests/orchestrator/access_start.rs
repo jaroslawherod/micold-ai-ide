@@ -12,32 +12,31 @@ use micold_daemon::orchestrator::db::StoreHandle;
 use serde_json::{json, Value};
 
 use crate::structured::fake_stream_cli;
-use crate::ws_clone_token::{add_org_token, daemon, stand, ORG_TOKEN};
+use crate::ws_clone_token::{add_org_token, daemon_with_room, stand, ORG_TOKEN};
 use crate::ws_session_token::{eventually, project_of, with_origin};
 use crate::ws_support::{fast, Api};
 
-const SESSION: &str = "7b1f3a52-0000-4000-8000-000000000001";
+/// The project every test here starts work on, and its URL.
+pub(crate) const PROJECT: &str = "remote:gitlab.com/max-speed/app";
+pub(crate) const URL: &str = "https://gitlab.com/max-speed/app.git";
+/// The coordinator's session.
+pub(crate) const SESSION: &str = "7b1f3a52-0000-4000-8000-000000000001";
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_started_worker_is_handed_the_projects_token_in_the_coordinators_name() {
-    fake_stream_cli();
-    let s = stand();
-    with_origin(s.home.path(), "https://gitlab.com/max-speed/app.git");
-    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
-    let d = daemon(&api, &s, false).await;
+/// A project with a token and an author, and a coordinator over it whose session is [`SESSION`]:
+/// the coordinator's id.
+pub(crate) async fn coordinator_of_a_ready_project(api: &Api) -> String {
     let mut ws = api.client().await;
     project_of(&mut ws, "max-speed/app").await;
-    let project = "remote:gitlab.com/max-speed/app";
     let token = add_org_token(&mut ws, "org", ORG_TOKEN).await;
     let saved = ws
         .ask(
-            json!({"id":2,"type":"update_project","project":project,"patch":{
+            json!({"id":2,"type":"update_project","project":PROJECT,"patch":{
             "token":token,"git_identity":{"name":"Ada","email":"ada@example.com"}}}),
         )
         .await;
     assert_eq!(saved["type"], "project_registry", "{saved}");
     let made = ws
-        .ask(json!({"id":3,"type":"create_coordinator","name":"api","projects":[project]}))
+        .ask(json!({"id":3,"type":"create_coordinator","name":"api","projects":[PROJECT]}))
         .await;
     let coordinator = made["coordinator"]["id"].as_str().unwrap().to_owned();
     let (data, id) = (
@@ -66,6 +65,17 @@ async fn a_started_worker_is_handed_the_projects_token_in_the_coordinators_name(
     })
     .await
     .unwrap();
+    coordinator
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_started_worker_is_handed_the_projects_token_in_the_coordinators_name() {
+    fake_stream_cli();
+    let s = stand();
+    with_origin(s.home.path(), URL);
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon_with_room(&api, &s).await;
+    let coordinator = coordinator_of_a_ready_project(&api).await;
 
     let gateway = d.state.peer_gateway().expect("a linked daemon");
     let call = |tool: &str, args: Value| {
@@ -74,7 +84,7 @@ async fn a_started_worker_is_handed_the_projects_token_in_the_coordinators_name(
     // The daemon's first facts are what gives it room.
     let mut room = Value::Null;
     for _ in 0..200 {
-        let asked = call("start_capacity", json!({ "project": project })).await;
+        let asked = call("start_capacity", json!({ "project": PROJECT })).await;
         room = serde_json::from_str(&asked.unwrap()).unwrap();
         if room["admit"] == true {
             break;
@@ -89,14 +99,14 @@ async fn a_started_worker_is_handed_the_projects_token_in_the_coordinators_name(
         .coordinator_call(
             "someone".to_owned(),
             "start_capacity".to_owned(),
-            json!({ "project": project }).to_string(),
+            json!({ "project": PROJECT }).to_string(),
         )
         .await;
     assert_eq!(worker.unwrap_err().code, "worker_queue");
 
     call(
         "create_worktree",
-        json!({"project":project,"branch":"feat"}),
+        json!({"project":PROJECT,"branch":"feat"}),
     )
     .await
     .unwrap();
