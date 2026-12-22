@@ -260,6 +260,8 @@ export interface OrchestratorApi {
   reorderQueueTask(task: string, position: number): Promise<TaskRow>;
   /** Cancels a task in TODO (#2778 FR-065, #2814 FR-053). Refused `not_found`, `task_running`, `task_finished`. */
   cancelQueueTask(task: string): Promise<TaskRow>;
+  /** Takes away the task that a task BLOCKED by it comes after (#2814 FR-053). Refused `not_found`, `not_blocked`. */
+  removeTaskDependency(task: string): Promise<TaskRow>;
   /** A coordinator's PR monitors (#2778 M6, FR-071, FR-079); read only, the client never writes to GitHub. Refused `not_found`. The feed keeps the snapshot's `prs` current. */
   listPrs(coordinator: string): Promise<PrRow[]>;
   /** Answers a question as the user; the first answer wins (#2778 FR-033). Refused `already_answered` (the message names who answered first), `question_closed`, `not_found`, `too_large`, `invalid_answer`. */

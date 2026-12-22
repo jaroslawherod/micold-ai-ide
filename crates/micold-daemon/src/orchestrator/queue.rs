@@ -804,12 +804,15 @@ pub(super) fn reads_fast_path(tokens: &super::tokens::TokenService, task: &str) 
     read().unwrap_or(false)
 }
 
+/// The session of each unit, and whether it is parked.
+type Sessions = BTreeMap<String, (Option<String>, bool)>;
+
 /// A task as the client sees it (contracts/client-api.md, FR-064): no brief, no daemon.
-/// `session_of` names the session of a unit.
+/// `sessions` holds what it shows of each unit.
 pub fn task_row(
     t: &StoredTask,
     loaded: &Loaded,
-    session_of: &dyn Fn(&str) -> Option<String>,
+    sessions: &Sessions,
 ) -> micold_core::client_api::messages::TaskRow {
     use micold_core::client_api::messages::{
         TaskBlock, TaskIssue, TaskPhase, TaskPlanRow, TaskRow,
@@ -827,6 +830,11 @@ pub fn task_row(
         ItemState::Ended(Ending::Cancelled) => TaskPhase::Cancelled,
         ItemState::Ended(Ending::Rejected) => TaskPhase::Rejected,
     };
+    let (session, parked) = t
+        .unit
+        .as_deref()
+        .and_then(|unit| sessions.get(unit).cloned())
+        .unwrap_or_default();
     TaskRow {
         id: t.task.id.clone(),
         coordinator: t.task.coordinator.clone(),
@@ -850,6 +858,9 @@ pub fn task_row(
             url: None,
         }),
         fast_path: t.fast_path,
+        returning: returning(t),
+        bounces: t.bounces,
+        parked,
         plan: loaded.plans.get(&t.task.id).map(|p| TaskPlanRow {
             recorded_at: p.recorded_at,
             posted: p.posted,
@@ -858,7 +869,7 @@ pub fn task_row(
         after: t.task.after.clone(),
         position: t.task.position,
         unit: t.unit.clone(),
-        session: t.unit.as_deref().and_then(session_of),
+        session,
     }
 }
 
@@ -909,16 +920,19 @@ impl super::tokens::TokenService {
             .iter()
             .filter(|t| coordinator.is_none_or(|only| t.task.coordinator == only))
             .filter(|t| known.contains(&t.task.coordinator))
-            .map(|t| task_row(t, &loaded, &|unit| sessions.get(unit).cloned()))
+            .map(|t| task_row(t, &loaded, &sessions))
             .collect())
     }
 
     /// The board and the session of each unit.
-    fn board_read(&self) -> Result<(Loaded, BTreeMap<String, String>), CoordinatorCallError> {
+    fn board_read(&self) -> Result<(Loaded, Sessions), CoordinatorCallError> {
         let units = self.units.units().map_err(internal)?;
         let sessions = units
             .iter()
-            .filter_map(|u| Some((u.record.id.as_str().to_owned(), u.session_id.clone()?)))
+            .map(|u| {
+                let id = u.record.id.as_str().to_owned();
+                (id, (u.session_id.clone(), u.is_parked()))
+            })
             .collect();
         Ok((self.queue.board(&units).map_err(internal)?, sessions))
     }
@@ -930,7 +944,7 @@ impl super::tokens::TokenService {
         let (loaded, sessions) = self.board_read()?;
         loaded
             .task(task)
-            .map(|t| task_row(t, &loaded, &|unit| sessions.get(unit).cloned()))
+            .map(|t| task_row(t, &loaded, &sessions))
             .ok_or_else(|| refusal("not_found", "no such task"))
     }
 
@@ -1025,9 +1039,29 @@ impl super::tokens::TokenService {
     {
         let t = users_task(self, task)?;
         let cancelled = cancel(&self.queue_env(), &t.task.coordinator, task);
+        self.changed_by_user(task, cancelled)
+    }
+
+    /// The user takes away the task that a BLOCKED one comes after (`remove_task_dependency`, #2814
+    /// FR-053). Wakes the feed. **Blocking.**
+    pub fn remove_dependency_as_user(
+        &self,
+        task: &str,
+    ) -> Result<(micold_core::client_api::messages::TaskRow, Option<Pointer>), CoordinatorCallError>
+    {
+        self.changed_by_user(task, remove_dependency(&self.queue_env(), task))
+    }
+
+    /// The answer to a user's change of `task`. Its caller types one pointer; the readers of the
+    /// others get theirs from the tick.
+    fn changed_by_user(
+        &self,
+        task: &str,
+        changed: Result<Vec<Pointer>, CoordinatorCallError>,
+    ) -> Result<(micold_core::client_api::messages::TaskRow, Option<Pointer>), CoordinatorCallError>
+    {
         self.messages_changed();
-        // Its caller types one; the readers of the others get theirs from the tick.
-        let mut pointers = cancelled?;
+        let mut pointers = changed?;
         let first = pointers.pop();
         self.outbox.park(self.now(), pointers);
         Ok((self.task_view(task)?, first))

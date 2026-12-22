@@ -652,6 +652,7 @@ mod ws {
                 json!({"type":"reorder_queue_task","task":"t","position":0}),
             ),
             (2, json!({"type":"cancel_queue_task","task":"t"})),
+            (4, json!({"type":"remove_task_dependency","task":"t"})),
         ] {
             let mut body = body;
             body["id"] = json!(id);

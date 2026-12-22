@@ -1142,6 +1142,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return this.taskRow({ type: "cancel_queue_task", task });
   }
 
+  async removeTaskDependency(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "remove_task_dependency", task });
+  }
+
   private async taskRow(ask: Record<string, unknown>): Promise<TaskRow> {
     const reply = await this.request(ask);
     if (reply.type !== "task") throw new ApiError("internal");

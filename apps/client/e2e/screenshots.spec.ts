@@ -163,7 +163,7 @@ for (const scheme of ["light", "dark"] as const) {
     await createCoordinator(page, `shot-${scheme}`);
     // #2778 T053: the children and Needs-you panes with rows, a PR chip and a question.
     await seedChildren(page);
-    // #2814: the board with an item per phase, every mark and a full column.
+    // #2814: the board with an item per phase, every mark, a full column and one over its limit.
     await seedBoard(page);
     await page.screenshot({ path: `e2e/screenshots-out/coordinator-1280-${scheme}.png` });
     const rules = ["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"];

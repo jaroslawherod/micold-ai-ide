@@ -917,6 +917,8 @@ mod ws {
                 "CancelQueueTask",
                 "reorder_queue_task",
                 "cancel_queue_task",
+                "RemoveTaskDependency",
+                "remove_task_dependency",
             ] {
                 assert!(!text.contains(name), "{} names {name}", source.display());
             }

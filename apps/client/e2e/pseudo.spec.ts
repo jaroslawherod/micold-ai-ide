@@ -302,7 +302,7 @@ test("the pseudo-locale transforms the coordinators section, its dialog and the 
   expect(await plainTextIn(page, "coordinator-page")).toEqual([]);
   // #2778 T053: the children and Needs-you panes with rows: states, chips, a question and its answers.
   await seedChildren(page);
-  // #2814: the board with an item per phase, every mark and a full column.
+  // #2814: the board with an item per phase, every mark, a full column and one over its limit.
   await seedBoard(page);
   expect(await plainTextIn(page, "coordinator-page")).toEqual([]);
   await expect(page.getByTestId("child-state-u1")).not.toHaveText("waiting on you");

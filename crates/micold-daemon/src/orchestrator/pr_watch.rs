@@ -722,6 +722,16 @@ pub fn pr_row(m: &Monitor, links: &[Link]) -> micold_core::client_api::messages:
         ci: m.record.ci,
         ci_reason: m.record.ci_reason,
         failing_checks: m.record.failing_checks.clone(),
+        checks: m
+            .record
+            .details
+            .checks
+            .iter()
+            .map(|c| micold_core::client_api::messages::FailingCheck {
+                name: c.name.clone(),
+                url: c.url.clone(),
+            })
+            .collect(),
         review: m.record.review,
         head: m.record.head.as_ref().map(|h| h.chars().take(7).collect()),
         url: m.record.url.clone(),
