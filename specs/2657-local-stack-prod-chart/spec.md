@@ -131,9 +131,9 @@ The live run, `scripts/local-stack-kind-live.sh`, with `MICOLD_LOCAL_DEMO=1` and
 - **L13** on failure the pods, `describe` and all container logs are printed.
 - **L14** each phase prints its duration.
 - **L15** (plan-added) the secret scan of P4 against the local release (US1.4, FR-005).
-- **L19 to L23** (BUG-2829) a coordinator's daemon, claim, Claude login file, conversation, worker
-  session and unit are kept over a rerun (**L19**), its pod unlinked past `relinkSeconds` (**L20**), a
-  stopped node (**L21**) and `down` then up (**L22**); `down` copies an older stack's claims (**L23**).
+- **L20 to L24** (BUG-2829) a coordinator's daemon, claim, Claude login file, conversation, worker
+  session and unit are kept over a rerun (**L20**), its pod unlinked past `relinkSeconds` (**L21**), a
+  stopped node (**L22**) and `down` then up (**L23**); `down` copies an older stack's claims (**L24**).
 - **B1 to B3** (plan-added) negative controls: the seeded breakages of SC-003 (daemon volume not persisted, CA regenerated, data directory not mounted) each fail a named check.
 
 ### The `kube-prod-e2e` job (`scripts/e2e-kind-prod.sh`, #1740 M5)

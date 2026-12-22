@@ -1337,7 +1337,7 @@ jobs:
     # (scripts/e2e-kind-upgrade.sh, MICOLD_E2E_PART=a|b|c: a is S5, M1..M7, M9; b is M3b, (b) and (c) of M3; c is M8; b and c redo M1, M2
     # as their start, as their data copies are what they act on). `prod` is the production path (scripts/e2e-kind-prod.sh, rows
     # P1..P8); `local-a`, `local-b` and `local-c` the kind-mode local stack on the same chart (scripts/e2e-kind-local.sh, MICOLD_E2E_PART=a|b|c:
-    # a is S1..S4, L01..L09, L11..L14, L16, L17, B3; b is L10, L15, B1, B2; c is L19..L23, BUG-2829); scripts/e2e-inventory.txt lists the rows of each and
+    # a is S1..S4, L01..L09, L11..L14, L16, L17, B3; b is L10, L15, B1, B2; c is L20..L24, BUG-2829); scripts/e2e-inventory.txt lists the rows of each and
     # scripts/tests/e2e-inventory.test.sh keeps the registry, the scripts, this matrix and the timeout together.
     strategy:
       fail-fast: false
@@ -1381,7 +1381,7 @@ jobs:
         env:
           MICOLD_NO_BUILD_LOCK: "1"
         run: scripts/e2e-kind-prod.sh
-      - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, B3, part b rows L10, L15, B1, B2, part c rows L19..L23)
+      - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, B3, part b rows L10, L15, B1, B2, part c rows L20..L24)
         if: startsWith(matrix.shard, 'local-')
         env:
           MICOLD_NO_BUILD_LOCK: "1"

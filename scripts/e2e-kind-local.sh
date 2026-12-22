@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shards `local-a`, `local-b` and `local-c` of CI's `kube-prod-e2e` (#2657 M1, FR-014..FR-017, contracts/e2e-inventory.md): the kind-mode local stack
 # (scripts/local-stack.sh) on the production chart, the daemons as pods micold-daemon-<i> and the database as CloudNativePG.
-# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e-inventory.txt): S1..S4 the script suites, L01..L23 the live
+# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e-inventory.txt): S1..S4 the script suites, L01..L24 the live
 # run, B1..B3 seeded breakage that must make the state assertions fail. Each prints `check: <ID> ok|skip|FAILED`; the end
 # compares them with the registry rows of the part that ran. The run is split in three parts, one CI shard each, so that each
 # stays within SC-008's 25 minutes (T037; part a ~15 min, part b ~17 min on the runners of recent main runs):
@@ -16,8 +16,8 @@
 #   over the kept data (L10), the secret scan (L15) and the seeded breakage of that recreation (B1, B2). B1 and B2 need
 #   L10's positive control, which is why they travel with it; they take ~11 of part b's minutes.
 #   part c (shard local-c, BUG-2829): its own new cluster with no static daemon and a coordinator, whose Claude login, conversation,
-#      worker session and unit must survive a rerun (L19), its pod unlinked past relinkSeconds (L20), a stopped node (L21) and
-#      `down` then up (L22); then `down` keeps a claim an older stack made (L23).
+#      worker session and unit must survive a rerun (L20), its pod unlinked past relinkSeconds (L21), a stopped node (L22) and
+#      `down` then up (L23); then `down` keeps a claim an older stack made (L24).
 # MICOLD_E2E_PART=a|b|c runs one part (what CI does); unset runs a, b, then c, each as its own process on a new cluster.
 # Needs docker or podman, kind, kubectl, helm, cargo, node and openssl; Linux amd64 only.
 #   MICOLD_E2E_KEEP=1  keep the cluster afterwards   MICOLD_E2E_LOG_DIR  failure logs (target/e2e-logs/micold-local)
@@ -549,14 +549,14 @@ state_kept() {
   kept_miss
   [ -z "$MISS" ] || { say "$1, 25 s later: $MISS" >&2; co_diagnose; return 1; }
 }
-# L19: `mise run local-stack` again on the running cluster.
+# L20: `mise run local-stack` again on the running cluster.
 c_rerun() {
   local uid
   uid="$(co_claim_uid)"
   stop_stack
   up_c && grep -q "reusing cluster $CLUSTER" "$LOG" && state_kept rerun && [ "$(co_claim_uid)" = "$uid" ]
 }
-# L20: the pod stopped, with the listener so that it stays stopped, for three times relinkSeconds while the orchestrator runs.
+# L21: the pod stopped, with the listener so that it stays stopped, for three times relinkSeconds while the orchestrator runs.
 c_unlinked() {
   local uid i
   uid="$(co_claim_uid)"
@@ -574,20 +574,20 @@ c_unlinked() {
   k -n "$NS" scale deployment/micold-listener --replicas=1 >/dev/null || return 1
   state_kept unlinked && [ "$(co_claim_uid)" = "$uid" ]
 }
-# L21: the node stopped (a host reboot), then `up`.
+# L22: the node stopped (a host reboot), then `up`.
 c_node() {
   stop_stack
   "$CONTAINER_RT" stop "$CLUSTER-control-plane" >/dev/null || return 1
   up_c && grep -q "is stopped; starting it" "$LOG" && state_kept node
 }
-# L22: local-stack-down, then local-stack: another cluster, the same coordinator, daemon and volume.
+# L23: local-stack-down, then local-stack: another cluster, the same coordinator, daemon and volume.
 c_recreate() {
   stop_stack
   "$ROOT/scripts/local-stack.sh" down || return 1
   ! kind get clusters | grep -qx "$CLUSTER" || { say "down left the cluster" >&2; return 1; }
   up_c && ! grep -q "reusing cluster" "$LOG" && state_kept recreated
 }
-# L23: a claim made as an older stack made them (kind's own class, inside the node) is in the data directory after `down`.
+# L24: a claim made as an older stack made them (kind's own class, inside the node) is in the data directory after `down`.
 c_older_claim() {
   local made=0
   stop_stack
@@ -618,11 +618,11 @@ YAML
 if [ "$PART" = c ]; then
   phase coordinator c_baseline || { cat "$LOG"; compare_registry "local-$PART" || true; exit 1; }
 fi
-row c L19 c_rerun || note_rc 1
-row c L20 c_unlinked || note_rc 1
-row c L21 c_node || note_rc 1
-row c L22 c_recreate || note_rc 1
-row c L23 c_older_claim || note_rc 1
+row c L20 c_rerun || note_rc 1
+row c L21 c_unlinked || note_rc 1
+row c L22 c_node || note_rc 1
+row c L23 c_recreate || note_rc 1
+row c L24 c_older_claim || note_rc 1
 [ "$PART" != c ] || { stop_stack; kill "${E2E_PF_PID:-}" 2>/dev/null || true; }
 
 # L14: each phase printed its duration: the `phase <name> <n>s` lines above, at least eight, among them the ones the budget is read from.

@@ -141,7 +141,7 @@ Two more CI jobs run on the same `micold-kube` paths as `kube-e2e` and need no s
 install pinned manifests with `scripts/install-kube-tools.sh` (sha256-checked, #1740).
 
 - `kube-prod-e2e` is a matrix of seven shards, each capped at 25 minutes (#2657, SC-008; the registry's test pins the cap): `prod` runs `scripts/e2e-kind-prod.sh` (rows P1..P8), `local-a`, `local-b` and `local-c`
-  run parts a, b and c (`MICOLD_E2E_PART`) of `scripts/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L23, B1..B3, below; L10, L15, B1, B2 in part b; L19..L23 in part c: a coordinator's sign-in, conversation, worker session and unit over each restart of the stack, #2829) and `upgrade-a`, `upgrade-b` and
+  run parts a, b and c (`MICOLD_E2E_PART`) of `scripts/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L24, B1..B3, below; L10, L15, B1, B2 in part b; L20..L24 in part c: a coordinator's sign-in, conversation, worker session and unit over each restart of the stack, #2829) and `upgrade-a`, `upgrade-b` and
   `upgrade-c` run parts of `scripts/e2e-kind-upgrade.sh` (rows S5, M1..M9; M3 (b) and (c) are row M3b in `upgrade-b`, M8 is `upgrade-c`; b and c redo M1, M2 as their start): it starts a real sidecar-layout stack with the previous release's script
   (`deploy/e2e/previous-local-stack/`, pinned; the shard checks out with `fetch-depth: 0` so S5 can diff it against the pin),
   gives it state, and runs the new `up` on it with the cluster running (stopped after each migration phase with
