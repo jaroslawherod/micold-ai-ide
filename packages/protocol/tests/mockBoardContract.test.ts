@@ -2,12 +2,17 @@
 // rows of a scenario, the mock answers every request as `vectors/board-scenarios.json` says and its
 // changes lead to the same rows in the same order, and the real client decodes the orchestrator's frames of that file to
 // what the mock gives the app. `ws_board_contract.rs` checks the same file against the orchestrator.
-import { ApiError, applyChanges, changeFromWire, type Api, type Change } from "../src";
+import { ApiError, applyChanges, changeFromWire, type Api, type Change, type RegistryPatch } from "../src";
 import type { Change as WireChange, TaskRow } from "../src/generated/client-api";
 import { createMockApi } from "../src/mock";
 import { RealOrchestratorApi } from "../src/real/RealOrchestratorApi";
 import { FakeClock, FakeTransport } from "./fakes";
 import scenarios from "./vectors/board-scenarios.json";
+
+/** The time of every change the mock makes itself, Unix seconds. */
+const NOW = 1_700_000_100;
+beforeEach(() => void jest.spyOn(Date, "now").mockReturnValue(NOW * 1000));
+afterEach(() => void jest.restoreAllMocks());
 
 type Json = Record<string, unknown>;
 interface Step {
@@ -21,7 +26,7 @@ interface Push {
 }
 interface Scenario {
   name: string;
-  seed: { tasks: Json[] };
+  seed: { tasks: Json[]; plans?: { task: string; body: string; recorded_at: number }[] };
   steps: (Step | Push)[];
 }
 
@@ -32,6 +37,10 @@ function call(api: Api["orchestrator"], send: Json): Promise<unknown> {
       return api.reorderQueueTask(send.task as string, send.position as number);
     case "cancel_queue_task":
       return api.cancelQueueTask(send.task as string);
+    case "get_task_plan":
+      return api.getTaskPlan(send.task as string);
+    case "update_project":
+      return api.updateProject(send.project as string, send.patch as RegistryPatch);
     default:
       throw new Error(`no call for ${String(send.type)}: add it here with the scenario`);
   }
@@ -68,9 +77,10 @@ async function seededMock(scenario: Scenario) {
   const { api, control } = createMockApi();
   const project = (await api.orchestrator.listProjectRegistry())[0]!.identity;
   const coordinator = (await api.orchestrator.createCoordinator("api", [project])).id;
-  const bound = { $project: project, $coordinator: coordinator };
+  const bound = { $project: project, $coordinator: coordinator, $cancelled_at: NOW };
   const rows = fill(scenario.seed.tasks, bound) as unknown as TaskRow[];
   control.pushBatch(rows.map((value) => ({ kind: "upsert", entity: { type: "task", value } })));
+  for (const { task, body, recorded_at } of scenario.seed.plans ?? []) control.setTaskPlan(task, { body, recordedAt: recorded_at });
   const seen: Change[] = [];
   api.orchestrator.subscribe(0, (changes) => seen.push(...changes));
   seen.length = 0;

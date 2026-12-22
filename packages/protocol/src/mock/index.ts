@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type QuestionRow, type TaskRow, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type QuestionRow, type TaskRow, type TaskPlan, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import type { ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -111,6 +111,8 @@ export interface MockControl {
   markReviewSent(location: LocationId): void;
   /** Makes the signed-in user a non-Owner: every enrollment request is refused `forbidden` (#1729 FR-019). */
   setOwner(owner: boolean): void;
+  /** Sets the plan `getTaskPlan` reads for a task (#2814 FR-021); the task's row is pushed apart. */
+  setTaskPlan(task: string, plan: TaskPlan): void;
   /** Marks a fixture daemon's certificate as expiring at `expiresAt` (Unix seconds), or revoked (#1729 FR-022). */
   setDaemonCert(daemon: DaemonId, cert: DaemonCert | null): void;
   /** Redeems a pending token as a new daemon `daemon`, as `micold-daemon enroll` does, and links it (#1729 SC-001). */
@@ -299,6 +301,32 @@ export function createMockApi(): { api: Api; control: MockControl } {
   };
   const storesNothing = (p: RegistryProjectEntry) =>
     !p.repositoryUrl && !p.defaultBranch && !p.gitIdentity && p.token === null && p.envAllowlist.length === 0 && !p.jira && p.defaultPrompt === null && p.tracker === null && !p.jiraTokenSaved && !upstreamStore.some((u) => u.mappedProjects.includes(p.identity));
+  // #2814: what holds on each project's board. The mock keeps the values and nothing else: a test
+  // pushes the items (`pushBatch`), and no rule here moves one.
+  const mockBoard = (identity: string, own: KanbanOverride): ProjectBoard => {
+    const value = <T,>(set: T | null | undefined, fallback: T): T => set ?? fallback;
+    const { limits: l = {}, rules: r = {} } = own;
+    return {
+      project: identity,
+      limits: { plan: value(l.plan, 3), implement: value(l.implement, 2), ci: value(l.ci, 6), review_ship: value(l.review_ship, 10) },
+      rules: { max_ci_bounces: value(r.max_ci_bounces, 3), return_overflow: value(r.return_overflow, 1), review_reminder_hours: value(r.review_reminder_hours, 24), fast_path_label: value(r.fast_path_label, "fast-path"), no_checks_green: value(r.no_checks_green, false) },
+      own: { ...own },
+      global_cap: 8,
+    };
+  };
+  const mockKanban = ({ limits = {}, rules = {} }: KanbanOverride) => {
+    const whole = (value: number | null | undefined, min: number, max: number) => value == null || (Number.isInteger(value) && value >= min && value <= max);
+    const label = rules.fast_path_label;
+    const ok =
+      [limits.plan, limits.implement, limits.ci, limits.review_ship].every((v) => whole(v, 1, 100)) &&
+      whole(rules.max_ci_bounces, 1, 20) &&
+      whole(rules.return_overflow, 0, 10) &&
+      whole(rules.review_reminder_hours, 1, 720) &&
+      (label == null || (label.trim() !== "" && [...label].length <= 50));
+    if (!ok) throw new ApiError("refused", "invalid_kanban");
+  };
+  snap = { ...snap, projectBoards: registry.map((p) => mockBoard(p.identity, {})) };
+  const taskPlans = new Map<string, TaskPlan>();
   const dropPlaced = (project: string) => {
     const at = placedAt.get(project);
     if (!at) return;
@@ -481,6 +509,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     connection = s;
     for (const cb of connListeners) cb(s);
   };
+  const ended = (t: TaskRow) => t.phase === "done" || t.phase === "failed" || t.phase === "cancelled" || t.phase === "rejected";
   const listen = <T>(set: Set<T>, cb: T): Unsubscribe => {
     set.add(cb);
     return () => set.delete(cb);
@@ -1342,6 +1371,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
         return registryCopy();
       },
       async updateProject(project, patch) {
+        if (patch.kanban !== undefined && !isOwner) throw new ApiError("forbidden");
+        if (patch.kanban !== undefined) mockKanban(patch.kanban);
         if (!/^(remote|override|local):.+/.test(project.trim())) throw new ApiError("not_found");
         if (patch.token && !tokenStore.some((t) => t.id === patch.token)) throw new ApiError("not_found");
         const identity = project.trim();
@@ -1364,6 +1395,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (patch.envAllowlist !== undefined) entry.envAllowlist = mockEnvNames(patch.envAllowlist);
         if (patch.jira !== undefined) entry.jira = mockJira(patch.jira);
         if (patch.defaultPrompt !== undefined) entry.defaultPrompt = mockProjectPrompt(patch.defaultPrompt);
+        if (patch.kanban !== undefined) pushBatch([{ kind: "upsert", entity: { type: "project-board", value: mockBoard(identity, patch.kanban) } }]);
         if (patch.tracker !== undefined) entry.tracker = { ...patch.tracker, github: { ...patch.tracker.github } };
         if (patch.placements !== undefined) {
           entry.placements = [...patch.placements].sort((a, b) => a.daemon.localeCompare(b.daemon) || a.path.localeCompare(b.path));
@@ -1484,17 +1516,20 @@ export function createMockApi(): { api: Api; control: MockControl } {
         coordinatorOf(coordinator);
         return (snap.prs ?? []).filter((p) => p.coordinator === coordinator).map((p) => structuredClone(p));
       },
+      async getTaskPlan(task) {
+        const plan = taskPlans.get(task);
+        if (!plan) throw new ApiError("refused", "not_found");
+        return { ...plan };
+      },
       async reorderQueueTask(task, position) {
         if (!isOwner) throw new ApiError("forbidden");
         const row = (snap.tasks ?? []).find((t) => t.id === task);
         if (!row) throw new ApiError("refused", "not_found");
-        if (row.state === "running") throw new ApiError("refused", "task_running");
-        if (row.state !== "queued" && row.state !== "blocked") throw new ApiError("refused", "task_finished");
+        if (row.phase !== "todo") throw new ApiError("refused", ended(row) ? "task_finished" : "task_running");
         // As the orchestrator: `position` counts the queue's unfinished tasks only, in position order
         // (ties in feed order); the feed lists a queue in position order, so the first
         // changed row stays where it is and the others are placed again after it.
-        const unfinished = (t: TaskRow) => t.state === "queued" || t.state === "blocked" || t.state === "running";
-        const queue = (snap.tasks ?? []).filter((t) => t.coordinator === row.coordinator && unfinished(t)).sort((a, b) => a.position - b.position);
+        const queue = (snap.tasks ?? []).filter((t) => t.coordinator === row.coordinator && !ended(t)).sort((a, b) => a.position - b.position);
         const rest = queue.filter((t) => t.id !== task);
         rest.splice(Math.min(position, rest.length), 0, row);
         const changed: TaskRow[] = rest.map((t, at) => ({ ...t, position: at })).filter((t, at) => queue[at]?.id !== t.id || queue.find((q) => q.id === t.id)?.position !== at);
@@ -1508,10 +1543,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!isOwner) throw new ApiError("forbidden");
         const row = (snap.tasks ?? []).find((t) => t.id === task);
         if (!row) throw new ApiError("refused", "not_found");
-        if (row.state === "running") throw new ApiError("refused", "task_running");
-        if (row.state !== "queued" && row.state !== "blocked") throw new ApiError("refused", "task_finished");
-        const next: TaskRow = { ...row, state: "cancelled" };
-        const dependents: TaskRow[] = (snap.tasks ?? []).filter((t) => t.after === task && t.state === "queued").map((t) => ({ ...t, state: "blocked", cause: "dependency" }));
+        if (row.phase !== "todo") throw new ApiError("refused", ended(row) ? "task_finished" : "task_running");
+        const { waiting: _waiting, blocks: _blocks, ...rest } = row;
+        const next: TaskRow = { ...rest, phase: "cancelled", phase_since: Math.floor(Date.now() / 1000), holds_slot: false };
+        const dependents: TaskRow[] = (snap.tasks ?? [])
+          .filter((t) => t.after === task && !ended(t))
+          .map(({ waiting: _was, ...t }) => ({ ...t, blocks: [...(t.blocks ?? []).filter((b) => b.cause !== "dependency"), { cause: "dependency" }] }));
         pushBatch([next, ...dependents].map((t) => ({ kind: "upsert" as const, entity: { type: "task" as const, value: t } })));
         return structuredClone(next);
       },
@@ -1669,6 +1706,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     setOwner: (owner) => {
       isOwner = owner;
+    },
+    setTaskPlan: (task, plan) => {
+      taskPlans.set(task, plan);
     },
     setDaemonCert: (daemon, cert) => {
       if (cert) daemonCerts.set(daemon, cert);
