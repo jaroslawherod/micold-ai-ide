@@ -156,6 +156,7 @@ impl World {
             review: Review::None,
             head: Some("h1".to_owned()),
             url: None,
+            details: Default::default(),
         };
         let env = PrEnv {
             prs: &self.prs,

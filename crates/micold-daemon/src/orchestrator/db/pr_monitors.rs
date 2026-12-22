@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use micold_core::orchestrator::pr_monitor::{Ci, CiReason, PrRecord, PrState, Review};
+use micold_core::orchestrator::pr_monitor::{Ci, CiReason, PrDetails, PrRecord, PrState, Review};
 use micold_core::orchestrator::{StoreError, TenantId};
 use sqlx::any::AnyRow;
 use sqlx::Row;
@@ -117,6 +117,7 @@ impl SqlPrStore {
                 head: row.try_get("head_sha")?,
                 url: row.try_get("url")?,
                 failed_head: row.try_get("failed_head")?,
+                details: PrDetails::default(),
             },
             version: u64::try_from(version).unwrap_or(0),
             ended_at: row.try_get("ended_at")?,

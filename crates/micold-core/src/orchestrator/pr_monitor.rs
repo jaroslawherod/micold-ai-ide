@@ -57,19 +57,6 @@ pub enum CiReason {
     Unavailable,
 }
 
-/// A pull request's review decision (FR-071).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-#[schemars(rename = "PrReview")]
-pub enum Review {
-    /// No decision.
-    None,
-    /// Approved.
-    Approved,
-    /// Changes were requested.
-    ChangesRequested,
-}
-
 macro_rules! texts {
     ($ty:ident { $($variant:ident => $text:literal),+ $(,)? }) => {
         impl $ty {
@@ -83,6 +70,19 @@ macro_rules! texts {
             }
         }
     };
+}
+
+/// A pull request's review decision (FR-071).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "PrReview")]
+pub enum Review {
+    /// No decision.
+    None,
+    /// Approved.
+    Approved,
+    /// Changes were requested.
+    ChangesRequested,
 }
 
 texts!(PrState { Open => "open", Merged => "merged", Closed => "closed" });
@@ -107,6 +107,58 @@ impl CiReason {
     }
 }
 
+/// A failing check and its page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "PrCheck")]
+pub struct CheckLink {
+    /// Its name.
+    pub name: String,
+    /// Its page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// A review that asks for changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewLink {
+    /// GitHub's id.
+    pub id: String,
+    /// Its page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// What GitHub says about merging a PR into its base.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mergeable {
+    /// GitHub has not computed it.
+    #[default]
+    Unknown,
+    /// No conflict.
+    Mergeable,
+    /// It conflicts with its base.
+    Conflicting,
+}
+
+texts!(Mergeable { Unknown => "unknown", Mergeable => "mergeable", Conflicting => "conflicting" });
+
+/// What the board needs beyond the events of #2778 (#2814, R6).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PrDetails {
+    /// The failing checks with their pages.
+    pub checks: Vec<CheckLink>,
+    /// The start of the newest check run (RFC 3339 in UTC, so it sorts by time); empty without one.
+    pub checks_key: String,
+    /// The newest review that still asks for changes.
+    pub changes_review: Option<ReviewLink>,
+    /// Whether it conflicts with its base.
+    pub mergeable: Mergeable,
+    /// GitHub's `mergeStateStatus`, in lower case; empty before a read.
+    pub merge_state: String,
+    /// It is a draft.
+    pub draft: bool,
+}
+
 /// What the runtime keeps of a monitored PR (FR-071).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrRecord {
@@ -127,6 +179,8 @@ pub struct PrRecord {
     /// The last head whose CI was read failing; kept through an unreadable read, so the same
     /// failing head read again after one sends no second `ci_failed` (R15).
     pub failed_head: Option<String>,
+    /// What the board needs of it (#2814).
+    pub details: PrDetails,
 }
 
 impl PrRecord {
@@ -141,6 +195,7 @@ impl PrRecord {
             head: None,
             url: None,
             failed_head: None,
+            details: PrDetails::default(),
         }
     }
 }
@@ -168,6 +223,8 @@ pub enum PrRead {
         head: Option<String>,
         /// The page.
         url: Option<String>,
+        /// What the board needs of it (#2814).
+        details: PrDetails,
     },
     /// GitHub could not be read for it.
     Unreadable(CiReason),
@@ -206,6 +263,7 @@ pub fn apply(previous: &PrRecord, read: &PrRead) -> PrRecord {
             review,
             head,
             url,
+            details,
         } => {
             let head = head.clone().or_else(|| previous.head.clone());
             PrRecord {
@@ -225,6 +283,7 @@ pub fn apply(previous: &PrRecord, read: &PrRead) -> PrRecord {
                 },
                 head,
                 url: url.clone().or_else(|| previous.url.clone()),
+                details: details.clone(),
             }
         }
         // What was known stays; only the CI is unknown (FR-078).
@@ -419,6 +478,7 @@ pub fn parse_read(data: &Value, i: usize) -> PrRead {
         review,
         head: pr["headRefOid"].as_str().map(str::to_owned),
         url: pr["url"].as_str().map(str::to_owned),
+        details: PrDetails::default(),
     }
 }
 
@@ -438,6 +498,7 @@ mod tests {
             review,
             head: Some(head.into()),
             url: Some("https://github.com/o/r/pull/1".into()),
+            details: PrDetails::default(),
         }
     }
 
@@ -680,6 +741,9 @@ mod tests {
                 "commits": {"nodes": []}}},
             "pr2": {"pullRequest": null}
         });
+        let PrRead::Read { details, .. } = parse_read(&data, 0) else {
+            panic!("read")
+        };
         assert_eq!(
             parse_read(&data, 0),
             PrRead::Read {
@@ -688,7 +752,8 @@ mod tests {
                 failing_checks: vec!["build".into()],
                 review: Review::ChangesRequested,
                 head: Some("h1".into()),
-                url: Some("u".into())
+                url: Some("u".into()),
+                details
             }
         );
         let PrRead::Read { state, ci, .. } = parse_read(&data, 1) else {
@@ -703,5 +768,165 @@ mod tests {
         }]);
         assert!(q.contains("pr0: repository(owner: \"o\", name: \"r\") { pullRequest(number: 7)"));
         assert!(q.contains("rateLimit"));
+    }
+
+    /// An answer for one open PR at `h1` with the fields of `more`.
+    fn answer(more: Value, rollup: Value) -> Value {
+        let mut pr = serde_json::json!({"state": "OPEN", "merged": false, "url": "u",
+            "headRefOid": "h1", "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]}});
+        for (k, v) in more.as_object().into_iter().flatten() {
+            pr[k] = v.clone();
+        }
+        serde_json::json!({ "pr0": { "pullRequest": pr } })
+    }
+
+    fn details_of(data: &Value) -> (Ci, PrDetails) {
+        match parse_read(data, 0) {
+            PrRead::Read { ci, details, .. } => (ci, details),
+            PrRead::Unreadable(r) => panic!("unreadable: {r:?}"),
+        }
+    }
+
+    #[test]
+    fn failing_checks_have_links_and_the_newest_start_is_the_key() {
+        let data = answer(
+            serde_json::json!({"isDraft": true, "mergeStateStatus": "BLOCKED"}),
+            serde_json::json!({"state": "FAILURE", "contexts": {"totalCount": 4, "nodes": [
+                {"__typename": "CheckRun", "name": "build", "status": "COMPLETED",
+                 "conclusion": "FAILURE", "detailsUrl": "https://ci/1", "startedAt": "2026-12-01T10:00:00Z"},
+                {"__typename": "CheckRun", "name": "lint", "status": "COMPLETED",
+                 "conclusion": "SUCCESS", "detailsUrl": "https://ci/2", "startedAt": "2026-12-01T10:05:00Z"},
+                {"__typename": "CheckRun", "name": "queued", "status": "QUEUED",
+                 "conclusion": null, "startedAt": null},
+                {"__typename": "StatusContext", "context": "ci/x", "state": "ERROR",
+                 "targetUrl": null, "createdAt": "2026-12-01T10:03:00Z"}]}}),
+        );
+        let (ci, d) = details_of(&data);
+        assert_eq!(ci, Ci::Failing);
+        assert_eq!(
+            d.checks,
+            [
+                CheckLink {
+                    name: "build".into(),
+                    url: Some("https://ci/1".into())
+                },
+                CheckLink {
+                    name: "ci/x".into(),
+                    url: None
+                }
+            ]
+        );
+        assert_eq!(d.checks_key, "2026-12-01T10:05:00Z");
+        assert_eq!((d.draft, d.merge_state.as_str()), (true, "blocked"));
+    }
+
+    #[test]
+    fn the_newest_standing_change_request_counts() {
+        let review = |id: &str, state: &str, at: &str| serde_json::json!({"id": id, "state": state, "submittedAt": at, "url": format!("r/{id}")});
+        let of = |nodes: Vec<Value>| {
+            let more = serde_json::json!({"latestOpinionatedReviews": {"nodes": nodes}});
+            details_of(&answer(more, Value::Null))
+                .1
+                .changes_review
+                .map(|r| r.id)
+        };
+        let (old, new) = ("2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z");
+        assert_eq!(of(vec![]), None);
+        assert_eq!(of(vec![review("a", "APPROVED", new)]), None);
+        assert_eq!(of(vec![review("a", "DISMISSED", new)]), None);
+        assert_eq!(
+            of(vec![
+                review("b", "CHANGES_REQUESTED", new),
+                review("a", "CHANGES_REQUESTED", old)
+            ]),
+            Some("b".into())
+        );
+        assert_eq!(
+            of(vec![
+                review("b", "APPROVED", new),
+                review("a", "CHANGES_REQUESTED", old)
+            ]),
+            Some("a".into()),
+            "the approval of one reviewer does not lift the request of another"
+        );
+    }
+
+    #[test]
+    fn an_unknown_mergeable_changes_nothing_for_the_same_head() {
+        let of = |text: &str, head: &str| {
+            let mut data = answer(serde_json::json!({ "mergeable": text }), Value::Null);
+            data["pr0"]["pullRequest"]["headRefOid"] = head.into();
+            parse_read(&data, 0)
+        };
+        let conflict = apply(&PrRecord::new(), &of("CONFLICTING", "h1"));
+        assert_eq!(conflict.details.mergeable, Mergeable::Conflicting);
+        let same = apply(&conflict, &of("UNKNOWN", "h1"));
+        assert_eq!(same.details.mergeable, Mergeable::Conflicting);
+        let clean = apply(&conflict, &of("MERGEABLE", "h1"));
+        assert_eq!(clean.details.mergeable, Mergeable::Mergeable);
+        let pushed = apply(&conflict, &of("UNKNOWN", "h2"));
+        assert_eq!(
+            pushed.details.mergeable,
+            Mergeable::Unknown,
+            "nothing is known of h2"
+        );
+    }
+
+    #[test]
+    fn a_failure_past_the_first_page_of_checks_is_not_green() {
+        let of = |total: u64, state: &str| {
+            details_of(&answer(
+                Value::Null,
+                serde_json::json!({"state": state, "contexts": {"totalCount": total, "nodes": [
+                    {"__typename": "CheckRun", "name": "a", "status": "COMPLETED", "conclusion": "SUCCESS"}]}}),
+            ))
+            .0
+        };
+        assert_eq!(of(101, "FAILURE"), Ci::Failing);
+        assert_eq!(of(101, "ERROR"), Ci::Failing);
+        assert_eq!(of(101, "PENDING"), Ci::Pending);
+        assert_eq!(of(101, "SUCCESS"), Ci::Passing);
+        assert_eq!(
+            of(1, "FAILURE"),
+            Ci::Passing,
+            "one page is judged by its checks"
+        );
+    }
+
+    #[test]
+    fn an_unreadable_read_keeps_the_details() {
+        let data = answer(
+            serde_json::json!({"mergeable": "CONFLICTING"}),
+            serde_json::json!({"contexts": {"nodes": [{"name": "a", "status": "COMPLETED",
+                "conclusion": "FAILURE", "startedAt": "2026-12-01T10:00:00Z"}]}}),
+        );
+        let known = apply(&PrRecord::new(), &parse_read(&data, 0));
+        assert_eq!(known.details.checks_key, "2026-12-01T10:00:00Z");
+        let next = apply(&known, &PrRead::Unreadable(CiReason::RateLimited));
+        assert_eq!(next.details, known.details);
+    }
+
+    #[test]
+    fn one_document_asks_for_everything_of_every_pr() {
+        let target = |number| PrTarget {
+            owner: "o".into(),
+            name: "r".into(),
+            number,
+        };
+        let q = read_query(&[target(7), target(8)]);
+        for field in [
+            "detailsUrl",
+            "startedAt",
+            "targetUrl",
+            "createdAt",
+            "totalCount",
+            "latestOpinionatedReviews",
+            "mergeable",
+            "mergeStateStatus",
+            "isDraft",
+        ] {
+            assert_eq!(q.matches(field).count(), 2, "{field}: {q}");
+        }
+        assert_eq!(q.matches("query").count(), 1);
     }
 }
