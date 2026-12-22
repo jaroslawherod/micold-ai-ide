@@ -922,6 +922,18 @@ impl Session {
         }
     }
 
+    /// The process was ended by a rollout the session did not cause (#2819; a template image patch
+    /// rolling every instance): resume it without spending a restart attempt, so a rolled
+    /// session is never failed by it. Attempts already spent stay as they were.
+    pub fn on_rollout_exit(&mut self) -> RestartDecision {
+        let attempts = match self.lifecycle {
+            SessionLifecycle::Restarting { attempts } => attempts,
+            _ => 0,
+        };
+        self.lifecycle = SessionLifecycle::Restarting { attempts };
+        RestartDecision::Resume
+    }
+
     /// Stop the process intentionally on project **close** → `Idle`, preserving the record; NO
     /// auto-restart applies (FR-023). Note: as of feature 008, merely *switching* the active
     /// project no longer calls this — switched-away sessions keep running in the background.

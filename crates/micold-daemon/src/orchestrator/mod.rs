@@ -31,6 +31,7 @@ pub mod auth_http;
 pub mod authn;
 pub mod authz;
 pub mod board;
+pub mod board_sessions;
 pub mod ca_files;
 pub mod client;
 pub mod config;
@@ -80,6 +81,7 @@ pub mod task_book;
 pub mod terminal;
 pub mod tokens;
 pub mod transcript;
+pub mod unit_supervision;
 pub mod upstreams;
 pub mod user_ops;
 pub mod view;
@@ -174,6 +176,8 @@ pub struct Shared {
     facts: facts::FactsBook,
     /// The coordinators' area backups on their way to the store (#2460 M4).
     area_backups: area_backups::AreaBackups,
+    /// The restart ladders of the running units (#2286 M9, M10).
+    unit_supervision: unit_supervision::UnitSupervisor,
 }
 
 impl Shared {
@@ -203,6 +207,7 @@ impl Shared {
             shutdown: shutdown::Shutdown::default(),
             facts: facts::FactsBook::default(),
             area_backups: area_backups::AreaBackups::default(),
+            unit_supervision: unit_supervision::UnitSupervisor::default(),
         }
     }
 
@@ -250,6 +255,24 @@ impl Shared {
     /// The token service, once the orchestrator keeps its state in a store.
     pub(crate) fn token_store(&self) -> Option<&Arc<tokens::TokenService>> {
         self.env_notice_store.get()
+    }
+
+    /// A session summary read from `daemon` goes through the unit ladder (#2286 M9). Without a
+    /// store there are no units, so nothing is done.
+    pub(crate) fn observe_unit(
+        &self,
+        daemon: &str,
+        summary: &micold_core::protocol::messages::SessionSummary,
+    ) -> unit_supervision::UnitAction {
+        let Some(tokens) = self.token_store() else {
+            return unit_supervision::UnitAction::None;
+        };
+        let env = messages::MessageEnv {
+            messages: &*tokens.messages,
+            units: &*tokens.units,
+            now: tokens.now(),
+        };
+        self.unit_supervision.observe(&env, daemon, summary)
     }
 
     /// Keep the notices in `tokens`' store from now on (#2175, FR-046). A second call changes

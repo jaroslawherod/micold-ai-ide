@@ -864,6 +864,12 @@ pub enum RequestBody {
         /// The task's id.
         task: String,
     },
+    /// Take away the task that a task BLOCKED by it comes after (#2814, FR-053); answered `task`.
+    /// Refused `not_found` or `not_blocked`.
+    RemoveTaskDependency {
+        /// The task's id.
+        task: String,
+    },
     /// The recorded plan of a task (#2814, FR-021); answered `task_plan`. Refused `not_found` for
     /// an unknown task and for one without a plan.
     GetTaskPlan {
@@ -1855,6 +1861,7 @@ impl RequestBody {
             | Self::ListQueue { .. }
             | Self::ReorderQueueTask { .. }
             | Self::CancelQueueTask { .. }
+            | Self::RemoveTaskDependency { .. }
             | Self::GetTaskPlan { .. }
             | Self::ListPrs { .. }
             | Self::AnswerQuestion { .. }
@@ -2427,7 +2434,7 @@ pub enum ServerBody {
         /// The tasks.
         tasks: Vec<TaskRow>,
     },
-    /// The answer to `reorder_queue_task` and `cancel_queue_task` (#2778 M5).
+    /// The answer to `reorder_queue_task`, `cancel_queue_task` (#2778 M5) and `remove_task_dependency`.
     Task {
         /// The task as stored now.
         task: TaskRow,
@@ -2971,6 +2978,15 @@ pub struct TaskRow {
     /// It skipped PLAN.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fast_path: bool,
+    /// It comes back to an earlier phase and waits for room there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub returning: bool,
+    /// How often its checks sent it back since the user last answered.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub bounces: u32,
+    /// Its worker is stopped until the item needs it again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub parked: bool,
     /// Its recorded plan.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<TaskPlanRow>,
@@ -2985,6 +3001,22 @@ pub struct TaskRow {
     /// Its worker's session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+}
+
+/// Whether `n` is left out of a row.
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference.
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// A failing check of a pull request (#2814).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FailingCheck {
+    /// Its name.
+    pub name: String,
+    /// Its page, when GitHub gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// The limits of the phases of a project (#2814 FR-011).
@@ -3055,6 +3087,9 @@ pub struct PrRow {
     /// The failing checks' names when `ci` is failing.
     #[serde(default)]
     pub failing_checks: Vec<String>,
+    /// The same checks with their pages.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<FailingCheck>,
     /// The review decision.
     pub review: crate::orchestrator::pr_monitor::Review,
     /// The head commit, short.
@@ -3765,6 +3800,23 @@ pub struct Session {
     /// "Error" (#2205).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_failure: Option<String>,
+    /// What runs behind a quiet `state`. For the orchestrator's own rules: never on the wire.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub process: ProcessState,
+}
+
+/// Whether a session's process runs: a session that starts, or that nothing runs yet, reads as
+/// `idle` for the client (#2814 FR-032).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ProcessState {
+    /// It runs, or `state` says that it ended.
+    #[default]
+    Up,
+    /// It starts, or starts again after it died.
+    Starting,
+    /// None, until somebody resumes the session.
+    Down,
 }
 
 /// One subagent run of a session (#2061 M3d).

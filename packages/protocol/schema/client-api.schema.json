@@ -117,6 +117,31 @@
           "const": "project_removed",
           "description": "Its project left the registry (TODO only).",
           "type": "string"
+        },
+        {
+          "const": "bounce_limit",
+          "description": "Its checks failed as often as the project allows; a user answers (FR-035).",
+          "type": "string"
+        },
+        {
+          "const": "worker_failed",
+          "description": "Its worker failed.",
+          "type": "string"
+        },
+        {
+          "const": "worker_stopped",
+          "description": "Its worker was stopped.",
+          "type": "string"
+        },
+        {
+          "const": "workspace_lost",
+          "description": "Its workspace is gone.",
+          "type": "string"
+        },
+        {
+          "const": "pr_closed",
+          "description": "A pull request of it was closed unmerged.",
+          "type": "string"
         }
       ]
     },
@@ -3576,6 +3601,24 @@
           "type": "object"
         },
         {
+          "description": "Take away the task that a task BLOCKED by it comes after (#2814, FR-053); answered `task`.\nRefused `not_found` or `not_blocked`.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "remove_task_dependency",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The recorded plan of a task (#2814, FR-021); answered `task_plan`. Refused `not_found` for\nan unknown task and for one without a plan.",
           "properties": {
             "task": {
@@ -5574,6 +5617,26 @@
         }
       ]
     },
+    "FailingCheck": {
+      "description": "A failing check of a pull request (#2814).",
+      "properties": {
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Its page, when GitHub gives one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
     "FailureRecord": {
       "description": "The last failed attempt, as stored and shown.",
       "properties": {
@@ -7017,6 +7080,13 @@
     "PrRow": {
       "description": "A monitored pull request as the client sees it (#2778 M6, FR-071, FR-079): keyed by `key`\n(`<project>/<repository>#<number>`); no token, no daemon. Read only.",
       "properties": {
+        "checks": {
+          "description": "The same checks with their pages.",
+          "items": {
+            "$ref": "#/definitions/FailingCheck"
+          },
+          "type": "array"
+        },
         "ci": {
           "allOf": [
             {
@@ -10158,7 +10228,7 @@
           "type": "object"
         },
         {
-          "description": "The answer to `reorder_queue_task` and `cancel_queue_task` (#2778 M5).",
+          "description": "The answer to `reorder_queue_task`, `cancel_queue_task` (#2778 M5) and `remove_task_dependency`.",
           "properties": {
             "task": {
               "allOf": [
@@ -11729,6 +11799,12 @@
           },
           "type": "array"
         },
+        "bounces": {
+          "description": "How often its checks sent it back since the user last answered.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "coordinator": {
           "description": "The coordinator whose queue holds it.",
           "type": "string"
@@ -11755,6 +11831,10 @@
             }
           ],
           "description": "The issue it works on."
+        },
+        "parked": {
+          "description": "Its worker is stopped until the item needs it again.",
+          "type": "boolean"
         },
         "phase": {
           "allOf": [
@@ -11789,6 +11869,10 @@
         "project": {
           "description": "The project's registry identity.",
           "type": "string"
+        },
+        "returning": {
+          "description": "It comes back to an earlier phase and waits for room there.",
+          "type": "boolean"
         },
         "session": {
           "description": "Its worker's session.",
@@ -12115,6 +12199,19 @@
           "required": [
             "cause",
             "phase"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Room on its machine for its worker to go on.",
+          "properties": {
+            "cause": {
+              "const": "machine",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
           ],
           "type": "object"
         },

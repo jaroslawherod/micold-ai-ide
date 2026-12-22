@@ -451,7 +451,8 @@ fn event_body(
 /// Apply `read` to monitor `m` (FR-073, FR-074, FR-075): store each event (the coordinator's copy,
 /// and for `ci_failed` and `review_changes` one per linked unit's worker, `asker gone` when its
 /// session ended), then save the record from the version it was read at, then end the monitor when
-/// merged or closed. Events are stored before the record under the record's next version, so a
+/// merged or closed; one closed under an open item is read on, as it may be opened again (#2814
+/// FR-036). Events are stored before the record under the record's next version, so a
 /// crash between the two replays the same keys and stores nothing twice. The pointers to type and
 /// whether the record changed.
 pub fn apply_read(
@@ -476,6 +477,8 @@ fn apply_read_since(
     let version = m.version + 1;
     let mut pointers = Vec::new();
     if !events.is_empty() {
+        // The worker of an item reads `returned` instead (#2814 FR-033).
+        let items = env.prs.item_units().map_err(internal)?;
         let links = env.prs.links().map_err(internal)?;
         let units = env.units.units().map_err(internal)?;
         let menv = env.message_env();
@@ -504,7 +507,8 @@ fn apply_read_since(
             if !event.to_workers() {
                 continue;
             }
-            for link in links.iter().filter(|l| l.monitor == m.id) {
+            let mine = |l: &&Link| l.monitor == m.id && !items.contains(&l.unit);
+            for link in links.iter().filter(mine) {
                 let Some(unit) = units.iter().find(|u| u.record.id.as_str() == link.unit) else {
                     continue;
                 };
@@ -554,7 +558,18 @@ fn apply_read_since(
             (!matches!(read, PrRead::Unreadable(_))).then_some(started),
         )
         .map_err(internal)?;
-    if matches!(next.state, PrState::Merged | PrState::Closed) {
+    let over = match next.state {
+        PrState::Open => false,
+        PrState::Merged => true,
+        PrState::Closed => {
+            let items = env.prs.open_item_units().map_err(internal)?;
+            let links = env.prs.links().map_err(internal)?;
+            !links
+                .iter()
+                .any(|l| l.monitor == m.id && items.contains(&l.unit))
+        }
+    };
+    if over {
         env.prs.end(&m.id, env.now).map_err(internal)?;
     }
     Ok((pointers, changed))
@@ -688,6 +703,25 @@ pub fn poll_once(
     Ok((pointers, changed))
 }
 
+/// Reads the open pull requests linked to `unit` now, for a report that is judged on a fresh read
+/// (#2814 FR-018). The pointers to type.
+pub fn refresh(
+    env: &PrEnv<'_>,
+    unit: &str,
+    source_of: &dyn Fn(&Monitor) -> Source,
+    runner_of: &dyn Fn(micold_core::scoped_credential::SecretToken) -> Box<dyn GhRunner>,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    let links = env.prs.links().map_err(internal)?;
+    let mine: Vec<Monitor> = env
+        .prs
+        .open()
+        .map_err(internal)?
+        .into_iter()
+        .filter(|m| links.iter().any(|l| l.monitor == m.id && l.unit == unit))
+        .collect();
+    Ok(poll_once(env, &mine, source_of, runner_of)?.0)
+}
+
 /// A monitor as the client sees it (#2778 M6, FR-071, FR-079): no token, no daemon; `head` short.
 pub fn pr_row(m: &Monitor, links: &[Link]) -> micold_core::client_api::messages::PrRow {
     micold_core::client_api::messages::PrRow {
@@ -700,6 +734,16 @@ pub fn pr_row(m: &Monitor, links: &[Link]) -> micold_core::client_api::messages:
         ci: m.record.ci,
         ci_reason: m.record.ci_reason,
         failing_checks: m.record.failing_checks.clone(),
+        checks: m
+            .record
+            .details
+            .checks
+            .iter()
+            .map(|c| micold_core::client_api::messages::FailingCheck {
+                name: c.name.clone(),
+                url: c.url.clone(),
+            })
+            .collect(),
         review: m.record.review,
         head: m.record.head.as_ref().map(|h| h.chars().take(7).collect()),
         url: m.record.url.clone(),
@@ -862,6 +906,31 @@ fn cycle(
     // A read may move an item on, also when it says what was known before its report.
     super::queue::board_changed(tokens, directory, handle);
     tokens.prs.open().map_or(true, |open| !open.is_empty())
+}
+
+/// The pull requests of `unit`'s item are reported now. When something brought the item back before,
+/// GitHub is read first, so that a push the poller did not see yet counts and the failure that
+/// brought it back does not (#2814 FR-018). The pointers to type. **Blocking.**
+pub(super) fn reported_fresh(
+    tokens: &super::tokens::TokenService,
+    env: &PrEnv<'_>,
+    unit: &str,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    let queue = tokens.queue_env();
+    let at = super::board::wall_ms();
+    let mut read = Vec::new();
+    if super::board::returned_before(&queue, unit)? {
+        let rows = tokens.projects.list().unwrap_or_default();
+        let source_of = |m: &Monitor| source_in(tokens, &rows, &m.project, &m.repository);
+        let base = super::github_api::base_url();
+        let runner_of =
+            |token| -> Box<dyn GhRunner> { Box::new(super::github_api::HttpGh::new(&base, token)) };
+        read = refresh(env, unit, &source_of, &runner_of)?;
+    }
+    let reported = super::board::reported(&queue, unit, at);
+    let (moved, mut pointers) = super::board::judged(&queue, reported, read)?;
+    pointers.extend(moved);
+    Ok(pointers)
 }
 
 /// Run the shared poller (R15): a cycle every [`poll_interval`] while a monitor is open, else wait

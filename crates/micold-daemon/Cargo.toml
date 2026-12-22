@@ -753,3 +753,7 @@ path = "tests/edge_enroll.rs"
 [[test]]
 name = "edge_cli"
 path = "tests/edge_cli.rs"
+
+[[test]]
+name = "respawn_backoff_ladder"
+path = "tests/respawn_backoff_ladder.rs"

@@ -217,8 +217,8 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   types the brief as its first prompt. `no_capacity` with `full` names a phase at its limit (or the
   cap over all projects), without it no host has room; either way wait. Never poll for room: the
   runtime sends one durable `capacity_free` event (read it with `read_inbox`, acknowledge it) naming
-  the startable tasks and the phase each would enter; start the next one then. `task_blocked` names a
-  task that cannot start.
+  the startable tasks and the phase each would enter; start the next one then. `task_blocked` refuses
+  a task that cannot start.
 - **Phases (#2814).** A started task goes PLAN, IMPLEMENT, CI, REVIEW/SHIP by what its worker and
   GitHub report; you move none, and no tool changes a limit (the user does, in Settings). In PLAN the
   worker calls `record_plan`; before that `report_pr` is refused `wrong_phase`. A task without a free
@@ -226,12 +226,23 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   its worker to go on. `list_queue` shows each task's `phase`, `blocks` and `waiting`, and each
   board's `n` and `limit`. `no_checks` names a pull request that has no check after 10 minutes: find
   out why its workflow did not run.
+- **Returns and blocked items (#2814 M2).** A task whose checks fail, or whose review asks for changes,
+  goes back to IMPLEMENT by itself and its worker reads a `returned` event: relay nothing, start
+  nothing. While a task is in CI or REVIEW/SHIP its worker is parked: no process runs, and that is not a
+  dead session, so do not restart or replace it. One `item_blocked` event per cause says that a task
+  needs someone: `dependency` (clear it with `set_task_after {task}` when the task can go on alone),
+  `bounce_limit` (its checks failed too often: only the user answers, `answer_question` is refused
+  `user_only`; tell the user), `worker_failed` and `worker_stopped` (the user can restart
+  the session, which takes the mark away; otherwise `close_unit`, then queue the work again),
+  `workspace_lost` (`close_unit`, then queue the work again) and `pr_closed` (the user reopens it, or
+  you name another one with `watch_pr` and `task`, or `close_unit`). When a plan proves wrong, the worker, or you with `task`,
+  calls `report_plan_invalid {reason}` and the task goes back to PLAN.
 - **PR monitors.** A worker reports its PR with `report_pr {number, repository?}`; you name one with
   `watch_pr {project, number, repository?}`. One monitor per PR, read by the runtime's shared poller
   (no agent polls GitHub). `list_prs` and `get_pr` return state, CI (`unknown` with its reason when
   GitHub cannot be read), failing checks, review and each linked unit's `ready_to_close`. CI
   failures, requested changes, merges and closes arrive once each as `read_inbox` events
-  (`ci_failed`, `review_changes`, `pr_merged`, `pr_closed`, `pr_unreadable`). A unit whose latest PR
+  (`ci_failed`, `review_changes`, for you; a queued task's worker reads `returned`; `pr_merged`, `pr_closed`, `pr_unreadable`). A unit whose latest PR
   per repository merged is ready to close: close it with `close_unit`; it is not done before.
   `pr_watched_elsewhere` means another coordinator watches that PR.
 

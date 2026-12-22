@@ -377,7 +377,10 @@
 /// And 121 → 122 for #2778 M2's workspace root: `ClientMsg::WorkspaceProvision` (sent only to a
 /// daemon announcing `workspace-provision/1`) and `OperationResult::WorkspaceProvisioned`
 /// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 122;
+/// And 122 → 123 for #2286 M9's session report: `SessionSummary::{context_tokens,
+/// last_activity_at}` (defaulted fields; an older peer reads them as absent, so
+/// `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 123;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside

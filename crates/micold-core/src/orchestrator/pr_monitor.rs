@@ -57,19 +57,6 @@ pub enum CiReason {
     Unavailable,
 }
 
-/// A pull request's review decision (FR-071).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-#[schemars(rename = "PrReview")]
-pub enum Review {
-    /// No decision.
-    None,
-    /// Approved.
-    Approved,
-    /// Changes were requested.
-    ChangesRequested,
-}
-
 macro_rules! texts {
     ($ty:ident { $($variant:ident => $text:literal),+ $(,)? }) => {
         impl $ty {
@@ -83,6 +70,19 @@ macro_rules! texts {
             }
         }
     };
+}
+
+/// A pull request's review decision (FR-071).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "PrReview")]
+pub enum Review {
+    /// No decision.
+    None,
+    /// Approved.
+    Approved,
+    /// Changes were requested.
+    ChangesRequested,
 }
 
 texts!(PrState { Open => "open", Merged => "merged", Closed => "closed" });
@@ -107,6 +107,59 @@ impl CiReason {
     }
 }
 
+/// A failing check and its page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "PrCheck")]
+pub struct CheckLink {
+    /// Its name.
+    pub name: String,
+    /// Its page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// A review that asks for changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewLink {
+    /// GitHub's id.
+    pub id: String,
+    /// Its page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// What GitHub says about merging a PR into its base.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mergeable {
+    /// GitHub has not computed it.
+    #[default]
+    Unknown,
+    /// No conflict.
+    Mergeable,
+    /// It conflicts with its base.
+    Conflicting,
+}
+
+texts!(Mergeable { Unknown => "unknown", Mergeable => "mergeable", Conflicting => "conflicting" });
+
+/// What the board needs beyond the events of #2778 (#2814, R6).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PrDetails {
+    /// The failing checks with their pages.
+    pub checks: Vec<CheckLink>,
+    /// The start of the newest failed check (RFC 3339 in UTC, so it sorts by time); empty when none
+    /// failed. The newest of all checks when the failed one is not among those read.
+    pub checks_key: String,
+    /// The newest review that still asks for changes.
+    pub changes_review: Option<ReviewLink>,
+    /// Whether it conflicts with its base.
+    pub mergeable: Mergeable,
+    /// GitHub's `mergeStateStatus`, in lower case; empty before a read.
+    pub merge_state: String,
+    /// It is a draft.
+    pub draft: bool,
+}
+
 /// What the runtime keeps of a monitored PR (FR-071).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrRecord {
@@ -127,6 +180,8 @@ pub struct PrRecord {
     /// The last head whose CI was read failing; kept through an unreadable read, so the same
     /// failing head read again after one sends no second `ci_failed` (R15).
     pub failed_head: Option<String>,
+    /// What the board needs of it (#2814).
+    pub details: PrDetails,
 }
 
 impl PrRecord {
@@ -141,6 +196,7 @@ impl PrRecord {
             head: None,
             url: None,
             failed_head: None,
+            details: PrDetails::default(),
         }
     }
 }
@@ -168,6 +224,8 @@ pub enum PrRead {
         head: Option<String>,
         /// The page.
         url: Option<String>,
+        /// What the board needs of it (#2814).
+        details: Box<PrDetails>,
     },
     /// GitHub could not be read for it.
     Unreadable(CiReason),
@@ -206,6 +264,7 @@ pub fn apply(previous: &PrRecord, read: &PrRead) -> PrRecord {
             review,
             head,
             url,
+            details,
         } => {
             let head = head.clone().or_else(|| previous.head.clone());
             PrRecord {
@@ -223,8 +282,16 @@ pub fn apply(previous: &PrRecord, read: &PrRead) -> PrRecord {
                     Ci::Unknown => previous.failed_head.clone(),
                     _ => None,
                 },
-                head,
                 url: url.clone().or_else(|| previous.url.clone()),
+                details: PrDetails {
+                    // GitHub computes it later; until then what it said of this head stands.
+                    mergeable: match details.mergeable {
+                        Mergeable::Unknown if head == previous.head => previous.details.mergeable,
+                        read => read,
+                    },
+                    ..(**details).clone()
+                },
+                head,
             }
         }
         // What was known stays; only the CI is unknown (FR-078).
@@ -336,10 +403,13 @@ pub fn read_query(targets: &[PrTarget]) -> String {
     for (i, t) in targets.iter().enumerate() {
         doc.push_str(&format!(
             " pr{i}: repository(owner: {}, name: {}) {{ pullRequest(number: {}) {{ state merged \
-             url headRefOid reviewDecision commits(last: 1) {{ nodes {{ commit {{ \
-             statusCheckRollup {{ contexts(first: 100) {{ nodes {{ __typename \
-             ... on CheckRun {{ name status conclusion }} \
-             ... on StatusContext {{ context state }} }} }} }} }} }} }} }} }}",
+             url headRefOid reviewDecision isDraft mergeable mergeStateStatus \
+             latestOpinionatedReviews(first: 20, writersOnly: true) {{ nodes {{ id state submittedAt url }} }} \
+             commits(last: 1) {{ nodes {{ commit {{ \
+             statusCheckRollup {{ state contexts(first: 100) {{ totalCount nodes {{ __typename \
+             ... on CheckRun {{ name status conclusion detailsUrl startedAt }} \
+             ... on StatusContext {{ context state targetUrl createdAt }} \
+             }} }} }} }} }} }} }} }}",
             quoted(&t.owner),
             quoted(&t.name),
             t.number
@@ -357,37 +427,79 @@ const FAILED_RUNS: [&str; 5] = [
     "STARTUP_FAILURE",
 ];
 
-/// The CI and failing names of a `contexts.nodes` list.
-fn checks_of(nodes: &[Value]) -> (Ci, Vec<String>) {
+fn text_of(value: &Value) -> Option<String> {
+    value.as_str().map(str::to_owned)
+}
+
+/// The CI, the failing checks and the newest start of these of a `statusCheckRollup`. With more checks than
+/// the page holds, GitHub's overall state speaks for the rest, so a failure among them is no green.
+fn checks_of(rollup: &Value) -> (Ci, Vec<CheckLink>, String) {
+    let nodes = rollup["contexts"]["nodes"].as_array();
+    let nodes = nodes.map(Vec::as_slice).unwrap_or_default();
     if nodes.is_empty() {
-        return (Ci::None, vec![]);
+        return (Ci::None, vec![], String::new());
     }
+    let start = |n: &Value| text_of(&n["startedAt"]).or_else(|| text_of(&n["createdAt"]));
+    let more = rollup["contexts"]["totalCount"]
+        .as_u64()
+        .is_some_and(|total| total > nodes.len() as u64);
+    let rest = rollup["state"].as_str().filter(|_| more);
     let mut failing = Vec::new();
+    let mut failed_at = None;
     let mut unfinished = false;
     for node in nodes {
+        let known = failing.len();
         if let Some(name) = node["name"].as_str() {
             let conclusion = node["conclusion"].as_str().unwrap_or_default();
             if FAILED_RUNS.contains(&conclusion) {
-                failing.push(name.to_owned());
+                failing.push(CheckLink {
+                    name: name.to_owned(),
+                    url: text_of(&node["detailsUrl"]),
+                });
             } else if node["status"].as_str() != Some("COMPLETED") || conclusion.is_empty() {
                 unfinished = true;
             }
         } else if let Some(context) = node["context"].as_str() {
             match node["state"].as_str().unwrap_or_default() {
-                "FAILURE" | "ERROR" => failing.push(context.to_owned()),
+                "FAILURE" | "ERROR" => failing.push(CheckLink {
+                    name: context.to_owned(),
+                    url: text_of(&node["targetUrl"]),
+                }),
                 "SUCCESS" => {}
                 _ => unfinished = true,
             }
         }
+        if failing.len() > known {
+            failed_at = failed_at.max(start(node));
+        }
     }
-    let ci = if !failing.is_empty() {
+    let ci = if !failing.is_empty() || matches!(rest, Some("FAILURE" | "ERROR")) {
         Ci::Failing
-    } else if unfinished {
+    } else if unfinished || rest.is_some_and(|state| state != "SUCCESS") {
         Ci::Pending
     } else {
         Ci::Passing
     };
-    (ci, failing)
+    let key = match ci {
+        Ci::Failing => failed_at.or_else(|| nodes.iter().filter_map(start).max()),
+        _ => None,
+    };
+    (ci, failing, key.unwrap_or_default())
+}
+
+/// The newest review that asks for changes, of the latest opinion of each reviewer.
+fn changes_review(pr: &Value) -> Option<ReviewLink> {
+    pr["latestOpinionatedReviews"]["nodes"]
+        .as_array()?
+        .iter()
+        .filter(|r| r["state"].as_str() == Some("CHANGES_REQUESTED"))
+        .max_by_key(|r| r["submittedAt"].as_str().unwrap_or_default())
+        .and_then(|r| {
+            Some(ReviewLink {
+                id: text_of(&r["id"])?,
+                url: text_of(&r["url"]),
+            })
+        })
 }
 
 /// The read of alias `pr<i>` in a GraphQL answer `data`; `None` when the PR is not in it (a PR
@@ -402,11 +514,8 @@ pub fn parse_read(data: &Value, i: usize) -> PrRead {
         (Some("CLOSED"), _) => PrState::Closed,
         _ => PrState::Open,
     };
-    let nodes = pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let (ci, failing_checks) = checks_of(&nodes);
+    let (ci, checks, checks_key) =
+        checks_of(&pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]);
     let review = match pr["reviewDecision"].as_str() {
         Some("APPROVED") => Review::Approved,
         Some("CHANGES_REQUESTED") => Review::ChangesRequested,
@@ -415,10 +524,25 @@ pub fn parse_read(data: &Value, i: usize) -> PrRead {
     PrRead::Read {
         state,
         ci,
-        failing_checks,
+        failing_checks: checks.iter().map(|c| c.name.clone()).collect(),
         review,
         head: pr["headRefOid"].as_str().map(str::to_owned),
         url: pr["url"].as_str().map(str::to_owned),
+        details: Box::new(PrDetails {
+            checks,
+            checks_key,
+            changes_review: changes_review(pr),
+            mergeable: match pr["mergeable"].as_str() {
+                Some("MERGEABLE") => Mergeable::Mergeable,
+                Some("CONFLICTING") => Mergeable::Conflicting,
+                _ => Mergeable::Unknown,
+            },
+            merge_state: pr["mergeStateStatus"]
+                .as_str()
+                .unwrap_or_default()
+                .to_lowercase(),
+            draft: pr["isDraft"].as_bool().unwrap_or(false),
+        }),
     }
 }
 
@@ -438,6 +562,7 @@ mod tests {
             review,
             head: Some(head.into()),
             url: Some("https://github.com/o/r/pull/1".into()),
+            details: Box::default(),
         }
     }
 
@@ -680,6 +805,9 @@ mod tests {
                 "commits": {"nodes": []}}},
             "pr2": {"pullRequest": null}
         });
+        let PrRead::Read { details, .. } = parse_read(&data, 0) else {
+            panic!("read")
+        };
         assert_eq!(
             parse_read(&data, 0),
             PrRead::Read {
@@ -688,7 +816,8 @@ mod tests {
                 failing_checks: vec!["build".into()],
                 review: Review::ChangesRequested,
                 head: Some("h1".into()),
-                url: Some("u".into())
+                url: Some("u".into()),
+                details
             }
         );
         let PrRead::Read { state, ci, .. } = parse_read(&data, 1) else {
@@ -703,5 +832,186 @@ mod tests {
         }]);
         assert!(q.contains("pr0: repository(owner: \"o\", name: \"r\") { pullRequest(number: 7)"));
         assert!(q.contains("rateLimit"));
+    }
+
+    /// An answer for one open PR at `h1` with the fields of `more`.
+    fn answer(more: Value, rollup: Value) -> Value {
+        let mut pr = serde_json::json!({"state": "OPEN", "merged": false, "url": "u",
+            "headRefOid": "h1", "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]}});
+        for (k, v) in more.as_object().into_iter().flatten() {
+            pr[k] = v.clone();
+        }
+        serde_json::json!({ "pr0": { "pullRequest": pr } })
+    }
+
+    fn details_of(data: &Value) -> (Ci, PrDetails) {
+        match parse_read(data, 0) {
+            PrRead::Read { ci, details, .. } => (ci, *details),
+            PrRead::Unreadable(r) => panic!("unreadable: {r:?}"),
+        }
+    }
+
+    #[test]
+    fn failing_checks_have_links_and_the_newest_failed_start_is_the_key() {
+        let data = answer(
+            serde_json::json!({"isDraft": true, "mergeStateStatus": "BLOCKED"}),
+            serde_json::json!({"state": "FAILURE", "contexts": {"totalCount": 4, "nodes": [
+                {"__typename": "CheckRun", "name": "build", "status": "COMPLETED",
+                 "conclusion": "FAILURE", "detailsUrl": "https://ci/1", "startedAt": "2026-12-01T10:00:00Z"},
+                {"__typename": "CheckRun", "name": "lint", "status": "COMPLETED",
+                 "conclusion": "SUCCESS", "detailsUrl": "https://ci/2", "startedAt": "2026-12-01T10:05:00Z"},
+                {"__typename": "CheckRun", "name": "queued", "status": "QUEUED",
+                 "conclusion": null, "startedAt": null},
+                {"__typename": "StatusContext", "context": "ci/x", "state": "ERROR",
+                 "targetUrl": null, "createdAt": "2026-12-01T10:03:00Z"}]}}),
+        );
+        let (ci, d) = details_of(&data);
+        assert_eq!(ci, Ci::Failing);
+        assert_eq!(
+            d.checks,
+            [
+                CheckLink {
+                    name: "build".into(),
+                    url: Some("https://ci/1".into())
+                },
+                CheckLink {
+                    name: "ci/x".into(),
+                    url: None
+                }
+            ]
+        );
+        assert_eq!(
+            d.checks_key, "2026-12-01T10:03:00Z",
+            "a job that starts later is no new failure"
+        );
+        assert_eq!((d.draft, d.merge_state.as_str()), (true, "blocked"));
+    }
+
+    #[test]
+    fn the_newest_standing_change_request_counts() {
+        let review = |id: &str, state: &str, at: &str| serde_json::json!({"id": id, "state": state, "submittedAt": at, "url": format!("r/{id}")});
+        let of = |nodes: Vec<Value>| {
+            let more = serde_json::json!({"latestOpinionatedReviews": {"nodes": nodes}});
+            details_of(&answer(more, Value::Null))
+                .1
+                .changes_review
+                .map(|r| r.id)
+        };
+        let (old, new) = ("2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z");
+        assert_eq!(of(vec![]), None);
+        assert_eq!(of(vec![review("a", "APPROVED", new)]), None);
+        assert_eq!(of(vec![review("a", "DISMISSED", new)]), None);
+        assert_eq!(
+            of(vec![
+                review("b", "CHANGES_REQUESTED", new),
+                review("a", "CHANGES_REQUESTED", old)
+            ]),
+            Some("b".into())
+        );
+        assert_eq!(
+            of(vec![
+                review("b", "APPROVED", new),
+                review("a", "CHANGES_REQUESTED", old)
+            ]),
+            Some("a".into()),
+            "the approval of one reviewer does not lift the request of another"
+        );
+    }
+
+    #[test]
+    fn an_unknown_mergeable_changes_nothing_for_the_same_head() {
+        let of = |text: &str, head: &str| {
+            let mut data = answer(serde_json::json!({ "mergeable": text }), Value::Null);
+            data["pr0"]["pullRequest"]["headRefOid"] = head.into();
+            parse_read(&data, 0)
+        };
+        let conflict = apply(&PrRecord::new(), &of("CONFLICTING", "h1"));
+        assert_eq!(conflict.details.mergeable, Mergeable::Conflicting);
+        let same = apply(&conflict, &of("UNKNOWN", "h1"));
+        assert_eq!(same.details.mergeable, Mergeable::Conflicting);
+        let clean = apply(&conflict, &of("MERGEABLE", "h1"));
+        assert_eq!(clean.details.mergeable, Mergeable::Mergeable);
+        let pushed = apply(&conflict, &of("UNKNOWN", "h2"));
+        assert_eq!(
+            pushed.details.mergeable,
+            Mergeable::Unknown,
+            "nothing is known of h2"
+        );
+    }
+
+    #[test]
+    fn a_failure_past_the_first_page_of_checks_is_not_green() {
+        let of = |total: u64, state: &str| {
+            details_of(&answer(
+                Value::Null,
+                serde_json::json!({"state": state, "contexts": {"totalCount": total, "nodes": [
+                    {"__typename": "CheckRun", "name": "a", "status": "COMPLETED", "conclusion": "SUCCESS"}]}}),
+            ))
+            .0
+        };
+        assert_eq!(of(101, "FAILURE"), Ci::Failing);
+        assert_eq!(of(101, "ERROR"), Ci::Failing);
+        assert_eq!(of(101, "PENDING"), Ci::Pending);
+        assert_eq!(of(101, "SUCCESS"), Ci::Passing);
+        assert_eq!(
+            of(1, "FAILURE"),
+            Ci::Passing,
+            "one page is judged by its checks"
+        );
+    }
+
+    #[test]
+    fn a_failure_that_is_on_no_page_has_the_newest_start_as_its_key() {
+        let key = |state: &str| {
+            details_of(&answer(
+                Value::Null,
+                serde_json::json!({"state": state, "contexts": {"totalCount": 101, "nodes": [
+                    {"__typename": "CheckRun", "name": "a", "status": "COMPLETED",
+                     "conclusion": "SUCCESS", "startedAt": "2026-12-01T10:00:00Z"}]}}),
+            ))
+            .1
+            .checks_key
+        };
+        assert_eq!(key("FAILURE"), "2026-12-01T10:00:00Z");
+        assert_eq!(key("SUCCESS"), "", "nothing failed");
+    }
+
+    #[test]
+    fn an_unreadable_read_keeps_the_details() {
+        let data = answer(
+            serde_json::json!({"mergeable": "CONFLICTING"}),
+            serde_json::json!({"contexts": {"nodes": [{"name": "a", "status": "COMPLETED",
+                "conclusion": "FAILURE", "startedAt": "2026-12-01T10:00:00Z"}]}}),
+        );
+        let known = apply(&PrRecord::new(), &parse_read(&data, 0));
+        assert_eq!(known.details.checks_key, "2026-12-01T10:00:00Z");
+        let next = apply(&known, &PrRead::Unreadable(CiReason::RateLimited));
+        assert_eq!(next.details, known.details);
+    }
+
+    #[test]
+    fn one_document_asks_for_everything_of_every_pr() {
+        let target = |number| PrTarget {
+            owner: "o".into(),
+            name: "r".into(),
+            number,
+        };
+        let q = read_query(&[target(7), target(8)]);
+        for field in [
+            "detailsUrl",
+            "startedAt",
+            "targetUrl",
+            "createdAt",
+            "totalCount",
+            "latestOpinionatedReviews",
+            "mergeable",
+            "mergeStateStatus",
+            "isDraft",
+        ] {
+            assert_eq!(q.matches(field).count(), 2, "{field}: {q}");
+        }
+        // Without it a reader of a public repository could send an item back.
+        assert_eq!(q.matches("writersOnly: true").count(), 2, "{q}");
+        assert_eq!(q.matches("query").count(), 1);
     }
 }
