@@ -276,14 +276,15 @@ bounce limit. `board_sessions.rs` compares it with the snapshot:
 - **Resume**: `parked_at` is set, a session is wanted and the snapshot shows the old process stopped. The machine must
   have room; otherwise the item shows that it waits for the machine. The run that sets `units.resume_started_at` calls
   `restart_session`, which resumes the conversation; every other run leaves it alone, so none stops a session that is
-  just starting. Once the snapshot shows the session live, one update clears `parked_at`, `resume_started_at` and
-  `resume_failures`, then the pending pointer is typed. Not live after 60 s: `resume_failures` + 1 and the claim is free.
+  just starting. A session that starts, or starts again after it died, is not live: the snapshot tells it apart from an
+  idle one. Once two looks show the session live, the pending pointer is typed, and when that succeeded one update clears
+  `parked_at`, `resume_started_at` and `resume_failures`; a send that fails is made again. Not live after 60 s: `resume_failures` + 1 and the claim is free.
 - **Replace**: at `resume_failures` = 3 a new session starts in the same workspace under the same claim. It is created
-  without a prompt. A live session in that workspace that is not the unit's is one a crash left behind, and is taken
-  instead of a second one. Then one transaction points `units.session_id` at the new session, moves the unit's
+  without a prompt. The sessions that are in the workspace before it are stored first: one that a crash or a lost answer
+  left behind is the agent session that is not among them, and is taken instead of a second one. Then one transaction points `units.session_id` at the new session, moves the unit's
   unacknowledged messages (`to_session`) and the asker of its open questions (`from_session`) from the old session to
-  the new one, sets their pointers pending, and clears the three columns above. Only then the brief, plan and cause are
-  sent as its first prompt. An answer stored at that moment for the old session is moved by the next run, which repeats
+  the new one and sets their pointers pending. The unit stays parked until the new session is live and the brief, plan
+  and cause were sent as its first prompt. An answer stored at that moment for the old session is moved by the next run, which repeats
   the same update for every unit with a message to a session it no longer has.
 - The cause is one durable `event` for the worker, keyed `return:<task>:v<item version>`, so a retry stores it once and
   a replaced worker reads that same event.

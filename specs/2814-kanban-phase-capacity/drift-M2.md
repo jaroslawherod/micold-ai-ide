@@ -18,6 +18,7 @@ One row for each changed file that `scripts/autopilot/plan-drift.sh` does not ma
 | `apps/client/src/i18n/pl.json` | T039 | named as `{en,pl}.json` |
 | `apps/client/tests/coordinators/board.test.tsx` | T033 | `.tsx` is not in the script's list of endings |
 | `apps/client/tests/i18n/refusal-reasons.test.ts` | none | lists `not_blocked` |
+| `crates/micold-core/src/client_api/diff.rs` | none | `Session.process`, which is not on the wire, makes no row change (review F2) |
 | `crates/micold-core/src/orchestrator/board/returns.rs` | T027, T028 | new test module of the file the tasks name |
 | `crates/micold-core/src/orchestrator/board/tests.rs` | T034 | the test module of the file the task names; two M1 rows end |
 | `crates/micold-core/src/orchestrator/kanban.rs` | T034 | the rules the engine reads |

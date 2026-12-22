@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/kanban-m2-1797921133
 started: 2026-12-21
 phase: milestones
-next_step: "M2: review A and B, then the PR"
+next_step: "M2: re-review of the fixes (m2-rereview-prompt.txt), then CI of PR #2832; #2812 merges first"
 prs:
   - pr: 2818
     purpose: design
@@ -23,6 +23,9 @@ prs:
     purpose: M1
     state: merged
     sha: 5c65f83e0
+  - pr: 2832
+    purpose: M2
+    state: open
 milestones:
   - id: M1
     tasks: T001-T024
@@ -631,7 +634,7 @@ tasks:
         result: "board.test.tsx: 5 of 30 red at c75f62983; 2321 of 2321 jest after T039"
       - gate: playwright-chromium
         status: run
-        result: "coordinator-ci-loop, coordinator-board, pseudo and rtl: 36 of 36; screenshots green one build earlier. The new spec's red run was not made"
+        result: "coordinator-ci-loop, coordinator-board, pseudo and rtl: 36 of 36; screenshots green one build earlier. The new spec's red run was made later: 3 of 5 failed without the change of BoardItem.tsx"
       - gate: playwright-firefox-webkit
         status: excluded
         reason: "not installed here; the PR's CI runs them"
@@ -1017,6 +1020,36 @@ decisions:
     answer: "A dropped one is no longer outstanding, so the next message types a new one; boot parks one for each coordinator and running worker with one outstanding. A reader that did get it reads its inbox once more"
     by: agent-resolved
     evidence: "outbox.rs; queue.rs, untyped"
+  - id: D47
+    phase: milestones
+    question: "Which session may replace a parked worker's after a crash or a lost answer (review A F1)?"
+    answer: "The agent session that was not in the workspace when the new one was asked for; units.replace_known holds the list. The daemon protocol has no mark for a create. A session that a user opens there between that request and the next try, a minute later, could still be taken"
+    by: agent-resolved
+    evidence: "board_sessions.rs, replace and made"
+  - id: D48
+    phase: milestones
+    question: "When is a resumed worker back (review A F2, F4)?"
+    answer: "When two looks show its process up and the message to it was sent; until then its unit stays parked, so the 60 s claim, the three tries and the brief hold. Session.process tells starting from idle and is not on the wire"
+    by: agent-resolved
+    evidence: "board_sessions.rs, bring_back; client_api/messages.rs, ProcessState"
+  - id: D49
+    phase: milestones
+    question: "Does a worker that the user restarts take the mark away (review A F7)?"
+    answer: "Yes: its unit runs again. A failed worker must have been seen down first, as one that failed for its silence never stopped; after a restart of the orchestrator that sight is lost, and such a mark stays until the unit is closed or its session is restarted once more"
+    by: agent-resolved
+    evidence: "board_sessions.rs, started_again"
+  - id: D50
+    phase: milestones
+    question: "How is a pull request seen that is opened again (review A F7)?"
+    answer: "The monitor of a closed one is read on while its item is open; it ends with the item or its unit. In CI the worker is parked, so another pull request is named by the coordinator with watch_pr and task; guide and event say so"
+    by: agent-resolved
+    evidence: "pr_watch.rs, apply_read_since; docs/user-guide/coordinators.md"
+  - id: D51
+    phase: milestones
+    question: "Are failed checks of a commit news when the branch goes back to it?"
+    answer: "Yes. The evidence keeps the head of the last judged report; a known failure of another head returns the item, and counts"
+    by: agent-resolved
+    evidence: "board.rs, reset_since_report"
 reviews:
   - review: Re-review M1
     round: 2
@@ -1066,11 +1099,23 @@ reviews:
     snapshot: "39ec0f98e8d893d6b2f71de6e88dabadda45bb26:616a1ec0a335ae22af3c3b7fb6c65fa99f4b3239"
     head: 616a1ec0a335ae22af3c3b7fb6c65fa99f4b3239
     verdict: "CHANGES: 2 MAJOR, 1 MINOR, fixed in the documents"
+  - review: Review A M2
+    round: 1
+    scope: M2
+    snapshot: "f26d67285"
+    head: f26d67285
+    verdict: "CHANGES: 8 MAJOR and 3 smaller points, fixed in f6bdc7fc4 and 514b058b0"
+  - review: Review B M2
+    round: 1
+    scope: M2
+    snapshot: "f26d67285"
+    head: f26d67285
+    verdict: "CLEAN: 2 MINOR; F1 recorded in the cycle log, F2 waits for the kind run of the PR"
 declined: []
 handover: |
-  M2, third part. Every task is written; T026 and T041 wait for the kind run of the PR's CI, so they are unticked.
-  Next: review A (/tmp/scratch-2814/m2-review-a.txt) and review B (m2-review-b.txt), fixes, then the PR with m2-pr-title.txt and
-  m2-pr-body.md. PR #2812 is still open and its commits are in this branch: it has to merge first; then merge origin/main in.
+  M2, PR #2832. Every task is written; T026 and T041 wait for the kind run of the PR's CI, so they are unticked.
+  Review A and B are done and fixed. Next: the re-review (/tmp/scratch-2814/m2-rereview-prompt.txt), its fixes, the CI of the
+  PR, then the ticks of T026 and T041 with the times of SC-003 and SC-005. The body is m2-pr-body.md. PR #2812 is still open and its commits are in this branch: it has to merge first; then merge origin/main in.
   Never rebase or force-push.
   Watch in CI: K2 (its first run ever), Firefox and WebKit, and the stack specs in those browsers.
   Test runs write *-record files into crates/micold-daemon/: do not commit them (git add by path).

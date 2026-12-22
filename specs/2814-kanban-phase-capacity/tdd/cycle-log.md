@@ -126,7 +126,9 @@ that it was written first.
 
 ### Cycle M2-5: the board (T033), then T039
 
-- red: at `c75f62983` `board.test.tsx`: 5 failed, 25 passed. The Playwright spec was not run before the code
+- red: at `c75f62983` `board.test.tsx`: 5 failed, 25 passed. The Playwright spec was not run
+  before the code. Run later, with `BoardItem.tsx` as before `0885728f9` and the rest of the branch: 3 of 5 failed, on
+  "Its worker is parked", "Returning" and the missing **Remove dependency**; 5 of 5 pass with it
 - green: `0885728f9`; 2321 jest, Chromium 36 of 36
 - found by a spec: the new button pushed Cancel to a second line, so `rtl.spec.ts` failed; the button is last now
 
@@ -143,3 +145,12 @@ that it was written first.
   `a_parked_pointer_waits_ten_minutes_and_is_then_no_longer_outstanding`; green at `1539f5c36`, suite 874 of 874
 - F5: no test, one read of the directory in place of one per pointer
 - F1 and F4: not done, follow-ups in the ledger
+
+### Cycle M2-8: the findings of review A
+
+- F6, F8 and a head reset to a failed commit: red `3edbf697b`, 4 of 488 failed; green `f6bdc7fc4`
+- F1 to F5, F7 and the place that a move from IMPLEMENT to PLAN frees: red `b229eaff5`, 13 of 75 failed with the
+  signatures there as stubs. One of the 13, the returned worker that exits, failed on a wrong argument of the test itself;
+  corrected, it fails when `needed_units` gives nothing. Green `514b058b0`; orchestrator suite 880 of 880
+- `report_done` that is refused after its `done` was stored now wakes the pull request poller: no test, `serve_messages`
+  has no fixture (as M1 re-review F4)
