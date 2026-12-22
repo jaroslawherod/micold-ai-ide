@@ -4,18 +4,18 @@
 //! and the caller runs the start flow (`coordinator_calls.rs`). Runs over the stores, so the rules
 //! are tested without daemons.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::orchestrator::board::{
     start_check, wait_cause, BlockCause, Checks, Ending, ItemState, MoveCause, Occupancy, Phase,
     WaitCause,
 };
-use micold_core::orchestrator::message::MessageStore;
+use micold_core::orchestrator::message::{pointer_text, MessageStore};
 use micold_core::orchestrator::queue::{
     capacity_free_for, edge_check, reorder, start_phase, state_refusal, Enqueue, StartRefusal,
     Task, CAPACITY_FREE_EVENT,
 };
-use micold_core::orchestrator::UnitStore;
+use micold_core::orchestrator::{UnitState, UnitStore};
 use micold_core::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
@@ -576,7 +576,41 @@ pub fn boot(env: &QueueEnv<'_>) -> Result<(), CoordinatorCallError> {
     // No daemon is linked yet: they are typed once their sessions are placed.
     let pointers = super::board::tell_again(env)?;
     env.outbox.park(env.now, pointers);
+    env.outbox.park(env.now, untyped(env)?);
     Ok(())
+}
+
+/// The pointers a stopped process may not have typed: one for each reader with one outstanding, the
+/// coordinators and the workers that run. A reader that did get it reads its inbox once more.
+fn untyped(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    let units = env.units.units().map_err(internal)?;
+    let tasks = env.queue.list(None).map_err(internal)?;
+    let coordinators: BTreeSet<&str> = units
+        .iter()
+        .map(|u| u.record.coordinator.as_str())
+        .chain(tasks.iter().map(|t| t.task.coordinator.as_str()))
+        .collect();
+    let mut pointers = Vec::new();
+    for coordinator in coordinators {
+        let all = env.messages.list(coordinator).map_err(internal)?;
+        let workers = units.iter().filter(|u| {
+            u.record.coordinator.as_str() == coordinator && u.record.state == UnitState::Running
+        });
+        for session in workers
+            .filter_map(|u| u.session_id.as_deref().map(Some))
+            .chain([None])
+        {
+            let count = super::outbox::outstanding(&all, session).len();
+            if count > 0 {
+                pointers.push(Pointer {
+                    coordinator: coordinator.to_owned(),
+                    session: session.map(str::to_owned),
+                    text: pointer_text(count),
+                });
+            }
+        }
+    }
+    Ok(pointers)
 }
 
 /// A removed coordinator's queue (FR-068): its tasks in TODO are cancelled, and its started ones
@@ -698,10 +732,16 @@ fn deliver_parked(
     directory: &dyn super::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
 ) {
-    for (since, pointer) in tokens.outbox.take_parked(&*tokens.messages, tokens.now()) {
-        let left =
-            super::coordinator_calls::deliver_pointers(tokens, directory, handle, &[pointer]);
-        tokens.outbox.park(since, left);
+    let (since, pointers): (Vec<i64>, Vec<Pointer>) = tokens
+        .outbox
+        .take_parked(&*tokens.messages, tokens.now())
+        .into_iter()
+        .unzip();
+    let left = super::coordinator_calls::deliver_pointers(tokens, directory, handle, &pointers);
+    for (since, pointer) in since.into_iter().zip(pointers) {
+        if left.contains(&pointer) {
+            tokens.outbox.park(since, [pointer]);
+        }
     }
 }
 

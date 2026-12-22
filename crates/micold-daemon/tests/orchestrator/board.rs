@@ -889,9 +889,9 @@ fn a_move_inside_another_call_leaves_its_pointer_to_type() {
 }
 
 #[test]
-fn a_parked_pointer_waits_ten_minutes_and_not_after_its_message_is_read() {
+fn a_parked_pointer_waits_ten_minutes_and_is_then_no_longer_outstanding() {
     each(|w| {
-        let (second, _) = one_waits_for_a_place_that_is_free(&w);
+        let _ = one_waits_for_a_place_that_is_free(&w);
         let pointers = settle(&w.env()).unwrap();
         w.outbox.park(w.now, pointers.clone());
         w.outbox.park(w.now + 5, pointers.clone());
@@ -900,6 +900,51 @@ fn a_parked_pointer_waits_ten_minutes_and_not_after_its_message_is_read() {
         w.outbox.park(w.now, pointers.clone());
         assert!(w.outbox.take_parked(&w.messages, w.now + 600).is_empty());
         w.outbox.park(w.now, pointers);
+        assert!(
+            parked(&w).is_empty(),
+            "after ten minutes nothing is outstanding: the next message types a new one"
+        );
+    });
+}
+
+/// M1 re-review F3: a restart loses the parked pointers, and a message with one outstanding stops
+/// every later pointer to its reader.
+#[test]
+fn a_restart_types_the_pointers_that_are_outstanding_once_for_each_reader() {
+    each(|w| {
+        let (second, _) = one_waits_for_a_place_that_is_free(&w);
+        settle(&w.env()).unwrap();
+        // A new process: nothing is parked.
+        let outbox = Outbox::default();
+        let env = QueueEnv {
+            outbox: &outbox,
+            ..w.env()
+        };
+        boot(&env).unwrap();
+        let sessions = || -> Vec<Option<String>> {
+            let taken = outbox.take_parked(&w.messages, w.now);
+            taken.into_iter().map(|(_, p)| p.session).collect()
+        };
+        assert_eq!(sessions(), [Some(format!("s-{second}"))]);
+        boot(&env).unwrap();
+        for (m, _) in w.messages.list("c1").unwrap() {
+            let read = StatePatch {
+                acked_at: Some(1),
+                ..Default::default()
+            };
+            w.messages.patch(&m.id, &read).unwrap();
+        }
+        assert!(sessions().is_empty(), "it was read");
+        boot(&env).unwrap();
+        assert!(sessions().is_empty(), "nothing is unread");
+    });
+}
+
+#[test]
+fn a_parked_pointer_is_dropped_once_its_message_is_read() {
+    each(|w| {
+        let (second, _) = one_waits_for_a_place_that_is_free(&w);
+        w.outbox.park(w.now, settle(&w.env()).unwrap());
         let session = Some(format!("s-{second}"));
         for (m, _) in w.messages.list("c1").unwrap() {
             if m.message.to_session == session {
