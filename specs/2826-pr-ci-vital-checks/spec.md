@@ -53,48 +53,44 @@ Principle: a PR runs (a) every cheap check, (b) the one e2e per area its paths t
 classify, fmt+clippy, shell suites, nextest shards, test-extras, diff coverage, assertion freeze, docs check, web client jest/tsc.
 
 ### Tier 2: on a PR only when its paths select it
-| Check | Selected by | Browser / scope on the PR |
+`scripts/ci-e2e-map.txt` maps path globs to targets; `ci-plan.sh` puts the result in the plan's `e2e` object and the jobs read it with `ci-plan-select.sh e2e-job|e2e-shard|browsers`.
+| Check | Selected by | Scope on the PR |
 |---|---|---|
-| web e2e, mock API | client paths | Chromium only |
-| web e2e, real stack | client paths, or orchestrator/daemon source or `crates/micold-e2e/**` | Chromium only |
-| e2e images + kube `base` | orchestrator/daemon source, `crates/micold-e2e/**`, kube paths | always the first kind check |
-| kube `auth`/`auth2`, `tokens`, `coordinator`, `provisioner`, `listener`, `pod` | the suite's own test directory, or the source it owns (a path-to-shard map declared in `.gitattributes`, like `micold-kube`) | only the selected shards, plus `base` |
-| kube-prod `prod`, kube-policy, compose, kube-chart | `deploy/**`, `Dockerfile.orchestrator`, chart/kind scripts, `deploy/examples/**` | as today, but not for Rust-only PRs |
-| local stack on kind | `scripts/local-stack*`, local overlay, `deploy/helm/**` | after the drops below |
-| sandbox | sandbox source, `packaging/sandbox/**` | |
-| sshd | remote-daemon/ssh source | |
-| musl daemon bundle | `scripts/remote-daemon-bundle.sh`, Cargo files, release workflow | |
+| web e2e, mock API | client paths (as today) | Chromium only |
+| e2e images + kube shards | the suite's own test directory under `crates/micold-e2e/tests/`, or the source it owns (map lines) | only the selected shards; a daemon-runtime path with no map line runs `base` |
+| kube-prod `prod`, kube-policy, compose, local stack legs | `deploy/**`, `Dockerfile.orchestrator`, chart and kind scripts, `deploy/examples/**`, `scripts/local-stack*` | the selected ones; a kube path with no map line runs `base`, `prod`, `policy`, `compose`, `local` |
+| sandbox against a real runtime | sandbox source, `packaging/sandbox/**`, `packaging/basic/**` | selected only by those |
 
-The rule that keeps "every fix ships its e2e": a change under `crates/micold-e2e/tests/<suite>/` always runs that suite's shard on the PR, and a source path with no entry in the map falls back to `base` plus the `full-ci` label hint. The `full-ci` and `run-e2e` labels still force Tier 3 on a PR.
+The rule that keeps "every fix ships its e2e": a change under `crates/micold-e2e/tests/<suite>/` always runs that suite's shard on the PR, and a source path with no map line gets the floor above. The `full-ci` and `run-e2e` labels force Tier 3 on a PR.
 
-### Tier 3: push to main, nightly, dispatch, `full-ci` label
-Everything left in the suite: Firefox and WebKit for both web e2e jobs, all kind shards, kube-prod, policy, compose, local stack, sandbox, sshd, musl bundle, mutants (nightly). The release gate (`release-e2e-gate.sh`) is unaffected, because main stays full. Cost of the narrower PR run: a regression in a shard the map did not select shows up on main within ~35 min, and the existing red-main notification and `ci-triage` handle it.
+### Tier 3: push to main, nightly, dispatch, `full-ci` and `run-e2e` labels
+Everything left in the suite: Firefox and WebKit for the web e2e, all kind shards, kube-prod, policy, compose, local stack, sandbox, mutants (nightly). The release gate (`release-e2e-gate.sh`) is unaffected, because main stays full. Cost of the narrower PR run: a regression in a shard the map did not select shows up on main within ~35 min, and the existing red-main notification and `ci-triage` handle it.
 
 ### Drops (jaro, 2026-12-22)
-1. **Local-stack carry-over:** shards `upgrade-a/b/c`, rows S5 and M1-M9, `deploy/e2e/previous-local-stack/`, `scripts/e2e-kind-upgrade.sh`, `scripts/lib/local-stack-migrate.sh`, its shell suites, `remove-old-layout` and `ci/local-sidecar.yaml`. Saves ~38 runner-min per run. The migration is a one-off on the developer's machine and has been done.
-2. **Legacy local stack with fixed daemons (`MICOLD_LOCAL_DAEMONS=N`):** the variable, `daemons.count` in the local overlay, the enrollment helper for static daemons, and rows L03-L07, L10, L12, B1, B2 (they all assume `local-<i>` daemon pods). Rows that stay: L01, L02, L08, L09, L11, L13, L14, L15, L16-L18, B3, S1-S4, with the provisioner/coordinator rows becoming the stack's daemon proof. `local-a` and `local-b` then collapse to one shard.
-3. **Only provisioned pods are supported (jaro, 2026-12-22):** daemons exist only as pods the listener creates from `DaemonInstance` objects (#2689). Removed with their tests: chart `daemons.mode: sidecar` and the static `pod` StatefulSet (`daemons.count`, `ci/pod-mode.yaml`, `ci/daemon-pods.yaml`, `ci/local-sidecar.yaml`, `chart-daemon-pods.test.sh`), and the kube-e2e `pod` shard (9.8 min). `ci/tokens.yaml` runs three sidecar daemons today; the `tokens` suite, the `coordinator` suite and `restart`'s pod-recovery case are the tests that need them, so they move onto provisioned daemons (the `provisioner`/`listener` shards already show how). That move is the one non-mechanical part of the work: those are also the flakiest shards today (coordinator 10 red of 76, tokens 5 of 77), so it is a chance to fix their flakes (#2621, #2684) rather than carry them. **Not covered by this rule yet (D5):** the real-stack web e2e runs `scripts/local-stack.sh` in `MICOLD_LOCAL_MODE=process` (a daemon and orchestrator as plain processes, no kind), which is a second setup besides provisioned pods.
+1. **Local-stack carry-over (done):** shards `upgrade-a/b/c`, rows S5 and M1-M9, `deploy/e2e/previous-local-stack/`, `scripts/e2e-kind-upgrade.sh`, `scripts/lib/local-stack-migrate.sh`, its shell suites, `remove-old-layout` and `ci/local-sidecar.yaml`. Saves ~38 runner-min per run.
+2. **UI tests run against the fake backend only (done, D5):** the real-stack web e2e (`client-e2e-stack`, `apps/client/e2e/stack/`, `playwright.stack.config.ts`, `mise run client-e2e-stack`), the process-mode local stack (`MICOLD_LOCAL_MODE=process`, now refused) and its shell suite are removed. The real stack stays covered by the kind jobs. Coverage that moves out of the browser: the stack specs' sign-in, reconnect and coordinator-queue gate-of-one cases; the kind suites (`signin::`, `restart`, `coordinator`) cover the server side.
+3. **Containers are the only supported runtime (done in CI, D4):** the `remote daemon over a real sshd` job and the musl `linux-daemons` job are removed (no test read the bundle). `sandbox against a real runtime` stays, planned by path. The SSH remote-daemon feature code (`crates/micold-core/src/ssh`, `ssh_real` tests) is **not** deleted here: it overlaps epic #2492 ("Kubernetes is the only runtime"), whose open tasks T041-T057 remove it with the sandbox, `packaging/*` and sidecar mode.
+4. **Not done in this PR (stage 2):** the legacy local stack with fixed daemons (`MICOLD_LOCAL_DAEMONS=N`, `daemons.count` in the local overlay, `local-stack-enroll.mjs`, rows L03-L07, L10, L12, B1, B2) and the chart's `daemons.mode: sidecar` plus the static `pod` StatefulSet (`ci/pod-mode.yaml`, `ci/daemon-pods.yaml`, the `pod` shard). `ci/tokens.yaml` runs three sidecar daemons that the `tokens`, `coordinator` and `restart` pod-recovery tests need, so they must move to provisioned daemons first. That work cannot run in the cloud (no kind), so it needs CI rounds and is sequenced with #2492.
 
 ### Merges
-- compose example (0.9 min, its own runner) joins the `prod` shard.
-- `local-a` + `local-b` become one shard after drop 2.
+None needed: with the path map the compose example and the `local` legs only run when their paths select them.
 
 ### Estimated cost (runner-min, median job times above)
-| PR kind | today | proposed |
+| PR kind | before | now |
 |---|---|---|
-| web client only | ~280 | ~25 (jest 3.5 + mock Chromium 7.3 + real-stack Chromium 9.1 + cheap checks) |
-| daemon/orchestrator Rust change | ~280 | ~100-110 (cheap ~55, images 7.4, `base` 8.7, real-stack Chromium 9.1, plus selected shard(s)) |
-| chart/deploy change | ~280 | ~85 (images, `prod`, policy, compose, chart, `base`) |
+| web client only | ~280 | ~15 (jest 3.5 + mock Chromium 7.3 + cheap checks) |
+| daemon/orchestrator Rust change | ~280 | ~85 (cheap ~55, images 7.4, `base` 8.7, plus selected shard(s)) |
+| chart/deploy change | ~280 | ~85 (images, `prod`, policy, compose, chart, `base`, local) |
 | docs only | ~3 | ~3 |
 | main / nightly | ~290 / ~530 | ~230 / ~450 |
 
-## Implementation (two PRs, per "fewer, larger PRs")
-1. **Tiering:** `ci-plan.sh` gains `e2e` selectors (suites, browsers, kube extras, sandbox, sshd, musl) and tests; `ci.yml` jobs read them and the browser matrix is `[chromium]` on a PR, all three otherwise; `ci-complete-verdict.sh` and `ci_gate_covers_every_job.rs` learn the new allowed skips; `ci-pipeline.md` is updated. A plan test per row of the table above proves the selection, and a workflow test proves a push to main and a dispatch select everything.
-2. **Drops:** removal of the carry-over, the fixed-daemon local-stack mode and the sidecar/static-pod chart modes with their rows in `e2e-inventory.txt`, specs and docs; `tokens`, `coordinator` and pod-recovery tests moved to provisioned daemons.
+## Implementation
+1. **Tiering and drops (PR #2827):** `ci-plan.sh`, `ci-e2e-map.txt`, `ci-plan-select.sh`, `ci.yml`, `ci-complete-verdict.sh`, `ci-plan-miss.sh`, their tests and `ci-pipeline.md`.
+2. **Stage 2 (a later PR, with #2492):** the fixed-daemon local stack and the sidecar/static-pod chart modes, with the tokens, coordinator and pod-recovery tests moved to provisioned daemons.
 
-## Decisions for the owner
-- **D1** Approve the tiers above (recommended), or keep `base` plus `auth` as the PR default for any runtime change.
-- **D2** Path-to-shard map: start from the test directory ownership (recommended), fall back to `base` only.
-- **D3** Provisioned pods only (decided): confirm it ships in the same PR as drop 2 (recommended), or as a third PR so the tokens/coordinator move gets its own review.
-- **D5** Real-stack web e2e: keep process mode as a fast test harness, Chromium only on a PR (recommended; ~9 min, no cluster), or move it onto the kind stack with provisioned pods so the only thing under test is the supported setup (images + cluster + stack start, ~15-20 min per browser, and the process mode and its local-stack code go away).
-- **D4** Musl daemon bundle and sandbox/sshd off ordinary PRs (recommended).
+## Decisions (jaro, 2026-12-22)
+- **D1** Tiers as above: approved ("go with recommendations").
+- **D2** Path-to-shard map from test-directory ownership, floor `base`: approved.
+- **D3** Only provisioned pods are supported: approved; shipped as stage 2.
+- **D4** Containers only, no sshd or musl job: approved; CI jobs gone, feature code left for #2492.
+- **D5** UI tests only against the fake backend: approved; the real-stack web e2e and process mode are gone.

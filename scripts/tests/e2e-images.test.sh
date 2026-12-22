@@ -213,12 +213,16 @@ check "the test job no longer runs the extras" \
   '! grep -q "render-free core" <<<"$tblock" && ! grep -q "Build (selected crates)" <<<"$tblock" && grep -q "with coverage" <<<"$tblock"'
 check "ci-complete needs test-extras and reads its result" 'grep -qE "^    needs: \[.*test-extras.*\]" <<<"$gate" && grep -q "needs.test-extras.result" <<<"$gate"'
 
-# #2633 step 6: e2e on every pull request that is not documentation-only; the labels stay harmless.
+# #2826: the e2e jobs are planned by path; the web client matrix takes its browsers from the plan.
 cblock="$(job_block classify)"
-check "classify sets run_e2e true on a code pull request (no label needed)" \
-  'grep -q "run_e2e=true" <<<"$cblock" && grep -E "run_e2e=true" <<<"$cblock" | grep -q "DOCS_ONLY\|docs_only\|pull_request" && ! grep -q "e2e on demand" <<<"$cblock"'
-check "client-e2e-stack is one job per browser" \
-  'b="$(job_block client-e2e-stack)"; grep -q "browser: \[chromium, firefox, webkit\]" <<<"$b" && grep -q -- "--project=\${{ matrix.browser }}" <<<"$b" && grep -q "name: client-e2e-stack-\${{ matrix.browser }}" <<<"$b"'
+check "classify takes run_e2e and the per-job e2e outputs from the plan" \
+  'for o in run_e2e e2e_kube e2e_prod e2e_policy e2e_compose e2e_sandbox browsers; do grep -q "echo \"$o=" <<<"$cblock" || exit 1; done'
+check "client-e2e is one job per browser, the browsers taken from the plan" \
+  'b="$(job_block client-e2e)"; grep -q "needs.classify.outputs.browsers" <<<"$b" && grep -q -- "--project=\${{ matrix.browser }}" <<<"$b" && grep -q "name: client-e2e-\${{ matrix.browser }}" <<<"$b"'
+check "the kind jobs skip a leg the plan does not select, step by step" \
+  'for j in kube-e2e kube-prod-e2e; do b="$(job_block $j)"; grep -q "ci-plan-select.sh e2e-shard $j" <<<"$b" && grep -q "steps.pick.outputs.run" <<<"$b" || exit 1; done'
+check "no job runs the real-stack web e2e, the sshd remote daemon or the musl bundle any more" \
+  '! grep -qE "^  (client-e2e-stack|ssh-remote|linux-daemons):" "$ROOT/.github/workflows/ci.yml"'
 
 check "the harness reads MICOLD_E2E_ARGS_<suite> for a suite's extra libtest arguments" 'grep -q "MICOLD_E2E_ARGS_" "$ROOT/scripts/e2e-kind.sh"'
 

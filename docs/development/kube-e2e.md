@@ -140,13 +140,10 @@ complement. The `auth` suite is split by module (#2633): `auth` runs `signin::`,
 Two more CI jobs run on the same `micold-kube` paths as `kube-e2e` and need no suite shard. Both
 install pinned manifests with `scripts/install-kube-tools.sh` (sha256-checked, #1740).
 
-- `kube-prod-e2e` is a matrix of six shards, each capped at 25 minutes (#2657, SC-008; the registry's test pins the cap): `prod` runs `scripts/e2e-kind-prod.sh` (rows P1..P8), `local-a` and `local-b`
-  run parts a and b (`MICOLD_E2E_PART`) of `scripts/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L17, B1..B3, below; L10, L15, B1, B2 in part b) and `upgrade-a`, `upgrade-b` and
-  `upgrade-c` run parts of `scripts/e2e-kind-upgrade.sh` (rows S5, M1..M9; M3 (b) and (c) are row M3b in `upgrade-b`, M8 is `upgrade-c`; b and c redo M1, M2 as their start): it starts a real sidecar-layout stack with the previous release's script
-  (`deploy/e2e/previous-local-stack/`, pinned; the shard checks out with `fetch-depth: 0` so S5 can diff it against the pin),
-  gives it state, and runs the new `up` on it with the cluster running (stopped after each migration phase with
-  `MICOLD_LOCAL_MIGRATE_STOP_AFTER` and rerun), its node stopped and no cluster; then three seeded verification failures
-  and `remove-old-layout`. It needs passwordless `sudo` (copies and digests of directories the pods own, a small tmpfs). `scripts/e2e-inventory.txt`
+- `kube-prod-e2e` is a matrix of three shards, each capped at 25 minutes (#2657, SC-008; the registry's test pins the cap): `prod` runs `scripts/e2e-kind-prod.sh` (rows P1..P8), `local-a` and `local-b`
+  run parts a and b (`MICOLD_E2E_PART`) of `scripts/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L17, B1..B3, below; L10, L15, B1, B2 in part b). The carry-over from an earlier
+  local-stack layout (`upgrade-a/b/c`, rows S5, M1..M9) is gone (#2826), and so is the process-mode local stack. A pull request runs the legs
+  its changed paths select ([CI pipeline](ci-pipeline.md#e2e-by-changed-path)). `scripts/e2e-inventory.txt`
   lists the rows of each shard; every row prints `check: <ID> ok|skip|FAILED` and the shard compares them with the registry;
   `scripts/tests/e2e-inventory.test.sh` keeps the registry, the scripts, the matrix and the spec together. The `prod` shard:
   It creates `deploy/kind/prod.yaml` with NodePorts published, installs Gateway API,
