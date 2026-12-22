@@ -3800,6 +3800,23 @@ pub struct Session {
     /// "Error" (#2205).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_failure: Option<String>,
+    /// What runs behind a quiet `state`. For the orchestrator's own rules: never on the wire.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub process: ProcessState,
+}
+
+/// Whether a session's process runs: a session that starts, or that nothing runs yet, reads as
+/// `idle` for the client (#2814 FR-032).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ProcessState {
+    /// It runs, or `state` says that it ended.
+    #[default]
+    Up,
+    /// It starts, or starts again after it died.
+    Starting,
+    /// None, until somebody resumes the session.
+    Down,
 }
 
 /// One subagent run of a session (#2061 M3d).

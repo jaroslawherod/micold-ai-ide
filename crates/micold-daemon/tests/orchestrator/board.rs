@@ -1428,7 +1428,10 @@ fn a_plan_that_does_not_hold_goes_back_to_plan_with_its_reason() {
         record_plan(&w.env(), &unit, "p").unwrap();
         let blank = plan_invalid(&w.env(), of_unit, " ").unwrap_err();
         assert_eq!(blank.code, "invalid_argument");
+        let before = w.queue.capacity().unwrap().of("c2");
         let (answer, _) = plan_invalid(&w.env(), of_unit, "no such API").unwrap();
+        let after = w.queue.capacity().unwrap().of("c2");
+        assert_eq!(after, before + 1, "its place in IMPLEMENT is free");
         assert_eq!(answer["phase"], "plan");
         assert_eq!(w.phase(&task), "plan");
         let told = w.bodies("returned", Some(&format!("s-{task}")));
@@ -1576,6 +1579,11 @@ fn a_blocked_item_is_told_once_per_cause_and_the_mark_goes_with_its_cause() {
         assert_eq!(w.blocks(&task), Vec::<&str>::new());
         w.read(&monitor, PrState::Closed, Ci::Passing);
         assert_eq!(w.blocks(&task), ["pr_closed"]);
+        // It is still read, so one that is opened again counts.
+        assert!(w.prs.open().unwrap().iter().any(|m| m.id == monitor));
+        w.read(&monitor, PrState::Open, Ci::Pending);
+        assert_eq!(w.blocks(&task), Vec::<&str>::new(), "opened again");
+        w.read(&monitor, PrState::Closed, Ci::Passing);
         w.report(&task, 13);
         assert_eq!(w.blocks(&task), Vec::<&str>::new(), "a newer one is open");
         let lost = Projects {
@@ -1590,11 +1598,17 @@ fn a_blocked_item_is_told_once_per_cause_and_the_mark_goes_with_its_cause() {
             told(),
             [
                 "pr_closed",
+                "pr_closed",
                 "worker_failed",
                 "worker_stopped",
                 "workspace_lost"
             ]
         );
+        // Its monitor ends with its unit.
+        w.units.set_state(&unit, UnitState::Done).unwrap();
+        w.advance();
+        w.read(&monitor, PrState::Closed, Ci::Passing);
+        assert!(!w.prs.open().unwrap().iter().any(|m| m.id == monitor));
         // A dependency that ended without its work: also for a task in TODO.
         let first = w.add("b", "dep", None);
         let next = w.add("b", "next", Some(&first));

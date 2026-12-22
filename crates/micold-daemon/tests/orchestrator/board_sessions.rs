@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use futures_util::future::BoxFuture;
 use futures_util::FutureExt;
 use micold_core::client_api::messages::{
-    ContentEntry, Daemon, DaemonStatus, Location, LocationStatus, NewSessionKind, Project, Session,
-    SessionState, Snapshot,
+    ContentEntry, Daemon, DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind,
+    ProcessState, Project, Session, SessionKind, SessionState, Snapshot,
 };
 use micold_core::orchestrator::board::{BlockCause, WaitCause};
 use micold_core::orchestrator::message::{
@@ -21,7 +21,7 @@ use micold_core::orchestrator::{
 use micold_core::protocol::messages::{ActivitySignal, WireLifecycle};
 use micold_core::session::SessionId;
 use micold_daemon::orchestrator::board::{advance, record_plan, reported, wall_ms, Projects};
-use micold_daemon::orchestrator::board_sessions::{run, Looks, SessionsEnv};
+use micold_daemon::orchestrator::board_sessions::{needed_units, run, Looks, SessionsEnv};
 use micold_daemon::orchestrator::coordinator_calls::apply_room;
 use micold_daemon::orchestrator::db::messages::SqlMessageStore;
 use micold_daemon::orchestrator::db::pr_monitors::{Registered, SqlPrStore};
@@ -52,6 +52,10 @@ struct Fake {
     calls: Mutex<Vec<String>>,
     /// A restart that does not bring the session back.
     dead: Mutex<bool>,
+    /// A session that takes no prompt.
+    deaf: Mutex<bool>,
+    /// A create whose answer is lost: the session is there.
+    cut: Mutex<bool>,
 }
 
 impl Fake {
@@ -59,6 +63,12 @@ impl Fake {
         let mut snapshot = self.snapshot.lock().unwrap();
         let found = snapshot.sessions.iter_mut().find(|s| s.id == session);
         found.unwrap().state = state;
+    }
+
+    fn process(&self, session: &str, process: ProcessState) {
+        let mut snapshot = self.snapshot.lock().unwrap();
+        let found = snapshot.sessions.iter_mut().find(|s| s.id == session);
+        found.unwrap().process = process;
     }
 
     fn place(&self, session: &str, branch: &str) {
@@ -144,7 +154,11 @@ impl LinkDirectory for Fake {
         self.call(format!("create {project} {location}"));
         let mut snapshot = self.snapshot.lock().unwrap();
         snapshot.sessions.push(session_row("s-new", location));
-        async { Ok("s-new".to_owned()) }.boxed()
+        let made = match *self.cut.lock().unwrap() {
+            true => Err(ApiError::new(ErrorCode::Timeout, "no answer")),
+            false => Ok("s-new".to_owned()),
+        };
+        async { made }.boxed()
     }
     fn send_prompt<'a>(
         &'a self,
@@ -153,6 +167,10 @@ impl LinkDirectory for Fake {
         text: &'a str,
         _: Vec<micold_core::protocol::messages::ImageAttachment>,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
+        if *self.deaf.lock().unwrap() {
+            self.call(format!("unheard {session}"));
+            return async { Err(ApiError::new(ErrorCode::Timeout, "no answer")) }.boxed();
+        }
         self.call(format!("prompt {session}: {text}"));
         async { Ok(()) }.boxed()
     }
@@ -169,6 +187,8 @@ struct World {
     fake: Fake,
     runtime: tokio::runtime::Runtime,
     room: bool,
+    /// The units whose session was seen live again.
+    up: Mutex<Vec<String>>,
     now: i64,
 }
 
@@ -203,6 +223,7 @@ fn each(case: impl Fn(World)) {
             fake,
             runtime: tokio::runtime::Runtime::new().unwrap(),
             room: true,
+            up: Mutex::default(),
             now: 1_000,
         });
     }
@@ -312,8 +333,30 @@ impl World {
             handle: self.runtime.handle(),
             looks: &self.looks,
             room: &|_| self.room,
+            came_up: &|unit| self.up.lock().unwrap().push(unit.to_owned()),
         };
         run(&env).unwrap().0
+    }
+
+    /// The two looks that a session needs to count as live again; what they called.
+    fn looks(&self) -> Vec<String> {
+        assert!(self.look().is_empty());
+        assert_eq!(self.fake.called(), Vec::<String>::new(), "one look");
+        assert!(self.look().is_empty());
+        self.fake.called()
+    }
+
+    fn blocks(&self, task: &str) -> BTreeSet<BlockCause> {
+        self.queue.get(task).unwrap().unwrap().blocks()
+    }
+
+    /// How many `item_blocked` events the coordinator has.
+    fn told_blocked(&self) -> usize {
+        let all = self.messages.list(C).unwrap();
+        let blocked = |t: &Option<String>| t.as_deref() == Some("item_blocked");
+        all.iter()
+            .filter(|(m, _)| blocked(&m.message.event_type))
+            .count()
     }
 
     fn unit(&self, unit: &str) -> StoredUnit {
@@ -408,7 +451,7 @@ fn a_reported_worker_is_parked_after_its_turn_and_is_no_exit() {
         let snapshot = w.runtime.block_on(w.fake.list());
         let stopped = stopped_sessions(&snapshot);
         assert_eq!(stopped, std::slice::from_ref(&session));
-        assert!(settle_exited(&w.message_env(), &stopped)
+        assert!(settle_exited(&w.message_env(), &stopped, &BTreeSet::new())
             .unwrap()
             .is_empty());
         let mut missing = BTreeSet::from([session.clone()]);
@@ -514,10 +557,14 @@ fn failed_checks_resume_the_session_once_and_type_its_message() {
         assert_eq!(w.fake.called(), [format!("restart {session}")]);
         assert_eq!(w.unit(&unit).parking.resume_started_at, Some(1_000));
         w.fake.state(&session, SessionState::Idle);
-        let typed = w.look();
+        let typed = w.looks();
         assert_eq!(typed.len(), 1, "{typed:?}");
-        assert_eq!(typed[0].session.as_deref(), Some(session.as_str()));
+        assert!(
+            typed[0].starts_with(&format!("prompt {session}: ")) && typed[0].contains("read_inbox"),
+            "{typed:?}"
+        );
         assert_eq!(w.unit(&unit).parking, Default::default());
+        assert_eq!(*w.up.lock().unwrap(), [unit.as_str()]);
         let inbox = w.inbox(&unit, &session);
         assert_eq!(inbox["events"][0]["type"], "returned", "{inbox}");
         assert_eq!(w.queue.get(&task).unwrap().unwrap().bounces, 1);
@@ -543,7 +590,7 @@ fn a_return_without_room_on_the_machine_waits_and_says_so() {
         w.look();
         assert_eq!(w.fake.called(), [format!("restart {session}")]);
         assert_eq!(w.waiting(&task), Value::Null);
-        w.look();
+        w.looks();
         assert!(!w.unit(&unit).is_parked());
     });
 }
@@ -561,11 +608,20 @@ fn a_session_that_does_not_come_back_is_replaced_and_the_new_one_reads_its_messa
             "one try a minute"
         );
         w.look();
+        let made = format!("create d1:a d1:{}", task_branch(&task));
+        assert_eq!(w.fake.called(), [made]);
+        // It gets its brief once it runs, and as often as it takes: a send that fails loses nothing.
+        *w.fake.deaf.lock().unwrap() = true;
+        assert_eq!(w.looks(), ["unheard s-new"]);
+        assert!(w.unit(&unit).is_parked());
+        w.look();
+        assert_eq!(w.fake.called(), ["unheard s-new"]);
+        *w.fake.deaf.lock().unwrap() = false;
+        w.look();
         let calls = w.fake.called();
-        assert_eq!(calls[0], format!("create d1:a d1:{}", task_branch(&task)));
-        assert!(calls[1].starts_with("prompt s-new: "), "{calls:?}");
+        assert!(calls[0].starts_with("prompt s-new: "), "{calls:?}");
         for part in ["do the thing", "first this", "read_inbox"] {
-            assert!(calls[1].contains(part), "{part}: {}", calls[1]);
+            assert!(calls[0].contains(part), "{part}: {}", calls[0]);
         }
         let u = w.unit(&unit);
         assert_eq!(u.session_id.as_deref(), Some("s-new"));
@@ -587,17 +643,38 @@ fn a_session_that_does_not_come_back_is_replaced_and_the_new_one_reads_its_messa
 }
 
 #[test]
-fn a_crash_between_the_new_session_and_the_store_takes_that_session() {
+fn a_new_session_whose_answer_was_lost_is_taken_and_no_other_one() {
     each(|mut w| {
         let (task, unit, session, monitor) = w.parked();
         w.read(&monitor, "h1", Ci::Failing);
+        // The user has a session and a terminal of their own in the worktree.
+        w.fake.place("s-user", &task_branch(&task));
+        w.fake.place("s-shell", &task_branch(&task));
         w.give_up();
-        w.fake.place("s-left", &task_branch(&task));
         w.fake.called();
+        *w.fake.cut.lock().unwrap() = true;
         w.look();
-        let calls = w.fake.called();
-        assert!(!calls.iter().any(|c| c.starts_with("create")), "{calls:?}");
-        assert_eq!(w.unit(&unit).session_id.as_deref(), Some("s-left"));
+        assert_eq!(w.fake.called().len(), 1, "one is made");
+        assert_eq!(w.unit(&unit).session_id, Some(session.clone()));
+        // A terminal opened meanwhile is no worker.
+        w.fake.place("s-later", &task_branch(&task));
+        {
+            let mut snapshot = w.fake.snapshot.lock().unwrap();
+            for s in &mut snapshot.sessions {
+                if ["s-shell", "s-later"].contains(&s.id.as_str()) {
+                    s.kind = SessionKind::Terminal;
+                }
+            }
+            // The one that was made is not the first in the list.
+            let made = snapshot.sessions.iter().position(|s| s.id == "s-new");
+            let made = snapshot.sessions.remove(made.unwrap());
+            snapshot.sessions.push(made);
+        }
+        w.now += 60;
+        w.look();
+        assert_eq!(w.fake.called(), Vec::<String>::new(), "no second one");
+        assert_eq!(w.unit(&unit).session_id.as_deref(), Some("s-new"));
+        assert!(w.looks()[0].starts_with("prompt s-new: "));
         // An answer stored for the old session meanwhile arrives.
         let late = NewMessage {
             coordinator: C.to_owned(),
@@ -617,9 +694,163 @@ fn a_crash_between_the_new_session_and_the_store_takes_that_session() {
         w.messages.insert(late, w.now).unwrap();
         let typed = w.look();
         assert_eq!(typed.len(), 1, "{typed:?}");
-        assert_eq!(typed[0].session.as_deref(), Some("s-left"));
-        let inbox = w.inbox(&unit, "s-left");
+        assert_eq!(typed[0].session.as_deref(), Some("s-new"));
+        let inbox = w.inbox(&unit, "s-new");
         assert_eq!(inbox["answers"][0]["body"], "right", "{inbox}");
+    });
+}
+
+#[test]
+fn a_resumed_session_that_dies_while_it_starts_was_never_back() {
+    each(|mut w| {
+        let (_, unit, session, monitor) = w.parked();
+        w.read(&monitor, "h1", Ci::Failing);
+        for failures in 1..=3 {
+            w.look();
+            assert_eq!(w.fake.called(), [format!("restart {session}")]);
+            // It starts and the daemon tries again, which looks quiet.
+            w.fake.process(&session, ProcessState::Starting);
+            assert_eq!(w.looks(), Vec::<String>::new());
+            // It is up for a moment.
+            w.fake.process(&session, ProcessState::Up);
+            assert_eq!(w.look().len(), 0);
+            w.fake.process(&session, ProcessState::Starting);
+            w.look();
+            assert!(w.unit(&unit).is_parked(), "{failures}");
+            w.fake.process(&session, ProcessState::Up);
+            w.fake.state(&session, SessionState::Error);
+            w.now += 60;
+        }
+        w.look();
+        let calls = w.fake.called();
+        assert!(calls[0].starts_with("create "), "{calls:?}");
+    });
+}
+
+#[test]
+fn a_session_no_process_runs_is_parked_without_a_stop() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        w.report(&unit);
+        // Its daemon restarted: the row looks quiet and nothing runs.
+        w.fake.process(&format!("s-{task}"), ProcessState::Down);
+        w.look();
+        assert!(w.unit(&unit).is_parked());
+        assert_eq!(w.fake.called(), Vec::<String>::new());
+    });
+}
+
+#[test]
+fn a_mark_for_a_lost_workspace_survives_a_restart_of_the_orchestrator() {
+    each(|mut w| {
+        let (task, _, _, _) = w.parked();
+        w.fake.snapshot.lock().unwrap().locations[0].status = LocationStatus::Missing;
+        w.look();
+        w.look();
+        assert_eq!(w.told_blocked(), 1);
+        w.looks = Looks::default();
+        w.now += 10;
+        w.look();
+        assert_eq!(w.blocks(&task), [BlockCause::WorkspaceLost].into());
+        w.look();
+        assert_eq!(w.told_blocked(), 1, "told once");
+    });
+}
+
+#[test]
+fn a_daemon_that_listed_no_project_yet_has_lost_no_workspace() {
+    each(|w| {
+        let (task, _, _, _) = w.parked();
+        let listed = w.fake.snapshot.lock().unwrap().clone();
+        let forget = || {
+            let mut snapshot = w.fake.snapshot.lock().unwrap();
+            snapshot.projects.clear();
+            snapshot.locations.clear();
+            snapshot.sessions.clear();
+        };
+        forget();
+        w.look();
+        w.look();
+        assert!(w.blocks(&task).is_empty(), "nothing is known of it");
+        // It lists the project without the worktree: that one is gone.
+        *w.fake.snapshot.lock().unwrap() = listed.clone();
+        w.fake.snapshot.lock().unwrap().locations.clear();
+        w.fake.snapshot.lock().unwrap().sessions.clear();
+        w.look();
+        w.look();
+        assert_eq!(w.blocks(&task), [BlockCause::WorkspaceLost].into());
+        // Nothing is known again: the mark stays.
+        forget();
+        w.look();
+        assert_eq!(w.blocks(&task), [BlockCause::WorkspaceLost].into());
+        *w.fake.snapshot.lock().unwrap() = listed;
+        w.look();
+        assert!(w.blocks(&task).is_empty());
+    });
+}
+
+#[test]
+fn a_worker_the_user_starts_again_takes_the_mark_away() {
+    each(|w| {
+        for (state, down) in [
+            (UnitState::Stopped, SessionState::Stopped),
+            (UnitState::Failed, SessionState::Error),
+        ] {
+            let (task, unit) = w.implementing();
+            let session = format!("s-{task}");
+            w.units.set_state(&UnitId::new(&unit), state).unwrap();
+            advance(&w.env(), &Projects::default()).unwrap();
+            assert_eq!(w.blocks(&task).len(), 1);
+            if state == UnitState::Failed {
+                // Failed for its silence, and never down: that is no new start.
+                w.look();
+                w.look();
+                assert_eq!(w.unit(&unit).record.state, state);
+            }
+            w.fake.state(&session, down);
+            w.look();
+            assert_eq!(w.unit(&unit).record.state, state);
+            w.fake.state(&session, SessionState::Idle);
+            w.look();
+            assert_eq!(w.unit(&unit).record.state, state, "one look");
+            let typed = w.look();
+            assert_eq!(w.unit(&unit).record.state, UnitState::Running);
+            assert!(w.blocks(&task).is_empty(), "{state:?}");
+            assert_eq!(typed[0].session, Some(session), "it is told to go on");
+            assert_eq!(w.up.lock().unwrap().last(), Some(&unit));
+            w.units
+                .set_state(&UnitId::new(&unit), UnitState::Done)
+                .unwrap();
+            advance(&w.env(), &Projects::default()).unwrap();
+        }
+    });
+}
+
+#[test]
+fn a_returned_worker_that_exits_is_marked_although_it_reported_done_before() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        let session = format!("s-{task}");
+        let caller = Caller::Worker {
+            unit: Box::new(w.unit(&unit)),
+            session: session.clone(),
+        };
+        let done = json!({"outcome": "succeeded", "prs": [{"number": 12}]});
+        serve_message(&w.message_env(), &caller, "report_done", &done.to_string()).unwrap();
+        let monitor = w.report(&unit);
+        let needed = || needed_units(&w.env()).unwrap();
+        assert!(needed().is_empty(), "in CI it may exit");
+        w.look();
+        w.look();
+        w.read(&monitor, "h1", Ci::Failing);
+        w.look();
+        w.looks();
+        assert_eq!(needed(), [unit.clone()].into());
+        w.fake.state(&session, SessionState::Stopped);
+        let settled = settle_exited(&w.message_env(), &[session], &needed()).unwrap();
+        assert_eq!(settled, [unit.as_str()]);
+        advance(&w.env(), &Projects::default()).unwrap();
+        assert_eq!(w.blocks(&task), [BlockCause::WorkerStopped].into());
     });
 }
 
@@ -660,9 +891,15 @@ fn a_pointer_that_was_never_typed_is_typed_once_its_session_is_resumed() {
             w.messages.patch(&m.id, &read).unwrap();
         }
         w.look();
-        let typed = w.look();
+        assert_eq!(w.fake.called(), [format!("restart {session}")]);
+        *w.fake.deaf.lock().unwrap() = true;
+        assert_eq!(w.looks(), [format!("unheard {session}")]);
+        assert!(w.unit(&unit).is_parked(), "it was told nothing");
+        *w.fake.deaf.lock().unwrap() = false;
+        w.look();
+        let typed = w.fake.called();
         assert_eq!(typed.len(), 1, "nothing to read: it is told to go on");
-        assert!(typed[0].text.contains("IMPLEMENT"), "{typed:?}");
+        assert!(typed[0].contains("IMPLEMENT"), "{typed:?}");
         assert!(!w.unit(&unit).is_parked());
         assert_eq!(UnitId::new(unit.clone()).as_str(), unit);
     });

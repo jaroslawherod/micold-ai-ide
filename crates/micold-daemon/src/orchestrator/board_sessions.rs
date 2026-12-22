@@ -60,6 +60,14 @@ pub struct SessionsEnv<'a> {
     pub looks: &'a Looks,
     /// Whether a daemon has room for one more session.
     pub room: &'a dyn Fn(&str) -> bool,
+    /// Told of a unit whose session was found live again: its restarts count anew.
+    pub came_up: &'a dyn Fn(&str),
+}
+
+/// The units whose item still needs them: one of these that exits is stopped, whatever its worker
+/// reported before the item came back. **Blocking.**
+pub fn needed_units(_env: &QueueEnv<'_>) -> Result<BTreeSet<String>, CoordinatorCallError> {
+    Ok(BTreeSet::new())
 }
 
 /// An open item with the worker it has.

@@ -544,6 +544,7 @@ pub fn stopped_sessions(snapshot: &micold_core::client_api::messages::Snapshot) 
 pub fn settle_exited(
     env: &MessageEnv<'_>,
     stopped: &[String],
+    _needed: &std::collections::BTreeSet<String>,
 ) -> Result<Vec<String>, CoordinatorCallError> {
     let mut changed = Vec::new();
     for unit in env.units.units().map_err(internal)? {
@@ -686,7 +687,9 @@ pub(crate) fn watch_worker_exits(
             capacity = tokio::task::spawn_blocking(move || {
                 let room =
                     |daemon: &str| super::coordinator_calls::room_on(&gate, &store, Some(daemon));
-                super::queue::board_tick(&store, &*dir, &handle, seen, free, &room)
+                // The restart ladder forgets the failures of the run that ended.
+                let came_up = |unit: &str| gate.unit_supervision.on_stable(unit);
+                super::queue::board_tick(&store, &*dir, &handle, seen, free, &room, &came_up)
             })
             .await
             .unwrap_or(capacity);
@@ -712,7 +715,7 @@ pub(crate) fn watch_worker_exits(
                     units: &*store.units,
                     now: store.now(),
                 };
-                let done = settle_exited(&env, &stopped);
+                let done = settle_exited(&env, &stopped, &Default::default());
                 if done.as_ref().is_ok_and(|c| !c.is_empty()) {
                     store.messages_changed();
                     super::queue::capacity_changed(&store, &*directory, &handle, false, true);

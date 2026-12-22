@@ -704,6 +704,7 @@ fn sessions_looked_at(
     directory: &dyn super::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
     room: &dyn Fn(&str) -> bool,
+    came_up: &dyn Fn(&str),
 ) {
     let env = super::board_sessions::SessionsEnv {
         queue: tokens.queue_env(),
@@ -711,6 +712,7 @@ fn sessions_looked_at(
         handle,
         looks: &tokens.looks,
         room,
+        came_up,
     };
     match super::board_sessions::run(&env) {
         Ok((pointers, changed)) => {
@@ -755,9 +757,10 @@ pub(super) fn board_tick(
     seen: Option<Capacity>,
     slot_free: bool,
     room: &dyn Fn(&str) -> bool,
+    came_up: &dyn Fn(&str),
 ) -> Option<Capacity> {
     board_changed(tokens, directory, handle);
-    sessions_looked_at(tokens, directory, handle, room);
+    sessions_looked_at(tokens, directory, handle, room, came_up);
     deliver_parked(tokens, directory, handle);
     // GitHub may take minutes to answer, and the watch waits for this tick.
     let posting = std::sync::Arc::clone(tokens);

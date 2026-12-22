@@ -598,7 +598,7 @@ mod service {
         )
         .unwrap();
         let stopped = vec!["w1".to_owned(), "w2".to_owned(), "other".to_owned()];
-        let changed = settle_exited(&w.env(11), &stopped).unwrap();
+        let changed = settle_exited(&w.env(11), &stopped, &Default::default()).unwrap();
         let Caller::Worker { unit, .. } = w.worker("w1") else {
             panic!()
         };
@@ -619,7 +619,9 @@ mod service {
             "question_closed"
         );
         // A second pass changes nothing.
-        assert!(settle_exited(&w.env(12), &stopped).unwrap().is_empty());
+        assert!(settle_exited(&w.env(12), &stopped, &Default::default())
+            .unwrap()
+            .is_empty());
     }
 
     #[test]

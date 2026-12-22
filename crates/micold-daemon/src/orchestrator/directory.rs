@@ -15,10 +15,10 @@ use micold_core::client_api::messages::{
     ChecksState, ClientPermissionMode, ContentEntry, Daemon, DaemonDetail, DaemonStatus, DiffLine,
     DiffLineKind, ErrorCode, FileDiff, GithubIssue, Hunk, InterruptedTask, IssueStatus, JiraTicket,
     Location, LocationReview, LocationStatus, NewSessionKind, PendingConfirmation, PlanUsage,
-    PlanWindow, PrHead, Project, PullRequest, PullRequestState, ReviewComment, ReviewDecision,
-    ReviewEdit, ReviewMark, ServerBody, ServerMessage, Session, SessionKind, SessionState,
-    Settings, SettingsChange, Snapshot, StartupRun, StartupRunOutcome, StartupRunReason,
-    StartupRunReasonKind, StartupState, TerminalPosition,
+    PlanWindow, PrHead, ProcessState, Project, PullRequest, PullRequestState, ReviewComment,
+    ReviewDecision, ReviewEdit, ReviewMark, ServerBody, ServerMessage, Session, SessionKind,
+    SessionState, Settings, SettingsChange, Snapshot, StartupRun, StartupRunOutcome,
+    StartupRunReason, StartupRunReasonKind, StartupState, TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::issue_types::LabelTypeEntry;
@@ -5732,6 +5732,20 @@ fn state(summary: &SessionSummary) -> SessionState {
     }
 }
 
+/// Whether the process of a session with `lifecycle` runs; [`state`] shows most of these as idle.
+fn process(lifecycle: &WireLifecycle) -> ProcessState {
+    match lifecycle {
+        WireLifecycle::Starting
+        | WireLifecycle::Restarting { .. }
+        | WireLifecycle::WaitingForMemory => ProcessState::Starting,
+        WireLifecycle::InterruptedResumable => ProcessState::Down,
+        // `state` says it of these.
+        WireLifecycle::Running | WireLifecycle::Idle | WireLifecycle::Failed { .. } => {
+            ProcessState::Up
+        }
+    }
+}
+
 /// The snapshot of `records` with the projects the online daemons `answered`. A daemon that gave
 /// no rows keeps the ones it had in `previous`, its sessions marked unreachable (FR-014a).
 pub fn snapshot_of(
@@ -5842,6 +5856,7 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
                 WireLifecycle::Failed { reason, .. } => Some(reason.clone()),
                 _ => None,
             },
+            process: process(&session.lifecycle),
         });
     }
 }
@@ -6046,6 +6061,9 @@ mod tests {
             ),
             summary(2, WireLifecycle::Running),
             summary(3, WireLifecycle::WaitingForMemory),
+            summary(4, WireLifecycle::Starting),
+            summary(5, WireLifecycle::Restarting { attempts: 1 }),
+            summary(6, WireLifecycle::InterruptedResumable),
         ];
         let mut out = Snapshot::default();
         add_project(&mut out, &project, "d1");
@@ -6056,6 +6074,12 @@ mod tests {
         assert!(!out.sessions[0].waiting_for_memory);
         assert!(!out.sessions[1].waiting_for_memory);
         assert!(out.sessions[2].waiting_for_memory);
+        // #2814 FR-032: these look idle to the client, and no process answers.
+        let process: Vec<ProcessState> = out.sessions[1..].iter().map(|s| s.process).collect();
+        use ProcessState::{Down, Starting, Up};
+        assert_eq!(process, [Up, Starting, Starting, Starting, Down]);
+        let wire = serde_json::to_value(&out.sessions[5]).unwrap();
+        assert!(wire.get("process").is_none(), "{wire}");
     }
 
     /// #2778 D18: a coordinator's state area reaches the client tagged with its coordinator, so
