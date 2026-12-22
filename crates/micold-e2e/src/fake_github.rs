@@ -29,6 +29,11 @@
 //! never scripted reads open, with no check, head `h0`. `GET /__pr_reads` answers
 //! `{"requests": <batched reads>, "prs": <PRs read>}`, so a test asserts that reads depend on the
 //! number of PRs only (SC-011).
+//!
+//! Scripted issues (#2814): `POST /__issue` with `{"repo":"octo/repo","number":7,"labels":["bug"]}`
+//! sets the labels `GET /repos/{repo}/issues/{number}` answers; an issue never scripted has none. The
+//! comments of every issue are kept as they are added and edited over REST, and `GET /__comments`
+//! returns them: `[{"repo":"octo/repo","number":7,"id":1,"body":"..."}]`.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -189,6 +194,10 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
         .to_owned();
     let reply = if request.path() == "/__pr" && request.method == "POST" {
         script_pr(&request.body)
+    } else if request.path() == "/__issue" && request.method == "POST" {
+        script_issue(&request.body)
+    } else if request.path() == "/__comments" {
+        Reply::json(200, &Value::Array(lock(&COMMENTS).clone()))
     } else if request.path() == "/__pr_reads" {
         let reads = PR_READS
             .lock()
@@ -409,6 +418,9 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
     if request.method == "POST" && path == "/graphql" {
         return graphql(&request.body);
     }
+    if let Some(reply) = issue_request(request) {
+        return reply;
+    }
     if request.method != "GET" {
         return Reply::json(404, &json!({"message": "Not Found"}));
     }
@@ -616,6 +628,109 @@ static SCRIPTED: Mutex<std::collections::BTreeMap<(String, u64), Value>> =
     Mutex::new(std::collections::BTreeMap::new());
 /// The batched PR reads served and the PRs they read (T072, SC-011).
 static PR_READS: Mutex<(u64, u64)> = Mutex::new((0, 0));
+
+/// The labels of the scripted issues by `(owner/name, number)` (#2814).
+static LABELS: Mutex<std::collections::BTreeMap<(String, u64), Vec<String>>> =
+    Mutex::new(std::collections::BTreeMap::new());
+/// The comments of every issue, oldest first, as `/__comments` answers them (#2814). Never removed,
+/// so a comment's id is its place plus one.
+static COMMENTS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn script_issue(body: &[u8]) -> Reply {
+    let script: Value = serde_json::from_slice(body).unwrap_or_default();
+    let (Some(repo), Some(number)) = (script["repo"].as_str(), script["number"].as_u64()) else {
+        return Reply::json(400, &json!({"message": "repo and number are required"}));
+    };
+    let labels = script["labels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l.as_str().map(str::to_owned))
+        .collect();
+    lock(&LABELS).insert((repo.to_owned(), number), labels);
+    Reply::json(200, &json!({"ok": true}))
+}
+
+/// The REST requests about one issue: its labels, and its comments listed, added and edited (#2814).
+/// `None` for any other request.
+fn issue_request(request: &Request) -> Option<Reply> {
+    let rest = request.path().strip_prefix("/repos/")?;
+    let (repo, rest) = rest.split_once("/issues/")?;
+    let text = || {
+        serde_json::from_slice::<Value>(&request.body)
+            .ok()
+            .and_then(|b| b["body"].as_str().map(str::to_owned))
+    };
+    let missing = || Reply::json(404, &json!({"message": "Not Found"}));
+    if let Some(id) = rest.strip_prefix("comments/") {
+        let id: u64 = id.parse().ok()?;
+        let mut comments = lock(&COMMENTS);
+        let found = comments
+            .iter_mut()
+            .find(|c| c["id"] == json!(id) && c["repo"] == json!(repo));
+        return Some(match (request.method.as_str(), found, text()) {
+            ("PATCH", Some(comment), Some(body)) => {
+                comment["body"] = json!(body);
+                Reply::json(200, comment)
+            }
+            _ => missing(),
+        });
+    }
+    let (number, comments) = match rest.strip_suffix("/comments") {
+        Some(number) => (number, true),
+        None => (rest, false),
+    };
+    let number: u64 = number.parse().ok()?;
+    Some(match (request.method.as_str(), comments) {
+        ("GET", false) => {
+            let labels: Vec<Value> = lock(&LABELS)
+                .get(&(repo.to_owned(), number))
+                .into_iter()
+                .flatten()
+                .map(|name| json!({ "name": name }))
+                .collect();
+            Reply::json(
+                200,
+                &json!({"number": number, "state": "open", "labels": labels}),
+            )
+        }
+        ("GET", true) => {
+            let asked = |key: &str, default: usize| {
+                request
+                    .query()
+                    .split('&')
+                    .find_map(|pair| pair.strip_prefix(key)?.strip_prefix('=')?.parse().ok())
+                    .unwrap_or(default)
+            };
+            let (size, page) = (asked("per_page", 30), asked("page", 1).max(1));
+            let rows: Vec<Value> = lock(&COMMENTS)
+                .iter()
+                .filter(|c| c["repo"] == json!(repo) && c["number"] == json!(number))
+                .skip((page - 1) * size)
+                .take(size)
+                .cloned()
+                .collect();
+            Reply::json(200, &Value::Array(rows))
+        }
+        ("POST", true) => match text() {
+            Some(body) => {
+                let mut comments = lock(&COMMENTS);
+                let comment = json!({"repo": repo, "number": number, "id": comments.len() + 1,
+                    "body": body});
+                comments.push(comment.clone());
+                Reply::json(201, &comment)
+            }
+            None => Reply::json(422, &json!({"message": "Validation Failed"})),
+        },
+        _ => missing(),
+    })
+}
 
 fn script_pr(body: &[u8]) -> Reply {
     let script: Value = serde_json::from_slice(body).unwrap_or_default();
@@ -855,6 +970,47 @@ pub fn accept_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2814: an issue's scripted labels are read, and its comment is added once and edited in place.
+    #[test]
+    fn an_issue_keeps_its_labels_and_comments() {
+        let ask = |method: &str, target: &str, body: Value| {
+            let reply = issue_request(&Request {
+                method: method.into(),
+                target: target.into(),
+                headers: Vec::new(),
+                body: body.to_string().into_bytes(),
+            })
+            .expect("an issue request");
+            let body: Value = serde_json::from_slice(&reply.body).unwrap();
+            (reply.status, body)
+        };
+        let issue = "/repos/octo/labels/issues/7";
+        assert_eq!(ask("GET", issue, Value::Null).1["labels"], json!([]));
+        script_issue(br#"{"repo":"octo/labels","number":7,"labels":["fast-path"]}"#);
+        assert_eq!(
+            ask("GET", issue, Value::Null).1["labels"],
+            json!([{"name": "fast-path"}])
+        );
+        let (status, made) = ask("POST", &format!("{issue}/comments"), json!({"body": "one"}));
+        assert_eq!(status, 201);
+        let comment = format!("/repos/octo/labels/issues/comments/{}", made["id"]);
+        assert_eq!(ask("PATCH", &comment, json!({"body": "two"})).0, 200);
+        let page = |n: u8| format!("{issue}/comments?per_page=100&page={n}");
+        let (_, listed) = ask("GET", &page(1), Value::Null);
+        assert_eq!(listed.as_array().map(Vec::len), Some(1), "{listed}");
+        assert_eq!(listed[0]["body"], "two");
+        assert_eq!(ask("GET", &page(2), Value::Null).1, json!([]));
+        assert_eq!(
+            ask(
+                "PATCH",
+                "/repos/octo/labels/issues/comments/99999",
+                json!({"body": "x"})
+            )
+            .0,
+            404
+        );
+    }
 
     fn run_git(dir: &Path, args: &[&str]) -> std::process::Output {
         Command::new("git")
