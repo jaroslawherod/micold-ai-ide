@@ -120,9 +120,11 @@ fn a_project_mcp_server_token_reaches_sessions_only_through_the_relay() {
     );
 
     // SC-007: no log, audit row or client reply holds either value; the audit names the server.
-    for container in ["orchestrator", "daemon-0"] {
-        let log = cluster.logs(container, false).expect("log");
-        assert_no_marker(&log, &format!("the {container} log"));
+    for (what, log) in [
+        ("orchestrator", cluster.logs("orchestrator", false)),
+        ("daemon", micold_e2e::daemons::logs(&cluster, daemon, false)),
+    ] {
+        assert_no_marker(&log.expect("log"), &format!("the {what} log"));
     }
     let (_forward, control) = api.pod_port(CONTROL_PORT);
     let (status, audit) = http_get(control, "/audit").expect("the audit hook answers");

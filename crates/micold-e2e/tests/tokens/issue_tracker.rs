@@ -54,11 +54,9 @@ fn registry_row(api: &Api, ws: &mut Ws, identity: &str) -> Value {
 /// How many token files `jira_tokens::JiraTokenStore` keeps (`jira-tokens/<hex sha256 of identity>`).
 /// Counted rather than named: the suite does not hash the identity itself.
 fn token_files(cluster: &Cluster) -> usize {
-    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
     let script = format!("ls -A '{ORCHESTRATOR_DATA}/jira-tokens' 2>/dev/null | wc -l");
-    let out = cluster
-        .exec(&pod, "daemon-0", &["sh", "-c", &script])
-        .expect("exec in daemon-0");
+    let out = micold_e2e::daemons::exec(cluster, DAEMONS[0], &["sh", "-c", &script])
+        .expect("exec in the first daemon");
     let stdout = String::from_utf8_lossy(&out.stdout);
     stdout.trim().parse().unwrap_or_else(|e| {
         panic!(

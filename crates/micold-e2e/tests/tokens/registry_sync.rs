@@ -86,9 +86,7 @@ fn the_registry_follows_add_and_forget_and_survives_a_daemon_restart() {
     let forgot = ws
         .ask(json!({"type":"forget_project","daemon":daemon,"project":again}))
         .unwrap_or_else(|e| {
-            let previous = api
-                .cluster
-                .logs(&crate::support::container_of(daemon), true)
+            let previous = micold_e2e::daemons::logs(&api.cluster, daemon, true)
                 .unwrap_or_else(|e| format!("unavailable: {e}"));
             panic!(
                 "forget_project after a restart: {e}\n{}\n--- {daemon} previous log ---\n{previous}",

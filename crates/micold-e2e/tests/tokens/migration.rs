@@ -11,6 +11,7 @@ use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::support::{cloned_project, forget_tokens_of, ready, Api, DAEMONS};
+use micold_e2e::daemons::{data_dir, volume_dir};
 
 const URL: &str = "https://github.com/initech/core";
 const IDENTITY: &str = "remote:github.com/initech/core";
@@ -19,7 +20,7 @@ const DAEMON_TOKENS: [&str; 2] = ["fake-good-daemon-zero-111", "fake-good-daemon
 
 /// The daemon's GitHub token directory: the chart keeps each daemon's data under its own directory.
 fn dir(index: usize) -> String {
-    format!("/var/lib/micold-daemons/daemon-{index}/daemon/github")
+    format!("{}/github", data_dir(DAEMONS[index]))
 }
 
 fn file_exists(api: &Api, index: usize, name: &str) -> bool {
@@ -58,7 +59,7 @@ fn seed(api: &Api, index: usize, value: &str, marker: Option<&str>) {
 /// repository. A daemon confirmed by an earlier test is stateless (#2126 M9) and kept the project
 /// added through the API in memory only: the restart that follows would otherwise upload nothing.
 fn keep_project(api: &Api, index: usize) {
-    let data = format!("/var/lib/micold-daemons/daemon-{index}");
+    let data = volume_dir(DAEMONS[index]);
     let catalog = json!({"schema_version":1,"projects":[{
         "path":format!("{data}/repos/initech/core"),"display_name":"core","is_git_repo":true}]});
     api.exec_daemon(
@@ -72,14 +73,7 @@ fn keep_project(api: &Api, index: usize) {
 }
 
 fn restart(api: &Api, index: usize) {
-    // The exec may drop with the process it ran beside: the result is not the point.
-    let _ = api.cluster.exec(
-        &api.cluster
-            .orchestrator_pod()
-            .expect("the orchestrator pod"),
-        &format!("daemon-{index}"),
-        &["sh", "-c", "kill -TERM 1"],
-    );
+    micold_e2e::daemons::terminate(&api.cluster, DAEMONS[index]);
 }
 
 /// Restarts the daemon and waits until it has migrated: its token file is gone.
@@ -148,7 +142,7 @@ fn two_daemons_on_one_repository_migrate_once_and_a_retry_changes_nothing() {
     ready(&cluster);
     let api = Api::open(&cluster);
     let mut ws = api.connect();
-    for id in DAEMONS {
+    for id in *DAEMONS {
         api.wait_online(id, Duration::from_secs(120));
     }
 
@@ -188,7 +182,10 @@ fn two_daemons_on_one_repository_migrate_once_and_a_retry_changes_nothing() {
         "the daemon's token joined the list: {before:?} -> {names:?}\n{}",
         api.diagnostics()
     );
-    assert!(names.contains(&"daemon-local-0".to_owned()), "{names:?}");
+    assert!(
+        names.contains(&format!("daemon-{}", DAEMONS[0])),
+        "{names:?}"
+    );
     let (rows, daemons) = registry(&api);
     assert_eq!(
         rows,
@@ -251,7 +248,10 @@ fn two_daemons_on_one_repository_migrate_once_and_a_retry_changes_nothing() {
     seed(&api, 1, DAEMON_TOKENS[1], None);
     migrated(&api, 1);
     let names = token_names(&api);
-    assert!(names.contains(&"daemon-local-1".to_owned()), "{names:?}");
+    assert!(
+        names.contains(&format!("daemon-{}", DAEMONS[1])),
+        "{names:?}"
+    );
     assert_eq!(registry(&api), (1, DAEMONS.map(str::to_owned).to_vec()));
     for reply in ws.replies() {
         assert!(

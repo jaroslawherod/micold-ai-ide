@@ -6,6 +6,7 @@
 //! the suites make. Environment: `specs/1981-kube-e2e/contracts/harness-env.md`.
 
 pub mod cluster;
+pub mod daemons;
 pub mod env;
 pub mod fake_github;
 pub mod fake_idp;

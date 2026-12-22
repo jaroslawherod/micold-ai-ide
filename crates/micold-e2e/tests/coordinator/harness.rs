@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use micold_e2e::cluster::Cluster;
 
-use crate::support::{container_of, restart_daemon, Api, DAEMONS};
+use crate::support::{restart_daemon, Api, DAEMONS};
 
 /// A `per_unit_mib` above any host's memory: the daemon's worker cap is then its floor of one.
 const HUGE_PER_UNIT_MIB: &str = "per_unit_mib = 100000000";
@@ -16,14 +16,8 @@ const CONFIG_PATH: &str =
     "f=$(tr '\\0' '\\n' </proc/1/cmdline | grep -x -A1 -e '--config' | tail -n1); test -f \"$f\"";
 
 fn edit_config(api: &Api, daemon: &str, change: &str) {
-    let pod = api
-        .cluster
-        .orchestrator_pod()
-        .expect("the orchestrator pod");
     let script = format!("{CONFIG_PATH} && {change}");
-    let out = api
-        .cluster
-        .exec(&pod, &container_of(daemon), &["sh", "-c", &script])
+    let out = micold_e2e::daemons::exec(&api.cluster, daemon, &["sh", "-c", &script])
         .expect("kubectl exec into the daemon");
     assert!(
         out.status.success(),
@@ -43,7 +37,7 @@ pub(crate) struct GateOfOne<'a> {
 impl<'a> GateOfOne<'a> {
     pub(crate) fn set(api: &'a Api) -> Self {
         let gate = Self { api };
-        for daemon in DAEMONS {
+        for daemon in *DAEMONS {
             edit_config(
                 api,
                 daemon,
@@ -59,7 +53,7 @@ impl<'a> GateOfOne<'a> {
     }
 
     fn restore(&self) {
-        for daemon in DAEMONS {
+        for daemon in *DAEMONS {
             edit_config(
                 self.api,
                 daemon,

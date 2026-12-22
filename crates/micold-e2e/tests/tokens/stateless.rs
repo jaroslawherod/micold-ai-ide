@@ -20,12 +20,12 @@ mod child_worktree;
 
 const OWN: &str = "fake-good-initech-0123456789";
 const URL: &str = "https://github.com/initech/core";
-const DATA: &str = "/var/lib/micold-daemons/daemon-0/daemon";
+use crate::resume::DATA;
 
 fn exists(api: &Api, name: &str) -> bool {
     api.exec_daemon(
         0,
-        &["sh", "-c", &format!("test -e {DATA}/{name} && echo yes")],
+        &["sh", "-c", &format!("test -e {}/{name} && echo yes", *DATA)],
     )
     .trim()
         == "yes"
@@ -86,13 +86,7 @@ fn a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token(
     );
 
     // Killed: the container restarts and dials again as a new process.
-    let _ = api.cluster.exec(
-        &api.cluster
-            .orchestrator_pod()
-            .expect("the orchestrator pod"),
-        "daemon-0",
-        &["sh", "-c", "kill -TERM 1"],
-    );
+    micold_e2e::daemons::terminate(&api.cluster, daemon);
     let listed = api.until(
         "the restart to interrupt the task",
         Duration::from_secs(180),

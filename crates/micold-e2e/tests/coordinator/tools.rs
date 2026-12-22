@@ -124,7 +124,7 @@ pub(crate) fn end_workers(coordinator: &Running<'_>, units: &[String]) {
 /// The project both daemons hold a clone of, so a worker can be placed on either.
 pub(crate) fn clone_on_both(api: &Api) {
     let mut ws = api.connect();
-    for daemon in DAEMONS {
+    for daemon in *DAEMONS {
         cloned_project(api, &mut ws, daemon, REPOSITORY);
         cloned_project(api, &mut ws, daemon, SECOND_REPOSITORY);
     }
@@ -163,7 +163,7 @@ pub(crate) fn placed_on(api: &Api, branch: &str) -> Option<&'static str> {
 
 pub(crate) fn assert_no_daemon_names(what: &str, result: &Value) {
     let text = result.to_string();
-    for daemon in DAEMONS {
+    for daemon in *DAEMONS {
         assert!(!text.contains(daemon), "{what} names {daemon}: {text}");
     }
 }

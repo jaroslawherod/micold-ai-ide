@@ -33,7 +33,9 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 
 use micold_e2e::cluster::Cluster;
+use micold_e2e::daemons;
 use micold_e2e::env::cluster_or_skip;
+use micold_e2e::mcp_tools::in_daemon;
 use micold_e2e::secret_scan::SecretScan;
 use serde_json::{json, Value};
 
@@ -42,7 +44,6 @@ use crate::support::{
     cloned_project, forget_tokens_of, ok, ready, restart_daemon, token_id, Api, DAEMONS,
 };
 
-const DAEMON: &str = "daemon-0";
 // Private on the fake: git asks the credential helper for a token only when the fake answers 401,
 // and the fake counts only requests that carry one (a public repository is served anonymously).
 const URL: &str = "https://github.com/octo/recovery";
@@ -57,20 +58,9 @@ const BRANCH: &str = "pod-recovery-worktree";
 const BRANCH_LATE: &str = "pod-recovery-late";
 /// The conversation recorded before the first deletion.
 const CONVERSATION: &str = "00000000-0000-4000-8000-0000002309c1";
-/// The daemon's data directory: `data_dir` of the seeded daemon.toml (`<daemon dir>/daemon`), where its
-/// session records live under `sessions/` (#2309, FR-007). Not the daemon dir itself.
-const DAEMON_DATA: &str = "/var/lib/micold-daemons/daemon-0/daemon";
 const CLAUDE_HOME: &str = "$HOME/.claude";
 const SIGN_IN_FILE: &str = "$HOME/.claude/.credentials.json";
 const ORCHESTRATOR_DATA: &str = "/var/lib/micold";
-
-fn in_daemon(cluster: &Cluster, script: &str) -> String {
-    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
-    let out = cluster
-        .exec(&pod, DAEMON, &["sh", "-c", script])
-        .expect("kubectl exec into the daemon");
-    String::from_utf8_lossy(&out.stdout).into_owned()
-}
 
 fn in_orchestrator(cluster: &Cluster, script: &str) -> String {
     let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
@@ -129,18 +119,19 @@ fn record_conversation(cluster: &Cluster, project_path: &str) {
 /// What the daemon's volume and logs hold, for a failure that needs them: the CLI's transcripts,
 /// the saved histories, and the daemon's log (this run's and the one before its last restart).
 fn volume_dump(cluster: &Cluster) -> String {
+    let data = daemons::data_dir(DAEMONS[0]);
     let files = in_daemon(
         cluster,
         &format!(
-            "echo HOME=$HOME; echo DATA_DIR={DAEMON_DATA}; ls -la {DAEMON_DATA} 2>&1 | head -40; \
-             echo sessions/:; ls -la {DAEMON_DATA}/sessions 2>&1 | head -40; \
+            "echo HOME=$HOME; echo DATA_DIR={data}; ls -la {data} 2>&1 | head -40; \
+             echo sessions/:; ls -la {data}/sessions 2>&1 | head -40; \
              ls -laR {CLAUDE_HOME}/projects 2>&1 | head -60; \
              find $HOME/.local/share /var/lib/micold-daemon* -name '*.events' -o -name '*.history' \
              2>/dev/null | head -40"
         ),
     );
     let tail = |previous| {
-        cluster.logs(DAEMON, previous).map_or_else(
+        daemons::logs(cluster, DAEMONS[0], previous).map_or_else(
             |e| format!("unavailable: {e}"),
             |text| {
                 let lines: Vec<&str> = text.lines().collect();
@@ -251,6 +242,7 @@ fn assert_back(
     terminals: &[&str],
     what: &str,
 ) {
+    let data = daemons::data_dir(DAEMONS[0]);
     ready(cluster);
     let api = Api::open(cluster);
     api.wait_online(DAEMONS[0], Duration::from_secs(180));
@@ -388,7 +380,7 @@ fn assert_back(
     // listed above that is not the recorded conversation.
     let records = in_daemon(
         cluster,
-        &format!("ls -1 {DAEMON_DATA}/sessions/*.json 2>/dev/null | wc -l"),
+        &format!("ls -1 {data}/sessions/*.json 2>/dev/null | wc -l"),
     );
     let records: usize = records.trim().parse().unwrap_or(0);
     assert!(

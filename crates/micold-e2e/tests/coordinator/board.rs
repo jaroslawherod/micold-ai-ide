@@ -16,11 +16,11 @@ use std::time::{Duration, Instant};
 
 use micold_e2e::cluster::{Cluster, PortForward};
 use micold_e2e::env::cluster_or_skip;
-use micold_e2e::mcp_tools::{binding_files_in, in_container, Tools, EACH_SESSION_CLI};
+use micold_e2e::mcp_tools::{binding_files_in, on_daemon, Tools, EACH_SESSION_CLI};
 use serde_json::{json, Value};
 
 use crate::support::{
-    claude_sessions_lock, container_of, map_project, ok, token_id, tools_in, Api, DAEMONS, IDENTITY,
+    claude_sessions_lock, map_project, ok, token_id, tools_in, Api, DAEMONS, IDENTITY,
 };
 use crate::tools::{assert_no_daemon_names, clone_on_both, end_workers, refusal, Running};
 
@@ -33,15 +33,14 @@ const LIMIT_REACHES_OTHERS: Duration = Duration::from_secs(5);
 /// The time a worker has to be parked, and to be back after its checks failed (SC-003, SC-005).
 const PARKED_OR_BACK_WITHIN: Duration = Duration::from_secs(60);
 
-/// The binding files of every daemon's AI CLIs, with the container each is in.
+/// The binding files of every daemon's AI CLIs, with the daemon each is on.
 fn bindings(cluster: &Cluster) -> BTreeSet<(String, String)> {
     DAEMONS
         .into_iter()
-        .map(container_of)
-        .flat_map(|container| {
-            binding_files_in(cluster, &container)
+        .flat_map(|daemon| {
+            binding_files_in(cluster, daemon)
                 .into_iter()
-                .map(move |file| (container.clone(), file))
+                .map(move |file| (daemon.to_owned(), file))
         })
         .collect()
 }
@@ -181,12 +180,12 @@ fn script_check(api: &Api, number: u64, head: &str, check: &str, conclusion: Opt
 }
 
 /// The directory the AI CLI with the binding file `binding` works in.
-fn worktree_of(cluster: &Cluster, (container, file): &(String, String)) -> String {
+fn worktree_of(cluster: &Cluster, (daemon, file): &(String, String)) -> String {
     let script = format!(
         "{EACH_SESSION_CLI}if tr '\\0' '\\n' <$p/cmdline | grep -qx -e '{file}'; then \
             readlink $p/cwd; fi; fi; done"
     );
-    let dir = in_container(cluster, container, &script);
+    let dir = on_daemon(cluster, daemon, &script);
     dir.lines()
         .next()
         .unwrap_or_else(|| panic!("no process has {file}"))
@@ -446,7 +445,7 @@ fn failed_checks_resume_the_parked_worker_and_the_third_time_asks_the_user() {
     );
     let there = format!("test -d '{worktree}' && echo yes");
     assert_eq!(
-        in_container(&cluster, &binding.0, &there).trim(),
+        on_daemon(&cluster, &binding.0, &there).trim(),
         "yes",
         "the worktree stays: {worktree}"
     );
