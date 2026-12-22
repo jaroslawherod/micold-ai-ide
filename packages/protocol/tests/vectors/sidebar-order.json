@@ -193,6 +193,7 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_boards": [],
         "project_repositories": [],
         "projects": [
           {
@@ -212,6 +213,7 @@
           }
         ],
         "provisioned": [],
+        "prs": [],
         "questions": [],
         "seq": 0,
         "sessions": [
@@ -263,7 +265,8 @@
             "reachable": true,
             "state": "error"
           }
-        ]
+        ],
+        "tasks": []
       }
     },
     {
@@ -432,6 +435,7 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_boards": [],
         "project_repositories": [],
         "projects": [
           {
@@ -451,6 +455,7 @@
           }
         ],
         "provisioned": [],
+        "prs": [],
         "questions": [],
         "seq": 0,
         "sessions": [
@@ -502,7 +507,8 @@
             "reachable": true,
             "state": "error"
           }
-        ]
+        ],
+        "tasks": []
       }
     },
     {
@@ -737,6 +743,7 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_boards": [],
         "project_repositories": [],
         "projects": [
           {
@@ -756,6 +763,7 @@
           }
         ],
         "provisioned": [],
+        "prs": [],
         "questions": [],
         "seq": 0,
         "sessions": [
@@ -807,7 +815,8 @@
             "reachable": true,
             "state": "error"
           }
-        ]
+        ],
+        "tasks": []
       }
     },
     {
@@ -934,6 +943,7 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_boards": [],
         "project_repositories": [],
         "projects": [
           {
@@ -953,6 +963,7 @@
           }
         ],
         "provisioned": [],
+        "prs": [],
         "questions": [],
         "seq": 0,
         "sessions": [
@@ -1004,7 +1015,8 @@
             "reachable": true,
             "state": "error"
           }
-        ]
+        ],
+        "tasks": []
       }
     }
   ],

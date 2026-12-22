@@ -17,6 +17,8 @@ metadata:
     helm.sh/resource-policy: keep
 spec:
   instances: {{ .Values.cloudnativepg.instances }}
+  # #2824: pinned, and the same image the db-dump CronJob runs pg_dump from.
+  imageName: {{ required "cloudnativepg.imageName is required: it pins the database server and the dump client to one version" .Values.cloudnativepg.imageName | quote }}
   storage:
     size: {{ .Values.cloudnativepg.storage.size }}
     {{- with .Values.cloudnativepg.storage.storageClass }}

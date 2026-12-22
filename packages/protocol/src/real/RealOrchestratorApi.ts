@@ -9,6 +9,9 @@ import {
   type ApiErrorCode,
   type BranchRow,
   type ChildRow,
+  type TaskPlan,
+  type TaskRow,
+  type PrRow,
   type CoordinatorRow,
   type QuestionAnswer,
   type QuestionRow,
@@ -1038,6 +1041,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (patch.jira !== undefined) wire.jira = jiraToWire(patch.jira);
     if (patch.defaultPrompt !== undefined) wire.default_prompt = patch.defaultPrompt;
     if (patch.tracker !== undefined) wire.tracker = patch.tracker;
+    if (patch.kanban !== undefined) wire.kanban = patch.kanban;
     return this.registry({ type: "update_project", project, patch: wire });
   }
 
@@ -1110,6 +1114,38 @@ export class RealOrchestratorApi implements OrchestratorApi {
       if (!reply.next) return out;
       cursor = reply.next;
     }
+  }
+
+  async listQueue(coordinator: string): Promise<TaskRow[]> {
+    const reply = await this.request({ type: "list_queue", coordinator });
+    if (reply.type !== "queue") throw new ApiError("internal");
+    return reply.tasks;
+  }
+
+  async listPrs(coordinator: string): Promise<PrRow[]> {
+    const reply = await this.request({ type: "list_prs", coordinator });
+    if (reply.type !== "prs") throw new ApiError("internal");
+    return reply.prs;
+  }
+
+  async getTaskPlan(task: string): Promise<TaskPlan> {
+    const reply = await this.request({ type: "get_task_plan", task });
+    if (reply.type !== "task_plan") throw new ApiError("internal");
+    return { body: reply.body, recordedAt: reply.recorded_at };
+  }
+
+  async reorderQueueTask(task: string, position: number): Promise<TaskRow> {
+    return this.taskRow({ type: "reorder_queue_task", task, position });
+  }
+
+  async cancelQueueTask(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "cancel_queue_task", task });
+  }
+
+  private async taskRow(ask: Record<string, unknown>): Promise<TaskRow> {
+    const reply = await this.request(ask);
+    if (reply.type !== "task") throw new ApiError("internal");
+    return reply.task;
   }
 
   async answerQuestion(requestId: string, answer: QuestionAnswer): Promise<QuestionRow> {

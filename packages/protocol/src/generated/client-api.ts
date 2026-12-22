@@ -1150,6 +1150,45 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      type: "list_queue";
+    }
+  | {
+      /**
+       * Its new position, 0 first.
+       */
+      position: number;
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "reorder_queue_task";
+    }
+  | {
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "cancel_queue_task";
+    }
+  | {
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "get_task_plan";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      type: "list_prs";
+    }
+  | {
+      /**
        * One of the question's options.
        */
       option?: string | null;
@@ -2266,6 +2305,42 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The tasks.
+       */
+      tasks: TaskRow[];
+      type: "queue";
+    }
+  | {
+      /**
+       * The task as stored now.
+       */
+      task: TaskRow;
+      type: "task";
+    }
+  | {
+      /**
+       * The plan, Markdown.
+       */
+      body: string;
+      /**
+       * When it was recorded, Unix seconds.
+       */
+      recorded_at: number;
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "task_plan";
+    }
+  | {
+      /**
+       * The monitors.
+       */
+      prs: PrRow[];
+      type: "prs";
+    }
+  | {
+      /**
        * The question as stored now.
        */
       question: QuestionRow;
@@ -2557,6 +2632,65 @@ export type CloneState =
  */
 export type CloneReason = "not_found_or_no_access" | "unreachable" | "disk_full" | "interrupted" | "other";
 /**
+ * A pull request's CI (FR-071, FR-078).
+ */
+export type CiState = "none" | "pending" | "passing" | "failing" | "unknown";
+/**
+ * Why a PR could not be read (FR-078): a class, never a secret or a token name.
+ */
+export type CiReason = "no_token" | "no_access" | "token_refused" | "rate_limited" | "unavailable";
+/**
+ * A pull request's review decision (FR-071).
+ */
+export type PrReview = "none" | "approved" | "changes_requested";
+/**
+ * A pull request's state (FR-071).
+ */
+export type PrState = "open" | "merged" | "closed";
+/**
+ * Why an item is BLOCKED (FR-036). A mark, never a phase: the item keeps its phase and its slot.
+ */
+export type BlockCause = "question" | "dependency" | "project_unselected" | "project_removed";
+/**
+ * Where a task is on its project's board (#2814 FR-001): a phase, or how it ended.
+ */
+export type TaskPhase =
+  "todo" | "plan" | "implement" | "ci" | "review_ship" | "done" | "failed" | "cancelled" | "rejected";
+/**
+ * What an item that is not BLOCKED waits for, for display (FR-051). Derived, never stored.
+ */
+export type WaitCause =
+  | {
+      cause: "phase";
+      /**
+       * The phase it waits to enter.
+       */
+      phase: Phase;
+    }
+  | {
+      cause: "checks";
+    }
+  | {
+      cause: "no_checks";
+    }
+  | {
+      cause: "checks_failed";
+    }
+  | {
+      cause: "github_unreadable";
+      /**
+       * Why.
+       */
+      reason: CiReason;
+    }
+  | {
+      cause: "dependency";
+    };
+/**
+ * A phase an unended item is in (FR-001), in board order.
+ */
+export type Phase = "todo" | "plan" | "implement" | "ci" | "review_ship";
+/**
  * One change of the feed.
  */
 export type Change = {
@@ -2645,6 +2779,18 @@ export type Entity =
   | {
       type: "child";
       value: ChildRow;
+    }
+  | {
+      type: "task";
+      value: TaskRow;
+    }
+  | {
+      type: "pr";
+      value: PrRow;
+    }
+  | {
+      type: "project_board";
+      value: ProjectBoard;
     };
 /**
  * The identity of a row of one of the snapshot's lists.
@@ -2685,6 +2831,18 @@ export type EntityRef =
   | {
       id: string;
       type: "child";
+    }
+  | {
+      id: string;
+      type: "task";
+    }
+  | {
+      id: string;
+      type: "pr";
+    }
+  | {
+      id: string;
+      type: "project_board";
     };
 /**
  * Why a resume cannot be served.
@@ -3029,6 +3187,12 @@ export interface ProjectPatch {
    */
   jira?: ProjectJira | null;
   /**
+   * The project's own limits and rules of its board, replacing the old ones whole (#2814,
+   * FR-012); `{}` returns to the defaults. A value out of its range is refused
+   * `invalid_kanban` naming the field, and nothing is saved.
+   */
+  kanban?: KanbanOverride | null;
+  /**
    * Every placement, replacing the old ones.
    */
   placements?: Placement[] | null;
@@ -3093,6 +3257,65 @@ export interface JiraLink {
    * The Jira site, `https://<name>.atlassian.net`.
    */
   site: string;
+}
+/**
+ * A project's own values (FR-012): a missing field is the default. It has no global cap.
+ */
+export interface KanbanOverride {
+  /**
+   * The project's own limits.
+   */
+  limits?: PhaseLimitsOverride;
+  /**
+   * The project's own rules.
+   */
+  rules?: KanbanRulesOverride;
+}
+/**
+ * Per-phase limits as written: each optional, unchecked.
+ */
+export interface PhaseLimitsOverride {
+  /**
+   * The limit of CI, 1 to 100.
+   */
+  ci?: number | null;
+  /**
+   * The limit of IMPLEMENT, 1 to 100.
+   */
+  implement?: number | null;
+  /**
+   * The limit of PLAN, 1 to 100.
+   */
+  plan?: number | null;
+  /**
+   * The limit of REVIEW/SHIP, 1 to 100.
+   */
+  review_ship?: number | null;
+}
+/**
+ * Rules as written: each optional, unchecked.
+ */
+export interface KanbanRulesOverride {
+  /**
+   * The fast-path label, 1 to 50 characters.
+   */
+  fast_path_label?: string | null;
+  /**
+   * Failed checks before a user is asked, 1 to 20.
+   */
+  max_ci_bounces?: number | null;
+  /**
+   * Whether no checks count as green.
+   */
+  no_checks_green?: boolean | null;
+  /**
+   * Returning items over the limit of IMPLEMENT, 0 to 10.
+   */
+  return_overflow?: number | null;
+  /**
+   * Hours before a reminder, 1 to 720.
+   */
+  review_reminder_hours?: number | null;
 }
 /**
  * A daemon that may run a project's work, and the project's path there (data-model.md).
@@ -3808,6 +4031,10 @@ export interface Snapshot {
    */
   locations: Location[];
   /**
+   * The boards of the registry's projects (#2814).
+   */
+  project_boards?: ProjectBoard[];
+  /**
    * Each registry project's repositories, by identity (#2778, SC-014).
    */
   project_repositories?: ProjectRepositories[];
@@ -3820,6 +4047,10 @@ export interface Snapshot {
    */
   provisioned?: ProvisionedSummary[];
   /**
+   * The coordinators' PR monitors (#2778 M6, FR-071).
+   */
+  prs?: PrRow[];
+  /**
    * The coordinators' questions, oldest first (#2778 M3, FR-032).
    */
   questions?: QuestionRow[];
@@ -3831,6 +4062,10 @@ export interface Snapshot {
    * Sessions.
    */
   sessions: Session[];
+  /**
+   * The coordinators' queued tasks, each queue in position order (#2778 M5, FR-064).
+   */
+  tasks?: TaskRow[];
 }
 /**
  * A coordinator's child as the client sees it (#2778 M4, FR-020): keyed by `unit`; no daemon.
@@ -3970,6 +4205,78 @@ export interface Location {
   status?: LocationStatus;
 }
 /**
+ * The board of a registry project (#2814 FR-012, FR-054): what holds in it now. Keyed by
+ * `project`. The items are the `Task` rows; nothing here counts them.
+ */
+export interface ProjectBoard {
+  /**
+   * The most items in PLAN and IMPLEMENT over all projects.
+   */
+  global_cap: number;
+  /**
+   * The limits.
+   */
+  limits: BoardLimits;
+  /**
+   * What the project sets itself; a missing value is the install's default.
+   */
+  own: KanbanOverride;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * The rules.
+   */
+  rules: BoardRules;
+}
+/**
+ * The limits of the phases of a project (#2814 FR-011).
+ */
+export interface BoardLimits {
+  /**
+   * CI.
+   */
+  ci: number;
+  /**
+   * IMPLEMENT.
+   */
+  implement: number;
+  /**
+   * PLAN.
+   */
+  plan: number;
+  /**
+   * REVIEW/SHIP.
+   */
+  review_ship: number;
+}
+/**
+ * The rules of a project's board (#2814 FR-011).
+ */
+export interface BoardRules {
+  /**
+   * The issue label that skips PLAN.
+   */
+  fast_path_label: string;
+  /**
+   * Failed checks before the user is asked.
+   */
+  max_ci_bounces: number;
+  /**
+   * Whether a pull request without checks counts as green.
+   */
+  no_checks_green: boolean;
+  /**
+   * Places above the limit of IMPLEMENT for items that come back.
+   */
+  return_overflow: number;
+  /**
+   * Hours in REVIEW/SHIP before the user is reminded.
+   */
+  review_reminder_hours: number;
+}
+/**
  * A registry project's repositories as the feed carries them (#2778, FR-041, SC-014): keyed by
  * the project's identity, so a repository change in one window reaches every other.
  */
@@ -4041,6 +4348,68 @@ export interface Project {
   name: string;
 }
 /**
+ * A monitored pull request as the client sees it (#2778 M6, FR-071, FR-079): keyed by `key`
+ * (`<project>/<repository>#<number>`); no token, no daemon. Read only.
+ */
+export interface PrRow {
+  /**
+   * The CI of its head.
+   */
+  ci: CiState;
+  /**
+   * Why `ci` is unknown.
+   */
+  ci_reason?: CiReason | null;
+  /**
+   * The coordinator that watches it.
+   */
+  coordinator: string;
+  /**
+   * The monitor ended (merged, closed, or its units done, FR-075).
+   */
+  ended?: boolean;
+  /**
+   * The failing checks' names when `ci` is failing.
+   */
+  failing_checks?: string[];
+  /**
+   * The head commit, short.
+   */
+  head?: string | null;
+  /**
+   * `<project>/<repository>#<number>`.
+   */
+  key: string;
+  /**
+   * The pull request number.
+   */
+  number: number;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * The repository's label within the project.
+   */
+  repository: string;
+  /**
+   * The review decision.
+   */
+  review: PrReview;
+  /**
+   * Open, merged or closed.
+   */
+  state: PrState;
+  /**
+   * The units it is linked to.
+   */
+  units?: string[];
+  /**
+   * The PR's GitHub page, once read (FR-079).
+   */
+  url?: string | null;
+}
+/**
  * A worker's question to its coordinator as the client sees it (#2778 M3, FR-032): keyed by
  * `request_id`; the asker is a session id the client joins to the snapshot (D5).
  */
@@ -4106,6 +4475,123 @@ export interface Answerer {
    * The user's name; absent for the coordinator.
    */
   name?: string | null;
+}
+/**
+ * A coordinator's task as the client sees it (#2778 M5, FR-064; #2814): an item of its project's
+ * board, keyed by `id`; no brief, no daemon.
+ */
+export interface TaskRow {
+  /**
+   * The task it waits for.
+   */
+  after?: string | null;
+  /**
+   * Why it is BLOCKED; empty when it is not.
+   */
+  blocks?: TaskBlock[];
+  /**
+   * The coordinator whose queue holds it.
+   */
+  coordinator: string;
+  /**
+   * It skipped PLAN.
+   */
+  fast_path?: boolean;
+  /**
+   * Whether it is counted in its phase; false while it is paused for the task it comes after.
+   */
+  holds_slot: boolean;
+  /**
+   * The task's id.
+   */
+  id: string;
+  /**
+   * The issue it works on.
+   */
+  issue?: TaskIssue | null;
+  /**
+   * Its phase, or how it ended.
+   */
+  phase: TaskPhase;
+  /**
+   * Since when, Unix seconds.
+   */
+  phase_since: number;
+  /**
+   * Its recorded plan.
+   */
+  plan?: TaskPlanRow | null;
+  /**
+   * Its place in the queue, 0 first (a priority hint).
+   */
+  position: number;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * Its worker's session.
+   */
+  session?: string | null;
+  /**
+   * Its title.
+   */
+  title: string;
+  /**
+   * The unit its start created.
+   */
+  unit?: string | null;
+  /**
+   * What it waits for; absent when nothing outside its worker holds it.
+   */
+  waiting?: WaitCause | null;
+}
+/**
+ * Why a task is BLOCKED (#2814 FR-036).
+ */
+export interface TaskBlock {
+  /**
+   * The cause.
+   */
+  cause: BlockCause;
+  /**
+   * More on it, when there is more.
+   */
+  detail?: string | null;
+}
+/**
+ * The GitHub issue a task works on (#2814 FR-020).
+ */
+export interface TaskIssue {
+  /**
+   * The issue's number.
+   */
+  number: number;
+  /**
+   * The repository's label.
+   */
+  repository: string;
+  /**
+   * Its page.
+   */
+  url?: string | null;
+}
+/**
+ * The recorded plan of a task (#2814 FR-021); its text is read with `get_task_plan`.
+ */
+export interface TaskPlanRow {
+  /**
+   * The class of the last failed post (a reason of `PrRow.reason`).
+   */
+  post_error?: string | null;
+  /**
+   * Whether the latest plan is on the issue.
+   */
+  posted: boolean;
+  /**
+   * When, Unix seconds.
+   */
+  recorded_at: number;
 }
 /**
  * One command of a session's own list, as the web menu gets it (FR-003).

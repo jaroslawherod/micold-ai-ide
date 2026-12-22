@@ -2,7 +2,7 @@
 // actions (Start or Start again, Edit projects, Remove) for who may change things, a read-only
 // notice for a viewer; the chat, which is the coordinator's own session; and the Children and
 // "Needs you" regions (M4): a child row opens its transcript with a way back; on a phone width the
-// three are tabs. Everything comes from the snapshot and its feed (FR-041).
+// four are tabs (the board, #2814, the fourth). Everything comes from the snapshot and its feed (FR-041).
 import React, { useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Button, SegmentedButtons, Text, useTheme } from "react-native-paper";
@@ -15,6 +15,7 @@ import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
 import { SessionContent } from "../session/SessionContent";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
+import { BoardPane } from "./BoardPane";
 import { ChildrenPane } from "./ChildrenPane";
 import { InboxPane } from "./InboxPane";
 import {
@@ -78,7 +79,7 @@ function Coordinator({
   const [child, setChild] = useState<ChildRow | null>(null);
   const [focus, setFocus] = useState<string | undefined>(undefined);
   const phone = useWindowDimensions().width < 600;
-  const [tab, setTab] = useState<"chat" | "children" | "inbox">("chat");
+  const [tab, setTab] = useState<"chat" | "children" | "inbox" | "board">("chat");
   const openQuestion = (requestId: string) => {
     setFocus(requestId);
     setTab("inbox");
@@ -197,6 +198,11 @@ function Coordinator({
               label: t("needsYou.tabs.inbox"),
               testID: "coordinator-tab-inbox",
             },
+            {
+              value: "board",
+              label: t("needsYou.tabs.board"),
+              testID: "coordinator-tab-board",
+            },
           ]}
         />
       ) : null}
@@ -235,6 +241,13 @@ function Coordinator({
       ) : null}
       {!phone || tab === "inbox" ? (
         <InboxPane coordinator={c.id} focus={focus} />
+      ) : null}
+      {!phone || tab === "board" ? (
+        <BoardPane
+          coordinator={c.id}
+          projects={c.projects}
+          onOpenChild={setChild}
+        />
       ) : null}
       {dialog === "edit" ? (
         <NewCoordinatorDialog

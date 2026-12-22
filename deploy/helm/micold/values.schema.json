@@ -206,7 +206,10 @@
       "additionalProperties": false,
       "properties": {
         "enabled": {
-          "type": ["boolean", "null"]
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "namespace": {
           "type": "string"
@@ -247,7 +250,10 @@
         "replicas": {
           "description": "1, or 0 only while the local stack restores a database (#2657).",
           "type": "integer",
-          "enum": [0, 1]
+          "enum": [
+            0,
+            1
+          ]
         },
         "edgeController": {
           "type": "object",
@@ -392,8 +398,15 @@
           "properties": {
             "sessionRequestsPerSecond": {
               "oneOf": [
-                { "type": "integer", "minimum": 1 },
-                { "enum": ["off"] }
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "enum": [
+                    "off"
+                  ]
+                }
               ]
             },
             "sessionRequestBurst": {
@@ -402,15 +415,114 @@
             },
             "upgradesPerMinute": {
               "oneOf": [
-                { "type": "integer", "minimum": 1 },
-                { "enum": ["off"] }
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "enum": [
+                    "off"
+                  ]
+                }
               ]
             },
             "linkBytesPerSecond": {
               "oneOf": [
-                { "type": "integer", "minimum": 1 },
-                { "enum": ["off"] }
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "enum": [
+                    "off"
+                  ]
+                }
               ]
+            }
+          }
+        },
+        "kanban": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "globalCap",
+            "limits",
+            "rules"
+          ],
+          "properties": {
+            "globalCap": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "limits": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "plan",
+                "implement",
+                "ci",
+                "reviewShip"
+              ],
+              "properties": {
+                "plan": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "implement": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "ci": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "reviewShip": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              }
+            },
+            "rules": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "maxCiBounces",
+                "returnOverflow",
+                "reviewReminderHours",
+                "fastPathLabel",
+                "noChecksGreen"
+              ],
+              "properties": {
+                "maxCiBounces": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 20
+                },
+                "returnOverflow": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10
+                },
+                "reviewReminderHours": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 720
+                },
+                "fastPathLabel": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 50,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "noChecksGreen": {
+                  "type": "boolean"
+                }
+              }
             }
           }
         }
@@ -463,7 +575,15 @@
           "type": "boolean"
         },
         "startGateMode": {
-          "enum": ["", "warn", "block"]
+          "enum": [
+            "",
+            "warn",
+            "block"
+          ]
+        },
+        "startGateMaxLoad": {
+          "type": "string",
+          "pattern": "^([0-9]+(\\.[0-9]+)?)?$"
         },
         "env": {
           "type": "array",
@@ -935,6 +1055,10 @@
           "type": "integer",
           "minimum": 1
         },
+        "imageName": {
+          "type": "string",
+          "description": "The Postgres image of the database server and of the dump client (hostData.dump), one value so their major versions match (#2824)."
+        },
         "storage": {
           "type": "object",
           "additionalProperties": false,
@@ -1006,40 +1130,10 @@
             ],
             "properties": {
               "coordinator": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "cpuMilli",
-                  "memoryBytes"
-                ],
-                "properties": {
-                  "cpuMilli": {
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "memoryBytes": {
-                    "type": "integer",
-                    "minimum": 1
-                  }
-                }
+                "$ref": "#/definitions/podResources"
               },
               "worker": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "cpuMilli",
-                  "memoryBytes"
-                ],
-                "properties": {
-                  "cpuMilli": {
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "memoryBytes": {
-                    "type": "integer",
-                    "minimum": 1
-                  }
-                }
+                "$ref": "#/definitions/podResources"
               }
             }
           },
@@ -1105,6 +1199,10 @@
           "maxInstances": {
             "type": "integer",
             "minimum": 1
+          },
+          "rolloutConcurrency": {
+            "type": "integer",
+            "minimum": 1
           }
         }
       }
@@ -1137,6 +1235,50 @@
       "required": [
         "repository"
       ]
+    },
+    "podResources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cpu",
+        "memory"
+      ],
+      "properties": {
+        "cpu": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requests"
+          ],
+          "properties": {
+            "requests": {
+              "type": "string",
+              "pattern": "^([0-9]+m|[0-9]+(\\.[0-9]+)?)$"
+            },
+            "limits": {
+              "type": "string",
+              "pattern": "^([0-9]+m|[0-9]+(\\.[0-9]+)?)$"
+            }
+          }
+        },
+        "memory": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requests"
+          ],
+          "properties": {
+            "requests": {
+              "type": "string",
+              "pattern": "^[0-9]+(Ki|Mi|Gi|Ti|K|M|G|T)?$"
+            },
+            "limits": {
+              "type": "string",
+              "pattern": "^[0-9]+(Ki|Mi|Gi|Ti|K|M|G|T)?$"
+            }
+          }
+        }
+      }
     }
   },
   "allOf": [

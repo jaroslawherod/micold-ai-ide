@@ -15,17 +15,22 @@ use tracing_subscriber::fmt::MakeWriter;
 const CREDENTIAL: &str = "listener-credential-0123456789";
 const TOKEN: &str = "mce_fake";
 
-struct Standing(Mutex<DaemonStanding>);
+struct Standing(Mutex<DaemonStanding>, Mutex<Vec<String>>);
 
 impl DaemonLookup for Standing {
     fn standing<'a>(&'a self, _: &'a str) -> BoxFuture<'a, DaemonStanding> {
         let now = *self.0.lock().unwrap();
         Box::pin(async move { now })
     }
+
+    fn volume_replaced<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, ()> {
+        self.1.lock().unwrap().push(daemon_id.to_owned());
+        Box::pin(async {})
+    }
 }
 
 fn api(standing: DaemonStanding) -> (Arc<ListenerApi>, Arc<Standing>) {
-    let lookup = Arc::new(Standing(Mutex::new(standing)));
+    let lookup = Arc::new(Standing(Mutex::new(standing), Mutex::default()));
     let api = ListenerApi::new(CREDENTIAL, lookup.clone(), FakeMinter::new());
     (Arc::new(api), lookup)
 }
@@ -67,6 +72,37 @@ async fn a_missing_or_wrong_credential_is_401() {
         .await;
     assert_eq!((none, bad), (401, 401));
     assert!(!text.contains(TOKEN));
+}
+
+/// #2806: an enrolled daemon asked for on a volume the listener just made is lost, and only then.
+#[tokio::test]
+async fn an_enrolled_daemon_on_a_new_volume_is_reported_lost() {
+    let (api, lookup) = api(DaemonStanding::Enrolled);
+    let auth = bearer(CREDENTIAL);
+    let (kept, _) = api
+        .handle(
+            "POST",
+            "/listener/v1/enrollment",
+            Some(&auth),
+            br#"{"daemonId":"d1"}"#,
+        )
+        .await;
+    assert_eq!(kept, 409);
+    assert!(
+        lookup.1.lock().unwrap().is_empty(),
+        "a kept volume is not a loss"
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let (new, _) = api
+        .handle(
+            "POST",
+            "/listener/v1/enrollment",
+            Some(&auth),
+            br#"{"daemonId":"d1","newVolume":true}"#,
+        )
+        .await;
+    assert_eq!(new, 409);
+    assert_eq!(*lookup.1.lock().unwrap(), vec!["d1".to_owned()]);
 }
 
 #[tokio::test]
@@ -164,6 +200,31 @@ async fn the_client_sees_unavailable_then_a_grant_then_already_enrolled_and_logs
         Ok(TokenAnswer::AlreadyEnrolled)
     );
 
+    // On a volume made new, the same answer is told to the orchestrator as a loss (#2806).
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    assert_eq!(
+        client.enrollment_on_new_volume("d2").await,
+        Ok(TokenAnswer::AlreadyEnrolled)
+    );
+    assert_eq!(*standing.1.lock().unwrap(), vec!["d2".to_owned()]);
+
     let written = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
     assert!(!written.contains(TOKEN), "token in logs: {written}");
+}
+
+/// A source that only knows `enrollment`: asking on a new volume falls back to it.
+struct Plain;
+
+impl TokenSource for Plain {
+    fn enrollment<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<TokenAnswer, Unavailable>> {
+        Box::pin(async { Ok(TokenAnswer::AlreadyEnrolled) })
+    }
+}
+
+#[tokio::test]
+async fn a_source_without_a_new_volume_call_answers_as_for_any_volume() {
+    assert_eq!(
+        Plain.enrollment_on_new_volume("d1").await,
+        Ok(TokenAnswer::AlreadyEnrolled)
+    );
 }

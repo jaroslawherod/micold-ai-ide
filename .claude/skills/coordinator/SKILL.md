@@ -205,6 +205,36 @@ a refusal prints `refused: <why>` and exits 1.
    input the bot sets with `push`/`move`). The bot's own `add` is for the units it creates (an epic's
    tasks, in dependency order, with `--blocked-by`). Never start anything that is not in the queue.
 
+## Runtime queue and PR monitors (when the tool list has them, #2778)
+
+A coordinator that micold's runtime started (the web client's coordinator page) has the queue and
+the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub yourself.
+
+- **Queue.** `enqueue_task` (project, title, brief, optional `after` and `issue`), `list_queue`,
+  `reorder_task`, `set_task_after`, `cancel_task`. Always pass `issue` when the task has one: its plan
+  goes there as a comment, and its `fast-path` label skips PLAN. The order is a priority hint:
+  nothing starts by itself. Start a task with `start_task {task}`: the runtime places its worker and
+  types the brief as its first prompt. `no_capacity` with `full` names a phase at its limit (or the
+  cap over all projects), without it no host has room; either way wait. Never poll for room: the
+  runtime sends one durable `capacity_free` event (read it with `read_inbox`, acknowledge it) naming
+  the startable tasks and the phase each would enter; start the next one then. `task_blocked` names a
+  task that cannot start.
+- **Phases (#2814).** A started task goes PLAN, IMPLEMENT, CI, REVIEW/SHIP by what its worker and
+  GitHub report; you move none, and no tool changes a limit (the user does, in Settings). In PLAN the
+  worker calls `record_plan`; before that `report_pr` is refused `wrong_phase`. A task without a free
+  place ahead is paused and goes on by itself: do not start a second worker for it, and do not tell
+  its worker to go on. `list_queue` shows each task's `phase`, `blocks` and `waiting`, and each
+  board's `n` and `limit`. `no_checks` names a pull request that has no check after 10 minutes: find
+  out why its workflow did not run.
+- **PR monitors.** A worker reports its PR with `report_pr {number, repository?}`; you name one with
+  `watch_pr {project, number, repository?}`. One monitor per PR, read by the runtime's shared poller
+  (no agent polls GitHub). `list_prs` and `get_pr` return state, CI (`unknown` with its reason when
+  GitHub cannot be read), failing checks, review and each linked unit's `ready_to_close`. CI
+  failures, requested changes, merges and closes arrive once each as `read_inbox` events
+  (`ci_failed`, `review_changes`, `pr_merged`, `pr_closed`, `pr_unreadable`). A unit whose latest PR
+  per repository merged is ready to close: close it with `close_unit`; it is not done before.
+  `pr_watched_elsewhere` means another coordinator watches that PR.
+
 ## Message format
 
 Every message is one YAML document of a kind defined in the shared schemas

@@ -292,8 +292,8 @@ fn coordinator_template(retention: &str) -> micold_core::daemon_instance::Daemon
     serde_json::from_value(serde_json::json!({
         "image": "micold-daemon:1",
         "roles": {
-            "coordinator": {"cpuMilli": 500, "memoryBytes": 536870912},
-            "worker": {"cpuMilli": 100, "memoryBytes": 134217728}
+            "coordinator": {"cpu": {"requests": "500m"}, "memory": {"requests": "512Mi"}},
+            "worker": {"cpu": {"requests": "100m"}, "memory": {"requests": "128Mi"}}
         },
         "storage": {"size": "1Gi", "retention": retention},
     }))
@@ -319,7 +319,7 @@ async fn a_coordinator_start_reads_the_template_retention_and_refusal() {
     templates.put("keep", coordinator_template("keep"));
     assert_eq!(read_template(&templates, "keep").await, TemplateSeen::Keep);
     let mut tiny = coordinator_template("delete");
-    tiny.roles.coordinator.cpu_milli = 1;
+    tiny.roles.coordinator.cpu = micold_core::daemon_instance::ResourceQuantities::both("1m");
     templates.put("tiny", tiny);
     assert_eq!(
         read_template(&templates, "tiny").await,

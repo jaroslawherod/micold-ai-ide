@@ -47,6 +47,10 @@ const MAX_LINES: usize = 2_000;
 #[cfg(unix)]
 const PRINTED: usize = 3_000;
 
+/// Read-only tools the orchestrator answers through the coordinator gateway: they have no daemon
+/// read to time here (without a gateway they answer `service_error`), and the kind e2e covers them.
+const GATEWAY_TOOLS: [&str; 3] = ["list_queue", "list_prs", "get_pr"];
+
 /// The arguments each read-only tool is timed with, or `None` for a tool this file does not know.
 fn arguments(tool: &str) -> Option<Value> {
     match tool {
@@ -214,7 +218,10 @@ async fn each_read_only_tool_answers_within_a_second_at_fifty_worktrees_and_sess
     start_the_read_session(&state, addr, &cred).await;
 
     let mut slow = Vec::new();
-    for tool in tools.iter() {
+    for tool in tools
+        .iter()
+        .filter(|t| !GATEWAY_TOOLS.contains(&t.as_str()))
+    {
         let args = arguments(tool).unwrap_or_else(|| {
             panic!("no arguments for the read-only tool {tool}: time it here (SC-004)")
         });

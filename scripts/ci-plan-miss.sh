@@ -21,17 +21,16 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LABEL=ci-plan-miss
 TITLE="CI plan skipped a job that failed on the nightly run"
 
-# need <job name>: rust | client | real_stack | kube | sandbox | sshd | always | unknown.
+# need <job name>: rust | client | shell | kube | sandbox | always | unknown.
 need() {
   case "$1" in
-    "fmt + clippy" | "static Linux daemons (musl)" | "build the test archive" | "build + test ("* \
+    "fmt + clippy" | "build the test archive" | "build + test ("* \
       | "core alone, doctests and release budgets" | "core, build, timed and doc tests, release checks" | "diff coverage" | "mutants on the diff"*) echo rust ;;
     "web client" | "web client e2e ("*) echo client ;;
     "shell suites") echo shell ;;
-    "web client e2e on the real stack" | "web client e2e on the real stack ("*) echo real_stack ;;
     "helm chart and orchestrator image (linux)" | "orchestrator end to end on kind (linux)" | "orchestrator end to end on kind ("*  | "local stack on kind (linux)" | "production path end to end on kind (linux)" | "production path end to end on kind (linux) ("* | "network policy end to end on kind with Calico (linux)" | "compose example end to end (linux)" | "e2e images, built once (linux)") echo kube ;;
     "sandbox against a real runtime (linux)") echo sandbox ;;
-    "remote daemon over a real sshd (linux)" | "build the real-runtime test archive") echo sshd ;;
+    "build the real-runtime test archive") echo sandbox ;;
     "classify change" | "assertion freeze" | "docs check" | "ci complete" | "cancel the run on a red cheap check" | "mutants tracking issue") echo always ;;
     *) echo unknown ;;
   esac
@@ -42,9 +41,9 @@ plan_needs() {
     rust) "$here/ci-plan-select.sh" rust-needed ;;
     client) "$here/ci-plan-select.sh" client-needed ;;
     shell) "$here/ci-plan-select.sh" shell-needed ;;
-    real_stack | kube | sandbox | sshd)
-      local f=".$1"; [ "$1" = real_stack ] && f=".client.run_real_stack"
-      jq -e ".full or ($f != false)" <<<"$PLAN" >/dev/null 2>&1; [ "$?" -ne 1 ] ;;
+    # #2826: the e2e jobs are planned by path (the plan's `e2e` object); a doubt is a yes.
+    kube) "$here/ci-plan-select.sh" e2e-job images ;;
+    sandbox) "$here/ci-plan-select.sh" e2e-job sandbox ;;
     *) return 0 ;;
   esac
 }

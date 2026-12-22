@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use micold_e2e::cluster::{http_get, Cluster, PortForward};
 use micold_e2e::fake_github::git_token;
-use micold_e2e::mcp_tools::{in_daemon, server_entry, Tools};
+use micold_e2e::mcp_tools::{in_container, server_entry, Tools, DAEMON};
 use micold_e2e::ws::Ws;
 use serde_json::{json, Value};
 
@@ -49,6 +49,13 @@ impl Api {
             .expect("a local access link signs the owner in");
         Ws::connect(self.addr, ORIGIN, &signed_in.access_token)
             .expect("the client API accepts the upgrade")
+    }
+
+    /// [`Self::connect`], or `None` while the API does not answer (the orchestrator restarting).
+    #[allow(dead_code)]
+    pub fn try_connect(&self) -> Option<Ws> {
+        let signed_in = self.cluster.sign_in(self.addr, ORIGIN, true).ok()?;
+        Ws::connect(self.addr, ORIGIN, &signed_in.access_token).ok()
     }
 
     /// Repeats `step` once a second until it gives a value, or panics after `within` naming `what`.
@@ -150,6 +157,31 @@ impl Api {
             return Err(format!("status {status}"));
         }
         serde_json::from_str(&body).map_err(|e| e.to_string())
+    }
+
+    /// `POST <path>` to the fake GitHub's control endpoints (`/__pr`, #2778 T072), or `GET` when
+    /// `body` is `None`; the reply's JSON.
+    #[allow(dead_code)] // the coordinator suite's; the tokens suite shares this file
+    pub fn fake_control(&self, path: &str, body: Option<&Value>) -> Value {
+        let forward = self
+            .cluster
+            .port_forward(FAKE_TARGET, FAKE_PORT)
+            .expect("port-forward to the fake GitHub");
+        let (status, text) = match body {
+            Some(body) => {
+                let reply = micold_e2e::cluster::http_post(
+                    forward.addr,
+                    path,
+                    &[("Content-Type", "application/json")],
+                    &body.to_string(),
+                )
+                .expect("the fake's control endpoint");
+                (reply.status, reply.body)
+            }
+            None => http_get(forward.addr, path).expect("the fake's control endpoint"),
+        };
+        assert_eq!(status, 200, "{path}: {text}");
+        serde_json::from_str(&text).unwrap_or(Value::Null)
     }
 
     /// The `Authorization` header of each request the fake GitHub saw on `path`, oldest first.
@@ -464,9 +496,17 @@ impl Api {
     }
 }
 
-/// The micold tool server as the AI CLI that was given the binding file `file` reaches it.
+/// The micold tool server as the AI CLI on the first daemon that was given the binding file `file`
+/// reaches it.
 pub fn tools_of(cluster: &Cluster, api: &Api, file: &str) -> (Tools, PortForward) {
-    let entry = server_entry(&in_daemon(cluster, &format!("cat {file}")), "micold");
+    tools_in(cluster, api, DAEMON, file)
+}
+
+/// The micold tool server as the AI CLI in the daemon container `container` that was given the
+/// binding file `file` reaches it.
+pub fn tools_in(cluster: &Cluster, api: &Api, container: &str, file: &str) -> (Tools, PortForward) {
+    let binding = in_container(cluster, container, &format!("cat {file}"));
+    let entry = server_entry(&binding, "micold");
     let (forward, addr) = api.pod_port(entry.port);
     let tools = Tools {
         addr,

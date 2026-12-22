@@ -1,13 +1,13 @@
 # The one kind e2e (#2657): row|shard|description. Shards are the matrix of kube-prod-e2e in .github/workflows/ci.yml
-# (prod, local-a, local-b, upgrade-a, upgrade-b, upgrade-c; T037 split the slow `local` and `upgrade` to stay within SC-008's
-# 25 minutes); each row has one check call in its shard's script (scripts/e2e-kind-<prod|local|upgrade>.sh, the part letter
-# of the shard is MICOLD_E2E_PART). M3b is M3's cases (b) and (c), in their own shard.
+# (prod, local-a, local-b; T037 split the slow `local` to stay within SC-008's
+# 25 minutes); each row has one check call in its shard's script (scripts/e2e-kind-<prod|local>.sh, the part letter
+# of the shard is MICOLD_E2E_PART).
+# retired|S5 M1 M2 M3 M3b M4 M5 M6 M7 M8 M9 (#2826: the carry-over from the sidecar local stack is gone; the spec still lists them)
 # scripts/tests/e2e-inventory.test.sh holds the registry, the scripts, the matrix and the spec's inventory together.
 S1|local-a|chart-local.test.sh: overlay allowed differences over the production render
 S2|local-a|local-stack-kind.test.sh: kind mode with stub tools
 S3|local-a|local-stack-probe.test.sh
 S4|local-a|dockerfile-web.test.sh
-S5|upgrade-a|local-stack-migrate.test.sh: the carry-over with stub tools
 L01|local-a|up on a new cluster reaches the summary within 300 s (SC-004); the fresh baseline
 L02|local-a|probe: link sign-in, demo session, web root 200 within 120 s
 L03|local-a|local-0 and local-1 online, certificate-enrolled, registered; enrollment init container ran once each
@@ -24,6 +24,8 @@ L13|local-a|on failure pods, describe and container logs are printed
 L14|local-a|each phase prints its duration
 L15|local-b|the secret scan against the local release
 L16|local-a|the provisioner (backend crd): the listener Ready, an added daemon's DaemonInstance Ready, enrolled, a project cloned and a structured session answered in its pod (#2689, #2722)
+L19|local-a|the db-dump CronJob dumps: its Job completes, the dump exists, server and pg_dump are the same major, and the CronJob runs the Cluster's pinned image (#2824)
+L18|local-a|the default stack (no MICOLD_LOCAL_DAEMONS) runs no static daemon pods, answers on the web port, and a coordinator still gets its own pod and runs a session
 L17|local-a|a coordinator created through the client API: its own DaemonInstance (role coordinator) and pod, enrolled, running with a session, then removed and its instance released (#2460, #2722)
 B1|local-b|negative control: daemon-pvc-0 emptied, the daemon-state assertion fails
 B2|local-b|negative control: secrets/ca.* regenerated, the no-new-enrollment assertion fails
@@ -36,13 +38,3 @@ P5|prod|the config checksum rollout
 P6|prod|Secret rotation reaches the restarted pod; the scan again
 P7|prod|failure logs are collected for the artifact
 P8|prod|the harness's own cases (e2e-kind-common.test.sh)
-M1|upgrade-a|the old sidecar-layout stack is real (previous script, 3 daemons)
-M2|upgrade-a|the old stack is given state and its lists recorded
-M3|upgrade-a|the new up runs on the old data directory: (a) cluster running
-M3b|upgrade-b|the new up runs on the old data directory: (b) node stopped, (c) no cluster
-M4|upgrade-a|the carried state equals the recorded state; a session pushes
-M5|upgrade-a|the old paths are unchanged and no Postgres ran on them
-M6|upgrade-a|stopped after each phase and rerun; a further run changes nothing
-M7|upgrade-a|MICOLD_LOCAL_DAEMONS below the old count: named, kept, carried when raised
-M8|upgrade-c|a failed verification deletes the new cluster and the previous script starts the old stack
-M9|upgrade-a|remove-old-layout: refused unverified, only the old paths after verification

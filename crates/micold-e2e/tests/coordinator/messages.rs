@@ -14,40 +14,59 @@ use micold_e2e::env::cluster_or_skip;
 use micold_e2e::mcp_tools::{binding_files, Tools};
 use serde_json::{json, Value};
 
-use crate::support::{claude_sessions_lock, tools_of, Api, IDENTITY};
-use crate::tools::{assert_no_daemon_names, clone_on_both, refusal, Running};
+use crate::support::{claude_sessions_lock, tools_of, Api, DAEMONS, IDENTITY};
+use crate::tools::{
+    assert_no_daemon_names, clone_on_both, end_workers, placed_on, refusal, Running,
+};
 
 /// A worker of `coordinator` whose session runs on the daemon this suite can read the binding
 /// files of, with its tool server; and the worker's ref.
-fn worker_on_first_daemon(
+///
+/// The tool takes no daemon (FR-007): placement picks the least loaded, ties by id. The coordinator
+/// runs on the first daemon, so the first start lands on the second; that worker is kept running
+/// until one lands on the first (its load then ties or passes the first's, and the tie goes to the
+/// first), and only then ended, so its load does not skew a later case's placement. Ending it at
+/// once put the second daemon back to the lighter one and every start landed there.
+pub(crate) fn worker_on_first_daemon(
     cluster: &micold_e2e::cluster::Cluster,
     api: &Api,
     coordinator: &Running<'_>,
     stamp: u64,
 ) -> (Tools, PortForward, String) {
-    for n in 0..4 {
+    let mut elsewhere: Vec<String> = Vec::new();
+    let mut landed: Vec<(String, &str)> = Vec::new();
+    for n in 0..6 {
         let before: BTreeSet<String> = binding_files(cluster).into_iter().collect();
-        let made = coordinator.tools.call(
-            "create_worktree",
-            json!({"project":"repo","branch":format!("msg-{n}-{stamp}")}),
-        );
+        let branch = format!("msg-{n}-{stamp}");
+        let made = coordinator
+            .tools
+            .call("create_worktree", json!({"project":"repo","branch":branch}));
         let unit = made["ref"].as_str().expect("a ref").to_owned();
-        let deadline = std::time::Instant::now() + Duration::from_secs(60);
-        let file = loop {
-            let found = binding_files(cluster)
-                .into_iter()
-                .find(|f| !before.contains(f));
-            if found.is_some() || std::time::Instant::now() > deadline {
-                break found;
-            }
-            std::thread::sleep(Duration::from_secs(2));
-        };
-        if let Some(file) = file {
-            let (tools, forward) = tools_of(cluster, api, &file);
-            return (tools, forward, unit);
+        let daemon = api.until(
+            "the worker's location in the client API",
+            Duration::from_secs(30),
+            || placed_on(api, &branch),
+        );
+        landed.push((branch, daemon));
+        if daemon != DAEMONS[0] {
+            elsewhere.push(unit);
+            continue;
         }
+        let file = api.until(
+            "the worker's MCP binding file on the first daemon",
+            Duration::from_secs(60),
+            || {
+                binding_files(cluster)
+                    .into_iter()
+                    .find(|f| !before.contains(f))
+            },
+        );
+        end_workers(coordinator, &elsewhere);
+        let (tools, forward) = tools_of(cluster, api, &file);
+        return (tools, forward, unit);
     }
-    panic!("no worker landed on the first daemon in four starts");
+    end_workers(coordinator, &elsewhere);
+    panic!("no worker landed on the first daemon in six starts: {landed:?}");
 }
 
 fn questions(inbox: &Value) -> Vec<Value> {

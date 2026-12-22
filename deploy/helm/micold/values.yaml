@@ -85,8 +85,8 @@ daemonTemplates:
   default:
     image: ""
     roles:
-      coordinator: {cpuMilli: 1000, memoryBytes: 2147483648}
-      worker: {cpuMilli: 4000, memoryBytes: 6442450944}
+      coordinator: {cpu: {requests: "1", limits: "1"}, memory: {requests: 2Gi, limits: 2Gi}}
+      worker: {cpu: {requests: "4", limits: "4"}, memory: {requests: 6Gi, limits: 6Gi}}
     storage: {size: 5Gi, className: "", retention: delete}
     # Sign-in Secrets micold-signin-<cli> a pod mounts, e.g. [{signIn: claude}]: its `token` key is
     # Claude Code's long-lived token (`claude setup-token`), handed over as CLAUDE_CODE_OAUTH_TOKEN (#2722).
@@ -94,6 +94,8 @@ daemonTemplates:
     # Extra environment of the daemon container, a list of {name, value}; empty uses daemons.env (#2722).
     env: []
     maxInstances: 4
+    # Instances of this template that roll out a template change at once (#2794); the rest wait.
+    rolloutConcurrency: 1
 
 orchestrator:
   # 1, or 0 only while the local stack restores a database (#2657 M4): an orchestrator started on
@@ -164,6 +166,28 @@ orchestrator:
     # Bytes a second one daemon link carries, each direction on its own (default 32 MiB): a
     # positive integer, or "off". Traffic over it is slowed, never refused.
     linkBytesPerSecond: 33554432
+  # The [kanban] table of the orchestrator's daemon.toml (#2814): the limits and rules of a
+  # coordinator's board in every project that has no own value in its project settings.
+  kanban:
+    # The most tasks in PLAN and IMPLEMENT over all projects; new starts only. 1 to 1000.
+    globalCap: 8
+    # The most tasks in each phase of one project's board, of all coordinators. 1 to 100.
+    limits:
+      plan: 3
+      implement: 2
+      ci: 6
+      reviewShip: 10
+    rules:
+      # How often failed checks send a task back to its worker before a user is asked. 1 to 20.
+      maxCiBounces: 3
+      # How far tasks that come back may pass the limit of IMPLEMENT. 0 to 10.
+      returnOverflow: 1
+      # Hours in REVIEW/SHIP before the user is reminded. 1 to 720.
+      reviewReminderHours: 24
+      # The label of a GitHub issue whose task skips PLAN. 1 to 50 characters.
+      fastPathLabel: fast-path
+      # Whether a pull request without any check counts as green.
+      noChecksGreen: false
 
 link:
   # true: the daemon-link listener `[link_listener]` on `port` (mTLS, terminated by the
@@ -294,6 +318,12 @@ serviceMonitor:
 cloudnativepg:
   enabled: false
   instances: 1
+  # #2824: the one Postgres image of the database server AND of the dump client (hostData.dump runs pg_dump
+  # from it), so the two always have the same major version. Without it the operator picks its own default,
+  # which moves to a new major while a separately pinned dump client stays behind and pg_dump refuses to run.
+  # Change the tag and digest together (ghcr.io/cloudnative-pg/postgresql); a major upgrade of existing data
+  # is the operator's, not a tag change.
+  imageName: ghcr.io/cloudnative-pg/postgresql:19.0-202612210809-standard-trixie@sha256:3cf030e4f55fe5cc8f1ca8b8cd8ae0de8f6a3e532500a6d6e4c13131e99f559c
   storage:
     size: 1Gi
     storageClass: ""
@@ -338,6 +368,10 @@ daemons:
   # daemon's default (`warn` until M5 of #2286 switches it to `block`, #2449). Tests only: ci/e2e.yaml
   # keeps pinning `warn`, since the e2e suites run sessions side by side on one daemon and are not testing the cap.
   startGateMode: ""
+  # `[session.start_gate] max_load` seeded into each daemon.toml, as a string ("1000000.0"); empty
+  # keeps the daemon's default, its core count (#2778). Tests only: a daemon reads the whole host's
+  # load average, so on a shared CI runner the load of everything else there refuses its starts.
+  startGateMaxLoad: ""
   # Extra environment of each daemon container, a list of {name, value} (tests only, #2115:
   # ci/local-fakes.yaml puts a stand-in `claude` on PATH and a fake GitHub behind git).
   env: []

@@ -472,6 +472,19 @@ pub async fn remove(
         if let Err(error) = super::messages::close_coordinator(&env, &coordinator) {
             tracing::warn!(error = %error.message, "coordinator removal: messages not closed");
         }
+        // Its queued and blocked tasks are cancelled (FR-068); its running ones settle as their
+        // units did, on the capacity watch's next look.
+        let queue = tokens.queue_env();
+        if let Err(error) = super::queue::close_coordinator(&queue, &coordinator)
+            .and_then(|()| super::queue::settle(&queue))
+            .map(|pointers| queue.outbox.park(queue.now, pointers))
+        {
+            tracing::warn!(error = %error.message, "coordinator removal: queue not closed");
+        }
+        // Its PR monitors end and their records go with it (FR-075).
+        if let Err(error) = tokens.prs.remove_coordinator(&coordinator) {
+            tracing::warn!(%error, "coordinator removal: PR monitors not removed");
+        }
         let removed = RuntimeRow {
             state: PodState::Removed,
             session: None,

@@ -419,8 +419,21 @@ impl TokenService {
             Some(_) => Some(None),
             None => None,
         };
+        // #2814 (FR-012): checked against the install's defaults before anything is written.
+        let kanban = match &patch.kanban {
+            Some(own) => {
+                own.resolve(&self.queue.kanban().limits)
+                    .map_err(TokenFailure::Kanban)?;
+                let text =
+                    serde_json::to_string(own).map_err(|e| TokenFailure::Store(e.to_string()))?;
+                Some((*own != Default::default()).then_some(text))
+            }
+            None => None,
+        };
+        let limits_changed = kanban.is_some();
         let mut fields = Vec::new();
         for (field, set) in [
+            ("kanban", limits_changed),
             ("default_prompt", default_prompt.is_some()),
             ("env_allowlist", env_allowlist.is_some()),
             ("jira", jira.is_some()),
@@ -446,6 +459,7 @@ impl TokenService {
             jira,
             tracker,
             default_prompt,
+            kanban,
         };
         let outcome = self.projects.update(identity.as_str(), &change)?;
         if let Some(token) = token {
@@ -454,6 +468,10 @@ impl TokenService {
                 let target = token.map_or_else(String::new, |(_, name)| name);
                 self.audit(actor, MAPPED, &target, identity.as_str());
             }
+        }
+        if limits_changed {
+            // A raised limit is room: the waiting coordinators hear of it (FR-016).
+            self.queue.bump_capacity()?;
         }
         if !fields.is_empty() {
             self.audit(actor, PROJECT_UPDATED, identity.as_str(), &fields.join(","));

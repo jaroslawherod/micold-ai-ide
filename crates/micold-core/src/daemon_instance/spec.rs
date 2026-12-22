@@ -27,16 +27,57 @@ pub enum Role {
     Worker,
 }
 
-/// Resource requests of one role.
+/// One resource as Kubernetes writes it: `requests` and, optionally, `limits`, both quantities
+/// (`500m`, `8Gi`). The pod takes the request; a limit, when given, must equal it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+pub struct ResourceQuantities {
+    /// The request, a Kubernetes quantity.
+    pub requests: String,
+    /// The limit; empty means the request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<String>,
+}
+
+impl ResourceQuantities {
+    /// Both quantities of the same value, as the tests and defaults write them.
+    pub fn both(quantity: &str) -> Self {
+        Self {
+            requests: quantity.into(),
+            limits: Some(quantity.into()),
+        }
+    }
+}
+
+/// Resources of one role, in the standard Kubernetes shape.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Resources {
-    /// Processor request, millicpus (50 to 64000).
-    #[schemars(range(min = 50, max = 64000))]
-    pub cpu_milli: u32,
-    /// Memory request, bytes (at least 64 MiB).
-    #[schemars(range(min = 67108864))]
-    pub memory_bytes: u64,
+    /// Processor, millicpus 50 to 64000 (`500m`, `2`, `0.5`).
+    pub cpu: ResourceQuantities,
+    /// Memory, at least 64 MiB (`8Gi`, `512Mi`, bytes).
+    pub memory: ResourceQuantities,
+}
+
+/// A processor quantity (`500m`, `2`, `0.5`) in millicpus.
+fn parse_cpu_milli(text: &str) -> Option<u32> {
+    let text = text.trim();
+    if let Some(m) = text.strip_suffix('m') {
+        return m.parse::<u32>().ok();
+    }
+    let cores: f64 = text.parse().ok()?;
+    let milli = (cores * 1000.0).round();
+    (milli >= 0.0 && milli <= f64::from(u32::MAX)).then_some(milli as u32)
+}
+
+impl Resources {
+    /// The processor request in millicpus; `None` when it is not a quantity.
+    pub fn cpu_milli(&self) -> Option<u32> {
+        parse_cpu_milli(&self.cpu.requests)
+    }
+
+    /// The memory request in bytes; `None` when it is not a quantity.
+    pub fn memory_bytes(&self) -> Option<u64> {
+        crate::kube_settings::Quantity::parse_k8s(self.memory.requests.trim()).map(|q| q.0)
+    }
 }
 
 /// Resources per role.
@@ -102,6 +143,14 @@ fn default_max_instances() -> u32 {
     DEFAULT_MAX_INSTANCES
 }
 
+fn default_rollout_concurrency() -> u32 {
+    1
+}
+
+fn is_one(n: &u32) -> bool {
+    *n == 1
+}
+
 /// The desired shape of every instance made from a template.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -123,13 +172,43 @@ pub struct DaemonTemplateSpec {
     #[serde(default = "default_max_instances")]
     #[schemars(range(min = 1))]
     pub max_instances: u32,
+    /// How many instances of the template roll out a template change at once (#2794).
+    #[serde(
+        default = "default_rollout_concurrency",
+        skip_serializing_if = "is_one"
+    )]
+    #[schemars(range(min = 1))]
+    pub rollout_concurrency: u32,
 }
 
 fn resources_refusal(role: &str, r: &Resources) -> Option<String> {
-    if !(CPU_MILLI_MIN..=CPU_MILLI_MAX).contains(&r.cpu_milli) {
-        Some(format!("roles.{role}.cpuMilli must be 50 to 64000"))
-    } else if r.memory_bytes < MEMORY_BYTES_MIN {
-        Some(format!("roles.{role}.memoryBytes must be at least 64 MiB"))
+    let Some(cpu) = r.cpu_milli() else {
+        return Some(format!(
+            "roles.{role}.cpu.requests must be a quantity like 500m"
+        ));
+    };
+    let Some(memory) = r.memory_bytes() else {
+        return Some(format!(
+            "roles.{role}.memory.requests must be a quantity like 8Gi"
+        ));
+    };
+    if !(CPU_MILLI_MIN..=CPU_MILLI_MAX).contains(&cpu) {
+        Some(format!("roles.{role}.cpu.requests must be 50m to 64"))
+    } else if memory < MEMORY_BYTES_MIN {
+        Some(format!(
+            "roles.{role}.memory.requests must be at least 64Mi"
+        ))
+    } else if r
+        .cpu
+        .limits
+        .as_deref()
+        .is_some_and(|l| parse_cpu_milli(l) != Some(cpu))
+    {
+        Some(format!("roles.{role}.cpu.limits must equal requests"))
+    } else if r.memory.limits.as_deref().is_some_and(|l| {
+        crate::kube_settings::Quantity::parse_k8s(l.trim()).map(|q| q.0) != Some(memory)
+    }) {
+        Some(format!("roles.{role}.memory.limits must equal requests"))
     } else {
         None
     }
@@ -151,6 +230,9 @@ impl DaemonTemplateSpec {
         }
         if self.max_instances == 0 {
             return Some("maxInstances must be at least 1".into());
+        }
+        if self.rollout_concurrency == 0 {
+            return Some("rolloutConcurrency must be at least 1".into());
         }
         let mut seen = std::collections::BTreeSet::new();
         for secret in &self.allowed_secrets {
@@ -181,8 +263,9 @@ pub fn settings_for(template: &DaemonTemplateSpec, role: Role) -> KubernetesSett
         image: template.image.clone(),
         storage_size: template.storage.size.clone(),
         storage_class: template.storage.class_name.clone(),
-        cpu_milli: resources.cpu_milli,
-        memory_bytes: resources.memory_bytes,
+        // `refusal` has checked both; a template that fails it makes no pod.
+        cpu_milli: resources.cpu_milli().unwrap_or(0),
+        memory_bytes: resources.memory_bytes().unwrap_or(0),
         allowed_secrets: template
             .allowed_secrets
             .iter()
@@ -277,6 +360,8 @@ pub enum Phase {
     Starting,
     /// The pod runs.
     Ready,
+    /// A template change is rolling out to the instance, or waits its turn (#2794).
+    Updating,
     /// The pod is deleted, the volume kept.
     Suspended,
     /// The listener gave up; terminal until replaced.
@@ -290,7 +375,7 @@ impl Phase {
     pub fn counts(self) -> bool {
         matches!(
             self,
-            Phase::Creating | Phase::Starting | Phase::Ready | Phase::Suspended
+            Phase::Creating | Phase::Starting | Phase::Ready | Phase::Updating | Phase::Suspended
         )
     }
 }
@@ -322,6 +407,10 @@ pub enum Reason {
     NameClash,
     /// Something unexpected.
     Internal,
+    /// A template change waits for other instances of the template to finish rolling out.
+    RolloutPending,
+    /// The template's storage differs from the instance's claim, which is not changed.
+    StorageDrift,
 }
 
 impl DaemonInstanceStatus {
@@ -346,7 +435,7 @@ impl DaemonInstanceStatus {
 
 impl Reason {
     /// Every reason.
-    pub const ALL: [Reason; 12] = [
+    pub const ALL: [Reason; 14] = [
         Reason::TemplateMissing,
         Reason::TemplateInvalid,
         Reason::TemplateFull,
@@ -359,6 +448,8 @@ impl Reason {
         Reason::EnrollmentTokenUnavailable,
         Reason::NameClash,
         Reason::Internal,
+        Reason::RolloutPending,
+        Reason::StorageDrift,
     ];
 
     /// The reason in plain words.
@@ -378,6 +469,12 @@ impl Reason {
             }
             Reason::NameClash => "an object of the daemon's name belongs to something else",
             Reason::Internal => "the listener failed unexpectedly",
+            Reason::RolloutPending => {
+                "a template change waits for other instances of the template to roll out"
+            }
+            Reason::StorageDrift => {
+                "the template's storage differs from the volume claim, which is not changed"
+            }
         }
     }
 }
@@ -394,12 +491,18 @@ pub struct DaemonInstanceStatus {
     /// Why, in plain words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
-    /// The pod, once created.
+    /// The instance's current pod, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pod_name: Option<String>,
+    /// The instance's Deployment (#2794), once applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workload_name: Option<String>,
     /// The template generation the pod was built from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template_generation: Option<i64>,
+    /// The hash of the template inputs the Deployment's pod template was built from (#2794).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_hash: Option<String>,
     /// Failed attempts so far.
     #[serde(default)]
     pub attempts: u32,
@@ -419,7 +522,9 @@ impl DaemonInstanceStatus {
             reason: None,
             message: None,
             pod_name: None,
+            workload_name: None,
             template_generation: None,
+            template_hash: None,
             attempts: 0,
             last_transition_time: None,
             observed_generation: None,
@@ -443,8 +548,8 @@ mod tests {
         serde_json::from_value(json!({
             "image": "micold-daemon:1",
             "roles": {
-                "coordinator": {"cpuMilli": 250, "memoryBytes": 268435456},
-                "worker": {"cpuMilli": 100, "memoryBytes": 134217728}
+                "coordinator": {"cpu": {"requests": "250m"}, "memory": {"requests": "256Mi"}},
+                "worker": {"cpu": {"requests": "100m"}, "memory": {"requests": "128Mi"}}
             },
             "storage": {"size": "1Gi"},
             "allowedSecrets": [{"signIn": "claude"}]
@@ -478,11 +583,14 @@ mod tests {
     #[test]
     fn a_template_refuses_out_of_bound_values_and_duplicates() {
         let mut t = template();
-        t.roles.coordinator.cpu_milli = 10;
-        assert!(t.refusal().unwrap().contains("cpuMilli"));
+        t.roles.coordinator.cpu = ResourceQuantities::both("10m");
+        assert!(t.refusal().unwrap().contains("cpu.requests"));
         let mut t = template();
-        t.roles.worker.memory_bytes = 1;
-        assert!(t.refusal().unwrap().contains("memoryBytes"));
+        t.roles.coordinator.memory.limits = Some("2Gi".into());
+        assert!(t.refusal().unwrap().contains("memory.limits must equal"));
+        let mut t = template();
+        t.roles.worker.memory = ResourceQuantities::both("1");
+        assert!(t.refusal().unwrap().contains("memory.requests"));
         let mut t = template();
         t.storage.size = "lots".into();
         assert!(t.refusal().unwrap().contains("storage.size"));

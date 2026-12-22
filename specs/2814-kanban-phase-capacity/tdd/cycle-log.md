@@ -1,0 +1,98 @@
+# Cycle Log: kanban-phase-capacity (#2814)
+
+Append only. Newest last. Commands: `cargo test -p <crate> …` through `scripts/build-lock.sh`, `pnpm --filter
+@micold/client test …`. The orchestrator suite runs on SQLite and PostgreSQL.
+
+**What this log can and cannot show for M1.** It was written after the review of M1, not during the cycles. A red run is
+quoted only where its output or a commit with the failing test alone exists. For T001 and T006 to T009 neither does: the
+tests and the code are in the same commits. For those the entry says so, and *checked afterwards* names the behaviour that
+was broken on purpose at `a51c06961` and the test that then failed. That shows that the test can fail; it does not show
+that it was written first.
+
+## M1
+
+### Cycle 1: the contract check (T001)
+
+- test: `packages/protocol/tests/vectors/board-scenarios.json` and its three readers, commit `fa67fc067`
+- red: no output kept. Seen while it was written: the fake backend left reordered rows in their old order (D18)
+- green: readers green in `fa67fc067`. A code changed on one side turns only that side red (D19)
+
+### Cycle 2: the engine's tables (T003), then the engine (T011)
+
+- red: `d99afb5ae`, tests only, bodies are stubs. `cargo test -p micold-core --lib`: `FAILED. 415 passed; 30 failed`; 26 of
+  the 30 in `orchestrator::board::tests`, each on a stub
+- green: `a8e99ea29`. Now `cargo test -p micold-core --lib`: `ok. 2545 passed; 0 failed`
+
+### Cycle 3: limits, overrides and `[kanban]` (T004), then `kanban.rs` (T012)
+
+- red: the same run at `d99afb5ae`: the other 4 failures, `orchestrator::kanban::tests`
+- green: `f7e1f9be1`, the same run as cycle 2. The chart's part is not checked here (no helm)
+
+### Cycle 4: migration 0026 (T005, T014)
+
+- red: `8deba698c`, the test alone, before the migration existed. The output was not kept
+- green: `e2b11fdeb`
+
+### Cycle 5: the board service (T006, T015)
+
+- red: no evidence. Tests and code are both in `357bb8fa4`
+- green: `357bb8fa4`; orchestrator suite 844 of 844 at `6ed51e360`
+- checked afterwards: an open question ignored -> `an_open_question_holds_a_planned_item_and_full_implement_tells_the_worker_later`
+  fails; missing checks told at once -> `missing_checks_are_told_once_after_ten_minutes` fails
+
+### Cycle 6: plan, comment and fast path (T007, T016, T017)
+
+- red: no evidence, as cycle 5
+- green: `357bb8fa4`
+- checked afterwards: the marker not looked for -> `a_plan_is_one_comment_edited_later_and_found_again_after_a_lost_answer`
+  fails; the size limit doubled -> `a_plan_is_checked_and_an_issue_needs_a_known_repository` fails; the fast path starting
+  in PLAN -> `a_start_into_a_full_phase_names_it_and_the_item_stays_in_todo` fails
+
+### Cycle 7: the client contract (T008, T013, T018)
+
+- red: no evidence. Scenarios, types and the fake backend are in `92069c5d5`, the orchestrator's side in `357bb8fa4`
+- green: `92069c5d5`
+- checked afterwards: a bad limit accepted -> `the_orchestrator_answers_every_board_scenario_as_written` fails
+
+### Cycle 8: the board and the settings group (T009, T019, T020)
+
+- red: no evidence. Tests and components are both in `131cc9778`
+- green: `131cc9778`; now `board.test.tsx` and `projectKanbanGroup.test.tsx`: 32 passed
+- checked afterwards: items counted without their slot -> two tests of `board.test.tsx` fail; the project's own label not
+  shown -> `saves the project's own values and goes back to the default one field at a time` fails
+
+### Cycle 9: end-to-end (T002, T010, T021, T022, T024)
+
+- T002, K1: red not seen and green not seen: no kind here. The PR's CI is its first run
+- T010: green in Chromium; no red output kept. Firefox and WebKit need CI
+- T022: red in CI at `616a1ec0a` in three browsers: `coordinator-journey.spec.ts` expected "ready for review" of a child whose
+  item is in CI. The test was wrong, not the code: `child_state` keeps such a child `working` (spec.md, FR-025 as changed).
+  It now reads the worker's `done` in the coordinator's inbox. Green in Chromium here: the five coordinator stack specs that
+  start a worker, 8 of 8. The kind suites need CI
+
+### Cycles 10 to 17: the findings of review A
+
+- tests: commit `de1528f43`, before the fixes. New parameters and types are there without their behaviour, so the tests
+  compile and fail on their assertions
+- red: at `de1528f43` `cargo test -p micold-daemon --test orchestrator -- board:: queue:: the_store_follows`:
+  `FAILED. 28 passed; 11 failed`. The jest test, run before its fix: `1 failed`, `Expected: true, Received: false`
+
+| Cycle | Finding | Test | Red |
+|---|---|---|---|
+| 10 | F1 | `an_event_that_cannot_be_stored_fails_no_start_and_is_told_by_a_later_tick` | the start fails with `internal` |
+| 11 | F2 | `a_move_inside_another_call_leaves_its_pointer_to_type` | `a start`: no pointer kept |
+| 12 | F3 | `every_plan_is_claimed_at_its_own_time` | `[false, true]`: a rival takes the second plan |
+| 12 | F3 | `no_request_is_sent_once_its_claim_is_older_than_twenty_seconds` | 2 requests, not 1 |
+| 12 | F3 | `a_run_whose_claim_was_taken_over_stores_nothing` | the old run marks the plan posted |
+| 12 | F3 | `a_second_run_in_the_process_posts_nothing_while_one_runs` | the second run posts |
+| 13 | F4 | `a_failed_start_tells_the_others_that_its_place_is_free_and_not_its_own_coordinator` | version 0, not 1 |
+| 14 | F5 | `a_refused_fast_path_start_hears_of_a_place_in_implement` | no `capacity_free` |
+| 15 | F6 | `a_watched_pull_request_is_of_the_units_project_and_repositories` | `Ok`, not `not_in_unit` |
+| 16 | F7 | `a_done_whose_pull_request_was_not_linked_ends_the_item` | `implement`, not `done` |
+| 17 | F8 | `the_store_follows_placements` and jest `keeps a forgotten project that has board limits of its own` | the row is gone |
+
+- green: `fe0d39f98` (F8), `a51c06961` (F1 to F7). The whole orchestrator suite at `a51c06961`: `ok. 855 passed; 0 failed`
+- `a_parked_pointer_waits_ten_minutes_and_not_after_its_message_is_read` was green at once: the outbox came complete with
+  the test commit
+- no test: that `board_tick` does not wait for the plan run, that `watch_pr` calls the check of F6, and that
+  `cancel_as_user` and the removal of a coordinator park their pointers. They need a running orchestrator

@@ -108,6 +108,11 @@ pub const KINDS: &[&str] = &[
     "list_project_warnings",
     "list_questions",
     "list_children",
+    "list_queue",
+    "list_prs",
+    "reorder_queue_task",
+    "cancel_queue_task",
+    "get_task_plan",
     "answer_question",
     "dismiss_question",
     "update_project",
@@ -181,6 +186,9 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListProjectWarnings { .. }
         | RequestBody::ListQuestions { .. }
         | RequestBody::ListChildren { .. }
+        | RequestBody::ListQueue { .. }
+        | RequestBody::GetTaskPlan { .. }
+        | RequestBody::ListPrs { .. }
         | RequestBody::GetLabelMapping { .. }
         | RequestBody::GetProjectSetup { .. }
         | RequestBody::GetCoordinatorRuntime { .. } => Access::Read,
@@ -248,7 +256,10 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RemoveCoordinator { .. }
         // A user's answer to a worker's question (#2778 M3, FR-033): owner and operator.
         | RequestBody::AnswerQuestion { .. }
-        | RequestBody::DismissQuestion { .. } => Access::Write,
+        | RequestBody::DismissQuestion { .. }
+        // #2778 M5: the user reorders and cancels; a viewer is refused `forbidden` (FR-065).
+        | RequestBody::ReorderQueueTask { .. }
+        | RequestBody::CancelQueueTask { .. } => Access::Write,
         // The orchestrator's token store (#2126, FR-004): settings writes, Owner only.
         RequestBody::AddGithubToken { .. }
         | RequestBody::ReplaceGithubToken { .. }
@@ -361,7 +372,9 @@ pub fn sample(kind: &str) -> ClientRequest {
             r#","project":"remote:x/y","repository":"r1""#
         }
         "list_questions" => "",
-        "list_children" => r#","coordinator":"c""#,
+        "list_children" | "list_queue" | "list_prs" => r#","coordinator":"c""#,
+        "reorder_queue_task" => r#","task":"t","position":0"#,
+        "cancel_queue_task" | "get_task_plan" => r#","task":"t""#,
         "answer_question" => r#","request_id":"q","text":"yes""#,
         "dismiss_question" => r#","request_id":"q""#,
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
@@ -526,6 +539,9 @@ mod tests {
             "list_project_warnings",
             "list_questions",
             "list_children",
+            "get_task_plan",
+            "list_queue",
+            "list_prs",
             "list_interrupted_tasks",
             "list_provisioners",
             "list_provisioned_daemons",
@@ -587,7 +603,12 @@ mod tests {
     /// `forbidden`; listing them is a read. None names a daemon.
     #[test]
     fn the_question_requests_are_classified() {
-        for kind in ["answer_question", "dismiss_question"] {
+        for kind in [
+            "answer_question",
+            "dismiss_question",
+            "reorder_queue_task",
+            "cancel_queue_task",
+        ] {
             assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
             assert_eq!(sample(kind).body.daemon(), None, "{kind}");
         }
