@@ -1267,10 +1267,18 @@ jobs:
             provisioner: "1"
           # #2689: the crd backend's daemon listener (ci/listener.yaml, scripts/e2e-kind-listener.sh): CRDs
           # applied, add/start/stop/remove through DaemonInstance objects, RBAC, repair and the leak check.
+          # #2830: the steps took 24 to 25 min on one cluster, so they run in two parts on a cluster each (the parts are
+          # listed in scripts/e2e-kind-listener.sh; e2e-images.test.sh checks that both exist): `listener` ~14 min, `listener2` ~16.
           - shard: listener
             suites: ops
             matrix: "0"
             listener: "1"
+            listener_part: a
+          - shard: listener2
+            suites: ops
+            matrix: "0"
+            listener: "1"
+            listener_part: b
           # #2460: coordinators' dedicated pods (ci/listener.yaml + ci/coordinator.yaml,
           # scripts/e2e-kind-coordinator.sh): C4..C6, one pod per coordinator, three bounded attempts.
           - shard: coordinator
@@ -1300,6 +1308,7 @@ jobs:
           MICOLD_E2E_POD_MODE: ${{ matrix.pod_mode || '0' }}
           MICOLD_E2E_PROVISIONER: ${{ matrix.provisioner || '0' }}
           MICOLD_E2E_LISTENER: ${{ matrix.listener || '0' }}
+          MICOLD_E2E_LISTENER_PART: ${{ matrix.listener_part }}
           MICOLD_E2E_COORDINATOR: ${{ matrix.coordinator || '0' }}
           # #2473: extra libtest arguments of a split suite (see the shards above); empty runs the whole suite.
           MICOLD_E2E_ARGS_tokens: ${{ matrix.tokens_args }}

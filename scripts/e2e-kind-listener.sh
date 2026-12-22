@@ -4,8 +4,17 @@
 # and the scripts/e2e-kind-common.sh helpers. Every miss is a `listener_fail`; the run goes on.
 # Steps A1..A10 (with A8b), #2794 M1's B1..B4 (an instance is a Deployment), M2's B5..B9 (a
 # template change rolls out, paced; storage drift is reported) and the leak check.
+#
+# #2830: the steps take over 20 minutes on one cluster, so CI runs them as two shards, each on its
+# own cluster, with MICOLD_E2E_LISTENER_PART: `a` is A1..A7, B1, B2, B3, B5..B9 (the first
+# instance's life and its template rollouts), `b` is A3 (an instance to stop), A8, B4, A8b, A9 and
+# A10 (stop and remove, migration, other templates and failures); both end with the leak check.
+# Unset, every step runs, as a local run does.
 
 lis_ns="${MICOLD_E2E_LISTENER_NAMESPACE:-$ns-sessions}"
+lis_part="${MICOLD_E2E_LISTENER_PART:-}"
+# lis_in <part>: the steps of that part run: an unset part runs them all.
+lis_in() { [ -z "$lis_part" ] || [ "$lis_part" = "$1" ]; }
 lisk() { e2e_ns_kubectl "$lis_ns" "$@"; }
 listener_fail() {
   say "listener: FAIL $*" >&2
@@ -211,11 +220,14 @@ listener_setup() {
   e2e_owner_signin "$ns"
 }
 
-if ! command -v websocat >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+if [ -n "$lis_part" ] && [ "$lis_part" != a ] && [ "$lis_part" != b ]; then
+  listener_fail "MICOLD_E2E_LISTENER_PART is '$lis_part', expected a, b or unset"
+elif ! command -v websocat >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
   listener_fail "needs websocat and jq on PATH (scripts/install-kube-tools.sh websocat)"
 elif ! listener_setup; then
   listener_fail "setup (CRDs, release, owner sign-in)"
 else
+  if lis_in a; then
   # A1: two listener pods, one Lease holder, the default template.
   ready="$(k -n "$ns" get deployment micold-listener -o jsonpath='{.status.readyReplicas}')"
   [ "$ready" = 2 ] || listener_fail "A1 listener ready replicas $ready, expected 2"
@@ -250,6 +262,7 @@ else
     -d '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"e2e-forbidden"},"spec":{"containers":[{"name":"c","image":"busybox"}]}}')"
   [ "$code" = 403 ] || listener_fail "A2 listener pod create in kube-system answered $code, expected 403"
   listener_ok A2
+  fi
 
   # A3: add and start; the instance, its pod with the template's limits, Ready, running (SC-001).
   if ! did="$(listener_add_start e2e)"; then
@@ -270,6 +283,7 @@ else
     [ "${listener_fails:-0}" = "$a3_fails" ] || listener_diagnose "$did"
     listener_ok A3
 
+    if lis_in a; then
     # A4: a session opens on the daemon in that pod over its link; still one pod, one instance
     # (SC-006, US2.1). The project is a repository made on the daemon's volume; the session's
     # provider need not be installed: create_session answers with the session's id either way.
@@ -541,7 +555,9 @@ EOF
     [ "$(listener_claim_uid "$sel")" = "$claim" ] || listener_fail "B3 the start did not reuse the claim of $did"
     listener_wait_phase "$inst" "Ready/" 30 || listener_fail "B3 instance is $(listener_phase "$inst") after start"
     listener_ok B3
+    fi
 
+    if lis_in b; then
     # A8: stop keeps the claim, the instance Suspended; remove leaves nothing (SC-002).
     listener_stop "$did" || listener_fail "A8 stop request"
     e2e_wait_gone "$lis_ns" pod "$sel" 60 || { listener_fail "A8 the pod of $did is there after stop"; listener_show "$inst" "$did"; }
@@ -624,7 +640,10 @@ EOF
     fi
     listener_scale 2 >/dev/null 2>&1 || true
     listener_ok B4
+    fi
   fi
+
+  if lis_in b; then
 
   # A8b: the keep template leaves the claim on remove (US3.5), then the default comes back.
   if listener_install --set provisioner.crd.template=keep && e2e_owner_signin "$ns" && kid="$(listener_add_start e2e-keep)"; then
@@ -688,6 +707,7 @@ EOF
     listener_fail "A10 add and start"
   fi
   k -n "$ns" scale deployment/micold-listener --replicas=2 >/dev/null 2>&1 || true
+  fi
 
   # Leak check (FR-012): no token and no Secret value in the objects, events or logs.
   leak="$(
