@@ -1191,6 +1191,18 @@ impl Checker<'_, '_> {
         }
     }
 
+    /// K1 (#2814, FR-011): every value of `[kanban]` is within its range.
+    fn kanban(&mut self) {
+        let Some(table) = &self.config.kanban else {
+            return;
+        };
+        if let Err(error) = table.resolve() {
+            let key = format!("kanban.{}", error.field);
+            let message = format!("`{key}` must be {}", error.expected);
+            self.at("K1", &key, message);
+        }
+    }
+
     /// L3 (#1730): `[link_listener]` names its three files, and `listen`, when given (else
     /// `--link-listen` gives it), is an address.
     fn link_listener(&mut self) {
