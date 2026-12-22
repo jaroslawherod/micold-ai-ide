@@ -431,6 +431,7 @@ diagnose() {
 }
 # install <daemon count>: the production chart with the local overlay (FR-002). MICOLD_LOCAL_START_GATE
 # (`warn` or `block`, #2449) sets daemons.startGateMode; unset keeps the chart default (the daemon's `warn`, `block` from M5 of #2286).
+# MICOLD_LOCAL_RELINK_SECS (tests only, BUG-2829) sets provisioner.crd.relinkSeconds.
 install() {
   local stopped=()
   # #2657 M4: no orchestrator on the new, empty database before its restore: at start it deletes
@@ -438,7 +439,7 @@ install() {
   [ "${2:-}" != stopped ] || stopped=(--set orchestrator.replicas=0)
   if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
     -f "$CHART/ci/prod.yaml" -f "$CHART/ci/overlays/local.yaml" ${FAKES_VALUES:+-f "$FAKES_VALUES"} \
-    --set "daemons.count=$1" --set "daemons.enroll.caSha256=$CA_SHA" ${DEMO_SET:+--set "$DEMO_SET"} ${MICOLD_LOCAL_START_GATE:+--set "daemons.startGateMode=$MICOLD_LOCAL_START_GATE"} --set capabilityChecks=true ${CLAUDE_SET[@]+"${CLAUDE_SET[@]}"} ${stopped[@]+"${stopped[@]}"} --wait --timeout "${MICOLD_LOCAL_HELM_TIMEOUT:-10m}" 9>&-; then
+    --set "daemons.count=$1" --set "daemons.enroll.caSha256=$CA_SHA" ${DEMO_SET:+--set "$DEMO_SET"} ${MICOLD_LOCAL_START_GATE:+--set "daemons.startGateMode=$MICOLD_LOCAL_START_GATE"} ${MICOLD_LOCAL_RELINK_SECS:+--set "provisioner.crd.relinkSeconds=$MICOLD_LOCAL_RELINK_SECS"} --set capabilityChecks=true ${CLAUDE_SET[@]+"${CLAUDE_SET[@]}"} ${stopped[@]+"${stopped[@]}"} --wait --timeout "${MICOLD_LOCAL_HELM_TIMEOUT:-10m}" 9>&-; then
     diagnose
     exit 1
   fi

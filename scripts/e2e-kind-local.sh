@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Shards `local-a` and `local-b` of CI's `kube-prod-e2e` (#2657 M1, FR-014..FR-017, contracts/e2e-inventory.md): the kind-mode local stack
+# Shards `local-a`, `local-b` and `local-c` of CI's `kube-prod-e2e` (#2657 M1, FR-014..FR-017, contracts/e2e-inventory.md): the kind-mode local stack
 # (scripts/local-stack.sh) on the production chart, the daemons as pods micold-daemon-<i> and the database as CloudNativePG.
-# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e-inventory.txt): S1..S4 the script suites, L01..L17 the live
+# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e-inventory.txt): S1..S4 the script suites, L01..L23 the live
 # run, B1..B3 seeded breakage that must make the state assertions fail. Each prints `check: <ID> ok|skip|FAILED`; the end
-# compares them with the registry rows of the part that ran. The run is split in two parts, one CI shard each, so that each
+# compares them with the registry rows of the part that ran. The run is split in three parts, one CI shard each, so that each
 # stays within SC-008's 25 minutes (T037; part a ~15 min, part b ~17 min on the runners of recent main runs):
 #   part a (shard local-a): S1..S4, then on one cluster
 #   1. up on a new cluster (L01, SC-004 within 300 s), probe, daemons, sign-in lines, resources, session probe (L02..L06),
@@ -15,7 +15,10 @@
 #   part b (shard local-b): its own new cluster up to the state part a's L07 leaves (no row), then `down` and a new cluster
 #   over the kept data (L10), the secret scan (L15) and the seeded breakage of that recreation (B1, B2). B1 and B2 need
 #   L10's positive control, which is why they travel with it; they take ~11 of part b's minutes.
-# MICOLD_E2E_PART=a|b runs one part (what CI does); unset runs a, then b, each as its own process on a new cluster.
+#   part c (shard local-c, BUG-2829): its own new cluster with no static daemon and a coordinator, whose Claude login, conversation,
+#      worker session and unit must survive a rerun (L19), its pod unlinked past relinkSeconds (L20), a stopped node (L21) and
+#      `down` then up (L22); then `down` keeps a claim an older stack made (L23).
+# MICOLD_E2E_PART=a|b|c runs one part (what CI does); unset runs a, b, then c, each as its own process on a new cluster.
 # Needs docker or podman, kind, kubectl, helm, cargo, node and openssl; Linux amd64 only.
 #   MICOLD_E2E_KEEP=1  keep the cluster afterwards   MICOLD_E2E_LOG_DIR  failure logs (target/e2e-logs/micold-local)
 # Prints each phase's duration (`phase <name> <n>s`, L14) and a table of them at the end.
@@ -24,9 +27,9 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PART="${MICOLD_E2E_PART:-all}"
 case "$PART" in
-  a | b) ;;
-  all) rc=0; for PART in a b; do MICOLD_E2E_PART="$PART" "$0" || rc=1; done; exit "$rc" ;;
-  *) echo "e2e-kind-local: MICOLD_E2E_PART must be a, b or unset, not '$PART'" >&2; exit 2 ;;
+  a | b | c) ;;
+  all) rc=0; for PART in a b c; do MICOLD_E2E_PART="$PART" "$0" || rc=1; done; exit "$rc" ;;
+  *) echo "e2e-kind-local: MICOLD_E2E_PART must be a, b, c or unset, not '$PART'" >&2; exit 2 ;;
 esac
 SCRIPT_NAME=e2e-kind-local
 CLUSTER=micold-local
@@ -438,6 +441,160 @@ no_static_daemons() {
   stop_stack
 }
 row a L18 no_static_daemons || note_rc 1
+
+# Part c (BUG-2829, #2829): what a coordinator's pod holds is kept over everything the owner may do to the stack, although each step
+# leaves the pod unlinked for longer than relinkSeconds (30 here; on the stack onUnlinked is `keep`).
+co_id="" co_daemon="" co_claim="" co_worker="" co_talk=""
+CO_HOME=/var/lib/micold-daemon/home
+CO_TALK=00000000-0000-4000-8000-0000002829c1
+up_c() { up MICOLD_LOCAL_DAEMONS=0 MICOLD_LOCAL_DEMO= MICOLD_LOCAL_FAKES= MICOLD_LOCAL_RELINK_SECS=30; }
+co_runtime() { e2e_client_call "{\"id\": 1, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$co_id\"}" | jq -r ".runtime.$1 // empty"; }
+co_daemon_now() { e2e_client_call '{"id": 2, "type": "list_provisioned_daemons"}' | jq -r --arg c "$co_id" '[.rows[]? | select(.coordinator.id == $c) | .id] | join(" ")'; }
+# co_exec <shell>: in the daemon container of the coordinator's live pod.
+co_exec() {
+  local pod
+  pod="$(k -n "$NS" get pods -l "micold.dev/daemon=$co_daemon" -o json | jq -r '[.items[] | select(.metadata.deletionTimestamp == null) | .metadata.name][0] // empty')"
+  [ -n "$pod" ] && k -n "$NS" exec "$pod" -c daemon -- sh -c "$1"
+}
+co_unit() { psql "select coordinator_id || ' ' || state from units where session_id = '$co_worker'"; }
+co_claim_uid() { k -n "$NS" get pvc "$co_claim" -o jsonpath='{.metadata.uid}'; }
+co_diagnose() {
+  say "runtime: $(e2e_client_call "{\"id\": 3, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$co_id\"}" | jq -c .runtime)" >&2
+  k -n "$NS" get pods,pvc,pv,daemoninstances -o wide >&2 || true
+  k -n "$NS" logs deployment/micold-orchestrator --tail=80 >&2 || true
+  k -n "$NS" logs -l "micold.dev/daemon=$co_daemon" -c daemon --tail=60 >&2 || true
+}
+# c_baseline: a coordinator `running` in its own pod, whose claim is in the data directory, and on it a signed-in Claude Code (its
+# login file), a recorded conversation (as the CLI writes one; the pod's own CLI is signed out) and a worker with its unit.
+c_baseline() {
+  local i snap project location w=/var/lib/micold-daemon/e2e-worker t=/var/lib/micold-daemon/e2e-talk
+  up_c && e2e_owner_signin "$NS" || return 1
+  co_id="$(e2e_client_call '{"id": 1, "type": "create_coordinator", "name": "kept", "projects": []}' | jq -r '.coordinator.id // empty')"
+  [ -n "$co_id" ] || { say "create_coordinator gave no coordinator" >&2; return 1; }
+  for i in $(seq 1 48); do [ "$(co_runtime state)" = running ] && break; sleep 2; done
+  co_daemon="$(co_daemon_now)"
+  [ "$(co_runtime state)" = running ] && [ -n "$co_daemon" ] || { say "the coordinator is '$(co_runtime state)' on '$co_daemon', not running" >&2; co_diagnose; return 1; }
+  co_claim="$(k -n "$NS" get pvc -l "micold.dev/daemon=$co_daemon" -o jsonpath='{.items[0].metadata.name}')"
+  [ -d "$DATA/instance-pvc/$co_claim/volume/home" ] || { say "the claim '$co_claim' is not in $DATA/instance-pvc: $(ls -R "$DATA/instance-pvc" 2>&1 | head -20)" >&2; co_diagnose; return 1; }
+  co_exec "set -e
+    for r in $w $t; do git init -q \$r; git -C \$r -c user.name=e2e -c user.email=e2e@example.invalid commit -q --allow-empty -m init; done
+    mkdir -p $CO_HOME/.claude/projects/$(sed 's/[^A-Za-z0-9]/-/g' <<<"$t")
+    echo '{\"sentinel\":true}' >$CO_HOME/.claude/.credentials.json
+    printf '%s\\n' '{\"type\":\"ai-title\",\"aiTitle\":\"Kept\"}' '{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"a question to keep\"}}' \\
+      '{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"an answer to keep\"}]}}' \\
+      >$CO_HOME/.claude/projects/$(sed 's/[^A-Za-z0-9]/-/g' <<<"$t")/$CO_TALK.jsonl" || { say "could not write the state to keep" >&2; return 1; }
+  for i in "$w" "$t"; do e2e_client_call "{\"id\": 4, \"type\": \"add_project\", \"daemon\": \"$co_daemon\", \"path\": \"$i\"}" >/dev/null || return 1; done
+  snap="$(e2e_client_call '{"id": 5, "type": "subscribe"}')"
+  project="$(jq -r '[.snapshot.projects[] | select(tostring | contains("e2e-worker"))][0].id // empty' <<<"$snap")"
+  co_talk="$(jq -r '[.snapshot.projects[] | select(tostring | contains("e2e-talk"))][0].id // empty' <<<"$snap")"
+  location="$(jq -r --arg p "$project" '[.snapshot.locations[] | select(.project_id == $p and .is_default)][0].id // empty' <<<"$snap")"
+  co_worker="$(e2e_client_call "{\"id\": 6, \"type\": \"create_session\", \"daemon\": \"$co_daemon\", \"project\": \"$project\", \"location\": \"$location\", \"kind\": {\"provider\": \"claude_code\"}, \"structured\": true}" | jq -r '.session // empty')"
+  [ -n "$co_worker" ] || { say "no worker session on $co_daemon" >&2; co_diagnose; return 1; }
+  # Over two looks of the exit watch, so a session that ends by itself is not taken for one a restart lost.
+  sleep 25
+  state_kept baseline
+}
+# kept_miss: names the first thing that is not as the baseline left it; nothing when all of it is.
+kept_miss() {
+  local rows texts
+  e2e_owner_signin "$NS" >/dev/null 2>&1 || { echo "the owner cannot sign in"; return; }
+  [ "$(co_runtime state)" = running ] || { echo "the coordinator is '$(co_runtime state)'"; return; }
+  [ "$(co_daemon_now)" = "$co_daemon" ] || { echo "the coordinator's daemon is '$(co_daemon_now)', not $co_daemon"; return; }
+  [ "$(k -n "$NS" get daemoninstances -o name | wc -l)" = 1 ] || { echo "not one DaemonInstance"; return; }
+  [ "$(co_exec "cat $CO_HOME/.claude/.credentials.json" 2>/dev/null)" = '{"sentinel":true}' ] || { echo "the Claude login file is not the one written"; return; }
+  rows="$(e2e_client_call '{"id": 7, "type": "list_sessions"}')"
+  jq -e --arg s "$co_worker" '[.rows[]? | select(.id == $s and .reachable)] | length == 1' >/dev/null <<<"$rows" || { echo "the worker's session $co_worker is not listed by its daemon"; return; }
+  [ "$(co_unit)" = "$co_id running" ] || { echo "the worker's unit is '$(co_unit)'"; return; }
+  rows="$(jq -r --arg s "$CO_TALK" '[.rows[]? | select(.id | endswith($s)) | .id][0] // empty' <<<"$rows")"
+  [ -n "$rows" ] || { echo "the recorded conversation is not listed"; return; }
+  texts="$(e2e_client_call "{\"id\": 8, \"type\": \"open_transcript\", \"daemon\": \"$co_daemon\", \"project\": \"$co_talk\", \"session\": \"$rows\"}" | jq -r '[.entries[]?.text // empty] | join(" ")')"
+  grep -q 'an answer to keep' <<<"$texts" || echo "the conversation reads '$texts'"
+}
+# state_kept <step>: everything is back within four minutes, and still there two looks of the exit watch later.
+state_kept() {
+  local t=$SECONDS miss
+  while miss="$(kept_miss)"; [ -n "$miss" ]; do
+    [ $((SECONDS - t)) -lt 240 ] || { say "$1: $miss" >&2; co_diagnose; return 1; }
+    sleep 3
+  done
+  phase_note "kept $1" "$((SECONDS - t))"
+  sleep 25
+  miss="$(kept_miss)"
+  [ -z "$miss" ] || { say "$1, 25 s later: $miss" >&2; co_diagnose; return 1; }
+}
+# L19: `mise run local-stack` again on the running cluster.
+c_rerun() {
+  local uid
+  uid="$(co_claim_uid)"
+  stop_stack
+  up_c && grep -q "reusing cluster $CLUSTER" "$LOG" && state_kept rerun && [ "$(co_claim_uid)" = "$uid" ]
+}
+# L20: the pod stopped, with the listener so that it stays stopped, for three times relinkSeconds while the orchestrator runs.
+c_unlinked() {
+  local uid i
+  uid="$(co_claim_uid)"
+  k -n "$NS" scale deployment/micold-listener --replicas=0 >/dev/null && e2e_wait_gone "$NS" pod app.kubernetes.io/component=listener || return 1
+  k -n "$NS" scale "deployment/micold-$co_daemon" --replicas=0 >/dev/null && e2e_wait_gone "$NS" pod "micold.dev/daemon=$co_daemon" || return 1
+  for i in $(seq 1 30); do
+    [ "$(e2e_client_call '{"id": 9, "type": "list_daemons"}' | jq -r --arg d "$co_daemon" '.rows[]? | select(.id == $d) | .status')" = offline ] && break
+    sleep 2
+  done
+  [ "$i" -lt 30 ] || { say "the stopped pod's daemon is not offline" >&2; return 1; }
+  sleep 90
+  [ "$(co_daemon_now)" = "$co_daemon" ] || { say "the unlinked coordinator is on '$(co_daemon_now)'" >&2; co_diagnose; return 1; }
+  k -n "$NS" scale deployment/micold-listener --replicas=1 >/dev/null || return 1
+  state_kept unlinked && [ "$(co_claim_uid)" = "$uid" ]
+}
+# L21: the node stopped (a host reboot), then `up`.
+c_node() {
+  stop_stack
+  "$CONTAINER_RT" stop "$CLUSTER-control-plane" >/dev/null || return 1
+  up_c && grep -q "is stopped; starting it" "$LOG" && state_kept node
+}
+# L22: local-stack-down, then local-stack: another cluster, the same coordinator, daemon and volume.
+c_recreate() {
+  stop_stack
+  "$ROOT/scripts/local-stack.sh" down || return 1
+  ! kind get clusters | grep -qx "$CLUSTER" || { say "down left the cluster" >&2; return 1; }
+  up_c && ! grep -q "reusing cluster" "$LOG" && state_kept recreated
+}
+# L23: a claim made as an older stack made them (kind's own class, inside the node) is in the data directory after `down`.
+c_older_claim() {
+  local made=0
+  stop_stack
+  k -n "$NS" apply -f - >/dev/null <<YAML || return 1
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: e2e-older-data, labels: {micold.dev/instance: e2e-older}}
+spec: {accessModes: [ReadWriteOnce], storageClassName: standard, resources: {requests: {storage: 10Mi}}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: e2e-older, labels: {micold.dev/instance: e2e-older}}
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - {name: w, image: "micold-daemon:local", imagePullPolicy: Never, command: [sh, -c, "echo kept >/v/marker; exec sleep 3600"], volumeMounts: [{name: v, mountPath: /v}]}
+  volumes: [{name: v, persistentVolumeClaim: {claimName: e2e-older-data}}]
+YAML
+  for _ in $(seq 1 60); do
+    [ "$(k -n "$NS" exec e2e-older -- cat /v/marker 2>/dev/null)" = kept ] && { made=1; break; }
+    sleep 2
+  done
+  [ "$made" = 1 ] || { say "the older claim's pod did not write" >&2; k -n "$NS" describe pod e2e-older >&2 || true; return 1; }
+  "$ROOT/scripts/local-stack.sh" down || return 1
+  [ "$(cat "$DATA/instance-pvc/e2e-older-data/volume/marker" 2>&1)" = kept ] || { say "down did not keep the older claim: $(ls -lR "$DATA/instance-pvc/e2e-older-data" 2>&1 | head)" >&2; return 1; }
+  [ -d "$DATA/instance-pvc/$co_claim/volume/home" ] || { say "down lost the coordinator's volume" >&2; return 1; }
+}
+if [ "$PART" = c ]; then
+  phase coordinator c_baseline || { cat "$LOG"; compare_registry "local-$PART" || true; exit 1; }
+fi
+row c L19 c_rerun || note_rc 1
+row c L20 c_unlinked || note_rc 1
+row c L21 c_node || note_rc 1
+row c L22 c_recreate || note_rc 1
+row c L23 c_older_claim || note_rc 1
+[ "$PART" != c ] || { stop_stack; kill "${E2E_PF_PID:-}" 2>/dev/null || true; }
 
 # L14: each phase printed its duration: the `phase <name> <n>s` lines above, at least eight, among them the ones the budget is read from.
 phases_timed() {
