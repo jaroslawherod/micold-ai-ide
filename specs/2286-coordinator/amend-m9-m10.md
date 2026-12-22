@@ -79,6 +79,16 @@ nothing shell-side.
 Order: M5, M6, M7, M22 before PR1 (M22 fencing is needed for reset and revocation); if M22 is not
 yet built PR1 ships reset without generation bump and M22 adds it.
 
+## Parked units
+
+A unit can be parked: idle on purpose (for example waiting on CI), neither exited nor stuck.
+
+- `UnitSupervisor::park(unit)`, `unpark(unit, now) -> UnitAction`, `set_parked(unit, bool, now)`.
+- Parked: `on_report` yields no `stuck`, `context_full` or restart (`ActivityVerdict::Parked`,
+  `ActivityReport.parked`); `on_exit` is recorded but spends no attempt and starts no resume.
+- Unpark restarts the idle clock (earlier activity does not count as silence). An exit seen while
+  parked is laddered then, and `unpark` returns that action.
+
 ## Decisions for the human
 
 1. Breaker stays 3 (matches the built constant) with 270/600 s reachable only via config: ok?
