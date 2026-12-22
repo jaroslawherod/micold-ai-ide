@@ -7,6 +7,12 @@
 //!   micold-fake-github [--listen 0.0.0.0:8080] [--repos /srv/git] [--private-git]
 //!                      [--seed owner/repo]... [--seed-private owner/repo]...
 //!
+//! `GET /repos/{owner}/{name}` answers a seeded repository with the token's `permissions` (#2816):
+//! `push` is true, except for a token starting with `fake-good-ro`; one starting with
+//! `fake-good-silent` gets no answer at all (the connection closes). `GET /`, `GET /user` and
+//! GraphQL's `viewer` answer what `gh auth status` asks. `gh` sends `Authorization: token <value>`,
+//! which is read as a bearer token is.
+//!
 //! A bearer token starting with `fake-good` is accepted; any other gets 401, and one named
 //! `fake-<status>` (for example `fake-403`) gets that status. A request with no `Authorization`
 //! header is accepted only for git, which GitHub serves anonymously for a public repository.
@@ -171,10 +177,17 @@ pub fn seed_private(repos: &Path, name: &str) {
     .expect("marker");
 }
 
+/// The value of a `Bearer` header, or of the `token` one `gh` sends.
+fn bearer(authorization: &str) -> Option<&str> {
+    authorization
+        .strip_prefix("Bearer ")
+        .or_else(|| authorization.strip_prefix("token "))
+}
+
 /// The token a git request's `Authorization` carries: a bearer token, or the password of a Basic
 /// header (what git sends from a credential helper). `None` when it carries neither.
 pub fn git_token(authorization: &str) -> Option<String> {
-    if let Some(token) = authorization.strip_prefix("Bearer ") {
+    if let Some(token) = bearer(authorization) {
         return Some(token.to_owned());
     }
     let decoded = base64_decode(authorization.strip_prefix("Basic ")?.trim());
@@ -300,6 +313,7 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
                 "present"
             }
         );
+        let silent = stays_silent(&request, &authorization);
         let reply = route(&request, &authorization, repos, private_git);
         let pushed = if is_receive_pack(&request) && reply.status == 200 {
             pushed_refs(&request.body)
@@ -317,6 +331,9 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
                 rpc_id: Value::Null,
                 pushed,
             });
+        if silent {
+            return;
+        }
         reply
     };
     let mut head = format!("HTTP/1.1 {} X\r\n", reply.status);
@@ -406,7 +423,7 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
     if let Some(reply) = git_http(request, repos, private_git, authorization) {
         return reply;
     }
-    let token = authorization.strip_prefix("Bearer ").unwrap_or_default();
+    let token = bearer(authorization).unwrap_or_default();
     if !token.starts_with("fake-good") {
         let status = token
             .strip_prefix("fake-")
@@ -424,7 +441,19 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
     if request.method != "GET" {
         return Reply::json(404, &json!({"message": "Not Found"}));
     }
+    if let Some(reply) = repository(path, token, repos) {
+        return reply;
+    }
     match path {
+        // What `gh auth status` reads: the token's scopes and whose it is.
+        "/" => {
+            let mut reply = Reply::json(200, &json!({}));
+            reply
+                .headers
+                .push(("X-Oauth-Scopes".into(), "repo, read:org, gist".into()));
+            reply
+        }
+        "/user" => Reply::json(200, &json!({"login": VIEWER})),
         "/repos/octo/repo/pulls/30" => Reply::text(200, DIFF),
         "/repos/octo/repo/issues" => Reply::json(
             200,
@@ -439,6 +468,40 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
         }
         _ => Reply::json(404, &json!({"message": "Not Found"})),
     }
+}
+
+/// Whose token every accepted one is.
+const VIEWER: &str = "fake-user";
+/// A token that may read and not push.
+const READ_ONLY: &str = "fake-good-ro";
+/// A token whose repository read gets no answer.
+const SILENT: &str = "fake-good-silent";
+
+/// `GET /repos/{owner}/{name}` (#2816): a seeded repository and what `token` may do there; `None`
+/// for any other path or a repository that does not exist.
+fn repository(path: &str, token: &str, repos: &Path) -> Option<Reply> {
+    let (owner, name) = path.strip_prefix("/repos/")?.split_once('/')?;
+    if name.contains('/') || owner.contains("..") || name.contains("..") {
+        return None;
+    }
+    let bare = repos.join(owner).join(format!("{name}.git"));
+    if !bare.is_dir() {
+        return None;
+    }
+    let push = !token.starts_with(READ_ONLY);
+    Some(Reply::json(
+        200,
+        &json!({"name": name, "full_name": format!("{owner}/{name}"),
+            "private": bare.join(PRIVATE_MARKER).exists(), "default_branch": "main",
+            "permissions": {"admin": false, "push": push, "pull": true}}),
+    ))
+}
+
+/// Whether the fake hangs up on `request` instead of answering ([`SILENT`]).
+fn stays_silent(request: &Request, authorization: &str) -> bool {
+    request.method == "GET"
+        && request.path().starts_with("/repos/")
+        && bearer(authorization).is_some_and(|token| token.starts_with(SILENT))
 }
 
 /// `git http-backend` as a CGI for `/<owner>/<repo>[.git]/...` when that bare repository exists.
@@ -556,7 +619,7 @@ fn pushed_refs(body: &[u8]) -> Vec<(String, String)> {
 
 /// The token of an `Authorization` header: the bearer token, or the password of a Basic one.
 fn token_of(authorization: &str) -> String {
-    if let Some(token) = authorization.strip_prefix("Bearer ") {
+    if let Some(token) = bearer(authorization) {
         return token.to_owned();
     }
     let decoded = base64_decode(
@@ -848,6 +911,8 @@ fn graphql(body: &[u8]) -> Reply {
         pr["headRefName"] = json!("fix/12_login");
         json!({"repository":{"defaultBranchRef":{"name":"main"},"p0":{"nodes":[pr]}},
             "rateLimit":{"remaining":4000,"resetAt":"2026-12-04T10:00:00Z"}})
+    } else if text.contains("viewer") {
+        json!({"viewer":{"login": VIEWER}})
     } else {
         return Reply::json(200, &json!({"errors":[{"message":"unknown query"}]}));
     };
@@ -873,7 +938,7 @@ fn pull_request() -> Value {
 /// Whether a git request's `Authorization` carries a token the fake accepts: `fake-good*` as a
 /// bearer token or as the password of a Basic header (what git sends from a credential helper).
 fn git_authorised(authorization: &str) -> bool {
-    if let Some(token) = authorization.strip_prefix("Bearer ") {
+    if let Some(token) = bearer(authorization) {
         return token.starts_with("fake-good");
     }
     let Some(encoded) = authorization.strip_prefix("Basic ") else {
@@ -1054,6 +1119,33 @@ mod tests {
             .status
             .success());
         (dir, forge, work)
+    }
+
+    /// #2816: a repository answers what the token may do there, `gh` is told whose the token is, and
+    /// a silent token gets no answer.
+    #[test]
+    fn a_repository_answers_the_permissions_of_the_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let repos = dir.path().join("repos");
+        seed(&repos);
+        let forge = start(&repos, false);
+        let addr = forge.base.trim_start_matches("http://").parse().unwrap();
+        let get = |path: &str, authorization: &str| {
+            crate::cluster::http_get_with(addr, path, &[("Authorization", authorization)])
+        };
+        let push = |authorization: &str| {
+            let reply = get("/repos/octo/repo", authorization).expect("an answer");
+            assert_eq!(reply.status, 200, "{}", reply.body);
+            serde_json::from_str::<Value>(&reply.body).unwrap()["permissions"]["push"].clone()
+        };
+        assert_eq!(push("Bearer fake-good-a"), true);
+        assert_eq!(push("token fake-good-a"), true);
+        assert_eq!(push("Bearer fake-good-ro-a"), false);
+        let status = |path: &str, authorization: &str| get(path, authorization).unwrap().status;
+        assert_eq!(status("/repos/octo/none", "Bearer fake-good-a"), 404);
+        assert_eq!(status("/repos/octo/repo", "Bearer revoked"), 401);
+        assert_eq!(status("/", "token fake-good-a"), 200);
+        assert!(get("/repos/octo/repo", "Bearer fake-good-silent").is_err());
     }
 
     #[test]
