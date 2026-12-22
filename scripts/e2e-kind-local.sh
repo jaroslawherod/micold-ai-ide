@@ -214,6 +214,31 @@ coordinator_runs() {
 }
 row a L17 coordinator_runs || note_rc 1
 
+# L19 (#2824): the db-dump CronJob really dumps. One Job from the CronJob completes (pg_dump refuses a server of another
+# major, which is how the stack broke when the operator's default image moved to Postgres 19 under an 18.7 client), the dump
+# file is there, and its header names the same major for the server it came from and for the pg_dump that wrote it. The
+# CronJob's image is the Cluster's pinned image, and the running primary is that image.
+db_dump_job() {
+  local job=e2e-db-dump want img run f hdr from by
+  want="$(k -n "$NS" get cluster.postgresql.cnpg.io micold-db -o jsonpath='{.spec.imageName}')"
+  img="$(k -n "$NS" get cronjob micold-db-dump -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].image}')"
+  [ -n "$want" ] && [ "$want" = "$img" ] || { say "the dump image '$img' is not the database image '$want'" >&2; return 1; }
+  run="$(k -n "$NS" get "$(primary)" -o jsonpath='{.spec.containers[?(@.name=="postgres")].image}')"
+  [ "$run" = "$want" ] || { say "the primary runs '$run', not the pinned '$want'" >&2; return 1; }
+  k -n "$NS" delete job "$job" --ignore-not-found >/dev/null
+  k -n "$NS" create job "$job" --from=cronjob/micold-db-dump >/dev/null || return 1
+  k -n "$NS" wait "job/$job" --for=condition=complete --timeout=240s >/dev/null || {
+    say "the dump Job did not complete:" >&2; k -n "$NS" logs "job/$job" --tail 20 >&2 || true; return 1; }
+  f="$(ls -1t "$DATA"/dumps/app-2*.dump 2>/dev/null | grep -v -e '-host\.dump$' | head -1)"
+  [ -s "$f" ] || { say "the dump Job wrote no dump under $DATA/dumps" >&2; return 1; }
+  hdr="$(k -n "$NS" exec -i "$(primary)" -c postgres -- pg_restore --list <"$f" 2>&1)" || { say "pg_restore cannot read $f: $hdr" >&2; return 1; }
+  from="$(sed -n 's/^; *Dumped from database version: *\([0-9]*\)\..*/\1/p' <<<"$hdr" | head -1)"
+  by="$(sed -n 's/^; *Dumped by pg_dump version: *\([0-9]*\)\..*/\1/p' <<<"$hdr" | head -1)"
+  [ -n "$from" ] && [ "$from" = "$by" ] || { say "the dump is from server major '$from' written by pg_dump major '$by'" >&2; return 1; }
+  k -n "$NS" delete job "$job" >/dev/null || true
+}
+row a L19 db_dump_job || note_rc 1
+
 # L13: on failure the pods, `describe` and every container log are collected (here: collected now and found non-empty).
 logs_collected() { collect_logs && [ -s "$LOG_DIR/pods.txt" ] && [ -s "$LOG_DIR/describe.txt" ] && [ -s "$LOG_DIR/logs.txt" ]; }
 row a L13 logs_collected || note_rc 1
