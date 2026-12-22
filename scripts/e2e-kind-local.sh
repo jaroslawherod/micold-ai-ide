@@ -50,6 +50,7 @@ stack=""
 LOG="$(mktemp)"
 export MICOLD_LOCAL_DATA_DIR
 export MICOLD_LOCAL_DEMO=1 # the probe needs the seeded session (BUG-2093)
+export MICOLD_LOCAL_DAEMONS=2 # L02..L17 cover static daemons explicitly; the default (zero) is L18
 export MICOLD_LOCAL_FAKES=1 # the session probe needs the fake GitHub and the fake claude (#2115)
 MICOLD_LOCAL_DATA_DIR="$(mktemp -d)/data"
 DATA="$MICOLD_LOCAL_DATA_DIR"
@@ -423,6 +424,20 @@ ephemeral() {
   ! kind get clusters | grep -qx "$CLUSTER" || { say "TERM with MICOLD_LOCAL_EPHEMERAL=1 left the cluster" >&2; return 1; }
 }
 row a L12 ephemeral || note_rc 1
+
+# L18: the default stack has no static daemons: no daemon pod or StatefulSet, no sign-in line, the web client answers,
+# and a coordinator still gets its own pod and runs a session (the listener, not daemon-0/1).
+no_static_daemons() {
+  up MICOLD_LOCAL_EPHEMERAL=1 MICOLD_LOCAL_DAEMONS= MICOLD_LOCAL_DEMO= || return 1
+  [ "$(k -n "$NS" get pods -l app.kubernetes.io/component=daemon -o name | wc -l)" = 0 ] || { say "the default stack runs static daemon pods" >&2; return 1; }
+  ! k -n "$NS" get statefulset micold-daemon >/dev/null 2>&1 || { say "the default stack has a daemon StatefulSet" >&2; return 1; }
+  ! grep -q "local-stack: sign in.*micold-daemon-" "$LOG" || { say "the default stack prints a daemon sign-in line" >&2; return 1; }
+  [ "$(k -n "$NS" get deployment micold-listener -o jsonpath='{.status.readyReplicas}')" = 1 ] || { say "no listener" >&2; return 1; }
+  curl -fsS -o /dev/null "http://127.0.0.1:${MICOLD_LOCAL_WEB_PORT:-8731}/" || { say "the web client does not answer" >&2; return 1; }
+  coordinator_runs || return 1
+  stop_stack
+}
+row a L18 no_static_daemons || note_rc 1
 
 # L14: each phase printed its duration: the `phase <name> <n>s` lines above, at least eight, among them the ones the budget is read from.
 phases_timed() {

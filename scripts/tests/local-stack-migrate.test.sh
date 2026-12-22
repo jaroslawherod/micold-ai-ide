@@ -102,7 +102,7 @@ run() {
   local args=()
   : >"$log"; rm -f "$log".m.*
   [ -e "$tmp/cluster.$(basename "$data")" ] && touch "$log.cluster"
-  env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$log" STUB_DATA="$data" \
+  env -i PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$log" MICOLD_LOCAL_DAEMONS=2 STUB_DATA="$data" \
     KUBE_MANIFESTS_DEST="$tmp/manifests" MICOLD_LOCAL_API_PORT=$api MICOLD_LOCAL_WEB_PORT=$web MICOLD_LOCAL_DATA_DIR="$data" \
     "$@" timeout 60 "$SCRIPT" ${RUN_ARGS:-} >"$log.out" 2>&1
   local rc=$?

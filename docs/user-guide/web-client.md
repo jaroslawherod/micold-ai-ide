@@ -55,8 +55,8 @@ directory on this computer, mounted into the cluster:
 one. A kept cluster made for another directory, or before this directory existed, is refused with
 a message to delete it first.
 
-- `MICOLD_LOCAL_DAEMONS=N` runs N daemons, a whole number from 0 to 8 (default 2; 0 runs none, kind mode only). Any other
-  value is refused before the cluster is touched. Lowering it keeps the removed daemons' data
+- `MICOLD_LOCAL_DAEMONS=N` runs N daemons, a whole number from 0 to 8 (default 0: no static daemon pods; coordinators and daemons you add in the web client get their own pods; kind mode only). Any other
+  value is refused before the cluster is touched. Lowering it (an older stack ran two) keeps the removed daemons' data
   directories, and those daemons show offline.
 - `MICOLD_LOCAL_EPHEMERAL=1` deletes the cluster when the command stops (the data directory stays).
 - `MICOLD_LOCAL_KEEP` is ignored: keeping the cluster is now the default.
@@ -145,7 +145,7 @@ issue does, and prints what the transcript shows (it uses a little of your Claud
 the worktree).
 
 Claude Code in each daemon must be signed in once: every daemon keeps its own sign-in. The start-up
-summary prints one command per daemon; on the local stack, with two daemons, sign in to each:
+summary prints one command per daemon (the local stack runs none by default; with `MICOLD_LOCAL_DAEMONS=2`, sign in to each):
 
 ```sh
 kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-0 -c daemon -- claude auth login

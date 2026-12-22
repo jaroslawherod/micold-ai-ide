@@ -1,7 +1,7 @@
 # The local kind stack (#2657): installed over ci/prod.yaml by scripts/local-stack-kind.sh, and
 # nothing else. Only the five groups of FR-002 differ from the production render:
 # (a) images, (c) access, (d) the data binding; (b) fakes come from ci/local-fakes.yaml and (e) the
-# daemon count is `daemons.count` below; MICOLD_LOCAL_DAEMONS overrides it.
+# daemon count is `daemons.count` below (0: no static daemon pods, coordinators and added daemons come from the listener, #2689); MICOLD_LOCAL_DAEMONS overrides it.
 # (a) images and pull policy: built locally and `kind load`ed as :local, never pulled.
 image:
   repository: micold-orchestrator
@@ -9,7 +9,7 @@ image:
   pullPolicy: Never
 daemons:
   image: micold-daemon:local
-  count: 2   # 0 to 8; 0 runs no daemons
+  count: 0   # 0 to 8; 0 (the default) runs no static daemons, a coordinator or an added daemon gets its own pod
   # (d) each daemon's claim is bound to <data>/daemon-pvc-<i> (hostData.bindClaims).
   storage:
     size: 10Gi
