@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-v4dqo7
 started: 2026-12-22
 phase: spec
-next_step: "Dispatch the round 2 spec review (model sonnet, fix diff from the round 1 snapshot); then have the owner confirm D1 to D4"
+next_step: "Dispatch the round 3 spec review (model sonnet, fix diff from the round 2 snapshot; last counted round); then have the owner confirm D1 to D5"
 prs: []
 milestones: []
 tasks:
@@ -27,7 +27,7 @@ tasks:
     gates:
       - gate: ledger-schema
         status: run
-        result: "valid; round 1 fixes committed, awaiting re-review"
+        result: "valid; round 2 fixes committed, awaiting round 3"
 decisions:
   - id: D1
     phase: clarify
@@ -53,6 +53,12 @@ decisions:
     answer: "The runtime's fixed author, for zero, one or several projects. To be confirmed by the owner"
     by: agent-resolved
     evidence: "spec unit, from review finding F3; crates/micold-daemon/src/state_area.rs AUTHOR"
+  - id: D5
+    phase: clarify
+    question: "FR-022: the project has no author and only some daemons have one?"
+    answer: "Place only on a daemon that reports an author; none eligible has one: refuse for the author; those are full: no_capacity. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "spec unit, from round 2 finding F1; DaemonFacts and the capabilities carry no author today; placement.rs choose_daemon"
 reviews:
   - review: Spec review
     round: 1
@@ -60,6 +66,12 @@ reviews:
     snapshot: "362b27eff8dd3908d60cc70ae1f18b2f80fe4823:1428a449370103b2805a992fe12ae2365d29ed0e"
     head: e801a223f4e2d28cc9954bc7469c8bbb5935e35f
     verdict: "CHANGES: 5 MAJOR, 2 MINOR; all fixed, none declined"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "278bf15b1a373f2ee3e4afeec8dd453a407151bf:1c0144c474237e8ef8cbe5ed4c81765e1a1e5933"
+    head: b3a7b45a51fc657f0e7d03aa40fd44932876c9b1
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR; all fixed, none declined"
 declined: []
 handover: None.
 escalation: None.
