@@ -332,7 +332,7 @@ mod service {
         w.units
             .set_state(
                 &micold_core::orchestrator::UnitId::new(unit),
-                UnitState::Failed,
+                UnitState::Done,
             )
             .unwrap();
         settle(&env(&w)).unwrap();

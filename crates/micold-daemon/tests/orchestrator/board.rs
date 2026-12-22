@@ -7,13 +7,15 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use micold_core::github::GithubRepo;
-use micold_core::orchestrator::board::{Full, Phase};
+use micold_core::orchestrator::board::{BlockCause, Full, Phase};
 use micold_core::orchestrator::kanban::KanbanDefaults;
 use micold_core::orchestrator::message::{
     AnsweredBy, Insert, MessageKind, MessageState, MessageStore, NewMessage, Outcome, PrRef,
     StatePatch, StoredMessage,
 };
-use micold_core::orchestrator::pr_monitor::{Ci, CiReason, PrRead, PrState, Review};
+use micold_core::orchestrator::pr_monitor::{
+    CheckLink, Ci, CiReason, PrDetails, PrRead, PrState, Review,
+};
 use micold_core::orchestrator::{
     CoordinatorId, MemoryUnitStore, NewUnit, StoreError, TenantId, UnitId, UnitState, UnitStore,
 };
@@ -148,15 +150,32 @@ impl World {
     }
 
     fn read(&self, monitor: &str, state: PrState, ci: Ci) {
+        self.read_at(monitor, "h1", "", state, ci);
+    }
+
+    /// Reads the pull request at `head`, whose newest check started at `started`.
+    fn read_at(&self, monitor: &str, head: &str, started: &str, state: PrState, ci: Ci) {
         let m = self.prs.get(monitor).unwrap().unwrap();
+        let failing = ci == Ci::Failing;
+        let checks: Vec<CheckLink> = failing
+            .then(|| CheckLink {
+                name: "build".to_owned(),
+                url: Some("https://ci/1".to_owned()),
+            })
+            .into_iter()
+            .collect();
         let read = PrRead::Read {
             state,
             ci,
-            failing_checks: vec![],
+            failing_checks: checks.iter().map(|c| c.name.clone()).collect(),
             review: Review::None,
-            head: Some("h1".to_owned()),
+            head: Some(head.to_owned()),
             url: None,
-            details: Default::default(),
+            details: Box::new(PrDetails {
+                checks,
+                checks_key: started.to_owned(),
+                ..PrDetails::default()
+            }),
         };
         let env = PrEnv {
             prs: &self.prs,
@@ -300,9 +319,6 @@ fn an_item_goes_through_every_phase_to_done_and_each_move_is_kept() {
         let monitor = w.report(&task, 12);
         assert_eq!(w.phase(&task), "ci");
         assert_eq!(w.row(&task)["waiting"]["cause"], "checks");
-        w.read(&monitor, PrState::Open, Ci::Failing);
-        assert_eq!(w.phase(&task), "ci", "M1 keeps it there with a mark");
-        assert_eq!(w.row(&task)["waiting"]["cause"], "checks_failed");
         w.read(&monitor, PrState::Open, Ci::Passing);
         assert_eq!(w.phase(&task), "review_ship");
         w.read(&monitor, PrState::Merged, Ci::Passing);
@@ -374,7 +390,7 @@ fn an_open_question_holds_a_planned_item_and_full_implement_tells_the_worker_lat
             json!({"cause": "phase", "phase": "implement"})
         );
         w.units
-            .set_state(&UnitId::new(unit), UnitState::Failed)
+            .set_state(&UnitId::new(unit), UnitState::Done)
             .unwrap();
         settle(&w.env()).unwrap();
         assert_eq!(
@@ -399,7 +415,7 @@ fn a_move_that_was_stored_and_not_told_is_told_at_the_next_boot() {
         w.planned(&second);
         let told = w.events("phase_open").len();
         w.units
-            .set_state(&UnitId::new(unit), UnitState::Failed)
+            .set_state(&UnitId::new(unit), UnitState::Done)
             .unwrap();
         let units = w.units.units().unwrap();
         let reads = Reads {
@@ -773,7 +789,7 @@ fn one_waits_for_a_place_that_is_free(w: &World) -> (String, String) {
     w.planned(&second);
     let third = w.add("b", "three", None);
     w.units
-        .set_state(&UnitId::new(unit), UnitState::Failed)
+        .set_state(&UnitId::new(unit), UnitState::Done)
         .unwrap();
     (second, third)
 }
@@ -1051,7 +1067,7 @@ fn a_refused_fast_path_start_hears_of_a_place_in_implement() {
         emit_capacity_free(&w.env(), &running, true).unwrap();
         assert!(w.events("capacity_free").is_empty(), "both are full");
         w.units
-            .set_state(&UnitId::new(unit), UnitState::Failed)
+            .set_state(&UnitId::new(unit), UnitState::Done)
             .unwrap();
         settle(&w.env()).unwrap();
         emit_capacity_free(&w.env(), &running, true).unwrap();
@@ -1114,5 +1130,55 @@ fn a_done_whose_pull_request_was_not_linked_ends_the_item() {
         reported(&w.env(), &unit, wall_ms()).unwrap();
         w.advance();
         assert_eq!(w.phase(&task), "done");
+    });
+}
+
+#[test]
+fn failed_checks_return_an_item_once_and_the_third_time_block_it() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        w.planned(&task);
+        let stored = || w.queue.get(&task).unwrap().unwrap();
+        for (round, head) in [(1, "h1"), (2, "h2"), (3, "h3")] {
+            let monitor = w.report(&task, 12);
+            // The first report goes to CI unread; a later one only on a read that shows new work.
+            w.read_at(&monitor, head, "", PrState::Open, Ci::Pending);
+            assert_eq!(w.phase(&task), "ci", "{head}");
+            w.read_at(&monitor, head, "t1", PrState::Open, Ci::Failing);
+            let t = stored();
+            assert_eq!((w.phase(&task).as_str(), t.bounces), ("implement", round));
+            assert_eq!(t.reported_at, None, "the work is reported again");
+            assert_eq!(t.failure_log.len(), usize::try_from(round).unwrap());
+            let last = t.failure_log.last().unwrap();
+            assert_eq!((last.pr.as_str(), last.head.as_str()), ("repo#12", head));
+            assert_eq!(last.checks[0].url.as_deref(), Some("https://ci/1"));
+            w.read_at(&monitor, head, "t1", PrState::Open, Ci::Failing);
+            assert_eq!(stored().bounces, round, "the same failure is no second one");
+        }
+        assert_eq!(stored().blocks(), [BlockCause::BounceLimit].into());
+        w.advance();
+        assert_eq!(stored().blocks(), [BlockCause::BounceLimit].into());
+    });
+}
+
+#[test]
+fn the_same_failure_reported_again_does_not_reach_ci_and_a_new_run_does() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        w.planned(&task);
+        let monitor = w.report(&task, 12);
+        w.read_at(&monitor, "h1", "t1", PrState::Open, Ci::Failing);
+        assert_eq!(w.phase(&task), "implement");
+        w.report(&task, 12);
+        w.read_at(&monitor, "h1", "t1", PrState::Open, Ci::Failing);
+        assert_eq!(w.phase(&task), "implement");
+        w.read_at(&monitor, "h1", "t2", PrState::Open, Ci::Pending);
+        assert_eq!(w.phase(&task), "ci");
+        w.read_at(&monitor, "h1", "t2", PrState::Open, Ci::Passing);
+        let t = w.queue.get(&task).unwrap().unwrap();
+        assert_eq!((w.phase(&task).as_str(), t.bounces), ("review_ship", 0));
+        assert!(t.failure_log.is_empty(), "green starts the count anew");
+        w.read_at(&monitor, "h2", "t3", PrState::Open, Ci::Pending);
+        assert_eq!(w.phase(&task), "ci", "a new commit is checked first");
     });
 }
