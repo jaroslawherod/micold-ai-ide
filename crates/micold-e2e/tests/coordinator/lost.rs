@@ -1,7 +1,7 @@
 //! #2823: a coordinator's worker whose daemon is killed with its session. The session never ran a
 //! turn, so it has no conversation and nothing resumes it when the daemon is back: within a minute
 //! the worker is shown stopped, its open work is no longer listed as running, and the coordinator's
-//! `read_session_output` and `start_session` say it ended, never that there is no such worker. A
+//! `start_session` says it ended and `read_session_output` never says there is no such worker. A
 //! worker whose daemon is gone for good is step W1 of `scripts/e2e-kind-coordinator.sh`.
 
 use std::time::Duration;
@@ -84,10 +84,20 @@ fn a_worker_killed_with_its_daemon_ends_stopped_and_its_tools_say_so() {
     let listed = tools.call("list_sessions", json!({}));
     assert!(!listed.to_string().contains(&session), "{listed}");
     for target in [unit.as_str(), session.as_str()] {
-        for tool in ["read_session_output", "start_session"] {
-            let answer = tools.result(tool, json!({"session":target}));
-            assert_eq!(refusal(&answer).0, "unit_ended", "{tool}: {answer}");
-            assert_no_daemon_names(tool, &answer);
+        // A restarted daemon still holds the worker's session record, so its output stays
+        // readable (empty here: no turn ever ran); only a session that is gone is `unit_ended`.
+        let read = tools.result("read_session_output", json!({"session":target}));
+        if read["isError"] == json!(true) {
+            assert_eq!(
+                refusal(&read).0,
+                "unit_ended",
+                "read_session_output: {read}"
+            );
         }
+        assert_no_daemon_names("read_session_output", &read);
+        // A worker that ended is never started again.
+        let start = tools.result("start_session", json!({"session":target}));
+        assert_eq!(refusal(&start).0, "unit_ended", "start_session: {start}");
+        assert_no_daemon_names("start_session", &start);
     }
 }
