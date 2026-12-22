@@ -13,7 +13,7 @@
 # The requests this does not make are listed in docs/development/kube-e2e.md ("Web client API
 # coverage").
 #
-# #2126 M9 as amended by #2309: the structured session of #2205 comes back after daemon-0 restarts (its record is on the volume;
+# #2126 M9 as amended by #2309: the structured session of #2205 comes back after the daemon restarts (its record is on the volume;
 # FR-007, FR-008), and the project is added again; before M9 (BUG-2216) the prompt resumed the session too.
 # BUG-2222: before the restart and after the resume, that session's own `gh auth token` and `git
 # credential fill` (run with its process's environment) must give the project's token. So must those of
@@ -43,21 +43,19 @@ release="${MICOLD_LOCAL_RELEASE:-micold}"
 # installed in the daemon's image and its HOME is writable. Without this the probe passed on a daemon
 # image that had no Claude Code at all, because /tmp/fake-bin comes first on the PATH. The PATH is the
 # image's own, not the fake's: a plain `claude` call would run a leftover fake (it sleeps for an hour).
-# daemon-0's pod and container: its own StatefulSet pod, or with MICOLD_PROBE_LAYOUT=sidecar the
-# previous layout's daemon-0 container in the orchestrator pod (#2657 M2 probes the old stack).
-dpod="$release-daemon-0" dctr=daemon
-if [ "${MICOLD_PROBE_LAYOUT:-}" = sidecar ]; then
-  dctr=daemon-0
-  dpod="$(kubectl --context "$ctx" -n "$ns" get pod -l app.kubernetes.io/component=orchestrator -o jsonpath='{.items[0].metadata.name}')" || exit 1
-fi
+# The daemon to probe is a provisioned one (#2838: the stack runs no fixed daemons): its pod `micold-<id>` and its name, which
+# scripts/e2e-kind-local.sh gets from the client API (add_provisioned_daemon). Its container is `daemon`.
+dpod="${MICOLD_PROBE_POD:?MICOLD_PROBE_POD names the provisioned daemon pod (micold-<id>)}"
+dname="${MICOLD_PROBE_DAEMON:?MICOLD_PROBE_DAEMON names the provisioned daemon (its name in the client)}"
+dctr=daemon
 kx() { kubectl --context "$ctx" -n "$ns" exec "pod/$dpod" -c "$dctr" -- "$@"; }
 if ! out="$(kx env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin claude --version 2>&1)"; then
-  echo "local-stack-session-probe: Claude Code (claude) is not installed in the daemon image of daemon-0: $(printf '%s' "$out" | tail -n 1)" >&2
+  echo "local-stack-session-probe: Claude Code (claude) is not installed in the daemon image of $dname: $(printf '%s' "$out" | tail -n 1)" >&2
   exit 1
 fi
-echo "local-stack-session-probe: real claude in daemon-0: $out"
+echo "local-stack-session-probe: real claude in $dname: $out"
 if ! out="$(kx sh -c 'd="${HOME:?HOME is not set}/.claude" && mkdir -p "$d" && touch "$d/.probe" && rm "$d/.probe"' 2>&1)"; then
-  echo "local-stack-session-probe: HOME is not writable in daemon-0, so Claude Code has no ~/.claude: $(printf '%s' "$out" | tail -n 1)" >&2
+  echo "local-stack-session-probe: HOME is not writable in $dname, so Claude Code has no ~/.claude: $(printf '%s' "$out" | tail -n 1)" >&2
   exit 1
 fi
 
@@ -66,32 +64,32 @@ fi
 for tool in "uptime" "jq --version" "mise --version"; do
   # shellcheck disable=SC2086 # the tool and its flag are separate words
   if ! out="$(kx $tool 2>&1)"; then
-    echo "local-stack-session-probe: ${tool%% *} is not usable in the daemon image of daemon-0: $(printf '%s' "$out" | tail -n 1)" >&2
+    echo "local-stack-session-probe: ${tool%% *} is not usable in the daemon image of $dname: $(printf '%s' "$out" | tail -n 1)" >&2
     exit 1
   fi
 done
-echo "local-stack-session-probe: uptime, jq and mise run in daemon-0"
+echo "local-stack-session-probe: uptime, jq and mise run in $dname"
 
-# #2247: the preflight itself, run in daemon-0 from a copy (the image ships no scripts/): it reports no
+# #2247: the preflight itself, run in $dname from a copy (the image ships no scripts/): it reports no
 # `missing tool` line. Identity and `gh auth status` lines may remain (#2248, #2126), and the exit
 # status is not judged for the same reason.
 tar -C "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)" -cf - scripts/autopilot/preflight.sh scripts/image-binaries.list |
   kubectl --context "$ctx" -n "$ns" exec -i "pod/$dpod" -c "$dctr" -- sh -c 'mkdir -p /tmp/preflight && tar -xC /tmp/preflight' || {
-  echo "local-stack-session-probe: could not copy preflight.sh into daemon-0" >&2
+  echo "local-stack-session-probe: could not copy preflight.sh into $dname" >&2
   exit 1
 }
 out="$(kx bash /tmp/preflight/scripts/autopilot/preflight.sh 2>&1)" || true
 if missing="$(printf '%s\n' "$out" | grep -F 'missing tool')"; then
-  echo "local-stack-session-probe: preflight.sh in daemon-0 reports a missing tool: $(printf '%s' "$missing" | head -n 1)" >&2
+  echo "local-stack-session-probe: preflight.sh in $dname reports a missing tool: $(printf '%s' "$missing" | head -n 1)" >&2
   exit 1
 fi
-echo "local-stack-session-probe: preflight.sh in daemon-0 reports no missing tool"
+echo "local-stack-session-probe: preflight.sh in $dname reports no missing tool"
 
 # A leftover stand-in from an earlier run would lead the PATH and hide the real claude: the real
 # session runs first, and the stand-in is planted by the probe itself afterwards.
 kx rm -f /tmp/fake-bin/claude
 
-export ctx ns release dpod dctr
+export ctx ns release dpod dctr dname
 exec node - "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/local-stack-signin.mjs" "${MICOLD_LOCAL_API_PORT:-8730}" "${MICOLD_PROBE_TIMEOUT:-120}" <<'JS'
 import { execFileSync } from "node:child_process";
 const [signin, api, timeout] = process.argv.slice(2);
@@ -150,10 +148,11 @@ const ok = (reply, what) => { if (reply.type === "error") throw new Error(`${wha
 process.on("uncaughtException", (e) => fail(e.message));
 
 const conn = await connect().catch((e) => fail(e.message));
-// #2317: local-0, the daemon of the daemon-0 container this probe execs into, not any online one.
-const daemon = await until("daemon local-0 online", async () => {
+// #2317, #2838: the provisioned daemon of the pod this probe execs into, not any online one.
+const dname = process.env.dname;
+const daemon = await until(`daemon ${dname} online`, async () => {
   const r = ok(await conn.ask({ type: "list_daemons" }), "list_daemons");
-  return r.rows.find((d) => d.status === "online" && (d.name ?? d.id) === "local-0")?.id;
+  return r.rows.find((d) => d.status === "online" && (d.name ?? d.id) === dname)?.id;
 });
 say(`daemon ${daemon} is online`);
 await until("claude_code among the providers", async () => {
@@ -288,13 +287,13 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
   // The daemon is the container's first process and stops on TERM; the kubelet starts it again.
   // The exec's stream may end with the container: the restart count says whether it happened.
   try { inDaemon("kill 1"); } catch { /* checked below */ }
-  await until("daemon-0 to restart", async () => (restarts() > before ? true : undefined));
+  await until(`${dname} to restart`, async () => (restarts() > before ? true : undefined));
   await until("the restarted daemon to be online", async () => {
     const r = ok(await conn.ask({ type: "list_daemons" }), "list_daemons");
     return r.rows.find((d) => d.id === daemon && d.status === "online") ? true : undefined;
   });
-  say("daemon-0 restarted and is online again");
-  // #2126 M9 (FR-023) as amended by #2309 (FR-007, FR-008): daemon-0 is stateless once the orchestrator
+  say(`${dname} restarted and is online again`);
+  // #2126 M9 (FR-023) as amended by #2309 (FR-007, FR-008): the daemon is stateless once the orchestrator
   // confirmed its migration, but it keeps one record per session on its volume. The orchestrator lists the
   // projects it places on a restarted daemon again, and the daemon restores the sessions of a listed project
   // (resuming the running ones, #2479). BUG-2657 T036: the orchestrator hands the project's token first, so the

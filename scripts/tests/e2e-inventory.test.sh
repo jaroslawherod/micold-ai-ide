@@ -82,12 +82,12 @@ expect_breach() {
 }
 mk() { mkdir "$tmp/t"; copy_tree "$tmp/t"; }
 
-mk; sed -i 's/check_ok L03\b/check_ok X03/; s/run_check L03\b/run_check X03/; s/check_row L03\b/check_row X03/; s/row a L03\b/row a X03/' "$tmp/t/scripts/e2e-kind-local.sh"
-expect_breach "a row without a check call fails" "row L03 has no check call"
-mk; printf 'L03|prod|duplicate\n' >>"$tmp/t/scripts/e2e-inventory.txt"
-expect_breach "a row in two shards fails" "row L03 is registered more than once"
-mk; sed -i 's/^L03|local-a|/L03||/' "$tmp/t/scripts/e2e-inventory.txt"
-expect_breach "a row in no shard fails" "row L03 has no shard"
+mk; sed -i 's/check_ok L07\b/check_ok X07/; s/run_check L07\b/run_check X07/; s/check_row L07\b/check_row X07/; s/row a L07\b/row a X07/' "$tmp/t/scripts/e2e-kind-local.sh"
+expect_breach "a row without a check call fails" "row L07 has no check call"
+mk; printf 'L07|prod|duplicate\n' >>"$tmp/t/scripts/e2e-inventory.txt"
+expect_breach "a row in two shards fails" "row L07 is registered more than once"
+mk; sed -i 's/^L07|local-a|/L07||/' "$tmp/t/scripts/e2e-inventory.txt"
+expect_breach "a row in no shard fails" "row L07 has no shard"
 mk; sed -i 's/shard: \[[^]]*\]/shard: [prod, local-a, local-b, extra]/' "$tmp/t/.github/workflows/ci.yml"
 expect_breach "a matrix shard without rows fails" "matrix shard extra has no registry row"
 mk; sed -i 's/shard: \[[^]]*\]/shard: [prod, local-b]/' "$tmp/t/.github/workflows/ci.yml"
