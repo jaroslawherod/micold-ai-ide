@@ -27,6 +27,8 @@ use serde_json::json;
 struct Tokens {
     down: Mutex<bool>,
     enrolled: Mutex<bool>,
+    /// The daemons asked for on a volume just made new.
+    on_new_volume: Mutex<Vec<String>>,
 }
 
 impl TokenSource for Tokens {
@@ -43,6 +45,17 @@ impl TokenSource for Tokens {
             })
         };
         Box::pin(async move { answer })
+    }
+
+    fn enrollment_on_new_volume<'a>(
+        &'a self,
+        daemon_id: &'a str,
+    ) -> BoxFuture<'a, Result<TokenAnswer, Unavailable>> {
+        self.on_new_volume
+            .lock()
+            .unwrap()
+            .push(daemon_id.to_owned());
+        self.enrollment(daemon_id)
     }
 }
 
@@ -347,6 +360,43 @@ async fn a_claim_deleted_with_its_pod_is_made_again_empty_not_held_by_the_new_po
     assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
 }
 
+/// #2806: an enrolled daemon's claim made again is empty, so its certificate is gone and a pod
+/// built without enrolment would crash for ever. The orchestrator is told the volume is new, and no
+/// workload is made on it.
+#[tokio::test]
+async fn an_enrolled_daemons_replaced_volume_makes_no_pod_that_cannot_enrol() {
+    let w = world(Retention::Delete);
+    let name = w.store.create(coordinator("d1"));
+    w.passes(2).await;
+    assert!(
+        w.tokens.on_new_volume.lock().unwrap().len() == 1,
+        "first creation"
+    );
+    *w.tokens.enrolled.lock().unwrap() = true;
+    let old_pods = w.pods_of("micold-d1");
+    w.cluster
+        .delete(ObjectKind::Pod, &old_pods[0], None)
+        .await
+        .unwrap();
+    w.cluster
+        .delete(ObjectKind::Pvc, "micold-d1-data", None)
+        .await
+        .unwrap();
+    w.passes(4).await;
+    assert!(
+        w.tokens.on_new_volume.lock().unwrap().len() >= 2,
+        "the orchestrator was told the volume is new"
+    );
+    assert!(
+        !w.has(ObjectKind::Deployment, "micold-d1"),
+        "no pod on an empty volume"
+    );
+    assert_eq!(
+        w.phase(&name),
+        Some((Phase::Pending, Some(Reason::EnrollmentTokenUnavailable)))
+    );
+}
+
 /// A claim gone while its Deployment stays (the pod could never start again): made again empty.
 #[tokio::test]
 async fn a_missing_claim_under_a_workload_is_made_again() {
@@ -539,11 +589,28 @@ async fn no_token_holds_the_instance_until_the_orchestrator_answers() {
 #[tokio::test]
 async fn an_enrolled_daemon_gets_no_enrol_secret() {
     let w = world(Retention::Delete);
-    *w.tokens.enrolled.lock().unwrap() = true;
     w.store.create(coordinator("d1"));
     w.passes(2).await;
+    let first = pod_template(&w, "micold-d1");
+    assert!(
+        !first["spec"]["initContainers"].is_null(),
+        "first start enrols"
+    );
+    // Enrolled by now, its claim kept: the Deployment made again runs it without enrolment.
+    *w.tokens.enrolled.lock().unwrap() = true;
+    w.cluster
+        .delete(ObjectKind::Deployment, "micold-d1", None)
+        .await
+        .unwrap();
+    w.passes(2).await;
     assert!(w.has(ObjectKind::Deployment, "micold-d1"));
-    assert!(!w.has(ObjectKind::Secret, "micold-d1-enroll"));
+    let again = pod_template(&w, "micold-d1");
+    assert!(
+        again["spec"]["initContainers"]
+            .as_array()
+            .is_none_or(|c| c.iter().all(|i| i["name"] != "enroll")),
+        "no enrol init container: {again}"
+    );
 }
 
 #[tokio::test]
