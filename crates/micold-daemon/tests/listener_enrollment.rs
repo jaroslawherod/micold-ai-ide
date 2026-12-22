@@ -200,6 +200,31 @@ async fn the_client_sees_unavailable_then_a_grant_then_already_enrolled_and_logs
         Ok(TokenAnswer::AlreadyEnrolled)
     );
 
+    // On a volume made new, the same answer is told to the orchestrator as a loss (#2806).
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    assert_eq!(
+        client.enrollment_on_new_volume("d2").await,
+        Ok(TokenAnswer::AlreadyEnrolled)
+    );
+    assert_eq!(*standing.1.lock().unwrap(), vec!["d2".to_owned()]);
+
     let written = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
     assert!(!written.contains(TOKEN), "token in logs: {written}");
+}
+
+/// A source that only knows `enrollment`: asking on a new volume falls back to it.
+struct Plain;
+
+impl TokenSource for Plain {
+    fn enrollment<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<TokenAnswer, Unavailable>> {
+        Box::pin(async { Ok(TokenAnswer::AlreadyEnrolled) })
+    }
+}
+
+#[tokio::test]
+async fn a_source_without_a_new_volume_call_answers_as_for_any_volume() {
+    assert_eq!(
+        Plain.enrollment_on_new_volume("d1").await,
+        Ok(TokenAnswer::AlreadyEnrolled)
+    );
 }
