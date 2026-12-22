@@ -142,6 +142,12 @@ reviews:
     snapshot: 96ea7801c7abce8df5de8abcd152e2208e4a1244:7ea88b53878aa5b4cf41765fa2c213bdedb9bab0
     head: 7ea88b53878aa5b4cf41765fa2c213bdedb9bab0
     verdict: "CLEAN: 3 MINOR (FR-011 none eligible, FR-022 named daemon, FR-022 wording and scope); all fixed in the clarify unit, no new round"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "8febf90ac412ef6bd28d5d946998982e81332087:27fbcdfca3ef3e5964b8111bf2fe78c61aafee3f"
+    head: 5213e01ce6684f1522c72747e17e4b49b3b0c9cb
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR; all fixed, one suggested option of F3(c) declined"
 declined:
   - milestone: design
     review: Plan review
