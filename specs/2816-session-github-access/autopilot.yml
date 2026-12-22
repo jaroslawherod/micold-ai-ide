@@ -192,6 +192,12 @@ reviews:
     snapshot: "3c90eea32900c5fa7ceb23b05107c42cb9ca652c:bb48359feac5d991398bca2697c0e8f5c9b983d9"
     head: 593c73930125a9d9091a19c27a5fa78e77b230cd
     verdict: "CLEAN: 1 MINOR (contracts/mcp-tools.md pointer below -> above); fixed, no new round"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "218d985adfff9b91db84d0b2d6bf549bbcbda87b:d54b81039003554b78c17658f51a55728c5978fe"
+    head: 2a7cf65b8ebb848f9f28d4514a88470e48c172c3
+    verdict: "CHANGES: 4 MAJOR, 3 MINOR; all fixed, none declined"
 declined:
   - milestone: design
     review: Plan review
