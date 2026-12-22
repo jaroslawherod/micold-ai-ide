@@ -123,6 +123,41 @@ fn a_result_returns_an_item_once() {
 }
 
 #[test]
+fn a_head_reset_to_a_commit_that_failed_before_returns_the_item_again() {
+    // h1 failed and returned it; h2 was reported, then the branch went back to h1.
+    let mut facts = reported(vec![failing()]);
+    facts
+        .evidence
+        .add(seen(&item("t", Phase::Ci), &facts).evidence);
+    facts.prs[0].head = "h2".into();
+    facts.prs[0].ci = Ci::Pending;
+    let report = seen(&item("t", Phase::Implement), &facts);
+    assert_eq!(report.want, Some((Phase::Ci, MoveCause::Reported)));
+    facts.evidence.add(report.evidence);
+    facts.prs[0].ci = Ci::Failing;
+    facts.prs[0].head = "h1".into();
+    let again = Some((Phase::Implement, MoveCause::ChecksFailed));
+    assert_eq!(want(Phase::Ci, &facts), again);
+    // The same from REVIEW/SHIP, by way of CI.
+    facts.evidence.add(green_heads(&Facts {
+        prs: vec![PrFacts {
+            head: "h2".into(),
+            ..passing()
+        }],
+        ..facts.clone()
+    }));
+    let new_head = Some((Phase::Ci, MoveCause::NewHead));
+    assert_eq!(want(Phase::ReviewShip, &facts), new_head);
+    assert_eq!(want(Phase::Ci, &facts), again);
+    // Checks of h1 that run again are reported at h1: their old failure returns nothing.
+    facts.prs[0].ci = Ci::Pending;
+    let report = seen(&item("t", Phase::Implement), &facts);
+    facts.evidence.add(report.evidence);
+    facts.prs[0].ci = Ci::Failing;
+    assert_eq!(want(Phase::Ci, &facts), None);
+}
+
+#[test]
 fn an_old_review_stays_known_after_another_kind_returned_the_item() {
     let mut facts = reported(vec![PrFacts {
         changes_review: Some("r1".into()),

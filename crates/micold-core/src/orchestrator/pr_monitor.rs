@@ -847,7 +847,7 @@ mod tests {
     }
 
     #[test]
-    fn failing_checks_have_links_and_the_newest_start_is_the_key() {
+    fn failing_checks_have_links_and_the_newest_failed_start_is_the_key() {
         let data = answer(
             serde_json::json!({"isDraft": true, "mergeStateStatus": "BLOCKED"}),
             serde_json::json!({"state": "FAILURE", "contexts": {"totalCount": 4, "nodes": [
@@ -875,7 +875,10 @@ mod tests {
                 }
             ]
         );
-        assert_eq!(d.checks_key, "2026-12-01T10:05:00Z");
+        assert_eq!(
+            d.checks_key, "2026-12-01T10:03:00Z",
+            "a job that starts later is no new failure"
+        );
         assert_eq!((d.draft, d.merge_state.as_str()), (true, "blocked"));
     }
 
@@ -953,6 +956,22 @@ mod tests {
     }
 
     #[test]
+    fn a_failure_that_is_on_no_page_has_the_newest_start_as_its_key() {
+        let key = |state: &str| {
+            details_of(&answer(
+                Value::Null,
+                serde_json::json!({"state": state, "contexts": {"totalCount": 101, "nodes": [
+                    {"__typename": "CheckRun", "name": "a", "status": "COMPLETED",
+                     "conclusion": "SUCCESS", "startedAt": "2026-12-01T10:00:00Z"}]}}),
+            ))
+            .1
+            .checks_key
+        };
+        assert_eq!(key("FAILURE"), "2026-12-01T10:00:00Z");
+        assert_eq!(key("SUCCESS"), "", "nothing failed");
+    }
+
+    #[test]
     fn an_unreadable_read_keeps_the_details() {
         let data = answer(
             serde_json::json!({"mergeable": "CONFLICTING"}),
@@ -986,6 +1005,8 @@ mod tests {
         ] {
             assert_eq!(q.matches(field).count(), 2, "{field}: {q}");
         }
+        // Without it a reader of a public repository could send an item back.
+        assert_eq!(q.matches("writersOnly: true").count(), 2, "{q}");
         assert_eq!(q.matches("query").count(), 1);
     }
 }
