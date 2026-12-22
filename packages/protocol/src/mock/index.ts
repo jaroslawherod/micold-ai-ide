@@ -299,8 +299,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
       entry.placements = [...entry.placements, { daemon, path }].sort((a, b) => a.daemon.localeCompare(b.daemon) || a.path.localeCompare(b.path));
     }
   };
+  // Set by `updateProject` (#2814): the board of a project shows what it has of its own.
+  const hasLimits = (identity: string) => {
+    const own = snap.projectBoards?.find((b) => b.project === identity)?.own;
+    return Object.values({ ...own?.limits, ...own?.rules }).some((v) => v != null);
+  };
   const storesNothing = (p: RegistryProjectEntry) =>
-    !p.repositoryUrl && !p.defaultBranch && !p.gitIdentity && p.token === null && p.envAllowlist.length === 0 && !p.jira && p.defaultPrompt === null && p.tracker === null && !p.jiraTokenSaved && !upstreamStore.some((u) => u.mappedProjects.includes(p.identity));
+    !p.repositoryUrl && !p.defaultBranch && !p.gitIdentity && p.token === null && p.envAllowlist.length === 0 && !p.jira && p.defaultPrompt === null && p.tracker === null && !p.jiraTokenSaved && !upstreamStore.some((u) => u.mappedProjects.includes(p.identity)) && !hasLimits(p.identity);
   // #2814: what holds on each project's board. The mock keeps the values and nothing else: a test
   // pushes the items (`pushBatch`), and no rule here moves one.
   const mockBoard = (identity: string, own: KanbanOverride): ProjectBoard => {
