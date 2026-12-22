@@ -8,7 +8,10 @@ use micold_e2e::cluster::{Cluster, PortForward};
 use micold_e2e::mcp_tools::{binding_files, binding_files_in, Tools};
 use serde_json::{json, Value};
 
-use crate::support::{cloned_project, container_of, ok, tools_in, tools_of, Api, DAEMONS};
+use crate::support::{
+    cloned_project, container_of, forget_tokens_of, map_project, ok, token_id, tools_in, tools_of,
+    Api, DAEMONS, IDENTITY,
+};
 
 const REPOSITORY: &str = "https://github.com/octo/repo";
 /// A second project both daemons can clone (`deploy/e2e/fake-github.yaml`), added to a selection
@@ -122,6 +125,54 @@ pub(crate) fn clone_on_both(api: &Api) {
     for daemon in DAEMONS {
         cloned_project(api, &mut ws, daemon, REPOSITORY);
         cloned_project(api, &mut ws, daemon, SECOND_REPOSITORY);
+    }
+}
+
+/// A project's git author in these tests.
+pub(crate) const AUTHOR: (&str, &str) = ("Grace Hopper", "grace@example.org");
+
+/// Saves `author` as the git author of the project `identity`, or clears it.
+pub(crate) fn set_author(api: &Api, identity: &str, author: Option<(&str, &str)>) {
+    let author = author.map_or(
+        Value::Null,
+        |(name, email)| json!({"name": name, "email": email}),
+    );
+    ok(
+        api.connect()
+            .ask(
+                json!({"type":"update_project","project":identity,"patch":{"git_identity":author}}),
+            )
+            .expect("update_project"),
+        "the project's git author",
+    );
+}
+
+/// Saves `value` as the only token of the owner `octo`, under `name`, and maps the project `repo`
+/// to it.
+pub(crate) fn set_token(api: &Api, name: &str, value: &str) {
+    let mut ws = api.connect();
+    forget_tokens_of(api, &mut ws, "octo");
+    ok(
+        ws.ask(json!({"type":"add_github_token","name":name,"value":value,"owner":"octo"}))
+            .expect("add_github_token"),
+        "add_github_token",
+    );
+    let listed = ok(
+        ws.ask(json!({"type":"list_github_tokens"}))
+            .expect("list_github_tokens"),
+        "list_github_tokens",
+    );
+    map_project(&mut ws, IDENTITY, &token_id(&listed, name));
+}
+
+/// [`clone_on_both`], and what a worker of either project needs (#2816, FR-008): a token the fake
+/// GitHub accepts and a git author. Without them its start is refused `access_missing`.
+pub(crate) fn ready_on_both(api: &Api) {
+    clone_on_both(api);
+    set_token(api, "workers", "fake-good-workers");
+    // The second project has no token of its own: it uses the one of its owner.
+    for identity in [IDENTITY, SECOND_IDENTITY] {
+        set_author(api, identity, Some(AUTHOR));
     }
 }
 

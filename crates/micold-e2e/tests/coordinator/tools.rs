@@ -12,7 +12,7 @@ use micold_e2e::env::cluster_or_skip;
 use serde_json::json;
 
 use crate::rig::{
-    assert_no_daemon_names, clone_on_both, placed_on, refusal, Running, SECOND_IDENTITY,
+    assert_no_daemon_names, placed_on, ready_on_both, refusal, Running, SECOND_IDENTITY,
 };
 use crate::support::{claude_sessions_lock, Api, DAEMONS, IDENTITY};
 
@@ -32,7 +32,7 @@ fn a_coordinator_works_in_its_selection_and_the_next_call_follows_a_change() {
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
-    clone_on_both(&api);
+    ready_on_both(&api);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -132,7 +132,7 @@ fn another_coordinators_unit_is_not_found() {
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
-    clone_on_both(&api);
+    ready_on_both(&api);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()

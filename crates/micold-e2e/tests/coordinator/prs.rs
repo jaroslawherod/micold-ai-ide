@@ -14,8 +14,8 @@ use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::messages::worker_on_first_daemon;
-use crate::rig::{assert_no_daemon_names, clone_on_both, end_workers, refusal, Running};
-use crate::support::{claude_sessions_lock, map_project, ok, token_id, Api, IDENTITY};
+use crate::rig::{assert_no_daemon_names, end_workers, ready_on_both, refusal, Running};
+use crate::support::{claude_sessions_lock, ok, Api, IDENTITY};
 
 /// The fake GitHub repository behind `IDENTITY`.
 const REPO: &str = "octo/repo";
@@ -50,29 +50,12 @@ fn one_monitor_per_pr_tells_each_party_once_and_a_merge_is_ready_to_close() {
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
-    clone_on_both(&api);
+    ready_on_both(&api);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    // A token the fake accepts, mapped to the project, so the poller reads the PR (FR-078).
     let mut ws = api.connect();
-    let name = format!("prs-{stamp}");
-    ok(
-        ws.ask(
-            json!({"type":"add_github_token","name":name,"value":format!("fake-good-prs-{stamp}"),
-            "owner":"octo"}),
-        )
-        .expect("add_github_token"),
-        "add_github_token",
-    );
-    let listed = ok(
-        ws.ask(json!({"type":"list_github_tokens"}))
-            .expect("list_github_tokens"),
-        "list_github_tokens",
-    );
-    map_project(&mut ws, IDENTITY, &token_id(&listed, &name));
-
     let coordinator = Running::start(&cluster, &api, &format!("prs-{stamp}"), &[IDENTITY]);
     let (worker, _forward, unit) = worker_on_first_daemon(&cluster, &api, &coordinator, stamp);
     // A number no earlier run used on this fake.

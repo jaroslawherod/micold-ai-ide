@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
-use crate::rig::{assert_no_daemon_names, clone_on_both, end_workers, refusal, start, Running};
-use crate::support::{claude_sessions_lock, map_project, ok, token_id, Api, IDENTITY};
+use crate::rig::{assert_no_daemon_names, end_workers, ready_on_both, refusal, start, Running};
+use crate::support::{claude_sessions_lock, ok, Api, IDENTITY};
 
 /// The fake GitHub repository behind `IDENTITY`.
 const REPO: &str = "octo/repo";
@@ -120,7 +120,7 @@ fn phases_limit_starts_and_a_plan_and_a_green_pull_request_move_an_item_on() {
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
-    clone_on_both(&api);
+    ready_on_both(&api);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -129,23 +129,6 @@ fn phases_limit_starts_and_a_plan_and_a_green_pull_request_move_an_item_on() {
     // US6: the limits are the project's, set through the client API.
     let _defaults = DefaultLimits(&api);
     set_limits(&api, 1, 1);
-
-    // A token the fake accepts, mapped to the project: the plan comment, the label and the pull
-    // request are read and written with it.
-    let mut ws = api.connect();
-    let name = format!("board-{stamp}");
-    ok(
-        ws.ask(json!({"type":"add_github_token","name":name,
-            "value":format!("fake-good-board-{stamp}"),"owner":"octo"}))
-            .expect("add_github_token"),
-        "add_github_token",
-    );
-    let listed = ok(
-        ws.ask(json!({"type":"list_github_tokens"}))
-            .expect("list_github_tokens"),
-        "list_github_tokens",
-    );
-    map_project(&mut ws, IDENTITY, &token_id(&listed, &name));
 
     // Numbers no earlier run used on this fake.
     let first_issue = 100_000 + 10 * (stamp % 100_000);

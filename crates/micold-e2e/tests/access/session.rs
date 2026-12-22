@@ -3,45 +3,16 @@
 
 use micold_e2e::cluster::Cluster;
 use micold_e2e::mcp_tools::in_container;
-use serde_json::{json, Value};
+use serde_json::json;
 
 use crate::rig::{Running, Worker};
-use crate::support::{forget_tokens_of, map_project, ok, token_id, Api, IDENTITY};
+use crate::support::{forget_tokens_of, ok, Api, IDENTITY};
 
-/// The project's git author in these tests.
-pub(crate) const AUTHOR: (&str, &str) = ("Grace Hopper", "grace@example.org");
+pub(crate) use crate::rig::{set_token, AUTHOR};
 
 /// Saves `author` as the project's git author, or clears it.
 pub(crate) fn set_author(api: &Api, author: Option<(&str, &str)>) {
-    let author = author.map_or(
-        Value::Null,
-        |(name, email)| json!({"name": name, "email": email}),
-    );
-    ok(
-        api.connect()
-            .ask(
-                json!({"type":"update_project","project":IDENTITY,"patch":{"git_identity":author}}),
-            )
-            .expect("update_project"),
-        "the project's git author",
-    );
-}
-
-/// Saves `value` as the only token of the owner `octo`, under `name`, and maps the project to it.
-pub(crate) fn set_token(api: &Api, name: &str, value: &str) {
-    let mut ws = api.connect();
-    forget_tokens_of(api, &mut ws, "octo");
-    ok(
-        ws.ask(json!({"type":"add_github_token","name":name,"value":value,"owner":"octo"}))
-            .expect("add_github_token"),
-        "add_github_token",
-    );
-    let listed = ok(
-        ws.ask(json!({"type":"list_github_tokens"}))
-            .expect("list_github_tokens"),
-        "list_github_tokens",
-    );
-    map_project(&mut ws, IDENTITY, &token_id(&listed, name));
+    crate::rig::set_author(api, IDENTITY, author);
 }
 
 /// Leaves the project with no token: none of its owner, none mapped.
