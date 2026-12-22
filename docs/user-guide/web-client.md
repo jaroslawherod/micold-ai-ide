@@ -75,6 +75,36 @@ a message to delete it first.
   the dump fails, the orchestrator is left stopped; run `mise run local-stack-down` (it does not dump
   the half-restored database) and then the command again.
 
+Remove the cluster, or the cluster and its data, with:
+
+```sh
+mise run local-stack-down    # deletes the cluster; the data directory stays, and the next run starts from it
+mise run local-stack-reset   # deletes the cluster and the data directory: the next run starts empty
+```
+
+Both take the same one-at-a-time lock (stop a running stack first) and exit 0 when there is
+nothing to remove; `local-stack-reset` prints `removed <dir>` or `nothing to remove at <dir>`. It
+needs no `sudo`: files the pods wrote belong to their users, so it removes them inside a container
+run by your container runtime. With podman (or docker absent), set
+`MICOLD_CONTAINER_RUNTIME=podman` for these commands as for `mise run local-stack`. It refuses a
+data directory of `/`, your home directory, or a path ending in `/`. If something is still left,
+it exits 1 and names the path.
+
+To use other ports on this computer, set `MICOLD_LOCAL_API_PORT` and `MICOLD_LOCAL_WEB_PORT`.
+
+Before anything starts, both ports are checked. If one is already in use, for example by a stack
+that is still running, the command names the port and, where it can tell, the process holding it,
+and exits without starting a second copy. Stop the other stack or choose other ports:
+
+```sh
+MICOLD_LOCAL_API_PORT=9730 MICOLD_LOCAL_WEB_PORT=9731 mise run local-stack
+```
+
+The web client is built for the API port you choose, and the orchestrator allows the web client's
+origin on the web port you choose, so nothing needs editing by hand.
+
+If a tool is missing, the command names it and exits without creating anything.
+
 ### When something does not work
 
 With the stack running, `mise run doctor` checks it and prints one `OK` or `PROBLEM` line per check,
