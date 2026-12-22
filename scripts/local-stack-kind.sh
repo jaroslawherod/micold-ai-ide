@@ -148,7 +148,13 @@ dump_db() {
     [ -n "$pod" ] || why="the database has no primary pod"
   fi
   if [ -z "$why" ] && [ ! -d "$d/dumps" ]; then
-    { mkdir -p "$d/dumps" && chmod 700 "$d" && chmod 1777 "$d/dumps" && echo pods-v1 >"$d/layout"; } 2>/dev/null || why="$d/dumps cannot be made"
+    # Only a directory of this layout, or an empty or absent one, is made one: a cluster of before the data directory was mounted
+    # is given $DATA_REQ unchecked, and what is there is not ours to write a layout file into.
+    if [ "$(cat "$d/layout" 2>/dev/null)" != pods-v1 ] && [ -n "$(ls -A "$d" 2>/dev/null)" ]; then
+      why="$d is not a local-stack data directory"
+    else
+      { mkdir -p "$d/dumps" && chmod 700 "$d" && chmod 1777 "$d/dumps" && echo pods-v1 >"$d/layout"; } 2>/dev/null || why="$d/dumps cannot be made"
+    fi
   fi
   if [ -z "$why" ]; then
     ts="$(date -u +%Y%m%dT%H%M%SZ)"

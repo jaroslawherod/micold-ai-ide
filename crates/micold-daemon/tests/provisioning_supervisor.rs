@@ -430,6 +430,35 @@ fn a_slow_reinstatement_turns_no_link_outcome_or_stop_away() {
     release.join().unwrap();
 }
 
+/// BUG-2829: only a try that holds the slot is waited for. While a daemon waits for its next try
+/// and another operation holds its slot, a link outcome is turned away at once, as before; it does
+/// not wait for that operation to end and then run on a stale row.
+#[test]
+fn nothing_waits_for_an_operation_while_a_daemon_waits_for_its_next_try() {
+    let rig = rig();
+    // Every try fails at once, so the daemon stays under reinstatement, between tries.
+    let reinstate_gate = Arc::new(Semaphore::new(0));
+    reinstate_gate.close();
+    rig.fake.gate_reinstate(reinstate_gate);
+    let stop_gate = Arc::new(Semaphore::new(0));
+    rig.fake.gate_stop(stop_gate.clone());
+    rig.add("r1", ProvisionState::Running, 1);
+    rig.block(rig.supervisor.restore()).unwrap();
+    rig.block(rig.supervisor.stop("r1")).unwrap();
+    assert!(rig.supervisor.is_busy("r1"));
+    let answered = rig.block(async {
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            rig.supervisor.version_mismatch("r1", "7", &["8".into()]),
+        )
+        .await
+    });
+    stop_gate.add_permits(1);
+    assert!(answered.is_ok(), "the link outcome waited for the stop");
+    rig.idle("r1");
+    assert_eq!(rig.state("r1"), ProvisionState::Stopped);
+}
+
 #[test]
 fn restore_resumes_a_stop_and_a_remove() {
     let rig = rig();

@@ -71,6 +71,9 @@ struct Inner {
     /// The daemons whose target is still to be looked at after this orchestrator started, and made
     /// again when it is missing (BUG-2829).
     reinstating: Mutex<HashSet<String>>,
+    /// The daemons whose reinstatement holds the slot now, for one try. Taken together with the
+    /// slot, so an operation that finds the slot held knows whose it is.
+    trying: Mutex<HashSet<String>>,
 }
 
 /// Starts, stops and removes provisioned daemons, one task each.
@@ -93,6 +96,19 @@ impl Drop for SlotGuard {
 /// Ends the daemon's reinstatement when its task does, however it ends.
 struct Reinstating(Arc<Inner>, String);
 
+/// Ends the reinstatement's try when it ends, before the slot is given back.
+struct Trying(Arc<Inner>, String);
+
+impl Drop for Trying {
+    fn drop(&mut self) {
+        self.0
+            .trying
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&self.1);
+    }
+}
+
 impl Drop for Reinstating {
     fn drop(&mut self) {
         self.0
@@ -104,6 +120,21 @@ impl Drop for Reinstating {
 }
 
 impl Inner {
+    /// Reserves the slot for a reinstatement's try, and marks it as such in the same step.
+    fn reserve_for_try(&self, id: &str) -> Option<CancelToken> {
+        let mut trying = self.trying.lock().unwrap_or_else(|p| p.into_inner());
+        let cancel = self.reserve(id)?;
+        trying.insert(id.to_owned());
+        Some(cancel)
+    }
+
+    fn is_trying(&self, id: &str) -> bool {
+        self.trying
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains(id)
+    }
+
     fn is_reinstating(&self, id: &str) -> bool {
         self.reinstating
             .lock()
@@ -112,13 +143,15 @@ impl Inner {
     }
 
     /// [`Self::reserve`], waiting for a reinstatement's try to give the slot back: it is no
-    /// operation of the owner's, so neither they nor a link outcome are turned away for it.
+    /// operation of the owner's, so neither they nor a link outcome are turned away for it. Any
+    /// other holder (an operation of the owner's, while the daemon waits for its next try) is still
+    /// answered at once.
     async fn reserve_past_reinstate(&self, id: &str) -> Option<CancelToken> {
         loop {
             if let Some(cancel) = self.reserve(id) {
                 return Some(cancel);
             }
-            if !self.is_reinstating(id) {
+            if !self.is_trying(id) {
                 return None;
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -296,6 +329,7 @@ impl Supervisor {
             clock,
             slots: Mutex::default(),
             reinstating: Mutex::default(),
+            trying: Mutex::default(),
         }))
     }
 
@@ -571,8 +605,9 @@ impl Supervisor {
         let _pending = Reinstating(Arc::clone(&self.0), id.clone());
         let mut wait = REINSTATE_EVERY;
         loop {
-            if self.0.reserve(&id).is_some() {
+            if self.0.reserve_for_try(&id).is_some() {
                 let _slot = SlotGuard(Arc::clone(&self.0), id.clone());
+                let _try = Trying(Arc::clone(&self.0), id.clone());
                 match self.reinstate_once(&id).await {
                     Ok(made) => {
                         if made {

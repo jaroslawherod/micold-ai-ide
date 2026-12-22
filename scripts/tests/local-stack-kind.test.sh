@@ -375,6 +375,13 @@ mkdir "$tmp/nodumps"
 sub down-nodumps down STUB_CLUSTERS=micold-local STUB_MOUNTS="/var/micold-local=$tmp/nodumps" MICOLD_LOCAL_DATA_DIR="$tmp/nodumps"
 rc=$?
 all "down with no dumps directory makes it and dumps" '[ "$rc" = 0 ]' '[ -n "$(ls "$tmp/nodumps"/dumps/app-*-host.dump 2>/dev/null)" ]' '[ "$(cat "$tmp/nodumps/layout")" = pods-v1 ]'
+# A directory that is not of this layout (a cluster from before the data directory was mounted is given MICOLD_LOCAL_DATA_DIR unchecked)
+# gets no dumps/ and no layout file, and nothing is deleted.
+mkdir "$tmp/foreign-down"; echo hi >"$tmp/foreign-down/notes.txt"
+sub down-foreign down STUB_CLUSTERS=micold-local MICOLD_LOCAL_DATA_DIR="$tmp/foreign-down"
+rc=$?
+all "down with a foreign data directory refuses, writes nothing there and deletes nothing" '[ "$rc" = 1 ]' '! has "$tmp/down-foreign" "kind delete"' \
+  '[ ! -e "$tmp/foreign-down/dumps" ]' '[ ! -e "$tmp/foreign-down/layout" ]' 'grep -qF "$tmp/foreign-down is not a local-stack data directory" "$tmp/down-foreign.out"'
 run_stack "$tmp/eph-claims" MICOLD_LOCAL_EPHEMERAL=1 STUB_PVCS="$pvcs" STUB_COPY_FAIL=1
 all "an ephemeral stop that cannot copy a volume keeps the cluster" '! has "$tmp/eph-claims" "kind delete"' 'grep -qF "could not copy the volume of micold-d1-data" "$tmp/eph-claims.out"'
 rm -f "$data"/dumps/app-*.dump "$data/dumps/LAST_DOWN"

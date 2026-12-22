@@ -72,10 +72,16 @@ fn add_template_env(pod: &mut Value, env: &[TemplateEnv]) {
 fn identity_missing(status: &Value) -> bool {
     let inits = status["initContainerStatuses"].as_array();
     inits.into_iter().flatten().any(|c| {
-        c["name"] == pod::IDENTITY_CONTAINER
-            && [&c["state"], &c["lastState"]]
-                .iter()
-                .any(|s| s["terminated"]["exitCode"].as_i64().unwrap_or(0) == 1)
+        // The run `classify_pod` looks at: the current one, or the failed one while the container
+        // waits to restart (an earlier failure of a container that later passed is not it).
+        let terminated = if c["state"]["terminated"].is_object() {
+            &c["state"]["terminated"]
+        } else if c["state"]["waiting"]["reason"] == "CrashLoopBackOff" {
+            &c["lastState"]["terminated"]
+        } else {
+            &Value::Null
+        };
+        c["name"] == pod::IDENTITY_CONTAINER && terminated["exitCode"].as_i64().unwrap_or(0) == 1
     })
 }
 
@@ -580,6 +586,20 @@ mod tests {
             );
         }
         assert_eq!(pod_state(&json!({"phase": "Pending"})), PodState::Pending);
+    }
+
+    /// An identity check that failed once and later passed does not make a later pod failure a
+    /// missing identity: `lastState` counts only while the container waits to run again.
+    #[test]
+    fn a_passed_identity_check_is_not_a_missing_identity() {
+        let passed = json!({"name": "identity", "state": {"terminated": {"exitCode": 0}},
+            "lastState": {"terminated": {"exitCode": 1}}});
+        let status = json!({"phase": "Failed", "initContainerStatuses": [passed]});
+        assert!(!identity_missing(&status));
+        assert_ne!(
+            pod_state(&status),
+            PodState::Failing(Reason::IdentityMissing)
+        );
     }
 
     fn view(name: &str, status: Value) -> ObjectView {
