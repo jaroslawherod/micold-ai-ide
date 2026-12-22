@@ -38,7 +38,9 @@ un_pod() {
 un_kill() {
   local pod
   pod="$(un_pod "$1")" || { echo "un_kill: no pod for unit $1" >&2; return 1; }
-  cok exec "$pod" -c daemon -- sh -c 'pkill -KILL -x claude || pkill -KILL -f "claude "'
+  # Only the exact name: a `-f "claude "` fallback also matches the daemon's own command line and
+  # kills the daemon (the container then restarts: "container not found").
+  cok exec "$pod" -c daemon -- sh -c 'for p in $(pgrep -x claude); do grep -q "^State:[[:space:]]*Z" /proc/$p/status 2>/dev/null || kill -KILL $p; done'
 }
 
 # un_unit <unit> <field>: a field of the unit row (state, attempt).
