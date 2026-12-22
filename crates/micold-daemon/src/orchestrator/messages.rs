@@ -521,8 +521,8 @@ pub struct LostWatch {
     missing: std::collections::BTreeSet<String>,
     /// Since when each daemon is offline, as this process watched it: a restart starts again.
     away: std::collections::BTreeMap<String, i64>,
-    /// An offline daemon is waited for without a limit.
-    keep_away: bool,
+    /// The daemons waited for without a limit while offline (BUG-2829).
+    kept: std::collections::BTreeSet<String>,
 }
 
 /// The `running` units whose session `snapshot` does not hold on a reachable daemon.
@@ -538,19 +538,16 @@ fn unseen<'a>(
 }
 
 impl LostWatch {
-    /// A watch that never counts a daemon as gone for being offline when `keep` (BUG-2829:
-    /// `provisioner.crd.onUnlinked: keep`); [`Default`] does, past [`AWAY_SECS`].
-    pub fn keeping_away(keep: bool) -> Self {
-        Self {
-            keep_away: keep,
-            ..Self::default()
-        }
+    /// From now on `daemons` never count as gone for being offline (BUG-2829: those with an instance,
+    /// under `provisioner.crd.onUnlinked: keep`); any other does, past [`AWAY_SECS`].
+    pub fn keep(&mut self, daemons: std::collections::BTreeSet<String>) {
+        self.kept = daemons;
     }
 
     /// The sessions of `running` units that are lost at `now` (#2823): absent on two looks in a
     /// row from what their online daemon `answered` (ended from a window, or its volume is new) or
-    /// with their daemon's record gone, or on a daemon offline for over [`AWAY_SECS`]
-    /// (never, when made to keep those). An online
+    /// with their daemon's record gone, or on a daemon offline for over [`AWAY_SECS`] that is not
+    /// [kept](Self::keep). An online
     /// daemon with no answer tells nothing, nor does one briefly offline or waiting for an update.
     pub fn look(
         &mut self,
@@ -569,7 +566,7 @@ impl LostWatch {
                 Some(DaemonStatus::Offline) => {
                     let since = *earlier.get(daemon).unwrap_or(&now);
                     self.away.insert(daemon.to_owned(), since);
-                    if !self.keep_away && now.saturating_sub(since) > AWAY_SECS {
+                    if !self.kept.contains(daemon) && now.saturating_sub(since) > AWAY_SECS {
                         lost.insert(session.to_owned());
                     }
                     false
@@ -660,19 +657,19 @@ fn capacity_fingerprint(
 /// running coordinators, selections and online daemons are compared with the last look; a change
 /// is a capacity transition. While a `running` unit has a session, every [`EXIT_EVERY`] ticks the
 /// directory is listed and the stopped or lost ones ([`LostWatch`]) are [`settle_exited`]; their
-/// tasks settle and `capacity_free` goes out. With `keep_away` an offline daemon's units are never
-/// ended (BUG-2829). Ends when `shared` is dropped.
+/// tasks settle and `capacity_free` goes out. The units of an offline daemon that has an instance in
+/// `keeping` are never ended (BUG-2829). Ends when `shared` is dropped.
 pub(crate) fn watch_worker_exits(
     shared: std::sync::Weak<super::Shared>,
     tokens: std::sync::Arc<super::tokens::TokenService>,
-    keep_away: bool,
+    keeping: Option<std::sync::Weak<super::provisioning::ProvisioningService>>,
 ) {
     tokio::spawn(async move {
         let mut every = tokio::time::interval(CAPACITY_WATCH);
         let mut tick: u32 = 0;
         let mut last: Option<String> = None;
         let mut capacity: Option<super::db::board::Capacity> = None;
-        let mut watch = LostWatch::keeping_away(keep_away);
+        let mut watch = LostWatch::default();
         loop {
             every.tick().await;
             tick = tick.wrapping_add(1);
@@ -742,6 +739,12 @@ pub(crate) fn watch_worker_exits(
                     .await
                     .unwrap_or_default();
             let answered = answers(&strong, &snapshot, &units).await;
+            if let Some(service) = keeping.as_ref().and_then(std::sync::Weak::upgrade) {
+                // Rows that cannot be read tell nothing: those of the last look stay kept.
+                if let Ok(kept) = service.with_an_instance().await {
+                    watch.keep(kept);
+                }
+            }
             let lost = watch.look(&snapshot, &units, &answered, tokens.now());
             stopped.extend(lost.iter().cloned());
             tokens.set_lost(lost);

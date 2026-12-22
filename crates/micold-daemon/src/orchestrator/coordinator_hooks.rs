@@ -28,6 +28,7 @@ use micold_core::orchestrator::{CoordinatorId, CoordinatorRecord, CoordinatorSto
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::protocol::messages::{ClientMsg, OperationResult};
 
+use super::config::OnUnlinked;
 use super::coordinator_pods::{self, Answered, InsertFailure, PodPorts, SessionStart};
 use super::coordinator_runtime;
 use super::db::coordinator_runtime::BackupRow;
@@ -35,7 +36,7 @@ use super::db::provisioned::{Desired, Insert, ProvisionedRow};
 use super::directory::{ApiError, LinkDirectory};
 use super::provisioning::crd::read_template;
 use super::provisioning::{
-    CoordinatorOwners, CoordinatorTemplate as Template, ProvisioningService, Refusal,
+    CoordinatorOwners, CoordinatorTemplate as Template, ProvisioningService, Refusal, TargetState,
 };
 use super::tokens::TokenService;
 
@@ -135,9 +136,8 @@ impl DedicatedPods {
             return;
         };
         let bounds = Bounds {
-            relink: template
-                .relink_secs
-                .map(|secs| i64::try_from(secs).unwrap_or(i64::MAX)),
+            relink: i64::try_from(template.relink_secs).unwrap_or(i64::MAX),
+            keep_unlinked: template.on_unlinked == OnUnlinked::Keep,
             ..Bounds::default()
         };
         let ports = Arc::new(Ports {
@@ -918,6 +918,18 @@ impl PodPorts for Ports {
         Box::pin(async move {
             let row = self.provisioning().ok()?.row(id).await.ok()?;
             Some(row.map_or(InstanceSeen::Absent, |row| seen(&row.state)))
+        })
+    }
+
+    fn gone<'a>(&'a self, id: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let Ok(provisioning) = self.provisioning() else {
+                return false;
+            };
+            matches!(
+                provisioning.supervisor().target(id).await,
+                TargetState::Absent | TargetState::Emptied
+            )
         })
     }
 

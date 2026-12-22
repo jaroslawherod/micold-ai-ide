@@ -330,9 +330,18 @@ pub struct Bounds {
     pub max_attempts: u32,
     /// Seconds `running` after which a loss begins a new series.
     pub stable: i64,
-    /// Seconds a daemon may stay unlinked before it is lost (FR-008): lost past it; `None`: never,
-    /// while its instance exists (BUG-2829).
-    pub relink: Option<i64>,
+    /// Seconds a daemon may stay unlinked before it is lost (FR-008): lost past it.
+    pub relink: i64,
+    /// Past [`Self::relink`] a daemon is not lost for being unlinked, only when its instance is
+    /// found gone (BUG-2829).
+    pub keep_unlinked: bool,
+}
+
+impl Bounds {
+    /// Whether a daemon unlinked since `since` is past the relink bound at `now`.
+    pub fn relink_over(&self, since: Option<i64>, now: i64) -> bool {
+        since.is_some_and(|since| now.saturating_sub(since) > self.relink)
+    }
 }
 
 impl Default for Bounds {
@@ -340,7 +349,8 @@ impl Default for Bounds {
         Self {
             max_attempts: 3,
             stable: 600,
-            relink: Some(180),
+            relink: 180,
+            keep_unlinked: false,
         }
     }
 }
@@ -479,11 +489,7 @@ fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecor
                 };
                 (unlinked, Vec::new())
             }
-            Some(since)
-                if bounds
-                    .relink
-                    .is_some_and(|relink| now.saturating_sub(since) > relink) =>
-            {
+            since if !bounds.keep_unlinked && bounds.relink_over(since, now) => {
                 lost(record, now, bounds, Some(instance))
             }
             Some(_) => (record.clone(), Vec::new()),
@@ -640,7 +646,8 @@ mod tests {
             Bounds {
                 max_attempts: 3,
                 stable: 600,
-                relink: Some(180)
+                relink: 180,
+                keep_unlinked: false
             }
         );
     }
@@ -920,12 +927,12 @@ mod tests {
         );
     }
 
-    /// BUG-2829: with no relink bound an instance that exists is never lost for being unlinked, and
+    /// BUG-2829: where unlinked daemons are kept an instance that exists is never lost for being unlinked, and
     /// one that is gone still is.
     #[test]
-    fn with_no_relink_bound_an_unlinked_daemon_is_never_lost_but_a_gone_one_is() {
+    fn a_kept_unlinked_daemon_is_never_lost_but_a_gone_one_is() {
         let keep = Bounds {
-            relink: None,
+            keep_unlinked: true,
             ..Bounds::default()
         };
         let (first, _) = step(&running(0), &down(NOW + 10), &keep);

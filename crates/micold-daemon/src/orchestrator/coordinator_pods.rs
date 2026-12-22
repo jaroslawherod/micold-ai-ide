@@ -45,6 +45,9 @@ pub trait PodPorts: Send + Sync {
     fn remove_instance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, ()>;
     /// The row `id` as a start sees it; `None` when it could not be read.
     fn instance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<InstanceSeen>>;
+    /// Whether the target of `id`, or what its volume held, is known to be gone (BUG-2829): `false`
+    /// when it is there and when that cannot be told.
+    fn gone<'a>(&'a self, id: &'a str) -> BoxFuture<'a, bool>;
     /// Whether the daemon `id` is linked now; `None` when that cannot be told.
     fn linked<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<bool>>;
     /// Whether linked `daemon` lists `session`; `None` when that cannot be told.
@@ -138,7 +141,7 @@ pub async fn tick(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds) -> T
         }
     };
     let from = record.state;
-    let seen = observe(ports, &record).await;
+    let seen = observe(ports, &record, bounds).await;
     let (mut next, effects) = step(&record, &seen, bounds);
     // The answer to a session start is stepped again; its effects join the queue (review A M3
     // F1: a restart answered `AreaMissing` is a loss, a third session end retires the instance).
@@ -301,8 +304,9 @@ async fn retire_then_store(
 
 /// What [`step`] needs of `record`: the template only while an instance is to be made, the
 /// instance's row and link otherwise, and of a running coordinator whether its daemon lists its
-/// session (FR-008, FR-009).
-async fn observe(ports: &dyn PodPorts, record: &PodRecord) -> Observation {
+/// session (FR-008, FR-009). A row says `running` of an instance deleted under it, so where unlinked
+/// daemons are kept the target itself is asked once one is past the relink bound (BUG-2829).
+async fn observe(ports: &dyn PodPorts, record: &PodRecord, bounds: &Bounds) -> Observation {
     let mut seen = Observation {
         template: TemplateSeen::NotRead,
         instance: None,
@@ -320,6 +324,14 @@ async fn observe(ports: &dyn PodPorts, record: &PodRecord) -> Observation {
             seen.instance = ports.instance(id).await;
             if seen.instance == Some(InstanceSeen::Running) {
                 seen.linked = ports.linked(id).await;
+                if bounds.keep_unlinked
+                    && record.state == PodState::Running
+                    && seen.linked == Some(false)
+                    && bounds.relink_over(record.unlinked_since, seen.now)
+                    && ports.gone(id).await
+                {
+                    seen.instance = Some(InstanceSeen::Absent);
+                }
             } else if seen.instance.is_some() {
                 // A row read and not running: its daemon is not linked.
                 seen.linked = Some(false);
@@ -542,6 +554,9 @@ mod tests {
         fn instance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<InstanceSeen>> {
             let seen = self.rows.lock().unwrap().get(id).cloned();
             Box::pin(async move { Some(seen.unwrap_or(InstanceSeen::Absent)) })
+        }
+        fn gone<'a>(&'a self, _: &'a str) -> BoxFuture<'a, bool> {
+            Box::pin(async { false })
         }
         fn linked<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Option<bool>> {
             let linked = *self.linked.lock().unwrap();

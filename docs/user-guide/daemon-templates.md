@@ -81,6 +81,10 @@ listener restart, or an upgrade that changes none of these inputs, replaces no p
 with. A daemon whose claim differs from its template stays as it is and shows reason `StorageDrift`
 with the difference; remove and add the daemon to get the new volume.
 
+An enrolled daemon whose volume holds no certificate (the volume is new or was emptied) stays `Starting` with reason
+`IdentityMissing`: it cannot link, so its pod does not start it. A coordinator's is replaced after `relinkSeconds`; remove any
+other and add it again.
+
 ## Retention
 
 `storage.retention: delete` (the default) deletes a daemon's volume claim when you remove the

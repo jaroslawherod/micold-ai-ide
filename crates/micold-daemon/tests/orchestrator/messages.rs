@@ -731,13 +731,19 @@ mod service {
         let units = w.units.units().unwrap();
         let silent = Answers::new();
         let offline = seen(Some(DaemonStatus::Offline));
-        let mut watch = LostWatch::keeping_away(true);
+        let mut watch = LostWatch::default();
+        watch.keep(["d1".to_owned()].into());
         for now in [0, 901, 10_000, 1_000_000] {
             assert!(watch.look(&offline, &units, &silent, now).is_empty());
         }
         let gone = seen(None);
         assert!(watch.look(&gone, &units, &silent, 1_000_001).is_empty());
         let lost = watch.look(&gone, &units, &silent, 1_000_002);
+        assert_eq!(lost, sessions(&["w1", "w2"]));
+        // A daemon with no instance (a static or linked one) is not kept because another is.
+        watch.keep(["d2".to_owned()].into());
+        assert!(watch.look(&offline, &units, &silent, 2_000_000).is_empty());
+        let lost = watch.look(&offline, &units, &silent, 2_000_901);
         assert_eq!(lost, sessions(&["w1", "w2"]));
     }
 

@@ -68,6 +68,17 @@ fn add_template_env(pod: &mut Value, env: &[TemplateEnv]) {
     }
 }
 
+/// Whether the check of the volume's certificate ran and failed (not: could not be pulled).
+fn identity_missing(status: &Value) -> bool {
+    let inits = status["initContainerStatuses"].as_array();
+    inits.into_iter().flatten().any(|c| {
+        c["name"] == pod::IDENTITY_CONTAINER
+            && [&c["state"], &c["lastState"]]
+                .iter()
+                .any(|s| s["terminated"]["exitCode"].as_i64().unwrap_or(0) == 1)
+    })
+}
+
 fn pod_state(status: &Value) -> PodState {
     for c in status["containerStatuses"].as_array().into_iter().flatten() {
         match c["state"]["waiting"]["reason"].as_str().unwrap_or_default() {
@@ -81,6 +92,9 @@ fn pod_state(status: &Value) -> PodState {
     match classify_pod(status) {
         PodProgress::Running => PodState::Running,
         PodProgress::Waiting | PodProgress::Stuck(_) => PodState::Pending,
+        PodProgress::Failed(_) if identity_missing(status) => {
+            PodState::Failing(Reason::IdentityMissing)
+        }
         PodProgress::Failed(f) if f.output.contains("Image") => {
             PodState::Failing(Reason::ImagePull)
         }
@@ -543,6 +557,18 @@ mod tests {
             PodState::Failing(Reason::ImagePull)
         );
         assert_eq!(pod_state(&json!({"phase": "Running"})), PodState::Running);
+        // BUG-2829: the certificate check failed now, or failed last and waits for its next run.
+        for state in [
+            json!({"state": {"terminated": {"exitCode": 1}}}),
+            json!({"state": {"waiting": {"reason": "CrashLoopBackOff"}}, "lastState": {"terminated": {"exitCode": 1}}}),
+        ] {
+            let mut check = state;
+            check["name"] = json!("identity");
+            assert_eq!(
+                pod_state(&json!({"phase": "Pending", "initContainerStatuses": [check]})),
+                PodState::Failing(Reason::IdentityMissing)
+            );
+        }
         assert_eq!(pod_state(&json!({"phase": "Pending"})), PodState::Pending);
     }
 

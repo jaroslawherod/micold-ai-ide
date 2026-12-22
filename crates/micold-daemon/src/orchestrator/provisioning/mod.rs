@@ -70,6 +70,8 @@ pub enum TargetState {
     Present,
     /// It does not.
     Absent,
+    /// It exists, on a volume that holds no identity: its daemon can never link (BUG-2829).
+    Emptied,
     /// It could not be told.
     Unknown,
 }

@@ -21,7 +21,7 @@ use micold_daemon::listener::token_client::{TokenAnswer, TokenSource, Unavailabl
 use micold_daemon::listener::ListenerConfig;
 use micold_daemon::orchestrator::provisioning::cluster::{Cluster, ObjectKind};
 use micold_daemon::orchestrator::provisioning::fake_cluster::FakeCluster;
-use serde_json::json;
+use serde_json::{json, Value};
 
 #[derive(Default)]
 struct Tokens {
@@ -858,9 +858,17 @@ async fn a_template_edit_replaces_the_pod_on_the_same_claim() {
     let daemon = &after["spec"]["containers"][0];
     assert_eq!(daemon["image"], "micold-daemon:next");
     assert_eq!(daemon["resources"]["requests"]["cpu"], "500m");
-    assert!(
-        after["spec"]["initContainers"].as_array().unwrap().len()
-            < before["spec"]["initContainers"].as_array().unwrap().len(),
+    let inits = |pod: &Value| -> Vec<String> {
+        let inits = pod["spec"]["initContainers"].as_array().unwrap();
+        inits
+            .iter()
+            .map(|c| c["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(inits(&before), ["seed", "enroll"]);
+    assert_eq!(
+        inits(&after),
+        ["seed", "identity"],
         "the patch replaces the init containers whole: {after}"
     );
     let now = w.pods_of("micold-d1");

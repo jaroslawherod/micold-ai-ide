@@ -21,7 +21,7 @@ use micold_daemon::orchestrator::provisioning::crd::{CrdBounds, CrdProvisioner};
 use micold_daemon::orchestrator::provisioning::fake_instances::FakeInstances;
 use micold_daemon::orchestrator::provisioning::{
     Behavior, CreatedResource, FakeMinter, FakeProvisioner, LinkOutcomeSink, Provisioner, Refusal,
-    Supervisor,
+    Supervisor, TargetState,
 };
 use store_support::SqliteBackend;
 use tokio::sync::Semaphore;
@@ -366,6 +366,11 @@ fn restore_reinstates_the_missing_instances_of_running_daemons_once_the_api_answ
     rig.block(rig.supervisor.restore()).unwrap();
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(instances.creates(), 0);
+    // Not looked at yet, so not gone; a link outcome that comes meanwhile is not dropped.
+    assert_eq!(rig.block(rig.supervisor.target("r1")), TargetState::Unknown);
+    rig.block(rig.supervisor.version_mismatch("r2", "7", &["8".into()]));
+    assert_eq!(rig.state("r2").kind(), StateKind::VersionMismatch);
+    rig.block(rig.supervisor.linked("r2"));
     instances.set_down(false);
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     while instances.creates() < 2 {
@@ -379,6 +384,50 @@ fn restore_reinstates_the_missing_instances_of_running_daemons_once_the_api_answ
         assert_eq!(rig.store.get(id).unwrap().unwrap().attempt, 1);
     }
     assert!(instances.instance(&instance_name("s1")).is_none());
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while rig.block(rig.supervisor.target("r1")) != TargetState::Present {
+        assert!(std::time::Instant::now() < deadline, "still pending");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// BUG-2829: a try to make an instance again holds the daemon's slot while the API is slow; the
+/// link outcomes and the owner's stop that come then wait for it instead of being dropped.
+#[test]
+fn a_slow_reinstatement_turns_no_link_outcome_or_stop_away() {
+    let rig = rig();
+    let gate = Arc::new(Semaphore::new(0));
+    rig.fake.gate_reinstate(gate.clone());
+    rig.add("r1", ProvisionState::Running, 1);
+    rig.block(rig.supervisor.restore()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !rig.supervisor.is_busy("r1") {
+        assert!(std::time::Instant::now() < deadline, "no try");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        gate.add_permits(1);
+    });
+    rig.block(rig.supervisor.version_mismatch("r1", "7", &["8".into()]));
+    assert_eq!(rig.state("r1").kind(), StateKind::VersionMismatch);
+    release.join().unwrap();
+
+    let gate = Arc::new(Semaphore::new(0));
+    rig.fake.gate_reinstate(gate.clone());
+    rig.add("r2", ProvisionState::Running, 1);
+    rig.block(rig.supervisor.restore()).unwrap();
+    while !rig.supervisor.is_busy("r2") {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        gate.add_permits(2);
+    });
+    rig.block(rig.supervisor.stop("r2")).unwrap();
+    rig.idle("r2");
+    assert_eq!(rig.state("r2"), ProvisionState::Stopped);
+    release.join().unwrap();
 }
 
 #[test]

@@ -241,6 +241,17 @@ async fn remove_deletes_the_instance_and_is_idempotent() {
     );
 }
 
+/// BUG-2829: an instance whose pod found no certificate on its volume can never link again.
+#[tokio::test(start_paused = true)]
+async fn an_instance_on_a_volume_without_its_certificate_is_emptied() {
+    let rig = rig(true).await;
+    assert!(rig.provisioner.reinstate(&row()).await.unwrap());
+    rig.status(Phase::Starting, Some(Reason::CrashLoop));
+    assert_eq!(rig.provisioner.state(&row()).await, TargetState::Present);
+    rig.status(Phase::Starting, Some(Reason::IdentityMissing));
+    assert_eq!(rig.provisioner.state(&row()).await, TargetState::Emptied);
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_api_down_is_unknown_state() {
     let rig = rig(true).await;

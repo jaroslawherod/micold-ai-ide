@@ -1,7 +1,7 @@
 //! The `Supervisor`: one task per daemon, the only writer of provisioning state (contracts/
 //! provisioner.md, *Concurrency and isolation*, FR-010, FR-011).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex};
@@ -19,7 +19,7 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
 use super::{
     Availability, CreatedResource, EnrollmentMinter, Ledger, LinkOutcomeSink, Provisioner,
-    StartRun, Started,
+    StartRun, Started, TargetState,
 };
 use crate::orchestrator::db::provisioned::{
     AttemptRow, Desired, ProvisionedRow, SqlProvisionedStore,
@@ -68,6 +68,9 @@ struct Inner {
     clock: Clock,
     /// The operations under way. Held only to insert or remove an entry.
     slots: Mutex<HashMap<String, CancelToken>>,
+    /// The daemons whose target is still to be looked at after this orchestrator started, and made
+    /// again when it is missing (BUG-2829).
+    reinstating: Mutex<HashSet<String>>,
 }
 
 /// Starts, stops and removes provisioned daemons, one task each.
@@ -87,7 +90,41 @@ impl Drop for SlotGuard {
     }
 }
 
+/// Ends the daemon's reinstatement when its task does, however it ends.
+struct Reinstating(Arc<Inner>, String);
+
+impl Drop for Reinstating {
+    fn drop(&mut self) {
+        self.0
+            .reinstating
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&self.1);
+    }
+}
+
 impl Inner {
+    fn is_reinstating(&self, id: &str) -> bool {
+        self.reinstating
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains(id)
+    }
+
+    /// [`Self::reserve`], waiting for a reinstatement's try to give the slot back: it is no
+    /// operation of the owner's, so neither they nor a link outcome are turned away for it.
+    async fn reserve_past_reinstate(&self, id: &str) -> Option<CancelToken> {
+        loop {
+            if let Some(cancel) = self.reserve(id) {
+                return Some(cancel);
+            }
+            if !self.is_reinstating(id) {
+                return None;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
     fn reserve(&self, id: &str) -> Option<CancelToken> {
         let mut slots = self.slots.lock().unwrap_or_else(|p| p.into_inner());
         if slots.contains_key(id) {
@@ -183,8 +220,9 @@ impl Progress {
 /// Between the first tries to make a missing target again, doubled up to [`REINSTATE_AT_MOST`].
 const REINSTATE_EVERY: Duration = Duration::from_secs(1);
 const REINSTATE_AT_MOST: Duration = Duration::from_secs(30);
-/// How long one try may hold the daemon's slot.
-const REINSTATE_DEADLINE: Duration = Duration::from_secs(10);
+/// How long a target may take to answer what it holds; a try to make it again holds the daemon's
+/// slot for as long.
+const TARGET_DEADLINE: Duration = Duration::from_secs(10);
 
 const TAIL_LINES: usize = 40;
 
@@ -257,6 +295,7 @@ impl Supervisor {
             links,
             clock,
             slots: Mutex::default(),
+            reinstating: Mutex::default(),
         }))
     }
 
@@ -391,7 +430,7 @@ impl Supervisor {
     async fn move_from(&self, id: &str, from: StateKind, to: ProvisionState) {
         // Hold the slot across the check and the write, so a stop or remove that begins in
         // between cannot have its state overwritten.
-        if self.0.reserve(id).is_none() {
+        if self.0.reserve_past_reinstate(id).await.is_none() {
             return;
         }
         let _slot = SlotGuard(Arc::clone(&self.0), id.to_owned());
@@ -443,7 +482,10 @@ impl Supervisor {
     ) -> Result<tokio::task::JoinHandle<Vec<String>>, Refusal> {
         let inner = &self.0;
         let provisioner = inner.provisioner(row.kind)?;
-        inner.reserve(&row.id).ok_or(Refusal::Busy)?;
+        inner
+            .reserve_past_reinstate(&row.id)
+            .await
+            .ok_or(Refusal::Busy)?;
         let now = inner.now();
         row.state = op.state();
         let (id, state) = (row.id.clone(), row.state.clone());
@@ -511,6 +553,9 @@ impl Supervisor {
                     let _ = self.resume(row, Op::Remove).await;
                 }
                 ProvisionState::Running | ProvisionState::VersionMismatch { .. } => {
+                    let mut pending = inner.reinstating.lock().unwrap_or_else(|p| p.into_inner());
+                    pending.insert(row.id.clone());
+                    drop(pending);
                     tokio::spawn(self.clone().reinstate(row.id));
                 }
                 _ => {}
@@ -523,6 +568,7 @@ impl Supervisor {
     /// try holds the daemon's slot and reads its row again, so one stopped or removed meanwhile
     /// is not brought back.
     async fn reinstate(self, id: String) {
+        let _pending = Reinstating(Arc::clone(&self.0), id.clone());
         let mut wait = REINSTATE_EVERY;
         loop {
             if self.0.reserve(&id).is_some() {
@@ -544,6 +590,25 @@ impl Supervisor {
         }
     }
 
+    /// What the target holds for `id` now: `Unknown` while the daemon's reinstatement has not looked
+    /// yet, so an instance about to be made again does not read as gone.
+    pub async fn target(&self, id: &str) -> TargetState {
+        if self.0.is_reinstating(id) {
+            return TargetState::Unknown;
+        }
+        let row = match self.row(id).await {
+            Ok(row) => row,
+            Err(Refusal::Unknown) => return TargetState::Absent,
+            Err(_) => return TargetState::Unknown,
+        };
+        let Ok(provisioner) = self.0.provisioner(row.kind) else {
+            return TargetState::Unknown;
+        };
+        tokio::time::timeout(TARGET_DEADLINE, provisioner.state(&row))
+            .await
+            .unwrap_or(TargetState::Unknown)
+    }
+
     async fn reinstate_once(&self, id: &str) -> Result<bool, String> {
         let row = match self.row(id).await {
             Ok(row) => row,
@@ -559,7 +624,7 @@ impl Supervisor {
         let Ok(provisioner) = self.0.provisioner(row.kind) else {
             return Ok(false);
         };
-        tokio::time::timeout(REINSTATE_DEADLINE, provisioner.reinstate(&row))
+        tokio::time::timeout(TARGET_DEADLINE, provisioner.reinstate(&row))
             .await
             .unwrap_or_else(|_| Err("no answer in time".to_owned()))
     }
