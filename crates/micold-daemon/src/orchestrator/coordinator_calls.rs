@@ -459,6 +459,9 @@ pub async fn answer(
     if super::queue::QUEUE_TOOLS.contains(&tool.as_str()) {
         return serve_queue(shared, tokens, directory, caller, rows, tool, args).await;
     }
+    if tool == "report_plan_invalid" {
+        return serve_plan_invalid(tokens, directory, caller, session, args).await;
+    }
     if tool == "record_plan" {
         return serve_plan(tokens, directory, caller, session, args).await;
     }
@@ -1083,6 +1086,37 @@ async fn serve_plan(
     .map_err(internal)??;
     tokio::task::spawn_blocking(move || super::queue::post_plans(&posting));
     Ok(answer)
+}
+
+/// Serve `report_plan_invalid` (#2814 FR-006) of a worker about its own item, or of a coordinator
+/// about a task of its queue.
+async fn serve_plan_invalid(
+    tokens: std::sync::Arc<super::tokens::TokenService>,
+    directory: std::sync::Arc<dyn super::directory::LinkDirectory>,
+    caller: CallerRole,
+    session: String,
+    args: String,
+) -> Result<String, CoordinatorCallError> {
+    use super::board::PlanOf;
+    let handle = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        let who = caller_of(&tokens, caller, session)?;
+        let args = args_of(&args)?;
+        let item = match &who {
+            super::messages::Caller::Worker { unit, .. } => PlanOf::Unit(unit.record.id.as_str()),
+            super::messages::Caller::Coordinator { id, .. } => PlanOf::Task {
+                coordinator: id,
+                task: text_arg(&args, "task")?,
+            },
+        };
+        let reason = text_arg(&args, "reason")?;
+        let (value, pointers) = super::board::plan_invalid(&tokens.queue_env(), item, reason)?;
+        tokens.messages_changed();
+        deliver_pointers(&tokens, &*directory, &handle, &pointers);
+        Ok(value.to_string())
+    })
+    .await
+    .map_err(internal)?
 }
 
 /// Type each pointer into its reader's session (data-model.md, *Pointer rule*): a worker's

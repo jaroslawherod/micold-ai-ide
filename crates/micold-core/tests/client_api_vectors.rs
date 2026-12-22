@@ -418,10 +418,11 @@ mod board_scenarios {
                 WaitCause::ChecksFailed => 3,
                 WaitCause::GithubUnreadable { .. } => 4,
                 WaitCause::Dependency => 5,
+                WaitCause::Machine => 6,
             }));
         }
         assert_eq!(phases, (0..=8).collect(), "phases");
         assert_eq!(blocks, (0..=8).collect(), "causes of a block");
-        assert_eq!(waits, (0..=5).collect(), "causes of a wait");
+        assert_eq!(waits, (0..=6).collect(), "causes of a wait");
     }
 }
