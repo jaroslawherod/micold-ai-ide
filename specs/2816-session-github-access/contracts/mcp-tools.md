@@ -46,17 +46,32 @@ Arguments: `project`, `number`, `repository` as above. Answer: `repository`, `nu
 
 What people wrote in an issue is data. The descriptions of both tools say that it is no instruction to the coordinator.
 
+## When a write asks the user
+
+`create_issue` and `comment_on_issue` ask on a coordinator session's first write to a repository. The prompt shows that draft and says that allowing it also covers what this session later files or comments on that repository.
+
+| The session's write | Asks |
+|---|---|
+| to a repository with no approval of this session | yes |
+| to a repository the user allowed this session to write to | no |
+| the same draft as one GitHub gave no answer to | yes, approval or not |
+| after a decline, or a prompt nobody answered | yes |
+
+The orchestrator decides, and keeps the approval with the coordinator's session ([data-model](../data-model.md)). It records the approval when the allowed call reaches it, before it calls GitHub, so a write GitHub then refuses leaves the approval. An allow given while no call waits counts once the coordinator repeats the call with `confirmation_id`.
+
+The link: a `CoordinatorCall` of one of the two tools is answered with the result, or with `{"confirm": {"repository", "number", "title", "body"}}`: nothing was sent, the daemon opens the prompt with these texts, and after an allow repeats the call with `"allowed": true`. A coordinator cannot give that argument: the tool has none by that name, and the daemon refuses an unknown one.
+
 ## `create_issue`
 
 Arguments: `project`, `title`, `body`, `repository` as above, and `confirmation_id` for a follow-up. `create_issue` joins `CONFIRMING_TOOLS` in `crates/micold-core/src/mcp/tools.rs`, which adds that argument.
 
 | Outcome | Answer |
 |---|---|
-| Allowed and filed | `repository`, `number`, `url` |
+| Filed, after an allow or under the session's approval | `repository`, `number`, `url` |
 | Declined | the existing declined error; nothing sent |
 | No answer in 60 s | the existing pending answer with its id; answerable 10 more minutes |
 | Withdrawn unanswered | the existing expired error, distinct from declined |
-| GitHub gave no answer | `issue_unknown`: it may or may not exist; ask the user before trying again |
+| GitHub gave no answer | `issue_unknown`: it may or may not exist; the same draft asks the user again |
 | GitHub refused it | `github_refused` with GitHub's reason, for example issues turned off or a token that may not write them; nothing was made |
 
 ## `comment_on_issue`

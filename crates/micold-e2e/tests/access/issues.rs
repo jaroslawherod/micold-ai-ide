@@ -1,7 +1,8 @@
 //! US4 (T047, T057): a coordinator finds, reads, files and comments on its project's GitHub issues
 //! through the orchestrator's tools, with no token in its session. What it writes is on the fake
-//! GitHub only after a user allowed it. Its own commits have the runtime's author, and both hold
-//! after its daemon restarted.
+//! GitHub only after a user allowed its session to write to that repository: one allow covers the
+//! session's later writes there, and no other repository or session (D29). Its own commits have the
+//! runtime's author, and all of it holds after the orchestrator and its daemon restarted.
 
 use std::sync::mpsc;
 use std::time::Duration;
@@ -70,20 +71,20 @@ fn answer(api: &Api, prompt: &Value, allow: bool) {
     assert_ne!(reply["type"], "error", "answer_confirmation: {reply}");
 }
 
-/// Calls `tool`, whose prompt shows every text of `shown`, and does what `user` does with it. The
-/// whole result, and the prompt.
-fn with_the_user(
+/// Calls `tool` and does what `user` does with a prompt that shows every text of `shown`. The whole
+/// result, and that prompt; `None` when the call ended without one.
+fn with_a_user_watching(
     api: &Api,
     coordinator: &Running<'_>,
     tool: &str,
     arguments: &Value,
     shown: &[&str],
     user: User,
-) -> (Value, Value) {
+) -> (Value, Option<Value>) {
     // A client is open for as long as the call waits: with none there is nobody to ask.
     let _window = api.connect();
     let (done, ended) = mpsc::channel();
-    let (result, prompt) = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         let asked = scope.spawn(move || {
             let prompt = prompt_with(api, shown, &ended)?;
             match user {
@@ -96,11 +97,39 @@ fn with_the_user(
         let result = coordinator.tools.result(tool, arguments.clone());
         let _ = done.send(());
         (result, asked.join().expect("the user's client"))
-    });
+    })
+}
+
+/// [`with_a_user_watching`] of a call that has to ask.
+fn with_the_user(
+    api: &Api,
+    coordinator: &Running<'_>,
+    tool: &str,
+    arguments: &Value,
+    shown: &[&str],
+    user: User,
+) -> (Value, Value) {
+    let (result, prompt) = with_a_user_watching(api, coordinator, tool, arguments, shown, user);
     let prompt = prompt.unwrap_or_else(|| {
         panic!("{tool} opened no prompt that shows {shown:?}; it answered {result}")
     });
     (result, prompt)
+}
+
+/// A write that the session's earlier allow covers: it is sent, and the open client is shown no
+/// prompt that names `text`. A prompt is declined, so the call ends.
+fn unasked(
+    api: &Api,
+    coordinator: &Running<'_>,
+    tool: &str,
+    arguments: &Value,
+    text: &str,
+) -> Value {
+    let (result, prompt) =
+        with_a_user_watching(api, coordinator, tool, arguments, &[text], User::Declines);
+    assert!(prompt.is_none(), "{tool} asked again: {prompt:?}");
+    assert_eq!(result["isError"], json!(false), "{tool}: {result}");
+    result["structuredContent"].clone()
 }
 
 /// The number of issues on the fake with `title`, and of comments with this `body`.
@@ -212,29 +241,18 @@ fn a_coordinator_finds_reads_files_and_comments_once_the_user_allows_it() {
     assert_eq!(filings(), 0, "filed after a late decline");
     let (allowed, _) = ask(User::Allows);
     assert_eq!(allowed["isError"], json!(false), "{allowed}");
-    assert_eq!(filings(), 1, "one allow files once");
+    assert_eq!(filings(), 1, "filed once");
     let filed = allowed["structuredContent"]["number"]
         .as_u64()
         .unwrap_or_else(|| panic!("no number: {allowed}"));
     let url = allowed["structuredContent"]["url"].to_string();
     assert!(url.contains(&format!("{REPO}/issues/{filed}")), "{allowed}");
 
-    // A comment, on the issue just filed.
+    // A comment on the issue just filed: the allow covers it.
     let comment = format!("Raise the door {stamp}");
     let draft = json!({"project":"repo","number":filed,"body":comment});
-    let filed_text = filed.to_string();
-    let shown = [filed_text.as_str(), filed_title.as_str(), comment.as_str()];
-    let ask = |user| with_the_user(&api, &coordinator, "comment_on_issue", &draft, &shown, user);
-    let comments = || on_github(&api, "", &comment).1;
-    let (declined, _) = ask(User::Declines);
-    assert_eq!(outcome(&declined), "declined", "{declined}");
-    let (pending, prompt) = ask(User::LeavesIt);
-    assert_eq!(outcome(&pending), "pending", "{pending}");
-    answer(&api, &prompt, false);
-    assert_eq!(comments(), 0, "commented without an allow");
-    let (allowed, _) = ask(User::Allows);
-    assert_eq!(allowed["isError"], json!(false), "{allowed}");
-    assert_eq!(comments(), 1, "one allow comments once");
+    unasked(&api, &coordinator, "comment_on_issue", &draft, &comment);
+    assert_eq!(on_github(&api, "", &comment).1, 1, "the comment");
     let read = tools.call("get_issue", json!({"project":"repo","number":filed}));
     assert_eq!(read["comments"][0]["body"], json!(comment), "{read}");
     assert_eq!(read["comments_total"], json!(1), "{read}");
@@ -289,7 +307,82 @@ fn a_coordinator_finds_reads_files_and_comments_once_the_user_allows_it() {
 }
 
 #[test]
-fn a_coordinators_commits_and_issue_tools_outlive_its_daemons_restart() {
+fn an_allow_covers_one_session_and_one_repository() {
+    let Some(cluster) = cluster_or_skip("access::issues") else {
+        return;
+    };
+    let _alone = alone();
+    ready(&cluster);
+    let api = Api::open(&cluster);
+    clone_on_both(&api);
+    let stamp = stamp();
+    let name = format!("allow-{stamp}");
+    set_token(&api, &name, &format!("fake-good-{name}"));
+    set_author(&api, Some(AUTHOR));
+    let title = format!("Heron {stamp}");
+    let number = 6_000_000 + stamp % 1_000_000;
+    api.fake_control(
+        "/__issue",
+        Some(&json!({"repo":REPO,"number":number,"title":title,"body":"It fishes","labels":[]})),
+    );
+    let first = Running::start(&cluster, &api, &name, &[IDENTITY, SECOND_IDENTITY]);
+    let number_text = number.to_string();
+    let on = |text: &str| on_github(&api, text, text);
+
+    // The session's first write is a comment: declined, left alone and declined late, then allowed.
+    let comment = format!("By the lake {stamp}");
+    let draft = json!({"project":"repo","number":number,"body":comment});
+    let shown = [number_text.as_str(), title.as_str(), comment.as_str()];
+    let ask = |user| with_the_user(&api, &first, "comment_on_issue", &draft, &shown, user);
+    let (declined, _) = ask(User::Declines);
+    assert_eq!(outcome(&declined), "declined", "{declined}");
+    let (pending, prompt) = ask(User::LeavesIt);
+    assert_eq!(outcome(&pending), "pending", "{pending}");
+    answer(&api, &prompt, false);
+    assert_eq!(on(&comment), (0, 0), "commented without an allow");
+    let (allowed, _) = ask(User::Allows);
+    assert_eq!(allowed["isError"], json!(false), "{allowed}");
+    assert_eq!(on(&comment), (0, 1), "commented once");
+
+    // The same session, the same repository: a filing asks nothing.
+    let covered = format!("Covered {stamp}");
+    let filing = |project: &str, title: &str| json!({"project":project,"title":title,"body":title});
+    unasked(
+        &api,
+        &first,
+        "create_issue",
+        &filing("repo", &covered),
+        &covered,
+    );
+    assert_eq!(on(&covered), (1, 0), "the filing under the approval");
+
+    // Another repository, and another coordinator's session on the same one, ask.
+    let elsewhere = format!("Elsewhere {stamp}");
+    let (declined, _) = with_the_user(
+        &api,
+        &first,
+        "create_issue",
+        &filing("second", &elsewhere),
+        &["second", &elsewhere],
+        User::Declines,
+    );
+    assert_eq!(outcome(&declined), "declined", "{declined}");
+    let second = Running::start(&cluster, &api, &format!("other-{stamp}"), &[IDENTITY]);
+    let stranger = format!("Stranger {stamp}");
+    let (declined, _) = with_the_user(
+        &api,
+        &second,
+        "create_issue",
+        &filing("repo", &stranger),
+        &["repo", &stranger],
+        User::Declines,
+    );
+    assert_eq!(outcome(&declined), "declined", "{declined}");
+    assert_eq!((on(&elsewhere), on(&stranger)), ((0, 0), (0, 0)));
+}
+
+#[test]
+fn a_coordinators_commits_and_issue_tools_outlive_a_restart() {
     let Some(cluster) = cluster_or_skip("access::issues") else {
         return;
     };
@@ -307,11 +400,27 @@ fn a_coordinators_commits_and_issue_tools_outlive_its_daemons_restart() {
     set_author(&api, Some(AUTHOR));
     let (coordinator, session) = own_session(&cluster, &api, &format!("area-{stamp}"));
 
+    let title = format!("Before the restart {stamp}");
+    let (filed, _) = with_the_user(
+        &api,
+        &coordinator,
+        "create_issue",
+        &json!({"project":"repo","title":title,"body":"Not here yet"}),
+        &[&title, "Not here yet"],
+        User::Allows,
+    );
+    assert_eq!(filed["isError"], json!(false), "{filed}");
+
     let commit = "git commit --allow-empty -qm own && git log -1 --format='%an <%ae>|%cn <%ce>'";
     let as_the_runtime = (true, format!("{RUNTIME}|{RUNTIME}"));
     let before = run_in(&cluster, &session, commit);
     let (_, at) = run_in(&cluster, &session, "pwd -P");
     seed(&api, &session);
+    // The approval is the orchestrator's: both processes that serve the tools start anew.
+    cluster
+        .restart_orchestrator()
+        .expect("restart the orchestrator container");
+    api.wait_online(&session.daemon, Duration::from_secs(180));
     restart_daemon(&api, &session.daemon);
     api.wait_online(&session.daemon, Duration::from_secs(180));
     let again = resumed(&api, &session, &at);
@@ -327,26 +436,12 @@ fn a_coordinators_commits_and_issue_tools_outlive_its_daemons_restart() {
     let listed = resumed.tools.call("list_issues", json!({"project":"repo"}));
     assert!(!numbers(&listed).is_empty(), "{listed}");
     let title = format!("After the restart {stamp}");
-    let (filed, _) = with_the_user(
-        &api,
-        &resumed,
-        "create_issue",
-        &json!({"project":"repo","title":title,"body":"Still here"}),
-        &[&title, "Still here"],
-        User::Allows,
-    );
-    assert_eq!(filed["isError"], json!(false), "{filed}");
-    let number = &filed["structuredContent"]["number"];
+    let draft = json!({"project":"repo","title":title,"body":"Still here"});
+    let filed = unasked(&api, &resumed, "create_issue", &draft, &title);
+    let number = &filed["number"];
     let comment = format!("And commenting {stamp}");
-    let (commented, _) = with_the_user(
-        &api,
-        &resumed,
-        "comment_on_issue",
-        &json!({"project":"repo","number":number,"body":comment}),
-        &[&title, &comment],
-        User::Allows,
-    );
-    assert_eq!(commented["isError"], json!(false), "{commented}");
+    let draft = json!({"project":"repo","number":number,"body":comment});
+    unasked(&api, &resumed, "comment_on_issue", &draft, &comment);
     assert_eq!(on_github(&api, &title, &comment), (1, 1));
     let read = resumed
         .tools

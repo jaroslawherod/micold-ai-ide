@@ -238,7 +238,7 @@ decisions:
   - id: D6
     phase: clarify
     question: "FR-007: how long does a filing wait for the user, how often may an allow be used, and who may answer?"
-    answer: "The existing confirmation rules: 60 s, then pending and answerable for 10 min; one allow files once; whoever may answer agents' requests today, never a viewer"
+    answer: "The existing confirmation rules: 60 s, then pending and answerable for 10 min; whoever may answer agents' requests today, never a viewer. Superseded by D29: that one allow files once; an allow covers the coordinator session's later writes to that repository"
     by: agent-resolved
     evidence: "specs/2349-mcp-late-confirmation/spec.md FR-001, FR-002; crates/micold-daemon/src/mcp/confirm.rs; client_api/classify.rs AnswerConfirmation"
   - id: D7
@@ -364,15 +364,21 @@ decisions:
   - id: D27
     phase: milestones
     question: "The owner (jaro, 2026-12-23) wants coordinators to have access to GitHub issues, on the current path. What is added, and does a comment wait for the user?"
-    answer: "list_issues (with search), get_issue with its comments, create_issue and comment_on_issue, all Micold's own tools served by the orchestrator with the project's token; no token in the coordinator's session, not GitHub's MCP server. A comment waits for the user's confirmation as a filing does: that is the orchestrator's reading, the owner did not say it. Spec FR-006, FR-007, FR-023 and Story 4, plan, contract and T057 to T060 amended before building"
+    answer: "list_issues (with search), get_issue with its comments, create_issue and comment_on_issue, all Micold's own tools served by the orchestrator with the project's token; no token in the coordinator's session, not GitHub's MCP server. A comment asks the user under the same rule as a filing, D29. Spec FR-006, FR-007, FR-023 and Story 4, plan, contract and T057 to T060 amended before building"
     by: agent-resolved
     evidence: "project chat: how coordinator will read github issues then; can that work via mcp ?; then ensure that access to github issues is possible; but use current path"
   - id: D28
     phase: milestones
     question: "What the contract left open for the issue tools: how much is read, and what a refusal by GitHub gives?"
-    answer: "The list is the read behind the web client's list_issues, open issues only, complete says whether it is whole; get_issue gives the last 100 comments and comments_total; a write GitHub refuses is github_refused with its reason, one it does not answer is issue_unknown"
+    answer: "The list is the read behind the web client's list_issues, open issues only, complete says whether it is whole; get_issue gives the last 100 comments and comments_total; a write GitHub refuses is github_refused with its reason, one it does not answer is issue_unknown, and the same draft then asks again although the session is approved (D29)"
     by: agent-resolved
     evidence: "crates/micold-daemon/src/github_reads.rs issue_list; contracts/mcp-tools.md"
+  - id: D29
+    phase: milestones
+    question: "Which confirmation rule do create_issue and comment_on_issue follow?"
+    answer: "Per coordinator session, chosen by the owner (jaro) on a decision card on 2026-12-21: \"Confirm per coordinator session: One tap approves writes for that coordinator session for its project repo; reads need none.\" The first write of a coordinator session to a repository asks and shows the draft; an allow covers its later issues and comments there; a decline or no answer approves nothing; a viewer may not answer. Read by the unit: the approval is kept in the orchestrator's store with the session and ends with it; the same draft asks again after an unknown outcome. Supersedes D6 (one allow files once) and FR-007's per-write rule"
+    by: user
+    evidence: "thread cmsg_01RyHdfvmnDGyHasLedRFLeQRsECkPYzep9iqG5ktX741h, ask_decision cmsg_01RyHdfvmnDGyHasLedRFLeQPT1BmYjueid1J6PPz9bdy3, option_index 1; read by the unit on 2026-12-23"
 reviews:
   - review: Spec review
     round: 1

@@ -17,7 +17,7 @@ Before each milestone's change, run its new kind test on the code without it and
 3. In the worker's shell: `gh auth status`, a commit (`git log -1 --format='%an %cn'`), `git merge origin/main`, `git push`.
 4. Delete the daemon's pod, then its pod and volume. Repeat step 3 in the resumed worker (first case) and in a new worker (both).
 5. Two projects with different tokens on one daemon: from one worker, ask the other's socket. Denied.
-6. Ask a coordinator which issues are open, then to read one with its comments, to file one and to comment on one. Decline once, allow once.
+6. Ask a coordinator which issues are open, then to read one with its comments, to file one and to comment on one. Decline the first filing, then allow it: the comment and a second filing open no prompt.
 7. In a worker, ask Claude to run `gh auth token`, then ask a subagent to do it. When the turn has ended, both appear masked in every file under the CLI's `projects` directory.
 8. Search transcripts, state area, audit log and pod logs for both token values: no match.
 

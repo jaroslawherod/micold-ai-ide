@@ -40,6 +40,15 @@ Migration `0029_start_refusal.sql`, for `migrations/sqlite` and `migrations/post
 
 No token or author is stored anywhere new. The access project of a session is derived from the units table (research R5).
 
+Migration `0030_issue_writes.sql`, for both dialects, two tables keyed by coordinator and its session (`coordinator_runtime.session_id`):
+
+| Table | Row | Written | Removed |
+|---|---|---|---|
+| `issue_approvals` | coordinator, session, repository (`owner/name`, lower case) | when an allowed write reaches the orchestrator | with the session: rows of another session of the coordinator are never read, and go at its next approval; all go with the coordinator |
+| `issue_unknowns` | coordinator, session, SHA-256 of the draft (tool, repository, number, title, body) | before the write is sent to GitHub | when GitHub answered it, filed or refused |
+
+A row of `issue_unknowns` left by an orchestrator that stopped in the middle of a write therefore reads as an unknown outcome, which it is. Neither table holds a text or a token.
+
 ## Memory only (daemon; may be lost)
 
 | State | Rebuilt from |
