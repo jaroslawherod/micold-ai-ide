@@ -155,7 +155,7 @@ co_child_state() {
 
 coordinator_steps() {
   local c2 d2 inst pod lim snap repo project location created units c3 seen name i d reply leak
-  local d7 briefing most count head backup committed note unit wd="" ws=""
+  local d7 briefing most count head backup committed note unit before before_log wd="" ws=""
 
   say "coordinator: C4 create c2 with P; its own daemon runs it"
   co_call "{\"id\": 63, \"type\": \"update_project\", \"project\": \"$co_project\", \"patch\": {\"default_branch\": \"master\"}}" >/dev/null ||
@@ -246,6 +246,14 @@ coordinator_steps() {
   fi
 
   say "coordinator: C7 c2's pod and claim deleted: a new instance, briefed from the records"
+  # #2873: c2 as it was before the delete (attempts used, a restarted or OOM-killed daemon), printed on
+  # a miss, when the pod is gone.
+  before="runtime $(co_call "{\"id\": 60, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c2\"}" | jq -c '.runtime | {state, attempts, session}')" || true
+  before="$before containers $(cok get pods -l "micold.dev/daemon=$d2" -o json | jq -c '[.items[].status.containerStatuses[]? | {name, restartCount, lastState}]')" || true
+  pod="$(cok get pods -l "micold.dev/daemon=$d2" -o name | head -n1)" || true
+  before="$before cgroup $(cok exec "$pod" -c daemon -- sh -c 'grep . /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events' 2>&1 | tr '\n' ' ')" || true
+  before_log="$(cok logs "$pod" -c daemon --tail=80 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-240 | tr '\n' '|')" || true
+  before_log="$before_log previous container: $(cok logs "$pod" -c daemon --previous --tail=40 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-240 | tr '\n' '|')" || true
   cok delete pod,pvc -l "micold.dev/daemon=$d2" --wait=false >/dev/null || coord_fail "C7 delete c2's pod and claim"
   d7=""
   c7_start=$SECONDS
@@ -259,7 +267,12 @@ coordinator_steps() {
   done
   if [ -z "$d7" ]; then
     say "coordinator: C7 diagnostics: coordinator log $(k -n "$ns" logs deployment/micold-orchestrator --tail=-1 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'coordinator_pods|provisioning|listener_api|coordinator_hooks' | grep -v 'volume was replaced' | cut -c12-260 | tail -60 | tr '\n' '|')" >&2
-    say "coordinator: C7 diagnostics: listener log $(k -n "$ns" logs deployment/micold-listener --tail=60 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-240 | tr '\n' '|')" >&2
+    say "coordinator: C7 diagnostics: before the delete $before" >&2
+    say "coordinator: C7 diagnostics: c2's daemon log before the delete $before_log" >&2
+    # Every replica: `logs deployment/` picks one, which may be the standby.
+    for name in $(k -n "$ns" get pods -o name | grep micold-listener); do
+      say "coordinator: C7 diagnostics: listener log $name $(k -n "$ns" logs "$name" --tail=60 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-240 | tr '\n' '|')" >&2
+    done
     say "coordinator: C7 diagnostics: runtime $(co_call "{\"id\": 60, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c2\"}" | jq -c .runtime)" >&2
     say "coordinator: C7 diagnostics: instances $(cok get daemoninstances -o json | jq -c '[.items[]|{n:.metadata.name,s:.status}]')" >&2
     say "coordinator: C7 diagnostics: orchestrator log $(k -n "$ns" logs deployment/micold-orchestrator --tail=200 2>&1 | cut -c1-700 | tr '\n' '|')" >&2
