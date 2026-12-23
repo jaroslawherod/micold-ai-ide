@@ -211,6 +211,17 @@ check "MICOLD_E2E_PREBUILT=1 with the image not loaded fails before any install,
 run MICOLD_E2E_SUITES=ops
 check "the switch unset keeps the local run unchanged: the image is built and nothing is tagged" 'grep -q "^docker build" "$calls" && ! grep -q "^docker tag" "$calls"'
 
+# #2850: a shard's set picks the tests scripts/ci-kind-checks.txt declares; no set runs the whole suite.
+pr_auth="$(awk -F'|' '$1 == "pr" && $2 == "auth" { printf " %s", $3 }' "$ROOT/scripts/ci-kind-checks.txt")"
+run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=auth MICOLD_E2E_SET=pr
+check "MICOLD_E2E_SET=pr runs only the tests declared for pull requests" '[ "$rc" -eq 0 ] && [ -n "$pr_auth" ] && grep -qx "prebuilt auth --test-threads=1$pr_auth" "$calls"'
+run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=auth MICOLD_E2E_SET=full
+check "MICOLD_E2E_SET=full skips exactly those" '[ "$rc" -eq 0 ] && grep -qx "prebuilt auth --test-threads=1${pr_auth// / --skip }" "$calls"'
+run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=auth
+check "no MICOLD_E2E_SET runs the whole suite" '[ "$rc" -eq 0 ] && grep -qx "prebuilt auth --test-threads=1" "$calls"'
+run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=auth MICOLD_E2E_SET=some
+check "an unknown MICOLD_E2E_SET fails and runs no suite" '[ "$rc" -ne 0 ] && grep -q "expected pr, full or unset" <<<"$out" && ! grep -q "^prebuilt auth" "$calls"'
+
 run MICOLD_E2E_SUITES=tokens,restart MICOLD_E2E_ARGS_tokens="--skip stateless::"
 check "a suite's extra libtest arguments (MICOLD_E2E_ARGS_<suite>, #2473) reach its cargo test and no other" \
   'grep -q "^cargo test -p micold-e2e --test tokens -- --test-threads=1 --skip stateless::" "$calls" && ! grep "^cargo test -p micold-e2e --test restart" "$calls" | grep -q "stateless"'

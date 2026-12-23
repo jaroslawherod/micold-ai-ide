@@ -5,6 +5,8 @@
 # A row left in the shard `pending-M2` (M2 of #2657 is built) is a breach. T037: the `local` script runs as
 # parts, one matrix shard per part (`local-a` to `local-d`); the job's timeout is 25 minutes for every shard (SC-008).
 # Rows the registry lists as `# retired|<ids>` (#2826) are not required of the spec.
+# `verify_checks <root>` (#2850) does the same for scripts/ci-kind-checks.txt: every kind test and script step is declared for pull
+# requests or for the full set, once, and a full-set check has a twin that exists and a shard that leaves pull requests.
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -60,10 +62,103 @@ verify() {
   return "$bad"
 }
 
-# copy_tree <dest>: the files verify reads.
+verify_checks() {
+  python3 -I - "$1" <<'PY'
+import glob, json, os, re, sys
+
+root = sys.argv[1]
+problems = []
+read = lambda path: open(os.path.join(root, path), encoding="utf-8").read()
+FILE = "scripts/ci-kind-checks.txt"
+
+declared = {}
+for line in read(FILE).splitlines():
+    if not line.strip() or line.startswith("#"):
+        continue
+    f = [x.strip() for x in line.split("|")]
+    if f[0] == "none":
+        if f[1:] != ["edge", "*"]:
+            problems.append("only the edge suite may run nowhere: %s" % line)
+        continue
+    if f[0] not in ("pr", "full") or len(f) != (3 if f[0] == "pr" else 6) or not all(f):
+        problems.append("malformed row (%s): %s" % (FILE, line))
+        continue
+    key = (f[1], f[2])
+    if key in declared:
+        problems.append("%s|%s is declared more than once" % key)
+    declared[key] = f[0]
+    for twin in f[3].split() if f[0] == "full" else []:
+        path, _, name = twin.rpartition("::")
+        if not os.path.isfile(os.path.join(root, path)) or not re.search(r"\bfn %s\b" % re.escape(name), read(path)):
+            problems.append("%s|%s: its twin %s does not exist" % (key + (twin,)))
+
+found = set()
+# The kind tests: each directory of crates/micold-e2e/tests is a suite; a file beside them is one when it asks for the cluster.
+tests = os.path.join(root, "crates/micold-e2e/tests")
+for path in sorted(glob.glob(tests + "/**/*.rs", recursive=True)):
+    parts = os.path.relpath(path, tests)[:-3].split(os.sep)
+    text = open(path, encoding="utf-8").read()
+    if parts[0] == "edge" or (len(parts) == 1 and "cluster_or_skip" not in text):
+        continue
+    if re.search(r"^\s*(pub(\([a-z]+\))? )?mod \w+ \{|macro_rules!", text, re.M):
+        problems.append("%s has an inline module or a macro: this check cannot name its tests, use a file" % "/".join(parts))
+    module = [p for p in parts[1:] if p not in ("main", "mod")]
+    names = re.findall(r"^\s*#\[(?:\w+::)*test\b[^\n]*\]\s*(?:(?:#\[[^\n]*\]|//[^\n]*)\s*)*(?:pub )?(?:async )?fn (\w+)", text, re.M)
+    if len(names) != len(re.findall(r"^\s*#\[(?:\w+::)*test\b", text, re.M)):
+        problems.append("%s: a test whose name this check cannot read" % "/".join(parts))
+    found.update((parts[0], "::".join(module + [n])) for n in names)
+# The steps of the scripts: the id each `*_fail "<id> ..."` call and each row starts with.
+HARNESS = {"needs", "setup", "units", "MICOLD_E2E_LISTENER_PART", "$4"}
+for path in sorted(glob.glob(os.path.join(root, "scripts/e2e-kind*.sh"))):
+    script = os.path.basename(path)
+    if script == "e2e-kind-common.sh":
+        continue
+    text = re.sub(r"^\s*#.*$", "", open(path, encoding="utf-8").read(), flags=re.M)
+    for step in re.findall(r"\b[a-z]+_fail \"([^\s\":]*)", text):
+        if re.fullmatch(r"[A-Z][0-9]*[a-z]?|leak", step):
+            found.add((script, step))
+        elif step not in HARNESS:
+            problems.append("%s: a failure that starts with '%s' and not with a step's id" % (script, step))
+    for step in re.findall(r"\b(?:run_check|check_(?:ok|skip|fail|row)|row\s+[a-z])\s+\"?([A-Z][0-9]+[a-z]?)\b", text):
+        found.add((script, step))
+    if script == "e2e-kind.sh":
+        found.update((script, "breakage-" + b) for b in re.search(r'^BREAKAGES="([^"]*)"', text, re.M).group(1).split())
+        found.update((script, w) for w in re.findall(r'\[ "\$\{MICOLD_E2E_([A-Z_]+):-0\}" = 1 \]', text))
+for key in sorted(found - set(declared)):
+    problems.append("%s|%s is declared neither for pull requests nor for the full set (%s)" % (key + (FILE,)))
+for key in sorted(set(declared) - found):
+    problems.append("%s|%s is declared and does not exist" % key)
+
+# libtest matches substrings: a name inside another one would run, or skip, both.
+for a in sorted(declared):
+    for b in sorted(declared):
+        if a != b and a[0] == b[0] and not a[0].endswith(".sh") and a[1] in b[1]:
+            problems.append("%s|%s is part of the name of %s" % (a + (b[1],)))
+# A full-set check leaves pull requests only when its shard or its script knows it.
+full = {k for k, scope in declared.items() if scope == "full"}
+legs = json.loads(read("scripts/ci-kube-shards.json"))["kube-e2e"]
+for suite in sorted({g for g, _ in full}):
+    if suite.endswith(".sh"):
+        for step in sorted(c for g, c in full if g == suite):
+            if not re.search(r"\bkind_step %s \"?%s\b" % (re.escape(suite), re.escape(step)), read("scripts/" + suite)):
+                problems.append("%s|%s is declared for the full set, but the script runs it without kind_step" % (suite, step))
+        continue
+    sets = sorted(str(leg.get("set")) for leg in legs if suite in leg["suites"].split(","))
+    if sets not in (["full", "pr"], ["full"]):
+        problems.append("suite %s has full-set tests: it needs one shard with set pr and one with set full, not %s" % (suite, sets))
+    elif sets == ["full"] and any(g == suite and scope == "pr" for (g, _), scope in declared.items()):
+        problems.append("suite %s has pull request tests and no shard with set pr" % suite)
+print("\n".join(problems))
+sys.exit(1 if problems else 0)
+PY
+}
+
+# copy_tree <dest>: the files verify and verify_checks read.
 copy_tree() {
   local d="$1" f
-  for f in scripts/e2e-inventory.txt scripts/ci-kube-shards.json scripts/e2e-kind-prod.sh scripts/e2e-kind-local.sh .github/workflows/ci.yml "$SPEC"; do
+  for f in scripts/e2e-inventory.txt scripts/ci-kube-shards.json scripts/ci-kind-checks.txt .github/workflows/ci.yml "$SPEC" \
+    $(cd "$ROOT" && ls scripts/e2e-kind*.sh && find crates/micold-e2e/tests -name '*.rs') \
+    $(grep '^full|' "$ROOT/scripts/ci-kind-checks.txt" | cut -d'|' -f4 | tr ' ' '\n' | sed 's/::[^:]*$//' | sort -u); do
     mkdir -p "$d/$(dirname "$f")"
     [ ! -e "$ROOT/$f" ] || cp "$ROOT/$f" "$d/$f"
   done
@@ -74,10 +169,12 @@ trap 'rm -rf "$tmp"' EXIT
 
 if out="$(verify "$ROOT")"; then pass "the repository's registry, scripts, matrix and spec agree"; else fail "the repository: $out"; fi
 
-# expect_breach <name> <pattern>: verify on the copy must fail and name the pattern.
+if out="$(verify_checks "$ROOT")"; then pass "every kind test and script step is declared, and each full-set check has its twin"; else fail "scripts/ci-kind-checks.txt: $out"; fi
+
+# expect_breach <name> <pattern> [verify_checks]: verify on the copy must fail and name the pattern.
 expect_breach() {
   local out
-  if out="$(verify "$tmp/t")"; then fail "$1: passed"; elif grep -q -- "$2" <<<"$out"; then pass "$1"; else fail "$1: $out"; fi
+  if out="$("${3:-verify}" "$tmp/t")"; then fail "$1: passed"; elif grep -q -- "$2" <<<"$out"; then pass "$1"; else fail "$1: $out"; fi
   rm -rf "$tmp/t"
 }
 mk() { mkdir "$tmp/t"; copy_tree "$tmp/t"; }
@@ -107,5 +204,39 @@ mk; sed -i 's/^L15|local-b|/L15|local-e|/' "$tmp/t/scripts/e2e-inventory.txt"
 expect_breach "a registry shard with no matrix leg fails" "registry shard local-e is not in the matrix"
 mk; sed -i 's/row b L15 /row b X15 /' "$tmp/t/scripts/e2e-kind-local.sh"
 expect_breach "a part's row without a check call fails" "row L15 has no check call"
+
+# #2850: the declarations. Each case breaks one thing in a copy.
+decl="$tmp/t/scripts/ci-kind-checks.txt"
+undeclared() { expect_breach "$1" "$2" verify_checks; }
+mk; undeclared_test='#[test]\nfn a_new_kind_test() {}\n'; printf "$undeclared_test" >>"$tmp/t/crates/micold-e2e/tests/auth/sockets.rs"
+undeclared "a kind test nobody declared fails" "auth|sockets::a_new_kind_test is declared neither for pull requests nor for the full set"
+mk; mkdir -p "$tmp/t/crates/micold-e2e/tests/fresh"; printf "$undeclared_test" >"$tmp/t/crates/micold-e2e/tests/fresh/main.rs"
+undeclared "a new suite nobody declared fails" "fresh|a_new_kind_test is declared neither"
+mk; printf '// cluster_or_skip\n#[tokio::test(flavor = "multi_thread")]\nasync fn alone() {}\n' >"$tmp/t/crates/micold-e2e/tests/loose.rs"
+undeclared "a kind test in a file beside the suites fails" "loose|alone is declared neither"
+mk; echo 'mod inner { #[test] fn hidden() {} }' >>"$tmp/t/crates/micold-e2e/tests/auth/sockets.rs"
+undeclared "a kind test this check cannot name fails" "auth/sockets has an inline module"
+mk; echo 'listener_fail "A11 a new step"' >>"$tmp/t/scripts/e2e-kind-listener.sh"
+undeclared "a script step nobody declared fails" "e2e-kind-listener.sh|A11 is declared neither"
+mk; echo 'prov_fail "a check with no id"' >>"$tmp/t/scripts/e2e-kind.sh"
+undeclared "a script failure with no step id fails" "e2e-kind.sh: a failure that starts with 'a'"
+mk; echo 'row a L99 new_row' >>"$tmp/t/scripts/e2e-kind-local.sh"
+undeclared "a row nobody declared fails" "e2e-kind-local.sh|L99 is declared neither"
+mk; sed -i 's/^BREAKAGES="/BREAKAGES="newone /' "$tmp/t/scripts/e2e-kind.sh"
+undeclared "a seeded breakage nobody declared fails" "e2e-kind.sh|breakage-newone is declared neither"
+mk; echo 'pr|ops|gone::test' >>"$decl"
+undeclared "a declared test that does not exist fails" "ops|gone::test is declared and does not exist"
+mk; echo 'none|ops|*' >>"$decl"
+undeclared "a second suite that runs nowhere fails" "only the edge suite may run nowhere"
+mk; sed -i 's/^full|auth|\(refresh::refresh_needs[^|]*\)|.*/full|auth|\1/' "$decl"
+undeclared "a full-set test with no twin fails" "malformed row"
+mk; sed -i 's/^\(full|auth|refresh::refresh_needs[^|]*|[^|]*\)|/\1_renamed|/' "$decl"
+undeclared "a twin that does not exist fails" "its twin .*_renamed does not exist"
+mk; grep '^pr|link|' "$ROOT/scripts/ci-kind-checks.txt" | head -n1 >>"$decl"
+undeclared "a test declared twice fails" "is declared more than once"
+mk; sed -i 's/^pr|e2e-kind-listener.sh|A5$/full|e2e-kind-listener.sh|A5|scripts\/x.rs::y|f|g/' "$decl"
+undeclared "a full-set step its script does not ask about fails" "e2e-kind-listener.sh|A5 is declared for the full set, but the script runs it without kind_step"
+mk; jq 'del(."kube-e2e"[] | select(.shard == "auth2"))' "$ROOT/scripts/ci-kube-shards.json" >"$tmp/t/scripts/ci-kube-shards.json"
+undeclared "full-set tests no shard runs fail" "suite auth has full-set tests: it needs one shard with set pr and one with set full"
 
 exit "$failures"
