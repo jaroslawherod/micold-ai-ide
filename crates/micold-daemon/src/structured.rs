@@ -602,6 +602,7 @@ impl StructuredSession {
             .args(structured)
             .args(launch_args(spec))
             .args(extra_args)
+            .env(crate::worktree_procs::SESSION_CWD_VAR, &spec.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

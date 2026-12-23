@@ -679,6 +679,7 @@ impl PtySession {
         for (k, v) in &spec.env {
             cmd.env(k, v);
         }
+        cmd.env(crate::worktree_procs::SESSION_CWD_VAR, &spec.cwd);
         for arg in launch_args(spec) {
             cmd.arg(arg);
         }
@@ -721,6 +722,7 @@ impl PtySession {
         for (k, v) in env {
             cmd.env(k, v);
         }
+        cmd.env(crate::worktree_procs::SESSION_CWD_VAR, cwd);
         Self::spawn_answering(
             id,
             cmd,

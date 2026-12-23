@@ -63,7 +63,7 @@ pub enum DeleteFailure {
     NotARepository,
     /// The worktree hosts live sessions and stopping them was not requested (W2, T052).
     LiveSessions(Vec<SessionId>),
-    /// git failed; the sessions are untouched (FR-023).
+    /// git failed; the sessions are stopped, not archived (FR-023, #2763).
     Git(io::Error),
     /// The blocking task itself failed (panicked or was cancelled).
     Task(String),
@@ -203,7 +203,7 @@ pub async fn create_unparented_worktree(
 }
 
 /// Delete worktree `dir_name`: refuse when it hosts live sessions and `stop_sessions` is false;
-/// otherwise remove it through git, archive its sessions and kill their processes, and
+/// otherwise end every process of its sessions, remove it through git, archive its sessions, and
 /// broadcast. `delete_branch` deletes the branch it had checked out.
 pub async fn delete_worktree(
     state: &Arc<DaemonState>,
@@ -256,6 +256,24 @@ pub async fn delete_worktree(
     // the worktree goes; no run starts there until the delete ends (M4 review A-F4).
     let location = SessionLocation::Worktree(dir_name.clone());
     let _setup_hold = crate::setup::stop_and_wait(state, &project, &location).await;
+    // #2763: no process of the worktree's sessions may outlive it, so they end before it goes. Each
+    // session's gate is held until the delete ends: a start or respawn in flight is waited for, and
+    // a later one finds the session archived.
+    let sessions = state.worktree_session_ids(&project, &dir_name);
+    let mut gates = Vec::with_capacity(sessions.len());
+    for id in &sessions {
+        gates.push(queue_for_gate(state, *id).await);
+    }
+    let live = state.worktree_live_sessions(&project, &dir_name);
+    if !live.is_empty() && !stop_sessions {
+        return Err(DeleteFailure::LiveSessions(live));
+    }
+    let stopped_any = !live.is_empty();
+    let procs = vec![
+        cache_path.clone(),
+        project.join(".claude/worktrees").join(&dir_name),
+    ];
+    end_worktree_processes(state, live, procs.clone()).await;
     let result = tokio::task::spawn_blocking(move || {
         let target = repo.join(".claude/worktrees").join(&dir2);
         let outcome = remove_worktree(&GitCli::new(), &repo, &target, branch_to_delete.as_deref())?;
@@ -272,7 +290,7 @@ pub async fn delete_worktree(
             // worktree's sessions durably and kill their live processes (outside the lock).
             let killed_any = match state.archive_and_remove_worktree_sessions(&project, &dir_name) {
                 Ok(ptys) => {
-                    let killed_any = !ptys.is_empty();
+                    let killed_any = stopped_any || !ptys.is_empty();
                     for pty in ptys {
                         let _ = pty.kill();
                     }
@@ -283,6 +301,8 @@ pub async fn delete_worktree(
                     false
                 }
             };
+            // A session created while git ran is archived above; its processes end here.
+            end_worktree_processes(state, Vec::new(), procs).await;
             // Windows cannot delete a directory a running process has as its working directory,
             // and a kill returns before the job's processes have exited, so retry with a bounded
             // backoff (about 3 s in all) rather than once.
@@ -338,7 +358,7 @@ pub async fn delete_worktree(
                 leftovers,
             })
         }
-        // Failed delete: sessions are left untouched (not killed, not archived) so a recoverable
+        // Failed delete: the sessions were stopped (#2763) but are not archived, so a recoverable
         // failure never becomes permanent loss. Logged at ERROR so it also lands in the
         // recent-errors ring (FR-046).
         Ok(Err(e)) => {
@@ -359,6 +379,26 @@ pub async fn delete_worktree(
             );
             Err(DeleteFailure::Task(join.to_string()))
         }
+    }
+}
+
+/// Stop `live` sessions, whose gates the caller holds, then kill whatever else any session of the
+/// worktree at `paths` left running (#2763).
+async fn end_worktree_processes(
+    state: &Arc<DaemonState>,
+    live: Vec<SessionId>,
+    paths: Vec<PathBuf>,
+) {
+    let state = Arc::clone(state);
+    let ended = tokio::task::spawn_blocking(move || {
+        for id in live {
+            state.stop_session_gated(id);
+        }
+        crate::worktree_procs::end_in(&paths)
+    })
+    .await;
+    if let Err(join) = ended {
+        tracing::warn!(error = %join, "ending a worktree's processes failed");
     }
 }
 

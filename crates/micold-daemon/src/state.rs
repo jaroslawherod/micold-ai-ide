@@ -5808,7 +5808,8 @@ impl DaemonState {
 
     /// The live AI CLI sessions of every project of this daemon, as `(workers, coordinators)`:
     /// the liveness of [`Self::running_sessions_in`] plus sessions still starting; a session stored without a role is a
-    /// worker (spec 2449, the start gate).
+    /// worker (spec 2449, the start gate). A session whose worktree is gone counts for nothing
+    /// (#2763).
     pub fn live_session_counts(&self) -> (u64, u64) {
         let inner = self.lock();
         let workspace = inner.catalog.workspace();
@@ -5822,14 +5823,25 @@ impl DaemonState {
                 .is_some_and(|p| p.is_alive())
                 .then_some(*id)
         }));
+        let mut counted = Vec::new();
         for id in &ids {
-            let Some((_, session)) = workspace.find_session(*id) else {
+            let Some((project, session)) = workspace.find_session(*id) else {
                 continue;
             };
             if session.mode != TerminalMode::AiCli || session.archived {
                 continue;
             }
-            match session.standing.map(|s| s.role()) {
+            let worktree = matches!(session.location, SessionLocation::Worktree(_))
+                .then(|| session.location.cwd(project));
+            counted.push((session.standing.map(|s| s.role()), worktree));
+        }
+        drop(inner);
+        // The disk is asked off the lock.
+        for (role, worktree) in counted {
+            if worktree.is_some_and(|cwd| crate::worktree_procs::worktree_removed(&cwd)) {
+                continue;
+            }
+            match role {
                 Some(micold_core::depth::Role::Coordinator) => coordinators += 1,
                 _ => workers += 1,
             }
@@ -8451,6 +8463,60 @@ impl DaemonState {
             .into_iter()
             .filter(|id| inner.sessions.contains_key(id))
             .collect()
+    }
+
+    /// Every unarchived session of `project`'s `dir_name` worktree, live or not.
+    pub fn worktree_session_ids(&self, project: &Path, dir_name: &str) -> Vec<SessionId> {
+        self.lock().catalog.worktree_session_ids(project, dir_name)
+    }
+
+    /// Stop the sessions whose worktree was removed behind the daemon's back, and kill every
+    /// process such a worktree's sessions left running (#2763). Run at start and on a timer.
+    /// Blocking.
+    pub fn sweep_removed_worktrees(&self) {
+        let (orphaned, gone_ids): (Vec<SessionId>, Vec<String>) = {
+            let records: Vec<(SessionId, uuid::Uuid, PathBuf, bool)> = {
+                let inner = self.lock();
+                let workspace = inner.catalog.workspace();
+                workspace
+                    .sessions
+                    .iter()
+                    .flat_map(|(project, list)| {
+                        list.iter()
+                            .filter(|s| matches!(s.location, SessionLocation::Worktree(_)))
+                            .map(|s| {
+                                (
+                                    s.id,
+                                    s.resume_handle(),
+                                    s.location.cwd(project),
+                                    inner.sessions.contains_key(&s.id),
+                                )
+                            })
+                    })
+                    .collect()
+            };
+            let gone = records
+                .into_iter()
+                .filter(|(_, _, cwd, _)| crate::worktree_procs::worktree_removed(cwd));
+            let mut orphaned = Vec::new();
+            let mut ids = Vec::new();
+            for (id, handle, _, live) in gone {
+                if live {
+                    orphaned.push(id);
+                }
+                ids.push(id.0.to_string());
+                ids.push(handle.to_string());
+            }
+            (orphaned, ids)
+        };
+        for id in orphaned {
+            tracing::warn!(session = %id.0, "its worktree is gone; stopping the session");
+            self.stop_session(id);
+        }
+        let killed = crate::worktree_procs::sweep(&gone_ids);
+        if killed > 0 {
+            tracing::warn!(killed, "killed processes left by removed worktrees");
+        }
     }
 
     /// The git branch bound to `project`'s `dir_name` worktree, from the live git-discovery cache

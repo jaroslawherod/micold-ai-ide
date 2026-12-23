@@ -133,6 +133,11 @@ path = "tests/orchestrator/main.rs"
 name = "orchestrator_no_child"
 path = "tests/orchestrator_no_child.rs"
 
+# #2763: sets HOME and PATH in the process environment, so it is a target of its own.
+[[test]]
+name = "worktree_processes"
+path = "tests/worktree_processes.rs"
+
 # #1729: the enrollment CA's targets. Each is its own binary: the store cases share the SQL
 # backends of `orchestrator/store_support.rs`, the others bind sockets or spawn the daemon.
 [[test]]

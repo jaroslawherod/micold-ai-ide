@@ -41,6 +41,7 @@ pub mod hooks;
 /// Bounded HTTP/1.1 request handling shared by the loopback listeners (hooks, tool server).
 pub mod http;
 pub mod idle;
+pub mod init;
 pub mod input_driver;
 pub mod jira_reads;
 pub mod listener;
@@ -83,5 +84,6 @@ pub mod task_tokens;
 pub mod terminal;
 pub mod work_orders;
 pub mod workspace_root;
+pub mod worktree_procs;
 
 pub use server::run;
