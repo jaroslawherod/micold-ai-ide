@@ -9,6 +9,7 @@ import type {
   QuestionRow,
   Snapshot,
 } from "@micold/protocol";
+import { overdueItems } from "./board";
 
 /** Children the user must act on come first. */
 const NEEDS_USER: ReadonlySet<ChildState> = new Set<ChildState>([
@@ -123,12 +124,12 @@ export function questionsToNotify(
   return waiting.filter((q) => !seen.has(q.request_id));
 }
 
-/** Each coordinator's needs-you count, by id (the sidebar badge). */
+/** How much waits for the user, by coordinator id (the sidebar badge): questions, and items overdue in review (#2814 FR-046). */
 export function needsYouCounts(
-  snapshot: Pick<Snapshot, "questions" | "coordinators"> | null | undefined,
+  snapshot: Pick<Snapshot, "questions" | "coordinators" | "tasks"> | null | undefined,
 ): Map<string, number> {
   const out = new Map<string, number>();
-  for (const q of needsYouQuestions(snapshot))
+  for (const q of [...needsYouQuestions(snapshot), ...overdueItems(snapshot)])
     out.set(q.coordinator, (out.get(q.coordinator) ?? 0) + 1);
   return out;
 }
