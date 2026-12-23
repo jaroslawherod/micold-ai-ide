@@ -390,8 +390,9 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// `DaemonMsg::CoordinatorAnswer`);
 /// 121 → 122 for #2778 M2's workspace root (`ClientMsg::WorkspaceProvision`,
 /// `OperationResult::WorkspaceProvisioned`);
-/// 122 → 123 for #2286 M9's session report (`SessionSummary::{context_tokens, last_activity_at}`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 123;
+/// 122 → 123 for #2286 M9's session report (`SessionSummary::{context_tokens, last_activity_at}`);
+/// 123 → 124 for #2600's adoption (`ConfirmOperation::AdoptWorktree`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 124;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

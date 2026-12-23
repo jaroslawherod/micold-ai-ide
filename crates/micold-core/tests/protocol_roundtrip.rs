@@ -1488,6 +1488,21 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             target_daemon: None,
             retained: false,
         },
+        DaemonMsg::ConfirmationRequested {
+            id: 6,
+            project: PathBuf::from("/a"),
+            caller: sid(),
+            caller_label: "planner".into(),
+            operation: ConfirmOperation::AdoptWorktree {
+                parent: "default".into(),
+            },
+            target_label: "feat-x".into(),
+            expires_in_ms: 30_000,
+            loss: None,
+            self_targeted: false,
+            target_daemon: None,
+            retained: false,
+        },
         DaemonMsg::DeferredActionFailed {
             project: PathBuf::from("/a"),
             subject: "Feat X".into(),

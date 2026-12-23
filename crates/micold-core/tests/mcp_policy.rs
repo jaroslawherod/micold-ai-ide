@@ -583,6 +583,46 @@ fn a_default_caller_gets_the_same_cross_session_decisions_as_a_worktree_caller()
     }
 }
 
+/// BUG-2600 (spec 1857 FR-018): the user orders every adoption, and only a session in `default` may
+/// ask. No option, role or role rule changes either.
+#[test]
+fn an_adoption_is_always_confirmed_from_default_and_refused_elsewhere() {
+    let adopt = Operation::AdoptWorktree {
+        worktree: WorktreeRef::Named("b".into()),
+        parent: WorktreeRef::Named("sup".into()),
+    };
+    for access in EVERY_ACCESS {
+        for rules in [RoleRules::default(), RoleRules::BLOCK_ALL] {
+            for role in [Role::Worker, Role::Coordinator] {
+                let decided = |location| {
+                    let caller = Caller {
+                        role,
+                        rules,
+                        ..caller(location)
+                    };
+                    assert_eq!(role_warnings(&caller, &adopt), [], "{role:?} {rules:?}");
+                    decide(&caller, &adopt, &TargetFacts::default(), access)
+                };
+                assert_eq!(
+                    decided(SessionLocation::Default),
+                    PolicyDecision::Confirm(ConfirmedOp::AdoptWorktree {
+                        parent: "sup".into()
+                    }),
+                    "{access:?} {role:?} {rules:?}"
+                );
+                for own in ["a", "b", "sup"] {
+                    let error = refusal(decided(in_worktree(own)));
+                    assert_eq!(
+                        error.category,
+                        ErrorCategory::RefusedByPolicy,
+                        "{own} {access:?} {role:?} {rules:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// Listing resumable sessions is open to every caller (feature 582, FR-015).
 #[test]
 fn every_caller_may_list_resumable_sessions() {

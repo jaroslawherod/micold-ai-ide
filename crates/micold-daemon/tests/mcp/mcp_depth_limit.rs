@@ -147,7 +147,7 @@ impl Fixture {
 }
 
 /// Place live worktree `dir` under `parent` and record the link, as `create_worktree` would.
-fn link(state: &DaemonState, project: &Path, dir: &str, parent: ParentChoice) {
+pub(crate) fn link(state: &DaemonState, project: &Path, dir: &str, parent: ParentChoice) {
     let placed = state.place_worktree(project, Some(parent)).unwrap();
     state.record_worktree_parent(project, dir, placed.as_ref());
 }
