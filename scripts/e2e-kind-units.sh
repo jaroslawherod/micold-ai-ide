@@ -95,12 +95,21 @@ un_log_ts() {
     awk '{ print $1 }' | while read -r ts; do date -d "$ts" +%s.%N; done
 }
 
+# un_hold_feed <seconds>: a client that stays subscribed to the feed, in the background (prints its pid).
+# The orchestrator reads a daemon's sessions through the feed's watches, which run only while a client is
+# subscribed, so a unit is supervised only while a client is attached (a follow-up in the ledger).
+un_hold_feed() {
+  { printf '%s\n' "$(jq -nc --arg t "$MICOLD_E2E_OWNER_TOKEN" '{type: "auth", token: $t}')" '{"id": 901, "type": "subscribe"}'; sleep "$1"; } |
+    websocat --origin "$E2E_ORIGIN" "$MICOLD_E2E_CLIENT_URL" >/dev/null 2>&1 &
+  echo $!
+}
+
 # The daemon's own ladder is what runs here: the CLI of this cluster has no conversation to resume (nothing
 # was ever said to it), so each resume dies at once, and the unit crashes three times in a row. The first
 # crash is a kill, the next two are that exit; the log's timestamps give the backoff, the row and the
 # inbox what the orchestrator made of it.
 unit_ladder_steps() {
-  local unit="$1" coordinator="$2" sid n i give ts=()
+  local unit="$1" coordinator="$2" sid n i give feed ts=()
   say "units: A one kill, then the daemon's backoff (10 s, 30 s) and the third failure fails the unit"
   set -E; trap 'say "units: ERR line $LINENO: $BASH_COMMAND (rc $?)" >&2' ERR
   sid="$(un_session_of_pod "$unit")"
@@ -108,9 +117,10 @@ unit_ladder_steps() {
   # The unit row of a session made by create_session carries no session id yet: bind it, as a started unit has it.
   co_psql "update units set session_id = $(un_sql_quote "$sid") where id = $(un_sql_quote "$unit")" >/dev/null
   say "units: A the unit's session is $sid"
-  un_kill "$unit" || { un_dump "$unit" "no claude to kill"; un_fail "A no claude of the unit to kill"; return; }
+  feed="$(un_hold_feed 300)"
+  un_kill "$unit" || { un_dump "$unit" "no claude to kill"; un_fail "A no claude of the unit to kill"; kill "$feed" 2>/dev/null; return; }
   for i in $(seq 1 180); do [ "$(un_unit "$unit" state)" = failed ] && break; sleep 1; done
-  [ "$(un_unit "$unit" state)" = failed ] || { un_dump "$unit" "unit not failed"; un_fail "A the unit did not fail after the crash loop"; return; }
+  [ "$(un_unit "$unit" state)" = failed ] || { un_dump "$unit" "unit not failed"; un_fail "A the unit did not fail after the crash loop"; kill "$feed" 2>/dev/null; return; }
   mapfile -t ts < <(un_log_ts "$unit" "$sid" 'session crashed; restarting')
   [ "${#ts[@]}" = 2 ] || un_fail "A ${#ts[@]} crashes before the give-up, not 2: ${ts[*]}"
   give="$(un_log_ts "$unit" "$sid" 'gave up after repeated crashes' | head -n1)"
@@ -125,6 +135,7 @@ unit_ladder_steps() {
   [ "$n" = 1 ] || { un_dump "$unit" "escalated count"; un_fail "A $n escalated events, not 1"; }
   un_events "$coordinator" escalated | jq -e '.body | contains("unit.exited")' >/dev/null ||
     un_fail "A escalated lost its cause"
+  kill "$feed" 2>/dev/null || true
   trap - ERR
 }
 
