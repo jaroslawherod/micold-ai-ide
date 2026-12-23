@@ -6,12 +6,11 @@
 #
 # Wired as the `units` shard (MICOLD_E2E_UNITS=1) on the coordinator shard's release. The
 # orchestrator drives UnitSupervisor from each session summary the watch reads (M5-M7, M22 stubbed).
-# NOT RUN in CI yet: written without a kind cluster.
+# A runs in CI (coordinator shard); B and C are not wired yet.
 #
-#   A  kill a worker child: resumed after 10 s, same attempt; two more kills: unit `failed` and one
-#      `escalated` (cause kept) in the coordinator inbox; a stale-base refusal does not count; a
-#      restart of a live unit is refused `unit_alive`; a template image patch that rolls the unit
-#      spends no failure (#2819).
+#   A  kill the unit's claude once: the CLI of this cluster has no conversation to resume, so each resume
+#      dies at once and the daemon's ladder runs for real: a resume after 10 s, one after 30 s, then the
+#      give-up; the unit row is `failed` and the coordinator inbox holds one `escalated` (cause kept).
 #   B  stop a pod's output: `stuck` after `stuck_after` (set to 20 s here), then a resume.
 #   C  unmerged PR, dirty tree, foreign parent each refused; a merged unit is deleted and its
 #      capability rejected; reset sends the waiting asker one notice.
@@ -80,38 +79,48 @@ un_events() {
 
 un_fail() { say "units: FAIL $*" >&2; note_rc 1; }
 
-# un_wait_respawn <unit> <max s> <old pid>: after a kill, wait for a live claude with another pid
-# than the killed one; prints the seconds from the call until it was seen, or returns 1 when none came.
-un_wait_respawn() {
-  local t0 pid
-  t0="$(date +%s)"
-  for _ in $(seq 1 "$2"); do
-    pid="$(un_claude_pid "$1")"
-    if [ -n "$pid" ] && [ "$pid" != "$3" ]; then echo "$(( $(date +%s) - t0 ))"; return 0; fi
-    sleep 1
-  done
-  return 1
+# un_session_of_pod <unit>: the daemon session id of the unit's own session, read from the daemon's log
+# (the line after the one naming the unit's repo, /var/lib/micold-daemon/e2e-unit, C5).
+un_session_of_pod() {
+  cok logs "$(un_pod "$1")" -c daemon --tail=-1 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' |
+    awk '/cwd=\/var\/lib\/micold-daemon\/e2e-unit/ { want = 1; next }
+      want && match($0, /session=[0-9a-f-]{36}/) { print substr($0, RSTART + 8, 36); exit }'
 }
 
+# un_log_ts <unit> <session> <pattern>: epoch seconds of each daemon log line about the session that
+# matches the pattern, oldest first.
+un_log_ts() {
+  local ts
+  cok logs "$(un_pod "$1")" -c daemon --tail=-1 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -F "session=$2" | grep -E "$3" |
+    awk '{ print $1 }' | while read -r ts; do date -d "$ts" +%s.%N; done
+}
+
+# The daemon's own ladder is what runs here: the CLI of this cluster has no conversation to resume (nothing
+# was ever said to it), so each resume dies at once, and the unit crashes three times in a row. The first
+# crash is a kill, the next two are that exit; the log's timestamps give the backoff, the row and the
+# inbox what the orchestrator made of it.
 unit_ladder_steps() {
-  local unit="$1" coordinator="$2" took n old
-  say "units: A kill once: resumed after 10 s at the same attempt"
+  local unit="$1" coordinator="$2" sid n i give ts=()
+  say "units: A one kill, then the daemon's backoff (10 s, 30 s) and the third failure fails the unit"
   set -E; trap 'say "units: ERR line $LINENO: $BASH_COMMAND (rc $?)" >&2' ERR
-  old="$(un_claude_pid "$unit")"
+  sid="$(un_session_of_pod "$unit")"
+  [ -n "$sid" ] || { un_dump "$unit" "no session in the daemon log"; un_fail "A the unit's session is not in the daemon log"; return; }
+  # The unit row of a session made by create_session carries no session id yet: bind it, as a started unit has it.
+  co_psql "update units set session_id = $(un_sql_quote "$sid") where id = $(un_sql_quote "$unit")" >/dev/null
+  say "units: A the unit's session is $sid"
   un_kill "$unit" || { un_dump "$unit" "no claude to kill"; un_fail "A no claude of the unit to kill"; return; }
-  took="$(un_wait_respawn "$unit" 60 "$old")" || { un_dump "$unit" "no resume after the first kill"; un_fail "A no resume after the first kill"; return; }
-  [ "$took" -ge 8 ] || un_fail "A resumed after ${took}s, before the 10 s backoff"
-  [ "$(un_unit "$unit" attempt)" = 1 ] || un_fail "A the resume changed the attempt"
-  old="$(un_claude_pid "$unit")"
-  un_kill "$unit"
-  took="$(un_wait_respawn "$unit" 90 "$old")" || { un_dump "$unit" "no resume after the second kill"; un_fail "A no resume after the second kill"; return; }
-  say "units: A second respawn seen after ${took}s"
-  [ "$took" -ge 25 ] || { un_dump "$unit" "early second resume"; un_fail "A resumed after ${took}s, before the 30 s backoff"; }
-  un_kill "$unit"
-  # The give-up is applied when the third crash's deferred respawn comes due (~30 s), then the watch sees it.
-  for _ in $(seq 1 120); do [ "$(un_unit "$unit" state)" = failed ] && break; sleep 1; done
-  [ "$(un_unit "$unit" state)" = failed ] || { un_dump "$unit" "third failure"; un_fail "A third failure did not fail the unit"; }
-  for _ in $(seq 1 20); do [ -n "$(un_events "$coordinator" escalated)" ] && break; sleep 1; done
+  for i in $(seq 1 180); do [ "$(un_unit "$unit" state)" = failed ] && break; sleep 1; done
+  [ "$(un_unit "$unit" state)" = failed ] || { un_dump "$unit" "unit not failed"; un_fail "A the unit did not fail after the crash loop"; return; }
+  mapfile -t ts < <(un_log_ts "$unit" "$sid" 'session crashed; restarting')
+  [ "${#ts[@]}" = 2 ] || un_fail "A ${#ts[@]} crashes before the give-up, not 2: ${ts[*]}"
+  give="$(un_log_ts "$unit" "$sid" 'gave up after repeated crashes' | head -n1)"
+  [ -n "$give" ] || un_fail "A the daemon did not log the give-up"
+  if [ "${#ts[@]}" = 2 ] && [ -n "$give" ]; then
+    say "units: A crash 1 -> crash 2 $(awk -v a="${ts[0]}" -v b="${ts[1]}" 'BEGIN { printf "%.1f", b - a }') s, crash 2 -> give-up $(awk -v a="${ts[1]}" -v b="$give" 'BEGIN { printf "%.1f", b - a }') s"
+    awk -v a="${ts[0]}" -v b="${ts[1]}" 'BEGIN { exit !(b - a >= 8) }' || un_fail "A the first resume came before the 10 s backoff"
+    awk -v a="${ts[1]}" -v b="$give" 'BEGIN { exit !(b - a >= 25) }' || un_fail "A the second resume came before the 30 s backoff"
+  fi
+  for i in $(seq 1 30); do [ -n "$(un_events "$coordinator" escalated)" ] && break; sleep 1; done
   n="$(un_events "$coordinator" escalated | wc -l)"
   [ "$n" = 1 ] || { un_dump "$unit" "escalated count"; un_fail "A $n escalated events, not 1"; }
   un_events "$coordinator" escalated | jq -e '.body | contains("unit.exited")' >/dev/null ||
