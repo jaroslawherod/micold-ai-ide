@@ -90,3 +90,23 @@ describe("unread follows new output, not size", () => {
     expect(result.current.unread).toBe(true);
   });
 });
+
+describe("the count of new output while away (#2890)", () => {
+  it("counts each new output since leaving the bottom, and resets on the jump or back at the bottom", async () => {
+    const { result, rerender } = await renderHook(({ latest }: { latest: string }) => useFollowBottom<Scrollable>(latest), { initialProps: { latest: "1" } });
+    (result.current.ref as { current: Scrollable | null }).current = { scrollToEnd: jest.fn() };
+    await act(async () => rerender({ latest: "2" }));
+    expect(result.current.unreadCount).toBe(0); // following: nothing is unread
+    await act(async () => result.current.onScroll(scrolled(200)));
+    await act(async () => rerender({ latest: "3" }));
+    await act(async () => rerender({ latest: "4" }));
+    expect(result.current.unreadCount).toBe(2);
+    await act(async () => result.current.follow());
+    expect(result.current.unreadCount).toBe(0);
+    await act(async () => result.current.onScroll(scrolled(200)));
+    await act(async () => rerender({ latest: "5" }));
+    expect(result.current.unreadCount).toBe(1);
+    await act(async () => result.current.onScroll(scrolled(1500)));
+    expect(result.current.unreadCount).toBe(0);
+  });
+});

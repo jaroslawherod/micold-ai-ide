@@ -186,7 +186,7 @@ test("the setting names what it would merge, asks, and shows on the board (US6 s
 test("the dialog fits a phone and passes axe", async ({ page }) => {
   await inReview(page, "a", 9);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByTestId("coordinator-tab-board").click();
+  await page.getByTestId("coordinator-tab-kanban").click();
   await page.getByRole("radio", { name: "Review and ship 1/10" }).click();
   await page.getByRole("button", { name: "Reject task a" }).click();
   await expect(dialog(page)).toBeVisible();

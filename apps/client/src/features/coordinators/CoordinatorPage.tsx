@@ -1,10 +1,10 @@
 // A coordinator's page (#2778 US1, US2, FR-004 to FR-006): its name, state and projects; header
 // actions (Start or Start again, Edit projects, Remove) for who may change things, a read-only
 // notice for a viewer; the chat, which is the coordinator's own session; and the Children and
-// "Needs you" regions (M4): a child row opens its transcript with a way back; on a phone width the
-// four are tabs (the board, #2814, the fourth). Everything comes from the snapshot and its feed (FR-041).
+// "Needs you" regions (M4): a child row opens its transcript with a way back; the
+// four are tabs at every width (Chat, Kanban, Children, Needs you; #2890). Everything comes from the snapshot and its feed (FR-041).
 import React, { useState } from "react";
-import { ScrollView, useWindowDimensions, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { Button, SegmentedButtons, Text, useTheme } from "react-native-paper";
 import type { ChildRow, CoordinatorView, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
@@ -24,6 +24,7 @@ import {
   projectLabel,
 } from "./coordinatorCauseKey";
 import { NewCoordinatorDialog } from "./NewCoordinatorDialog";
+import { useCoordinatorTab, type CoordinatorTab } from "./useCoordinatorTab";
 
 export function CoordinatorPage({
   id,
@@ -41,10 +42,10 @@ export function CoordinatorPage({
   // The route has no surface of its own: the page paints the theme's background, as the Settings
   // page does, so its text keeps its contrast in the dark scheme.
   return (
-    <ScrollView
+    // Not a scroll view: the chat is the scroll container of its tab, the other tabs scroll in their own (#2890).
+    <View
       testID="coordinator-page"
-      style={{ flex: 1, backgroundColor: theme.colors.background }}
-      contentContainerStyle={{ gap: spacing.md, padding: spacing.md }}
+      style={{ flex: 1, minHeight: 0, gap: spacing.md, padding: spacing.md, backgroundColor: theme.colors.background }}
     >
       <View style={{ flexDirection: "row" }}>
         <Button
@@ -56,11 +57,11 @@ export function CoordinatorPage({
         </Button>
       </View>
       {coordinator ? (
-        <Coordinator coordinator={coordinator} onRemoved={onBack} />
+        <Coordinator key={coordinator.id} coordinator={coordinator} onRemoved={onBack} />
       ) : loaded ? (
         <Text variant="bodyMedium">{t("coordinator.page.notFound")}</Text>
       ) : null}
-    </ScrollView>
+    </View>
   );
 }
 
@@ -78,8 +79,7 @@ function Coordinator({
   const [dialog, setDialog] = useState<"edit" | "remove" | null>(null);
   const [child, setChild] = useState<ChildRow | null>(null);
   const [focus, setFocus] = useState<string | undefined>(undefined);
-  const phone = useWindowDimensions().width < 600;
-  const [tab, setTab] = useState<"chat" | "children" | "inbox" | "board">("chat");
+  const [tab, setTab] = useCoordinatorTab(c.id);
   const openQuestion = (requestId: string) => {
     setFocus(requestId);
     setTab("inbox");
@@ -178,40 +178,22 @@ function Coordinator({
           {t(failure)}
         </Text>
       ) : null}
-      {phone ? (
-        <SegmentedButtons
-          value={tab}
-          onValueChange={(v) => setTab(v as typeof tab)}
-          buttons={[
-            {
-              value: "chat",
-              label: t("needsYou.tabs.chat"),
-              testID: "coordinator-tab-chat",
-            },
-            {
-              value: "children",
-              label: t("needsYou.tabs.children"),
-              testID: "coordinator-tab-children",
-            },
-            {
-              value: "inbox",
-              label: t("needsYou.tabs.inbox"),
-              testID: "coordinator-tab-inbox",
-            },
-            {
-              value: "board",
-              label: t("needsYou.tabs.board"),
-              testID: "coordinator-tab-board",
-            },
-          ]}
-        />
-      ) : null}
-      {!phone || tab === "chat" ? (
+      <SegmentedButtons
+        value={tab}
+        onValueChange={(v) => setTab(v as CoordinatorTab)}
+        buttons={[
+          { value: "chat", label: t("needsYou.tabs.chat"), testID: "coordinator-tab-chat" },
+          { value: "kanban", label: t("coordinator.tabs.kanban"), testID: "coordinator-tab-kanban" },
+          { value: "children", label: t("needsYou.tabs.children"), testID: "coordinator-tab-children" },
+          { value: "inbox", label: t("needsYou.tabs.inbox"), testID: "coordinator-tab-inbox" },
+        ]}
+      />
+      {tab === "chat" ? (
         <View
           testID="coordinator-chat"
           role="region"
           accessibilityLabel={c.name}
-          style={{ gap: spacing.sm, minHeight: 320 }}
+          style={{ gap: spacing.sm, flex: 1, minHeight: 0 }}
         >
           {composer.enabled && c.runtime.attempts > 0 ? (
             <Text variant="bodySmall" testID="coordinator-recovered">
@@ -232,22 +214,12 @@ function Coordinator({
           ) : null}
         </View>
       ) : null}
-      {!phone || tab === "children" ? (
-        <ChildrenPane
-          coordinator={c.id}
-          onOpenChild={setChild}
-          onOpenQuestion={openQuestion}
-        />
-      ) : null}
-      {!phone || tab === "inbox" ? (
-        <InboxPane coordinator={c.id} focus={focus} />
-      ) : null}
-      {!phone || tab === "board" ? (
-        <BoardPane
-          coordinator={c.id}
-          projects={c.projects}
-          onOpenChild={setChild}
-        />
+      {tab !== "chat" ? (
+        <ScrollView style={{ flex: 1, minHeight: 0 }} testID="coordinator-tab-body" contentContainerStyle={{ gap: spacing.md }}>
+          {tab === "children" ? <ChildrenPane coordinator={c.id} onOpenChild={setChild} onOpenQuestion={openQuestion} /> : null}
+          {tab === "inbox" ? <InboxPane coordinator={c.id} focus={focus} /> : null}
+          {tab === "kanban" ? <BoardPane coordinator={c.id} projects={c.projects} onOpenChild={setChild} /> : null}
+        </ScrollView>
       ) : null}
       {dialog === "edit" ? (
         <NewCoordinatorDialog

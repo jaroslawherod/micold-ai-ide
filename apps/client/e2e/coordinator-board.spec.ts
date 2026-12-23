@@ -103,7 +103,7 @@ test("a start refused for the project's access says what is missing and where to
 test("on a phone one column shows at a time, behind a selector with the counts", async ({ page }) => {
   await open(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByTestId("coordinator-tab-board").click();
+  await page.getByTestId("coordinator-tab-kanban").click();
   await seedBoard(page);
   await expect(page.getByTestId(boardColumn("todo"))).toBeVisible();
   await expect(page.getByTestId(boardColumn("ci"))).toHaveCount(0);
@@ -147,4 +147,17 @@ test("a limit set in Settings holds on the board, and the default comes back", a
   await page.getByTestId("coordinator-row-board-c").click();
   await expect(count(page, "implement")).toHaveText("2/1");
   await expect(page.getByTestId(`${boardColumn("implement")}-mark`)).toContainText("Over the limit");
+});
+
+test("Chat and Kanban are tabs at every width, and the page keeps the one chosen (#2890)", async ({ page }) => {
+  await open(page);
+  await expect(page.getByTestId("coordinator-chat")).toBeVisible();
+  await expect(page.getByTestId("coordinator-board")).toHaveCount(0);
+  await page.getByTestId("coordinator-tab-kanban").click();
+  await expect(page.getByTestId("coordinator-board")).toBeVisible();
+  await expect(page.getByTestId("coordinator-chat")).toHaveCount(0);
+  await page.reload();
+  await signIn(page);
+  await page.getByText("board-c").first().click();
+  await expect(page.getByTestId("coordinator-board")).toBeVisible();
 });
