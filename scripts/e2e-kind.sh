@@ -374,6 +374,8 @@ if [ "$want_tokens" = 1 ]; then
     # on the plain e2e release it skips.
     case " ${suites[*]} " in
       *" restart "*)
+        # #2621: whatever ran before, pod-recovery meets daemons with no crash backoff to wait out.
+        tok_fresh_daemons || note_rc $?
         MICOLD_E2E_DAEMONS=1 run_suite restart pod_recovery || note_rc $?
         # #1742: SIGTERM drains the orchestrator inside the grace period; it needs the client API
         # and the real daemons too, and runs after the recovery test, which deletes the pod itself.

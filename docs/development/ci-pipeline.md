@@ -674,12 +674,14 @@ the nightly, a dispatch and the release run all of it (#2826; it was every e2e j
 request from #2633, about 210 runner-minutes).
 
 The plan (`scripts/ci-plan.sh`) carries an `e2e` object: which kind shards (`base`, `auth`, `auth2`,
-`tokens`, `pod`, `provisioner`, `listener`, `listener2`, `coordinator`), `prod`, `policy`, `compose`, `local` and
+`tokens`, `tokens2`, `pod`, `provisioner`, `listener`, `listener2`, `coordinator`), `prod`, `policy`, `compose`, `local` and
 `sandbox` to run, whether `e2e images, built once` is needed (any kind job), and the web client
 browsers. `scripts/ci-e2e-map.txt` maps path globs to targets (`crates/micold-e2e/tests/auth/*|auth,auth2`).
 Sign-in code selects `auth` alone, the sign-in tests that need the real deployment; `auth2`, the rest of the suite, runs
 in the full set and for a change to those tests or their harness (#2850,
 [declare a kind check](kube-e2e.md#declare-a-kind-check-2850)).
+`tokens2` is the same for the tokens and coordinator suites (#2851): `tokens` runs on a pull request only the checks that
+need the real deployment.
 A path no line names gets a floor: a daemon-runtime path runs the `base` shard, any other kube path
 runs `base`, `prod`, `policy`, `compose` and `local`. A doubt, a full plan, a push to main and the
 `run-e2e` label select everything, in all three browsers.

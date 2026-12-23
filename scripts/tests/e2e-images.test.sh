@@ -194,13 +194,13 @@ for name, kv in shards:
         args = kv.get(s + "_args", "")
         # #2850: `set` halves a suite by scripts/ci-kind-checks.txt, `full` being the `--skip` of all that `pr` names.
         if "set" in kv:
-            if args or len(kv["suites"].split(",")) != 1:
-                problems.append("shard %s has a set: it runs one suite and no %s_args" % (name, s))
+            if args:
+                problems.append("shard %s has a set and %s_args: one of the two" % (name, s))
             args = {"pr": "set:pr", "full": "--skip set:pr"}.get(kv["set"], "bad set " + kv["set"])
         # By design a shard beside a suite's own: the provisioner, listener and coordinator shards run `ops` again on their own release (#2492 M3, #1957 T040), and
         # the tokens shard runs `restart` whole (~35 s) because its pod-recovery case needs the tokens release (#2309)
-        # and must follow the tokens `stateless::` tests on the same cluster (#2473, bug #2621).
-        if not args and ((kv.get("provisioner") == "1" or kv.get("listener") == "1" or kv.get("coordinator") == "1") and s == "ops" or name == "tokens" and s == "restart"):
+        # (every restart test is declared for pull requests, so its `set` changes nothing there).
+        if not args and (kv.get("provisioner") == "1" or kv.get("listener") == "1" or kv.get("coordinator") == "1") and s == "ops" or name == "tokens" and s == "restart":
             suite_args.setdefault(s, [])
             continue
         suite_args.setdefault(s, []).append((name, args))
@@ -221,14 +221,8 @@ for s, runs in suite_args.items():
         skips = [skipped(a) for _, a in runs if a.startswith("--skip")]
         if len(filters) != 1 or len(skips) != len(runs) - 1 or any(k != filters[0] for k in skips):
             problems.append("suite %s is split over %s without one filter and its --skip complement" % (s, runs))
-# #2473, bug #2621: restart's pod-recovery case on the tokens release passes only after the tokens `stateless::`
-# tests ran on the same cluster, so a shard with both suites must not skip them.
-recovery = [(n, kv.get("tokens_args", "")) for n, kv in shards if {"restart", "tokens"} <= set(kv["suites"].split(","))]
-if not recovery:
+if not any({"restart", "tokens"} <= set(kv["suites"].split(",")) for _, kv in shards):
     problems.append("no shard runs restart with tokens: pod-recovery on the tokens release runs nowhere")
-for name, targs in recovery:
-    if targs not in ("", "stateless::"):
-        problems.append("shard %s runs pod-recovery without the tokens stateless:: tests before it (#2621)" % name)
 # #2830: the listener steps run in two parts (scripts/e2e-kind-listener.sh), each in exactly one shard.
 parts = sorted(kv.get("listener_part", "") for _, kv in shards if kv.get("listener") == "1")
 if parts != ["a", "b"]:
@@ -239,6 +233,8 @@ PY
 )"
 check "every suite and the matrix run in exactly one kube-e2e shard (a split suite has a filter and its --skip complement)" \
   '[ "$(grep -v "^shards=" <<<"$shards")" = "" ]'
+check "pod-recovery on the tokens release starts on new daemon pods, whatever ran before it (#2621)" \
+  'awk "/tok_fresh_daemons [|][|]/ {f = NR} /run_suite restart pod_recovery/ {r = NR} END {exit !(f && f < r)}" "$ROOT/scripts/e2e-kind.sh"'
 check "kube-e2e has at least the base, auth and tokens shards" '[ "$(sed -n "s/^shards=//p" <<<"$shards")" -ge 3 ]'
 # #2850: a pull request runs `auth` (the tests declared for it), the full set runs `auth2` (the others) too; the guard above
 # proves they cover the whole suite. The split also keeps each suite step below ~10 min (#2633).

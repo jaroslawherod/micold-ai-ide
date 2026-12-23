@@ -40,6 +40,20 @@ tok_start_gate() {
   return 1
 }
 
+# tok_fresh_daemons: a new pod for each daemon tok_daemons made (daemons that already existed are left alone), with its start gate again (a new pod seeds
+# daemon.toml afresh). kubelet's crash backoff counts per pod, so what follows starts with none of the restarts the
+# suites before made (#2621).
+tok_fresh_daemons() {
+  local id
+  [ "${tok_made:-}" = 1 ] || return 0
+  e2e_owner_signin "$ns" || return 1
+  for id in ${MICOLD_E2E_DAEMON_IDS//,/ }; do
+    tokk rollout restart "deployment/micold-$id" >/dev/null &&
+      tokk rollout status "deployment/micold-$id" --timeout=180s >/dev/null &&
+      tok_start_gate "$id" && tok_wait_online "$id" || return 1
+  done
+}
+
 # tok_daemons: with MICOLD_E2E_DAEMON_IDS already set (a run against daemons that exist), nothing;
 # else three daemons, online, the third announcing only `sessions` (a daemon of an older
 # release, SC-012): the template is one for all, so its Deployment alone gets the variable; the
@@ -64,6 +78,7 @@ tok_daemons() {
   done
   MICOLD_E2E_DAEMON_IDS="$(IFS=,; echo "${ids[*]}")"
   export MICOLD_E2E_DAEMON_IDS
+  tok_made=1
   say "daemons: $MICOLD_E2E_DAEMON_IDS"
 }
 

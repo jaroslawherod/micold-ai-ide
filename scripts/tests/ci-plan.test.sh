@@ -136,26 +136,34 @@ plan "a kube path no line names selects every kind job" '.e2e.kube == ["base"] a
 plan "an auth suite change runs the auth shards" '.e2e.kube == ["auth","auth2"] and (.e2e.prod | not) and .e2e.images' crates/micold-e2e/tests/auth/new.rs
 # #2850: a pull request that changes a full-set test, its harness or its helpers runs that test: a shard of the full set of its suite.
 while IFS=$'\t' read -r suite path; do
-  leg="$(jq -r --arg s "$suite" '.["kube-e2e"][] | select(.set == "full" and .suites == $s) | .shard' "$ROOT/scripts/ci-kube-shards.json")"
-  for f in "$path" scripts/e2e-kind.sh scripts/e2e-kind-common.sh scripts/lib/kind-checks.sh scripts/e2e-signin-release.sh; do
+  leg="$(jq -r --arg s "$suite" '.["kube-e2e"][] | select(.set == "full" and (.suites | split(",") | index($s))) | .shard' "$ROOT/scripts/ci-kube-shards.json")"
+  harness=(scripts/e2e-kind.sh scripts/e2e-kind-common.sh scripts/lib/kind-checks.sh)
+  # The sign-in release is what the auth tests reinstall.
+  [ "$suite" != auth ] || harness+=(scripts/e2e-signin-release.sh)
+  for f in "$path" "${harness[@]}"; do
     [ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
     plan "$f runs the full-set shard of $suite" ".e2e.kube | index(\"${leg:-none}\") != null" "$f"
   done
 done < <(awk -F'|' '$1 == "full" && $2 !~ /\.sh$/ { split($3, m, "::"); print $2 "\tcrates/micold-e2e/tests/" $2 "/" m[1] ".rs" }' "$ROOT/scripts/ci-kind-checks.txt" | sort -u)
 # What the sign-in releases are installed from.
-for f in deploy/e2e/fake-idp.yaml deploy/helm/micold/ci/{e2e,auth,signin}.yaml crates/micold-e2e/src/bin/micold-fake-idp.rs; do
+for f in deploy/e2e/fake-idp.yaml deploy/helm/micold/ci/{e2e,auth,signin}.yaml crates/micold-e2e/src/{bin/micold-fake-idp,fake_github}.rs; do
   [ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
   plan "$f runs both sign-in shards (#2850)" '(.e2e.kube | index("auth") != null and index("auth2") != null)' "$f"
 done
-plan "a tokens suite change runs tokens" '.e2e.kube == ["tokens"]' crates/micold-e2e/tests/tokens/flow.rs
-plan "a coordinator suite change runs only that shard" '.e2e.kube == ["coordinator"]' crates/micold-e2e/tests/coordinator/board.rs
+plan "a tokens suite change runs both tokens shards" '(.e2e.kube | sort) == ["tokens","tokens2"]' crates/micold-e2e/tests/tokens/flow.rs
+for f in crates/micold-e2e/src/{fake_github,fake_jira,fake_upstream}.rs; do
+  [ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
+  plan "$f runs both tokens shards (#2851)" '(.e2e.kube | index("tokens") != null and index("tokens2") != null)' "$f"
+done
+plan "a restart suite change runs the pod recovery shard too (#2621)" '(.e2e.kube | sort) == ["base","tokens"]' crates/micold-e2e/tests/restart/pod_recovery.rs
+plan "a coordinator suite change runs its shards" '(.e2e.kube | sort) == ["coordinator","tokens","tokens2"]' crates/micold-e2e/tests/coordinator/board.rs
 plan "a listener change runs both parts of the listener suite (#2830)" '(.e2e.kube | sort) == ["listener","listener2","provisioner"]' crates/micold-daemon/src/listener/x.rs
 plan "the listener script runs both listener shards (#2830)" '(.e2e.kube | sort) == ["listener","listener2"]' scripts/e2e-kind-listener.sh
 plan "sign-in source runs one sign-in shard (#2850)" '.e2e.kube == ["auth"]' crates/micold-core/src/orchestrator/auth.rs
 plan "daemon source with no owner floors at base" '.e2e.kube == ["base"] and (.e2e.sandbox | not) and (.e2e.prod | not)' crates/micold-daemon/src/idle.rs
 plan "sandbox source runs the sandbox job" '.e2e.sandbox and .e2e.kube == [] and (.e2e.images | not)' crates/micold-core/src/sandbox/exec.rs
-plan "two suites add up" '.e2e.kube == ["auth","auth2","coordinator"] or (.e2e.kube | sort) == ["auth","auth2","coordinator"]' crates/micold-e2e/tests/auth/new.rs crates/micold-e2e/tests/coordinator/board.rs
-ENVV="CI_PLAN_E2E_FULL=1" plan "the run-e2e label selects every e2e target" '.e2e.full and .e2e.sandbox and .e2e.browsers == ["chromium","firefox","webkit"] and (.e2e.kube | length) == 9 and (.full | not)' crates/micold-daemon/src/idle.rs
+plan "two suites add up" '.e2e.kube == ["auth","auth2","coordinator","tokens","tokens2"] or (.e2e.kube | sort) == ["auth","auth2","coordinator","tokens","tokens2"]' crates/micold-e2e/tests/auth/new.rs crates/micold-e2e/tests/coordinator/board.rs
+ENVV="CI_PLAN_E2E_FULL=1" plan "the run-e2e label selects every e2e target" '.e2e.full and .e2e.sandbox and .e2e.browsers == ["chromium","firefox","webkit"] and (.e2e.kube | length) == 10 and (.full | not)' crates/micold-daemon/src/idle.rs
 ENVV="EVENT=push" plan "a push to main runs every e2e target in every browser" '.e2e.full and .e2e.images and .e2e.local and (.e2e.browsers | length) == 3' crates/tool/src/lib.rs
 # #2845: a map line naming a target no job has would select nothing: the plan is full instead. An unreadable shard list too.
 broken="$work/broken-scripts"; cp -r "$ROOT/scripts" "$broken"
