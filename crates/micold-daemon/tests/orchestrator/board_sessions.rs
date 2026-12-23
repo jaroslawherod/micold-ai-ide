@@ -702,7 +702,7 @@ fn a_stop_of_a_finished_items_worker_that_fails_is_made_again() {
                     .unwrap();
             }
             *w.fake.stuck.lock().unwrap() = true;
-            assert_eq!(w.looks(), [stop.clone()]);
+            assert_eq!(w.looks(), std::slice::from_ref(&stop));
             assert!(!w.unit(&unit).is_parked(), "closed: {closed}: it runs on");
             *w.fake.stuck.lock().unwrap() = false;
             w.look();

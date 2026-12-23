@@ -5,7 +5,7 @@
 //! Each [`run`] compares what the board wants with what the daemons show, so a crash between two
 //! steps is made good by the next run.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, PoisonError};
 
 use micold_core::client_api::messages::{
@@ -131,19 +131,22 @@ fn held<'a>(board: &'a Loaded, units: &'a [StoredUnit]) -> Vec<Held<'a>> {
         .collect()
 }
 
-/// The live units of the items that are DONE, which their coordinator did not close yet.
+/// The units whose worker is needed no more and was not stopped yet: those of the items that are
+/// DONE, and of every item that ended once its coordinator, or the runtime, closed the unit.
 fn unclosed<'a>(
     board: &'a Loaded,
     units: &'a [StoredUnit],
 ) -> impl Iterator<Item = &'a StoredUnit> {
-    let done = board
-        .tasks
-        .iter()
-        .filter(|t| t.place == ItemState::Ended(Ending::Done));
-    done.filter_map(|t| {
+    let over = board.tasks.iter().filter(|t| !t.is_open());
+    over.filter_map(|t| {
         let id = t.unit.as_deref()?;
         let unit = units.iter().find(|u| u.record.id.as_str() == id)?;
-        (unit.record.state == UnitState::Running && !unit.is_parked()).then_some(unit)
+        let stops = match unit.record.state {
+            UnitState::Done => true,
+            UnitState::Running => t.place == ItemState::Ended(Ending::Done),
+            UnitState::Failed | UnitState::Stopped => false,
+        };
+        (stops && !unit.is_parked()).then_some(unit)
     })
 }
 
@@ -238,13 +241,16 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
     }
     let held = held(&board, &units);
     let ended = ended(&board, &units);
-    // An item that was decided at once, or merged on GitHub, ended before its worker was parked.
-    let mut closed: Vec<&StoredUnit> = carried_out(&board, &units)
+    // An item that was decided at once, or merged on GitHub, ended before its worker was parked. One
+    // sent back to TODO is open, and only its decision names the unit it had. Many are in both.
+    let decided = carried_out(&board, &units)
         .into_iter()
         .filter_map(|over| over.unit)
-        .filter(|u| u.record.state == UnitState::Done && !u.is_parked())
+        .filter(|u| u.record.state == UnitState::Done && !u.is_parked());
+    let closed: BTreeMap<&str, &StoredUnit> = decided
+        .chain(unclosed(&board, &units))
+        .map(|u| (u.record.id.as_str(), u))
         .collect();
-    closed.extend(unclosed(&board, &units));
     // The daemons are asked only when a session is to change, and now and then for a workspace that
     // went, a parked session somebody started and the worker of an item that is over.
     let due = held.iter().any(|h| h.wants == h.unit.is_parked());
@@ -283,7 +289,7 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
             leave(env, &units, h, session, at, &mut now)?;
         }
     }
-    for unit in closed {
+    for unit in closed.into_values() {
         stop_closed(env, unit, &snapshot, &mut now)?;
     }
     keep(&env.looks.idle, now.idle);
@@ -407,8 +413,9 @@ fn leave(
 }
 
 /// The session of a unit whose item is over is stopped once its turn is over (FR-030): it would
-/// hold a slot of its daemon for ever. A stop that fails is made again by the next look, and one
-/// that is done is noted, so a session a user starts again runs on.
+/// hold a slot of its daemon for ever. The unit is parked first, so the exit counts as none; that also
+/// notes the stop, so a session a user starts again runs on. A stop that fails takes the note back,
+/// and a later look makes it again.
 fn stop_closed(
     env: &SessionsEnv<'_>,
     unit: &StoredUnit,
@@ -417,30 +424,37 @@ fn stop_closed(
 ) -> Result<(), CoordinatorCallError> {
     let queue = &env.queue;
     let id = &unit.record.id;
+    let mut stop = None;
     if let Some(session) = unit.session_id.as_deref() {
         let row = snapshot.sessions.iter().find(|s| s.id == session);
         match seen(snapshot, unit, row) {
             Seen::Live { idle: true } if twice(&env.looks.idle, &mut now.idle, session) => {
-                let stop = env.directory.stop_session(&unit.daemon, session);
-                if let Err(error) = env.handle.block_on(stop) {
-                    tracing::warn!(unit = id.as_str(), error = %error.message, "board: a closed unit's session was not stopped");
-                    return Ok(());
-                }
-                tracing::info!(
-                    unit = id.as_str(),
-                    "board: worker of an item that is over stopped"
-                );
+                stop = Some(session);
             }
             Seen::Down => {}
             Seen::Live { .. } | Seen::Starting | Seen::Unknown => return Ok(()),
         }
     }
     // A unit that is not closed yet is parked like any other: its coordinator still closes it.
-    if unit.record.state == UnitState::Done {
-        queue.queue.park_closed(id, queue.now).map_err(internal)?;
+    let parked = if unit.record.state == UnitState::Done {
+        queue.queue.park_closed(id, queue.now).map_err(internal)?
     } else {
-        queue.queue.park_unit(id, queue.now).map_err(internal)?;
+        queue.queue.park_unit(id, queue.now).map_err(internal)?
+    };
+    // One that was closed or parked meanwhile is for the next look.
+    let Some(session) = stop.filter(|_| parked) else {
+        return Ok(());
+    };
+    let stopped = env.directory.stop_session(&unit.daemon, session);
+    if let Err(error) = env.handle.block_on(stopped) {
+        tracing::warn!(unit = id.as_str(), error = %error.message, "board: the session of an item that is over was not stopped");
+        queue.queue.unpark_unit(id).map_err(internal)?;
+        return Ok(());
     }
+    tracing::info!(
+        unit = id.as_str(),
+        "board: worker of an item that is over stopped"
+    );
     Ok(())
 }
 

@@ -1478,7 +1478,7 @@ decisions:
   - id: D77
     phase: milestones
     question: "Close-out: which worker of a finished item is stopped?"
-    answer: "Of every item that is DONE, also one merged on GitHub or done without a pull request, once its turn is over: FR-030 allows a session in PLAN and IMPLEMENT only. Its unit is parked and stays open until the coordinator closes it; a session that a user starts again runs on. The daemons are asked every 10 s, so the stop takes up to about 20 s"
+    answer: "Of every item that is DONE, also one merged on GitHub or done without a pull request, and of an item that ended in another way once its unit is closed (close review F1), when its turn is over: FR-030 allows a session in PLAN and IMPLEMENT only. A unit that is open is parked and stays open until the coordinator closes it; a session that a user starts again runs on. The daemons are asked every 10 s, so the stop takes up to about 20 s"
     by: agent-resolved
     evidence: "board_sessions.rs, unclosed and stop_closed; FR-030"
   - id: D78
@@ -1487,6 +1487,12 @@ decisions:
     answer: "No: it rests on tests that were not written first, which history cannot change and the cycle log says, and on one surviving mutant, whose test exists now. The verdict stays in the report"
     by: agent-resolved
     evidence: "tdd/verification.md, After the audit"
+  - id: D79
+    phase: milestones
+    question: "Close review F5: how does a merge get out when each answer of GitHub takes 21 to 30 seconds?"
+    answer: "The target and the merge method are read before the claim, so only the merge request itself lies in the 20 s. A claim that is still too old, as the process stood still, is released without a wait as before"
+    by: agent-resolved
+    evidence: "merge_gate.rs, sender and send; a_slow_github_does_not_use_up_the_claim"
 reviews:
   - review: Re-review M1
     round: 2
@@ -1572,6 +1578,12 @@ reviews:
     snapshot: "52dc787da"
     head: 52dc787da
     verdict: "MINOR-ONLY: 2 MINOR; F1 the red run of the Playwright spec is recorded, F2 Firefox and WebKit stay excluded: the CI of PR #2858 runs them only with the label full-ci or run-e2e"
+  - review: Close review
+    round: 1
+    scope: close
+    snapshot: "953e285cc"
+    head: 953e285cc
+    verdict: "CHANGES: 1 MAJOR, 6 MINOR; F1 to F3 and F5 to F7 fixed (tests 79c8151a4, then the fixes), F4 in the followups"
 declined: []
 handover: None.
 escalation: None.
@@ -1588,3 +1600,6 @@ followups:
   - "Left (M1 F4): no test that watch_pr calls check_watched, nor that cancel_as_user and the removal of a coordinator park their pointers. Needs a TokenService fixture"
   - "Left: the three minor notes of the M4 re-review are in no file of the repository; only the body of PR #2858 says that there are three. Not looked at in the close-out"
   - "Left, not of this feature: coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance is flaky (two instances), 5 of 24 runs alone at f26d67285, once more in the close-out. Not checked on main; no issue filed yet"
+  - "Left (close review F4): a message of the coordinator to the parked worker of an item that is DONE and whose unit is still open is stored and not typed, and a session that somebody starts by hand stays marked as parked. To reopen such an item or to refuse the message is a rule the spec does not give, so it needs a decision; clearing the mark alone would stop a session that a user started to look around"
+  - "Left (close review F3): when the orchestrator dies between parking the unit of a finished item and stopping its session, that session runs on until somebody stops it. The order is needed, so that the stop is no exit; closing the gap needs a stored mark that the stop is due"
+  - "Seen, not of this feature: setup::tests::a_setup_run_gets_only_the_basics_and_the_allowlisted_variables failed once in the CI of PR #2864 at 953e285cc, its run ended by signal 9. This branch does not touch setup.rs. Cause not known; no issue filed"

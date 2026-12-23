@@ -262,3 +262,20 @@ that it was written first.
   log), and the rows of `board_moves` in `an_item_goes_through_every_phase_to_done_and_each_move_is_kept` (the time off by one).
 - `a_dependency_goes_together_…` starts its reader and its writer together now. It still gives the writer 500 ms, so a very slow
   machine could pass it with the fault in place; it cannot fail without one.
+
+## Close-out: the findings of its review
+
+- Red, commit 79c8151a4, on the code of 953e285cc: seven tests failed, each for its finding:
+  `a_worker_whose_unit_was_closed_during_its_last_turn_is_stopped_once` and the closed unit in
+  `only_the_worker_of_an_item_that_is_over_is_stopped` (F1, no stop),
+  `a_worker_started_again_after_its_workspace_came_back_is_told_to_go_on` (F2, nothing typed),
+  `the_unit_of_a_finished_item_is_parked_before_its_session_is_stopped` (F3, not parked at the stop),
+  `a_stop_of_a_finished_items_worker_that_fails_is_made_again` (its half with a closed unit, by F1),
+  `a_slow_github_does_not_use_up_the_claim` (F5, no merge), `two_edges_set_at_once_never_make_a_cycle` (F6, both edges stored).
+- `only_the_worker_…` had asserted the leak of F1: that a unit closed by its coordinator is left running. It asserts the stop now.
+- Passed at its first run: the half of the failed stop with an open unit, which was right before and had no test.
+- `a_request_older_than_twenty_seconds_…` was changed, as no read of GitHub lies between the claim and the request any more: the
+  process stands still there now. It passed on the old code too; with the limit of 20 s taken out it fails (a merge went out).
+- `two_edges_set_at_once_…` gives the second call 500 ms to read the queue, so a very slow machine could pass it with the fault
+  in place; it cannot fail without one.
+- Green: orchestrator suite 948 of 948 on both dialects; clippy of micold-core and micold-daemon clean.

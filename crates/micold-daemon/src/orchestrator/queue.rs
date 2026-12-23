@@ -403,22 +403,26 @@ pub fn serve(
         "set_task_after" => {
             let task = required(&args, "task")?;
             let after = str_arg(&args, "after").filter(|a| !a.is_empty());
-            let stored = env.queue.list(Some(coordinator)).map_err(internal)?;
-            let t = find(&stored, task)?;
-            if !t.is_open() {
-                return Err(start_refusal(&StartRefusal::TaskFinished));
-            }
-            let tasks = tasks_of(&stored);
-            if let Some(a) = after {
-                edge_check(&tasks, Some(task), a).map_err(|e| {
-                    refusal(
-                        e.code(),
-                        "after must name a task of your queue that does not wait for this one",
-                    )
-                })?;
-            }
             let projects = Projects::of(coordinator, selection);
-            let ((), pointers, _) = change(env, &projects, None, |b| b.set_after(task, after))?;
+            // Judged under the lock of the board: two edges set at once could make a cycle.
+            let (set, pointers, _) = change(env, &projects, None, |b| {
+                let mine = b.tasks.iter().filter(|t| t.task.coordinator == coordinator);
+                let mine: Vec<StoredTask> = mine.cloned().collect();
+                if !find(&mine, task)?.is_open() {
+                    return Err(start_refusal(&StartRefusal::TaskFinished));
+                }
+                if let Some(a) = after {
+                    edge_check(&tasks_of(&mine), Some(task), a).map_err(|e| {
+                        refusal(
+                            e.code(),
+                            "after must name a task of your queue that does not wait for this one",
+                        )
+                    })?;
+                }
+                b.set_after(task, after);
+                Ok(())
+            })?;
+            let ((), pointers) = judged(env, set, pointers)?;
             Ok((one_value(env, task)?, pointers))
         }
         _ => Err(refusal("not_found", "no such tool")),

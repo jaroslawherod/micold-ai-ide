@@ -275,7 +275,9 @@ bounce limit. `board_sessions.rs` compares it with the snapshot:
 - **Park**: the session is live and in no turn on two looks. `units.parked_at` is written first, in a board transaction
   that checks again that no session is wanted and no resume is claimed; then the existing `ClientMsg::SessionStop` stops
   the process and keeps session, conversation and worktree. `settle_exited`, `gone_sessions` and the stuck rule of #2812
-  skip a parked unit; `apply_room` does not count it.
+  skip a parked unit; `apply_room` does not count it. The worker of an item that is over is stopped in the same order:
+  an item that is DONE, or that ended in another way and whose unit is closed. A stop that fails takes `parked_at` back,
+  so a later look makes it again; one that is done stays noted, and a session a user starts again runs on.
 - **Resume**: `parked_at` is set, a session is wanted and the snapshot shows the old process stopped. The machine must
   have room; otherwise the item shows that it waits for the machine. The run that sets `units.resume_started_at` calls
   `restart_session`, which resumes the conversation; every other run leaves it alone, so none stops a session that is
@@ -321,7 +323,7 @@ The answer resets the count, clears the mark and is what the worker reads.
   10 minute event of FR-018 goes to the coordinator (FR-043).
 - **Claim.** A board transaction stores the fresh read, checks all conditions again and sets `merging_at` and
   `merging_pr`. Then `PUT .../pulls/{n}/merge` goes out with `sha` set to the approved head, so GitHub itself refuses any
-  other commit.
+  other commit. The merge method is read before the claim, so a slow GitHub does not use up its 20 s.
 - **Hold.** While `merging_at` is set, `observe` gives the item no move, no ending and no void: a failed check, a
   requested change, a closed unit or a removed coordinator that arrives now is stored, and takes effect after the hold.
   So no merge can land on an approval that was voided under it (FR-042).

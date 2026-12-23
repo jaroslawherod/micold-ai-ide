@@ -142,12 +142,14 @@ impl Loaded {
             .is_some_and(|i| wants_session(i, self.judged(id)))
     }
 
-    /// [`Self::wants_session`] once its worker, which failed or was stopped, runs again.
+    /// [`Self::wants_session`] once its worker, which failed or was stopped, runs again: then its
+    /// workspace is there too, and every mark of the worker goes.
     pub fn wants_session_again(&self, id: &str) -> bool {
         self.board.item(id).cloned().is_some_and(|mut item| {
             if let ItemState::Open(open) = &mut item.state {
                 open.blocks.remove(&BlockCause::WorkerFailed);
                 open.blocks.remove(&BlockCause::WorkerStopped);
+                open.blocks.remove(&BlockCause::WorkspaceLost);
             }
             wants_session(&item, self.judged(id))
         })
