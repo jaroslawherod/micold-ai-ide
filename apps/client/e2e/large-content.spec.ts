@@ -65,8 +65,45 @@ test("a 300 KB message is mounted in parts", async ({ page }) => {
   await mock(page, "seedLargeMessage", SESSION, 300_000);
   await page.getByTestId("session-row").first().click();
   const scroll = page.getByTestId("transcript-scroll");
-  // The view opens at the end, which is mounted in full as it is scrolled to.
-  await expect(scroll.getByText("The end of the large reply.")).toBeVisible();
+  // The end is mounted in full, not left as source.
+  await scroll.evaluate((s) => (s.scrollTop = s.scrollHeight));
+  const end = scroll.getByText("The end of the large reply.");
+  await expect(end).toBeInViewport();
+  expect(await end.evaluate((e) => e.closest('[data-testid="md-deferred"]'))).toBeNull();
   await expect.poll(() => scroll.getByTestId("md-deferred").count()).toBeGreaterThan(30);
   expect(await scroll.getByTestId("md-table").count()).toBeLessThan(400);
+});
+
+test("reading back up a large message, the text stays put as parts above are mounted", async ({ page }) => {
+  await signIn(page);
+  await mock(page, "seedLargeMessage", SESSION, 60_000);
+  await page.getByTestId("session-row").first().click();
+  // As Safari, which keeps no scroll position itself as content above changes height.
+  await page.addStyleTag({ content: "* { overflow-anchor: none !important }" });
+  const scroll = page.getByTestId("transcript-scroll");
+  await expect(scroll.getByTestId("md-deferred").first()).toBeAttached();
+  await scroll.evaluate((s) => (s.scrollTop = s.scrollHeight));
+  const parts = await scroll.getByTestId("md-deferred").count();
+  const worst = await scroll.evaluate(async (s) => {
+    const settle = () => new Promise((done) => setTimeout(done, 200));
+    await settle();
+    let moved = 0;
+    for (let steps = 0; steps < 30 && s.scrollTop > 0; steps++) {
+      // A mounted line of text in the lower half of the view, followed through one step up.
+      const box = s.getBoundingClientRect();
+      const line = Array.from(s.querySelectorAll('[dir="auto"]')).find((e) => {
+        const top = e.getBoundingClientRect().top;
+        return top > box.top + box.height / 2 && top < box.bottom && !e.closest('[data-testid="md-deferred"]');
+      });
+      const before = line?.getBoundingClientRect().top;
+      const step = Math.min(600, s.scrollTop);
+      s.scrollTop -= step;
+      await settle();
+      if (line?.isConnected) moved = Math.max(moved, Math.abs(line.getBoundingClientRect().top - before! - step));
+    }
+    return moved;
+  });
+  expect(await scroll.getByTestId("md-deferred").count()).toBeLessThan(parts);
+  // Thousands of px before.
+  expect(worst).toBeLessThan(20);
 });

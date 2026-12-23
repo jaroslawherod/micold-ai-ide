@@ -43,3 +43,11 @@ it("mounts a part in full once it comes near the screen", async () => {
   expect(screen.getAllByTestId("md-table")).toHaveLength(150);
   expect(before).toBeLessThan(150);
 });
+
+it("mounts the end of a long message in full at once: it is what is on screen", async () => {
+  // A short last part, so the tail spans two.
+  await renderWithApi(<Markdown source={`${chunk.repeat(150)}The end.`} />).view;
+  const deferred = screen.getAllByTestId("md-deferred").map((part) => JSON.stringify(part.props.children));
+  expect(deferred.filter((text) => text.includes("The end."))).toEqual([]);
+  expect(screen.getByText("The end.")).toBeTruthy();
+});

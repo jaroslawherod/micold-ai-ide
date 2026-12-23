@@ -1,8 +1,8 @@
 // The shared markdown renderer (#2377; contract: specs/2377-markdown-session-view/contracts/
 // markdown-component.md). Agent text, the user's own messages and a plan are untrusted: `marked`
 // lexes them, and our own components render the tokens. No HTML is built or interpreted, no `href`
-// is set and no image is fetched. Past its first part, a long message shows its source as written
-// until that part is scrolled to (#2557).
+// is set and no image is fetched. Between its first and last parts, a long message shows its source
+// as written until that part is scrolled to (#2557).
 import React, { useMemo } from "react";
 import type { Token } from "marked";
 import { View } from "react-native";
@@ -46,7 +46,8 @@ const Block = React.memo(
 
 /** A long message is mounted in runs of blocks of about this much source (#2557)... */
 const CHUNK_CHARS = 4_000;
-/** ...and only this much of it before any of it is scrolled to. */
+/** ...and only this much of its start, and its last run's worth, before any of it is scrolled to. The
+ *  end is where a new or streaming message is read, so it never shows as source first. */
 const EAGER_CHARS = 12_000;
 
 interface Run {
@@ -91,16 +92,17 @@ export const Markdown = React.memo(function Markdown({ source, final = false, te
     return { tokens: lexed.filter((token) => token.type !== "space"), refs: refsKey(lexed.links) };
   }, [source, final]);
   if (tokens.length === 0) return null;
+  const tail = tokens.reduce((chars, token) => chars + token.raw.length, -CHUNK_CHARS);
   const block = (token: Token, i: number) => <Block key={i} token={token} index={i} refs={refs} />;
   return (
     <View testID={testID} style={{ gap: spacing.xs }}>
-      {runs(tokens).map((run) => {
+      {runs(tokens).map((run, r, all) => {
         const blocks = () => run.tokens.map((token, i) => block(token, run.start + i));
         // The first runs are the message's own children, as a short message's blocks are.
         return run.before < EAGER_CHARS ? (
           <React.Fragment key={run.start}>{blocks()}</React.Fragment>
         ) : (
-          <Deferred key={run.start} placeholder={<Source tokens={run.tokens} />}>
+          <Deferred key={run.start} eager={(all[r + 1]?.before ?? Infinity) > tail} placeholder={<Source tokens={run.tokens} />}>
             {() => <View style={{ gap: spacing.xs }}>{blocks()}</View>}
           </Deferred>
         );
