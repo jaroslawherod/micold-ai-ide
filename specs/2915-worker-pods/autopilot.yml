@@ -64,7 +64,13 @@ decisions:
     answer: "Its worker start is refused before a pod is made, with that cause."
     by: agent-resolved
     evidence: "crates/micold-daemon/src/orchestrator/coordinator_calls.rs candidates_for: a repository with no URL is placed only where the project already is"
-reviews: []
+reviews:
+  - review: Review spec
+    round: 1
+    scope: design
+    snapshot: "2e5843fdff258d795d41aa4f20b48d0644de26c2:1bc2bfebfc1c37b07ceda3840407b946330e1213"
+    head: 1bc2bfebfc1c37b07ceda3840407b946330e1213
+    verdict: "pending: round 1 to be dispatched by the orchestrator"
 declined: []
 handover: None.
 escalation: None.
