@@ -109,6 +109,10 @@ reviews:
     snapshot: "7e5ce1c5b959e2baf2afa264f393f2465c3ce2ab:f564c720bb823072b0a93ca29cf33c0ed8eb1e52"
     head: a4d25284736561e2b64424eb2ac77d869e9c661f
     verdict: "CLEAN: 1 MINOR, fixed"
+  - review: Review plan
+    round: 1
+    scope: plan
+    snapshot: "5d1fa56398071e9d2b62d337e60d20e7d1553364:b9f1066864dbfdfa503ec4047af41e7a2d726282"
 declined: []
 handover: None.
 escalation: None.
