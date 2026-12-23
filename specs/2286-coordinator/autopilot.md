@@ -55,7 +55,7 @@ None.
 Script: `scripts/e2e-kind-units.sh`, step A runs inside the `coordinator` shard (`"units": "1"` in `scripts/ci-kube-shards.json`). B (stuck) and C (cleanup refusals) are not wired.
 
 - The kind CLI has no conversation to resume, so one kill makes the daemon's ladder run for real: resume after 10 s, after 30 s, give-up (daemon log, checked by timestamp in the script).
-- **Gap found:** the orchestrator reads a daemon's sessions through the feed's watches (`watch.rs`), which run only while a client is subscribed. A unit is supervised only while a client is attached, so the ladder, stuck detection and the `escalated` event do nothing on an unattended orchestrator. The e2e holds a feed subscription to get past it. Follow-up: keep the watches running while any unit is live.
-- **Gap found:** a unit row made by `create_session` (the C5 flow) has no `session_id`, and `UnitSupervisor` matches on it; the e2e binds it in Postgres. A started unit gets it from `board_sessions`.
+- **Fixed in #2844:** the orchestrator read a daemon's sessions through the feed's watches (`watch.rs`), which ran only while a client was subscribed, so the ladder and `escalated` did nothing on an unattended orchestrator. `keep_units_watched` (directory.rs) now keeps a watch on every live unit's daemon; the e2e subscribes nobody.
+- **Fixed in #2844:** a unit row made by `create_session` had no `session_id`, and `UnitSupervisor` matches on it; `record_unit` now stores the session's id.
 - The daemon applies the give-up when the third crash's deferred respawn is due (~30 s later), not at the crash.
 - Follow-ups already in this ledger: real shutdown signal for rollouts, daemon kill message for the stuck second window, `context_tokens`/`context_full`.

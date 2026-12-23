@@ -1612,13 +1612,18 @@ async fn serve_all(
                 tokio::join!(migrate.migrate_linked(), areas.remove_areas_linked());
             }))
         });
+        // #2286 M9: a live unit's daemon is watched even when no client is subscribed.
+        let keeping = has_tokens.then(|| {
+            let units = Arc::clone(&directory);
+            AbortOnDrop(tokio::spawn(units.keep_units_watched()))
+        });
         let serving = AbortOnDrop(tokio::spawn(ws::serve(
             api.listener,
             api.allow,
             directory,
             api.options,
         )));
-        (serving, migrating)
+        (serving, migrating, keeping)
     });
     // Served until this future ends.
     let mut _link = link.map(|link| AbortOnDrop(tokio::spawn(link.serve(Arc::clone(&shared)))));
@@ -1670,7 +1675,7 @@ async fn serve_all(
     // The accept loops of the client API and the TLS link listener end at the same signal; await
     // them, so a connection accepted just before is tracked before the wait begins (it would be
     // aborted unannounced when they drop).
-    if let Some((serving, _)) = &mut _api {
+    if let Some((serving, _, _)) = &mut _api {
         let _ = (&mut serving.0).await;
     }
     if let Some(serving) = &mut _link {
