@@ -153,6 +153,7 @@ pr|e2e-kind-coordinator.sh|C7
 pr|e2e-kind-coordinator.sh|C8
 pr|e2e-kind-coordinator.sh|C9
 pr|e2e-kind-coordinator.sh|leak
+pr|e2e-kind-coordinator.sh|W1
 
 # Not run yet: the coordinator shard runs them once it sets `"units": "1"` (#2286).
 pr|e2e-kind-units.sh|A
@@ -188,3 +189,8 @@ pr|e2e-kind-local.sh|L17
 pr|e2e-kind-local.sh|L18
 pr|e2e-kind-local.sh|L19
 pr|e2e-kind-local.sh|B3
+pr|e2e-kind-local.sh|L20
+pr|e2e-kind-local.sh|L21
+pr|e2e-kind-local.sh|L22
+pr|e2e-kind-local.sh|L23
+pr|e2e-kind-local.sh|L24
