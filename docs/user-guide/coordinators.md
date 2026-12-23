@@ -231,12 +231,16 @@ Every decision, merge and change of the setting is in the audit log.
 **Reject**. Each opens a dialog with the pull requests and the commits the decision is about. When a
 commit is pushed while the dialog is open, it says so and sends nothing until you choose **Show the new
 commits**. An operator sees **Approve** switched off with the reason; a viewer sees no buttons, and
-neither does a task of another coordinator: decide about that on its own coordinator's page.
+neither does a task of another coordinator: decide about that on its own coordinator's page. When
+**Implement** has no place for a task you asked changes for, it stays in **Review and ship**, marked and
+without the buttons, until it can go back.
 
 The task then shows who decided, **Merging now** while the merge is under way, and GitHub's reason when
 a request failed, with **Try the merge again**. A finished task says **Merged automatically, without an
 approval** when the project needed none, and **Merged on GitHub without the owner's approval** when
 somebody went past it.
+
+When a repository has several pull requests of the task, only the latest one is decided about and merged.
 
 **The setting.** An owner switches the approval off and on in Settings › Projects, under **Board limits**.
 Switching it off names the tasks in **Review and ship** that would then merge, and asks you to confirm; it

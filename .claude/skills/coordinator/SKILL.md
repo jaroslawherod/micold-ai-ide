@@ -337,7 +337,8 @@ hours go to the user in the heartbeat report.
 **A task of the runtime's queue** has a board, where an owner can approve it. Its worker reports its PR and
 stops there: the runtime merges, closes the unit and stops its session, so no `done` message follows. When
 its `pr_merged` event says that the last PR of the issue merged, mark the issue done yourself
-(`scripts/autopilot/issue.sh done`). The steps of "Cleanup of done units" that ask for a `DONE` do not apply.
+(`scripts/autopilot/issue.sh done <n> <pr>...`, with every PR of the issue): its worker's session is
+stopped and cannot. Steps 2 and 3 of "Cleanup of done units" say what holds for it instead of a `DONE`.
 
 **A unit you started without the runtime's queue** has no board and nobody to approve it there. It follows
 the autopilot's own `tasks/merge.md` to the end, closes its issue, marks the task done, and only then sends
@@ -349,16 +350,20 @@ rest itself.
 
 On every wake and every heartbeat tick, for each ledger row that is `done` and not yet marked
 `worktree_deleted: true`. A worktree is deleted only after the worker's `DONE`, which implies its PR is
-merged and its issue closed. Steps 1 to 3 verify that.
+merged and its issue closed; for a task of the runtime's queue, only after the `pr_merged` event of its
+last PR. Steps 1 to 3 verify that.
 
 1. **Merged.** Confirm the unit's PR is merged: `gh pr view <n> --json state` must say `MERGED`. A unit
    with no PR needs only the `DONE` of step 2. An open, red or unmerged PR is never cleaned.
-2. **Handed off.** The row says `done_received: true`: the child sent its `done` message to you. A merged PR
-   alone is not enough. If the PR is merged but no `DONE` arrived, ask that session once with
+2. **Handed off.** A task of the runtime's queue sends no `DONE`: its last PR's `pr_merged` event is enough,
+   and you never ask for one. For every other unit the row says `done_received: true`: the child sent its
+   `done` message to you. A merged PR alone is not enough. If the PR is merged but no `DONE` arrived, ask that session once with
    `send_session_input` and an `ask-done` message (`schema.sh new ask-done unit=<u> issue=<n>
    pr=<n>`), note the ask in the row, and do not delete until `DONE` arrives or the user says to
    delete.
-3. **Resolved.** `gh issue view <n> --json state` must say `CLOSED`. A plan unit's `DONE`
+3. **Resolved.** `gh issue view <n> --json state` must say `CLOSED`. For a task of the runtime's queue you
+   close it: if it is open after the last PR merged, run `scripts/autopilot/issue.sh done <n> <pr>...`. The
+   rest of this step is for the other units. A plan unit's `DONE`
    (`plan complete ... epic stays open`) is resolved with the epic open: never ask it to close the epic. If it is open, the worker did
    not finish: ask it once as in step 2 (the worker closes it); never close it yourself. For a dead or
    stuck unit, restart it as in "Wake and recover". An epic issue left open for later milestones
