@@ -14,7 +14,7 @@ A start that cannot commit or push is refused before anything is created, with e
 
 **Primary Dependencies**: existing crates only; no new one is planned
 
-**Storage**: the orchestrator's SQL store (SQLite or PostgreSQL), one nullable column in migration `0027`; daemon state in memory only
+**Storage**: the orchestrator's SQL store (SQLite or PostgreSQL), one nullable column in migration `0029`; daemon state in memory only
 
 **Testing**: `cargo test`, Jest, Playwright, and the kind suites of `crates/micold-e2e`
 
@@ -52,10 +52,10 @@ The tasks unit cuts the tasks. The order is fixed: M2 uses M1's decision.
 **M1. One-repository workers work, or are refused with the reason** (US1.1, 1.2, 1.4; US2; US3.1, 3.2)
 
 1. Kind support: fake GitHub `GET /repos/{owner}/{name}` with `permissions`, `gh` reaching the fake, and the `access` suite: `tests/access/main.rs` laid out like `tests/tokens/main.rs`, its `[[test]]` entry in `crates/micold-e2e/Cargo.toml` (`autotests` is off), and its CI shard. In `scripts/e2e-kind.sh`, add `access` to `KNOWN_SUITES` and to the `case` that sets `want_tokens`, so the suite gets the daemons and the fake GitHub.
-2. The User Story 1 test on unchanged code. Its result decides whether the hand-over needs a fix (research R12).
+2. The User Story 1 test on unchanged code. Its result decided that the hand-over needs a fix (research R12).
 3. `access.rs` and `project_access.rs`: the decision and its token check.
 4. `DaemonFacts.git_author`, `placement::author`, and placement on daemons with an author.
-5. The gate in `coordinator_calls.rs`; `access_missing`; `start_capacity` with a project; migration `0027`.
+5. The gate in `coordinator_calls.rs`; `access_missing`; `start_capacity` with a project; migration `0029`.
 6. The board item's reason and links, English and Polish; the user guide.
 
 *Until M2 merges*, a worker over several repositories would pass this check and still get no token: `provision_workspace_of` sends no order. M1 therefore refuses every start on a project with several repositories, with the code `several_repositories` ([contract](contracts/mcp-tools.md)). Such starts work today, without GitHub access, so this takes them away between the two merges. The guide says so, and M2 removes the refusal.
@@ -108,7 +108,7 @@ Kind tests:
 
 | Milestone | Test | Without the change |
 |---|---|---|
-| M1 | `start_task` worker: `gh auth status`, commit, merge and push; again after a pod restart and in a new worker on an empty volume; the audit log has `token.handed` with the coordinator as actor | decides R12; the access part may already pass, the actor fails |
+| M1 | `start_task` worker: `gh auth status`, commit, merge and push; again after a pod restart and in a new worker on an empty volume; the audit log has `token.handed` with the coordinator as actor | decides R12: it fails, because no token and no author is handed over |
 | M1 | a project with several repositories is refused `several_repositories`, nothing created; M2 replaces this test | fails: the start succeeds |
 | M1 | token missing, author missing, both; no worktree, branch or session; saved, then starts without a restart | fails: the start succeeds |
 | M1 | no project author, one of two daemons with one; that daemon full gives `no_capacity` | fails: starts anywhere |
@@ -152,7 +152,7 @@ crates/micold-core/src/
 ├── client_api/messages.rs
 └── protocol/{messages,version,routing}.rs
 crates/micold-daemon/
-├── migrations/{sqlite,postgres}/0027_start_refusal.sql   # new
+├── migrations/{sqlite,postgres}/0029_start_refusal.sql   # new
 ├── src/orchestrator/project_access.rs                    # new: the token check
 ├── src/orchestrator/issues.rs                            # new: read and file
 ├── src/orchestrator/{coordinator_calls,queue,start_flow,link_start,directory,projects,link,pr_watch}.rs

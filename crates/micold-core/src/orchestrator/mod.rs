@@ -2,6 +2,7 @@
 //! listing carries. No socket, no clock and no runtime here: every time is passed in, so the rules
 //! are tested exactly. The daemon crate (`micold-daemon::orchestrator`) wires them to a socket.
 
+pub mod access;
 pub mod announce;
 pub mod audit;
 pub mod auth;

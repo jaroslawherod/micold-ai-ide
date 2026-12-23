@@ -15,8 +15,8 @@ use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::harness::{restart_orchestrator, GateOfOne};
+use crate::rig::{assert_no_daemon_names, end_workers, ready_on_both, refusal, Running};
 use crate::support::{claude_sessions_lock, Api, IDENTITY};
-use crate::tools::{assert_no_daemon_names, clone_on_both, end_workers, refusal, Running};
 
 fn enqueue(coordinator: &Running<'_>, title: &str, after: Option<&str>) -> String {
     let mut args = json!({"project":"repo","title":title,"brief":"say hello"});
@@ -65,7 +65,7 @@ fn the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees() {
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
-    clone_on_both(&api);
+    ready_on_both(&api);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -264,7 +264,7 @@ fn start_task_stops_at_the_gate_and_leaves_the_rest_queued() {
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
     let gate = GateOfOne::set(&api);
-    clone_on_both(&api);
+    ready_on_both(&api);
     let coordinator = Running::start(&cluster, &api, &format!("gate-{}", stamp()), &[IDENTITY]);
 
     let tasks: Vec<String> = (0..3)
@@ -309,7 +309,7 @@ fn an_orchestrator_restart_keeps_the_queue_and_starts_nothing() {
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
-    clone_on_both(&api);
+    ready_on_both(&api);
     let coordinator = Running::start(&cluster, &api, &format!("boot-{}", stamp()), &[IDENTITY]);
     let a = enqueue(&coordinator, "first", None);
     let b = enqueue(&coordinator, "second", Some(&a));

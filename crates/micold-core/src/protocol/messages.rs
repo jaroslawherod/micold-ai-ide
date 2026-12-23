@@ -2468,6 +2468,20 @@ pub struct CoordinatorCallError {
     pub code: String,
     /// The cause; it names a repository or project, never a daemon.
     pub message: String,
+    /// What the project misses (#2816), for an `access_missing`.
+    #[serde(default)]
+    pub access: Option<crate::orchestrator::access::AccessRefusal>,
+}
+
+impl CoordinatorCallError {
+    /// A refusal under `code` that says why in `message`.
+    pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+            access: None,
+        }
+    }
 }
 
 // --- Structured session input (feature 941): the wire types. Defined here so the schema hash
@@ -4764,6 +4778,7 @@ mod daemon_facts_wire_tests {
                 load_limit: 4.0,
                 load1: Some(0.5),
                 cores: 4,
+                git_author: false,
             },
         };
         let json = serde_json::to_string(&msg).unwrap();

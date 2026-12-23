@@ -2,6 +2,14 @@
 //! open to any caller, and its `admit` and `reason` are the decision `create_session` and
 //! `create_worktree` refuse by, from the same readings; it creates nothing.
 
+use std::sync::{Arc, Mutex};
+
+use futures_util::future::BoxFuture;
+use micold_core::mcp::peer::{PeerError, PeerOp, PeerReply};
+use micold_core::project_identity::ProjectIdentity;
+use micold_core::protocol::messages::CoordinatorCallError;
+use micold_core::protocol::routing::WireDaemonId;
+use micold_daemon::mcp::peer::PeerGateway;
 use serde_json::json;
 
 use super::mcp_depth_limit::{set_session_config, Fixture, DEFAULT, IN_A};
@@ -79,4 +87,92 @@ async fn without_a_cgroup_limit_the_cap_and_free_slots_are_null() {
     assert_eq!(out["cap"], json!(null), "{out}");
     assert_eq!(out["free_workers"], json!(null), "{out}");
     assert_eq!(out["admit"], true, "{out}");
+}
+
+/// An orchestrator that answers every coordinator call with `answer` and keeps what it was asked.
+struct Answers {
+    own: WireDaemonId,
+    answer: Result<String, CoordinatorCallError>,
+    asked: Mutex<Vec<(String, String)>>,
+}
+
+impl Answers {
+    fn with(answer: Result<String, CoordinatorCallError>) -> Arc<Self> {
+        Arc::new(Self {
+            own: WireDaemonId::new("d1").unwrap(),
+            answer,
+            asked: Mutex::default(),
+        })
+    }
+}
+
+impl PeerGateway for Answers {
+    fn own_daemon(&self) -> &WireDaemonId {
+        &self.own
+    }
+
+    fn call(
+        &self,
+        _identity: ProjectIdentity,
+        _call: PeerOp,
+    ) -> BoxFuture<'_, Result<PeerReply, PeerError>> {
+        unreachable!("start_capacity asks no other daemon")
+    }
+
+    fn coordinator_call(
+        &self,
+        _session: String,
+        tool: String,
+        args: String,
+    ) -> BoxFuture<'_, Result<String, CoordinatorCallError>> {
+        self.asked.lock().unwrap().push((tool, args));
+        let answer = self.answer.clone();
+        Box::pin(async move { answer })
+    }
+}
+
+/// #2816 FR-011: about a project a coordinator's question goes to the orchestrator and its answer
+/// comes back as it is; without a project it is still this daemon's own room.
+#[tokio::test]
+async fn a_coordinators_question_about_a_project_is_the_orchestrators_to_answer() {
+    let f = Fixture::with_a_coordinator().await;
+    set_session_config(&f.state, BLOCK);
+    f.state.memory().replace(&Some(sample(6144, 5000)));
+    let verdict = json!({"admit":false,"reason":"access_missing","message":"no git author",
+        "access":{"repositories":[{"repository":"app","token":"present"}],"author":"missing"}});
+    let orchestrator = Answers::with(Ok(verdict.to_string()));
+    f.state.set_peer_gateway(Some(orchestrator.clone()));
+
+    let out = f
+        .call(DEFAULT, "start_capacity", json!({"project":"app"}))
+        .await;
+    assert_eq!(out, verdict);
+    let (tool, args) = orchestrator.asked.lock().unwrap().pop().unwrap();
+    assert_eq!(tool, "start_capacity");
+    let args: serde_json::Value = serde_json::from_str(&args).unwrap();
+    assert_eq!(args, json!({"project":"app"}));
+
+    let own = f.call(DEFAULT, "start_capacity", json!({})).await;
+    assert_eq!(own["cap"], 3, "{own}");
+    assert!(orchestrator.asked.lock().unwrap().is_empty());
+
+    let refusal = CoordinatorCallError::new("project_not_assigned", "app is not selected");
+    f.state.set_peer_gateway(Some(Answers::with(Err(refusal))));
+    let error = f
+        .err(DEFAULT, "start_capacity", json!({"project":"app"}))
+        .await;
+    assert_eq!(error["code"], "project_not_assigned", "{error}");
+}
+
+/// #2816 FR-011: a worker has no projects to ask about; the orchestrator is not asked.
+#[tokio::test]
+async fn a_worker_may_not_ask_about_a_project() {
+    let f = Fixture::with_a_coordinator().await;
+    let orchestrator = Answers::with(Ok("{}".into()));
+    f.state.set_peer_gateway(Some(orchestrator.clone()));
+    let error = f
+        .err(IN_A, "start_capacity", json!({"project":"app"}))
+        .await;
+    assert_eq!(error["code"], "worker_queue", "{error}");
+    assert!(orchestrator.asked.lock().unwrap().is_empty());
 }

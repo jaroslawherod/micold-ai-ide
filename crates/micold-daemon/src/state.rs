@@ -205,6 +205,8 @@ pub struct DaemonState {
     /// The configuration file in force and the machinery that reloads it (#1524); absent when the
     /// daemon runs without a file.
     config: std::sync::OnceLock<Arc<crate::config_watch::ConfigRuntime>>,
+    /// Whether this daemon's own configuration names a git author (#2816).
+    own_author: crate::git_identity::OwnAuthor,
     /// Each prepared session's worktree guard, frozen when its settings file is written (feature
     /// 1210, research R7). Its own mutex: the hook receiver reads it on every `PreToolUse`, and it
     /// is never held across anything else.
@@ -1538,6 +1540,7 @@ impl DaemonState {
             ssh_github_aliases,
             hooks: std::sync::OnceLock::new(),
             config: std::sync::OnceLock::new(),
+            own_author: Default::default(),
             guards: Mutex::new(HashMap::new()),
             workspace_sessions: Mutex::new(std::collections::HashMap::new()),
             tool_server: std::sync::OnceLock::new(),
@@ -2648,6 +2651,13 @@ impl DaemonState {
         if self.config.set(runtime).is_ok() {
             self.lock().catalog.set_daemon_id(id);
         }
+    }
+
+    /// Whether a session here has a git author with none from its project (#2816, FR-022).
+    pub fn has_own_author(&self) -> bool {
+        self.config
+            .get()
+            .is_some_and(|runtime| self.own_author.complete(runtime.started()))
     }
 
     /// The configuration in force, if the daemon started with a file.

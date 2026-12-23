@@ -116,7 +116,7 @@ Milestone **M4**, tier full (wire protocol, stored state). Design, against the c
   parent: ParentRef }` holds the identities, so a recreated name does not pass a follow-up.
 - **Wire**: `ConfirmOperation` and `ConfirmedOp` stop being `Copy` (the variant holds the directory names
   and the parent's display name, and tells the project root from a worktree: `AdoptParent`).
-  `PROTOCOL_VERSION` 123 -> 124, `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97: an orchestrator that does
+  `PROTOCOL_VERSION` 124 -> 125, `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97: an orchestrator that does
   not know the variant drops the push, no window shows it, and the request expires unanswered.
   `PendingConfirmation.parent` is optional in the client API; `scripts/api-types.sh` regenerates the
   schema, types and vectors.

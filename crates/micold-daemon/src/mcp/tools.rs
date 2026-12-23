@@ -378,7 +378,9 @@ async fn coordinator_route(
     // The messaging tools go to the orchestrator from any session: it tells a coordinator from a
     // worker by its records (#2778 M3).
     let message = MESSAGE_TOOLS.contains(&name);
-    if !message && !COORDINATOR_TOOLS.contains(&name) {
+    // About a project only the orchestrator can answer (#2816); without one it is this daemon's room.
+    let project_room = name == "start_capacity" && !arguments["project"].is_null();
+    if !message && !project_room && !COORDINATOR_TOOLS.contains(&name) {
         return None;
     }
     if message {
@@ -419,7 +421,9 @@ async fn coordinator_route(
             let full = micold_core::orchestrator::board::Full::read(&error.message)
                 .filter(|_| error.code == "no_capacity")
                 .map(|full| full.value());
-            Err(coordinator_failure(&error.code, error.message).with_full(full))
+            Err(coordinator_failure(&error.code, error.message)
+                .with_full(full)
+                .with_access(error.access))
         }
     })
 }
@@ -936,6 +940,11 @@ fn read_call(
             with_context(state, requester, |c| Ok(c.neighbourhood(state.max_depth())))
         }
         Operation::StartCapacity => Ok(start_capacity(state)),
+        // A coordinator's went to the orchestrator (`coordinator_route`).
+        Operation::ProjectStartCapacity { .. } => Err(coordinator_failure(
+            "worker_queue",
+            "only a coordinator may ask whether work on a project would start".to_owned(),
+        )),
         Operation::ListWorktrees { parent } => read_worktrees(state, requester, parent.as_ref()),
         Operation::ListBranches => {
             requester.require_local()?;

@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, RwLock};
 
+use micold_core::orchestrator::access::AccessRefusal;
 use micold_core::orchestrator::board::{
     BlockCause, Ending, Evidence, ItemState, Phase, ReviewClock,
 };
@@ -27,7 +28,7 @@ pub(super) const COLUMNS: &str =
      want_since, holds_slot, issue_repository, issue_number, fast_path, reported_at, \
      no_checks_since, no_checks_told, bounces, failure_log, return_evidence, plan_invalid, \
      machine_wait, attempt, reject_note, review_reminded_at, review_since, review_waited, \
-     merged_without_approval";
+     merged_without_approval, start_refusal";
 
 /// One pull request whose failed checks brought its item back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +90,8 @@ pub struct StoredTask {
     pub review_reminded_at: Option<i64>,
     /// A pull request of it was merged past the approval its project requires (FR-047).
     pub merged_without_approval: bool,
+    /// What the project missed when the task's last start was refused (#2816).
+    pub start_refusal: Option<AccessRefusal>,
 }
 
 impl StoredTask {
@@ -219,6 +222,10 @@ impl SqlQueueStore {
             },
             review_reminded_at: row.try_get("review_reminded_at")?,
             merged_without_approval: row.try_get::<i64, _>("merged_without_approval")? != 0,
+            // A record for the reader: one that does not parse is none.
+            start_refusal: row
+                .try_get::<Option<String>, _>("start_refusal")?
+                .and_then(|text| serde_json::from_str(&text).ok()),
         };
         stored.derive_state();
         Ok(stored)
@@ -368,6 +375,23 @@ impl SqlQueueStore {
             vec![Some(unit.to_owned())],
             id,
         )
+    }
+
+    /// Record what the project missed when a start of `id` was refused, or that the last start was
+    /// not refused for that (#2816). Only a task in TODO holds one: a start and an end clear it.
+    pub fn set_start_refusal(
+        &self,
+        id: &str,
+        refused: Option<&AccessRefusal>,
+    ) -> Result<(), StoreError> {
+        let text = refused.and_then(|r| serde_json::to_string(r).ok());
+        self.update(
+            "UPDATE queue_tasks SET start_refusal = $3 \
+             WHERE tenant_id = $1 AND id = $2 AND phase = 'todo'",
+            vec![text],
+            id,
+        )
+        .map(|_| ())
     }
 
     /// Write the positions a reorder computed, in one transaction (FR-065).

@@ -1,5 +1,5 @@
 # The provisioned daemons of the tokens release (#2838). Sourced by scripts/e2e-kind.sh before the
-# `tokens`, `coordinator` and daemon-backed `restart` suites; uses its cluster, ns, DAEMON_IMAGE, say
+# `tokens`, `coordinator`, `access` and daemon-backed `restart` suites; uses its cluster, ns, DAEMON_IMAGE, say
 # and the scripts/e2e-kind-common.sh helpers. Adds three daemons through the client API, each a
 # Deployment micold-<id> in $tok_ns, and exports MICOLD_E2E_DAEMON_IDS (crates/micold-e2e/src/daemons.rs).
 
@@ -68,7 +68,7 @@ tok_daemons() {
 }
 
 # tok_end_units: marks the units the suites before left `running` as done. Placement counts them as a
-# daemon's load, and the coordinator suite asserts how it spreads workers by load.
+# daemon's load, and the coordinator and access suites assert how it spreads workers by load.
 tok_end_units() {
   kubectl --context "kind-$cluster" -n "$ns" exec micold-postgres-0 -- sh -c \
     'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}" -c "update units set state = '"'"'done'"'"' where state = '"'"'running'"'"'"'

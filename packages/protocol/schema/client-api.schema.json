@@ -9,6 +9,27 @@
     }
   ],
   "definitions": {
+    "AccessRefusal": {
+      "description": "Why a start on a project was refused: everything it misses. [`decide`] never makes an empty one.",
+      "properties": {
+        "missing": {
+          "description": "What is missing; at least one item.",
+          "items": {
+            "$ref": "#/definitions/MissingItem"
+          },
+          "type": "array"
+        },
+        "project": {
+          "description": "The project as the coordinator reads it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "missing"
+      ],
+      "type": "object"
+    },
     "AgentRow": {
       "description": "One subagent run of a session (#2061 M3d).",
       "properties": {
@@ -6683,6 +6704,58 @@
       ],
       "type": "object"
     },
+    "MissingItem": {
+      "description": "One thing a refused start misses. It names no daemon and no value.",
+      "oneOf": [
+        {
+          "description": "A repository has no usable GitHub token.",
+          "properties": {
+            "item": {
+              "const": "token",
+              "type": "string"
+            },
+            "names": {
+              "description": "The names of the tokens it is about.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "reason": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TokenReason"
+                }
+              ],
+              "description": "Why."
+            },
+            "repository": {
+              "description": "The repository's label.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "item",
+            "repository",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Neither the project nor a daemon that could take the work has a git author.",
+          "properties": {
+            "item": {
+              "const": "author",
+              "type": "string"
+            }
+          },
+          "required": [
+            "item"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "NewSessionKind": {
       "description": "What a new session runs (#2061): a login shell, or an AI CLI by its provider id.",
       "oneOf": [
@@ -12165,6 +12238,17 @@
             "null"
           ]
         },
+        "start_refusal": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AccessRefusal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the project missed when its last start was refused (#2816); absent when it was not, and\nonce it starts."
+        },
         "title": {
           "description": "Its title.",
           "type": "string"
@@ -12253,6 +12337,36 @@
         {
           "const": "cli",
           "description": "Marked terminal-only by the session's Claude Code.",
+          "type": "string"
+        }
+      ]
+    },
+    "TokenReason": {
+      "description": "Why a repository has no usable token.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No token is chosen for it.",
+          "type": "string"
+        },
+        {
+          "const": "unsaved",
+          "description": "The chosen token has no saved value.",
+          "type": "string"
+        },
+        {
+          "const": "ambiguous",
+          "description": "Several tokens match the owner and none is chosen.",
+          "type": "string"
+        },
+        {
+          "const": "rejected",
+          "description": "GitHub does not accept the token.",
+          "type": "string"
+        },
+        {
+          "const": "cannot_push",
+          "description": "GitHub accepts the token, and it may not push to the repository.",
           "type": "string"
         }
       ]

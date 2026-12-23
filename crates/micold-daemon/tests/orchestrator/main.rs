@@ -18,6 +18,10 @@ mod store_support;
 mod support;
 mod ws_support;
 
+mod access_gate;
+mod access_github;
+mod access_placement;
+mod access_start;
 mod board;
 mod board_sessions;
 mod claude_state_relay;
@@ -26,6 +30,7 @@ mod coordinator_calls;
 mod coordinator_pods;
 mod coordinator_runtime_store;
 mod dispatch;
+mod git_author_fact;
 mod github_reads_local;
 mod github_tokens;
 mod github_tokens_authz;

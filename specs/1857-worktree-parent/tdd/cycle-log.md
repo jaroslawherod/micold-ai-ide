@@ -184,7 +184,7 @@ after it. Neither changes what the other's test reads.
 
 T044 to T046, T048 and T050 have no red run of their own. Two existing contract tests failed on the
 finished code and were changed on purpose: `mcp_tools_catalog` required that only destructive tools say
-the user confirms (now also `adopt_worktree`), and `schema_hash` pins the protocol version (now 124).
+the user confirms (now also `adopt_worktree`), and `schema_hash` pins the protocol version (now 125).
 
 ### Review A round 1 fixes
 

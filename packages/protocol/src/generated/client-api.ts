@@ -2707,6 +2707,32 @@ export type DecisionKind = "approve" | "auto" | "changes" | "reject_close" | "re
 export type TaskPhase =
   "todo" | "plan" | "implement" | "ci" | "review_ship" | "done" | "failed" | "cancelled" | "rejected";
 /**
+ * One thing a refused start misses. It names no daemon and no value.
+ */
+export type MissingItem =
+  | {
+      item: "token";
+      /**
+       * The names of the tokens it is about.
+       */
+      names?: string[];
+      /**
+       * Why.
+       */
+      reason: TokenReason;
+      /**
+       * The repository's label.
+       */
+      repository: string;
+    }
+  | {
+      item: "author";
+    };
+/**
+ * Why a repository has no usable token.
+ */
+export type TokenReason = "none" | "unsaved" | "ambiguous" | "rejected" | "cannot_push";
+/**
  * What an item that is not BLOCKED waits for, for display (FR-051). Derived, never stored.
  */
 export type WaitCause =
@@ -4692,6 +4718,11 @@ export interface TaskRow {
    */
   session?: string | null;
   /**
+   * What the project missed when its last start was refused (#2816); absent when it was not, and
+   * once it starts.
+   */
+  start_refusal?: AccessRefusal | null;
+  /**
    * Its title.
    */
   title: string;
@@ -4775,6 +4806,19 @@ export interface TaskPlanRow {
    * When, Unix seconds.
    */
   recorded_at: number;
+}
+/**
+ * Why a start on a project was refused: everything it misses. [`decide`] never makes an empty one.
+ */
+export interface AccessRefusal {
+  /**
+   * What is missing; at least one item.
+   */
+  missing: MissingItem[];
+  /**
+   * The project as the coordinator reads it.
+   */
+  project: string;
 }
 /**
  * One command of a session's own list, as the web menu gets it (FR-003).

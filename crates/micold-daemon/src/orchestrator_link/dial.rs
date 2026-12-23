@@ -305,7 +305,7 @@ where
         }
         _ => None,
     };
-    let _cleared = ClearGateway(gateway.as_ref().and(state.clone()));
+    let _cleared = ClearGateway(state.clone().zip(gateway.clone()));
     // Only when the verdict listed `daemon-facts/1`: an older orchestrator cannot decode the frame.
     let Pushes { facts, backup } = pushes;
     let mut reporter = facts
@@ -446,13 +446,14 @@ where
     result
 }
 
-/// Clears the state's peer gateway when the link ends.
-struct ClearGateway(Option<Arc<DaemonState>>);
+/// Clears the state's peer gateway when the link ends, and ends the calls waiting on it.
+struct ClearGateway(Option<(Arc<DaemonState>, Arc<crate::mcp::peer::LinkGateway>)>);
 
 impl Drop for ClearGateway {
     fn drop(&mut self) {
-        if let Some(state) = &self.0 {
+        if let Some((state, gateway)) = &self.0 {
             state.set_peer_gateway(None);
+            gateway.link_ended();
         }
     }
 }
