@@ -271,7 +271,7 @@ reviews:
     head: efa5152815c7665c9cf3134cc58746378cdfb905
     verdict: CLEAN
 declined: []
-handover: None.
+handover: "Design PR #2918. Next: M1 (tasks.md T001-T047, one PR) in a fresh cloud thread with /speckit-autopilot resume, then M2 (T048-T058), then close. Before M1 check PR #2880 (same start path) and the project-layout restructure (R15). Cloud: no mise, gh REST only, units have no Agent tool (the orchestrator dispatches reviewers)."
 escalation: None.
 followups:
   - "#2873 and #2820 (coordinator pod recovery) make the coordinator kind shard fail or leave coordinators failed: settle them before this feature's kind results are trusted"
