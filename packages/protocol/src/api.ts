@@ -902,10 +902,19 @@ export interface BranchRow {
 /** Where a new worktree's branch comes from: a fresh one, a local one, or one tracking a remote. */
 export type WorktreeSource = "new" | "local" | { remote: string };
 
+/** One model the agent reported it accepts (#1737): `value` is what `setModel` takes. */
+export interface ReportedModel {
+  value: string;
+  displayName?: string;
+  description?: string;
+}
+
 /** What one open transcript delivers, in order (#2061 M3b, contracts/structured-ws.md). */
 export type TranscriptEvent =
   /** The history so far and the prompts pending now; they replace whatever the view held. */
-  | { type: "opened"; entries: ContentEntry[]; prompts?: PermissionPrompt[] }
+  | { type: "opened"; entries: ContentEntry[]; prompts?: PermissionPrompt[]; models?: ReportedModel[]; resolvedModel?: string }
+  /** The agent's model list or the model it runs changed (#1737): the whole new state. */
+  | { type: "models"; models: ReportedModel[]; resolvedModel?: string }
   /** The agent asks the user (#2061 M3c). */
   | { type: "permission_requested"; prompt: PermissionPrompt }
   /** A prompt ended: answered here or elsewhere, or withdrawn. */
