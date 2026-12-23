@@ -43,9 +43,10 @@ use micold_daemon::orchestrator::queue::{
 };
 use serde_json::{json, Value};
 
-use super::store_support::dialect_handles;
+use super::store_support::{dialect_handles, text_rows};
 
 pub(super) struct World {
+    db: Arc<StoreHandle>,
     pub(super) queue: SqlQueueStore,
     pub(super) messages: SqlMessageStore,
     pub(super) prs: SqlPrStore,
@@ -58,6 +59,7 @@ pub(super) struct World {
 
 fn on(handle: &Arc<StoreHandle>, units: Arc<MemoryUnitStore>) -> World {
     World {
+        db: handle.clone(),
         queue: SqlQueueStore::new(handle.clone(), TenantId::default()),
         messages: SqlMessageStore::new(handle.clone(), TenantId::default()),
         prs: SqlPrStore::new(handle.clone(), TenantId::default()),
@@ -353,6 +355,21 @@ fn an_item_goes_through_every_phase_to_done_and_each_move_is_kept() {
             version,
             "the same facts again change nothing"
         );
+        let moves = text_rows(
+            &w.db,
+            "SELECT task_id, from_phase, to_phase, cause, CAST(at AS TEXT) AS at \
+             FROM board_moves ORDER BY seq",
+        );
+        let path = [
+            ("todo", "plan", "started"),
+            ("plan", "implement", "planned"),
+            ("implement", "ci", "reported"),
+            ("ci", "review_ship", "green"),
+            ("review_ship", "done", "merged"),
+        ];
+        let path =
+            path.map(|(from, to, cause)| [&*task, from, to, cause, "1000"].map(str::to_owned));
+        assert_eq!(moves, path);
     });
 }
 
@@ -1529,12 +1546,17 @@ fn a_dependency_goes_together_with_the_mark_it_made() {
             lost: None,
             now: w.now,
         };
+        let gate = std::sync::Barrier::new(2);
         std::thread::scope(|s| {
             // Another run holds the board while the user removes the dependency.
             w.queue
                 .change(reads, |_| {
-                    s.spawn(|| remove_dependency(&other.env(), &b).unwrap());
+                    s.spawn(|| {
+                        gate.wait();
+                        remove_dependency(&other.env(), &b).unwrap()
+                    });
                     let read = s.spawn(|| {
+                        gate.wait();
                         std::thread::sleep(std::time::Duration::from_millis(500));
                         let row = other.queue.get(&b).unwrap().unwrap();
                         (row.task.after.clone(), row.blocks().len())

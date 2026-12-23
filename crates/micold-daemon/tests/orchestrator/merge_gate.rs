@@ -1373,3 +1373,28 @@ fn an_accepted_merge_forgets_the_failures_before_it() {
         assert_eq!(count(), Some(1), "only the read after it failed");
     });
 }
+
+/// FR-047: GitHub refuses the approved head, as a person pushed and merged another commit meanwhile.
+#[test]
+fn a_merge_of_another_commit_under_the_claim_is_not_the_approved_one() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let (task, _) = w.in_review();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        *hub.merge.lock().unwrap() =
+            Some(Ok((409, json!({"message": "Head branch was modified"}))));
+        let audit = w.gate_at(&hub, &AtomicI64::new(w.now), &|method, _| {
+            if method == "PUT" {
+                hub.set("repo", 12, |p| (p.head, p.state) = ("h2", "MERGED"));
+            }
+        });
+        assert_eq!(audit, [""; 0], "nobody approved h2");
+        let decided = &w.decisions(&task)[0];
+        assert_eq!(decided.decision.heads[0].result, None);
+        assert_eq!(decided.merging, None);
+        assert_eq!(w.phase(&task), "done");
+        let t = w.queue.get(&task).unwrap().unwrap();
+        assert!(t.merged_without_approval);
+        assert_eq!(w.events("merged_without_approval").len(), 1);
+    });
+}
