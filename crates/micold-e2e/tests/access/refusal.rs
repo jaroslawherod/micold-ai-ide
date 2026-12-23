@@ -175,10 +175,10 @@ const GIT_FILE: &str = "\"$(dirname \"$f\")/gitconfig\"";
 
 /// [`DAEMONS`]`[1]` has an author in its `[git] config_file` while this is alive; [`DAEMONS`]`[0]`
 /// has none. Setting it restarts that daemon, which reads the setting only when it starts.
-struct AuthorOnOne<'a>(&'a Api);
+pub(crate) struct AuthorOnOne<'a>(&'a Api);
 
 impl<'a> AuthorOnOne<'a> {
-    fn set(api: &'a Api) -> Self {
+    pub(crate) fn set(api: &'a Api) -> Self {
         let (name, email) = DAEMON_AUTHOR;
         let made = Self(api);
         edit_config(
@@ -210,7 +210,7 @@ impl Drop for AuthorOnOne<'_> {
 }
 
 /// Waits until a start could count on the daemon's author, or gives up: the start then says so.
-fn author_is_known(coordinator: &Running<'_>) {
+pub(crate) fn author_is_known(coordinator: &Running<'_>) {
     let since = Instant::now();
     while since.elapsed() < Duration::from_secs(30) {
         let answer = coordinator

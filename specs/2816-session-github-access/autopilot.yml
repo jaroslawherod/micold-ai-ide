@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-yzoxgk
 started: 2026-12-22
 phase: milestones
-next_step: "M2: T032 and T047 (kind tests), then the draft PR for their red run; see handover"
+next_step: "M2: read the access job of the draft PR (red run of T031, T032, T047, T057), then build T033, T036, T038 to T041, T044, T045; see handover"
 prs:
   - pr: 2833
     purpose: design
@@ -32,9 +32,9 @@ milestones:
     pr: 2841
     state: merged
   - id: M2
-    tasks: T030-T056
+    tasks: T030-T060
     tier: full
-    deliverable: "Several repositories each with their own token, sessions separated by a peer check, token values masked in transcripts, ledger and audit log, coordinators read and file issues with a confirmation"
+    deliverable: "Several repositories each with their own token, sessions separated by a peer check, token values masked in transcripts, ledger and audit log, coordinators list, search, read, file and comment on issues, writes with a confirmation"
     state: running
 tasks:
   - id: SPEC
@@ -192,6 +192,12 @@ tasks:
       - gate: T031-red
         status: excluded
         reason: "not run yet: written (tests/access/repos.rs), clippy clean, waits for the first CI run of the PR"
+      - gate: T047-T057-fake
+        status: run
+        result: "the fake GitHub files, lists, finds and reads issues, answered in the shape micold_core::github parses; test and code written in one step, so not seen red; fake_github 9 passed"
+      - gate: T032-T047-T057-red
+        status: excluded
+        reason: "written (tests/access/secrecy.rs, issues.rs), clippy -D warnings clean, e2e-inventory green; the first CI run of the PR gives the red. secrecy::two_projects_on_one_daemon is expected green there: its peer check (T042) was built before it, its red is the daemon tests of T035 only"
       - gate: full-gate
         status: excluded
         reason: "CI on the PR is the full gate; the access shard (label run-e2e) is the kind gate and gives the red runs of T031, T032 and T047"
@@ -352,6 +358,18 @@ decisions:
     answer: "Built as crates/micold-e2e/src/session_runner.rs and .py, for the tokens suite too (tests/tokens/resume.rs ran git from outside the session): a SessionStart hook in the CLI's user settings in the pod starts a runner as a descendant of the session, and run_in gives it its lines. wait_online installs it. The hook runs with no sign-in and no prompt (checked with Claude Code 2.1.357 in stream-json mode after initialize)"
     by: agent-resolved
     evidence: "crates/micold-e2e/tests/access/session.rs AS_THE_CLI is no descendant of the session, so it is refused from now on"
+  - id: D27
+    phase: milestones
+    question: "The owner (jaro, 2026-12-23) wants coordinators to have access to GitHub issues, on the current path. What is added, and does a comment wait for the user?"
+    answer: "list_issues (with search), get_issue with its comments, create_issue and comment_on_issue, all Micold's own tools served by the orchestrator with the project's token; no token in the coordinator's session, not GitHub's MCP server. A comment waits for the user's confirmation as a filing does: that is the orchestrator's reading, the owner did not say it. Spec FR-006, FR-007, FR-023 and Story 4, plan, contract and T057 to T060 amended before building"
+    by: agent-resolved
+    evidence: "project chat: how coordinator will read github issues then; can that work via mcp ?; then ensure that access to github issues is possible; but use current path"
+  - id: D28
+    phase: milestones
+    question: "What the contract left open for the issue tools: how much is read, and what a refusal by GitHub gives?"
+    answer: "The list is the read behind the web client's list_issues, open issues only, complete says whether it is whole; get_issue gives the last 100 comments and comments_total; a write GitHub refuses is github_refused with its reason, one it does not answer is issue_unknown"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/github_reads.rs issue_list; contracts/mcp-tools.md"
 reviews:
   - review: Spec review
     round: 1
@@ -419,24 +437,26 @@ declined:
     finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
 handover: |
-  M2 is in progress on claude/project-thread-yzoxgk, pushed, no PR yet. Work comes from tasks.md; skip branch-start.sh.
-  DONE: the spec amendment; T030, T034, T035, T042, T043; the kind helper that runs a line inside a session (D26).
+  M2 is in progress on claude/project-thread-yzoxgk, pushed, with its draft PR (see prs). Work comes from tasks.md; skip branch-start.sh.
+  DONE: the spec amendment; T030, T034, T035, T042, T043; the kind helper that runs a line inside a session (D26);
+  the owner's addition in spec, plan, contract, data model and tasks (D27, D28, T057 to T060).
+  WRITTEN, their red run open: the kind tests of T031 (repos.rs), T032 (secrecy.rs), T047 and T057 (issues.rs).
   PARTLY:
-  - T031: tests/access/repos.rs, the fake's POST /__bind and the row in scripts/ci-kind-checks.txt are written; it
-    replaced T013 (d) in refusal.rs. Its red run on kind is open.
   - T041: the socket, the credential helper and the gh shim are done; the author variables of a workspace come with T040.
   - T044: SecretMask and HandedSecrets (by holder) exist in the core; the daemon does not use them yet.
   - T038: the types WorkspaceAccess and RepositoryGrant exist; the messages, the capability and protocol 125 do not.
-  NEXT, in this order, so that one CI run gives every red:
-  1. T032 (tests/access/secrecy.rs) and T047 (tests/access/issues.rs, with the fake answering an issue's title and body
-     and recording a filed one), each with its row in scripts/ci-kind-checks.txt and its mod line in main.rs.
-  2. Push, open the draft PR with the label run-e2e, and read its access job: repos, secrecy and issues red for the
-     reasons they name; worker, refusal, restart and the tokens shard (resume, mcp_resume, change) green, which is the
-     first kind run of the runner, the peer check and the staying wrapper.
-  3. T033 and T036 (tests first), then T038 to T041, T044, T045, T037, T046; then T048 to T056.
+  NEXT, in this order:
+  1. Read the PR's access job. Expected red: repos (several_repositories), issues (no such tool; the coordinator's own
+     commit has no author), secrecy no_record and recorded (the value is found). Expected green: secrecy two_projects,
+     worker, refusal, restart, and the tokens shard (resume, mcp_resume, change), the first kind run of the session runner,
+     the peer check and the staying wrapper. Red for another reason is a fault of the test: fix it and take the red again.
+     Record each result in the gates. The implementation may be built meanwhile, not pushed.
+  2. T033 and T036 (tests first), then T038 to T041, T044, T045, T037, T046.
+  3. T048 with T058 and T049 (tests first), then T050 to T054 with T059, T055 with T060, T056.
   TaskTokens::hold_repositories(task, project, grants, forge) is what T040 calls; forge is bare_host of the clones' base,
-  so a request at the kind stack's fake counts as github.com. The implementation may be built while step 2 runs, but
-  not pushed before its access job is read.
+  so a request at the kind stack's fake counts as github.com.
+  The issue confirmation has to carry repository, number, title and the full text in the item the client is sent:
+  issues.rs finds a prompt by these texts. The audit row of a write names the token as target or in detail, and the number in detail.
 escalation: None.
 followups:
   - "gh in a session of a project on GitHub Enterprise Server is not signed in: the shim sets GH_TOKEN, which gh does not read for such a host (GH_ENTERPRISE_TOKEN); older than #2816: not filed"

@@ -27,18 +27,35 @@ enum User {
     LeavesIt,
 }
 
-/// The prompts waiting for the user, as a newly signed-in client is sent them.
-fn prompts(api: &Api) -> Vec<Value> {
-    let Some(mut ws) = api.try_connect() else {
-        return Vec::new();
-    };
-    while let Ok(text) = ws.read_text() {
-        let message: Value = serde_json::from_str(&text).unwrap_or_default();
-        if message["type"] == json!("confirmations") {
-            return message["items"].as_array().cloned().unwrap_or_default();
+/// The prompt that shows every text of `shown`, once an open client is sent it; `None` when the call
+/// ended first. A request a second keeps the socket's answers coming, so the wait always ends.
+fn prompt_with(api: &Api, shown: &[&str], ended: &mpsc::Receiver<()>) -> Option<Value> {
+    let mut client = api.connect();
+    loop {
+        client
+            .tell(json!({"type":"list_daemons"}))
+            .expect("a request");
+        loop {
+            let text = client.read_text().expect("the client's socket");
+            let message: Value = serde_json::from_str(&text).unwrap_or_default();
+            let found = message["items"].as_array().and_then(|items| {
+                items.iter().find(|p| {
+                    let text = p.to_string();
+                    shown.iter().all(|s| text.contains(s))
+                })
+            });
+            match found {
+                Some(prompt) if message["type"] == json!("confirmations") => {
+                    return Some(prompt.clone())
+                }
+                _ if !message["id"].is_null() => break,
+                _ => {}
+            }
+        }
+        if ended.recv_timeout(Duration::from_secs(1)) != Err(mpsc::RecvTimeoutError::Timeout) {
+            return None;
         }
     }
-    Vec::new()
 }
 
 /// Answers `prompt` as the user.
@@ -67,22 +84,14 @@ fn with_the_user(
     let _window = api.connect();
     let (done, ended) = mpsc::channel();
     let (result, prompt) = std::thread::scope(|scope| {
-        let asked = scope.spawn(move || loop {
-            let found = prompts(api).into_iter().find(|p| {
-                let text = p.to_string();
-                shown.iter().all(|s| text.contains(s))
-            });
-            if let Some(prompt) = found {
-                match user {
-                    User::Allows => answer(api, &prompt, true),
-                    User::Declines => answer(api, &prompt, false),
-                    User::LeavesIt => {}
-                }
-                return Some(prompt);
+        let asked = scope.spawn(move || {
+            let prompt = prompt_with(api, shown, &ended)?;
+            match user {
+                User::Allows => answer(api, &prompt, true),
+                User::Declines => answer(api, &prompt, false),
+                User::LeavesIt => {}
             }
-            if ended.recv_timeout(Duration::from_secs(1)) != Err(mpsc::RecvTimeoutError::Timeout) {
-                return None;
-            }
+            Some(prompt)
         });
         let result = coordinator.tools.result(tool, arguments.clone());
         let _ = done.send(());
