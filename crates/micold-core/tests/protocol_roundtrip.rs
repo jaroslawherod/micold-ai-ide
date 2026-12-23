@@ -1412,6 +1412,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
         // Feature 034 M5 (FR-014): the prompt every window shows, once per operation kind, and
         // its withdrawal.
         DaemonMsg::ConfirmationRequested {
+            issue: None,
             id: 1,
             project: PathBuf::from("/a"),
             caller: sid(),
@@ -1437,6 +1438,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             retained: false,
         },
         DaemonMsg::ConfirmationRequested {
+            issue: None,
             id: 2,
             project: PathBuf::from("/a"),
             caller: sid(),
@@ -1450,6 +1452,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             retained: false,
         },
         DaemonMsg::ConfirmationRequested {
+            issue: None,
             id: 3,
             project: PathBuf::from("/a"),
             caller: sid(),
@@ -1463,6 +1466,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             retained: false,
         },
         DaemonMsg::ConfirmationRequested {
+            issue: None,
             id: 4,
             project: PathBuf::from("/a"),
             caller: sid(),
@@ -1476,12 +1480,53 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             retained: false,
         },
         DaemonMsg::ConfirmationRequested {
+            issue: None,
             id: 5,
             project: PathBuf::from("/a"),
             caller: sid(),
             caller_label: "planner".into(),
             operation: ConfirmOperation::SendInput,
             target_label: "reviewer".into(),
+            expires_in_ms: 30_000,
+            loss: None,
+            self_targeted: false,
+            target_daemon: None,
+            retained: false,
+        },
+        // #2816: an issue write names all of what is sent.
+        DaemonMsg::ConfirmationRequested {
+            issue: Some(micold_core::protocol::messages::IssueDraft {
+                repository: "octo/app".into(),
+                number: None,
+                title: "Broken door".into(),
+                body: "It sticks".into(),
+            }),
+            id: 6,
+            project: PathBuf::from("/a"),
+            caller: sid(),
+            caller_label: "planner".into(),
+            operation: ConfirmOperation::CreateIssue,
+            target_label: "octo/app".into(),
+            expires_in_ms: 30_000,
+            loss: None,
+            self_targeted: false,
+            target_daemon: None,
+            retained: false,
+        },
+        // #2816: an issue write names all of what is sent.
+        DaemonMsg::ConfirmationRequested {
+            issue: Some(micold_core::protocol::messages::IssueDraft {
+                repository: "octo/app".into(),
+                number: Some(41),
+                title: "Broken door".into(),
+                body: "It sticks".into(),
+            }),
+            id: 7,
+            project: PathBuf::from("/a"),
+            caller: sid(),
+            caller_label: "planner".into(),
+            operation: ConfirmOperation::CommentOnIssue,
+            target_label: "octo/app".into(),
             expires_in_ms: 30_000,
             loss: None,
             self_targeted: false,
@@ -1659,6 +1704,7 @@ fn peer_messages_round_trip_on_the_postcard_wire_and_find_their_req() {
 #[test]
 fn a_confirmation_without_target_daemon_reads_back_none() {
     let mut value = serde_json::to_value(DaemonMsg::ConfirmationRequested {
+        issue: None,
         id: 1,
         project: PathBuf::from("/a"),
         caller: sid(),
