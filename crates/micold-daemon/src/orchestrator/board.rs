@@ -140,6 +140,25 @@ pub fn advance(
     env: &QueueEnv<'_>,
     projects: &Projects,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    pass(env, projects, None)
+}
+
+/// [`advance`] after `task` now comes after `after`, both stored in one change: a reader never
+/// sees the edge changed and the blocks of the old one.
+pub(super) fn advance_after(
+    env: &QueueEnv<'_>,
+    projects: &Projects,
+    task: &str,
+    after: Option<&str>,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    pass(env, projects, Some((task, after)))
+}
+
+fn pass(
+    env: &QueueEnv<'_>,
+    projects: &Projects,
+    edge: Option<(&str, Option<&str>)>,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
     let units = env.units.units().map_err(internal)?;
     let reads = Reads {
         units: &units,
@@ -149,7 +168,14 @@ pub fn advance(
         lost: projects.lost.as_ref(),
         now: env.now,
     };
-    Ok(tell(env, &env.queue.advance(reads).map_err(internal)?))
+    let done = match edge {
+        None => env.queue.advance(reads),
+        Some((task, after)) => env
+            .queue
+            .change(reads, |loaded| loaded.set_after(task, after))
+            .map(|(_, done)| done),
+    };
+    Ok(tell(env, &done.map_err(internal)?))
 }
 
 /// The pointer of one event. One told before with other words, as an item changed since, is told. One that could not be stored is told by [`tell_missed`]: what it is

@@ -1502,6 +1502,36 @@ fn the_dependency_of_a_started_item_is_changed_by_its_coordinator_and_removed_by
     });
 }
 
+/// Removing a dependency is one change: a reader (the client API's feed) never sees the task
+/// without what it came after but still blocked by it. Seen here by failing the store of the
+/// unblocked task: the edge stays with it.
+#[test]
+fn a_dependency_is_not_removed_without_the_unblock_it_brings() {
+    let dir = tempfile::tempdir().unwrap();
+    let handle = StoreHandle::open_sqlite(dir.path()).unwrap();
+    let w = on(&handle, Arc::default());
+    let a = w.add("a", "one", None);
+    let b = w.add("a", "two", Some(&a));
+    cancel(&w.env(), "c1", &a).unwrap();
+    assert_eq!(w.blocks(&b), ["dependency"]);
+    handle
+        .block_on(async {
+            sqlx::query(
+                "CREATE TRIGGER no_unblock BEFORE UPDATE OF version ON queue_tasks \
+                 BEGIN SELECT RAISE(ABORT, 'blocked'); END",
+            )
+            .execute(handle.pool())
+            .await
+        })
+        .unwrap()
+        .unwrap();
+
+    remove_dependency(&w.env(), &b).unwrap_err();
+
+    let kept = w.queue.get(&b).unwrap().unwrap().task.after;
+    assert_eq!((kept, w.blocks(&b)), (Some(a), vec!["dependency"]));
+}
+
 #[test]
 fn the_third_failure_asks_the_user_once_and_the_answer_starts_the_count_anew() {
     each(|w| {

@@ -265,6 +265,17 @@ impl Loaded {
         }
     }
 
+    /// Sets or clears what `id` comes after (the caller has run the edge rules).
+    pub fn set_after(&mut self, id: &str, after: Option<&str>) {
+        let after = after.map(str::to_owned);
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
+            t.task.after.clone_from(&after);
+        }
+        if let Some(item) = self.item_mut(id) {
+            item.after = after;
+        }
+    }
+
     /// Observes every item, then settles the board. The changes, those of the caller first.
     fn step(&mut self, reads: Reads<'_>) -> Vec<Change> {
         let mut changes = std::mem::take(&mut self.moves);
@@ -1167,6 +1178,15 @@ impl SqlQueueStore {
             ItemState::Open(o) => (o.phase.as_str(), o.holds_slot, o.want),
             ItemState::Ended(e) => (e.as_str(), true, None),
         };
+        // Written only when this change set it: the edge has a writer of its own too.
+        if t.task.after != old.task.after {
+            sqlx::query("UPDATE queue_tasks SET after_task = $3 WHERE tenant_id = $1 AND id = $2")
+                .bind(self.tenant())
+                .bind(t.task.id.clone())
+                .bind(t.task.after.clone())
+                .execute(&mut *conn)
+                .await?;
+        }
         sqlx::query(
             "UPDATE queue_tasks SET phase = $3, phase_since = $4, want = $5, want_cause = $6, \
              want_since = $7, holds_slot = $8, fast_path = $9, reported_at = $10, \

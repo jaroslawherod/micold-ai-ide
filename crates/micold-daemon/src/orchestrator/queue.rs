@@ -19,7 +19,7 @@ use micold_core::orchestrator::{UnitState, UnitStore};
 use micold_core::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
-use super::board::{advance, change, judged, Projects};
+use super::board::{advance, advance_after, change, judged, Projects};
 use super::db::board::{Capacity, Loaded};
 use super::db::decisions::StoredDecision;
 use super::db::queue::{SqlQueueStore, StoredTask};
@@ -417,8 +417,8 @@ pub fn serve(
                     )
                 })?;
             }
-            env.queue.set_after(task, after).map_err(internal)?;
-            let pointers = advance(env, &Projects::of(coordinator, selection))?;
+            let projects = Projects::of(coordinator, selection);
+            let pointers = advance_after(env, &projects, task, after)?;
             Ok((one_value(env, task)?, pointers))
         }
         _ => Err(refusal("not_found", "no such tool")),
@@ -441,8 +441,7 @@ pub fn remove_dependency(
             "the task is not blocked by the task it comes after",
         ));
     }
-    env.queue.set_after(task, None).map_err(internal)?;
-    advance(env, &Projects::default())
+    advance_after(env, &Projects::default(), task, None)
 }
 
 fn one_value(env: &QueueEnv<'_>, id: &str) -> Result<Value, CoordinatorCallError> {
