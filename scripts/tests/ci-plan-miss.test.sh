@@ -26,9 +26,9 @@ esac
 STANDIN
 chmod +x "$work/bin/gh"
 
-plan_core='{"rust":{"crates":["micold-core"],"shards":1},"client":{"jest":[],"e2e":[]},"shell":[],"docs_only":false,"reason":"pull request","full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}}'
-plan_none='{"rust":{"crates":[],"shards":0},"client":{"jest":[],"e2e":[]},"shell":[],"docs_only":false,"reason":"pull request","full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}}'
-plan_full='{"rust":{"crates":["*"],"shards":4},"client":{"jest":["*"],"e2e":["*"]},"shell":[],"docs_only":false,"reason":"workflow changed","full":true,"e2e":{"full":true,"images":true,"kube":["base"],"prod":true,"policy":true,"compose":true,"local":true,"sandbox":true,"browsers":["chromium","firefox","webkit"]}}'
+plan_core='{"rust":{"crates":["micold-core"]},"client":{"jest":[],"e2e":[]},"shell":[],"docs_only":false,"reason":"pull request","full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}}'
+plan_none='{"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":[],"docs_only":false,"reason":"pull request","full":false,"e2e":{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}}'
+plan_full='{"rust":{"crates":["*"]},"client":{"jest":["*"],"e2e":["*"]},"shell":[],"docs_only":false,"reason":"workflow changed","full":true,"e2e":{"full":true,"images":true,"kube":["base"],"prod":true,"policy":true,"compose":true,"local":true,"sandbox":true,"browsers":["chromium","firefox","webkit"]}}'
 
 # jobs <name>=<conclusion>...: the run's jobs file.
 jobs() {
@@ -114,9 +114,9 @@ run "$plan_core"
 filed "a web client e2e browser leg the plan skipped is a miss, not unknown" create "web client e2e (webkit)"
 
 reset
-jobs "build + test (ubuntu-latest, shard 3/4)=failure" "build the real-runtime test archive=failure"
+jobs "build + test (ubuntu-latest)=failure" "build the real-runtime test archive=failure"
 run "$plan_none"
-filed "a shard and the real-runtime archive, both skipped by the plan" create "build + test (ubuntu-latest, shard 3/4)"
+filed "the test job and the real-runtime archive, both skipped by the plan" create "build + test (ubuntu-latest)"
 
 reset
 jobs "shell suites=failure"

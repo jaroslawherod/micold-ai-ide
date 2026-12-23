@@ -70,16 +70,6 @@ expect "e2e: none" "" 0 "$jest" "$stub" e2e-specs
 expect "e2e: * is every spec" "*" 0 "$star" "$stub" e2e-specs
 expect "e2e: no plan is every spec" "*" 0 "" "$stub" e2e-specs
 expect "e2e: full is every spec" "*" 0 "$(mk '[]' '[]' '["a"]' true)" "$stub" e2e-specs
-# Sharding (#2382 M4b): the test job's partition count and matrix; every doubt is one unsharded job.
-sharded='{"rust":{"crates":["*"],"shards":4},"client":{"jest":[],"e2e":[]},"shell":[],"reason":"r","full":true}'
-expect "shards: the plan's count" "4" 0 "$sharded" "$stub" shards
-expect "shards: no count is one" "1" 0 "$leaf" "$stub" shards
-expect "shards: zero is one" "1" 0 "$(sed 's/"shards":4/"shards":0/' <<<"$sharded")" "$stub" shards
-expect "shards: a string is one" "1" 0 "$(sed 's/"shards":4/"shards":"4"/' <<<"$sharded")" "$stub" shards
-expect "shards: no plan is one" "1" 0 "" "$stub" shards
-expect "shards: garbage is one" "1" 0 "x" "$stub" shards
-expect "shard-matrix: one leg per shard" "[1,2,3,4]" 0 "$sharded" "$stub" shard-matrix
-expect "shard-matrix: no plan is one leg" "[1]" 0 "" "$stub" shard-matrix
 expect "an unknown command fails" "" 2 "$leaf" "$stub" nonsense
 
 # #2463: the `shell suites` job runs the plan's suites; every doubt runs every suite.
@@ -120,6 +110,16 @@ expect "e2e-shard kube-e2e base: no plan" "" 0 "" "$stub" e2e-shard kube-e2e bas
 expect "e2e-shard kube-prod-e2e prod: not selected" "" 1 "$p_some" "$stub" e2e-shard kube-prod-e2e prod
 expect "e2e-shard kube-prod-e2e local-a: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-a
 expect "e2e-shard kube-prod-e2e local-b: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-b
+# #2845: the kind matrices are the selected legs of scripts/ci-kube-shards.json, every leg on a doubt.
+legs() { jq -c --arg j "$1" '[.[$j][] | del(.about)]' "$ROOT/scripts/ci-kube-shards.json"; }
+for job in kube-e2e kube-prod-e2e; do
+  expect "e2e-matrix $job: a full e2e plan is every leg" "$(legs "$job")" 0 "$p_full" "$stub" e2e-matrix "$job"
+  expect "e2e-matrix $job: no plan is every leg" "$(legs "$job")" 0 "" "$stub" e2e-matrix "$job"
+  expect "e2e-matrix $job: nothing selected is no leg" "[]" 0 "$p_none" "$stub" e2e-matrix "$job"
+done
+expect "e2e-matrix kube-e2e: the selected legs, with their settings" "$(legs kube-e2e | jq -c '[.[] | select(.shard == "auth" or .shard == "auth2")]')" 0 "$p_some" "$stub" e2e-matrix kube-e2e
+expect "e2e-matrix kube-prod-e2e: the local stack alone" '[{"shard":"local-a"},{"shard":"local-b"},{"shard":"local-c"},{"shard":"local-d"}]' 0 "$p_some" "$stub" e2e-matrix kube-prod-e2e
+expect "e2e-matrix: a job with no legs fails" "" 1 "$p_full" "$stub" e2e-matrix nosuch
 expect "e2e-shard kube-prod-e2e local-c: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-c
 expect "e2e-shard kube-prod-e2e local-d: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-d
 expect "browsers: a pull request's plan" '["chromium"]' 0 "$p_some" "$stub" browsers
@@ -131,11 +131,6 @@ out="$(PLAN="$leaf" "$S" summary)"
 cases=$((cases + 1))
 if grep -q 'micold' <<<"$out" || grep -q 'Skipped: Jest' <<<"$out"; then echo "ok   summary names the skips"
 else failures=$((failures + 1)); echo "FAIL summary names the skips"; echo "$out"; fi
-out="$(PLAN="$sharded" "$S" summary)"
-cases=$((cases + 1))
-if grep -q '4 shards' <<<"$out"; then echo "ok   summary names the shards"
-else failures=$((failures + 1)); echo "FAIL summary names the shards"; echo "$out"; fi
-
 echo
 if [ "$failures" -ne 0 ]; then echo "ci-plan-select: $failures of $cases case(s) failed"; exit 1; fi
 echo "ci-plan-select: all $cases cases passed"

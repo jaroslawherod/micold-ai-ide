@@ -6,11 +6,13 @@
 #   compile        the binaries, in the Dockerfile's own builder image (glibc 2.36, what the runtime images
 #                  have) with a target dir and cargo home on the runner, which `Swatinem/rust-cache` keeps
 #                  between runs: e2e-bin/plain/ (the daemon, micold-fake-github, micold-fake-idp) and
-#                  e2e-bin/auth-test-control/ (the daemon with the e2e hook)
+#                  e2e-bin/auth-test-control/ (the daemon with the e2e hook), and the micold-e2e suites, one test
+#                  binary each: e2e-bin/tests/<suite> (#2845; every kind job used to compile them, 2 to 3 min each)
 #   build          the five images from them (Dockerfile.orchestrator, --build-arg BIN_SOURCE=prebuilt),
 #                  tagged micold-prebuilt/<key>:ci (scripts/lib/e2e-prebuilt.sh)
 #   save <file>    every image into one zstd archive, the job's artifact
 #   load <file>    the other way, in every e2e job (`.github/actions/load-e2e-images`)
+#   save-tests <file>, load-tests <file>   the same for the test binaries, a second file of that artifact
 #
 # The e2e scripts tag these when MICOLD_E2E_PREBUILT=1 and build as before when it is unset.
 # Environment: E2E_IMAGES_TARGET_DIR (target-e2e-images; the cargo target dir the cache keeps),
@@ -25,7 +27,7 @@ DOCKERFILE="$ROOT/Dockerfile.orchestrator"
 KEYS="orchestrator orchestrator-auth-test-control daemon fake-github fake-idp"
 
 say() { echo "e2e-images: $*"; }
-usage() { echo "usage: e2e-images.sh compile | build | save <file> | load <file>" >&2; exit 2; }
+usage() { echo "usage: e2e-images.sh compile | build | save <file> | load <file> | save-tests <file> | load-tests <file>" >&2; exit 2; }
 
 # What `compile` runs in the container: the same cargo commands as the Dockerfile's builder stages.
 compile_script() {
@@ -51,6 +53,22 @@ build -p micold-daemon --bin micold-daemon --features auth-test-control
 install -m 0755 /build/target/release/micold-daemon "$out/auth-test-control/micold-daemon"
 build -p micold-e2e --bin micold-fake-github --bin micold-fake-idp
 install -m 0755 /build/target/release/micold-fake-github /build/target/release/micold-fake-idp "$out/plain/"
+# #2845: the suites the kind jobs run (every tests/<suite>/main.rs), in the `test` profile they always had, so with
+# debug assertions. No debuginfo: the binaries travel in the artifact, and a panic names its line without it.
+rm -rf "$out/tests" && mkdir -p "$out/tests"
+suites=()
+tests=()
+for main in crates/micold-e2e/tests/*/main.rs; do
+  suite="$(basename "$(dirname "$main")")"
+  suites+=("$suite")
+  tests+=(--test "$suite")
+done
+CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked --no-run -p micold-e2e "${tests[@]}" 2>&1 | tee /tmp/e2e-tests.log
+for suite in "${suites[@]}"; do
+  bin="$(sed -n "s|^ *Executable tests/$suite/main.rs (\(.*\))\$|\1|p" /tmp/e2e-tests.log)"
+  [ -x "$bin" ] || { echo "e2e-images: cargo built no test binary for the suite $suite" >&2; exit 1; }
+  install -m 0755 "$bin" "$out/tests/$suite"
+done
 SH
 }
 
@@ -98,6 +116,15 @@ case "${1:-}" in
   load)
     [ -f "${2:-}" ] || { say "no archive ${2:-}" >&2; exit 1; }
     zstd -dc "$2" | docker load
+    ;;
+  save-tests)
+    [ -n "${2:-}" ] || usage
+    tar -C "$ROOT/e2e-bin" -cf - tests | zstd -T0 -3 -o "$2"
+    ;;
+  load-tests)
+    [ -f "${2:-}" ] || { say "no archive ${2:-}" >&2; exit 1; }
+    mkdir -p "$ROOT/e2e-bin"
+    zstd -dc "$2" | tar -C "$ROOT/e2e-bin" -xf -
     ;;
   *) usage ;;
 esac
