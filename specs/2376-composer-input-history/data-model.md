@@ -12,6 +12,7 @@ neighbours merged.
 
 | Field | Meaning |
 |---|---|
+| `id` | Which send it is, so that a refused one can be removed after its `after` moved |
 | `text` | The text as sent |
 | `after` | The newest entry held when Send was pressed (a reference), or none |
 
