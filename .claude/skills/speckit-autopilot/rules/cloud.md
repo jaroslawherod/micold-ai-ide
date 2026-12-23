@@ -25,3 +25,12 @@ context is what costs. All other rules hold; these add to them.
   re-writes the whole cache.
 - **Log usage before resolving.** Call `get_session` on yourself and pipe the JSON to
   `scripts/autopilot/usage-log.py` (appends a row to `/mnt/project-files/token-usage/threads.csv`).
+
+## Merge
+
+A cloud session refuses `gh pr view`, `gh pr ready` and `gh pr merge` (no GraphQL), so `wait-merge.sh` does not work there. After [../tasks/premerge.md](../tasks/premerge.md), do its steps over REST:
+
+1. Mark the PR ready: `gh api -X POST repos/{owner}/{repo}/pulls/<n>/ccr/ready_for_review`.
+2. Wait for a successful `ci complete` on the head (`gh api repos/{owner}/{repo}/pulls/<n> -q .head.sha`) in `gh api repos/{owner}/{repo}/commits/<sha>/check-runs`. Ignore runs started before the PR was marked ready (`ready_for_review` in `issues/<n>/timeline`); `draft checks` is never a result.
+3. Check that the ledger's verdicts cover that head ([../tasks/merge.md](../tasks/merge.md), *A verdict belongs to one head*; `verdict-guard.sh` cannot run here).
+4. Merge with a GitHub tool: squash, pinned to that head. `gate-hook.sh` denies a merge through `gh api`; no such tool: escalate *blocked*.
