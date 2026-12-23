@@ -54,21 +54,29 @@ impl Fixture {
 
     /// The fixture with `max` as `session.max_depth`, or no configuration file when `None`.
     pub(crate) async fn new(max: Option<u8>) -> Self {
-        Self::build(max, true).await
+        Self::build(max, true, Self::seeded_sessions()).await
     }
 
     /// A fixture with no configuration, for a test that puts its own in force later (a
     /// configuration is set once): the start gate then runs with its defaults.
     pub(crate) async fn unconfigured() -> Self {
-        Self::build(None, false).await
+        Self::build(None, false, Self::seeded_sessions()).await
     }
 
-    async fn build(max: Option<u8>, pin_gate: bool) -> Self {
+    /// A fixture whose session in `default` is stored as a coordinator.
+    pub(crate) async fn with_a_coordinator() -> Self {
+        let mut sessions = Self::seeded_sessions();
+        let standing = serde_json::from_value(json!({"role": "coordinator", "depth": 1}));
+        sessions[0].standing = Some(standing.unwrap());
+        Self::build(None, false, sessions).await
+    }
+
+    async fn build(max: Option<u8>, pin_gate: bool, sessions: Vec<Session>) -> Self {
         let project = tempfile::tempdir().unwrap();
         let store = tempfile::tempdir().unwrap();
         init_repo(project.path());
         let state = state_over(
-            vec![(project.path().to_path_buf(), true, Self::seeded_sessions())],
+            vec![(project.path().to_path_buf(), true, sessions)],
             store.path(),
         );
         state

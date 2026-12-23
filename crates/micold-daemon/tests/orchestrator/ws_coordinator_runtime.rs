@@ -605,6 +605,99 @@ async fn starting_an_interrupted_workers_session_resumes_it() {
     theirs.stop_session(worker);
 }
 
+/// #2286 M9, over a real orchestrator and a real daemon on real sockets: a worker whose session
+/// goes silent is reported `stuck` at the first silent window and, at the second, stopped and started
+/// again at the ladder's backoff, with nobody subscribed to the feed. The window is set in-process.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_silent_worker_is_stopped_and_started_again_by_an_unattended_orchestrator() {
+    use micold_core::protocol::messages::WireLifecycle;
+    use micold_core::session::{
+        AiCli, Session, SessionKind, SessionLabel, SessionLocation, TerminalMode,
+    };
+    let _quiet = crate::support::children_quiet().await;
+    std::env::set_var("MICOLD_UNIT_STUCK_AFTER_SECS", "3");
+    let c = coordinating().await;
+    std::env::remove_var("MICOLD_UNIT_STUCK_AFTER_SECS");
+    let worker = SessionId::new();
+    let project = c.dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    crate::ws_stateless_restart::leave_running_session(
+        &c.dir.path().join("volume"),
+        &project,
+        worker.0,
+    );
+    let session = Session::restored_of_kind(
+        worker,
+        SessionLocation::Default,
+        SessionLabel::Pending,
+        TerminalMode::AiCli,
+        AiCli::ClaudeCode,
+        SessionKind::Structured,
+    );
+    let (_d2, theirs) = c
+        .api
+        .daemon_and_state("d2", catalog(&project, vec![session]))
+        .await;
+    let (data, coordinator) = (c.api.orchestrator.dir.path().to_path_buf(), c.id.clone());
+    let _units = tokio::task::spawn_blocking(move || {
+        let units = SqlUnitStore::new(
+            StoreHandle::open_sqlite(&data).unwrap(),
+            TenantId::default(),
+        );
+        let new = NewUnit::new(A, "feat", "d2")
+            .unwrap()
+            .for_coordinator(CoordinatorId::new(coordinator.as_str()))
+            .with_session(worker.to_string());
+        units.start_unit(new).unwrap();
+        units
+    })
+    .await
+    .unwrap();
+    let started = tool_call(&c.state, c.session, "start_session", &worker.to_string()).await;
+    assert_eq!(started, Ok(json!({"lifecycle": "running"})));
+
+    let lifecycle = || {
+        let snapshot = theirs.catalog_snapshot();
+        let mut sessions = snapshot.projects.into_iter().flat_map(|p| p.sessions);
+        sessions.find(|s| s.id == worker).unwrap().lifecycle
+    };
+    let wait_for = |want: fn(&WireLifecycle) -> bool, secs: u64| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(secs);
+        async move {
+            loop {
+                if want(&lifecycle()) {
+                    return true;
+                }
+                if std::time::Instant::now() >= deadline {
+                    return false;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
+    };
+    // The orchestrator's clock is a test's: bring it to the daemon's wall time, then past each silent
+    // window of 3 s as the daemon's session says nothing.
+    let real = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let clock = &c.api.orchestrator.clock;
+    clock.advance(Duration::from_secs(real - 1_700_000_000 + 5));
+    tokio::time::sleep(Duration::from_secs(7)).await;
+    clock.advance(Duration::from_secs(5));
+    assert!(
+        wait_for(|l| *l != WireLifecycle::Running, 20).await,
+        "the second silent window stops the session: {:?}",
+        lifecycle()
+    );
+    assert!(
+        wait_for(|l| *l == WireLifecycle::Running, 60).await,
+        "and the ladder's backoff starts it again: {:?}",
+        lifecycle()
+    );
+    theirs.stop_session(worker);
+}
+
 /// #2823: a coordinator's workers whose daemon is gone (its record too) end `stopped`; one that
 /// reported done stays `running` for `close_unit` (FR-026) but is shown stopped. The coordinator's
 /// `read_session_output` and `start_session` say the worker ended, never that there is no such one.

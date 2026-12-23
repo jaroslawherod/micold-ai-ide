@@ -17,6 +17,7 @@ use std::sync::Mutex;
 
 use micold_core::orchestrator::unit::{StoredUnit, UnitState};
 use micold_core::protocol::messages::{ActivitySignal, SessionSummary, WireLifecycle};
+use micold_core::structured::model::ModelChoice;
 
 use super::messages::{store_event_for, MessageEnv};
 use micold_core::orchestrator::unit_ladder::{
@@ -36,6 +37,15 @@ pub struct UnitEvent {
     pub subject: String,
     /// The detail, naming the cause.
     pub body: String,
+}
+
+/// The context window, in tokens, of the model a session runs: the CLI's default 200k, or 1M for a
+/// `[1m]` model id. Unknown models get the default.
+fn context_window_of(model: Option<&str>) -> u64 {
+    match model {
+        Some(m) if m.contains("[1m]") => 1_000_000,
+        _ => 200_000,
+    }
 }
 
 /// What to do after an exit or a report.
@@ -81,8 +91,15 @@ pub struct UnitSupervisor {
 }
 
 impl Default for UnitSupervisor {
+    /// The silent window is [`STUCK_AFTER_SECS`], or `MICOLD_UNIT_STUCK_AFTER_SECS` seconds when
+    /// that is set to a positive number (a test cluster's short window).
     fn default() -> Self {
-        Self::new(BREAKER, STUCK_AFTER_SECS)
+        let window = std::env::var("MICOLD_UNIT_STUCK_AFTER_SECS")
+            .ok()
+            .and_then(|v| v.parse::<i64>().ok())
+            .filter(|v| *v > 0)
+            .unwrap_or(STUCK_AFTER_SECS);
+        Self::new(BREAKER, window)
     }
 }
 
@@ -225,9 +242,9 @@ impl UnitSupervisor {
     /// an exit; a give-up fails the unit and sends its one `escalated`; a running session's last
     /// activity feeds the stuck rule. Returns the action taken for a test or a log.
     ///
-    /// Stub: the daemon already owns the crash counter and the resume (and backoff), so a `Resume`
-    /// is not acted on here, and `KillAndResume` has no kill channel to the daemon yet; `context_tokens`
-    /// is `None` (the daemon has no structured usage report), so stuck detection is idle time only.
+    /// The daemon already owns the crash counter and the resume (and backoff), so a `Resume` is not
+    /// acted on here, and `KillAndResume` has no kill channel to the daemon yet. `context_tokens`
+    /// is the daemon's structured usage report, so a nearly full context raises `context_full`.
     pub fn observe(
         &self,
         env: &MessageEnv<'_>,
@@ -269,8 +286,11 @@ impl UnitSupervisor {
             WireLifecycle::Running => match summary.last_activity_at {
                 Some(last_activity_at) => {
                     let report = ActivityReport {
-                        context_tokens: None,
-                        context_window: 0,
+                        context_tokens: summary.context_tokens,
+                        context_window: context_window_of(match &summary.model {
+                            ModelChoice::Named(name) => Some(name.as_str()),
+                            ModelChoice::Default => None,
+                        }),
                         last_activity_at,
                         open_question: summary.paused_on_user
                             || summary.activity == ActivitySignal::AwaitingInput,
@@ -362,6 +382,13 @@ fn escalated(unit: &str, ladder: &Ladder) -> UnitEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_one_million_model_has_a_one_million_window() {
+        assert_eq!(context_window_of(None), 200_000);
+        assert_eq!(context_window_of(Some("sonnet")), 200_000);
+        assert_eq!(context_window_of(Some("opus[1m]")), 1_000_000);
+    }
 
     fn report(last: i64) -> ActivityReport {
         ActivityReport {
@@ -551,6 +578,18 @@ mod tests {
                 s.last_activity_at = last;
                 self.sup.observe(&env, daemon, &s)
             }
+            fn observe_context(&self, tokens: Option<u64>, now: i64) -> UnitAction {
+                let env = MessageEnv {
+                    messages: &self.messages,
+                    units: &self.units,
+                    now,
+                };
+                let mut s = summary(self.id, SessionLabel::Pending);
+                s.lifecycle = WireLifecycle::Running;
+                s.last_activity_at = Some(now);
+                s.context_tokens = tokens;
+                self.sup.observe(&env, "d1", &s)
+            }
             fn state(&self) -> UnitState {
                 self.units.units().unwrap()[0].record.state
             }
@@ -579,6 +618,40 @@ mod tests {
             let events = r.messages.list_all().unwrap();
             assert_eq!(events.len(), 1);
             assert!(format!("{events:?}").contains("unit.exited"), "{events:?}");
+        }
+
+        #[test]
+        fn a_running_session_over_ninety_percent_of_its_window_raises_context_full_once() {
+            let r = rig();
+            assert_eq!(r.observe_context(Some(100_000), 10), UnitAction::None);
+            assert_eq!(r.observe_context(None, 11), UnitAction::None);
+            assert!(matches!(
+                r.observe_context(Some(185_000), 12),
+                UnitAction::Emit(_)
+            ));
+            assert_eq!(r.events(), 1);
+            assert_eq!(r.observe_context(Some(190_000), 13), UnitAction::None);
+            assert_eq!(r.events(), 1);
+        }
+
+        #[test]
+        fn a_named_one_million_model_widens_the_window() {
+            let r = rig();
+            let env = MessageEnv {
+                messages: &r.messages,
+                units: &r.units,
+                now: 10,
+            };
+            let mut s = summary(r.id, SessionLabel::Pending);
+            s.lifecycle = WireLifecycle::Running;
+            s.last_activity_at = Some(10);
+            s.model = ModelChoice::Named(
+                micold_core::structured::model::ModelName::parse("opus[1m]").unwrap(),
+            );
+            s.context_tokens = Some(500_000);
+            assert_eq!(r.sup.observe(&env, "d1", &s), UnitAction::None);
+            s.context_tokens = Some(950_000);
+            assert!(matches!(r.sup.observe(&env, "d1", &s), UnitAction::Emit(_)));
         }
 
         #[test]

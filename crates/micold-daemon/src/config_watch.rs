@@ -120,6 +120,12 @@ impl ConfigRuntime {
         &self.path
     }
 
+    /// The configuration this process started with, which is what the start-only settings (the
+    /// daemon's kind, `[git] config_file`) stay at until a restart.
+    pub fn started(&self) -> &DaemonConfig {
+        &self.started
+    }
+
     /// The configuration in force: one value, swapped whole.
     pub fn current(&self) -> Arc<DaemonConfig> {
         Arc::clone(&lock(&self.state).applied)

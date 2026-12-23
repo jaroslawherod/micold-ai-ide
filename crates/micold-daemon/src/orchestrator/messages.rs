@@ -75,10 +75,7 @@ pub struct MessageEnv<'a> {
 }
 
 fn refusal(code: &str, message: impl Into<String>) -> CoordinatorCallError {
-    CoordinatorCallError {
-        code: code.to_owned(),
-        message: message.into(),
-    }
+    CoordinatorCallError::new(code, message)
 }
 
 fn internal(error: impl std::fmt::Display) -> CoordinatorCallError {
@@ -763,9 +760,10 @@ pub(crate) fn watch_worker_exits(
                 ids
             };
             let directory: std::sync::Arc<dyn super::directory::LinkDirectory> =
-                std::sync::Arc::new(super::directory::InProcess::new(std::sync::Arc::clone(
-                    &strong,
-                )));
+                std::sync::Arc::new(
+                    super::directory::InProcess::new(std::sync::Arc::clone(&strong))
+                        .with_tokens(Some(std::sync::Arc::clone(&tokens))),
+                );
             let handle = tokio::runtime::Handle::current();
             let store = std::sync::Arc::clone(&tokens);
             let dir = std::sync::Arc::clone(&directory);

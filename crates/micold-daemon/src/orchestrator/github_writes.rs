@@ -54,6 +54,12 @@ fn answered(
     }
 }
 
+/// The repository as the token sees it; its `permissions` say what the token's user may do there.
+pub fn repository(gh: &dyn GhRest, repo: &GithubRepo) -> Result<Value, CiReason> {
+    let path = format!("repos/{}/{}", repo.owner(), repo.name());
+    answered(gh, "GET", &path, None)
+}
+
 /// The labels of issue `number`.
 pub fn labels(gh: &dyn GhRest, repo: &GithubRepo, number: u64) -> Result<Vec<String>, CiReason> {
     let path = format!("repos/{}/{}/issues/{number}", repo.owner(), repo.name());

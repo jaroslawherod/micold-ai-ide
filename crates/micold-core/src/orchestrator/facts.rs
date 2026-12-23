@@ -36,6 +36,10 @@ pub struct DaemonFacts {
     /// The one minute load; absent when unreadable.
     pub load1: Option<f64>,
     pub cores: u64,
+    /// The daemon's `[git] config_file` names a git author, name and email (#2816, FR-022). An older
+    /// daemon does not say, which reads as none.
+    #[serde(default)]
+    pub git_author: bool,
 }
 
 // `ClientMsg` is `Eq`. The floats are finite by construction: `from_readings` drops a non-finite
@@ -52,6 +56,7 @@ pub struct StructuralKey {
     memory_floor_mib: Option<u64>,
     load_limit_bits: u64,
     has_memory: bool,
+    git_author: bool,
 }
 
 impl DaemonFacts {
@@ -71,6 +76,7 @@ impl DaemonFacts {
             load_limit: start_gate::load_limit(readings.cores, gate),
             load1: readings.load1.filter(|load| load.is_finite()),
             cores: readings.cores,
+            git_author: false,
         }
     }
 
@@ -98,6 +104,7 @@ impl DaemonFacts {
             memory_floor_mib: self.memory_floor_mib,
             load_limit_bits: self.load_limit.to_bits(),
             has_memory: self.memory.is_some(),
+            git_author: self.git_author,
         }
     }
 }
@@ -208,6 +215,21 @@ mod tests {
                 "change {index}"
             );
         }
+    }
+
+    /// #2816: an older daemon's report has no author, and a new author is sent at once.
+    #[test]
+    fn the_author_is_false_when_unreported_and_part_of_the_structural_key() {
+        let mut got = facts();
+        got.git_author = true;
+        assert_ne!(got.structural_key(), facts().structural_key());
+        let mut report = serde_json::to_value(got).unwrap();
+        report.as_object_mut().unwrap().remove("git_author");
+        assert!(
+            !serde_json::from_value::<DaemonFacts>(report)
+                .unwrap()
+                .git_author
+        );
     }
 
     #[test]

@@ -1199,7 +1199,8 @@ impl SqlQueueStore {
              return_evidence = $20, plan_invalid = $21, attempt = $22, reject_note = $23, \
              review_reminded_at = $24, review_since = $25, review_waited = $26, \
              merged_without_approval = $27, \
-             unit_id = CASE WHEN $28 = 1 THEN NULL ELSE unit_id END, after_task = $29 \
+             unit_id = CASE WHEN $28 = 1 THEN NULL ELSE unit_id END, after_task = $29, \
+             start_refusal = CASE WHEN $30 = 1 THEN start_refusal ELSE NULL END \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -1231,6 +1232,7 @@ impl SqlQueueStore {
         .bind(i64::from(t.merged_without_approval))
         .bind(i64::from(t.attempt != old.attempt))
         .bind(t.task.after.clone())
+        .bind(i64::from(t.place_in(Phase::Todo)))
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {

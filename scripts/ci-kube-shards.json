@@ -33,6 +33,12 @@
       "set": "full"
     },
     {
+      "shard": "access",
+      "suites": "access",
+      "matrix": "0",
+      "about": "#2816: a worker's GitHub access and git author, on the tokens release. Not on the tokens shard, which is near its time limit."
+    },
+    {
       "shard": "provisioner",
       "suites": "ops",
       "matrix": "0",

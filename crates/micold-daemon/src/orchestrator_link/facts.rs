@@ -133,6 +133,7 @@ mod tests {
             load_limit: 4.0,
             load1: Some(0.5),
             cores: 4,
+            git_author: false,
         }
     }
 

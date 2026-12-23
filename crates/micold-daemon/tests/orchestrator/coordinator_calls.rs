@@ -9,6 +9,7 @@ use futures_util::future::{BoxFuture, FutureExt};
 use micold_core::client_api::messages::{
     BranchSource, ContentEntry, ErrorCode, Location, NewSessionKind, Project, Snapshot,
 };
+use micold_core::orchestrator::access::{AuthorAccess, ProjectAccess};
 use micold_core::orchestrator::placement::{Candidate, PlacedRepository};
 use micold_core::orchestrator::workspace::{Warning, WorkspacePlan};
 use micold_core::orchestrator::{
@@ -210,7 +211,7 @@ impl LinkDirectory for Fake {
     }
 }
 
-struct World {
+pub(crate) struct World {
     rt: Runtime,
     dir: Arc<Fake>,
     coordinators: MemoryCoordinatorStore,
@@ -251,8 +252,17 @@ fn session(
     .unwrap()
 }
 
+/// A project that misses nothing.
+pub(crate) fn with_all(project: &str) -> Result<ProjectAccess, CoordinatorCallError> {
+    Ok(ProjectAccess {
+        project: project.to_owned(),
+        repositories: vec![],
+        author: AuthorAccess::Project,
+    })
+}
+
 impl World {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
         let coordinators = MemoryCoordinatorStore::default();
@@ -292,27 +302,64 @@ impl World {
         )
     }
 
-    fn caller(&self) -> CallerRole {
+    /// How often a daemon was asked for anything.
+    pub(crate) fn asked(&self) -> usize {
+        self.dir.log().len()
+    }
+
+    /// `daemon` holds the repository `api` too.
+    pub(crate) fn hosts(&self, daemon: &str) {
+        let mut snapshot = self.dir.snapshot.lock().unwrap();
+        snapshot.projects.push(project(daemon, API_ID));
+    }
+
+    /// The daemon of the one unit recorded.
+    pub(crate) fn unit_daemon(&self) -> String {
+        self.units.units().unwrap()[0].daemon.clone()
+    }
+
+    pub(crate) fn caller(&self) -> CallerRole {
         CallerRole::Coordinator(self.coordinator.clone())
     }
 
     /// `create_worktree` for project `shop` over `repos`, placed on `d1`.
-    fn create(
+    pub(crate) fn create(
         &self,
         caller: &CallerRole,
         args: &str,
         repos: Vec<PlacedRepository>,
     ) -> Result<String, CoordinatorCallError> {
+        self.create_with(caller, args, repos, &["d1"], with_all(args))
+    }
+
+    /// [`Self::create`] with what the project gives its worker; the daemons of `authored` have a git
+    /// author; `d2` is there only when it has, and is fuller than `d1`.
+    pub(crate) fn create_with(
+        &self,
+        caller: &CallerRole,
+        args: &str,
+        repos: Vec<PlacedRepository>,
+        authored: &[&str],
+        access: Result<ProjectAccess, CoordinatorCallError>,
+    ) -> Result<String, CoordinatorCallError> {
         let ops = self.ops(None);
-        let candidates = [Candidate {
-            daemon: "d1".to_owned(),
-            healthy: true,
-            current_version: true,
-            headroom: true,
-            load: 0,
-            placements: repos.iter().map(|r| r.id.clone()).collect(),
-            clonable: BTreeSet::new(),
-        }];
+        let access = |_: &str| access.clone();
+        let hosts = [("d1", 0), ("d2", 5)];
+        let there = hosts
+            .iter()
+            .filter(|(d, _)| *d == "d1" || authored.contains(d));
+        let candidates: Vec<Candidate> = there
+            .map(|&(daemon, load)| Candidate {
+                daemon: daemon.to_owned(),
+                healthy: true,
+                current_version: true,
+                headroom: true,
+                load,
+                placements: repos.iter().map(|r| r.id.clone()).collect(),
+                clonable: BTreeSet::new(),
+                git_author: Some(authored.contains(&daemon)),
+            })
+            .collect();
         let project = |name: &str| {
             (name == "shop" || name == IDENTITY).then(|| ProjectKey {
                 identity: IDENTITY.to_owned(),
@@ -330,6 +377,7 @@ impl World {
             project: &project,
             repositories: &repositories,
             harness: &harness,
+            access: &access,
             warnings: Some(&self.warnings),
             now: 1_000,
         };
@@ -392,7 +440,7 @@ impl World {
     }
 }
 
-fn api() -> PlacedRepository {
+pub(crate) fn api() -> PlacedRepository {
     PlacedRepository {
         id: API_ID.to_owned(),
         label: "api".to_owned(),
@@ -400,7 +448,7 @@ fn api() -> PlacedRepository {
     }
 }
 
-fn web() -> PlacedRepository {
+pub(crate) fn web() -> PlacedRepository {
     PlacedRepository {
         id: WEB_ID.to_owned(),
         label: "web".to_owned(),
@@ -777,6 +825,7 @@ fn room_counts_the_running_units_and_the_reservations_of_each_daemon() {
         load: 99,
         placements: BTreeSet::new(),
         clonable: BTreeSet::new(),
+        git_author: Some(false),
     };
     let mut candidates = [candidate("d1"), candidate("d2"), candidate("d3")];
     apply_room(

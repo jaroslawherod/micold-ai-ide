@@ -205,6 +205,8 @@ pub struct DaemonState {
     /// The configuration file in force and the machinery that reloads it (#1524); absent when the
     /// daemon runs without a file.
     config: std::sync::OnceLock<Arc<crate::config_watch::ConfigRuntime>>,
+    /// Whether this daemon's own configuration names a git author (#2816).
+    own_author: crate::git_identity::OwnAuthor,
     /// Each prepared session's worktree guard, frozen when its settings file is written (feature
     /// 1210, research R7). Its own mutex: the hook receiver reads it on every `PreToolUse`, and it
     /// is never held across anything else.
@@ -357,6 +359,9 @@ struct Inner {
     /// Why each session's last start left out some or all of its MCP servers (#2630, FR-010):
     /// names and files only, runtime-only like `env_received`. No entry: fully bound.
     binding_notices: HashMap<SessionId, BindingNotice>,
+    /// The context a structured session's last turn read, in tokens (#2286 M9): input plus cache
+    /// reads and writes of its newest `result`. Shared with the session's event callback.
+    context_tokens: Arc<Mutex<HashMap<SessionId, u64>>>,
     /// How many `set_permission_mode` requests per session are sent to the CLI and not yet answered
     /// (#2206 R5): a `default` report landing meanwhile is not an Auto fallback. A count, not a
     /// set, so one of two overlapping switches finishing does not open the guard for the other.
@@ -1474,6 +1479,7 @@ impl DaemonState {
                 resume_waiting: HashMap::new(),
                 env_received: HashMap::new(),
                 binding_notices: HashMap::new(),
+                context_tokens: Arc::default(),
                 mode_switching: HashMap::new(),
                 resumed: std::collections::HashSet::new(),
                 event_streams: HashMap::new(),
@@ -1534,6 +1540,7 @@ impl DaemonState {
             ssh_github_aliases,
             hooks: std::sync::OnceLock::new(),
             config: std::sync::OnceLock::new(),
+            own_author: Default::default(),
             guards: Mutex::new(HashMap::new()),
             workspace_sessions: Mutex::new(std::collections::HashMap::new()),
             tool_server: std::sync::OnceLock::new(),
@@ -2644,6 +2651,13 @@ impl DaemonState {
         if self.config.set(runtime).is_ok() {
             self.lock().catalog.set_daemon_id(id);
         }
+    }
+
+    /// Whether a session here has a git author with none from its project (#2816, FR-022).
+    pub fn has_own_author(&self) -> bool {
+        self.config
+            .get()
+            .is_some_and(|runtime| self.own_author.complete(runtime.started()))
     }
 
     /// The configuration in force, if the daemon started with a file.
@@ -4538,6 +4552,11 @@ impl DaemonState {
     fn overlay_live_summaries(inner: &Inner, summaries: &mut [SessionSummary]) {
         for summary in summaries {
             summary.binding_notice = inner.binding_notices.get(&summary.id).cloned();
+            summary.context_tokens = inner
+                .context_tokens
+                .lock()
+                .ok()
+                .and_then(|m| m.get(&summary.id).copied());
             if let Some(live) = inner.sessions.get(&summary.id) {
                 // Unix seconds of the last activity change or input (#2286 M9): what the stuck
                 // rule reads. Output frames alone do not move it.
@@ -9578,8 +9597,15 @@ impl DaemonState {
         // A start the CLI answers with `authentication_failed` asks for a sign-in check; the
         // loop of `claude_state::run` runs it, and nothing here waits (#1952, FR-005).
         let claude_check = self.claude_state.trigger();
+        let context_tokens = Arc::clone(&self.lock().context_tokens);
         let on_event = move |event: micold_core::structured::StructuredEvent| {
             use micold_core::structured::StructuredEvent;
+            if let StructuredEvent::Result {
+                usage: Some(usage), ..
+            } = &event
+            {
+                remember_context(&context_tokens, id, usage);
+            }
             if crate::claude_state::asks_for_check(&event) {
                 claude_check.notify_one();
             }
@@ -13797,5 +13823,51 @@ mod location_wait_tests {
             !state.env_allowlist_for(&cwd).contains(&names[0]),
             "the ended task's allowlist outlived it"
         );
+    }
+}
+
+/// Keep the context a turn's `result` read: its input plus cache reads and writes, in tokens
+/// (#2286 M9). A report with none changes nothing.
+fn remember_context(
+    map: &Mutex<HashMap<SessionId, u64>>,
+    id: SessionId,
+    usage: &micold_core::structured::Usage,
+) {
+    let read = [
+        usage.input_tokens,
+        usage.cache_creation_input_tokens,
+        usage.cache_read_input_tokens,
+    ]
+    .into_iter()
+    .flatten()
+    .fold(0u64, u64::saturating_add);
+    if read > 0 {
+        if let Ok(mut map) = map.lock() {
+            map.insert(id, read);
+        }
+    }
+}
+
+#[cfg(test)]
+mod context_tests {
+    use super::*;
+    use micold_core::structured::Usage;
+
+    #[test]
+    fn a_result_keeps_the_context_it_read_and_an_empty_one_changes_nothing() {
+        let map = Mutex::new(HashMap::new());
+        let id = SessionId(uuid::Uuid::from_u128(1));
+        let usage = |i, c, r| Usage {
+            input_tokens: i,
+            output_tokens: Some(9),
+            cache_creation_input_tokens: c,
+            cache_read_input_tokens: r,
+        };
+        remember_context(&map, id, &usage(Some(10), Some(100), Some(1000)));
+        assert_eq!(map.lock().unwrap().get(&id), Some(&1110));
+        remember_context(&map, id, &usage(None, None, None));
+        assert_eq!(map.lock().unwrap().get(&id), Some(&1110));
+        remember_context(&map, id, &usage(Some(5), None, None));
+        assert_eq!(map.lock().unwrap().get(&id), Some(&5));
     }
 }

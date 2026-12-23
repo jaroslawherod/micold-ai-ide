@@ -26,7 +26,7 @@ use std::time::Duration;
 use micold_core::client_api::messages::{ConfirmationOperation, PendingConfirmation};
 use micold_core::orchestrator::Health;
 use micold_core::protocol::messages::{
-    ConfirmOperation, DaemonMsg, ProjectSnapshot, SessionSummary,
+    ClientMsg, ConfirmOperation, DaemonMsg, ProjectSnapshot, SessionSummary,
 };
 use micold_core::protocol::routing::WireDaemonId;
 use micold_core::session::SessionId;
@@ -203,6 +203,23 @@ impl Watches {
         }
         let entry = self.spawn(daemon);
         entries.insert(daemon.clone(), entry);
+    }
+
+    /// The session summaries `daemon`'s live watch holds: what the unit ladder reads again on its
+    /// own clock, because a silent session pushes nothing (#2286 M9). Empty with no live watch.
+    pub fn held_summaries(&self, daemon: &WireDaemonId) -> Vec<SessionSummary> {
+        let entries = self.entries();
+        let Some(entry) = entries.get(daemon) else {
+            return Vec::new();
+        };
+        let seen = entry.seen.borrow();
+        if seen.phase != Phase::Live {
+            return Vec::new();
+        }
+        seen.rows
+            .as_deref()
+            .map(catalog_summaries)
+            .unwrap_or_default()
     }
 
     fn entries(&self) -> std::sync::MutexGuard<'_, HashMap<WireDaemonId, Entry>> {
@@ -399,6 +416,54 @@ fn settle(seen: &watch::Sender<Seen>, changed: &Notify, phase: Phase) {
     }
 }
 
+/// The build a unit restart names in its `Hello`: the watch tests count `BUILD`'s conversations.
+const RESTART_BUILD: &str = "orchestrator-unit-restart";
+
+/// Carry out what the unit ladder asked of `session` on `daemon`. Only a stuck unit's second
+/// silent window asks anything of the daemon: stop the process now, start it again (the same
+/// conversation) when the ladder's backoff says (#2286 M9).
+pub(crate) fn act_on(
+    shared: &Arc<Shared>,
+    daemon: &str,
+    session: SessionId,
+    action: &super::unit_supervision::UnitAction,
+) {
+    let super::unit_supervision::UnitAction::KillAndResume { at } = action else {
+        return;
+    };
+    let wait = u64::try_from(at.saturating_sub(unix_now())).unwrap_or(0);
+    let (shared, daemon) = (
+        Arc::clone(shared),
+        daemon.parse::<WireDaemonId>().unwrap_or_default(),
+    );
+    tokio::spawn(async move {
+        let Ok(mut conversation) = Conversation::open_as(&shared, &daemon, RESTART_BUILD) else {
+            return;
+        };
+        tracing::info!(%session, "unit supervision: stopping a stuck session");
+        if conversation
+            .send(&ClientMsg::SessionStop { session })
+            .is_err()
+        {
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(wait.max(1))).await;
+        tracing::info!(%session, "unit supervision: resuming a stuck session");
+        let _ = conversation.send(&ClientMsg::SessionStart {
+            session,
+            allow_additional_session: false,
+        });
+        // Long enough for the daemon to read the start before the link closes.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    });
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
 /// Read `conversation` until it ends: rows from the `Welcome` and each `CatalogChanged`, a
 /// session's summary from each `SessionChanged`; the rest is drained.
 async fn read(
@@ -428,13 +493,19 @@ async fn read(
                 // The daemon announces a restart and a give-up as a catalog change, not as a
                 // `SessionChanged`, so the unit ladder reads the catalog's summaries too (#2286 M9).
                 let observed = catalog_summaries(&rows);
-                let (shared, daemon) = (Arc::clone(shared), daemon.to_owned());
-                let _ = tokio::task::spawn_blocking(move || {
+                let (owned, owned_daemon) = (Arc::clone(shared), daemon.to_owned());
+                let acted = tokio::task::spawn_blocking(move || {
+                    let mut acted = Vec::new();
                     for summary in &observed {
-                        shared.observe_unit(&daemon, summary);
+                        acted.push((summary.id, owned.observe_unit(&owned_daemon, summary)));
                     }
+                    acted
                 })
-                .await;
+                .await
+                .unwrap_or_default();
+                for (session, action) in acted {
+                    act_on(shared, daemon, session, &action);
+                }
                 let differs = seen.borrow().rows.as_ref() != Some(&rows);
                 seen.send_modify(|s| {
                     s.phase = Phase::Live;
@@ -444,12 +515,15 @@ async fn read(
             }
             DaemonMsg::SessionChanged { session, summary } => {
                 // The unit ladder reads each live summary (#2286 M9); it does store IO.
-                let (shared, daemon, observed) =
+                let (owned, owned_daemon, observed) =
                     (Arc::clone(shared), daemon.to_owned(), summary.clone());
-                let _ = tokio::task::spawn_blocking(move || {
-                    shared.observe_unit(&daemon, &observed);
+                let action = tokio::task::spawn_blocking(move || {
+                    owned.observe_unit(&owned_daemon, &observed)
                 })
                 .await;
+                if let Ok(action) = action {
+                    act_on(shared, daemon, summary.id, &action);
+                }
                 seen.send_if_modified(|s| {
                     let held = s.rows.iter_mut().flatten().flat_map(|p| &mut p.sessions);
                     replace_summary(held, session, &summary)
@@ -637,6 +711,53 @@ pub(crate) mod tests {
             asked <= steps + 1,
             "{asked} asks over {steps} watches: an ask per backoff step at most"
         );
+    }
+
+    /// #2286 M9: a stuck unit's second silent window stops the session at once and starts it again
+    /// when the ladder's backoff is up; nothing else the ladder asks reaches the daemon.
+    #[tokio::test(start_paused = true)]
+    async fn a_stuck_unit_is_stopped_then_started_again_at_the_backoff() {
+        use super::super::unit_supervision::UnitAction;
+        let mut rig = rig(true);
+        let session = SessionId(uuid::Uuid::from_u128(7));
+        act_on(&rig.shared, rig.daemon.as_str(), session, &UnitAction::None);
+        act_on(
+            &rig.shared,
+            rig.daemon.as_str(),
+            session,
+            &UnitAction::Resume { at: 0 },
+        );
+        act_on(
+            &rig.shared,
+            rig.daemon.as_str(),
+            session,
+            &UnitAction::KillAndResume {
+                at: unix_now() + 30,
+            },
+        );
+        let start = Instant::now();
+        let mut seen: Vec<(&str, u64)> = Vec::new();
+        while let Ok(Some(frame)) =
+            tokio::time::timeout_at(start + Duration::from_secs(40), rig.frames.recv()).await
+        {
+            let Ok(routed) = decode_routed_payload(&frame) else {
+                continue;
+            };
+            let RoutedBody::Opaque(inner) = routed.body else {
+                continue;
+            };
+            let text = String::from_utf8_lossy(inner);
+            for word in ["SessionStop", "SessionStart"] {
+                if text.contains(word) {
+                    seen.push((word, start.elapsed().as_secs()));
+                }
+            }
+        }
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert_eq!(seen[0].0, "SessionStop");
+        assert!(seen[0].1 <= 1, "{seen:?}");
+        assert_eq!(seen[1].0, "SessionStart");
+        assert!((29..=31).contains(&seen[1].1), "{seen:?}");
     }
 
     /// T061: with no link there is nothing to watch from: the one-shot ask answers (offline), and

@@ -233,6 +233,7 @@ fn writes_repo(operation: &Operation) -> bool {
         Operation::Whoami
         | Operation::Neighbourhood
         | Operation::StartCapacity
+        | Operation::ProjectStartCapacity { .. }
         | Operation::ListWorktrees { .. }
         | Operation::ListBranches
         | Operation::ListSessions { .. }

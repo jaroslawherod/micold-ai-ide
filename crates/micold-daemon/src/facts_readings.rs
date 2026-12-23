@@ -68,7 +68,10 @@ fn readings_with_load(state: &DaemonState, loadavg: Option<&str>) -> Readings {
 /// The report `state` sends its orchestrator: its readings with its own `[session.start_gate]`.
 #[must_use]
 pub fn facts(state: &DaemonState) -> DaemonFacts {
-    DaemonFacts::from_readings(&readings(state), &gate(state))
+    DaemonFacts {
+        git_author: state.has_own_author(),
+        ..DaemonFacts::from_readings(&readings(state), &gate(state))
+    }
 }
 
 #[cfg(test)]

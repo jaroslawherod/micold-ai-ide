@@ -2,7 +2,7 @@
 #
 # One rule per line: `<glob>|<target>[,<target>...]`. The glob is a bash pattern matched against the repo-relative path, and
 # `*` also matches `/`. A path takes the union of every line it matches. Targets:
-#   kube-e2e shards  base auth auth2 tokens provisioner listener listener2 coordinator
+#   kube-e2e shards  base auth auth2 tokens access provisioner listener listener2 coordinator
 #                    tokens2
 #                    (the matrix of the `kube-e2e` job; scripts/tests/e2e-images.test.sh checks the names)
 #   other jobs       prod policy compose local sandbox
@@ -25,13 +25,14 @@ crates/micold-e2e/tests/ui/*|base
 crates/micold-e2e/tests/edge/*|base
 crates/micold-e2e/tests/auth/*|auth,auth2
 crates/micold-e2e/tests/tokens/*|tokens,tokens2
+crates/micold-e2e/tests/access/*|access
 crates/micold-e2e/tests/coordinator/*|coordinator,tokens,tokens2
 crates/micold-e2e/tests/provisioning*|provisioner,listener,listener2
 crates/micold-e2e/tests/policy/*|policy
 crates/micold-e2e/src/*|base
-# The kind daemons the tokens and coordinator suites use (#2838).
-crates/micold-e2e/src/daemons.rs|tokens,tokens2
-crates/micold-e2e/src/mcp_tools.rs|tokens,tokens2
+# The kind daemons the tokens, coordinator and access suites use (#2838).
+crates/micold-e2e/src/daemons.rs|tokens,tokens2,access
+crates/micold-e2e/src/mcp_tools.rs|tokens,tokens2,access
 # What the tokens and coordinator tests are made of.
 crates/micold-e2e/src/ws.rs|tokens,tokens2
 crates/micold-e2e/src/cluster.rs|tokens,tokens2
@@ -72,6 +73,12 @@ crates/micold-core/src/daemon_instance/*|provisioner,listener,listener2
 crates/micold-core/src/provision/*|provisioner
 crates/micold-core/src/kube/*|provisioner,listener,listener2
 crates/micold-daemon/src/listener/*|listener,listener2,provisioner
+crates/micold-core/src/orchestrator/access*|access
+crates/micold-daemon/src/orchestrator/project_access*|access
+crates/micold-daemon/src/orchestrator/coordinator_calls*|access,coordinator
+crates/micold-daemon/src/gh_shim.rs|access
+crates/micold-daemon/src/git_*|access
+crates/micold-daemon/src/task_tokens.rs|access,tokens
 crates/micold-daemon/src/stateless.rs|tokens
 crates/micold-daemon/src/session_records.rs|tokens
 crates/micold-core/src/sandbox/*|sandbox
@@ -92,7 +99,7 @@ scripts/e2e-kind-common.sh|base,auth,auth2,tokens,tokens2,prod,policy,compose,lo
 scripts/e2e-signin-release.sh|auth,auth2
 scripts/e2e-fresh-release.sh|auth,auth2
 scripts/e2e-bindrule-release.sh|auth
-scripts/e2e-kind-daemons.sh|tokens,tokens2
+scripts/e2e-kind-daemons.sh|tokens,tokens2,access
 scripts/e2e-kind-prod.sh|prod
 scripts/e2e-kind-policy.sh|policy
 scripts/e2e-kind-listener.sh|listener,listener2

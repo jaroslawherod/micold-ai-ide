@@ -9,10 +9,8 @@ use std::time::Duration;
 use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
+use crate::rig::{assert_no_daemon_names, end_workers, placed_on, ready_on_both, refusal, Running};
 use crate::support::{claude_sessions_lock, restart_daemon, Api, DAEMONS, IDENTITY};
-use crate::tools::{
-    assert_no_daemon_names, clone_on_both, end_workers, placed_on, refusal, Running,
-};
 
 /// The row of the child with `session` as the coordinator page lists it.
 fn child(api: &Api, coordinator: &str, session: &str) -> Option<Value> {
@@ -34,7 +32,7 @@ fn a_worker_killed_with_its_daemon_ends_stopped_and_its_tools_say_so() {
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
-    clone_on_both(&api);
+    ready_on_both(&api);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
