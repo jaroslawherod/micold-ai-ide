@@ -71,6 +71,18 @@ describe("Claude state in Settings", () => {
     expect(row.getByRole("button", { name: "Check Claude Code on workstation again" })).toBeTruthy();
   });
 
+  it("counts a check exactly five minutes old as fresh (FR-011: at most 5 minutes)", async () => {
+    const { row } = await open({ state: "signed_in", method: "own_sign_in", checked_at: NOW - 5 * MINUTE });
+    expect(row.queryByTestId("daemon-claude-checked-d1")).toBeNull();
+    expect(row.queryByRole("button", { name: "Check Claude Code on workstation again" })).toBeNull();
+  });
+
+  it("counts a check just over five minutes old as stale", async () => {
+    const { row } = await open({ state: "signed_in", method: "own_sign_in", checked_at: NOW - 5 * MINUTE - 1 });
+    expect(row.getByTestId("daemon-claude-checked-d1")).toBeTruthy();
+    expect(row.getByRole("button", { name: "Check Claude Code on workstation again" })).toBeTruthy();
+  });
+
   it("runs the check again on refresh and shows its answer", async () => {
     const { mock, row } = await open({ state: "signed_out", checked_at: NOW - 10 * MINUTE });
     // The daemon was signed in since; only a new check tells.

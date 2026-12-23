@@ -20,11 +20,12 @@
 
 mod sandbox_real_support;
 
+use std::path::Path;
 use std::time::Duration;
 
 use sandbox_real_support::{
     cli_out, input_serial, memory_kill_evidence, oom_kills, open_session, seed, start_sandbox,
-    wait_for_accept, SandboxSpec, Terminal,
+    view_session, wait_for_accept, SandboxSpec, Terminal,
 };
 
 const CONTAINER: &str = "micold-limits-probe";
@@ -41,6 +42,49 @@ const MEMORY_MIB: u64 = 512;
 /// What the session tries to allocate. Twice the cap, in one string, so there is no gradual growth
 /// for the kernel to reclaim its way out of.
 const ASK_MIB: u64 = 1024;
+/// What the probe prints when it got the memory it asked for. Spelled whole nowhere in
+/// [`probe_command`]: the shell echoes what is typed, so the echo alone would read as a success
+/// (#2855).
+const ALLOCATED: &str = "ALLOCATED";
+
+/// The command typed into the session to ask for `mib` MiB.
+///
+/// Perl rather than a shell loop: one allocation of a known size, refused or killed at once,
+/// instead of a growth curve whose timing depends on the machine.
+///
+/// `$x`, not `\$x`. The daemon writes the typed bytes to a PTY and the shell is the one
+/// expanding, but the program is inside single quotes, where `sh` expands nothing — so the
+/// escape did not protect `$x`, it handed perl a literal backslash, and `\$x = ...` is a fatal
+/// compile error. This passed for the whole of feature 027 because perl *constant-folds*
+/// `"A" x 536870912` while compiling: the 512 MiB allocation happens before the error can be
+/// reported, so under a working limit the process is killed and the screen shows exactly what
+/// the test asks for. It surfaced the moment the limit was not enforced (T098), which is the
+/// one run where this probe had to be trustworthy.
+fn probe_command(mib: u64) -> String {
+    let (head, tail) = ALLOCATED.split_at(ALLOCATED.len() / 2);
+    format!("perl -e '$x = \"A\" x ({mib} * 1024 * 1024); print \"{head}\" . \"{tail}\\n\"'")
+}
+
+/// #2855: the shell echoes the probe as it is typed, so when nothing answers, the screen holds the
+/// command and no output. That must not read as a successful allocation. Needs no container.
+#[test]
+fn sandbox_real_limits_probe_output_is_not_its_echo() {
+    // The command on screen, the probe having printed nothing.
+    let screen = format!("$ {} 2>&1", probe_command(ASK_MIB));
+    assert!(
+        !screen.contains(ALLOCATED),
+        "the echo of the command reads as a successful allocation: {screen}"
+    );
+    // One that is allowed to allocate still says so.
+    let out = std::process::Command::new("sh")
+        .args(["-c", &probe_command(1)])
+        .output()
+        .expect("run the probe");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("{ALLOCATED}\n")
+    );
+}
 
 /// The memory limit as `argv::budget_args` passes it, plus the swap flag it does not pass.
 ///
@@ -56,6 +100,23 @@ fn memory_flags() -> Vec<String> {
         "--memory-swap".into(),
         format!("{MEMORY_MIB}m"),
     ]
+}
+
+/// What the session's shell prints for `echo still-here`, or nothing if it never answers.
+///
+/// The session is viewed again before each attempt: a shell the daemon replaced (after its backoff)
+/// is a new process, and the stream opened on the old one says nothing about it (#2855).
+async fn answers_again(term: &mut Terminal<'_>, project: &Path) -> String {
+    for _ in 0..6 {
+        view_session(term.conn, project, term.session).await;
+        if let Some(out) = term
+            .try_run_within("echo still-here", Duration::from_secs(10))
+            .await
+        {
+            return out;
+        }
+    }
+    String::new()
 }
 
 #[tokio::test]
@@ -99,31 +160,15 @@ async fn sandbox_real_limits_stop_the_session_not_the_daemon() {
     let mut term = Terminal::new(&mut conn, session, screen, CONTAINER, &daemon_log, serial);
 
     // A session cannot exceed the memory it was given (FR-016) ----------------------------------
-    //
-    // Perl rather than a shell loop: one allocation of a known size, refused or killed at once,
-    // instead of a growth curve whose timing depends on the machine.
-    //
-    // `$x`, not `\$x`. The daemon writes the typed bytes to a PTY and the shell is the one
-    // expanding, but the program is inside single quotes, where `sh` expands nothing — so the
-    // escape did not protect `$x`, it handed perl a literal backslash, and `\$x = ...` is a fatal
-    // compile error. This passed for the whole of feature 027 because perl *constant-folds*
-    // `"A" x 536870912` while compiling: the 512 MiB allocation happens before the error can be
-    // reported, so under a working limit the process is killed and the screen shows exactly what
-    // the test asks for. It surfaced the moment the limit was not enforced (T098), which is the
-    // one run where this probe had to be trustworthy.
-    //
-    // The success word is printed in two halves, so the typed command, which stays on the screen
-    // when the shell is stopped before answering, never holds it (#2861).
-    let probe =
-        format!("perl -e '$x = \"A\" x ({ASK_MIB} * 1024 * 1024); print \"ALLOC\", \"ATED\\n\"'");
+    let probe = probe_command(ASK_MIB);
     match term.try_run_within(&probe, Duration::from_secs(30)).await {
         // The usual end: the kernel killed perl, the shell reported it and answered.
         Some(out) => {
             assert!(
-                !out.contains("ALLOCATED"),
+                !out.contains(ALLOCATED),
                 "a session allocated {ASK_MIB} MiB under a {MEMORY_MIB} MiB limit; got:\n{out}"
             );
-            // Named, not merely non-empty. `!contains("ALLOCATED")` on its own is satisfied by a
+            // Named, not merely non-empty. `!contains(ALLOCATED)` on its own is satisfied by a
             // command that never ran at all — a missing interpreter, a quoting mistake, a session
             // that dropped the input — so the probe has to show the shape of a death for its
             // passing to mean anything.
@@ -151,7 +196,7 @@ async fn sandbox_real_limits_stop_the_session_not_the_daemon() {
                 memory_kill_evidence(CONTAINER)
             );
             assert!(
-                !term.screen.all().contains("ALLOCATED"),
+                !term.screen.all().contains(ALLOCATED),
                 "a session allocated {ASK_MIB} MiB under a {MEMORY_MIB} MiB limit"
             );
             eprintln!("the shell was stopped with the process (oom_kill={kills}); waiting for it");
@@ -160,16 +205,7 @@ async fn sandbox_real_limits_stop_the_session_not_the_daemon() {
 
     // …and the session it happened in works again: the shell answers, as it does once the daemon has
     // replaced one the kernel took with the process.
-    let mut alive = String::new();
-    for _ in 0..6 {
-        if let Some(out) = term
-            .try_run_within("echo still-here", Duration::from_secs(10))
-            .await
-        {
-            alive = out;
-            break;
-        }
-    }
+    let alive = answers_again(&mut term, &project).await;
     assert!(
         alive.contains("still-here"),
         "the session must survive one of its processes being stopped; got:\n{alive}\n{}",
