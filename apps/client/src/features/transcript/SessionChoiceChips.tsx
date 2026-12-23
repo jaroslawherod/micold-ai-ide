@@ -1,6 +1,7 @@
 // The composer's session choices (#2344, contracts/client-ui.md): the Model, Effort and Mode chips of a
 // structured session. Each names the session row's choice and sends a pick; a refused change says so and
 // why, and the chip keeps showing the row's value. Moved out of Composer.tsx unchanged, plus the Model chip.
+import { formatModelId } from "./modelName";
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Text } from "react-native-paper";
@@ -143,7 +144,7 @@ const MODEL_LABEL: Record<(typeof MODEL_SHORTCUTS)[number] | typeof DEFAULT_MODE
 /** A structured session's model (#2344 FR-003) as a chip: the CLI's default or one of the shortcuts, plus
  * the session's own name when it is none of them. The chip names the session row's choice; a refused
  * change says so, and a change from elsewhere drops the failure. */
-export function ModelChip({ daemon, sessionId, model, enabled }: { daemon: DaemonId; sessionId: SessionId; model: string | undefined; enabled: boolean }) {
+export function ModelChip({ daemon, sessionId, model, resolved, enabled }: { daemon: DaemonId; sessionId: SessionId; model: string | undefined; resolved?: string | undefined; enabled: boolean }) {
   const t = useT();
   const { orchestrator } = useApi();
   const { busy, failure, run, clear } = useChipRequest();
@@ -160,7 +161,7 @@ export function ModelChip({ daemon, sessionId, model, enabled }: { daemon: Daemo
   const label = (v: string) => (Object.hasOwn(MODEL_LABEL, v) ? t(MODEL_LABEL[v as keyof typeof MODEL_LABEL]) : v);
   return (
     <>
-      <ChoiceChip testID="model-chip" label={t("model.current", { model: label(current) })} value={current} options={values.map((v) => ({ value: v, label: label(v) }))} onChange={choose} disabled={!enabled || busy} />
+      <ChoiceChip testID="model-chip" label={t("model.current", { model: resolved ? formatModelId(resolved) : label(current) })} value={current} options={values.map((v) => ({ value: v, label: label(v) }))} onChange={choose} disabled={!enabled || busy} />
       <ChipFailure title="model.failed" failure={failure} />
     </>
   );
