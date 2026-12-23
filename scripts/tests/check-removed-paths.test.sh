@@ -41,28 +41,4 @@ run 'bad name'; rc=$?
 run --bogus gone; rc=$?
 [ "$rc" = 2 ] && ok "an unknown flag is refused (exit 2)" || fail "unknown flag (rc=$rc)"
 
-# chart-daemon-env.sh reads a rendered manifest (no helm needed).
-cat >"$work/r.yaml" <<'YAML'
-kind: StatefulSet
-spec:
-  template:
-    spec:
-      initContainers:
-        - name: seed
-          env:
-            - name: HOME
-              value: /tmp
-      containers:
-        - name: daemon
-          command: ["/micold-daemon", "--config", "/var/lib/micold-daemon/daemon.toml"]
-          env:
-            - name: HOME
-              value: "/var/lib/micold-daemon/home"
-          securityContext:
-            x: y
-YAML
-out="$(CHART_RENDERED="$work/r.yaml" "$ROOT/scripts/chart-daemon-env.sh")"
-[ "$out" = $'DATA_DIR=/var/lib/micold-daemon\nENV_HOME=/var/lib/micold-daemon/home' ] \
-  && ok "chart-daemon-env prints the daemon container's data dir and env only" || fail "chart-daemon-env output: $out"
-
 [ "$failures" -eq 0 ] || { echo "$failures failure(s)"; exit 1; }

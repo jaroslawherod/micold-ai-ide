@@ -285,6 +285,8 @@ fn clean_half_created(
             "the folder {dir} was left because a session runs in it"
         ));
     }
+    // #2763: nothing a session started here outlives the folder.
+    crate::worktree_procs::end_in(std::slice::from_ref(&folder));
     let git = GitCli::new();
     let mut left = Vec::new();
     match remove_worktree(&git, project, &folder, Some(&names.branch)) {

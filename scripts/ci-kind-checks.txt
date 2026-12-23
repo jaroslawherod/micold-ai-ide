@@ -115,7 +115,6 @@ pr|e2e-kind.sh|breakage-user
 pr|e2e-kind.sh|breakage-volume
 pr|e2e-kind.sh|breakage-dataDir
 pr|e2e-kind.sh|breakage-opsPort
-pr|e2e-kind.sh|POD_MODE
 pr|e2e-kind.sh|PROVISIONER
 pr|e2e-kind.sh|LISTENER
 pr|e2e-kind.sh|COORDINATOR

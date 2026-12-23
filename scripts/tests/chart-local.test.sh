@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # S1 (#2657, FR-001, FR-002, SC-001): the local stack installs the production values plus one
-# overlay. Renders ci/prod.yaml (A) and ci/prod.yaml + ci/overlays/local.yaml (B, B' with the fakes and
-# the demo) and fails on any difference outside the allowed groups of
+# overlay. Renders ci/prod.yaml (A) and ci/prod.yaml + ci/overlays/local.yaml (B, B' with the fakes)
+# and fails on any difference outside the allowed groups of
 # specs/2657-local-stack-prod-chart/contracts/chart-values.md: (a) images and pull policy, (b) test
-# fakes, (c) access, (d) the data binding, (e) the daemon count, and (f) #2689's provisioner and listener (FR-020). Negative controls (a daemon mode,
-# a state mode, a resource, a probe-bearing ops switch, a Service type) must each fail it. Needs `helm`
+# fakes, (c) access, (d) the data binding, and (f) #2689's provisioner and listener (FR-020). Negative controls
+# (a state mode, a resource, a probe-bearing ops switch, a Service type) must each fail it. Needs `helm`
 # (scripts/install-kube-tools.sh); skips without it.
 
 set -uo pipefail
@@ -22,9 +22,8 @@ pass() { printf 'ok    %s\n' "$1"; }
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 render() { helm template micold "$CHART" --namespace micold "$@" 2>&1; }
-PROD=(-f "$CHART/ci/prod.yaml" --set daemons.count=2 --set daemons.image=ghcr.io/example/micold-daemon:test --set "daemons.enroll.caSha256=$SHA")
+PROD=(-f "$CHART/ci/prod.yaml" --set daemons.image=ghcr.io/example/micold-daemon:test)
 OVERLAY=(-f "$CHART/ci/overlays/local.yaml")
 
 # The allowed differences, one regex per line over "<Kind>/<name>:<path>" (path with list items keyed by
@@ -46,8 +45,6 @@ d	^PersistentVolume/
 d	^StorageClass/micold-instances$
 d	^CronJob/micold-db-dump
 d	^PersistentVolumeClaim/micold-data:.*storageClassName$
-d	:.*volumeClaimTemplates(\[daemon\]\.spec\.storageClassName)?$
-e	^StatefulSet/micold-daemon:.*\.replicas$
 f	^(DaemonTemplate/default|Deployment/micold-listener|Role/micold-listener|RoleBinding/micold-listener|Secret/micold-listener-credential|ServiceAccount/micold-listener|ServiceAccount/micold-provisioner|Role/micold-orchestrator-instances|RoleBinding/micold-orchestrator-instances)$
 f	^Deployment/micold-orchestrator:.*\.(automountServiceAccountToken|serviceAccountName|volumes\[listener-credential\]|volumeMounts\[listener-credential\])$
 ALLOWED
@@ -105,7 +102,7 @@ disallowed() {
 
 render "${PROD[@]}" >"$tmp/A.yaml" || { fail "ci/prod.yaml does not render: $(head -c 600 "$tmp/A.yaml")"; exit 1; }
 render "${PROD[@]}" "${OVERLAY[@]}" >"$tmp/B.yaml" || { fail "prod + overlay does not render: $(head -c 600 "$tmp/B.yaml")"; exit 1; }
-render "${PROD[@]}" "${OVERLAY[@]}" -f "$CHART/ci/local-fakes.yaml" --set daemons.demo=true >"$tmp/B2.yaml" || fail "prod + overlay + fakes does not render: $(head -c 600 "$tmp/B2.yaml")"
+render "${PROD[@]}" "${OVERLAY[@]}" -f "$CHART/ci/local-fakes.yaml" >"$tmp/B2.yaml" || fail "prod + overlay + fakes does not render: $(head -c 600 "$tmp/B2.yaml")"
 
 for b in B B2; do
   extra="$(disallowed "$tmp/A.yaml" "$tmp/$b.yaml")"
@@ -118,9 +115,7 @@ negative() { # <label> <helm args...>
   if ! render "${PROD[@]}" "${OVERLAY[@]}" "$@" >"$tmp/neg.yaml"; then pass "negative control: $label is refused by the chart"; return; fi
   if [ -n "$(disallowed "$tmp/A.yaml" "$tmp/neg.yaml")" ]; then pass "negative control: $label fails the check"; else fail "negative control: $label passes the check"; fi
 }
-negative "daemons.mode=sidecar" --set daemons.mode=sidecar
 negative "state.mode=file" --set state.mode=file
-negative "daemons.resources.limits.cpu=1" --set daemons.resources.limits.cpu=1
 negative "ops.enabled=false" --set ops.enabled=false
 negative "link.service.type=ClusterIP" --set link.service.type=ClusterIP
 negative "resources.limits.cpu=1" --set resources.limits.cpu=1
@@ -131,17 +126,14 @@ base="${CHART_BASE_REF:-origin/main}"
 if git -C "$ROOT" rev-parse -q --verify "$base^{commit}" >/dev/null && git -C "$ROOT" cat-file -e "$base:deploy/helm/micold/ci/prod.yaml" 2>/dev/null; then
   mkdir -p "$tmp/base" && git -C "$ROOT" archive "$base" deploy/helm/micold | tar -x -C "$tmp/base"
   helm template micold "$tmp/base/deploy/helm/micold" --namespace micold -f "$tmp/base/deploy/helm/micold/ci/prod.yaml" \
-    --set daemons.count=2 --set daemons.image=ghcr.io/example/micold-daemon:test --set "daemons.enroll.caSha256=$SHA" --set daemons.enroll.tokenSecret=micold-daemon-tokens >"$tmp/base.yaml" 2>&1
-  # The base has no tokenSecret in prod.yaml: pass it, and the same daemons.image as PROD, so only the chart's own rendering is compared.
-  # #2449 adds an unset-by-default SEED_START_GATE_MODE to the seed script the config map carries (and so to its
-  # checksum): neither changes what a production pod runs, so those lines are left out of the comparison.
+    --set daemons.image=ghcr.io/example/micold-daemon:test >"$tmp/base.yaml" 2>&1
   # #2824 pins the CloudNativePG Cluster to the image the dump client uses (`imageName`, and its comment): the pin is the
-  # fix, the same Postgres major the operator's default already runs, so those two lines are left out as well.
+  # fix, the same Postgres major the operator's default already runs, so those two lines are left out.
   # #2814 writes the board's limits, `[kanban]`, with the values the orchestrator has built in: its tables are left
   # out too, up to the next table or the end of the config.
   strip_gate() {
     awk '/^ *\[/ { skip = /^ *\[kanban/ } !/^    / && !/^$/ { skip = 0 } !skip' "$1" |
-      grep -v -e 'SEED_START_GATE_' -e 'session.start_gate' -e 'per_unit_mib' -e 'checksum/config:' -e '^  imageName: "ghcr.io/cloudnative-pg/' -e '#2824: pinned'
+      grep -v -e 'checksum/config:' -e '^  imageName: "ghcr.io/cloudnative-pg/' -e '#2824: pinned'
   }
   strip_gate "$tmp/base.yaml" >"$tmp/base.cmp"; strip_gate "$tmp/A.yaml" >"$tmp/A.cmp"
   cmp -s "$tmp/base.cmp" "$tmp/A.cmp" && pass "the production render is identical to $base" || fail "the production render differs from $base: $(diff "$tmp/base.cmp" "$tmp/A.cmp" | head -10)"
@@ -149,54 +141,34 @@ else
   echo "skip  production render against $base: not available"
 fi
 
-# Assertions carried from the sidecar test in meaning (FR-017).
-python3 - "$tmp/B.yaml" "$tmp/B2.yaml" <<'PY' && pass "pod topology: daemons.resources on daemon containers only, local-<i> names, claims bound to their own directories, web on 8731, both origins, SEED_DEMO only with daemons.demo" || fail "pod-topology assertions failed (see python output above)"
+# The local overlay's own objects (FR-017): no fixed daemon, the claim bound to its directory, web on
+# 8731, both origins.
+python3 - "$tmp/B.yaml" <<'PY' && pass "local topology: no fixed daemon, the data claim bound to its directory, web on 8731, both origins" || fail "local-topology assertions failed (see python output above)"
 import sys, yaml
-def docs(f): return [d for d in yaml.safe_load_all(open(f)) if d]
-b, b2 = docs(sys.argv[1]), docs(sys.argv[2])
-def get(ds, kind, name): return next(d for d in ds if d["kind"] == kind and d["metadata"]["name"] == name)
-sts = get(b, "StatefulSet", "micold-daemon")
-spec = sts["spec"]["template"]["spec"]
-want = {"limits": {"cpu": "4", "memory": "8Gi"}, "requests": {"cpu": "500m", "memory": "512Mi"}}
-for c in spec["containers"]:
-    got = {k: {q: str(v) for q, v in c.get("resources", {}).get(k, {}).items()} for k in ("limits", "requests")}
-    assert got == want, (c["name"], got)
-for d in b:
-    s = d.get("spec", {}); s = s.get("template", {}).get("spec", s)
-    if not isinstance(s, dict) or d["metadata"]["name"] == "micold-daemon": continue
-    for c in s.get("containers", []) + s.get("initContainers", []):
-        assert "resources" not in c, (d["kind"], d["metadata"]["name"], c["name"])
-assert sts["spec"]["replicas"] == 2 and sts["spec"]["volumeClaimTemplates"][0]["spec"]["storageClassName"] == "micold-hostdata"
+b = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+def get(kind, name): return next(d for d in b if d["kind"] == kind and d["metadata"]["name"] == name)
+assert not any(d["kind"] == "StatefulSet" and d["metadata"]["name"] == "micold-daemon" for d in b)
 pvs = {d["metadata"]["name"]: d for d in b if d["kind"] == "PersistentVolume"}
-for i in (0, 1):
-    pv = pvs[f"micold-daemon-{i}"]
-    assert pv["spec"]["hostPath"]["path"] == f"/var/micold-local/daemon-pvc-{i}", pv
-    assert pv["spec"]["claimRef"]["name"] == f"daemon-micold-daemon-{i}", pv
+assert list(pvs) == ["micold-data"], list(pvs)
 assert pvs["micold-data"]["spec"]["hostPath"]["path"] == "/var/micold-local/orchestrator-pvc"
 assert not any("cnpg" in p for p in (v["spec"]["hostPath"]["path"] for v in pvs.values())), "a database volume is bound"
 # BUG-2829: the listener's claims go under the namespace the script links to <data>/instance-pvc, and
 # an unlinked coordinator is kept.
-sc = get(b, "StorageClass", "micold-instances")
+sc = get("StorageClass", "micold-instances")
 assert sc["provisioner"] == "rancher.io/local-path" and sc["reclaimPolicy"] == "Delete", sc
 assert sc["parameters"] == {"pathPattern": "{{ .PVC.Namespace }}/{{ .PVC.Name }}/volume"}, sc
-assert get(b, "DaemonTemplate", "default")["spec"]["storage"]["className"] == sc["metadata"]["name"]
-oenv = get(b, "Deployment", "micold-orchestrator")["spec"]["template"]["spec"]["containers"][0]["env"]
+assert get("DaemonTemplate", "default")["spec"]["storage"]["className"] == sc["metadata"]["name"]
+oenv = get("Deployment", "micold-orchestrator")["spec"]["template"]["spec"]["containers"][0]["env"]
 assert {"name": "MICOLD_COORDINATOR_ON_UNLINKED", "value": "keep"} in oenv, oenv
-lenv = get(b, "Deployment", "micold-listener")["spec"]["template"]["spec"]["containers"][0]["env"]
+lenv = get("Deployment", "micold-listener")["spec"]["template"]["spec"]["containers"][0]["env"]
 assert {"name": "MICOLD_LISTENER_VOLUMES_PERSIST", "value": "true"} in lenv, lenv
-web = get(b, "Deployment", "micold-web")
+web = get("Deployment", "micold-web")
 assert web["spec"]["template"]["spec"]["containers"][0]["image"] == "micold-web:local"
 assert any(p.get("containerPort") == 8731 for p in web["spec"]["template"]["spec"]["containers"][0]["ports"])
-orch = get(b, "Deployment", "micold-orchestrator")["spec"]["template"]["spec"]["containers"][0]
+orch = get("Deployment", "micold-orchestrator")["spec"]["template"]["spec"]["containers"]
+assert [c["name"] for c in orch] == ["orchestrator"], [c["name"] for c in orch]
 for o in ("http://127.0.0.1:8731", "http://localhost:8731"):
-    assert f"--allow-origin={o}" in orch["args"], orch["args"]
-def seeds(ds):
-    out = set()
-    for s in get(ds, "StatefulSet", "micold-daemon")["spec"]["template"]["spec"]["initContainers"] + get(ds, "StatefulSet", "micold-daemon")["spec"]["template"]["spec"]["containers"]:
-        if any(e["name"] == "SEED_DEMO" for e in s.get("env", [])): out.add(s["name"])
-    return out
-assert not seeds(b), seeds(b)
-assert seeds(b2), "daemons.demo=true renders no SEED_DEMO"
+    assert f"--allow-origin={o}" in orch[0]["args"], orch[0]["args"]
 assert "CronJob" in {d["kind"] for d in b}
 PY
 

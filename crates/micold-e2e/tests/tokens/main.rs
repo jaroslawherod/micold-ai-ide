@@ -1,5 +1,5 @@
 //! The `tokens` suite (#2126 M3, US7, FR-021, SC-003, SC-008): sub-epic A end to end on kind. An
-//! orchestrator with the token store (postgres), one daemon sidecar and a fake GitHub
+//! orchestrator with the token store (postgres), provisioned daemons and a fake GitHub
 //! (`micold-fake-github`) which the orchestrator reads and the daemon clones from. The suite speaks
 //! `/api/ws` as the web client does: it adds tokens, maps a project to one, reads issues and review
 //! status through the orchestrator (the daemon image has no say: the orchestrator sends the requests

@@ -2,7 +2,7 @@
 #
 # One rule per line: `<glob>|<target>[,<target>...]`. The glob is a bash pattern matched against the repo-relative path, and
 # `*` also matches `/`. A path takes the union of every line it matches. Targets:
-#   kube-e2e shards  base auth auth2 tokens pod provisioner listener listener2 coordinator
+#   kube-e2e shards  base auth auth2 tokens provisioner listener listener2 coordinator
 #                    (the matrix of the `kube-e2e` job; scripts/tests/e2e-images.test.sh checks the names)
 #   other jobs       prod policy compose local sandbox
 # A path no line matches gets a floor from its attributes: a daemon-runtime path selects `base`; a kube path (chart, image,
@@ -21,11 +21,14 @@ crates/micold-e2e/tests/network/*|base
 crates/micold-e2e/tests/ui/*|base
 crates/micold-e2e/tests/edge/*|base
 crates/micold-e2e/tests/auth/*|auth,auth2
-crates/micold-e2e/tests/tokens/*|tokens,pod
+crates/micold-e2e/tests/tokens/*|tokens
 crates/micold-e2e/tests/coordinator/*|coordinator
 crates/micold-e2e/tests/provisioning*|provisioner,listener,listener2
 crates/micold-e2e/tests/policy/*|policy
 crates/micold-e2e/src/*|base
+# The kind daemons the tokens and coordinator suites use (#2838).
+crates/micold-e2e/src/daemons.rs|tokens
+crates/micold-e2e/src/mcp_tools.rs|tokens
 # What the auth tests are made of.
 crates/micold-e2e/src/signin.rs|auth,auth2
 crates/micold-e2e/src/fake_idp.rs|auth,auth2
@@ -45,9 +48,9 @@ crates/micold-core/src/orchestrator/cert_identity*|base,auth
 crates/micold-core/src/orchestrator/coordinator*|coordinator,listener,listener2
 crates/micold-core/src/orchestrator/board*|coordinator
 crates/micold-core/src/orchestrator/kanban*|coordinator
-crates/micold-core/src/github_token*|tokens,pod
-crates/micold-core/src/github*|tokens,pod
-crates/micold-core/src/tokens/*|tokens,pod
+crates/micold-core/src/github_token*|tokens
+crates/micold-core/src/github*|tokens
+crates/micold-core/src/tokens/*|tokens
 crates/micold-core/src/daemon_instance/*|provisioner,listener,listener2
 crates/micold-core/src/provision/*|provisioner
 crates/micold-core/src/kube/*|provisioner,listener,listener2
@@ -72,6 +75,7 @@ scripts/e2e-kind-common.sh|base,auth,auth2,prod,policy,compose,local
 scripts/e2e-signin-release.sh|auth,auth2
 scripts/e2e-fresh-release.sh|auth,auth2
 scripts/e2e-bindrule-release.sh|auth
+scripts/e2e-kind-daemons.sh|tokens
 scripts/e2e-kind-prod.sh|prod
 scripts/e2e-kind-policy.sh|policy
 scripts/e2e-kind-listener.sh|listener,listener2

@@ -426,10 +426,12 @@ saved catalog (`projects.json`), which removes a whole class of problems that tw
 the same file at once could cause. In practice this changes three things you can see:
 
 - **Failures are specific and actionable.** When a git operation can't complete — a branch name that
-  already exists, a worktree directory that collides, a worktree you asked to delete that still has a
-  running session — the app tells you exactly what went wrong, with git's own message included where
-  relevant, and leaves everything untouched. A failed worktree delete, for example, never strands a
-  running session or half-removes a directory; the worktree simply stays as it was.
+  already exists, a worktree directory that collides, a locked worktree you asked to delete — the app
+  tells you exactly what went wrong, with git's own message included where relevant. A delete stops
+  the worktree's sessions first. A locked worktree is refused with nothing stopped; on any other git
+  failure the sessions are left stopped, not archived, and you can resume them. Deleting a worktree
+  also kills long-lived programs first launched from its sessions, such as a build server or an
+  editor.
 
 - **Changes propagate to every window.** Because the daemon owns the catalog and pushes updates, a
   second window open on the same projects sees a new worktree, a rename, or a removed session appear

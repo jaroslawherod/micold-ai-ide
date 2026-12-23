@@ -108,6 +108,33 @@ impl Cluster {
         )))
     }
 
+    /// How often kubelet has restarted the orchestrator container.
+    fn orchestrator_restarts(&self) -> std::io::Result<u32> {
+        let count = self.pod_value(&format!(
+            "{{.status.containerStatuses[?(@.name==\"{ORCHESTRATOR_CONTAINER}\")].restartCount}}"
+        ))?;
+        count
+            .trim()
+            .parse()
+            .map_err(|e| other(format!("no restart count ({e}): {count:?}")))
+    }
+
+    /// Stops the orchestrator container (SIGTERM, [`Cluster::signal_orchestrator`]) and waits until
+    /// kubelet has restarted it and the pod is Ready again.
+    pub fn restart_orchestrator(&self) -> std::io::Result<()> {
+        let before = self.orchestrator_restarts()?;
+        self.signal_orchestrator("TERM")?;
+        // Kubelet backs off longer with each restart of one container.
+        let started = Instant::now();
+        while self.orchestrator_restarts()? <= before {
+            if started.elapsed() > Duration::from_secs(330) {
+                return Err(other("the orchestrator container did not restart"));
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        self.wait_ready(Duration::from_secs(180)).map(|_| ())
+    }
+
     /// Waits until an orchestrator pod that is not being deleted is Ready.
     pub fn wait_ready(&self, within: Duration) -> std::io::Result<String> {
         let started = Instant::now();
