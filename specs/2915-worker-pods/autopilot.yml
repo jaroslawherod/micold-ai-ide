@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-91z7pj
 started: 2026-12-23
 phase: spec
-next_step: "Dispatch the round 2 spec review (prompt written by the spec unit, sonnet), act on it, then the clarify unit: no marker is open"
+next_step: "Dispatch the round 3 spec review (the last counted round, prompt written by the spec unit, sonnet), act on it, then the clarify unit: no marker is open"
 prs: []
 milestones: []
 tasks:
@@ -100,6 +100,12 @@ decisions:
     answer: "For a place of the template always; for the cluster's room only when its pod is being replaced, so that a new coordinator that never fits cannot block every worker."
     by: agent-resolved
     evidence: "deploy/helm/micold/ci/overlays/local.yaml: a coordinator takes 8 GiB on the local stack"
+  - id: D13
+    phase: spec
+    question: "Who is told to try again after a start ended without a worker?"
+    answer: "After 3 failed attempts: only tasks whose last start did not fail. After no room in the cluster: nobody at once, every coordinator with a startable task after 5 minutes, doubling to 60, or when visible room frees."
+    by: agent-resolved
+    evidence: "specs/2814-kanban-phase-capacity/spec.md#FR-016; review round 2 F2"
 reviews:
   - review: Review spec
     round: 1
@@ -111,8 +117,14 @@ reviews:
     round: 2
     scope: design
     snapshot: "f4196ef9105486aa5c40aad9ef969b4ae0d7676f:4c9fe8522bd2b4a9a01a3e0d0ceccf1a0e214337"
-    head: 4c9fe8522bd2b4a9a01a3e0d0ceccf1a0e214337
-    verdict: "pending: round 2 to be dispatched by the orchestrator"
+    head: 6259d72fb7a30005b16d682593a87f0f07fd1d16
+    verdict: "CHANGES: 4 MAJOR, 2 MINOR, all fixed"
+  - review: Review spec
+    round: 3
+    scope: design
+    snapshot: "88a8c3803568c76d59f414cf76795abea955a9b7:6259d72fb7a30005b16d682593a87f0f07fd1d16"
+    head: 6259d72fb7a30005b16d682593a87f0f07fd1d16
+    verdict: "pending: round 3 to be dispatched by the orchestrator"
 declined: []
 handover: None.
 escalation: None.
