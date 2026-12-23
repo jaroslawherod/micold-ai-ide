@@ -157,6 +157,12 @@ reviews:
     snapshot: "0ae117d30f3d4a691dd368b61787711df905fefe:f2b90a71970b068228143e2ab24bee4620df2e7e"
     head: f2b90a71970b068228143e2ab24bee4620df2e7e
     verdict: "CLEAN: 2 MINOR, fixed (prose only)"
+  - review: Review tasks
+    round: 1
+    scope: tasks
+    snapshot: "3570dc8d18faaeaa1b6a0b251c93cdeadde0fd02:8636f18d49b81ff6c79f84432bac4faa5212a799"
+    head: 8636f18d49b81ff6c79f84432bac4faa5212a799
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
