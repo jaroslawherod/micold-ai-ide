@@ -417,6 +417,14 @@ fi
 # The CloudNativePG operator and the generated Secrets (from files, through pipes; no value is an argument).
 "${KC[@]}" apply --server-side --force-conflicts -f "$CNPG_MANIFEST" 9>&- >/dev/null
 "${KC[@]}" -n cnpg-system wait deployment/cnpg-controller-manager --for=condition=Available --timeout=300s 9>&-
+# #2738: after a node restart the Deployment still reads Available, from before the stop, while its webhook refuses and
+# fails the release. Ask the webhook itself: a server-side dry run of a Cluster goes through it and creates nothing. Any
+# other answer is left for helm to report.
+probe='{"apiVersion":"postgresql.cnpg.io/v1","kind":"Cluster","metadata":{"name":"webhook-probe"},"spec":{"instances":1,"storage":{"size":"1Gi"}}}'
+for _ in $(seq 1 150); do
+  err="$(printf '%s' "$probe" | "${KC[@]}" -n "$NS" create --dry-run=server -f - 2>&1 >/dev/null 9>&-)" && break
+  case "$err" in *"failed calling webhook"*) sleep 2 ;; *) break ;; esac
+done
 secrets_apply "$SECRETS" --context "$CONTEXT" -n "$NS" 9>&-
 # #2722: coordinator pods are signed in to Claude Code with the owner's long-lived token, when saved.
 CLAUDE_SET=()
