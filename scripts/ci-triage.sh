@@ -6,8 +6,8 @@
 # Prints one JSON document (under 4 KB) on stdout:
 #   {"pr":N,"run":ID,"overall":"NONE|INFRA|KNOWN_FLAKE|CODE",
 #    "jobs":[{"id":JOB,"name":"...","class":"INFRA|KNOWN_FLAKE|CODE","evidence":"line"[,"flake":"id","issue":"link"]}]}
-# Every failed job (failure or timed out) is classified except `ci complete`; cancelled and skipped jobs
-# are not. The overall class is the worst: CODE > KNOWN_FLAKE > INFRA > NONE.
+# Every failed job (failure or timed out) is classified except the gate (`ci complete`; on a draft
+# `draft checks`, #2849); cancelled and skipped jobs are not. The overall class is the worst: CODE > KNOWN_FLAKE > INFRA > NONE.
 #
 # Per job log, first match wins:
 #   1. a ci/flakes.yaml signature            -> KNOWN_FLAKE (names the entry id and its issue)
@@ -162,7 +162,7 @@ while IFS=$'\t' read -r jid jname; do
   entries+=("$(jq -cn --argjson id "$jid" --arg name "$jname" --arg class "$class" --arg ev "$evidence" \
     --arg flake "$flake" --arg issue "$issue" \
     '{id: $id, name: $name, class: $class, evidence: $ev} + (if $flake == "" then {} else {flake: $flake, issue: $issue} end)')")
-done < <(jq -r '.[] | select((.conclusion == "failure" or .conclusion == "timed_out") and .name != "ci complete") | [.id, .name] | @tsv' <<<"$jobs")
+done < <(jq -r '.[] | select((.conclusion == "failure" or .conclusion == "timed_out") and .name != "ci complete" and .name != "draft checks") | [.id, .name] | @tsv' <<<"$jobs")
 
 all="$(printf '%s\n' "${entries[@]:-}" | sed '/^$/d' | jq -s '.')"
 overall="$(jq -r 'map(.class) | if index("CODE") then "CODE" elif index("KNOWN_FLAKE") then "KNOWN_FLAKE" elif index("INFRA") then "INFRA" else "NONE" end' <<<"$all")"

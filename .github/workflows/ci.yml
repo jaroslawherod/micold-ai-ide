@@ -8,7 +8,8 @@ on:
     # run, because re-running an existing one replays the original event payload and would never
     # see a label added afterwards. Removing the label is deliberately not a trigger -- the next
     # push reclassifies anyway, and a full run someone asked for costs nothing to keep.
-    types: [opened, synchronize, reopened, labeled]
+    # #2849: a draft runs the cheap checks only (`fast_lane` in `classify`), and `ready_for_review` starts the full run without a push.
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   # Nightly (#952): the path-gated jobs run on main whatever the day's merges touched, so a break that no pull request's paths exposed is caught within a day.
   # A scheduled run has no base ref, so `classify` reports code-affecting and the whole pipeline
   # runs; `ci complete` goes red with it, which is the visible failure. Scheduled workflows run on
@@ -81,6 +82,8 @@ jobs:
       rust: ${{ steps.verdict.outputs.rust }}
       # #956: the `full-ci` label as a boolean.
       full_ci: ${{ steps.verdict.outputs.full_ci }}
+      # #2849: a draft pull request with neither a `full-ci` nor a `run-e2e` label: no kind, image, browser or sandbox job.
+      fast_lane: ${{ steps.verdict.outputs.fast_lane }}
       # #959: a push to main whose tree a merged pull request's run already proved. True skips what
       # that run covered (lint, assertions, the Ubuntu test leg); see docs/development/ci-pipeline.md.
       pr_proven: ${{ steps.proven.outputs.pr_proven }}
@@ -126,6 +129,7 @@ jobs:
           CI_PLAN_E2E_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'run-e2e') }}
           MUTANTS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-mutants') }}
           FORCE_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          DRAFT: ${{ github.event.pull_request.draft == true }}
         run: |
           set -o pipefail
           if [ -n "${{ github.base_ref }}" ]; then
@@ -160,6 +164,9 @@ jobs:
           plan="$(scripts/ci-plan.sh "$BASE" HEAD 2> "$RUNNER_TEMP/plan-reasons.txt")" && plan="$(jq -c . <<<"$plan")" || plan=""
           export PLAN="$plan"
           echo "plan=$plan" >> "$GITHUB_OUTPUT"
+          # #2849: a draft's fast lane selects no e2e job, plan or no plan.
+          if scripts/ci-plan-select.sh fast-lane; then export FAST_LANE=true; else export FAST_LANE=false; fi
+          echo "fast_lane=$FAST_LANE" >> "$GITHUB_OUTPUT"
           # #2826: which e2e jobs the plan runs (a doubt, or no plan, runs them all).
           sel() { if scripts/ci-plan-select.sh "$@"; then echo true; else echo false; fi; }
           {
@@ -221,6 +228,7 @@ jobs:
           CLIENT: ${{ steps.verdict.outputs.client }}
           REASON: ${{ steps.verdict.outputs.reason }}
           PLAN: ${{ steps.verdict.outputs.plan }}
+          FAST_LANE: ${{ steps.verdict.outputs.fast_lane }}
         run: |
           if [ "$DOCS_ONLY" = "true" ]; then
             headline="**Documentation-only change** — lint, build and test are skipped."
@@ -416,6 +424,7 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
+      && needs.classify.outputs.fast_lane != 'true'
       && (needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20 # #2296: three browsers in one job ran past 20 minutes; #2618: one browser per job (the slowest, WebKit, is ~16 min of test time)
@@ -934,12 +943,13 @@ jobs:
     # build and smoke run, with no cluster. Pull requests run it only when a path declared
     # `micold-kube` changed (or the `full-ci` label forces `kube_paths=true`); main pushes and the
     # nightly schedule run it unless (#959) the push's pull request already proved it: proven and
-    # in the kube set means the PR ran this job. A skipped job satisfies `ci-complete`.
+    # in the kube set means the PR ran this job. A skipped job satisfies `ci-complete`. A draft does not run it (#2849).
     needs: classify
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
+      && needs.classify.outputs.fast_lane != 'true'
       && (needs.classify.outputs.pr_proven != 'true' || needs.classify.outputs.kube_paths != 'true')
       && (github.event_name != 'pull_request' || needs.classify.outputs.kube_paths == 'true') }}
     runs-on: ubuntu-latest
@@ -1359,7 +1369,10 @@ jobs:
   # gate for every pull request, and no pull request can fix it -- the ruleset lives outside the
   # repository.
   ci-complete:
-    name: ci complete
+    # #2849: the ruleset requires `ci complete`, and a draft's run never reports that name: its fast lane skips the heavy
+    # jobs, and a skip satisfies the gate. So a commit tested only as a draft stays unmergeable after "ready for review"
+    # until the full run reports. The autopilot's merge scripts tell a draft run by this name (scripts/autopilot/draft-runs.sh).
+    name: ${{ github.event.pull_request.draft && 'draft checks' || 'ci complete' }}
     needs: [classify, lint, shell, fail-fast, client, client-e2e, test, test-extras, real-runtime-build, sandbox-runtime, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, assertions, docs, mutants]
     # Load-bearing. Without it the implicit `success()` applies, so this job would be *skipped*
     # whenever a covered job failed -- and a skipped check reports success. The gate would go green
@@ -1415,6 +1428,7 @@ jobs:
           PLAN: ${{ needs.classify.outputs.plan }}
           DOCS_ONLY: ${{ needs.classify.outputs.docs_only }}
           FULL_CI: ${{ needs.classify.outputs.full_ci }}
+          FAST_LANE: ${{ needs.classify.outputs.fast_lane }}
           PR_PROVEN: ${{ needs.classify.outputs.pr_proven }}
           EVENT: ${{ github.event_name }}
           GUARDRAIL_COVERAGE_BLOCK: ${{ env.GUARDRAIL_COVERAGE_BLOCK }}

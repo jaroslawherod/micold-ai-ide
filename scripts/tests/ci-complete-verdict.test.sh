@@ -132,6 +132,27 @@ run "main, e2e skipped" 1 EVENT=push PLAN="$plan_full" CLIENT=success CLIENTE2E=
 run "main, the sandbox job skipped" 1 EVENT=push PLAN="$plan_full" "${all_ran[@]}" SANDBOX=skipped
 run "main, docs only, e2e skipped" 0 EVENT=push DOCS_ONLY=true RUST=false PLAN= LINT=skipped TEST=skipped
 run "nightly, e2e ran" 0 EVENT=schedule PLAN="$plan_full" "${all_ran[@]}"
+# #2849: a draft's fast lane skips the heavy jobs; the cheap checks still block. Its gate is named `draft checks`
+# (ci.yml), so it never satisfies the required `ci complete`; the same results on the ready pull request are blocked.
+draft_lane=(PLAN="$plan_full" FAST_LANE=true)
+run "draft, the cheap checks ran, the heavy jobs skipped" 0 "${draft_lane[@]}" CLIENT=success
+run "draft, a red cheap check blocks" 1 "${draft_lane[@]}" CLIENT=success LINT=failure
+run "draft, the tests skipped blocks" 1 "${draft_lane[@]}" CLIENT=success TEST=skipped
+run "draft, the web unit tests skipped blocks" 1 "${draft_lane[@]}" CLIENT=skipped
+run "draft, the shell suites skipped blocks" 1 "${draft_lane[@]}" CLIENT=success SHELLSUITES=skipped
+run "draft then ready on the same commit: the draft's results do not pass" 1 PLAN="$plan_full" FAST_LANE=false CLIENT=success
+run "draft then ready on the same commit: the full run passes" 0 PLAN="$plan_full" FAST_LANE=false "${all_ran[@]}"
+run "ready: skipped browsers block" 1 PLAN="$plan_full" FAST_LANE=false "${all_ran[@]}" CLIENTE2E=skipped
+tmp="$(mktemp)"
+GITHUB_STEP_SUMMARY="$tmp" CLASSIFY=success CLIENT=success EVENT=pull_request PLAN="$plan_full" FAST_LANE=true "$V" >/dev/null 2>&1
+cases=$((cases + 1))
+if grep -q 'mark the pull request ready' "$tmp" && ! grep -q 'Label the pull request `run-e2e`' "$tmp"; then
+  echo "ok   draft summary says how to get the full run"
+else
+  failures=$((failures + 1)); echo "FAIL draft summary says how to get the full run"; cat "$tmp"
+fi
+rm -f "$tmp"
+
 tmp="$(mktemp)"
 GITHUB_STEP_SUMMARY="$tmp" CLASSIFY=success LINT=skipped TEST=skipped EVENT=pull_request PLAN="$plan_none" \
   RUST=false DOCS_ONLY=false FULL_CI=false KUBEE2E=skipped "$V" >/dev/null 2>&1
