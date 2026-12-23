@@ -1127,8 +1127,9 @@ impl Catalog {
         session.permission_mode = mode;
         // The role and depth are stored with the session (spec 2414 FR-001). A worktree's depth is
         // read here, under the lock: an adoption may have moved it since the caller's own read
-        // (spec 1857 FR-018).
-        session.standing = Some(if worktree_dir.is_empty() {
+        // (spec 1857 FR-018). A coordinator's state area is no adoptable worktree: it keeps depth 0.
+        let coordinator = standing.role() == micold_core::depth::Role::Coordinator;
+        session.standing = Some(if worktree_dir.is_empty() || coordinator {
             standing
         } else {
             standing.at(self.location_standing(project, worktree_dir).depth())
