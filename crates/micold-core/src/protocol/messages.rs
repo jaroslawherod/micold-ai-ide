@@ -1013,6 +1013,12 @@ pub enum ClientMsg {
         /// self-describing, so a peer's frame must carry it (JSON without it reads as `None`).
         #[serde(default)]
         first_prompt: Option<String>,
+        /// The structured session's model, stored before its first launch so the first prompt
+        /// runs on it (#1737 M2). Absent is the CLI's default. Sent only to a daemon whose
+        /// protocol version is at least `MODEL_AT_CREATE_PROTOCOL_VERSION`; always written, as
+        /// postcard is not self-describing.
+        #[serde(default)]
+        model: crate::structured::model::ModelChoice,
     },
     /// A user message for a structured session (feature 938, FR-008; feature 941): written to its
     /// CLI as one stream-json user message, or queued while a turn is open. Answered

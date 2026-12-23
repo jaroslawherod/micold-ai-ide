@@ -392,7 +392,8 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// `OperationResult::WorkspaceProvisioned`);
 /// 122 → 123 for #2286 M9's session report (`SessionSummary::{context_tokens, last_activity_at}`);
 /// 123 → 124 for #2816's access of a worker (`DaemonFacts.git_author`, `CoordinatorCallError.access`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 124;
+/// 124 → 125 for #1737 M2's model at create (`SessionCreate.model`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 125;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

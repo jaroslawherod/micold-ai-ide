@@ -1630,6 +1630,13 @@
               "description": "The location's id.",
               "type": "string"
             },
+            "model": {
+              "description": "The structured Claude Code session's model, stored before its first launch so the first\nprompt runs on it (#1737 M2); absent is the CLI's default. A name `ModelName::parse`\nrefuses is `invalid_model`; present with a terminal or non-Claude create is\n`not_structured`, and for a daemon older than `MODEL_AT_CREATE_PROTOCOL_VERSION`\n`daemon_outdated`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "permission_mode": {
               "anyOf": [
                 {
@@ -4452,6 +4459,13 @@
           ],
           "description": "What."
         },
+        "model": {
+          "description": "The name Claude Code refused, on a `model_refused` entry (#1737 M2).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "parent_tool_use_id": {
           "description": "The agent tool call whose subagent run produced this entry; absent for the main agent\n(#2061 M6c3c, the spawn tree).",
           "type": [
@@ -5629,6 +5643,16 @@
         {
           "const": "raw",
           "description": "A line the CLI wrote that no other entry shows, as written; only with `raw` (#2061 T266).",
+          "type": "string"
+        },
+        {
+          "const": "model_changed",
+          "description": "The model answering from here on; `text` is the model Claude Code resolved (#1737 M2).",
+          "type": "string"
+        },
+        {
+          "const": "model_refused",
+          "description": "A model change Claude Code refused; `text` is its reason, `model` the name refused\n(#1737 M2).",
           "type": "string"
         }
       ]
@@ -11166,6 +11190,13 @@
             }
           ],
           "description": "The permission mode of a structured session (#2206); absent for a terminal session."
+        },
+        "provider": {
+          "description": "The AI CLI a structured session runs, by the id `list_providers` uses (`claude_code`);\nabsent for a terminal session and for rows without it (#1737 M2).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "reachable": {
           "description": "False while its daemon is offline (FR-014a).",

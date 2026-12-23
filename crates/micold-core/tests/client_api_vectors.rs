@@ -60,6 +60,7 @@ fn session(id: &str, location_id: &str, state: SessionState) -> Session {
         exit_status: None,
         effort: None,
         model: None,
+        provider: None,
         permission_mode: None,
         auto_unavailable: false,
         lost_to_oom: false,

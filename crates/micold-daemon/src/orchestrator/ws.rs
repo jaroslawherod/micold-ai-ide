@@ -1169,6 +1169,7 @@ impl Connection {
                 structured,
                 prompt,
                 permission_mode,
+                model,
             } => {
                 let session = self
                     .directory
@@ -1181,6 +1182,7 @@ impl Connection {
                             structured,
                             prompt: prompt.as_deref(),
                             permission_mode,
+                            model: model.as_deref(),
                         },
                     )
                     .await

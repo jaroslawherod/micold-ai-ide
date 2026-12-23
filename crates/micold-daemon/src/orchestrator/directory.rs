@@ -77,6 +77,7 @@ use crate::mcp::tools::lifecycle_name;
 
 /// The first protocol version whose `SessionCreate` carries `first_prompt` (#2061 M6c3).
 const FIRST_PROMPT_PROTOCOL_VERSION: u32 = 102;
+use micold_core::protocol::version::MODEL_AT_CREATE_PROTOCOL_VERSION;
 
 /// A request the directory could not answer, as the client sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,6 +170,9 @@ pub struct CreateOptions<'a> {
     pub prompt: Option<&'a str>,
     /// The structured session's permission mode; absent is Default until the client chooses (#2206).
     pub permission_mode: Option<ClientPermissionMode>,
+    /// The structured Claude Code session's model, stored before its first launch (#1737 M2);
+    /// absent is the CLI's default.
+    pub model: Option<&'a str>,
 }
 
 /// What the client API asks of the daemons.
@@ -1299,12 +1303,17 @@ impl InProcess {
     /// read the frame without that trailing field and type nothing, so a prompt is refused for it
     /// rather than dropped (#2061 M6c3).
     fn predates_first_prompt(&self, daemon: &str) -> bool {
+        self.predates(daemon, FIRST_PROMPT_PROTOCOL_VERSION)
+    }
+
+    /// Whether `daemon` announced a protocol version before `version`.
+    fn predates(&self, daemon: &str, version: u32) -> bool {
         self.shared
             .registry()
             .list()
             .into_iter()
             .find(|r| r.id.to_string() == daemon)
-            .is_some_and(|r| r.protocol_version < FIRST_PROMPT_PROTOCOL_VERSION)
+            .is_some_and(|r| r.protocol_version < version)
     }
 
     /// `order` as `daemon` may read it: the project's tracker only for a daemon that announced
@@ -1552,6 +1561,7 @@ impl InProcess {
             structured,
             prompt,
             permission_mode,
+            model,
         } = options;
         if structured == Some(true) && *kind == NewSessionKind::Terminal {
             return Err(ApiError::refused(
@@ -1597,8 +1607,28 @@ impl InProcess {
                 ModeRefusal::NotStructured.to_string(),
             ));
         }
+        // #1737 M2: a model is a structured Claude Code session's; a bad name is refused as
+        // `set_model` refuses it.
+        let model = match model.map(ModelName::parse).transpose() {
+            Ok(name) => name.map_or(ModelChoice::Default, ModelChoice::Named),
+            Err(e) => return Err(ApiError::refused("invalid_model", e.to_string())),
+        };
+        if !model.is_default()
+            && (!structured || *kind == NewSessionKind::Terminal || provider != AiCli::ClaudeCode)
+        {
+            return Err(ApiError::refused(
+                "not_structured",
+                "a model can be chosen only for a structured Claude Code session",
+            ));
+        }
         resolved.map_err(|refusal| ApiError::refused("not_structured", refusal.to_string()))?;
         self.check_auto_capability(daemon, permission_mode)?;
+        if !model.is_default() && self.predates(daemon, MODEL_AT_CREATE_PROTOCOL_VERSION) {
+            return Err(ApiError::refused(
+                "daemon_outdated",
+                "this daemon is too old to start a session on a chosen model; update it, or pick the model after the session starts",
+            ));
+        }
         let first_prompt = prompt
             .filter(|p| *kind != NewSessionKind::Terminal && !p.trim().is_empty())
             .map(str::to_owned);
@@ -1651,6 +1681,7 @@ impl InProcess {
             }),
             // A plain terminal runs a shell, not the CLI the prompt is for (#2061 M6c3).
             first_prompt,
+            model,
         };
         let created = Self::operation(&mut conversation, &request, CREATE_DEADLINE).await;
         let Ok(OperationResult::SessionCreated { session: created }) = created else {
@@ -5997,6 +6028,7 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
                 ModelChoice::Default => None,
                 ModelChoice::Named(name) => Some(name.as_str().to_owned()),
             },
+            provider: (!session.kind.is_terminal()).then(|| provider_id(session.provider)),
             reachable: true,
             attention: session.unread,
             agents: agent_rows(&session.agents),
