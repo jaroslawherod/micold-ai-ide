@@ -41,8 +41,8 @@ use micold_core::naming::{self, DerivedNames, NamingError};
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::prompt_template::PromptTemplate;
 use micold_core::protocol::messages::{
-    ActivitySignal, ConfirmOperation, DaemonMsg, LossSummary, ProjectSnapshot, SessionSummary,
-    WireLifecycle, WorktreeStatus,
+    ActivitySignal, ConfirmOperation, CoordinatorCallError, DaemonMsg, IssueDraft, LossSummary,
+    ProjectSnapshot, SessionSummary, WireLifecycle, WorktreeStatus,
 };
 use micold_core::protocol::routing::{ListKind, WireDaemonId};
 use micold_core::review::comment::{CommentRef, Outcome, Reporter, Status};
@@ -186,6 +186,13 @@ pub async fn call(
             }
             sent
         }
+        Ok((
+            Operation::Message {
+                tool: tool @ ("create_issue" | "comment_on_issue"),
+                arguments,
+            },
+            asking,
+        )) => issue_write(&state, caller, tool, arguments, &asking).await,
         Ok((operation, asking)) => {
             dispatch(Arc::clone(&state), caller, operation, asked, &asking).await
         }
@@ -364,6 +371,9 @@ const MESSAGE_TOOLS: &[&str] = &[
     "watch_pr",
     "list_prs",
     "get_pr",
+    // The issue tools that only read (#2816); the two that write ask the user (`issue_write`).
+    "list_issues",
+    "get_issue",
 ];
 
 /// A coordinator session's project-qualified tool call goes to the orchestrator as a
@@ -416,16 +426,100 @@ async fn coordinator_route(
     Some(match done {
         Ok(text) => serde_json::from_str(&text)
             .map_err(|e| OpError::service_error(format!("unreadable answer: {e}"))),
-        Err(error) => {
-            // The full phase of a `no_capacity` (#2814); a machine without room names none.
-            let full = micold_core::orchestrator::board::Full::read(&error.message)
-                .filter(|_| error.code == "no_capacity")
-                .map(|full| full.value());
-            Err(coordinator_failure(&error.code, error.message)
-                .with_full(full)
-                .with_access(error.access))
-        }
+        Err(error) => Err(refused_call(error)),
     })
+}
+
+/// The MCP error of a call the orchestrator refused.
+fn refused_call(error: CoordinatorCallError) -> OpError {
+    // The full phase of a `no_capacity` (#2814); a machine without room names none.
+    let full = micold_core::orchestrator::board::Full::read(&error.message)
+        .filter(|_| error.code == "no_capacity")
+        .map(|full| full.value());
+    coordinator_failure(&error.code, error.message)
+        .with_full(full)
+        .with_access(error.access)
+}
+
+/// `create_issue` and `comment_on_issue` (#2816, contracts/mcp-tools.md *When a write asks the
+/// user*): the orchestrator writes it, or answers with the draft to ask the user about. What an
+/// allow sends is that draft, in which the orchestrator masked tokens, and not the call's text.
+async fn issue_write(
+    state: &Arc<DaemonState>,
+    caller: SessionId,
+    tool: &'static str,
+    arguments: Value,
+    asking: &Asking,
+) -> Result<Value, OpError> {
+    let Some(gateway) = state.peer_gateway() else {
+        return Err(OpError::service_error(format!(
+            "{tool} needs this daemon linked to an orchestrator"
+        )));
+    };
+    let session = caller.0.to_string();
+    let send = |arguments: Value| {
+        let call =
+            gateway.coordinator_call(session.clone(), tool.to_owned(), arguments.to_string());
+        async move {
+            let answer = match call.await {
+                Ok(text) => serde_json::from_str::<Value>(&text)
+                    .map_err(|e| OpError::service_error(format!("unreadable answer: {e}"))),
+                Err(error) if error.code == super::peer::NO_ANSWER => {
+                    state.issue_write_unanswered(caller, asking.key, true);
+                    let why = format!(
+                        "{}: it may be on GitHub or not. Look before you repeat the call; the user \
+                         is asked again",
+                        error.message
+                    );
+                    return Err(coordinator_failure("issue_unknown", why));
+                }
+                Err(error) => return Err(refused_call(error)),
+            };
+            // The orchestrator knows by now that an earlier answer was lost.
+            state.issue_write_unanswered(caller, asking.key, false);
+            answer
+        }
+    };
+    let mut first = arguments.clone();
+    if state.issue_write_is_unanswered(caller, asking.key) {
+        first["unanswered"] = json!(true);
+    }
+    let answer = send(first).await?;
+    if answer["confirm"].is_null() {
+        // Written: another draft was allowed since this one asked.
+        if let Some(follow_up) = asking.follow_up {
+            state.spend_confirmation(follow_up);
+        }
+        return Ok(answer);
+    }
+    let draft: IssueDraft = serde_json::from_value(answer["confirm"].clone())
+        .map_err(|e| OpError::service_error(format!("unreadable draft: {e}")))?;
+    let op = match draft.number {
+        Some(_) => ConfirmedOp::CommentOnIssue,
+        None => ConfirmedOp::CreateIssue,
+    };
+    let mut allowed = arguments;
+    allowed["allowed"] = json!(true);
+    allowed["body"] = json!(draft.body);
+    if draft.number.is_none() {
+        allowed["title"] = json!(draft.title);
+    }
+    let st = Arc::clone(state);
+    let (who, project) = blocking(move || resolve_caller(&st, caller)).await?;
+    let repository = draft.repository.clone();
+    ask_user(
+        state,
+        asking,
+        &who,
+        &project,
+        Some(op),
+        draft.into(),
+        repository,
+        Binding::None,
+        false,
+    )
+    .await?;
+    send(allowed).await
 }
 
 /// Whether the session `arguments` name is one of `caller`'s own project on this daemon.

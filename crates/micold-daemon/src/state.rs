@@ -140,6 +140,8 @@ pub struct DaemonState {
     /// The session environment of each worktree a work order started a session in, by working
     /// directory: the task's git environment ([`crate::credential_config::task_env`]).
     task_session_env: Mutex<HashMap<PathBuf, TaskSessionEnv>>,
+    /// The issue writes whose answer was lost with the orchestrator's link (#2816).
+    unanswered_writes: Mutex<HashSet<(SessionId, crate::mcp::confirm::CallKey)>>,
     /// The tokens handed to the sessions here, which nothing kept of them may hold (#2816).
     secrets: Arc<crate::secrets::Secrets>,
     /// The git author the last work order for each project root carried (#2248): the sessions
@@ -1548,6 +1550,7 @@ impl DaemonState {
                 &crate::task_tokens::TaskTokens::base_dir(),
             ),
             task_session_env: Mutex::default(),
+            unanswered_writes: Mutex::default(),
             secrets: Arc::default(),
             project_identities: Mutex::default(),
             location_waits: Mutex::default(),
@@ -3568,6 +3571,37 @@ impl DaemonState {
         let mut env = self.env_include_vars_for(cwd);
         env.extend(self.passed_env_for(cwd));
         env
+    }
+
+    /// Keep, or forget, that the orchestrator's answer to `caller`'s issue write `key` was lost
+    /// (#2816, FR-023).
+    pub(crate) fn issue_write_unanswered(
+        &self,
+        caller: SessionId,
+        key: crate::mcp::confirm::CallKey,
+        lost: bool,
+    ) {
+        let mut writes = self
+            .unanswered_writes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if lost {
+            writes.insert((caller, key));
+        } else {
+            writes.remove(&(caller, key));
+        }
+    }
+
+    /// Whether the answer to `caller`'s issue write `key` was lost.
+    pub(crate) fn issue_write_is_unanswered(
+        &self,
+        caller: SessionId,
+        key: crate::mcp::confirm::CallKey,
+    ) -> bool {
+        self.unanswered_writes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(&(caller, key))
     }
 
     /// The gateway to the other daemons of a project, while one exists (#1727).
