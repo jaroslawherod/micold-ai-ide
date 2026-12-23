@@ -198,16 +198,25 @@ pub(crate) async fn real(loopback: bool) -> Real {
     }
 }
 
+/// A fresh local access link's token.
+fn new_link(real: &Real) -> String {
+    let link = create_local_link(real.store.as_ref(), unix_now()).unwrap();
+    link.expose().clone()
+}
+
+/// Post `link` to `/auth/local`: the status, head and body.
+async fn post_link(real: &Real, link: &str) -> (u16, String, String) {
+    let body = json!({"token": link}).to_string();
+    http_post(real.api.addr, "/auth/local", Some(ALLOWED), &body).await
+}
+
 /// Redeem a fresh local link (the owner): its token response and refresh cookie.
 pub(crate) async fn redeem(real: &Real) -> (Value, String) {
-    let link = create_local_link(real.store.as_ref(), unix_now()).unwrap();
-    let (status, head, body) = http_post(
-        real.api.addr,
-        "/auth/local",
-        Some(ALLOWED),
-        &json!({"token": link.expose()}).to_string(),
-    )
-    .await;
+    redeem_link(real, &new_link(real)).await
+}
+
+async fn redeem_link(real: &Real, link: &str) -> (Value, String) {
+    let (status, head, body) = post_link(real, link).await;
     assert_eq!(status, 200, "{body}");
     let cookie = head
         .lines()
@@ -221,7 +230,8 @@ pub(crate) async fn redeem(real: &Real) -> (Value, String) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_redeemed_link_gives_a_token_the_socket_accepts_and_a_second_use_is_refused() {
     let real = real(true).await;
-    let (issued, _) = redeem(&real).await;
+    let link = new_link(&real);
+    let (issued, _) = redeem_link(&real, &link).await;
     let token = issued["access_token"].as_str().unwrap();
     let mut ws = Ws::connect_with_token(real.api.addr, Some(ALLOWED), token)
         .await
@@ -230,22 +240,37 @@ async fn a_redeemed_link_gives_a_token_the_socket_accepts_and_a_second_use_is_re
         ws.ask(json!({"id": 1, "type": "ping"})).await["type"],
         "pong"
     );
-    // Another key's token is not this orchestrator's.
+    // A well-formed token of the same user that another key signed is not this orchestrator's.
+    let owner = real.store.users().unwrap().remove(0).id;
+    let foreign = TokenIssuer::new(KeySet::generate().unwrap().1, 900, 3600)
+        .sign_in(real.store.as_ref(), &owner, unix_now())
+        .unwrap();
     let mut stranger = Ws::connect_unauthenticated(real.api.addr, "/api/ws", Some(ALLOWED))
         .await
         .unwrap();
     stranger
-        .send(json!({"type": "auth", "token": "a.b.c"}))
+        .send(json!({"type": "auth", "token": foreign.access_token}))
         .await;
     assert_eq!(stranger.closed_code().await, Some(4401));
-    let (status, _, _) = http_post(
-        real.api.addr,
-        "/auth/local",
-        Some(ALLOWED),
-        &json!({"token": "used-or-never-made"}).to_string(),
-    )
-    .await;
-    assert_eq!(status, 401);
+    assert_eq!(post_link(&real, &link).await.0, 401, "a used link");
+    assert_eq!(post_link(&real, "never-made").await.0, 401);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_link_on_an_empty_store_makes_the_owner_and_a_second_signs_the_same_one_in() {
+    let real = real(true).await;
+    assert!(real.store.users().unwrap().is_empty());
+    let (first, _) = redeem(&real).await;
+    let mut ws = Ws::connect_unauthenticated(real.api.addr, "/api/ws", Some(ALLOWED))
+        .await
+        .unwrap();
+    ws.send(json!({"type": "auth", "token": first["access_token"]}))
+        .await;
+    let ok = ws.next().await;
+    assert_eq!(ok["user"]["role"], "owner", "{ok}");
+    redeem(&real).await;
+    let users = real.store.users().unwrap();
+    assert_eq!(users.len(), 1, "nobody else is made: {users:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
