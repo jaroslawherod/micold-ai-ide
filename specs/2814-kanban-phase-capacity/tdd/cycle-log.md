@@ -165,3 +165,62 @@ that it was written first.
 - Not seen yet: K2 past the question, and the changed queue test. The next kind run shows both
 - `failed_checks_return_an_item_once_and_the_third_time_block_it` failed once here (`checks_still_failed`): the tests took
   a report's time 1 ms back, so a read just before it counted as made for it. The report's time is now after it (`report_ms`)
+
+## Milestone M3
+
+### Cycle M3-1: the approval gate as pure rules (T043, T048)
+
+- Red with the types there and the rules as stubs: 14 of 67 board tests failed, all in `board/approval.rs`. Not seen red: the move to TODO of a BLOCKED item, and the generated boards, which got approvals, items
+  sent back to TODO, required reviews and projects with the approval off together with the code
+- Green: `micold-core --lib orchestrator::` 503 of 503
+
+## M3, T049: decisions in the store (first part of T044)
+
+- Tests: `tests/orchestrator/merge_gate.rs`, 7 tests of the decisions, the void, the hold, the reminder and the mark, and the v0028 fixtures.
+- Red: not test-first. They were written after `db/decisions.rs`; their first run failed only for a column missing in the board's
+  query, which is no red of the behaviour.
+- Green: orchestrator suite 887 of 888 (the missing fixture), then store_, merge_gate and board 331 of 331, on both dialects.
+
+## M3, T044 to T046, T050 to T052: the merge gate and the client API
+
+- Tests: 21 more in `tests/orchestrator/merge_gate.rs` over a fake GitHub that can act between two steps, `ws_viewer.rs`
+  (an operator), one scenario of 18 steps and a push of the new causes in `board-scenarios.json`, the enumeration test.
+- Red: not test-first. `merge_gate.rs` and its tests were written together, the code first; every test of the run passed at its
+  first run. Reds seen: the scenario, `unknown_type` for `decide_task` before `classify.rs` knew it, and then a real fault: the feed
+  read an item and its decision at two moments, so a client saw a rejected item still in REVIEW/SHIP. `board()` reads in one
+  transaction now. `a_users_decision_takes_the_place_of_an_automatic_one_without_a_claim` failed once the runtime's own decision
+  ended with the setting on; it switches the approval off now, as that decision exists only there.
+- Green: orchestrator suite 909 of 909 on both dialects; client and protocol jest green; clippy for the workspace clean.
+
+## M3, T042: K3
+
+- Not a cycle: written after the code it tests. Compiles; the fake GitHub's merge, close and ready answers have a unit test. Neither a red nor a green run on kind was seen.
+
+## M3: what was test-first and what was not
+
+- Test-first: the rules of T043 (stubs, then code), except the two named there; the fixes below.
+- Not test-first: T042, T044, T045 and most of T046. The tests of these passed at their first run, so they prove what the code
+  does, not that they can fail. The review found ten faults that they did not show.
+
+## M3: the fixes of review A
+
+- Tests first, commit 4033ace73: 14 new tests in `merge_gate.rs`, four rows in `board/approval.rs`, the audit row in
+  `ws_viewer.rs`; the clock of three existing tests changed, as a failed request is repeated later now.
+- Red on the unfixed code: 13 of the new tests, the audit row and `each_condition_holds_the_merge_with_the_setting_on_and_off`.
+  Causes as reviewed: a merge sent at `UNKNOWN`, a claim cleared without a read, a claim that never ends, a request every
+  2 s, a draft never ready, `heads_changed` without an open pull request, `prs` empty for `behind`, `client:owner` in the audit log,
+  and event text that is no JSON. `a_note_is_not_told_again_with_a_later_review` was split off after that run and seen red
+  before its fix. The mock's three cases failed before its fix.
+- Not seen red: the state `DRAFT` of a pull request that is no draft any more, and the core test of the waits (`Tries` was new).
+- The red run found two faults of the fix itself: the count of failures of a draft was reset by each failure, and a missing token
+  was noted on a rejected item.
+- Green: orchestrator suite 923 of 923 on both dialects, before the `DRAFT` state; after it merge_gate, board, ws_viewer and
+  pr_monitors 112 of 112; `micold-core --lib orchestrator::` 504 of 504; protocol jest 425 of 425; clippy of the three crates clean.
+- `ws_board_contract` failed in 2 of 11 runs under load, one of them read: `remove_task_dependency` (M2) writes the edge and the
+  mark in two steps and the feed can see the row between them. Not of these fixes.
+
+## M3: the red kind run of K3 (D70)
+
+- Red: `the_worker_of_an_item_that_was_decided_before_it_was_parked_is_stopped_once`, no stop where one was expected, for the approval;
+  the loop ended there, so the two rejections were not seen red.
+- Green: orchestrator suite 924 of 924 on both dialects; clippy of micold-daemon and micold-e2e clean. K3 compiles; its kind run is CI's.

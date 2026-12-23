@@ -10,10 +10,10 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/kanban-m2-1797921133
+worktree_branch: claude/kanban-m3-1797953893
 started: 2026-12-21
 phase: milestones
-next_step: "M2: the kind run of PR #2832 after the fixes of D52 and D53; #2812 merges first"
+next_step: "M3: re-review of the fixes (/tmp/scratch-2814/m3-rereview-prompt.txt), the kind run of PR #2847 with the label run-e2e ticks T042 and T055. After its merge M4 UI: T047, T053, T056"
 prs:
   - pr: 2818
     purpose: design
@@ -25,6 +25,10 @@ prs:
     sha: 5c65f83e0
   - pr: 2832
     purpose: M2
+    state: merged
+    sha: 03244fbdf
+  - pr: 2847
+    purpose: M3
     state: open
 milestones:
   - id: M1
@@ -36,11 +40,16 @@ milestones:
     tasks: T025-T041
     tier: full
     deliverable: "Failed checks bring an item back to its parked worker; the third time the user gets one question. Needs PR #2812 merged"
-    state: running
+    state: done
   - id: M3
-    tasks: T042-T055
+    tasks: T042-T046, T048-T052, T054-T055
     tier: full
-    deliverable: "The owner approves on the board and the runtime merges exactly the approved commits once; a project can switch the approval off"
+    deliverable: "Over the client API the owner approves and the runtime merges exactly the approved commits once; a project can switch the approval off"
+    state: in-review
+  - id: M4
+    tasks: T047, T053, T056
+    tier: full
+    deliverable: "M4 UI: the same decisions and the setting in the web client; the coordinator skill stops self-merges"
     state: queued
 tasks:
   - id: SPEC
@@ -563,14 +572,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: ci
+    state: done
     gates:
       - gate: rust
         status: run
         result: "compiles; clippy for the workspace clean"
       - gate: kind-e2e
-        status: excluded
-        reason: "no kind cluster here; the PR's CI runs it. Neither its red nor its green run was seen"
+        status: run
+        result: "the coordinator shard of the kind job of PR #2832 concluded success"
       - gate: client
         status: excluded
         reason: "no client code in this task"
@@ -738,11 +747,197 @@ tasks:
     model: opus
     effort: high
     executes: unit
+    state: done
+    gates:
+      - gate: kind-e2e
+        status: run
+        result: "the coordinator shard of the kind job of PR #2832 concluded success"
+  - id: T043
+    unit: Milestone M3 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "red 14 of 67 board tests with stubs; green with T048"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K3 (T042, T055), not by this task"
+  - id: T048
+    unit: Milestone M3 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "micold-core --lib orchestrator:: 503 of 503; clippy of micold-core and micold-daemon clean"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K3 (T042, T055), not by this task"
+  - id: T049
+    unit: Milestone M3 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects 887 of 888, the one a missing fixture; after it store_, merge_gate and board 331 of 331; micold-core --lib orchestrator:: 503 of 503; clippy of both crates clean. The tests were written after the code"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K3 (T042, T055), not by this task"
+  - id: T042
+    unit: Milestone M3 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: ci
+    gates:
+      - gate: rust
+        status: run
+        result: "compiles, clippy clean; fake_github tests 6 of 6"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind cluster here; the PR's CI runs it. Neither its red nor its green run was seen"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+  - id: T044
+    unit: Milestone M3 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects 909 of 909; clippy for the workspace clean. The tests were not written first"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K3 (T042, T055), not by this task"
+  - id: T045
+    unit: Milestone M3 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects 909 of 909; clippy for the workspace clean. The tests were not written first"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K3 (T042, T055), not by this task"
+  - id: T050
+    unit: Milestone M3 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects 909 of 909; clippy for the workspace clean. The tests were not written first"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K3 (T042, T055), not by this task"
+  - id: T051
+    unit: Milestone M3 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects 909 of 909; clippy for the workspace clean. The tests were not written first"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K3 (T042, T055), not by this task"
+  - id: T046
+    unit: Milestone M3 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects 909 of 909; clippy for the workspace clean. The tests were not written first"
+      - gate: client
+        status: run
+        result: "mockBoardContract, client and protocol jest green, types and lint clean; api-types written by the script"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K3 (T042, T055), not by this task"
+  - id: T052
+    unit: Milestone M3 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects 909 of 909; clippy for the workspace clean. The tests were not written first"
+      - gate: client
+        status: run
+        result: "mockBoardContract, client and protocol jest green, types and lint clean; api-types written by the script"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K3 (T042, T055), not by this task"
+  - id: T054
+    unit: Milestone M3 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: docs
+        status: run
+        result: "texts written; web-client.md and the coordinator skill moved to T056"
+      - gate: rust
+        status: excluded
+        reason: "no Rust in this task"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+  - id: T055
+    unit: Milestone M3 2814
+    model: opus
+    effort: high
+    executes: unit
     state: ci
     gates:
       - gate: kind-e2e
         status: excluded
-        reason: "no kind cluster here; the PR's CI runs K1 and K2 and shows the times"
+        reason: "no kind cluster here; the PR's CI runs it"
 decisions:
   - id: D1
     phase: spec
@@ -1062,6 +1257,120 @@ decisions:
     answer: "It stays in its phase, BLOCKED worker_stopped: the spec's table of superseded rules says that a unit that ends stopped without close_unit keeps its item, which ends failed only on close_unit (FR-006, FR-036). The kind test of #2778 is changed to that. It showed a gap: close_unit took only a session id, and a stopped worker's session is listed nowhere, so its item could hold its place for ever. close_unit takes the unit of list_queue too"
     by: agent-resolved
     evidence: "spec.md, Superseded, FR-063; messages.rs, close_unit; tests/orchestrator/board.rs, an_item_whose_worker_was_stopped_ends_when_its_coordinator_closes_the_listed_unit"
+  - id: D54
+    phase: milestones
+    question: "Where are the merge conditions and the table of FR-049?"
+    answer: "One pure function, gate() in board/decision.rs, returns the first thing the merge waits for, or the pull request to merge next. The board row, the claim and the tests use the same one"
+    by: agent-resolved
+    evidence: "board/decision.rs, gate; board/approval.rs"
+  - id: D55
+    phase: milestones
+    question: "What cause has a return for a branch that is behind its base (FR-044)?"
+    answer: "A new cause, behind. It returns an item only when the runtime would merge it: with an open approval, or with the approval off. A known conflict or old base ends each approval once, kept in refused_merges"
+    by: agent-resolved
+    evidence: "board.rs, returning"
+  - id: D56
+    phase: milestones
+    question: "How is time spent paused left out of the reminder (FR-046)?"
+    answer: "Two columns more than data-model.md had, review_since and review_waited, for ReviewClock"
+    by: agent-resolved
+    evidence: "board/decision.rs, ReviewClock; data-model.md"
+  - id: D57
+    phase: milestones
+    question: "A user's decision and a new commit arrive together. Which goes first?"
+    answer: "The decision: a note that asks for changes, or a rejection, is not lost to a push. An approval is void at once, also while the item waits for room in CI (Observation.void)"
+    by: agent-resolved
+    evidence: "board.rs, observe"
+  - id: D58
+    phase: milestones
+    question: "An older pull request of the same repository is still open when the runtime merged the newer one?"
+    answer: "The item is DONE: the owner approved the latest ones. Without a merge by the runtime it stays open, as before"
+    by: agent-resolved
+    evidence: "board.rs, ending"
+  - id: D59
+    phase: milestones
+    question: "Does migration 0028 need merge_methods and merged_head in pr_monitors?"
+    answer: "No, left out: the methods are read when a merge is sent, and the head of a merged pull request does not change after the merge (from knowledge of the API, to check with T051)"
+    by: agent-resolved
+    evidence: "db/board.rs, facts_in; board.rs, merged_by_runtime"
+  - id: D60
+    phase: milestones
+    question: "Does an item sent back to TODO keep its plan?"
+    answer: "Its text yes, for the next worker; the rules count a plan only when it was recorded since the current start, from attempt 2 on"
+    by: agent-resolved
+    evidence: "db/board.rs, facts_in; tests/orchestrator/merge_gate.rs"
+  - id: D61
+    phase: milestones
+    question: "Does M3 ship the web client's part?"
+    answer: "No: T047, T053 and the coordinator skill of T054 are M4 UI, because the milestone was too long for its units. It is safe without them: nothing merges without the owner's approval unless a project switches it off, both over the client API, and merging on GitHub works as before"
+    by: supervisor
+    evidence: "Order of the orchestrating session; tasks.md, Phase 4"
+  - id: D62
+    phase: milestones
+    question: "T051: what do reviewDecision and mergeStateStatus say on a real repository with a required review (R14)?"
+    answer: "Not checked: no GraphQL to GitHub here, and the fake in CI answers what we script. From knowledge of the API REVIEW_REQUIRED and BLOCKED; either one holds the merge. Still open, to look at on the first real project"
+    by: agent-resolved
+    evidence: "merge_gate.rs, step; board/decision.rs, rule"
+  - id: D63
+    phase: milestones
+    question: "An auto decision in a project that needs an approval again?"
+    answer: "It does not count as an approval, and the next board run ends it; one whose request is under way is recorded first"
+    by: agent-resolved
+    evidence: "board.rs, approval; db/decisions.rs, end_auto"
+  - id: D64
+    phase: milestones
+    question: "Which refusals of a merge are sent again without a user?"
+    answer: "None of 4xx, except GitHub's own Base branch was modified, and rate limits and 5xx: those ask for the same request. Each is claimed anew with all conditions"
+    by: agent-resolved
+    evidence: "github_writes.rs, sent"
+  - id: D65
+    phase: milestones
+    question: "First approval of the item, or of the pull request (FR-056)?"
+    answer: "Of each pull request: one that a later approval sees for the first time is made ready too, still once per pull request"
+    by: agent-resolved
+    evidence: "db/decisions.rs, decide"
+  - id: D66
+    phase: milestones
+    question: "What does the board show that a merge waits for?"
+    answer: "Five new WaitCause values from the same gate() the claim uses: decision, github_review, github_rule, merge_refused, draft"
+    by: agent-resolved
+    evidence: "queue.rs, review_cause; contracts/client-api.md"
+  - id: D67
+    phase: milestones
+    question: "What of T042 is not in K3?"
+    answer: "The dependency that is open and the second project: the approval is switched off in the same project, and both rules are held by service and engine tests. The orchestrator's pod is deleted while GitHub waits for a review, not in the middle of a request: that is a_stale_claim_is_taken_over_by_a_read_and_a_merge_is_never_repeated"
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/coordinator/board.rs; tests/orchestrator/merge_gate.rs"
+  - id: D68
+    phase: milestones
+    question: "Do readers of the board see one moment?"
+    answer: "They do now: board() read items and decisions in separate statements, and the feed once showed a rejected item in REVIEW/SHIP"
+    by: agent-resolved
+    evidence: "db/board.rs, board"
+  - id: D69
+    phase: milestones
+    question: "What merge states let a merge go out (review A F1, F5)?"
+    answer: "clean, unstable and has_hooks. unknown, empty and any new word hold it as github_rule until the poller reads another. A draft is judged before blocked, as GitHub calls every draft blocked"
+    by: agent-resolved
+    evidence: "db/board.rs, rules_unknown; board/decision.rs, rule"
+  - id: D70
+    phase: milestones
+    question: "K3's first run: a binding is left on daemon-1 after the merge. Is the test or the code wrong?"
+    answer: "Both. Code: parking needs two looks, an approval seconds after REVIEW/SHIP is faster, the item ends, and the looks go over open items only, so the worker ran on and held a slot for ever (FR-030). Its session is stopped now once its turn is over, once, also after a rejection; units.parked_at of a closed unit notes it. Test: it looked at once, and named closed units by project / worktree, which finds live ones only; it waits up to 60 s and names them by session. The failure in queue.rs follows from it by the placement rule: the leaked worker filled daemon-1's gate of one, and the coordinator leaves no room for a worker on daemon-0"
+    by: agent-resolved
+    evidence: "jobs 157905613690 and 157969058750; board_sessions.rs, stop_closed; micold-core placement.rs, room"
+  - id: D70
+    phase: milestones
+    question: "What is read to end a claim (review A F2, F3)?"
+    answer: "The claimed pull request itself, by its name, whether or not a monitor polls it or a newer one took its place. A merge that was never sent is read by nobody: a person who merged meanwhile is not taken for the runtime"
+    by: agent-resolved
+    evidence: "merge_gate.rs, read_claimed, record"
+  - id: D71
+    phase: milestones
+    question: "How often is a failed request repeated (review A F6, F9)?"
+    answer: "After 10 s, then doubled up to an hour, per pull request of a decision, kept in heads.tries over a restart. RetryMerge clears it. It covers the ready mark, the merge, the read of a held claim and the close; 401, 403 and 404 of a close count as failed, of a merge as refused. So that the wait of a draft without approval can be kept, the auto decision is made before the ready mark"
+    by: agent-resolved
+    evidence: "board/decision.rs, Tries; github_writes.rs, close"
 reviews:
   - review: Re-review M1
     round: 2
@@ -1123,21 +1432,45 @@ reviews:
     snapshot: "f26d67285"
     head: f26d67285
     verdict: "CLEAN: 2 MINOR; F1 recorded in the cycle log, F2 waits for the kind run of the PR"
+  - review: Review A M3
+    round: 1
+    scope: M3
+    snapshot: "3bb40919a"
+    head: 3bb40919a
+    verdict: "CHANGES: 10 findings and 4 smaller points, all fixed (tests 4033ace73, then the fixes)"
+  - review: Review B M3
+    round: 1
+    scope: M3
+    snapshot: "3bb40919a"
+    head: 3bb40919a
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR: T042 unticked and K3 named unobserved in the constitution check; the T050 line corrected"
 declined: []
 handover: |
-  M2, PR #2832. Every task is written; T026 and T041 wait for the kind run of the PR's CI, so they are unticked.
-  Review A and B are done and fixed; the re-review was MINOR-ONLY (/tmp/scratch-2814/m2-rereview-findings.md, 7 MINOR, not fixed).
-  The first kind run failed two tests, fixed (D52, D53). Next: the CI of the PR, then the ticks of T026 and T041 with the times of SC-003 and SC-005. The body is m2-pr-body.md. PR #2812 is still open and its commits are in this branch: it has to merge first; then merge origin/main in.
-  Never rebase or force-push.
-  Watch in CI: K2 from the question on, the queue test after delete_worktree (neither was seen green), Firefox and WebKit, and the stack specs in those browsers.
-  Test runs write *-record files into crates/micold-daemon/: do not commit them (git add by path).
-  Environment: `. /tmp/scratch-2814/m2/env.sh` sets PATH, CARGO_INCREMENTAL and the PostgreSQL variables; m2/ot.sh runs the
-  orchestrator suite, m2/stack.sh the stack specs in Chromium. PostgreSQL start, if down: as user postgres,
-  /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/scratch-2814/pg/data -o "-p 55432 -k /tmp" start.
+  M3, PR #2847 open; the findings of reviews A and B are fixed and wait for the re-review (/tmp/scratch-2814/m3-rereview-prompt.txt; the PR's body is
+  m3-pr-body.md there). The PR needs the label run-e2e: K3 has never run. T042 and T055 are ticked once it is green on kind.
+  Red CI round 1 (run 51141845443, web client e2e): coordinator-board.spec.ts still counted 2 items in REVIEW/SHIP; the shared scenario has 8 since
+  0a898278b. The spec now counts 8 and reads the five new waits; its chromium run is green here, Firefox and WebKit are left to CI.
+  Red CI round 2 (kind, K3 and queue.rs:289, both runs): D70. Orchestrator suite 924 of 924 on both dialects; K3 itself does not run here, and its
+  steps after the first merge have never run anywhere: the kind job has to show board:: and queue:: green.
+  M4 UI starts from what is there: decideTask, retryMerge and requireApproval in packages/protocol, the mock with setReviewRequired, the texts of the
+  refusals and of the new causes in en and pl; TaskRow.decision, review_overdue, merged_without_approval, PrRow.head_full, ProjectBoard.require_approval.
+  Environment: `. /tmp/scratch-2814/m2/env.sh` sets PATH, CARGO_INCREMENTAL and the PostgreSQL variables; m2/ot.sh [filters] runs the
+  orchestrator suite (4 minutes). PostgreSQL start, if down: as user postgres,
+  /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/scratch-2814/pg/data -o "-p 55432 -k /tmp" -l /tmp/pg2814.log start
+  Test runs write *-record files into crates/micold-daemon/: do not commit them (git add by path). Never rebase or force-push.
   Known local failures from running as root: settings_refuses_save_over_failed_read, settings_write_is_logged,
   the_leftover_report_is_capped, a_directory_that_cannot_be_emptied_names_what_survived.
 escalation: None.
 followups:
-  - "M1 re-review F1 (MINOR): two coordinators whose starts keep failing for a cause other than capacity wake each other with capacity_free. Needs a stored mark of who was refused for capacity; do it in M3"
-  - "M1 re-review F4 (MINOR): no test that watch_pr calls check_watched, nor that cancel_as_user and the removal of a coordinator park their pointers. Needs a TokenService fixture; do it in M3"
+  - "An item merged on GitHub, not by the runtime, before its worker is parked keeps that worker running (FR-030), as D70 covers decisions only; its unit also waits for close_unit. Read in the code, not seen; close-out unit"
+  - "Flaky, M2 code: ws_board_contract sees the row between the two writes of remove_dependency (queue.rs: set_after, then advance), in about 1 of 7 runs under load. One board transaction for both fixes it; close-out unit"
+  - "M1 re-review F1 (MINOR): two coordinators whose starts keep failing for a cause other than capacity wake each other with capacity_free. Needs a stored mark of who was refused for capacity; close-out unit"
+  - "M1 re-review F4 (MINOR): no test that watch_pr calls check_watched, nor that cancel_as_user and the removal of a coordinator park their pointers. Needs a TokenService fixture; close-out unit"
   - "Flaky, not of this feature: coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance fails at coordinator_pods.rs:933 (two instances) in 5 of 24 runs alone at f26d67285, before the M2 review fixes, and in 3 of 12 after them. Not checked on main; no issue filed yet"
+  - "M2 re-review F1 (MINOR), close-out unit: a go-on pointer of started_again that fails to send is never retried (board_sessions.rs)"
+  - "M2 re-review F2 (MINOR), close-out unit: started_again tells workers of items in CI or REVIEW/SHIP to go on, though they need no session"
+  - "M2 re-review F3 (MINOR), close-out unit: two orchestrator processes can both send the brief or the go-on; the result of unpark_unit is ignored"
+  - "M2 re-review F4 (MINOR), close-out unit: an online daemon that lists no project reads as Unknown for ever, so its lost workspace is never marked"
+  - "M2 re-review F5 (MINOR), close-out unit: the monitor of a closed pull request polls GitHub at full rate while its item is open"
+  - "M2 re-review F6 (MINOR), close-out unit: a CLI that crashes after two looks revives a failed unit and resets its restart ladder"
+  - "M2 re-review F7 (MINOR), close-out unit: a create_session with a lost answer whose session is not listed yet is created twice"

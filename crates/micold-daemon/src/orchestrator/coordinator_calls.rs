@@ -671,7 +671,7 @@ async fn serve_queue(
     tool: String,
     args: String,
 ) -> Result<String, CoordinatorCallError> {
-    use super::queue::{claim, link_start, serve, task_branch, QueueEnv};
+    use super::queue::{claim, link_start, serve, QueueEnv};
     let CallerRole::Coordinator(id) = caller.clone() else {
         return Err(CallRefusal::Role("worker_queue").into());
     };
@@ -746,7 +746,7 @@ async fn serve_queue(
         (None, Some(task)) => task,
         (None, None) => return Err(internal("start_task claimed nothing")),
     };
-    let branch = task_branch(&task.task.id);
+    let branch = super::queue::attempt_branch(&task.task.id, task.attempt);
     let start_args =
         serde_json::json!({ "project": task.task.project, "branch": branch }).to_string();
     let started = start_worktree(
@@ -791,7 +791,7 @@ async fn serve_queue(
             if let Err(error) = handle.block_on(directory.send_prompt(
                 &unit.daemon,
                 &session,
-                &first_prompt(&task),
+                &first_prompt(&task, tokens.queue.plan(id).ok().flatten().map(|(p, _)| p)),
                 Vec::new(),
             )) {
                 tracing::warn!(task = id, error = %error.message, "queue: the brief was not typed");
@@ -813,15 +813,25 @@ async fn serve_queue(
 }
 
 /// The first prompt of a task's worker: the brief, and what its phase asks of it (#2814).
-fn first_prompt(task: &super::db::queue::StoredTask) -> String {
+/// A later start hears why the last one was sent back, and its plan (FR-045).
+fn first_prompt(task: &super::db::queue::StoredTask, plan: Option<String>) -> String {
+    let mut brief = task.brief.clone();
+    if task.attempt > 1 {
+        if let Some(note) = &task.reject_note {
+            brief.push_str(&format!("\n\nThe user sent the last attempt back: {note}"));
+        }
+        if let Some(plan) = plan {
+            brief.push_str(&format!("\n\nThe plan of the last attempt:\n{plan}"));
+        }
+    }
     if !task.place_in(micold_core::orchestrator::board::Phase::Plan) {
-        return task.brief.clone();
+        return brief;
     }
     format!(
         "{}\n\n(Your task is in PLAN: read and explore, then call the MCP tool `record_plan` with \
          your plan before you change code. It answers whether you may go on; a `phase_open` event \
          in your inbox tells you when you had to wait.)",
-        task.brief
+        brief
     )
 }
 

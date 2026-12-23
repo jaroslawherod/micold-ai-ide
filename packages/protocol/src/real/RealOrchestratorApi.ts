@@ -10,7 +10,7 @@ import {
   type BranchRow,
   type ChildRow,
   type TaskPlan,
-  type TaskRow,
+  type DecidedHead, type TaskDecision, type TaskRow,
   type PrRow,
   type CoordinatorRow,
   type QuestionAnswer,
@@ -1042,6 +1042,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (patch.defaultPrompt !== undefined) wire.default_prompt = patch.defaultPrompt;
     if (patch.tracker !== undefined) wire.tracker = patch.tracker;
     if (patch.kanban !== undefined) wire.kanban = patch.kanban;
+    if (patch.requireApproval !== undefined) wire.require_approval = patch.requireApproval;
     return this.registry({ type: "update_project", project, patch: wire });
   }
 
@@ -1144,6 +1145,14 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async removeTaskDependency(task: string): Promise<TaskRow> {
     return this.taskRow({ type: "remove_task_dependency", task });
+  }
+
+  async decideTask(task: string, decision: TaskDecision, heads: DecidedHead[], note?: string): Promise<TaskRow> {
+    return this.taskRow({ type: "decide_task", task, decision, heads, ...(note === undefined ? {} : { note }) });
+  }
+
+  async retryMerge(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "retry_merge", task });
   }
 
   private async taskRow(ask: Record<string, unknown>): Promise<TaskRow> {

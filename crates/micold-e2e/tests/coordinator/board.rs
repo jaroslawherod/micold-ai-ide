@@ -560,3 +560,240 @@ fn failed_checks_resume_the_parked_worker_and_the_third_time_asks_the_user() {
 
     end_workers(&coordinator, &[unit, dependent_unit]);
 }
+
+/// A task in REVIEW/SHIP of K3.
+struct Reviewed {
+    task: String,
+    pr: u64,
+}
+
+/// Takes a new fast path item with `issue` to REVIEW/SHIP: its worker reports pull request
+/// `issue + 1`, a draft when `draft`, green at `h1`. In a project that merges by itself it may be on
+/// its way to DONE.
+fn reviewed(
+    cluster: &Cluster,
+    api: &Api,
+    coordinator: &Running<'_>,
+    (title, issue): (&str, u64),
+    draft: bool,
+) -> Reviewed {
+    api.fake_control(
+        "/__issue",
+        Some(&json!({"repo": REPO, "number": issue, "labels": ["fast-path"]})),
+    );
+    let task = enqueue(coordinator, title, issue);
+    let pr = issue + 1;
+    script_green(api, pr, "h1", &json!({ "draft": draft }));
+    let (_, worker, _forward) = start(cluster, api, coordinator, &task);
+    worker.call("report_pr", json!({"number": pr}));
+    api.until("the item passed its checks", PARKED_OR_BACK_WITHIN, || {
+        let phase = board(coordinator, &task).0["phase"].clone();
+        (phase == "review_ship" || phase == "done").then_some(())
+    });
+    Reviewed { task, pr }
+}
+
+/// Sets pull request `number` open and green at `head`, with `more` of its script.
+fn script_green(api: &Api, number: u64, head: &str, more: &Value) {
+    let mut script = json!({"repo": REPO, "number": number, "state": "OPEN", "head": head,
+        "checks": [{"name": "build", "conclusion": "SUCCESS"}]});
+    for (key, value) in more.as_object().expect("an object") {
+        script[key] = value.clone();
+    }
+    api.fake_control("/__pr", Some(&script));
+}
+
+/// `task`'s row over the client API.
+fn row(api: &Api, coordinator: &str, task: &str) -> Value {
+    let listed = api
+        .connect()
+        .ask(json!({"type":"list_queue","coordinator":coordinator}));
+    let listed = ok(listed.expect("list_queue"), "list_queue");
+    let rows = listed["tasks"].as_array().expect("tasks");
+    let found = rows.iter().find(|t| t["id"] == json!(task));
+    found
+        .unwrap_or_else(|| panic!("{task} is not listed: {listed}"))
+        .clone()
+}
+
+/// The answer to the owner's decision about `item` at `head`.
+fn decide(api: &Api, item: &Reviewed, decision: &str, head: &str) -> Value {
+    let listed = api
+        .connect()
+        .ask(json!({"type":"subscribe"}))
+        .expect("subscribe");
+    let prs = listed["snapshot"]["prs"].as_array().expect("prs");
+    let pr = prs.iter().find(|p| p["number"] == json!(item.pr));
+    let repository = &pr.unwrap_or_else(|| panic!("no pull request: {prs:?}"))["repository"];
+    let reply = api
+        .connect()
+        .ask(json!({"type":"decide_task","task":item.task,
+        "decision":decision,"note":"rename the flag",
+        "heads":[{"repository":repository,"number":item.pr,"head":head}]}));
+    reply.expect("decide_task")
+}
+
+/// The merge requests the fake GitHub got for pull request `number`.
+fn merges(api: &Api, number: u64) -> usize {
+    let path = format!("/repos/{REPO}/pulls/{number}/merge");
+    let seen = api.fake_control("/__requests", None);
+    let seen = seen.as_array().expect("requests");
+    seen.iter()
+        .filter(|r| r["method"] == "PUT" && r["path"] == json!(path))
+        .count()
+}
+
+/// Whether a merge needs the owner's approval in the project.
+fn require_approval(api: &Api, required: bool) {
+    let patched = api
+        .connect()
+        .ask(json!({"type":"update_project","project":IDENTITY,
+        "patch":{"require_approval":required}}));
+    ok(patched.expect("update_project"), "require_approval");
+}
+
+/// Puts the approval back on when the test ends, passed or not.
+struct ApprovalOn<'a>(&'a Cluster);
+
+impl Drop for ApprovalOn<'_> {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            require_approval(&Api::open(self.0), true);
+        }
+    }
+}
+
+/// #2814 M3 (T042, K3, US4): the runtime merges what the owner approved over the API, once and with
+/// no agent; a draft is made ready first; requested changes reach the resumed worker; a rejection
+/// closes the pull request; a rule of GitHub holds the merge until it is met, also over a restart of
+/// the orchestrator; and a project without the approval merges by itself.
+#[test]
+fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
+    let Some(cluster) = cluster_or_skip("coordinator::board") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    cluster
+        .wait_ready(Duration::from_secs(180))
+        .expect("the orchestrator pod is Ready");
+    clone_on_both(&api);
+    let _approval = ApprovalOn(&cluster);
+    require_approval(&api, true);
+    let stamp = stamp();
+    map_token(&api, &format!("gate-{stamp}"));
+    let issue = 300_000_000 + 20 * (stamp % 100_000);
+    let coordinator = Running::start(&cluster, &api, &format!("gate-{stamp}"), &[IDENTITY]);
+    let others = bindings(&cluster);
+    let merged = |api: &Api, item: &Reviewed| {
+        api.until("the item is DONE", Duration::from_secs(90), || {
+            (row(api, &coordinator.made.id, &item.task)["phase"] == "done").then_some(())
+        });
+        assert_eq!(merges(api, item.pr), 1, "one merge request");
+    };
+
+    let quiet = |when: &str| {
+        api.until(
+            &format!("no worker runs {when}"),
+            PARKED_OR_BACK_WITHIN,
+            || (bindings(&cluster) == others).then_some(()),
+        );
+    };
+
+    // Nothing merges before the approval, nor for other commits; then the draft is made ready and
+    // merged once, and no worker runs for it.
+    let first = reviewed(&cluster, &api, &coordinator, ("draft", issue), true);
+    let waiting = row(&api, &coordinator.made.id, &first.task);
+    assert_eq!(waiting["waiting"]["cause"], "decision", "{waiting}");
+    assert_eq!(merges(&api, first.pr), 0);
+    let stale = decide(&api, &first, "approve", "h0");
+    assert_eq!(stale["reason"], "heads_changed", "{stale}");
+    let approved = ok(decide(&api, &first, "approve", "h1"), "decide_task");
+    assert_eq!(
+        approved["task"]["decision"]["kind"], "approve",
+        "{approved}"
+    );
+    merged(&api, &first);
+    // It was approved before its worker was parked: that one is stopped all the same (FR-030).
+    quiet("after the merge");
+
+    // Requested changes bring the parked worker back with the note.
+    let second = reviewed(&cluster, &api, &coordinator, ("changes", issue + 2), false);
+    quiet("in review");
+    ok(
+        decide(&api, &second, "request_changes", "h1"),
+        "decide_task",
+    );
+    let (worker, forward, _) = new_worker(&cluster, &api, &others);
+    returned_naming(&api, &worker, "rename the flag");
+    // Its next commit waits for a second person on GitHub.
+    script_green(
+        &api,
+        second.pr,
+        "h2",
+        &json!({"review": "REVIEW_REQUIRED", "merge_state": "BLOCKED"}),
+    );
+    worker.call("report_pr", json!({"number": second.pr}));
+    drop((worker, forward));
+    wait_for_phase(&api, &coordinator, &second.task, "review_ship", 90);
+
+    // A rejection closes the pull request unmerged.
+    let third = reviewed(&cluster, &api, &coordinator, ("rejected", issue + 4), false);
+    let gone = ok(decide(&api, &third, "reject_close", "h1"), "decide_task");
+    assert_eq!(gone["task"]["phase"], "rejected", "{gone}");
+    let close = format!("/repos/{REPO}/pulls/{}", third.pr);
+    api.until(
+        "the pull request is closed",
+        Duration::from_secs(60),
+        || {
+            let seen = api.fake_control("/__requests", None);
+            let seen = seen.as_array()?;
+            seen.iter()
+                .any(|r| r["method"] == "PATCH" && r["path"] == json!(close))
+                .then_some(())
+        },
+    );
+    assert_eq!(merges(&api, third.pr), 0);
+    quiet("after the rejection");
+
+    // Without the approval a green item merges by itself.
+    require_approval(&api, false);
+    let fourth = reviewed(&cluster, &api, &coordinator, ("alone", issue + 6), false);
+    merged(&api, &fourth);
+    quiet("after the automatic merge");
+    let done = row(&api, &coordinator.made.id, &fourth.task);
+    assert_eq!(done["decision"]["kind"], "auto", "{done}");
+    require_approval(&api, true);
+
+    // The rule of GitHub holds the approved second item over a restart; then it merges once.
+    let held = ok(decide(&api, &second, "approve", "h2"), "decide_task");
+    assert_eq!(held["task"]["waiting"]["cause"], "github_review", "{held}");
+    let coordinator_id = coordinator.made.id.clone();
+    // A closed unit is named by its session: its `project / worktree` names a live one only.
+    let sessions = [&first, &third, &fourth].map(|item| {
+        let row = row(&api, &coordinator_id, &item.task);
+        row["session"].as_str().expect("a session").to_owned()
+    });
+    end_workers(&coordinator, &sessions);
+    // Its port-forward ends with the pod: the coordinator is removed over a new one below.
+    std::mem::forget(coordinator.made);
+    cluster
+        .delete_orchestrator_pod()
+        .expect("delete the orchestrator pod");
+    cluster
+        .wait_ready(Duration::from_secs(180))
+        .expect("the replacement pod becomes Ready");
+    let again = Api::open(&cluster);
+    let kept = row(&again, &coordinator_id, &second.task);
+    assert_eq!(kept["decision"]["kind"], "approve", "{kept}");
+    assert_eq!(merges(&again, second.pr), 0, "GitHub waits for a review");
+    script_green(&again, second.pr, "h2", &json!({"review": "APPROVED"}));
+    again.until("the item is DONE", Duration::from_secs(90), || {
+        (row(&again, &coordinator_id, &second.task)["phase"] == "done").then_some(())
+    });
+    assert_eq!(merges(&again, second.pr), 1, "one merge request");
+    let removed = again
+        .connect()
+        .ask(json!({"type":"remove_coordinator","coordinator":coordinator_id}));
+    ok(removed.expect("remove_coordinator"), "remove_coordinator");
+}

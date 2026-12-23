@@ -124,7 +124,13 @@ async fn a_role_stored_with_no_event_is_pushed_by_the_revalidation_tick() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_role_change_seen_at_a_request_is_pushed_before_its_reply() {
-    let (auth, _api, mut ws) = signed_in(Role::Operator).await;
+    let auth = StaticAuthenticator::new(Role::Operator);
+    let options = ApiOptions {
+        authenticator: Some(Arc::clone(&auth) as _),
+        ..fast()
+    };
+    let api = Api::start_with_tokens(options, |_, _| {}).await;
+    let mut ws = api.client().await;
     auth.set_role_unpublished(Role::Viewer);
     ws.send(json!({"id": 1, "type": "ping"})).await;
     assert_eq!(
@@ -213,7 +219,13 @@ async fn an_operator_and_an_owner_reach_the_daemon_check_on_every_write() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_demoted_operator_is_refused_on_the_next_write_with_no_reconnect() {
-    let (auth, _api, mut ws) = signed_in(Role::Operator).await;
+    let auth = StaticAuthenticator::new(Role::Operator);
+    let options = ApiOptions {
+        authenticator: Some(Arc::clone(&auth) as _),
+        ..fast()
+    };
+    let api = Api::start_with_tokens(options, |_, _| {}).await;
+    let mut ws = api.client().await;
     let write = |id: u64| json!({"id": id, "type": "rename_session", "daemon": "d", "session": "s", "name": "n"});
     let before = ws.ask(write(1)).await;
     // No daemon `d` is linked: an operator passes the role check and stops at the daemon check.
@@ -221,4 +233,50 @@ async fn a_demoted_operator_is_refused_on_the_next_write_with_no_reconnect() {
     auth.set_role(Role::Viewer);
     let after = ws.ask(write(2)).await;
     assert!(is_viewer_refusal(&after), "{after}");
+}
+
+/// #2814 FR-040, FR-041, FR-049: an operator may send an item back and retry its merge; approving
+/// it and switching the approval of a project is for the owner, and a refused patch changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_operator_may_decide_but_not_approve_or_switch_the_approval() {
+    let auth = StaticAuthenticator::new(Role::Operator);
+    let options = ApiOptions {
+        authenticator: Some(Arc::clone(&auth) as _),
+        ..fast()
+    };
+    let api = Api::start_with_tokens(options, |_, _| {}).await;
+    let mut ws = api.client().await;
+    let project = "remote:github.com/acme/a";
+    let decide = |decision: &str| json!({"type":"decide_task","task":"t","decision":decision,"heads":[],"note":"n"});
+    let switch = json!({"type":"update_project","project":project,
+        "patch":{"default_branch":"trunk","require_approval":false}});
+    let retry = json!({"type":"retry_merge","task":"t"});
+    let mut id = 10;
+    let mut ask = async |mut request: Value| {
+        id += 1;
+        request["id"] = json!(id);
+        ws.ask(request).await
+    };
+    assert_eq!(ask(decide("approve")).await["code"], "forbidden");
+    assert_eq!(ask(switch.clone()).await["code"], "forbidden");
+    let registry = ask(json!({"type":"list_project_registry"})).await;
+    assert!(!registry.to_string().contains("trunk"), "nothing is saved");
+    for decision in ["request_changes", "reject_close", "reject_todo"] {
+        assert_eq!(ask(decide(decision)).await["reason"], "not_found");
+    }
+    assert_eq!(ask(retry).await["reason"], "not_found");
+    auth.set_role(Role::Owner);
+    assert_eq!(ask(decide("approve")).await["reason"], "not_found");
+    let saved = ask(switch).await;
+    assert!(saved.to_string().contains("trunk"), "{saved}");
+    // FR-048: the change is recorded with the user, not with the role.
+    let audit = crate::ws_upstreams::audit_rows(api.orchestrator.dir.path());
+    let row = audit
+        .iter()
+        .find(|r| r.detail.contains("require_approval=off"));
+    assert_eq!(row.expect("the switch is audited").actor, "test-user");
+    let snapshot = ask(json!({"type":"subscribe"})).await;
+    let boards = snapshot["snapshot"]["project_boards"].as_array().unwrap();
+    let board = boards.iter().find(|b| b["project"] == project).unwrap();
+    assert_eq!(board["require_approval"], false);
 }

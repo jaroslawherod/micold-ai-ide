@@ -163,6 +163,12 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   task_running: "refusal.queue.taskRunning",
   task_finished: "refusal.queue.taskFinished",
   not_blocked: "refusal.queue.notBlocked",
+  // A decision about an item in REVIEW/SHIP (#2814 FR-041).
+  not_in_review: "refusal.decision.notInReview",
+  heads_changed: "refusal.decision.headsChanged",
+  already_decided: "refusal.decision.alreadyDecided",
+  note_required: "refusal.decision.noteRequired",
+  not_approved: "refusal.decision.notApproved",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);
