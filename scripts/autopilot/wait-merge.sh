@@ -13,6 +13,8 @@
 # A draft (#2849) cannot merge and its run reports no `ci complete`, so a draft is marked ready first (`gh pr ready`, which
 # starts the full run without a push; `--no-merge` too, as it waits for that run). The draft run's checks are never read as
 # the PR's result (draft-runs.sh): the wait is for the full run's `ci complete`, the tooling bypass included.
+# Nor is a red from before this script marked it ready (a `workflow_dispatch` run or an earlier ready period on the same
+# head): the newest `ci complete` run is noted first, and only a success of it, or of an older run, counts.
 # Before any merge it runs verdict-guard.sh: a head whose approved review covers another head is refused.
 # Runs for as long as CI does, so start it detached and wait on its last line (see SKILL.md).
 #
@@ -64,11 +66,18 @@ beat() {
 
 view() { gh pr view "$pr" --json "$1" -q "$2"; }
 merged_line() { echo "MERGED $pr $(view mergeCommit '.mergeCommit.oid' 2>/dev/null)"; }
+# `current`: the full run's checks, less those of runs up to $stale, the newest `ci complete` run there was when this
+# script marked the PR ready (0: it did not). A success of theirs still counts.
+stale=0
+current_jq() {
+  echo "$FULL_CHECKS_JQ def current: full_checks | [.[] | select((.name == \"ci complete\" and .conclusion == \"SUCCESS\")
+    or ((run_id | tonumber? // null) as \$r | \$r == null or \$r > $stale))];"
+}
 # The current `ci complete` run on the head: a relabel re-run leaves a superseded one. A run not yet
 # completed wins (a queued run may carry a zero startedAt); otherwise the latest started.
 ci_state() {
   view statusCheckRollup \
-    '[.statusCheckRollup[] | select(.name=="ci complete")] | sort_by([(.status != "COMPLETED"), (.startedAt // "")]) | last
+    "$(current_jq)"' [.statusCheckRollup | current | .[] | select(.name=="ci complete")] | sort_by([(.status != "COMPLETED"), (.startedAt // "")]) | last
      | select(. != null) | "\(.status) \(.conclusion // "")"' 2>/dev/null
 }
 # Exits when the PR is no longer open; otherwise sleeps one poll, bounded by max_wait.
@@ -82,10 +91,12 @@ tick() {
   sleep "$poll"; waited=$((waited + poll))
 }
 
-any_checks() { [ "$(view statusCheckRollup "$FULL_CHECKS_JQ .statusCheckRollup | full_checks | length" 2>/dev/null)" -gt 0 ] 2>/dev/null; }
+any_checks() { [ "$(view statusCheckRollup "$(current_jq) .statusCheckRollup | current | length" 2>/dev/null)" -gt 0 ] 2>/dev/null; }
 
 tick "before checks"
 if [ "$(view isDraft .isDraft 2>/dev/null)" = true ]; then
+  stale="$(view statusCheckRollup "$FULL_CHECKS_JQ"' [.statusCheckRollup[] | select(.name=="ci complete") | run_id | tonumber?] | max // 0' 2>/dev/null)"
+  [[ "$stale" =~ ^[0-9]+$ ]] || { echo "TIMEOUT $pr gh pr view failing"; exit 6; }
   if ! err="$(gh pr ready "$pr" 2>&1)"; then
     echo "DRAFT $pr $(echo "$err" | grep -v '^\s*$' | head -1)"; exit 8
   fi
@@ -158,7 +169,7 @@ announce_skip() {
 
 if [ "$conclusion" != SUCCESS ]; then
   # The full run's checks only: a cancelled or red draft run on the same head is not this PR's result (#2849).
-  checks="$FULL_CHECKS_JQ .statusCheckRollup | full_checks | .[]"
+  checks="$(current_jq) .statusCheckRollup | current | .[]"
   bad='select(.name != null and .name != "ci complete" and (.conclusion // "") != ""
               and ([.conclusion] | inside(["SUCCESS","SKIPPED","NEUTRAL"]) | not))'
   echo "Failed checks:"
@@ -166,7 +177,7 @@ if [ "$conclusion" != SUCCESS ]; then
   view statusCheckRollup '.statusCheckRollup[] | select(.context != null and (.state=="FAILURE" or .state=="ERROR"))
     | "- \(.context) \(.state) \(.targetUrl // "")"'
   run="$( { view statusCheckRollup "$checks | $bad | .detailsUrl"
-            view statusCheckRollup '.statusCheckRollup[] | select(.name=="ci complete") | .detailsUrl'; } \
+            view statusCheckRollup "$checks | select(.name==\"ci complete\") | .detailsUrl"; } \
     | grep -oE 'runs/[0-9]+' | head -1 | cut -d/ -f2)"
   out="$logdir/pr-$pr-failed.log"
   if [ -n "$run" ]; then gh run view "$run" --log-failed 2>&1 | tail -200 >"$out"; else : >"$out"; fi

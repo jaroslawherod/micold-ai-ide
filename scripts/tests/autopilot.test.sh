@@ -396,6 +396,30 @@ wm; draft_json "$d/fx/pr-5.json" false "[$(run_check 'fmt + clippy' CANCELLED 60
 check "wait-merge: red names the full run's run id" 1 '^RED 5 71 ' "$S/wait-merge.sh" 5
 check "wait-merge: red does not list the draft run's checks" 0 '^ok$' bash -c \
   "out=\$('$S/wait-merge.sh' 5); grep -q 'build + test FAILURE' <<<\"\$out\" && ! grep -qE 'draft checks|fmt \+ clippy' <<<\"\$out\" && echo ok"
+# A full run of the same head from before "ready" (workflow_dispatch, an earlier ready period) is not the ready run's result.
+old_red="$(run_check 'build + test' FAILURE 50),$(run_check 'ci complete' FAILURE 50)"
+stale_draft() { draft_json "$d/fx/pr-5.json" true "[$(run_check 'draft checks' SUCCESS 60),$old_red]"; }
+newer_run() { draft_json "$d/fx/pr-5.json.8" false "[$(run_check 'draft checks' SUCCESS 60),$old_red,$1]"; }
+
+wm; stale_draft; newer_run "$(run_check 'ci complete' SUCCESS 71)"
+pr_json "$d/fx" 5 MERGED COMPLETED SUCCESS > "$d/fx/pr-5.merged.json"; merge_ready
+check "wait-merge: an older red run is not the result of the ready run" 0 '^READY 5
+MERGED 5 abc123' env AUTOPILOT_CHECKLESS_AFTER=60 "$S/wait-merge.sh" 5
+
+wm; stale_draft; newer_run "$(run_check 'lint' FAILURE 71),$(run_check 'ci complete' FAILURE 71)"
+check "wait-merge: the newer run's red is reported as its own" 1 '^RED 5 71 ' env AUTOPILOT_CHECKLESS_AFTER=60 "$S/wait-merge.sh" 5
+wm; stale_draft; newer_run "$(run_check 'lint' FAILURE 71),$(run_check 'ci complete' FAILURE 71)"
+check "wait-merge: the older run's failed checks are not listed" 0 '^ok$' bash -c \
+  "out=\$(AUTOPILOT_CHECKLESS_AFTER=60 '$S/wait-merge.sh' 5); grep -q 'lint FAILURE' <<<\"\$out\" && ! grep -q 'runs/50' <<<\"\$out\" && echo ok"
+
+wm; stale_draft; echo '[]' > "$d/fx/runs.json"
+check "wait-merge: no run after ready is checkless despite an older one" 3 'CHECKLESS 5 no-run' "$S/wait-merge.sh" 5
+
+wm; stale_draft; files_json "$d/fx" docs/a.md; merge_ready
+head="$(git rev-parse wt)"; for f in "$d/fx"/pr-5.json*; do sed "s/\"h1\"/\"$head\"/;s/1111111111111111111111111111111111111111/$head/" "$f" > "$f.x" && mv "$f.x" "$f"; done
+git rev-parse 'wt^{tree}' >> "$(git rev-parse --git-path autopilot-gate-ok)"
+check "wait-merge: the CI bypass never uses an older run's red" 6 'TIMEOUT 5 ' \
+  env AUTOPILOT_POLL=1 AUTOPILOT_MAX_WAIT=2 AUTOPILOT_CHECKLESS_AFTER=60 "$S/wait-merge.sh" 5
 export AUTOPILOT_POLL=0; unset AUTOPILOT_MAX_WAIT
 
 # --- brief.py ---------------------------------------------------------------------------------

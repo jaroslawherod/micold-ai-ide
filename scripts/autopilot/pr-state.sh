@@ -6,8 +6,10 @@
 # Exit: 0 within its limit (or MERGED/CLOSED) · 1 stuck past its limit · 2 usage or gh failure.
 #
 # States, limits (seconds; override with AUTOPILOT_LIMIT_<STATE>, `-` as `_`) and actions are the table
-# in rules/waiting.md. Dwell is measured from the later of the head commit's date and the latest
-# finished check: an upper-bound proxy, as GitHub keeps no per-state timestamp.
+# in rules/waiting.md. Dwell is measured from the latest of the head commit's date, a finished check and a
+# started full check: an upper-bound proxy, as GitHub keeps no per-state timestamp. A ready PR that still
+# carries a draft run's checks (#2849) also counts from its latest "ready for review" (the PR's timeline);
+# when that cannot be read, it is not reported stuck.
 # AUTOPILOT_NOW (epoch seconds) replaces the clock, for tests.
 set -uo pipefail
 
@@ -18,15 +20,23 @@ now="${AUTOPILOT_NOW:-$(date +%s)}"
 json="$(gh pr view "$pr" --json state,isDraft,mergeable,autoMergeRequest,statusCheckRollup,commits 2>/dev/null)" \
   || { echo "PR $pr STATE UNKNOWN gh failed" >&2; exit 2; }
 
+# Marking a draft ready pushes nothing: without this time the wait would start when the draft run ended.
+ready=""; ready_unknown=0
+if jq -e '.state == "OPEN" and (.isDraft | not) and any((.statusCheckRollup // [])[]; .name == "draft checks")' <<<"$json" >/dev/null 2>&1; then
+  ready="$(gh api "repos/{owner}/{repo}/issues/$pr/timeline?per_page=100" --paginate \
+    -q '.[] | select(.event == "ready_for_review") | .created_at' 2>/dev/null | tail -n 1)"
+  [ -n "$ready" ] || ready_unknown=1
+fi
+
 # A draft run's checks are not a state of the ready PR (draft-runs.sh); they still count for the dwell.
-parsed="$(jq -r "$FULL_CHECKS_JQ"'
+parsed="$(jq -r --arg ready "$ready" "$FULL_CHECKS_JQ"'
   def ts: if . == null or . == "" or startswith("0001") then 0 else (sub("\\.[0-9]+Z$";"Z") | fromdateiso8601) end;
   (.statusCheckRollup // []) as $all
   | ($all | full_checks) as $c
   | ([$c[] | select((.conclusion // "") | IN("FAILURE","TIMED_OUT","CANCELLED","STARTUP_FAILURE"))
           , select((.state // "") | IN("FAILURE","ERROR"))]) as $red
   | ([$c[] | select((.status // "COMPLETED") != "COMPLETED"), select((.state // "") == "PENDING")]) as $run
-  | (([.commits[-1].committedDate // ""] + [$all[] | (.completedAt // "")]) | map(ts) | max) as $since
+  | (([.commits[-1].committedDate // "", $ready] + [$all[] | (.completedAt // "")] + [$c[] | (.startedAt // "")]) | map(ts) | max) as $since
   | (if .state != "OPEN" then .state
      elif .isDraft then "DRAFT"
      elif .mergeable == "CONFLICTING" then "CONFLICTING"
@@ -38,6 +48,7 @@ parsed="$(jq -r "$FULL_CHECKS_JQ"'
   | "\($s) \($since)"' <<<"$json" 2>/dev/null)" || { echo "PR $pr STATE UNKNOWN unparsable gh output" >&2; exit 2; }
 read -r state since <<<"$parsed"
 [ -n "${state:-}" ] || { echo "PR $pr STATE UNKNOWN empty state" >&2; exit 2; }
+[ "$ready_unknown" = 0 ] || since="$now"
 
 case "$state" in
   DRAFT)       limit=1800; action="ready: wait-merge.sh marks it ready once its review covers the head, else escalate blocked" ;;
