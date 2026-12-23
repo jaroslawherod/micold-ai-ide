@@ -24,7 +24,7 @@ use micold_daemon::orchestrator::board::{
     advance, check_report, plan_invalid, record_plan, reported, returned_before, tell_missed,
     wall_ms, PlanOf, Projects,
 };
-use micold_daemon::orchestrator::db::board::{DuePlan, Reads};
+use micold_daemon::orchestrator::db::board::{DuePlan, Loaded, Reads};
 use micold_daemon::orchestrator::db::messages::SqlMessageStore;
 use micold_daemon::orchestrator::db::pr_monitors::{Registered, SqlPrStore};
 use micold_daemon::orchestrator::db::projects::SqlProjectStore;
@@ -43,9 +43,10 @@ use micold_daemon::orchestrator::queue::{
 };
 use serde_json::{json, Value};
 
-use super::store_support::dialect_handles;
+use super::store_support::{dialect_handles, text_rows};
 
 pub(super) struct World {
+    db: Arc<StoreHandle>,
     pub(super) queue: SqlQueueStore,
     pub(super) messages: SqlMessageStore,
     pub(super) prs: SqlPrStore,
@@ -58,6 +59,7 @@ pub(super) struct World {
 
 fn on(handle: &Arc<StoreHandle>, units: Arc<MemoryUnitStore>) -> World {
     World {
+        db: handle.clone(),
         queue: SqlQueueStore::new(handle.clone(), TenantId::default()),
         messages: SqlMessageStore::new(handle.clone(), TenantId::default()),
         prs: SqlPrStore::new(handle.clone(), TenantId::default()),
@@ -353,6 +355,21 @@ fn an_item_goes_through_every_phase_to_done_and_each_move_is_kept() {
             version,
             "the same facts again change nothing"
         );
+        let moves = text_rows(
+            &w.db,
+            "SELECT task_id, from_phase, to_phase, cause, CAST(at AS TEXT) AS at \
+             FROM board_moves ORDER BY seq",
+        );
+        let path = [
+            ("todo", "plan", "started"),
+            ("plan", "implement", "planned"),
+            ("implement", "ci", "reported"),
+            ("ci", "review_ship", "green"),
+            ("review_ship", "done", "merged"),
+        ];
+        let path =
+            path.map(|(from, to, cause)| [&*task, from, to, cause, "1000"].map(str::to_owned));
+        assert_eq!(moves, path);
     });
 }
 
@@ -1500,6 +1517,90 @@ fn the_dependency_of_a_started_item_is_changed_by_its_coordinator_and_removed_by
         w.advance();
         assert_eq!(set(Value::Null), Err("task_finished".to_owned()));
     });
+}
+
+/// The client's feed reads at any moment: an edge that is gone while its mark still holds, or the
+/// other way round, was seen on `ws_board_contract` under load.
+#[test]
+fn a_dependency_goes_together_with_the_mark_it_made() {
+    for (dialect, handle, _keep) in dialect_handles() {
+        let w = on(&handle, Arc::default());
+        let (a, b) = (w.add("a", "one", None), w.add("a", "two", None));
+        w.planned(&a);
+        w.planned(&b);
+        w.call("c1", "set_task_after", json!({"task": b, "after": a}))
+            .unwrap();
+        let first = w.queue.get(&a).unwrap().unwrap().unit.unwrap();
+        w.units
+            .set_state(&UnitId::new(first), UnitState::Done)
+            .unwrap();
+        w.advance();
+        assert_eq!(w.blocks(&b), ["dependency"]);
+        let other = on(&handle, w.units.clone());
+        let units = w.units.units().unwrap();
+        let reads = Reads {
+            units: &units,
+            selections: &Default::default(),
+            registry: None,
+            removed: None,
+            lost: None,
+            now: w.now,
+        };
+        let gate = std::sync::Barrier::new(2);
+        std::thread::scope(|s| {
+            // Another run holds the board while the user removes the dependency.
+            w.queue
+                .change(reads, |_| {
+                    s.spawn(|| {
+                        gate.wait();
+                        remove_dependency(&other.env(), &b).unwrap()
+                    });
+                    let read = s.spawn(|| {
+                        gate.wait();
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                        let row = other.queue.get(&b).unwrap().unwrap();
+                        (row.task.after.clone(), row.blocks().len())
+                    });
+                    assert_eq!(read.join().unwrap(), (Some(a.clone()), 1), "{dialect}");
+                })
+                .unwrap();
+        });
+        let row = w.queue.get(&b).unwrap().unwrap();
+        assert_eq!((row.task.after.clone(), row.blocks().len()), (None, 0));
+    }
+}
+
+/// Each edge alone is no cycle: the later call has to see the edge of the earlier one.
+#[test]
+fn two_edges_set_at_once_never_make_a_cycle() {
+    for (dialect, handle, _keep) in dialect_handles() {
+        let w = on(&handle, Arc::default());
+        let (a, b) = (w.add("a", "one", None), w.add("a", "two", None));
+        let other = on(&handle, w.units.clone());
+        let units = w.units.units().unwrap();
+        let reads = Reads {
+            units: &units,
+            selections: &Default::default(),
+            registry: None,
+            removed: None,
+            lost: None,
+            now: w.now,
+        };
+        let refused = std::thread::scope(|s| {
+            let set = |board: &mut Loaded| {
+                let call =
+                    s.spawn(|| other.call("c1", "set_task_after", json!({"task": b, "after": a})));
+                // Long enough for the other call to read the queue as it was.
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                board.set_after(&a, Some(&b));
+                call
+            };
+            w.queue.change(reads, set).unwrap().0.join().unwrap()
+        });
+        assert_eq!(refused.unwrap_err(), "dependency_cycle", "{dialect}");
+        let after = |id: &str| w.queue.get(id).unwrap().unwrap().task.after;
+        assert_eq!((after(&a), after(&b)), (Some(b.clone()), None), "{dialect}");
+    }
 }
 
 #[test]
