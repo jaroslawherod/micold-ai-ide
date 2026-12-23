@@ -80,6 +80,7 @@ mod ws_github;
 mod ws_github_api;
 mod ws_idle;
 mod ws_jira;
+mod ws_lifecycle;
 mod ws_listener;
 mod ws_liveness;
 mod ws_migration;
