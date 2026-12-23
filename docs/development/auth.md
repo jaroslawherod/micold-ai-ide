@@ -93,6 +93,10 @@ http (D-M1-cookie-scope), except in a daemon built with `auth-test-control` that
   (`scripts/e2e-bindrule-release.sh`: every pod address and no provider; the pod is never Ready and
   its log names `auth.providers`), and the secret scan of pod logs (all but the one
   `BOOTSTRAP-CODE-ONCE` line), API error bodies, audit rows and a database dump.
+- On a pull request the kind suite runs only the five tests that need the real deployment: one provider sign-in, the
+  bootstrap code from a mounted Secret, the refused non-loopback bind, the secret scan and the reinstalled release. The
+  other twenty run in the full set; `scripts/ci-kind-checks.txt` names the cluster-free twin of each, the seeded fault and
+  how the twin failed (#2850).
 - Jest: `packages/protocol/tests/real/socketAuth.test.ts`, `tests/real/users.test.ts` (the four
   operations on the real client and the mock's rules).
 

@@ -87,7 +87,7 @@ docs/user-guide/web-client.md
 |---|---|
 | FR-001 | `groups.ts`, `AvatarMark`, `TranscriptView` |
 | FR-002, FR-003 | `toolCards.ts`, `ToolCard`; first-call dedupe logic of `TranscriptView` (`firstCall`, `callId`) kept |
-| FR-004 | `runStatus.ts`, `StatusPill`, `usage.ts`, `TranscriptHeader`, `SessionContent` |
+| FR-004 | `runStatus.ts`, `StatusPill`, `usage.ts`, `TranscriptHeader`, `SessionContent`; running vs idle is the session row's `state` (`working` = turn open, as the daemon follows a structured turn), passed by `SessionContent` to `TranscriptView` (BUG-2514) |
 | FR-005 | `Composer`, `SplitSendButton`, `OverflowMenu`, `IconAction`; chevron hidden while one send option exists (client API exposes none other; no interrupt or queue-release call exists in the client) |
 | FR-006 | `TranscriptHeader` toggle, state lifted from `TranscriptView` (`showRaw`) |
 | FR-007 | `spawnTree.ts` unchanged; `SpawnGroup` in `TranscriptView`, `PermissionCard` |
@@ -112,3 +112,5 @@ docs/user-guide/web-client.md
 | Playwright mock build, 3 browsers | FR-001..007 behaviour; `composer` and `composer-enter` specs are the "+" menu regression check (Enter, Alt+Enter, commands, pictures, drop, refusals), FR-011 testIDs, FR-013, SC-001, SC-003 (`long-transcript`), SC-005 |
 | pseudo and rtl e2e | FR-008, SC-006, long Polish string edge case |
 | quickstart visual pass | SC-002, SC-004, themes, phone width |
+
+**Bugfix**: 2026-12-23 — [BUG-2514] Updated from bugfix patch.

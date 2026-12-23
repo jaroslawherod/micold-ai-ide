@@ -8,7 +8,7 @@ import { useT } from "../i18n/IntlProvider";
 import { shape, spacing } from "../theme/tokens.generated";
 import { AppIcon } from "./AppIcon";
 
-const ICON: Record<RunStatus, string> = { running: "progress-clock", needsAnswer: "help-circle-outline", ended: "check-circle-outline", disconnected: "wifi-off" };
+const ICON: Record<RunStatus, string> = { running: "progress-clock", idle: "sleep", needsAnswer: "help-circle-outline", ended: "check-circle-outline", disconnected: "wifi-off" };
 
 export function StatusPill({ status }: { status: RunStatus }) {
   const t = useT();

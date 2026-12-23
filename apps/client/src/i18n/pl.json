@@ -261,6 +261,7 @@
   "usage.toolCalls": "{count, plural, one {# wywołanie narzędzia} few {# wywołania narzędzi} many {# wywołań narzędzi} other {# wywołania narzędzia}}",
   "usage.subagents": "{count, plural, one {# subagent} few {# subagenci} many {# subagentów} other {# subagenta}}",
   "runStatus.running": "W toku",
+  "runStatus.idle": "Bezczynna",
   "runStatus.needsAnswer": "Czeka na Twoją odpowiedź",
   "runStatus.ended": "Zakończona",
   "runStatus.disconnected": "Rozłączona",
