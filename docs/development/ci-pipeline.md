@@ -365,7 +365,7 @@ own jq:
 | `test`: the coverage run under nextest | the same selection |
 | `test-extras`: build, doctests, timed, release budgets (#2633) | the same selection; the `micold-core` and `micold-daemon` steps (release budgets, timed history tests) run when the selection has that crate |
 | `client`: Jest | `--findRelatedTests <changed files>`; the whole suite for `*`, an empty list and a full plan |
-| `client-e2e`: Playwright (one job per browser, #2618) | the changed spec files; every spec for `*`; none when the plan lists none (each browser job runs `--project=<browser> --pass-with-no-tests`) |
+| `client-e2e`: Playwright (one job per browser, #2618) | the changed spec files; every spec for `*`, and on a full e2e run (a push to main, `run-e2e`) that changes the client at all, since the release gate reuses it (#2850); none when the plan lists none (each browser job runs `--project=<browser> --pass-with-no-tests`) |
 
 A client job also runs when the plan needs it (`plan_client`), on top of the existing `client`
 output. The Rust jobs and `mutants` (when asked for, #2568) run when the plan needs them (`plan_rust`, #2463), and an
@@ -675,6 +675,9 @@ The plan (`scripts/ci-plan.sh`) carries an `e2e` object: which kind shards (`bas
 `tokens`, `pod`, `provisioner`, `listener`, `listener2`, `coordinator`), `prod`, `policy`, `compose`, `local` and
 `sandbox` to run, whether `e2e images, built once` is needed (any kind job), and the web client
 browsers. `scripts/ci-e2e-map.txt` maps path globs to targets (`crates/micold-e2e/tests/auth/*|auth,auth2`).
+Sign-in code selects `auth` alone, the sign-in tests that need the real deployment; `auth2`, the rest of the suite, runs
+in the full set and for a change to those tests or their harness (#2850,
+[declare a kind check](kube-e2e.md#declare-a-kind-check-2850)).
 A path no line names gets a floor: a daemon-runtime path runs the `base` shard, any other kube path
 runs `base`, `prod`, `policy`, `compose` and `local`. A doubt, a full plan, a push to main and the
 `run-e2e` label select everything, in all three browsers.
@@ -682,7 +685,9 @@ runs `base`, `prod`, `policy`, `compose` and `local`. A doubt, a full plan, a pu
 - **How a job skips.** A job whose family the plan does not select is skipped at job level. The matrices of
   `kube-e2e` and `kube-prod-e2e` are the selected entries of `scripts/ci-kube-shards.json`
   (`ci-plan-select.sh e2e-matrix <job>`), so a leg the plan does not select never starts (#2845).
-- **Adding an e2e.** Put its path in `scripts/ci-e2e-map.txt` with the shard that runs it. A new shard is an
+- **Adding an e2e.** A fix needs a kind test only for a fault in Kubernetes behaviour, an image or the chart
+  ([which test a fix needs](kube-e2e.md#which-test-a-fix-needs)). Declare it in `scripts/ci-kind-checks.txt`; an undeclared
+  test or script step fails CI. Put its path in `scripts/ci-e2e-map.txt` with the shard that runs it. A new shard is an
   entry of `scripts/ci-kube-shards.json`; a name in the map that no job has makes the plan full.
 - **`ci complete`** counts a skipped e2e job the plan did not select as passing and lists it in its
   summary; a skip of a job the plan selects, or of any job when the plan is missing, is **blocked**.
@@ -694,7 +699,8 @@ runs `base`, `prod`, `policy`, `compose` and `local`. A doubt, a full plan, a pu
   [the failure notice](#red-on-main-is-reported) (an issue, or a comment on the merged PR).
 - **Release**: `publish` in `release.yml` runs `scripts/release-e2e-gate.sh` first. It reuses a
   green run of the release commit (the push to main, the nightly or a dispatch); without one it
-  dispatches `ci.yml` on the tag and waits. A red or missing e2e run keeps the release a draft.
+  dispatches `ci.yml` on the tag and waits. It requires every shard of `scripts/ci-kube-shards.json`, network policy, compose
+  and the web client in each browser (`scripts/release-e2e-gate.sh jobs` lists them). A red or missing e2e run keeps the release a draft.
 - `gh workflow run ci.yml --ref <branch>` runs everything on a branch.
 
 ## Forcing the full pipeline
