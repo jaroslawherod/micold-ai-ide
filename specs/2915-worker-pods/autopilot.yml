@@ -264,6 +264,12 @@ reviews:
     snapshot: "cbcfb81f0f23e349c1f8dad1b4e586944b2ca975:fe37d65d4f24f3470fa7c6c20a900293d8a18f29"
     head: fe37d65d4f24f3470fa7c6c20a900293d8a18f29
     verdict: pending
+  - review: Review tasks
+    round: 2
+    scope: design
+    snapshot: "cbcfb81f0f23e349c1f8dad1b4e586944b2ca975:fe37d65d4f24f3470fa7c6c20a900293d8a18f29"
+    head: efa5152815c7665c9cf3134cc58746378cdfb905
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
