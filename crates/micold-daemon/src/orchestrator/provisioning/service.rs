@@ -21,6 +21,7 @@ use super::{
     Availability, DaemonProbe, EnrollmentMinter, LinkOutcomeSink, Provisioner, Supervisor,
 };
 use crate::orchestrator::authz::NOT_PERMITTED;
+use crate::orchestrator::config::OnUnlinked;
 use crate::orchestrator::db::provisioned::{Desired, Insert, ProvisionedRow, SqlProvisionedStore};
 use crate::orchestrator::directory::ApiError;
 
@@ -55,6 +56,8 @@ pub struct CoordinatorTemplate {
     pub name: String,
     /// Seconds an instance's daemon may stay unlinked before the pod is lost (FR-008).
     pub relink_secs: u64,
+    /// What a daemon unlinked for longer than that is (BUG-2829).
+    pub on_unlinked: OnUnlinked,
 }
 
 fn internal(error: &StoreError) -> ApiError {
@@ -310,6 +313,21 @@ impl ProvisioningService {
             });
         }
         Ok(summaries)
+    }
+
+    /// The daemons whose instance is recorded as running.
+    pub async fn with_an_instance(&self) -> Result<std::collections::BTreeSet<String>, StoreError> {
+        let rows = self.db(SqlProvisionedStore::list).await?;
+        Ok(rows
+            .into_iter()
+            .filter(|row| {
+                matches!(
+                    row.state.kind(),
+                    StateKind::Running | StateKind::VersionMismatch
+                )
+            })
+            .map(|row| row.id)
+            .collect())
     }
 
     async fn db<T: Send + 'static>(

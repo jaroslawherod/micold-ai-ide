@@ -78,7 +78,14 @@ listener_diagnose() {
 listener_install() {
   install_chart wait 300s "${lis_values[@]}" --force-conflicts "$@" || return 1
   k -n "$ns" rollout status deployment/micold-listener --timeout=180s >/dev/null &&
-    k -n "$ns" rollout status deployment/micold-orchestrator --timeout=180s >/dev/null
+    k -n "$ns" rollout status deployment/micold-orchestrator --timeout=180s >/dev/null || return 1
+  # An old replica that is terminating still leads and makes pods from the old values (A9, A10): wait until none is left.
+  local i
+  for i in $(seq 1 60); do
+    [ -z "$(k -n "$ns" get pods -l app.kubernetes.io/component=listener -o json | jq -r '.items[] | select(.metadata.deletionTimestamp != null) | .metadata.name')" ] && return 0
+    sleep 2
+  done
+  return 1
 }
 
 # listener_add_start <name>: add and start a daemon; prints its id.

@@ -143,7 +143,10 @@ impl InstanceApi for KubeInstances {
     fn get<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<InstanceView>, String>> {
         Box::pin(async move {
             let object = self.api.get_opt(name).await.map_err(|e| e.to_string())?;
-            Ok(object.as_ref().and_then(view_of))
+            // One that does not parse is there, so it is not reported as none.
+            object
+                .map(|o| view_of(&o).ok_or_else(|| format!("instance {name} does not parse")))
+                .transpose()
         })
     }
 
@@ -483,6 +486,20 @@ impl Provisioner for CrdProvisioner {
         Box::pin(self.start_instance(run))
     }
 
+    fn reinstate<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, Result<bool, String>> {
+        Box::pin(async move {
+            // The same id gives the same names, so the claim finds the directory it had, and the
+            // listener builds the pod with no token: the daemon enrolled and holds its certificate
+            // (one that does not is `TargetState::Emptied`).
+            let name = instance_name(&daemon.id);
+            match self.instances.create(&name, &self.spec_of(daemon)).await {
+                Ok(()) => Ok(true),
+                Err(InstanceError::AlreadyExists) => Ok(false),
+                Err(e) => Err(format!("{e:?}")),
+            }
+        })
+    }
+
     fn stop<'a>(
         &'a self,
         daemon: &'a ProvisionedRow,
@@ -523,7 +540,12 @@ impl Provisioner for CrdProvisioner {
     fn state<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, TargetState> {
         Box::pin(async move {
             match self.instances.get(&instance_name(&daemon.id)).await {
-                Ok(Some(view)) if view.spec.daemon_id == daemon.id => TargetState::Present,
+                Ok(Some(view)) if view.spec.daemon_id == daemon.id => {
+                    match current_status(view).and_then(|status| status.reason) {
+                        Some(Reason::IdentityMissing) => TargetState::Emptied,
+                        _ => TargetState::Present,
+                    }
+                }
                 Ok(_) => TargetState::Absent,
                 Err(_) => TargetState::Unknown,
             }

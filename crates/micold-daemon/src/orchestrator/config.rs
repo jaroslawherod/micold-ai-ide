@@ -93,6 +93,8 @@ pub struct ProvisioningSettings {
     /// Seconds a coordinator's dedicated daemon may stay unlinked before its pod is lost
     /// (#2460 FR-008, 180).
     pub coordinator_relink_secs: u64,
+    /// What a coordinator's daemon unlinked for longer than that is (BUG-2829).
+    pub coordinator_on_unlinked: OnUnlinked,
 }
 
 impl Default for ProvisioningSettings {
@@ -108,8 +110,21 @@ impl Default for ProvisioningSettings {
             listener_lease: DEFAULT_LISTENER_LEASE.to_owned(),
             crd_enrol_secs: DEFAULT_CRD_ENROL_SECS,
             coordinator_relink_secs: DEFAULT_COORDINATOR_RELINK_SECS,
+            coordinator_on_unlinked: OnUnlinked::default(),
         }
     }
+}
+
+/// What becomes of a coordinator's daemon unlinked past the relink bound (BUG-2829).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum OnUnlinked {
+    /// It is lost: its instance is retired, with its volume where the template deletes it, its
+    /// units are stopped and a new instance is made.
+    #[default]
+    Replace,
+    /// It is waited for as long as its instance exists, and its units stay running: the local
+    /// stack, whose pods and volumes come back after any restart.
+    Keep,
 }
 
 /// The provisioner backend (#2689): `crd` (default, jaro 2026-12-18) or `pod` (#1957).
@@ -140,6 +155,8 @@ pub const PROVISION_CRD_ENROL_ENV: &str = "MICOLD_PROVISION_CRD_ENROL_SECS";
 pub const DEFAULT_COORDINATOR_RELINK_SECS: u64 = 180;
 /// The relink bound, seconds (the chart's `provisioner.crd.relinkSeconds`).
 pub const COORDINATOR_RELINK_ENV: &str = "MICOLD_COORDINATOR_RELINK_SECS";
+/// `replace` or `keep` (the chart's `provisioner.crd.onUnlinked`).
+pub const COORDINATOR_ON_UNLINKED_ENV: &str = "MICOLD_COORDINATOR_ON_UNLINKED";
 /// The listener Lease name.
 pub const PROVISION_LISTENER_LEASE_ENV: &str = "MICOLD_PROVISION_LISTENER_LEASE";
 
@@ -177,6 +194,17 @@ impl ProvisioningSettings {
         }
         if let Some(lease) = set(PROVISION_LISTENER_LEASE_ENV) {
             self.listener_lease = lease;
+        }
+        match set(COORDINATOR_ON_UNLINKED_ENV).as_deref() {
+            Some("replace") => self.coordinator_on_unlinked = OnUnlinked::Replace,
+            Some("keep") => self.coordinator_on_unlinked = OnUnlinked::Keep,
+            Some(other) => {
+                tracing::warn!(
+                    value = other,
+                    "unknown {COORDINATOR_ON_UNLINKED_ENV}, ignored"
+                )
+            }
+            None => {}
         }
         let secs = |name: &str, into: &mut u64| match set(name).map(|v| v.parse::<u64>()) {
             Some(Ok(secs)) if secs > 0 => *into = secs,
@@ -1658,6 +1686,25 @@ mod tests {
                 (120, 180),
                 "{bad}"
             );
+        }
+    }
+
+    #[test]
+    fn the_chart_says_what_an_unlinked_coordinator_is_and_a_bad_value_keeps_the_default() {
+        for (value, want) in [
+            (None, OnUnlinked::Replace),
+            (Some("keep"), OnUnlinked::Keep),
+            (Some("replace"), OnUnlinked::Replace),
+            (Some("forever"), OnUnlinked::Replace),
+        ] {
+            let env = |name: &str| {
+                (name == COORDINATOR_ON_UNLINKED_ENV)
+                    .then_some(value)
+                    .flatten()
+                    .map(str::to_owned)
+            };
+            let set = ProvisioningSettings::default().with_env(env);
+            assert_eq!(set.coordinator_on_unlinked, want, "{value:?}");
         }
     }
 

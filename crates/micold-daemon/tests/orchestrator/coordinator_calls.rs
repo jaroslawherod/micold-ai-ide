@@ -43,6 +43,8 @@ struct Fake {
     asks: Mutex<Vec<WorkspaceAsk>>,
     fail: Mutex<BTreeSet<&'static str>>,
     output: Mutex<Vec<ContentEntry>>,
+    /// What `start_session` answers.
+    lifecycle: Mutex<&'static str>,
     /// `provision_workspace` answers `Ack` instead of a provisioned session.
     ack_provision: Mutex<bool>,
 }
@@ -134,6 +136,18 @@ impl LinkDirectory for Fake {
         async move { out }.boxed()
     }
 
+    fn start_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<&'static str, ApiError>> {
+        self.note(format!("start_session {daemon} {session}"));
+        let out = self
+            .check("start_session")
+            .map(|()| *self.lifecycle.lock().unwrap());
+        async move { out }.boxed()
+    }
+
     fn end_session<'a>(
         &'a self,
         daemon: &'a str,
@@ -204,6 +218,8 @@ struct World {
     reservations: SqlReservationStore,
     warnings: WorkspaceWarnings,
     coordinator: CoordinatorId,
+    /// The sessions the exit watch found lost (#2823).
+    lost: Mutex<BTreeSet<String>>,
     _tmp: tempfile::TempDir,
 }
 
@@ -250,6 +266,7 @@ impl World {
         dir.snapshot.lock().unwrap().projects = vec![project("d1", API_ID), project("d1", WEB_ID)];
         Self {
             rt: Runtime::new().unwrap(),
+            lost: Mutex::default(),
             dir,
             coordinators,
             units: MemoryUnitStore::default(),
@@ -346,6 +363,7 @@ impl World {
             directory: &*self.dir,
             projects: &projects,
             messages: None,
+            lost: self.lost.lock().unwrap().clone(),
         };
         serve_tool(&env, &self.handle(), caller, tool, args)
     }
@@ -993,20 +1011,58 @@ fn a_directory_failure_in_a_tool_reaches_the_coordinator_without_its_detail() {
     assert!(unit.is_some(), "a failed delete leaves the unit running");
 }
 
+/// #2823: a unit whose session is not there ended, or its machine does not answer now; never "no
+/// such unit" while it is listed.
 #[test]
-fn a_unit_without_a_session_in_the_directory_is_not_found_for_session_tools() {
+fn a_unit_whose_session_is_not_there_says_it_ended_or_is_unreachable() {
     let w = World::new();
     w.running_unit();
     w.dir.snapshot.lock().unwrap().sessions.clear();
-    for tool in ["read_session_output", "delete_worktree"] {
-        assert_eq!(
-            w.tool(&w.caller(), tool, r#"{"ref":"shop / feat"}"#)
-                .unwrap_err()
-                .code,
-            "not_found",
-            "{tool}"
-        );
+    let code = |tool: &str, target: &str| {
+        let args = serde_json::json!({"session": target, "text": "go", "prompt": "go"});
+        w.tool(&w.caller(), tool, &args.to_string())
+            .unwrap_err()
+            .code
+    };
+    let tools = [
+        "read_session_output",
+        "start_session",
+        "send_session_input",
+        "create_session",
+    ];
+    for tool in tools {
+        assert_eq!(code(tool, "shop / feat"), "unit_unreachable", "{tool}");
     }
+    assert_eq!(code("delete_worktree", "shop / feat"), "unit_unreachable");
+    // Lost, and kept `running` for `close_unit` (it reported done).
+    *w.lost.lock().unwrap() = ["s1".to_owned()].into();
+    for tool in tools {
+        assert_eq!(code(tool, "s1"), "unit_ended", "{tool}");
+    }
+    w.lost.lock().unwrap().clear();
+    let unit = w.units.live_unit(IDENTITY, "feat").unwrap().unwrap();
+    w.units
+        .set_state(&unit.record.id, UnitState::Stopped)
+        .unwrap();
+    for tool in tools {
+        for target in ["shop / feat", "s1"] {
+            assert_eq!(code(tool, target), "unit_ended", "{tool} {target}");
+        }
+    }
+    // The session still listed: a unit that ended takes no prompt and no start, by ref or by id.
+    w.dir.snapshot.lock().unwrap().sessions = vec![session("s1", "loc1", None)];
+    let before = w.dir.log();
+    for tool in ["start_session", "send_session_input", "create_session"] {
+        for target in ["shop / feat", "s1"] {
+            assert_eq!(code(tool, target), "unit_ended", "{tool} {target}");
+        }
+    }
+    assert_eq!(w.dir.log(), before, "nothing reached the daemon");
+    w.dir.snapshot.lock().unwrap().sessions.clear();
+    // A delete by ref reaches live units only.
+    assert_eq!(code("delete_worktree", "shop / feat"), "not_found");
+    let row = w.tool(&w.caller(), "get_session", r#"{"ref":"shop / feat"}"#);
+    assert_eq!(json(&row.unwrap())["state"], "stopped");
     w.units
         .start_unit(
             NewUnit::new(IDENTITY, "bare", "d1")
@@ -1014,12 +1070,30 @@ fn a_unit_without_a_session_in_the_directory_is_not_found_for_session_tools() {
                 .for_coordinator(w.coordinator.clone()),
         )
         .unwrap();
-    assert_eq!(
-        w.tool(&w.caller(), "delete_worktree", r#"{"ref":"shop / bare"}"#)
-            .unwrap_err()
-            .code,
-        "not_found"
-    );
+    assert_eq!(code("delete_worktree", "shop / bare"), "not_found");
+}
+
+/// #2823: the start goes to the worker's daemon whatever the list shows of it, and the answer is
+/// what the session is afterwards, never `running` for one that is not.
+#[test]
+fn starting_a_workers_session_starts_it_on_its_daemon_and_answers_what_it_is_then() {
+    use micold_core::client_api::messages::SessionState;
+    let w = World::new();
+    w.running_unit();
+    let start = || w.tool(&w.caller(), "start_session", r#"{"session":"s1"}"#);
+    for (listed, lifecycle) in [
+        (SessionState::Idle, "running"),
+        (SessionState::Idle, "interrupted_resumable"),
+        (SessionState::Stopped, "running"),
+        (SessionState::Error, "failed"),
+    ] {
+        w.dir.snapshot.lock().unwrap().sessions[0].state = listed;
+        *w.dir.lifecycle.lock().unwrap() = lifecycle;
+        assert_eq!(json(&start().unwrap())["lifecycle"], lifecycle);
+        assert_eq!(w.dir.log().last().unwrap(), "start_session d1 s1");
+    }
+    w.dir.fail("start_session");
+    assert_eq!(start().unwrap_err().code, "internal");
 }
 
 #[test]

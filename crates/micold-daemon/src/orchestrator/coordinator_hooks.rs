@@ -28,6 +28,7 @@ use micold_core::orchestrator::{CoordinatorId, CoordinatorRecord, CoordinatorSto
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::protocol::messages::{ClientMsg, OperationResult};
 
+use super::config::OnUnlinked;
 use super::coordinator_pods::{self, Answered, InsertFailure, PodPorts, SessionStart};
 use super::coordinator_runtime;
 use super::db::coordinator_runtime::BackupRow;
@@ -35,7 +36,7 @@ use super::db::provisioned::{Desired, Insert, ProvisionedRow};
 use super::directory::{ApiError, LinkDirectory};
 use super::provisioning::crd::read_template;
 use super::provisioning::{
-    CoordinatorOwners, CoordinatorTemplate as Template, ProvisioningService, Refusal,
+    CoordinatorOwners, CoordinatorTemplate as Template, ProvisioningService, Refusal, TargetState,
 };
 use super::tokens::TokenService;
 
@@ -136,6 +137,7 @@ impl DedicatedPods {
         };
         let bounds = Bounds {
             relink: i64::try_from(template.relink_secs).unwrap_or(i64::MAX),
+            keep_unlinked: template.on_unlinked == OnUnlinked::Keep,
             ..Bounds::default()
         };
         let ports = Arc::new(Ports {
@@ -164,14 +166,17 @@ impl DedicatedPods {
     /// look (an interrupted start of the same row is started again, uncounted).
     fn reconcile_on_start(self: &Arc<Self>, tokens: Arc<TokenService>) {
         let hooks = Arc::clone(self);
+        let bounds = self.bounds;
         self.runtime.spawn(async move {
             let rows = tokio::task::spawn_blocking(move || {
                 let rows = tokens.coordinator_runtime.dedicated_live()?;
                 // The relink bound counts only time this orchestrator watched (review A2 M3 F4):
                 // a link last seen down before the restart gets the whole bound again. Only that
                 // column is written (review A3 F1), and a failed clear leaves the others driven.
+                // Where unlinked daemons are kept the clock stays: it tells a session that ended with
+                // its daemon's restart from any other, and no bound runs on it (BUG-2829).
                 for row in rows.iter().filter(|row| row.unlinked_since.is_some()) {
-                    if !coordinator_pods::watched(row.state) {
+                    if !coordinator_pods::resets_relink_clock(&bounds, row.state) {
                         continue;
                     }
                     let store = &tokens.coordinator_runtime;
@@ -916,6 +921,18 @@ impl PodPorts for Ports {
         Box::pin(async move {
             let row = self.provisioning().ok()?.row(id).await.ok()?;
             Some(row.map_or(InstanceSeen::Absent, |row| seen(&row.state)))
+        })
+    }
+
+    fn gone<'a>(&'a self, id: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let Ok(provisioning) = self.provisioning() else {
+                return false;
+            };
+            matches!(
+                provisioning.supervisor().target(id).await,
+                TargetState::Absent | TargetState::Emptied
+            )
         })
     }
 
