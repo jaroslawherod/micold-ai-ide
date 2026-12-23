@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-zoutmr
 started: 2026-12-23
 phase: milestones
-next_step: "M1 implemented; reviews A and B run by the orchestrator (prompts in /tmp/scratch-2376), then their fixes, then the PR texts; no design PR, one PR for everything"
+next_step: "M1 review round 1 fixed; Review A M1 round 2 run by the orchestrator (sonnet, /tmp/scratch-2376/m1-review-a-r2-prompt.txt), then its verdict here and in the PR body, then the close step and the PR; no design PR, one PR for everything"
 prs: []
 milestones:
   - id: M1
@@ -74,7 +74,7 @@ tasks:
     gates:
       - gate: client-jest-typecheck-lint
         status: run
-        result: "Jest 2457 of 2457; typecheck and lint clean"
+        result: "Jest 2463 of 2463; typecheck and lint clean"
       - gate: client-e2e-chromium
         status: run
         result: "composer-history, composer, composer-enter, shortcuts: 43 of 43; six neighbouring specs 41 of 41"
@@ -166,6 +166,12 @@ decisions:
     answer: "a third mock control, clearTranscript (plan.md, tasks.md T004)"
     by: agent-resolved
     evidence: "packages/protocol/src/mock/fixture.ts mockContent"
+  - id: D14
+    phase: milestones
+    question: "Review A F1: where does a sent prompt go whose entry never comes, once a later one's has?"
+    answer: "before the later one's entry, still recallable; dropped when a reopen replaces that entry"
+    by: agent-resolved
+    evidence: "research.md R2; US1-3; apps/client/tests/transcript/inputHistory.test.ts, give way to a message sent later"
 reviews:
   - review: Review spec
     round: 1
@@ -207,13 +213,19 @@ reviews:
     round: 1
     scope: M1
     snapshot: "e1e0a34c10c5d9063d9245d46316eb5549c7ef5f:a7e9a4893bfc051d44e3e02dfcff31e136b818bd"
-    head: a7e9a4893bfc051d44e3e02dfcff31e136b818bd
-    verdict: pending
+    head: e146b0bee689ddccb38488d44172111820eac5dc
+    verdict: "CHANGES: 1 MAJOR, 1 MINOR, fixed"
   - review: Review B M1
     round: 1
     scope: M1
     snapshot: "e1e0a34c10c5d9063d9245d46316eb5549c7ef5f:a7e9a4893bfc051d44e3e02dfcff31e136b818bd"
-    head: a7e9a4893bfc051d44e3e02dfcff31e136b818bd
+    head: e146b0bee689ddccb38488d44172111820eac5dc
+    verdict: "CLEAN: 1 MINOR, fixed"
+  - review: Review A M1
+    round: 2
+    scope: M1
+    snapshot: "83a39e39b94d8b9d91da257d80664a770944aaf4:e146b0bee689ddccb38488d44172111820eac5dc"
+    head: e146b0bee689ddccb38488d44172111820eac5dc
     verdict: pending
 declined: []
 handover: None.
@@ -225,3 +237,8 @@ phase_times:
     started_at: "2026-12-23T10:36:14Z"
     ended_at: "2026-12-23T10:59:39Z"
     wall_seconds: 1405
+  - phase: "Milestone M1 2376 part 2"
+    kind: work
+    started_at: "2026-12-23T11:06:19Z"
+    ended_at: "2026-12-23T11:11:07Z"
+    wall_seconds: 287
