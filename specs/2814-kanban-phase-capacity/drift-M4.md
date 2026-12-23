@@ -25,3 +25,5 @@ As in [drift-M2.md](drift-M2.md): one row for each changed file that the script 
 | `docs/user-guide/coordinators.md` | T056 | named there as a group |
 | `docs/user-guide/web-client.md` | T056 | named there as a group |
 | `docs/user-guide/projects.md` | T056 | where the setting is |
+| `packages/protocol/tests/vectors/board-scenarios.json` | T053 | the scenario that review A asked for: a replaced pull request, and changes that wait |
+| `crates/micold-daemon/tests/orchestrator/ws_board_contract.rs` | T053 | its seed takes several pull requests of one item |
