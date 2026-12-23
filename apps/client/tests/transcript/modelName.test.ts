@@ -6,6 +6,9 @@ describe("formatModelId", () => {
     ["claude-sonnet-5-5", "Sonnet 5.5"],
     ["claude-opus-5-5", "Opus 5.5"],
     ["claude-haiku-5-5", "Haiku 5.5"],
+    ["claude-sonnet-5-6", "Sonnet 5.6"],
+    ["claude-sonnet-5-6-20270101", "Sonnet 5.6"],
+    ["claude-newfam-6-0", "Newfam 6.0"],
     ["claude-fable-5-2", "Fable 5.2"],
     ["claude-opus-4-7", "Opus 4.7"],
     ["claude-sonnet-4-20250514", "Sonnet 4"],
@@ -18,5 +21,11 @@ describe("formatModelId", () => {
     expect(formatModelId("gpt-9")).toBe("gpt-9");
     expect(formatModelId("claude-sonnet-x")).toBe("claude-sonnet-x");
     expect(formatModelId("sonnet")).toBe("sonnet");
+    expect(formatModelId("claude-sonnet")).toBe("claude-sonnet");
+    expect(formatModelId("claude-sonnet-5-5-preview")).toBe("claude-sonnet-5-5-preview");
   });
+});
+
+it("tells two versions of one family apart", () => {
+  expect(formatModelId("claude-sonnet-5-5")).not.toBe(formatModelId("claude-sonnet-5-6"));
 });
