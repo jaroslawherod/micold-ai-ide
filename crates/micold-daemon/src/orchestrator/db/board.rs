@@ -1178,7 +1178,7 @@ impl SqlQueueStore {
             ItemState::Open(o) => (o.phase.as_str(), o.holds_slot, o.want),
             ItemState::Ended(e) => (e.as_str(), true, None),
         };
-        // Written only when this change set it: the edge has a writer of its own too.
+        // Written only when this change set it.
         if t.task.after != old.task.after {
             sqlx::query("UPDATE queue_tasks SET after_task = $3 WHERE tenant_id = $1 AND id = $2")
                 .bind(self.tenant())

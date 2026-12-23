@@ -44,7 +44,7 @@ mutant the tests do not catch is listed in the job summary and in `missed.txt`.
 A day of `main` can hold more mutants than fit in those 45 minutes, and a job cancelled at its limit
 reports nothing. CI therefore sets `MUTANTS_BUDGET` (seconds, below the job's limit): the script ends
 cargo-mutants then, reports the survivors found so far, and says how many mutants were tested. The
-rest of that run's mutants are not tested later.
+rest of that run's mutants are not tested later. A shard that tested none stays red.
 
 The job is on demand (#2568): a pull request labeled `run-mutants` (or `full-ci`), a dispatch, and the nightly on
 main, which mutates what changed since the previous nightly and opens or updates one `mutants-survivor` issue

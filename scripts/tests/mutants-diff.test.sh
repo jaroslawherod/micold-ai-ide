@@ -23,11 +23,13 @@ check "passes --copy-vcs true" grep -q -- '--copy-vcs true' "$SCRIPT"
 mkdir "$tmp/bin"
 cat >"$tmp/bin/cargo" <<'STUB'
 #!/usr/bin/env bash
-# Stands in for `cargo mutants`: 5 mutants, 3 tested, STUB_MISSED of them survivors, then either
-# runs on (STUB_SLEEP) or exits STUB_EXIT.
+# Stands in for `cargo mutants`: 5 mutants, 3 tested (none with STUB_NONE), STUB_MISSED of them
+# survivors, then either is killed outright (STUB_KILL), runs on (STUB_SLEEP) or exits STUB_EXIT.
 while [ "$#" -gt 0 ]; do [ "$1" = --output ] && out="$2/mutants.out"; shift; done
 mkdir -p "$out"
 echo '[1,2,3,4,5]' >"$out/mutants.json"
+[ -z "${STUB_KILL:-}" ] || kill -9 $$
+if [ -n "${STUB_NONE:-}" ]; then sleep "${STUB_SLEEP:-0}"; exit "${STUB_EXIT:-0}"; fi
 printf 'caught one\ncaught two\n' >"$out/caught.txt"
 if [ "${STUB_MISSED:-0}" = 1 ]; then echo "src/a.rs:1:1: survivor" >"$out/missed.txt"; else echo "caught three" >>"$out/caught.txt"; fi
 sleep "${STUB_SLEEP:-0}"
@@ -54,6 +56,17 @@ check "over budget raises a warning" has "$log" "::warning"
 run clean MUTANTS_BUDGET=1 STUB_SLEEP=30
 check "over budget with no survivor exits 0 (was $rc)" [ "$rc" = 0 ]
 check "over budget does not claim every mutant was caught" has "$summary" "No missed mutants among those tested."
+
+# The baseline alone used the budget up: a shard that tested nothing has not passed.
+run nothing MUTANTS_BUDGET=1 STUB_SLEEP=30 STUB_NONE=1
+check "over budget with nothing tested fails (was $rc)" [ "$rc" != 0 ]
+check "over budget with nothing tested says so" has "$summary" "0 of 5 mutants tested"
+check "over budget with nothing tested claims no result" eval '! has "$summary" "No missed mutants"'
+
+# 137 is also what a kill from elsewhere gives (the OOM killer): that is not the budget.
+run killed MUTANTS_BUDGET=30 STUB_KILL=1
+check "a kill within the budget fails (was $rc)" [ "$rc" = 137 ]
+check "a kill within the budget is not reported as the budget" eval '! has "$summary" "time budget"'
 
 run finished MUTANTS_BUDGET=30 STUB_EXIT=4
 check "within budget keeps cargo-mutants' exit code (was $rc)" [ "$rc" = 4 ]
