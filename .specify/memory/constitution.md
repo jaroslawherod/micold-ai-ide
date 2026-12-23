@@ -23,11 +23,16 @@ implementation that satisfies it.
   the defect or proves the delivered behavior through the real path (web client, orchestrator,
   daemon). A fake standing in for a real component (for example a stub `claude` binary) MUST NOT
   hide whether that component is actually present and working.
+- A real orchestrator with a real daemon over real sockets, without a cluster, counts as end to end.
+  A test on a Kubernetes cluster (kind) is required only when the fault is in Kubernetes behaviour,
+  an image or the chart.
 
 Rationale: Tests written after the fact codify existing behavior rather than intended
 behavior. Writing and reviewing the failing test first forces the specification of
 behavior up front and guarantees every line of production code exists to satisfy a
-verified expectation.
+verified expectation. A cluster test takes minutes and proves nothing more about a fault that lives in the
+orchestrator's or the daemon's own code; the same fault caught over real sockets is caught on every
+pull request, and the cluster is kept for what only a cluster can show.
 
 ### II. Native Multi-Session Support
 
@@ -289,4 +294,4 @@ convention, or habit conflicts with it, this constitution prevails.
   principles. Complexity that violates a principle MUST be either removed or explicitly
   justified and recorded.
 
-**Version**: 4.0.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-13
+**Version**: 4.1.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-23

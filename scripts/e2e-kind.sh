@@ -51,6 +51,7 @@
 #   MICOLD_E2E_KEEP=1     keep the cluster afterwards
 #   MICOLD_E2E_LOG_DIR    failure logs (target/e2e-logs/<cluster>)
 #   MICOLD_E2E_ARGS_<suite>  extra libtest arguments of that suite's cargo test (a filter, or `--skip <filter>`)
+#   MICOLD_E2E_SET        pr or full (#2850): only the tests scripts/ci-kind-checks.txt declares for pull requests, or all but those; unset runs both
 #   MICOLD_E2E_PREBUILT=1    #2473: tag the images CI's `e2e-images` job built (scripts/e2e-images.sh) instead of building them
 # Exit status is the suites'.
 
@@ -77,6 +78,8 @@ fi
 . "$ROOT/scripts/container-runtime.sh"
 # shellcheck source=lib/e2e-prebuilt.sh
 . "$ROOT/scripts/lib/e2e-prebuilt.sh"
+# shellcheck source=lib/kind-checks.sh
+. "$ROOT/scripts/lib/kind-checks.sh"
 detect_container_runtime || { say "needed: docker or podman, kind, kubectl, helm, cargo" >&2; exit 1; }
 for tool in kind kubectl helm cargo; do
   command -v "$tool" >/dev/null 2>&1 || { say "$tool is not installed (needed: docker or podman, kind, kubectl, helm, cargo)" >&2; exit 1; }
@@ -266,14 +269,18 @@ run_suite() {
   for p in $PLACEHOLDERS; do
     [ "${p%%:*}" = "$1" ] && { say "suite $1: skipped, blocked on ${p#*:}"; return 0; }
   done
-  say "suite $1"
+  # #2850: the shard's half of the suite, from the declarations (scripts/ci-kind-checks.txt).
+  local set_line set_args=()
+  set_line="$(kind_set_args "$1" "${MICOLD_E2E_SET:-}" "${2:-}")" || exit 2
+  read -r -a set_args <<<"$set_line"
+  say "suite $1${MICOLD_E2E_SET:+ (set $MICOLD_E2E_SET)}"
   MICOLD_E2E=1 MICOLD_E2E_REQUIRED=1 MICOLD_E2E_NAMESPACE="$ns" MICOLD_E2E_CONTEXT="kind-$cluster" \
     MICOLD_E2E_FRESH_NAMESPACE="$ns-fresh" MICOLD_E2E_FRESH_REINSTALL="$ROOT/scripts/e2e-fresh-release.sh" \
     MICOLD_E2E_SIGNIN_NAMESPACE="$ns-signin" MICOLD_E2E_SIGNIN_REINSTALL="$ROOT/scripts/e2e-signin-release.sh" \
     MICOLD_E2E_BINDRULE_NAMESPACE="$ns-bindrule" MICOLD_E2E_BINDRULE_INSTALL="$ROOT/scripts/e2e-bindrule-release.sh" \
     MICOLD_E2E_IMAGE_TAG="$IMAGE_TAG" MICOLD_E2E_DAEMONS="${MICOLD_E2E_DAEMONS:-}" \
     MICOLD_E2E_DAEMON_IDS="${MICOLD_E2E_DAEMON_IDS:-}" MICOLD_E2E_SESSIONS_NAMESPACE="$ns-sessions" \
-    e2e_suite "$1" --test-threads=1 ${2:+"$2"} ${extra[@]+"${extra[@]}"}
+    e2e_suite "$1" --test-threads=1 ${2:+"$2"} ${extra[@]+"${extra[@]}"} ${set_args[@]+"${set_args[@]}"}
 }
 
 # The tokens suite's daemon image is smoke-tested before the release (#2126, FR-020): an image
@@ -427,7 +434,7 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
   if ! command -v websocat >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
     prov_fail "needs websocat and jq on PATH (scripts/install-kube-tools.sh websocat)"
   elif [ -z "${MICOLD_E2E_PROV_DAEMON:-}" ] && ! prov_setup; then
-    prov_fail "the provisioned daemon did not come up (release, owner sign-in, add, start)"
+    prov_fail "R1: the provisioned daemon did not come up (release, owner sign-in, add, start)"
     kubectl --context "kind-$cluster" -n "$ns" get pods -o wide >&2 || true
     provk get pods,pvc -o wide >&2 || true
   elif [ -z "${MICOLD_E2E_CLIENT_URL:-}" ] || [ -z "${MICOLD_E2E_OWNER_TOKEN:-}" ]; then
@@ -454,23 +461,23 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
       return 1
     }
     if ! prov_online; then
-      prov_fail "the started daemon $did is not online in list_daemons before the restart"
+      prov_fail "R2: the started daemon $did is not online in list_daemons before the restart"
     else
       uid_before="$(provk get pod -l "$sel" -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null)"
       say "provisioner: restarting the orchestrator; pod $uid_before must stay and re-link"
       orch_deploy="$(kubectl --context "kind-$cluster" -n "$ns" get deploy -l app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator -o name | head -n1)"
       kubectl --context "kind-$cluster" -n "$ns" rollout restart "$orch_deploy" >/dev/null &&
         kubectl --context "kind-$cluster" -n "$ns" rollout status "$orch_deploy" --timeout=300s >/dev/null ||
-        prov_fail "the orchestrator did not roll out again"
+        prov_fail "R2: the orchestrator did not roll out again"
       E2E_PF_PID="$prov_pf_pid"
       if ! e2e_owner_signin "$ns"; then
-        prov_fail "owner sign-in after the orchestrator restart"
+        prov_fail "R2: owner sign-in after the orchestrator restart"
       else
         prov_pf_pid="$E2E_PF_PID"
-        prov_back || prov_fail "the daemon $did did not come back running and online after the orchestrator restart"
+        prov_back || prov_fail "R2: the daemon $did did not come back running and online after the orchestrator restart"
         uid_after="$(provk get pod -l "$sel" -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null)"
         [ -n "$uid_before" ] && [ "$uid_before" = "$uid_after" ] ||
-          prov_fail "the restart touched the target: pod uid $uid_before became ${uid_after:-none}"
+          prov_fail "R2: the restart touched the target: pod uid $uid_before became ${uid_after:-none}"
       fi
     fi
 
@@ -479,14 +486,14 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
     . "$ROOT/scripts/e2e-kind-coordinator-area.sh"
 
     say "provisioner: the daemon $did is online; stopping it"
-    prov_call "{\"id\": 10, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$did\", \"confirm_sessions\": []}" >/dev/null || prov_fail "stop request failed"
-    prov_wait_gone pod "$sel" || prov_fail "the pod of $did is still there after stop"
-    [ -n "$(provk get pvc -l "$sel" -o name 2>/dev/null)" ] || prov_fail "the volume claim of $did was deleted by stop (it must remain)"
+    prov_call "{\"id\": 10, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$did\", \"confirm_sessions\": []}" >/dev/null || prov_fail "R3: stop request failed"
+    prov_wait_gone pod "$sel" || prov_fail "R3: the pod of $did is still there after stop"
+    [ -n "$(provk get pvc -l "$sel" -o name 2>/dev/null)" ] || prov_fail "R3: the volume claim of $did was deleted by stop (it must remain)"
 
     say "provisioner: removing $did; pod, claim and Secrets must go"
-    prov_call "{\"id\": 11, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$did\", \"confirm\": true}" >/dev/null || prov_fail "remove request failed"
+    prov_call "{\"id\": 11, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$did\", \"confirm\": true}" >/dev/null || prov_fail "R4: remove request failed"
     for kind in pod pvc secret; do
-      prov_wait_gone "$kind" "$sel" || prov_fail "a $kind labelled $sel is left after remove"
+      prov_wait_gone "$kind" "$sel" || prov_fail "R4: a $kind labelled $sel is left after remove"
     done
 
     # Scenario 7: the provisioner's own token is refused outside the sessions namespace.
@@ -494,13 +501,13 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
     prov_sa="$(kubectl --context "kind-$cluster" -n "$ns" get sa -l app.kubernetes.io/instance=micold -o name | grep provisioner | head -n1 | cut -d/ -f2)"
     prov_token="$(kubectl --context "kind-$cluster" -n "$ns" create token "$prov_sa" 2>/dev/null || true)"
     if [ -z "$prov_token" ]; then
-      prov_fail "no token for the provisioner ServiceAccount"
+      prov_fail "R5: no token for the provisioner ServiceAccount"
     else
       api="$(kubectl --context "kind-$cluster" config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
       code="$(curl -sk -o /dev/null -w '%{http_code}' -X POST "$api/api/v1/namespaces/kube-system/pods" \
         -H "Authorization: Bearer $prov_token" -H 'Content-Type: application/json' \
         -d '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"e2e-forbidden"},"spec":{"containers":[{"name":"c","image":"busybox"}]}}')"
-      [ "$code" = 403 ] || prov_fail "pod create in kube-system answered $code, expected 403"
+      [ "$code" = 403 ] || prov_fail "R5: pod create in kube-system answered $code, expected 403"
     fi
   fi
   [ -z "$prov_pf_pid" ] || kill "$prov_pf_pid" 2>/dev/null || true

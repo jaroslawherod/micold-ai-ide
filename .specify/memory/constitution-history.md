@@ -430,3 +430,19 @@ Dependent files checked:
   - ⚠ deploy/helm/micold/values.yaml (`daemons.mode: sidecar` default) and the host, container,
        SSH and loopback code paths — not yet conforming; removed by #2492's milestones, which
        start only after this amendment merges (FR-016, A6).
+
+## 4.1.0 (2026-12-23)
+
+Version change: 4.0.0 -> 4.1.0 (MINOR: existing guidance materially expanded; #2850). Approved by
+jaro, 2026-12-22 15:54 UTC.
+
+- Changed: Principle I's end-to-end rule now says what counts. A real orchestrator with a real daemon
+  over real sockets is end to end without a cluster; a kind test is required only for a fault in
+  Kubernetes behaviour, an image or the chart. Every fix and milestone still ships with an end-to-end
+  test, and a fake still may not hide whether the real component works.
+- Changed: Principle I's rationale says why the cluster is kept for what only a cluster can show.
+
+Dependent files checked:
+  - ✅ docs/development/kube-e2e.md, docs/development/ci-pipeline.md, CONTRIBUTING.md — state the rule
+       and how a kind check is declared.
+  - ✅ .specify/templates/ — no restatement of the end-to-end rule; no edit required.

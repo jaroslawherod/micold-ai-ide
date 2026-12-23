@@ -1071,7 +1071,8 @@ jobs:
           MICOLD_E2E_UNITS: ${{ matrix.units || '0' }}
           # #2473: extra libtest arguments of a split suite (see the shards above); empty runs the whole suite.
           MICOLD_E2E_ARGS_tokens: ${{ matrix.tokens_args }}
-          MICOLD_E2E_ARGS_auth: ${{ matrix.auth_args }}
+          # #2850: `pr` or `full`, the half of a suite scripts/ci-kind-checks.txt declares; empty runs all of it.
+          MICOLD_E2E_SET: ${{ matrix.set }}
         run: scripts/e2e-kind.sh
       - name: Upload the failure logs
         if: failure()
