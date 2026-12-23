@@ -12,15 +12,15 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-zoutmr
 started: 2026-12-23
-phase: milestones
-next_step: "M1 review round 1 fixed; Review A M1 round 2 run by the orchestrator (sonnet, /tmp/scratch-2376/m1-review-a-r2-prompt.txt), then its verdict here and in the PR body, then the close step and the PR; no design PR, one PR for everything"
+phase: close
+next_step: "Close review round 1 run by the orchestrator (sonnet, /tmp/scratch-2376/close-review-prompt.txt); then record its verdict, set phase done and next_step handoff, push, open the PR with /tmp/scratch-2376/pr-title and pr-body"
 prs: []
 milestones:
   - id: M1
     tasks: T001-T019
     tier: full
     deliverable: "Web composer: Up and Down step through the session's sent messages, keep the draft, leave caret movement, slash list and IME alone"
-    state: running
+    state: done
 tasks:
   - id: spec
     unit: Spec 2376
@@ -70,7 +70,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: client-jest-typecheck-lint
         status: run
@@ -87,6 +87,31 @@ tasks:
       - gate: client-e2e-firefox-webkit
         status: excluded
         reason: "engines absent in the cloud container; CI runs them on the run-e2e label"
+  - id: close
+    unit: Close 2376
+    model: opus
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: client-jest-typecheck-lint
+        status: run
+        result: "Jest 2470 of 2470; typecheck and lint clean"
+      - gate: client-e2e-chromium
+        status: run
+        result: "composer-history, composer, composer-enter, shortcuts: 43 of 43"
+      - gate: visual-pass
+        status: run
+        result: "quickstart section B, light and dark: as expected"
+      - gate: tdd-verify
+        status: run
+        result: "PASS_WITH_GAPS, 19 of 19 deliberate mutants caught"
+      - gate: check-doc-set-complete
+        status: run
+        result: "complete"
+      - gate: scoped-gate
+        status: excluded
+        reason: "no Rust file changes"
 decisions:
   - id: D1
     phase: spec
@@ -225,8 +250,8 @@ reviews:
     round: 2
     scope: M1
     snapshot: "83a39e39b94d8b9d91da257d80664a770944aaf4:e146b0bee689ddccb38488d44172111820eac5dc"
-    head: e146b0bee689ddccb38488d44172111820eac5dc
-    verdict: pending
+    head: f57d4fd5fc352f5856b8d3466d71be8615f2a6db
+    verdict: "CLEAN: 2 MINOR, fixed"
 declined: []
 handover: None.
 escalation: None.
@@ -242,3 +267,8 @@ phase_times:
     started_at: "2026-12-23T11:06:19Z"
     ended_at: "2026-12-23T11:11:07Z"
     wall_seconds: 287
+  - phase: "Close 2376"
+    kind: work
+    started_at: "2026-12-23T11:12:00Z"
+    ended_at: "2026-12-23T11:21:44Z"
+    wall_seconds: 584
