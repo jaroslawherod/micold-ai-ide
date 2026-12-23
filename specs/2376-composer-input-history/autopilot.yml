@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-zoutmr
 started: 2026-12-23
-phase: close
-next_step: "Close review round 1 run by the orchestrator (sonnet, /tmp/scratch-2376/close-review-prompt.txt); then record its verdict, set phase done and next_step handoff, push, open the PR with /tmp/scratch-2376/pr-title and pr-body"
+phase: done
+next_step: handoff
 prs: []
 milestones:
   - id: M1
@@ -92,7 +92,7 @@ tasks:
     model: opus
     effort: medium
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: client-jest-typecheck-lint
         status: run
@@ -252,6 +252,24 @@ reviews:
     snapshot: "83a39e39b94d8b9d91da257d80664a770944aaf4:e146b0bee689ddccb38488d44172111820eac5dc"
     head: f57d4fd5fc352f5856b8d3466d71be8615f2a6db
     verdict: "CLEAN: 2 MINOR, fixed"
+  - review: Close review
+    round: 1
+    scope: M1
+    snapshot: "fd56a2a20ffbb10012f75501eced34e691953d62:e1971746ee65a5f9e0ec8e081567c31845169ae1"
+    head: e1971746ee65a5f9e0ec8e081567c31845169ae1
+    verdict: CLEAN
+  - review: Review A M1
+    round: 3
+    scope: M1
+    snapshot: "fd56a2a20ffbb10012f75501eced34e691953d62:e1971746ee65a5f9e0ec8e081567c31845169ae1"
+    head: e1971746ee65a5f9e0ec8e081567c31845169ae1
+    verdict: CLEAN
+  - review: Review B M1
+    round: 2
+    scope: M1
+    snapshot: "fd56a2a20ffbb10012f75501eced34e691953d62:e1971746ee65a5f9e0ec8e081567c31845169ae1"
+    head: e1971746ee65a5f9e0ec8e081567c31845169ae1
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
