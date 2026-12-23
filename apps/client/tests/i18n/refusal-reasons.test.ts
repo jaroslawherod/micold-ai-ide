@@ -129,6 +129,11 @@ const REASONS = [
   "task_running",
   "task_finished",
   "not_blocked",
+  "not_in_review",
+  "heads_changed",
+  "already_decided",
+  "note_required",
+  "not_approved",
 ];
 
 describe("refusal reasons", () => {

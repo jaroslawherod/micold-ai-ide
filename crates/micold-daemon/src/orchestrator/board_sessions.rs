@@ -20,6 +20,7 @@ use super::board::{advance, Projects};
 use super::db::board::Loaded;
 use super::db::queue::StoredTask;
 use super::directory::{CreateOptions, LinkDirectory};
+use super::merge_gate::carried_out;
 use super::messages::{unread_pointer, Pointer};
 use super::queue::{internal, QueueEnv};
 
@@ -221,10 +222,17 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
     }
     let held = held(&board, &units);
     let ended = ended(&board, &units);
+    // An item that was decided at once ended before its worker was parked.
+    let closed: Vec<&StoredUnit> = carried_out(&board, &units)
+        .into_iter()
+        .filter_map(|over| over.unit)
+        .filter(|u| u.record.state == UnitState::Done && !u.is_parked())
+        .collect();
     // The daemons are asked only when a session is to change, and now and then for a workspace that
     // went and a parked session somebody started.
     let due = held.iter().any(|h| h.wants == h.unit.is_parked());
-    if held.is_empty() && ended.is_empty() || !(due || queue.now % 10 < 2) {
+    let none = held.is_empty() && ended.is_empty() && closed.is_empty();
+    if none || !(due || !closed.is_empty() || queue.now % 10 < 2) {
         return Ok((pointers, false));
     }
     let snapshot = env.handle.block_on(env.directory.list());
@@ -258,6 +266,9 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         } else {
             leave(env, &units, h, session, at, &mut now)?;
         }
+    }
+    for unit in closed {
+        stop_closed(env, unit, &snapshot, &mut now)?;
     }
     keep(&env.looks.idle, now.idle);
     keep(&env.looks.up, now.up);
@@ -371,6 +382,39 @@ fn leave(
         // It still shows as live, so a later look stops it.
         tracing::warn!(task, error = %error.message, "board: a parked session was not stopped");
     }
+    Ok(())
+}
+
+/// The session of a unit that a decision closed is stopped once its turn is over (FR-030): it would
+/// hold a slot of its daemon for ever. A stop that fails is made again by the next look, and one
+/// that is done is noted, so a session a user starts again runs on.
+fn stop_closed(
+    env: &SessionsEnv<'_>,
+    unit: &StoredUnit,
+    snapshot: &Snapshot,
+    now: &mut Now,
+) -> Result<(), CoordinatorCallError> {
+    let queue = &env.queue;
+    let id = &unit.record.id;
+    if let Some(session) = unit.session_id.as_deref() {
+        let row = snapshot.sessions.iter().find(|s| s.id == session);
+        match seen(snapshot, unit, row) {
+            Seen::Live { idle: true } if twice(&env.looks.idle, &mut now.idle, session) => {
+                let stop = env.directory.stop_session(&unit.daemon, session);
+                if let Err(error) = env.handle.block_on(stop) {
+                    tracing::warn!(unit = id.as_str(), error = %error.message, "board: a closed unit's session was not stopped");
+                    return Ok(());
+                }
+                tracing::info!(
+                    unit = id.as_str(),
+                    "board: worker of a decided item stopped"
+                );
+            }
+            Seen::Down => {}
+            Seen::Live { .. } | Seen::Starting | Seen::Unknown => return Ok(()),
+        }
+    }
+    queue.queue.park_closed(id, queue.now).map_err(internal)?;
     Ok(())
 }
 

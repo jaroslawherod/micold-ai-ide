@@ -420,10 +420,15 @@ mod board_scenarios {
                 WaitCause::GithubUnreadable { .. } => 4,
                 WaitCause::Dependency => 5,
                 WaitCause::Machine => 6,
+                WaitCause::Decision => 7,
+                WaitCause::GithubReview => 8,
+                WaitCause::GithubRule => 9,
+                WaitCause::MergeRefused => 10,
+                WaitCause::Draft => 11,
             }));
         }
         assert_eq!(phases, (0..=8).collect(), "phases");
         assert_eq!(blocks, (0..=8).collect(), "causes of a block");
-        assert_eq!(waits, (0..=6).collect(), "causes of a wait");
+        assert_eq!(waits, (0..=11).collect(), "causes of a wait");
     }
 }

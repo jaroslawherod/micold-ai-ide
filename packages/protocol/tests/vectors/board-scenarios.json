@@ -653,6 +653,640 @@
   ]
  },
  {
+  "name": "the owner approves an item, and items are sent back and rejected",
+  "seed": {
+   "tasks": [
+    {
+     "id": "t1",
+     "coordinator": "$coordinator",
+     "title": "task t1",
+     "project": "$project",
+     "phase": "review_ship",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 0,
+     "unit": "u-t1",
+     "waiting": {
+      "cause": "decision"
+     }
+    },
+    {
+     "id": "t2",
+     "coordinator": "$coordinator",
+     "title": "task t2",
+     "project": "$project",
+     "phase": "review_ship",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 1,
+     "unit": "u-t2",
+     "waiting": {
+      "cause": "decision"
+     }
+    },
+    {
+     "id": "t3",
+     "coordinator": "$coordinator",
+     "title": "task t3",
+     "project": "$project",
+     "phase": "review_ship",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 2,
+     "unit": "u-t3",
+     "waiting": {
+      "cause": "decision"
+     }
+    },
+    {
+     "id": "t4",
+     "coordinator": "$coordinator",
+     "title": "task t4",
+     "project": "$project",
+     "phase": "review_ship",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 3,
+     "unit": "u-t4",
+     "waiting": {
+      "cause": "decision"
+     }
+    },
+    {
+     "id": "t5",
+     "coordinator": "$coordinator",
+     "title": "task t5",
+     "project": "$project",
+     "phase": "todo",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 4
+    }
+   ],
+   "prs": [
+    {
+     "task": "t1",
+     "repository": "a",
+     "number": 11,
+     "head": "h1"
+    },
+    {
+     "task": "t2",
+     "repository": "a",
+     "number": 12,
+     "head": "h1"
+    },
+    {
+     "task": "t3",
+     "repository": "a",
+     "number": 13,
+     "head": "h1"
+    },
+    {
+     "task": "t4",
+     "repository": "a",
+     "number": 14,
+     "head": "h1"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "role": "viewer",
+    "send": {
+     "type": "decide_task",
+     "task": "t1",
+     "decision": "approve",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 11,
+       "head": "h1"
+      }
+     ]
+    },
+    "answer": {
+     "type": "error",
+     "code": "forbidden",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "viewer",
+    "send": {
+     "type": "decide_task",
+     "task": "t1",
+     "decision": "request_changes",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 11,
+       "head": "h1"
+      }
+     ],
+     "note": "again"
+    },
+    "answer": {
+     "type": "error",
+     "code": "forbidden",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "viewer",
+    "send": {
+     "type": "retry_merge",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "error",
+     "code": "forbidden",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "operator",
+    "send": {
+     "type": "decide_task",
+     "task": "t1",
+     "decision": "approve",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 11,
+       "head": "h1"
+      }
+     ]
+    },
+    "answer": {
+     "type": "error",
+     "code": "forbidden",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "none",
+     "decision": "approve",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 11,
+       "head": "h1"
+      }
+     ]
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "not_found",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t5",
+     "decision": "approve",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 11,
+       "head": "h1"
+      }
+     ]
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "not_in_review",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t1",
+     "decision": "approve",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 11,
+       "head": "h0"
+      }
+     ]
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "heads_changed",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t1",
+     "decision": "request_changes",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 11,
+       "head": "h1"
+      }
+     ]
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "note_required",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t1",
+     "decision": "request_changes",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 11,
+       "head": "h1"
+      }
+     ],
+     "note": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "too_large",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "retry_merge",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "not_approved",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "retry_merge",
+     "task": "none"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "not_found",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t1",
+     "decision": "approve",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 11,
+       "head": "h1"
+      }
+     ]
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t1",
+      "coordinator": "$coordinator",
+      "title": "task t1",
+      "project": "$project",
+      "phase": "review_ship",
+      "phase_since": 5,
+      "holds_slot": true,
+      "position": 0,
+      "unit": "u-t1",
+      "waiting": {
+       "cause": "github_review"
+      },
+      "decision": {
+       "kind": "approve",
+       "by": "$decided_by",
+       "at": "$decided_at",
+       "merging": false
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t1",
+        "coordinator": "$coordinator",
+        "title": "task t1",
+        "project": "$project",
+        "phase": "review_ship",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 0,
+        "unit": "u-t1",
+        "waiting": {
+         "cause": "github_review"
+        },
+        "decision": {
+         "kind": "approve",
+         "by": "$decided_by",
+         "at": "$decided_at",
+         "merging": false
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t1",
+     "decision": "reject_close",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 11,
+       "head": "h1"
+      }
+     ],
+     "note": "no"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "already_decided",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "retry_merge",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t1",
+      "coordinator": "$coordinator",
+      "title": "task t1",
+      "project": "$project",
+      "phase": "review_ship",
+      "phase_since": 5,
+      "holds_slot": true,
+      "position": 0,
+      "unit": "u-t1",
+      "waiting": {
+       "cause": "github_review"
+      },
+      "decision": {
+       "kind": "approve",
+       "by": "$decided_by",
+       "at": "$decided_at",
+       "merging": false
+      }
+     }
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t2",
+     "decision": "request_changes",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 12,
+       "head": "h1"
+      }
+     ],
+     "note": "rename it"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t2",
+      "coordinator": "$coordinator",
+      "title": "task t2",
+      "project": "$project",
+      "phase": "implement",
+      "phase_since": "$decided_at",
+      "holds_slot": true,
+      "position": 1,
+      "unit": "u-t2",
+      "decision": {
+       "kind": "changes",
+       "by": "$decided_by",
+       "at": "$decided_at",
+       "merging": false
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t2",
+        "coordinator": "$coordinator",
+        "title": "task t2",
+        "project": "$project",
+        "phase": "implement",
+        "phase_since": "$decided_at",
+        "holds_slot": true,
+        "position": 1,
+        "unit": "u-t2",
+        "decision": {
+         "kind": "changes",
+         "by": "$decided_by",
+         "at": "$decided_at",
+         "merging": false
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t3",
+     "decision": "reject_close",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 13,
+       "head": "h1"
+      }
+     ],
+     "note": "not wanted"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t3",
+      "coordinator": "$coordinator",
+      "title": "task t3",
+      "project": "$project",
+      "phase": "rejected",
+      "phase_since": "$decided_at",
+      "holds_slot": false,
+      "position": 2,
+      "unit": "u-t3",
+      "decision": {
+       "kind": "reject_close",
+       "by": "$decided_by",
+       "at": "$decided_at",
+       "merging": false
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t3",
+        "coordinator": "$coordinator",
+        "title": "task t3",
+        "project": "$project",
+        "phase": "rejected",
+        "phase_since": "$decided_at",
+        "holds_slot": false,
+        "position": 2,
+        "unit": "u-t3",
+        "decision": {
+         "kind": "reject_close",
+         "by": "$decided_by",
+         "at": "$decided_at",
+         "merging": false
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t4",
+     "decision": "reject_todo",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 14,
+       "head": "h1"
+      }
+     ],
+     "note": "start over"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t4",
+      "coordinator": "$coordinator",
+      "title": "task t4",
+      "project": "$project",
+      "phase": "todo",
+      "phase_since": "$decided_at",
+      "holds_slot": true,
+      "position": 3,
+      "decision": {
+       "kind": "reject_todo",
+       "by": "$decided_by",
+       "at": "$decided_at",
+       "merging": false
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t4",
+        "coordinator": "$coordinator",
+        "title": "task t4",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": "$decided_at",
+        "holds_slot": true,
+        "position": 3,
+        "decision": {
+         "kind": "reject_todo",
+         "by": "$decided_by",
+         "at": "$decided_at",
+         "merging": false
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "operator",
+    "send": {
+     "type": "update_project",
+     "project": "$project",
+     "patch": {
+      "require_approval": false
+     }
+    },
+    "answer": {
+     "type": "error",
+     "code": "forbidden",
+     "message": "$message"
+    },
+    "changes": []
+   }
+  ]
+ },
+ {
   "name": "the runtime pushes every phase, mark and cause, and changed limits",
   "seed": {
    "tasks": []
@@ -1160,6 +1794,199 @@
      {
       "kind": "upsert",
       "entity": {
+       "type": "task",
+       "value": {
+        "id": "q0",
+        "coordinator": "$coordinator",
+        "title": "task q0",
+        "project": "$project",
+        "phase": "review_ship",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 50,
+        "unit": "uq0",
+        "waiting": {
+         "cause": "decision"
+        },
+        "review_overdue": true
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "q1",
+        "coordinator": "$coordinator",
+        "title": "task q1",
+        "project": "$project",
+        "phase": "review_ship",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 51,
+        "unit": "uq1",
+        "waiting": {
+         "cause": "github_review"
+        },
+        "decision": {
+         "kind": "approve",
+         "by": "Ann",
+         "at": 7,
+         "merging": false
+        }
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "q2",
+        "coordinator": "$coordinator",
+        "title": "task q2",
+        "project": "$project",
+        "phase": "review_ship",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 52,
+        "unit": "uq2",
+        "waiting": {
+         "cause": "github_rule"
+        },
+        "decision": {
+         "kind": "approve",
+         "by": "Ann",
+         "at": 7,
+         "merging": false
+        }
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "q3",
+        "coordinator": "$coordinator",
+        "title": "task q3",
+        "project": "$project",
+        "phase": "review_ship",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 53,
+        "unit": "uq3",
+        "waiting": {
+         "cause": "merge_refused"
+        },
+        "decision": {
+         "kind": "approve",
+         "by": "Ann",
+         "at": 7,
+         "merging": false,
+         "error": "Resource not accessible"
+        }
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "q4",
+        "coordinator": "$coordinator",
+        "title": "task q4",
+        "project": "$project",
+        "phase": "review_ship",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 54,
+        "unit": "uq4",
+        "waiting": {
+         "cause": "draft"
+        },
+        "decision": {
+         "kind": "approve",
+         "by": "Ann",
+         "at": 7,
+         "merging": false,
+         "error": "no_access"
+        }
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "q5",
+        "coordinator": "$coordinator",
+        "title": "task q5",
+        "project": "$project",
+        "phase": "review_ship",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 55,
+        "unit": "uq5",
+        "decision": {
+         "kind": "auto",
+         "at": 7,
+         "merging": true
+        }
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "q8",
+        "coordinator": "$coordinator",
+        "title": "task q8",
+        "project": "$project",
+        "phase": "done",
+        "phase_since": 5,
+        "holds_slot": false,
+        "position": 58,
+        "unit": "uq8",
+        "merged_without_approval": true
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "q9",
+        "coordinator": "$coordinator",
+        "title": "task q9",
+        "project": "$project",
+        "phase": "done",
+        "phase_since": 5,
+        "holds_slot": false,
+        "position": 59,
+        "unit": "uq9",
+        "decision": {
+         "kind": "auto",
+         "at": 7,
+         "merging": false
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "push": [
+     {
+      "kind": "upsert",
+      "entity": {
        "type": "project_board",
        "value": {
         "project": "$project",
@@ -1182,7 +2009,8 @@
          },
          "rules": {}
         },
-        "global_cap": 8
+        "global_cap": 8,
+        "require_approval": false
        }
       }
      }

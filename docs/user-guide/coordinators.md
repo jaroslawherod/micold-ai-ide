@@ -128,7 +128,7 @@ through the columns from left to right:
 | **Plan** | Its worker reads the code and records a plan. | 3 |
 | **Implement** | Its worker changes the code and opens a pull request. | 2 |
 | **CI** | The checks of the pull request run. | 6 |
-| **Review and ship** | The checks are green; the pull request waits for its review and merge. | 10 |
+| **Review and ship** | The checks are green; the pull request waits for the owner's approval and its merge. | 10 |
 | **Done** | The pull request merged, or the task ended another way (*failed*, *cancelled*, *rejected*). | none |
 
 `2/3` in a column's header means two of its three places are taken. The limits belong to the project
@@ -186,6 +186,51 @@ and **Implement** of all projects together (8 at first): it stops new starts onl
 You change a project's limits in Settings › Projects
 ([The limits of a project's board](projects.md#the-limits-of-a-projects-board)).
 
+### Approval and merge
+
+The runtime merges the pull requests of a task in **Review and ship** itself. It does that only while
+every check is green, the task is not blocked, and the task it comes after is done.
+
+| Approval in the project | GitHub requires a review | What happens |
+|---|---|---|
+| required (the default) | no | The task waits for the owner's approval, then merges. |
+| required | yes | The task waits for the owner's approval and for the review on GitHub, then merges. |
+| not required | yes | The task waits for the review on GitHub, then merges. |
+| not required | no | The task merges once its checks are green. |
+
+- **Who decides.** Only an owner approves. An owner or an operator can ask for changes, reject a task,
+  or try a refused merge again. All but an approval need a note. The first decision counts; a later one
+  is told who decided first. No agent tool can approve.
+- **What is approved** is the exact commit of each pull request. A new commit makes the approval void,
+  and so does anything else that takes the task out of **Review and ship**.
+- **Asking for changes** sends the task back to **Implement**, and its worker reads your note.
+- **Rejecting** closes the pull requests unmerged and keeps their branches. The task ends as
+  *rejected*, or goes back to **To do**, keeps its plan and your note, and starts next time on a new
+  branch.
+- **Drafts.** The first approval makes a draft pull request ready for review. A project without
+  approval does that just before the merge.
+- **A second approval.** To have another person approve too, require a review with a branch
+  protection rule or a ruleset on GitHub. The runtime never passes such a rule, also when its token
+  could.
+- **A refused merge** keeps the approval, and GitHub's reason is kept with it. The merge is sent again
+  when the pull request changes or when you try again. A conflict, or a branch that is behind its base
+  and must not be, sends the task back to **Implement**.
+- **When GitHub does not answer**, or the token cannot do what is asked, the runtime tries again after
+  10 seconds and then waits twice as long each time, up to an hour. The board shows the reason, and
+  trying the merge again skips the wait.
+- **A pull request that was closed on GitHub** leaves nothing to approve. You can still ask for changes
+  or reject the task.
+- **Merged without approval.** When somebody merges the pull request on GitHub before the owner
+  approved it, the task is done and is marked so, and the coordinator is told once.
+
+The runtime merges by squash when the repository allows it, else with a merge commit, else by rebase.
+The project's GitHub token needs write access to pull requests and contents.
+Every decision, merge and change of the setting is in the audit log.
+
+The board shows what a task waits for. It has no buttons for these decisions yet: decide with the
+client API requests `decide_task` and `retry_merge`, and change the setting with
+`update_project` and `require_approval`. You can also merge on GitHub as before.
+
 ### Pull requests
 
 A child's pull request chip reads `project/repository #number · state · CI status` once a worker
@@ -196,7 +241,8 @@ under the children says why (for example, the project has no GitHub token for th
 When a chip has the pull request's GitHub page, it opens it in a new tab; nothing on the page
 changes the pull request. **Pull requests** lists every pull request the coordinator watches, with
 its failing checks and whether a reviewer asked for changes. A child whose latest pull request in
-each repository merged shows **Ready to close**; it becomes *done* when the coordinator closes it.
+each repository merged shows **Ready to close**; it becomes *done* when the coordinator closes it. The runtime closes the
+child of a task that it merged itself, and stops its session once its turn is over.
 
 ### Needs you
 
