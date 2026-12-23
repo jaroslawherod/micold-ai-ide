@@ -193,7 +193,7 @@ for p in "${paths[@]}"; do
   case "$p" in .github/workflows/* | .github/actions/*) full_plan "CI configuration changed: $p" ;; esac
   # The scripts that decide what runs (#2578): a change to one is judged by nothing but a full run.
   case "$p" in
-    scripts/ci-plan.sh | scripts/ci-plan-select.sh | scripts/ci-main-base.sh | scripts/classify-change.sh | scripts/ci-complete-verdict.sh | scripts/ci-kube-shards.json)
+    scripts/ci-plan.sh | scripts/ci-plan-select.sh | scripts/ci-main-base.sh | scripts/classify-change.sh | scripts/ci-complete-verdict.sh | scripts/ci-kube-shards.json | scripts/ci-kind-checks.txt)
       full_plan "CI plan changed: $p" ;;
   esac
 
@@ -311,6 +311,9 @@ fi
 # targets scripts/ci-e2e-map.txt gives each changed path, and the floor of its attributes when no line matches.
 case "${CI_PLAN_E2E_FULL:-}" in 1 | true | TRUE | yes) e2e_all=true ;; *) e2e_all=false ;; esac
 [ "$event" != push ] || e2e_all=true
+# #2850: the release gate reuses a push run's web client jobs and sees only their conclusion, so a run of everything that runs
+# them at all runs every spec, not only the changed ones (or none).
+if $e2e_all && $client_any; then e2e_json='["*"]'; fi
 if $e2e_all; then
   e2e_plan="$E2E_ALL"
 else

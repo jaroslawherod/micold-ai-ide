@@ -127,6 +127,56 @@ expect "browsers: a full e2e plan" '["chromium","firefox","webkit"]' 0 "$p_full"
 expect "browsers: no plan" '["chromium","firefox","webkit"]' 0 "" "$stub" browsers
 expect "browsers: a plan without the e2e object" '["chromium","firefox","webkit"]' 0 "$one" "$stub" browsers
 
+# #2849: the draft fast lane. A draft with neither a full-ci nor a run-e2e label starts no kind, image, browser or
+# sandbox job; the same plan on the same commit, once the pull request is ready, selects them again.
+lane() { # <name> <want-exit> <DRAFT> <FORCE_FULL_CI> <CI_PLAN_E2E_FULL>
+  DRAFT="$3" FORCE_FULL_CI="$4" CI_PLAN_E2E_FULL="$5" expect "$1" "" "$2" "$p_full" "$stub" fast-lane
+}
+lane "fast-lane: a draft" 0 true false false
+lane "fast-lane: a ready pull request" 1 false false false
+lane "fast-lane: a push (no draft state)" 1 "" "" ""
+lane "fast-lane: a draft with the full-ci label" 1 true true false
+lane "fast-lane: a draft with the run-e2e label" 1 true false true
+for job in images kube-e2e kube-prod-e2e kube-policy compose-example sandbox; do
+  FAST_LANE=true expect "draft: e2e-job $job is not selected, even by a full plan" "" 1 "$p_full" "$stub" e2e-job "$job"
+  FAST_LANE=true expect "draft: e2e-job $job is not selected without a plan" "" 1 "" "$stub" e2e-job "$job"
+  FAST_LANE=false expect "draft then ready: e2e-job $job is selected again" "" 0 "$p_full" "$stub" e2e-job "$job"
+done
+FAST_LANE=true expect "draft: no kube-e2e leg" "[]" 0 "$p_full" "$stub" e2e-matrix kube-e2e
+FAST_LANE=true expect "draft: no kube-prod-e2e leg" "[]" 0 "" "$stub" e2e-matrix kube-prod-e2e
+FAST_LANE=true expect "draft: the cheap checks stay, Rust" "" 0 "$leaf" "$stub" rust-needed
+FAST_LANE=true expect "draft: the cheap checks stay, web client" "" 0 "$jest" "$stub" client-needed
+FAST_LANE=true expect "draft: the cheap checks stay, shell suites" "" 0 "$one" "$stub" shell-needed
+cases=$((cases + 1))
+if grep -q 'Draft fast lane' <<<"$(FAST_LANE=true PLAN="$p_full" "$S" summary)"; then echo "ok   summary names the draft lane"
+else failures=$((failures + 1)); echo "FAIL summary names the draft lane"; fi
+
+# The workflows wire the lane up: marking ready starts a run without a push, the gate of a draft is never `ci complete`,
+# and the jobs the plan does not gate (browsers, the chart and orchestrator image) read the lane themselves.
+CI="$ROOT/.github/workflows/ci.yml"
+job_block() { awk -v j="  $2:" '$0==j {f=1; next} f && /^  [a-z0-9_-]+:$/ {exit} f' "$1"; }
+wired() { # <name> <text> <fixed string>
+  cases=$((cases + 1))
+  if grep -qF -- "$3" <<<"$2"; then echo "ok   $1"; else failures=$((failures + 1)); echo "FAIL $1: no [$3]"; fi
+}
+for wf in ci basic-image; do
+  wired "$wf.yml runs on ready_for_review" "$(grep -E '^    types:' "$ROOT/.github/workflows/$wf.yml")" "ready_for_review"
+  wired "$wf.yml runs on labeled" "$(grep -E '^    types:' "$ROOT/.github/workflows/$wf.yml")" "labeled"
+done
+wired "a draft's gate is not ci complete" "$(job_block "$CI" ci-complete)" "name: \${{ github.event.pull_request.draft && 'draft checks' || 'ci complete' }}"
+wired "classify reads the draft state" "$(job_block "$CI" classify)" 'DRAFT: ${{ github.event.pull_request.draft == true }}'
+for job in client-e2e kube-chart; do
+  wired "$job does not start on a draft" "$(job_block "$CI" "$job")" "needs.classify.outputs.fast_lane != 'true'"
+done
+# Every other kind, image and sandbox job takes its condition from the selector above.
+for job in e2e-images kube-e2e kube-prod-e2e kube-policy compose-example; do
+  wired "$job is gated by run_e2e" "$(job_block "$CI" "$job")" "needs.classify.outputs.run_e2e == 'true'"
+done
+for job in real-runtime-build sandbox-runtime; do
+  wired "$job is gated by e2e_sandbox" "$(job_block "$CI" "$job")" "needs.classify.outputs.e2e_sandbox == 'true'"
+done
+wired "the basic image build does not start on a draft" "$(job_block "$ROOT/.github/workflows/basic-image.yml" build)" "github.event.pull_request.draft != true"
+
 out="$(PLAN="$leaf" "$S" summary)"
 cases=$((cases + 1))
 if grep -q 'micold' <<<"$out" || grep -q 'Skipped: Jest' <<<"$out"; then echo "ok   summary names the skips"

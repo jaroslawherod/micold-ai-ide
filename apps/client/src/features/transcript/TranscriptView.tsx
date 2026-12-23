@@ -259,7 +259,7 @@ export function TranscriptView({ daemon, project, sessionId, model, effort, perm
   // window is anchored to it, so entries streaming in below do not shift its top (#2249).
   const [pages, setPages] = useState(1);
   const anchor = useRef<number | null>(null);
-  const bottom = useFollowBottom<React.ComponentRef<typeof ScrollView>>();
+  const bottom = useFollowBottom<React.ComponentRef<typeof ScrollView>>(`${state.entries.at(-1)?.seq ?? 0}:${state.prompts.length}`);
 
   useEffect(() => {
     let current = initialTranscript();

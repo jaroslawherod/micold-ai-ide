@@ -403,3 +403,52 @@ fn the_resolved_view_shows_a_claude_provider_and_its_file_path_without_content()
     assert!(!stdout.contains("foundry-secret-value-1952"), "{stdout}");
     assert!(!text(&output.stderr).contains("foundry-secret-value-1952"));
 }
+
+/// `micold-daemon orchestrator config check`, which the kind suite runs in the orchestrator pod
+/// (`crates/micold-e2e/tests/auth/ops.rs`): each fault of `[auth]` is named, no secret is shown.
+#[test]
+fn the_orchestrator_check_names_each_auth_fault_and_a_non_loopback_bind_without_a_provider() {
+    let dir = tempfile::tempdir().unwrap();
+    let secret = dir.path().join("secret");
+    std::fs::write(&secret, "s3cr3t-client-secret\n").unwrap();
+    let orchestrator_check = |auth: &str, api_addr: &str| {
+        let file = dir.path().join("orchestrator.toml");
+        let head = "schema = 1\n[daemon]\nname = \"o\"\nkind = \"kubernetes\"\n";
+        std::fs::write(&file, format!("{head}{auth}")).unwrap();
+        Command::new(DAEMON_BIN)
+            .args(["orchestrator", "config", "check", "--config"])
+            .arg(&file)
+            .args(["--api-addr", api_addr])
+            .output()
+            .unwrap()
+    };
+    let auth = |uri: &str, secret_file: &Path| {
+        format!(
+            "[auth]\ncallback_url = \"https://o.example/auth/callback\"\n\
+             redirect_uris = [\"{uri}\"]\n[auth.providers.github]\nclient_id = \"id\"\n\
+             client_secret_file = \"{}\"\n",
+            secret_file.display()
+        )
+    };
+    let sound = orchestrator_check(&auth("https://app.example/in", &secret), "0.0.0.0:8730");
+    assert!(sound.status.success(), "{}", text(&sound.stderr));
+
+    let faulty = orchestrator_check(
+        &auth("http://app.example/in", &dir.path().join("missing")),
+        "127.0.0.1:8730",
+    );
+    assert!(!faulty.status.success());
+    let report = text(&faulty.stderr);
+    for key in [
+        "auth.redirect_uris",
+        "auth.providers.github.client_secret_file",
+    ] {
+        assert!(report.contains(key), "{key} missing from:\n{report}");
+    }
+    assert!(!report.contains("s3cr3t-client-secret"), "{report}");
+
+    let open = orchestrator_check("", "0.0.0.0:8730");
+    assert!(!open.status.success());
+    let report = text(&open.stderr);
+    assert!(report.contains("auth.providers"), "{report}");
+}

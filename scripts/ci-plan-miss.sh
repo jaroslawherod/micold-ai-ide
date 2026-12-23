@@ -31,7 +31,7 @@ need() {
     "helm chart and orchestrator image (linux)" | "orchestrator end to end on kind (linux)" | "orchestrator end to end on kind ("*  | "local stack on kind (linux)" | "production path end to end on kind (linux)" | "production path end to end on kind (linux) ("* | "network policy end to end on kind with Calico (linux)" | "compose example end to end (linux)" | "e2e images, built once (linux)") echo kube ;;
     "sandbox against a real runtime (linux)") echo sandbox ;;
     "build the real-runtime test archive") echo sandbox ;;
-    "classify change" | "assertion freeze" | "docs check" | "ci complete" | "cancel the run on a red cheap check" | "mutants tracking issue") echo always ;;
+    "classify change" | "assertion freeze" | "docs check" | "ci complete" | "draft checks" | "cancel the run on a red cheap check" | "mutants tracking issue") echo always ;;
     *) echo unknown ;;
   esac
 }

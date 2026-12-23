@@ -1,7 +1,7 @@
 // Keeps a scroll view on its newest content (2174 FR-027, Review A M1b F2): it starts at the bottom,
 // stays there while content grows, and stops following once the user scrolls up to read; scrolling
 // back to the bottom, or `follow()` (a send), follows again.
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 
 /** How close to the end still counts as at the bottom, in px. */
@@ -16,10 +16,12 @@ export interface Scrollable {
   scrollToEnd(options?: { animated?: boolean }): void;
 }
 
-export function useFollowBottom<T extends Scrollable>() {
+/** `latest` names the newest output: unread is about it, not about size, which also changes when
+ *  content already there is mounted (#2370). */
+export function useFollowBottom<T extends Scrollable>(latest: string) {
   const ref = useRef<T>(null);
   const following = useRef(true);
-  // `away`: the user scrolled up (show a jump control); `unread`: content grew meanwhile (#2251).
+  // `away`: the user scrolled up (show a jump control); `unread`: output arrived meanwhile (#2251).
   const [away, setAway] = useState(false);
   const [unread, setUnread] = useState(false);
   const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -30,8 +32,10 @@ export function useFollowBottom<T extends Scrollable>() {
   }, []);
   const onContentSizeChange = useCallback(() => {
     if (following.current) ref.current?.scrollToEnd({ animated: false });
-    else setUnread(true);
   }, []);
+  useEffect(() => {
+    if (!following.current) setUnread(true);
+  }, [latest]);
   const follow = useCallback(() => {
     following.current = true;
     setAway(false);
