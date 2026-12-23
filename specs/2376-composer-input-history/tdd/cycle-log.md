@@ -1,0 +1,46 @@
+# Cycle Log: Arrow keys step through the composer's input history
+
+Append only. Newest last. Jest is `pnpm --filter @micold/client test`; single files ran through the same config.
+
+## Baseline
+
+- Jest 2361 of 2361 at 2aa011fb7.
+
+## Cycle 1: U1 to U4 (T001, T002)
+
+- Red: first the missing module; then, over stubs that return their input, 34 of 37 failed on their assertions (`expected ["a"],
+  received []`). The 3 that passed ask for nothing to change.
+- Green: `inputHistory.ts`, 38 of 38. On the way a test was added first for a refused send whose `after` had moved: sends got an `id`.
+
+## Cycle 2: U6 (T004, T005)
+
+- Red: `control.addPrompts is not a function`, `control.refuseNextPrompt is not a function`, `Received: "look [a.png]"`. No other test or
+  spec expected the `[name]` suffix.
+- Green: mock.test.ts 35 of 35. `clearTranscript` came later, with its own red (`is not a function`) and green (36 of 36): the mock's
+  sessions start with a sent message, so US1-7 had no session to run in.
+
+## Cycle 3: A1 to A3 in the browser, red (T006)
+
+- Red, on a mock export with no composer change: 21 of 21 failed, 20 at the first recalled text (`Expected: "b"`, `Received: ""`).
+  The other, US3-4, failed on a wrong assertion of the test itself (`aria-selected` is not rendered on web); rewritten to read the
+  highlight through Enter. It guards behaviour that existed before.
+
+## Cycle 4: U5 (T003, T007)
+
+- Red: the missing module `caretLines`.
+- Green: 26 of 26. The wrapped lines, which jsdom cannot lay out, are held by `e2e`: see cycle 6.
+
+## Cycle 5: A1 to A3 in the composer (T008 to T015)
+
+- Red: 23 of 27 failed. The 4 that passed are guards of what the arrows did before: no message sent, open command list, IME, Down
+  while not browsing.
+- Green: 27 of 27. T011 to T015 were written in one step after all of T008 to T010 was red, not in the two steps the tasks name.
+
+## Cycle 6: U7, and the browser green (T016 to T018)
+
+- Red: `Expected value: "olderMessage"`, 2 of 10 failed. Green: 10 of 10, i18n suite green.
+- Chromium: `composer-history`, `composer`, `composer-enter`, `shortcuts` 43 of 43. Two faults of the new spec were fixed on the way
+  (the mock's greeting counts as a sent message; the second agent session listed is session 11), none of the code.
+- Mutation: `caretLines.ts` counting line breaks only fails the 3 wrapped-text tests and no other.
+- Jest 2457 of 2457. One earlier run had 1 failure, `settings/daemons.test.tsx` (reconnect), which this change does not touch; it
+  passed alone twice and in the next full run.

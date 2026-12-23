@@ -65,7 +65,7 @@ apps/client/tests/transcript/composerHistory.test.tsx   # NEW
 apps/client/tests/platform/caretLines.test.ts           # NEW
 apps/client/tests/navigation/shortcuts.test.ts          # extended
 apps/client/e2e/composer-history.spec.ts                # NEW
-packages/protocol/src/mock/index.ts, tests/mock.test.ts # two controls; pictures no longer added to the text
+packages/protocol/src/mock/index.ts, tests/mock.test.ts # three controls; pictures no longer added to the text
 docs/user-guide/web-client.md                           # Prompt paragraph and shortcut table
 ```
 
@@ -132,8 +132,8 @@ what differs between engines, so the PR gets the existing `run-e2e` label once i
 that adds Firefox and WebKit, and also runs the existing kind jobs once. US3-6 uses a dispatched `keydown` with
 `isComposing`: Playwright cannot drive a real IME.
 
-The mock needs two controls, both tested in `mock.test.ts`: `addPrompts(session, texts)` (prompts from
-another window, or already in the transcript) and `refuseNextPrompt()`. Its `sendPrompt` stops
+The mock needs three controls, all tested in `mock.test.ts`: `addPrompts(session, texts)` (prompts from
+another window, or already in the transcript), `clearTranscript(session)` (its sessions start with a sent message) and `refuseNextPrompt()`. Its `sendPrompt` stops
 appending `[picture names]` to the entry's text: the real transcript holds the text alone
 (`client_api/content.rs`), and US1-6 depends on that.
 

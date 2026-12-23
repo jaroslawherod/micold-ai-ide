@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-zoutmr
 started: 2026-12-23
 phase: milestones
-next_step: "Unit M1: T001-T019 test-first, then reviews A and B by the orchestrator; no design PR, one PR for everything"
+next_step: "M1 implemented; reviews A and B run by the orchestrator (prompts in /tmp/scratch-2376), then their fixes, then the PR texts; no design PR, one PR for everything"
 prs: []
 milestones:
   - id: M1
@@ -74,10 +74,13 @@ tasks:
     gates:
       - gate: client-jest-typecheck-lint
         status: run
-        result: pending
+        result: "Jest 2457 of 2457; typecheck and lint clean"
       - gate: client-e2e-chromium
         status: run
-        result: pending
+        result: "composer-history, composer, composer-enter, shortcuts: 43 of 43; six neighbouring specs 41 of 41"
+      - gate: check-doc-set-complete
+        status: run
+        result: "complete"
       - gate: scoped-gate
         status: excluded
         reason: "no Rust file changes"
@@ -151,6 +154,18 @@ decisions:
     answer: "no design PR: design, M1 and close ship as one PR from this branch; one milestone, over the about-15-tasks split point (T001-T019), so CI runs once"
     by: agent-resolved
     evidence: "the orchestrator's scope for this unit: fewer CI round trips"
+  - id: D12
+    phase: implement
+    question: "How is a refused send found again after an equal one was settled?"
+    answer: "an OwnSend carries an id (data-model.md)"
+    by: agent-resolved
+    evidence: "apps/client/tests/transcript/inputHistory.test.ts, are gone once refused also when an equal one was settled"
+  - id: D13
+    phase: implement
+    question: "How does US1-7 run in the browser, when every mock session starts with a sent message?"
+    answer: "a third mock control, clearTranscript (plan.md, tasks.md T004)"
+    by: agent-resolved
+    evidence: "packages/protocol/src/mock/fixture.ts mockContent"
 reviews:
   - review: Review spec
     round: 1
