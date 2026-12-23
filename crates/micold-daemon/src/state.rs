@@ -7599,16 +7599,28 @@ impl DaemonState {
         }
     }
 
-    /// [`Self::record_worktree_parent`], with the failure returned for the caller to report.
+    /// [`Self::record_worktree_parent`], with the failure returned for the caller to report. The
+    /// link is stored at the depth the worktree has now; the inner refusal says that this is past
+    /// the maximum, because an adoption moved the parent since the placement (spec 1857 FR-018).
     pub fn try_record_worktree_parent(
         &self,
         project: &Path,
         dir_name: &str,
         parent: Option<&micold_core::worktree_parent::Placement>,
-    ) -> std::io::Result<()> {
-        self.lock()
+    ) -> std::io::Result<Result<(), micold_core::depth::DepthRefusal>> {
+        let max = self.max_depth();
+        let depth = self
+            .lock()
             .catalog
-            .record_worktree_parent(project, dir_name, parent)
+            .record_worktree_parent(project, dir_name, parent)?;
+        if depth.0 <= max.get() {
+            return Ok(Ok(()));
+        }
+        Ok(Err(micold_core::depth::DepthRefusal {
+            attempted: depth,
+            max,
+            target: micold_core::depth::RefusalTarget::Created(dir_name.to_owned()),
+        }))
     }
 
     /// Whether the worktree `dir_name` may be adopted under `choice` now, and the identities the

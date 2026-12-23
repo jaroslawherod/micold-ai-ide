@@ -1125,8 +1125,14 @@ impl Catalog {
         // so nothing here re-decides it.
         let mut session = Session::start_new_of_kind(location, provider, kind);
         session.permission_mode = mode;
-        // The role and depth are stored with the session and never recomputed (spec 2414 FR-001).
-        session.standing = Some(standing);
+        // The role and depth are stored with the session (spec 2414 FR-001). A worktree's depth is
+        // read here, under the lock: an adoption may have moved it since the caller's own read
+        // (spec 1857 FR-018).
+        session.standing = Some(if worktree_dir.is_empty() {
+            standing
+        } else {
+            standing.at(self.location_standing(project, worktree_dir).depth())
+        });
         let id = session.id;
         let list = self
             .workspace
@@ -1899,16 +1905,16 @@ impl Catalog {
         })
     }
 
-    /// Record a worktree just created: a fresh id, and `parent` as its link when given.
+    /// Record a worktree just created: a fresh id, and `parent` as its link when given. Returns the
+    /// depth it is stored at ([`wp::record`]).
     pub fn record_worktree_parent(
         &mut self,
         project: &Path,
         dir_name: &str,
         parent: Option<&wp::Placement>,
-    ) -> io::Result<()> {
+    ) -> io::Result<Depth> {
         self.edit_worktree_parents(project, |ids, links, roles| {
-            wp::record(ids, links, roles, dir_name, parent);
-            (true, ())
+            (true, wp::record(ids, links, roles, dir_name, parent))
         })
     }
 
@@ -3590,6 +3596,34 @@ mod adoption_tests {
                 (dir, of_worktree, session.standing.unwrap())
             })
             .collect()
+    }
+
+    /// A create reads the depth, then looks for the CLI and builds the prompt before it stores the
+    /// session: an adoption in between moves the worktree.
+    #[test]
+    fn a_session_whose_worktree_was_adopted_since_its_depth_was_read_stores_the_new_depth() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut catalog, path) = orphaned(dir.path());
+        let read_before = catalog.location_standing(&path, "kid");
+        assert_eq!(read_before, Standing::worker(Depth(2)));
+
+        adopt_run(&mut catalog, &path).unwrap().unwrap();
+        let id = catalog
+            .create_session(
+                &path,
+                "kid",
+                AiCli::ClaudeCode,
+                None,
+                Additional::Yes,
+                read_before,
+            )
+            .unwrap();
+
+        let stored = catalog.workspace.sessions[&path]
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap();
+        assert_eq!(stored.standing, Some(Standing::worker(Depth(3))));
     }
 
     #[test]

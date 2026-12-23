@@ -18,7 +18,6 @@ const OPERATION_KEY = {
   stop_session: "confirmation.stopSession",
   interrupt_session: "confirmation.interruptSession",
   send_input: "confirmation.sendInput",
-  adopt_worktree: "confirmation.adoptWorktree",
 } as const;
 
 /** `m:ss` of the time left, never below zero. */
@@ -41,6 +40,26 @@ export function ConfirmationHost() {
     <WhenMayChange>
       <ConfirmationDialog />
     </WhenMayChange>
+  );
+}
+
+/**
+ * What an adoption does (BUG-2600). Agents can set display names, and two may be equal, so a
+ * worktree's folder has its own line when it differs, and the project folder is never a name. The
+ * dialog renders in a portal, outside the provider `useT` reads, so `t` is passed in.
+ */
+function AdoptionText({ item, t }: { item: PendingConfirmation; t: ReturnType<typeof useT> }) {
+  const { requester, target, targetDir, parent } = item;
+  const named = parent?.kind === "worktree" ? parent : undefined;
+  const root = parent?.kind === "project_root";
+  const names = { requester, target, parent: named?.name ?? "" };
+  return (
+    <>
+      <Text variant="bodyMedium">{t(root ? "confirmation.adoptWorktreeRoot" : "confirmation.adoptWorktree", names)}</Text>
+      {targetDir !== undefined && targetDir !== target ? <Text variant="bodyMedium">{t("confirmation.worktreeFolder", { dir: targetDir })}</Text> : null}
+      {named && named.dirName !== named.name ? <Text variant="bodyMedium">{t("confirmation.parentFolder", { dir: named.dirName })}</Text> : null}
+      <Text variant="bodyMedium">{t(root ? "confirmation.adoptEffectRoot" : "confirmation.adoptEffect", names)}</Text>
+    </>
   );
 }
 
@@ -81,10 +100,11 @@ function ConfirmationDialog() {
     <AppDialog visible onDismiss={() => answer(false)} busy={busy} testID="confirmation-dialog">
       <Dialog.Title>{t("confirmation.title")}</Dialog.Title>
       <Dialog.Content>
-        <Text variant="bodyMedium">{t(OPERATION_KEY[current.operation], { requester: current.requester, target: current.target, parent: current.parent ?? "" })}</Text>
         {current.operation === "adopt_worktree" ? (
-          <Text variant="bodyMedium">{t("confirmation.adoptEffect", { target: current.target, parent: current.parent ?? "" })}</Text>
-        ) : null}
+          <AdoptionText item={current} t={t} />
+        ) : (
+          <Text variant="bodyMedium">{t(OPERATION_KEY[current.operation], { requester: current.requester, target: current.target })}</Text>
+        )}
         <Text variant="bodySmall">{t("confirmation.tool", { tool: current.operation })}</Text>
         {current.unsavedFiles !== undefined || current.unpushedCommits !== undefined ? (
           <Text variant="bodySmall">{t("confirmation.loss", { files: current.unsavedFiles ?? 0, commits: current.unpushedCommits ?? 0 })}</Text>

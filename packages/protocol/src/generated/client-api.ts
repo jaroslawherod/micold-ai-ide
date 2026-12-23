@@ -3048,6 +3048,25 @@ export type SetupRunState = "running" | "succeeded" | "failed" | "stopped" | "in
 export type ConfirmationOperation =
   "delete_worktree" | "delete_session" | "stop_session" | "interrupt_session" | "send_input" | "adopt_worktree";
 /**
+ * The parent an adoption gives a worktree (BUG-2600). The project folder is a case of its own, so
+ * no worktree named `default` is taken for it.
+ */
+export type ConfirmationParent =
+  | {
+      kind: "project_root";
+    }
+  | {
+      /**
+       * Its directory name.
+       */
+      dir_name: string;
+      kind: "worktree";
+      /**
+       * Its display name.
+       */
+      name: string;
+    };
+/**
  * A typed error (data-model.md *ErrorCode*).
  */
 export type ErrorCode =
@@ -5655,10 +5674,9 @@ export interface PendingConfirmation {
    */
   operation: ConfirmationOperation;
   /**
-   * For an adoption: the display name of the parent the worktree gets (`default` for the project
-   * root).
+   * For an adoption: the parent the worktree gets.
    */
-  parent?: string | null;
+  parent?: ConfirmationParent | null;
   /**
    * The asking session's label.
    */
@@ -5676,6 +5694,10 @@ export interface PendingConfirmation {
    * The worktree's display name, or the session's label.
    */
   target: string;
+  /**
+   * For an adoption: the directory name of the worktree `target` names.
+   */
+  target_dir?: string | null;
   /**
    * For a worktree delete: commits on no remote-tracking branch that would be lost.
    */

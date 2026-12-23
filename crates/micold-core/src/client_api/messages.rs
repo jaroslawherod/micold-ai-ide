@@ -1123,6 +1123,22 @@ pub enum ConfirmationOperation {
     AdoptWorktree,
 }
 
+/// The parent an adoption gives a worktree (BUG-2600). The project folder is a case of its own, so
+/// no worktree named `default` is taken for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ConfirmationParent {
+    /// The project folder.
+    ProjectRoot,
+    /// A worktree.
+    Worktree {
+        /// Its display name.
+        name: String,
+        /// Its directory name.
+        dir_name: String,
+    },
+}
+
 /// An agent's request waiting for the user's answer (#2284).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PendingConfirmation {
@@ -1134,10 +1150,12 @@ pub struct PendingConfirmation {
     pub operation: ConfirmationOperation,
     /// The worktree's display name, or the session's label.
     pub target: String,
-    /// For an adoption: the display name of the parent the worktree gets (`default` for the project
-    /// root).
+    /// For an adoption: the directory name of the worktree `target` names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent: Option<String>,
+    pub target_dir: Option<String>,
+    /// For an adoption: the parent the worktree gets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ConfirmationParent>,
     /// The asking session's label.
     pub requester: String,
     /// Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.
@@ -4352,6 +4370,7 @@ mod tests {
             id: 4,
             operation: ConfirmationOperation::StopSession,
             target: "t".into(),
+            target_dir: None,
             parent: None,
             requester: "r".into(),
             expires_in_ms: 599_000,

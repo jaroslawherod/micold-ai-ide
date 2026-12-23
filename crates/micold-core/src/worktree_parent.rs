@@ -176,7 +176,7 @@ pub fn reconcile(
 }
 
 /// Where a new worktree goes and the depth the limit admitted it at. Built only by [`place`], so
-/// what is recorded is what was checked.
+/// what is recorded was checked; [`record`] stores the depth the parent gives it by then.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placement {
     parent: ParentChoice,
@@ -235,49 +235,57 @@ pub fn place(
 }
 
 /// Record a newly created worktree `dir`: always a fresh id (retiring a stale one of the same
-/// name), and a link when `parent` is given. A parent without an id yet is minted one.
+/// name), and a link when `parent` is given. A parent without an id yet is minted one. Returns the
+/// depth stored: one below the parent as it is now, which an adoption may have moved since the
+/// placement (FR-018), so the caller checks it against the limit again.
 pub fn record(
     ids: &mut Ids,
     links: &mut Links,
     roles: &mut Roles,
     dir: &str,
     placement: Option<&Placement>,
-) {
-    let parent = placement.map(Placement::parent);
-    let depth = placement.map(|p| p.depth().0);
-    let role = placement.map(|p| p.standing.role());
+) -> Depth {
     retire(ids, links, roles, dir);
     let child = WorktreeId::mint();
     ids.insert(dir.to_string(), child);
-    let link = match parent {
-        None => return unlinked(roles, child),
-        Some(ParentChoice::Default) => ParentLink {
-            parent: ParentRef::Default,
-            removed: false,
-            last_name: DEFAULT_NAME.into(),
-            depth,
-            role,
-        },
-        Some(ParentChoice::Worktree(name)) if name == dir => return unlinked(roles, child),
-        Some(ParentChoice::Worktree(name)) => {
-            let id = *ids.entry(name.clone()).or_insert_with(WorktreeId::mint);
-            ParentLink {
-                parent: ParentRef::Worktree(id),
-                removed: false,
-                last_name: name.clone(),
-                depth,
-                role,
-            }
-        }
+    let Some(placement) = placement else {
+        return unlinked(roles, child);
     };
-    links.insert(child, link);
+    let (parent, last_name, depth) = match placement.parent() {
+        ParentChoice::Default => (ParentRef::Default, DEFAULT_NAME, placement.depth()),
+        ParentChoice::Worktree(name) if name == dir => return unlinked(roles, child),
+        ParentChoice::Worktree(name) => match ids.get(name).copied() {
+            Some(id) => {
+                let depth = Depth(depth_by_id(ids, links, id).saturating_add(1));
+                (ParentRef::Worktree(id), name.as_str(), depth)
+            }
+            None => {
+                let id = WorktreeId::mint();
+                ids.insert(name.clone(), id);
+                (ParentRef::Worktree(id), name.as_str(), placement.depth())
+            }
+        },
+    };
+    links.insert(
+        child,
+        ParentLink {
+            parent,
+            removed: false,
+            last_name: last_name.to_owned(),
+            depth: Some(depth.0),
+            role: Some(placement.standing.role()),
+        },
+    );
+    depth
 }
 
 /// A worktree with no link (the user's, or one an agent made with no known parent) keeps its role
 /// and depth in `roles`: a worker at depth 1. A link to `default` is not an option, it would make
 /// the worktree `recorded` rather than the implicit child it is (spec 2414 D3).
-fn unlinked(roles: &mut Roles, child: WorktreeId) {
-    roles.insert(child, Standing::worker(Depth(1)));
+fn unlinked(roles: &mut Roles, child: WorktreeId) -> Depth {
+    let depth = Depth(1);
+    roles.insert(child, Standing::worker(depth));
+    depth
 }
 
 /// The worktree and the parent an adoption is about, by identity: a name deleted and recreated is
@@ -1347,6 +1355,22 @@ mod tests {
             ("b".into(), ParentState::Known)
         );
         assert_eq!(depths(ids, links, &["top"]), [3]);
+    }
+
+    /// Git creates the worktree between the placement and the record, and an adoption can move the
+    /// parent meanwhile.
+    #[test]
+    fn a_worktree_placed_before_its_parent_was_adopted_is_recorded_at_the_depth_it_has_now() {
+        let mut maps = orphaned();
+        let placed = place(Some(worktree("c")), &views(&maps.0, &maps.1), max(4)).unwrap();
+        assert_eq!(placed.as_ref().unwrap().depth(), Depth(4));
+
+        adopt_now(&mut maps, "b", ParentChoice::Default, 4).unwrap();
+        let (ids, links, roles) = &mut maps;
+        let recorded = record(ids, links, roles, "d", placed.as_ref());
+
+        assert_eq!(recorded, Depth(3));
+        assert_eq!(depths(ids, links, &["d"]), [3]);
     }
 
     #[test]

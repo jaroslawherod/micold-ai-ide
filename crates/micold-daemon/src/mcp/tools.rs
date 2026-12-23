@@ -41,8 +41,8 @@ use micold_core::naming::{self, DerivedNames, NamingError};
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::prompt_template::PromptTemplate;
 use micold_core::protocol::messages::{
-    ActivitySignal, ConfirmOperation, DaemonMsg, LossSummary, ProjectSnapshot, SessionSummary,
-    WireLifecycle, WorktreeStatus,
+    ActivitySignal, AdoptParent, ConfirmOperation, DaemonMsg, LossSummary, ProjectSnapshot,
+    SessionSummary, WireLifecycle, WorktreeStatus,
 };
 use micold_core::protocol::routing::{ListKind, WireDaemonId};
 use micold_core::review::comment::{CommentRef, Outcome, Reporter, Status};
@@ -1299,7 +1299,9 @@ fn wire_operation(op: ConfirmedOp) -> ConfirmOperation {
             stop_sessions,
             delete_branch,
         },
-        ConfirmedOp::AdoptWorktree { parent } => ConfirmOperation::AdoptWorktree { parent },
+        ConfirmedOp::AdoptWorktree { dir_name, parent } => {
+            ConfirmOperation::AdoptWorktree { dir_name, parent }
+        }
         ConfirmedOp::DeleteSession => ConfirmOperation::DeleteSession,
         ConfirmedOp::StopSession => ConfirmOperation::StopSession,
         ConfirmedOp::InterruptSession => ConfirmOperation::InterruptSession,
@@ -2246,6 +2248,11 @@ async fn create_literal_worktree(
     Ok(row)
 }
 
+/// The `depth_limit` of a worktree whose parent was adopted while git created it (spec 1857 FR-018).
+fn created_too_deep(refusal: micold_core::depth::DepthRefusal) -> OpError {
+    OpError::new(ErrorCategory::DepthLimit, refusal.message())
+}
+
 /// Create the worktree and, when the call defined a session (feature 776, FR-006), its one session
 /// with it; the session's `create_session` reply is returned, with the result's `setup` (feature
 /// 1289, contract C4) in either case. Policy is checked for the session as
@@ -2284,7 +2291,8 @@ async fn create_with_optional_session(
                         "worktree \"{dir_name}\" was created, but its parent link could not be \
                          recorded: {e}; delete it, or retry under another name"
                     ))
-                })?,
+                })?
+                .map_err(created_too_deep)?,
             None => state.record_worktree_parent(project, &dir_name, None),
         }
         return Ok(Some(serde_json::json!({ "setup": setup_word(setup) })));
@@ -2338,6 +2346,7 @@ async fn create_with_optional_session(
             "worktree \"{dir_name}\" was created, but its parent link could not be recorded: \
              {error}; it has no session, and create_session starts one"
         )),
+        ops::WorktreeStartFailure::TooDeep { refusal, .. } => created_too_deep(refusal),
         ops::WorktreeStartFailure::Session { dir_name, error } => OpError::service_error(format!(
             "worktree \"{dir_name}\" was created, but its session could not be: {error}; it has \
              no session, and create_session starts one"
@@ -2530,13 +2539,16 @@ async fn adopt_worktree(
         ))
     };
     let target = find(&dir_name).ok_or_else(|| gone(unknown_worktree()))?;
-    let (choice, parent_label, parent_path) = match &parent {
-        WorktreeRef::Default => (ParentChoice::Default, WorktreeRef::DEFAULT, None),
+    let (choice, named_parent, parent_path) = match &parent {
+        WorktreeRef::Default => (ParentChoice::Default, AdoptParent::ProjectRoot, None),
         WorktreeRef::Named(name) => {
             let wt = find(name).ok_or_else(|| gone(unknown_parent()))?;
             (
                 ParentChoice::Worktree(name.clone()),
-                wt.display_name.as_str(),
+                AdoptParent::Worktree {
+                    dir_name: name.clone(),
+                    display_name: wt.display_name.clone(),
+                },
                 Some(&wt.path),
             )
         }
@@ -2568,9 +2580,11 @@ async fn adopt_worktree(
         asking,
         &who,
         &project,
-        // The prompt names the parent as the app shows it.
+        // The prompt names the parent as the app shows it, and both by directory: a display name
+        // can be another worktree's, or `default`.
         confirm.map(|_| ConfirmedOp::AdoptWorktree {
-            parent: parent_label.to_owned(),
+            dir_name: dir_name.clone(),
+            parent: named_parent,
         }),
         ConfirmTarget::Worktree {
             dir_name: dir_name.clone(),
@@ -3247,8 +3261,9 @@ async fn create_session(
             structured: parameters.structured,
             additional,
             parameters: Some(&parameters),
-            // What the limit check above admitted, stored with the session (spec 2414 FR-001);
-            // no argument of the call reaches the role or the depth.
+            // What the limit check above admitted; the catalog stores the depth the worktree has
+            // when the session is recorded, which an adoption keeps within the limit (spec 1857
+            // FR-018). No argument of the call reaches the role or the depth (spec 2414 FR-001).
             standing: micold_core::depth::Standing::worker(depth),
         },
         first,

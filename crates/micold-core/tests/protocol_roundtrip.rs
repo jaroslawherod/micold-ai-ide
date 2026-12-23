@@ -21,13 +21,13 @@ use micold_core::protocol::grid::{
     CellExtras, GridFrame, LineId, StyleRun, WireColor, WireCursor, WireCursorShape, WireLine,
     WireStyle,
 };
-use micold_core::protocol::messages::SessionDefinition;
 use micold_core::protocol::messages::{
     ActivitySignal, BranchContainment, CatalogSnapshot, ClientIdentity, ClientInstance, ClientMsg,
     ConfirmOperation, DaemonMsg, DaemonSettings, ErrorKind, ExitStatus, LogEntry, LogSink,
     MergedBranchQuery, OperationResult, ProjectSnapshot, RefusalReason, SessionProcess,
     SessionSummary, ShellOpenFailure, TerminalRef, WireLifecycle, WorktreeSnapshot, WorktreeStatus,
 };
+use micold_core::protocol::messages::{AdoptParent, SessionDefinition};
 use micold_core::protocol::messages::{
     ChangeBase, ChangeBaseUnknown, ChangeFileDiff, ChangeHunk, ChangeLine, ChangeLineKind,
     ChangeStatus, ChangedFile, PrSend,
@@ -1494,7 +1494,11 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             caller: sid(),
             caller_label: "planner".into(),
             operation: ConfirmOperation::AdoptWorktree {
-                parent: "default".into(),
+                dir_name: "feat-x".into(),
+                parent: AdoptParent::Worktree {
+                    dir_name: "w".into(),
+                    display_name: "default".into(),
+                },
             },
             target_label: "feat-x".into(),
             expires_in_ms: 30_000,

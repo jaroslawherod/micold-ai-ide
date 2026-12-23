@@ -81,3 +81,5 @@ FR-003 (app op), FR-006 (tool path), FR-017 (success path). Tests tracing to not
 | The prompt names requester, worktree, parent and effect | `ws_confirmations`: `an_adoption_names_*`; `ConfirmationHost.test.tsx`; `confirmations.test.ts` | FR-018, the order is the user's |
 | One audit line per adoption | `mcp_audit_log`: `a_default_callers_adopt_worktree_*` | T047 |
 | An adopted run passes the owner's check, an orphan does not | `supervisor-ownership.test.sh` | SC-006, FR-013 |
+| A create in flight during an adoption gets its true depth, within the limit | `mcp_adopt_worktree`: `a_create_whose_parent_*`; `worktree_parent`: `a_worktree_placed_before_*`; `adoption_tests`: `a_session_whose_worktree_*` | FR-018, depth |
+| A worktree displayed as `default` or as another is told apart from it | `mcp_adopt_worktree`: `the_prompt_tells_*`; `ws_confirmations`: `an_adoption_names_*`; `ConfirmationHost.test.tsx` | FR-018, the order is the user's |

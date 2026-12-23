@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::errors::{ErrorCategory, OpError};
 use super::tools::{Operation, SessionRef, WorktreeRef};
 use crate::depth::Role;
+use crate::protocol::messages::AdoptParent;
 use crate::session::{AiCli, SessionId, SessionLocation};
 
 /// The session a call comes from, resolved per request from its credential and the catalog.
@@ -88,9 +89,11 @@ pub enum PolicyDecision {
 /// the operation and the options the user is asked to allow; the target travels beside it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfirmedOp {
-    /// Give the worktree the parent named (spec 1857 FR-018).
+    /// Give the worktree in directory `dir_name` the parent named (spec 1857 FR-018). The policy
+    /// knows no display name, so `parent` carries the directory name for it.
     AdoptWorktree {
-        parent: String,
+        dir_name: String,
+        parent: AdoptParent,
     },
     DeleteWorktree {
         stop_sessions: bool,
@@ -387,9 +390,16 @@ pub fn decide(
         Operation::AdoptWorktree { .. } if caller.location != SessionLocation::Default => {
             refused(ADOPT_FROM_DEFAULT)
         }
-        Operation::AdoptWorktree { parent, .. } => {
+        Operation::AdoptWorktree { worktree, parent } => {
             PolicyDecision::Confirm(ConfirmedOp::AdoptWorktree {
-                parent: parent.as_str().to_owned(),
+                dir_name: worktree.as_str().to_owned(),
+                parent: match parent {
+                    WorktreeRef::Default => AdoptParent::ProjectRoot,
+                    WorktreeRef::Named(dir) => AdoptParent::Worktree {
+                        dir_name: dir.clone(),
+                        display_name: dir.clone(),
+                    },
+                },
             })
         }
         Operation::DeleteWorktree {

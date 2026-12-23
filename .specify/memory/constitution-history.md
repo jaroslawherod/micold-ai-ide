@@ -450,8 +450,9 @@ Dependent files checked:
 ## 4.2.0 (2026-12-23)
 
 Version change: 4.1.0 -> 4.2.0 (MINOR: one more named operation permitted, as in 1.7.0; #2600).
-Approval: asked of the owner with this change; not recorded yet. It takes effect when the pull
-request that carries it merges, and that needs the approval.
+Approval: the owner chose "Amend it in this PR" on the decision card "Amend the constitution so a
+Default session may call adopt_worktree?", 2026-12-23T14:41Z, as relayed by the orchestrator. It takes
+effect when the pull request that carries it merges.
 
 - Changed: Principle III's exception for a Default session also names the MCP `adopt_worktree` tool,
   which gives a parent to a worktree that has none, always after the user confirms it in the

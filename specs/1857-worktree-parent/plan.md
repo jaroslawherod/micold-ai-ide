@@ -97,7 +97,8 @@ Milestone **M4**, tier full (wire protocol, stored state). Design, against the c
   over the two maps, pure. It refuses a live link, the worktree itself, a parent below it (walk up from
   the parent over live links) and a depth past `max` for the worktree or any live descendant; else it
   writes the link, keeps the child's id and role (taking it from `roles`), and shifts the stored depth of
-  each live descendant. It returns the directories moved with their new depth.
+  each live descendant. It returns the directories moved with their new depth. `record` reads the
+  parent's depth again when it stores a new worktree, and the limit is checked again then.
 - **Store** (`micold-daemon/src/catalog.rs`, beside `record_worktree_parent`): one method that applies the
   rule through `edit_worktree_parents` and the new depths to the `standing` of the sessions in the moved
   worktrees, in the same write. Check and write are one step under the state's lock. A failed write
@@ -106,14 +107,15 @@ Milestone **M4**, tier full (wire protocol, stored state). Design, against the c
 - **Tool** (`micold-core/src/mcp/tools.rs`): `Operation::AdoptWorktree { worktree, parent }`, in
   `CONFIRMING_TOOLS`.
 - **Policy** (`micold-core/src/mcp/policy.rs`): `decide` refuses a caller whose location is not `Default`
-  and otherwise always answers `Confirm(ConfirmedOp::AdoptWorktree { parent })`, reading neither
+  and otherwise always answers `Confirm(ConfirmedOp::AdoptWorktree { dir_name, parent })`, reading neither
   `access` nor the rules. The `agent_parent` role row does not apply: here the user chooses the parent.
 - **Handler** (`micold-daemon/src/mcp/tools.rs`, after `rename_worktree`): checks, `ask_user`, the store
   step with the ids read for the prompt, `broadcast_catalog`, `worktree_row`.
 - **Confirmation** (`micold-daemon/src/mcp/confirm.rs`): the target is `ConfirmTarget::Worktree`, so a
   deleted worktree ends the prompt (`target_gone`); a new `Binding::Adoption { worktree: WorktreeId,
   parent: ParentRef }` holds the identities, so a recreated name does not pass a follow-up.
-- **Wire**: `ConfirmOperation` and `ConfirmedOp` stop being `Copy` (the variant holds the parent's name).
+- **Wire**: `ConfirmOperation` and `ConfirmedOp` stop being `Copy` (the variant holds the directory names
+  and the parent's display name, and tells the project root from a worktree: `AdoptParent`).
   `PROTOCOL_VERSION` 123 -> 124, `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97: an orchestrator that does
   not know the variant drops the push, no window shows it, and the request expires unanswered.
   `PendingConfirmation.parent` is optional in the client API; `scripts/api-types.sh` regenerates the
@@ -125,8 +127,8 @@ Milestone **M4**, tier full (wire protocol, stored state). Design, against the c
 
 - **I**: T042 and T043 fail before the code. **II**: the write is one step under the state's lock.
 - **III**: Principle III listed the worktree tools a Default session may call and did not name this one.
-  4.2.0 adds `adopt_worktree`, always after the user's confirmation. The amendment needs the owner's
-  approval before it merges.
+  4.2.0 adds `adopt_worktree`, always after the user's confirmation. The owner approved the
+  amendment on 2026-12-23 (`constitution-history.md`).
 - **IV**: only the project's stored state changes. **V**: the operation, the binding and the refusals are
   enums. **VII**: T049. **VIII**: the prompt is the existing `ConfirmationHost`.
 

@@ -21,6 +21,7 @@ use micold_core::mcp::tools::{
     CreateWorktreeRequest, LineCount, NonEmptyText, Operation, SessionRef, WorktreeRef,
 };
 use micold_core::occupancy::Additional;
+use micold_core::protocol::messages::AdoptParent;
 use micold_core::session::{AiCli, SessionId, SessionLocation};
 use micold_core::worktree::CreateMode;
 use uuid::Uuid;
@@ -606,7 +607,11 @@ fn an_adoption_is_always_confirmed_from_default_and_refused_elsewhere() {
                 assert_eq!(
                     decided(SessionLocation::Default),
                     PolicyDecision::Confirm(ConfirmedOp::AdoptWorktree {
-                        parent: "sup".into()
+                        dir_name: "b".into(),
+                        parent: AdoptParent::Worktree {
+                            dir_name: "sup".into(),
+                            display_name: "sup".into(),
+                        },
                     }),
                     "{access:?} {role:?} {rules:?}"
                 );

@@ -2597,8 +2597,25 @@ pub enum ConfirmOperation {
     SendInput,
     /// Give a worktree without a live parent this one (spec 1857 FR-018, protocol 124).
     AdoptWorktree {
-        /// The parent's display name; `default` is the project root.
-        parent: String,
+        /// The worktree's directory name: agents can set the display name, and two may be equal.
+        dir_name: String,
+        /// The parent it gets.
+        parent: AdoptParent,
+    },
+}
+
+/// The parent an adoption's prompt names. The project root is a case of its own, so no worktree
+/// named `default` is taken for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AdoptParent {
+    /// The project root.
+    ProjectRoot,
+    /// A worktree.
+    Worktree {
+        /// Its directory name.
+        dir_name: String,
+        /// Its display name.
+        display_name: String,
     },
 }
 

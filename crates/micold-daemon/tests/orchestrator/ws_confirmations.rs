@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use micold_core::mcp::tools::Operation;
-use micold_core::protocol::messages::ConfirmOperation;
+use micold_core::protocol::messages::{AdoptParent, ConfirmOperation};
 use micold_core::session::SessionId;
 use micold_daemon::mcp::confirm::{
     Binding, CallKey, ConfirmOutcome, ConfirmRequest, ConfirmTarget,
@@ -112,27 +112,41 @@ async fn an_agents_confirmation_is_listed_answered_and_withdrawn() {
     confirmations_where(ws, |items| items.as_array().is_some_and(Vec::is_empty)).await;
 }
 
-/// BUG-2600 (spec 1857 FR-018): the user reads which parent the worktree gets.
+/// BUG-2600 (spec 1857 FR-018): the user reads which parent the worktree gets. The project root and a
+/// worktree displayed as `default` do not look alike.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_adoption_names_the_worktree_and_its_parent() {
-    let mut linked = linked().await;
-    let _asking = asking(
-        &linked.state,
-        ConfirmRequest {
-            operation: ConfirmOperation::AdoptWorktree {
-                parent: "supervisor".into(),
+    for (parent, want) in [
+        (AdoptParent::ProjectRoot, json!({"kind": "project_root"})),
+        (
+            AdoptParent::Worktree {
+                dir_name: "w".into(),
+                display_name: "default".into(),
             },
-            target: ConfirmTarget::Worktree {
-                dir_name: "feat-x".into(),
+            json!({"kind": "worktree", "name": "default", "dir_name": "w"}),
+        ),
+    ] {
+        let mut linked = linked().await;
+        let _asking = asking(
+            &linked.state,
+            ConfirmRequest {
+                operation: ConfirmOperation::AdoptWorktree {
+                    dir_name: "feat-x".into(),
+                    parent,
+                },
+                target: ConfirmTarget::Worktree {
+                    dir_name: "feat-x".into(),
+                },
+                target_label: "Feat X".into(),
+                ..stop_request()
             },
-            target_label: "Feat X".into(),
-            ..stop_request()
-        },
-    )
-    .await;
+        )
+        .await;
 
-    let item = the_one_listed(&mut linked.ws).await;
-    assert_eq!(item["operation"], "adopt_worktree", "{item}");
-    assert_eq!(item["target"], "Feat X", "{item}");
-    assert_eq!(item["parent"], "supervisor", "{item}");
+        let item = the_one_listed(&mut linked.ws).await;
+        assert_eq!(item["operation"], "adopt_worktree", "{item}");
+        assert_eq!(item["target"], "Feat X", "{item}");
+        assert_eq!(item["target_dir"], "feat-x", "{item}");
+        assert_eq!(item["parent"], want, "{item}");
+    }
 }

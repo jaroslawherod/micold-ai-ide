@@ -108,6 +108,8 @@ pub enum RefusalTarget {
     Session(String),
     /// An existing worktree, by an adoption of it or of one above it (spec 1857 FR-018).
     Adopted(String),
+    /// A worktree just created: an adoption moved its parent while git worked (spec 1857 FR-018).
+    Created(String),
 }
 
 /// A `depth_limit` refusal: the daemon maps it to `ErrorCategory::DepthLimit`.
@@ -142,6 +144,10 @@ impl DepthRefusal {
             RefusalTarget::Adopted(dir) => format!(
                 "the adoption would put worktree \"{dir}\" at depth {depth}, {limit}; choose a \
                  parent nearer to default"
+            ),
+            RefusalTarget::Created(dir) => format!(
+                "worktree \"{dir}\" was created, but its parent moved meanwhile, which puts it at \
+                 depth {depth}, {limit}; it has no session: remove it (delete_worktree) and {HAND_UP}"
             ),
             RefusalTarget::Session(dir) => format!(
                 "worktree \"{dir}\" is at depth {depth}, {limit}; no new session may be created there: {HAND_UP}"

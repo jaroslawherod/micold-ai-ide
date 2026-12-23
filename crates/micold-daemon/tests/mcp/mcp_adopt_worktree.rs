@@ -5,14 +5,18 @@
 //! Fixture: `mcp_worktree_parent`'s. S1 is in `default`, S3 in `w`, S5 in `kid`; `w`, `hand` and
 //! `kid` were made by hand, so none has a parent.
 
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 use std::time::Duration;
 
+use micold_core::depth::Depth;
 use micold_core::mcp::policy::CrossSessionAccess;
 use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ConfirmOperation, DaemonMsg};
+use micold_core::protocol::messages::{AdoptParent, ConfirmOperation, DaemonMsg};
 use micold_core::session::SessionId;
 use micold_core::worktree::ParentLabel;
 use micold_core::worktree_parent::ParentChoice;
+use micold_daemon::ops;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::task::JoinHandle;
@@ -112,7 +116,8 @@ async fn an_allow_gives_a_worktree_without_a_parent_one_that_every_window_and_a_
     assert_eq!(
         operation,
         ConfirmOperation::AdoptWorktree {
-            parent: "default".into()
+            dir_name: "hand".into(),
+            parent: AdoptParent::ProjectRoot
         }
     );
     assert_eq!((target_label.as_str(), caller), ("hand", sid(1)));
@@ -146,6 +151,40 @@ async fn an_allow_gives_a_worktree_without_a_parent_one_that_every_window_and_a_
         parent_after_a_restart(&f, "hand"),
         ("default".into(), "known".into())
     );
+}
+
+/// Any session may rename a worktree, so the prompt carries the directory names, and the project root
+/// is said to be it and not named.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_prompt_tells_a_worktree_displayed_as_default_from_the_project_root() {
+    let f = Fixture::new().await;
+    ops::rename_worktree(&f.state, f.path(), "w", "default").unwrap();
+    ops::rename_worktree(&f.state, f.path(), "hand", "kid").unwrap();
+    let mut a = fake_window(&f.state);
+    let call = asked(&f, "hand", "w");
+    let prompt = next_confirmation(&mut a).await;
+    let DaemonMsg::ConfirmationRequested {
+        id,
+        operation,
+        target_label,
+        ..
+    } = prompt
+    else {
+        panic!("a prompt: {prompt:?}")
+    };
+    assert_eq!(target_label, "kid");
+    assert_eq!(
+        operation,
+        ConfirmOperation::AdoptWorktree {
+            dir_name: "hand".into(),
+            parent: AdoptParent::Worktree {
+                dir_name: "w".into(),
+                display_name: "default".into(),
+            },
+        }
+    );
+    f.state.answer_confirmation(id, false);
+    result_of(call).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -388,4 +427,104 @@ async fn a_follow_up_with_another_parent_is_not_the_call_the_user_allowed() {
     assert_ok(&result_of(follow_up(&f, "hand", "default", id)).await);
     let again = result_of(follow_up(&f, "hand", "default", id)).await;
     assert_needs_confirmation(&again, "expired", id);
+}
+
+// --- A create in flight during an adoption ------------------------------------------------------
+
+/// `git worktree add` runs the repository's `post-checkout` hook, so a hook that waits holds a create
+/// between the depth check and the record of the link.
+struct HeldCreate {
+    started: PathBuf,
+    go: PathBuf,
+}
+
+impl HeldCreate {
+    fn new(f: &Fixture) -> Self {
+        let dir = f.path().join(".git");
+        let (started, go) = (dir.join("create-started"), dir.join("create-go"));
+        let hook = dir.join("hooks/post-checkout");
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(
+            &hook,
+            format!(
+                "#!/bin/sh\ntouch '{}'\nn=0\nwhile [ ! -e '{}' ] && [ $n -lt 300 ]; do sleep 0.1; \
+                 n=$((n+1)); done\n",
+                started.display(),
+                go.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Self { started, go }
+    }
+
+    async fn wait_until_started(&self) {
+        within("the create to reach git", async {
+            while !self.started.exists() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+    }
+
+    fn release(&self) {
+        std::fs::write(&self.go, "").unwrap();
+    }
+}
+
+/// S3 creates `c1` under its own worktree `w`, at depth 1 then, so `c1` is admitted at 2. While git
+/// works the user gives `w` a parent: `c1` is stored one below where `w` is now, and the call fails
+/// `depth_limit` when that is past the maximum, naming the worktree that is left.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_create_whose_parent_is_adopted_meanwhile_stores_the_depth_it_has_and_keeps_the_limit() {
+    for (parent, extra, depth, refused) in [
+        ("hand", json!({}), 3, false),
+        ("kid", json!({}), 4, true),
+        ("kid", json!({"ai_cli": "claude_code"}), 4, true),
+    ] {
+        let f = Fixture::new().await;
+        link(
+            &f.state,
+            f.path(),
+            "kid",
+            ParentChoice::Worktree("hand".into()),
+        );
+        let mut a = fake_window(&f.state);
+        let held = HeldCreate::new(&f);
+        let mut args = json!({"branch": "c1"});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().cloned().unwrap());
+        let (addr, key) = (f.addr, credential(&f.state, sid(3)));
+        let create =
+            tokio::spawn(async move { call_tool(addr, &key, "create_worktree", args).await });
+        held.wait_until_started().await;
+
+        assert_ok(&answered(&f, &mut a, asked(&f, "w", parent), true).await);
+        held.release();
+        let result = result_of(create).await;
+
+        if refused {
+            assert_eq!(category(&result), "depth_limit", "{parent}: {result}");
+            let text = message(&result);
+            assert!(text.contains("\"c1\" was created"), "{result}");
+            assert!(text.contains("delete_worktree"), "{result}");
+        } else {
+            assert_ok(&result);
+        }
+        let standing = f.state.worktree_standings(f.path())["c1"];
+        assert_eq!(standing.depth(), Depth(depth), "{parent}");
+        assert_eq!(
+            parent_of(&f.row("c1").await),
+            (Some("w"), Some("known")),
+            "{parent}: its creator still finds it"
+        );
+        assert!(
+            !f.state
+                .session_standings(f.path())
+                .values()
+                .any(|s| s.depth() == Depth(4)),
+            "no session starts past the maximum"
+        );
+    }
 }

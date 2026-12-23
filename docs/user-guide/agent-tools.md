@@ -201,9 +201,15 @@ belong to a parent again, tell an assistant running in the project folder, for e
 (`default` or another worktree's folder name).
 
 You are asked every time, whatever the settings say. The dialog names the session that asks, the
-worktree and the parent. Allow it only if you want the parent's sessions to be able to read the
-worktree's sessions and act on the worktree. Nothing in the app takes a parent away again, except
-deleting the parent.
+worktree and the parent. An assistant can rename a worktree, so when a name differs from the
+worktree's folder, the dialog shows the folder on its own line; the project folder is always called
+"the project folder", never by a name. Allow it only if you want both of these:
+
+- the parent's sessions can read the worktree's sessions and act on the worktree;
+- the worktree's sessions can read and act on the parent, and on the other worktrees that have the
+  same parent (see [Which worktrees a session can see](#which-worktrees-a-session-can-see)).
+
+Nothing in the app takes a parent away again, except deleting the parent.
 
 The worktrees below the adopted one move with it. These calls are refused without asking you:
 
@@ -217,6 +223,10 @@ The worktrees below the adopted one move with it. These calls are refused withou
 If the parent is deleted while the dialog is open, nothing is recorded, even if another worktree has
 its name by then (`conflict`).
 
+A worktree that is being created below the adopted one at that moment gets the depth of the new
+place. If that is too deep, the worktree exists but the `create_worktree` call fails with
+`depth_limit`, no session starts in it, and the assistant is told to delete it.
+
 ### Requests that wait for you
 
 These tools stop or remove something, or give one worktree a say over another, so each request waits
@@ -228,7 +238,7 @@ until you allow it:
 | `interrupt_session` | Types **Ctrl-C** into another running session, as if you pressed it in its terminal, or, for a structured session, stops its turn in progress. The session keeps running. A session that is not running is refused, and nobody is asked |
 | `delete_session` | Removes a session (another one, or the assistant's own), as removing it from the sidebar does |
 | `delete_worktree` | Deletes a worktree and, unless the assistant asks to keep it, its branch. A worktree with running sessions is refused, naming them, unless the assistant asks to stop them (`stop_sessions`); nobody is asked then |
-| `adopt_worktree` | Gives a worktree without a parent one, so the parent's sessions can act on it. See [Giving a worktree a parent](#giving-a-worktree-a-parent-adopt_worktree) |
+| `adopt_worktree` | Gives a worktree without a parent one, so the sessions of each can act on the other. See [Giving a worktree a parent](#giving-a-worktree-a-parent-adopt_worktree) |
 
 When the assistant asks, **every open window** shows a dialog naming the session that asks, what it
 wants to do, and to what. **Allow** does it; **Deny** refuses it, and the assistant is told you

@@ -230,7 +230,8 @@ state, a session in `default` reports none.
   lost, through a tool (`adopt_worktree {worktree, parent}`) that a session asks with and the user
   answers:
   - **The order is the user's.** Every call waits for the user's confirmation in an app window, naming
-    the session that asks, the worktree and the parent. No setting, role rule or earlier answer skips
+    the session that asks, the worktree and the parent, each worktree by its directory too when its
+    display name differs, and the project root as itself, not by a name. No setting, role rule or earlier answer skips
     it. Declined, unanswered or with no window open, nothing changes.
   - **Who may ask.** Only a session in `default`; any other caller is refused before anything is asked,
     so FR-012 and FR-015 stay as they are.
@@ -240,7 +241,9 @@ state, a session in `default` reports none.
     below it.
   - **Depth.** The worktree, every live worktree below it and their sessions move to the depth the new
     parent gives them; refused (`depth_limit`) when any of the worktrees would be deeper than
-    `session.max_depth`. Roles do not change.
+    `session.max_depth`. Roles do not change. A worktree or session being created meanwhile is stored
+    at the depth of its place when it is recorded; a worktree that this puts past the limit fails
+    `depth_limit`, stays, and gets no session.
   - **Refused first.** Every refusal comes before the prompt, and the same checks run again when the
     allow is used: a worktree or parent that is no longer the one the user was asked about fails
     `conflict` and changes nothing. A worktree deleted through the app or a tool while the prompt is

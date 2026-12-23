@@ -2673,6 +2673,14 @@ where
                         Err(ops::WorktreeStartFailure::Link { dir_name, error }) => {
                             link_failed(req, dir_name, &error)
                         }
+                        Err(ops::WorktreeStartFailure::TooDeep { dir_name, refusal }) => {
+                            DaemonMsg::OperationError {
+                                req,
+                                kind: ErrorKind::Refused,
+                                message: refusal.message(),
+                                detail: Some(dir_name),
+                            }
+                        }
                         Err(ops::WorktreeStartFailure::Session { dir_name, error }) => {
                             DaemonMsg::OperationError {
                                 req,

@@ -185,3 +185,13 @@ after it. Neither changes what the other's test reads.
 T044 to T046, T048 and T050 have no red run of their own. Two existing contract tests failed on the
 finished code and were changed on purpose: `mcp_tools_catalog` required that only destructive tools say
 the user confirms (now also `adopt_worktree`), and `schema_hash` pins the protocol version (now 124).
+
+### Review A round 1 fixes
+
+| Behavior | Red |
+|---|---|
+| a session stores the depth its worktree has when it is recorded | before the fix: `a_session_whose_worktree_was_adopted_since_*` FAILED, depth 2 for 3 |
+| a worktree created during an adoption stores its true depth and keeps the limit | the fix taken out of `record`: `a_worktree_placed_before_*` (4 for 3) and `a_create_whose_parent_is_adopted_meanwhile_*` (2 for 3) FAILED |
+| the prompt carries directory names and tells the project root apart | no red run: the tests name types the code before did not have |
+
+`mcp_binding_spawn` pins the tool list and lacked `adopt_worktree`; it was red on the branch.
