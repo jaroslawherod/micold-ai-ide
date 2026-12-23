@@ -139,6 +139,9 @@ tasks:
       - gate: e2e-crate
         status: run
         result: "clippy -D warnings clean; the coordinator suite's new token and author setup is not run (no kind here)"
+      - gate: ci-fd0fab43e
+        status: run
+        result: "run 51292315975: access 1 passed, 6 failed (job 158462853869), all with add_project refused not_permitted. A race in the tests, not a new refusal of main: the orchestrator pod is Ready before its daemons have registered, and a daemon that is not listed may not be driven (the same text and check are in 593d931cc, whose access job passed). clone_on_both, the shared helper of the access and coordinator suites, now waits for each daemon to be online, as every tokens test does. clippy -D warnings on micold-e2e clean; not run on kind here. Also red: production path local-d, a CloudNativePG webhook that refused the connection, not from this branch"
       - gate: kind-access
         status: excluded
         reason: "no kind in a cloud sandbox: the PR's `access` shard (label run-e2e) is the gate and gives the red run of T003"

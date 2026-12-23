@@ -123,9 +123,13 @@ pub(crate) fn end_workers(coordinator: &Running<'_>, units: &[String]) {
 }
 
 /// The project both daemons hold a clone of, so a worker can be placed on either.
+///
+/// The orchestrator pod can be Ready before its daemons have registered, and a request for a daemon
+/// that is not listed yet is refused `not_permitted`: each is waited for first.
 pub(crate) fn clone_on_both(api: &Api) {
     let mut ws = api.connect();
     for daemon in DAEMONS {
+        api.wait_online(daemon, Duration::from_secs(180));
         cloned_project(api, &mut ws, daemon, REPOSITORY);
         cloned_project(api, &mut ws, daemon, SECOND_REPOSITORY);
     }
