@@ -2866,6 +2866,8 @@ impl DaemonState {
     ) -> Vec<OsString> {
         let mut extra = self.activity_launch_for(id, spec);
         extra.extend(self.workspace_launch_for(id, spec));
+        // Before the binding, which must stay last so no positional argument can follow it.
+        extra.extend(self.role_prompt_launch_for(id, spec));
         let binding = self.tool_server_launch_for(id, spec, respawn, kind);
         if kind == SessionKind::Structured {
             let (prompt_tool, mode) = {
@@ -2909,6 +2911,65 @@ impl DaemonState {
         worktrees
             .into_iter()
             .flat_map(|path| ["--add-dir".into(), path.into_os_string()])
+            .collect()
+    }
+
+    /// The role a session acts in (#2894): a coordinator by the standing stored at creation, a
+    /// worker only when the runtime started it for a task. Any other session, a user's own, has no
+    /// role prompt.
+    fn role_of_launch(&self, id: SessionId, cwd: &Path) -> Option<micold_core::depth::Role> {
+        use micold_core::depth::Role;
+        let standing = self
+            .lock()
+            .catalog
+            .workspace()
+            .find_session(id)
+            .and_then(|(_, s)| s.standing)?;
+        match standing.role() {
+            Role::Coordinator => Some(Role::Coordinator),
+            Role::Worker => self.task_at(cwd).map(|_| Role::Worker),
+        }
+    }
+
+    /// The role prompt of a launch (#2894): the arguments that give the session its role's
+    /// instructions as its highest-priority ones, on **every** launch (a fresh start, a resume and
+    /// a crash respawn), so it is in force again after each of them and after a compaction. None
+    /// for a session with no role, or for a CLI with no system-prompt flag. Reads the project's
+    /// extension file, so it runs off the state lock like [`Self::tool_server_launch_for`].
+    fn role_prompt_launch_for(&self, id: SessionId, spec: &LaunchSpec) -> Vec<OsString> {
+        use micold_core::orchestrator::role_prompt::{self, RoleFacts};
+        let Some(role) = self.role_of_launch(id, &spec.cwd) else {
+            return Vec::new();
+        };
+        let facts = RoleFacts {
+            project: self
+                .lock()
+                .catalog
+                .workspace()
+                .find_session(id)
+                .and_then(|(project, _)| project.file_name())
+                .map(|name| name.to_string_lossy().into_owned()),
+            task: self.task_at(&spec.cwd).map(|task| task.as_str().to_owned()),
+        };
+        let extension_path = spec
+            .cwd
+            .join(role_prompt::OVERRIDE_DIR)
+            .join(role_prompt::override_file(role));
+        let extension = std::fs::read_to_string(&extension_path).ok();
+        let text = role_prompt::render(role, &facts, extension.as_deref()).unwrap_or_else(|why| {
+            tracing::warn!(
+                session = %id.0,
+                file = %extension_path.display(),
+                "the project's role prompt is not used: {why}"
+            );
+            role_prompt::render(role, &facts, None).expect("the shipped templates render")
+        });
+        spec.provider
+            .provider()
+            .role_prompt_args(text.trim_end())
+            .unwrap_or_default()
+            .into_iter()
+            .map(OsString::from)
             .collect()
     }
 

@@ -35,6 +35,7 @@ pub mod registry;
 pub mod repository;
 pub mod resume;
 pub mod revocation;
+pub mod role_prompt;
 pub mod route;
 pub mod signin;
 pub mod store;
