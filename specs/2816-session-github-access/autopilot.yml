@@ -148,6 +148,9 @@ tasks:
       - gate: full-gate
         status: excluded
         reason: "CI on the PR is the full gate"
+      - gate: kind-checks-rows
+        status: run
+        result: "the 7 access tests declared pr in scripts/ci-kind-checks.txt (main's #2859 requires a row); e2e-inventory was red without them, then e2e-inventory, ci-plan, e2e-kind and e2e-images green"
 decisions:
   - id: D1
     phase: clarify
