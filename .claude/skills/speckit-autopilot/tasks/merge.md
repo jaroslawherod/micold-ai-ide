@@ -55,6 +55,6 @@ never do. The guard comments `verdict carried <H> -> <P>` once per pair and prin
 | `CHECKLESS <n> <reason>` | [ci.md](ci.md), *A PR with no checks*, then run the script again. |
 | `VERDICT-REFUSED <n> reviewed <H\|none> current <P> re-review: <why>` | Do not merge. The head moved after the check, or the check was skipped: continue the unit that opened the PR ([dispatch.md](dispatch.md), *Continuing a unit*) with [premerge.md](premerge.md), then run the script again. |
 | `MERGE-FAILED <n> <message>` | [ci.md](ci.md), *Merge problems*, then run the script again. |
-| `DRAFT <n> <message>` | `gh pr ready` refused: mark the PR ready another way (a GitHub tool, or the PR page; a cloud thread follows [../rules/cloud.md](../rules/cloud.md), *Merge*, instead), then run the script again; no way to: escalate *blocked*. |
+| `DRAFT <n> <message>` | `gh pr ready` refused: mark the PR ready another way (a GitHub tool, or the PR page), then run the script again; no way to: escalate *blocked*. A cloud thread does not rerun it: [../rules/cloud.md](../rules/cloud.md), *Merge*. |
 | `CLOSED <n>` | Someone closed the PR. Escalate (category 1); never reopen it unasked. |
 | `TIMEOUT <n> <what>` or no result line | Check `gh auth status` and the PR by hand, then run the script again. A timeout means 6 h passed: CI is stuck or queued, so say so in one line and re-arm once; do not re-arm a third time without asking. |
