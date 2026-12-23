@@ -181,7 +181,7 @@ stays queued with the reason; close one unit, and the third task's worker runs.
 3. **Given** a free place in the template but a cluster that has no node for the pod, **When** the coordinator starts a
    task, **Then** after 120 seconds the pod is released, the item is back in TODO at its old position with the cluster's
    reason in plain words, its slot is free, this counts as no failed attempt, and the coordinator is told that it can try
-   again only 5 minutes later, or when other room frees before.
+   again only 5 minutes later, or when the pod of a worker that has run is released before.
 4. **Given** one free place, **When** two coordinators start a task at the same moment, **Then** one worker starts and the other
    call is refused `no_capacity`; there is never a pod above the limit.
 5. **Given** a template full of workers, **When** a coordinator's own pod has to be replaced, **Then** the coordinator gets
@@ -214,7 +214,8 @@ after the other, then the start fails, the task shows the cause, and nothing is 
    in TODO at its old position, its slot is free, and it shows a plain cause (for example "the worker's machine did not come
    online within 120 seconds"), and the coordinator is told once.
 3. **Given** a start that failed in this way, **When** nobody acts, **Then** it is not tried again: the slot and the place
-   that it gave back do not count as news of room for it.
+   that it gave back, and room that frees later, are not announced for it. **When** the coordinator starts it again and is
+   refused `no_capacity`, **Then** it is told as in US3.2.
 4. **Given** a pod that is online but whose clone the git host refuses, **When** the refusal arrives, **Then** the start
    fails at once with that cause, without a second attempt, and the pod is released.
 5. **Given** a worker that is still starting, **When** the user or the coordinator cancels its task, the coordinator closes
@@ -372,9 +373,9 @@ keyboard and with a screen reader.
 - **FR-009**: One start MUST make at most 3 failed attempts. After the third, or at once for a cause that a new pod cannot
   cure (the git host refuses the clone, the repository is empty, the template is missing or has no valid worker entry), it
   fails: the item is back in TODO (FR-032) with the cause in plain words, and a direct `create_worktree` leaves no unit.
-- **FR-010**: A failed start MUST NOT start again by itself. It keeps its place between its attempts, and the phase slot and
-  the place that it gives back at its end MUST NOT be announced (FR-014, #2814 FR-016) for any task whose last start failed,
-  its own included.
+- **FR-010**: A failed start MUST NOT start again by itself. It keeps its place between its attempts. After its end the task
+  MUST NOT be named in a `capacity_free` event, whatever room frees: the coordinator was told why it failed (FR-007) and
+  decides about another start. When that start is refused for want of room, the task waits for room like any other (FR-014).
 - **FR-011**: Cancelling, closing or removing (US4.5) MUST be possible at every step of a start and MUST leave no pod, volume,
   secret, daemon registration or taken place in a phase. The coordinator cancels with `cancel_task`, an owner or operator on the
   board; the item is then `cancelled`, whichever of the three it was, because no work was done.
@@ -393,21 +394,22 @@ keyboard and with a screen reader.
   refuses it) for as long as the enrol bound MUST be released, its item put back in TODO with the cluster's reason (a direct
   `create_worktree` leaves no unit), and no failed attempt counted. It is not left waiting in the cluster, because it would
   hold a place of the template and a slot of its phase for a time nobody knows.
-- **FR-014**: When room frees that the orchestrator can see (a pod was released, the template's limit was raised, or the
-  hold of FR-015 ended, each with a place free), every running coordinator with a startable queued task MUST be told within
-  60 seconds by the existing `capacity_free` event, once per change; during that hold nobody is told. A pod released between
-  the attempts of a start (FR-008) is no room that frees and is announced to nobody. The phase slot and the place that a
-  start gives back under FR-013 MUST NOT be announced for any task, because no other worker pod would fit either. The
-  orchestrator cannot see when that changes, so every running coordinator with a startable queued task MUST be told 5
-  minutes after such an end, and after each further one in a row twice as long, up to 60 minutes; a worker pod that is
-  placed begins the row anew.
+- **FR-014**: A queued task that could be started now (#2814 FR-016), with a free place in the template and no hold of FR-015,
+  MUST be told to its running coordinator within 60 seconds by the existing `capacity_free` event, whatever made the room (a pod
+  released, a limit raised, a slot of a phase, the end of a hold), and also when that happened while the orchestrator was
+  down. The event is sent for a task once, and again only when the task could not be started for a time since, or when a start
+  of it was refused for want of room or ended under FR-013. A task whose last start failed is left out (FR-010).
+  An end under FR-013 MUST silence the event for every task for 5 minutes, because no other worker pod would fit either and
+  the orchestrator cannot see when that changes. A further such end after that time silences it for twice as long, up to 60
+  minutes; a worker pod that is placed begins the row anew. When the pod of a worker that has run is released, the silence ends
+  at once.
 - **FR-015**: A coordinator whose pod is being made or replaced MUST get a free place before any worker, the longest waiting
   coordinator first. While it has no free place, or its pod no room in the cluster, it MUST stay `starting` or `recovering`
   with that cause shown, spend no attempt however long it waits, and go on by itself when there is room; the user can remove
   it meanwhile. While a coordinator waits for a place, or one that is `recovering` waits for the cluster's room, no worker
   pod is made for a start: a new start is refused `no_capacity` with that cause, and a start under way makes no further
-  attempt and ends as in FR-013. A newly created coordinator that waits for the cluster's room does not hold up the workers
-  of the others.
+  attempt and ends as in FR-013, without the silence of FR-014. A newly created coordinator that waits for the cluster's
+  room does not hold up the workers of the others.
 - **FR-016**: The number of pods of a template MUST never exceed its limit, also with starts at the same moment and across an
   orchestrator restart. The default number of places MUST be 10 (4 before), and 4 on the local stack (2 before). A number an
   operator set stays as it is. A cluster that is smaller than its number of places is handled by FR-013 and FR-015. Pod sizes
@@ -505,7 +507,7 @@ These hold where the orchestrator makes pods from a template (FR-001). Elsewhere
 | #2778 FR-065: `cancel` of a running task is refused `task_running` | Allowed while its worker is starting, for the user and with `cancel_task` for the coordinator (FR-011). |
 | #2778 FR-068: coordinator removal ends the running units as `done` | Unchanged for workers that run; an item whose worker is starting is `cancelled` (FR-011). |
 | #2814 FR-006: the moves are exactly its table | Two more, only while the worker is starting: PLAN or IMPLEMENT to TODO when the start fails or finds no room (FR-032), and PLAN or IMPLEMENT to cancelled when it is cancelled, its unit is closed or its coordinator is removed (FR-011). |
-| #2814 FR-016: `capacity_free` when a slot opens for a pull | Not for a slot that a failed start gives back to a task whose last start failed (FR-010), nor for one given back for want of room in the cluster, nor while FR-015 holds back worker pods (FR-014). Also sent when room for a pod frees, and 5 to 60 minutes after a start that found none (FR-014). |
+| #2814 FR-016: `capacity_free` when a slot opens for a pull | Sent for a task that can be started and was not told so yet, instead of once per transition; a place in the template is part of "can be started". Not for a task whose last start failed (FR-010), not while FR-015 holds back worker pods, and not for 5 to 60 minutes after a start that found no room in the cluster (FR-014). |
 | #2814 FR-031: parking frees the machine slot | It frees the slot of the start gate, but the pod stays and takes a place (FR-012). |
 | #2814 FR-036: causes of BLOCKED | One more: the worker cannot be reached (FR-034). |
 

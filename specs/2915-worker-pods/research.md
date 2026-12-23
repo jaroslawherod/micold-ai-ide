@@ -93,31 +93,62 @@ A coordinator does not create its instance until the place book grants it a plac
 **Rejected**: *let the listener refuse* (`TemplateFull` arrives seconds after the call was answered; FR-012 wants a refusal);
 *PriorityClass* (an object outside the namespace; the spec's Assumptions exclude it).
 
-## R7. What is announced, and why a start that ends cannot wake itself
+## R7. What is announced: a look at what can be started, and what each task was told
 
-**Decision**: `capacity_free` is sent only as the effect of a **change**, never because a periodic look finds a startable task.
-A change has an audience:
+**Decision**: where worker pods are made, `capacity_free` no longer follows transitions. Every 10 seconds the existing capacity
+watch looks which tasks are *tellable* and sends one event to each coordinator that has a tellable task it was not told of. The memory is one
+durable column per task, `queue_tasks.told_at`.
 
-| Change | Audience |
+```text
+quiet        = now < room_backoff.quiet_until
+tellable(t)  = its coordinator is running, start_check(t) admits it (its phase, the global cap, its edge, its blocks),
+               places::judge admits a worker (a free place, no hold; an unreadable template or cluster admits none),
+               not quiet, and last_start(t) is not `failed`
+look         : for a task in TODO that is not tellable: told_at = null
+               for a coordinator with a tellable task whose told_at is null, and no unacknowledged capacity_free:
+                 in one transaction, insert the event with all its tellable tasks and set their told_at = now
+```
+
+| What else is written | When | Where |
+|---|---|---|
+| `told_at` and `last_start` are cleared | `queue::claim` takes the task, or a start is refused `no_capacity` (phase, cap, place or hold) | with the claim; in the refusal path of `worker_calls::accept` |
+| `last_start = failed` | a start ends after its last failed attempt or a final cause | in the transaction that moves the item to TODO |
+| `last_start = no_room`; `quiet_until = now + 5, 10, 20, 40, 60 minutes`, next step, unless it is quiet already | a start ends because the cluster has no room | in the same transaction, before the place is given back |
+| `last_start = no_room` alone | a start ends because of a hold: the hold itself keeps the look quiet, and its end is told at once (US3.8) | the same |
+| the step goes back to 0; `quiet_until` stays | a worker pod is placed | with the driver's record |
+| `quiet_until = null` | the row of a worker that has run (`running_since`) is deleted | in that transaction |
+
+**The announcement code that exists** (verified). With worker pods on, only the look sends; no other site can.
+
+| Site | With worker pods on |
 |---|---|
-| a pod was released, the limit was raised, a hold ended, a phase slot opened by anything else than the two below | every running coordinator with a startable task |
-| the end of a start after its last failed attempt (slot and place) | tasks whose last start did not fail |
-| the end of a start for want of room in the cluster (slot and place) | nobody |
-| a pod released between two attempts of a start | none: it is no change, the start still holds the place |
-| the retry timer is due (5 minutes, doubled to 60) | every running coordinator with a startable task |
+| `queue::emit_capacity_free`, the one function that sends; called by `capacity_changed` and `board_tick` | returns at once: the look in the same watch replaces it |
+| `messages.rs` `watch_worker_exits`: fingerprint of coordinators, selections, online daemons and `slot_free`; its first look counts as a transition | not computed. `slot_free` (load of the daemons that exist) says nothing about a pod that is not made yet. The rest of the watch stays |
+| callers of `capacity_changed`: an ended unit, `delete_worktree`, a settled exit | still settle tasks and move the board; nothing is sent by them |
+| `db/board.rs` `change`: raises `capacity_versions` for a slot that opens and for `StartFailed`; `projects.rs`: raises it for a changed limit | go on and are read by nobody |
 
-Each change takes the next capacity version. For each coordinator the last version it was *judged* at is stored, also when
-nothing was sent. While a hold of FR-015 stands nothing is sent and the changes are not kept: the end of the hold is a change.
+With worker pods off all of it is as today, and the look does not run (FR-006).
 
-**Why**: today the event's key is `capacity_free:<coordinator>:v<version>` and `emit_capacity_free` also runs on ticks that bump
-nothing (verified: `queue.rs`). A task that returns to TODO after a failed start would then be announced under a version that this
-coordinator had not used yet: the start would announce itself. Suppressing only the bump is therefore not enough; the
-stored "judged at" closes it.
+**Why no start announces itself**: a task is told again only after its `told_at` was cleared. For its own start that is the claim, and
+then the start ends in one of three ways: the worker runs; it failed, and the task is not tellable until its coordinator starts it
+again; it found no room, and nothing is tellable for at least 5 minutes, doubling, or while the hold stands. A refusal comes from the functions that the
+look uses on the same state (a call with or without `fast_path` stores that label before it is judged, also when it is refused, and the
+look reads it), so after a refusal the look says "not tellable" until somebody else gives room back. Pods that come and
+go, daemons that come online and the place between two attempts are not looked at at all: the row holds the place. For another task a
+failed start does open a place, and that task is told; its own start then ends in one of the same ways, so n broken tasks end after
+n starts.
 
-**Rejected**: *a per-task cool-down*: FR-014 wants other coordinators kept quiet too when the cluster is full.
+**Why no task is forgotten**: the look compares states, not changes. A limit raised while the orchestrator was down, a release between
+two looks, a hold that ended or a crash at any point leaves a tellable task with `told_at` null, and the next look sends it. A task that was
+told and is still tellable needs no second event: the first is durable. A boot does nothing special. An unacknowledged event only delays
+the next one, as today, because nothing is marked as told.
 
-`queue_tasks.last_start` (`failed` or `no_room`, cleared when a new start is accepted) says which tasks a "did not fail"
-audience leaves out. `room_backoff` keeps the step and the due time; a worker pod that is placed resets it.
+**Rejected**:
+- *a capacity version per change with an audience and a "judged at" per coordinator* (the first version of this plan): every source of a
+  change has to be known and to bump exactly once, in its own transaction and across a restart; the review found four ways past it.
+- *Telling a startable task again every 5 to 60 minutes until it is started*: not needed for a durable event, and it would wake a coordinator
+  that leaves a task in TODO on purpose for ever. For a failed task it would make three pods an hour on a broken template.
+- *A quiet time per task*: FR-014 wants other coordinators kept quiet too when the cluster is full.
 
 ## R8. The clone and the session reuse the paths that exist
 

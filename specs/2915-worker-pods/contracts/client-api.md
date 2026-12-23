@@ -31,9 +31,18 @@ Changes are pushed by the feeds that exist; a change is shown within 5 seconds.
 
 ## Refused on a worker's daemon (FR-028)
 
-Code `worker_daemon`, while the row is there: `stop_provisioned_daemon`, `remove_provisioned_daemon`, removing the worker's project,
-adding a project, creating or deleting a worktree, creating a session. The guard sits in one function that `ws.rs` asks before it dispatches a
-request that names a daemon; the driver's own calls go through `LinkDirectory` below it. A daemon that is a worker's with no row (its
+Code `worker_daemon`, while the row is there:
+
+| | Requests |
+|---|---|
+| the daemon itself | `stop_provisioned_daemon`, `remove_provisioned_daemon`, `replace_provisioned_daemon`, `edit_provisioned_daemon`, `start_provisioned_daemon`, `forget_daemon`, `revoke_daemon` |
+| its projects | `add_project`, `forget_project`, `update_project` when its `placements` add or remove one on that daemon |
+| work by hand | `create_worktree`, `create_session`, `start_coordinator_session` |
+
+Everything else is allowed: reading, talking to the worker's session, ending it and starting it again, `reconnect_daemon`. The guard is
+one function that `ws.rs` asks before it dispatches. It classifies every request in a `match` without a wildcard; the daemon is the
+one a request names in `daemon`, in `daemon_id` or in a placement. The driver's own calls, its revocation too, are made below the
+guard. A daemon that is a worker's with no row (its
 unit is unknown) can be removed there, after the confirmation of its unsaved work (FR-021).
 
 ## Client

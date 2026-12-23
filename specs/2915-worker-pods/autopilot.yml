@@ -156,6 +156,18 @@ decisions:
     answer: "The coordinator's stable name, coordinator-<id>, which nothing looks up. The CRD's validation does not change."
     by: agent-resolved
     evidence: "research.md R3; deploy/helm/micold/crds x-kubernetes-validations"
+  - id: D19
+    phase: plan
+    question: "How is room announced without a loop and without a forgotten task (replaces the version and audience scheme, and the part of D13 on failed starts)?"
+    answer: "A look every 10 s sends capacity_free for tasks that can be started and were not told (queue_tasks.told_at). A task whose last start failed is left out until its coordinator starts it again; a start that found no room in the cluster silences the event for 5 to 60 minutes. FR-010, FR-014 and FR-015 changed."
+    by: agent-resolved
+    evidence: "plan review round 1, F1 to F4; research.md R7; crates/micold-daemon/src/orchestrator/queue.rs emit_capacity_free is the only sender"
+  - id: D20
+    phase: plan
+    question: "Which kind checks change with M1?"
+    answer: "e2e-kind-listener.sh A5 expects one pod with the worker limits; e2e-kind-units.sh C and its row go with check_cleanup, W2 and W3 prove the new rule."
+    by: agent-resolved
+    evidence: "scripts/ci-kind-checks.txt rows A5 and C; plan review round 1, F7"
 reviews:
   - review: Review spec
     round: 1

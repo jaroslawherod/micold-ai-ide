@@ -66,14 +66,14 @@ specs/2915-worker-pods/
 crates/micold-core/src/
 ├── daemon_instance/reconcile.rs, spec.rs      role worker runs; exact room reasons; default 10
 ├── orchestrator/worker_pod.rs                 NEW  step(record, seen, bounds)
-├── orchestrator/places.rs                     NEW  who gets a place; hold; retry timer
+├── orchestrator/places.rs                     NEW  who gets a place; hold; quiet time
 ├── orchestrator/unsaved.rs                    NEW  UnsavedWork and its bounds
 ├── orchestrator/coordinator_pod.rs            waits for room, no attempt spent
-├── orchestrator/board.rs, queue.rs            new causes; audience of capacity_free
+├── orchestrator/board.rs, queue.rs            new causes; which tasks are tellable (R7)
 ├── orchestrator/briefing.rs                   (M2) workers that go on
 ├── orchestrator/unit_ladder.rs                check_cleanup removed
 ├── protocol/messages.rs                       CheckUnsavedWork; clone failure reason
-└── client_api/messages.rs, classify.rs        views and requests
+└── client_api/messages.rs, classify.rs        views and requests; `changes_daemon`
 
 crates/micold-daemon/src/
 ├── unsaved_work.rs                            NEW  the git reads and the keeper of saved refs
@@ -82,17 +82,21 @@ crates/micold-daemon/src/
     ├── worker_pods.rs                         NEW  driver: WorkerPorts, tick, run, boot
     ├── worker_calls.rs                        NEW  accept, cancel, close, delete, discard, the daemon guard
     ├── pod_ports.rs                           NEW  what both drivers need, moved from coordinator_hooks.rs
-    ├── db/worker_pods.rs                      NEW  rows, places, backoff, judged versions
+    ├── db/worker_pods.rs                      NEW  rows, places, quiet time, told tasks
     ├── coordinator_calls.rs, queue.rs         one branch each into worker_calls.rs
     ├── coordinator_pods.rs, coordinator_hooks.rs, coordinator_runtime.rs   place, waits, removal
     ├── board_sessions.rs                      skips units with a pod row
+    ├── messages.rs                            the look of R7 in `watch_worker_exits`
+    ├── db/projects.rs                         a worker pod's project is not deleted
+    ├── unit_supervision.rs                    `cleanup` removed
     ├── provisioning/crd.rs, mod.rs            role and parent from the row; RoomPolicy
     └── ws.rs                                  requests and the guard
 
 crates/micold-daemon/tests/orchestrator/worker_pods.rs     NEW  end to end, played listener
 crates/micold-e2e/, scripts/e2e-kind-workers.sh            NEW  rows W1 to W8, shard `workers`
+scripts/e2e-kind-listener.sh (A5), e2e-kind-units.sh (C), ci-kind-checks.txt, ci-kube-shards.json, ci-e2e-map.txt
 apps/client/src/features/coordinators/, src/components/UnsavedWorkList.tsx (NEW), e2e/coordinator-workers.spec.ts (NEW)
-deploy/helm/micold/values.yaml, ci/overlays/local.yaml
+deploy/helm/micold/values.yaml, ci/overlays/local.yaml, crds/daemontemplates.yaml (generated default)
 docs/user-guide/coordinators.md, provisioned-daemons.md, daemon-templates.md, kubernetes-install.md, agent-tools.md
 .claude/skills/coordinator/SKILL.md
 ```
@@ -117,8 +121,9 @@ coordinator's pod) keep today's paths until their units end.
 1. The project's rules and access, as today, with 5 s for GitHub. Every repository has a URL, else `no_repository_url`.
 2. The template is read: missing, invalid, no worker entry or retention `keep` is refused with that cause.
 3. For a task: `queue::claim` moves the item into its phase.
-4. Under the place lock: count the places, judge the hold, insert the row. Refused: the claim is undone (`queue::unclaim`), as for
-   today's failed start, and nothing is announced.
+4. Under the place lock: count the places, judge the hold, insert the row (refused also when the project has left the registry).
+   Refused: the claim is undone (`queue::unclaim`), as for today's failed start. `told_at` and `last_start` are null then, also when
+   the claim itself is refused for a full phase, so the task is told when there is room (R7).
 5. The driver is woken. The answer says `starting`.
 
 A crash between 3 and 4 leaves a started item with no unit and no row: the boot step that exists puts it back into TODO. Two starts of
@@ -140,8 +145,8 @@ sent and `worker_started` stored. After a failure the instance is removed and se
 ends the start. The listener not running, or an interrupted start, resumes the same instance and counts nothing.
 
 **Ending a start without a worker**: the item goes to TODO at its old position (the queue keeps `position` for a started
-task), `last_start` and `start_cause` are set, one message is stored, and the row goes to `releasing`. The change for the board
-is reported with the audience of R7 when the row is deleted, because only then a place is free.
+task), `last_start` and `start_cause` are set, `quiet_until` too when the cluster had no room, and the row goes to `releasing`: one
+transaction, before the place is free. Then the message is stored; its key is the start's, so a repeat after a crash stores nothing.
 
 **Cancel** (FR-011): `cancel_task`, the user's cancel, `close_unit`, `delete_worktree` and the coordinator's removal write
 `over` and `releasing` with `put_if`. The provisioner's cancel token stops a start that is in flight. The item is `cancelled`.
@@ -156,12 +161,16 @@ is reported with the audience of R7 when the row is deleted, because only then a
 
 `remove_coordinator` works in both waits, as in every `starting` state today.
 
-A watch task reads the template's limit and the instances every 10 s and turns differences into changes (pod released, limit raised,
-hold ended). `queue::capacity_free` is sent for a change to its audience only (R7).
+**Announcing room** (R7). A look every 10 s, in the capacity watch that exists, sends `capacity_free` for the tasks that can be started and
+whose coordinator was not told. It replaces every announcement that exists where worker pods are made: `emit_capacity_free` returns at
+once, and the look is the only sender. Three facts keep it from looping or forgetting:
 
-**No announcement loop**: a pod released between attempts is no change, because the row still holds the place. The end of a failed start
-excludes tasks whose last start failed, its own included. The end for want of room excludes all, and arms the retry timer. Every
-coordinator is marked as judged at each version, so that a later look does not announce an old change.
+- `told_at` per task, written with the event and cleared by a claim, by a refusal for want of room and by a look at which the task
+  cannot be started;
+- `last_start = failed` leaves the task out until its coordinator starts it again;
+- `quiet_until` for the tenant, set in the transaction that ends a start for want of room in the cluster.
+
+`accept` and the look ask the same two functions, `start_check` and `places::judge`.
 
 ### 5. Closing and releasing (FR-017 to FR-019, FR-021, FR-033)
 
@@ -174,7 +183,9 @@ check is made once more, then `releasing`. The second check closes the gap in wh
 
 `releasing`: the session's credentials are revoked, the instance deleted, and looked at every 2 s until the instance is gone (the
 listener's finalizer removes the workload, secrets and claim before). A deletion that fails is tried again and the row
-stays. `revoke_daemon` ends the registration, so a daemon that comes back is refused.
+stays. The registration is revoked (`enroll_api::revoke_daemon`, called by the driver below the guard of 7), so a daemon that comes back
+is refused, and the project placements of that daemon are dropped with it (`SqlProjectStore::reconcile` with an empty list), so that the project
+can be deleted again.
 
 A worker instance without a row (its insert was cut off, or the store was restored from a backup): with a parent the boot step finds no
 unit for, it is stopped from taking work, checked like a kept one, released when nothing is unsaved, else shown in the owner's list, where
@@ -192,8 +203,13 @@ A discard does the same for one row; its unit, when it is not over, is lost (M2,
 
 ### 7. The guard on worker daemons (FR-028)
 
-`worker_calls::refuse_on_worker(daemon, request)` in `ws.rs`, before dispatch. The list of requests:
-[contracts/client-api.md](contracts/client-api.md).
+`worker_calls::refuse_on_worker(request)` in `ws.rs`, before dispatch. Which requests change a daemon is one function in
+`client_api/classify.rs`, `changes_daemon(&RequestBody)`: a `match` without a wildcard, so that a new request does not compile until
+somebody classifies it. The list: [contracts/client-api.md](contracts/client-api.md). The driver does not pass the guard: it calls
+`LinkDirectory`, the provisioner and `enroll_api` directly.
+
+A project that a `worker_pods` row names cannot be deleted from the registry, from the moment the start is accepted: the store refuses it
+`still_placed` in the transaction of the deletion ([data-model.md](data-model.md)). A placement exists only once the clone is listed.
 
 ### 8. Restart and loss (FR-022 to FR-026, FR-034), M2
 
@@ -201,7 +217,7 @@ A discard does the same for one row; its unit, when it is not over, is lost (M2,
   exists for a restarted daemon. The exit is `LadderCause::Rollout`, so no attempt is spent.
 - *Unreachable*: `unlinked_since` older than the relink bound: `BlockCause::Unreachable` and one message; linked again: resumed, mark
   cleared, one message. `Bounds.keep_unlinked` is true for every worker.
-- *Lost*: the instance is gone or its status is `Failed` with `IdentityMissing`: the unit is `stopped`, `BlockCause::WorkLost`, one
+- *Lost*: the instance is gone or its status is `Failed` with `IdentityMissing`: the unit is `stopped`, `BlockCause::WorkspaceLost`, one
   message, `releasing` without a check. A unit that is over: only the rest is released.
 - *The coordinator's own pod is lost*: `units_of` picks units by daemon, so workers in their own pods are not stopped; the briefing
   lists them as running.
@@ -231,7 +247,7 @@ loss loses, unreachable workers.
 | FR-006 | Design 1 | existing suites unchanged (SC-009); orchestrator |
 | FR-007, 032 | Design 2, 3; agent-tools | core `board`; orchestrator, call answered while the played pod is held back |
 | FR-008, 009 | Design 3; R4, R5 | core `worker_pod`, `reconcile`; orchestrator, three pods made |
-| FR-010, 014 | Design 4; R7 | core `queue` over sequences of changes; orchestrator, no message in 20 min of paused clock after a failed start |
+| FR-010, 014 | Design 4; R7 | core `queue`; orchestrator, the cases under *Test strategy* |
 | FR-011 | Design 3 | orchestrator, cancel at each step |
 | FR-012, 016 | Design 2, 4; data-model *Places* | core `places`; store, two inserts at once on both databases; W1 |
 | FR-013 | Design 3, 4; R4 | core; orchestrator; W4 |
@@ -251,10 +267,12 @@ loss loses, unreachable workers.
 
 | Layer | What |
 |---|---|
-| Core units | every transition of `worker_pod::step`; `places` under generated sequences (never above the limit, coordinators first); the audience table of R7; board moves; status objects to reasons |
+| Core units | every transition of `worker_pod::step`; `places` under generated sequences (never above the limit, coordinators first); the look of R7 under generated sequences (data-model, invariants 4 and 5); board moves; status objects to reasons |
 | Daemon | `CheckUnsavedWork` on real repositories: each kind of unsaved work, a squash merge, a pruned branch, a detached HEAD, a second worktree, a broken repository |
 | Store | the new tables on PostgreSQL and SQLite; insert at the limit from two tasks; `put_if` |
 | End to end without a cluster | `tests/orchestrator/worker_pods.rs`: real orchestrator, a real daemon per instance (R14). Covers US1 to US5 but for what needs a cluster |
+| Announcements, in `worker_pods.rs` with a paused clock, counting `capacity_free` | after three clones that broke off with the daemon online, 0 events for the task in 2 h, 1 for another coordinator's; a fast-path start without room, 0 in 5 min, then 1 for each coordinator, 1 more after 10; started again after a failure and refused, 1 when room frees; a limit raised while the orchestrator is down, 1 after boot; a crash before and after the event's transaction, 1; a worker placed or released during the quiet time |
+| Guard and project | one case per request of the contract, and the classifier over every request; a project deleted at each step of a start |
 | Kind | `scripts/e2e-kind-workers.sh`, shard `workers`: rows W1 to W8 of [quickstart.md](quickstart.md). Each has its row in `scripts/ci-kind-checks.txt`: W1, W2 and W4 to W7
 `pr`, because their fault is in Kubernetes behaviour, an image or the chart; W3 and W8 `full`, with the in-process keep, discard, restart and recovery tests as
 their twins |
@@ -265,6 +283,16 @@ The seeded fault of each end-to-end test, seen red first: W1 the worker placed o
 check before the release; W4 `Stuck` read as `Pending`; W5 the claim deleted with the pod; W6 the workload made again on an empty
 claim; W7 the template's coordinator limits used; W8 `onUnlinked: replace` applied to workers.
 
+Kind checks that exist and change in M1:
+
+- `e2e-kind-listener.sh` A5 expects no pod and `Pending/Unsupported`. It becomes: a worker instance gets exactly one pod, with the
+  limits of the template's worker entry and not the coordinator's, and nothing is left after its deletion. It waits for that, because A6
+  counts places. The part on refused fields stays, and so does its `pr` row. Both entries of `ci/listener.yaml` are
+  equal today (250m, 256Mi), so the worker's gets values of its own, else the check could not see the difference.
+- `e2e-kind-units.sh` C only checks that the unit row exists; both its twins test `check_cleanup`, which goes (R9). The step, its call in
+  `e2e-kind-coordinator.sh` and its row go; the rule that replaces it is proven by W2 and W3. The part of the twin on `reset` stays as a test of its own.
+- `daemon_instance_crd.rs` and the chart tests expect a default of 4 places: 10.
+
 SC-008's ten minutes are tested in process with a paused clock; kind shows the restart itself.
 
 ## Milestones
@@ -273,7 +301,7 @@ Two pull requests, in this order. Both close with a green `main` that can be rel
 
 | Milestone | Contents | Requirements | End-to-end proof |
 |---|---|---|---|
-| **M1 A pod per worker, from start to release** | the migration; listener runs `worker` instances with exact room reasons; places, waits of coordinators; accept, driver, cancel; `CheckUnsavedWork`; close, keep, discard; confirmed removal; guard; board, children, dialogs; 10 places; guide and skill | FR-001 to 021, 026 (starts, releases and running), 027 (without unreachable), 028, 029, 030, 031 (without restart and loss), 032, 033; US1 (but scenario 4), US2, US3, US4, US5.4, US6; SC-001, 002, 004 to 007, 009 | `worker_pods.rs`; W1 to W4 |
+| **M1 A pod per worker, from start to release** | the migration; listener runs `worker` instances with exact room reasons; places, waits of coordinators; accept, driver, cancel; `CheckUnsavedWork`; close, keep, discard; confirmed removal; guard; the changed kind checks; board, children, dialogs; 10 places; guide and skill | FR-001 to 021, 026 (starts, releases and running), 027 (without unreachable), 028, 029, 030, 031 (without restart and loss), 032, 033; US1 (but scenario 4), US2, US3, US4, US5.4, US6; SC-001, 002, 004 to 007, 009 | `worker_pods.rs`; W1 to W4 |
 | **M2 A worker survives a restart, and a loss is told** | resume on the claim, unreachable and back, lost, discard of an unreachable worker, the listener's rule for a gone claim, rollout, briefing after a coordinator's loss, memory isolation; guide | FR-022 to 025, 034, 027 and 031 (rest); US1.4, US5; SC-003, 008 | `worker_pods.rs`; W5 to W8 |
 
 M1 cannot be cut along US1 to US4 without leaving `main` worse than before: pods that are never released fill the template after a

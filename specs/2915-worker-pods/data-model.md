@@ -31,7 +31,7 @@ names a daemon (#2778 FR-013).
 | `created_at`, `updated_at` | int | |
 
 Rules the store enforces: at most one row per `unit_id`; an insert is refused when the places are taken (see *Places*), in the
-same transaction; every later write names the state it expects (`put_if`, as `coordinator_runtime` does), so a cancel or a confirmed
+same transaction; it is refused too when the project is no longer in the registry; every later write names the state it expects (`put_if`, as `coordinator_runtime` does), so a cancel or a confirmed
 discard wins over the driver's tick.
 
 ### States
@@ -83,13 +83,13 @@ control characters replaced, shown as text only.
 
 | Record | Change |
 |---|---|
-| `queue_tasks` | `last_start` (null, `failed`, `no_room`) and `start_cause`; cleared when a new start is accepted (R7) |
-| `capacity_versions` | unchanged; one bump per change |
-| `capacity_judged` (new) | `coordinator`, `version`: the last version this coordinator was judged at, sent or not (R7) |
-| `room_backoff` (new) | one row per tenant: `step` (0 to 4: 5, 10, 20, 40, 60 minutes), `due_at`, null when none is due |
+| `queue_tasks` | `last_start` (null, `failed`, `no_room`) and `start_cause`; `told_at` (null: its coordinator was not told that it can start it). All three are cleared by a claim and by a refusal `no_capacity` (R7) |
+| `capacity_versions` | unchanged, and not read where worker pods are made (R7) |
+| `room_backoff` (new) | one row per tenant: `step` (0 to 4: 5, 10, 20, 40, 60 minutes) and `quiet_until`, null when nothing is silenced (R7) |
+| `project_registry` | no column. In the transaction of `delete_project` a `worker_pods` row that names the project, in any state, is `StillPlaced`, as a placement is. The insert of a `worker_pods` row reads the project's row in its own transaction: gone means refused `unknown_project` |
 | `coordinator_runtime` | no column. New cause keys `coordinator.pod.no_place` and the kept `…unschedulable`, `…quota_exceeded`, now as waits. `waiting_since` is `series_started_at`, or `updated_at` of the loss for a recovery |
 | `units` | no column. `stopped` with a `worker_pods.over` is over; without one it is not (FR-033) |
-| Board (`micold-core` `board.rs`) | `MoveCause::StartFailed` exists; new `MoveCause::NoRoom` and `MoveCause::StartCancelled`; new `BlockCause::Unreachable` and `BlockCause::WorkLost` (M2). Both new returns to TODO are no bounce |
+| Board (`micold-core` `board.rs`) | `MoveCause::StartFailed` exists; new `MoveCause::NoRoom` and `MoveCause::StartCancelled`; new `BlockCause::Unreachable` (M2). A lost worker (M2) uses `BlockCause::WorkspaceLost`, which exists. Both new returns to TODO are no bounce |
 
 ## Places (`micold-core/src/orchestrator/places.rs`)
 
@@ -98,14 +98,14 @@ taken    = | names of the template's instances in the cluster, deleting ones inc
              ∪ names wanted by worker_pods, coordinator_runtime and provisioned rows |
            + worker_pods rows with no instance (between attempts, or not made yet)
 waiting  = dedicated coordinators, starting or recovering, with no instance, longest first
-hold     = waiting is not empty, or a recovering coordinator's instance has a room reason
+hold     = waiting is not empty, or a recovering coordinator's instance is not placed (no status yet, or a room reason)
 ```
 
 | Asked by | Granted when |
 |---|---|
 | a coordinator | `taken < limit` and it is the first of `waiting` |
 | a worker's start | `taken < limit` and no `hold`. Else `no_capacity`, with the limit and its value, or with the waiting coordinator as the cause (it names no coordinator of another user) |
-| a worker's next attempt | it holds its place already; with `hold` it makes none and ends `NoRoom` |
+| a worker's next attempt | it holds its place already; with `hold` it makes none and ends `NoRoom`, without a quiet time |
 
 The template or the cluster cannot be read: a start is refused `no_capacity` with that cause, never admitted on a guess.
 
@@ -115,4 +115,6 @@ The template or the cluster cannot be read: a start is refused `no_capacity` wit
 2. A claim is deleted only from `releasing`, and `releasing` is entered only by: a failed or cancelled start, an empty `UnsavedWork`
    that was read after the session ended, a `confirmed_by`, or a loss.
 3. A row in `running`, `unreachable` or `kept` has exactly one instance.
-4. A coordinator's `capacity_judged` never goes back.
+4. In a state in which `accept` refuses a task for want of room, the look of R7 does not tell that task.
+5. No sequence of failed, roomless, refused and cancelled starts without another change names a task whose last start failed, and names
+   a task after a start that found no room in the cluster at most once per quiet time.

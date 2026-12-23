@@ -20,7 +20,7 @@ or a pod.
 | Code | When | Text says |
 |---|---|---|
 | `no_capacity` | no place | "all 10 places for daemons are taken" |
-| `no_capacity` | FR-015 | "a coordinator is waiting for room; try again when you are told" |
+| `no_capacity` | FR-015 | "a coordinator is waiting for room"; for a task: "you are told when to try again" |
 | `no_capacity` | template or cluster not readable | that it could not be read |
 | `no_repository_url` | a repository of the project has no URL | which one, and that the project needs it |
 | `starting` | the session does not run yet | that the worker is starting |
@@ -30,12 +30,12 @@ or a pod.
 | Event | Key | Body |
 |---|---|---|
 | `worker_started` | `worker_start:<start_id>` | task, ref |
-| `worker_start_failed` | `worker_start:<start_id>` | task, cause, attempts |
+| `worker_start_failed` | `worker_start:<start_id>` | task, cause, attempts; that the task is not announced again: start it again when the cause is cured |
 | `worker_no_room` | `worker_start:<start_id>` | task, the cluster's reason, that it is told when to try again |
 | `worker_kept` | `worker_kept:<unit>` | ref, `UnsavedWork` or that it could not be read |
 | `worker_unreachable`, `worker_back` (M2) | `worker_unreachable:<unit>:<unlinked_since>` and the same with `:back` | ref, cause |
 | `worker_lost` (M2) | `worker_lost:<unit>` | ref, that work that was not pushed is gone |
-| `capacity_free` | `capacity_free:<coordinator>:v<version>` | as today; who gets it: research R7 |
+| `capacity_free` | `capacity_free:<coordinator>:t<told_at>` | as today: every task of that coordinator that can be started now; when it is sent: research R7 |
 
 The three ends of a start share one key, so a start has exactly one. A cancelled start sends none to the coordinator that cancelled
 it, and `worker_start_failed` with the cause "cancelled by the user" when a user did.
