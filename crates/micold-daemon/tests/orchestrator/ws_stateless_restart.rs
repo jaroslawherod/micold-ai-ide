@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use micold_core::work_order::TaskId;
+use micold_daemon::orchestrator::ws::ApiOptions;
 use micold_daemon::task_tokens::Answer;
 use serde_json::{json, Value};
 
@@ -239,6 +240,13 @@ async fn a_failed_restart_puts_the_interrupted_task_back() {
 /// interrupted. Returns the stack, the daemon, a client, the project id, the org token id and the
 /// task id.
 async fn interrupted_stack() -> (Api, Daemon, Ws, String, String, String) {
+    interrupted_stack_with(fast()).await
+}
+
+/// [`interrupted_stack`] on an orchestrator started with `options`.
+pub(crate) async fn interrupted_stack_with(
+    options: ApiOptions,
+) -> (Api, Daemon, Ws, String, String, String) {
     fake_stream_cli();
     let s = stand();
     crate::mcp::git(
@@ -250,7 +258,7 @@ async fn interrupted_stack() -> (Api, Daemon, Ws, String, String, String) {
             "https://github.com/max-speed/max-speed.git",
         ],
     );
-    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let api = Api::start_with_tokens(options, |_, _| {}).await;
     let d = daemon(&api, &s, false).await;
     let mut ws = api.client().await;
     let one = project(&mut ws).await;
