@@ -7,6 +7,7 @@ import { Linking } from "react-native";
 import type { ChildRow, PrRow } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { CoordinatorPage } from "../../src/features/coordinators/CoordinatorPage";
+import { coordinatorTabKey } from "../../src/features/coordinators/useCoordinatorTab";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
@@ -16,6 +17,7 @@ const PROJECT = "remote:github.com/acme-org/app";
 async function mounted() {
   const mock = createMockApi();
   const { id } = await mock.api.orchestrator.createCoordinator("payments", [PROJECT]);
+  window.localStorage.setItem(coordinatorTabKey(id), "children");
   const { view } = renderWithApi(
     <SnapshotProvider>
       <CoordinatorPage id={id} onBack={() => {}} />

@@ -96,6 +96,9 @@ describe("a long transcript (#2249)", () => {
     await send({ type: "entries", entries: [{ seq: 41, role: "assistant", kind: "text", text: "late news" }] });
     await act(async () => fireEvent(scroll, "contentSizeChange", 300, 3100));
     expect(screen.getByTestId("transcript-jump-unread")).toBeTruthy();
+    expect(screen.getByTestId("transcript-jump")).toHaveTextContent(/1 new message/);
+    await send({ type: "entries", entries: [{ seq: 42, role: "assistant", kind: "text", text: "more news" }] });
+    expect(screen.getByTestId("transcript-jump")).toHaveTextContent(/2 new messages/);
     await act(async () => fireEvent.press(screen.getByTestId("transcript-jump")));
     expect(screen.queryByTestId("transcript-jump")).toBeNull();
   });
