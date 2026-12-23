@@ -450,6 +450,33 @@ that. The new area's next backup replaces the stored one, and the cause stays on
 A restore that gets no answer in time does not hold the session back: the session starts, and its
 prompt says restored when the daemon's area turns out to be there, gone when it does not.
 
+## Permissions of a coordinator's session
+
+A coordinator's session starts with a default set of permission rules, so its routine work does
+not ask you for each command. It runs without a prompt:
+
+- every Micold read tool (`list_*`, `get_*`, `read_inbox`, `read_session_output`, `whoami`,
+  `neighbourhood`) and the queue and messaging tools (`enqueue_task`, `start_task`,
+  `answer_question`, `send_session_input`, `reorder_task`, `set_task_after`, `record_plan`,
+  `watch_pr`);
+- reading, editing and writing files inside its state area;
+- read-only shell commands (`cat`, `ls`, `grep`, `git status|log|diff|ls-remote`, `gh` read
+  commands, `curl -s` of `api.github.com`), and `git add` and `git commit`;
+- `WebSearch` and `WebFetch`.
+
+It still asks before it stops, interrupts or deletes a session or worktree, closes a unit or
+cancels a task, runs a `gh` command that writes, `git push`, or `curl` with a method or body, and
+before anything that writes outside the state area. Shell rules match the start of the command, so
+they are a convenience, not a sandbox.
+
+To change the set, set `allow` and `ask` under [`[coordinator]`](daemon-configuration.md#coordinator)
+in `daemon.toml`; a list you set replaces that list of the defaults. The rules are written when the
+session starts, so restart the coordinator's session after a change.
+
+The state area's git repository has the author `micold coordinator runtime`, set for the area
+only, so the coordinator's own `git commit` works on a machine with no git identity. A
+repository setting of your own is kept. This gives the coordinator no GitHub access.
+
 ## Removing a coordinator
 
 `remove_coordinator {coordinator}` stops its session and removes its state area from every daemon

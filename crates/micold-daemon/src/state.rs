@@ -1891,6 +1891,7 @@ impl DaemonState {
             return Err(StartRefusal::AreaMissing);
         }
         let area_created = area.ensure(name).map_err(StartRefusal::Io)?;
+        area.ensure_identity().map_err(StartRefusal::Io)?;
         if area_created {
             self.dirty_areas.mark(coordinator);
         }
@@ -1932,6 +1933,18 @@ impl DaemonState {
                 micold_core::depth::Standing::coordinator_area(),
             )
             .map_err(StartRefusal::Create)?;
+        if let Some(hooks) = self.hooks.get() {
+            let config = self.config_current();
+            let section = config.as_ref().map(|c| &c.coordinator);
+            hooks.set_coordinator_rules(
+                session,
+                micold_core::coordinator_permissions::resolve(
+                    &area.worktree(),
+                    section.and_then(|c| c.allow.as_deref()),
+                    section.and_then(|c| c.ask.as_deref()),
+                ),
+            );
+        }
         Ok(crate::state_area::Started {
             session,
             area_created,

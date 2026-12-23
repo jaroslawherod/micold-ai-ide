@@ -126,6 +126,18 @@ worktree or session can be started in it.
 | `known_hosts_file` | none | `UserKnownHostsFile` for that key. |
 | `signing_key_file` | none | Secret. The commit-signing key. Without it, `commit.gpgsign` and `tag.gpgsign` are removed. |
 
+### `[coordinator]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `allow` | built in | Claude Code permission rules a coordinator's session runs without asking. |
+| `ask` | built in | Rules that always ask, even where `allow` covers them. |
+
+A list set here **replaces** that list of the defaults; leave a key out to keep its default.
+`ask = []` removes every always-ask rule. The rules are in Claude Code's own syntax
+(`Bash(git status:*)`, `mcp__micold__list_sessions`). See
+[Permissions of a coordinator's session](coordinators.md#permissions-of-a-coordinators-session).
+
 ### Git author of a session
 
 A session commits as the first identity that resolves:
