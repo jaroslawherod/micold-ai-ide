@@ -1593,7 +1593,7 @@ async fn serve_all(
                     .with_jira(api.options.jira.clone()),
             );
         // #2460 M2: a created coordinator starts its own daemon where the backend makes them.
-        if let (Some(tokens), Some(service)) = (&hooked, &pods) {
+        let driving = if let (Some(tokens), Some(service)) = (&hooked, &pods) {
             let weak: std::sync::Weak<directory::InProcess> = Arc::downgrade(&directory);
             let enrollment = shared.enrollment().cloned();
             coordinator_hooks::DedicatedPods::install(
@@ -1602,8 +1602,10 @@ async fn serve_all(
                 service,
                 enrollment.as_ref(),
                 pod_poll,
-            );
-        }
+            )
+        } else {
+            None
+        };
         // #2126 M6: each linked daemon's projects and token migrate into the registry.
         // #2460 (FR-020): a coordinator area removal waiting for a daemon is sent when it links.
         let migrating = has_tokens.then(|| {
@@ -1618,7 +1620,7 @@ async fn serve_all(
             directory,
             api.options,
         )));
-        (serving, migrating)
+        (serving, migrating, driving)
     });
     // Served until this future ends.
     let mut _link = link.map(|link| AbortOnDrop(tokio::spawn(link.serve(Arc::clone(&shared)))));
@@ -1670,7 +1672,7 @@ async fn serve_all(
     // The accept loops of the client API and the TLS link listener end at the same signal; await
     // them, so a connection accepted just before is tracked before the wait begins (it would be
     // aborted unannounced when they drop).
-    if let Some((serving, _)) = &mut _api {
+    if let Some((serving, _, _)) = &mut _api {
         let _ = (&mut serving.0).await;
     }
     if let Some(serving) = &mut _link {
