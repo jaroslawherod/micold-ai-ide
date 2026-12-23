@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-91z7pj
 started: 2026-12-23
 phase: spec
-next_step: "Dispatch the round 1 spec review (prompt written by the spec unit), act on it, then the clarify unit: markers in US2.7 and FR-016, and jaro's open card on which workers get a pod"
+next_step: "Dispatch the round 2 spec review (prompt written by the spec unit, sonnet), act on it, then the clarify unit: no marker is open"
 prs: []
 milestones: []
 tasks:
@@ -31,9 +31,9 @@ decisions:
   - id: D1
     phase: spec
     question: "Which workers get a pod: every worker, only when shared pods are full, or opt-in per coordinator?"
-    answer: "Every worker. Assumed: jaro's decision card is open, and another answer changes FR-001 and FR-002."
-    by: agent-resolved
-    evidence: "issue #2915#Scope; specs/2915-worker-pods/spec.md#Assumptions"
+    answer: "Every worker."
+    by: user
+    evidence: "decision card, jaro, 2026-12-23: Every worker"
   - id: D2
     phase: spec
     question: "Does a start still run inside the tool call?"
@@ -49,7 +49,7 @@ decisions:
   - id: D4
     phase: spec
     question: "Is a cluster with no room a failed attempt?"
-    answer: "No. The pod is released at the enrol bound and the task goes back to the queue with the reason."
+    answer: "No, nor is a full template, for a worker as for a coordinator. A worker's pod is released after the bound and its item goes back to TODO with the reason; a coordinator keeps waiting in its start."
     by: agent-resolved
     evidence: "issue #2915#Scope (a start that the cluster or the template has no room for waits in the queue)"
   - id: D5
@@ -64,13 +64,49 @@ decisions:
     answer: "Its worker start is refused before a pod is made, with that cause."
     by: agent-resolved
     evidence: "crates/micold-daemon/src/orchestrator/coordinator_calls.rs candidates_for: a repository with no URL is placed only where the project already is"
+  - id: D7
+    phase: spec
+    question: "What happens when a coordinator is removed whose workers hold unsaved work?"
+    answer: "The work is listed, the user confirms, then every worker pod and its volume is released."
+    by: user
+    evidence: "decision card, jaro, 2026-12-23: Confirm, then release all"
+  - id: D8
+    phase: spec
+    question: "Does this feature raise the default number of places?"
+    answer: "Yes: 4 to 10, the local stack 2 to 4. Pod sizes stay."
+    by: agent-resolved
+    evidence: "the orchestrator's decision, told to jaro, who did not object; deploy/helm/micold/values.yaml maxInstances; specs/2814-kanban-phase-capacity/spec.md#FR-011"
+  - id: D9
+    phase: spec
+    question: "Is a worker lost when its daemon stays unlinked past the relink bound?"
+    answer: "No, only when its volume or instance is gone or a user discards it. It is reported once as unreachable, its pod stays, and it resumes when it is back, whatever onUnlinked says."
+    by: agent-resolved
+    evidence: "issue #2915#Acceptance (a restarted worker pod keeps its work); review round 1 F1"
+  - id: D10
+    phase: spec
+    question: "Which phase is an item in while its worker starts?"
+    answer: "The phase it was started into, holding the slot. A failed or roomless start puts it back in TODO at its old position; it can be cancelled meanwhile."
+    by: agent-resolved
+    evidence: "specs/2814-kanban-phase-capacity/spec.md#FR-006; specs/2778-coordinator-web/spec.md#FR-065; review round 1 F3"
+  - id: D11
+    phase: spec
+    question: "How long does a close wait for the worker's turn?"
+    answer: "At most 10 minutes, then the session is stopped and the check runs. A coordinator's removal, a discard and delete_worktree wait for no turn."
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/board_sessions.rs stop_closed has no bound; review round 1 F5"
+  - id: D12
+    phase: spec
+    question: "Does a waiting coordinator hold up workers?"
+    answer: "For a place of the template always; for the cluster's room only when its pod is being replaced, so that a new coordinator that never fits cannot block every worker."
+    by: agent-resolved
+    evidence: "deploy/helm/micold/ci/overlays/local.yaml: a coordinator takes 8 GiB on the local stack"
 reviews:
   - review: Review spec
     round: 1
     scope: design
     snapshot: "2e5843fdff258d795d41aa4f20b48d0644de26c2:1bc2bfebfc1c37b07ceda3840407b946330e1213"
-    head: 1bc2bfebfc1c37b07ceda3840407b946330e1213
-    verdict: "pending: round 1 to be dispatched by the orchestrator"
+    head: 32288c2a7da722aafcf5d7d5e83d9ab6f315a8e6
+    verdict: "CHANGES: 1 BLOCKER, 5 MAJOR, 2 MINOR, all fixed"
 declined: []
 handover: None.
 escalation: None.
