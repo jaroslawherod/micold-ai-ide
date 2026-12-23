@@ -49,6 +49,7 @@ settings.
 | `provisioner.crd.template` | `default` | the `DaemonTemplate` the orchestrator's daemons use |
 | `provisioner.crd.enrolSeconds` | `120` | seconds from an instance's first status until its daemon must be online |
 | `provisioner.crd.relinkSeconds` | `180` | seconds a coordinator's daemon may stay unlinked before its pod counts as lost ([Coordinators](coordinators.md#when-its-pod-is-lost)) |
+| `provisioner.crd.onUnlinked` | `replace` | what follows `relinkSeconds`: `replace` makes the coordinator a new pod, `keep` waits for the same one however long it takes (the local stack sets `keep`) |
 | `listener.enabled` | `true` | the daemon listener Deployment; `crd` needs it |
 | `listener.replicas` | `2` | a Lease picks the one replica that reconciles |
 | `listener.caSecret` | `""` | Secret with `ca.crt`; empty uses `orchestrator.ca.secret` |
@@ -79,6 +80,10 @@ listener restart, or an upgrade that changes none of these inputs, replaces no p
 `storage.size` and `storage.className` are not rolled out: a volume claim keeps what it was made
 with. A daemon whose claim differs from its template stays as it is and shows reason `StorageDrift`
 with the difference; remove and add the daemon to get the new volume.
+
+An enrolled daemon whose volume holds no certificate (the volume is new or was emptied) stays `Starting` with reason
+`IdentityMissing`: it cannot link, so its pod does not start it. A coordinator's is replaced after `relinkSeconds`; remove any
+other and add it again.
 
 ## Retention
 

@@ -231,6 +231,8 @@ pub struct TokenService {
     pub(super) queue: Arc<super::db::queue::SqlQueueStore>,
     /// What a board change still has to tell (#2814).
     pub(super) outbox: super::outbox::Outbox,
+    /// The sessions of `running` units found lost, as the exit watch last saw it (#2823).
+    pub(super) lost: std::sync::Mutex<std::collections::BTreeSet<String>>,
     /// Held by the run that posts plans (#2814): one at a time in this process.
     pub(super) posting: std::sync::Mutex<()>,
     /// Held by the run of the merge gate (#2814 M3): one at a time.
@@ -292,6 +294,7 @@ impl TokenService {
                 tenant.clone(),
             )),
             outbox: Default::default(),
+            lost: Default::default(),
             posting: Default::default(),
             merging: Default::default(),
             looks: Default::default(),

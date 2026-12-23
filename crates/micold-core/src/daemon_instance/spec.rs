@@ -411,6 +411,8 @@ pub enum Reason {
     RolloutPending,
     /// The template's storage differs from the instance's claim, which is not changed.
     StorageDrift,
+    /// The daemon enrolled and its volume holds no certificate: the volume is new or was emptied.
+    IdentityMissing,
 }
 
 impl DaemonInstanceStatus {
@@ -435,7 +437,7 @@ impl DaemonInstanceStatus {
 
 impl Reason {
     /// Every reason.
-    pub const ALL: [Reason; 14] = [
+    pub const ALL: [Reason; 15] = [
         Reason::TemplateMissing,
         Reason::TemplateInvalid,
         Reason::TemplateFull,
@@ -450,6 +452,7 @@ impl Reason {
         Reason::Internal,
         Reason::RolloutPending,
         Reason::StorageDrift,
+        Reason::IdentityMissing,
     ];
 
     /// The reason in plain words.
@@ -474,6 +477,10 @@ impl Reason {
             }
             Reason::StorageDrift => {
                 "the template's storage differs from the volume claim, which is not changed"
+            }
+            Reason::IdentityMissing => {
+                "the daemon volume holds no certificate: it is new or was emptied, so the daemon \
+                 cannot link"
             }
         }
     }

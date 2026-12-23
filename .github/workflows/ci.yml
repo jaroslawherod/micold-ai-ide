@@ -1105,8 +1105,8 @@ jobs:
     # `phase <name> <n>s` lines and a table at its end give the timing; ~15 to 17 min for `local-a`/`local-b`, ~14 for each `upgrade-*`).
     timeout-minutes: 25
     # #2657 M1, T037 (#2826 dropped the carry-over shards): one job, one matrix. `prod` is the production path (scripts/e2e-kind-prod.sh, rows
-    # P1..P8); `local-a` and `local-b` the kind-mode local stack on the same chart (scripts/e2e-kind-local.sh, MICOLD_E2E_PART=a|b:
-    # a is S1..S4, L01..L09, L11..L14, L16, L17, B3; b is L10, L15, B1, B2); scripts/e2e-inventory.txt lists the rows of each and
+    # P1..P8); `local-a` to `local-d` the kind-mode local stack on the same chart (scripts/e2e-kind-local.sh, MICOLD_E2E_PART=a|b|c|d:
+    # a is S1..S4, L01..L09, L11..L14, L16, L17, B3; b is L10, L15; c is L20, L21 and d is L22..L24, BUG-2829); scripts/e2e-inventory.txt lists the rows of each and
     # scripts/tests/e2e-inventory.test.sh keeps the registry, the scripts, the matrix and the timeout together.
     strategy:
       fail-fast: false
@@ -1131,7 +1131,7 @@ jobs:
         env:
           MICOLD_NO_BUILD_LOCK: "1"
         run: scripts/e2e-kind-prod.sh
-      - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, B3, part b rows L10, L15, B1, B2)
+      - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, B3, part b rows L10, L15, part c rows L20, L21, part d rows L22..L24)
         if: startsWith(matrix.shard, 'local-')
         env:
           MICOLD_NO_BUILD_LOCK: "1"
