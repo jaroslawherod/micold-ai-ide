@@ -16,6 +16,8 @@
 #   ci-plan-select.sh e2e-matrix <job>  the matrix of that kind job, as a JSON array: the legs of scripts/ci-kube-shards.json the plan
 #                                       selects (#2845), so no leg starts only to stop; every leg on a doubt. Exit 1 and no output
 #                                       when the file cannot be read or lists none: ci.yml's `fromJSON('')` then fails the job.
+#   ci-plan-select.sh fast-lane         exit 0 when this run is a draft pull request's fast lane (#2849): $DRAFT is `true` and
+#                                       neither a full-ci ($FORCE_FULL_CI) nor a run-e2e ($CI_PLAN_E2E_FULL) label is on it
 #   ci-plan-select.sh browsers          the browsers of the web client e2e matrix, as a JSON array: chromium on a pull request
 #                                       (the plan's), all three when the plan is full or unusable
 #   ci-plan-select.sh summary           the plan as markdown, with the reason for each skip
@@ -23,6 +25,9 @@
 # One rule, as in ci-plan.sh: every doubt selects everything. An empty, unparsable or malformed plan,
 # a missing jq, a `*` entry or a failed `cargo metadata` select the whole workspace and the whole
 # client, and `*-needed` answer yes.
+#
+# The draft fast lane (#2849) is no doubt: with $FAST_LANE `true` (ci.yml's `classify` sets it from `fast-lane`) no e2e job is
+# selected, whatever the plan says or lacks. The cheap checks are selected as on any pull request.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -84,7 +89,10 @@ case "${1:-}" in
   e2e-specs)
     if ! valid || yes '.full or (.client.e2e | index("*") != null)'; then echo '*'; exit 0; fi
     q '.client.e2e[]' ;;
+  fast-lane)
+    [ "${DRAFT:-}" = true ] && [ "${FORCE_FULL_CI:-}" != true ] && [ "${CI_PLAN_E2E_FULL:-}" != true ] ;;
   e2e-job | e2e-shard)
+    [ "${FAST_LANE:-}" != true ] || exit 1
     # A plan without the e2e object (or none) selects everything: a doubt is a yes.
     if ! valid || ! yes '.e2e | type == "object"' || yes '.e2e.full'; then exit 0; fi
     case "${2:-}" in
@@ -113,6 +121,9 @@ case "${1:-}" in
     if valid && yes '.e2e | type == "object"' && ! yes '.e2e.full'; then q '.e2e.browsers | tojson | gsub("\\s"; "")'
     else echo '["chromium","firefox","webkit"]'; fi ;;
   summary)
+    if [ "${FAST_LANE:-}" = true ]; then
+      printf '%s\n\n' "**Draft fast lane:** no kind, image, browser or sandbox job runs, whatever the plan below selects. Mark the pull request ready for the full run."
+    fi
     if ! valid; then echo "Plan unusable or missing: every job is selected."; exit 0; fi
     q '
       def list: if length == 0 then "none" else map("`" + . + "`") | join(", ") end;
@@ -137,6 +148,6 @@ case "${1:-}" in
           end)
        end)' ;;
   *)
-    echo "usage: ci-plan-select.sh cargo-args|has-crate <name>|rust-needed|client-needed|shell-needed|shell-suites|jest-args|e2e-specs|e2e-job <name>|e2e-shard <job> <shard>|e2e-matrix <job>|browsers|summary" >&2
+    echo "usage: ci-plan-select.sh cargo-args|has-crate <name>|rust-needed|client-needed|shell-needed|shell-suites|jest-args|e2e-specs|e2e-job <name>|e2e-shard <job> <shard>|e2e-matrix <job>|fast-lane|browsers|summary" >&2
     exit 2 ;;
 esac
