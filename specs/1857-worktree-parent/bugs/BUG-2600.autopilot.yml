@@ -117,6 +117,12 @@ reviews:
     snapshot: "65d8e4a0723a2c68cda4aab58e8973ebf8ed05da:706cf266a93a50962c027ce607c997d828a778c3"
     head: 706cf266a93a50962c027ce607c997d828a778c3
     verdict: CLEAN
+  - review: A
+    round: 4
+    scope: code
+    snapshot: "e0b651590fded2c4416fbe9eaf593245d15d682c:dd9777dc0501ade8f7bde9883146e8e216009e00"
+    head: dd9777dc0501ade8f7bde9883146e8e216009e00
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
