@@ -13,22 +13,26 @@ pub const SESSION_CWD_VAR: &str = "MICOLD_SESSION_CWD";
 /// Kill every session process started in `worktree` (any of its spellings), and wait briefly for
 /// them to go. Returns how many were signalled. Blocking.
 pub fn end_in(worktree: &[PathBuf]) -> usize {
-    imp::end_matching(&|proc| {
+    // In any mount namespace: a CLI's own sandbox wraps its commands in one.
+    imp::end_matching(Scope::AnyMounts, &|proc| {
         proc.cwd_var
             .as_deref()
             .is_some_and(|cwd| worktree.iter().any(|dir| cwd == dir))
     })
 }
 
-/// Kill every session process whose worktree no longer exists, and every `--resume` or
-/// `--session-id` of one of `gone_ids` (sessions of a removed worktree, for processes started
-/// without the variable). Returns how many were signalled. Blocking.
+/// Kill every session process whose worktree no longer exists. A process started without the
+/// variable is found by the `--resume` or `--session-id` of one of `gone_ids` (sessions of a
+/// removed worktree), and only while it still runs in a removed worktree. Returns how many were
+/// signalled. Blocking.
 pub fn sweep(gone_ids: &[String]) -> usize {
-    imp::end_matching(&|proc| {
+    imp::end_matching(Scope::OwnMounts, &|proc| {
         proc.cwd_var.as_deref().is_some_and(worktree_removed)
-            || proc.args.windows(2).any(|pair| {
-                (pair[0] == "--resume" || pair[0] == "--session-id") && gone_ids.contains(&pair[1])
-            })
+            || (proc.cwd.as_deref().is_some_and(worktree_removed)
+                && proc.args.windows(2).any(|pair| {
+                    (pair[0] == "--resume" || pair[0] == "--session-id")
+                        && gone_ids.contains(&pair[1])
+                }))
     })
 }
 
@@ -45,9 +49,20 @@ pub fn worktree_removed(cwd: &Path) -> bool {
         && !cwd.is_dir()
 }
 
+/// Which processes a scan looks at.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+enum Scope {
+    AnyMounts,
+    /// Only those that see the filesystem this daemon sees, so a path's absence means the same.
+    OwnMounts,
+}
+
 /// What a process says about the session that started it.
 struct Found {
     cwd_var: Option<PathBuf>,
+    /// Where it runs now, without the kernel's ` (deleted)` mark.
+    cwd: Option<PathBuf>,
     args: Vec<String>,
 }
 
@@ -56,16 +71,16 @@ mod imp {
     use std::os::unix::ffi::OsStrExt;
     use std::time::{Duration, Instant};
 
-    use super::{Found, SESSION_CWD_VAR};
+    use super::{Found, Scope, SESSION_CWD_VAR};
 
     /// How long the killed processes get to go, and newly forked ones to be found.
     const GONE_WITHIN: Duration = Duration::from_secs(2);
 
-    pub(super) fn end_matching(matches: &dyn Fn(&Found) -> bool) -> usize {
+    pub(super) fn end_matching(scope: Scope, matches: &dyn Fn(&Found) -> bool) -> usize {
         let deadline = Instant::now() + GONE_WITHIN;
         let mut signalled = std::collections::HashSet::new();
         loop {
-            let found = scan(matches);
+            let found = scan(scope, matches);
             for pid in &found {
                 // SAFETY: `kill` borrows no memory; a pid that is already gone is an ignored error.
                 unsafe { libc::kill(*pid, libc::SIGKILL) };
@@ -78,10 +93,10 @@ mod imp {
         }
     }
 
-    /// The matching processes of this daemon's own mount namespace: a sandbox's processes show up
-    /// in its host's `/proc` with paths that mean something else there. A zombie has no
-    /// environment or arguments, so it is never matched.
-    fn scan(matches: &dyn Fn(&Found) -> bool) -> Vec<libc::pid_t> {
+    /// The matching processes in `scope`: a sandbox's processes show up in its host's `/proc` with
+    /// paths that may mean something else there. A zombie has no environment or arguments, so it is
+    /// never matched.
+    fn scan(scope: Scope, matches: &dyn Fn(&Found) -> bool) -> Vec<libc::pid_t> {
         let own_pid = std::process::id();
         let own_mounts = std::fs::read_link("/proc/self/ns/mnt").ok();
         let Ok(entries) = std::fs::read_dir("/proc") else {
@@ -96,7 +111,9 @@ mod imp {
                 let proc = format!("/proc/{pid}");
                 // Unreadable for another user's process, which is not this daemon's to end.
                 let environ = std::fs::read(format!("{proc}/environ")).ok()?;
-                if std::fs::read_link(format!("{proc}/ns/mnt")).ok() != own_mounts {
+                if scope == Scope::OwnMounts
+                    && std::fs::read_link(format!("{proc}/ns/mnt")).ok() != own_mounts
+                {
                     return None;
                 }
                 let prefix = format!("{SESSION_CWD_VAR}=");
@@ -105,6 +122,11 @@ mod imp {
                         .split(|b| *b == 0)
                         .find_map(|var| var.strip_prefix(prefix.as_bytes()))
                         .map(|value| std::ffi::OsStr::from_bytes(value).into()),
+                    cwd: std::fs::read_link(format!("{proc}/cwd")).ok().map(|cwd| {
+                        let cwd = cwd.into_os_string().into_encoded_bytes();
+                        let cwd = cwd.strip_suffix(b" (deleted)").unwrap_or(&cwd);
+                        std::ffi::OsStr::from_bytes(cwd).into()
+                    }),
                     args: std::fs::read(format!("{proc}/cmdline"))
                         .unwrap_or_default()
                         .split(|b| *b == 0)
@@ -119,9 +141,9 @@ mod imp {
 
 #[cfg(not(target_os = "linux"))]
 mod imp {
-    use super::Found;
+    use super::{Found, Scope};
 
-    pub(super) fn end_matching(_matches: &dyn Fn(&Found) -> bool) -> usize {
+    pub(super) fn end_matching(_scope: Scope, _matches: &dyn Fn(&Found) -> bool) -> usize {
         0
     }
 }

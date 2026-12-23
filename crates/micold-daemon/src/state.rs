@@ -5808,8 +5808,8 @@ impl DaemonState {
 
     /// The live AI CLI sessions of every project of this daemon, as `(workers, coordinators)`:
     /// the liveness of [`Self::running_sessions_in`] plus sessions still starting; a session stored without a role is a
-    /// worker (spec 2449, the start gate). A session whose worktree is gone counts for nothing
-    /// (#2763).
+    /// worker (spec 2449, the start gate). A running session whose worktree is gone counts for
+    /// nothing (#2763).
     pub fn live_session_counts(&self) -> (u64, u64) {
         let inner = self.lock();
         let workspace = inner.catalog.workspace();
@@ -5831,8 +5831,10 @@ impl DaemonState {
             if session.mode != TerminalMode::AiCli || session.archived {
                 continue;
             }
-            let worktree = matches!(session.location, SessionLocation::Worktree(_))
-                .then(|| session.location.cwd(project));
+            // A start in flight counts whatever the disk says: it is refused on its own.
+            let worktree = (matches!(session.location, SessionLocation::Worktree(_))
+                && !inner.starting.contains_key(id))
+            .then(|| session.location.cwd(project));
             counted.push((session.standing.map(|s| s.role()), worktree));
         }
         drop(inner);

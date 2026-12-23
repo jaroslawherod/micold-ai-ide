@@ -166,6 +166,37 @@ async fn deleting_a_worktree_leaves_no_process_of_its_session() {
     assert_eq!(running.state.live_session_counts(), (0, 0));
 }
 
+/// FR-023c: a delete git refuses stops nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_refused_for_a_lock_leaves_the_session_running() {
+    let _serial = SERIAL.lock().await;
+    let running = Running::start().await;
+    mcp::git(
+        running.project.path(),
+        &["worktree", "lock", ".claude/worktrees/w"],
+    );
+
+    let mut client = connect(&running.state).await;
+    client
+        .send(Frame::Control(ClientMsg::WorktreeDelete {
+            req: 1,
+            project: running.project.path().to_path_buf(),
+            dir_name: "w".into(),
+            stop_sessions: true,
+            delete_branch: true,
+        }))
+        .await
+        .unwrap();
+    let reply = answer(&mut client, 1).await;
+
+    assert!(
+        matches!(reply, DaemonMsg::OperationError { .. }),
+        "git refuses a locked worktree: {reply:?}"
+    );
+    assert!(running.anything_left(), "the session still runs");
+    assert_eq!(running.state.live_session_counts(), (1, 0));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worktree_removed_outside_the_app_is_swept_and_its_session_is_not_restarted() {
     let _serial = SERIAL.lock().await;

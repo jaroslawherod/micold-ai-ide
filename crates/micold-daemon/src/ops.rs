@@ -268,6 +268,18 @@ pub async fn delete_worktree(
     if !live.is_empty() && !stop_sessions {
         return Err(DeleteFailure::LiveSessions(live));
     }
+    // A session created during that wait is stopped under its own gate too.
+    for id in live.iter().filter(|id| !sessions.contains(id)) {
+        gates.push(queue_for_gate(state, *id).await);
+    }
+    // FR-023c: a delete git refuses leaves the sessions running, and a lock is what it refuses
+    // even with `--force`. Seen before anything is stopped.
+    if locked(&cache_path) {
+        tracing::warn!(project = %project.display(), worktree = %dir_name, "worktree delete refused: locked");
+        return Err(DeleteFailure::Git(io::Error::other(
+            "cannot remove a locked working tree; run `git worktree unlock` first",
+        )));
+    }
     let stopped_any = !live.is_empty();
     let procs = vec![
         cache_path.clone(),
@@ -380,6 +392,15 @@ pub async fn delete_worktree(
             Err(DeleteFailure::Task(join.to_string()))
         }
     }
+}
+
+/// Whether the worktree at `path` is locked (`git worktree lock`): its git directory, which its
+/// `.git` file names, holds a `locked` file.
+fn locked(path: &Path) -> bool {
+    std::fs::read_to_string(path.join(".git")).is_ok_and(|link| {
+        link.strip_prefix("gitdir:")
+            .is_some_and(|dir| path.join(dir.trim()).join("locked").exists())
+    })
 }
 
 /// Stop `live` sessions, whose gates the caller holds, then kill whatever else any session of the
