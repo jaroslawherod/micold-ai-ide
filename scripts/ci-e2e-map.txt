@@ -16,7 +16,8 @@
 #
 # The e2e suites, by directory.
 crates/micold-e2e/tests/ops/*|base
-crates/micold-e2e/tests/restart/*|base
+# pod_recovery, in restart/, runs only on the tokens release (#2621).
+crates/micold-e2e/tests/restart/*|base,tokens
 crates/micold-e2e/tests/link/*|base
 crates/micold-e2e/tests/refusal/*|base
 crates/micold-e2e/tests/network/*|base
@@ -37,6 +38,9 @@ crates/micold-e2e/src/cluster.rs|tokens,tokens2
 crates/micold-e2e/src/env.rs|tokens,tokens2
 crates/micold-e2e/src/secret_scan.rs|tokens,tokens2
 crates/micold-e2e/src/bin/micold-fake-github.rs|tokens,tokens2
+crates/micold-e2e/src/fake_github.rs|tokens,tokens2
+crates/micold-e2e/src/fake_jira.rs|tokens,tokens2
+crates/micold-e2e/src/fake_upstream.rs|tokens,tokens2
 deploy/e2e/fake-github.yaml|tokens,tokens2
 deploy/helm/micold/ci/tokens.yaml|tokens,tokens2
 deploy/helm/micold/ci/listener.yaml|tokens,tokens2

@@ -151,6 +151,11 @@ for f in deploy/e2e/fake-idp.yaml deploy/helm/micold/ci/{e2e,auth,signin}.yaml c
   plan "$f runs both sign-in shards (#2850)" '(.e2e.kube | index("auth") != null and index("auth2") != null)' "$f"
 done
 plan "a tokens suite change runs both tokens shards" '(.e2e.kube | sort) == ["tokens","tokens2"]' crates/micold-e2e/tests/tokens/flow.rs
+for f in crates/micold-e2e/src/{fake_github,fake_jira,fake_upstream}.rs; do
+  [ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
+  plan "$f runs both tokens shards (#2851)" '(.e2e.kube | index("tokens") != null and index("tokens2") != null)' "$f"
+done
+plan "a restart suite change runs the pod recovery shard too (#2621)" '(.e2e.kube | sort) == ["base","tokens"]' crates/micold-e2e/tests/restart/pod_recovery.rs
 plan "a coordinator suite change runs its shards" '(.e2e.kube | sort) == ["coordinator","tokens","tokens2"]' crates/micold-e2e/tests/coordinator/board.rs
 plan "a listener change runs both parts of the listener suite (#2830)" '(.e2e.kube | sort) == ["listener","listener2","provisioner"]' crates/micold-daemon/src/listener/x.rs
 plan "the listener script runs both listener shards (#2830)" '(.e2e.kube | sort) == ["listener","listener2"]' scripts/e2e-kind-listener.sh
