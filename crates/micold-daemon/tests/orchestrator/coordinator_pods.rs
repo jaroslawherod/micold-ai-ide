@@ -15,7 +15,7 @@ use micold_core::client_api::messages::ProvisionedSummary;
 use micold_core::daemon_instance::DaemonTemplateSpec;
 use micold_core::orchestrator::coordinator_pod::{Placement, PodState};
 use micold_core::orchestrator::provisioning::{
-    FailureCause, ProvisionFailure, ProvisionKind, Step,
+    FailureCause, ProvisionFailure, ProvisionKind, ProvisionState, Step,
 };
 use micold_core::orchestrator::{AreaFate, TenantId, UnitState, UnitStore as _};
 use micold_daemon::orchestrator::config::OnUnlinked;
@@ -561,6 +561,30 @@ async fn stored(data: &Path, coordinator: &str) -> RuntimeRow {
     .expect("the runtime row")
 }
 
+/// The runtime row once it records `instance` and that instance's start was taken. A provisioned
+/// row is listed a moment before the orchestrator has recorded and started it, and a stop in
+/// between is not the mid-start or mid-recovery stop these tests mean (#2835).
+async fn started(
+    data: &Path,
+    service: &ProvisioningService,
+    coordinator: &str,
+    instance: &str,
+) -> RuntimeRow {
+    within("the instance recorded and its start taken", async {
+        loop {
+            let row = stored(data, coordinator).await;
+            let provisioned = service.row(instance).await.unwrap();
+            if row.instance.as_deref() == Some(instance)
+                && provisioned.is_some_and(|p| p.state != ProvisionState::Stopped)
+            {
+                return row;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+}
+
 /// The provisioned daemons' ids.
 async fn ids(service: &ProvisioningService) -> Vec<String> {
     let rows = service.rows().await.unwrap();
@@ -964,6 +988,7 @@ async fn a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_sec
     register(&mut ws, &[A]).await;
     let c1 = create(&mut ws, 1, "release", &[A]).await;
     let d1 = rows_when_some(&service).await[0].id.clone();
+    started(dir.path(), &service, &c1, &d1).await;
     drop(ws);
     let dir = api.stop().await;
     let before = stored(dir.path(), &c1).await;
@@ -986,7 +1011,7 @@ async fn a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_sec
     cloning.linked.drop_link();
     let d2 = replaced(&api, &service, &d1).await;
     let view = runtime_when(&mut ws, &c1, |v| v["state"] == "recovering").await;
-    let lost = stored(dir.path(), &c1).await;
+    let lost = started(dir.path(), &service, &c1, &d2).await;
     drop(ws);
     let dir = api.stop().await;
     let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
@@ -1007,6 +1032,31 @@ async fn a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_sec
         (after.instance.as_deref(), after.attempts),
         (Some(d2.as_str()), lost.attempts)
     );
+}
+
+/// #2835: what a stopped orchestrator was doing for a coordinator ends with it: it makes no
+/// instance on the store the next orchestrator drives.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_orchestrator_makes_no_instance() {
+    crate::structured::fake_stream_cli();
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    fake.default_behavior(Behavior::WaitForCancel);
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    let c1 = create(&mut ws, 1, "release", &[]).await;
+    let d1 = rows_when_some(&service).await[0].id.clone();
+    started(dir.path(), &service, &c1, &d1).await;
+    drop(ws);
+    let _dir = api.stop().await;
+
+    // The instance goes away: a driver still watching would count that and make another.
+    let supervisor = service.supervisor();
+    supervisor.cancel(&d1);
+    supervisor.idle(&d1).await;
+    supervisor.remove(&d1).await.unwrap();
+    some_polls().await;
+    assert_eq!(ids(&service).await, Vec::<String>::new());
 }
 
 /// Review A2 M3 F4, FR-008, FR-014: the relink bound counts only time this orchestrator watched.

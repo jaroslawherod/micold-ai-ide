@@ -13,12 +13,14 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
+use micold_core::client_api::messages::DaemonStatus;
 use micold_core::connect::{hello_message, Credentials};
 use micold_core::orchestrator::{LinkAnnouncement, LinkVerdict, MemoryRegistryStore};
-use micold_core::protocol::codec::{ClientCodec, Frame};
+use micold_core::protocol::codec::{raw_frame_codec, ClientCodec, Frame};
 use micold_core::protocol::keepalive::LIVENESS_DEADLINE;
-use micold_core::protocol::messages::ClientMsg;
+use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
 use micold_core::protocol::version::PROTOCOL_VERSION;
+use micold_daemon::orchestrator::directory::LinkDirectory as _;
 use micold_daemon::orchestrator::{Clock, Detached};
 use tokio::io::DuplexStream;
 use tokio::task::JoinHandle;
@@ -165,4 +167,48 @@ async fn a_dialer_that_never_reads_its_hello_refusal_does_not_hold_the_link_task
     link.ends_timed_out(since).await;
     id_is_free(&orchestrator).await;
     drop(framed);
+}
+
+/// #2835: a daemon listed `online` takes a conversation, even before it has read its `Welcome`; a
+/// coordinator's start told `offline` there counted a failed attempt and replaced the daemon.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_listed_online_takes_a_conversation_before_its_welcome_is_read() {
+    let orchestrator = orchestrator();
+    let (mut framed, _link) = hello_then_stall(&orchestrator, PROTOCOL_VERSION).await;
+    let directory = orchestrator.directory();
+    within("the daemon is listed online", async {
+        loop {
+            let daemons = directory.list_daemon_details().await.expect("listed");
+            if daemons.iter().any(|d| d.status == DaemonStatus::Online) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+
+    let asking = Arc::clone(&directory);
+    let ask = tokio::spawn(async move { asking.list_providers(ID).await });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        !ask.is_finished(),
+        "the request waits for the daemon: {:?}",
+        ask.await
+    );
+
+    // The `Welcome` still comes first, then the conversation's frames.
+    let welcome = within("the welcome arrives", framed.next())
+        .await
+        .expect("a frame")
+        .expect("a readable frame");
+    assert!(
+        matches!(welcome, Frame::Control(DaemonMsg::Welcome { .. })),
+        "{welcome:?}"
+    );
+    let mut framed = framed.map_codec(|_| raw_frame_codec());
+    within("the conversation reaches the daemon", framed.next())
+        .await
+        .expect("a frame")
+        .expect("a readable frame");
+    ask.abort();
 }
