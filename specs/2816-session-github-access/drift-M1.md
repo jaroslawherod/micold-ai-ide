@@ -1,7 +1,7 @@
 # Plan drift, M1
 
 One row for each changed file that `scripts/autopilot/plan-drift.sh` does not match to a path in tasks.md, after the merge of
-main at 98324a881. The script knows no `.tsx`, `.ts`, `.sql`, `.py`, `.json` or `.txt` path, so many of them are planned. *Task*
+main at 53334a3d6. The script knows no `.tsx`, `.ts`, `.sql`, `.py`, `.json` or `.txt` path, so many of them are planned. *Task*
 is the task that covers the file; `none` is real drift, with its reason.
 
 | Path | Task | Reason |
@@ -23,7 +23,7 @@ is the task that covers the file; `none` is real drift, with its reason.
 | `crates/micold-core/tests/schema_hash.rs` | T009 | pins the protocol version, which the task raises |
 | `crates/micold-daemon/migrations/postgres/0029_start_refusal.sql` | T020 | `.sql` is not in the script's list of endings |
 | `crates/micold-daemon/migrations/sqlite/0029_start_refusal.sql` | T020 | `.sql` is not in the script's list of endings |
-| `crates/micold-daemon/src/mcp/peer.rs` | none | review A F1: a coordinator's call waits longer than a start takes; carries `access` |
+| `crates/micold-daemon/src/mcp/peer.rs` | none | review A F1: a coordinator's call that starts a worker waits longer than a start takes |
 | `crates/micold-daemon/src/orchestrator/coordinator_runtime.rs` | T009 | a `Candidate` literal: the new field |
 | `crates/micold-daemon/src/orchestrator/db/board.rs` | T020 | the board's write of a task clears the stored refusal once it leaves TODO |
 | `crates/micold-daemon/src/orchestrator/facts.rs` | T009 | a `DaemonFacts` literal in a test: the new field |
@@ -52,6 +52,7 @@ is the task that covers the file; `none` is real drift, with its reason.
 | `crates/micold-e2e/tests/access/gh_forward.py` | T001 | the forwarder itself, run with the daemon image's python3; `.py` is not in the script's list of endings |
 | `crates/micold-e2e/tests/access/session.rs` | T003 | runs a command in the worker's own session (D18) |
 | `crates/micold-e2e/tests/coordinator/board.rs` | T026 | named by its directory; its workers get a token and an author |
+| `crates/micold-e2e/tests/coordinator/lost.rs` | T026 | main's new test (#2829) starts workers: they get a token and an author |
 | `crates/micold-e2e/tests/coordinator/main.rs` | T026 | named by its directory; declares `rig`, which the `access` suite shares |
 | `crates/micold-e2e/tests/coordinator/messages.rs` | T026 | named by its directory; its workers get a token and an author |
 | `crates/micold-e2e/tests/coordinator/prs.rs` | T026 | named by its directory; its workers get a token and an author |

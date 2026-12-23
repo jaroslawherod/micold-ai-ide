@@ -126,6 +126,28 @@ pub fn resolve_unit(
     Ok(unit)
 }
 
+/// The latest unit of coordinator `id` that `reference` (`project / worktree`) named before it
+/// ended (#2823).
+fn ended_unit(
+    units: &dyn UnitStore,
+    id: &CoordinatorId,
+    reference: &str,
+    project_of: &dyn Fn(&str) -> Option<ProjectKey>,
+) -> Result<StoredUnit, CoordinatorCallError> {
+    let (project, worktree) = split_project_ref(reference).ok_or(CallRefusal::NotFound)?;
+    let identity = project_of(project).map_or_else(|| project.to_owned(), |k| k.identity);
+    units
+        .units()
+        .map_err(internal)?
+        .into_iter()
+        .rfind(|u| {
+            &u.record.coordinator == id
+                && u.record.project == identity
+                && u.record.worktree == worktree
+        })
+        .ok_or_else(|| CallRefusal::NotFound.into())
+}
+
 /// What a call is served over; the link side supplies the daemons' view, tests supply doubles.
 pub struct CallEnv<'a> {
     pub coordinators: &'a dyn CoordinatorStore,
@@ -504,6 +526,7 @@ pub async fn answer(
                 directory: &*directory,
                 projects: &projects,
                 messages: Some(&*tokens.messages),
+                lost: tokens.lost(),
             };
             let served = serve_tool(&env, &handle, &caller, &tool, &args);
             if tool == "delete_worktree" && served.is_ok() {
@@ -951,7 +974,7 @@ async fn serve_queue(
         // The brief is the worker's first prompt (FR-062).
         let snapshot = handle.block_on(directory.list());
         let placed = unit.and_then(|unit| {
-            let (session, _, _) = session_place(&snapshot, &unit).ok()?;
+            let (session, _, _) = session_place(&snapshot, &unit, &Default::default()).ok()?;
             Some((unit, session))
         });
         if let Some((unit, session)) = placed {
@@ -1385,6 +1408,35 @@ pub struct ToolEnv<'a> {
     /// The messages, so a deleted worker's questions close `asker gone` (FR-036); `None` in
     /// tests that do not message.
     pub messages: Option<&'a dyn micold_core::orchestrator::message::MessageStore>,
+    /// The sessions of `running` units the exit watch found lost (#2823): of a unit that reported
+    /// done, which stays `running` for `close_unit`.
+    pub lost: std::collections::BTreeSet<String>,
+}
+
+/// The refusal for a unit whose session is not there to call (#2823): it ended, or for now its
+/// machine does not answer.
+fn no_session(ended: bool) -> CoordinatorCallError {
+    if ended {
+        refusal(
+            "unit_ended",
+            "this worker ended: its session is gone and does not come back",
+        )
+    } else {
+        refusal(
+            "unit_unreachable",
+            "this worker's machine does not answer now; when it stays away the worker ends as stopped",
+        )
+    }
+}
+
+/// `unit`, refused when it ended: its session may still be listed, but nothing may prompt or start
+/// it (#2823).
+fn running(unit: StoredUnit) -> Result<StoredUnit, CoordinatorCallError> {
+    if unit.record.state == UnitState::Running {
+        Ok(unit)
+    } else {
+        Err(no_session(true))
+    }
 }
 
 fn args_of(args: &str) -> Result<serde_json::Value, CoordinatorCallError> {
@@ -1408,17 +1460,21 @@ fn api(error: super::directory::ApiError) -> CoordinatorCallError {
 }
 
 /// The session of `unit` and where it is: `(project id, location id)` from the snapshot, so a
-/// result never names a daemon.
+/// result never names a daemon. A session that is not there is [`no_session`], `ended` when the
+/// unit is or its session is in `lost`.
 fn session_place(
     snapshot: &micold_core::client_api::messages::Snapshot,
     unit: &StoredUnit,
+    lost: &std::collections::BTreeSet<String>,
 ) -> Result<(String, String, String), CoordinatorCallError> {
     let session_id = unit.session_id.clone().ok_or(CallRefusal::NotFound)?;
     let session = snapshot
         .sessions
         .iter()
         .find(|s| s.id == session_id)
-        .ok_or(CallRefusal::NotFound)?;
+        .ok_or_else(|| {
+            no_session(unit.record.state != UnitState::Running || lost.contains(&session_id))
+        })?;
     let project = snapshot
         .locations
         .iter()
@@ -1466,7 +1522,7 @@ fn unit_row(
     })
 }
 
-/// Serve `create_session`, `get_session`, `list_sessions`, `read_session_output`,
+/// Serve `create_session`, `start_session`, `get_session`, `list_sessions`, `read_session_output`,
 /// `send_session_input`, `delete_worktree` and `neighbourhood` for the caller's own units, over
 /// the same authorization as `create_worktree` (contracts/mcp-tools.md).
 pub fn serve_tool(
@@ -1497,9 +1553,15 @@ pub fn serve_tool(
                 .find(|u| u.session_id.as_deref() == Some(target) && u.record.coordinator == id)
                 .ok_or_else(|| CallRefusal::NotFound.into());
         }
-        Ok(resolve_unit(env.units, caller, tool, target, &|project| {
-            key_in(env.projects, project)
-        })?)
+        let project_of = |project: &str| key_in(env.projects, project);
+        match resolve_unit(env.units, caller, tool, target, &project_of) {
+            // The unit ended (#2823): the caller reads that, not that there was none. A delete
+            // stays with live units: the worktree may be another unit's by now.
+            Err(CallRefusal::NotFound) if tool != "delete_worktree" => {
+                ended_unit(env.units, &id, target, &project_of)
+            }
+            found => Ok(found?),
+        }
     };
     let result = match tool {
         "neighbourhood" => {
@@ -1553,7 +1615,7 @@ pub fn serve_tool(
                 .unwrap_or(50);
             let lines = usize::try_from(lines.clamp(1, 500)).unwrap_or(50);
             let snapshot = handle.block_on(env.directory.list());
-            let (session, project, _) = session_place(&snapshot, &unit)?;
+            let (session, project, _) = session_place(&snapshot, &unit, &env.lost)?;
             let entries = handle
                 .block_on(
                     env.directory
@@ -1563,8 +1625,23 @@ pub fn serve_tool(
             let from = entries.len().saturating_sub(lines);
             serde_json::json!({ "output": &entries[from..] })
         }
+        // A worker interrupted by a restart of its machine goes on in its conversation; one that
+        // runs is left as it is, and one that ended is not brought back (#2823).
+        "start_session" => {
+            use micold_core::client_api::messages::ErrorCode;
+            let unit = running(ref_of(&args)?)?;
+            let snapshot = handle.block_on(env.directory.list());
+            let (session, _, _) = session_place(&snapshot, &unit, &env.lost)?;
+            let lifecycle = handle
+                .block_on(env.directory.start_session(&unit.daemon, &session))
+                .map_err(|error| match error.code {
+                    ErrorCode::DaemonUnreachable | ErrorCode::Timeout => no_session(false),
+                    _ => api(error),
+                })?;
+            serde_json::json!({ "lifecycle": lifecycle })
+        }
         "send_session_input" | "create_session" => {
-            let unit = ref_of(&args)?;
+            let unit = running(ref_of(&args)?)?;
             let text = text_arg(
                 &args,
                 if tool == "create_session" {
@@ -1574,7 +1651,7 @@ pub fn serve_tool(
                 },
             )?;
             let snapshot = handle.block_on(env.directory.list());
-            let (session, _, _) = session_place(&snapshot, &unit)?;
+            let (session, _, _) = session_place(&snapshot, &unit, &env.lost)?;
             if let Some(model) = args
                 .get("model")
                 .and_then(serde_json::Value::as_str)
@@ -1598,7 +1675,7 @@ pub fn serve_tool(
         "delete_worktree" => {
             let unit = ref_of(&args)?;
             let snapshot = handle.block_on(env.directory.list());
-            let (session, project, location) = session_place(&snapshot, &unit)?;
+            let (session, project, location) = session_place(&snapshot, &unit, &env.lost)?;
             handle
                 .block_on(env.directory.end_session(&unit.daemon, &session))
                 .map_err(api)?;

@@ -120,7 +120,7 @@ tasks:
         result: "with the fixes taken out: a start answered after 330 s is 'did not answer' (peer.rs), a call outlives the end of the link (peer.rs), a daemon that has not reported refuses access_missing (access_placement.rs); all fail by assertion. The refusal of another project's repository and the fake GitHub that holds the connection were not seen red"
       - gate: review-fixes-green
         status: run
-        result: "after the merge of main at 98324a881: clippy -D warnings clean on core, daemon and e2e; daemon lib 865, mcp 345 and orchestrator 869 passed, 0 failed; e2e lib 35 passed; core: 4 failed, all expect a write or a removal to be refused and this sandbox runs as root (settings_refuses_save_over_failed_read, settings_write_is_logged, 2 of worktree_leftovers; files this branch does not touch); client typecheck clean, Jest coordinators and i18n 267 passed; ci-plan, e2e-images, e2e-inventory, e2e-kind, api-types suites green"
+        result: "after the merge of main at 53334a3d6: clippy -D warnings clean on core, daemon and e2e; daemon lib 872, mcp 345 and orchestrator 880 passed, 0 failed; core lib 2620 and e2e lib 35 passed; core's other targets, run before the last merge: 4 failed, all expect a write or a removal to be refused and this sandbox runs as root (settings_refuses_save_over_failed_read, settings_write_is_logged, 2 of worktree_leftovers; files this branch does not touch); client typecheck clean, Jest coordinators and i18n 267 passed; ci-plan, e2e-images, e2e-inventory, e2e-kind, api-types suites green"
       - gate: tdd-cycle-log
         status: run
         result: "these gates are the record of red and green runs; tdd/cycle-log.md points to them"
@@ -277,7 +277,7 @@ decisions:
     question: "Review A F1: a daemon older than this version still gives a coordinator's call 20 s. Shorten the GitHub check for it?"
     answer: "No. It lasts until that daemon is upgraded with the orchestrator, a slow worktree has the same effect there before this feature, and FR-012 fixes the limit at 30 s"
     by: agent-resolved
-    evidence: "crates/micold-daemon/src/mcp/peer.rs COORDINATOR_DEADLINE; directory.rs WORKTREE_DEADLINE 300 s against the older 20 s"
+    evidence: "crates/micold-daemon/src/mcp/peer.rs START_DEADLINE; directory.rs WORKTREE_DEADLINE 300 s against the older 20 s"
   - id: D23
     phase: milestones
     question: "Review A F3: refuse a project whose one repository is another project's, or resolve from the project's row?"
@@ -289,7 +289,7 @@ decisions:
     question: "Main took migration 0028 for #2814 M3: what becomes of this branch's?"
     answer: "It is 0029_start_refusal.sql, with the fixtures v0029; protocol stays 124"
     by: agent-resolved
-    evidence: "merge of main at 98324a881"
+    evidence: "crates/micold-daemon/migrations/sqlite"
 reviews:
   - review: Spec review
     round: 1
@@ -352,7 +352,7 @@ declined:
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
 handover: |
   M1's tasks T001 to T029 are done and pushed. Review A and B round 1 are fixed (none declined); round 2 has not run.
-  The fix diff from the round 1 snapshot also holds two merges of main; read the fixes in 3de8ede37 and the documents in the merge commit after it.
+  The fix diff from the round 1 snapshot also holds three merges of main. Read the fixes in 3de8ede37, the documents in be8ac24d9, and in the merge of 53334a3d6 peer.rs: only start_task, create_worktree and start_capacity wait longer than 20 s.
   For the reviews: the kind tests for US1 (T003), placement by author and several repositories (T013 b, d) and restart
   (T014) were never seen red in kind for the right reason, see gate red-run-kind-2. The daemon tests stand in for all but
   restart, which has no red evidence.

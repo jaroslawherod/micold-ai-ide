@@ -43,6 +43,7 @@ c	^Service/micold-orchestrator-api$
 c	^Deployment/micold-orchestrator:.*annotations\.checksum/config$
 c	^NetworkPolicy/.*web
 d	^PersistentVolume/
+d	^StorageClass/micold-instances$
 d	^CronJob/micold-db-dump
 d	^PersistentVolumeClaim/micold-data:.*storageClassName$
 d	:.*volumeClaimTemplates(\[daemon\]\.spec\.storageClassName)?$
@@ -173,6 +174,16 @@ for i in (0, 1):
     assert pv["spec"]["claimRef"]["name"] == f"daemon-micold-daemon-{i}", pv
 assert pvs["micold-data"]["spec"]["hostPath"]["path"] == "/var/micold-local/orchestrator-pvc"
 assert not any("cnpg" in p for p in (v["spec"]["hostPath"]["path"] for v in pvs.values())), "a database volume is bound"
+# BUG-2829: the listener's claims go under the namespace the script links to <data>/instance-pvc, and
+# an unlinked coordinator is kept.
+sc = get(b, "StorageClass", "micold-instances")
+assert sc["provisioner"] == "rancher.io/local-path" and sc["reclaimPolicy"] == "Delete", sc
+assert sc["parameters"] == {"pathPattern": "{{ .PVC.Namespace }}/{{ .PVC.Name }}/volume"}, sc
+assert get(b, "DaemonTemplate", "default")["spec"]["storage"]["className"] == sc["metadata"]["name"]
+oenv = get(b, "Deployment", "micold-orchestrator")["spec"]["template"]["spec"]["containers"][0]["env"]
+assert {"name": "MICOLD_COORDINATOR_ON_UNLINKED", "value": "keep"} in oenv, oenv
+lenv = get(b, "Deployment", "micold-listener")["spec"]["template"]["spec"]["containers"][0]["env"]
+assert {"name": "MICOLD_LISTENER_VOLUMES_PERSIST", "value": "true"} in lenv, lenv
 web = get(b, "Deployment", "micold-web")
 assert web["spec"]["template"]["spec"]["containers"][0]["image"] == "micold-web:local"
 assert any(p.get("containerPort") == 8731 for p in web["spec"]["template"]["spec"]["containers"][0]["ports"])

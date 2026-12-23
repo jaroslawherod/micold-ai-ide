@@ -187,8 +187,9 @@ mod service {
         CoordinatorId, MemoryUnitStore, NewUnit, UnitState, UnitStore,
     };
     use micold_daemon::orchestrator::messages::{
-        child_page, child_rows, close_coordinator, mark_prompting, serve, session_ended,
-        settle_exited, Caller, MessageEnv, Pointer, PARENT_INPUT, PARENT_INPUT_EVENT,
+        ask_each, child_page, child_rows, close_coordinator, mark_lost, mark_prompting, serve,
+        session_ended, settle_exited, Answers, Caller, LostWatch, MessageEnv, Pointer,
+        PARENT_INPUT, PARENT_INPUT_EVENT,
     };
     use serde_json::{json, Value};
 
@@ -624,33 +625,165 @@ mod service {
             .is_empty());
     }
 
+    /// A snapshot with daemon `d1` in `status` (absent: `None`) and no session.
+    fn seen(
+        status: Option<micold_core::client_api::messages::DaemonStatus>,
+    ) -> micold_core::client_api::messages::Snapshot {
+        use micold_core::client_api::messages::{Daemon, Snapshot};
+        let daemon = |status| Daemon {
+            id: "d1".into(),
+            name: "d1".into(),
+            status,
+        };
+        Snapshot {
+            daemons: status.map(daemon).into_iter().collect(),
+            ..Snapshot::default()
+        }
+    }
+
+    fn sessions(ids: &[&str]) -> std::collections::BTreeSet<String> {
+        ids.iter().map(|id| (*id).to_owned()).collect()
+    }
+
+    /// `d1` answered that it holds `ids`.
+    fn holds(ids: &[&str]) -> Answers {
+        [("d1".to_owned(), sessions(ids))].into()
+    }
+
     #[test]
-    fn a_session_ended_from_a_window_is_gone_only_when_missing_twice_on_an_online_daemon() {
-        use micold_core::client_api::messages::{Daemon, DaemonStatus, Snapshot};
-        use micold_daemon::orchestrator::messages::gone_sessions;
+    fn a_session_is_lost_when_missing_twice_on_a_daemon_that_answers_or_is_removed() {
+        use micold_core::client_api::messages::DaemonStatus;
         let w = World::new();
         let units = w.units.units().unwrap();
-        let online = |status| Snapshot {
-            daemons: vec![Daemon {
-                id: "d1".into(),
-                name: "d1".into(),
-                status,
-            }],
-            ..Snapshot::default()
-        };
-        let mut missing = std::collections::BTreeSet::new();
-        // First look: both sessions missing, none gone yet (the snapshot may lag a start).
-        assert!(gone_sessions(&online(DaemonStatus::Online), &units, &mut missing).is_empty());
-        // Second look: still missing on an online daemon, so ended.
-        assert_eq!(
-            gone_sessions(&online(DaemonStatus::Online), &units, &mut missing),
-            vec!["w1".to_owned(), "w2".to_owned()]
-        );
-        // An offline daemon's sessions are unknown, never ended.
-        let mut missing = std::collections::BTreeSet::new();
-        for _ in 0..3 {
-            assert!(gone_sessions(&online(DaemonStatus::Offline), &units, &mut missing).is_empty());
+        let both = sessions(&["w1", "w2"]);
+        let (none, silent) = (holds(&[]), Answers::new());
+        for (status, answered) in [(Some(DaemonStatus::Online), &none), (None, &silent)] {
+            let snapshot = seen(status);
+            let mut watch = LostWatch::default();
+            // The first look may lag a start.
+            assert!(watch.look(&snapshot, &units, answered, 0).is_empty());
+            assert_eq!(watch.look(&snapshot, &units, answered, 10), both);
+            assert_eq!(watch.look(&snapshot, &units, answered, 20), both);
         }
+        // An online daemon that does not answer, or waits for an update, tells nothing.
+        let online = seen(Some(DaemonStatus::Online));
+        let mut watch = LostWatch::default();
+        for now in 0..5 {
+            assert!(watch.look(&online, &units, &silent, now).is_empty());
+        }
+        assert!(watch.look(&online, &units, &none, 5).is_empty());
+        assert!(watch.look(&online, &units, &silent, 6).is_empty());
+        assert_eq!(watch.look(&online, &units, &none, 7), both);
+        let old = seen(Some(DaemonStatus::NeedsUpdate));
+        for now in [0, 10_000, 20_000] {
+            assert!(watch.look(&old, &units, &silent, now).is_empty());
+        }
+    }
+
+    /// #2823: the list timed out, so the snapshot holds no session of an online daemon, which then
+    /// answers that it holds one: that one is not lost, however often it happens, and an earlier
+    /// miss of it no longer counts.
+    #[test]
+    fn a_session_its_daemon_still_holds_is_never_lost_when_the_list_misses_it() {
+        use micold_core::client_api::messages::DaemonStatus;
+        let w = World::new();
+        let units = w.units.units().unwrap();
+        let online = seen(Some(DaemonStatus::Online));
+        let mut watch = LostWatch::default();
+        assert!(watch.look(&online, &units, &holds(&[]), 0).is_empty());
+        for now in 1..4 {
+            let lost = watch.look(&online, &units, &holds(&["w1"]), now);
+            assert_eq!(lost, sessions(&["w2"]), "look {now}");
+        }
+        let lost = watch.look(&online, &units, &holds(&[]), 4);
+        assert_eq!(lost, sessions(&["w2"]), "w1 is missing once");
+    }
+
+    /// #2823: a daemon that stays offline for good loses its sessions; one back within 15 minutes,
+    /// as a pod after a slow restart of the stack, keeps them.
+    #[test]
+    fn a_session_of_an_offline_daemon_is_lost_only_past_the_resume_window() {
+        use micold_core::client_api::messages::DaemonStatus;
+        let w = World::new();
+        let units = w.units.units().unwrap();
+        let silent = Answers::new();
+        let mut offline = seen(Some(DaemonStatus::Offline));
+        offline.provisioned = serde_json::from_value(json!([{"id":"d1","name":"d1",
+            "kind":"kubernetes","desired":"running","state":"running"}]))
+        .unwrap();
+        let mut watch = LostWatch::default();
+        assert!(watch.look(&offline, &units, &silent, 1_000).is_empty());
+        assert!(watch.look(&offline, &units, &silent, 1_900).is_empty());
+        // Back for one look: the clock starts again.
+        let back = seen(Some(DaemonStatus::Online));
+        let held = holds(&["w1", "w2"]);
+        assert!(watch.look(&back, &units, &held, 1_901).is_empty());
+        assert!(watch.look(&offline, &units, &silent, 2_000).is_empty());
+        assert!(watch.look(&offline, &units, &silent, 2_900).is_empty());
+        let lost = watch.look(&offline, &units, &silent, 2_901);
+        assert_eq!(lost, sessions(&["w1", "w2"]));
+    }
+
+    /// BUG-2829: where unlinked daemons are kept, a unit is never ended for its daemon being offline,
+    /// however long; one whose daemon is gone still is.
+    #[test]
+    fn a_kept_daemon_offline_for_good_ends_no_unit() {
+        use micold_core::client_api::messages::DaemonStatus;
+        let w = World::new();
+        let units = w.units.units().unwrap();
+        let silent = Answers::new();
+        let offline = seen(Some(DaemonStatus::Offline));
+        let mut watch = LostWatch::default();
+        watch.keep(["d1".to_owned()].into());
+        for now in [0, 901, 10_000, 1_000_000] {
+            assert!(watch.look(&offline, &units, &silent, now).is_empty());
+        }
+        let gone = seen(None);
+        assert!(watch.look(&gone, &units, &silent, 1_000_001).is_empty());
+        let lost = watch.look(&gone, &units, &silent, 1_000_002);
+        assert_eq!(lost, sessions(&["w1", "w2"]));
+        // A daemon with no instance (a static or linked one) is not kept because another is.
+        watch.keep(["d2".to_owned()].into());
+        assert!(watch.look(&offline, &units, &silent, 2_000_000).is_empty());
+        let lost = watch.look(&offline, &units, &silent, 2_000_901);
+        assert_eq!(lost, sessions(&["w1", "w2"]));
+    }
+
+    /// #2823: a daemon that never answers holds the watch up for one deadline, however many there
+    /// are, and counts as not having answered; the others' answers are kept.
+    #[tokio::test(start_paused = true)]
+    async fn a_daemon_that_never_answers_delays_the_others_by_one_deadline() {
+        use futures_util::future::{pending, ready, FutureExt};
+        let deadline = std::time::Duration::from_secs(2);
+        let began = tokio::time::Instant::now();
+        let asks = [
+            ("hangs".to_owned(), pending().boxed()),
+            ("answers".to_owned(), ready(Some(1)).boxed()),
+            ("fails".to_owned(), ready(None).boxed()),
+            ("hangs-too".to_owned(), pending().boxed()),
+        ];
+        let answered = ask_each(asks, deadline).await;
+        assert_eq!(answered, [("answers".to_owned(), 1)].into());
+        assert_eq!(began.elapsed(), deadline);
+    }
+
+    #[test]
+    fn a_lost_worker_that_would_show_working_shows_stopped() {
+        use micold_core::client_api::messages::ChildState;
+        let w = World::new();
+        w.call(
+            &w.worker("w2"),
+            "report_done",
+            json!({"outcome": "succeeded", "body": "", "prs": [{"number": 12}]}),
+        )
+        .unwrap();
+        let mut rows = child_rows(&w.env(0), &["c1".to_owned()], &Default::default()).unwrap();
+        mark_lost(&mut rows, |_| false);
+        assert_eq!(rows[0].state, ChildState::Working);
+        mark_lost(&mut rows, |_| true);
+        assert_eq!(rows[0].state, ChildState::Stopped);
+        // Its pull request still waits for a review.
+        assert_eq!(rows[1].state, ChildState::ReadyForReview);
     }
 
     #[test]

@@ -70,6 +70,8 @@ pub enum TargetState {
     Present,
     /// It does not.
     Absent,
+    /// It exists, on a volume that holds no identity: its daemon can never link (BUG-2829).
+    Emptied,
     /// It could not be told.
     Unknown,
 }
@@ -190,6 +192,12 @@ pub trait Provisioner: Send + Sync {
     /// as left behind when the target cannot be reached (FR-021).
     fn will_delete(&self, _daemon: &ProvisionedRow) -> Vec<String> {
         Vec::new()
+    }
+    /// Make the target of `daemon`, recorded running, again when it is not there (BUG-2829: a new
+    /// cluster); one that is there is left as it is. Whether it was made; `Err` when the target
+    /// could not be asked.
+    fn reinstate<'a>(&'a self, _daemon: &'a ProvisionedRow) -> BoxFuture<'a, Result<bool, String>> {
+        Box::pin(async { Ok(false) })
     }
     /// What the target holds now.
     fn state<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, TargetState>;

@@ -32,6 +32,9 @@ pub struct ListenerConfig {
     pub lease: String,
     /// `POD_NAME`: this replica's identity.
     pub identity: String,
+    /// `MICOLD_LISTENER_VOLUMES_PERSIST=true` (the local stack, BUG-2829): a claim made again may
+    /// find the old directory of its instance, so it is not taken for an emptied volume.
+    pub volumes_persist: bool,
 }
 
 impl ListenerConfig {
@@ -51,6 +54,7 @@ impl ListenerConfig {
             orchestrator_url: need("MICOLD_LISTENER_ORCHESTRATOR_URL"),
             credential_file: need("MICOLD_LISTENER_CREDENTIAL_FILE"),
             identity: need("POD_NAME"),
+            volumes_persist: env("MICOLD_LISTENER_VOLUMES_PERSIST").is_some_and(|v| v == "true"),
             ca_file: env("MICOLD_LISTENER_CA_FILE").filter(|v| !v.is_empty()),
             lease: env("MICOLD_LISTENER_LEASE")
                 .filter(|v| !v.is_empty())
@@ -128,6 +132,7 @@ async fn serve(config: ListenerConfig) -> std::io::Result<()> {
             namespace: config.namespace.clone(),
             advertise_url: config.advertise_url,
             helper_image: config.helper_image,
+            volumes_persist: config.volumes_persist,
             wall_secs,
         },
         lease: Arc::new(lease::KubeLease::new(

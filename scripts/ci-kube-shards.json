@@ -73,6 +73,8 @@
   "kube-prod-e2e": [
     { "shard": "prod", "about": "The production path (scripts/e2e-kind-prod.sh, rows P1..P8)." },
     { "shard": "local-a", "about": "The kind-mode local stack, part a (scripts/e2e-kind-local.sh; the rows are in scripts/e2e-inventory.txt)." },
-    { "shard": "local-b", "about": "The kind-mode local stack, part b." }
+    { "shard": "local-b", "about": "The kind-mode local stack, part b." },
+    { "shard": "local-c", "about": "The kind-mode local stack, part c: a coordinator's state over a rerun and an unlinked pod (L20, L21; BUG-2829)." },
+    { "shard": "local-d", "about": "The kind-mode local stack, part d: a stopped node, down then up, an older claim (L22..L24; BUG-2829)." }
   ]
 }

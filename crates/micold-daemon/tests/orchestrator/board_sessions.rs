@@ -33,7 +33,7 @@ use micold_daemon::orchestrator::db::units::SqlUnitStore;
 use micold_daemon::orchestrator::db::StoreHandle;
 use micold_daemon::orchestrator::directory::{ApiError, CreateOptions, LinkDirectory};
 use micold_daemon::orchestrator::messages::{
-    answer, gone_sessions, serve as serve_message, settle_exited, stopped_sessions, Caller,
+    answer, serve as serve_message, settle_exited, stopped_sessions, Answers, Caller, LostWatch,
     MessageEnv, Pointer,
 };
 use micold_daemon::orchestrator::outbox::Outbox;
@@ -503,11 +503,16 @@ fn a_reported_worker_is_parked_after_its_turn_and_is_no_exit() {
         assert!(settle_exited(&w.message_env(), &stopped, &BTreeSet::new())
             .unwrap()
             .is_empty());
-        let mut missing = BTreeSet::from([session.clone()]);
         let mut without = snapshot.clone();
         without.sessions.clear();
         let units = w.units.units().unwrap();
-        assert!(gone_sessions(&without, &units, &mut missing).is_empty());
+        let (mut watch, held) = (
+            LostWatch::default(),
+            Answers::from([("d1".to_owned(), BTreeSet::new())]),
+        );
+        for _ in 0..2 {
+            assert!(watch.look(&without, &units, &held, 1_000).is_empty());
+        }
         let reservations = SqlReservationStore::new(w.db.clone(), TenantId::default());
         let mut candidates = [micold_core::orchestrator::placement::Candidate {
             daemon: "d1".to_owned(),

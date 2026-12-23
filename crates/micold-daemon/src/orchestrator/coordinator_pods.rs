@@ -45,6 +45,9 @@ pub trait PodPorts: Send + Sync {
     fn remove_instance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, ()>;
     /// The row `id` as a start sees it; `None` when it could not be read.
     fn instance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<InstanceSeen>>;
+    /// Whether the target of `id`, or what its volume held, is known to be gone (BUG-2829): `false`
+    /// when it is there and when that cannot be told.
+    fn gone<'a>(&'a self, id: &'a str) -> BoxFuture<'a, bool>;
     /// Whether the daemon `id` is linked now; `None` when that cannot be told.
     fn linked<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<bool>>;
     /// Whether linked `daemon` lists `session`; `None` when that cannot be told.
@@ -138,7 +141,7 @@ pub async fn tick(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds) -> T
         }
     };
     let from = record.state;
-    let seen = observe(ports, &record).await;
+    let seen = observe(ports, &record, bounds).await;
     let (mut next, effects) = step(&record, &seen, bounds);
     // The answer to a session start is stepped again; its effects join the queue (review A M3
     // F1: a restart answered `AreaMissing` is a loss, a third session end retires the instance).
@@ -301,8 +304,9 @@ async fn retire_then_store(
 
 /// What [`step`] needs of `record`: the template only while an instance is to be made, the
 /// instance's row and link otherwise, and of a running coordinator whether its daemon lists its
-/// session (FR-008, FR-009).
-async fn observe(ports: &dyn PodPorts, record: &PodRecord) -> Observation {
+/// session (FR-008, FR-009). A row says `running` of an instance deleted under it, so where unlinked
+/// daemons are kept the target itself is asked once one is past the relink bound (BUG-2829).
+async fn observe(ports: &dyn PodPorts, record: &PodRecord, bounds: &Bounds) -> Observation {
     let mut seen = Observation {
         template: TemplateSeen::NotRead,
         instance: None,
@@ -320,6 +324,14 @@ async fn observe(ports: &dyn PodPorts, record: &PodRecord) -> Observation {
             seen.instance = ports.instance(id).await;
             if seen.instance == Some(InstanceSeen::Running) {
                 seen.linked = ports.linked(id).await;
+                if bounds.keep_unlinked
+                    && record.state == PodState::Running
+                    && seen.linked == Some(false)
+                    && bounds.relink_over(record.unlinked_since, seen.now)
+                    && ports.gone(id).await
+                {
+                    seen.instance = Some(InstanceSeen::Absent);
+                }
             } else if seen.instance.is_some() {
                 // A row read and not running: its daemon is not linked.
                 seen.linked = Some(false);
@@ -342,11 +354,64 @@ pub fn watched(state: PodState) -> bool {
     )
 }
 
+/// Whether an orchestrator that starts gives a coordinator in `state` the whole relink bound again
+/// (review A2 M3 F4). Not where unlinked daemons are kept: no bound runs there, and the clock is what
+/// tells a session that ended with its daemon's restart from any other (BUG-2829).
+pub fn resets_relink_clock(bounds: &Bounds, state: PodState) -> bool {
+    !bounds.keep_unlinked && watched(state)
+}
+
+/// Uncounted restarts of a kept coordinator's session that make a crash loop: more than this many...
+const RESTART_LOOP: usize = 3;
+/// ...within this many seconds.
+const RESTART_LOOP_WINDOW: i64 = 600;
+
+/// The restarts of a kept coordinator's session that counted no attempt (BUG-2829), so that a pod
+/// that crash-loops is seen: it is never retired there (FR-008), the log says so.
+#[derive(Default)]
+struct RestartWatch {
+    last: Option<PodRecord>,
+    at: Vec<i64>,
+}
+
+impl RestartWatch {
+    /// Note `record`, the one just stored or kept; warn when restarts repeat.
+    fn see(&mut self, coordinator: &str, record: &PodRecord, bounds: &Bounds) {
+        let before = self.last.replace(record.clone());
+        let Some(before) = before else { return };
+        let restarted = bounds.keep_unlinked
+            && before.state == PodState::Running
+            && record.state == PodState::Running
+            && before.session.is_some()
+            && before.session != record.session
+            && record.attempts <= before.attempts;
+        if !restarted {
+            return;
+        }
+        let now = record.updated_at;
+        self.at
+            .retain(|at| now.saturating_sub(*at) < RESTART_LOOP_WINDOW);
+        self.at.push(now);
+        if self.at.len() > RESTART_LOOP {
+            tracing::warn!(
+                coordinator,
+                restarts = self.at.len(),
+                "coordinator pod: its session keeps restarting and no attempt is counted where \
+                 unlinked daemons are kept; stop or remove the coordinator if its pod crash-loops"
+            );
+        }
+    }
+}
+
 /// Tick `coordinator` every `poll` while it starts, recovers or runs; a record a tick could not
 /// store is stored first, every `poll`, before the next tick.
 pub async fn run(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds, poll: Duration) {
+    let mut restarts = RestartWatch::default();
     let mut ticked = tick(ports, coordinator, bounds).await;
     loop {
+        if let Ticked::Stored(record) | Ticked::Unsaved(record, _) = &ticked {
+            restarts.see(coordinator, record, bounds);
+        }
         match ticked {
             Ticked::Ended => return,
             Ticked::Stored(record) if !watched(record.state) => return,
@@ -542,6 +607,9 @@ mod tests {
         fn instance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<InstanceSeen>> {
             let seen = self.rows.lock().unwrap().get(id).cloned();
             Box::pin(async move { Some(seen.unwrap_or(InstanceSeen::Absent)) })
+        }
+        fn gone<'a>(&'a self, _: &'a str) -> BoxFuture<'a, bool> {
+            Box::pin(async { false })
         }
         fn linked<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Option<bool>> {
             let linked = *self.linked.lock().unwrap();
@@ -842,6 +910,36 @@ mod tests {
         assert_eq!(*fake.revoked.lock().unwrap(), ["inst-1"]);
     }
 
+    /// BUG-2829: three restarts of the stack in a row, each ending the coordinator's session with its pod,
+    /// leave the instance (and so its volume and its workers' units) alone where unlinked daemons are kept.
+    #[tokio::test]
+    async fn restarts_of_a_kept_daemon_never_retire_its_instance() {
+        let fake = Fake::running_on(InstanceSeen::Running);
+        let bounds = Bounds {
+            keep_unlinked: true,
+            ..Bounds::default()
+        };
+        for n in 1..=3 {
+            *fake.linked.lock().unwrap() = false;
+            tick(&fake, C, &bounds).await;
+            *fake.linked.lock().unwrap() = true;
+            *fake.listed.lock().unwrap() = Some(false);
+            // The first ask is refused, as one whose daemon went offline again is.
+            *fake.refuse_sessions.lock().unwrap() = true;
+            tick(&fake, C, &bounds).await;
+            *fake.refuse_sessions.lock().unwrap() = false;
+            *fake.answer.lock().unwrap() = Some(SessionAnswer::Started(format!("r{n}")));
+            tick(&fake, C, &bounds).await;
+            *fake.listed.lock().unwrap() = Some(true);
+            tick(&fake, C, &bounds).await;
+        }
+        let record = fake.record();
+        assert!(fake.retired.lock().unwrap().is_empty(), "{record:?}");
+        assert_eq!((record.state, record.attempts), (PodState::Running, 0));
+        assert_eq!(record.instance.as_deref(), Some("inst-1"));
+        assert_eq!(record.session.as_deref(), Some("r3"));
+    }
+
     /// Review A2 M3 F3: a runtime row that could not be read ends nothing: the task looks again
     /// and still watches the coordinator.
     #[tokio::test]
@@ -856,5 +954,46 @@ mod tests {
             ["inst-1"],
             "the loss is seen"
         );
+    }
+
+    /// BUG-2829: where unlinked daemons are kept, a start of the orchestrator leaves the relink clock set.
+    #[test]
+    fn a_start_resets_the_relink_clock_only_where_unlinked_daemons_are_replaced() {
+        let keep = Bounds {
+            keep_unlinked: true,
+            ..Bounds::default()
+        };
+        assert!(resets_relink_clock(&Bounds::default(), PodState::Running));
+        assert!(!resets_relink_clock(&keep, PodState::Running));
+        assert!(!resets_relink_clock(&Bounds::default(), PodState::Failed));
+    }
+
+    /// FR-008: a kept coordinator is never retired for restarting, so a crash loop is logged instead:
+    /// more than three uncounted restarts in ten minutes.
+    #[test]
+    fn restarts_that_count_no_attempt_repeat_only_past_three_in_ten_minutes() {
+        let keep = Bounds {
+            keep_unlinked: true,
+            ..Bounds::default()
+        };
+        let at = |n: i64, now: i64| PodRecord {
+            state: PodState::Running,
+            session: Some(format!("s{n}")),
+            updated_at: now,
+            ..PodRecord::dedicated(C, 100)
+        };
+        let mut watch = RestartWatch::default();
+        for n in 0..6 {
+            watch.see(C, &at(n, 1_000 + 60 * n), &keep);
+        }
+        // The first look is no restart; five followed it, all within the window.
+        assert_eq!(watch.at.len(), 5);
+        watch.see(C, &at(9, 2_000), &keep);
+        assert_eq!(watch.at, vec![2_000], "the window moved on");
+        let mut replaced = RestartWatch::default();
+        for n in 0..6 {
+            replaced.see(C, &at(n, 1_000 + 60 * n), &Bounds::default());
+        }
+        assert!(replaced.at.is_empty(), "counted restarts are not watched");
     }
 }

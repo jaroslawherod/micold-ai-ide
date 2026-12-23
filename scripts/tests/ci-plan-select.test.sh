@@ -118,8 +118,10 @@ for job in kube-e2e kube-prod-e2e; do
   expect "e2e-matrix $job: nothing selected is no leg" "[]" 0 "$p_none" "$stub" e2e-matrix "$job"
 done
 expect "e2e-matrix kube-e2e: the selected legs, with their settings" "$(legs kube-e2e | jq -c '[.[] | select(.shard == "auth" or .shard == "auth2")]')" 0 "$p_some" "$stub" e2e-matrix kube-e2e
-expect "e2e-matrix kube-prod-e2e: the local stack alone" '[{"shard":"local-a"},{"shard":"local-b"}]' 0 "$p_some" "$stub" e2e-matrix kube-prod-e2e
+expect "e2e-matrix kube-prod-e2e: the local stack alone" '[{"shard":"local-a"},{"shard":"local-b"},{"shard":"local-c"},{"shard":"local-d"}]' 0 "$p_some" "$stub" e2e-matrix kube-prod-e2e
 expect "e2e-matrix: a job with no legs fails" "" 1 "$p_full" "$stub" e2e-matrix nosuch
+expect "e2e-shard kube-prod-e2e local-c: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-c
+expect "e2e-shard kube-prod-e2e local-d: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-d
 expect "browsers: a pull request's plan" '["chromium"]' 0 "$p_some" "$stub" browsers
 expect "browsers: a full e2e plan" '["chromium","firefox","webkit"]' 0 "$p_full" "$stub" browsers
 expect "browsers: no plan" '["chromium","firefox","webkit"]' 0 "" "$stub" browsers

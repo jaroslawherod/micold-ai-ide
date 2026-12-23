@@ -1067,6 +1067,7 @@ mod calls {
             directory: &directory,
             projects: &projects,
             messages: None,
+            lost: Default::default(),
         };
         let mine = CallerRole::Coordinator(me.id.clone());
         let runtime = tokio::runtime::Runtime::new().unwrap();

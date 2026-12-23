@@ -19,13 +19,16 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::orchestrator::{directory, github_writes};
 
-/// The longest a [`PeerOp`] waits for the orchestrator's answer: more than its own deadlines (15 s).
+/// The longest a call waits for the orchestrator's answer: more than its own deadlines (15 s).
 const ANSWER_DEADLINE: Duration = Duration::from_secs(20);
 
-/// The longest a coordinator's call waits: more than a start may take, which asks GitHub, creates a
-/// worktree and starts a session (#2816). A start answered as failed must not go on. The end of the
-/// link ends the wait at once ([`LinkGateway::link_ended`]).
-const COORDINATOR_DEADLINE: Duration = Duration::from_secs(
+/// The coordinator's calls that check a project's access with GitHub, two of them to start a worker.
+const START_TOOLS: [&str; 3] = ["start_task", "create_worktree", "start_capacity"];
+
+/// The longest one of [`START_TOOLS`] waits: more than a start may take, which asks GitHub, creates
+/// a worktree and starts a session (#2816). A start answered as failed must not go on. The end of
+/// the link ends the wait at once ([`LinkGateway::link_ended`]).
+const START_DEADLINE: Duration = Duration::from_secs(
     github_writes::TIMEOUT.as_secs()
         + directory::WORKTREE_DEADLINE.as_secs()
         + directory::CREATE_DEADLINE.as_secs()
@@ -60,6 +63,9 @@ pub trait PeerGateway: Send + Sync {
         })
     }
 }
+
+/// The code of a coordinator call the orchestrator gave no answer to; it never sends this one.
+pub(crate) const NO_ANSWER: &str = "no_answer";
 
 type CoordinatorPending =
     Mutex<HashMap<u64, oneshot::Sender<Result<String, CoordinatorCallError>>>>;
@@ -133,7 +139,7 @@ impl LinkGateway {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&req);
-        CoordinatorCallError::new("internal", why)
+        CoordinatorCallError::new(NO_ANSWER, why)
     }
 
     fn lost(&self, req: u64, why: &str) -> PeerError {
@@ -160,6 +166,11 @@ impl PeerGateway for LinkGateway {
         tool: String,
         args: String,
     ) -> BoxFuture<'_, Result<String, CoordinatorCallError>> {
+        let deadline = if START_TOOLS.contains(&tool.as_str()) {
+            START_DEADLINE
+        } else {
+            ANSWER_DEADLINE
+        };
         Box::pin(async move {
             let req = self.next.fetch_add(1, Ordering::Relaxed);
             let (tx, rx) = oneshot::channel();
@@ -178,7 +189,7 @@ impl PeerGateway for LinkGateway {
             {
                 return Err(self.coordinator_lost(req, "the orchestrator link is down"));
             }
-            match tokio::time::timeout(COORDINATOR_DEADLINE, rx).await {
+            match tokio::time::timeout(deadline, rx).await {
                 Ok(Ok(result)) => result,
                 Ok(Err(_)) => Err(self.coordinator_lost(req, "the orchestrator link is down")),
                 Err(_) => Err(self.coordinator_lost(req, "the orchestrator did not answer")),
@@ -296,7 +307,18 @@ mod coordinator_tests {
         assert_eq!(call.await.unwrap().unwrap(), "started");
     }
 
-    /// The long wait is for a slow start only: a link that ends ends it, and a call after that.
+    /// The long wait is for a start only: any other call ends after 20 s.
+    #[tokio::test(start_paused = true)]
+    async fn a_call_that_starts_nothing_waits_no_longer_than_before() {
+        let (out, _frames) = mpsc::channel(4);
+        let gateway = LinkGateway::new(WireDaemonId::new("d1").unwrap(), out);
+        let before = tokio::time::Instant::now();
+        let call = gateway.coordinator_call("s1".into(), "start_session".into(), "{}".into());
+        assert_eq!(call.await.unwrap_err().code, NO_ANSWER);
+        assert_eq!(before.elapsed(), ANSWER_DEADLINE);
+    }
+
+    /// A link that ends ends a start's long wait, and a call after that.
     #[tokio::test(start_paused = true)]
     async fn the_end_of_the_link_ends_the_calls_in_flight() {
         let (gateway, _frames, call) = started().await;

@@ -198,6 +198,18 @@ pub const REFUSALS: &[Refusal] = &[
         "ask the user with escalate_question, or answer the worker",
     ),
     row(
+        "unit_ended",
+        ErrorCategory::Conflict,
+        "the worker's session is gone (#2823): it ended, or its machine did",
+        "read its inbox messages; close_unit it if it reported done, else start a new worker",
+    ),
+    row(
+        "unit_unreachable",
+        ErrorCategory::ServiceError,
+        "the worker's machine does not answer now",
+        "retry later; a worker whose machine stays away ends as stopped",
+    ),
+    row(
         "unknown_task",
         ErrorCategory::NotFound,
         "no such task in the coordinator's queue",

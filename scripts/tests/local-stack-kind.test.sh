@@ -41,6 +41,11 @@ case "$tool \$*" in
   "docker inspect -f {{.State.Running}}"*) printf '%s\n' "\${STUB_RUNNING:-true}" ;;
   "kubectl"*" wait "*) [ -z "\${STUB_WAIT_FAIL:-}" ] || exit 1 ;;
   "docker inspect"*) printf '%s\n' "\${STUB_MOUNTS:-}" ;;
+  # BUG-2829: claims of listener-made pods as "<name>|<class>|<volume>" lines, their volumes' paths in the node.
+  kubectl*"get pvc -l micold.dev/instance"*) [ -z "\${STUB_PVC_FAIL:-}" ] || exit 1; printf '%b' "\${STUB_PVCS:-}" ;;
+  kubectl*"get deployment -l micold.dev/instance"*) echo deployment.apps/micold-d1 ;;
+  kubectl*"get pv "*) [ -n "\${STUB_NO_PATH:-}" ] || echo "/var/local-path-provisioner/\$5" ;;
+  "docker exec"*"cp -a"*) [ -z "\${STUB_COPY_FAIL:-}" ] || exit 1; [ -z "\${STUB_COPY_WAIT:-}" ] || sleep 3 ;;
   "docker run"*) [ -z "\${STUB_RM_FAIL:-}" ] || [ -n "\${STUB_KEEP:-}" ] || unlink "\$STUB_RM_FAIL" ;;
   # The daemon data directories as they are when kind is called (#2317 FR-004).
   "kind create cluster"*) cp "\${@: -1}" "\$STUB_LOG.kind-config"
@@ -149,6 +154,10 @@ all "the secrets files are 0600" '[ "$(stat -c %a "$data/secrets/ca.key")" = 600
   '[ "$(stat -c %a "$data/secrets/link.key")" = 600 ]' '[ "$(stat -c %a "$data/secrets/link.crt")" = 600 ]'
 c="$l.kind-config"
 grep -qF "hostPath: $data" "$c" && grep -qF "containerPath: /var/micold-local" "$c" && grep -qF "selinuxRelabel: true" "$c" && ! grep -q __MICOLD "$c" && pass "the kind config mounts the data directory at /var/micold-local" || fail "kind config: $(cat "$c" 2>&1)"
+all "the listener's claims go to <data>/instance-pvc through a link in the node, made before the chart (BUG-2829)" \
+  '[ "$(stat -c %a "$data/instance-pvc")" = 777 ]' \
+  'has "$l" "ln -sfnT /var/micold-local/instance-pvc /var/local-path-provisioner/micold"' \
+  '[ "$(grep -n "ln -sfnT" "$l" | head -1 | cut -d: -f1)" -lt "$(grep -n "^helm upgrade" "$l" | head -1 | cut -d: -f1)" ]'
 # CloudNativePG (FR-019): the manifest applied server-side, awaited, before the release.
 all "CloudNativePG is applied from the pinned manifest and awaited before helm" \
   'has "$l" "kubectl --context kind-micold-local apply --server-side --force-conflicts -f $tmp/manifests/cloudnative-pg.yaml"' \
@@ -193,6 +202,8 @@ ca1="$(cat "$data/secrets/ca.crt")"; link1="$(cat "$data/secrets/link.crt")"
 run_stack "$tmp/reuse" STUB_CLUSTERS=micold-local MICOLD_LOCAL_KEEP=0 STUB_MOUNTS="/var/micold-local=$data"
 l="$tmp/reuse"
 all "a rerun keeps the CA and the link certificate" '[ "$(cat "$data/secrets/ca.crt")" = "$ca1" ]' '[ "$(cat "$data/secrets/link.crt")" = "$link1" ]'
+all "a reuse starts an orchestrator and a listener that a killed down left stopped, before it waits for them (BUG-2829)" \
+  '[ "$(grep -nF "scale deployment/micold-orchestrator deployment/micold-listener --replicas=1" "$l" | head -1 | cut -d: -f1)" -lt "$(grep -nF "rollout status deployment/micold-orchestrator" "$l" | head -1 | cut -d: -f1)" ]'
 has "$l" "kind create cluster" && fail "reuse created a cluster" || pass "reuse skips kind create"
 grep -qF "local-stack: reusing cluster micold-local" "$l.out" && pass "reuse says so" || fail "no reuse line"
 [ "$(grep -c '^docker build' "$l")" = 3 ] && [ "$(grep -c '^kind load image-archive' "$l")" = 3 ] && pass "reuse rebuilds and reloads all three images" || fail "reuse build/load: $(cat "$l")"
@@ -310,6 +321,62 @@ rm -f "$data"/dumps/app-*.dump
 sub down-fail down STUB_CLUSTERS=micold-local STUB_DUMP_FAIL=1
 rc=$?
 all "a failed dump keeps the cluster and exits 1, no dump file left" '[ "$rc" = 1 ]' '! has "$tmp/down-fail" "kind delete"' '[ -z "$(ls -A "$data/dumps")" ]' 'grep -q "dump" "$tmp/down-fail.out"'
+# BUG-2829: claims of coordinator pods that an older cluster keeps outside the data directory are copied into it by down.
+pvcs='micold-d1-data|standard|pvc-1\nmicold-d2-data|micold-instances|pvc-2\nmicold-d3-data|standard|\n'
+at() { grep -nF -- "$2" "$1" | head -1 | cut -d: -f1; }
+rm -f "$data"/dumps/app-*.dump
+sub down-claims down STUB_CLUSTERS=micold-local STUB_PVCS="$pvcs"
+rc=$?
+l="$tmp/down-claims"
+all "down copies the volume of a claim of another class into instance-pvc, and only that one" '[ "$rc" = 0 ]' \
+  '[ "$(grep -c "cp -a" "$l")" = 1 ]' 'has "$l" " sh /var/micold-local micold-d1-data /var/local-path-provisioner/pvc-1"'
+all "the order is orchestrator and listener stopped, dump, pods stopped, copy, delete" \
+  '[ "$(at "$l" "scale deployment/micold-orchestrator deployment/micold-listener --replicas=0")" -lt "$(at "$l" pg_dump)" ]' '[ "$(at "$l" pg_dump)" -lt "$(at "$l" "scale -l micold.dev/instance deployment --replicas=0")" ]' \
+  '[ "$(at "$l" "deployment/micold-listener --replicas=0")" -lt "$(at "$l" "scale -l micold.dev/instance deployment --replicas=0")" ]' \
+  '[ "$(at "$l" "scale -l micold.dev/instance deployment --replicas=0")" -lt "$(at "$l" "cp -a")" ]' '[ "$(at "$l" "cp -a")" -lt "$(at "$l" "kind delete")" ]'
+sub down-noclaims down STUB_CLUSTERS=micold-local STUB_PVCS='micold-d2-data|micold-instances|pvc-2\n'
+all "down with every volume in the data directory stops and copies nothing" '[ $? = 0 ]' '! has "$tmp/down-noclaims" " scale "' '! has "$tmp/down-noclaims" "cp -a"' 'has "$tmp/down-noclaims" "kind delete"'
+for case in STUB_COPY_FAIL STUB_NO_PATH STUB_PVC_FAIL STUB_DUMP_FAIL; do
+  sub down-copyfail down STUB_CLUSTERS=micold-local STUB_PVCS="$pvcs" "$case=1"
+  rc=$?
+  all "down that cannot copy a volume ($case) exits 1 and deletes nothing" '[ "$rc" = 1 ]' '! has "$tmp/down-copyfail" "kind delete"' 'grep -qF "nothing was deleted" "$tmp/down-copyfail.out"'
+  [ "$case" = STUB_PVC_FAIL ] || all "and starts the orchestrator and the listener again ($case)" 'has "$tmp/down-copyfail" "scale deployment/micold-orchestrator deployment/micold-listener --replicas=1"'
+done
+# Stopped while it copies: both are started again, nothing is deleted.
+rm -f "$data"/dumps/app-*.dump
+sub down-int down STUB_CLUSTERS=micold-local STUB_PVCS="$pvcs" STUB_COPY_WAIT=1 &
+for _ in $(seq 1 100); do grep -qF "cp -a" "$tmp/down-int" 2>/dev/null && break; sleep 0.1; done
+pkill -TERM -f "$ROOT/scripts/local-stack-kind.sh down" || true
+wait "$!"
+rc=$?
+all "down stopped while it copies starts the orchestrator and the listener again and deletes nothing" '[ "$rc" != 0 ]' '! has "$tmp/down-int" "kind delete"' \
+  'has "$tmp/down-int" "scale deployment/micold-orchestrator deployment/micold-listener --replicas=1"'
+# The cluster's own data directory is the one kept in, whatever MICOLD_LOCAL_DATA_DIR says now, and a missing dumps/ is not "nothing to keep".
+rm -f "$data"/dumps/app-*.dump; mkdir "$tmp/other"
+for other in "$tmp/other" "$tmp/not-there"; do
+  sub down-other down STUB_CLUSTERS=micold-local STUB_MOUNTS="/var/micold-local=$data" STUB_PVCS="$pvcs" MICOLD_LOCAL_DATA_DIR="$other"
+  rc=$?
+  all "down with another data directory ($other) keeps the dump and the volumes in the one the cluster mounts" '[ "$rc" = 0 ]' \
+    '[ -n "$(ls "$data"/dumps/app-*-host.dump 2>/dev/null)" ]' '[ ! -e "$other/dumps" ]' 'has "$tmp/down-other" "cp -a"' 'grep -qF "keeps its data in $data" "$tmp/down-other.out"'
+  rm -f "$data"/dumps/app-*.dump
+done
+sub down-gone down STUB_CLUSTERS=micold-local STUB_MOUNTS="/var/micold-local=$tmp/not-there"
+rc=$?
+all "down whose cluster mounts a directory that is gone refuses, naming it" '[ "$rc" = 1 ]' '! has "$tmp/down-gone" "kind delete"' 'grep -qF "$tmp/not-there" "$tmp/down-gone.out"'
+mkdir "$tmp/nodumps"
+sub down-nodumps down STUB_CLUSTERS=micold-local STUB_MOUNTS="/var/micold-local=$tmp/nodumps" MICOLD_LOCAL_DATA_DIR="$tmp/nodumps"
+rc=$?
+all "down with no dumps directory makes it and dumps" '[ "$rc" = 0 ]' '[ -n "$(ls "$tmp/nodumps"/dumps/app-*-host.dump 2>/dev/null)" ]' '[ "$(cat "$tmp/nodumps/layout")" = pods-v1 ]'
+# A directory that is not of this layout (a cluster from before the data directory was mounted is given MICOLD_LOCAL_DATA_DIR unchecked)
+# gets no dumps/ and no layout file, and nothing is deleted.
+mkdir "$tmp/foreign-down"; echo hi >"$tmp/foreign-down/notes.txt"
+sub down-foreign down STUB_CLUSTERS=micold-local MICOLD_LOCAL_DATA_DIR="$tmp/foreign-down"
+rc=$?
+all "down with a foreign data directory refuses, writes nothing there and deletes nothing" '[ "$rc" = 1 ]' '! has "$tmp/down-foreign" "kind delete"' \
+  '[ ! -e "$tmp/foreign-down/dumps" ]' '[ ! -e "$tmp/foreign-down/layout" ]' 'grep -qF "$tmp/foreign-down is not a local-stack data directory" "$tmp/down-foreign.out"'
+run_stack "$tmp/eph-claims" MICOLD_LOCAL_EPHEMERAL=1 STUB_PVCS="$pvcs" STUB_COPY_FAIL=1
+all "an ephemeral stop that cannot copy a volume keeps the cluster" '! has "$tmp/eph-claims" "kind delete"' 'grep -qF "could not copy the volume of micold-d1-data" "$tmp/eph-claims.out"'
+rm -f "$data"/dumps/app-*.dump "$data/dumps/LAST_DOWN"
 sub down-none down MICOLD_LOCAL_DATA_DIR="$tmp/absent"
 [ $? = 0 ] && [ ! -e "$tmp/absent" ] && ! has "$tmp/down-none" "pg_dump" && pass "down with no cluster and no data directory exits 0, dumps nothing, creates nothing" || fail "down none: $(cat "$tmp/down-none.out")"
 sub reset-none reset MICOLD_LOCAL_DATA_DIR="$tmp/absent"

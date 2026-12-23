@@ -63,6 +63,10 @@ provisioner:
     # Seconds a coordinator's daemon may stay unlinked before its pod is lost; past it the pod is
     # replaced and the coordinator's session briefed from the orchestrator's records (#2460).
     relinkSeconds: 180
+    # What a coordinator's daemon unlinked for longer than that is (BUG-2829): `replace`, its pod is
+    # lost as above; `keep`, it is waited for as long as its DaemonInstance exists and its volume holds
+    # its certificate, and its workers stay running, however long. A pod that never links again then waits for its owner.
+    onUnlinked: replace
 
 # The daemon listener (#2689): rendered with provisioner.enabled and backend crd; `false` with that
 # combination fails the render.
@@ -79,6 +83,9 @@ listener:
   # A Secret with key `ca.crt`: the orchestrator CA the listener trusts on the enroll Service;
   # empty trusts the system roots only.
   caSecret: ""
+  # true: a claim made again finds its old directory (the local stack's `micold-instances` class,
+  # BUG-2829), so the listener does not take it for an emptied volume; the pod's identity check does.
+  volumesPersist: false
 
 # DaemonTemplate objects, one per entry (backend crd). Empty image: the release's daemon image.
 daemonTemplates:

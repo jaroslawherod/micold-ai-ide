@@ -333,6 +333,7 @@ async fn peer_read(
 const COORDINATOR_TOOLS: &[&str] = &[
     "create_worktree",
     "create_session",
+    "start_session",
     "get_session",
     "list_sessions",
     "read_session_output",
@@ -402,6 +403,16 @@ async fn coordinator_route(
     let done = gateway
         .coordinator_call(caller.0.to_string(), name.to_owned(), arguments.to_string())
         .await;
+    // Not a worker of the coordinator: a session of its own project, started here. With no answer
+    // only one this daemon holds in that project is, the state area, where no worker lives (#2823).
+    if let ("start_session", Err(error)) = (name, &done) {
+        let own = error.code == "not_found"
+            || (error.code == super::peer::NO_ANSWER
+                && beside_caller(state, caller, arguments).await);
+        if own {
+            return None;
+        }
+    }
     Some(match done {
         Ok(text) => serde_json::from_str(&text)
             .map_err(|e| OpError::service_error(format!("unreadable answer: {e}"))),
@@ -415,6 +426,23 @@ async fn coordinator_route(
                 .with_access(error.access))
         }
     })
+}
+
+/// Whether the session `arguments` name is one of `caller`'s own project on this daemon.
+async fn beside_caller(state: &Arc<DaemonState>, caller: SessionId, arguments: &Value) -> bool {
+    let Ok(call) = parse_tool_call("start_session", arguments) else {
+        return false;
+    };
+    let Operation::StartSession { session, .. } = call.operation else {
+        return false;
+    };
+    let state = Arc::clone(state);
+    blocking(move || {
+        let project = caller_project(&state, caller)?;
+        Ok(project.sessions.iter().any(|s| s.id.0 == session.0))
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// The MCP error of an orchestrator refusal `code`; a code with no row is a service error.
@@ -3814,7 +3842,7 @@ fn status_name(status: WorktreeStatus) -> &'static str {
     }
 }
 
-fn lifecycle_name(lifecycle: &WireLifecycle) -> &'static str {
+pub(crate) fn lifecycle_name(lifecycle: &WireLifecycle) -> &'static str {
     match lifecycle {
         WireLifecycle::Idle => "idle",
         WireLifecycle::Starting => "starting",
@@ -4173,6 +4201,30 @@ mod requester_tests {
         let mut args = json!({ "session": "zz:s2" });
         let done = peer_read(&state, sid(1), &gateway, "get_session", &mut args).await;
         assert_eq!(done.unwrap().unwrap_err().category, ErrorCategory::NotFound);
+    }
+
+    /// #2823: with no answer from the orchestrator a coordinator still starts a session of its own
+    /// project, which this daemon holds; for any other session, a worker's, the call fails.
+    #[tokio::test]
+    async fn an_unreachable_orchestrator_leaves_a_session_of_the_own_project_to_this_daemon() {
+        let mut me = session(1, None);
+        me.standing = Some(micold_core::depth::Standing::coordinator_area());
+        let (state, _p, _s) = state_with(vec![me, session(2, None)]);
+        let state = Arc::new(state);
+        // The link went away with the call: its queue has no reader.
+        let (out, _) = tokio::sync::mpsc::channel(1);
+        let gateway = crate::mcp::peer::LinkGateway::new(WireDaemonId::new("a").unwrap(), out);
+        let route = |tool: &'static str, target: u128| {
+            let (state, gateway) = (Arc::clone(&state), Arc::clone(&gateway));
+            async move {
+                let args = json!({ "session": sid(target).0.to_string() });
+                coordinator_route(&state, sid(1), &*gateway, tool, &args).await
+            }
+        };
+        assert!(route("start_session", 2).await.is_none());
+        let worker = route("start_session", 3).await.expect("not started here");
+        assert_eq!(worker.unwrap_err().category, ErrorCategory::ServiceError);
+        assert!(route("get_session", 2).await.unwrap().is_err());
     }
 }
 

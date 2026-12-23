@@ -131,6 +131,9 @@ The live run, `scripts/local-stack-kind-live.sh`, with `MICOLD_LOCAL_DEMO=1` and
 - **L13** on failure the pods, `describe` and all container logs are printed.
 - **L14** each phase prints its duration.
 - **L15** (plan-added) the secret scan of P4 against the local release (US1.4, FR-005).
+- **L20 to L24** (BUG-2829) a coordinator's daemon, claim, Claude login file, conversation and its
+  worker's session record are kept over a rerun (**L20**), its pod unlinked past `relinkSeconds` (**L21**), a
+  stopped node (**L22**) and `down` then up (**L23**); `down` copies an older stack's claims (**L24**).
 - **B1 to B3** (plan-added) negative controls: the seeded breakages of SC-003 (daemon volume not persisted, CA regenerated, data directory not mounted) each fail a named check.
 
 ### The `kube-prod-e2e` job (`scripts/e2e-kind-prod.sh`, #1740 M5)
@@ -459,7 +462,8 @@ projects and sessions, run the new `up`, and compare.
   stack never writes into old data, the previous script never finds new state, and the two are told
   apart by their paths; the plan names the new directories. After a stop and rerun, a stopped node, and a deleted cluster,
   the same projects, worktrees, sessions and enrolled daemons MUST be back, and no daemon MUST need a
-  new token. The PVCs MUST be the chart's own claims (production's `volumeClaimTemplates` and CNPG
+  new token. This includes the volumes of listener-made instances (coordinators and their workers, added
+  daemons), kept under `instance-pvc/`; their sessions MUST be resumable (BUG-2829). The PVCs MUST be the chart's own claims (production's `volumeClaimTemplates` and CNPG
   storage), bound to the host directories by the overlay. The database MUST
   come back when CloudNativePG creates a new cluster: by a logical dump written into the host data
   directory at `down` (and on a stop when cheap) and by a CronJob of the local overlay every 10

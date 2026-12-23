@@ -430,7 +430,11 @@ fn claude_home() -> &'static std::path::Path {
 
 /// What a stateless daemon that stopped with a structured session running at `project` leaves on
 /// its volume: the session's record, and its conversation in the provider's store.
-fn leave_running_session(data: &std::path::Path, project: &std::path::Path, id: uuid::Uuid) {
+pub(crate) fn leave_running_session(
+    data: &std::path::Path,
+    project: &std::path::Path,
+    id: uuid::Uuid,
+) {
     use micold_core::session::{
         AiCli, Session, SessionId, SessionKind, SessionLabel, SessionLocation, TerminalMode,
     };
@@ -626,6 +630,77 @@ async fn a_carried_session_with_no_task_row_gets_its_projects_token_when_resumed
     );
     // No session was ordered through the orchestrator, so no task row was ever booked.
     assert!(interrupted(&mut ws, 7).await.is_empty());
+}
+
+/// BUG-2829: the coordinator's own session was started on the restarted daemon before the relist, so
+/// the daemon already lists the coordinator's state area. That is no project of the daemon's own:
+/// the workers' placed projects are listed and their sessions restored all the same, with the
+/// project's token.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_lists_only_a_state_area_gets_its_placed_projects_and_sessions_back() {
+    let _quiet = crate::support::children_quiet().await;
+    fake_stream_cli();
+    let s = stand();
+    crate::mcp::git(
+        s.home.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/max-speed/max-speed.git",
+        ],
+    );
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let mut ws = api.client().await;
+    project(&mut ws).await;
+    let org = add_org_token(&mut ws, "org", ORG_TOKEN).await;
+    let placed = ws
+        .ask(
+            json!({"id":2,"type":"update_project","project":"remote:github.com/max-speed/max-speed",
+            "patch":{"token":org,"placements":[{"daemon":"d1","path":s.home.path().to_str().unwrap()}]}}),
+        )
+        .await;
+    assert_eq!(placed["type"], "project_registry", "{placed}");
+
+    d.drop_link();
+    let data = tempfile::tempdir().unwrap();
+    let area = tempfile::tempdir().unwrap();
+    crate::mcp::init_repo(area.path());
+    let worker = uuid::Uuid::from_u128(0x2829);
+    leave_running_session(data.path(), s.home.path(), worker);
+    let mut catalog = micold_daemon::catalog::Catalog::ephemeral();
+    catalog
+        .register_area_project(
+            area.path(),
+            micold_core::project::CoordinatorAreaTag {
+                coordinator: "c1".to_owned(),
+                name: "release".to_owned(),
+            },
+            &micold_core::fs_scan::StdFolderScanner::new(),
+        )
+        .unwrap();
+    let state = Arc::new(micold_daemon::state::DaemonState::new(catalog));
+    state.go_stateless(data.path());
+    let listed = state.catalog_snapshot().projects;
+    assert!(
+        listed.len() == 1 && listed[0].area.is_some(),
+        "the area alone is listed"
+    );
+    let again = Daemon::link_announcing(&api.orchestrator, "d1", state, |a| {
+        a.boot_id = Some("boot-2".to_owned());
+    });
+    again.listed_online(&api.orchestrator).await;
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !sessions_of(&again).iter().any(|s| s.id.0 == worker) {
+        assert!(
+            Instant::now() < deadline,
+            "the worker's session was not restored"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    resumed_session_serves_the_token(s.home.path()).await;
 }
 
 /// BUG-2657 (T036) review A F1: with a carried placement among the orders, a restarted daemon that

@@ -332,6 +332,16 @@ pub struct Bounds {
     pub stable: i64,
     /// Seconds a daemon may stay unlinked before it is lost (FR-008): lost past it.
     pub relink: i64,
+    /// Past [`Self::relink`] a daemon is not lost for being unlinked, only when its instance is
+    /// found gone, and a session that ended while it was unlinked is no failed attempt (BUG-2829).
+    pub keep_unlinked: bool,
+}
+
+impl Bounds {
+    /// Whether a daemon unlinked since `since` is past the relink bound at `now`.
+    pub fn relink_over(&self, since: Option<i64>, now: i64) -> bool {
+        since.is_some_and(|since| now.saturating_sub(since) > self.relink)
+    }
 }
 
 impl Default for Bounds {
@@ -340,6 +350,7 @@ impl Default for Bounds {
             max_attempts: 3,
             stable: 600,
             relink: 180,
+            keep_unlinked: false,
         }
     }
 }
@@ -478,13 +489,17 @@ fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecor
                 };
                 (unlinked, Vec::new())
             }
-            Some(since) if now.saturating_sub(since) > bounds.relink => {
+            since if !bounds.keep_unlinked && bounds.relink_over(since, now) => {
                 lost(record, now, bounds, Some(instance))
             }
             Some(_) => (record.clone(), Vec::new()),
         };
     }
-    let relinked = if record.unlinked_since.is_some() {
+    // Where unlinked daemons are kept, the clock stays until the session's fate is known: an end that came
+    // with the daemon's restart is told from any other by it (BUG-2829).
+    let settled =
+        !bounds.keep_unlinked || seen.session_listed == Some(true) || seen.answer.is_some();
+    let relinked = if settled && record.unlinked_since.is_some() {
         PodRecord {
             unlinked_since: None,
             updated_at: now,
@@ -494,6 +509,18 @@ fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecor
         record.clone()
     };
     match &seen.answer {
+        // The session ended with a restart of its kept daemon: not a failed attempt, or a few restarts
+        // of the stack in a row would retire the instance with its volume (BUG-2829).
+        Some(SessionAnswer::Started(session))
+            if bounds.keep_unlinked && record.unlinked_since.is_some() =>
+        {
+            // The credit of the time it ran stays: a restart is neither a failure nor a fresh start.
+            let kept = PodRecord {
+                running_since: record.running_since,
+                ..running_on(record, session, now)
+            };
+            (kept, Vec::new())
+        }
         // The new session is the restart: counted by the series rule (FR-005, FR-009).
         Some(SessionAnswer::Started(session)) => {
             let next = record.failed_attempt(PodCause::SessionEnded, None, now, bounds);
@@ -635,7 +662,8 @@ mod tests {
             Bounds {
                 max_attempts: 3,
                 stable: 600,
-                relink: 180
+                relink: 180,
+                keep_unlinked: false
             }
         );
     }
@@ -913,6 +941,94 @@ mod tests {
             (lost.instance, lost.session, lost.unlinked_since),
             (None, None, None)
         );
+    }
+
+    /// BUG-2829: where unlinked daemons are kept an instance that exists is never lost for being unlinked, and
+    /// one that is gone still is.
+    #[test]
+    fn a_kept_unlinked_daemon_is_never_lost_but_a_gone_one_is() {
+        let keep = Bounds {
+            keep_unlinked: true,
+            ..Bounds::default()
+        };
+        let (first, _) = step(&running(0), &down(NOW + 10), &keep);
+        assert_eq!(first.unlinked_since, Some(NOW + 10));
+        let year = NOW + 365 * 86_400;
+        let (kept, effects) = step(&first, &down(year), &keep);
+        assert_eq!((kept, effects), (first.clone(), vec![]));
+        let (back, effects) = step(&first, &up(Some(true), None, year), &keep);
+        assert!(effects.is_empty());
+        assert_eq!((back.state, back.unlinked_since), (PodState::Running, None));
+        let gone = seen(TemplateSeen::NotRead, Some(InstanceSeen::Absent), year);
+        let (lost, effects) = step(&first, &gone, &keep);
+        assert_eq!(effects, vec![Effect::Retire("d1".into())]);
+        assert_eq!(lost.state, PodState::Recovering);
+    }
+
+    /// BUG-2829: where unlinked daemons are kept, a session that ended with its daemon's restart is no failed
+    /// attempt, however often the stack restarts: three in ten minutes retired the instance, its volume with
+    /// it, and stopped its workers' units. One that ends while the daemon stays linked is still counted, and
+    /// so is every one under `replace`.
+    #[test]
+    fn a_kept_daemons_restarts_never_end_the_series_but_its_session_ends_do() {
+        let keep = Bounds {
+            keep_unlinked: true,
+            ..Bounds::default()
+        };
+        let restart = |record: &PodRecord, now: i64, bounds: &Bounds| {
+            let (unlinked, _) = step(record, &down(now), bounds);
+            // Linked, the sessions not read yet: that tells nothing.
+            let (back, _) = step(&unlinked, &up(None, None, now + 5), bounds);
+            let (asked, effects) = step(&back, &up(Some(false), None, now + 10), bounds);
+            assert_eq!(effects.len(), 1, "one start: {effects:?}");
+            let started = SessionAnswer::Started(format!("s{now}"));
+            step(&asked, &up(Some(false), Some(started), now + 10), bounds)
+        };
+        let mut record = running(0);
+        for n in 1..=4 {
+            let now = NOW + 60 * n;
+            let (next, effects) = restart(&record, now, &keep);
+            assert!(effects.is_empty(), "restart {n}: {effects:?}");
+            assert_eq!((next.state, next.attempts), (PodState::Running, 0));
+            assert_eq!(next.instance.as_deref(), Some("d1"));
+            assert_eq!(next.session, Some(format!("s{now}")));
+            assert_eq!(next.unlinked_since, None);
+            record = next;
+        }
+        let ended = up(
+            Some(false),
+            Some(SessionAnswer::Started("s9".into())),
+            NOW + 300,
+        );
+        assert_eq!(step(&record, &ended, &keep).0.attempts, 1);
+        let (replaced, _) = restart(&running(0), NOW + 60, &Bounds::default());
+        assert_eq!(replaced.attempts, 1);
+    }
+
+    /// A restart under `keep` keeps the stability credit: a coordinator that ran for hours with two attempts
+    /// in its series, restarted with the stack, is not retired by one session end three minutes later.
+    #[test]
+    fn a_kept_restart_keeps_the_stability_credit_of_a_long_running_coordinator() {
+        let keep = Bounds {
+            keep_unlinked: true,
+            ..Bounds::default()
+        };
+        let hours = NOW + 5 * 3600;
+        let long = running(2);
+        let (unlinked, _) = step(&long, &down(hours), &keep);
+        let (back, _) = step(&unlinked, &up(None, None, hours + 5), &keep);
+        let started = SessionAnswer::Started("s2".into());
+        let (kept, effects) = step(&back, &up(Some(false), Some(started), hours + 10), &keep);
+        assert!(effects.is_empty(), "{effects:?}");
+        assert_eq!((kept.state, kept.attempts), (PodState::Running, 2));
+        let ended = up(
+            Some(false),
+            Some(SessionAnswer::Started("s3".into())),
+            hours + 190,
+        );
+        let (next, effects) = step(&kept, &ended, &keep);
+        assert!(effects.is_empty(), "no retire: {effects:?}");
+        assert_eq!((next.state, next.attempts), (PodState::Running, 1));
     }
 
     #[test]
