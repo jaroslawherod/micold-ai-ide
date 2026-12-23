@@ -2249,6 +2249,9 @@ pub enum DaemonMsg {
         /// frame from an older daemon, which reads as `false`.
         #[serde(default)]
         retained: bool,
+        /// What is written to GitHub, for `CreateIssue` and `CommentOnIssue` (#2816).
+        #[serde(default)]
+        issue: Option<IssueDraft>,
     },
     /// An accepted operation the daemon ran after replying to the agent failed (#1602, FR-009).
     /// Sent to every window, never replayed and never answered.
@@ -2632,6 +2635,34 @@ pub enum ConfirmOperation {
     InterruptSession,
     /// Type into another session (FR-016 "Confirm each send").
     SendInput,
+    /// File a GitHub issue (#2816); the prompt's `issue` holds what is sent.
+    CreateIssue,
+    /// Comment on a GitHub issue (#2816); the prompt's `issue` holds what is sent.
+    CommentOnIssue,
+}
+
+/// What a coordinator wants to write to GitHub issues, in full, as the user is asked about it
+/// (#2816, FR-007).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueDraft {
+    /// `owner/name`.
+    pub repository: String,
+    /// The issue a comment is for; none for a new issue.
+    pub number: Option<u64>,
+    /// The issue's title.
+    pub title: String,
+    /// The issue's or the comment's text.
+    pub body: String,
+}
+
+/// The texts stay out of every log line and panic message (038 FR-025).
+impl fmt::Debug for IssueDraft {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IssueDraft")
+            .field("repository", &self.repository)
+            .field("number", &self.number)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What deleting a worktree would lose, read when the prompt opens (#1602). Each list is bounded;
@@ -4643,6 +4674,7 @@ mod confirmation_retained_tests {
             self_targeted: false,
             retained,
             target_daemon: None,
+            issue: None,
         }
     }
 

@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use micold_core::mcp::errors::{ErrorCategory, OpError};
 use micold_core::mcp::tools::Operation;
-use micold_core::protocol::messages::{ConfirmOperation, DaemonMsg, LossSummary};
+use micold_core::protocol::messages::{ConfirmOperation, DaemonMsg, IssueDraft, LossSummary};
 use micold_core::session::SessionId;
 use micold_core::structured::TurnId;
 use sha2::{Digest, Sha256};
@@ -52,6 +52,69 @@ pub enum ConfirmTarget {
     Worktree { dir_name: String },
     /// A session.
     Session(SessionId),
+    /// A GitHub issue to file (#2816).
+    Issue {
+        repository: String,
+        title: String,
+        body: String,
+    },
+    /// A comment on a GitHub issue (#2816).
+    IssueComment {
+        repository: String,
+        number: u64,
+        title: String,
+        body: String,
+    },
+}
+
+impl From<IssueDraft> for ConfirmTarget {
+    fn from(draft: IssueDraft) -> Self {
+        let IssueDraft {
+            repository,
+            number,
+            title,
+            body,
+        } = draft;
+        match number {
+            None => Self::Issue {
+                repository,
+                title,
+                body,
+            },
+            Some(number) => Self::IssueComment {
+                repository,
+                number,
+                title,
+                body,
+            },
+        }
+    }
+}
+
+impl ConfirmTarget {
+    /// What is written to GitHub, for a prompt about an issue.
+    fn issue(&self) -> Option<IssueDraft> {
+        let (repository, number, title, body) = match self {
+            Self::Worktree { .. } | Self::Session(_) => return None,
+            Self::Issue {
+                repository,
+                title,
+                body,
+            } => (repository, None, title, body),
+            Self::IssueComment {
+                repository,
+                number,
+                title,
+                body,
+            } => (repository, Some(*number), title, body),
+        };
+        Some(IssueDraft {
+            repository: repository.clone(),
+            number,
+            title: title.clone(),
+            body: body.clone(),
+        })
+    }
 }
 
 /// One request for the user's confirmation.
@@ -611,6 +674,7 @@ fn prompt(
         self_targeted: request.self_targeted,
         target_daemon: None,
         retained,
+        issue: request.target.issue(),
     }
 }
 

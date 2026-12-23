@@ -81,19 +81,32 @@ fn coordinator_of<'a>(
         CallerRole::Worker => Err(match tool {
             "create_worktree" => CallRefusal::Role("worker_create_worktree"),
             "create_session" => CallRefusal::Role("worker_create_session"),
+            tool if micold_core::mcp::tools::ISSUE_TOOLS.contains(&tool) => {
+                CallRefusal::Role("worker_issues")
+            }
             _ => CallRefusal::NotFound,
         }),
     }
 }
 
-/// Authorize a `create_worktree` naming `project`: the caller's coordinator record. The one
-/// selection rule is [`selects`], also `neighbourhood`'s.
+/// Authorize a `create_worktree` naming `project`: the caller's coordinator record.
 pub fn authorize_create(
     coordinators: &dyn CoordinatorStore,
     caller: &CallerRole,
     project: &ProjectKey,
 ) -> Result<CoordinatorRecord, CallRefusal> {
-    let id = coordinator_of(caller, "create_worktree")?;
+    authorize(coordinators, caller, "create_worktree", project)
+}
+
+/// Authorize a call of `tool` naming `project`: the caller's coordinator record. The one selection
+/// rule is [`selects`], also `neighbourhood`'s.
+pub(super) fn authorize(
+    coordinators: &dyn CoordinatorStore,
+    caller: &CallerRole,
+    tool: &str,
+    project: &ProjectKey,
+) -> Result<CoordinatorRecord, CallRefusal> {
+    let id = coordinator_of(caller, tool)?;
     let record = coordinators
         .get(id)
         .map_err(store_error)?
@@ -422,7 +435,7 @@ pub(crate) fn names_project(identity: &str, name: &str, project: &str) -> bool {
 }
 
 /// The coordinator whose runtime row holds `session`, or a worker.
-fn role_of(tokens: &super::tokens::TokenService, session: &str) -> CallerRole {
+pub(super) fn role_of(tokens: &super::tokens::TokenService, session: &str) -> CallerRole {
     let row = tokens.coordinator_runtime.live().ok().and_then(|rows| {
         rows.into_iter()
             .find(|r| r.session.as_deref() == Some(session))
@@ -492,6 +505,14 @@ pub async fn answer(
     }
     if super::queue::QUEUE_TOOLS.contains(&tool.as_str()) {
         return serve_queue(shared, tokens, directory, caller, rows, tool, args).await;
+    }
+    if micold_core::mcp::tools::ISSUE_TOOLS.contains(&tool.as_str()) {
+        let base = super::github_api::base_url();
+        return tokio::task::spawn_blocking(move || {
+            super::issues::serve(&tokens, &base, &session, &tool, &args)
+        })
+        .await
+        .map_err(internal)?;
     }
     if tool == "report_plan_invalid" {
         return serve_plan_invalid(tokens, directory, caller, session, args).await;

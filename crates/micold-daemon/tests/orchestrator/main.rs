@@ -35,6 +35,7 @@ mod github_reads_local;
 mod github_tokens;
 mod github_tokens_authz;
 mod heartbeat;
+mod issues;
 mod link;
 mod link_and_list;
 mod link_bandwidth;

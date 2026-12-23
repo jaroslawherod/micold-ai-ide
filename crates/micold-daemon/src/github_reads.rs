@@ -108,6 +108,27 @@ async fn blocking<T: Send + 'static>(
         .unwrap_or_else(|e| Err(GithubRefusal::new("github_failed", e.to_string())))
 }
 
+/// The open issues of `repo`, or GitHub's hits for `search`, how many are open and whether these
+/// are all. The bodies of a list are left out. **Blocking.**
+pub(crate) fn open_issues(
+    source: &dyn IssueSource,
+    repo: &GithubRepo,
+    search: Option<&str>,
+) -> Result<(Vec<Issue>, u64, bool), IssueLoadError> {
+    match search.map(str::trim).filter(|s| !s.is_empty()) {
+        // GitHub's first hits, in its order: never the whole set, so never `complete`.
+        Some(text) => {
+            let hits = source.search_open(repo, text)?;
+            let held = hits.len() as u64;
+            Ok((hits, held, false))
+        }
+        None => {
+            let listing = load_listing(source, repo)?;
+            Ok((listing.issues, listing.total_open, listing.complete))
+        }
+    }
+}
+
 /// The second pass of the listing (038 FR-024): the list query leaves the bodies out, so read them
 /// page by page and put each on its issue, for the default prompt's `{issue_body}` (#2198). A
 /// failed page ends the pass: the issues keep what they hold and the list is still answered.
@@ -201,22 +222,11 @@ impl Reads<'_> {
         }
         let (repo, source) = (self.source_of)(project)?;
         let search = search.map(str::trim).filter(|s| !s.is_empty());
-        let (issues, total_open, complete) = match search {
-            // GitHub's first hits, in its order: never the whole set, so never `complete`.
-            Some(text) => {
-                let hits = source
-                    .search_open(&repo, text)
-                    .map_err(|e| issue_refusal(&e))?;
-                let held = hits.len() as u64;
-                (hits, held, false)
-            }
-            None => {
-                let mut listing =
-                    load_listing(source.as_ref(), &repo).map_err(|e| issue_refusal(&e))?;
-                describe_issues(source.as_ref(), &repo, &mut listing.issues);
-                (listing.issues, listing.total_open, listing.complete)
-            }
-        };
+        let (mut issues, total_open, complete) =
+            open_issues(source.as_ref(), &repo, search).map_err(|e| issue_refusal(&e))?;
+        if search.is_none() {
+            describe_issues(source.as_ref(), &repo, &mut issues);
+        }
         Ok(OperationResult::Issues {
             issues: issues.iter().map(issue_row).collect(),
             total_open,

@@ -241,6 +241,8 @@ pub struct TokenService {
     pub(super) looks: super::board_sessions::Looks,
     /// The PR monitors (#2778 M6, migration 0025), on the same store.
     pub(super) prs: Arc<super::db::pr_monitors::SqlPrStore>,
+    /// The approvals and unanswered drafts of the coordinators' issue writes (#2816, migration 0030).
+    pub(super) issue_writes: super::db::issue_writes::SqlIssueWriteStore,
     /// Wakes the PR poller: a monitor was registered (#2778 M6).
     pub(super) prs_wake: Arc<tokio::sync::Notify>,
     pub(super) files: ValueFiles,
@@ -302,6 +304,10 @@ impl TokenService {
                 Arc::clone(&db),
                 tenant.clone(),
             )),
+            issue_writes: super::db::issue_writes::SqlIssueWriteStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
             prs_wake: Arc::new(tokio::sync::Notify::new()),
             coordinator_runtime: super::db::coordinator_runtime::SqlCoordinatorRuntimeStore::new(
                 Arc::clone(&db),

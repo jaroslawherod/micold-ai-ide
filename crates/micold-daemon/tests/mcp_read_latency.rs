@@ -49,7 +49,13 @@ const PRINTED: usize = 3_000;
 
 /// Read-only tools the orchestrator answers through the coordinator gateway: they have no daemon
 /// read to time here (without a gateway they answer `service_error`), and the kind e2e covers them.
-const GATEWAY_TOOLS: [&str; 3] = ["list_queue", "list_prs", "get_pr"];
+const GATEWAY_TOOLS: [&str; 5] = [
+    "list_queue",
+    "list_prs",
+    "get_pr",
+    "list_issues",
+    "get_issue",
+];
 
 /// The arguments each read-only tool is timed with, or `None` for a tool this file does not know.
 fn arguments(tool: &str) -> Option<Value> {

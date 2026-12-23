@@ -294,6 +294,30 @@ pub const REFUSALS: &[Refusal] = &[
         "report your pull request with report_pr",
     ),
     row(
+        "worker_issues",
+        ErrorCategory::RefusedByPolicy,
+        "only a coordinator reads and writes issues through these tools",
+        "use gh, which is signed in to your repositories",
+    ),
+    row(
+        "github_unavailable",
+        ErrorCategory::ServiceError,
+        "GitHub gave no answer to a read, or limited the rate of requests; nothing was written",
+        "call again in a few minutes",
+    ),
+    row(
+        "github_refused",
+        ErrorCategory::RefusedByPolicy,
+        "GitHub refused the request, for example issues turned off or a token that may not read or write them; nothing was written",
+        "do not repeat the call; tell the user what the message says",
+    ),
+    row(
+        "issue_unknown",
+        ErrorCategory::ServiceError,
+        "GitHub, or the orchestrator, did not answer a write: the issue or comment may exist or not",
+        "look for it with list_issues or get_issue; the same call asks the user again",
+    ),
+    row(
         "coordinator_report_pr",
         ErrorCategory::RefusedByPolicy,
         "a coordinator has no unit to report a pull request for",

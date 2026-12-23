@@ -387,7 +387,10 @@
 /// defaulted field: an older daemon drops it and gives the session no token) and
 /// `ClientMsg::WorkspaceHold` (sent only to a daemon announcing `workspace-access/1`;
 /// `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 125;
+/// And 125 → 126 for #2816's issue writes: `DaemonMsg::ConfirmationRequested.issue` (a defaulted
+/// field) and the operations `CreateIssue` and `CommentOnIssue`, which a daemon asks the user about
+/// only when its orchestrator says so (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 126;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside

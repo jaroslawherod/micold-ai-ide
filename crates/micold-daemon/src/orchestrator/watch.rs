@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use micold_core::client_api::messages::{ConfirmationOperation, PendingConfirmation};
+use micold_core::client_api::messages::{ConfirmationOperation, IssuePrompt, PendingConfirmation};
 use micold_core::orchestrator::Health;
 use micold_core::protocol::messages::{
     ClientMsg, ConfirmOperation, DaemonMsg, ProjectSnapshot, SessionSummary,
@@ -85,6 +85,8 @@ struct HeldConfirmation {
     unpushed_commits: Option<u32>,
     /// The agent's call no longer waits (#2349).
     retained: bool,
+    /// What is written to GitHub (#2816).
+    issue: Option<IssuePrompt>,
 }
 
 /// Apply a `ConfirmationRequested` or `ConfirmationWithdrawn` to `held`; whether it was one.
@@ -100,6 +102,7 @@ fn apply_confirmation(held: &mut Vec<HeldConfirmation>, msg: &DaemonMsg, now: In
             loss,
             self_targeted,
             retained,
+            issue,
             ..
         } => {
             held.retain(|h| h.id != *id);
@@ -112,6 +115,12 @@ fn apply_confirmation(held: &mut Vec<HeldConfirmation>, msg: &DaemonMsg, now: In
                 deadline: now + Duration::from_millis(u64::from(*expires_in_ms)),
                 self_targeted: *self_targeted,
                 retained: *retained,
+                issue: issue.clone().map(|draft| IssuePrompt {
+                    repository: draft.repository,
+                    number: draft.number,
+                    title: draft.title,
+                    body: draft.body,
+                }),
                 unsaved_files: loss.as_ref().map(|l| count(l.files.len(), l.files_more)),
                 unpushed_commits: loss
                     .as_ref()
@@ -134,6 +143,8 @@ fn operation_of(operation: ConfirmOperation) -> ConfirmationOperation {
         ConfirmOperation::StopSession => ConfirmationOperation::StopSession,
         ConfirmOperation::InterruptSession => ConfirmationOperation::InterruptSession,
         ConfirmOperation::SendInput => ConfirmationOperation::SendInput,
+        ConfirmOperation::CreateIssue => ConfirmationOperation::CreateIssue,
+        ConfirmOperation::CommentOnIssue => ConfirmationOperation::CommentOnIssue,
     }
 }
 
@@ -308,6 +319,7 @@ impl Watches {
                         unsaved_files: h.unsaved_files,
                         unpushed_commits: h.unpushed_commits,
                         retained: h.retained,
+                        issue: h.issue.clone(),
                     })
                     .collect::<Vec<_>>()
             })

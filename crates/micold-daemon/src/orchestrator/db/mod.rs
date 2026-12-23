@@ -33,6 +33,7 @@ pub mod decisions;
 pub mod env_notices;
 pub mod handovers;
 pub mod import;
+pub mod issue_writes;
 pub mod messages;
 pub mod migrate;
 pub mod pr_monitors;

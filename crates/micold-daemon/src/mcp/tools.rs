@@ -1308,6 +1308,8 @@ fn wire_operation(op: ConfirmedOp) -> ConfirmOperation {
         ConfirmedOp::StopSession => ConfirmOperation::StopSession,
         ConfirmedOp::InterruptSession => ConfirmOperation::InterruptSession,
         ConfirmedOp::SendInput => ConfirmOperation::SendInput,
+        ConfirmedOp::CreateIssue => ConfirmOperation::CreateIssue,
+        ConfirmedOp::CommentOnIssue => ConfirmOperation::CommentOnIssue,
     }
 }
 
