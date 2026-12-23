@@ -347,6 +347,37 @@ async fn a_refresh_that_cannot_see_the_worktrees_directory_keeps_the_links() {
     assert_eq!(views["c1"].state.as_str(), "known");
 }
 
+/// #2600: a restart while the worktrees directory cannot be listed must retire nothing, even when
+/// git still records another worktree, so discovery is not empty.
+#[tokio::test]
+async fn a_restart_retires_no_worktree_while_the_worktrees_directory_cannot_be_listed() {
+    let f = Fixture::new().await;
+    f.create(sid(3), "c1", json!({})).await;
+    let ids = f.state.worktree_ids(f.path());
+    let reloaded = restarted(&f);
+    let root = f.path().join(".claude/worktrees");
+    let hidden = f.path().join(".claude/worktrees-hidden");
+    // Git keeps its records of `hand` and `kid`, and loses those of `w` and `c1`.
+    let records = f.path().join(".git/worktrees");
+    let moved = [
+        (root, hidden),
+        (records.join("w"), f.path().join(".git/w-hidden")),
+        (records.join("c1"), f.path().join(".git/c1-hidden")),
+    ];
+    for (from, to) in &moved {
+        std::fs::rename(from, to).unwrap();
+    }
+    reloaded.refresh_worktrees(f.path());
+    assert_eq!(reloaded.worktree_ids(f.path()), ids);
+    for (from, to) in &moved {
+        std::fs::rename(to, from).unwrap();
+    }
+    reloaded.refresh_worktrees(f.path());
+    let views = reloaded.worktree_parent_views(f.path());
+    assert_eq!(views["c1"].name, "w");
+    assert_eq!(views["c1"].state.as_str(), "known");
+}
+
 // --- US4: the catalog carries the parent for the sidebar --------------------------------------
 
 /// The parent label the catalog snapshot gives worktree `dir`.

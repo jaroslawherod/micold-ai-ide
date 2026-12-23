@@ -7530,36 +7530,39 @@ impl DaemonState {
                 let discovered = worktree::discover(&GitCli::new(), &repo, &included);
                 let mut inner = self.lock();
                 // Feature 482 (Edge Case "removed worktree"): a worktree removed outside the app
-                // takes its review comments with it. Only one that discovery no longer lists *and*
-                // whose directory is gone from a folder that can still be read counts, so neither a
-                // failed git query (which still lists the directories on disk) nor an unmounted
-                // drive or a renamed folder (review A M8 F1, F2) discards anyone's comments.
+                // takes its review comments with it, and spec 1857 retires its id. Both only when
+                // discovery no longer lists it *and* its absence is proven: a stat that fails, or
+                // a folder that cannot be listed (an unmounted drive, a renamed or unreadable
+                // worktrees directory), proves nothing (review A M8 F1, F2; #2478, #2600).
                 let root = micold_core::worktree::worktrees_root(&repo);
-                let vanished = |p: &Path| !p.exists() && p.parent().is_some_and(Path::is_dir);
+                let absent = |p: &Path| {
+                    matches!(p.try_exists(), Ok(false))
+                        && p.parent().is_some_and(|d| std::fs::read_dir(d).is_ok())
+                };
                 let gone = |dir: &str| {
+                    let mut outside = included
+                        .iter()
+                        .filter(|p| p.file_name().is_some_and(|n| n == dir))
+                        .peekable();
+                    // An included worktree lives elsewhere, so its own folder is the proof and
+                    // the worktrees directory may not exist at all.
+                    let own = root.join(dir);
                     !discovered.iter().any(|w| w.dir_name == dir)
-                        && !root.join(dir).exists()
-                        && included
-                            .iter()
-                            .filter(|p| p.file_name().is_some_and(|n| n == dir))
-                            .all(|p| vanished(p))
+                        && if outside.peek().is_some() {
+                            matches!(own.try_exists(), Ok(false)) && outside.all(|p| absent(p))
+                        } else {
+                            absent(&own)
+                        }
                 };
                 let inner = &mut *inner;
                 if repo.is_dir() {
                     let pruned = inner.reviews.prune_worktrees(&inner.catalog, project, gone);
                     Self::broadcast_locked(inner, pruned);
                 }
-                // Spec 1857: a worktree is live while discovery lists it or its directory is still
-                // there (the guard above also keeps a failed git query from retiring everyone).
-                // #2478: a refresh that finds no worktree while some are recorded and the
-                // worktrees directory cannot be read (a restart before it is mounted) proves no
-                // deletion, and retiring every id would drop every parent link; the next refresh
-                // that sees them reconciles. A delete through the daemon forgets its own entries,
-                // and an external delete leaves the directory readable.
-                let blind = discovered.is_empty()
-                    && !root.is_dir()
-                    && !inner.catalog.worktree_ids(project).is_empty();
-                if repo.is_dir() && !blind {
+                // Spec 1857: a worktree is live while discovery lists it or it is not proven gone
+                // (which also keeps a failed git query from retiring everyone). A delete through
+                // the daemon forgets its own entries.
+                if repo.is_dir() {
                     let mut live: BTreeSet<String> =
                         discovered.iter().map(|w| w.dir_name.clone()).collect();
                     live.extend(
