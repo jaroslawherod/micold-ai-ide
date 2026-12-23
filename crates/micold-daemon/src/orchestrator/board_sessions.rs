@@ -12,7 +12,7 @@ use micold_core::client_api::messages::{
     DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind, ProcessState, Session,
     SessionKind, SessionState, Snapshot,
 };
-use micold_core::orchestrator::board::{BlockCause, Phase};
+use micold_core::orchestrator::board::{BlockCause, Ending, ItemState, Phase};
 use micold_core::orchestrator::{StoredUnit, UnitState};
 use micold_core::protocol::messages::CoordinatorCallError;
 
@@ -131,6 +131,22 @@ fn held<'a>(board: &'a Loaded, units: &'a [StoredUnit]) -> Vec<Held<'a>> {
         .collect()
 }
 
+/// The live units of the items that are DONE, which their coordinator did not close yet.
+fn unclosed<'a>(
+    board: &'a Loaded,
+    units: &'a [StoredUnit],
+) -> impl Iterator<Item = &'a StoredUnit> {
+    let done = board
+        .tasks
+        .iter()
+        .filter(|t| t.place == ItemState::Ended(Ending::Done));
+    done.filter_map(|t| {
+        let id = t.unit.as_deref()?;
+        let unit = units.iter().find(|u| u.record.id.as_str() == id)?;
+        (unit.record.state == UnitState::Running && !unit.is_parked()).then_some(unit)
+    })
+}
+
 /// Where the snapshot shows a session.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Seen {
@@ -222,23 +238,23 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
     }
     let held = held(&board, &units);
     let ended = ended(&board, &units);
-    // An item that was decided at once ended before its worker was parked.
-    let closed: Vec<&StoredUnit> = carried_out(&board, &units)
+    // An item that was decided at once, or merged on GitHub, ended before its worker was parked.
+    let mut closed: Vec<&StoredUnit> = carried_out(&board, &units)
         .into_iter()
         .filter_map(|over| over.unit)
         .filter(|u| u.record.state == UnitState::Done && !u.is_parked())
         .collect();
+    closed.extend(unclosed(&board, &units));
     // The daemons are asked only when a session is to change, and now and then for a workspace that
-    // went and a parked session somebody started.
+    // went, a parked session somebody started and the worker of an item that is over.
     let due = held.iter().any(|h| h.wants == h.unit.is_parked());
     let none = held.is_empty() && ended.is_empty() && closed.is_empty();
-    if none || !(due || !closed.is_empty() || queue.now % 10 < 2) {
+    if none || !(due || queue.now % 10 < 2) {
         return Ok((pointers, false));
     }
     let snapshot = env.handle.block_on(env.directory.list());
     let (mut now, mut lost) = (Now::default(), BTreeSet::new());
-    let back = started_again(env, &ended, &snapshot, &mut now)?;
-    let revived = !back.is_empty();
+    let (back, revived) = started_again(env, &board, &ended, &snapshot, &mut now)?;
     pointers.extend(back);
     for h in &held {
         let session = snapshot.sessions.iter().find(|s| s.id == h.session);
@@ -291,14 +307,16 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
 }
 
 /// The failed and stopped workers whose session a user started again go on: their unit runs, so the
-/// mark of their item goes with its cause (FR-036). What to type to each.
+/// mark of their item goes with its cause (FR-036). What to type to each whose item needs it; the
+/// others are parked by a later look. And whether there was one.
 fn started_again(
     env: &SessionsEnv<'_>,
+    board: &Loaded,
     ended: &[(&StoredTask, &StoredUnit, &str)],
     snapshot: &Snapshot,
     now: &mut Now,
-) -> Result<Vec<Pointer>, CoordinatorCallError> {
-    let mut pointers = Vec::new();
+) -> Result<(Vec<Pointer>, bool), CoordinatorCallError> {
+    let (mut pointers, mut revived) = (Vec::new(), false);
     for &(task, unit, session) in ended {
         let row = snapshot.sessions.iter().find(|s| s.id == session);
         let was_down = {
@@ -331,14 +349,17 @@ fn started_again(
             .remove(session);
         env.queue.queue.unpark_unit(id).map_err(internal)?;
         (env.came_up)(id.as_str());
+        revived = true;
         tracing::info!(
             task = task.task.id,
             unit = id.as_str(),
             "board: worker started again"
         );
-        pointers.push(words(&env.queue, task, session)?);
+        if board.wants_session_again(&task.task.id) {
+            pointers.push(words(&env.queue, task, session)?);
+        }
     }
-    Ok(pointers)
+    Ok((pointers, revived))
 }
 
 /// The item needs no session: a live one is parked once two looks found it in no turn, and one that
@@ -385,7 +406,7 @@ fn leave(
     Ok(())
 }
 
-/// The session of a unit that a decision closed is stopped once its turn is over (FR-030): it would
+/// The session of a unit whose item is over is stopped once its turn is over (FR-030): it would
 /// hold a slot of its daemon for ever. A stop that fails is made again by the next look, and one
 /// that is done is noted, so a session a user starts again runs on.
 fn stop_closed(
@@ -407,14 +428,19 @@ fn stop_closed(
                 }
                 tracing::info!(
                     unit = id.as_str(),
-                    "board: worker of a decided item stopped"
+                    "board: worker of an item that is over stopped"
                 );
             }
             Seen::Down => {}
             Seen::Live { .. } | Seen::Starting | Seen::Unknown => return Ok(()),
         }
     }
-    queue.queue.park_closed(id, queue.now).map_err(internal)?;
+    // A unit that is not closed yet is parked like any other: its coordinator still closes it.
+    if unit.record.state == UnitState::Done {
+        queue.queue.park_closed(id, queue.now).map_err(internal)?;
+    } else {
+        queue.queue.park_unit(id, queue.now).map_err(internal)?;
+    }
     Ok(())
 }
 

@@ -417,8 +417,8 @@ pub fn serve(
                     )
                 })?;
             }
-            env.queue.set_after(task, after).map_err(internal)?;
-            let pointers = advance(env, &Projects::of(coordinator, selection))?;
+            let projects = Projects::of(coordinator, selection);
+            let ((), pointers, _) = change(env, &projects, None, |b| b.set_after(task, after))?;
             Ok((one_value(env, task)?, pointers))
         }
         _ => Err(refusal("not_found", "no such tool")),
@@ -430,19 +430,22 @@ pub fn remove_dependency(
     env: &QueueEnv<'_>,
     task: &str,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
-    let t = env
-        .queue
-        .get(task)
-        .map_err(internal)?
-        .ok_or_else(|| refusal("not_found", "no such task"))?;
-    if !t.blocks().contains(&BlockCause::Dependency) {
-        return Err(refusal(
-            "not_blocked",
-            "the task is not blocked by the task it comes after",
-        ));
-    }
-    env.queue.set_after(task, None).map_err(internal)?;
-    advance(env, &Projects::default())
+    // The edge and the mark it made go in one transaction: a reader never sees one without the other.
+    let (removed, pointers, _) = change(env, &Projects::default(), None, |b| {
+        let t = b
+            .task(task)
+            .ok_or_else(|| refusal("not_found", "no such task"))?;
+        if !t.blocks().contains(&BlockCause::Dependency) {
+            return Err(refusal(
+                "not_blocked",
+                "the task is not blocked by the task it comes after",
+            ));
+        }
+        b.set_after(task, None);
+        Ok(())
+    })?;
+    let ((), pointers) = judged(env, removed, pointers)?;
+    Ok(pointers)
 }
 
 fn one_value(env: &QueueEnv<'_>, id: &str) -> Result<Value, CoordinatorCallError> {

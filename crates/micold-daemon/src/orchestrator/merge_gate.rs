@@ -436,9 +436,18 @@ fn step(env: &GateEnv<'_>, id: &str) -> Result<Step, CoordinatorCallError> {
             }
         }
         Next::Merge(claim) => {
-            let sent = send(env, &claim);
             let pr = format!("{}#{}", claim.repository, claim.number);
-            record(env, id, &(claim.since, pr), Some(&sent))
+            let held = (claim.since, pr);
+            let Some(sent) = send(env, &claim) else {
+                // GitHub did not fail: the next run starts again at once.
+                env.change(|b| {
+                    b.edit_decision(id, |d| {
+                        d.merging = d.merging.take().filter(|m| *m != held);
+                    })
+                })?;
+                return Ok(Step::Over(true));
+            };
+            record(env, id, &held, Some(&sent))
         }
     }
 }
@@ -499,9 +508,9 @@ fn claim(env: &GateEnv<'_>, id: &str) -> Result<Next, CoordinatorCallError> {
 }
 
 /// Sends the claimed merge while the claim is young: another run takes it over at 60 s, and a
-/// request may take 30.
-fn send(env: &GateEnv<'_>, claim: &Claim) -> Sent {
-    let unsent = |reason: CiReason| Sent::Unsent(reason.as_str().to_owned());
+/// request may take 30. None when it is too old by the time it would go out.
+fn send(env: &GateEnv<'_>, claim: &Claim) -> Option<Sent> {
+    let unsent = |reason: CiReason| Some(Sent::Unsent(reason.as_str().to_owned()));
     let target = match (env.target)(&claim.project, &claim.repository) {
         Ok(target) => target,
         Err(reason) => return unsent(reason),
@@ -511,9 +520,10 @@ fn send(env: &GateEnv<'_>, claim: &Claim) -> Sent {
         Err(reason) => return unsent(reason),
     };
     if (env.clock)() - claim.since > SEND_SECS {
-        return unsent(CiReason::Unavailable);
+        return None;
     }
-    merge(&*target.gh, &target.repo, claim.number, &claim.head, method)
+    let (gh, repo) = (&*target.gh, &target.repo);
+    Some(merge(gh, repo, claim.number, &claim.head, method))
 }
 
 /// Who a merge is recorded for.
@@ -551,6 +561,9 @@ fn record(
                 d.merging = None;
                 return;
             };
+            if sent == Some(&Sent::Accepted) {
+                entry.tries = None;
+            }
             match &read {
                 Some(Err(reason)) => {
                     d.error = Some(reason.as_str().to_owned());
