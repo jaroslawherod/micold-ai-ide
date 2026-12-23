@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-zoutmr
 started: 2026-12-23
 phase: plan
-next_step: Dispatch the plan unit
+next_step: Review plan round 1 (dispatched by the orchestrator), then the tasks unit
 prs: []
 milestones: []
 tasks:
@@ -37,6 +37,16 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: "spec text only, no code"
+  - id: plan
+    unit: Plan 2376
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "plan text only, no code"
 decisions:
   - id: D1
     phase: spec
@@ -68,6 +78,24 @@ decisions:
     answer: "yes, like typing (FR-008); browsing goes on"
     by: agent-resolved
     evidence: "docs/user-guide/web-client.md Large editor; apps/client/src/features/transcript/Composer.tsx edit"
+  - id: D6
+    phase: plan
+    question: "Does a reload lose a sent /compact, since <command-name> lines are left out?"
+    answer: "no: the saved transcript holds the sent text itself. Only a conversation read from the CLI's own record (no saved history) has the tagged form alone"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/client_api/content.rs UserSent; crates/micold-daemon/tests/structured_commands.rs commands_reach_the_cli_unchanged"
+  - id: D7
+    phase: plan
+    question: "How are wrapped lines measured on web?"
+    answer: "a hidden copy of the field's text, compared by line tops"
+    by: agent-resolved
+    evidence: "research.md R3: probe in Chromium, 347 caret positions, none wrong"
+  - id: D8
+    phase: plan
+    question: "How is the e2e test through the real path met?"
+    answer: "mock backend only, justified in Complexity Tracking"
+    by: agent-resolved
+    evidence: "#2826 (PR #2827) removed the real-stack web e2e"
 reviews:
   - review: Review spec
     round: 1

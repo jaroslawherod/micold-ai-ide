@@ -1,0 +1,45 @@
+# Data model: composer input history
+
+Client only, in memory. Nothing is persisted and no wire type changes.
+
+## History
+
+`string[]`, oldest first. Built when browsing starts: the texts of the entries that qualify
+([research.md](research.md) R1) in `seq` order, then the own sends not yet settled, then equal
+neighbours merged.
+
+## OwnSend
+
+| Field | Meaning |
+|---|---|
+| `text` | The text as sent |
+| `after` | The newest entry held when Send was pressed (a reference), or none |
+
+Created when a send is accepted, if the text qualifies. Removed when its entry arrives (R2).
+
+## Browsing
+
+`null` when the draft is shown.
+
+| Field | Meaning |
+|---|---|
+| `texts` | The history as it was at the first Up (R5); never empty |
+| `at` | Index into `texts` of the message shown |
+| `edits` | Changed texts by index (FR-008) |
+| `draft` | The field's text at the first Up (FR-007) |
+| `untouched` | The message has been neither edited nor its caret moved since the step (R4) |
+
+| Event | From | To |
+|---|---|---|
+| Up | `null`, history not empty | `at` = newest, `draft` = the field's text, `untouched` |
+| Up | `at` > 0 | `at` - 1, `untouched` |
+| Up | `at` = 0 | unchanged |
+| Down | `at` < newest | `at` + 1, `untouched` |
+| Down | `at` = newest | `null`; the field shows `draft` |
+| Edit | browsing | `edits[at]` = the new text, not `untouched` |
+| Caret moved or text selected | browsing | not `untouched` |
+| Send accepted | any | `null`; `draft` is dropped |
+| Send refused | any | unchanged |
+
+The text shown at `at` is `edits[at]`, else `texts[at]`. Pictures are not part of this state. Which key
+presses become Up and Down is the table in [plan.md](plan.md), *Keys*.
