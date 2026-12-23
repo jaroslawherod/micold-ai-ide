@@ -11,14 +11,14 @@ supervised: false
 worktree_branch: claude/project-thread-xnw6jy
 started: 2026-12-23
 phase: bugfix
-next_step: "act on the bug patch review (round 1, snapshot 6cf33a4c7ceeeeba49b7411074a98430544c3268:af8678c2857ac716e85d564a19c8caaf236a20e7), record it in reviews, then milestone M4 (T042-T051)"
+next_step: "continue milestone M4 from handover (T042, T043 tests first)"
 prs: []
 milestones:
   - id: M4
     tasks: T042-T051
     tier: full
     deliverable: adopt_worktree records a parent for an orphaned worktree once the user confirms it in the web client
-    state: queued
+    state: running
 tasks:
   - id: BF
     unit: Bugfix 2600
@@ -49,8 +49,37 @@ decisions:
     answer: bugfix; the spec deferred this case by name, 9 tasks
     by: agent-resolved
     evidence: "specs/1857-worktree-parent/bugs/BUG-2600.md#Decision"
-reviews: []
+reviews:
+  - review: bug patch
+    round: 1
+    scope: design
+    snapshot: "6cf33a4c7ceeeeba49b7411074a98430544c3268:af8678c2857ac716e85d564a19c8caaf236a20e7"
+    head: af8678c2857ac716e85d564a19c8caaf236a20e7
+    verdict: "CHANGES: 2 MAJOR (constitution III, spec 2414 FR-001), 3 MINOR; all fixed in 2f28a1f, round 2 due"
 declined: []
-handover: None.
+handover: |
+  Done and committed: patch review round 1 findings F1-F5 (2f28a1f) and T051; the production Rust of T044-T047:
+  worktree_parent::{check_adoption, adopt} with unit tests, policy, tool, wire (protocol 124), Catalog and
+  DaemonState adopt_worktree, Binding::Adoption, the handler in mcp/tools.rs. cargo check -p micold-core
+  -p micold-daemon --all-targets passes; micold-core --lib (worktree_parent, mcp, client_api) passes, 184 tests.
+  Not run: any integration test. T042-T047 stay unticked until their tests exist.
+  Order debt: the code was written before T042 and T043. Prove the red on 2f28a1f (test file only, a detached
+  worktree or a checkout of crates/*/src) and say so in tdd/cycle-log.md; do not claim test-first.
+  Next:
+  1. crates/micold-daemon/tests/mcp/mcp_adopt_worktree.rs (T042, T043). Fixture: the one of mcp_worktree_parent.rs
+     (init_repo, add_worktree, state_over_files, serve_tool_server); windows: fake_window in tests/support/mcp.rs;
+     waiting calls and follow-ups: mcp_confirmations.rs, mod through_the_tool_server.
+  2. micold-core integration tests, now in tests/main (see cargo test -p micold-core --test main): add
+     adopt_worktree to mcp_tools_catalog.rs lists (after rename_worktree, the TOOLS order) and parse cases;
+     mcp_policy.rs (Confirm from default, refused elsewhere, every CrossSessionAccess, RoleRules::BLOCK_ALL);
+     protocol_roundtrip.rs AdoptWorktree case.
+  3. ws_confirmations.rs parent case; mcp_audit_log.rs line; catalog.rs tests (session depths after a reload,
+     roles kept, failed write restores links, roles and standings).
+  4. scripts/api-types.sh to regenerate schema and types, then T048, T049, T050.
+  5. scoped-gate.sh, review A (medium) on origin/main...HEAD, PR files in /tmp/scratch-2600/.
+  Check in the tests: a follow-up whose parent or worktree is gone answers conflict before the registry is asked;
+  a deleted worktree must still answer target_gone (claim_confirmation runs first).
+  The owner's approval of constitution 4.2.0 is not recorded; add it to constitution-history.md once the
+  orchestrator reports it, before the merge.
 escalation: None.
 followups: []
