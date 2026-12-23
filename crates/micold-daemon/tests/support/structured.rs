@@ -241,6 +241,10 @@ fn reported(piece: &[u8]) -> Vec<u8> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // The daemon's sign-in check runs in its own cwd, the crate's directory: it is no start.
+    if args.first().is_some_and(|a| a == "auth") {
+        return;
+    }
     let _ = std::fs::write("argv-record", args.join("\n") + "\n");
     let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
     let _ = std::fs::write("cwd-record", cwd + "\n");
