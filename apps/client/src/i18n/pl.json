@@ -925,6 +925,8 @@
   "shortcuts.previous": "Poprzednia sesja",
   "shortcuts.send": "Wyślij wiadomość",
   "shortcuts.newline": "Dodaj nowy wiersz",
+  "shortcuts.olderMessage": "Pokaż poprzednią wysłaną wiadomość",
+  "shortcuts.newerMessage": "Pokaż następną wysłaną wiadomość lub wersję roboczą",
   "shortcuts.close": "Zamknij okno lub menu",
   "session.back": "Wróć do przeglądu",
   "session.menu": "Więcej działań sesji",
