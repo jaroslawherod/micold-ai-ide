@@ -186,8 +186,9 @@ known = re.search(r'^KNOWN_SUITES="([^"]*)"', open(sys.argv[2]).read(), re.M).gr
 shards = [(leg["shard"], leg) for leg in json.load(open(sys.argv[1]))["kube-e2e"]]
 problems = []
 suite_args = {}
-matrix_shards = [n for n, kv in shards if kv.get("matrix") == "1"]
-if len(matrix_shards) != 1:
+# #2852: `chart` is the plan's word for it: on in the full set and when the chart changes (scripts/tests/ci-plan-select.test.sh).
+matrix_shards = [n for n, kv in shards if kv.get("matrix") != "0"]
+if len(matrix_shards) != 1 or [kv.get("matrix") for n, kv in shards if n == matrix_shards[0]] != ["chart"]:
     problems.append("the seeded-breakage matrix runs in %d shards: %s" % (len(matrix_shards), matrix_shards))
 for name, kv in shards:
     for s in kv["suites"].split(","):
@@ -197,10 +198,8 @@ for name, kv in shards:
             if args:
                 problems.append("shard %s has a set and %s_args: one of the two" % (name, s))
             args = {"pr": "set:pr", "full": "--skip set:pr"}.get(kv["set"], "bad set " + kv["set"])
-        # By design a shard beside a suite's own: the provisioner, listener and coordinator shards run `ops` again on their own release (#2492 M3, #1957 T040), and
-        # the tokens shard runs `restart` whole (~35 s) because its pod-recovery case needs the tokens release (#2309)
-        # (every restart test is declared for pull requests, so its `set` changes nothing there).
-        if not args and (kv.get("provisioner") == "1" or kv.get("listener") == "1" or kv.get("coordinator") == "1") and s == "ops" or name == "tokens" and s == "restart":
+        # By design a shard beside a suite's own: the provisioning, listener and coordinator shards run `ops` again on their own release (#2492 M3, #1957 T040).
+        if (kv.get("provisioner") == "1" or kv.get("listener") == "1" or kv.get("coordinator") == "1") and s == "ops":
             suite_args.setdefault(s, [])
             continue
         suite_args.setdefault(s, []).append((name, args))
@@ -223,8 +222,8 @@ for s, runs in suite_args.items():
             problems.append("suite %s is split over %s without one filter and its --skip complement" % (s, runs))
 if not any({"restart", "tokens"} <= set(kv["suites"].split(",")) for _, kv in shards):
     problems.append("no shard runs restart with tokens: pod-recovery on the tokens release runs nowhere")
-# #2830: the listener steps run in two parts (scripts/e2e-kind-listener.sh), each in exactly one shard.
-parts = sorted(kv.get("listener_part", "") for _, kv in shards if kv.get("listener") == "1")
+# #2830: the listener steps run in two parts (scripts/e2e-kind-listener.sh), each in exactly one shard of the full set.
+parts = sorted(kv.get("listener_part", "") for _, kv in shards if kv.get("listener") == "1" and kv.get("set") != "pr")
 if parts != ["a", "b"]:
     problems.append("the listener shards run the parts %s, expected one of a and one of b" % parts)
 print("\n".join(problems))
@@ -235,10 +234,11 @@ check "every suite and the matrix run in exactly one kube-e2e shard (a split sui
   '[ "$(grep -v "^shards=" <<<"$shards")" = "" ]'
 check "pod-recovery on the tokens release starts on new daemon pods, whatever ran before it (#2621)" \
   'awk "/tok_fresh_daemons [|][|]/ {f = NR} /run_suite restart pod_recovery/ {r = NR} END {exit !(f && f < r)}" "$ROOT/scripts/e2e-kind.sh"'
-check "kube-e2e has at least the base, auth and tokens shards" '[ "$(sed -n "s/^shards=//p" <<<"$shards")" -ge 3 ]'
-# #2850: a pull request runs `auth` (the tests declared for it), the full set runs `auth2` (the others) too; the guard above
-# proves they cover the whole suite. The split also keeps each suite step below ~10 min (#2633).
-check "the auth suite is split over two kube-e2e shards" '[ "$(jq "[.[\"kube-e2e\"][] | select(.suites == \"auth\")] | length" "$SHARDS")" -eq 2 ]'
+# #2852: the pull request set is two jobs; what they leave out is in the shards of the full set.
+check "a pull request has two kube-e2e shards, core and provisioning" '[ "$(jq -c "[.[\"kube-e2e\"][] | select(.set == \"pr\") | .shard]" "$SHARDS")" = "[\"core\",\"provisioning\"]" ]'
+# #2850: a pull request runs in `core` the auth tests declared for it, the full set runs `auth2` (the others) too; the guard above
+# proves they cover the whole suite.
+check "the auth suite is split over two kube-e2e shards" '[ "$(jq "[.[\"kube-e2e\"][] | select(.suites | split(\",\") | index(\"auth\"))] | length" "$SHARDS")" -eq 2 ]'
 check "every setting of a shard reaches the harness" \
   'b="$(job_block kube-e2e)"; for k in $(jq -r "[.[\"kube-e2e\"][] | keys[]] | unique | .[]" "$SHARDS"); do [ "$k" = about ] || grep -q "matrix\.$k\b" <<<"$b" || { echo "no use of matrix.$k"; exit 1; }; done'
 check "kube-e2e passes a shard's set to the harness as MICOLD_E2E_SET (#2850)" 'grep -qF "MICOLD_E2E_SET: \${{ matrix.set }}" "$CI"'

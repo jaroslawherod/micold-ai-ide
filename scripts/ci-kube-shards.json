@@ -1,49 +1,35 @@
 {
   "kube-e2e": [
     {
-      "shard": "base",
-      "suites": "ops,restart,link,network,ui,refusal",
-      "matrix": "1",
-      "about": "The suites of the default release and the seeded-breakage matrix (the placeholders network and ui are only listed)."
+      "shard": "core",
+      "suites": "ops,restart,link,auth,tokens,coordinator,access,refusal,network,ui",
+      "matrix": "chart",
+      "set": "pr",
+      "about": "#2852: one of the two kind jobs of a pull request: the suites' tests scripts/ci-kind-checks.txt declares for pull requests, first on the default release, then on the sign-in and the tokens release, with restart's pod-recovery and shutdown cases (the placeholders network and ui are only listed). `matrix` is `chart`: the seeded breakages run here in the full set and when the chart changes (scripts/ci-plan-select.sh e2e-matrix)."
     },
     {
-      "shard": "auth",
-      "suites": "auth",
+      "shard": "provisioning",
+      "suites": "ops",
       "matrix": "0",
       "set": "pr",
-      "about": "#2850: the auth tests scripts/ci-kind-checks.txt declares for pull requests; auth2 runs the others, in the full set and for a pull request that changes them."
+      "provisioner": "1",
+      "listener": "1",
+      "coordinator": "1",
+      "about": "#2852: the other one: the pod provisioner (#1957 T040, with the kube-system refusal and a coordinator's state area), then on a new release the crd backend's listener and coordinators' dedicated pods, the steps scripts/ci-kind-checks.txt declares for pull requests."
     },
     {
       "shard": "auth2",
       "suites": "auth",
       "matrix": "0",
-      "set": "full"
-    },
-    {
-      "shard": "tokens",
-      "suites": "restart,tokens,coordinator",
-      "matrix": "0",
-      "set": "pr",
-      "about": "#2851: restart, then the tokens and coordinator tests scripts/ci-kind-checks.txt declares for pull requests and restart's pod-recovery case on the tokens release; tokens2 runs the others, in the full set and for a pull request that changes them."
+      "set": "full",
+      "about": "#2850: the auth tests a pull request leaves out, in the full set and for a pull request that changes them. So are the shards below."
     },
     {
       "shard": "tokens2",
-      "suites": "tokens,coordinator",
+      "suites": "tokens,coordinator,access",
       "matrix": "0",
-      "set": "full"
-    },
-    {
-      "shard": "access",
-      "suites": "access",
-      "matrix": "0",
-      "about": "#2816: a worker's GitHub access and git author, on the tokens release. Not on the tokens shard, which is near its time limit."
-    },
-    {
-      "shard": "provisioner",
-      "suites": "ops",
-      "matrix": "0",
-      "provisioner": "1",
-      "about": "#1957 T040: ci/provisioner.yaml, a pod daemon added, started, stopped and removed over the client API, and the kube-system refusal with the provisioner token."
+      "set": "full",
+      "about": "#2851, #2852: the tokens, coordinator and access tests a pull request leaves out."
     },
     {
       "shard": "listener",
@@ -51,7 +37,7 @@
       "matrix": "0",
       "listener": "1",
       "listener_part": "a",
-      "about": "#2689: the crd backend's daemon listener (ci/listener.yaml, scripts/e2e-kind-listener.sh). #2830: its steps took 24 to 25 min on one cluster, so they run in two parts on a cluster each."
+      "about": "#2689: every step of scripts/e2e-kind-listener.sh, those of pull requests too: the others build on them. #2830: they took 24 to 25 min on one cluster, so they run in two parts on a cluster each."
     },
     {
       "shard": "listener2",
@@ -66,7 +52,7 @@
       "matrix": "0",
       "coordinator": "1",
       "units": "1",
-      "about": "#2460: coordinators' dedicated pods (ci/listener.yaml + ci/coordinator.yaml, scripts/e2e-kind-coordinator.sh). #2286 M9, M10: scripts/e2e-kind-units.sh runs inside this shard (\"units\": \"1\"), on its release: no shard of its own."
+      "about": "#2460: every step of scripts/e2e-kind-coordinator.sh. #2286 M9, M10: scripts/e2e-kind-units.sh runs inside this shard (\"units\": \"1\"), on its release: no shard of its own."
     }
   ],
   "kube-prod-e2e": [

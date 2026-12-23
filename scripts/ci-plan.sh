@@ -5,7 +5,7 @@
 #
 # Prints, on stdout:
 #   {rust:{crates,run_lint,run_mutants}, client:{jest,e2e}, shell, kube,
-#    e2e:{full,images,kube,prod,policy,compose,local,sandbox,browsers}, docs_only, reason, full}
+#    e2e:{full,images,kube,breakage,prod,policy,compose,local,sandbox,browsers}, docs_only, reason, full}
 # and the reason for every decision on stderr. ci.yml's `classify` job runs it and exposes the JSON as
 # its `plan` output; the jobs read it through scripts/ci-plan-select.sh.
 #
@@ -48,6 +48,7 @@
 #   e2e          #2826: which e2e jobs the change needs. `full` (every target, all three browsers) for a push, the nightly, a
 #                dispatch, `CI_PLAN_E2E_FULL` (the `run-e2e` label) and every doubt; else the targets scripts/ci-e2e-map.txt
 #                names for the changed paths (kube-e2e shards, prod, policy, compose, local, sandbox) and chromium alone.
+#                `breakage` (#2852) is no job: the `core` shard also runs the seeded chart breakages.
 #   full         forced, an event that is neither a pull request nor a push, a .github/workflows or .github/actions
 #                change, a change to the scripts that make the plan, or any doubt.
 set -uo pipefail
@@ -63,8 +64,8 @@ crates_json='["*"]'
 # and a dispatch run. `full` alone selects every leg, so an unreadable file still leaves nothing out.
 KUBE_SHARDS="$(jq -r '."kube-e2e"[].shard' "$here/ci-kube-shards.json" 2>/dev/null | tr '\n' ' ')"
 kube_all="$(jq -c '[."kube-e2e"[].shard]' "$here/ci-kube-shards.json" 2>/dev/null)" || kube_all=""
-E2E_ALL='{"full":true,"images":true,"kube":'"${kube_all:-[]}"',"prod":true,"policy":true,"compose":true,"local":true,"sandbox":true,"browsers":["chromium","firefox","webkit"]}'
-E2E_NONE='{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}'
+E2E_ALL='{"full":true,"images":true,"kube":'"${kube_all:-[]}"',"breakage":true,"prod":true,"policy":true,"compose":true,"local":true,"sandbox":true,"browsers":["chromium","firefox","webkit"]}'
+E2E_NONE='{"full":false,"images":false,"kube":[],"breakage":false,"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}'
 suites_json='[]'
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -330,26 +331,28 @@ else
       for t in ${targets//,/ }; do e2e_target[$t]=1; done
     done <"$here/ci-e2e-map.txt"
     $hit && continue
-    # The crates and the manifests are both sets: they floor at `base`; a path only the kube set holds (chart, harness) at all.
+    # The crates and the manifests are both sets: they floor at `core`; a path only the kube set holds (chart, harness) at all.
     if is "$p" micold-daemon-runtime; then
-      e2e_target[base]=1
+      e2e_target[core]=1
     elif is "$p" micold-kube; then
-      for t in base prod policy compose local; do e2e_target[$t]=1; done
+      for t in core provisioning breakage prod policy compose local; do e2e_target[$t]=1; done
     fi
   done
   # #2830: the listener suite runs in two parts (shards `listener` and `listener2`); a map line names `listener` for both.
   [ -z "${e2e_target[listener]:-}" ] || e2e_target[listener2]=1
+  # The breakages run in the `core` shard (#2852).
+  [ -z "${e2e_target[breakage]:-}" ] || e2e_target[core]=1
   # A target no job has (a shard renamed or never added) would select nothing: a doubt, so everything (#2845).
   for t in "${!e2e_target[@]}"; do
-    case " $KUBE_SHARDS prod policy compose local sandbox " in *" $t "*) ;; *) full_plan "unknown e2e target in ci-e2e-map.txt: $t" ;; esac
+    case " $KUBE_SHARDS breakage prod policy compose local sandbox " in *" $t "*) ;; *) full_plan "unknown e2e target in ci-e2e-map.txt: $t" ;; esac
   done
   kube_json="$(for t in $KUBE_SHARDS; do if [ -n "${e2e_target[$t]:-}" ]; then echo "$t"; fi; done | jq -R . | jq -sc .)" || fail "cannot list the kube shards"
   flag() { if [ -n "${e2e_target[$1]:-}" ]; then echo true; else echo false; fi; }
-  e2e_plan="$(jq -nc --argjson kube "$kube_json" --argjson prod "$(flag prod)" --argjson policy "$(flag policy)" \
+  e2e_plan="$(jq -nc --argjson kube "$kube_json" --argjson breakage "$(flag breakage)" --argjson prod "$(flag prod)" --argjson policy "$(flag policy)" \
     --argjson compose "$(flag compose)" --argjson local "$(flag local)" --argjson sandbox "$(flag sandbox)" '{
       full: false,
       images: (($kube | length > 0) or $prod or $policy or $compose or $local),
-      kube: $kube, prod: $prod, policy: $policy, compose: $compose, local: $local, sandbox: $sandbox,
+      kube: $kube, breakage: $breakage, prod: $prod, policy: $policy, compose: $compose, local: $local, sandbox: $sandbox,
       browsers: ["chromium"]}')" || fail "cannot assemble the e2e plan"
 fi
 
