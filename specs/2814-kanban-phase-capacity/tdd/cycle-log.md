@@ -224,3 +224,12 @@ that it was written first.
 - Red: `the_worker_of_an_item_that_was_decided_before_it_was_parked_is_stopped_once`, no stop where one was expected, for the approval;
   the loop ended there, so the two rejections were not seen red.
 - Green: orchestrator suite 924 of 924 on both dialects; clippy of micold-daemon and micold-e2e clean. K3 compiles; its kind run is CI's.
+
+## M4 UI: the gate in the web client (T047, T053)
+
+- Red, commit e269170e5: 19 of 24 jest tests failed, each for an element that did not exist yet (`task-approve-a`,
+  `approval-switch-…`); the 5 older ones of `projectKanbanGroup.test.tsx` passed. The Playwright spec was written before the code too,
+  but its red run was not made.
+- Green: jest of client and protocol 2351 of 2351. Chromium: `coordinator-approval` 13 of 13, and the board, CI loop, pseudo, rtl and
+  screenshots specs. One assertion of the new spec was wrong at its first run: the drawer's badge does not show on a coordinator's page.
+- Firefox and WebKit are not installed here: the CI of the pull request runs them.

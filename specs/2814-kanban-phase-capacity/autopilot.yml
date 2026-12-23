@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/kanban-m3-1797953893
 started: 2026-12-21
 phase: milestones
-next_step: "M4 UI: T047, T053, T056; then its reviews A and B, the PR, and the close-out unit"
+next_step: "M4 UI: tasks done; reviews A and B (/tmp/scratch-2814/m4-review-a.txt, m4-review-b.txt), then the PR (m4-pr-title.txt, m4-pr-body.md) and the close-out unit"
 prs:
   - pr: 2818
     purpose: design
@@ -51,7 +51,7 @@ milestones:
     tasks: T047, T053, T056
     tier: full
     deliverable: "M4 UI: the same decisions and the setting in the web client; the coordinator skill stops self-merges"
-    state: running
+    state: in-review
 tasks:
   - id: SPEC
     unit: Spec 2814
@@ -939,6 +939,72 @@ tasks:
       - gate: kind-e2e
         status: run
         result: "all kind shards of PR #2847 at 2df079216 concluded success, coordinator among them (K1 to K3)"
+  - id: T047
+    unit: Milestone M4 UI 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: client
+        status: run
+        result: "red 19 of 24 before the code (the 5 older ones pass); 2351 of 2351 jest after it, types and lint clean"
+      - gate: playwright-chromium
+        status: run
+        result: "written before the code, its red run was not made; coordinator-approval 13 of 13, coordinator-board, -ci-loop, pseudo, rtl and screenshots green"
+      - gate: playwright-firefox-webkit
+        status: excluded
+        reason: "not installed here; the PR's CI runs them"
+      - gate: rust
+        status: excluded
+        reason: "no Rust in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no backend change in M4; K1 to K3 ran green on the PR of M3"
+  - id: T053
+    unit: Milestone M4 UI 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: client
+        status: run
+        result: "2351 of 2351 jest of client and protocol, types and lint clean"
+      - gate: playwright-chromium
+        status: run
+        result: "as T047"
+      - gate: playwright-firefox-webkit
+        status: excluded
+        reason: "not installed here; the PR's CI runs them"
+      - gate: rust
+        status: excluded
+        reason: "no Rust in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no backend change in M4; K1 to K3 ran green on the PR of M3"
+  - id: T056
+    unit: Milestone M4 UI 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: docs
+        status: run
+        result: "check-doc-set-complete.sh; the suites supervisor and autopilot-schema-drift"
+      - gate: user-guide
+        status: excluded
+        reason: "check-user-guide-updated.sh needs the PR's title; the PR's CI runs it"
+      - gate: rust
+        status: excluded
+        reason: "no Rust in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no backend change in M4; K1 to K3 ran green on the PR of M3"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
 decisions:
   - id: D1
     phase: spec
@@ -1372,6 +1438,24 @@ decisions:
     answer: "After 10 s, then doubled up to an hour, per pull request of a decision, kept in heads.tries over a restart. RetryMerge clears it. It covers the ready mark, the merge, the read of a held claim and the close; 401, 403 and 404 of a close count as failed, of a merge as refused. So that the wait of a draft without approval can be kept, the auto decision is made before the ready mark"
     by: agent-resolved
     evidence: "board/decision.rs, Tries; github_writes.rs, close"
+  - id: D72
+    phase: milestones
+    question: "The coordinator skill must not tell a worker to merge its own PR (T056). Who merges a unit that is not in the runtime queue?"
+    answer: "Nothing changes for it: it has no board, so nobody can approve there, and the autopilot merge task holds. A queued task is merged by the runtime only; the coordinator marks its issue done after pr_merged, as the worker session is stopped by then"
+    by: agent-resolved
+    evidence: ".claude/skills/coordinator/SKILL.md, Merging and closing; T056, only once an owner can approve on the board"
+  - id: D73
+    phase: milestones
+    question: "Where does the decision dialog live, and what if the item changes while it is open?"
+    answer: "In the board pane, not in the item: the item is drawn anew when it changes its column. The dialog keeps the commits it opened with, sends none after they changed until the user has seen the new ones, and keeps the note when somebody else decided first"
+    by: agent-resolved
+    evidence: "DecisionDialog.tsx; FR-041, FR-042"
+  - id: D74
+    phase: milestones
+    question: "May a user decide about an item that still shows the changes asked for in an earlier stay?"
+    answer: "Yes: only an approval that holds and a merge under way refuse a later decision. The fake backend refused it, and let an operator approve and switch the setting; both follow the orchestrator now"
+    by: agent-resolved
+    evidence: "queue.rs decision_row; authz may_approve; mock/index.ts"
 reviews:
   - review: Re-review M1
     round: 2
