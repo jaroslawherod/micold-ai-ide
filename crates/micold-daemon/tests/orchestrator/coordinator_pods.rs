@@ -18,6 +18,7 @@ use micold_core::orchestrator::provisioning::{
     FailureCause, ProvisionFailure, ProvisionKind, Step,
 };
 use micold_core::orchestrator::{AreaFate, TenantId, UnitState, UnitStore as _};
+use micold_daemon::orchestrator::config::OnUnlinked;
 use micold_daemon::orchestrator::db::coordinator_runtime::{
     RuntimeRow, SqlCoordinatorRuntimeStore,
 };
@@ -27,7 +28,7 @@ use micold_daemon::orchestrator::db::{SqlAuditStore, StoreHandle};
 use micold_daemon::orchestrator::provisioning::fake_instances::FakeTemplates;
 use micold_daemon::orchestrator::provisioning::{
     Behavior, CoordinatorTemplate, FakeMinter, FakeProvisioner, LinkOutcomeSink,
-    ProvisioningService,
+    ProvisioningService, TargetState,
 };
 use micold_daemon::orchestrator::ws::ApiOptions;
 use micold_daemon::state_area::StateArea;
@@ -65,14 +66,15 @@ async fn stack(
     fake: Arc<FakeProvisioner>,
     template: bool,
 ) -> (Api, Arc<ProvisioningService>) {
-    stack_relinking(dir, fake, template.then_some(RELINK_SECS)).await
+    stack_relinking(dir, fake, template.then_some(OnUnlinked::Replace)).await
 }
 
-/// [`stack`] whose template's daemons may stay unlinked `relink_secs`; `None`: no template.
+/// [`stack`] whose template's daemons unlinked past [`RELINK_SECS`] are `on_unlinked`; `None`: no
+/// template.
 async fn stack_relinking(
     dir: Arc<tempfile::TempDir>,
     fake: Arc<FakeProvisioner>,
-    relink_secs: Option<u64>,
+    on_unlinked: Option<OnUnlinked>,
 ) -> (Api, Arc<ProvisioningService>) {
     let made = Arc::new(OnceLock::new());
     let slot = Arc::clone(&made);
@@ -90,13 +92,14 @@ async fn stack_relinking(
             Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant)),
             Arc::new(|| 1_700_000_000),
         ));
-        if let Some(relink_secs) = relink_secs {
+        if let Some(on_unlinked) = on_unlinked {
             let templates = Arc::new(FakeTemplates::new());
             templates.put(TEMPLATE, self::template());
             service.set_coordinator_template(CoordinatorTemplate {
                 api: templates,
                 name: TEMPLATE.to_owned(),
-                relink_secs,
+                relink_secs: RELINK_SECS,
+                on_unlinked,
             });
         }
         let _ = slot.set(Arc::clone(&service));
@@ -595,6 +598,65 @@ async fn running_with_a_unit(
     runtime_when(ws, &c1, |v| v["state"] == "running").await;
     start_unit(ws, 2, &daemon, true).await;
     (c1, daemon, cloning)
+}
+
+/// BUG-2829: with `onUnlinked: keep` (the local stack) a daemon unlinked for a day
+/// keeps its instance, and its coordinator and its unit stay running.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_pod_unlinked_for_a_day_keeps_its_instance_and_its_running_unit() {
+    crate::structured::fake_stream_cli();
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    let (api, service) =
+        stack_relinking(Arc::clone(&dir), Arc::clone(&fake), Some(OnUnlinked::Keep)).await;
+    let mut ws = api.client().await;
+    let (c1, d1, cloning) = running_with_a_unit(&api, &mut ws, &service).await;
+
+    cloning.linked.drop_link();
+    // Several looks of the pod watch (50 ms) and of the exit watch's directory (10 s).
+    for _ in 0..24 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        api.orchestrator.clock.advance(Duration::from_secs(3600));
+    }
+    assert_eq!(ids(&service).await, vec![d1.clone()]);
+    assert_eq!(runtime(&mut ws, 900, &c1).await["state"], "running");
+    let units = read(dir.path(), |db| {
+        SqlUnitStore::new(db, TenantId::default()).units().unwrap()
+    })
+    .await;
+    assert!(units
+        .iter()
+        .any(|u| u.daemon == d1 && u.record.state == UnitState::Running));
+}
+
+/// BUG-2829: with `onUnlinked: keep` a daemon whose `DaemonInstance` was deleted under the running
+/// orchestrator, or is on a volume without its certificate, is lost once unlinked past the bound,
+/// although its row says running; one the API cannot tell about is not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_pod_whose_instance_or_volume_is_gone_is_lost_past_the_relink_bound() {
+    for gone in [TargetState::Absent, TargetState::Emptied] {
+        let dir = Arc::new(tempfile::tempdir().unwrap());
+        let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+        let (api, service) = stack_relinking(dir, Arc::clone(&fake), Some(OnUnlinked::Keep)).await;
+        let mut ws = api.client().await;
+        let c1 = create(&mut ws, 1, "release", &[]).await;
+        let d1 = rows_when_some(&service).await[0].id.clone();
+        let (linked, _dir) = link_bare(&api, &d1).await;
+        runtime_when(&mut ws, &c1, |v| v["state"] == "running").await;
+
+        fake.target_is(TargetState::Unknown);
+        linked.drop_link();
+        for _ in 0..10 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            api.orchestrator
+                .clock
+                .advance(Duration::from_secs(RELINK_SECS));
+        }
+        assert_eq!(ids(&service).await, vec![d1.clone()], "not told: {gone:?}");
+        fake.target_is(gone);
+        let d2 = replaced(&api, &service, &d1).await;
+        assert_eq!(ids(&service).await, vec![d2], "{gone:?}");
+    }
 }
 
 /// US3.1, US3.4, FR-010 to FR-012, SC-006: a pod lost past the relink bound is retired: its row

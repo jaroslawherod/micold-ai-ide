@@ -43,6 +43,9 @@ pub struct FakeProvisioner {
     starts: AtomicUsize,
     rollbacks: Mutex<Vec<Vec<CreatedResource>>>,
     rollback_leaves: Mutex<Vec<String>>,
+    target: Mutex<TargetState>,
+    reinstate: Mutex<Option<Arc<Semaphore>>>,
+    stop: Mutex<Option<Arc<Semaphore>>>,
 }
 
 impl FakeProvisioner {
@@ -56,6 +59,9 @@ impl FakeProvisioner {
             starts: AtomicUsize::new(0),
             rollbacks: Mutex::default(),
             rollback_leaves: Mutex::default(),
+            target: Mutex::new(TargetState::Present),
+            reinstate: Mutex::default(),
+            stop: Mutex::default(),
         })
     }
 
@@ -70,6 +76,21 @@ impl FakeProvisioner {
             .lock()
             .unwrap()
             .insert(daemon_id.to_owned(), behavior);
+    }
+
+    /// What the target holds for every daemon from now on.
+    pub fn target_is(&self, state: TargetState) {
+        *self.target.lock().unwrap() = state;
+    }
+
+    /// Each reinstatement from now on waits for a permit of `gate`.
+    pub fn gate_reinstate(&self, gate: Arc<Semaphore>) {
+        *self.reinstate.lock().unwrap() = Some(gate);
+    }
+
+    /// Each stop from now on waits for a permit of `gate`.
+    pub fn gate_stop(&self, gate: Arc<Semaphore>) {
+        *self.stop.lock().unwrap() = Some(gate);
     }
 
     /// Resources a rollback cannot delete.
@@ -164,8 +185,15 @@ impl Provisioner for FakeProvisioner {
         &'a self,
         daemon: &'a ProvisionedRow,
     ) -> BoxFuture<'a, Result<(), ProvisionFailure>> {
+        let gate = self.stop.lock().unwrap().clone();
         Box::pin(async move {
             self.note("stop", daemon);
+            if let Some(gate) = gate {
+                gate.acquire()
+                    .await
+                    .map_err(|_| failed(Step::CreatePod))?
+                    .forget();
+            }
             Ok(())
         })
     }
@@ -180,10 +208,20 @@ impl Provisioner for FakeProvisioner {
         })
     }
 
+    fn reinstate<'a>(&'a self, _daemon: &'a ProvisionedRow) -> BoxFuture<'a, Result<bool, String>> {
+        let gate = self.reinstate.lock().unwrap().clone();
+        Box::pin(async move {
+            if let Some(gate) = gate {
+                gate.acquire().await.map_err(|e| e.to_string())?.forget();
+            }
+            Ok(false)
+        })
+    }
+
     fn state<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, TargetState> {
         Box::pin(async move {
             self.note("state", daemon);
-            TargetState::Present
+            *self.target.lock().unwrap()
         })
     }
 

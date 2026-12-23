@@ -16,7 +16,7 @@ use super::StoreHandle;
 
 const COLUMNS: &str = "id, coordinator_id, project, repository, number, state, ci, ci_reason, \
      failing_checks, review, head_sha, url, failed_head, version, ended_at, read_at, created_at, \
-     check_details, checks_at, changes_review, mergeable, merge_state, draft";
+     check_details, checks_at, changes_review, mergeable, merge_state, draft, review_required";
 
 /// The failing checks as stored: a JSON list, or NULL when there are none.
 fn failing_json(record: &PrRecord) -> Option<String> {
@@ -49,6 +49,7 @@ pub(super) fn details_of(row: &AnyRow) -> Result<PrDetails, sqlx::Error> {
         mergeable: Mergeable::parse(&row.try_get::<String, _>("mergeable")?).unwrap_or_default(),
         merge_state: row.try_get("merge_state")?,
         draft: row.try_get::<i64, _>("draft")? != 0,
+        review_required: row.try_get::<i64, _>("review_required")? != 0,
     })
 }
 
@@ -305,9 +306,10 @@ impl SqlPrStore {
                         "INSERT INTO pr_monitors (tenant_id, id, coordinator_id, project, \
                          repository, number, state, ci, ci_reason, failing_checks, review, \
                          head_sha, url, failed_head, version, ended_at, read_at, created_at, \
-                         check_details, checks_at, changes_review, mergeable, merge_state, draft) \
+                         check_details, checks_at, changes_review, mergeable, merge_state, draft, \
+                         review_required) \
                          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, \
-                         $15, NULL, 0, $16, $17, $18, $19, $20, $21, $22)",
+                         $15, NULL, 0, $16, $17, $18, $19, $20, $21, $22, $23)",
                     )
                     .bind(self.tenant())
                     .bind(new_id.clone())
@@ -331,6 +333,7 @@ impl SqlPrStore {
                     .bind(record.details.mergeable.as_str().to_owned())
                     .bind(record.details.merge_state.clone())
                     .bind(i64::from(record.details.draft))
+                    .bind(i64::from(record.details.review_required))
                     .execute(&mut *tx)
                     .await?;
                     (new_id.clone(), coordinator.to_owned())
@@ -391,7 +394,7 @@ impl SqlPrStore {
                  review = $7, head_sha = $8, url = $9, version = version + $10, read_at = $11, \
                  failed_head = $13, facts_at = COALESCE($14, facts_at), \
                  check_details = $15, checks_at = $16, changes_review = $17, mergeable = $18, \
-                 merge_state = $19, draft = $20 WHERE tenant_id = $1 AND id = $2 AND version = $12",
+                 merge_state = $19, draft = $20, review_required = $21 WHERE tenant_id = $1 AND id = $2 AND version = $12",
             )
             .bind(self.tenant())
             .bind(id.to_owned())
@@ -413,6 +416,7 @@ impl SqlPrStore {
             .bind(record.details.mergeable.as_str().to_owned())
             .bind(record.details.merge_state.clone())
             .bind(i64::from(record.details.draft))
+            .bind(i64::from(record.details.review_required))
             .execute(self.db.pool())
             .await
             .map(|r| r.rows_affected())

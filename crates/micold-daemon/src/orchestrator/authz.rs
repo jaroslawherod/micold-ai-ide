@@ -53,9 +53,22 @@ pub fn may_provision(role: Role) -> bool {
     role == Role::Owner
 }
 
+/// Whether a user of `role` may approve an item for its merge, and switch the approval of a project
+/// off or on (#2814, FR-040, FR-049). Owner only.
+pub fn may_approve(role: Role) -> bool {
+    role == Role::Owner
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_owner_may_approve() {
+        assert!(may_approve(Role::Owner));
+        assert!(!may_approve(Role::Operator));
+        assert!(!may_approve(Role::Viewer));
+    }
 
     #[test]
     fn only_an_owner_may_write_settings() {

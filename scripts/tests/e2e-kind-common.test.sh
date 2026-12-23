@@ -160,5 +160,42 @@ printf 'Error from server (BadRequest): container "postgres" in pod "micold-post
 printf 'migration failed at dumped: pg_dump: error: connection refused\n' >"$work/other.log"
 image_pull_failed "$work/pull.log" && ! image_pull_failed "$work/other.log" && ! image_pull_failed "$work/none.log" \
   && ok "image_pull_failed tells a failed pull from another failure" || fail "image_pull_failed"
+# BUG-2829: parts c and d of e2e-kind-local.sh sign in again on every look; the token and the forward's pid must reach the next look, or
+# each one leaks a forward on 18730 and the row after it runs on an expired token. `looks <case>`: state_kept over stubs, the case
+# breaking one thing.
+kept="$(sed -n '/^kept_miss() {/,/^}/p; /^state_kept() {/,/^}/p; /^c_unlinked() {/,/^}/p' "$ROOT/scripts/e2e-kind-local.sh")"
+looks() {
+  local broken="$1" signins=0 NS=n co_id=c1 co_daemon=d1 co_worker=w1 CO_HOME=/h CO_TALK=t1 co_talk=p1
+  local CO_RECORDS=/r CO_WORKER_DIR=/w CO_TALK_FILE=/t.jsonl
+  eval "$kept"
+  sleep() { SECONDS=$((SECONDS + 60)); }; say() { echo "$*"; }; phase_note() { :; }; co_diagnose() { :; }
+  e2e_owner_signin() { signins=$((signins + 1)); }
+  co_runtime() { case "$1" in state) echo running ;; *) echo 0 ;; esac; }
+  co_daemon_now() { if [ "$broken" = daemon ] || { [ "$broken" = second-look ] && [ "$signins" = 2 ]; }; then echo d2; else echo d1; fi; }
+  co_daemon_status() { if [ "$broken" = offline ]; then echo offline; else echo online; fi; }
+  k() { echo one; }
+  co_exec() {
+    case "$broken $1" in
+      "record "*/r/w1.json) return 1 ;;
+      "login "*.credentials.json | "talk "*/t.jsonl) return 1 ;;
+      *.credentials.json) echo '{"sentinel":true}' ;;
+      */r/w1.json) echo '{"schema_version":1,"project":"/w","session":{"id":"w1"}}' ;;
+      */t.jsonl) echo 'an answer to keep' ;;
+    esac
+  }
+  # The worker's session is not listed as running and has no unit: neither is asked for.
+  e2e_client_call() { case "$1" in *open_transcript*) echo '{"entries":[{"text":"an answer to keep"}]}' ;; *) echo '{"rows":[{"id":"x-t1"}]}' ;; esac; }
+  state_kept test; echo "rc=$? signins=$signins"
+}
+got="$(looks none | tail -1)"
+[ "$got" = "rc=0 signins=2" ] && ok "each look of parts c and d signs in in the main shell" || fail "the sign-ins of parts c and d: $got"
+got="$(looks second-look | tail -1)"
+[ "$got" = "rc=0 signins=4" ] && ok "a change on the second look starts the two looks again" || fail "the second look: $got"
+for broken in daemon offline login record talk; do
+  got="$(looks "$broken" 2>&1)"
+  grep -q '^rc=1' <<<"$got" && grep -q '^test: ' <<<"$got" && ok "a lost $broken fails the row" || fail "a lost $broken: $got"
+done
+sed -n '/^c_unlinked() {/,/^}/p' <<<"$kept" | grep -E '^  (e2e_owner_signin|k -n )' | head -1 | grep -q e2e_owner_signin \
+  && ok "the unlinked row signs in before it waits" || fail "c_unlinked runs on the token of an earlier row"
 echo "$cases cases, $failures failures"
 [ "$failures" -eq 0 ]

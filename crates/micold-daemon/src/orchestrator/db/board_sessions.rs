@@ -51,6 +51,17 @@ impl SqlQueueStore {
         })
     }
 
+    /// Notes at `now` that the session of the closed `unit` is stopped for good (#2814 FR-030): one
+    /// that runs later was started by a user.
+    pub fn park_closed(&self, unit: &UnitId, now: i64) -> Result<bool, StoreError> {
+        self.on_unit(
+            unit,
+            "UPDATE units SET parked_at = $3 \
+             WHERE tenant_id = $1 AND id = $2 AND state = 'done' AND parked_at IS NULL",
+            Some(now),
+        )
+    }
+
     /// The session of `unit` is live again and was told what it has to know.
     pub fn unpark_unit(&self, unit: &UnitId) -> Result<bool, StoreError> {
         self.on_unit(

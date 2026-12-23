@@ -10,7 +10,7 @@ use micold_core::client_api::messages::{
     ContentEntry, Daemon, DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind,
     ProcessState, Project, Session, SessionKind, SessionState, Snapshot,
 };
-use micold_core::orchestrator::board::{BlockCause, WaitCause};
+use micold_core::orchestrator::board::{BlockCause, DecisionKind, PrResult, WaitCause};
 use micold_core::orchestrator::message::{
     AnsweredBy, MessageKind, MessageStore, NewMessage, StatePatch,
 };
@@ -23,6 +23,8 @@ use micold_core::session::SessionId;
 use micold_daemon::orchestrator::board::{advance, record_plan, reported, wall_ms, Projects};
 use micold_daemon::orchestrator::board_sessions::{needed_units, run, Looks, SessionsEnv};
 use micold_daemon::orchestrator::coordinator_calls::apply_room;
+use micold_daemon::orchestrator::db::board::{Loaded, Reads};
+use micold_daemon::orchestrator::db::decisions::NewDecision;
 use micold_daemon::orchestrator::db::messages::SqlMessageStore;
 use micold_daemon::orchestrator::db::pr_monitors::{Registered, SqlPrStore};
 use micold_daemon::orchestrator::db::queue::SqlQueueStore;
@@ -31,7 +33,7 @@ use micold_daemon::orchestrator::db::units::SqlUnitStore;
 use micold_daemon::orchestrator::db::StoreHandle;
 use micold_daemon::orchestrator::directory::{ApiError, CreateOptions, LinkDirectory};
 use micold_daemon::orchestrator::messages::{
-    answer, gone_sessions, serve as serve_message, settle_exited, stopped_sessions, Caller,
+    answer, serve as serve_message, settle_exited, stopped_sessions, Answers, Caller, LostWatch,
     MessageEnv, Pointer,
 };
 use micold_daemon::orchestrator::outbox::Outbox;
@@ -305,9 +307,13 @@ impl World {
     }
 
     fn read(&self, monitor: &str, head: &str, ci: Ci) {
+        self.read_as(monitor, PrState::Open, head, ci);
+    }
+
+    fn read_as(&self, monitor: &str, state: PrState, head: &str, ci: Ci) {
         let m = self.prs.get(monitor).unwrap().unwrap();
         let read = PrRead::Read {
-            state: PrState::Open,
+            state,
             ci,
             failing_checks: vec![],
             review: Review::None,
@@ -326,6 +332,47 @@ impl World {
         };
         apply_read(&env, &m, &read).unwrap();
         advance(&self.env(), &Projects::default()).unwrap();
+    }
+
+    fn change(&self, f: impl FnOnce(&mut Loaded)) {
+        let reads = Reads {
+            units: &self.units.units().unwrap(),
+            selections: &Default::default(),
+            registry: None,
+            removed: None,
+            lost: None,
+            now: self.now,
+        };
+        self.queue.change(reads, f).unwrap();
+    }
+
+    /// An item decided as `kind` as soon as its checks passed, and carried out, before any look at
+    /// its worker: the unit and its session. The merge gate closed the unit.
+    fn decided(&self, kind: DecisionKind) -> (String, String) {
+        let (task, unit) = self.implementing();
+        let monitor = self.report(&unit);
+        self.read(&monitor, "h1", Ci::Passing);
+        let new = NewDecision {
+            id: "d1".to_owned(),
+            kind,
+            by: Some(("ann".to_owned(), "Ann".to_owned())),
+            note: (!kind.merges()).then(|| "do it over".to_owned()),
+            heads: vec![("repo".to_owned(), 12, "h1".to_owned())],
+        };
+        self.change(|b| b.decide(&task, new, self.now).unwrap());
+        if kind.merges() {
+            self.change(|b| {
+                b.edit_decision(&task, |d| {
+                    d.decision.heads[0].result = Some(PrResult::Merged);
+                });
+            });
+            self.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+        }
+        let ended = !self.queue.get(&task).unwrap().unwrap().is_open();
+        assert_eq!(ended, kind != DecisionKind::RejectTodo);
+        let id = self.unit(&unit).record.id;
+        self.units.set_state(&id, UnitState::Done).unwrap();
+        (unit, format!("s-{task}"))
     }
 
     fn look(&self) -> Vec<Pointer> {
@@ -456,11 +503,16 @@ fn a_reported_worker_is_parked_after_its_turn_and_is_no_exit() {
         assert!(settle_exited(&w.message_env(), &stopped, &BTreeSet::new())
             .unwrap()
             .is_empty());
-        let mut missing = BTreeSet::from([session.clone()]);
         let mut without = snapshot.clone();
         without.sessions.clear();
         let units = w.units.units().unwrap();
-        assert!(gone_sessions(&without, &units, &mut missing).is_empty());
+        let (mut watch, held) = (
+            LostWatch::default(),
+            Answers::from([("d1".to_owned(), BTreeSet::new())]),
+        );
+        for _ in 0..2 {
+            assert!(watch.look(&without, &units, &held, 1_000).is_empty());
+        }
         let reservations = SqlReservationStore::new(w.db.clone(), TenantId::default());
         let mut candidates = [micold_core::orchestrator::placement::Candidate {
             daemon: "d1".to_owned(),
@@ -477,6 +529,35 @@ fn a_reported_worker_is_parked_after_its_turn_and_is_no_exit() {
         assert_eq!(w.unit(&unit).record.state, UnitState::Running);
         assert!(w.queue.get(&task).unwrap().unwrap().blocks().is_empty());
     });
+}
+
+/// FR-030: an owner who decides within seconds is faster than the parking, which waits for two looks.
+/// Seen on kind (K3): the merged item's worker ran on and held its daemon's only slot.
+#[test]
+fn the_worker_of_an_item_that_was_decided_before_it_was_parked_is_stopped_once() {
+    for kind in [
+        DecisionKind::Approve,
+        DecisionKind::RejectClose,
+        DecisionKind::RejectTodo,
+    ] {
+        each(|w| {
+            let (unit, session) = w.decided(kind);
+            w.fake.state(&session, SessionState::Working);
+            w.look();
+            w.look();
+            assert!(w.fake.called().is_empty(), "{kind:?}: its turn runs");
+            w.fake.state(&session, SessionState::Idle);
+            assert_eq!(w.looks(), [format!("stop {session}")], "{kind:?}");
+            w.look();
+            assert_eq!(w.unit(&unit).record.state, UnitState::Done);
+
+            // A user may start it again to look around: it is not stopped a second time.
+            w.fake.state(&session, SessionState::Idle);
+            w.look();
+            w.look();
+            assert!(w.fake.called().is_empty(), "{kind:?}: stopped once");
+        });
+    }
 }
 
 /// A session row as the daemon's watch reads it.

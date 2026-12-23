@@ -1,0 +1,124 @@
+flow: bugfix
+issue: 2829
+slug: local-stack-restart-state
+input: "Bugfix 2829: Keep coordinator and worker state across a local-stack restart"
+labels:
+  - "flow:bugfix"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-18o65b
+started: 2026-12-22
+phase: bugfix
+next_step: "CI with run-e2e: local-c and local-d on the reworked rows; the diff since a5d021c88 (coordinator_pod.rs, e2e scripts) needs a review"
+prs: []
+milestones:
+  - id: M1
+    tasks: T049-T057
+    tier: full
+    deliverable: a local-stack restart keeps logins, volumes, units and sessions
+    state: running
+tasks:
+  - id: T049-T053
+    unit: Bugfix 2829 part 2
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: red first
+        status: run
+        result: each new in-process test failed before its fix (core running, exit watch, relist, reinstate, restore)
+      - gate: clippy and fmt of micold-core and micold-daemon
+        status: run
+        result: green
+      - gate: targeted tests
+        status: run
+        result: "green: orchestrator lib tests, coordinator_pods, messages, ws_stateless_restart, crd_provisioner reinstate, provisioning_supervisor restore; not the crates' whole suites"
+      - gate: chart suites with helm v4.3.2, local-stack-kind.test.sh
+        status: run
+        result: green; chart-check skipped (no kubeconform)
+      - gate: kind e2e
+        status: excluded
+        reason: no container runtime here, CI runs it with run-e2e
+  - id: T054-T056
+    unit: Bugfix 2829 part 3
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: red first
+        status: run
+        result: the new down cases of local-stack-kind.test.sh failed on the script before T054
+      - gate: scoped-gate
+        status: run
+        result: "green: local-stack-kind, local-stack-migrate, e2e-inventory, chart-local, local-stack-docs, documentation-set, check-doc-set-complete, local-stack-secrets; part c's baseline and assertions against stubs; no Rust changed"
+      - gate: speckit-bugfix-verify
+        status: run
+        result: consistent, inline; it added the plan note, the Patched date and the reproduction steps
+      - gate: kind e2e
+        status: excluded
+        reason: no container runtime here, CI runs it with run-e2e
+  - id: review-r1-fixes
+    unit: Bugfix 2829 part 4
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: red first
+        status: run
+        result: "the tests of F1, F2, F5, F8 fail with the fix's line taken out; the shell cases of F3, F4, F6, F7 fail on the scripts of 256b3f663"
+      - gate: clippy and fmt of micold-core and micold-daemon
+        status: run
+        result: green
+      - gate: targeted tests
+        status: run
+        result: "green: micold-daemon lib, orchestrator, main, provisioning_supervisor, crd_provisioner, listener_reconcile, listener_enrollment; micold-core lib and main but for two settings tests that fail when run as root, as here"
+      - gate: shell suites
+        status: run
+        result: "green: local-stack-kind, local-stack-migrate, e2e-kind-common, e2e-inventory, chart-local, local-stack-docs, documentation-set"
+      - gate: kind e2e
+        status: excluded
+        reason: no container runtime here, CI runs it with run-e2e
+  - id: red-ci-local-c
+    unit: Bugfix 2829 part 5
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: red first
+        status: run
+        result: "both tests of T057 failed before the fix (attempts 1; the third restart retired the instance); the sign-in case fails on the old e2e-kind-common.sh"
+      - gate: targeted tests
+        status: run
+        result: "green: micold-core coordinator_pod, micold-daemon coordinator_pods (lib) and coordinator_ (orchestrator)"
+      - gate: shell suites
+        status: run
+        result: "green: ci-plan, ci-plan-select, ci-complete-verdict, classify-change, e2e-images, e2e-inventory, e2e-kind-common, local-stack-kind, chart-local, local-stack-docs, documentation-set"
+      - gate: kind e2e
+        status: excluded
+        reason: no container runtime here, CI runs it with run-e2e
+decisions:
+  - id: D1
+    phase: bugfix
+    question: retention, chart value, or a change in retire_lost
+    answer: chart value provisioner.crd.onUnlinked, default replace, keep on the local stack; plus reinstating missing instances on start
+    by: agent-resolved
+    evidence: "specs/2460-coordinator-pods/bugs/BUG-2829.md#Decision"
+reviews:
+  - review: Review A
+    round: 1
+    scope: commits after 5593b495c
+    snapshot: "4ccf9bb198a692587f8c17780348195816102fcf:256b3f663d165ae87a238a3a525dd466d97e1294"
+    head: 256b3f663d165ae87a238a3a525dd466d97e1294
+    verdict: "CHANGES: 5 MAJOR, 3 MINOR"
+declined: []
+handover: None.
+escalation: None.
+followups:
+  - "under keep, an added (not a coordinator's) daemon whose DaemonInstance is deleted by hand keeps its row Running, so its units stay running until its owner stops or removes it"
+  - "coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance failed once in about 20 runs (two rows after a restart mid-recovery); not reproduced, cause not established: suspected is a stop between inserting a provisioned row and recording it"
+  - "crd.rs start_instance deletes the instance, and so its volume, on an enrol timeout, also for a stopped daemon started again; outside #2829's acceptance, not checked further"
