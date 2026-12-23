@@ -9,8 +9,8 @@ English or Polish. Use it to watch sessions and read what they said; it does not
 mise run local-stack
 ```
 
-This needs `docker` (or `podman`; set `MICOLD_CONTAINER_RUNTIME` to choose), `kind`, `kubectl` and `helm` (`scripts/dev/install-kube-tools.sh kind kubectl helm`
-installs the last three at the versions the project uses). It creates a kind cluster named
+This needs `docker` (or `podman`; set `MICOLD_CONTAINER_RUNTIME` to choose), `kind`, `kubectl`, `helm` and `helmfile` (`scripts/dev/install-kube-tools.sh kind kubectl helm helmfile`
+installs the last four at the versions the project uses). It creates a kind cluster named
 `micold-local` and runs in it:
 
 | What | Address on this computer |

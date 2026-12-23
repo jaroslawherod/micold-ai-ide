@@ -7,8 +7,8 @@ CI's `kube-e2e` job (shards listed in `scripts/ci/ci-kube-shards.json`, two of t
 
 ## Run it locally
 
-You need docker (or podman: `MICOLD_CONTAINER_RUNTIME=podman`, picked automatically when docker is absent), kind, kubectl, helm and cargo on `PATH`. `scripts/dev/install-kube-tools.sh kind
-kubectl helm` installs the pinned versions into `~/.local/bin`.
+You need docker (or podman: `MICOLD_CONTAINER_RUNTIME=podman`, picked automatically when docker is absent), kind, kubectl, helm, helmfile and cargo on `PATH`. `scripts/dev/install-kube-tools.sh kind
+kubectl helm helmfile` installs the pinned versions into `~/.local/bin`.
 
 ```sh
 mise run e2e-kind

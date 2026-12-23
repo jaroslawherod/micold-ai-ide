@@ -149,6 +149,9 @@ releases:
     namespace: {{ $ns }}
     labels: {tier: fakes}
     chart: ./e2e/fake-github
+    # A local stack made before the helmfile applied these objects with kubectl; take them over instead of failing.
+    takeOwnership: true
+    forceConflicts: true
     wait: true
     timeout: 120
     values:
