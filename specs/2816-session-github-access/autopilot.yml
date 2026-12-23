@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-r8u166
 started: 2026-12-22
 phase: milestones
-next_step: "M1: re-review of the round 1 fixes on PR 2841 (Review A and Review B round 2), then merge; then M2 (T030 onwards)"
+next_step: "M1 merged (PR 2841, d0f56d19e). M2 (T030 onwards) is on hold: first amend spec.md FR-003, FR-017, FR-020 and SC-005 with the wording the owner approved (D10, D11, D14), then start M2 in a fresh thread"
 prs:
   - pr: 2833
     purpose: design
@@ -29,7 +29,8 @@ milestones:
     tier: full
     deliverable: "One-repository workers pass gh auth status, commit, merge and push; a start without a usable token or author is refused access_missing before anything is created (board, start_capacity, placement by author); several repositories refused until M2"
     pr: 2841
-    state: running
+    state: merged
+    merged_sha: d0f56d19ec6cb7da6dca1f2575daabbbbfcdfa32
   - id: M2
     tasks: T030-T056
     tier: full
@@ -77,7 +78,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: script-suites
         status: run
@@ -354,6 +355,12 @@ reviews:
     snapshot: "89fd6bd543cb3772d5d67e5a5bb64fa6cff09ce5:593d931cc27fdd46237df6f8ac92136118a4c9ac"
     head: 593d931cc27fdd46237df6f8ac92136118a4c9ac
     verdict: "CHANGES: 1 MAJOR (F1 no drift-M1.md), 2 MINOR (F2 no cycle log, F3 T017 not seen red without a reason); all fixed, prose only, none declined"
+  - review: "Review A M1 (merge and hang fix, sonnet)"
+    round: 2
+    scope: M1
+    snapshot: "17fb76d63c09b57053b384b4ad858806c8be5d64:06b261dd46f48075dc6d93ea062bd9d224670ed9"
+    head: 06b261dd46f48075dc6d93ea062bd9d224670ed9
+    verdict: "CLEAN: merge of main 54d8c1b6c and hang fix 06b261dd4, 2 MINOR carried as follow-ups"
 declined:
   - milestone: design
     review: Plan review
