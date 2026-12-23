@@ -252,6 +252,12 @@ reviews:
     snapshot: "ce52e56d01691e400c197d67830c6eb808ad80bf:fd21cf22fb30c9d601a6abb06ac5d1c8891209b8"
     head: ee66c183d3f19d0bb3077f4c828e43b2478e5846
     verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed; the fixes have no fourth review (D23)"
+  - review: Review tasks
+    round: 1
+    scope: design
+    snapshot: "3c3dbfe134664bffa2c3969761a63702eee6f0e7:0ce34cea95c9942b887840324852c85362eaa1b0"
+    head: 0ce34cea95c9942b887840324852c85362eaa1b0
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
