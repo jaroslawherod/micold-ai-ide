@@ -277,6 +277,12 @@ reviews:
     snapshot: "fd56a2a20ffbb10012f75501eced34e691953d62:e1971746ee65a5f9e0ec8e081567c31845169ae1"
     head: e1971746ee65a5f9e0ec8e081567c31845169ae1
     verdict: CLEAN
+  - review: Red CI fix review
+    round: 1
+    scope: M1
+    snapshot: "0aafe1e119102d4a25ab3b218290046a3c1b5e14:de12a79dc6be92205fe87d138e074feef1beca32"
+    head: de12a79dc6be92205fe87d138e074feef1beca32
+    verdict: "CLEAN: 2 MINOR, not changed"
 declined: []
 handover: None.
 escalation: None.
