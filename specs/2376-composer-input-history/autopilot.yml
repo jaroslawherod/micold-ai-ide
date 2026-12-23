@@ -1,0 +1,56 @@
+# schema: ledger
+flow: feature
+issue: 2376
+slug: composer-input-history
+input: "GitHub issue #2376: Web client composer: arrow keys should navigate the input history"
+labels:
+  - enhancement
+  - in-progress
+  - "flow:feature"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-zoutmr
+started: 2026-12-23
+phase: spec
+next_step: Dispatch the spec review round 1 (/tmp/scratch-2376/spec-review-r1-prompt.txt), act on it, then clarify
+prs: []
+milestones: []
+tasks:
+  - id: spec
+    unit: Spec 2376
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates: []
+decisions:
+  - id: D1
+    phase: spec
+    question: "Where does the history come from?"
+    answer: "the session's transcript, not browser storage"
+    by: agent-resolved
+    evidence: "apps/client/src/features/transcript/stream.ts (entries re-read on open)"
+  - id: D2
+    phase: spec
+    question: "Is there a size limit?"
+    answer: "none beyond the transcript the client holds"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/structured/history.rs MAX_EVENTS"
+  - id: D3
+    phase: spec
+    question: "Is the history shared between a project's sessions?"
+    answer: "no, per session"
+    by: agent-resolved
+    evidence: ".specify/memory/constitution.md Principle II"
+  - id: D4
+    phase: spec
+    question: "What happens during IME composition?"
+    answer: "the history does not move"
+    by: agent-resolved
+    evidence: "apps/client/src/features/transcript/Composer.tsx onKeyPress"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
