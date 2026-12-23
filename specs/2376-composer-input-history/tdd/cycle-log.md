@@ -51,3 +51,9 @@ Append only. Newest last. Jest is `pnpm --filter @micold/client test`; single fi
   kept after a reopen, and CR LF was left in a recalled text (`history`, `composer`). The sixth new test, a late entry settling its own
   send, passed before and guards it.
 - Green: 71 of 71 (`history`, `composer`); Jest 2463 of 2463; typecheck and lint clean; Chromium 43 of 43 on a fresh mock export.
+
+## Cycle 8: review round 2 of M1 (F1)
+
+- Red: 1 of 43 failed in `history`: a lost prompt sent again kept the later send listed as the newest after its entry came (`Expected: []`,
+  received the send with `after` moved).
+- Green: `history` 43 of 43; Jest 2470 of 2470 (with `main` merged); typecheck and lint clean; Chromium 43 of 43 on a fresh mock export.

@@ -19,7 +19,8 @@ the other own sends; line breaks made `\n`, then equal neighbours merged.
 
 Added when Send is pressed, if the text qualifies; removed when the prompt is refused, or when its entry
 arrives. An entry that settles an own send becomes the `after` of the later ones with the same text, and the `before` of the older ones that have
-none (R2). An own send whose `before` is no longer held is removed.
+none (R2). An own send whose `before` is no longer held is removed, and so is one with a `before` when a
+later own send has the same text.
 
 ## Browsing
 

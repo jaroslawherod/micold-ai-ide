@@ -45,11 +45,13 @@ export const removeOwnSend = (own: readonly OwnSend[], id: number): readonly Own
 /** `own` without the sends that `entries` now shows. One entry settles one send, the oldest first; the
  * later equal ones then wait for an entry after it. An `after` that is no longer held (the transcript was
  * reopened, and numbers from 1 again) rules nothing out. A send older than the settled one is placed before
- * its entry, as its own may never come; it is dropped when that entry is no longer held. */
+ * its entry, as its own may never come; it is dropped when that entry is no longer held, or when a later
+ * send has its text: the next equal entry is then that one's. */
 export function settleOwnSends(own: readonly OwnSend[], entries: readonly ContentEntry[]): readonly OwnSend[] {
   let left: OwnSend[] = [];
   const settledBy = new Map<string, ContentEntry>();
-  for (const send of own) {
+  for (const [i, send] of own.entries()) {
+    if (send.before && own.slice(i + 1).some((later) => later.text === send.text)) continue;
     const after = settledBy.get(send.text) ?? send.after;
     const from = after && entries.includes(after) ? after.seq : 0;
     const shown = entries.find((e) => e.seq > from && e.text === send.text && isSent(e));

@@ -50,6 +50,8 @@ process exits. So when an entry settles an own send, the older ones still waitin
 entry (`before`), and US1-3 holds for every later message. They stay recallable, and move to their own entry if it
 comes after all. A reopen that replaces the `before` entry removes them: their place is then unknown, and
 the transcript just read shows what was delivered.
+One is also removed at the next entry when a later own send has the same text: otherwise the later send's
+entry would settle the lost one, and the later send would stay behind as the newest.
 
 **Accepted limit**: if the transcript is reopened before it shows a prompt just sent, and the same text was
 sent earlier too, that prompt can be missing from the history until its entry arrives. So can a prompt

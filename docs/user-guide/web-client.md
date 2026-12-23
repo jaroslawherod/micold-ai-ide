@@ -236,11 +236,11 @@ already had keep the kind they were created with.
   to this session. Until you edit a shown message or move the caret in it, **Up** and **Down** keep
   stepping to older and newer ones, however many lines it has; **Down** ends on what you had typed. Change
   a shown message if you like and send it as any other. Once you edited it or moved the caret, **Up**
-  steps on from the first line of the box and **Down** from the last; on any other line, with text
-  selected or with **Shift**, **Ctrl**, **Alt** or **Cmd** held, the arrows move the caret as in any text
-  field. Where a long line wraps, one more press may be needed. The messages are those in the session's
-  transcript, so they are there after a reload too, and include what others sent to it. Attached pictures
-  stay as they are.
+  steps on from the first line of the box and **Down** from the last. With text selected, with **Shift**,
+  **Ctrl**, **Alt** or **Cmd** held, or on any line where the arrows do not step, they move the caret as in
+  any text field. Where a long line wraps, one more press may be needed. The messages are those in the
+  session's transcript, so they are there after a reload too, and include what others sent to it. Attached
+  pictures stay as they are.
 - **Large editor**: choose **Large editor** beside **Send** to edit the prompt in a tall dialog. **Done**
   (or **Ctrl+Enter** / **Cmd+Enter**) puts the text back in the box; **Cancel** (or **Escape**) leaves
   the box as it was. Only the text is in the dialog; attached pictures stay where they are.

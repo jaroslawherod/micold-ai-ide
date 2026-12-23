@@ -172,6 +172,17 @@ describe("texts sent from here", () => {
     expect(historyOf(both, left)).toEqual(["later", "queued"]);
   });
 
+  it("give way to an equal message sent later, which the next equal entry then settles", () => {
+    const withLater = texts("later");
+    let own = settleOwnSends(sendAll(undefined, "queued", "later"), withLater);
+    own = addOwnSend(own, { id: 2, text: "queued", after: withLater[0] });
+    expect(historyOf(withLater, own)).toEqual(["queued", "later", "queued"]);
+    const all = texts("later", "queued", "elsewhere");
+    own = settleOwnSends(own, all);
+    expect(own).toEqual([]);
+    expect(historyOf(all, own)).toEqual(["later", "queued", "elsewhere"]);
+  });
+
   it("are dropped when a reopen replaced the entry they were placed before, unless it shows them", () => {
     const left = settleOwnSends(sendAll(undefined, "queued", "later"), texts("later"));
     expect(settleOwnSends(left, texts("later"))).toEqual([]);
