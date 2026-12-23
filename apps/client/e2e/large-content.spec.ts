@@ -88,6 +88,7 @@ test("reading back up a large message, the text stays put as parts above are mou
     const settle = () => new Promise((done) => setTimeout(done, 200));
     await settle();
     let moved = 0;
+    let measured = 0;
     for (let steps = 0; steps < 30 && s.scrollTop > 0; steps++) {
       // A mounted line of text in the lower half of the view, followed through one step up.
       const box = s.getBoundingClientRect();
@@ -99,11 +100,16 @@ test("reading back up a large message, the text stays put as parts above are mou
       const step = Math.min(600, s.scrollTop);
       s.scrollTop -= step;
       await settle();
-      if (line?.isConnected) moved = Math.max(moved, Math.abs(line.getBoundingClientRect().top - before! - step));
+      if (!line?.isConnected) continue;
+      measured++;
+      moved = Math.max(moved, Math.abs(line.getBoundingClientRect().top - before! - step));
     }
-    return moved;
+    return { moved, measured };
   });
   expect(await scroll.getByTestId("md-deferred").count()).toBeLessThan(parts);
+  expect(worst.measured).toBeGreaterThan(0);
   // Thousands of px before.
-  expect(worst).toBeLessThan(20);
+  expect(worst.moved).toBeLessThan(20);
+  // The browser's own anchoring is off only while a part is being mounted.
+  expect(await scroll.evaluate((s) => s.style.overflowAnchor)).toBe("");
 });

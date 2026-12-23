@@ -51,3 +51,12 @@ it("mounts the end of a long message in full at once: it is what is on screen", 
   expect(deferred.filter((text) => text.includes("The end."))).toEqual([]);
   expect(screen.getByText("The end.")).toBeTruthy();
 });
+
+it("leaves a huge block near the end as source until scrolled to", async () => {
+  // One fence several runs long, just above the last part.
+  const fence = `\`\`\`\n${"huge line\n".repeat(10_000)}\`\`\``;
+  await renderWithApi(<Markdown source={`${chunk.repeat(150)}${fence}\n\nThe end.`} />).view;
+  const deferred = screen.getAllByTestId("md-deferred").map((part) => JSON.stringify(part.props.children));
+  expect(deferred.filter((text) => text.includes("huge line"))).toHaveLength(1);
+  expect(screen.getByText("The end.")).toBeTruthy();
+});

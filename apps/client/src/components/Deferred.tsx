@@ -18,19 +18,39 @@ function scrollerOf(element: HTMLElement): HTMLElement | null {
   return null;
 }
 
+/** Each scroller whose anchoring is off for parts about to be mounted: how many, and what it was. */
+const unanchored = new WeakMap<HTMLElement, { parts: number; was: string }>();
+
+/** Turns the browser's anchoring of `scroller` off; the returned call gives it back. Parts mounted in
+ *  one commit share it, and only the last gives it back. */
+function unanchor(scroller: HTMLElement): () => void {
+  const entry = unanchored.get(scroller) ?? { parts: 0, was: scroller.style.overflowAnchor };
+  unanchored.set(scroller, entry);
+  entry.parts++;
+  scroller.style.overflowAnchor = "none";
+  return () => {
+    if (--entry.parts > 0) return;
+    scroller.style.overflowAnchor = entry.was;
+    unanchored.delete(scroller);
+  };
+}
+
 /** `eager`: mounted in full at once. `children` is called only when it is. */
 export function Deferred({ eager = false, placeholder, children }: { eager?: boolean; placeholder: React.ReactNode; children: () => React.ReactNode }) {
   const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
   const ref = useRef<React.ComponentRef<typeof View>>(null);
   const full = eager || near;
   // Where the part ended before it was mounted, if it began above the view.
-  const held = useRef<{ scroller: HTMLElement; bottom: number } | null>(null);
+  const held = useRef<{ scroller: HTMLElement; bottom: number; release: () => void } | null>(null);
   useLayoutEffect(() => {
     const was = held.current;
     if (!full || !was) return;
     held.current = null;
     was.scroller.scrollTop += (ref.current as unknown as HTMLElement).getBoundingClientRect().bottom - was.bottom;
+    was.release();
   }, [full]);
+  // Gone before it was mounted.
+  useLayoutEffect(() => () => held.current?.release(), []);
   useEffect(() => {
     // `eager` content that stops being so stays mounted.
     if (eager) setNear(true);
@@ -40,11 +60,10 @@ export function Deferred({ eager = false, placeholder, children }: { eager?: boo
         if (!entries.some((e) => e.isIntersecting)) return;
         const element = ref.current as unknown as HTMLElement;
         const scroller = scrollerOf(element);
-        if (scroller) {
-          // Ours alone: with the browser's anchoring too, the difference could be applied twice.
-          scroller.style.overflowAnchor = "none";
+        if (scroller && !held.current) {
           const box = element.getBoundingClientRect();
-          if (box.top < scroller.getBoundingClientRect().top) held.current = { scroller, bottom: box.bottom };
+          // Ours alone for this commit: with the browser's anchoring too, the difference could be applied twice.
+          if (box.top < scroller.getBoundingClientRect().top) held.current = { scroller, bottom: box.bottom, release: unanchor(scroller) };
         }
         setNear(true);
       },

@@ -49,6 +49,8 @@ const CHUNK_CHARS = 4_000;
 /** ...and only this much of its start, and its last run's worth, before any of it is scrolled to. The
  *  end is where a new or streaming message is read, so it never shows as source first. */
 const EAGER_CHARS = 12_000;
+/** A run near the end this long (one huge block) waits to be scrolled to all the same (#2370). */
+const EAGER_RUN_CHARS = 4 * CHUNK_CHARS;
 
 interface Run {
   /** The index of its first block. */
@@ -92,17 +94,20 @@ export const Markdown = React.memo(function Markdown({ source, final = false, te
     return { tokens: lexed.filter((token) => token.type !== "space"), refs: refsKey(lexed.links) };
   }, [source, final]);
   if (tokens.length === 0) return null;
-  const tail = tokens.reduce((chars, token) => chars + token.raw.length, -CHUNK_CHARS);
+  const length = tokens.reduce((chars, token) => chars + token.raw.length, 0);
+  const tail = length - CHUNK_CHARS;
   const block = (token: Token, i: number) => <Block key={i} token={token} index={i} refs={refs} />;
   return (
     <View testID={testID} style={{ gap: spacing.xs }}>
       {runs(tokens).map((run, r, all) => {
         const blocks = () => run.tokens.map((token, i) => block(token, run.start + i));
+        const end = all[r + 1]?.before ?? length;
+        const eager = (all[r + 1]?.before ?? Infinity) > tail && end - run.before <= EAGER_RUN_CHARS;
         // The first runs are the message's own children, as a short message's blocks are.
         return run.before < EAGER_CHARS ? (
           <React.Fragment key={run.start}>{blocks()}</React.Fragment>
         ) : (
-          <Deferred key={run.start} eager={(all[r + 1]?.before ?? Infinity) > tail} placeholder={<Source tokens={run.tokens} />}>
+          <Deferred key={run.start} eager={eager} placeholder={<Source tokens={run.tokens} />}>
             {() => <View style={{ gap: spacing.xs }}>{blocks()}</View>}
           </Deferred>
         );
