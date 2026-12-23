@@ -8,7 +8,9 @@
 # `worktrees` array of rows `{ref, display_name, branch, path, ..., parent, parent_state}`. A run is
 # named by its `ref` (the directory name); --check also takes its `path`. A row is
 # own when its `parent` equals <parent-ref> and `parent_state` is not `removed`. A row with another
-# parent, none, or a removed parent is never own: report an orphan, never adopt it. --orphans needs
+# parent, none, or a removed parent is never own: report an orphan, never adopt it on your own
+# initiative. Only the person's order gives it a parent: a session in `default` calls the
+# `adopt_worktree` tool, which asks them in the web client (BUG-2600). --orphans needs
 # the unfiltered `list_worktrees`: the daemon's `parent: <ref>` filter drops removed-parent rows. Exit 2: usage or
 # empty, missing or unreadable rows. Prints only; never calls MCP or gh.
 set -uo pipefail
@@ -39,10 +41,10 @@ case "$mode" in
     [ -n "$row" ] || { echo "refused: $name is not listed"; exit 1; }
     id="$(jq -r '.ref' <<<"$row")"
     if [ "$(jq -r '.parent_state // "known"' <<<"$row")" = removed ]; then
-      echo "refused: $id has a removed parent ($(jq -r '.parent // "-"' <<<"$row")); report it, never adopt it"; exit 1
+      echo "refused: $id has a removed parent ($(jq -r '.parent // "-"' <<<"$row")); report it, never adopt it unless the person orders it (adopt_worktree)"; exit 1
     fi
     p="$(jq -r '.parent // empty' <<<"$row")"
-    [ -n "$p" ] || { echo "refused: $id has no parent"; exit 1; }
+    [ -n "$p" ] || { echo "refused: $id has no parent; report it, never adopt it unless the person orders it (adopt_worktree)"; exit 1; }
     [ "$p" = "$ref" ] || { echo "refused: $id has parent $p, not $ref"; exit 1; }
     echo "own: $id" ;;
 esac
