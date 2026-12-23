@@ -11,10 +11,10 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-r8u166
+worktree_branch: claude/project-thread-yzoxgk
 started: 2026-12-22
 phase: milestones
-next_step: "M1 merged (PR 2841, d0f56d19e). M2 (T030 onwards) is on hold: first amend spec.md FR-003, FR-017, FR-020 and SC-005 with the wording the owner approved (D10, D11, D14), then start M2 in a fresh thread"
+next_step: "M2: T030 onwards"
 prs:
   - pr: 2833
     purpose: design
@@ -22,7 +22,8 @@ prs:
     sha: af7bf837040223bda529bc4d90b60a0334ea6f0b
   - pr: 2841
     purpose: M1
-    state: open
+    state: merged
+    sha: d0f56d19ec6cb7da6dca1f2575daabbbbfcdfa32
 milestones:
   - id: M1
     tasks: T001-T029
@@ -30,12 +31,11 @@ milestones:
     deliverable: "One-repository workers pass gh auth status, commit, merge and push; a start without a usable token or author is refused access_missing before anything is created (board, start_capacity, placement by author); several repositories refused until M2"
     pr: 2841
     state: merged
-    merged_sha: d0f56d19ec6cb7da6dca1f2575daabbbbfcdfa32
   - id: M2
     tasks: T030-T056
     tier: full
     deliverable: "Several repositories each with their own token, sessions separated by a peer check, token values masked in transcripts, ledger and audit log, coordinators read and file issues with a confirmation"
-    state: queued
+    state: running
 tasks:
   - id: SPEC
     unit: Spec 2816
@@ -155,6 +155,19 @@ tasks:
       - gate: kind-checks-rows
         status: run
         result: "the 7 access tests declared pr in scripts/ci-kind-checks.txt (main's #2859 requires a row); e2e-inventory was red without them, then e2e-inventory, ci-plan, e2e-kind and e2e-images green"
+  - id: M2
+    unit: Milestone M2 2816
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: spec-amended
+        status: run
+        result: "FR-003, FR-017, FR-020 and SC-005 carry the wording accepted on 2026-12-23, before T030"
+      - gate: full-gate
+        status: excluded
+        reason: "CI on the PR is the full gate; the access shard (label run-e2e) is the kind gate and gives the red runs of T031, T032 and T047"
 decisions:
   - id: D1
     phase: clarify
@@ -213,13 +226,13 @@ decisions:
   - id: D10
     phase: plan
     question: "FR-003: can one session reach another's token socket on the same daemon?"
-    answer: "Yes today (same user, no peer check). Check the peer process in M2; a hostile same-user process can still read another's memory or environment, documented. Approved by the owner (jaro) on 2026-12-23, decision card answered \"Accept and build M2\", with the limit: a hostile process running as the same user can still reach the token. The amended wording of FR-003 is approved too, but spec.md does not carry it yet: write it before T030"
+    answer: "Yes today (same user, no peer check). Check the peer process in M2; a hostile same-user process can still read another's memory or environment, documented. Approved by the owner (jaro) on 2026-12-23, decision card answered \"Accept and build M2\", with the limit: a hostile process running as the same user can still reach the token. The amended wording of FR-003 is approved and written into spec.md on 2026-12-23"
     by: agent-resolved
     evidence: "crates/micold-daemon/src/task_tokens.rs serve, base_dir; gh_shim.rs exports GH_TOKEN; research.md R7"
   - id: D11
     phase: plan
     question: "FR-017: can a printed token be masked before the CLI's own transcript file holds it?"
-    answer: "Not in general: the CLI writes the file. Claude Code's files, subagent transcripts included, are overwritten in place after each turn; what the system stores or relays is masked first. The value stays after the turn if the daemon stops mid-turn (for good if the session never resumes or the token was replaced meanwhile), and in the stores of Codex, Copilot, Pi and OpenCode. Approved by the owner (jaro) on 2026-12-23, decision card answered \"Accept and build M2\", with the limit: a printed token stays in Claude's transcript until the turn ends. The amended wording of FR-017 is approved too, but spec.md does not carry it yet: write it before T030"
+    answer: "Not in general: the CLI writes the file. Claude Code's files, subagent transcripts included, are overwritten in place after each turn; what the system stores or relays is masked first. The value stays after the turn if the daemon stops mid-turn (for good if the session never resumes or the token was replaced meanwhile), and in the stores of Codex, Copilot, Pi and OpenCode. Approved by the owner (jaro) on 2026-12-23, decision card answered \"Accept and build M2\", with the limit: a printed token stays in Claude's transcript until the turn ends. The amended wording of FR-017 is approved and written into spec.md on 2026-12-23"
     by: agent-resolved
     evidence: "crates/micold-core/src/provider.rs session jsonl; crates/micold-daemon/src/hooks.rs agent_transcript_path; research.md R10"
   - id: D12
@@ -237,7 +250,7 @@ decisions:
   - id: D14
     phase: plan
     question: "FR-020: can kind show that a token a worker's tool printed is masked?"
-    answer: "Not for a tool the model runs: CI has no Claude sign-in. Kind scrubs recorded tool-output lines in a transcript and a subagent file, daemon tests cover the rest. Approved by the owner (jaro) on 2026-12-23, decision card answered \"Accept and build M2\", with the limit: kind tests cannot show masking of a token printed by a tool. The amended wording of FR-020 is approved too, but spec.md does not carry it yet: write it before T030"
+    answer: "Not for a tool the model runs: CI has no Claude sign-in. Kind scrubs recorded tool-output lines in a transcript and a subagent file, daemon tests cover the rest. Approved by the owner (jaro) on 2026-12-23, decision card answered \"Accept and build M2\", with the limit: kind tests cannot show masking of a token printed by a tool. The amended wording of FR-020 is approved and written into spec.md on 2026-12-23"
     by: agent-resolved
     evidence: "plan review round 1 F3; crates/micold-daemon/src/state.rs covered: a shell's output is never saved; plan.md risk 6"
   - id: D15
@@ -366,22 +379,7 @@ declined:
     review: Plan review
     finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
-handover: |
-  M1's tasks T001 to T029 are done and pushed. Review A and B round 1 are fixed (none declined); round 2 has not run.
-  The fix diff from the round 1 snapshot also holds three merges of main. Read the fixes in 3de8ede37, the documents in be8ac24d9, and in the merge of 53334a3d6 peer.rs: only start_task, create_worktree and start_capacity wait longer than 20 s.
-  For the reviews: the kind tests for US1 (T003), placement by author and several repositories (T013 b, d) and restart
-  (T014) were never seen red in kind for the right reason, see gate red-run-kind-2. The daemon tests stand in for all but
-  restart, which has no red evidence.
-  The owner approved D10, D11, D14 and amended wording of FR-003, FR-017 and FR-020 (see the decisions). spec.md still has
-  the first wording of all three and of SC-005: amend them before T030 (tasks.md, M2 precondition). M2 is not started.
-  Main merged after #2853 (daemons are provisioned pods): the access suite names daemons by id, and its restart test now
-  deletes the orchestrator's pod, restarts the daemons and empties their volumes except the link certificate and
-  daemon.toml. All 7 access tests passed on kind at 54d8c1b6c, but the job hung after them (gate ci-54d8c1b6c); the fix's
-  own kind run is the PR's access shard. No review verdict covers this merge or that fix.
-  Facts: this branch has protocol 124 and migration 0029. Running the orchestrator suite leaves *-record files in
-  crates/micold-daemon and one busy /bin/sh in a deleted /tmp/.tmp* directory (on main too): delete the files, and kill
-  the shells by pid. Playwright's own browsers are not installed: use launchOptions.executablePath
-  /opt/pw-browsers/chromium in a temporary config.
+handover: None.
 escalation: None.
 followups:
   - "gh in a session of a project on GitHub Enterprise Server is not signed in: the shim sets GH_TOKEN, which gh does not read for such a host (GH_ENTERPRISE_TOKEN); older than #2816: not filed"

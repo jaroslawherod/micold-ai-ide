@@ -179,12 +179,12 @@ docs/user-guide/{coordinators,daemon-configuration,projects}.md
 
 ## Risks and open points
 
-1. **Owner decisions pending**: D1 to D5 and D10 to D14 in the ledger. D1, D5 and D13 shape M1, and D2, D3, D4, D10, D11 and D14 M2.
-2. **FR-003 against a hostile agent on the same daemon** is not fully met (R7). The owner should accept the documented risk or ask for a user or pod per session, which is separate work.
-3. **FR-017 "before it is stored"** is not met for the CLI's own transcript file: the plain value is there until the turn ends. It stays after the turn when the daemon stops in the middle of one: until the resume, or for good if the session never resumes or the token was replaced meanwhile. Only Claude Code's files are scrubbed; those of Codex, Copilot, Pi and OpenCode are not (R10). The guide states each case.
+1. **Owner decisions pending**: D1 to D5, D12 and D13 in the ledger. D1, D5 and D13 shape M1, and D2, D3 and D4 M2. D10, D11 and D14 were accepted on 2026-12-23.
+2. **FR-003 against a hostile agent on the same daemon** is not fully met (R7). Accepted by the owner on 2026-12-23 and stated in FR-003; a user or pod per session is separate work.
+3. **FR-017 "before it is stored"** is not met for the CLI's own transcript file: the plain value is there until the turn ends. It stays after the turn when the daemon stops in the middle of one: until the resume, or for good if the session never resumes or the token was replaced meanwhile. Only Claude Code's files are scrubbed; those of Codex, Copilot, Pi and OpenCode are not (R10). The guide states each case. Accepted by the owner on 2026-12-23 and stated in FR-017.
 4. **`gh` against the fake GitHub** is unproven (R11). It is M1's first task because every kind test needs it.
 5. **Existing kind tests start workers on projects without a token or author.** M1 must configure them, or they will be refused. The `coordinator` suite and `apps/client/e2e/stack/coordinator-*.spec.ts` are affected.
-6. **FR-020 "including after a worker printed it"** is not shown on kind for a tool the model runs, because CI has no Claude sign-in. *Test strategy* says what stands in for it. The owner should accept this, or provide a sign-in for CI.
+6. **FR-020 "including after a worker printed it"** is not shown on kind for a tool the model runs, because CI has no Claude sign-in. *Test strategy* says what stands in for it. Accepted by the owner on 2026-12-23 and stated in FR-020.
 
 ## Complexity Tracking
 

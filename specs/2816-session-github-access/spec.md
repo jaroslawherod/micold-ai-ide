@@ -123,7 +123,7 @@ A user gives the orchestrator a token for one project. No record the system keep
 
 1. **Given** a worker that has committed, pushed and run `gh`, **When** its transcript, the coordinator's ledger, the audit log and the daemon's and orchestrator's logs are searched for the token's value, **Then** it is in none of them, and the audit log has an entry for the hand-over naming the token, the project and the actor.
 2. **Given** workers of two projects with different tokens on one daemon, **When** each uses git and `gh`, and asks for access to the other project's repository, **Then** each is served its own project's token only and obtains the other's in no answer.
-3. **Given** a worker that prints its token with `gh auth token`, **When** its stored transcript, the ledger and the audit log are read, **Then** the value is masked.
+3. **Given** a worker that prints its token with `gh auth token`, **When** the turn has ended and its stored transcript, the ledger and the audit log are read, **Then** the value is masked.
 4. **Given** a coordinator that filed a confirmed issue, **When** the audit log is read, **Then** an entry names the token, the project and the actor, and holds no token value.
 
 ---
@@ -153,7 +153,7 @@ A user gives the orchestrator a token for one project. No record the system keep
 
 - **FR-001**: A worker started by `start_task`, or by a coordinator's `create_worktree`, on a project with a usable token and an author MUST be able to run authenticated `gh`, commit, merge and push its branch with no setup in the session.
 - **FR-002**: FR-001 MUST hold for a project with several repositories, in every repository's worktree, each using the token and author chosen for that repository.
-- **FR-003**: A session MUST NOT be able to use a token chosen for a project it does not work on.
+- **FR-003**: The system MUST NOT hand a session a token chosen for a project it does not work on. A request for a token MUST be answered only when it comes from a session bound to that work, or from a git command the system itself started for it; any other request MUST be refused with an answer that names no token. Accepted limit: a hostile process that runs as the same system user on the same daemon can still read another process's memory or environment, and so reach a token. The user guide MUST state this limit.
 - **FR-004**: Commits made by a worker MUST carry, as author and committer, the project's author, or the daemon's author when the project has none. When neither exists the author is missing and the start MUST be refused (FR-008). No author is ever made up, and an author a daemon only remembers from an earlier order does not count, because it is lost on restart.
 - **FR-005**: A commit made in a coordinator's state area, by the runtime or by the coordinator's own session, MUST succeed with the runtime's existing fixed author, whatever number of projects the coordinator selected and whatever authors they have. A missing project author MUST NOT stop a coordinator from starting.
 - **FR-006**: A coordinator MUST be able to read an issue by number, and to file an issue, on the projects it selected and on no other, through tools the orchestrator serves. No token is given to a coordinator's session. The tools MUST take the project and, as `report_pr` does, require the repository when the project has several; a missing or unknown repository MUST be refused with a reason before anything is asked of the user or GitHub.
@@ -183,13 +183,13 @@ A user gives the orchestrator a token for one project. No record the system keep
 
 - **FR-015**: The system itself MUST NOT write a credential's value into a session's transcript or terminal output, the coordinator's ledger, the audit log, a daemon or orchestrator log, a refusal or a tool's answer.
 - **FR-016**: Handing over a token and filing an issue MUST each leave an audit entry naming the token by name, the project and the actor.
-- **FR-017**: When an agent prints a credential itself, for example with `gh auth token`, the value of a token handed to that session MUST be masked before it is stored in the transcript, the ledger or the audit log. This is best effort: a value the agent encodes, splits or writes to a file is not caught, and the live terminal is not masked. The user guide MUST state this residual risk.
+- **FR-017**: When an agent prints a credential itself, for example with `gh auth token`, the value of a token handed to that session MUST be masked in everything the system itself stores or relays, the session's saved events, its saved terminal history, the ledger and the audit log, before it is stored. The transcript files that Claude Code writes itself, those of its subagents included, MUST be masked in place when the turn or the subagent ends, when the session ends and before it resumes. This is best effort, with these accepted limits: the plain value stays in Claude Code's transcript until the turn ends; it stays longer when the daemon stops in the middle of a turn, until the session resumes, and for good when it never resumes or the token was replaced or removed meanwhile; the files that Codex, Copilot, Pi and OpenCode write themselves are not masked; a value the agent encodes, splits or writes to a file is not caught; and the live terminal is not masked. The user guide MUST state each of these limits.
 
 **Client, documentation and tests**
 
 - **FR-018**: A task refused under FR-008 MUST show its reason on the coordinator's page, with a link to the project's settings. For a missing author it MUST also name the daemon configuration as the other place, with a link to its user-guide page. All new text a user reads MUST come from the web client's translation catalog in every shipped language.
-- **FR-019**: The user guide MUST state which sessions get GitHub access and an author, where both are set, what a refusal means, and the residual risk of FR-017.
-- **FR-020**: Every milestone MUST ship an end-to-end test on the kind stack that fails without that milestone's change; the failing run on the code before the change is recorded. Together they MUST cover: a worker's `gh`, commit and push; the same with the token missing and with the author missing; a project with no author and two daemons, one with an author; several repositories; a recreated daemon; two projects' workers on one daemon, neither obtaining the other's token; a coordinator's issue read and filing; and a search of the transcript, ledger, audit log and logs for the test token's value, including after a worker printed it. As a negative control, the worker's checks MUST also run in a session a user starts on a project with no token and no author, on a daemon with no author, and be seen to fail there. That start is allowed today and stays allowed, so the control needs no bypass.
+- **FR-019**: The user guide MUST state which sessions get GitHub access and an author, where both are set, what a refusal means, and the limits of FR-003 and FR-017.
+- **FR-020**: Every milestone MUST ship an end-to-end test on the kind stack that fails without that milestone's change; the failing run on the code before the change is recorded. Together they MUST cover: a worker's `gh`, commit and push; the same with the token missing and with the author missing; a project with no author and two daemons, one with an author; several repositories; a recreated daemon; two projects' workers on one daemon, neither obtaining the other's token; a coordinator's issue read and filing; and a search of the transcript, ledger, audit log and logs for the test token's value, including after a worker's shell printed it and after recorded tool output that holds it was written to the session's and a subagent's transcript and the session resumed. Accepted limit: the kind stack has no Claude sign-in, so no test there shows the masking of a token that a tool run by the model printed; daemon tests with recorded events and hooks MUST cover that. As a negative control, the worker's checks MUST also run in a session a user starts on a project with no token and no author, on a daemon with no author, and be seen to fail there. That start is allowed today and stays allowed, so the control needs no bypass.
 - **FR-021**: The feature's close MUST say plainly whether the observed bug (a worker with no `gh` login, push or git identity) is covered by an end-to-end test, naming the test.
 
 ### Key Entities
@@ -208,7 +208,7 @@ A user gives the orchestrator a token for one project. No record the system keep
 - **SC-002**: With the token, the author or both missing, 100% of starts are refused before any worktree or session exists, and the reason names every missing item.
 - **SC-003**: After the missing setting is saved, the next start succeeds with no restart.
 - **SC-004**: After a daemon is recreated with an empty volume, a new worker has full access with zero user actions.
-- **SC-005**: A search for the test token's value in transcripts, ledger, audit log and logs after the full end-to-end run finds zero matches, also when a worker printed the token in plain form.
+- **SC-005**: A search for the test token's value in transcripts, ledger, audit log and logs after the full end-to-end run finds zero matches, also when a worker's shell printed the token in plain form or recorded tool output held it. The search runs after the turn has ended and any stopped session has resumed, and the limits of FR-017 apply.
 - **SC-006**: A coordinator turns "add issue N to the queue" into a task whose title matches the issue, with no text pasted by the user.
 - **SC-007**: Zero issues are filed without a confirmation.
 
@@ -220,7 +220,7 @@ The orchestrator chose the recommended option for the first three on the owner's
 
 - Q: What happens when a project has no author? → A: The start is refused. An author from the daemon's `[git] config_file` counts as present (FR-004).
 - Q: How does a coordinator reach GitHub issues? → A: Through tools the orchestrator serves; no token in the coordinator's session (FR-006).
-- Q: What happens to a credential the agent prints itself? → A: It is masked in transcripts, ledger and audit log, best effort, and the residual risk is documented (FR-017).
+- Q: What happens to a credential the agent prints itself? → A: It is masked in transcripts, ledger and audit log, best effort, and the limits are documented (FR-017).
 
 Chosen by the spec unit while fixing the review, also **to be confirmed by the owner** (the first because the issue asks for a configured author for coordinators too):
 
@@ -234,6 +234,14 @@ Clarify round 1, all settled by the repository:
 - Q: What if GitHub does not answer a confirmed filing? → A: The result is unknown and is reported so; no automatic repeat (FR-023). _(agent-resolved: crates/micold-daemon/src/orchestrator/github_writes.rs#NoAnswer)_
 - Q: When does the token check give up on GitHub? → A: After 30 seconds, and the token is then not verified (FR-012). _(agent-resolved: crates/micold-daemon/src/orchestrator/github_writes.rs#TIMEOUT)_
 - Q: Does a GitHub Enterprise repository count as "on GitHub"? → A: No, only github.com does. _(agent-resolved: crates/micold-core/src/github.rs#GithubRepo::from_remote_url)_
+
+### Session 2026-12-23
+
+The owner accepted the wording of FR-003, FR-017, FR-020 and SC-005 with these limits (decision card "Accept and build M2", ledger D10, D11 and D14):
+
+- Q: Must a hostile process of the same system user be kept from another session's token? → A: No. The system answers no such request, but the process can read another's memory or environment (FR-003).
+- Q: Must a printed token be masked before Claude Code's own transcript holds it? → A: No. It stays there until the turn ends, longer in the cases FR-017 lists.
+- Q: Must the kind stack show that a token printed by a tool the model ran is masked? → A: No, it has no Claude sign-in; daemon tests cover it (FR-020).
 
 ## Delivery Constraints
 
@@ -258,7 +266,7 @@ Clarify round 1, all settled by the repository:
 - No daemon reports today whether it has an author of its own; the report FR-022 needs is new. How it is carried is for the plan.
 - A coordinator's `create_worktree` takes a project and a branch today, no daemon. FR-022's rule for a named daemon, and its case in User Story 2 scenario 8, apply wherever a call can name one; the plan must say whether any can.
 - The daemon's author is the one in `[git] config_file` only. On a host or SSH daemon a session can also commit as the machine user's own git configuration; under FR-004 that does not count, so a project without an author is refused there unless that daemon's `config_file` is set. The plan must check that such a daemon's sessions then use that author.
-- Not checked: whether sessions on one daemon, which may run as the same system user, can reach each other's hand-over channel on purpose. The plan must settle this for FR-003 and User Story 5 scenario 2.
+- Sessions on one daemon run as the same system user and could reach each other's hand-over channel on purpose before M2. The plan settles this for FR-003 and User Story 5 scenario 2 (research.md R7).
 - The kind stack's fake GitHub can accept an authenticated push and answer `gh auth status`; if it cannot, extending it is part of the first milestone.
 - "Usable" means chosen by #2126's rules, with a saved value, and not rejected by GitHub.
 - A public repository still needs a token to start a worker, because a worker is expected to push.
