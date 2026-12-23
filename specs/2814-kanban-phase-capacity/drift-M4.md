@@ -11,6 +11,8 @@ As in [drift-M2.md](drift-M2.md): one row for each changed file that the script 
 | `apps/client/e2e/screenshots.spec.ts` | T047 | named there as a group |
 | `apps/client/tests/coordinators/decisionDialog.test.tsx` | T047 | named there |
 | `apps/client/tests/settings/projectKanbanGroup.test.tsx` | T047 | named there; the path is corrected |
+| `apps/client/src/features/coordinators/DecisionDialog.tsx` | T053 | named there |
+| `apps/client/src/features/settings/ProjectKanbanGroup.tsx` | T053 | named there |
 | `apps/client/src/features/coordinators/BoardItem.tsx` | T053 | named there without its path |
 | `apps/client/src/features/coordinators/BoardPane.tsx` | T053 | named there without its path |
 | `apps/client/src/features/coordinators/InboxPane.tsx` | T053 | "Needs you" with the overdue items |
