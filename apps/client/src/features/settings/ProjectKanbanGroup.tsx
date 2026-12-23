@@ -6,6 +6,8 @@ import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, HelperText, Text, TextInput } from "react-native-paper";
 import type { KanbanOverride, ProjectBoard, RegistryProjectEntry } from "@micold/protocol";
+import { useCallerRole, useChangingState } from "../../api/useMayChange";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { SelectField } from "../../components/SelectField";
 import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
@@ -40,10 +42,97 @@ const withinRange = (text: string, min: number, max: number) => text.trim() === 
 
 export function ProjectKanbanGroup({ project, beginSave }: { project: RegistryProjectEntry; beginSave(): (list: RegistryProjectEntry[]) => void }) {
   const board = useSnapshot((s) => s.snapshot?.projectBoards?.find((b) => b.project === project.identity));
-  return board ? <Fields project={project} board={board} beginSave={beginSave} /> : null;
+  return board ? (
+    <View style={{ gap: spacing.lg }}>
+      <Fields project={project} board={board} beginSave={beginSave} />
+      <ApprovalSetting project={project} board={board} beginSave={beginSave} />
+    </View>
+  ) : null;
 }
 
-function Fields({ project, board, beginSave }: { project: RegistryProjectEntry; board: ProjectBoard; beginSave(): (list: RegistryProjectEntry[]) => void }) {
+interface GroupProps {
+  project: RegistryProjectEntry;
+  board: ProjectBoard;
+  beginSave(): (list: RegistryProjectEntry[]) => void;
+}
+
+/** Whether a merge needs the owner's approval (FR-049): the owner's own setting, saved at once. Switching it off asks first. */
+function ApprovalSetting({ project, board, beginSave }: GroupProps) {
+  const t = useT();
+  const owner = useCallerRole() === "owner";
+  const { busy, failure, save } = useGroupSave(project, beginSave);
+  const [asking, setAsking] = useChangingState(false);
+  const required = board.require_approval;
+  // The question goes away when another window or the feed answers it, or the caller is no owner any more; it
+  // must not come back by itself later.
+  useEffect(() => {
+    if (!required || !owner) setAsking(false);
+  }, [required, owner, setAsking]);
+  const id = project.identity;
+  return (
+    <View testID={`approval-${id}`} style={{ gap: spacing.xs, alignItems: "flex-start" }}>
+      <Text variant="titleSmall">{t("settings.project.approval.title")}</Text>
+      <Text variant="bodySmall" testID={`approval-state-${id}`}>
+        {t(required ? "settings.project.approval.on" : "settings.project.approval.off")}
+      </Text>
+      {!required && board.rules.no_checks_green ? (
+        <Text variant="bodySmall" testID={`approval-no-checks-${id}`}>
+          {t("settings.project.approval.noChecks")}
+        </Text>
+      ) : null}
+      <Button
+        mode="outlined"
+        compact
+        disabled={busy || !owner}
+        testID={`approval-switch-${id}`}
+        accessibilityLabel={t(required ? "settings.project.approval.switchOffOf" : "settings.project.approval.switchOnOf", { project: project.name })}
+        onPress={() => (required ? setAsking(true) : save({ requireApproval: true }))}
+      >
+        {t(required ? "settings.project.approval.switchOff" : "settings.project.approval.switchOn")}
+      </Button>
+      {owner ? null : (
+        <Text variant="bodySmall" testID={`approval-why-${id}`}>
+          {t("settings.project.approval.ownerOnly")}
+        </Text>
+      )}
+      {failure ? (
+        <Text accessibilityRole="alert" variant="bodySmall" testID={`approval-failure-${id}`}>
+          {t("settings.saveFailed", { reason: t(failure) })}
+        </Text>
+      ) : null}
+      {asking && owner && required ? <SwitchOffDialog project={project} board={board} beginSave={beginSave} onDismiss={() => setAsking(false)} /> : null}
+    </View>
+  );
+}
+
+/** Names the items now in REVIEW/SHIP: they would merge without anybody's decision. */
+function SwitchOffDialog({ project, board, beginSave, onDismiss }: GroupProps & { onDismiss(): void }) {
+  const t = useT();
+  const { busy, failure, save } = useGroupSave(project, beginSave);
+  const tasks = useSnapshot((s) => s.snapshot?.tasks);
+  const waiting = (tasks ?? []).filter((x) => x.project === project.identity && x.phase === "review_ship");
+  const body = [
+    waiting.length === 0
+      ? t("settings.project.approval.confirmNone")
+      : t("settings.project.approval.confirm", { count: waiting.length, items: waiting.map((x) => x.title).join(", ") }),
+    ...(board.rules.no_checks_green ? [t("settings.project.approval.noChecks")] : []),
+  ].join(" ");
+  return (
+    <ConfirmDialog
+      title={t("settings.project.approval.confirmTitle", { project: project.name })}
+      body={body}
+      confirmLabel={t("settings.project.approval.switchOff")}
+      cancelLabel={t("decision.cancel")}
+      busy={busy}
+      failure={failure ? t(failure) : null}
+      testID="approval-dialog"
+      onDismiss={onDismiss}
+      onConfirm={() => save({ requireApproval: false }, onDismiss)}
+    />
+  );
+}
+
+function Fields({ project, board, beginSave }: GroupProps) {
   const t = useT();
   const { busy, failure, save } = useGroupSave(project, beginSave);
   const stored = JSON.stringify(fieldsOf(board.own));

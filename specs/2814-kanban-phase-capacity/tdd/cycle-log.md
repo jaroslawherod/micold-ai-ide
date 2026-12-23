@@ -224,3 +224,22 @@ that it was written first.
 - Red: `the_worker_of_an_item_that_was_decided_before_it_was_parked_is_stopped_once`, no stop where one was expected, for the approval;
   the loop ended there, so the two rejections were not seen red.
 - Green: orchestrator suite 924 of 924 on both dialects; clippy of micold-daemon and micold-e2e clean. K3 compiles; its kind run is CI's.
+
+## M4 UI: the gate in the web client (T047, T053)
+
+- Red, commit e269170e5: 19 of 24 jest tests failed, each for an element that did not exist yet (`task-approve-a`,
+  `approval-switch-…`); the 5 older ones of `projectKanbanGroup.test.tsx` passed. The Playwright spec was written before the code too;
+  its red run was made only after the reviews, with the spec of 73dd1baf7 against the client and fake backend of e269170e5: 13 of 14
+  failed, each at an element that M4 adds. The one that passed, the full column (s2), needs nothing of M4.
+- Green: jest of client and protocol 2351 of 2351. Chromium: `coordinator-approval` 13 of 13, and the board, CI loop, pseudo, rtl and
+  screenshots specs. One assertion of the new spec was wrong at its first run: the drawer's badge does not show on a coordinator's page.
+- Firefox and WebKit are not installed here, and the CI of a pull request runs them only with the label `full-ci` or `run-e2e`
+  (#2826). Not run for M4 yet.
+
+## M4 UI: the findings of review A
+
+- Red, commit 73dd1baf7: 8 tests, each for its finding: the new contract scenario against the fake backend (1, 3), six of
+  `decisionDialog.test.tsx` (1 twice, 3, 4, 5, 6) and one of `projectKanbanGroup.test.tsx` (2). Finding 7 is text.
+- The same scenario passed against the orchestrator as it was: the fake backend was wrong, not the server. `ws_board_contract` ran
+  7 times; the first run failed in the older scenario of `remove_task_dependency`, the flake noted under M3.
+- Green, commit b996933e8: jest of client and protocol 2359 of 2359; Chromium 71 of 71, with a new test for changes that wait.

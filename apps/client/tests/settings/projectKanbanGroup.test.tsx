@@ -71,3 +71,80 @@ describe("project board limits (#2814 US6)", () => {
     expect(value("ci")).toBe("2");
   });
 });
+
+describe("approval before a merge (#2814 US6 s6, FR-049)", () => {
+  const task = (id: string, phase: "ci" | "review_ship", project = APP) => ({
+    kind: "upsert" as const,
+    entity: { type: "task" as const, value: { id, coordinator: "c1", title: `Task ${id}`, project, phase, phase_since: 1, holds_slot: true, position: 0 } },
+  });
+  const state = () => screen.getByTestId(`approval-state-${APP}`);
+  const toggle = `approval-switch-${APP}`;
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("is on at first; switching it off names the items it would merge and asks", async () => {
+    const mock = await openSettings();
+    await act(async () => mock.control.pushBatch([task("a", "review_ship"), task("b", "review_ship"), task("c", "ci"), task("d", "review_ship", "remote:other")]));
+    expect(state()).toHaveTextContent("Nothing merges before an owner approves it on the board.");
+    await press(toggle);
+    expect(screen.getByTestId("approval-dialog-body")).toHaveTextContent(/2 items are in Review and ship .*: Task a, Task b\./);
+    expect(screen.getByTestId("approval-dialog-body")).not.toHaveTextContent(/without checks/);
+    await press("approval-dialog-cancel");
+    expect((await board(mock)).require_approval).toBe(true);
+    await press(toggle);
+    await press("approval-dialog-confirm");
+    expect((await board(mock)).require_approval).toBe(false);
+    expect(screen.queryByTestId("approval-dialog")).toBeNull();
+    expect(state()).toHaveTextContent(/^Items merge without approval/);
+    // Back on asks nothing: it merges less.
+    await press(toggle);
+    expect((await board(mock)).require_approval).toBe(true);
+  });
+
+  it("warns when pull requests without checks count as green", async () => {
+    const mock = await openSettings();
+    await act(async () => void (await mock.api.orchestrator.updateProject(APP, { kanban: { rules: { no_checks_green: true } } })));
+    expect(screen.queryByTestId(`approval-no-checks-${APP}`)).toBeNull();
+    await press(toggle);
+    expect(screen.getByTestId("approval-dialog-body")).toHaveTextContent(/No item is in Review and ship now.*A pull request without checks counts as green here/);
+    await press("approval-dialog-confirm");
+    expect(screen.getByTestId(`approval-no-checks-${APP}`)).toHaveTextContent(/A pull request without checks counts as green here/);
+    // The limits it was saved with stay.
+    expect((await board(mock)).own).toEqual({ rules: { no_checks_green: true } });
+  });
+
+  it("is for the owner: an operator reads it with the reason", async () => {
+    const mock = await openSettings();
+    await press(toggle);
+    await act(async () => mock.control.setRole("operator"));
+    expect(screen.queryByTestId("approval-dialog")).toBeNull();
+    expect(screen.getByTestId(toggle)).toBeDisabled();
+    expect(screen.getByTestId(`approval-why-${APP}`)).toHaveTextContent("Only an owner can change this.");
+    await expect(mock.api.orchestrator.updateProject(APP, { requireApproval: false })).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("does not ask again by itself after the question was taken away", async () => {
+    const mock = await openSettings();
+    const set = (requireApproval: boolean) => act(async () => void (await mock.api.orchestrator.updateProject(APP, { requireApproval })));
+    // Another window switches it off, or the feed is faster than the answer.
+    await press(toggle);
+    await set(false);
+    expect(screen.queryByTestId("approval-dialog")).toBeNull();
+    await set(true);
+    expect(screen.queryByTestId("approval-dialog")).toBeNull();
+    // The owner is made an operator and an owner again.
+    await press(toggle);
+    expect(screen.getByTestId("approval-dialog")).toBeTruthy();
+    await act(async () => mock.control.setRole("operator"));
+    await act(async () => mock.control.setRole("owner"));
+    expect(screen.queryByTestId("approval-dialog")).toBeNull();
+  });
+
+  it("says when the orchestrator refuses, in the dialog", async () => {
+    const mock = await openSettings();
+    jest.spyOn(mock.api.orchestrator, "updateProject").mockRejectedValue(new ApiError("forbidden"));
+    await press(toggle);
+    await press("approval-dialog-confirm");
+    expect(screen.getByTestId("approval-dialog-failure")).toHaveTextContent(/\w{3}/);
+    expect(state()).toHaveTextContent("Nothing merges before an owner approves it on the board.");
+  });
+});
