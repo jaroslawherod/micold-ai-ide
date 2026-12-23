@@ -17,7 +17,7 @@ import { useT } from "../../i18n/IntlProvider";
 import { shape, spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
-import { BLOCK_KEY, isEnded, mayDecide, mayRetry, movesOf, openPrs, PHASE_KEY } from "./board";
+import { approvalObstacle, BLOCK_KEY, isEnded, mayDecide, mayRetry, movesOf, openPrs, PHASE_KEY } from "./board";
 import { projectLabel } from "./coordinatorCauseKey";
 import type { DecisionAsk } from "./DecisionDialog";
 import { PrChip } from "./PrChip";
@@ -70,14 +70,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide }: BoardIte
   const issueText = issue ? t("board.issue", { repository: issue.repository, number: issue.number }) : "";
   const moves = movesOf(snapshot, task);
   const move = (position: number | undefined) => position !== undefined && run(() => orchestrator.reorderQueueTask(id, position), () => {});
-  const open = openPrs(snapshot, task);
-  const noApproval: MessageId | null = !isOwner
-    ? "board.approve.ownerOnly"
-    : open.length === 0
-      ? "board.approve.noPr"
-      : open.some((p) => !p.head_full)
-        ? "board.approve.unread"
-        : null;
+  const noApproval = approvalObstacle(isOwner, openPrs(snapshot, task));
   const deciding = mayDecide(task);
   const retrying = mayRetry(task);
   const action = (name: "up" | "down" | "cancel" | "dependency" | "approve" | "changes" | "reject" | "retry", label: MessageId, full: MessageId, disabled: boolean, onPress: () => void) => (

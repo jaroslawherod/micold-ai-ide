@@ -15,7 +15,7 @@ import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
-import { headsOf, mayDecide, NOTE_MAX_BYTES, openPrs } from "./board";
+import { approvalObstacle, headsOf, mayDecide, NOTE_MAX_BYTES, openPrs } from "./board";
 import { prLabel } from "./child";
 import { projectLabel } from "./coordinatorCauseKey";
 import { useItemText } from "./useItemText";
@@ -55,7 +55,8 @@ export function DecisionDialog({ task: opened, ask, onDismiss }: { task: TaskRow
   const gone = !busy && !(task && mayDecide(task));
   const stale = !busy && !gone && JSON.stringify(headsOf(live)) !== JSON.stringify(heads);
   const decided = gone && task ? textOf(task).decision : null;
-  const ready = ask === "approve" ? owner && shown.length > 0 : note !== "" && !tooLong;
+  const obstacle = ask === "approve" ? approvalObstacle(owner, shown) : null;
+  const ready = ask === "approve" ? obstacle === null : note !== "" && !tooLong;
   const submit = () => {
     const decision: TaskDecision = ask === "approve" ? "approve" : ask === "changes" ? "request_changes" : end;
     run(() => orchestrator.decideTask(opened.id, decision, heads, ask === "approve" ? undefined : note), onDismiss);
@@ -105,6 +106,11 @@ export function DecisionDialog({ task: opened, ask, onDismiss }: { task: TaskRow
               {t("decision.refresh")}
             </Button>
           </View>
+        ) : null}
+        {obstacle && !gone && !stale ? (
+          <Text accessibilityRole="alert" variant="bodySmall" testID="decision-why">
+            {t(obstacle)}
+          </Text>
         ) : null}
         {ask === "reject" ? (
           <ChoiceGroup<End>

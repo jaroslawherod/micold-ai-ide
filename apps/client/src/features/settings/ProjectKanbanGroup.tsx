@@ -63,6 +63,11 @@ function ApprovalSetting({ project, board, beginSave }: GroupProps) {
   const { busy, failure, save } = useGroupSave(project, beginSave);
   const [asking, setAsking] = useChangingState(false);
   const required = board.require_approval;
+  // The question goes away when another window or the feed answers it, or the caller is no owner any more; it
+  // must not come back by itself later.
+  useEffect(() => {
+    if (!required || !owner) setAsking(false);
+  }, [required, owner, setAsking]);
   const id = project.identity;
   return (
     <View testID={`approval-${id}`} style={{ gap: spacing.xs, alignItems: "flex-start" }}>

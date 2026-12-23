@@ -334,6 +334,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
     if (!ok) throw new ApiError("refused", "invalid_kanban");
   };
   snap = { ...snap, projectBoards: registry.map((p) => mockBoard(p.identity, {})) };
+  // Whether IMPLEMENT of a project takes one more returned item: its limit and `return_overflow` (FR-014).
+  const returnHasRoom = (project: string) => {
+    const board = snap.projectBoards?.find((b) => b.project === project) ?? mockBoard(project, {});
+    return (snap.tasks ?? []).filter((t) => t.project === project && t.phase === "implement" && t.holds_slot).length < board.limits.implement + board.rules.return_overflow;
+  };
   // The pull requests that wait for a review on GitHub (`setReviewRequired`).
   const reviewRequired = new Set<string>();
   const taskPlans = new Map<string, TaskPlan>();
@@ -1588,8 +1593,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!row) throw new ApiError("refused", "not_found");
         if (row.phase !== "review_ship") throw new ApiError("refused", "not_in_review");
         // Changes asked for in an earlier stay are shown still, and decide nothing.
-        if (row.decision?.kind === "approve" || (row.decision?.kind === "auto" && row.decision.merging)) throw new ApiError("refused", "already_decided");
-        const prs = (snap.prs ?? []).filter((p) => p.state === "open" && row.unit != null && p.units?.includes(row.unit));
+        const held = row.decision;
+        if (held?.kind === "approve" || (held?.kind === "auto" && held.merging) || (held?.kind === "changes" && held.at >= row.phase_since)) throw new ApiError("refused", "already_decided");
+        // Only the latest pull request of each repository counts; an older one left open does not.
+        const linked = (snap.prs ?? []).filter((p) => row.unit != null && p.units?.includes(row.unit));
+        const prs = linked.filter((p) => p.state === "open" && !linked.some((q) => q.repository === p.repository && q.number > p.number));
         const at = (h: DecidedHead[]) => h.map((x) => `${x.repository}#${x.number}@${x.head}`).sort().join(" ");
         // Without an open one there is nothing to approve, and still something to send back or reject.
         if ((prs.length === 0 && decision === "approve") || at(heads) !== at(prs.map((p) => ({ repository: p.repository, number: p.number, head: p.head_full ?? "" })))) throw new ApiError("refused", "heads_changed");
@@ -1601,7 +1609,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         // No rule here merges: a test pushes what the runtime does next.
         const next: TaskRow =
           decision === "approve" ? { ...decided, ...(prs.some((p) => reviewRequired.has(p.key)) ? { waiting: { cause: "github_review" as const } } : {}) }
-          : decision === "request_changes" ? { ...decided, phase: "implement", phase_since: now }
+          : decision === "request_changes" ? (returnHasRoom(row.project) ? { ...decided, phase: "implement", phase_since: now } : { ...decided, returning: true, waiting: { cause: "phase", phase: "implement" } })
           : decision === "reject_close" ? { ...decided, phase: "rejected", phase_since: now, holds_slot: false }
           : { ...fresh, phase: "todo", phase_since: now };
         pushBatch([{ kind: "upsert", entity: { type: "task", value: next } }]);
@@ -1612,10 +1620,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const row = (snap.tasks ?? []).find((t) => t.id === task);
         if (!row) throw new ApiError("refused", "not_found");
         if (row.phase !== "review_ship" || (row.decision?.kind !== "approve" && row.decision?.kind !== "auto")) throw new ApiError("refused", "not_approved");
-        if (row.waiting?.cause !== "merge_refused") return structuredClone(row);
-        const { waiting: _waiting, decision, ...rest } = row;
+        const refused = row.waiting?.cause === "merge_refused";
+        if (!refused && !row.decision.error) return structuredClone(row);
+        const { waiting, decision, ...rest } = row;
         const { error: _error, ...kept } = decision;
-        const next: TaskRow = { ...rest, decision: kept };
+        const next: TaskRow = { ...rest, ...(refused || waiting === undefined ? {} : { waiting }), decision: kept };
         pushBatch([{ kind: "upsert", entity: { type: "task", value: next } }]);
         return structuredClone(next);
       },
