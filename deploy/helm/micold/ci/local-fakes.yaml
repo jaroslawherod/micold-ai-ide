@@ -1,4 +1,4 @@
-# Added to the local overlay (ci/overlays/local.yaml) by scripts/local-stack-kind.sh when MICOLD_LOCAL_FAKES=1 (tests only,
+# Added to the local overlay (ci/overlays/local.yaml) by scripts/local-stack/local-stack-kind.sh when MICOLD_LOCAL_FAKES=1 (tests only,
 # #2115, #2126): the daemon finds a stand-in `claude` first on PATH (/tmp/fake-bin, an emptyDir the
 # black-box probe fills), git clones `https://github.com/<owner>/<repo>` from the fake GitHub
 # (deploy/e2e/fake-github.yaml, Service fake-github:8080) over HTTP, so the credential helper runs and the

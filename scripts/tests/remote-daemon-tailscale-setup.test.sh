@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# scripts/remote-daemon-tailscale-setup.sh (issue 808): argument checks and the --dry-run plan.
+# scripts/dev/remote-daemon-tailscale-setup.sh (issue 808): argument checks and the --dry-run plan.
 # Nothing here installs, joins a tailnet or needs root.
 
 set -uo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
-SCRIPT="$ROOT/scripts/remote-daemon-tailscale-setup.sh"
+SCRIPT="$ROOT/scripts/dev/remote-daemon-tailscale-setup.sh"
 failures=0
 
 ok() { printf 'ok    %s\n' "$1"; }

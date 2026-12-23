@@ -621,7 +621,7 @@ async fn a_carried_session_with_no_task_row_gets_its_projects_token_when_resumed
 
     resumed_session_serves_the_token(s.home.path()).await;
     // The session is the restarted daemon's own again (#2309 FR-008), not only a process: the e2e
-    // probe (`scripts/local-stack-session-probe.sh`) opens its transcript after a restart.
+    // probe (`scripts/local-stack/local-stack-session-probe.sh`) opens its transcript after a restart.
     assert!(
         sessions_of(&again)
             .iter()

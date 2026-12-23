@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/e2e-kind-common.sh's helpers that need no cluster (#2486). The live run is CI's
+# scripts/e2e/e2e-kind-common.sh's helpers that need no cluster (#2486). The live run is CI's
 # kube-prod-e2e job.
 
 set -uo pipefail
@@ -10,8 +10,8 @@ cases=0
 ok() { cases=$((cases + 1)); printf 'ok    %s\n' "$1"; }
 fail() { cases=$((cases + 1)); failures=$((failures + 1)); printf 'FAIL  %s\n' "$1"; }
 
-# shellcheck source=../e2e-kind-common.sh
-. "$ROOT/scripts/e2e-kind-common.sh"
+# shellcheck source=../e2e/e2e-kind-common.sh
+. "$ROOT/scripts/e2e/e2e-kind-common.sh"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -143,7 +143,7 @@ check_skip A1 "not wanted" >/dev/null; check_ok A2 >/dev/null; check_ok A3 >/dev
 out="$(compare_registry demo "$reg" 2>&1)"; rc=$?
 if [ "$rc" -ne 0 ] && grep -q "skipped check not allowed to skip: A1" <<<"$out"; then ok "a skip on a row outside CHECK_SKIP_ALLOWED fails the comparison"; else fail "skip A1 (rc $rc): $out"; fi
 printf 'check: A1 ok\ncheck: A2 ok\ncheck: A3 ok\n' >"$work/stale.log"
-out="$(CHECKS_LOG="$work/stale.log" ROOT="$ROOT" bash -c '. "$ROOT/scripts/e2e-kind-common.sh"; wc -l <"$CHECKS_LOG"' 2>&1)"
+out="$(CHECKS_LOG="$work/stale.log" ROOT="$ROOT" bash -c '. "$ROOT/scripts/e2e/e2e-kind-common.sh"; wc -l <"$CHECKS_LOG"' 2>&1)"
 [ "$out" = 0 ] && ok "sourcing the harness truncates a CHECKS_LOG left by an earlier run" || fail "stale CHECKS_LOG kept: $out"
 # #2689 L07: killing a background k_bg job stops kubectl itself, so a port-forward frees its port.
 mkdir -p "$work/bin"
@@ -154,7 +154,7 @@ printf '#!/bin/sh\nexec sleep 3%s\n' 07 >"$work/bin/kubectl"; chmod +x "$work/bi
   pf=$!; sleep 0.3; kill "$pf"; wait "$pf" 2>/dev/null; sleep 0.2
   if pgrep -f "sleep 307" >/dev/null; then pkill -f "sleep 307"; exit 1; fi
 ) && ok "killing a k_bg port-forward stops kubectl" || fail "a killed k_bg left kubectl running"
-if grep -nE '(^|[^_])k -n [^|]*port-forward[^|]*&[[:space:]]*$' "$ROOT/scripts/e2e-kind-common.sh" "$ROOT/scripts/e2e-kind-local.sh" "$ROOT/scripts/e2e-kind-listener.sh"; then fail "a port-forward is backgrounded through k, not k_bg"; else ok "every backgrounded port-forward uses k_bg"; fi
+if grep -nE '(^|[^_])k -n [^|]*port-forward[^|]*&[[:space:]]*$' "$ROOT/scripts/e2e/e2e-kind-common.sh" "$ROOT/scripts/e2e/e2e-kind-local.sh" "$ROOT/scripts/e2e/e2e-kind-listener.sh"; then fail "a port-forward is backgrounded through k, not k_bg"; else ok "every backgrounded port-forward uses k_bg"; fi
 # #2657 upgrade M8: a registry pull failure in a log is told from a fault of the code under test.
 printf 'Error from server (BadRequest): container "postgres" in pod "micold-postgres-0" is waiting to start: trying and failing to pull image\n' >"$work/pull.log"
 printf 'migration failed at dumped: pg_dump: error: connection refused\n' >"$work/other.log"
@@ -163,7 +163,7 @@ image_pull_failed "$work/pull.log" && ! image_pull_failed "$work/other.log" && !
 # BUG-2829: parts c and d of e2e-kind-local.sh sign in again on every look; the token and the forward's pid must reach the next look, or
 # each one leaks a forward on 18730 and the row after it runs on an expired token. `looks <case>`: state_kept over stubs, the case
 # breaking one thing.
-kept="$(sed -n '/^kept_miss() {/,/^}/p; /^state_kept() {/,/^}/p; /^c_unlinked() {/,/^}/p' "$ROOT/scripts/e2e-kind-local.sh")"
+kept="$(sed -n '/^kept_miss() {/,/^}/p; /^state_kept() {/,/^}/p; /^c_unlinked() {/,/^}/p' "$ROOT/scripts/e2e/e2e-kind-local.sh")"
 looks() {
   local broken="$1" signins=0 NS=n co_id=c1 co_daemon=d1 co_worker=w1 CO_HOME=/h CO_TALK=t1 co_talk=p1
   local CO_RECORDS=/r CO_WORKER_DIR=/w CO_TALK_FILE=/t.jsonl

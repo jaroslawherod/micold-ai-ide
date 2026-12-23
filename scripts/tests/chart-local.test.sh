@@ -5,7 +5,7 @@
 # specs/2657-local-stack-prod-chart/contracts/chart-values.md: (a) images and pull policy, (b) test
 # fakes, (c) access, (d) the data binding, and (f) #2689's provisioner and listener (FR-020). Negative controls
 # (a state mode, a resource, a probe-bearing ops switch, a Service type) must each fail it. Needs `helm`
-# (scripts/install-kube-tools.sh); skips without it.
+# (scripts/dev/install-kube-tools.sh); skips without it.
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -13,7 +13,7 @@ CHART="$ROOT/deploy/helm/micold"
 if ! command -v helm >/dev/null 2>&1; then
   # CI installs helm: a skip there would pass the check silently.
   [ "${CI:-}" = true ] && { echo "chart-local.test: FAIL: helm is not on PATH and CI=true"; exit 1; }
-  echo "chart-local.test: SKIP: helm is not on PATH (scripts/install-kube-tools.sh installs it)"; exit 0
+  echo "chart-local.test: SKIP: helm is not on PATH (scripts/dev/install-kube-tools.sh installs it)"; exit 0
 fi
 
 failures=0

@@ -1,13 +1,13 @@
 # End-to-end tests on kind
 
 The orchestrator's end-to-end suites run against the real image and the real Helm chart on a
-throwaway [kind](https://kind.sigs.k8s.io/) cluster. `scripts/e2e-kind.sh` does the whole run, and
-CI's `kube-e2e` job (shards listed in `scripts/ci-kube-shards.json`, two of them for a pull request) runs the same script on every change to a `micold-kube` path
+throwaway [kind](https://kind.sigs.k8s.io/) cluster. `scripts/e2e/e2e-kind.sh` does the whole run, and
+CI's `kube-e2e` job (shards listed in `scripts/ci/ci-kube-shards.json`, two of them for a pull request) runs the same script on every change to a `micold-kube` path
 (`.gitattributes`).
 
 ## Run it locally
 
-You need docker (or podman: `MICOLD_CONTAINER_RUNTIME=podman`, picked automatically when docker is absent), kind, kubectl, helm and cargo on `PATH`. `scripts/install-kube-tools.sh kind
+You need docker (or podman: `MICOLD_CONTAINER_RUNTIME=podman`, picked automatically when docker is absent), kind, kubectl, helm and cargo on `PATH`. `scripts/dev/install-kube-tools.sh kind
 kubectl helm` installs the pinned versions into `~/.local/bin`.
 
 ```sh
@@ -17,7 +17,7 @@ mise run e2e-kind
 The script:
 
 1. deletes any cluster with the same name, then creates `micold-e2e`;
-2. builds `Dockerfile.orchestrator` as `ghcr.io/jaroslawherod/micold-orchestrator:e2e` and
+2. builds `packaging/orchestrator/Dockerfile` as `ghcr.io/jaroslawherod/micold-orchestrator:e2e` and
    loads it into the cluster (`<runtime> save` and `kind load image-archive`);
 3. installs the chart `deploy/helm/micold` with `deploy/helm/micold/ci/e2e.yaml` and `--wait`, into namespace
    `micold-e2e`;
@@ -25,11 +25,11 @@ The script:
    `link` (`restart` expects an empty registry, so it goes before the suites that register
    daemons), with `MICOLD_E2E=1` and `MICOLD_E2E_REQUIRED=1`;
 5. runs `tokens` (#2126) after them: it builds the daemon image (`--target daemon`, with `git` and
-   `gh`) and the fake GitHub (`--target fake-github`), runs `scripts/image-smoke.sh` on the daemon
-   image (it fails naming a program of `scripts/image-binaries.list` that the image lacks), loads
+   `gh`) and the fake GitHub (`--target fake-github`), runs `scripts/checks/image-smoke.sh` on the daemon
+   image (it fails naming a program of `scripts/checks/image-binaries.list` that the image lacks), loads
    both, applies `deploy/e2e/fake-github.yaml` and upgrades the release with `ci/tokens.yaml` (postgres token
    store, the client API, the daemon listener) and adds three provisioned daemons through the client API
-   (`scripts/e2e-kind-daemons.sh`; the third announces `sessions` only). The suite (`--test-threads=1`, in
+   (`scripts/e2e/e2e-kind-daemons.sh`; the third announces `sessions` only). The suite (`--test-threads=1`, in
    this order) adds tokens, maps a project, reads the
    issue list, review status and a pull request's files through `/api/ws`, and checks from the
    fake's request log which token each read used and from the logs and the daemon's `/proc` argv and
@@ -91,7 +91,7 @@ context.
 
 A suite is a directory `crates/micold-e2e/tests/<name>/` with a `main.rs` (`mod` lines for its
 files) and a `[[test]]` entry with the same name in `crates/micold-e2e/Cargo.toml`. Add the name to
-`KNOWN_SUITES` in `scripts/e2e-kind.sh`. Every test starts with the gate:
+`KNOWN_SUITES` in `scripts/e2e/e2e-kind.sh`. Every test starts with the gate:
 
 ```rust
 let Some(cluster) = micold_e2e::env::cluster_or_skip("<suite>::<test>") else { return };
@@ -108,7 +108,7 @@ fault is in Kubernetes behaviour (a restart, a probe, a mount, RBAC, the network
 
 ### Declare a kind check (#2850)
 
-`scripts/ci-kind-checks.txt` names every kind test and every step of the kind scripts, once:
+`scripts/ci/ci-kind-checks.txt` names every kind test and every step of the kind scripts, once:
 
 - `pr|<suite or script>|<check>`: runs on the pull requests whose paths select its shard, and in the full set.
 - `full|<suite or script>|<check>|<twin>|<fault>|<failure>`: runs in the full set only (push to main, nightly, dispatch, the
@@ -119,9 +119,9 @@ chart renders, a render of a shell suite: `scripts/tests/chart-listener.test.sh:
 row names the twin, the fault and the failure. To move a check off pull requests, seed the fault, watch the twin fail, revert
 the fault and write the row. If the twin stays green, fix the twin first; until then the check stays `pr`.
 
-How the harness reads it: a shard of `scripts/ci-kube-shards.json` with `"set": "pr"` or `"set": "full"` passes `MICOLD_E2E_SET`
-to `scripts/e2e-kind.sh`, which runs the tests declared `pr`, or all the others. A suite with `full` tests needs one shard
-of each, and `scripts/ci-e2e-map.txt` selects the `full` one for the test files and the harness only. A script step declared
+How the harness reads it: a shard of `scripts/ci/ci-kube-shards.json` with `"set": "pr"` or `"set": "full"` passes `MICOLD_E2E_SET`
+to `scripts/e2e/e2e-kind.sh`, which runs the tests declared `pr`, or all the others. A suite with `full` tests needs one shard
+of each, and `scripts/ci/ci-e2e-map.txt` selects the `full` one for the test files and the harness only. A script step declared
 `full` is wrapped in `if kind_step <script> <step>; then`, and the shard with the script's switch and no `"set": "pr"` runs it. The
 seeded chart breakages are `pr` with no twin: only a chart change can break what they check, so they run in `core` when the chart
 changes and in the full set (`"matrix": "chart"`, #2852). Unset, as in a local run, everything runs.
@@ -136,7 +136,7 @@ them as `suite <name>: skipped, blocked on #<issue>` and runs no cargo test for 
 their one test prints the same skip reason. To make one real, in its own directory plus the
 harness list only:
 
-1. Remove its entry from `PLACEHOLDERS` in `scripts/e2e-kind.sh`.
+1. Remove its entry from `PLACEHOLDERS` in `scripts/e2e/e2e-kind.sh`.
 2. `network`: replace `crates/micold-e2e/tests/network/main.rs` with tests that start with the
    gate above. `ui`: add the Playwright project in `e2e/ui/` (see its README) and have the suite
    run it with the web URL from the harness.
@@ -145,11 +145,11 @@ harness list only:
 ## Images built once in CI (#2473)
 
 Locally the scripts build their images themselves. In CI no e2e job compiles anything for its images:
-the `e2e-images` job runs `scripts/e2e-images.sh`, which compiles the daemon (plain and with
+the `e2e-images` job runs `scripts/e2e/e2e-images.sh`, which compiles the daemon (plain and with
 `auth-test-control`), `micold-fake-github` and `micold-fake-idp` inside the Dockerfile's own builder image
 (so they match the runtime images' glibc), with a target dir and cargo home that `Swatinem/rust-cache` keeps
 between runs (main saves it, a pull request restores it). It then builds the five images from those binaries
-(`Dockerfile.orchestrator --build-arg BIN_SOURCE=prebuilt`), tags them `micold-prebuilt/<key>:ci`
+(`packaging/orchestrator/Dockerfile --build-arg BIN_SOURCE=prebuilt`), tags them `micold-prebuilt/<key>:ci`
 (`scripts/lib/e2e-prebuilt.sh`), compiles the `micold-e2e` suites into one test binary each (`e2e-bin/tests/<suite>`,
 #2845) and uploads both as the `e2e-images` artifact. Each job that
 `needs` it (`kube-e2e` shards, `kube-prod-e2e`, `kube-policy`, `compose-example`) runs
@@ -158,10 +158,10 @@ that switch `e2e-kind.sh`, `e2e-kind-prod.sh`, `e2e-kind-policy.sh`, `e2e-compos
 `local-stack-kind.sh` tag the loaded image under the name they use, run the prebuilt suites and build nothing (unset, they build as
 before; an image or a test binary that is missing fails the run naming it). `e2e-images` also runs the chart job's image
 check (`chart-check.sh --image`) on its image; the chart job builds one of its own, compiling inside the Dockerfile as a
-release does, only when there is none, when `Dockerfile.orchestrator`, `.dockerignore`, a `Cargo.toml`, `Cargo.lock`, a `build.rs` or `.cargo/` changed, and on the nightly. The web image of the local stack is still
+release does, only when there is none, when `packaging/orchestrator/Dockerfile`, `.dockerignore`, a `Cargo.toml`, `Cargo.lock`, a `build.rs` or `.cargo/` changed, and on the nightly. The web image of the local stack is still
 built there.
 
-A pull request runs two shards of `scripts/ci-kube-shards.json` (#2852), about 13 minutes each:
+A pull request runs two shards of `scripts/ci/ci-kube-shards.json` (#2852), about 13 minutes each:
 
 - `core`: the suites on the default release, then on the sign-in release, then on the tokens release, then `refusal` and, when
   the chart changed, the seeded breakages (about two minutes more). The release is uninstalled with its claims
@@ -180,7 +180,7 @@ counts per pod, so the restarts those tests made do not reach it, whichever of t
 checks from the matrix that every suite and the breakage matrix run, a split suite as a filter and its `--skip`
 complement.
 
-The `listener` steps (`scripts/e2e-kind-listener.sh`) are split by step, not by suite (#2830): they took 24 to 25 minutes
+The `listener` steps (`scripts/e2e/e2e-kind-listener.sh`) are split by step, not by suite (#2830): they took 24 to 25 minutes
 on one cluster, so `listener` runs part `a` (A1 to A7, B1 to B3, B5 to B9) and `listener2` part `b` (A3, A8, B4, A8b, A9, A10),
 each on its own cluster, with `MICOLD_E2E_LISTENER_PART`; both end with the leak check, and an unset part runs every step, as a
 local run does. `e2e-images.test.sh` checks that one shard of the full set runs each part.
@@ -188,14 +188,14 @@ local run does. `e2e-images.test.sh` checks that one shard of the full set runs 
 ## The production and policy jobs
 
 Two more CI jobs run on the same `micold-kube` paths as `kube-e2e` and need no suite shard. Both
-install pinned manifests with `scripts/install-kube-tools.sh` (sha256-checked, #1740).
+install pinned manifests with `scripts/dev/install-kube-tools.sh` (sha256-checked, #1740).
 
-- `kube-prod-e2e` is a matrix of five shards, each capped at 25 minutes (#2657, SC-008; the registry's test pins the cap): `prod` runs `scripts/e2e-kind-prod.sh` (rows P1..P8), `local-a` to `local-d`
-  run parts a to d (`MICOLD_E2E_PART`) of `scripts/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L24, B1..B3, below; L10, L15, B1, B2 in part b; L20, L21 in part c and
+- `kube-prod-e2e` is a matrix of five shards, each capped at 25 minutes (#2657, SC-008; the registry's test pins the cap): `prod` runs `scripts/e2e/e2e-kind-prod.sh` (rows P1..P8), `local-a` to `local-d`
+  run parts a to d (`MICOLD_E2E_PART`) of `scripts/e2e/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L24, B1..B3, below; L10, L15, B1, B2 in part b; L20, L21 in part c and
   L22..L24 in part d: a coordinator's daemon, volume, sign-in file, conversation and worker's session record over each restart of the
   stack, #2829; a worker resumed from its conversation needs a signed-in CLI, so only in-process tests cover it). The carry-over from an earlier
   local-stack layout (`upgrade-a/b/c`, rows S5, M1..M9) is gone (#2826), and so is the process-mode local stack. A pull request runs the legs
-  its changed paths select ([CI pipeline](ci-pipeline.md#e2e-by-changed-path)). `scripts/e2e-inventory.txt`
+  its changed paths select ([CI pipeline](ci-pipeline.md#e2e-by-changed-path)). `scripts/e2e/e2e-inventory.txt`
   lists the rows of each shard; every row prints `check: <ID> ok|skip|FAILED` and the shard compares them with the registry;
   `scripts/tests/e2e-inventory.test.sh` keeps the registry, the scripts, the matrix and the spec together. The `prod` shard:
   It creates `deploy/kind/prod.yaml` with NodePorts published, installs Gateway API,
@@ -206,17 +206,17 @@ install pinned manifests with `scripts/install-kube-tools.sh` (sha256-checked, #
   rotates an OAuth Secret and reads the new file in the pod. The `gateway` suite
   (`crates/micold-e2e/tests/gateway`, sign-in, a daemon through the in-cluster Services, orchestrator
   pod delete, the `/metrics` scrape) runs once that directory exists; it waits on #1742 (T042, T048).
-- `kube-policy` runs `scripts/e2e-kind-policy.sh`: a kind cluster without the default CNI
+- `kube-policy` runs `scripts/e2e/e2e-kind-policy.sh`: a kind cluster without the default CNI
   (`deploy/kind/policy.yaml`) with Calico, the chart with `ci/policy-e2e.yaml`, and the `policy`
   suite (`crates/micold-e2e/tests/policy`): a probe pod reaches the database, DNS and an external 443
   stand-in and nothing else; only the gateway namespace reaches the API and web, and the ops port
   only the monitoring namespace.
 
-- `compose-example` runs `scripts/e2e-compose.sh` (no kind): it renders `deploy/examples/compose` with
+- `compose-example` runs `scripts/e2e/e2e-compose.sh` (no kind): it renders `deploy/examples/compose` with
   `docker compose config`, starts it with random secret files, polls `/readyz` and tears it down.
   Logs of a failed run are the `compose-example-logs` artifact.
 
-`scripts/e2e-kind.sh` skips the `policy` and `gateway` directories when it discovers suites: those
+`scripts/e2e/e2e-kind.sh` skips the `policy` and `gateway` directories when it discovers suites: those
 run in their own jobs. Logs of a failed run are the `kube-prod-e2e-logs` and `kube-policy-logs`
 artifacts.
 
@@ -241,16 +241,16 @@ Reach the ops port with `kubectl port-forward svc/micold-orchestrator 9090` and
 `mise run local-stack` (#1732 M5, #2657) installs the production chart on its own kind cluster `micold-local`
 (`deploy/kind/local.yaml`): `deploy/helm/micold/ci/prod.yaml` plus the one overlay `ci/overlays/local.yaml` (images, test
 fakes, access by port-forward, the data binding, the provisioner), no other values source. The database is CloudNativePG,
-the web client is `Dockerfile.web`, and there are **no fixed daemons** (#2838): every daemon is a provisioned pod
+the web client is `packaging/web/Dockerfile`, and there are **no fixed daemons** (#2838): every daemon is a provisioned pod
 `micold-<id>` (container `daemon`, from a `DaemonInstance` the listener makes, #2689), added through the owner's client API.
 `MICOLD_LOCAL_DAEMONS` is refused. A daemon's requests and limits come from its `DaemonTemplate`
 (`daemonTemplates.<name>.roles` in the chart). `chart-local.test.sh` renders the production values with and without the overlay
 and fails on any difference outside the allowed groups; the `local` shard asserts the running pods. The local stack's script tests run with stub
 binaries and need no cluster (`scripts/tests/local-stack-kind.test.sh`,
 `scripts/tests/chart-local.test.sh`, `scripts/tests/local-stack-probe.test.sh`); the live run is
-the `local-a` to `local-d` shards of `kube-prod-e2e` (`scripts/e2e-kind-local.sh`). It adds a provisioned daemon through
+the `local-a` to `local-d` shards of `kube-prod-e2e` (`scripts/e2e/e2e-kind-local.sh`). It adds a provisioned daemon through
 the client API (L16, L06) and also runs the black-box
-session probe (L06, #2115, `scripts/local-stack-session-probe.sh`) on it, with `MICOLD_PROBE_POD` and `MICOLD_PROBE_DAEMON`: with `MICOLD_LOCAL_FAKES=1`
+session probe (L06, #2115, `scripts/local-stack/local-stack-session-probe.sh`) on it, with `MICOLD_PROBE_POD` and `MICOLD_PROBE_DAEMON`: with `MICOLD_LOCAL_FAKES=1`
 (`ci/local-fakes.yaml`) git clones `https://github.com/<owner>/<repo>` from the fake GitHub
 (`deploy/e2e/fake-github.yaml`, #2126: REST, GraphQL and git over HTTP, `octo/repo`), the orchestrator reads
 GitHub's API from it (`MICOLD_GITHUB_API_URL`) and a stand-in `claude` in `/tmp/fake-bin` leads the daemon's `PATH` (a provisioned pod
@@ -261,7 +261,7 @@ terminal session's output. Before it writes the stand-in (#2205), it starts a st
 `claude_code` session with a first prompt in a new worktree, as the web client's new worktree from
 an issue does, against the image's real `claude`: CI's daemon is not signed in, so the answer must
 carry `sign_in_needed`. Then it restarts the daemon (`kill 1` in the pod's `daemon` container) and requires the session to come back from its record on the volume (#2309), then adds the project again. And a `codex` session (not in the image) must show `state: error` with a
-`start_failure` naming Codex. `mise run doctor` (`scripts/local-stack-doctor.sh`) diagnoses a running
+`start_failure` naming Codex. `mise run doctor` (`scripts/local-stack/local-stack-doctor.sh`) diagnoses a running
 stack in plain words. User guide:
 [the web client and the local stack](../user-guide/web-client.md).
 
@@ -303,7 +303,7 @@ and a stub `/api/ws`.
 
 The web client talks to the orchestrator only over `/api/ws`; its HTTP side is the ops port
 (`/healthz`, `/readyz`, covered by the `ops` suite). The same black-box run
-(`scripts/local-stack-session-probe.sh`) drives these requests on the real stack, after the
+(`scripts/local-stack/local-stack-session-probe.sh`) drives these requests on the real stack, after the
 project is cloned and the fake `claude` session runs:
 
 - covered: `list_daemons`, `list_providers`, `add_project` (by URL), `subscribe`, `create_session`,
@@ -354,7 +354,7 @@ pod's own log says only that one was present).
 integration test passed; `ci/local-fakes.yaml` faked `claude` and rewrote clones to local files but
 faked no `gh`; the #2120 kind e2e never called the issue list; and the daemon image was never
 checked for the programs the daemon starts. Three things close it: `gh` is installed in the daemon
-image, `scripts/image-smoke.sh` fails naming any program of `scripts/image-binaries.list` that an
+image, `scripts/checks/image-smoke.sh` fails naming any program of `scripts/checks/image-binaries.list` that an
 image lacks (`scripts/tests/image-smoke.test.sh` removes `gh` and expects that), and
 `crates/micold-daemon/tests/image_binaries.rs` fails when a `Command::new("<literal>")` in the daemon
 or core sources names a program that list does not. The `tokens` suite reads the issue list
@@ -370,7 +370,7 @@ and `kx mise --version` prove them in the provisioned daemon. arm64 is checked a
 
 ## The `tokens` suite, sub-epic B (#2126 M7, T058 to T060, FR-015, FR-021, FR-025, SC-012)
 
-The release runs three provisioned daemons (`scripts/e2e-kind-daemons.sh` adds them through the client API, in the
+The release runs three provisioned daemons (`scripts/e2e/e2e-kind-daemons.sh` adds them through the client API, in the
 sessions namespace, each the Deployment `micold-<id>` with its data directory `/var/lib/micold-daemon` on its own volume) in the
 real daemon image; the third announces only `sessions` through `MICOLD_LINK_CAPABILITIES`, set on its Deployment, so the
 orchestrator meets a daemon of an older release. The suite never starts a fake `claude`:

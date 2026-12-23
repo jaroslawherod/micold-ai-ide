@@ -4,7 +4,7 @@
 
 image:
   # The orchestrator image: the `micold-daemon` binary on distroless cc, UID 65532
-  # (Dockerfile.orchestrator).
+  # (packaging/orchestrator/Dockerfile).
   repository: ghcr.io/jaroslawherod/micold-orchestrator
   # Empty means the chart's appVersion.
   tag: ""
@@ -354,7 +354,7 @@ daemons:
   # #2115: ci/local-fakes.yaml puts a stand-in `claude` on PATH and a fake GitHub behind git).
   env: []
   # The daemon image. It needs a shell, `git` and ca-certificates (the enroll step, and adding a
-  # project by GitHub URL, which clones it): Dockerfile.orchestrator `--target daemon`. Empty: the
+  # project by GitHub URL, which clones it): packaging/orchestrator/Dockerfile `--target daemon`. Empty: the
   # orchestrator image, which has none of them.
   image: ""
 

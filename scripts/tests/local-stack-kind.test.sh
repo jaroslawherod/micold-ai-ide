@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/local-stack.sh in kind mode, pod topology (#2657 S2) with stub docker, kind, kubectl, helm
+# scripts/local-stack/local-stack.sh in kind mode, pod topology (#2657 S2) with stub docker, kind, kubectl, helm
 # and node on PATH recording their argv: mode selection, the missing-tool refusal, the host layout
 # (dumps, orchestrator-pvc, secrets, layout) and its modes, secrets kept across runs and
 # never in argv or logs, the helm values sources, one install (two when a dump is restored),
@@ -9,7 +9,7 @@
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-SCRIPT="$ROOT/scripts/local-stack.sh"
+SCRIPT="$ROOT/scripts/local-stack/local-stack.sh"
 
 failures=0
 fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }
@@ -139,8 +139,8 @@ run_fg() {
 run_stack "$tmp/fresh"
 l="$tmp/fresh"
 has "$l" "kind create cluster --retain --name micold-local --config " && pass "default mode is kind and creates micold-local" || fail "no kind create: $(cat "$l" "$l.out")"
-has "$l" "docker build -f $ROOT/Dockerfile.orchestrator -t micold-orchestrator:local $ROOT" && has "$l" "docker build -f $ROOT/Dockerfile.orchestrator --target daemon -t micold-daemon:local $ROOT" \
-  && has "$l" "docker build -f $ROOT/Dockerfile.web --build-arg EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$api/api/ws -t micold-web:local $ROOT" && pass "the three images are built" || fail "images not built"
+has "$l" "docker build -f $ROOT/packaging/orchestrator/Dockerfile -t micold-orchestrator:local $ROOT" && has "$l" "docker build -f $ROOT/packaging/orchestrator/Dockerfile --target daemon -t micold-daemon:local $ROOT" \
+  && has "$l" "docker build -f $ROOT/packaging/web/Dockerfile --build-arg EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$api/api/ws -t micold-web:local $ROOT" && pass "the three images are built" || fail "images not built"
 [ "$(grep -c '^kind load image-archive --name micold-local ' "$l")" = 3 ] && pass "all three images loaded" || fail "images not loaded"
 # #2469: an image the node's CRI does not list after the loads stops the stack before helm, with the evidence.
 run_fg "$tmp/noimg" STUB_NO_DAEMON_IMAGE=1 && rc=0 || rc=$?
@@ -354,7 +354,7 @@ done
 rm -f "$data"/dumps/app-*.dump
 sub down-int down STUB_CLUSTERS=micold-local STUB_PVCS="$pvcs" STUB_COPY_WAIT=1 &
 for _ in $(seq 1 100); do grep -qF "cp -a" "$tmp/down-int" 2>/dev/null && break; sleep 0.1; done
-pkill -TERM -f "$ROOT/scripts/local-stack-kind.sh down" || true
+pkill -TERM -f "$ROOT/scripts/local-stack/local-stack-kind.sh down" || true
 wait "$!"
 rc=$?
 all "down stopped while it copies starts the orchestrator and the listener again and deletes nothing" '[ "$rc" != 0 ]' '! has "$tmp/down-int" "kind delete"' \
@@ -488,7 +488,7 @@ for reuse in "" micold-local; do
   run_fg "$tmp/nocnpg" KUBE_MANIFESTS_DEST="$tmp/nomanifests" STUB_CLUSTERS="$reuse" STUB_MOUNTS="/var/micold-local=$data" MICOLD_LOCAL_DATA_DIR="$data"
   rc=$?
   all "a CloudNativePG fetch failure exits 1 with its message before any cluster change (cluster: ${reuse:-none})" '[ "$rc" = 1 ]' \
-    'grep -q "^local-stack: cannot get the CloudNativePG manifest (https://github.com/cloudnative-pg/cloudnative-pg/releases/download/.*): .*; check the network and run it again, or run scripts/install-kube-tools.sh cloudnative-pg$" "$tmp/nocnpg.out"' \
+    'grep -q "^local-stack: cannot get the CloudNativePG manifest (https://github.com/cloudnative-pg/cloudnative-pg/releases/download/.*): .*; check the network and run it again, or run scripts/dev/install-kube-tools.sh cloudnative-pg$" "$tmp/nocnpg.out"' \
     '! grep -qE "^(kind create|kind delete|helm|kubectl)" "$tmp/nocnpg"'
 done
 

@@ -681,7 +681,7 @@ check "autopilot-tokens prices the rebuild's cache write" 0 '^\| orchestrator \(
   "$(dirname "$S")/autopilot-tokens.py" "$d/s.jsonl"
 # --rebuilds lists each one with the idle time before it and what the request before it called.
 tmsg() { printf '{"type":"assistant","timestamp":"2026-01-01T00:%s:00Z","message":{"id":"%s","model":"claude-x","content":[%s],"usage":{"input_tokens":1,"cache_creation_input_tokens":%s,"cache_read_input_tokens":%s,"output_tokens":1}}}\n' "$@"; }
-gate='{"type":"tool_use","name":"Bash","input":{"command":"cd /w && X=1 scripts/build-lock.sh mise run gate"}}'
+gate='{"type":"tool_use","name":"Bash","input":{"command":"cd /w && X=1 scripts/dev/build-lock.sh mise run gate"}}'
 { tmsg 00 m1 '' 40000 0; tmsg 01 m2 "$gate" 500 40000; tmsg 01 m2 '{"type":"tool_use","name":"Edit","input":{}}' 500 40000
   tmsg 08 m3 '' 41000 0; tmsg 09 m4 '' 500 41000; tmsg 30 m5 '' 42000 0; } > "$d/r.jsonl"
 check "autopilot-tokens --rebuilds names what a rebuild waited on" 0 '^\| orchestrator \(main session\) \| 41k \| 51k \| 7 \| Bash:build-lock.sh, Edit \|$' \

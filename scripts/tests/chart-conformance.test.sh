@@ -5,7 +5,7 @@
 # literals below are copied from specs/1722-rn-client-k8s/plan.md (image name, `state.mode`,
 # `database.existingSecret`), so a rename in the chart fails here before #1740 builds on it.
 #
-# Without `helm` on PATH it skips with the reason and exits 0, so `scripts/gate.sh` passes on a
+# Without `helm` on PATH it skips with the reason and exits 0, so `scripts/dev/gate.sh` passes on a
 # machine without it; MICOLD_CHART_REQUIRED=1 (the `kube-chart` CI job) turns the skip into a
 # failure. CHART overrides the chart directory (the shell test of chart-check.sh uses it).
 
@@ -33,7 +33,7 @@ if ! command -v helm >/dev/null 2>&1; then
     echo "chart-conformance: helm is not on PATH and MICOLD_CHART_REQUIRED=1" >&2
     exit 1
   fi
-  echo "chart-conformance: SKIP: helm is not on PATH (scripts/install-kube-tools.sh installs it)"
+  echo "chart-conformance: SKIP: helm is not on PATH (scripts/dev/install-kube-tools.sh installs it)"
   exit 0
 fi
 

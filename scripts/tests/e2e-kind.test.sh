@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Drives scripts/e2e-kind.sh (#1981/#1984, FR-008, FR-013, FR-014) with stub docker, kind, kubectl,
+# Drives scripts/e2e/e2e-kind.sh (#1981/#1984, FR-008, FR-013, FR-014) with stub docker, kind, kubectl,
 # helm and cargo on PATH: no cluster, no network. Each stub appends its arguments to calls.log;
 # STUB_HELM_RC, STUB_CARGO_RC and STUB_PODS steer them. The live run is CI's kube-e2e job.
 
 set -uo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-SCRIPT="$ROOT/scripts/e2e-kind.sh"
+SCRIPT="$ROOT/scripts/e2e/e2e-kind.sh"
 
 failures=0
 cases=0
@@ -80,7 +80,7 @@ run
 check "a passing run exits 0" '[ "$rc" -eq 0 ]'
 check "cluster deleted before create (default name)" \
   '[ "$(grep -n "^kind delete cluster --name micold-e2e" "$calls" | head -1 | cut -d: -f1)" -lt "$(grep -n "^kind create cluster --name micold-e2e" "$calls" | cut -d: -f1)" ]'
-check "image built and loaded" 'grep -q "^docker build -f .*Dockerfile.orchestrator" "$calls" && grep -q "^docker save -o .* ghcr.io/.*micold-orchestrator:e2e" "$calls" && grep -q "^kind load image-archive --name micold-e2e " "$calls"'
+check "image built and loaded" 'grep -q "^docker build -f .*packaging/orchestrator/Dockerfile" "$calls" && grep -q "^docker save -o .* ghcr.io/.*micold-orchestrator:e2e" "$calls" && grep -q "^kind load image-archive --name micold-e2e " "$calls"'
 check "chart installed with ci/e2e.yaml and --wait" 'grep -q "^helm upgrade --install micold .*deploy/helm/micold .*-f .*ci/e2e.yaml.*--wait" "$calls"'
 check "suites run with MICOLD_E2E=1 and REQUIRED=1" 'grep -q "^cargo test -p micold-e2e --test ops" "$calls" && grep -q "MICOLD_E2E=1 REQUIRED=1 NS=micold-e2e" "$calls"'
 
@@ -100,11 +100,11 @@ check "the tokens release has the listener and its daemons run in the sessions n
   'grep "^helm upgrade .*ci/tokens.yaml" "$calls" | grep -q "ci/listener.yaml.*provisioner.namespace=micold-e2e-sessions.*daemonTemplates.default.image=micold-daemon:e2e" && grep -q "^kubectl .*create service externalname fake-github" "$calls" && grep -q "^DAEMON_IDS=a,b,c" "$calls"'
 check "the tokens install waits for Ready" 'grep "^helm upgrade .*ci/tokens.yaml" "$calls" | grep -q -- "--wait"'
 check "the daemon and fake GitHub images are built, smoke-tested (gh among them) and loaded for tokens" \
-  'grep -q "^docker build -f .*Dockerfile.orchestrator --target daemon -t micold-daemon:e2e" "$calls" && grep -q "^docker build -f .*Dockerfile.orchestrator --target fake-github -t micold-fake-github:e2e" "$calls" && grep -q "^docker run --rm --entrypoint gh micold-daemon:e2e --version" "$calls" && [ "$(grep -c "^kind load image-archive" "$calls")" -eq 4 ]'
+  'grep -q "^docker build -f .*packaging/orchestrator/Dockerfile --target daemon -t micold-daemon:e2e" "$calls" && grep -q "^docker build -f .*packaging/orchestrator/Dockerfile --target fake-github -t micold-fake-github:e2e" "$calls" && grep -q "^docker run --rm --entrypoint gh micold-daemon:e2e --version" "$calls" && [ "$(grep -c "^kind load image-archive" "$calls")" -eq 4 ]'
 check "the fake identity provider image is built for the auth suite's sign-in release (#1733 M2)" \
-  'grep -q "^docker build -f .*Dockerfile.orchestrator --target fake-idp -t micold-fake-idp:e2e" "$calls" && grep -q "MICOLD_E2E_SIGNIN_NAMESPACE=\"\$ns-signin\"" "$ROOT/scripts/e2e-kind.sh"'
+  'grep -q "^docker build -f .*packaging/orchestrator/Dockerfile --target fake-idp -t micold-fake-idp:e2e" "$calls" && grep -q "MICOLD_E2E_SIGNIN_NAMESPACE=\"\$ns-signin\"" "$ROOT/scripts/e2e/e2e-kind.sh"'
 check "the bind-rule release of the auth suite (#1733 M4) is wired" \
-  'grep -q "MICOLD_E2E_BINDRULE_NAMESPACE=\"\$ns-bindrule\"" "$ROOT/scripts/e2e-kind.sh" && [ -x "$ROOT/scripts/e2e-bindrule-release.sh" ]'
+  'grep -q "MICOLD_E2E_BINDRULE_NAMESPACE=\"\$ns-bindrule\"" "$ROOT/scripts/e2e/e2e-kind.sh" && [ -x "$ROOT/scripts/e2e/e2e-bindrule-release.sh" ]'
 check "the fake GitHub manifest is applied with the e2e image" 'grep -q "^kubectl .*apply -f -" "$calls" && grep -q "^kubectl .*wait pod/fake-github --for=condition=Ready" "$calls"'
 check "the matrix runs after refusal" '[ "$(line_of "^cargo test -p micold-e2e --test refusal")" -lt "$(line_of "^helm upgrade .*--set testing.breakage=")" ]'
 check "the PVC is deleted before every breakage" \
@@ -212,8 +212,8 @@ check "MICOLD_E2E_PREBUILT=1 with the image not loaded fails before any install,
 run MICOLD_E2E_SUITES=ops
 check "the switch unset keeps the local run unchanged: the image is built and nothing is tagged" 'grep -q "^docker build" "$calls" && ! grep -q "^docker tag" "$calls"'
 
-# #2850: a shard's set picks the tests scripts/ci-kind-checks.txt declares; no set runs the whole suite.
-pr_auth="$(awk -F'|' '$1 == "pr" && $2 == "auth" { printf " %s", $3 }' "$ROOT/scripts/ci-kind-checks.txt")"
+# #2850: a shard's set picks the tests scripts/ci/ci-kind-checks.txt declares; no set runs the whole suite.
+pr_auth="$(awk -F'|' '$1 == "pr" && $2 == "auth" { printf " %s", $3 }' "$ROOT/scripts/ci/ci-kind-checks.txt")"
 run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=auth MICOLD_E2E_SET=pr
 check "MICOLD_E2E_SET=pr runs only the tests declared for pull requests" '[ "$rc" -eq 0 ] && [ -n "$pr_auth" ] && grep -qx "prebuilt auth --test-threads=1$pr_auth" "$calls"'
 run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=auth MICOLD_E2E_SET=full
@@ -249,8 +249,8 @@ tok_out="$(
     echo "$*" >>"$tok_log"
     case "$*" in *"get pods"*) printf 1:true ;; esac
   }
-  # shellcheck source=../e2e-kind-daemons.sh
-  . "$ROOT/scripts/e2e-kind-daemons.sh"
+  # shellcheck source=../e2e/e2e-kind-daemons.sh
+  . "$ROOT/scripts/e2e/e2e-kind-daemons.sh"
   tok_daemons && echo "ids=$MICOLD_E2E_DAEMON_IDS"
 )"
 rc=$? out="$tok_out" calls="$tok_log"

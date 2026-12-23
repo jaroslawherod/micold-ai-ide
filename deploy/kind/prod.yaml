@@ -1,6 +1,6 @@
-# The kind cluster of scripts/e2e-kind-prod.sh (#1740 M5, T040): one control-plane node with the
+# The kind cluster of scripts/e2e/e2e-kind-prod.sh (#1740 M5, T040): one control-plane node with the
 # Gateway's NodePorts published on the host, so the suite reaches the public hostname through Envoy
-# Gateway the way a client would. The node image is the one kind v0.33.0 (scripts/install-kube-tools.sh)
+# Gateway the way a client would. The node image is the one kind v0.33.0 (scripts/dev/install-kube-tools.sh)
 # ships for; bump both together. The Gateway's Service is pinned to these ports by
 # deploy/e2e/gateway.yaml.
 kind: Cluster

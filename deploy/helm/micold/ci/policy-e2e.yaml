@@ -1,4 +1,4 @@
-# The release of scripts/e2e-kind-policy.sh (#1740 M5, T045): network policies on, enforced by Calico
+# The release of scripts/e2e/e2e-kind-policy.sh (#1740 M5, T045): network policies on, enforced by Calico
 # on deploy/kind/policy.yaml. The orchestrator serves the API and ops ports, the web pod is a
 # stock unprivileged nginx on the web port, and the database is the chart's own Postgres: the
 # `policy` suite (crates/micold-e2e/tests/policy) probes each from pods in other namespaces. The

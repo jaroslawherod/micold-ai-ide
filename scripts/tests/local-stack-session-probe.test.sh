@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/local-stack-session-probe.sh's preflight (#2190) against a stub kubectl: the probe fails
+# scripts/local-stack/local-stack-session-probe.sh's preflight (#2190) against a stub kubectl: the probe fails
 # naming Claude Code when the daemon image lacks it, fails on an unwritable HOME, and runs the real
 # `claude --version` with the image's own PATH (never the fake's).
 #
@@ -12,7 +12,7 @@
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-PROBE="$ROOT/scripts/local-stack-session-probe.sh"
+PROBE="$ROOT/scripts/local-stack/local-stack-session-probe.sh"
 failures=0
 fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 pass() { printf 'ok    %s\n' "$1"; }

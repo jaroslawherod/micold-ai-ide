@@ -25,7 +25,7 @@
 //! `handover_notes` table.
 //!
 //! The suite's first run (the `ci/e2e.yaml` release) has no real daemon: the test skips there and
-//! `scripts/e2e-kind.sh` runs it again on the tokens release (`MICOLD_E2E_DAEMONS=1`). Before the
+//! `scripts/e2e/e2e-kind.sh` runs it again on the tokens release (`MICOLD_E2E_DAEMONS=1`). Before the
 //! change, the conversation came back as a terminal session and the task was forgotten.
 
 use std::time::{Duration, Instant};

@@ -7,9 +7,9 @@ set -uo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 SCRIPT="$ROOT/scripts/checks/check-ci-paths.py"
-MAP=scripts/ci-e2e-map.txt
-GUARDRAILS=scripts/guardrails-scope.conf
-PLAN=scripts/ci-plan.sh
+MAP=scripts/ci/ci-e2e-map.txt
+GUARDRAILS=scripts/ci/guardrails-scope.conf
+PLAN=scripts/ci/ci-plan.sh
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failures=0

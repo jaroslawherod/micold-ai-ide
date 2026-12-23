@@ -1,4 +1,4 @@
-# The local kind stack (#2657): installed over ci/prod.yaml by scripts/local-stack-kind.sh, and
+# The local kind stack (#2657): installed over ci/prod.yaml by scripts/local-stack/local-stack-kind.sh, and
 # nothing else. Only these differ from the production render (FR-002):
 # (a) images, (c) access, (d) the data binding; (b) fakes come from ci/local-fakes.yaml. Coordinators
 # and added daemons are provisioned pods from the listener (#2689, #2838).
@@ -50,7 +50,7 @@ hostData:
   dump:
     enabled: true
 # (f) #2689 (FR-020, SC-007): the provisioner on, backend crd, one listener on the daemon image.
-# scripts/local-stack-kind.sh applies the CRDs before the release; micold-ca and micold-link-tls
+# scripts/local-stack/local-stack-kind.sh applies the CRDs before the release; micold-ca and micold-link-tls
 # are ci/prod.yaml's Secrets, made by scripts/lib/local-stack-secrets.sh.
 provisioner:
   enabled: true

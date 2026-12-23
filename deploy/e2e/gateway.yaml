@@ -1,7 +1,7 @@
 # The Gateway of the production kind e2e (#1740 M5; tests only): Envoy Gateway's class and a Gateway `eg` in
 # envoy-gateway-system with an HTTP listener `http` and a TLS passthrough listener `tls`, their Service
 # pinned to NodePorts 30080 and 30443, which deploy/kind/prod.yaml publishes on the host.
-# Applied by scripts/e2e-kind-prod.sh; the chart's HTTPRoute (ci/prod.yaml) attaches to `http`.
+# Applied by scripts/e2e/e2e-kind-prod.sh; the chart's HTTPRoute (ci/prod.yaml) attaches to `http`.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyProxy
 metadata:

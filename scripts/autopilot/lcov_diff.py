@@ -1,4 +1,4 @@
-"""Diff and lcov parsing shared by review-facts.py and scripts/diff-coverage.py (#1931).
+"""Diff and lcov parsing shared by review-facts.py and scripts/ci/diff-coverage.py (#1931).
 
 Git and the stdlib only. Importing this module pins git's path-printing config for every git call.
 """

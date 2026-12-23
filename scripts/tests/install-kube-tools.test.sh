@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drives scripts/install-kube-tools.sh (#1981, FR-005, FR-009) with local file URLs: no network.
+# Drives scripts/dev/install-kube-tools.sh (#1981, FR-005, FR-009) with local file URLs: no network.
 #
 # A download whose sha256 differs from the pin must abort before anything is installed, and every
 # pin must be a full sha256. The real downloads are proven by the `kube-chart` CI job, which runs
@@ -8,7 +8,7 @@
 set -uo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-SCRIPT="$ROOT/scripts/install-kube-tools.sh"
+SCRIPT="$ROOT/scripts/dev/install-kube-tools.sh"
 
 failures=0
 cases=0

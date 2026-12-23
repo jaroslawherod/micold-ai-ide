@@ -238,7 +238,7 @@ every call site — which itself removes a common excuse to fork a bespoke widge
   pull request, and the docs build MUST pass in CI. This gate operationalizes
   Principle VII.
   - **The enforcer.** The gate is mechanical, not a reviewer's recollection:
-    `scripts/check-user-guide-updated.sh` blocks a pull request whose title declares a feature
+    `scripts/checks/check-user-guide-updated.sh` blocks a pull request whose title declares a feature
     and whose diff touches a declared user-facing path without touching the user guide. Both
     sides of that comparison are declarations in the same single list the TDD gate's exemption
     uses (`.gitattributes`, attributes `micold-user-facing` and `micold-user-guide`), so the
@@ -248,7 +248,7 @@ every call site — which itself removes a common excuse to fork a bespoke widge
     label, which records the reviewer's judgement in the pull request instead of leaving it
     unstated.
 - **Diff-coverage gate**: CI MUST block a pull request whose changed executable lines in the
-  declared scope (`scripts/guardrails-scope.conf`) are under 80% covered. Mutation testing on
+  declared scope (`scripts/ci/guardrails-scope.conf`) are under 80% covered. Mutation testing on
   the diff is advisory. This gate strengthens Principle I.
 - **Spec-driven workflow**: Every change MUST go through spec-kit (`specs/<feature>/` with
   spec, plan and `tasks.md`), run by `/speckit-autopilot`. A pull request for an issue MUST

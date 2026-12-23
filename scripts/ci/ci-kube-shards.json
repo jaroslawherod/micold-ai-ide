@@ -1,0 +1,65 @@
+{
+  "kube-e2e": [
+    {
+      "shard": "core",
+      "suites": "ops,restart,link,auth,tokens,coordinator,access,refusal,network,ui",
+      "matrix": "chart",
+      "set": "pr",
+      "about": "#2852: one of the two kind jobs of a pull request: the suites' tests scripts/ci/ci-kind-checks.txt declares for pull requests, first on the default release, then on the sign-in and the tokens release, with restart's pod-recovery and shutdown cases (the placeholders network and ui are only listed). `matrix` is `chart`: the seeded breakages run here in the full set and when the chart changes (scripts/ci/ci-plan-select.sh e2e-matrix)."
+    },
+    {
+      "shard": "provisioning",
+      "suites": "ops",
+      "matrix": "0",
+      "set": "pr",
+      "provisioner": "1",
+      "listener": "1",
+      "coordinator": "1",
+      "about": "#2852: the other one: the pod provisioner (#1957 T040, with the kube-system refusal and a coordinator's state area), then on a new release the crd backend's listener and coordinators' dedicated pods, the steps scripts/ci/ci-kind-checks.txt declares for pull requests."
+    },
+    {
+      "shard": "auth2",
+      "suites": "auth",
+      "matrix": "0",
+      "set": "full",
+      "about": "#2850: the auth tests a pull request leaves out, in the full set and for a pull request that changes them. So are the shards below."
+    },
+    {
+      "shard": "tokens2",
+      "suites": "tokens,coordinator,access",
+      "matrix": "0",
+      "set": "full",
+      "about": "#2851, #2852: the tokens, coordinator and access tests a pull request leaves out."
+    },
+    {
+      "shard": "listener",
+      "suites": "ops",
+      "matrix": "0",
+      "listener": "1",
+      "listener_part": "a",
+      "about": "#2689: every step of scripts/e2e/e2e-kind-listener.sh, those of pull requests too: the others build on them. #2830: they took 24 to 25 min on one cluster, so they run in two parts on a cluster each."
+    },
+    {
+      "shard": "listener2",
+      "suites": "ops",
+      "matrix": "0",
+      "listener": "1",
+      "listener_part": "b"
+    },
+    {
+      "shard": "coordinator",
+      "suites": "ops",
+      "matrix": "0",
+      "coordinator": "1",
+      "units": "1",
+      "about": "#2460: every step of scripts/e2e/e2e-kind-coordinator.sh. #2286 M9, M10: scripts/e2e/e2e-kind-units.sh runs inside this shard (\"units\": \"1\"), on its release: no shard of its own."
+    }
+  ],
+  "kube-prod-e2e": [
+    { "shard": "prod", "about": "The production path (scripts/e2e/e2e-kind-prod.sh, rows P1..P8)." },
+    { "shard": "local-a", "about": "The kind-mode local stack, part a (scripts/e2e/e2e-kind-local.sh; the rows are in scripts/e2e/e2e-inventory.txt)." },
+    { "shard": "local-b", "about": "The kind-mode local stack, part b." },
+    { "shard": "local-c", "about": "The kind-mode local stack, part c: a coordinator's state over a rerun and an unlinked pod (L20, L21; BUG-2829)." },
+    { "shard": "local-d", "about": "The kind-mode local stack, part d: a stopped node, down then up, an older claim (L22..L24; BUG-2829)." }
+  ]
+}

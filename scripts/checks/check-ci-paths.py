@@ -7,7 +7,7 @@ A pattern that matches nothing is silent: a renamed directory leaves `ci-e2e-map
 or a workflow's `paths:` naming the old one, and the tests it selected stop running. CI's `docs check`
 job, which has no path gate itself, runs this on every change. Read:
 
-  - the globs of the e2e map (scripts/ci-e2e-map.txt),
+  - the globs of the e2e map (scripts/ci/ci-e2e-map.txt),
   - the `case` patterns with a `/` of the CI scripts (ci-plan.sh and the others of its directory),
   - every pattern of .gitattributes (what classify-change.sh and ci-plan.sh place a path with),
   - the globs of guardrails-scope.conf,
@@ -26,9 +26,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-E2E_MAP = "scripts/ci-e2e-map.txt"
-GUARDRAILS = "scripts/guardrails-scope.conf"
-CI_SCRIPTS = "scripts/ci-*.sh"
+E2E_MAP = "scripts/ci/ci-e2e-map.txt"
+GUARDRAILS = "scripts/ci/guardrails-scope.conf"
+CI_SCRIPTS = "scripts/ci/*.sh"
 
 # Patterns declared for paths that are not tracked, with the reason.
 ALLOWED = {
