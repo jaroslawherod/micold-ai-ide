@@ -53,11 +53,10 @@ un_unit() {
 }
 
 # un_claude_pid <unit>: the pid of the unit's own live claude child in its pod (empty while none runs):
-# the claude working in the unit's repo (/var/lib/micold-daemon/e2e-unit, C5), not the coordinator's
-# own claude in its area on the same daemon. A killed claude stays a zombie until reaped.
+# the claude that is not the coordinator's own (its cwd is in coordinator-areas) on the same daemon. A killed claude stays a zombie until reaped.
 un_claude_pid() {
   cok exec "$(un_pod "$1")" -c daemon -- sh -c \
-    'for p in $(pgrep -x claude); do grep -q "^State:[[:space:]]*Z" /proc/$p/status 2>/dev/null && continue; case "$(readlink /proc/$p/cwd 2>/dev/null)" in *e2e-unit*) echo $p; break;; esac; done; true' 2>/dev/null || true
+    'for p in $(pgrep -x claude); do grep -q "^State:[[:space:]]*Z" /proc/$p/status 2>/dev/null && continue; case "$(readlink /proc/$p/cwd 2>/dev/null)" in ""|*coordinator-areas*) ;; *) echo $p; break;; esac; done; true' 2>/dev/null || true
 }
 
 # un_dump <unit> <what>: into the job log, the unit's row, its pod's processes and the daemon's log.
@@ -99,7 +98,7 @@ unit_ladder_steps() {
   say "units: A kill once: resumed after 10 s at the same attempt"
   set -E; trap 'say "units: ERR line $LINENO: $BASH_COMMAND (rc $?)" >&2' ERR
   old="$(un_claude_pid "$unit")"
-  un_kill "$unit" || return
+  un_kill "$unit" || { un_dump "$unit" "no claude to kill"; un_fail "A no claude of the unit to kill"; return; }
   took="$(un_wait_respawn "$unit" 60 "$old")" || { un_dump "$unit" "no resume after the first kill"; un_fail "A no resume after the first kill"; return; }
   [ "$took" -ge 8 ] || un_fail "A resumed after ${took}s, before the 10 s backoff"
   [ "$(un_unit "$unit" attempt)" = 1 ] || un_fail "A the resume changed the attempt"
