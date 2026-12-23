@@ -506,7 +506,7 @@ handover: |
   M2 is in progress on claude/project-thread-yzoxgk, pushed, draft PR 2880. Work comes from tasks.md; skip branch-start.sh.
   DONE: T030 to T047 and T057, that is all of M2 but the issue tools. The red runs of every kind test are recorded (gates
   ci-red-M2, ci-red-M2-secrecy-issues); repos.rs is green in CI (gate access-repos-green).
-  READ FIRST: the access job of the CI run for 5b28204b5 (the masking). Expected: both secrecy tests green, only the three
+  READ FIRST: the access job of the CI run for 5b28204b5 or a later head (the masking). Expected: both secrecy tests green, only the three
   issues tests red. A red secrecy test is a fault to fix before anything else.
   NEXT, in this order:
   1. T048 with T058 and T049 (tests first, seen red), then T050 to T054 with T059, T055 with T060, T056. The red of the
@@ -525,6 +525,8 @@ handover: |
   2. drift-M2.md as drift-M1.md, the full PR body (scope, T031 replaces T013 (d), the limits of FR-017), then the first
      round reviews A and B of M2 (none was held yet: the unit has no Agent tool, so write the prompts and return
      REVIEW-NEEDED). The orchestrator may hold them for T030 to T047 now; the range starts at d0f56d19e.
+  3. origin/main is 5 commits ahead (no text conflict by git merge-tree). Not merged: ea84a0f00 (#2851 M4) moves the token
+     and coordinator suites on kind off pull requests, so check that the access shard still runs on this PR before merging.
   Kept out of the way: a workspace link carried locations where the daemon reads paths, so no start over several
   repositories ever worked before 47b9e5b14 (fixed, covered by workspace_access.rs and repos.rs).
 escalation: None.
