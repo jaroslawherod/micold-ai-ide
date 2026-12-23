@@ -47,7 +47,13 @@
 //! Scripted issues (#2814): `POST /__issue` with `{"repo":"octo/repo","number":7,"labels":["bug"]}`
 //! sets the labels `GET /repos/{repo}/issues/{number}` answers; an issue never scripted has none. The
 //! comments of every issue are kept as they are added and edited over REST, and `GET /__comments`
-//! returns them: `[{"repo":"octo/repo","number":7,"id":1,"body":"..."}]`.
+//! returns them: `[{"repo":"octo/repo","number":7,"id":1,"body":"..."}]`, each with GitHub's own fields
+//! beside these.
+//!
+//! With `"title"`, and optionally `"body"` and `"state":"closed"`, a scripted issue also has these
+//! (#2816), and `POST /repos/{repo}/issues` files one. Such an issue, while open, is in the
+//! repository's issue list and is found by a search for a text in its title or body. `GET /__issues`
+//! returns them all: `[{"repo":"octo/repo","number":100,"title":"...","body":"...","state":"open"}]`.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -218,6 +224,8 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
         script_pr(&request.body)
     } else if request.path() == "/__issue" && request.method == "POST" {
         script_issue(&request.body)
+    } else if request.path() == "/__issues" {
+        Reply::json(200, &Value::Array(lock(&ISSUES).clone()))
     } else if request.path() == "/__bind" && request.method == "POST" {
         bind_token(&request.body)
     } else if request.path() == "/__comments" {
@@ -458,7 +466,7 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
     if request.method == "POST" && path == "/graphql" {
         return graphql(&request.body);
     }
-    if let Some(reply) = issue_request(request) {
+    if let Some(reply) = file_issue(request).or_else(|| issue_request(request)) {
         return reply;
     }
     if let Some(reply) = pull_write(request) {
@@ -725,6 +733,10 @@ static LABELS: Mutex<BTreeMap<(String, u64), Vec<String>>> = Mutex::new(BTreeMap
 /// The comments of every issue, oldest first, as `/__comments` answers them (#2814). Never removed,
 /// so a comment's id is its place plus one.
 static COMMENTS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+/// The issues scripted with a title and those filed, as `/__issues` answers them (#2816).
+static ISSUES: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+/// The number of the first filed issue: above those the fake answers by itself.
+const FIRST_FILED: u64 = 100;
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
@@ -763,7 +775,84 @@ fn script_issue(body: &[u8]) -> Reply {
         .filter_map(|l| l.as_str().map(str::to_owned))
         .collect();
     lock(&LABELS).insert((repo.to_owned(), number), labels);
+    if let Some(title) = script["title"].as_str() {
+        let mut issues = lock(&ISSUES);
+        issues.retain(|i| !(i["repo"] == json!(repo) && i["number"] == json!(number)));
+        issues.push(json!({"repo": repo, "number": number, "title": title,
+            "body": script["body"].as_str().unwrap_or_default(),
+            "state": script["state"].as_str().unwrap_or("open")}));
+    }
     Reply::json(200, &json!({"ok": true}))
+}
+
+/// `POST /repos/{repo}/issues` (#2816); `None` for any other request.
+fn file_issue(request: &Request) -> Option<Reply> {
+    let repo = request
+        .path()
+        .strip_prefix("/repos/")?
+        .strip_suffix("/issues")
+        .filter(|_| request.method == "POST")?;
+    let asked: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+    let Some(title) = asked["title"].as_str().filter(|t| !t.is_empty()) else {
+        return Some(Reply::json(422, &json!({"message": "Validation Failed"})));
+    };
+    let number = {
+        let mut issues = lock(&ISSUES);
+        let last = issues.iter().filter_map(|i| i["number"].as_u64()).max();
+        let number = last.map_or(FIRST_FILED, |n| (n + 1).max(FIRST_FILED));
+        issues.push(json!({"repo": repo, "number": number, "title": title,
+            "body": asked["body"].as_str().unwrap_or_default(), "state": "open"}));
+        number
+    };
+    Some(Reply::json(201, &issue_read(repo, number)))
+}
+
+/// What GitHub's REST answers for one issue; one never scripted is open and has a title of its own.
+fn issue_read(repo: &str, number: u64) -> Value {
+    let labels: Vec<Value> = lock(&LABELS)
+        .get(&(repo.to_owned(), number))
+        .into_iter()
+        .flatten()
+        .map(|name| json!({ "name": name }))
+        .collect();
+    let known = lock(&ISSUES)
+        .iter()
+        .find(|i| i["repo"] == json!(repo) && i["number"] == json!(number))
+        .cloned()
+        .unwrap_or_else(
+            || json!({"title": format!("Issue {number}"), "body": "", "state": "open"}),
+        );
+    let comments = lock(&COMMENTS)
+        .iter()
+        .filter(|c| c["repo"] == json!(repo) && c["number"] == json!(number))
+        .count();
+    json!({"number": number, "title": known["title"], "body": known["body"],
+        "state": known["state"], "labels": labels, "comments": comments,
+        "user": {"login": VIEWER}, "html_url": format!("https://github.com/{repo}/issues/{number}")})
+}
+
+/// The open issues of `repo` that a scripted title or a filing made, as GraphQL's nodes; only
+/// those that hold `text` in their title or body, when there is one.
+fn open_issues(repo: &str, text: Option<&str>) -> Vec<Value> {
+    let holds = |i: &Value, key: &str, text: &str| {
+        i[key]
+            .as_str()
+            .is_some_and(|v| v.to_lowercase().contains(&text.to_lowercase()))
+    };
+    lock(&ISSUES)
+        .iter()
+        .filter(|i| i["repo"] == json!(repo) && i["state"] == json!("open"))
+        .filter(|i| text.is_none_or(|t| holds(i, "title", t) || holds(i, "body", t)))
+        .map(|i| {
+            let mut node = issue(
+                i["number"].as_u64().unwrap_or_default(),
+                i["title"].as_str().unwrap_or_default(),
+            );
+            node["state"] = json!("OPEN");
+            node["bodyText"] = i["body"].clone();
+            node
+        })
+        .collect()
 }
 
 /// The REST requests about one issue: its labels, and its comments listed, added and edited (#2814).
@@ -797,18 +886,7 @@ fn issue_request(request: &Request) -> Option<Reply> {
     };
     let number: u64 = number.parse().ok()?;
     Some(match (request.method.as_str(), comments) {
-        ("GET", false) => {
-            let labels: Vec<Value> = lock(&LABELS)
-                .get(&(repo.to_owned(), number))
-                .into_iter()
-                .flatten()
-                .map(|name| json!({ "name": name }))
-                .collect();
-            Reply::json(
-                200,
-                &json!({"number": number, "state": "open", "labels": labels}),
-            )
-        }
+        ("GET", false) => Reply::json(200, &issue_read(repo, number)),
         ("GET", true) => {
             let asked = |key: &str, default: usize| {
                 request
@@ -830,8 +908,11 @@ fn issue_request(request: &Request) -> Option<Reply> {
         ("POST", true) => match text() {
             Some(body) => {
                 let mut comments = lock(&COMMENTS);
-                let comment = json!({"repo": repo, "number": number, "id": comments.len() + 1,
-                    "body": body});
+                let id = comments.len() + 1;
+                let url = format!("https://github.com/{repo}/issues/{number}#issuecomment-{id}");
+                let comment = json!({"repo": repo, "number": number, "id": id, "body": body,
+                    "user": {"login": VIEWER}, "created_at": "2026-12-01T10:00:00Z",
+                    "html_url": url});
                 comments.push(comment.clone());
                 Reply::json(201, &comment)
             }
@@ -1009,10 +1090,26 @@ fn graphql(body: &[u8]) -> Reply {
         );
         return Reply::json(200, &json!({ "data": data }));
     }
-    let data = if text.contains("issues(") {
-        json!({"repository":{"issues":{"totalCount":2,
+    let variable = |key: &str| query["variables"][key].as_str().unwrap_or_default();
+    let data = if text.contains("search(type: ISSUE") {
+        // `repo:<owner/name> is:issue is:open <text>`, as `micold_core::github::search_args` asks.
+        let asked = variable("q");
+        let repo = asked
+            .split_whitespace()
+            .find_map(|w| w.strip_prefix("repo:"))
+            .unwrap_or_default();
+        let words = asked.split_whitespace().filter(|w| !w.contains(':'));
+        let text = words.collect::<Vec<_>>().join(" ");
+        json!({"search":{"nodes": open_issues(repo, Some(&text))}})
+    } else if text.contains("issues(") {
+        let mut nodes = vec![issue(12, "Login fails"), issue(7, "Slow start")];
+        nodes.extend(open_issues(
+            &format!("{}/{}", variable("owner"), variable("name")),
+            None,
+        ));
+        json!({"repository":{"issues":{"totalCount":nodes.len(),
             "pageInfo":{"hasNextPage":false,"endCursor":null},
-            "nodes":[issue(12, "Login fails"), issue(7, "Slow start")]}}})
+            "nodes":nodes}}})
     } else if text.contains("issue(number") && query["variables"]["n"] == 7 {
         // Open, so a worktree can be created from it (BUG-2222); any other number is #12, closed.
         json!({"repository":{"issue":{"number":7,"title":"Slow start","state":"OPEN",
@@ -1384,6 +1481,81 @@ mod tests {
             assert!(!pushed.status.success(), "{url}: {pushed:?}");
         }
         assert!(forge.pushes().is_empty());
+    }
+
+    #[test]
+    fn a_filed_issue_is_read_listed_and_found_until_it_is_closed() {
+        use micold_core::github::{
+            list_args, parse_list_page, parse_search, search_args, GithubRepo,
+        };
+        let request = |method: &str, target: &str, body: &str| Request {
+            method: method.into(),
+            target: target.into(),
+            headers: Vec::new(),
+            body: body.as_bytes().to_vec(),
+        };
+        let parsed = |reply: Reply| -> Value { serde_json::from_slice(&reply.body).unwrap() };
+        let filed = parsed(
+            file_issue(&request(
+                "POST",
+                "/repos/octo/filing/issues",
+                r#"{"title":"Crash on save","body":"It crashes with a zebra"}"#,
+            ))
+            .expect("a filing"),
+        );
+        let number = filed["number"].as_u64().expect("a number");
+        let read = |number| {
+            parsed(
+                issue_request(&request(
+                    "GET",
+                    &format!("/repos/octo/filing/issues/{number}"),
+                    "",
+                ))
+                .expect("a read"),
+            )
+        };
+        assert_eq!(read(number)["title"], json!("Crash on save"));
+        assert_eq!(read(number)["body"], json!("It crashes with a zebra"));
+        assert_eq!(read(number)["html_url"], filed["html_url"]);
+
+        // The documents and variables the product sends, answered in the shape it parses.
+        let repo = GithubRepo::parse_entry("octo/filing").unwrap();
+        let ask = |args: Vec<String>| {
+            let fields: Vec<(&str, &str)> = args.iter().filter_map(|a| a.split_once('=')).collect();
+            let of = |key: &str| fields.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
+            let variables: serde_json::Map<String, Value> = fields
+                .iter()
+                .filter(|(k, _)| *k != "query")
+                .map(|(k, v)| ((*k).to_owned(), json!(v)))
+                .collect();
+            graphql(
+                json!({"query": of("query"), "variables": variables})
+                    .to_string()
+                    .as_bytes(),
+            )
+            .body
+        };
+        let listed = || -> Vec<u64> {
+            let page = parse_list_page(&ask(list_args(&repo, None))).unwrap();
+            page.issues.iter().map(|i| i.number()).collect()
+        };
+        let found = |text: &str| -> Vec<u64> {
+            let hits = parse_search(&ask(search_args(&repo, text))).unwrap();
+            hits.iter().map(|i| i.number()).collect()
+        };
+        assert!(listed().contains(&number), "{:?}", listed());
+        assert_eq!(found("zebra"), [number]);
+        assert!(found("giraffe").is_empty());
+
+        let close = json!({"repo":"octo/filing","number":number,"title":"Crash on save",
+            "body":"It crashes with a zebra","state":"closed"});
+        let _ = script_issue(close.to_string().as_bytes());
+        assert_eq!(read(number)["state"], json!("closed"));
+        assert!(!listed().contains(&number));
+        assert!(found("zebra").is_empty());
+
+        let untitled = file_issue(&request("POST", "/repos/octo/filing/issues", "{}"));
+        assert_eq!(untitled.expect("a filing").status, 422);
     }
 
     #[test]

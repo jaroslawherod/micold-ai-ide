@@ -92,22 +92,24 @@ A daemon's pod is deleted and recreated, with or without its volume. Sessions th
 
 ---
 
-### User Story 4 - A coordinator can read and file issues (Priority: P2)
+### User Story 4 - A coordinator can find, read, file and comment on issues (Priority: P2)
 
-A user asks a coordinator to "add 1737 to the queue". The coordinator reads the issue and queues a task whose title and brief reflect it. Asked to report a bug, it drafts an issue, the user confirms, and it is filed.
+A user asks a coordinator to "add 1737 to the queue". The coordinator reads the issue and queues a task whose title and brief reflect it. Asked what is open, it lists the project's issues or searches them. Asked to report a bug, it drafts an issue, the user confirms, and it is filed; a comment on an existing issue goes the same way.
 
 **Why this priority**: It removes copy-and-paste work, but a coordinator can already start workers without it.
 
-**Independent Test**: With an issue on the fake GitHub, have a coordinator read it by number, then file one and answer the confirmation both ways.
+**Independent Test**: With issues on the fake GitHub, have a coordinator list and search them, read one by number with its comments, then file one and comment on one, and answer each confirmation both ways.
 
 **Acceptance Scenarios**:
 
-1. **Given** a coordinator that selected a project with a token, **When** it reads an issue by number, **Then** it gets the title, body, state and labels.
-2. **Given** a selected project with several repositories, **When** the coordinator reads or files an issue without naming the repository, or names one the project does not have, **Then** it is refused with a reason that lists the project's repositories, no confirmation is shown and no request reaches GitHub. With the repository named, the issue of that repository is read or filed.
+1. **Given** a coordinator that selected a project with a token, **When** it reads an issue by number, **Then** it gets the title, body, state, labels and comments, each comment with its author.
+2. **Given** a selected project with several repositories, **When** the coordinator lists, reads, files or comments on an issue without naming the repository, or names one the project does not have, **Then** it is refused with a reason that lists the project's repositories, no confirmation is shown and no request reaches GitHub. With the repository named, the call is about that repository's issues.
 3. **Given** a coordinator filing an issue, **When** the user confirms, **Then** the issue exists on the project's repository and the coordinator gets its number and address.
 4. **Given** the same request, **When** the user declines or does not answer before the prompt is withdrawn, **Then** nothing is sent to GitHub and the coordinator is told which of the two happened.
-5. **Given** a project the coordinator did not select, **When** it reads or files an issue there, **Then** it is refused and no request reaches GitHub.
+5. **Given** a project the coordinator did not select, **When** it lists, reads, files or comments on an issue there, **Then** it is refused and no request reaches GitHub.
 6. **Given** a coordinator that selected no project, one, or several with different authors, **When** its session commits in its state area, **Then** the commit succeeds with the runtime's fixed author, and with no project's author.
+7. **Given** a coordinator that selected a project with a token, **When** it lists the project's issues, with or without a search text, **Then** it gets the open issues, or the open ones that match, each with its number, title and labels, and is told how many are open and whether the list is complete.
+8. **Given** a coordinator commenting on an issue, **When** the user confirms, **Then** the comment is on that issue and the coordinator gets its address. **When** the user declines or does not answer in time, **Then** nothing is sent and the coordinator is told which of the two happened, as in scenario 4.
 
 ---
 
@@ -137,7 +139,7 @@ A user gives the orchestrator a token for one project. No record the system keep
 - **Ambiguous token**: two tokens match the owner and none is mapped. The start is refused and the reason says to choose one.
 - **Rejected token**: GitHub answers that the token is invalid or cannot push to the repository. The start is refused, naming the token by its name only.
 - **GitHub unreachable or rate limited** during the check: the start is not refused for that; `start_capacity` reports the access as not verified.
-- **GitHub does not answer after an issue was confirmed**: the coordinator is told the issue may or may not exist; nothing is sent again by itself (FR-023).
+- **GitHub does not answer after an issue or a comment was confirmed**: the coordinator is told it may or may not exist; nothing is sent again by itself (FR-023).
 - **Several repositories, one without access**: the start is refused, naming that repository.
 - **Token replaced or removed while a worker runs**: the next git or `gh` command uses the new one, or fails naming the token (#2126 FR-010).
 - **Concurrency (Principle II)**: two workers of different projects on one daemon each use only their own project's token and author. A setting removed between `start_capacity` and `start_task` is caught by `start_task`.
@@ -156,9 +158,9 @@ A user gives the orchestrator a token for one project. No record the system keep
 - **FR-003**: The system MUST NOT hand a session a token chosen for a project it does not work on. A request for a token MUST be answered only when it comes from a session bound to that work, or from a git command the system itself started for it; any other request MUST be refused with an answer that names no token. Accepted limit: a hostile process that runs as the same system user on the same daemon can still read another process's memory or environment, and so reach a token. The user guide MUST state this limit.
 - **FR-004**: Commits made by a worker MUST carry, as author and committer, the project's author, or the daemon's author when the project has none. When neither exists the author is missing and the start MUST be refused (FR-008). No author is ever made up, and an author a daemon only remembers from an earlier order does not count, because it is lost on restart.
 - **FR-005**: A commit made in a coordinator's state area, by the runtime or by the coordinator's own session, MUST succeed with the runtime's existing fixed author, whatever number of projects the coordinator selected and whatever authors they have. A missing project author MUST NOT stop a coordinator from starting.
-- **FR-006**: A coordinator MUST be able to read an issue by number, and to file an issue, on the projects it selected and on no other, through tools the orchestrator serves. No token is given to a coordinator's session. The tools MUST take the project and, as `report_pr` does, require the repository when the project has several; a missing or unknown repository MUST be refused with a reason before anything is asked of the user or GitHub.
-- **FR-007**: Filing an issue MUST wait for a user's confirmation that shows the repository, title and body. Without it nothing is sent. The confirmation follows the existing rules for agents' requests (#2349): after 60 seconds the coordinator is told it is still pending, the prompt stays answerable for 10 more minutes, an allow files the shown draft once, and a changed draft asks again. Any user who may answer agents' requests today may answer it; a viewer may not.
-- **FR-023**: When GitHub gives no answer after a confirmed filing, the coordinator MUST be told that the issue may or may not exist, and the filing MUST NOT be repeated without a new confirmation.
+- **FR-006**: A coordinator MUST be able to list and search a project's open issues, to read an issue by number with its comments, to file an issue, and to comment on an issue, on the projects it selected and on no other, through tools the orchestrator serves with the project's token. No token is given to a coordinator's session. A list or a set of comments that is cut short MUST say so. The tools MUST take the project and, as `report_pr` does, require the repository when the project has several; a missing or unknown repository MUST be refused with a reason before anything is asked of the user or GitHub.
+- **FR-007**: Filing an issue or a comment MUST wait for a user's confirmation that shows the repository, the title and the full text to be sent, and for a comment the issue's number. Listing, searching and reading need none. Without it nothing is sent. The confirmation follows the existing rules for agents' requests (#2349): after 60 seconds the coordinator is told it is still pending, the prompt stays answerable for 10 more minutes, an allow sends the shown draft once, and a changed draft asks again. Any user who may answer agents' requests today may answer it; a viewer may not.
+- **FR-023**: When GitHub gives no answer after a confirmed filing, the coordinator MUST be told that the issue or comment may or may not exist, and it MUST NOT be sent again without a new confirmation.
 
 **Preflight**
 
@@ -182,14 +184,14 @@ A user gives the orchestrator a token for one project. No record the system keep
 **Secrecy**
 
 - **FR-015**: The system itself MUST NOT write a credential's value into a session's transcript or terminal output, the coordinator's ledger, the audit log, a daemon or orchestrator log, a refusal or a tool's answer.
-- **FR-016**: Handing over a token and filing an issue MUST each leave an audit entry naming the token by name, the project and the actor.
+- **FR-016**: Handing over a token, filing an issue and commenting on one MUST each leave an audit entry naming the token by name, the project and the actor.
 - **FR-017**: When an agent prints a credential itself, for example with `gh auth token`, the value of a token handed to that session MUST be masked in everything the system itself stores or relays, the session's saved events, its saved terminal history, the ledger and the audit log, before it is stored. The transcript files that Claude Code writes itself, those of its subagents included, MUST be masked in place when the turn or the subagent ends, when the session ends and before it resumes. This is best effort, with these accepted limits: the plain value stays in Claude Code's transcript until the turn ends; it stays longer when the daemon stops in the middle of a turn, until the session resumes, and for good when it never resumes or the token was replaced or removed meanwhile; the files that Codex, Copilot, Pi and OpenCode write themselves are not masked; a value the agent encodes, splits or writes to a file is not caught; and the live terminal is not masked. The user guide MUST state each of these limits.
 
 **Client, documentation and tests**
 
 - **FR-018**: A task refused under FR-008 MUST show its reason on the coordinator's page, with a link to the project's settings. For a missing author it MUST also name the daemon configuration as the other place, with a link to its user-guide page. All new text a user reads MUST come from the web client's translation catalog in every shipped language.
 - **FR-019**: The user guide MUST state which sessions get GitHub access and an author, where both are set, what a refusal means, and the limits of FR-003 and FR-017.
-- **FR-020**: Every milestone MUST ship an end-to-end test on the kind stack that fails without that milestone's change; the failing run on the code before the change is recorded. Together they MUST cover: a worker's `gh`, commit and push; the same with the token missing and with the author missing; a project with no author and two daemons, one with an author; several repositories; a recreated daemon; two projects' workers on one daemon, neither obtaining the other's token; a coordinator's issue read and filing; and a search of the transcript, ledger, audit log and logs for the test token's value, including after a worker's shell printed it and after recorded tool output that holds it was written to the session's and a subagent's transcript and the session resumed. Accepted limit: the kind stack has no Claude sign-in, so no test there shows the masking of a token that a tool run by the model printed; daemon tests with recorded events and hooks MUST cover that. As a negative control, the worker's checks MUST also run in a session a user starts on a project with no token and no author, on a daemon with no author, and be seen to fail there. That start is allowed today and stays allowed, so the control needs no bypass.
+- **FR-020**: Every milestone MUST ship an end-to-end test on the kind stack that fails without that milestone's change; the failing run on the code before the change is recorded. Together they MUST cover: a worker's `gh`, commit and push; the same with the token missing and with the author missing; a project with no author and two daemons, one with an author; several repositories; a recreated daemon; two projects' workers on one daemon, neither obtaining the other's token; a coordinator's issue listing, search, read, filing and comment; and a search of the transcript, ledger, audit log and logs for the test token's value, including after a worker's shell printed it and after recorded tool output that holds it was written to the session's and a subagent's transcript and the session resumed. Accepted limit: the kind stack has no Claude sign-in, so no test there shows the masking of a token that a tool run by the model printed; daemon tests with recorded events and hooks MUST cover that. As a negative control, the worker's checks MUST also run in a session a user starts on a project with no token and no author, on a daemon with no author, and be seen to fail there. That start is allowed today and stays allowed, so the control needs no bypass.
 - **FR-021**: The feature's close MUST say plainly whether the observed bug (a worker with no `gh` login, push or git identity) is covered by an end-to-end test, naming the test.
 
 ### Key Entities
@@ -198,7 +200,7 @@ A user gives the orchestrator a token for one project. No record the system keep
 - **GitHub token**: a named credential the orchestrator keeps (#2126). Only its name is ever shown.
 - **Git author**: a name and email belonging to a project, or to a daemon's startup configuration as the fallback (#2248).
 - **Start refusal**: the code, the missing items and where to set them; kept with the queued task.
-- **Issue draft**: project, repository, title and body a coordinator proposes; it reaches GitHub only when confirmed.
+- **Issue draft**: project, repository, title and body a coordinator proposes, or the text of a comment and its issue's number; it reaches GitHub only when confirmed.
 
 ## Success Criteria *(mandatory)*
 
@@ -210,7 +212,7 @@ A user gives the orchestrator a token for one project. No record the system keep
 - **SC-004**: After a daemon is recreated with an empty volume, a new worker has full access with zero user actions.
 - **SC-005**: A search for the test token's value in transcripts, ledger, audit log and logs after the full end-to-end run finds zero matches, also when a worker's shell printed the token in plain form or recorded tool output held it. The search runs after the turn has ended and any stopped session has resumed, and the limits of FR-017 apply.
 - **SC-006**: A coordinator turns "add issue N to the queue" into a task whose title matches the issue, with no text pasted by the user.
-- **SC-007**: Zero issues are filed without a confirmation.
+- **SC-007**: Zero issues and zero comments are sent without a confirmation.
 
 ## Clarifications
 
@@ -272,3 +274,9 @@ The owner accepted the wording of FR-003, FR-017, FR-020 and SC-005 with these l
 - A public repository still needs a token to start a worker, because a worker is expected to push.
 - The existing confirmation prompt for agent requests is reused for filing an issue.
 - The per-task hand-over (#2126) and re-hold (#2614) are extended to the sessions that lack them, not replaced.
+
+The owner widened Story 4 the same day ("ensure that access to github issues is possible", on the path already designed; ledger D27):
+
+- Q: What must a coordinator be able to do with issues? → A: List and search them, read one with its comments, file one, and comment on one (FR-006).
+- Q: Through GitHub's own MCP server? → A: No. The same path as before: tools the orchestrator serves with the project's token, and no token in the coordinator's session (FR-006).
+- Q: Does a comment wait for the user's confirmation, as a filing does? → A: Yes, it writes to GitHub in the token owner's name (FR-007, FR-023). _(agent-resolved: the owner did not say; to be confirmed)_

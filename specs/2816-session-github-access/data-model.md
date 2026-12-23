@@ -24,7 +24,7 @@
 | `TaskRow` (`client_api/messages.rs`) | optional `start_refusal: AccessRefusal` |
 | `ClientMsg::WorkspaceProvision` | optional `access: WorkspaceAccess` |
 | `ClientMsg::WorkspaceHold` (new) | `req`, `unit`, `session`, `worktrees`, `harness`, `access` |
-| `ConfirmTarget` (`mcp/confirm.rs`) and its client message | `Issue { repository, title, body }` |
+| `ConfirmTarget` (`mcp/confirm.rs`) and its client message | `Issue { repository, title, body }`, `IssueComment { repository, number, title, body }` |
 
 `WorkspaceAccess` (`work_order.rs`): `task_id`, `git_identity`, `grants: Vec<RepositoryGrant>`. `RepositoryGrant`: `repository` (`host/owner/name`), `token: Option<HandedToken>`. `Debug` stays redacted through `SecretToken`.
 
@@ -57,4 +57,5 @@ A value replaced before a restart is unknown afterwards, which is why the files 
 |---|---|---|
 | `token.handed` (exists) | `coordinator:<id>` for a start, `orchestrator` for a re-hold | token, access project |
 | `issue.created` (new) | `coordinator:<id>` | token, project, repository and number |
-| `issue.unknown` (new) | `coordinator:<id>` | token, project, repository |
+| `issue.commented` (new) | `coordinator:<id>` | token, project, repository and number |
+| `issue.unknown` (new) | `coordinator:<id>` | token, project, repository; for a comment the issue's number |

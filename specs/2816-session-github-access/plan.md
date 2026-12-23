@@ -6,7 +6,7 @@
 
 ## Summary
 
-A start that cannot commit or push is refused before anything is created, with every missing item named. One decision in the orchestrator serves `start_task`, a coordinator's `create_worktree` and `start_capacity`. The existing per-task hand-over (#2126, #2248, #2614) is extended to workers over several repositories, checked against other sessions, and masked where text is stored. Coordinators get two orchestrator-served issue tools and no token. Decisions and rejected alternatives: [research.md](research.md).
+A start that cannot commit or push is refused before anything is created, with every missing item named. One decision in the orchestrator serves `start_task`, a coordinator's `create_worktree` and `start_capacity`. The existing per-task hand-over (#2126, #2248, #2614) is extended to workers over several repositories, checked against other sessions, and masked where text is stored. Coordinators get four orchestrator-served issue tools (list and search, read with comments, file, comment) and no token. Decisions and rejected alternatives: [research.md](research.md).
 
 ## Technical Context
 
@@ -67,7 +67,7 @@ The tasks unit cuts the tasks. The order is fixed: M2 uses M1's decision.
 3. `SecretMask` at the four places of R10, subagent transcripts included.
 4. The guide's list of sessions with access, and the remaining risks.
 5. The fixed author for a session in a state area (R8).
-6. `get_issue`, `create_issue`, the `Issue` confirmation in daemon and client, the audit entries.
+6. `list_issues`, `get_issue`, `create_issue`, `comment_on_issue`, the `Issue` and `IssueComment` confirmations in daemon and client, the audit entries. The list reuses the read behind the web client's `list_issues` (`Directory::issues` in `directory.rs`, `github_reads.rs`, `github_api.rs`), keyed by the repository instead of a daemon's project. Added on 2026-12-23 at the owner's request (ledger D27).
 7. The guide for the issue tools. The closing statement of FR-021 is the close unit's.
 
 *Cut by the tasks unit*: the owner asked for two milestones where possible, so the coordinator issue tools that the plan first cut as an M3 are part of M2. They need nothing from the rest of M2, and its tasks are the last block of M2 (T047 to T056), so a split into three PRs stays cheap if the owner prefers it.
@@ -99,8 +99,8 @@ The tasks unit cuts the tasks. The order is fixed: M2 uses M1's decision.
 | Layer | Covers |
 |---|---|
 | Core unit (`micold-core`) | every row of the access decision; author placement with full, ineligible and mixed daemons; mask of overlapping and same-length values; facts default for an older daemon |
-| Daemon and orchestrator (`crates/micold-daemon/tests`) | refusal before any `StartOps` call; the refusal kept and cleared on both SQL stores; GitHub answers to states; access project of an order; socket requests and peers; a double-forked `git` and `gh` get their own session's token, once in a terminal session and once in a structured one, and a missing CLI still gives today's spawn error; in-place scrub under a concurrent append, of the transcript, of a subagent's file on `SubagentStop`, at turn end and before a resume, and never of a path outside the CLI's directory; `create_issue` for each outcome, and no request before an allow; the audit entries `token.handed` (actor `coordinator:<id>` for a start, `orchestrator` for a re-hold), `issue.created` and `issue.unknown`, each with its names and no value |
-| Client (Jest, Playwright) | the board reason for each item with its links; the issue confirmation; both catalogs; a viewer cannot answer |
+| Daemon and orchestrator (`crates/micold-daemon/tests`) | refusal before any `StartOps` call; the refusal kept and cleared on both SQL stores; GitHub answers to states; access project of an order; socket requests and peers; a double-forked `git` and `gh` get their own session's token, once in a terminal session and once in a structured one, and a missing CLI still gives today's spawn error; in-place scrub under a concurrent append, of the transcript, of a subagent's file on `SubagentStop`, at turn end and before a resume, and never of a path outside the CLI's directory; `list_issues` with and without a search and cut short; `get_issue` with more than 100 comments; `create_issue` and `comment_on_issue` for each outcome, and no write before an allow; the audit entries `token.handed` (actor `coordinator:<id>` for a start, `orchestrator` for a re-hold), `issue.created`, `issue.commented` and `issue.unknown`, each with its names and no value |
+| Client (Jest, Playwright) | the board reason for each item with its links; the issue and the comment confirmation; both catalogs; a viewer cannot answer |
 | Kind (`crates/micold-e2e/tests/access/`) | the table below |
 | Quickstart §B | visual pass |
 
@@ -118,8 +118,8 @@ Kind tests:
 | M2 | two projects on one daemon: each uses its own token, and the other's socket is denied | fails: the socket answers |
 | M2 | search of transcript, ledger, audit log and logs after the token was put in a prompt and in a worker's `report_done`, and after the worker's shell printed it with `gh auth token` | fails: found in the first two |
 | M2 | recorded tool-output lines holding the token, written to the session's transcript and to a subagent's file beside it; the daemon restarts and both are masked | fails: found in both |
-| M2 | read an issue; file with allow, decline and no answer; an unselected project; the commit author in the state area; the audit log has `issue.created` with the coordinator as actor | fails: no such tool |
-| M2 | the coordinator's daemon restarts: its next commit in the state area has the fixed author, and it reads and files an issue again | fails: no such tool |
+| M2 | list and search issues; read one with its comments; file and comment, each with allow, decline and no answer; an unselected project; the commit author in the state area; the audit log has `issue.created` and `issue.commented` with the coordinator as actor | fails: no such tool |
+| M2 | the coordinator's daemon restarts: its next commit in the state area has the fixed author, and it lists, reads, files and comments again | fails: no such tool |
 
 The secrecy test puts the token in a prompt because CI cannot sign Claude in: the real CLI records a prompt in its transcript without a model call. A model running a tool that prints the token cannot be shown on kind for the same reason. The shell row meets FR-020's words but proves no masking, because a shell's output is not stored (R10). The recorded lines prove the scrub before a resume, and daemon tests with recorded CLI events and hooks prove the rest. This is a deviation from FR-020, risk 6.
 
@@ -190,4 +190,4 @@ docs/user-guide/{coordinators,daemon-configuration,projects}.md
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
-| Task-size gate and the feature flow's cap of 15 tasks or 800 changed lines per milestone: M1 has 29 tasks, M2 27, and each is more than one working day | The owner asked for fewer, larger milestones: one milestone is one PR and one CI run | Day-sized milestones would be about eight PRs. The tasks inside each stay day-sized and are committed one by one, with state in the ledger |
+| Task-size gate and the feature flow's cap of 15 tasks or 800 changed lines per milestone: M1 has 29 tasks, M2 31, and each is more than one working day | The owner asked for fewer, larger milestones: one milestone is one PR and one CI run | Day-sized milestones would be about eight PRs. The tasks inside each stay day-sized and are committed one by one, with state in the ledger |
