@@ -1,0 +1,73 @@
+flow: feature
+issue: 2915
+slug: worker-pods
+input: "Issue #2915: Run each worker session in its own pod (worker half of #2460). jaro 2026-12-23: \"what is blocking us to run workers in dedicated pods?\", \"start work on it\", \"start from plan validation\", \"then run autopilot to perform plan\"."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:coordinator"
+  - in-progress
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-91z7pj
+started: 2026-12-23
+phase: spec
+next_step: "Dispatch the round 1 spec review (prompt written by the spec unit), act on it, then the clarify unit: markers in US2.7 and FR-016, and jaro's open card on which workers get a pod"
+prs: []
+milestones: []
+tasks:
+  - id: SPEC
+    unit: Spec 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+decisions:
+  - id: D1
+    phase: spec
+    question: "Which workers get a pod: every worker, only when shared pods are full, or opt-in per coordinator?"
+    answer: "Every worker. Assumed: jaro's decision card is open, and another answer changes FR-001 and FR-002."
+    by: agent-resolved
+    evidence: "issue #2915#Scope; specs/2915-worker-pods/spec.md#Assumptions"
+  - id: D2
+    phase: spec
+    question: "Does a start still run inside the tool call?"
+    answer: "No. The call is answered within 10 s, and one durable message says that the worker runs or why the start failed."
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/start_flow.rs is synchronous; enrol bound 120 s in deploy/helm/micold/values.yaml"
+  - id: D3
+    phase: spec
+    question: "Does the runtime start a waiting task by itself when a pod is released?"
+    answer: "No. The coordinator is told by capacity_free and starts it."
+    by: agent-resolved
+    evidence: "specs/2778-coordinator-web/spec.md#FR-062"
+  - id: D4
+    phase: spec
+    question: "Is a cluster with no room a failed attempt?"
+    answer: "No. The pod is released at the enrol bound and the task goes back to the queue with the reason."
+    by: agent-resolved
+    evidence: "issue #2915#Scope (a start that the cluster or the template has no room for waits in the queue)"
+  - id: D5
+    phase: spec
+    question: "May a worker's volume go with every pod restart?"
+    answer: "No. It lives until the release: a restarted worker pod keeps its work. jaro permitted pod-lifetime volumes, he did not require them."
+    by: agent-resolved
+    evidence: "issue #2915#Acceptance"
+  - id: D6
+    phase: spec
+    question: "What happens to a project without a repository URL?"
+    answer: "Its worker start is refused before a pod is made, with that cause."
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/coordinator_calls.rs candidates_for: a repository with no URL is placed only where the project already is"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups:
+  - "#2873 and #2820 (coordinator pod recovery) make the coordinator kind shard fail or leave coordinators failed: settle them before this feature's kind results are trusted"
+  - "PR #2880 (#2816 M2) changes the same start path and is open: the plan decides the order"
