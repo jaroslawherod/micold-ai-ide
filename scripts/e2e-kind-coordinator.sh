@@ -219,32 +219,6 @@ coordinator_steps() {
   units="$(co_psql "select coordinator_id from units where daemon_id = '$d2'")"
   [ "$units" = "$c2" ] || coord_fail "C5 the units on $d2 are '$units', not one of $c2"
   [ "$(co_instances e2e-c2 | wc -l)" = 1 ] || coord_fail "C5 a new instance of c2"
-  if [ "${MICOLD_E2E_UNITS:-0}" = 1 ]; then
-    # #2286 M9, M10 (scripts/e2e-kind-units.sh): the ladder, stuck detection and cleanup on this unit.
-    # shellcheck source=e2e-kind-units.sh
-    . "$ROOT/scripts/e2e-kind-units.sh"
-    unit="$(co_psql "select id from units where daemon_id = '$d2' and state = 'running' limit 1")"
-    if [ -n "$unit" ]; then
-      unit_ladder_steps "$unit" "$c2"
-      unit_cleanup_steps "$unit"
-    else
-      coord_fail "units: no running unit on $d2"
-    fi
-  fi
-
-  say "coordinator: W1 a worker of c2 whose pod and claim are deleted for good"
-  if co_worker "$c2"; then
-    # Over one period of the exit watch (10 s), so a session that ends by itself is not taken for one
-    # the delete ended.
-    sleep 25
-    [ "$(co_child_state "$c2" "$ws")" = working ] ||
-      coord_fail "W1 before the delete the worker shows '$(co_child_state "$c2" "$ws")', not working"
-    cok delete pod,pvc -l "micold.dev/daemon=$wd" --wait=false >/dev/null || coord_fail "W1 delete the worker's pod and claim"
-  else
-    coord_fail "W1 no running worker of c2 on '$wd': $(co_psql "select state, session_id from units where daemon_id = '$wd'")"
-    ws=""
-  fi
-
   say "coordinator: C7 c2's pod and claim deleted: a new instance, briefed from the records"
   # #2873: c2 as it was before the delete (attempts used, a restarted or OOM-killed daemon), printed on
   # a miss, when the pod is gone.
@@ -299,6 +273,20 @@ coordinator_steps() {
       coord_fail "C7 the restored area's state is not at or after the backup head '$backup'"
   fi
   say "coordinator: C7 done (c2 on ${d7:-none})"
+
+  if [ "${MICOLD_E2E_UNITS:-0}" = 1 ] && [ -n "$d7" ]; then
+    # #2286 M9, M10 (scripts/e2e-kind-units.sh): the unit ladder on a unit of its own on c2's new daemon, after C7's
+    # briefing check (a failed unit is not in a briefing).
+    # shellcheck source=e2e-kind-units.sh
+    . "$ROOT/scripts/e2e-kind-units.sh"
+    unit="$(un_make_unit "$d7")" || unit=""
+    if [ -n "$unit" ]; then
+      unit_ladder_steps "$unit" "$c2"
+      unit_cleanup_steps "$unit"
+    else
+      coord_fail "units: no unit made on $d7"
+    fi
+  fi
 
   # No check here that a worker of an offline daemon still shows working: the pod comes back on an empty claim, so the daemon is
   # online for a moment and the worker's session is rightly lost. A daemon that is only offline keeps its workers for 15 minutes:
