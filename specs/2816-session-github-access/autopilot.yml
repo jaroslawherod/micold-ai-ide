@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-yzoxgk
 started: 2026-12-22
 phase: milestones
-next_step: "T048 with T058 and T049 (tests first), then T050 to T054 with T059, T055 with T060, T056"
+next_step: "Reviews A and B of M2, round 1, then T056: the core job (access suite) green in CI"
 prs:
   - pr: 2833
     purpose: design
@@ -234,6 +234,21 @@ tasks:
       - gate: secret-mask
         status: run
         result: "T036, each test seen red before its code: tests/secret_mask.rs (8 tests: events, terminal history, a value streamed in pieces, a tool's output, the CLI's files at a turn's end while it appends, a subagent's file and none outside the CLI's directory, a structured turn's end, before a resume and at the end) and tests/orchestrator/secrecy.rs (2: a coordinator's call, an audit detail). Green after; targets main 165 and orchestrator 919 passed, clippy and fmt clean"
+      - gate: ci-red-issues
+        status: run
+        result: "CI run 51447258257 (8cf13ffd8; 51447156658 was cancelled with no result), access job 158989038025, read before any code of T048 to T059 was pushed: 10 passed, 3 failed, exactly the three issues tests (unknown tool); both secrecy tests green for the first time (T044, T045). Outside it: plan_usage_structured::with_the_switch_on... took 10.17 s against its bound of 10 (green in the next run), and production path local-c lost a kubectl download (curl 56, infra)"
+      - gate: issue-tools
+        status: run
+        result: "T048 and T058 in tests/orchestrator/issues.rs: 9 tests seen red against a stub, T050's author test seen red (the author was a remembered project's), then 11 green. a_write_whose_answer_was_lost_on_the_link_asks_again was written with its code and not seen red. The daemon's side, tests/mcp/mcp_issue_writes.rs: 5 of 6 red before the code (3 failed, 2 waited for a prompt that never came), the sixth is the parser's own check; then 6 green. mcp/peer.rs an_issue_tool_waits_for_githubs_answer was written with its code, not seen red"
+      - gate: issue-confirmation-client
+        status: run
+        result: "T049 seen red (7 of 10 cases) and confirmations.test.ts seen red, then green; whole client suite 2531 passed, typecheck and eslint clean"
+      - gate: M2-local
+        status: run
+        result: "after the merge of main at baccf52c6: clippy -D warnings clean on core, daemon and e2e; fmt; core, daemon and the e2e library tests green but for 7 that fail on this machine only and pass in CI: 6 need a path that root cannot get past, mcp_start_capacity::with_no_setting... reads the host's load. Script suites touched by the diff green; retired-env-release left to CI (it waits for the build lock), ci-plan ran past the local limit twice and is green in CI's shell suites"
+      - gate: ci-kind-issues-first
+        status: run
+        result: "CI run 51460753301 (6341b8363). core job 159033191399 (main moved the access suite there): of its 11 access tests 8 green, the three issues tests red at the first write: no_window. TEST FAULT, fixed: the test's open client was connected but not subscribed, and the orchestrator holds a daemon's prompts for subscribers only, as the web client is; listing, searching and reading had passed. tokens2 green. build + test: only the tool list and the protocol pin of core, both fixed"
       - gate: full-gate
         status: excluded
         reason: "CI on the PR is the full gate; the access shard (label run-e2e) is the kind gate and gives the red runs of T031, T032 and T047"
@@ -436,6 +451,36 @@ decisions:
     answer: "Yes in Claude Code 2.1.357, tried with Bash, Read and Grep against a scripted API: request, transcript and stream all hold the replaced text. The daemon answers it. A failed tool is not covered and stays with the scrub"
     by: agent-resolved
     evidence: "research R10, trial"
+  - id: D34
+    phase: milestones
+    question: "Main's default permission rules of a coordinator's session (#2888): do the issue tools run without Claude Code's own prompt?"
+    answer: "Yes, all four. The runtime asks the user itself; a second prompt for each call would undo the one allow per session and repository of D29"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordinator_permissions.rs; contracts/mcp-tools.md When a write asks the user"
+  - id: D35
+    phase: milestones
+    question: "The answer to a write is lost with the daemon's link: what does the coordinator learn?"
+    answer: "issue_unknown, and the same draft asks again. The orchestrator marks the draft when it cannot send the answer, and the daemon repeats a call that ended with none with the argument unanswered, which no coordinator can give"
+    by: agent-resolved
+    evidence: "FR-023; crates/micold-daemon/src/orchestrator/issues.rs undelivered"
+  - id: D36
+    phase: milestones
+    question: "May a search leave the project's repository through GitHub's qualifiers (repo:other/one)?"
+    answer: "No. Each word that could be a qualifier or an operator is quoted, so it is looked for as text; the guide says that label: and the like are not applied"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/issues.rs plain_words; FR-006"
+  - id: D37
+    phase: milestones
+    question: "Refusals the contract did not name"
+    answer: "worker_issues for a worker, github_refused also for a read GitHub refuses, github_unavailable for a write the rate limit stopped (nothing was made), invalid_argument for a repository not on github.com and a text longer than GitHub takes. All are in the contract now"
+    by: agent-resolved
+    evidence: "contracts/mcp-tools.md"
+  - id: D38
+    phase: milestones
+    question: "Protocol version after the merge of main (#2891 took 125)"
+    answer: "125 is main's, this milestone's two changes are 126 (access over several repositories) and 127 (issue writes)"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/protocol/version.rs"
 reviews:
   - review: Spec review
     round: 1
@@ -503,34 +548,20 @@ declined:
     finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
 handover: |
-  M2 is in progress on claude/project-thread-yzoxgk, pushed, draft PR 2880. Work comes from tasks.md; skip branch-start.sh.
-  DONE: T030 to T047 and T057, that is all of M2 but the issue tools. The red runs of every kind test are recorded (gates
-  ci-red-M2, ci-red-M2-secrecy-issues); repos.rs is green in CI (gate access-repos-green).
-  READ FIRST: the access job of the CI run for 5b28204b5 or a later head (the masking). Expected: both secrecy tests green, only the three
-  issues tests red. A red secrecy test is a fault to fix before anything else.
-  NEXT, in this order:
-  1. T048 with T058 and T049 (tests first, seen red), then T050 to T054 with T059, T055 with T060, T056. The red of the
-     kind issues tests is recorded, so this code may be pushed at any time. The rule is in the contract (When a write asks
-     the user) and the data model (migration 0030, issue_approvals and issue_unknowns, fixtures v0030).
-     role_of in coordinator_calls.rs reads the caller's session from coordinator_runtime.session_id, the approval's key.
-     The daemon asks with ConfirmTarget and repeats the call with allowed true; coordinator_route in mcp/tools.rs is where.
-     A link that ends in the middle of a write must read as issue_unknown, and peer.rs waits 20 s for a call outside
-     START_TOOLS while GitHub may take 30 s: the two writes need the longer wait.
-     The confirmation has to carry repository, number, title and the full text in the item the client is sent: issues.rs
-     finds a prompt by these texts. The audit row of a write names the token as target or in detail, and the number in detail.
-     answer() in coordinator_calls.rs now masks stored token values in the arguments (T045): what the user confirms, what is
-     filed and the approval's key must all be the masked draft, so take the draft to confirm from the orchestrator's check.
-     An audit entry is masked by the store itself (StoreHandle::token_mask). Test fixture to copy:
-     tests/orchestrator/workspace_access.rs (a coordinator, a project on github.com, MICOLD_GITHUB_API_URL set).
-  2. drift-M2.md as drift-M1.md, the full PR body (scope, T031 replaces T013 (d), the limits of FR-017), then the first
-     round reviews A and B of M2 (none was held yet: the unit has no Agent tool, so write the prompts and return
-     REVIEW-NEEDED). The orchestrator may hold them for T030 to T047 now; the range starts at d0f56d19e.
-  3. origin/main is 5 commits ahead (no text conflict by git merge-tree). Not merged: ea84a0f00 (#2851 M4) moves the token
-     and coordinator suites on kind off pull requests, so check that the access shard still runs on this PR before merging.
-  Kept out of the way: a workspace link carried locations where the daemon reads paths, so no start over several
-  repositories ever worked before 47b9e5b14 (fixed, covered by workspace_access.rs and repos.rs).
+  M2 is built: T030 to T055 and T057 to T060 are done, on claude/project-thread-yzoxgk, pushed, draft PR 2880. Main is merged at baccf52c6.
+  Open is T056 only. Skip branch-start.sh.
+  READ FIRST: the job "orchestrator end to end on kind (linux, core)" of the CI run for this head. Main moved the access suite there from its
+  own shard (#2852); it runs the 11 tests of it that scripts/ci-kind-checks.txt declares pr, tokens2 the other 2. The three issues tests have
+  not been green yet: they failed at the first write in run 51460753301 for a fault of the test (gate ci-kind-issues-first), fixed since.
+  A failure there is to be fixed before the reviews' verdicts are recorded.
+  NEXT:
+  1. Reviews A and B, round 1 (REVIEW-NEEDED: this unit has no Agent tool). Range baccf52c6..HEAD, which is M2 alone, as M1 and main are
+     in baccf52c6. The prompts were written to /tmp/scratch-2816/review-a-m2.md and review-b-m2.md.
+  2. Tick T056, record the green run, put the verdicts into the PR body, then ready, CI and merge (the orchestrator's).
 escalation: None.
 followups:
   - "gh in a session of a project on GitHub Enterprise Server is not signed in: the shim sets GH_TOKEN, which gh does not read for such a host (GH_ENTERPRISE_TOKEN); older than #2816: not filed"
   - "coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance is flaky under load, on main too: not filed"
   - "BoardItem's issue link does not open with Enter (a text link without an address): not filed"
+  - "docs/daemon.md says that the link's protocol is version 60 today: not filed"
+  - "mcp_start_capacity::with_no_setting_the_view_reports_the_default_mode_warn reads the load of the machine it runs on and fails above 4: not filed"

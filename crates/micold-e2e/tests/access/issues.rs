@@ -81,8 +81,12 @@ fn with_a_user_watching(
     shown: &[&str],
     user: User,
 ) -> (Value, Option<Value>) {
-    // A client is open for as long as the call waits: with none there is nobody to ask.
-    let _window = api.connect();
+    // A client is open for as long as the call waits, and subscribed as the web client is: the
+    // orchestrator holds a daemon's prompts only for subscribers, and with none there is nobody to
+    // ask. The reply comes once it reads the daemons.
+    let mut window = api.connect();
+    let subscribed = window.ask(json!({"type":"subscribe"})).expect("subscribe");
+    assert_eq!(subscribed["type"], "subscribed", "{subscribed}");
     let (done, ended) = mpsc::channel();
     std::thread::scope(|scope| {
         let asked = scope.spawn(move || {
