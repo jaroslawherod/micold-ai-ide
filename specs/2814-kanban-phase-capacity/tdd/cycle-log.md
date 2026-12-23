@@ -233,7 +233,8 @@ that it was written first.
   failed, each at an element that M4 adds. The one that passed, the full column (s2), needs nothing of M4.
 - Green: jest of client and protocol 2351 of 2351. Chromium: `coordinator-approval` 13 of 13, and the board, CI loop, pseudo, rtl and
   screenshots specs. One assertion of the new spec was wrong at its first run: the drawer's badge does not show on a coordinator's page.
-- Firefox and WebKit are not installed here: the CI of the pull request runs them.
+- Firefox and WebKit are not installed here, and the CI of a pull request runs them only with the label `full-ci` or `run-e2e`
+  (#2826). Not run for M4 yet.
 
 ## M4 UI: the findings of review A
 

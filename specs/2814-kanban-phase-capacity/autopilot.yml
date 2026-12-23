@@ -957,7 +957,7 @@ tasks:
         result: "red 13 of 14 against the sources of e269170e5, run after the reviews (the 14th needs nothing of M4); green 71 of 71 at 8e847ecb4: coordinator-approval 14 of 14, coordinator-board, -ci-loop, pseudo, rtl and screenshots"
       - gate: playwright-firefox-webkit
         status: excluded
-        reason: "not installed here; the PR's CI runs them"
+        reason: "not installed here, and since #2826 the CI of a pull request runs Chromium alone unless it has the label full-ci or run-e2e"
       - gate: rust
         status: excluded
         reason: "no Rust in this task"
@@ -979,7 +979,7 @@ tasks:
         result: "as T047"
       - gate: playwright-firefox-webkit
         status: excluded
-        reason: "not installed here; the PR's CI runs them"
+        reason: "not installed here, and since #2826 the CI of a pull request runs Chromium alone unless it has the label full-ci or run-e2e"
       - gate: rust
         status: run
         result: "ws_board_contract with the new scenario: 6 of 7 runs green, the seventh failed in remove_dependency, the known flake of the followups; cargo fmt clean. No product code in Rust changed"
@@ -1555,7 +1555,7 @@ reviews:
     scope: M4
     snapshot: "52dc787da"
     head: 52dc787da
-    verdict: "MINOR-ONLY: 2 MINOR; F1 the red run of the Playwright spec is recorded, F2 Firefox and WebKit stay excluded until the CI of PR #2858 is green"
+    verdict: "MINOR-ONLY: 2 MINOR; F1 the red run of the Playwright spec is recorded, F2 Firefox and WebKit stay excluded: the CI of PR #2858 runs them only with the label full-ci or run-e2e"
 declined: []
 handover: None.
 escalation: None.
