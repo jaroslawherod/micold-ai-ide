@@ -17,11 +17,11 @@ names a daemon (#2778 FR-013).
 | `start_id` | text | one per start; the key of its one message (FR-007) |
 | `state` | text | see *States* |
 | `step` | text, null | while `starting`: `pod`, `clone`, `workspace`, `session` |
-| `instance` | text, null | the provisioned daemon's row id of the current attempt; null between attempts |
+| `instance` | text, null | the provisioned daemon's row id of the current attempt, stored before that instance is made; null between attempts |
 | `attempts` | int | failed attempts of this start, 0 to 3 |
 | `cause`, `cause_detail` | text, null | last cause key (`worker.pod.*`) and its plain words; never a secret, never a daemon's name |
 | `online_at` | int, null | when the current attempt's daemon came online: the 10-minute clone bound runs from it |
-| `briefed` | bool | the first prompt was sent |
+| `briefed` | bool | the first prompt was sent; a tick that finds `running` without it sends it |
 | `running_since`, `unlinked_since` | int, null | as for a coordinator |
 | `over` | text, null | why the unit is over: `closed`, `deleted`, `removed`. Null while it is not |
 | `over_at` | int, null | the 10-minute bound of the last turn runs from it (FR-017) |
@@ -31,8 +31,10 @@ names a daemon (#2778 FR-013).
 | `created_at`, `updated_at` | int | |
 
 Rules the store enforces: at most one row per `unit_id`; an insert is refused when the places are taken (see *Places*), in the
-same transaction; it is refused too when the project is no longer in the registry; every later write names the state it expects (`put_if`, as `coordinator_runtime` does), so a cancel or a confirmed
-discard wins over the driver's tick.
+same transaction; it is refused too when the project is no longer in the registry; every later write names the state it expects
+(`put_if`, as `coordinator_runtime` does), so a cancel or a confirmed discard wins over the driver's tick. The unit, the item,
+the message and the audit entry that belong to a change of `state` are written in the same transaction as the row (plan *Design
+3*).
 
 ### States
 
@@ -63,6 +65,8 @@ discard wins over the driver's tick.
   until then.
 - There is no way from `releasing` back, and none from `kept` to `running`: a session started again in a kept pod leaves the row
   `kept` (its unit stays over).
+- A task named by a row in `starting` has no unit and is not in TODO. `queue::boot` leaves it alone; it puts back only a task with no
+  unit and no such row (R2).
 
 ## `UnsavedWork`
 
@@ -83,7 +87,7 @@ control characters replaced, shown as text only.
 
 | Record | Change |
 |---|---|
-| `queue_tasks` | `last_start` (null, `failed`, `no_room`) and `start_cause`; `told_at` (null: its coordinator was not told that it can start it). All three are cleared by a claim and by a refusal `no_capacity` (R7) |
+| `queue_tasks` | `last_start` (null, `failed`, `no_room`) and `start_cause`; `told_at` (null: its coordinator was not told that it can start it). All three are cleared by a claim and by a refusal `no_capacity`; the quiet time clears none (R7) |
 | `capacity_versions` | unchanged, and not read where worker pods are made (R7) |
 | `room_backoff` (new) | one row per tenant: `step` (0 to 4: 5, 10, 20, 40, 60 minutes) and `quiet_until`, null when nothing is silenced (R7) |
 | `project_registry` | no column. In the transaction of `delete_project` a `worker_pods` row that names the project, in any state, is `StillPlaced`, as a placement is. The insert of a `worker_pods` row reads the project's row in its own transaction: gone means refused `unknown_project` |
@@ -118,3 +122,5 @@ The template or the cluster cannot be read: a start is refused `no_capacity` wit
 4. In a state in which `accept` refuses a task for want of room, the look of R7 does not tell that task.
 5. No sequence of failed, roomless, refused and cancelled starts without another change names a task whose last start failed, and names
    a task after a start that found no room in the cluster at most once per quiet time.
+6. Where worker pods are made, a started item without a unit has exactly one row, in `starting`, except inside `accept`. A boot changes neither.
+7. At every commit the state of a row and its message agree: no state that has a message without it, and none twice.

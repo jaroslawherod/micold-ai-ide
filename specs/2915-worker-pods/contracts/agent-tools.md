@@ -37,7 +37,7 @@ or a pod.
 | `worker_lost` (M2) | `worker_lost:<unit>` | ref, that work that was not pushed is gone |
 | `capacity_free` | `capacity_free:<coordinator>:t<told_at>` | as today: every task of that coordinator that can be started now; when it is sent: research R7 |
 
-The three ends of a start share one key, so a start has exactly one. A cancelled start sends none to the coordinator that cancelled
+A message is stored in the transaction of the change it tells. The three ends of a start share one key, so a start has exactly one. A cancelled start sends none to the coordinator that cancelled
 it, and `worker_start_failed` with the cause "cancelled by the user" when a user did.
 
 ## Cause keys (`worker.pod.*`)

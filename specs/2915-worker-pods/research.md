@@ -26,8 +26,19 @@ rows; a starting one is refused with code `starting`, except `close_unit`, `dele
 the start.
 
 **Why**: today every unit row has a daemon and a session, and a task with no unit is what `queue::unclaim` puts back into TODO
-(verified: `queue.rs` `unclaim`, `link_start`). Both invariants stay. A direct `create_worktree` that fails "leaves no unit"
-(FR-009) for free.
+(verified: `queue.rs` `unclaim`, `link_start`). The first stays. The second gains one exception, a task that a `starting` row
+names. A direct `create_worktree` that fails "leaves no unit" (FR-009) for free.
+
+Every path that meets a started task without a unit, or puts one back (verified):
+
+| Path | With a `starting` row |
+|---|---|
+| `queue::boot`: links the live unit of the task's branch, else `unclaim` | leaves the task alone, before either; also when worker pods are switched off. Without this a restart during a start gives a task in TODO, a `capacity_free` for it, and a second row and pod |
+| `unclaim` in `admit` and `link_start` | not reached: `admit` ends before the row exists, and `accept` replaces `link_start`. `accept` calls `unclaim` only when the insert was refused |
+| `db/board.rs` `facts_in`, `board.rs` `ending` | no unit reads as a worker that runs: the item stays. Only `coordinator_removed` ends it, as `failed`; the removal's transaction has cancelled it before (plan Design 6) |
+| `settle_exited`, the lost watch, `board_sessions`, `stop_units_on`, `untyped` | go by units, so they do not see it |
+| `CoordinatorHooks::reconcile_on_start`, `finish_removal` | no row of a `removing` coordinator is `starting`: both are written in one transaction |
+| the boot step for worker instances without a row (plan Design 5) | an instance that a row names is not one; the row names it before it is made |
 
 **Rejected**: *a `UnitState::Starting`*. It would have to be excluded in supervision, board sessions, the briefing, the merge
 gate and the message routing, and a failed start would have to delete a row that other tables point to.
@@ -101,12 +112,13 @@ durable column per task, `queue_tasks.told_at`.
 
 ```text
 quiet        = now < room_backoff.quiet_until
-tellable(t)  = its coordinator is running, start_check(t) admits it (its phase, the global cap, its edge, its blocks),
+startable(t) = its coordinator is running, start_check(t) admits it (its phase, the global cap, its edge, its blocks),
                places::judge admits a worker (a free place, no hold; an unreadable template or cluster admits none),
-               not quiet, and last_start(t) is not `failed`
-look         : for a task in TODO that is not tellable: told_at = null
-               for a coordinator with a tellable task whose told_at is null, and no unacknowledged capacity_free:
-                 in one transaction, insert the event with all its tellable tasks and set their told_at = now
+               and last_start(t) is not `failed`
+look         : for a task in TODO that is not startable: told_at = null (quiet or not)
+               unless quiet, for a coordinator with a startable task whose told_at is null, and no unacknowledged
+               capacity_free: in one transaction, insert the event with all its startable tasks and set their told_at = now
+tellable(t)  = startable(t) and not quiet
 ```
 
 | What else is written | When | Where |
@@ -130,7 +142,7 @@ look         : for a task in TODO that is not tellable: told_at = null
 With worker pods off all of it is as today, and the look does not run (FR-006).
 
 **Why no start announces itself**: a task is told again only after its `told_at` was cleared. For its own start that is the claim, and
-then the start ends in one of three ways: the worker runs; it failed, and the task is not tellable until its coordinator starts it
+then the start ends in one of three ways: the worker runs; it failed, and the task is not startable until its coordinator starts it
 again; it found no room, and nothing is tellable for at least 5 minutes, doubling, or while the hold stands. A refusal comes from the functions that the
 look uses on the same state (a call with or without `fast_path` stores that label before it is judged, also when it is refused, and the
 look reads it), so after a refusal the look says "not tellable" until somebody else gives room back. Pods that come and
@@ -138,10 +150,11 @@ go, daemons that come online and the place between two attempts are not looked a
 failed start does open a place, and that task is told; its own start then ends in one of the same ways, so n broken tasks end after
 n starts.
 
-**Why no task is forgotten**: the look compares states, not changes. A limit raised while the orchestrator was down, a release between
-two looks, a hold that ended or a crash at any point leaves a tellable task with `told_at` null, and the next look sends it. A task that was
-told and is still tellable needs no second event: the first is durable. A boot does nothing special. An unacknowledged event only delays
-the next one, as today, because nothing is marked as told.
+**Why no task is forgotten**: the look compares states, not changes. A limit raised while the orchestrator was down, a release
+between two looks, a hold that ended or a crash at any point leaves a tellable task with `told_at` null, and the next look sends
+it. A task that was told and is still startable needs no second event, also after a quiet time: the first is durable, and the
+quiet time does not touch `told_at`. A boot does nothing special. An unacknowledged event only delays the next one, as today,
+because nothing is marked as told.
 
 **Rejected**:
 - *a capacity version per change with an audience and a "judged at" per coordinator* (the first version of this plan): every source of a

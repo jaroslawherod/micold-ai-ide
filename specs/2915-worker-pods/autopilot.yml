@@ -168,6 +168,18 @@ decisions:
     answer: "e2e-kind-listener.sh A5 expects one pod with the worker limits; e2e-kind-units.sh C and its row go with check_cleanup, W2 and W3 prove the new rule."
     by: agent-resolved
     evidence: "scripts/ci-kind-checks.txt rows A5 and C; plan review round 1, F7"
+  - id: D21
+    phase: plan
+    question: "What does a restart do to a worker that is starting, and when is a message about it stored?"
+    answer: "queue::boot leaves a task alone that a worker_pods row in starting names, and unclaims only one with no unit and no such row. The row, unit, item, message and audit entry of a change of state are written in one transaction; tell_mark adds no second message for an unreachable or lost worker."
+    by: agent-resolved
+    evidence: "plan review round 2, F1 and F2; crates/micold-daemon/src/orchestrator/queue.rs boot; db/board.rs change; board.rs tell_mark"
+  - id: D22
+    phase: plan
+    question: "Does the quiet time make a told task be told again?"
+    answer: "No. It only holds back the sending; told_at is cleared by a claim, a refusal for want of room and a look at which the task cannot be started. FR-014 also says that its 60 seconds run from the acknowledgement of an earlier event."
+    by: agent-resolved
+    evidence: "plan review round 2, F3; research.md R7"
 reviews:
   - review: Review spec
     round: 1

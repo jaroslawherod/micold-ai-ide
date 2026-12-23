@@ -397,12 +397,13 @@ keyboard and with a screen reader.
 - **FR-014**: A queued task that could be started now (#2814 FR-016), with a free place in the template and no hold of FR-015,
   MUST be told to its running coordinator within 60 seconds by the existing `capacity_free` event, whatever made the room (a pod
   released, a limit raised, a slot of a phase, the end of a hold), and also when that happened while the orchestrator was
-  down. The event is sent for a task once, and again only when the task could not be started for a time since, or when a start
+  down. While an earlier `capacity_free` of that coordinator is not acknowledged, the 60 seconds run from its acknowledgement.
+  The event is sent for a task once, and again only when the task could not be started for a time since, or when a start
   of it was refused for want of room or ended under FR-013. A task whose last start failed is left out (FR-010).
   An end under FR-013 MUST silence the event for every task for 5 minutes, because no other worker pod would fit either and
   the orchestrator cannot see when that changes. A further such end after that time silences it for twice as long, up to 60
-  minutes; a worker pod that is placed begins the row anew. When the pod of a worker that has run is released, the silence ends
-  at once.
+  minutes; a worker pod that is placed begins the row anew. The silence delays the event and is no reason to send it again for
+  a task that was told before. When the pod of a worker that has run is released, the silence ends at once.
 - **FR-015**: A coordinator whose pod is being made or replaced MUST get a free place before any worker, the longest waiting
   coordinator first. While it has no free place, or its pod no room in the cluster, it MUST stay `starting` or `recovering`
   with that cause shown, spend no attempt however long it waits, and go on by itself when there is room; the user can remove
