@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/kanban-m3-1797953893
 started: 2026-12-21
 phase: milestones
-next_step: "M3: re-review of the fixes (/tmp/scratch-2814/m3-rereview-prompt.txt), the kind run of PR #2847 with the label run-e2e ticks T042 and T055. After its merge M4 UI: T047, T053, T056"
+next_step: "M4 UI: T047, T053, T056; then its reviews A and B, the PR, and the close-out unit"
 prs:
   - pr: 2818
     purpose: design
@@ -29,7 +29,8 @@ prs:
     sha: 03244fbdf
   - pr: 2847
     purpose: M3
-    state: open
+    state: merged
+    sha: 98324a881
 milestones:
   - id: M1
     tasks: T001-T024
@@ -45,12 +46,12 @@ milestones:
     tasks: T042-T046, T048-T052, T054-T055
     tier: full
     deliverable: "Over the client API the owner approves and the runtime merges exactly the approved commits once; a project can switch the approval off"
-    state: in-review
+    state: done
   - id: M4
     tasks: T047, T053, T056
     tier: full
     deliverable: "M4 UI: the same decisions and the setting in the web client; the coordinator skill stops self-merges"
-    state: queued
+    state: running
 tasks:
   - id: SPEC
     unit: Spec 2814
@@ -805,14 +806,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: ci
+    state: done
     gates:
       - gate: rust
         status: run
         result: "compiles, clippy clean; fake_github tests 6 of 6"
       - gate: kind-e2e
-        status: excluded
-        reason: "no kind cluster here; the PR's CI runs it. Neither its red nor its green run was seen"
+        status: run
+        result: "all kind shards of PR #2847 at 2df079216 concluded success, coordinator among them (K1 to K3)"
       - gate: client
         status: excluded
         reason: "no client code in this task"
@@ -933,11 +934,11 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: ci
+    state: done
     gates:
       - gate: kind-e2e
-        status: excluded
-        reason: "no kind cluster here; the PR's CI runs it"
+        status: run
+        result: "all kind shards of PR #2847 at 2df079216 concluded success, coordinator among them (K1 to K3)"
 decisions:
   - id: D1
     phase: spec
@@ -1445,23 +1446,14 @@ reviews:
     head: 3bb40919a
     verdict: "CHANGES: 2 MAJOR, 1 MINOR: T042 unticked and K3 named unobserved in the constitution check; the T050 line corrected"
 declined: []
-handover: |
-  M3, PR #2847 open; the findings of reviews A and B are fixed and wait for the re-review (/tmp/scratch-2814/m3-rereview-prompt.txt; the PR's body is
-  m3-pr-body.md there). The PR needs the label run-e2e: K3 has never run. T042 and T055 are ticked once it is green on kind.
-  Red CI round 1 (run 51141845443, web client e2e): coordinator-board.spec.ts still counted 2 items in REVIEW/SHIP; the shared scenario has 8 since
-  0a898278b. The spec now counts 8 and reads the five new waits; its chromium run is green here, Firefox and WebKit are left to CI.
-  Red CI round 2 (kind, K3 and queue.rs:289, both runs): D70. Orchestrator suite 924 of 924 on both dialects; K3 itself does not run here, and its
-  steps after the first merge have never run anywhere: the kind job has to show board:: and queue:: green.
-  M4 UI starts from what is there: decideTask, retryMerge and requireApproval in packages/protocol, the mock with setReviewRequired, the texts of the
-  refusals and of the new causes in en and pl; TaskRow.decision, review_overdue, merged_without_approval, PrRow.head_full, ProjectBoard.require_approval.
-  Environment: `. /tmp/scratch-2814/m2/env.sh` sets PATH, CARGO_INCREMENTAL and the PostgreSQL variables; m2/ot.sh [filters] runs the
-  orchestrator suite (4 minutes). PostgreSQL start, if down: as user postgres,
-  /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/scratch-2814/pg/data -o "-p 55432 -k /tmp" -l /tmp/pg2814.log start
-  Test runs write *-record files into crates/micold-daemon/: do not commit them (git add by path). Never rebase or force-push.
-  Known local failures from running as root: settings_refuses_save_over_failed_read, settings_write_is_logged,
-  the_leftover_report_is_capped, a_directory_that_cannot_be_emptied_names_what_survived.
+handover: None.
 escalation: None.
 followups:
+  - "M3 re-review N1 (MINOR), close-out unit: Tries::is_due (board/decision.rs) holds a request while its last attempt lies in the future, after a clock went back; treat such a time as due"
+  - "M3 re-review N2 (MINOR), close-out unit: an accepted merge keeps the count of earlier failures (merge_gate.rs), and a request skipped for its age counts as a failure and shows unavailable"
+  - "M3 re-review N3 (MINOR), close-out unit: a close answered 401, 403 or 404 is repeated every hour for ever (merge_gate.rs)"
+  - "M3 re-review N4 (MINOR), close-out unit: plan.md says the fixes of the M3 review were test-first; two were not seen red (cycle log)"
+  - "Leak-fix review of M3 (D70), F1 to F3, close-out unit: the findings are not in the repository nor in /tmp/scratch-2814; the orchestrator has to add their text"
   - "An item merged on GitHub, not by the runtime, before its worker is parked keeps that worker running (FR-030), as D70 covers decisions only; its unit also waits for close_unit. Read in the code, not seen; close-out unit"
   - "Flaky, M2 code: ws_board_contract sees the row between the two writes of remove_dependency (queue.rs: set_after, then advance), in about 1 of 7 runs under load. One board transaction for both fixes it; close-out unit"
   - "M1 re-review F1 (MINOR): two coordinators whose starts keep failing for a cause other than capacity wake each other with capacity_free. Needs a stored mark of who was refused for capacity; close-out unit"
