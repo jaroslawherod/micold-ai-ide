@@ -1382,6 +1382,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       async updateProject(project, patch) {
         if ((patch.kanban !== undefined || patch.requireApproval !== undefined) && !isOwner) throw new ApiError("forbidden");
+        // An operator may set the limits, not the approval (#2814 FR-049).
+        if (patch.requireApproval !== undefined && role !== "owner") throw new ApiError("forbidden");
         if (patch.kanban !== undefined) mockKanban(patch.kanban);
         if (!/^(remote|override|local):.+/.test(project.trim())) throw new ApiError("not_found");
         if (patch.token && !tokenStore.some((t) => t.id === patch.token)) throw new ApiError("not_found");
@@ -1579,13 +1581,14 @@ export function createMockApi(): { api: Api; control: MockControl } {
         return structuredClone(next);
       },
       async decideTask(task, decision, heads, note) {
-        if (!isOwner) throw new ApiError("forbidden");
+        if (!isOwner || (decision === "approve" && role !== "owner")) throw new ApiError("forbidden");
         if (decision !== "approve" && !note?.trim()) throw new ApiError("refused", "note_required");
         if (new TextEncoder().encode(note ?? "").length > 16 * 1024) throw new ApiError("refused", "too_large");
         const row = (snap.tasks ?? []).find((t) => t.id === task);
         if (!row) throw new ApiError("refused", "not_found");
         if (row.phase !== "review_ship") throw new ApiError("refused", "not_in_review");
-        if (row.decision && !(row.decision.kind === "auto" && !row.decision.merging)) throw new ApiError("refused", "already_decided");
+        // Changes asked for in an earlier stay are shown still, and decide nothing.
+        if (row.decision?.kind === "approve" || (row.decision?.kind === "auto" && row.decision.merging)) throw new ApiError("refused", "already_decided");
         const prs = (snap.prs ?? []).filter((p) => p.state === "open" && row.unit != null && p.units?.includes(row.unit));
         const at = (h: DecidedHead[]) => h.map((x) => `${x.repository}#${x.number}@${x.head}`).sort().join(" ");
         // Without an open one there is nothing to approve, and still something to send back or reject.

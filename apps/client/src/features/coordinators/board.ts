@@ -1,7 +1,7 @@
 // A project's board as the page shows it (#2814, FR-050, FR-051): the columns, their counts and what
 // each item waits for, from the feed's `tasks` and `projectBoards`. The only place in the client that
 // counts, by `holds_slot`: an item paused for the task it comes after holds none (FR-019).
-import type { BlockCause, ProjectBoard, Snapshot, TaskPhase, TaskRow, WaitCause } from "@micold/protocol";
+import type { BlockCause, DecidedHead, PrRow, ProjectBoard, Snapshot, TaskPhase, TaskRow, WaitCause } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 
 /** The columns, in board order. `done` also holds the other endings. */
@@ -69,6 +69,38 @@ export function movesOf(snapshot: Pick<Snapshot, "tasks"> | null | undefined, ta
   const up = at > 0 ? place(waiting[at - 1]) : undefined;
   const down = at >= 0 ? place(waiting[at + 1]) : undefined;
   return { ...(up === undefined ? {} : { up }), ...(down === undefined ? {} : { down }) };
+}
+
+/** The longest note of a decision, in bytes (FR-041). */
+export const NOTE_MAX_BYTES = 16 * 1024;
+
+/** The open pull requests of an item: the ones a decision is about (FR-042). */
+export function openPrs(snapshot: Pick<Snapshot, "prs"> | null | undefined, task: TaskRow): PrRow[] {
+  const unit = task.unit ?? undefined;
+  return unit === undefined ? [] : (snapshot?.prs ?? []).filter((p) => p.state === "open" && p.units?.includes(unit)).sort((a, b) => a.key.localeCompare(b.key));
+}
+
+/** The commits a decision names. */
+export const headsOf = (prs: readonly PrRow[]): DecidedHead[] => prs.map((p) => ({ repository: p.repository, number: p.number, head: p.head_full ?? "" }));
+
+/** Whether an approval holds, or the runtime's own merge is under way: a later decision is refused then (FR-041). */
+const isDecided = ({ decision }: TaskRow): boolean => decision?.kind === "approve" || (decision?.kind === "auto" && decision.merging);
+
+/** Whether a user can decide about it now. Changes asked for in an earlier stay do not stand in the way. */
+export const mayDecide = (task: TaskRow): boolean => task.phase === "review_ship" && !isDecided(task);
+
+/** Whether trying the merge again can help: GitHub refused it, or a request about it failed (FR-044). */
+export const mayRetry = (task: TaskRow): boolean =>
+  task.phase === "review_ship" &&
+  (task.decision?.kind === "approve" || task.decision?.kind === "auto") &&
+  !task.decision.merging &&
+  (task.waiting?.cause === "merge_refused" || !!task.decision.error);
+
+/** The items of `coordinator`, or of all, that wait in REVIEW/SHIP longer than the reminder time, oldest first (FR-046). */
+export function overdueItems(snapshot: Pick<Snapshot, "tasks"> | null | undefined, coordinator?: string): TaskRow[] {
+  return (snapshot?.tasks ?? [])
+    .filter((t) => t.phase === "review_ship" && !!t.review_overdue && (coordinator === undefined || t.coordinator === coordinator))
+    .sort((a, b) => a.phase_since - b.phase_since);
 }
 
 export const PHASE_KEY: Record<TaskPhase, MessageId> = {

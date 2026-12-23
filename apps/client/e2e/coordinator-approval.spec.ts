@@ -110,9 +110,11 @@ test("an overdue item is under Needs you with what it waits for (s8)", async ({ 
   const card = page.getByTestId("needs-you-review-a");
   await expect(card).toContainText("task a");
   await expect(card).toContainText("Waits for the owner's approval");
-  await expect(page.getByTestId("coordinator-row-badge-gate-c")).toHaveText("1");
   await pushChange(page, review("a", { review_overdue: true, decision: APPROVED, waiting: { cause: "github_review" } }));
   await expect(card).toContainText("Waits for a review on GitHub");
+  // The drawer, back on the Overview, counts it beside the coordinator's name.
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByTestId("coordinator-row-badge-gate-c")).toHaveText("1");
 });
 
 test("a paused dependent frees its place and keeps its approval (s13, s15)", async ({ page }) => {
