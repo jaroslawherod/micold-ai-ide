@@ -366,6 +366,8 @@ struct Inner {
     /// The context a structured session's last turn read, in tokens (#2286 M9): input plus cache
     /// reads and writes of its newest `result`. Shared with the session's event callback.
     context_tokens: Arc<Mutex<HashMap<SessionId, u64>>>,
+    /// Compactions the CLI reported per session (#2891), from its `compact_boundary` events.
+    compactions: Arc<Mutex<HashMap<SessionId, u32>>>,
     /// How many `set_permission_mode` requests per session are sent to the CLI and not yet answered
     /// (#2206 R5): a `default` report landing meanwhile is not an Auto fallback. A count, not a
     /// set, so one of two overlapping switches finishing does not open the guard for the other.
@@ -1510,6 +1512,7 @@ impl DaemonState {
                 env_received: HashMap::new(),
                 binding_notices: HashMap::new(),
                 context_tokens: Arc::default(),
+                compactions: Arc::default(),
                 mode_switching: HashMap::new(),
                 resumed: std::collections::HashSet::new(),
                 event_streams: HashMap::new(),
@@ -1765,6 +1768,25 @@ impl DaemonState {
 
     /// `which`'s own `[[ai.cli]]` entry in the live configuration (#1532), or `None` with no
     /// configuration file at all, or none naming `which`.
+    /// The auto-compact setting of a worker session in `cwd` (#2891): the daemon's
+    /// `[session.worker_auto_compact]` when `cwd` is a work order's task, else the CLI's own.
+    fn worker_auto_compact_for(&self, cwd: &Path) -> micold_core::auto_compact::AutoCompact {
+        use micold_core::auto_compact::AutoCompact;
+        let is_worker = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains_key(cwd);
+        if !is_worker {
+            return AutoCompact::Default;
+        }
+        self.config
+            .get()
+            .map(|runtime| runtime.current())
+            .and_then(|config| config.session.worker_auto_compact.setting().ok())
+            .unwrap_or_default()
+    }
+
     fn configured_ai_cli(&self, which: AiCli) -> Option<micold_core::daemon_config::AiCli> {
         self.config
             .get()
@@ -3007,6 +3029,8 @@ impl DaemonState {
     ) -> Vec<OsString> {
         let mut extra = self.activity_launch_for(id, spec);
         extra.extend(self.workspace_launch_for(id, spec));
+        // Before the binding, which must stay last so no positional argument can follow it.
+        extra.extend(self.role_prompt_launch_for(id, spec));
         let binding = self.tool_server_launch_for(id, spec, respawn, kind);
         if kind == SessionKind::Structured {
             let (prompt_tool, mode) = {
@@ -3050,6 +3074,65 @@ impl DaemonState {
         worktrees
             .into_iter()
             .flat_map(|path| ["--add-dir".into(), path.into_os_string()])
+            .collect()
+    }
+
+    /// The role a session acts in (#2894): a coordinator by the standing stored at creation, a
+    /// worker only when the runtime started it for a task. Any other session, a user's own, has no
+    /// role prompt.
+    fn role_of_launch(&self, id: SessionId, cwd: &Path) -> Option<micold_core::depth::Role> {
+        use micold_core::depth::Role;
+        let standing = self
+            .lock()
+            .catalog
+            .workspace()
+            .find_session(id)
+            .and_then(|(_, s)| s.standing)?;
+        match standing.role() {
+            Role::Coordinator => Some(Role::Coordinator),
+            Role::Worker => self.task_at(cwd).map(|_| Role::Worker),
+        }
+    }
+
+    /// The role prompt of a launch (#2894): the arguments that give the session its role's
+    /// instructions as its highest-priority ones, on **every** launch (a fresh start, a resume and
+    /// a crash respawn), so it is in force again after each of them and after a compaction. None
+    /// for a session with no role, or for a CLI with no system-prompt flag. Reads the project's
+    /// extension file, so it runs off the state lock like [`Self::tool_server_launch_for`].
+    fn role_prompt_launch_for(&self, id: SessionId, spec: &LaunchSpec) -> Vec<OsString> {
+        use micold_core::orchestrator::role_prompt::{self, RoleFacts};
+        let Some(role) = self.role_of_launch(id, &spec.cwd) else {
+            return Vec::new();
+        };
+        let facts = RoleFacts {
+            project: self
+                .lock()
+                .catalog
+                .workspace()
+                .find_session(id)
+                .and_then(|(project, _)| project.file_name())
+                .map(|name| name.to_string_lossy().into_owned()),
+            task: self.task_at(&spec.cwd).map(|task| task.as_str().to_owned()),
+        };
+        let extension_path = spec
+            .cwd
+            .join(role_prompt::OVERRIDE_DIR)
+            .join(role_prompt::override_file(role));
+        let extension = std::fs::read_to_string(&extension_path).ok();
+        let text = role_prompt::render(role, &facts, extension.as_deref()).unwrap_or_else(|why| {
+            tracing::warn!(
+                session = %id.0,
+                file = %extension_path.display(),
+                "the project's role prompt is not used: {why}"
+            );
+            role_prompt::render(role, &facts, None).expect("the shipped templates render")
+        });
+        spec.provider
+            .provider()
+            .role_prompt_args(text.trim_end())
+            .unwrap_or_default()
+            .into_iter()
+            .map(OsString::from)
             .collect()
     }
 
@@ -4893,6 +4976,12 @@ impl DaemonState {
                 .lock()
                 .ok()
                 .and_then(|m| m.get(&summary.id).copied());
+            summary.compactions = inner
+                .compactions
+                .lock()
+                .ok()
+                .and_then(|m| m.get(&summary.id).copied())
+                .unwrap_or(0);
             if let Some(live) = inner.sessions.get(&summary.id) {
                 // Unix seconds of the last activity change or input (#2286 M9): what the stuck
                 // rule reads. Output frames alone do not move it.
@@ -9785,14 +9874,17 @@ impl DaemonState {
                 // pre-override choice named a model nothing launches, letting an effort level the
                 // configured model does not support through unfiltered.
                 let effective_model = self.effective_model_for(plan.provider, plan.model.clone());
+                let mut ai_cli_env =
+                    ai_cli_env.expect("the launch gate resolves every AI-CLI start's environment");
+                self.worker_auto_compact_for(&plan.cwd)
+                    .apply(plan.provider, &mut ai_cli_env);
                 let mut spec = LaunchSpec {
                     cwd: plan.cwd.clone(),
                     session_id: id.0,
                     resume_handle: plan.resume_handle,
                     provider: plan.provider,
                     mode: launch,
-                    env: ai_cli_env
-                        .expect("the launch gate resolves every AI-CLI start's environment"),
+                    env: ai_cli_env,
                     effort: self.launch_effort(id, &effective_model, &plan.effort),
                     model: effective_model,
                     cli_args: self.ai_cli_args_for(plan.provider),
@@ -9940,6 +10032,7 @@ impl DaemonState {
         let context_tokens = Arc::clone(&self.lock().context_tokens);
         let secrets = Arc::clone(&self.secrets);
         let mut masking = micold_core::secret_mask::EventMask::default();
+        let compactions = Arc::clone(&self.lock().compactions);
         let on_event = move |event: micold_core::structured::StructuredEvent| {
             use micold_core::structured::StructuredEvent;
             if let StructuredEvent::Result {
@@ -9947,6 +10040,9 @@ impl DaemonState {
             } = &event
             {
                 remember_context(&context_tokens, id, usage);
+            }
+            if matches!(event, StructuredEvent::CompactBoundary { .. }) {
+                note_compaction(&compactions, &context_tokens, id);
             }
             if crate::claude_state::asks_for_check(&event) {
                 claude_check.notify_one();
@@ -14204,10 +14300,38 @@ fn remember_context(
     }
 }
 
+/// The CLI compacted the session's context (#2891): count it, and drop the context size read
+/// before it, which no longer holds.
+fn note_compaction(
+    compactions: &Mutex<HashMap<SessionId, u32>>,
+    context_tokens: &Mutex<HashMap<SessionId, u64>>,
+    id: SessionId,
+) {
+    if let Ok(mut map) = compactions.lock() {
+        let n = map.entry(id).or_insert(0);
+        *n = n.saturating_add(1);
+    }
+    if let Ok(mut map) = context_tokens.lock() {
+        map.remove(&id);
+    }
+}
+
 #[cfg(test)]
 mod context_tests {
     use super::*;
     use micold_core::structured::Usage;
+
+    #[test]
+    fn a_compaction_is_counted_and_forgets_the_context_read_before_it() {
+        let compactions = Mutex::new(HashMap::new());
+        let tokens = Mutex::new(HashMap::new());
+        let id = SessionId(uuid::Uuid::from_u128(2));
+        tokens.lock().unwrap().insert(id, 190_000u64);
+        note_compaction(&compactions, &tokens, id);
+        note_compaction(&compactions, &tokens, id);
+        assert_eq!(compactions.lock().unwrap().get(&id), Some(&2));
+        assert!(tokens.lock().unwrap().is_empty());
+    }
 
     #[test]
     fn a_result_keeps_the_context_it_read_and_an_empty_one_changes_nothing() {

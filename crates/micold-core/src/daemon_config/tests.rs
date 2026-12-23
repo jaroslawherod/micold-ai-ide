@@ -756,6 +756,38 @@ fn v16_a_reserved_or_malformed_name_is_refused_in_the_session_allowlist() {
     assert_eq!(config.session.env_allowlist, vec!["RUST_LOG".to_owned()]);
 }
 
+/// #2891: the worker auto-compact default is read, and a bad one is refused.
+#[test]
+fn v21_the_worker_auto_compact_default_is_validated() {
+    use crate::auto_compact::AutoCompact;
+    let none = ok(&host(""));
+    assert_eq!(
+        none.session.worker_auto_compact.setting(),
+        Ok(AutoCompact::Default)
+    );
+    let on = ok(&host(
+        "[session.worker_auto_compact]\nmode = \"on\"\nthreshold_pct = 70\n",
+    ));
+    assert_eq!(
+        on.session.worker_auto_compact.setting(),
+        Ok(AutoCompact::On {
+            threshold_pct: Some(70)
+        })
+    );
+    for bad in [
+        "mode = \"on\"\nthreshold_pct = 99\n",
+        "mode = \"off\"\nthreshold_pct = 50\n",
+        "mode = \"maybe\"\n",
+    ] {
+        let all = errors(&host(&format!("[session.worker_auto_compact]\n{bad}")));
+        assert!(
+            all.iter()
+                .any(|e| e.rule == "V21" && e.key == "session.worker_auto_compact"),
+            "no V21 for {bad} in {all:#?}"
+        );
+    }
+}
+
 #[test]
 fn v16_a_cli_key_variable_is_reserved_when_the_cli_has_a_key_file() {
     let body = "[[ai.cli]]\nid = \"claude_code\"\napi_key_file = \"/s/k\"\nenv = { ANTHROPIC_API_KEY = \"x\" }\n";

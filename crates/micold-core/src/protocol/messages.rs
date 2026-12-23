@@ -3017,6 +3017,11 @@ pub struct SessionSummary {
     /// Absent on an older frame means `None`.
     #[serde(default)]
     pub last_activity_at: Option<i64>,
+    /// How many times the CLI compacted this session's context since it started (#2891): counted
+    /// from the CLI's `compact_boundary` events, live only. The orchestrator tells the
+    /// coordinator when it rises. Absent on an older frame means `0`.
+    #[serde(default)]
+    pub compactions: u32,
 }
 
 /// One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a
@@ -4285,6 +4290,7 @@ mod attention_wire_tests {
             lost_to_oom: false,
             context_tokens: None,
             last_activity_at: None,
+            compactions: 0,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: COUNTED,
@@ -4323,6 +4329,7 @@ mod attention_wire_tests {
             lost_to_oom: false,
             context_tokens: None,
             last_activity_at: None,
+            compactions: 0,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 1,

@@ -392,8 +392,10 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// `OperationResult::WorkspaceProvisioned`);
 /// 122 → 123 for #2286 M9's session report (`SessionSummary::{context_tokens, last_activity_at}`);
 /// 123 → 124 for #2816's access of a worker (`DaemonFacts.git_author`, `CoordinatorCallError.access`);
-/// 124 → 125 for #2816's access over several repositories (`WorkspaceProvision.access`, `WorkspaceHold`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 125;
+/// 124 → 125 for #2891's compaction count (`SessionSummary.compactions`);
+/// 125 → 126 for #2816's access over several repositories (`WorkspaceProvision.access`, `WorkspaceHold`);
+/// 126 → 127 for #2816's issue writes (`DaemonMsg::ConfirmationRequested.issue`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 127;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

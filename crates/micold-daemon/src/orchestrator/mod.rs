@@ -57,6 +57,7 @@ pub mod idp;
 pub mod issues;
 pub mod jira_api;
 pub mod jira_tokens;
+mod lifecycle;
 pub mod link;
 pub mod link_listener;
 pub mod link_start;

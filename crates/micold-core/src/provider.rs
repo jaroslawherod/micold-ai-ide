@@ -378,6 +378,11 @@ pub trait AiCliProvider {
 
     /// How a session of this CLI is bound to the session service's tool server at launch (FR-002),
     /// or why it cannot be (FR-005).
+    /// The arguments that give a session `prompt` as its highest-priority instructions (#2894), or
+    /// `None` when the CLI has no system-prompt mechanism: the role prompt then goes in front of
+    /// the first typed prompt. Added to every launch of the session, resumes and respawns too.
+    fn role_prompt_args(&self, prompt: &str) -> Option<Vec<String>>;
+
     fn tool_server_support(&self) -> ToolServerSupport;
 
     /// The signal that says a freshly started session is ready for its first prompt (FR-017,
@@ -901,6 +906,15 @@ impl AiCliProvider for ClaudeProvider {
             .exists()
     }
 
+    fn role_prompt_args(&self, prompt: &str) -> Option<Vec<String>> {
+        // A system prompt outranks the first message, and is given again on every launch, so it
+        // survives a resume, a respawn and a compaction (#2894).
+        Some(vec![
+            "--append-system-prompt".to_string(),
+            prompt.to_string(),
+        ])
+    }
+
     fn tool_server_support(&self) -> ToolServerSupport {
         // `claude --mcp-config <file>` adds servers on top of the user's own (research R1).
         ToolServerSupport::McpConfigArg
@@ -1297,6 +1311,10 @@ impl AiCliProvider for CopilotProvider {
             .ok()
     }
 
+    fn role_prompt_args(&self, _prompt: &str) -> Option<Vec<String>> {
+        None
+    }
+
     fn tool_server_support(&self) -> ToolServerSupport {
         // `copilot --additional-mcp-config @<file>` augments the user's config (research R3).
         ToolServerSupport::AdditionalMcpConfig
@@ -1685,6 +1703,10 @@ impl AiCliProvider for PiProvider {
     ) -> Option<std::time::SystemTime> {
         let path = self.conversation_path(config_dir, cwd, session_id)?;
         std::fs::metadata(path).and_then(|m| m.modified()).ok()
+    }
+
+    fn role_prompt_args(&self, _prompt: &str) -> Option<Vec<String>> {
+        None
     }
 
     fn tool_server_support(&self) -> ToolServerSupport {
@@ -2117,6 +2139,10 @@ impl AiCliProvider for CodexProvider {
         ActivitySource::None
     }
 
+    fn role_prompt_args(&self, _prompt: &str) -> Option<Vec<String>> {
+        None
+    }
+
     fn tool_server_support(&self) -> ToolServerSupport {
         ToolServerSupport::Unsupported {
             reason: "no per-launch tool-server binding was verified for Codex",
@@ -2372,6 +2398,10 @@ impl AiCliProvider for OpenCodeProvider {
 
     fn activity_source(&self, _config_dir: &Path, _cwd: &Path, _id: Uuid) -> ActivitySource {
         ActivitySource::None
+    }
+
+    fn role_prompt_args(&self, _prompt: &str) -> Option<Vec<String>> {
+        None
     }
 
     fn tool_server_support(&self) -> ToolServerSupport {
@@ -2633,6 +2663,10 @@ impl AiCliProvider for FakeAiCliProvider {
             .contains(&(cwd.to_path_buf(), session_id))
     }
 
+    fn role_prompt_args(&self, _prompt: &str) -> Option<Vec<String>> {
+        None
+    }
+
     fn tool_server_support(&self) -> ToolServerSupport {
         ToolServerSupport::Unsupported {
             reason: "the fake CLI has no MCP support",
@@ -2664,6 +2698,27 @@ impl AiCliProvider for FakeAiCliProvider {
 #[cfg(test)]
 mod structured_args_tests {
     use super::*;
+
+    /// #2894: Claude Code takes the role prompt as an appended system prompt; the other CLIs have
+    /// no such flag, so they return `None` and the prompt goes in front of the first typed one.
+    #[test]
+    fn only_claude_code_takes_the_role_prompt_as_a_system_prompt() {
+        for which in AiCli::ALL {
+            let args = which.provider().role_prompt_args("be a worker");
+            match which {
+                AiCli::ClaudeCode => assert_eq!(
+                    args,
+                    Some(vec![
+                        "--append-system-prompt".to_string(),
+                        "be a worker".to_string()
+                    ])
+                ),
+                AiCli::Copilot | AiCli::Pi | AiCli::Codex | AiCli::OpenCode => {
+                    assert_eq!(args, None, "{which:?}");
+                }
+            }
+        }
+    }
 
     /// Feature 938 T005 (FR-005, contracts/claude-stream-json.md): the argv that turns a Claude
     /// Code launch into a structured one, and no such argv for any other CLI.
