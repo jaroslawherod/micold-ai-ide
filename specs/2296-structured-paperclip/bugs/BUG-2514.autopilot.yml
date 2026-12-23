@@ -20,7 +20,17 @@ milestones:
     tier: light
     deliverable: header pill reads Idle when no turn is in progress
     state: queued
-tasks: []
+tasks:
+  - id: bugfix
+    unit: Bugfix 2514
+    model: sonnet
+    effort: default
+    executes: unit
+    state: in-review
+    gates:
+      - gate: speckit-bugfix-verify
+        status: run
+        result: spec, plan, data model and tasks consistent; BUG Patched
 decisions: []
 reviews: []
 declined: []
