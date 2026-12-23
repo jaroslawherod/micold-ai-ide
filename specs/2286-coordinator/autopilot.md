@@ -59,3 +59,21 @@ Script: `scripts/e2e-kind-units.sh`, step A runs inside the `coordinator` shard 
 - **Fixed in #2844:** a unit row made by `create_session` had no `session_id`, and `UnitSupervisor` matches on it; `record_unit` now stores the session's id.
 - The daemon applies the give-up when the third crash's deferred respawn is due (~30 s later), not at the crash.
 - Follow-ups already in this ledger: real shutdown signal for rollouts, daemon kill message for the stuck second window, `context_tokens`/`context_full`.
+
+## Retiring the script supervisor: what the runtime covers (2026-12-23)
+
+Checked against `scripts/autopilot/supervisor*.sh` and the coordinator skill's *Recover*, *Route questions*, *Watcher* and "Wake and recover". Nothing was deleted: the table says why.
+
+| Script supervisor does | Built replacement | Covered |
+|---|---|---|
+| Restart a dead run, cap, escalate (`recover` restart rung, dead-cap) | Daemon ladder, backoff 10/30/90/270/600 s, 3-failure breaker, one `escalated` event (kind e2e step A) | yes |
+| Watch run status and wake on a change (`supervisor-watch.sh`) | Watches on every live unit's daemon, `stuck`/`escalated` events to the inbox | yes |
+| Nudge a stalled run (`nudge`) | `stuck` event after `stuck_after`; no nudge sent | event only |
+| Interrupt and resume a stuck run (`interrupt-resume`) | Daemon kill message for the second window is a follow-up | **no** |
+| Context cap: `/clear` then resume (`clear-resume`) | `context_full` needs a structured usage source; `context_tokens` is always `None` | **no** |
+| Route a run's questions up, answers down (`supervisor-route.sh`) | Coordinator question inbox (`messages`); the skill's script-mode rows (`R<n>.Q<k>`, banners, `AskUserQuestion`) are not replaced | partly |
+| Queue, touches, overlap, retry, owner (`supervisor.sh`, ledger) | Runtime task queue and `start_task` (M5, #2778) when the tool list has them; script mode has no other source | partly |
+| Close-out report, follow-ups, `safe-to-remove.sh`, `runs-of-parent.sh` | M10 cleanup/reset covers one unit's removal; the report, follow-up ledger and auto-remove rows have none | **no** |
+
+So a deletion today would strand script mode ("supervise these issues") and the close-out report. To retire the scripts: build `context_full` (structured usage), the stuck second-window kill, and the skill rewrite that makes runtime mode the only one (M20), then delete.
+

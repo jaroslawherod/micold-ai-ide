@@ -349,6 +349,33 @@ async fn an_assistant_event_arrives_before_the_turns_result_is_written() {
     state.stop_session(id);
 }
 
+/// #2286 M9: the context a turn's `result` read is on the session's summary, which is what the
+/// orchestrator's `context_full` rule reads; before the result there is none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turns_result_puts_the_context_it_read_on_the_session_summary() {
+    let project = tempfile::tempdir().unwrap();
+    let (state, id) = started(project.path(), &replay("text-turn.jsonl"));
+    let mut client = viewer(&state, project.path(), id).await;
+    let _ = events_until(&mut client, id, |got| {
+        got.iter()
+            .any(|r| matches!(r.event.event, StructuredEvent::Result { .. }))
+    })
+    .await;
+    let summary = state
+        .catalog_snapshot()
+        .projects
+        .into_iter()
+        .flat_map(|p| p.sessions)
+        .find(|s| s.id == id)
+        .expect("the session is listed");
+    assert!(
+        summary.context_tokens.is_some_and(|t| t > 0),
+        "{:?}",
+        summary.context_tokens
+    );
+    state.stop_session(id);
+}
+
 /// (d) FR-014, SC-002: every line of `tolerance.jsonl` is delivered, the trailing partial line at
 /// exit, and the session runs until the stand-in exits.
 #[tokio::test(flavor = "multi_thread")]
