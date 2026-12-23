@@ -412,6 +412,10 @@ impl GhRest for Sender<'_> {
 impl World {
     /// One run of the gate at `clock`, with its audit entries as `actor action detail`.
     fn gate_at(&self, hub: &Arc<Hub>, clock: &AtomicI64, before: Before<'_>) -> Vec<String> {
+        self.gate_by(hub, &|| clock.load(Ordering::SeqCst), before)
+    }
+
+    fn gate_by(&self, hub: &Arc<Hub>, clock: &dyn Fn() -> i64, before: Before<'_>) -> Vec<String> {
         let entries = Mutex::new(Vec::new());
         let target = |_: &str, label: &str| {
             let url = format!("https://github.com/octo/{label}");
@@ -426,7 +430,7 @@ impl World {
         let env = GateEnv {
             queue: self.env(),
             prs: &self.prs,
-            clock: &|| clock.load(Ordering::SeqCst),
+            clock,
             target: &target,
             audit: &|actor, action, _, detail| {
                 let line = format!("{actor} {action} {detail}");
@@ -747,12 +751,12 @@ fn a_request_older_than_twenty_seconds_is_not_sent_and_the_next_run_starts_again
         let hub = Hub::with(&[("repo", 12)]);
         let (task, _) = w.in_review();
         w.asks(&task, DecisionKind::Approve, "h1").unwrap();
-        let clock = AtomicI64::new(w.now);
-        w.gate_at(&hub, &clock, &|method, _| {
-            if method == "GET" {
-                clock.fetch_add(21, Ordering::SeqCst);
-            }
-        });
+        // The process stands still right after it claimed the merge.
+        let clock = || {
+            let claimed = w.decisions(&task).iter().any(|d| d.merging.is_some());
+            w.now + if claimed { 21 } else { 0 }
+        };
+        w.gate_by(&hub, &clock, &|_, _| ());
         assert_eq!(hub.merges(), 0);
         let held = &w.decisions(&task)[0];
         assert_eq!(held.merging, None);
@@ -760,6 +764,24 @@ fn a_request_older_than_twenty_seconds_is_not_sent_and_the_next_run_starts_again
         assert_eq!(held.decision.heads[0].tries, None);
         w.gate_after(&hub, 22);
         assert_eq!(hub.merges(), 1, "the wait was the claim");
+    });
+}
+
+/// A GitHub that takes 21 to 30 seconds for each read must not hold a merge back for ever.
+#[test]
+fn a_slow_github_does_not_use_up_the_claim() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let (task, _) = w.in_review();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        let clock = AtomicI64::new(w.now);
+        w.gate_at(&hub, &clock, &|method, _| {
+            if method == "GET" {
+                clock.fetch_add(25, Ordering::SeqCst);
+            }
+        });
+        assert_eq!(hub.merges(), 1);
+        assert_eq!(w.phase(&task), "done");
     });
 }
 

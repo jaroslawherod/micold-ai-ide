@@ -24,7 +24,7 @@ use micold_daemon::orchestrator::board::{
     advance, check_report, plan_invalid, record_plan, reported, returned_before, tell_missed,
     wall_ms, PlanOf, Projects,
 };
-use micold_daemon::orchestrator::db::board::{DuePlan, Reads};
+use micold_daemon::orchestrator::db::board::{DuePlan, Loaded, Reads};
 use micold_daemon::orchestrator::db::messages::SqlMessageStore;
 use micold_daemon::orchestrator::db::pr_monitors::{Registered, SqlPrStore};
 use micold_daemon::orchestrator::db::projects::SqlProjectStore;
@@ -1567,6 +1567,39 @@ fn a_dependency_goes_together_with_the_mark_it_made() {
         });
         let row = w.queue.get(&b).unwrap().unwrap();
         assert_eq!((row.task.after.clone(), row.blocks().len()), (None, 0));
+    }
+}
+
+/// Each edge alone is no cycle: the later call has to see the edge of the earlier one.
+#[test]
+fn two_edges_set_at_once_never_make_a_cycle() {
+    for (dialect, handle, _keep) in dialect_handles() {
+        let w = on(&handle, Arc::default());
+        let (a, b) = (w.add("a", "one", None), w.add("a", "two", None));
+        let other = on(&handle, w.units.clone());
+        let units = w.units.units().unwrap();
+        let reads = Reads {
+            units: &units,
+            selections: &Default::default(),
+            registry: None,
+            removed: None,
+            lost: None,
+            now: w.now,
+        };
+        let refused = std::thread::scope(|s| {
+            let set = |board: &mut Loaded| {
+                let call =
+                    s.spawn(|| other.call("c1", "set_task_after", json!({"task": b, "after": a})));
+                // Long enough for the other call to read the queue as it was.
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                board.set_after(&a, Some(&b));
+                call
+            };
+            w.queue.change(reads, set).unwrap().0.join().unwrap()
+        });
+        assert_eq!(refused.unwrap_err(), "dependency_cycle", "{dialect}");
+        let after = |id: &str| w.queue.get(id).unwrap().unwrap().task.after;
+        assert_eq!((after(&a), after(&b)), (Some(b.clone()), None), "{dialect}");
     }
 }
 

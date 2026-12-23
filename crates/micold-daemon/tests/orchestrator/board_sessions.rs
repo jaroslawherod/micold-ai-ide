@@ -58,6 +58,10 @@ struct Fake {
     deaf: Mutex<bool>,
     /// A create whose answer is lost: the session is there.
     cut: Mutex<bool>,
+    /// A stop that gets no answer: the session runs on.
+    stuck: Mutex<bool>,
+    /// Runs while a stop is asked for.
+    at_stop: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     /// How often its sessions were listed.
     listed: Mutex<u32>,
 }
@@ -133,6 +137,13 @@ impl LinkDirectory for Fake {
         session: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         self.call(format!("stop {session}"));
+        if let Some(look) = &*self.at_stop.lock().unwrap() {
+            // The stores refuse a caller inside a runtime.
+            std::thread::scope(|s| s.spawn(look).join().unwrap());
+        }
+        if *self.stuck.lock().unwrap() {
+            return async { Err(ApiError::new(ErrorCode::Timeout, "no answer")) }.boxed();
+        }
         self.state(session, SessionState::Stopped);
         async { Ok(()) }.boxed()
     }
@@ -594,21 +605,111 @@ fn only_the_worker_of_an_item_that_is_over_is_stopped() {
         let (closed, over) = w.decided(DecisionKind::Approve);
         // Idle too, and its item is open.
         let (task, unit) = w.implementing();
-        // Its coordinator closed it by its own word: no decision was carried out.
+        // Its coordinator closed it by its own word: no decision was carried out, and it is over too.
         let (other, ended) = w.implementing();
         w.units
             .set_state(&UnitId::new(&ended), UnitState::Done)
             .unwrap();
         advance(&w.env(), &Projects::default()).unwrap();
         assert!(!w.queue.get(&other).unwrap().unwrap().is_open());
-        assert_eq!(w.looks(), [format!("stop {over}")]);
+        let mut stopped = w.looks();
+        stopped.sort();
+        let mut expected = [format!("stop {over}"), format!("stop s-{other}")];
+        expected.sort();
+        assert_eq!(stopped, expected);
         for _ in 0..3 {
             w.look();
         }
         assert_eq!(w.fake.called(), Vec::<String>::new());
-        assert!(w.unit(&closed).is_parked());
-        for id in [&unit, &ended] {
-            assert!(!w.unit(id).is_parked(), "{task} {other}");
+        for id in [&closed, &ended] {
+            assert!(w.unit(id).is_parked());
+        }
+        assert!(!w.unit(&unit).is_parked(), "{task} is open");
+    });
+}
+
+/// The coordinator hears of the merge and closes the unit while the worker is still in its turn.
+#[test]
+fn a_worker_whose_unit_was_closed_during_its_last_turn_is_stopped_once() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        let session = format!("s-{task}");
+        let monitor = w.report(&unit);
+        w.fake.state(&session, SessionState::Working);
+        w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+        w.look();
+        let caller = Caller::Coordinator {
+            id: C.to_owned(),
+            session: "s-c".to_owned(),
+        };
+        let args = json!({"session": session}).to_string();
+        serve_message(&w.message_env(), &caller, "close_unit", &args).unwrap();
+        w.look();
+        w.look();
+        assert!(w.fake.called().is_empty(), "its turn runs");
+        w.fake.state(&session, SessionState::Idle);
+        assert_eq!(w.looks(), [format!("stop {session}")]);
+        assert_eq!(w.unit(&unit).record.state, UnitState::Done);
+        assert!(w.unit(&unit).is_parked());
+        w.fake.state(&session, SessionState::Idle);
+        w.look();
+        w.look();
+        assert!(w.fake.called().is_empty(), "stopped once");
+    });
+}
+
+/// The watch of the exits must know that a stop is on purpose before the session is down.
+#[test]
+fn the_unit_of_a_finished_item_is_parked_before_its_session_is_stopped() {
+    each(|w| {
+        for closed in [false, true] {
+            let (task, unit) = w.implementing();
+            let monitor = w.report(&unit);
+            w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+            if closed {
+                w.units
+                    .set_state(&UnitId::new(&unit), UnitState::Done)
+                    .unwrap();
+            }
+            let parked = Arc::new(Mutex::new(Vec::new()));
+            let (units, id, seen) = (
+                SqlUnitStore::new(w.db.clone(), TenantId::default()),
+                unit.clone(),
+                parked.clone(),
+            );
+            *w.fake.at_stop.lock().unwrap() = Some(Box::new(move || {
+                let all = units.units().unwrap();
+                let unit = all.iter().find(|u| u.record.id.as_str() == id).unwrap();
+                seen.lock().unwrap().push(unit.is_parked());
+            }));
+            assert_eq!(w.looks(), [format!("stop s-{task}")]);
+            assert_eq!(*parked.lock().unwrap(), [true], "closed: {closed}");
+        }
+    });
+}
+
+#[test]
+fn a_stop_of_a_finished_items_worker_that_fails_is_made_again() {
+    each(|w| {
+        for closed in [false, true] {
+            let (task, unit) = w.implementing();
+            let stop = format!("stop s-{task}");
+            let monitor = w.report(&unit);
+            w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+            if closed {
+                w.units
+                    .set_state(&UnitId::new(&unit), UnitState::Done)
+                    .unwrap();
+            }
+            *w.fake.stuck.lock().unwrap() = true;
+            assert_eq!(w.looks(), [stop.clone()]);
+            assert!(!w.unit(&unit).is_parked(), "closed: {closed}: it runs on");
+            *w.fake.stuck.lock().unwrap() = false;
+            w.look();
+            assert_eq!(w.fake.called(), [stop], "closed: {closed}");
+            assert!(w.unit(&unit).is_parked());
+            w.look();
+            assert_eq!(w.fake.called(), Vec::<String>::new());
         }
     });
 }
@@ -649,6 +750,33 @@ fn a_worker_started_again_in_ci_is_told_nothing_and_parked() {
         assert_eq!(w.unit(&unit).record.state, UnitState::Running);
         assert!(w.blocks(&task).is_empty());
         assert_eq!(w.looks(), [format!("stop {session}")]);
+    });
+}
+
+/// Its worker stopped while the workspace was away: the mark of the workspace is the one that shows.
+#[test]
+fn a_worker_started_again_after_its_workspace_came_back_is_told_to_go_on() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        let session = format!("s-{task}");
+        let set = |status| w.fake.snapshot.lock().unwrap().locations[0].status = status;
+        set(LocationStatus::Missing);
+        w.look();
+        w.look();
+        w.units
+            .set_state(&UnitId::new(&unit), UnitState::Stopped)
+            .unwrap();
+        advance(&w.env(), &Projects::default()).unwrap();
+        assert_eq!(w.blocks(&task), [BlockCause::WorkspaceLost].into());
+        set(LocationStatus::Clean);
+        w.fake.state(&session, SessionState::Stopped);
+        w.look();
+        w.fake.state(&session, SessionState::Idle);
+        assert!(w.look().is_empty());
+        let typed = w.look();
+        assert!(w.blocks(&task).is_empty());
+        assert_eq!(typed.len(), 1, "it is told to go on");
+        assert_eq!(typed[0].session, Some(session));
     });
 }
 
