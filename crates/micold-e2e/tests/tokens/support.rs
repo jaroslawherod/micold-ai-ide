@@ -335,6 +335,8 @@ pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str, url: &str) -> String
             .ok();
         reply.is_some_and(|r| !(r["type"] == "error" && r["code"] == "not_found"))
     };
+    // The test before may have replaced the orchestrator pod.
+    wait_linked(api, daemon);
     let project = match row_of(api, &of_daemon)
         .filter(|row| known(api, row["id"].as_str().unwrap_or_default()))
     {
@@ -400,8 +402,14 @@ pub fn restart_daemon(api: &Api, daemon: &str) {
         },
         || restart_count(api, daemon).filter(|n| *n > before),
     );
+    wait_linked(api, daemon);
+}
+
+/// Waits until daemon `daemon` answers over its link. It is unreachable for a while after it, or
+/// the orchestrator, restarted: a provisioned daemon backs off before it dials again.
+fn wait_linked(api: &Api, daemon: &str) {
     api.until(
-        &format!("the restarted {daemon} to answer list_providers"),
+        &format!("{daemon} to answer list_providers"),
         Duration::from_secs(180),
         || {
             let reply = api
