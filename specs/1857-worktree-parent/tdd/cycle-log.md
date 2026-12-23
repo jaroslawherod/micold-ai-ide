@@ -149,3 +149,39 @@ verification (`verification.md`) verdict is FAIL on that evidence alone: no weak
 no HIGH smell. Core `worktree_parent.rs` was mutated (8 hand-made mutants, 4 killed, 4 judged
 equivalent or dead code by reading). The debt is accepted for this spec; T035-T041 (coverage gaps)
 stay open as follow-ups in autopilot.md.
+
+## M4: adoption on the user's order (T042-T050, BUG-2600)
+
+Honest account: not test-first. The production Rust of T044 to T047 was committed (`6eb523c`) before
+T042 and T043 were written. The red runs below were made afterwards, by running the finished tests on
+the old code.
+
+### T042, T043: red on the code before the tool
+
+The test files of `crates/micold-daemon/tests/mcp/` in a detached worktree of `2f28a1f` (the patched
+spec, no code). One assertion was left out of that copy: it names `ConfirmOperation::AdoptWorktree`,
+which `2f28a1f` does not have, so the file would not compile.
+`cargo test -p micold-daemon --test mcp mcp_adopt_worktree`: 0 passed, 12 failed.
+
+| Tests | Red |
+|---|---|
+| the refusals, the depth limit, no window open (3) | `invalid_input: unknown tool "adopt_worktree"` in place of the category wanted |
+| the other 9, which wait for a prompt | no confirmation message within 5 s: no prompt is ever shown |
+
+On the branch: 12 passed.
+
+### T047: mutants for the catalog tests
+
+Both edits in `Catalog::adopt_worktree` (`crates/micold-daemon/src/catalog.rs`), in one build, reverted
+after it. Neither changes what the other's test reads.
+
+| Mutant | Result |
+|---|---|
+| a failed write does not restore the links | killed: `a_failed_write_leaves_the_links_the_roles_and_the_depths_as_they_were` FAILED |
+| a session of a moved worktree keeps its old depth | killed: `a_reload_keeps_the_moved_depths_and_the_roles_of_an_adopted_worktree` FAILED |
+
+### The rest
+
+T044 to T046, T048 and T050 have no red run of their own. Two existing contract tests failed on the
+finished code and were changed on purpose: `mcp_tools_catalog` required that only destructive tools say
+the user confirms (now also `adopt_worktree`), and `schema_hash` pins the protocol version (now 124).

@@ -68,3 +68,16 @@ client `State::update`/sidebar entry point.
 Untested criteria: FR-004, FR-005 (child rename, relocation), FR-012; partly FR-002 (explicit `default`),
 FR-003 (app op), FR-006 (tool path), FR-017 (success path). Tests tracing to nothing: none found.
 
+## M4 (BUG-2600, FR-018)
+
+| Behavior | Tests | Traces to |
+|---|---|---|
+| An allow records the parent; every window and a restart keep it | `mcp_adopt_worktree`: `an_allow_gives_*` (2) | US3 AC4 |
+| Denied, no window, unanswered: nothing recorded; a late allow is used once by the follow-up | `mcp_adopt_worktree`: `a_denied_*`, `with_no_window_*`, `a_late_allow_*`, `a_follow_up_with_another_parent_*` | US3 AC5 |
+| No setting or role rule skips the prompt; only `default` may ask | `no_setting_skips_or_repeats_the_prompt`; `mcp_policy`: `an_adoption_is_always_confirmed_*` | FR-018, who may ask |
+| Refused before the prompt, nothing recorded | `every_refusal_*`, `a_worktree_or_a_descendant_*`; `worktree_parent` unit tests | FR-018, refused first |
+| The worktree or the parent changes while the prompt is open | `a_worktree_deleted_*`, `a_parent_deleted_*`, `a_follow_up_whose_parent_*` | FR-018, `target_gone` and `conflict` |
+| Depths move, roles stay, a failed write changes nothing | `catalog.rs` `adoption_tests` (2) | FR-018, depth |
+| The prompt names requester, worktree, parent and effect | `ws_confirmations`: `an_adoption_names_*`; `ConfirmationHost.test.tsx`; `confirmations.test.ts` | FR-018, the order is the user's |
+| One audit line per adoption | `mcp_audit_log`: `a_default_callers_adopt_worktree_*` | T047 |
+| An adopted run passes the owner's check, an orphan does not | `supervisor-ownership.test.sh` | SC-006, FR-013 |
