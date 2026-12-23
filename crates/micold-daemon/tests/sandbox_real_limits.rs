@@ -114,7 +114,8 @@ async fn sandbox_real_limits_stop_the_session_not_the_daemon() {
     //
     // The success word is printed in two halves, so the typed command, which stays on the screen
     // when the shell is stopped before answering, never holds it (#2861).
-    let probe = format!("perl -e '$x = \"A\" x ({ASK_MIB} * 1024 * 1024); print \"ALLOC\", \"ATED\\n\"'");
+    let probe =
+        format!("perl -e '$x = \"A\" x ({ASK_MIB} * 1024 * 1024); print \"ALLOC\", \"ATED\\n\"'");
     match term.try_run_within(&probe, Duration::from_secs(30)).await {
         // The usual end: the kernel killed perl, the shell reported it and answered.
         Some(out) => {
