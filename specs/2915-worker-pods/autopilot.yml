@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-91z7pj
 started: 2026-12-23
 phase: plan
-next_step: "Review plan, round 1 (opus): the prompt is /tmp/scratch-wp/plan-review-prompt.txt. When it is clean: tasks unit."
+next_step: "Review plan, round 2 (sonnet): the prompt is /tmp/scratch-wp/plan-review-r2-prompt.txt. When it is clean: tasks unit."
 prs: []
 milestones: []
 tasks:
@@ -191,7 +191,13 @@ reviews:
     round: 1
     scope: design
     snapshot: "6173a89f2d430eabdfdf4def5a892b83c4216b46:5dcc431a54376ec5085f1345b13b47bc4d95305a"
-    head: 5dcc431a54376ec5085f1345b13b47bc4d95305a
+    head: 99cb78b0fd405dfba750d5c2281c01200c853404
+    verdict: "CHANGES: 1 BLOCKER, 6 MAJOR, 1 MINOR, all fixed"
+  - review: Review plan
+    round: 2
+    scope: design
+    snapshot: "6afb7910afdaa6793e92f6fd60280090f03da1f8:99cb78b0fd405dfba750d5c2281c01200c853404"
+    head: 99cb78b0fd405dfba750d5c2281c01200c853404
     verdict: pending
 declined: []
 handover: None.
