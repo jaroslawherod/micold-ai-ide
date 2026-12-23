@@ -155,13 +155,13 @@ decisions:
     by: agent-resolved
     evidence: "the orchestrator's scope for this unit: fewer CI round trips"
   - id: D12
-    phase: implement
+    phase: milestones
     question: "How is a refused send found again after an equal one was settled?"
     answer: "an OwnSend carries an id (data-model.md)"
     by: agent-resolved
     evidence: "apps/client/tests/transcript/inputHistory.test.ts, are gone once refused also when an equal one was settled"
   - id: D13
-    phase: implement
+    phase: milestones
     question: "How does US1-7 run in the browser, when every mock session starts with a sent message?"
     answer: "a third mock control, clearTranscript (plan.md, tasks.md T004)"
     by: agent-resolved
