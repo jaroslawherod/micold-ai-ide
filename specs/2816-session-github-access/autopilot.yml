@@ -504,48 +504,29 @@ declined:
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
 handover: |
   M2 is in progress on claude/project-thread-yzoxgk, pushed, draft PR 2880. Work comes from tasks.md; skip branch-start.sh.
-  DONE: T030, T034, T035, T038, T042, T043; the session runner (D26); the kind run 51415628762 read and recorded (gates
-  ci-red-M2, ci-regressions-of-M2); the owner's rule of one confirmation per coordinator session and repository (D29) in
-  spec, plan, contract, data model, research, tasks, quickstart and the kind issue tests. Nothing of D29 is built yet.
-  PARTLY:
-  - T031: red valid, done once T039 to T041 make it green. T047, T057: red valid for the first test.
-  - T041: the socket, the credential helper and the gh shim are done; the author variables of a workspace come with T040.
-  - T044: SecretMask and HandedSecrets (by holder) exist in the core; the daemon does not use them yet.
-  - T038 is types and messages only: server.rs ignores WorkspaceProvision.access and answers WorkspaceHold NotFound, and
-    workspace-access/1 is not announced. T040 replaces both.
+  DONE: T030 to T047 and T057, that is all of M2 but the issue tools. The red runs of every kind test are recorded (gates
+  ci-red-M2, ci-red-M2-secrecy-issues); repos.rs is green in CI (gate access-repos-green).
+  READ FIRST: the access job of the CI run for 5b28204b5 (the masking). Expected: both secrecy tests green, only the three
+  issues tests red. A red secrecy test is a fault to fix before anything else.
   NEXT, in this order:
-  1. Faults the CI run showed. None is fixed.
-     a. ws_stateless_restart.rs line 494 asks the task socket from the test process: ask from a process below the session
-        (the stand-in CLI), as workspace_peers.rs does.
-     b. scripts/local-stack-session-probe.sh credentialsOf (L06): run its lines inside the session; crates/micold-e2e/src/
-        session_runner.py is the way (its SessionStart hook has to be installed before the session starts).
-     c. The staying wrapper has the CLI's arguments in its own command line, so a scan of /proc by argument finds two
-        processes (likely, not proved: secrecy.rs session_id then reads the conversation twice, which is why T032 failed).
-        EACH_SESSION_CLI in crates/micold-e2e/src/mcp_tools.rs should skip a process that runs session-exec; the seed and
-        RECORDED scripts of restart.rs and the probe in b scan the same way.
-     d. refusal.rs, the control session: find why its commit passes now (cause unknown: the runner's environment, or an
-        author left on the daemon by an earlier test). If a session with no author really gets one, it is a fault of the code.
-     e. issues.rs restart test: a coordinator's session was not resumed 180 s after its daemon restarted; its record says
-        was_running true, a conversation was seeded, no AI CLI ran (cause unknown). A worker's session resumes. If the
-        product does not resume a coordinator's session, spec Story 4 needs it: check coordinator_runtime recovery first.
-     Then push and take the red of T032 and of the issues restart test again before T044, T045 and T050 to T053 are pushed.
-  2. T033 and T036 (tests first), then T039 to T041, T044, T045, T037, T046.
-     Places: hold_location, rehold_locations, rehold_project and provision_workspace_of in orchestrator/directory.rs;
-     WorkspaceAsk in link_start.rs (access is None there now); location_order and hand_over in orchestrator/projects.rs
-     find the token by the daemon project's identity, R5 needs the access project's; start_worktree in coordinator_calls.rs
-     builds the directory with acting_as, the place to pass the access project; project_access::one_of_its_own is the
-     several_repositories refusal to remove. Daemon: start_workspace_session and begin_location_task in state.rs.
-     TaskTokens::hold_repositories(task, project, grants, forge) is what T040 calls; forge is bare_host of the clones' base,
-     so a request at the kind stack's fake counts as github.com. A token change reaches grants by token name: record each
-     grant's token with shared.handovers().
-  3. T048 with T058 and T049 (tests first), then T050 to T054 with T059, T055 with T060, T056. The rule is in the contract
-     (When a write asks the user) and the data model (migration 0030, issue_approvals and issue_unknowns, fixtures v0030).
+  1. T048 with T058 and T049 (tests first, seen red), then T050 to T054 with T059, T055 with T060, T056. The red of the
+     kind issues tests is recorded, so this code may be pushed at any time. The rule is in the contract (When a write asks
+     the user) and the data model (migration 0030, issue_approvals and issue_unknowns, fixtures v0030).
      role_of in coordinator_calls.rs reads the caller's session from coordinator_runtime.session_id, the approval's key.
      The daemon asks with ConfirmTarget and repeats the call with allowed true; coordinator_route in mcp/tools.rs is where.
      A link that ends in the middle of a write must read as issue_unknown, and peer.rs waits 20 s for a call outside
      START_TOOLS while GitHub may take 30 s: the two writes need the longer wait.
-  The confirmation has to carry repository, number, title and the full text in the item the client is sent: issues.rs finds
-  a prompt by these texts. The audit row of a write names the token as target or in detail, and the number in detail.
+     The confirmation has to carry repository, number, title and the full text in the item the client is sent: issues.rs
+     finds a prompt by these texts. The audit row of a write names the token as target or in detail, and the number in detail.
+     answer() in coordinator_calls.rs now masks stored token values in the arguments (T045): what the user confirms, what is
+     filed and the approval's key must all be the masked draft, so take the draft to confirm from the orchestrator's check.
+     An audit entry is masked by the store itself (StoreHandle::token_mask). Test fixture to copy:
+     tests/orchestrator/workspace_access.rs (a coordinator, a project on github.com, MICOLD_GITHUB_API_URL set).
+  2. drift-M2.md as drift-M1.md, the full PR body (scope, T031 replaces T013 (d), the limits of FR-017), then the first
+     round reviews A and B of M2 (none was held yet: the unit has no Agent tool, so write the prompts and return
+     REVIEW-NEEDED). The orchestrator may hold them for T030 to T047 now; the range starts at d0f56d19e.
+  Kept out of the way: a workspace link carried locations where the daemon reads paths, so no start over several
+  repositories ever worked before 47b9e5b14 (fixed, covered by workspace_access.rs and repos.rs).
 escalation: None.
 followups:
   - "gh in a session of a project on GitHub Enterprise Server is not signed in: the shim sets GH_TOKEN, which gh does not read for such a host (GH_ENTERPRISE_TOKEN); older than #2816: not filed"
