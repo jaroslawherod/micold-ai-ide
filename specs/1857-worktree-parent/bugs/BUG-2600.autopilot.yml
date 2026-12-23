@@ -105,6 +105,18 @@ reviews:
     snapshot: "1e22f4dc942999b93bd179ae889f7b0a8fe24700:2f28a1f6e0da5d154fc05eb2889af4eee978820c"
     head: 2f28a1f6e0da5d154fc05eb2889af4eee978820c
     verdict: "MINOR-ONLY: 1 MINOR (spec 2286 data-model depth), fixed in 1432683"
+  - review: A
+    round: 2
+    scope: code
+    snapshot: "65d8e4a0723a2c68cda4aab58e8973ebf8ed05da:706cf266a93a50962c027ce607c997d828a778c3"
+    head: 706cf266a93a50962c027ce607c997d828a778c3
+    verdict: "CHANGES: 1 BLOCKER (coordinator area depth), fixed in ee4e751"
+  - review: A
+    round: 3
+    scope: code
+    snapshot: "65d8e4a0723a2c68cda4aab58e8973ebf8ed05da:706cf266a93a50962c027ce607c997d828a778c3"
+    head: 706cf266a93a50962c027ce607c997d828a778c3
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
