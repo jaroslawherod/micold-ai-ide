@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-91z7pj
 started: 2026-12-23
 phase: plan
-next_step: "Review plan, round 2 (sonnet): the prompt is /tmp/scratch-wp/plan-review-r2-prompt.txt. When it is clean: tasks unit."
+next_step: "Review plan, round 3 (sonnet, the last counted round): the prompt is /tmp/scratch-wp/plan-review-r3-prompt.txt. CLEAN or only MINORs: tasks unit. A BLOCKER or MAJOR: escalate (category 5)."
 prs: []
 milestones: []
 tasks:
@@ -209,7 +209,13 @@ reviews:
     round: 2
     scope: design
     snapshot: "6afb7910afdaa6793e92f6fd60280090f03da1f8:99cb78b0fd405dfba750d5c2281c01200c853404"
-    head: 99cb78b0fd405dfba750d5c2281c01200c853404
+    head: fd21cf22fb30c9d601a6abb06ac5d1c8891209b8
+    verdict: "CHANGES: 1 BLOCKER, 1 MAJOR, 1 MINOR, all fixed"
+  - review: Review plan
+    round: 3
+    scope: design
+    snapshot: "ce52e56d01691e400c197d67830c6eb808ad80bf:fd21cf22fb30c9d601a6abb06ac5d1c8891209b8"
+    head: fd21cf22fb30c9d601a6abb06ac5d1c8891209b8
     verdict: pending
 declined: []
 handover: None.
