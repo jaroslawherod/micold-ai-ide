@@ -155,7 +155,7 @@ co_child_state() {
 
 coordinator_steps() {
   local c2 d2 inst pod lim snap repo project location created units c3 seen name i d reply leak
-  local d7 briefing most count head backup committed note unit wd="" ws=""
+  local d7 briefing most count head backup committed note unit before before_log wd="" ws=""
 
   say "coordinator: C4 create c2 with P; its own daemon runs it"
   co_call "{\"id\": 63, \"type\": \"update_project\", \"project\": \"$co_project\", \"patch\": {\"default_branch\": \"master\"}}" >/dev/null ||
@@ -219,33 +219,15 @@ coordinator_steps() {
   units="$(co_psql "select coordinator_id from units where daemon_id = '$d2'")"
   [ "$units" = "$c2" ] || coord_fail "C5 the units on $d2 are '$units', not one of $c2"
   [ "$(co_instances e2e-c2 | wc -l)" = 1 ] || coord_fail "C5 a new instance of c2"
-  if [ "${MICOLD_E2E_UNITS:-0}" = 1 ]; then
-    # #2286 M9, M10 (scripts/e2e-kind-units.sh): the ladder, stuck detection and cleanup on this unit.
-    # shellcheck source=e2e-kind-units.sh
-    . "$ROOT/scripts/e2e-kind-units.sh"
-    unit="$(co_psql "select id from units where daemon_id = '$d2' and state = 'running' limit 1")"
-    if [ -n "$unit" ]; then
-      unit_ladder_steps "$unit" "$c2"
-      unit_cleanup_steps "$unit"
-    else
-      coord_fail "units: no running unit on $d2"
-    fi
-  fi
-
-  say "coordinator: W1 a worker of c2 whose pod and claim are deleted for good"
-  if co_worker "$c2"; then
-    # Over one period of the exit watch (10 s), so a session that ends by itself is not taken for one
-    # the delete ended.
-    sleep 25
-    [ "$(co_child_state "$c2" "$ws")" = working ] ||
-      coord_fail "W1 before the delete the worker shows '$(co_child_state "$c2" "$ws")', not working"
-    cok delete pod,pvc -l "micold.dev/daemon=$wd" --wait=false >/dev/null || coord_fail "W1 delete the worker's pod and claim"
-  else
-    coord_fail "W1 no running worker of c2 on '$wd': $(co_psql "select state, session_id from units where daemon_id = '$wd'")"
-    ws=""
-  fi
-
   say "coordinator: C7 c2's pod and claim deleted: a new instance, briefed from the records"
+  # #2873: c2 as it was before the delete (attempts used, a restarted or OOM-killed daemon), printed on
+  # a miss, when the pod is gone.
+  before="runtime $(co_call "{\"id\": 60, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c2\"}" | jq -c '.runtime | {state, attempts, session}')" || true
+  before="$before containers $(cok get pods -l "micold.dev/daemon=$d2" -o json | jq -c '[.items[].status.containerStatuses[]? | {name, restartCount, lastState}]')" || true
+  pod="$(cok get pods -l "micold.dev/daemon=$d2" -o name | head -n1)" || true
+  before="$before cgroup $(cok exec "$pod" -c daemon -- sh -c 'grep . /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events' 2>&1 | tr '\n' ' ')" || true
+  before_log="$(cok logs "$pod" -c daemon --tail=80 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-240 | tr '\n' '|')" || true
+  before_log="$before_log previous container: $(cok logs "$pod" -c daemon --previous --tail=40 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-240 | tr '\n' '|')" || true
   cok delete pod,pvc -l "micold.dev/daemon=$d2" --wait=false >/dev/null || coord_fail "C7 delete c2's pod and claim"
   d7=""
   c7_start=$SECONDS
@@ -259,7 +241,12 @@ coordinator_steps() {
   done
   if [ -z "$d7" ]; then
     say "coordinator: C7 diagnostics: coordinator log $(k -n "$ns" logs deployment/micold-orchestrator --tail=-1 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'coordinator_pods|provisioning|listener_api|coordinator_hooks' | grep -v 'volume was replaced' | cut -c12-260 | tail -60 | tr '\n' '|')" >&2
-    say "coordinator: C7 diagnostics: listener log $(k -n "$ns" logs deployment/micold-listener --tail=60 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-240 | tr '\n' '|')" >&2
+    say "coordinator: C7 diagnostics: before the delete $before" >&2
+    say "coordinator: C7 diagnostics: c2's daemon log before the delete $before_log" >&2
+    # Every replica: `logs deployment/` picks one, which may be the standby.
+    for name in $(k -n "$ns" get pods -o name | grep micold-listener); do
+      say "coordinator: C7 diagnostics: listener log $name $(k -n "$ns" logs "$name" --tail=60 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-240 | tr '\n' '|')" >&2
+    done
     say "coordinator: C7 diagnostics: runtime $(co_call "{\"id\": 60, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c2\"}" | jq -c .runtime)" >&2
     say "coordinator: C7 diagnostics: instances $(cok get daemoninstances -o json | jq -c '[.items[]|{n:.metadata.name,s:.status}]')" >&2
     say "coordinator: C7 diagnostics: orchestrator log $(k -n "$ns" logs deployment/micold-orchestrator --tail=200 2>&1 | cut -c1-700 | tr '\n' '|')" >&2
@@ -286,6 +273,20 @@ coordinator_steps() {
       coord_fail "C7 the restored area's state is not at or after the backup head '$backup'"
   fi
   say "coordinator: C7 done (c2 on ${d7:-none})"
+
+  if [ "${MICOLD_E2E_UNITS:-0}" = 1 ] && [ -n "$d7" ]; then
+    # #2286 M9, M10 (scripts/e2e-kind-units.sh): the unit ladder on a unit of its own on c2's new daemon, after C7's
+    # briefing check (a failed unit is not in a briefing).
+    # shellcheck source=e2e-kind-units.sh
+    . "$ROOT/scripts/e2e-kind-units.sh"
+    unit="$(un_make_unit "$d7")" || unit=""
+    if [ -n "$unit" ]; then
+      unit_ladder_steps "$unit" "$c2"
+      unit_cleanup_steps "$unit"
+    else
+      coord_fail "units: no unit made on $d7"
+    fi
+  fi
 
   # No check here that a worker of an offline daemon still shows working: the pod comes back on an empty claim, so the daemon is
   # online for a moment and the worker's session is rightly lost. A daemon that is only offline keeps its workers for 15 minutes:

@@ -184,7 +184,16 @@ pub async fn tick(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds) -> T
             // A row that cannot be removed records no loss: the next look retires it (review A
             // M3 F3).
             Effect::Retire(id) => match ports.retire(coordinator, &id).await {
-                Ok(briefing) => retired(ports, &mut next, &id, briefing).await,
+                Ok(briefing) => {
+                    tracing::warn!(
+                        coordinator,
+                        instance = %id,
+                        attempts = next.attempts,
+                        seen = ?seen.instance,
+                        "coordinator pod: the instance is retired"
+                    );
+                    retired(ports, &mut next, &id, briefing).await;
+                }
                 Err(error) => {
                     tracing::warn!(coordinator, %error, "coordinator pod: the lost instance was not retired");
                     // After an answer the session it started and the attempt it counted are
@@ -219,6 +228,20 @@ pub async fn tick(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds) -> T
                             ..seen.clone()
                         };
                         let (stepped, more) = step(&next, &answered, bounds);
+                        // Otherwise silent, and a later loss can end the series on it (#2873).
+                        if from == PodState::Running
+                            && is_new
+                            && (stepped.attempts, stepped.series_started_at)
+                                != (next.attempts, next.series_started_at)
+                        {
+                            tracing::warn!(
+                                coordinator,
+                                attempts = stepped.attempts,
+                                ended = ?next.session.as_deref().unwrap_or_default(),
+                                after_relink = record.unlinked_since.is_some(),
+                                "coordinator pod: the session ended and was restarted, counted"
+                            );
+                        }
                         next = stepped;
                         if is_new {
                             next.last_briefing = Some(started.briefing);
@@ -441,7 +464,7 @@ pub async fn run(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds, poll:
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
 
     use micold_core::orchestrator::coordinator_pod::StartFailure;
 
@@ -868,6 +891,63 @@ mod tests {
         assert_eq!(*fake.revoked.lock().unwrap(), ["inst-1"], "US3.4");
         assert_eq!((lost.state, lost.instance), (PodState::Recovering, None));
         assert_eq!(lost.last_briefing.as_deref(), Some("after the loss"));
+    }
+
+    /// The lines logged on this thread while the guard lives.
+    #[derive(Clone, Default)]
+    struct Log(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Log {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Log {
+        fn capture(&self) -> tracing::subscriber::DefaultGuard {
+            let log = self.clone();
+            let subscriber = tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_writer(move || log.clone())
+                .finish();
+            tracing::subscriber::set_default(subscriber)
+        }
+
+        /// The first line with `text`, taken out with all before it.
+        fn take(&self, text: &str) -> String {
+            let mut bytes = self.0.lock().unwrap();
+            let all = String::from_utf8_lossy(&bytes).into_owned();
+            bytes.clear();
+            all.lines()
+                .find(|line| line.contains(text))
+                .unwrap_or_else(|| panic!("no '{text}' in: {all}"))
+                .to_owned()
+        }
+    }
+
+    /// #2873: a restart that takes counts an attempt and said nothing, so a coordinator that ended
+    /// `failed` on one later loss did not show what had used up its series.
+    #[tokio::test]
+    async fn each_counted_session_end_and_loss_is_logged_with_its_attempt() {
+        let log = Log::default();
+        let _capture = log.capture();
+        let fake = Fake::running_on(InstanceSeen::Running);
+        *fake.listed.lock().unwrap() = Some(false);
+        *fake.answer.lock().unwrap() = Some(SessionAnswer::Started("s2".to_owned()));
+        tick_once(&fake).await;
+        let ended = log.take("the session ended and was restarted");
+        assert!(ended.contains("attempts=1"), "{ended}");
+        assert!(ended.contains("ended=\"s1\""), "{ended}");
+
+        fake.current_is(InstanceSeen::Absent);
+        tick_once(&fake).await;
+        let lost = log.take("the instance is retired");
+        assert!(lost.contains("attempts=2"), "{lost}");
+        assert!(lost.contains("seen=Some(Absent)"), "{lost}");
     }
 
     /// Review A M3 F3: a lost instance whose row cannot be removed is no recorded loss: the

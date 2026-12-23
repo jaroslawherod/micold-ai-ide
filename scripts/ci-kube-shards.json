@@ -58,7 +58,8 @@
       "suites": "ops",
       "matrix": "0",
       "coordinator": "1",
-      "about": "#2460: coordinators' dedicated pods (ci/listener.yaml + ci/coordinator.yaml, scripts/e2e-kind-coordinator.sh). #2286 M9, M10: scripts/e2e-kind-units.sh would run here with \"units\": \"1\"; not set, it has not passed on kind yet (specs/2286-coordinator/autopilot.md)."
+      "units": "1",
+      "about": "#2460: coordinators' dedicated pods (ci/listener.yaml + ci/coordinator.yaml, scripts/e2e-kind-coordinator.sh). #2286 M9, M10: scripts/e2e-kind-units.sh runs inside this shard (\"units\": \"1\"), on its release: no shard of its own."
     }
   ],
   "kube-prod-e2e": [

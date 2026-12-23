@@ -743,6 +743,13 @@ jobs:
         env:
           BASE: ${{ steps.base.outputs.ref }}
           MUTANTS_SHARD: ${{ matrix.shard }}/4
+          # Below the job's 45 minutes, so a run too large to finish still reports what it tested.
+          MUTANTS_BUDGET: 2400
+          # rust-cache turns incremental off; here every mutant rebuilds the same tree.
+          CARGO_INCREMENTAL: 1
+          # As in `test`: no debug info, so the incremental cache fits the runner's disk.
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
         run: scripts/mutants-diff.sh "$BASE" mutants-diff-out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}

@@ -110,7 +110,7 @@ async fn a_replaced_orchestrator_lists_the_running_task_while_its_daemon_did_not
     );
     // It is a task of the book (it is interrupted by the next restart), so it was not forgotten.
     let d = crate::ws_stateless_restart::restart(&api, &d, "boot-after").await;
-    let listed = interrupted(&mut ws, 21).await;
+    let listed = interrupted_after_restart(&mut ws, 21).await;
     assert_eq!(listed.len(), 1, "{listed:?}");
     assert_eq!(listed[0]["project"], one);
     drop(d);
@@ -292,7 +292,7 @@ async fn both_processes_restart_and_the_placements_are_listed_once() {
         a.boot_id = Some("another-boot".to_owned());
     });
     d.listed_online(&api.orchestrator).await;
-    assert_eq!(interrupted(&mut ws, 20).await.len(), 1);
+    assert_eq!(interrupted_after_restart(&mut ws, 20).await.len(), 1);
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     while !empty
         .catalog_snapshot()

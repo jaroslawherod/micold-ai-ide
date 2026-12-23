@@ -890,7 +890,10 @@ async fn an_exit_mid_turn_ends_the_turn_with_a_note() {
     let project = tempfile::tempdir().unwrap();
     let (state, id) = started(project.path(), "await-stdin\nexit 1\n");
     let mut client = viewer(&state, project.path(), id).await;
-    assert_ok(&send_text(&mut client, 1, id, "crash").await, "the message");
+    // Sent from a connection that views nothing: `answer` drops the frames it does not wait
+    // for, and the turn's events can reach a viewer before the `OperationOk` (#2854).
+    let mut sender = connect(&state).await;
+    assert_ok(&send_text(&mut sender, 1, id, "crash").await, "the message");
     events_until(&mut client, id, |got| {
         got.iter()
             .any(|r| r.event.event == StructuredEvent::TurnEndedWithoutResult)
@@ -910,7 +913,7 @@ async fn an_exit_mid_turn_ends_the_turn_with_a_note() {
     let mut req = 2;
     loop {
         // The respawn is registered a moment after the stand-in records its start.
-        let got = send_text(&mut client, req, id, "again").await;
+        let got = send_text(&mut sender, req, id, "again").await;
         if matches!(got, DaemonMsg::OperationOk { .. }) {
             break;
         }

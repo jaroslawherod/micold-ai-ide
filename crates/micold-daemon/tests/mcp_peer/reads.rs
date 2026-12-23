@@ -58,10 +58,7 @@ async fn an_offline_daemon_is_named_in_unreachable() {
     let b = Peer::start(&orchestrator, "beta", PROJECT, 2).await;
     b.daemon.drop_link();
     // A drop is silence: beta lists offline once the liveness deadline passes.
-    orchestrator
-        .clock
-        .advance(micold_core::protocol::keepalive::LIVENESS_DEADLINE);
-    crate::support::record_when(&orchestrator, "beta", |r| r["health"] == "offline").await;
+    crate::support::offline_after_drop(&orchestrator, "beta").await;
     let listed = a.call("list_sessions", json!({})).await;
     let text = listed.to_string();
     assert!(
