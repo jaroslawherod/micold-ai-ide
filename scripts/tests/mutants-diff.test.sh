@@ -1,11 +1,62 @@
 #!/usr/bin/env bash
-# Regression check for the mutants-on-the-diff baseline: cargo-mutants' scratch copy must keep .git,
-# or micold-core's tests that run `git check-attr` fail the unmutated baseline (exit 4).
+# Regression checks for scripts/mutants-diff.sh.
+#
+# The baseline: cargo-mutants' scratch copy must keep .git, or micold-core's tests that run
+# `git check-attr` fail the unmutated baseline (exit 4).
+#
+# The time budget: a run cut off by CI's job limit reports nothing, so MUTANTS_BUDGET ends it first
+# and the script reports what was tested. cargo is stubbed.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-if grep -q -- '--copy-vcs true' "$ROOT/scripts/mutants-diff.sh"; then
-  echo "ok: mutants-diff.sh passes --copy-vcs true"
-else
-  echo "FAIL: mutants-diff.sh must pass --copy-vcs true" >&2
-  exit 1
-fi
+SCRIPT="$ROOT/scripts/mutants-diff.sh"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+fails=0
+check() { # <what> <command...>
+  local what="$1"
+  shift
+  if "$@"; then echo "ok: $what"; else echo "FAIL: $what" >&2; fails=1; fi
+}
+
+check "passes --copy-vcs true" grep -q -- '--copy-vcs true' "$SCRIPT"
+
+mkdir "$tmp/bin"
+cat >"$tmp/bin/cargo" <<'STUB'
+#!/usr/bin/env bash
+# Stands in for `cargo mutants`: 5 mutants, 3 tested, STUB_MISSED of them survivors, then either
+# runs on (STUB_SLEEP) or exits STUB_EXIT.
+while [ "$#" -gt 0 ]; do [ "$1" = --output ] && out="$2/mutants.out"; shift; done
+mkdir -p "$out"
+echo '[1,2,3,4,5]' >"$out/mutants.json"
+printf 'caught one\ncaught two\n' >"$out/caught.txt"
+if [ "${STUB_MISSED:-0}" = 1 ]; then echo "src/a.rs:1:1: survivor" >"$out/missed.txt"; else echo "caught three" >>"$out/caught.txt"; fi
+sleep "${STUB_SLEEP:-0}"
+exit "${STUB_EXIT:-0}"
+STUB
+chmod +x "$tmp/bin/cargo"
+
+run() { # <name> <env...>: sets rc, summary and log
+  local name="$1"
+  shift
+  log="$(cd "$ROOT" && env PATH="$tmp/bin:$PATH" GITHUB_STEP_SUMMARY=/dev/null MUTANTS_SHARD= "$@" \
+    bash "$SCRIPT" HEAD "$tmp/$name" 2>&1)"
+  rc=$?
+  summary="$(cat "$tmp/$name/summary.md" 2>/dev/null)"
+}
+has() { grep -qF -- "$2" <<<"$1"; }
+
+run survivor MUTANTS_BUDGET=1 STUB_SLEEP=30 STUB_MISSED=1
+check "over budget with a survivor exits 2 (was $rc)" [ "$rc" = 2 ]
+check "over budget says how many were tested" has "$summary" "3 of 5 mutants tested"
+check "over budget lists the survivor" has "$summary" "src/a.rs:1:1: survivor"
+check "over budget raises a warning" has "$log" "::warning"
+
+run clean MUTANTS_BUDGET=1 STUB_SLEEP=30
+check "over budget with no survivor exits 0 (was $rc)" [ "$rc" = 0 ]
+check "over budget does not claim every mutant was caught" has "$summary" "No missed mutants among those tested."
+
+run finished MUTANTS_BUDGET=30 STUB_EXIT=4
+check "within budget keeps cargo-mutants' exit code (was $rc)" [ "$rc" = 4 ]
+check "within budget is not reported as partial" eval '! has "$summary" "time budget"'
+
+exit "$fails"
