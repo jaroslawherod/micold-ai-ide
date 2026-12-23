@@ -132,7 +132,7 @@ A user writing a prompt of several lines moves the caret with Up and Down, as in
 
 ### Measurable Outcomes
 
-- **SC-001**: Any of the last 10 messages sent can be put back in the field with at most 10 key presses and without the pointer.
+- **SC-001**: From an empty field, any of the last 10 messages sent can be put back in it with at most 10 key presses and without the pointer.
 - **SC-002**: In every acceptance scenario of User Story 2, the text and the pictures of the draft are the same before and after browsing.
 - **SC-003**: Every acceptance scenario gives the same result in Chromium, Firefox and Safari.
 - **SC-004**: With 1,000 messages in the history, a press of Up shows its message with no delay a user can notice (under 100 ms).
@@ -141,6 +141,7 @@ A user writing a prompt of several lines moves the caret with Up and Down, as in
 
 - A transcript does not say who sent a message, so the history includes what another member or a coordinator sent to the same session. This matches what the user sees in the transcript.
 - Texts nobody sent are recognised by the forms listed under *Terms*, since the transcript carries no mark for them. Another text the CLI writes in the user's name, in a form not listed, can appear in the history. No server change is part of this feature.
+- If the transcript is reopened before it shows a prompt just sent, and the same text was sent earlier too, that prompt can be missing from the history until it appears there (an exception to FR-003).
 - A message of the user's own that starts with one of the listed forms is left out of the history, even when sent from this composer (an exception to FR-003).
 - Someone who may only view a session has no composer, so nothing changes for them.
 - Sending a recalled message gives up the draft typed before it (FR-009), as a shell does.

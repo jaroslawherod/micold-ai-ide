@@ -12,10 +12,15 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-zoutmr
 started: 2026-12-23
-phase: plan
-next_step: Review plan round 2 (dispatched by the orchestrator), then the tasks unit
+phase: tasks
+next_step: "Tasks review round 1 (dispatched by the orchestrator), then unit M1; no design PR, one PR for everything"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T018
+    tier: full
+    deliverable: "Web composer: Up and Down step through the session's sent messages, keep the draft, leave caret movement, slash list and IME alone"
+    state: queued
 tasks:
   - id: spec
     unit: Spec 2376
@@ -42,11 +47,24 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
         reason: "plan text only, no code"
+  - id: tasks
+    unit: Tasks 2376
+    model: opus
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "spec text only, no code"
+      - gate: tasks-fresh-review
+        status: excluded
+        reason: "a cloud unit has no Agent tool; the orchestrator runs tasks review round 1 (opus, rubrics/tasks.md)"
 decisions:
   - id: D1
     phase: spec
@@ -108,6 +126,12 @@ decisions:
     answer: "when Send is pressed, removed on refusal; an entry that settles one moves `after` of the later equal ones"
     by: agent-resolved
     evidence: "research.md R2; FR-010 keeps the arrows off while a message is being sent"
+  - id: D11
+    phase: tasks
+    question: "Design PR and milestone count?"
+    answer: "no design PR: design, M1 and close ship as one PR from this branch; one milestone, over the about-15-tasks split point (T001-T018), so CI runs once"
+    by: agent-resolved
+    evidence: "the orchestrator's scope for this unit: fewer CI round trips"
 reviews:
   - review: Review spec
     round: 1
@@ -132,7 +156,7 @@ reviews:
     scope: plan
     snapshot: "0ae117d30f3d4a691dd368b61787711df905fefe:f2b90a71970b068228143e2ab24bee4620df2e7e"
     head: f2b90a71970b068228143e2ab24bee4620df2e7e
-    verdict: "pending"
+    verdict: "CLEAN: 2 MINOR, fixed (prose only)"
 declined: []
 handover: None.
 escalation: None.

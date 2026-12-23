@@ -80,9 +80,9 @@ The first row that matches decides; "field" means the key is left to the browser
 | Case | Result |
 |---|---|
 | Composing, or the slash list shows commands (existing code) | as today |
-| Not `ArrowUp`/`ArrowDown`, or Shift/Ctrl/Alt/Meta held, or `busy` | field |
+| An arrow key other than Up and Down, any other key, or Shift/Ctrl/Alt/Meta held, or `busy` | field (other keys go on to the existing handling) |
 | Down while not browsing | field |
-| Browsing, `untouched`, and the textarea's selection collapsed at the end of its value (R4) | step |
+| Browsing and `untouched` (on web, after the textarea's selection has been read, R4) | step |
 | Text selected, or caret not on the first line (Up) / last line (Down), or where a line wraps (R3) | field |
 | Up while not browsing and the history is empty | field |
 | otherwise | step |

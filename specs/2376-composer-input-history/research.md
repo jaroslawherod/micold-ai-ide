@@ -59,7 +59,9 @@ as the React state can be one event old. Cheap answers come first: a line break 
 not the first line, one after it means not the last; empty text is both. Otherwise it lays the text out
 in a hidden `div` with the field's font, spacing, padding, direction and wrapping properties
 (`white-space: pre-wrap`), as wide as the field without borders and scrollbar, and compares the tops of
-characters. **Up** steps when the character *after* the caret is on the line of the first one; **Down**
+characters. The copy holds the text followed by a zero-width space (U+200B): at the end of the text it
+stands for the character after the caret, and its top marks the line of the end. At offset 0 there is no
+character before the caret, so "before" is the character after it. **Up** steps when the character *after* the caret is on the line of the first one; **Down**
 when the character *before* the caret is on the line of the end (the one after it, if the one before is
 a line break). A caret at the start of the text is on the first line, one at the end on the last,
 without measuring. The `div` is removed at once.
