@@ -968,3 +968,201 @@ async fn a_session_the_exit_sweep_drops_leaves_no_binding_notice() {
         "the sweep that drops a quit session drops its notice"
     );
 }
+
+// --- #2894: the role prompt of a coordinator or worker session ---
+
+/// A session with `standing`, which the role prompt reads.
+fn with_standing(mut session: Session, standing: micold_core::depth::Standing) -> Session {
+    session.standing = Some(standing);
+    session
+}
+
+/// A project extension that replaces the template with one line, so the recorded launch is one
+/// line and the test can find it.
+fn write_role_file(dir: &Path, file: &str, text: &str) {
+    let dir = dir.join(".micold/prompts");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(file),
+        format!("<!-- micold: replace -->\n{text}\n"),
+    )
+    .unwrap();
+}
+
+/// The text after `--append-system-prompt` in a launch's arguments.
+fn role_prompt_of(args: &[String]) -> Option<&str> {
+    let at = args.iter().position(|a| a == "--append-system-prompt")?;
+    args.get(at + 1).map(String::as_str)
+}
+
+fn coordinator_standing() -> micold_core::depth::Standing {
+    micold_core::depth::Standing::coordinator_area()
+}
+
+fn worker_standing() -> micold_core::depth::Standing {
+    micold_core::depth::Standing::worker(micold_core::depth::Depth(1))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_coordinator_session_starts_with_its_role_prompt_before_the_binding() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x0028_9401);
+    write_role_file(sandbox.repo(), "coordinator.md", "COORDINATOR ROLE");
+    let state = sandbox.state(vec![with_standing(
+        claude(0x0028_9401, None),
+        coordinator_standing(),
+    )]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let args = sandbox.launch(AiCli::ClaudeCode, 0).await;
+    kill(&state, id);
+
+    assert_eq!(role_prompt_of(&args), Some("COORDINATOR ROLE"), "{args:?}");
+    let flag = args
+        .iter()
+        .position(|a| a == "--append-system-prompt")
+        .unwrap();
+    let binding = args.iter().position(|a| a == "--mcp-config").unwrap();
+    assert!(flag < binding, "the binding stays last: {args:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_resumed_coordinator_session_carries_the_role_prompt_again() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x0028_9402);
+    write_role_file(sandbox.repo(), "coordinator.md", "COORDINATOR ROLE");
+    let state = sandbox.state(vec![with_standing(
+        claude(0x0028_9402, None),
+        coordinator_standing(),
+    )]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+
+    state.start_session(id, LaunchMode::Resume).unwrap();
+    let args = sandbox.launch(AiCli::ClaudeCode, 0).await;
+    kill(&state, id);
+
+    assert_eq!(args[..2], ["--resume", id.0.to_string().as_str()]);
+    assert_eq!(role_prompt_of(&args), Some("COORDINATOR ROLE"), "{args:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_crash_respawn_of_a_coordinator_carries_the_role_prompt_once() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x0028_9403);
+    write_role_file(sandbox.repo(), "coordinator.md", "COORDINATOR ROLE");
+    let state = sandbox.state(vec![with_standing(
+        claude(0x0028_9403, None),
+        coordinator_standing(),
+    )]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    assert!(role_prompt_of(&sandbox.launch(AiCli::ClaudeCode, 0).await).is_some());
+    crash(&state, id).await;
+    let args = sandbox.launch(AiCli::ClaudeCode, 1).await;
+    kill(&state, id);
+
+    assert_eq!(args[..2], ["--resume", id.0.to_string().as_str()]);
+    assert_eq!(role_prompt_of(&args), Some("COORDINATOR ROLE"), "{args:?}");
+    assert_eq!(
+        args.iter()
+            .filter(|a| *a == "--append-system-prompt")
+            .count(),
+        1,
+        "{args:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_session_of_a_task_gets_the_worker_prompt_on_start_resume_and_respawn() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x0028_9404);
+    write_role_file(sandbox.repo(), "worker.md", "WORKER ROLE");
+    let state = sandbox.state(vec![with_standing(
+        claude(0x0028_9404, None),
+        worker_standing(),
+    )]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+    state
+        .begin_session_task(
+            &micold_core::work_order::TaskId::generate(),
+            "p",
+            None,
+            &[],
+            &[],
+            None,
+            sandbox.repo(),
+        )
+        .unwrap();
+
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let fresh = sandbox.launch(AiCli::ClaudeCode, 0).await;
+    crash(&state, id).await;
+    let respawn = sandbox.launch(AiCli::ClaudeCode, 1).await;
+    kill(&state, id);
+
+    assert_eq!(role_prompt_of(&fresh), Some("WORKER ROLE"), "{fresh:?}");
+    assert_eq!(role_prompt_of(&respawn), Some("WORKER ROLE"), "{respawn:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_shipped_template_is_the_role_prompt_without_a_project_file() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x0028_9405);
+    let state = sandbox.state(vec![with_standing(
+        claude(0x0028_9405, None),
+        coordinator_standing(),
+    )]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    let args = sandbox.launch(AiCli::ClaudeCode, 0).await;
+    kill(&state, id);
+
+    // The stand-in records its arguments one line each, so only the first line is compared.
+    let first = micold_core::orchestrator::role_prompt::COORDINATOR_TEMPLATE
+        .lines()
+        .next()
+        .unwrap();
+    let role = args
+        .iter()
+        .find(|a| a.starts_with(first))
+        .expect("the template is passed");
+    assert!(role.starts_with("# Your role: coordinator"), "{role}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_with_no_role_gets_no_role_prompt() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    write_role_file(sandbox.repo(), "worker.md", "WORKER ROLE");
+    // A user's own session (a worker standing, but no task) and a CLI with no system-prompt flag.
+    let state = sandbox.state(vec![
+        with_standing(claude(0x0028_9406, Some("b")), worker_standing()),
+        with_standing(
+            session(sid(0x0028_9407), None, TerminalMode::AiCli, AiCli::Copilot),
+            coordinator_standing(),
+        ),
+    ]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+
+    state
+        .start_session(sid(0x0028_9406), LaunchMode::Fresh)
+        .unwrap();
+    let plain = sandbox.launch(AiCli::ClaudeCode, 0).await;
+    state
+        .start_session(sid(0x0028_9407), LaunchMode::Fresh)
+        .unwrap();
+    let copilot = sandbox.launch(AiCli::Copilot, 0).await;
+    kill(&state, sid(0x0028_9406));
+    kill(&state, sid(0x0028_9407));
+
+    assert_eq!(role_prompt_of(&plain), None, "{plain:?}");
+    assert_eq!(role_prompt_of(&copilot), None, "{copilot:?}");
+}
