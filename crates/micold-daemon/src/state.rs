@@ -9594,19 +9594,7 @@ impl DaemonState {
                 usage: Some(usage), ..
             } = &event
             {
-                let read = [
-                    usage.input_tokens,
-                    usage.cache_creation_input_tokens,
-                    usage.cache_read_input_tokens,
-                ]
-                .into_iter()
-                .flatten()
-                .fold(0u64, u64::saturating_add);
-                if read > 0 {
-                    if let Ok(mut map) = context_tokens.lock() {
-                        map.insert(id, read);
-                    }
-                }
+                remember_context(&context_tokens, id, usage);
             }
             if crate::claude_state::asks_for_check(&event) {
                 claude_check.notify_one();
@@ -13825,5 +13813,51 @@ mod location_wait_tests {
             !state.env_allowlist_for(&cwd).contains(&names[0]),
             "the ended task's allowlist outlived it"
         );
+    }
+}
+
+/// Keep the context a turn's `result` read: its input plus cache reads and writes, in tokens
+/// (#2286 M9). A report with none changes nothing.
+fn remember_context(
+    map: &Mutex<HashMap<SessionId, u64>>,
+    id: SessionId,
+    usage: &micold_core::structured::Usage,
+) {
+    let read = [
+        usage.input_tokens,
+        usage.cache_creation_input_tokens,
+        usage.cache_read_input_tokens,
+    ]
+    .into_iter()
+    .flatten()
+    .fold(0u64, u64::saturating_add);
+    if read > 0 {
+        if let Ok(mut map) = map.lock() {
+            map.insert(id, read);
+        }
+    }
+}
+
+#[cfg(test)]
+mod context_tests {
+    use super::*;
+    use micold_core::structured::Usage;
+
+    #[test]
+    fn a_result_keeps_the_context_it_read_and_an_empty_one_changes_nothing() {
+        let map = Mutex::new(HashMap::new());
+        let id = SessionId(uuid::Uuid::from_u128(1));
+        let usage = |i, c, r| Usage {
+            input_tokens: i,
+            output_tokens: Some(9),
+            cache_creation_input_tokens: c,
+            cache_read_input_tokens: r,
+        };
+        remember_context(&map, id, &usage(Some(10), Some(100), Some(1000)));
+        assert_eq!(map.lock().unwrap().get(&id), Some(&1110));
+        remember_context(&map, id, &usage(None, None, None));
+        assert_eq!(map.lock().unwrap().get(&id), Some(&1110));
+        remember_context(&map, id, &usage(Some(5), None, None));
+        assert_eq!(map.lock().unwrap().get(&id), Some(&5));
     }
 }

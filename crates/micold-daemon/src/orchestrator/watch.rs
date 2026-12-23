@@ -423,9 +423,6 @@ fn act_on(
         let Ok(mut conversation) = Conversation::open_as(&shared, &daemon, RESTART_BUILD) else {
             return;
         };
-        if conversation.welcome().await.is_err() {
-            return;
-        }
         tracing::info!(%session, "unit supervision: stopping a stuck session");
         if conversation
             .send(&ClientMsg::SessionStop { session })
@@ -697,6 +694,53 @@ pub(crate) mod tests {
             asked <= steps + 1,
             "{asked} asks over {steps} watches: an ask per backoff step at most"
         );
+    }
+
+    /// #2286 M9: a stuck unit's second silent window stops the session at once and starts it again
+    /// when the ladder's backoff is up; nothing else the ladder asks reaches the daemon.
+    #[tokio::test(start_paused = true)]
+    async fn a_stuck_unit_is_stopped_then_started_again_at_the_backoff() {
+        use super::super::unit_supervision::UnitAction;
+        let mut rig = rig(true);
+        let session = SessionId(uuid::Uuid::from_u128(7));
+        act_on(&rig.shared, rig.daemon.as_str(), session, &UnitAction::None);
+        act_on(
+            &rig.shared,
+            rig.daemon.as_str(),
+            session,
+            &UnitAction::Resume { at: 0 },
+        );
+        act_on(
+            &rig.shared,
+            rig.daemon.as_str(),
+            session,
+            &UnitAction::KillAndResume {
+                at: unix_now() + 30,
+            },
+        );
+        let start = Instant::now();
+        let mut seen: Vec<(&str, u64)> = Vec::new();
+        while let Ok(Some(frame)) =
+            tokio::time::timeout_at(start + Duration::from_secs(40), rig.frames.recv()).await
+        {
+            let Ok(routed) = decode_routed_payload(&frame) else {
+                continue;
+            };
+            let RoutedBody::Opaque(inner) = routed.body else {
+                continue;
+            };
+            let text = String::from_utf8_lossy(inner);
+            for word in ["SessionStop", "SessionStart"] {
+                if text.contains(word) {
+                    seen.push((word, start.elapsed().as_secs()));
+                }
+            }
+        }
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert_eq!(seen[0].0, "SessionStop");
+        assert!(seen[0].1 <= 1, "{seen:?}");
+        assert_eq!(seen[1].0, "SessionStart");
+        assert!((29..=31).contains(&seen[1].1), "{seen:?}");
     }
 
     /// T061: with no link there is nothing to watch from: the one-shot ask answers (offline), and

@@ -628,6 +628,26 @@ mod tests {
         }
 
         #[test]
+        fn a_named_one_million_model_widens_the_window() {
+            let r = rig();
+            let env = MessageEnv {
+                messages: &r.messages,
+                units: &r.units,
+                now: 10,
+            };
+            let mut s = summary(r.id, SessionLabel::Pending);
+            s.lifecycle = WireLifecycle::Running;
+            s.last_activity_at = Some(10);
+            s.model = ModelChoice::Named(
+                micold_core::structured::model::ModelName::parse("opus[1m]").unwrap(),
+            );
+            s.context_tokens = Some(500_000);
+            assert_eq!(r.sup.observe(&env, "d1", &s), UnitAction::None);
+            s.context_tokens = Some(950_000);
+            assert!(matches!(r.sup.observe(&env, "d1", &s), UnitAction::Emit(_)));
+        }
+
+        #[test]
         fn a_give_up_fails_the_unit_with_one_escalated() {
             let r = rig();
             let failed = || WireLifecycle::Failed {
