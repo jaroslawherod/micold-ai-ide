@@ -113,6 +113,8 @@ pub const KINDS: &[&str] = &[
     "reorder_queue_task",
     "cancel_queue_task",
     "remove_task_dependency",
+    "decide_task",
+    "retry_merge",
     "get_task_plan",
     "answer_question",
     "dismiss_question",
@@ -261,7 +263,9 @@ pub fn classify(request: &ClientRequest) -> Access {
         // #2778 M5: the user reorders and cancels; a viewer is refused `forbidden` (FR-065).
         | RequestBody::ReorderQueueTask { .. }
         | RequestBody::CancelQueueTask { .. }
-        | RequestBody::RemoveTaskDependency { .. } => Access::Write,
+        | RequestBody::RemoveTaskDependency { .. }
+        | RequestBody::DecideTask { .. }
+        | RequestBody::RetryMerge { .. } => Access::Write,
         // The orchestrator's token store (#2126, FR-004): settings writes, Owner only.
         RequestBody::AddGithubToken { .. }
         | RequestBody::ReplaceGithubToken { .. }
@@ -376,7 +380,10 @@ pub fn sample(kind: &str) -> ClientRequest {
         "list_questions" => "",
         "list_children" | "list_queue" | "list_prs" => r#","coordinator":"c""#,
         "reorder_queue_task" => r#","task":"t","position":0"#,
-        "cancel_queue_task" | "remove_task_dependency" | "get_task_plan" => r#","task":"t""#,
+        "decide_task" => r#","task":"t","decision":"request_changes","heads":[],"note":"n""#,
+        "cancel_queue_task" | "remove_task_dependency" | "retry_merge" | "get_task_plan" => {
+            r#","task":"t""#
+        }
         "answer_question" => r#","request_id":"q","text":"yes""#,
         "dismiss_question" => r#","request_id":"q""#,
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
@@ -481,11 +488,28 @@ mod tests {
     /// (operator and owner), never a read for a viewer.
     #[test]
     fn claude_state_requests_carry_no_credential_and_refresh_is_a_write() {
+        // By field, not by operation name: no request of any kind has a field that names a
+        // Claude credential. (`token` of the GitHub and Jira operations is not a Claude one.)
+        const CREDENTIAL_FIELDS: &[&str] = &[
+            "api_key",
+            "api_key_file",
+            "sign_in_file",
+            "token_file",
+            "provider_file",
+            "oauth_token",
+            "credential",
+            "credentials",
+            "secret",
+            "password",
+        ];
         for kind in KINDS {
-            assert!(
-                !kind.contains("claude_login") && !kind.contains("claude_credential"),
-                "{kind} would carry a Claude credential"
-            );
+            let value = serde_json::to_value(sample(kind)).unwrap();
+            for key in value.as_object().unwrap().keys() {
+                assert!(
+                    !CREDENTIAL_FIELDS.contains(&key.as_str()) && !key.starts_with("claude_"),
+                    "{kind} carries the field {key}, which would be a Claude credential"
+                );
+            }
         }
         let request = sample("refresh_claude_state");
         assert_eq!(classify(&request), Access::Write);
@@ -611,6 +635,8 @@ mod tests {
             "reorder_queue_task",
             "cancel_queue_task",
             "remove_task_dependency",
+            "decide_task",
+            "retry_merge",
         ] {
             assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
             assert_eq!(sample(kind).body.daemon(), None, "{kind}");

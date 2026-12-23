@@ -42,6 +42,7 @@ c	^Service/micold-orchestrator-api$
 c	^Deployment/micold-orchestrator:.*annotations\.checksum/config$
 c	^NetworkPolicy/.*web
 d	^PersistentVolume/
+d	^StorageClass/micold-instances$
 d	^CronJob/micold-db-dump
 d	^PersistentVolumeClaim/micold-data:.*storageClassName$
 f	^(DaemonTemplate/default|Deployment/micold-listener|Role/micold-listener|RoleBinding/micold-listener|Secret/micold-listener-credential|ServiceAccount/micold-listener|ServiceAccount/micold-provisioner|Role/micold-orchestrator-instances|RoleBinding/micold-orchestrator-instances)$
@@ -150,6 +151,17 @@ assert not any(d["kind"] == "StatefulSet" and d["metadata"]["name"] == "micold-d
 pvs = {d["metadata"]["name"]: d for d in b if d["kind"] == "PersistentVolume"}
 assert list(pvs) == ["micold-data"], list(pvs)
 assert pvs["micold-data"]["spec"]["hostPath"]["path"] == "/var/micold-local/orchestrator-pvc"
+assert not any("cnpg" in p for p in (v["spec"]["hostPath"]["path"] for v in pvs.values())), "a database volume is bound"
+# BUG-2829: the listener's claims go under the namespace the script links to <data>/instance-pvc, and
+# an unlinked coordinator is kept.
+sc = get("StorageClass", "micold-instances")
+assert sc["provisioner"] == "rancher.io/local-path" and sc["reclaimPolicy"] == "Delete", sc
+assert sc["parameters"] == {"pathPattern": "{{ .PVC.Namespace }}/{{ .PVC.Name }}/volume"}, sc
+assert get("DaemonTemplate", "default")["spec"]["storage"]["className"] == sc["metadata"]["name"]
+oenv = get("Deployment", "micold-orchestrator")["spec"]["template"]["spec"]["containers"][0]["env"]
+assert {"name": "MICOLD_COORDINATOR_ON_UNLINKED", "value": "keep"} in oenv, oenv
+lenv = get("Deployment", "micold-listener")["spec"]["template"]["spec"]["containers"][0]["env"]
+assert {"name": "MICOLD_LISTENER_VOLUMES_PERSIST", "value": "true"} in lenv, lenv
 web = get("Deployment", "micold-web")
 assert web["spec"]["template"]["spec"]["containers"][0]["image"] == "micold-web:local"
 assert any(p.get("containerPort") == 8731 for p in web["spec"]["template"]["spec"]["containers"][0]["ports"])

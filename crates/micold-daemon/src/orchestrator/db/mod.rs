@@ -29,6 +29,7 @@ pub mod board_sessions;
 pub mod coordinator_runtime;
 pub mod coordinators;
 pub mod daemon_migrations;
+pub mod decisions;
 pub mod env_notices;
 pub mod handovers;
 pub mod import;

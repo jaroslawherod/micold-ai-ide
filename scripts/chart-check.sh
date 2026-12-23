@@ -4,7 +4,8 @@
 #   chart-check.sh            helm lint and kubeconform with every ci/*.yaml (ci/default.yaml is
 #                             the defaults), then the render tests: scripts/tests/chart-{conformance,secrets,exposure,defaults,provisioner,listener}.test.sh
 #   chart-check.sh --image    build Dockerfile.orchestrator and smoke-run it as UID 65532 on a
-#                             read-only root (FR-001); needs docker
+#                             read-only root (FR-001); needs docker. MICOLD_E2E_PREBUILT=1 takes the image
+#                             scripts/e2e-images.sh built instead of building it (#2845, the e2e-images job)
 #
 # Needs `helm` and `kubeconform` on PATH (scripts/install-kube-tools.sh pins both). kubeconform
 # fetches its Kubernetes schemas from the network. CHART overrides the chart directory,
@@ -25,8 +26,11 @@ image_smoke() {
   local tag="${MICOLD_ORCHESTRATOR_IMAGE:-ghcr.io/jaroslawherod/micold-orchestrator:dev}"
   command -v docker >/dev/null 2>&1 || { echo "chart-check: --image needs docker" >&2; exit 1; }
   [ -f "$ROOT/Dockerfile.orchestrator" ] || { echo "chart-check: no $ROOT/Dockerfile.orchestrator" >&2; exit 1; }
-  echo "== docker build -f Dockerfile.orchestrator -t $tag"
-  docker build -f "$ROOT/Dockerfile.orchestrator" -t "$tag" "$ROOT"
+  # shellcheck source=lib/e2e-prebuilt.sh
+  . "$ROOT/scripts/lib/e2e-prebuilt.sh"
+  local CONTAINER_RT=docker
+  echo "== docker build -f Dockerfile.orchestrator -t $tag${MICOLD_E2E_PREBUILT:+ (prebuilt)}"
+  e2e_image orchestrator "$tag" docker build -f "$ROOT/Dockerfile.orchestrator" -t "$tag" "$ROOT"
 
   local user
   user="$(docker image inspect -f '{{.Config.User}}' "$tag")"

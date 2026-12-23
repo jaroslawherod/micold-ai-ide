@@ -9,7 +9,6 @@
 #![cfg(unix)]
 
 use std::collections::BTreeMap;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -28,6 +27,10 @@ use micold_daemon::config_watch::ConfigRuntime;
 use micold_daemon::state::DaemonState;
 use uuid::Uuid;
 
+#[path = "support/stand_in_script.rs"]
+mod stand_in_script;
+use stand_in_script::write_sh;
+
 const SECRET: &str = "foundry-secret-value-1952";
 
 /// `PATH` is process-global; the tests of this binary take turns.
@@ -38,12 +41,10 @@ fn stand_in(bin: &Path) {
     for name in ["claude", "codex"] {
         let env_file = bin.join(format!("{name}.env"));
         let script = format!(
-            "#!/bin/sh\nenv > '{e}.tmp'\nmv '{e}.tmp' '{e}'\nexec cat > /dev/null\n",
+            "env > '{e}.tmp'\nmv '{e}.tmp' '{e}'\nexec cat > /dev/null\n",
             e = env_file.display(),
         );
-        let path = bin.join(name);
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_sh(&bin.join(name), &script);
     }
 }
 
@@ -159,9 +160,14 @@ fn state_with_cli(
 }
 
 fn with_stand_in_on_path<T>(test: impl FnOnce(&Path) -> T) -> T {
+    with_bin_on_path(stand_in, test)
+}
+
+/// `test` with a fresh directory, filled by `fill`, first on `PATH`.
+fn with_bin_on_path<T>(fill: impl FnOnce(&Path), test: impl FnOnce(&Path) -> T) -> T {
     let _guard = PATH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let bin = tempfile::tempdir().unwrap();
-    stand_in(bin.path());
+    fill(bin.path());
     let previous = std::env::var_os("PATH");
     std::env::set_var(
         "PATH",
@@ -326,4 +332,106 @@ fn a_missing_or_empty_provider_file_refuses_the_start_without_the_content() {
         assert!(!message.contains(SECRET), "{message}");
     }
     assert!(!logs().contains(SECRET), "the key content reached the logs");
+}
+
+/// A `claude` whose `auth status` signed-in answer names Foundry only when it was launched with
+/// the Foundry provider variable, and which counts its runs in `runs`.
+fn auth_stand_in(bin: &Path) {
+    write_sh(
+        &bin.join("claude"),
+        &format!(
+            "echo x >> '{runs}'\nif [ \"$CLAUDE_CODE_USE_FOUNDRY\" = 1 ]; then\n  printf '%s' '{{\"loggedIn\":true,\"authMethod\":\"third_party\",\"apiProvider\":\"foundry\"}}'\nelse\n  printf '%s' 'garbage'\nfi\n",
+            runs = bin.join("runs").display()
+        ),
+    );
+}
+
+/// `test` with a current-thread runtime, a `claude` of [`auth_stand_in`] on `PATH`, and the state
+/// configured with `entry`.
+fn on_runtime<T, F>(entry: &str, test: impl FnOnce(Arc<DaemonState>, PathBuf) -> F) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    with_bin_on_path(auth_stand_in, |bin| {
+        let (project, store) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (state, _) = state_with(project.path(), store.path(), entry);
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(test(Arc::new(state), bin.join("runs")))
+    })
+}
+
+const FOUNDRY_ENTRY: &str = "provider = \"foundry\"\nprovider_file = \"/dev/null\"\n";
+
+// FR-005: the check the daemon runs carries the provider launch environment of its sessions.
+#[test]
+fn the_claude_check_runs_with_the_provider_launch_env() {
+    let report = on_runtime(FOUNDRY_ENTRY, |state, _| async move {
+        state.check_claude_state().await
+    });
+    assert_eq!(
+        report.method,
+        Some(micold_core::claude_state::ClaudeMethod::Foundry),
+        "{report:?}"
+    );
+    assert_eq!(
+        report.state,
+        micold_core::claude_state::ClaudeSignIn::SignedIn
+    );
+}
+
+// T011: the configured provider route is the check's `configured` method when it cannot be verified.
+#[test]
+fn the_claude_check_names_the_configured_provider_route_when_it_cannot_verify_it() {
+    // `/dev/null` is an empty provider file: the check's environment lacks the Foundry variable,
+    // so the stand-in answers garbage and the route stays the configured one.
+    let report = on_runtime(
+        "provider = \"bedrock\"\nprovider_file = \"/dev/null\"\n",
+        |state, _| async move { state.check_claude_state().await },
+    );
+    assert_eq!(
+        (report.state, report.method, report.reason),
+        (
+            micold_core::claude_state::ClaudeSignIn::Unknown,
+            Some(micold_core::claude_state::ClaudeMethod::Bedrock),
+            Some(micold_core::claude_state::ClaudeUnknownReason::ProviderRouteNotVerifiable)
+        )
+    );
+}
+
+// FR-005: the daemon checks once at start, and once more each time a session start rings.
+#[test]
+fn the_start_time_check_loop_runs_a_check_at_start_and_one_per_ring() {
+    on_runtime(FOUNDRY_ENTRY, |state, runs| async move {
+        let lines = || {
+            std::fs::read_to_string(&runs)
+                .map(|text| text.lines().count())
+                .unwrap_or(0)
+        };
+        let waiting = |want: usize| {
+            let state = Arc::clone(&state);
+            let lines = &lines;
+            async move {
+                for _ in 0..500 {
+                    if lines() >= want && state.claude_state().current().is_some() {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                panic!("{want} checks never ended; {} ran", lines());
+            }
+        };
+        let looped = tokio::spawn(micold_daemon::claude_state::run(Arc::clone(&state)));
+        waiting(1).await;
+        assert_eq!(lines(), 1, "one check at start, nothing rang yet");
+        // Let the loop reach its wait before ringing: a ring is kept either way.
+        state.claude_state().trigger().notify_one();
+        // The ring starts a second run of the stand-in: the count shows it started, not that it
+        // ended, which is all this test claims.
+        waiting(2).await;
+        assert_eq!(lines(), 2, "one more check for the ring");
+        looped.abort();
+    });
 }

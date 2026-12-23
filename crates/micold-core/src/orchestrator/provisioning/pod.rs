@@ -240,6 +240,24 @@ fn enroll_container(inputs: &PodInputs<'_>, enrollment: &EnrollInputs<'_>) -> Va
     })
 }
 
+/// The init container that finds a volume without the certificate of a daemon that enrolled.
+pub const IDENTITY_CONTAINER: &str = "identity";
+
+/// A daemon that enrolled gets no token again, so on a new or emptied volume it would run and never
+/// link (BUG-2829): its pod says so instead of starting it.
+fn identity_container(inputs: &PodInputs<'_>) -> Value {
+    json!({
+        "name": IDENTITY_CONTAINER, "image": inputs.helper_image, "imagePullPolicy": "IfNotPresent",
+        "command": ["sh", "-ec",
+            "[ ! -s \"$1/enrollment/daemon.crt\" ] || exit 0\necho 'the volume holds no certificate of this daemon' >&2\nexit 1",
+            IDENTITY_CONTAINER, DATA_DIR],
+        "terminationMessagePolicy": "FallbackToLogsOnError",
+        "securityContext": container_security(),
+        "volumeMounts": [mount("daemon", DATA_DIR, true), mount("tmp", "/tmp", false)],
+        "env": [{"name": "HOME", "value": "/tmp"}],
+    })
+}
+
 fn has_git_credential(settings: &KubernetesSettings) -> bool {
     settings
         .allowed_secrets
@@ -338,6 +356,8 @@ pub fn build(inputs: &PodInputs<'_>) -> PodManifest {
     let mut init = vec![seed_container(inputs)];
     if let Some(enrollment) = &inputs.enrollment {
         init.push(enroll_container(inputs, enrollment));
+    } else {
+        init.push(identity_container(inputs));
     }
     if let Some(repo) = settings
         .project_repo
@@ -574,8 +594,35 @@ mod tests {
             init_names(&manifest(&settings(), true).pod),
             ["seed", "enroll"]
         );
-        assert_eq!(init_names(&manifest(&settings(), false).pod), ["seed"]);
+        assert_eq!(
+            init_names(&manifest(&settings(), false).pod),
+            ["seed", "identity"]
+        );
         assert!(manifest(&settings(), false).enroll_secret.is_none());
+    }
+
+    /// BUG-2829: a daemon that enrolled starts only on a volume that holds its certificate.
+    #[cfg(unix)]
+    #[test]
+    fn the_identity_check_fails_on_a_volume_without_the_certificate() {
+        let m = manifest(&settings(), false);
+        let script = m.pod["spec"]["initContainers"][1]["command"][2]
+            .as_str()
+            .unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let check = || {
+            std::process::Command::new("sh")
+                .args(["-ec", script, "identity"])
+                .arg(data.path())
+                .output()
+                .unwrap()
+        };
+        let empty = check();
+        assert!(!empty.status.success());
+        assert!(String::from_utf8_lossy(&empty.stderr).contains("no certificate"));
+        std::fs::create_dir(data.path().join("enrollment")).unwrap();
+        std::fs::write(data.path().join("enrollment/daemon.crt"), "pem").unwrap();
+        assert!(check().status.success());
     }
 
     #[test]

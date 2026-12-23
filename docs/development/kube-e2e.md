@@ -2,7 +2,7 @@
 
 The orchestrator's end-to-end suites run against the real image and the real Helm chart on a
 throwaway [kind](https://kind.sigs.k8s.io/) cluster. `scripts/e2e-kind.sh` does the whole run, and
-CI's `kube-e2e` job (a shard matrix: `base`, `auth`, `auth2`, `tokens` and others, #2427, #2473, #2633) runs the same script on every change to a `micold-kube` path
+CI's `kube-e2e` job (eight shards, listed in `scripts/ci-kube-shards.json`) runs the same script on every change to a `micold-kube` path
 (`.gitattributes`).
 
 ## Run it locally
@@ -121,15 +121,18 @@ the `e2e-images` job runs `scripts/e2e-images.sh`, which compiles the daemon (pl
 (so they match the runtime images' glibc), with a target dir and cargo home that `Swatinem/rust-cache` keeps
 between runs (main saves it, a pull request restores it). It then builds the five images from those binaries
 (`Dockerfile.orchestrator --build-arg BIN_SOURCE=prebuilt`), tags them `micold-prebuilt/<key>:ci`
-(`scripts/lib/e2e-prebuilt.sh`) and uploads one zstd archive as the `e2e-images` artifact. Each job that
+(`scripts/lib/e2e-prebuilt.sh`), compiles the `micold-e2e` suites into one test binary each (`e2e-bin/tests/<suite>`,
+#2845) and uploads both as the `e2e-images` artifact. Each job that
 `needs` it (`kube-e2e` shards, `kube-prod-e2e`, `kube-policy`, `compose-example`) runs
-`./.github/actions/load-e2e-images`, which `docker load`s the archive and sets `MICOLD_E2E_PREBUILT=1`. With
+`./.github/actions/load-e2e-images`, which `docker load`s the images, unpacks the test binaries and sets `MICOLD_E2E_PREBUILT=1`. With
 that switch `e2e-kind.sh`, `e2e-kind-prod.sh`, `e2e-kind-policy.sh`, `e2e-compose.sh` and
-`local-stack-kind.sh` tag the loaded image under the name they use and build nothing (unset, they build as
-before; an image that was not loaded fails the run naming it). The web image of the local stack is still
+`local-stack-kind.sh` tag the loaded image under the name they use, run the prebuilt suites and build nothing (unset, they build as
+before; an image or a test binary that is missing fails the run naming it). `e2e-images` also runs the chart job's image
+check (`chart-check.sh --image`) on its image; the chart job builds one of its own, compiling inside the Dockerfile as a
+release does, only when there is none, when `Dockerfile.orchestrator`, `.dockerignore`, a `Cargo.toml`, `Cargo.lock`, a `build.rs` or `.cargo/` changed, and on the nightly. The web image of the local stack is still
 built there.
 
-The shards (`kube-e2e` matrix in `ci.yml`, about 7 to 14 minutes each once the images are loaded) can split a
+The shards (`scripts/ci-kube-shards.json`, about 4 to 15 minutes each) can split a
 suite with `MICOLD_E2E_ARGS_<suite>`, extra libtest arguments of that suite's `cargo test` (a filter in one shard,
 its `--skip` complement in another). The `tokens` suite is not split: `restart`'s pod-recovery case only passes
 after the whole `tokens` suite ran on the same cluster (#2473, run 49658472644). `scripts/tests/e2e-images.test.sh`
@@ -146,8 +149,10 @@ local run does. `e2e-images.test.sh` checks that one shard runs each part.
 Two more CI jobs run on the same `micold-kube` paths as `kube-e2e` and need no suite shard. Both
 install pinned manifests with `scripts/install-kube-tools.sh` (sha256-checked, #1740).
 
-- `kube-prod-e2e` is a matrix of three shards, each capped at 25 minutes (#2657, SC-008; the registry's test pins the cap): `prod` runs `scripts/e2e-kind-prod.sh` (rows P1..P8), `local-a` and `local-b`
-  run parts a and b (`MICOLD_E2E_PART`) of `scripts/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L17, B1..B3, below; L10, L15, B1, B2 in part b). The carry-over from an earlier
+- `kube-prod-e2e` is a matrix of five shards, each capped at 25 minutes (#2657, SC-008; the registry's test pins the cap): `prod` runs `scripts/e2e-kind-prod.sh` (rows P1..P8), `local-a` to `local-d`
+  run parts a to d (`MICOLD_E2E_PART`) of `scripts/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L24, B1..B3, below; L10, L15, B1, B2 in part b; L20, L21 in part c and
+  L22..L24 in part d: a coordinator's daemon, volume, sign-in file, conversation and worker's session record over each restart of the
+  stack, #2829; a worker resumed from its conversation needs a signed-in CLI, so only in-process tests cover it). The carry-over from an earlier
   local-stack layout (`upgrade-a/b/c`, rows S5, M1..M9) is gone (#2826), and so is the process-mode local stack. A pull request runs the legs
   its changed paths select ([CI pipeline](ci-pipeline.md#e2e-by-changed-path)). `scripts/e2e-inventory.txt`
   lists the rows of each shard; every row prints `check: <ID> ok|skip|FAILED` and the shard compares them with the registry;
@@ -202,7 +207,7 @@ the web client is `Dockerfile.web`, and there are **no fixed daemons** (#2838): 
 and fails on any difference outside the allowed groups; the `local` shard asserts the running pods. The local stack's script tests run with stub
 binaries and need no cluster (`scripts/tests/local-stack-kind.test.sh`,
 `scripts/tests/chart-local.test.sh`, `scripts/tests/local-stack-probe.test.sh`); the live run is
-the `local-a` and `local-b` shards of `kube-prod-e2e` (`scripts/e2e-kind-local.sh`). It adds a provisioned daemon through
+the `local-a` to `local-d` shards of `kube-prod-e2e` (`scripts/e2e-kind-local.sh`). It adds a provisioned daemon through
 the client API (L16, L06) and also runs the black-box
 session probe (L06, #2115, `scripts/local-stack-session-probe.sh`) on it, with `MICOLD_PROBE_POD` and `MICOLD_PROBE_DAEMON`: with `MICOLD_LOCAL_FAKES=1`
 (`ci/local-fakes.yaml`) git clones `https://github.com/<owner>/<repo>` from the fake GitHub

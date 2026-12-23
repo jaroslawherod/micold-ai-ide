@@ -33,6 +33,7 @@ mod heartbeat;
 mod link;
 mod link_and_list;
 mod link_bandwidth;
+mod merge_gate;
 mod messages;
 mod metrics;
 mod netns;

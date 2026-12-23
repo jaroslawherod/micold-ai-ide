@@ -1,0 +1,65 @@
+{
+  "kube-e2e": [
+    {
+      "shard": "base",
+      "suites": "ops,restart,link,network,ui,refusal",
+      "matrix": "1",
+      "about": "The suites of the default release and the seeded-breakage matrix (the placeholders network and ui are only listed)."
+    },
+    {
+      "shard": "auth",
+      "suites": "auth",
+      "matrix": "0",
+      "auth_args": "signin:: ops::a",
+      "about": "#2633: the auth suite in two halves, a libtest filter and its --skip complement (auth2), each on its own cluster."
+    },
+    {
+      "shard": "auth2",
+      "suites": "auth",
+      "matrix": "0",
+      "auth_args": "--skip signin:: --skip ops::a"
+    },
+    {
+      "shard": "tokens",
+      "suites": "restart,tokens,coordinator",
+      "matrix": "0",
+      "about": "restart, then every tokens test, coordinator and restart's pod-recovery case on the tokens release. Pod-recovery passes only after stateless:: ran on the same cluster (#2621), so the two stay together."
+    },
+    {
+      "shard": "provisioner",
+      "suites": "ops",
+      "matrix": "0",
+      "provisioner": "1",
+      "about": "#1957 T040: ci/provisioner.yaml, a pod daemon added, started, stopped and removed over the client API, and the kube-system refusal with the provisioner token."
+    },
+    {
+      "shard": "listener",
+      "suites": "ops",
+      "matrix": "0",
+      "listener": "1",
+      "listener_part": "a",
+      "about": "#2689: the crd backend's daemon listener (ci/listener.yaml, scripts/e2e-kind-listener.sh). #2830: its steps took 24 to 25 min on one cluster, so they run in two parts on a cluster each."
+    },
+    {
+      "shard": "listener2",
+      "suites": "ops",
+      "matrix": "0",
+      "listener": "1",
+      "listener_part": "b"
+    },
+    {
+      "shard": "coordinator",
+      "suites": "ops",
+      "matrix": "0",
+      "coordinator": "1",
+      "about": "#2460: coordinators' dedicated pods (ci/listener.yaml + ci/coordinator.yaml, scripts/e2e-kind-coordinator.sh). #2286 M9, M10: scripts/e2e-kind-units.sh would run here with \"units\": \"1\"; not set, it has not passed on kind yet (specs/2286-coordinator/autopilot.md)."
+    }
+  ],
+  "kube-prod-e2e": [
+    { "shard": "prod", "about": "The production path (scripts/e2e-kind-prod.sh, rows P1..P8)." },
+    { "shard": "local-a", "about": "The kind-mode local stack, part a (scripts/e2e-kind-local.sh; the rows are in scripts/e2e-inventory.txt)." },
+    { "shard": "local-b", "about": "The kind-mode local stack, part b." },
+    { "shard": "local-c", "about": "The kind-mode local stack, part c: a coordinator's state over a rerun and an unlinked pod (L20, L21; BUG-2829)." },
+    { "shard": "local-d", "about": "The kind-mode local stack, part d: a stopped node, down then up, an older claim (L22..L24; BUG-2829)." }
+  ]
+}

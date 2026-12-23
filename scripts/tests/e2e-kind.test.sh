@@ -186,6 +186,10 @@ check "the provisioner mode installs ci/provisioner.yaml and builds the daemon i
   'grep -q "ci/provisioner.yaml" "$SCRIPT" && grep -q "want_prov\" = 1" "$SCRIPT"'
 
 # #2473: CI's `e2e-images` job builds every image once; the shards load them and set MICOLD_E2E_PREBUILT=1.
+# #2845: the suites come prebuilt too; stand-ins for their test binaries.
+mkdir -p "$work/tests"
+for s in ops auth tokens; do printf '#!/usr/bin/env bash\necho "prebuilt %s $*" >>"%s"\n' "$s" "$calls" >"$work/tests/$s"; chmod +x "$work/tests/$s"; done
+export MICOLD_E2E_TESTS_DIR="$work/tests"
 run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=ops,auth,tokens
 check "MICOLD_E2E_PREBUILT=1 (#2473): no image is built, each prebuilt image is tagged as the one the chart names and every one is loaded" \
   '[ "$rc" -eq 0 ] && ! grep -q "^docker build" "$calls" \
@@ -195,6 +199,7 @@ check "MICOLD_E2E_PREBUILT=1 (#2473): no image is built, each prebuilt image is 
     && grep -q "^docker tag micold-prebuilt/fake-idp:ci micold-fake-idp:e2e" "$calls" \
     && [ "$(grep -c "^kind load image-archive" "$calls")" -eq 4 ]'
 run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=ops
+check "MICOLD_E2E_PREBUILT=1 runs the prebuilt suite and no cargo (#2845)" 'grep -qx "prebuilt ops --test-threads=1" "$calls" && ! grep -q "^cargo" "$calls"'
 check "MICOLD_E2E_PREBUILT=1 tags only the image the selection needs" '[ "$rc" -eq 0 ] && [ "$(grep -c "^docker tag" "$calls")" -eq 1 ]'
 run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=ops STUB_IMAGE_MISSING=1
 check "MICOLD_E2E_PREBUILT=1 with the image not loaded fails before any install, naming the image" \

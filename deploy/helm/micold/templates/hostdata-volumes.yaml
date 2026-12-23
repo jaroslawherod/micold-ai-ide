@@ -1,12 +1,29 @@
 {{- if and .Values.hostData.path .Values.hostData.bindClaims }}
 {{- /*
-#2657 FR-006: the chart's own claim bound to a host directory. A static PersistentVolume (hostPath,
-Retain, class `micold-hostdata`, `claimRef` to the claim it serves), so a recreated cluster finds the
-same directory again. Set the claim's storageClass to `micold-hostdata` (the local overlay does).
+#2657 FR-006: the chart's own claims bound to host directories. One static PersistentVolume per claim
+(hostPath, Retain, class `micold-hostdata`, `claimRef` to the claim it serves), so a recreated cluster
+finds the same directory again. Set the claim's storageClass to `micold-hostdata` (the local overlay does).
+The listener's claims are made at run time, so they get a class instead (BUG-2829), `micold-instances`:
+kind's local-path provisioner under a path made of the claim's namespace and name, which a recreated
+instance has again. scripts/local-stack-kind.sh links that namespace's directory in the node to
+<hostData.path>/instance-pvc. The provisioner refuses a pattern that ends at the claim's name. `Delete`
+removes the directory with a removed coordinator's claim; deleting the cluster removes none.
 No database volume: the database is kept by dump (hostdata-dump-cronjob.yaml).
 */}}
 {{- $root := . }}
 {{- $base := trimSuffix "/" .Values.hostData.path }}
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: micold-instances
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+provisioner: rancher.io/local-path
+parameters:
+  pathPattern: {{ "{{ .PVC.Namespace }}/{{ .PVC.Name }}/volume" | quote }}
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Delete
 {{- if include "micold.persistent" . }}
 ---
 apiVersion: v1

@@ -4,7 +4,7 @@
 // phone's modal drawer opens on the right.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { createCoordinator, openSeeded, seedChildren, seedBoard, signIn } from "./helpers";
+import { createCoordinator, openSeeded, seedChildren, openDecision, seedBoard, signIn } from "./helpers";
 
 // The init script runs before the page's own document element exists in some browsers: set `dir` the
 // moment one does, ahead of the first render.
@@ -186,4 +186,11 @@ test("the coordinator page mirrors and passes axe", async ({ page }) => {
     .withRules(["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"])
     .analyze();
   expect(result.violations.map((v) => v.id)).toEqual([]);
+  // #2814 US4: the decision dialog's buttons run from right to left.
+  await openDecision(page);
+  const cancelBox = (await page.getByTestId("decision-cancel").boundingBox())!;
+  const submitBox = (await page.getByTestId("decision-submit").boundingBox())!;
+  expect(submitBox.x).toBeLessThan(cancelBox.x);
+  const inDialog = await new AxeBuilder({ page }).include('[data-testid="decision-dialog"]').withRules(["color-contrast", "button-name", "label"]).analyze();
+  expect(inDialog.violations.map((v) => v.id)).toEqual([]);
 });

@@ -4,7 +4,7 @@
 import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type QuestionRow, type TaskRow, type TaskPlan, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
-import type { ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
+import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
 import { applyChanges } from "../order";
 import { parsePromptTemplate } from "../promptTemplate";
 import { buildFixture, mockChanges, mockDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
@@ -113,6 +113,8 @@ export interface MockControl {
   setOwner(owner: boolean): void;
   /** Sets the plan `getTaskPlan` reads for a task (#2814 FR-021); the task's row is pushed apart. */
   setTaskPlan(task: string, plan: TaskPlan): void;
+  /** The pull requests, by key, that wait for a review a rule of GitHub requires (#2814 FR-044). */
+  setReviewRequired(prs: string[]): void;
   /** Marks a fixture daemon's certificate as expiring at `expiresAt` (Unix seconds), or revoked (#1729 FR-022). */
   setDaemonCert(daemon: DaemonId, cert: DaemonCert | null): void;
   /** Redeems a pending token as a new daemon `daemon`, as `micold-daemon enroll` does, and links it (#1729 SC-001). */
@@ -308,7 +310,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     !p.repositoryUrl && !p.defaultBranch && !p.gitIdentity && p.token === null && p.envAllowlist.length === 0 && !p.jira && p.defaultPrompt === null && p.tracker === null && !p.jiraTokenSaved && !upstreamStore.some((u) => u.mappedProjects.includes(p.identity)) && !hasLimits(p.identity);
   // #2814: what holds on each project's board. The mock keeps the values and nothing else: a test
   // pushes the items (`pushBatch`), and no rule here moves one.
-  const mockBoard = (identity: string, own: KanbanOverride): ProjectBoard => {
+  const mockBoard = (identity: string, own: KanbanOverride, requireApproval = snap.projectBoards?.find((b) => b.project === identity)?.require_approval ?? true): ProjectBoard => {
     const value = <T,>(set: T | null | undefined, fallback: T): T => set ?? fallback;
     const { limits: l = {}, rules: r = {} } = own;
     return {
@@ -317,6 +319,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       rules: { max_ci_bounces: value(r.max_ci_bounces, 3), return_overflow: value(r.return_overflow, 1), review_reminder_hours: value(r.review_reminder_hours, 24), fast_path_label: value(r.fast_path_label, "fast-path"), no_checks_green: value(r.no_checks_green, false) },
       own: { ...own },
       global_cap: 8,
+      require_approval: requireApproval,
     };
   };
   const mockKanban = ({ limits = {}, rules = {} }: KanbanOverride) => {
@@ -331,6 +334,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
     if (!ok) throw new ApiError("refused", "invalid_kanban");
   };
   snap = { ...snap, projectBoards: registry.map((p) => mockBoard(p.identity, {})) };
+  // Whether IMPLEMENT of a project takes one more returned item: its limit and `return_overflow` (FR-014).
+  const returnHasRoom = (project: string) => {
+    const board = snap.projectBoards?.find((b) => b.project === project) ?? mockBoard(project, {});
+    return (snap.tasks ?? []).filter((t) => t.project === project && t.phase === "implement" && t.holds_slot).length < board.limits.implement + board.rules.return_overflow;
+  };
+  // The pull requests that wait for a review on GitHub (`setReviewRequired`).
+  const reviewRequired = new Set<string>();
   const taskPlans = new Map<string, TaskPlan>();
   const dropPlaced = (project: string) => {
     const at = placedAt.get(project);
@@ -1376,7 +1386,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
         return registryCopy();
       },
       async updateProject(project, patch) {
-        if (patch.kanban !== undefined && !isOwner) throw new ApiError("forbidden");
+        if ((patch.kanban !== undefined || patch.requireApproval !== undefined) && !isOwner) throw new ApiError("forbidden");
+        // An operator may set the limits, not the approval (#2814 FR-049).
+        if (patch.requireApproval !== undefined && role !== "owner") throw new ApiError("forbidden");
         if (patch.kanban !== undefined) mockKanban(patch.kanban);
         if (!/^(remote|override|local):.+/.test(project.trim())) throw new ApiError("not_found");
         if (patch.token && !tokenStore.some((t) => t.id === patch.token)) throw new ApiError("not_found");
@@ -1401,6 +1413,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (patch.jira !== undefined) entry.jira = mockJira(patch.jira);
         if (patch.defaultPrompt !== undefined) entry.defaultPrompt = mockProjectPrompt(patch.defaultPrompt);
         if (patch.kanban !== undefined) pushBatch([{ kind: "upsert", entity: { type: "project-board", value: mockBoard(identity, patch.kanban) } }]);
+        if (patch.requireApproval !== undefined) {
+          const own = patch.kanban ?? snap.projectBoards?.find((b) => b.project === identity)?.own ?? {};
+          pushBatch([{ kind: "upsert", entity: { type: "project-board", value: mockBoard(identity, own, patch.requireApproval) } }]);
+        }
         if (patch.tracker !== undefined) entry.tracker = { ...patch.tracker, github: { ...patch.tracker.github } };
         if (patch.placements !== undefined) {
           entry.placements = [...patch.placements].sort((a, b) => a.daemon.localeCompare(b.daemon) || a.path.localeCompare(b.path));
@@ -1569,6 +1585,49 @@ export function createMockApi(): { api: Api; control: MockControl } {
         pushBatch([{ kind: "upsert", entity: { type: "task", value: next } }]);
         return structuredClone(next);
       },
+      async decideTask(task, decision, heads, note) {
+        if (!isOwner || (decision === "approve" && role !== "owner")) throw new ApiError("forbidden");
+        if (decision !== "approve" && !note?.trim()) throw new ApiError("refused", "note_required");
+        if (new TextEncoder().encode(note ?? "").length > 16 * 1024) throw new ApiError("refused", "too_large");
+        const row = (snap.tasks ?? []).find((t) => t.id === task);
+        if (!row) throw new ApiError("refused", "not_found");
+        if (row.phase !== "review_ship") throw new ApiError("refused", "not_in_review");
+        // Changes asked for in an earlier stay are shown still, and decide nothing.
+        const held = row.decision;
+        if (held?.kind === "approve" || (held?.kind === "auto" && held.merging) || (held?.kind === "changes" && held.at >= row.phase_since)) throw new ApiError("refused", "already_decided");
+        // Only the latest pull request of each repository counts; an older one left open does not.
+        const linked = (snap.prs ?? []).filter((p) => row.unit != null && p.units?.includes(row.unit));
+        const prs = linked.filter((p) => p.state === "open" && !linked.some((q) => q.repository === p.repository && q.number > p.number));
+        const at = (h: DecidedHead[]) => h.map((x) => `${x.repository}#${x.number}@${x.head}`).sort().join(" ");
+        // Without an open one there is nothing to approve, and still something to send back or reject.
+        if ((prs.length === 0 && decision === "approve") || at(heads) !== at(prs.map((p) => ({ repository: p.repository, number: p.number, head: p.head_full ?? "" })))) throw new ApiError("refused", "heads_changed");
+        const now = Math.floor(Date.now() / 1000);
+        const kind = decision === "request_changes" ? "changes" : decision;
+        const { waiting: _waiting, ...rest } = row;
+        const decided: TaskRow = { ...rest, decision: { kind, by: "you", at: now, merging: false } };
+        const { unit: _unit, session: _session, ...fresh } = decided;
+        // No rule here merges: a test pushes what the runtime does next.
+        const next: TaskRow =
+          decision === "approve" ? { ...decided, ...(prs.some((p) => reviewRequired.has(p.key)) ? { waiting: { cause: "github_review" as const } } : {}) }
+          : decision === "request_changes" ? (returnHasRoom(row.project) ? { ...decided, phase: "implement", phase_since: now } : { ...decided, returning: true, waiting: { cause: "phase", phase: "implement" } })
+          : decision === "reject_close" ? { ...decided, phase: "rejected", phase_since: now, holds_slot: false }
+          : { ...fresh, phase: "todo", phase_since: now };
+        pushBatch([{ kind: "upsert", entity: { type: "task", value: next } }]);
+        return structuredClone(next);
+      },
+      async retryMerge(task) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const row = (snap.tasks ?? []).find((t) => t.id === task);
+        if (!row) throw new ApiError("refused", "not_found");
+        if (row.phase !== "review_ship" || (row.decision?.kind !== "approve" && row.decision?.kind !== "auto")) throw new ApiError("refused", "not_approved");
+        const refused = row.waiting?.cause === "merge_refused";
+        if (!refused && !row.decision.error) return structuredClone(row);
+        const { waiting, decision, ...rest } = row;
+        const { error: _error, ...kept } = decision;
+        const next: TaskRow = { ...rest, ...(refused || waiting === undefined ? {} : { waiting }), decision: kept };
+        pushBatch([{ kind: "upsert", entity: { type: "task", value: next } }]);
+        return structuredClone(next);
+      },
       async answerQuestion(requestId, answer) {
         if (!isOwner) throw new ApiError("forbidden");
         const question = (snap.questions ?? []).find((q) => q.request_id === requestId);
@@ -1723,6 +1782,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     setOwner: (owner) => {
       isOwner = owner;
+    },
+    setReviewRequired: (prs) => {
+      reviewRequired.clear();
+      prs.forEach((key) => reviewRequired.add(key));
     },
     setTaskPlan: (task, plan) => {
       taskPlans.set(task, plan);

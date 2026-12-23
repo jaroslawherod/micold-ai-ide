@@ -870,6 +870,27 @@ pub enum RequestBody {
         /// The task's id.
         task: String,
     },
+    /// Decide about an item in REVIEW/SHIP (#2814 FR-041); answered `task`. `approve` is for the
+    /// owner, the rest for whoever may write. Refused `forbidden`, `not_found`, `not_in_review`,
+    /// `heads_changed` for other commits than it is at, `already_decided` naming who decided what,
+    /// `note_required` for all but `approve`, or `too_large` over 16 KiB of note.
+    DecideTask {
+        /// The task's id.
+        task: String,
+        /// What.
+        decision: TaskDecision,
+        /// The pull requests and commits the user saw.
+        heads: Vec<DecidedHead>,
+        /// What the user wrote.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
+    /// Try the merge again that GitHub refused (#2814 FR-044); answered `task`. Refused
+    /// `not_found` or `not_approved`.
+    RetryMerge {
+        /// The task's id.
+        task: String,
+    },
     /// The recorded plan of a task (#2814, FR-021); answered `task_plan`. Refused `not_found` for
     /// an unknown task and for one without a plan.
     GetTaskPlan {
@@ -1862,6 +1883,8 @@ impl RequestBody {
             | Self::ReorderQueueTask { .. }
             | Self::CancelQueueTask { .. }
             | Self::RemoveTaskDependency { .. }
+            | Self::DecideTask { .. }
+            | Self::RetryMerge { .. }
             | Self::GetTaskPlan { .. }
             | Self::ListPrs { .. }
             | Self::AnswerQuestion { .. }
@@ -3001,6 +3024,57 @@ pub struct TaskRow {
     /// Its worker's session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// The decision about it that holds, or the last one that was carried out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<TaskDecisionRow>,
+    /// It waits in REVIEW/SHIP longer than its project allows (FR-046).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub review_overdue: bool,
+    /// It was merged on GitHub past the approval its project requires (FR-047).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub merged_without_approval: bool,
+}
+
+/// What a user decides about an item in REVIEW/SHIP (#2814 FR-041).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskDecision {
+    /// Merge it at these commits.
+    Approve,
+    /// Back to its worker with the note.
+    RequestChanges,
+    /// Close its pull requests and end it.
+    RejectClose,
+    /// Close its pull requests and start it over.
+    RejectTodo,
+}
+
+/// A pull request at the commit the user saw.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DecidedHead {
+    /// The repository's label within the project.
+    pub repository: String,
+    /// Its number.
+    pub number: u64,
+    /// The whole commit.
+    pub head: String,
+}
+
+/// The decision of a [`TaskRow`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskDecisionRow {
+    /// What was decided; `auto` is the runtime's own, in a project without approval.
+    pub kind: crate::orchestrator::board::DecisionKind,
+    /// The user's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// When, Unix seconds.
+    pub at: i64,
+    /// A merge request is under way.
+    pub merging: bool,
+    /// Why it could not be carried out yet, in GitHub's words or as a reason code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// Whether `n` is left out of a row.
@@ -3061,6 +3135,8 @@ pub struct ProjectBoard {
     pub own: crate::orchestrator::kanban::KanbanOverride,
     /// The most items in PLAN and IMPLEMENT over all projects.
     pub global_cap: u32,
+    /// Whether a merge needs the owner's approval (FR-049).
+    pub require_approval: bool,
 }
 
 /// A monitored pull request as the client sees it (#2778 M6, FR-071, FR-079): keyed by `key`
@@ -3095,6 +3171,9 @@ pub struct PrRow {
     /// The head commit, short.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<String>,
+    /// The whole head commit: the one a decision names (#2814 FR-042).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head_full: Option<String>,
     /// The PR's GitHub page, once read (FR-079).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -3266,6 +3345,10 @@ pub struct ProjectPatch {
     /// `invalid_kanban` naming the field, and nothing is saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kanban: Option<crate::orchestrator::kanban::KanbanOverride>,
+    /// Whether an item of the project is merged only after the owner approved it (#2814 FR-049).
+    /// Owner only: from anybody else the whole patch is refused `forbidden`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_approval: Option<bool>,
     /// The environment allowlist, replacing the old one; a reserved or malformed name is refused
     /// `env_reserved` or `env_name_invalid` and nothing is saved (#2175, FR-045).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4854,29 +4937,52 @@ mod tests {
         assert_eq!(serde_json::to_value(&location).unwrap(), clean);
     }
 
-    /// #1952 T013: the Claude state report, its refresh request and answer, and the detail field
-    /// round-trip, and the report names no account field.
+    /// #1952 T013: the Claude state refresh request round-trips and names its daemon.
     #[test]
-    fn claude_state_report_round_trips_without_account_fields() {
+    fn the_claude_state_refresh_request_round_trips_and_names_its_daemon() {
         let request = json!({"id":1,"type":"refresh_claude_state","daemon":"d1"});
         let parsed: ClientRequest = serde_json::from_value(request.clone()).unwrap();
         assert_eq!(serde_json::to_value(&parsed).unwrap(), request);
         assert_eq!(parsed.body.daemon(), Some("d1"));
+    }
+
+    /// #1952 T013: a signed-in report answer round-trips.
+    #[test]
+    fn a_signed_in_claude_state_answer_round_trips() {
         let report = json!({"state":"signed_in","method":"bedrock","checked_at":1_796_700_000});
         round_trips_server(json!({"id":1,"type":"claude_state","report":report}));
+    }
+
+    /// #1952 T013: an unknown report with its reason round-trips.
+    #[test]
+    fn an_unknown_claude_state_answer_round_trips_with_its_reason() {
         let unknown = json!({"state":"unknown","reason":"provider route not verifiable",
             "checked_at":5});
         round_trips_server(json!({"id":2,"type":"claude_state","report":unknown}));
+    }
+
+    /// #1952 T013: the report rides in the daemon detail field and round-trips there.
+    #[test]
+    fn the_claude_state_report_round_trips_in_the_daemon_detail() {
+        let report = json!({"state":"signed_in","method":"bedrock","checked_at":1_796_700_000});
         let detail = json!({"id":"d","name":"n","status":"online","kind":"host",
             "protocol_version":113,"last_seen":1,"capabilities":[],"claude_state":report});
         let parsed: DaemonDetail = serde_json::from_value(detail.clone()).unwrap();
         assert_eq!(serde_json::to_value(&parsed).unwrap(), detail);
-        // Identity fields in a daemon's output are dropped, never carried.
+    }
+
+    /// #1952 T013: identity fields in a daemon's output are dropped, never carried.
+    #[test]
+    fn identity_fields_in_a_claude_state_report_are_dropped() {
         let extra = json!({"state":"signed_in","method":"own_sign_in","checked_at":1,
             "email":"a@b.c"});
         let parsed: crate::claude_state::ClaudeStateReport = serde_json::from_value(extra).unwrap();
         assert!(!serde_json::to_string(&parsed).unwrap().contains("a@b.c"));
-        // An older daemon's detail has no field: absent, not signed in.
+    }
+
+    /// #1952 T013: an older daemon's detail has no field: absent, not signed in.
+    #[test]
+    fn an_older_daemon_detail_has_no_claude_state() {
         let old: DaemonDetail = serde_json::from_value(json!({"id":"d","name":"n",
             "status":"online","kind":"host","protocol_version":112,"last_seen":1,
             "capabilities":[]}))

@@ -42,6 +42,10 @@ pub struct Executor {
     pub advertise_url: String,
     /// The image of the init containers.
     pub helper_image: String,
+    /// The claims keep their directory when they are made again (the local stack, BUG-2829): a new
+    /// claim is not told to the orchestrator as an emptied volume; the pod's `identity` init
+    /// container finds out.
+    pub volumes_persist: bool,
     /// Unix seconds now, for `lastTransitionTime`.
     pub wall_secs: fn() -> u64,
 }
@@ -68,6 +72,23 @@ fn add_template_env(pod: &mut Value, env: &[TemplateEnv]) {
     }
 }
 
+/// Whether the check of the volume's certificate ran and failed (not: could not be pulled).
+fn identity_missing(status: &Value) -> bool {
+    let inits = status["initContainerStatuses"].as_array();
+    inits.into_iter().flatten().any(|c| {
+        // The run `classify_pod` looks at: the current one, or the failed one while the container
+        // waits to restart (an earlier failure of a container that later passed is not it).
+        let terminated = if c["state"]["terminated"].is_object() {
+            &c["state"]["terminated"]
+        } else if c["state"]["waiting"]["reason"] == "CrashLoopBackOff" {
+            &c["lastState"]["terminated"]
+        } else {
+            &Value::Null
+        };
+        c["name"] == pod::IDENTITY_CONTAINER && terminated["exitCode"].as_i64().unwrap_or(0) == 1
+    })
+}
+
 fn pod_state(status: &Value) -> PodState {
     for c in status["containerStatuses"].as_array().into_iter().flatten() {
         match c["state"]["waiting"]["reason"].as_str().unwrap_or_default() {
@@ -81,6 +102,9 @@ fn pod_state(status: &Value) -> PodState {
     match classify_pod(status) {
         PodProgress::Running => PodState::Running,
         PodProgress::Waiting | PodProgress::Stuck(_) => PodState::Pending,
+        PodProgress::Failed(_) if identity_missing(status) => {
+            PodState::Failing(Reason::IdentityMissing)
+        }
         PodProgress::Failed(f) if f.output.contains("Image") => {
             PodState::Failing(Reason::ImagePull)
         }
@@ -374,8 +398,10 @@ impl Executor {
     ) -> Result<(), Reason> {
         // A claim made now is empty: an enrolled daemon has lost its certificate with the old one,
         // and a pod built without enrolment would crash for ever. The orchestrator is told, and
-        // replaces the daemon; this instance is removed with it.
-        let new_volume = matches!(target, Target::Create { pvc: true, .. });
+        // replaces the daemon; this instance is removed with it. Not where claims keep their
+        // directory (`volumes_persist`): the pod's identity check says what the volume holds.
+        let new_volume =
+            !self.volumes_persist && matches!(target, Target::Create { pvc: true, .. });
         let answer = if new_volume {
             self.tokens
                 .enrollment_on_new_volume(&instance.spec.daemon_id)
@@ -553,7 +579,33 @@ mod tests {
             PodState::Failing(Reason::ImagePull)
         );
         assert_eq!(pod_state(&json!({"phase": "Running"})), PodState::Running);
+        // BUG-2829: the certificate check failed now, or failed last and waits for its next run.
+        for state in [
+            json!({"state": {"terminated": {"exitCode": 1}}}),
+            json!({"state": {"waiting": {"reason": "CrashLoopBackOff"}}, "lastState": {"terminated": {"exitCode": 1}}}),
+        ] {
+            let mut check = state;
+            check["name"] = json!("identity");
+            assert_eq!(
+                pod_state(&json!({"phase": "Pending", "initContainerStatuses": [check]})),
+                PodState::Failing(Reason::IdentityMissing)
+            );
+        }
         assert_eq!(pod_state(&json!({"phase": "Pending"})), PodState::Pending);
+    }
+
+    /// An identity check that failed once and later passed does not make a later pod failure a
+    /// missing identity: `lastState` counts only while the container waits to run again.
+    #[test]
+    fn a_passed_identity_check_is_not_a_missing_identity() {
+        let passed = json!({"name": "identity", "state": {"terminated": {"exitCode": 0}},
+            "lastState": {"terminated": {"exitCode": 1}}});
+        let status = json!({"phase": "Failed", "initContainerStatuses": [passed]});
+        assert!(!identity_missing(&status));
+        assert_ne!(
+            pod_state(&status),
+            PodState::Failing(Reason::IdentityMissing)
+        );
     }
 
     fn view(name: &str, status: Value) -> ObjectView {

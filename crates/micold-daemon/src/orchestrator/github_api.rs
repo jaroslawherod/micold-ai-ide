@@ -412,6 +412,7 @@ impl super::github_writes::GhRest for HttpGh {
                 .call(),
             (_, body) => match method {
                 "PATCH" => agent.patch(&url),
+                "PUT" => agent.put(&url),
                 _ => agent.post(&url),
             }
             .header("Authorization", &bearer)

@@ -54,4 +54,4 @@ helm upgrade --install micold "$ROOT/deploy/helm/micold" -n "$NS" --kube-context
 
 say "running the policy suite"
 MICOLD_E2E=1 MICOLD_E2E_REQUIRED=1 MICOLD_E2E_NAMESPACE="$NS" MICOLD_E2E_CONTEXT="kind-$CLUSTER" \
-  "$ROOT/scripts/build-lock.sh" cargo test -p micold-e2e --test policy -- --test-threads=1
+  e2e_suite policy --test-threads=1

@@ -65,6 +65,50 @@ impl Bindings {
     }
 }
 
+/// Writes the seed's pull requests as the monitor of their items keeps them: green, and each waits
+/// for a review on GitHub, so that nothing goes there.
+fn seed_prs(dir: &std::path::Path, coordinator: &Value, prs: &Value) {
+    let handle = StoreHandle::open_sqlite(dir).unwrap();
+    for pr in prs.as_array().into_iter().flatten() {
+        let text = |key: &str| pr[key].as_str().map(str::to_owned);
+        let unit = format!("u-{}", pr["task"].as_str().unwrap());
+        let monitor = format!("{unit}-{}", pr["number"]);
+        let sql = [
+            "INSERT INTO pr_monitors (tenant_id, id, coordinator_id, project, repository, number, \
+             state, ci, failing_checks, review, head_sha, version, created_at, facts_at, \
+             review_required) VALUES ('default', $1, $2, $3, $4, $5, 'open', 'passing', '[]', \
+             'none', $6, 1, 5, 6000, 1)",
+            "INSERT INTO pr_monitor_units (tenant_id, monitor_id, unit_id, linked_seq) \
+             VALUES ('default', $1, $2, 1)",
+            "UPDATE queue_tasks SET reported_at = 5000 WHERE unit_id = $1",
+        ];
+        handle
+            .block_on(async {
+                sqlx::query(sql[0])
+                    .bind(monitor.clone())
+                    .bind(coordinator.as_str().map(str::to_owned))
+                    .bind(PROJECT)
+                    .bind(text("repository"))
+                    .bind(pr["number"].as_i64())
+                    .bind(text("head"))
+                    .execute(handle.pool())
+                    .await?;
+                sqlx::query(sql[1])
+                    .bind(monitor)
+                    .bind(unit.clone())
+                    .execute(handle.pool())
+                    .await?;
+                sqlx::query(sql[2])
+                    .bind(unit)
+                    .execute(handle.pool())
+                    .await?;
+                Ok::<_, sqlx::Error>(())
+            })
+            .unwrap()
+            .unwrap();
+    }
+}
+
 /// Writes the seed's task rows and plans as the store keeps them, ids included.
 fn seed_tasks(dir: &std::path::Path, tasks: &Value, plans: &Value) {
     let handle = StoreHandle::open_sqlite(dir).unwrap();
@@ -197,9 +241,13 @@ async fn run(scenario: &Value) {
     let plans = scenario["seed"]["plans"].clone();
     let dir = api.orchestrator.dir.path().to_path_buf();
     let tasks = bound.fill(&scenario["seed"]["tasks"]);
-    tokio::task::spawn_blocking(move || seed_tasks(&dir, &tasks, &plans))
-        .await
-        .unwrap();
+    let prs = scenario["seed"]["prs"].clone();
+    let coordinator = bound.0["$coordinator"].clone();
+    let seed = move || {
+        seed_tasks(&dir, &tasks, &plans);
+        seed_prs(&dir, &coordinator, &prs);
+    };
+    tokio::task::spawn_blocking(seed).await.unwrap();
     // A connection of its own: it sees no change of the set-up.
     let mut ws = api.client().await;
     let first = ws.ask(json!({"id":1,"type":"subscribe"})).await;

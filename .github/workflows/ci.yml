@@ -51,7 +51,7 @@ env:
   CARGO_TARGET_DIR: target
   # The wall-clock budget tests: instrumentation slows them past their bounds (PR #1933's first run:
   # ten_busy_sessions_are_all_saved_within_the_bound lost a session's save), so `test` leaves them out
-  # of the coverage run and the last `test` leg runs them uninstrumented. Add a budget test here when it only
+  # of the coverage run and `test-extras` runs them uninstrumented. Add a budget test here when it only
   # fails under coverage.
   NEXTEST_TIMED: 'package(micold-daemon) & (binary(=history_timing) | (binary(=history_stop_request) & test(=ten_busy_sessions_are_all_saved_within_the_bound)))'
 
@@ -93,10 +93,11 @@ jobs:
       plan_client: ${{ steps.verdict.outputs.plan_client }}
       # #2463: whether the plan lists a shell suite (the `shell suites` job runs that list).
       plan_shell: ${{ steps.verdict.outputs.plan_shell }}
-      # #2382 M4b: how many partitions the `test` job runs in (1: one job that builds and tests; more:
-      # `test-build` archives the tests once and `test` runs a partition of the archive per shard).
-      shards: ${{ steps.verdict.outputs.shards }}
-      shard_matrix: ${{ steps.verdict.outputs.shard_matrix }}
+      # #2845: the legs of the two kind matrices the plan selects (scripts/ci-kube-shards.json, scripts/ci-plan-select.sh e2e-matrix).
+      kube_matrix: ${{ steps.verdict.outputs.kube_matrix }}
+      prod_matrix: ${{ steps.verdict.outputs.prod_matrix }}
+      # #2845: whether the chart job builds the orchestrator image the way a release does, compiling inside the Dockerfile.
+      image_cold: ${{ steps.verdict.outputs.image_cold }}
       # #2826: the e2e jobs are planned by path (scripts/ci-plan.sh, scripts/ci-e2e-map.txt). `run_e2e` is true when the plan
       # needs the e2e images (so any kind job); the others say which job families run. A push, the nightly, a dispatch and the
       # `full-ci` and `run-e2e` labels select everything; `browsers` is chromium alone on a pull request.
@@ -169,11 +170,21 @@ jobs:
             echo "e2e_compose=$(sel e2e-job compose-example)"
             echo "e2e_sandbox=$(sel e2e-job sandbox)"
             echo "browsers=$(scripts/ci-plan-select.sh browsers)"
+            echo "kube_matrix=$(scripts/ci-plan-select.sh e2e-matrix kube-e2e)"
+            echo "prod_matrix=$(scripts/ci-plan-select.sh e2e-matrix kube-prod-e2e)"
           } >> "$GITHUB_OUTPUT"
+          # #2845: the e2e images take their binaries from a compile outside the Dockerfile, so its own compile stage runs when a
+          # file that shapes it changed (the Dockerfile, its context, the manifests, lockfile, build scripts, cargo config), on
+          # the nightly and a dispatch, and when the diff cannot be read. scripts/tests/e2e-images.test.sh keeps the code from
+          # reading a dockerignored directory.
+          cold=true
+          case "${{ github.event_name }}" in
+            pull_request | push) git diff --quiet "$BASE...HEAD" -- Dockerfile.orchestrator .dockerignore Cargo.lock ':(glob)**/Cargo.toml' ':(glob)**/build.rs' .cargo 2>/dev/null && cold=false ;;
+          esac
+          echo "image_cold=$cold" >> "$GITHUB_OUTPUT"
           if scripts/ci-plan-select.sh rust-needed; then echo "plan_rust=true"; else echo "plan_rust=false"; fi >> "$GITHUB_OUTPUT"
           if scripts/ci-plan-select.sh client-needed; then echo "plan_client=true"; else echo "plan_client=false"; fi >> "$GITHUB_OUTPUT"
           if scripts/ci-plan-select.sh shell-needed; then echo "plan_shell=true"; else echo "plan_shell=false"; fi >> "$GITHUB_OUTPUT"
-          { echo "shards=$(scripts/ci-plan-select.sh shards)"; echo "shard_matrix=$(scripts/ci-plan-select.sh shard-matrix)"; } >> "$GITHUB_OUTPUT"
       # #959: a push to main repeats the PR run unless the merged PR's head tree is the pushed tree.
       # Only a push can be proven; the nightly schedule and pull requests are always false, so the
       # nightly keeps running everything. Any doubt in the script is false. `test_os` is the matrix
@@ -298,6 +309,7 @@ jobs:
     needs: classify
     if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && needs.classify.outputs.plan_shell == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # #2845: ~4 min with the suites in parallel; 11 one after the other
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -310,13 +322,8 @@ jobs:
       - name: Test (shell suites)
         env:
           PLAN: ${{ needs.classify.outputs.plan }}
-        run: |
-          rc=0
-          for t in $(scripts/ci-plan-select.sh shell-suites); do
-            echo "== $t"
-            "$t" || rc=1
-          done
-          exit "$rc"
+        # #2845: several suites at a time, each one's output printed whole.
+        run: scripts/ci-shell-suites.sh
 
   # #1735: the TypeScript web client (apps/client, packages/protocol): lint, typecheck, Jest with
   # coverage, diff coverage of the changed lines (scripts/guardrails-scope.conf `[web]`), and the
@@ -490,75 +497,30 @@ jobs:
 
 
   # #2382 M4b: the Rust tests start at once, in parallel with the cheap checks (`fail-fast` cancels
-  # them when one goes red); they no longer wait on `lint`. Two jobs:
-  # - `test-build`, only when the plan shards the tests (`shards` > 1, a large affected set): builds
-  #   the instrumented tests once into a nextest archive.
-  # - `test`, one leg per shard: with one shard it builds and runs the selected suites itself; with
-  #   more, each leg runs its partition of the archive and compiles nothing. Every leg writes an lcov
-  #   file for `diff-coverage`. What is not the coverage run (the core alone, the build of the selected
-  #   crates, the timed tests, the doctests and the release budgets) is `test-extras`, a job of its own
-  #   that starts at once (#2633; it ran after the last leg's archive wait from #2619 to #2632).
-  test-build:
-    name: build the test archive
+  # them when one goes red); they do not wait on `lint`.
+  # #2845: one job builds the instrumented tests, runs them all and checks the coverage of the changed
+  # lines. It was an archive job, four shards and a coverage job: three waits for a runner in a row, and
+  # every shard spent as long on unpacking and reporting as on its tests. What is not the coverage run
+  # is `test-extras`, a job of its own that starts at once (#2633).
+  # Linux is the only supported platform (#1897), so the `os` axis has one leg (`test_os` in `classify`).
+  test:
+    name: build + test (${{ matrix.os }})
+    # #959: lint is skipped on a push its pull request proved; this job does not need it (#2382 M4b).
     needs: classify
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && fromJSON(needs.classify.outputs.shards || '1') > 1
       && needs.classify.outputs.plan_rust == 'true' }}
-    runs-on: ubuntu-latest
-    env:
-      # #1948: read at build time (micold-daemon's build.rs), so the archive's PostgreSQL cases run.
-      MICOLD_TEST_POSTGRES_URL: postgres://micold:micold-ci@localhost:5432/micold
-      PLAN: ${{ needs.classify.outputs.plan }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/peak-memory
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        with:
-          components: llvm-tools-preview
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: ./.github/actions/install-test-tools
-        with:
-          system: "false"
-      - name: Build and archive the instrumented tests
-        # #2462: every shard downloads and extracts this archive (3.5 GB: ~196 s of download per
-        # shard against ~420 s to build it). The DWARF line tables of `[profile.dev|test]` are most
-        # of that size and a shard reads none of them: coverage comes from the llvm-cov mapping
-        # sections, which `debug = 0` keeps, so drop the debuginfo for this build only. A failing
-        # test still prints its panic message and location; only the backtrace frames lose lines.
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-          CARGO_PROFILE_TEST_DEBUG: "0"
-        run: cargo llvm-cov nextest-archive $(scripts/ci-plan-select.sh cargo-args) --archive-file nextest-archive.tar.zst
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nextest-archive
-          path: nextest-archive.tar.zst
-          retention-days: 1
-          compression-level: 0 # zstd already
-
-  # Linux is the only supported platform (#1897), so the `os` axis has one leg (`test_os` in `classify`).
-  test:
-    name: build + test (${{ matrix.os }}, shard ${{ matrix.shard }}/${{ needs.classify.outputs.shards || '1' }})
-    # #959: lint is skipped on a push its pull request proved; this job no longer needs it (#2382 M4b),
-    # and `test-build` is skipped unless the plan shards, so the condition is spelled out.
-    needs: [classify, test-build]
-    if: >-
-      ${{ !cancelled()
-      && needs.classify.result == 'success'
-      && needs.classify.outputs.docs_only != 'true'
-      && (fromJSON(needs.classify.outputs.shards || '1') < 2 || needs.test-build.result == 'success')
-      && needs.classify.outputs.plan_rust == 'true' }}
+    timeout-minutes: 40 # ~19 min with main's dependency cache, more without
+    outputs:
+      # #1931: the diff coverage step's own result, for `ci complete` (empty when the job did not reach it).
+      diff_coverage: ${{ steps.diffcov.outcome }}
     strategy:
       fail-fast: false
       matrix:
         # #959: the Ubuntu leg is dropped on a push its pull request proved (its full test ran there).
         os: ${{ fromJSON(needs.classify.outputs.test_os || '["ubuntu-latest"]') }}
-        shard: ${{ fromJSON(needs.classify.outputs.shard_matrix || '[1]') }}
     runs-on: ${{ matrix.os }}
     # #1948: the orchestrator's shared store suite runs on PostgreSQL too. The cases are ignored
     # when MICOLD_TEST_POSTGRES_URL is unset at build time (micold-daemon's build.rs); set here,
@@ -572,8 +534,10 @@ jobs:
       MICOLD_REQUIRE_POSTGRES: "1"
       # #2382: the build plan; the steps below test the crates it selects.
       PLAN: ${{ needs.classify.outputs.plan }}
-      SHARD: ${{ matrix.shard }}
-      SHARDS: ${{ needs.classify.outputs.shards || '1' }}
+      # #2462: no debuginfo in this build: coverage comes from the llvm-cov mapping sections, which stay, and
+      # a failing test still prints its panic message and location. It is most of the build's size on disk.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     services:
       postgres:
         image: postgres:17
@@ -590,71 +554,61 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # diff coverage compares against the merge base
       - uses: ./.github/actions/peak-memory
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           components: llvm-tools-preview # cargo-llvm-cov, below
-      # A shard compiles nothing for the coverage run: its tests come from the archive. Only an
-      # unsharded run compiles here, so only it restores (and saves) the cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: env.SHARDS == '1'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/install-test-tools
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: env.SHARDS != '1'
-        with:
-          name: nextest-archive
       - name: Test (selected crates, with coverage)
         shell: bash
         run: |
           # --no-fail-fast: unlike `cargo test`, nextest stops the whole run after the first failing
           # test by default, which would hide every later failure.
-          # #1931: nextest runs instrumented (`cargo llvm-cov nextest`) and writes lcov for the
-          # `diff-coverage` job. NEXTEST_TIMED (workflow env) stays out; `test-extras` runs it uninstrumented.
-          # #2382 M4b: with shards, this leg runs partition SHARD of SHARDS of `test-build`'s archive;
-          # `--no-tests=warn` because a partition can be empty. nextest extracts the archive into
-          # target/llvm-cov-target (cargo-llvm-cov's `--extract-to`) and fails when that directory
-          # does not exist, as on a fresh runner, so create it first. The archive's target dir lands
-          # in target/llvm-cov-target/target, but the `env!("CARGO_BIN_EXE_…")` paths compiled into
-          # the tests name target/llvm-cov-target/debug. Linking `target` to `.` extracts the files to
-          # those real paths; a link the other way breaks tests that compare /proc/<pid>/exe with them.
-          # nextest refuses to extract onto an existing `target`, so `--extract-overwrite`.
-          if [ "$SHARDS" -gt 1 ]; then
-            mkdir -p target/llvm-cov-target
-            ln -sfn . target/llvm-cov-target/target
-            run=(cargo llvm-cov nextest --archive-file nextest-archive.tar.zst --extract-overwrite --partition "count:$SHARD/$SHARDS" --no-tests=warn)
-            report=(--nextest-archive-file nextest-archive.tar.zst)
-          else
-            run=(cargo llvm-cov nextest $(scripts/ci-plan-select.sh cargo-args))
-            report=()
-          fi
+          # #1931: nextest runs instrumented (`cargo llvm-cov nextest`) and writes the lcov file the diff
+          # coverage step reads. NEXTEST_TIMED (workflow env) stays out; `test-extras` runs it uninstrumented.
           rc=0
           # One raw profile of one test binary (module signature 17540017307748215547 on PR #2033, both
           # runs) is written with a corrupt header, and llvm-profdata then refuses the whole merge
-          # ("no profile can be merged") after every test passed. So run without the report, drop any
-          # profile llvm-profdata cannot read (one test's counters, named below), then report.
-          "${run[@]}" --no-report --no-fail-fast -E "not ($NEXTEST_TIMED)" || rc=$?
-          PROFDATA="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata"
-          while IFS= read -r -d '' f; do
-            "$PROFDATA" merge -sparse "$f" -o /dev/null > /dev/null 2>&1 || { echo "::warning::dropping unreadable profile $f"; rm -f "$f"; }
-          done < <(find target/llvm-cov-target -name '*.profraw' -print0)
-          cargo llvm-cov report "${report[@]}" --lcov --output-path "lcov-$SHARD.info" || rc=$?
+          # ("no profile can be merged") after every test passed. So `--failure-mode all`: an unreadable
+          # profile (one test's counters) is named in a warning and left out. #2845: before, a loop read
+          # each of the ~9,000 profiles on its own first.
+          cargo llvm-cov nextest $(scripts/ci-plan-select.sh cargo-args) --no-report --no-fail-fast -E "not ($NEXTEST_TIMED)" || rc=$?
+          cargo llvm-cov report --failure-mode all --lcov --output-path lcov.info || rc=$?
           exit "$rc"
+      # #1931: do the tests run the lines this pull request changed? Checks the changed executable lines in
+      # scope (scripts/guardrails-scope.conf) against the lcov file, 80% by default. Pull requests only: a push
+      # has no base. After green tests only, as a red run's coverage is partial. GUARDRAIL_COVERAGE_BLOCK decides
+      # whether red fails the job; `ci complete` reads the step's own result either way.
+      - name: Diff coverage (the changed lines)
+        id: diffcov
+        if: github.event_name == 'pull_request'
+        continue-on-error: ${{ env.GUARDRAIL_COVERAGE_BLOCK != 'true' }}
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "$BASE:refs/remotes/origin/$BASE"
+          scripts/diff-coverage.py --lcov lcov.info --base "origin/$BASE" --summary diff-coverage.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() && hashFiles('lcov-*.info') != '' }}
+        if: ${{ !cancelled() && hashFiles('lcov.info') != '' }}
         with:
-          name: lcov-${{ matrix.shard }}
-          path: lcov-${{ matrix.shard }}.info
+          name: diff-coverage
+          path: |
+            lcov.info
+            diff-coverage.md
           retention-days: 7
 
-  # #2633: what is not the instrumented coverage run, uninstrumented (these steps were the last `test` leg's,
-  # after #2619 the `test-extra` job's): it needs `classify` only, so it starts with the first job instead
-  # of after the last shard's wait for `test-build` and its archive download (~8 min). Gated like `test`.
+  # #2633: what is not the instrumented coverage run, uninstrumented. Gated like `test`.
   # No PostgreSQL service: none of these steps runs the store suite. `!cancelled()` on each step: all run
   # even when an earlier one failed, as a job of their own, so one red run shows every failure.
+  # #2845: the core's tests run once, in `test`. They ran here too, for Principle I (the render-free core
+  # stands alone, FR-040): `fmt + clippy` compiles every core target alone (`clippy -p micold-core --all-targets`).
   test-extras:
-    name: core, build, timed and doc tests, release checks
+    name: build, timed and doc tests, release checks
     needs: classify
     if: >-
       ${{ !cancelled()
@@ -662,6 +616,7 @@ jobs:
       && needs.classify.outputs.docs_only != 'true'
       && needs.classify.outputs.plan_rust == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30 # ~13 min
     env:
       PLAN: ${{ needs.classify.outputs.plan }}
     steps:
@@ -674,12 +629,6 @@ jobs:
       - uses: ./.github/actions/install-test-tools
         with:
           llvm-cov: "false"
-      # Principle I: the render-free core compiles and passes with no PTY (FR-040). #2382: under
-      # nextest; `--all-targets` has no doctests either way.
-      - name: Test (render-free core, no GUI)
-        if: ${{ !cancelled() }}
-        run: |
-          if scripts/ci-plan-select.sh has-crate micold-core; then cargo nextest run -p micold-core --all-targets --no-fail-fast; else echo "micold-core is not in the plan"; fi
       # Ensure the selected crates (the workspace unless the plan narrows it) compile.
       - name: Build (selected crates)
         if: ${{ !cancelled() }}
@@ -708,43 +657,6 @@ jobs:
           cargo nextest run --release -p micold-core --lib --test main \
             --no-fail-fast --test-threads 1 \
             -E '(binary(=main) & test(jira_site_release::)) | (kind(lib) & test(review::anchor::tests::two_hundred_comments_locate_inside_the_budget))'
-
-  # #1931: do the tests run the lines this pull request changed? Reads the lcov file the `test` job
-  # wrote and checks the changed executable lines in scope (scripts/guardrails-scope.conf) against
-  # it, 80% by default. Pull requests only: a push has no base. Skipped (so satisfied) when `test`
-  # was, as on a documentation-only change. Whether red blocks is GUARDRAIL_COVERAGE_BLOCK.
-  diff-coverage:
-    name: diff coverage
-    needs: [classify, test]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.test.result == 'success' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - name: Fetch the base branch
-        env:
-          BASE: ${{ github.base_ref || 'main' }}
-        run: git fetch --no-tags origin "$BASE:refs/remotes/origin/$BASE"
-      # #2382 M4b: one lcov file per `test` leg (shard); the reader adds their hit counts up.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: lcov-*
-          merge-multiple: true
-      - name: Check the changed lines
-        env:
-          BASE: ${{ github.base_ref }}
-        run: |
-          cat lcov-*.info > lcov.info
-          scripts/diff-coverage.py --lcov lcov.info --base "origin/$BASE" --summary diff-coverage.md
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: diff-coverage
-          path: |
-            lcov.info
-            diff-coverage.md
-          retention-days: 7
 
   # #1931: do the tests notice a change to the lines this pull request changed? `cargo mutants
   # --in-diff` mutates only those lines (scripts/mutants-diff.sh), each mutant tested by its own
@@ -1049,7 +961,10 @@ jobs:
       - name: Lint, validate and conformance-test the chart
         # What `mise run chart-check` runs.
         run: scripts/chart-check.sh
+      # #2845: the `e2e-images` job runs this check on the image it built. Here only when there is none, or when the
+      # Dockerfile's own compile stage has to be proven (`image_cold` in `classify`): the ~6 min build a release does.
       - name: Build the orchestrator image and run it as UID 65532
+        if: needs.classify.outputs.run_e2e != 'true' || needs.classify.outputs.image_cold != 'false'
         env:
           DOCKER_BUILDKIT: "1"
         run: scripts/chart-check.sh --image
@@ -1062,7 +977,8 @@ jobs:
   # from those binaries and saves them as one zstd artifact. The jobs that `need` it load that artifact with
   # `./.github/actions/load-e2e-images`, which sets MICOLD_E2E_PREBUILT=1: their scripts tag the loaded images
   # and build nothing (a local run, without the switch, builds as before). Gated like the e2e jobs (run_e2e).
-  # `client-e2e-stack` and `kube-chart` build no image from this Dockerfile for their tests and stay as they were.
+  # #2845: it also compiles the micold-e2e suites the kind jobs run (they compiled them, 2 to 3 min in each leg) and
+  # runs the chart job's image check, so neither is built twice.
   e2e-images:
     name: e2e images, built once (linux)
     needs: classify
@@ -1082,21 +998,29 @@ jobs:
         with:
           workspaces: ". -> target-e2e-images"
           # The binaries come from the builder image's rustc, not the runner's: key on that image.
-          key: ${{ hashFiles('Dockerfile.orchestrator') }}
+          # And on the script: main saves an entry only under a new key, and what the script compiles is what the entry holds (#2845).
+          key: ${{ hashFiles('Dockerfile.orchestrator', 'scripts/e2e-images.sh') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Compile the daemon (plain and with the e2e hook) and the fakes in the builder image
+      - name: Compile the daemon (plain and with the e2e hook), the fakes and the e2e suites in the builder image
         run: scripts/e2e-images.sh compile
       - name: Build the five images from the binaries
         env:
           DOCKER_BUILDKIT: "1"
         run: scripts/e2e-images.sh build
+      - name: Run the orchestrator image as UID 65532
+        env:
+          MICOLD_E2E_PREBUILT: "1"
+        run: scripts/chart-check.sh --image
       # scripts/tests/e2e-images.test.sh runs in `shell suites`, off this critical path.
-      - name: Save the images
-        run: scripts/e2e-images.sh save "$RUNNER_TEMP/images.tar.zst"
+      - name: Save the images and the test binaries
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-images"
+          scripts/e2e-images.sh save "$RUNNER_TEMP/e2e-images/images.tar.zst"
+          scripts/e2e-images.sh save-tests "$RUNNER_TEMP/e2e-images/tests.tar.zst"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-images
-          path: ${{ runner.temp }}/images.tar.zst
+          path: ${{ runner.temp }}/e2e-images
           compression-level: 0 # already zstd
           retention-days: 1
           if-no-files-found: error
@@ -1108,18 +1032,10 @@ jobs:
     # against it by scripts/e2e-kind.sh, which deletes the cluster at exit. Gated like kube-chart.
     # #2473: the images come from the `e2e-images` job (loaded, MICOLD_E2E_PREBUILT=1): no shard compiles them.
     # #2475/#2633: on every code pull request (not a documentation-only one), main and the nightly.
-    # #2427: one serial run took ~34 min (builds 8.5, suites 24.6), then three shards of 14, 18 and 21 min, each
-    # compiling the images cold (5 to 9 min). #2473 rebalanced the shards by the job times of run 49666620125
-    # (base 10, auth 14, tokens 19 min). Each shard pays ~4.5 min before its first test (runner setup, the
-    # image load, the cluster, the chart, compiling micold-e2e), so the work is moved, not split into more shards:
-    #   base    ops restart link refusal + the matrix (the placeholders network, ui are listed)   ~10 min
-    #   auth    auth, one release: `signin::` and the four `ops::a…` tests (#2633: the suite took 528 s whole)  ~8 min
-    #   auth2   auth, one release: the rest (`fresh::`, the other `ops::`, `refresh::`, `sockets::`)          ~8 min
-    #   tokens  restart, then tokens (all of them), coordinator and restart's pod-recovery case on the tokens
-    #           release. Pod-recovery passes only after `stateless::` ran on the same cluster (without it: "a task
-    #           was forgotten", run 49658472644, bug #2621), so the two stay together. ~18 min
-    # Each shard has its own cluster and they run in parallel. Every suite and the seeded-breakage matrix still run,
-    # in exactly one shard (scripts/tests/e2e-images.test.sh checks it from this matrix).
+    # #2845: the legs are in scripts/ci-kube-shards.json, one entry each with what it runs and why, and the plan's selection
+    # of them is the matrix (scripts/ci-plan-select.sh e2e-matrix): a leg that is not selected never starts. No leg compiles:
+    # the suites come prebuilt with the images. scripts/tests/e2e-images.test.sh checks from that file that every suite and
+    # the seeded-breakage matrix run in exactly one shard. Each has its own cluster and they run in parallel.
     needs: [classify, e2e-images]
     if: >-
       ${{ !cancelled()
@@ -1129,85 +1045,21 @@ jobs:
       && needs.classify.outputs.run_e2e == 'true'
       && needs.classify.outputs.e2e_kube == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25 # #2473: a shard runs ~10 to 14 min with the images prebuilt; was 30 (#2427), 40 for the serial job (#2277)
+    timeout-minutes: 25 # a shard runs ~4 to 15 min with the images and the suites prebuilt
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - shard: base
-            suites: ops,restart,link,network,ui,refusal
-            matrix: "1"
-          # #2633: the longest suite in two halves, a libtest filter and its --skip complement (every test in
-          # exactly one; scripts/tests/e2e-images.test.sh checks it), each on its own cluster.
-          - shard: auth
-            suites: auth
-            matrix: "0"
-            auth_args: "signin:: ops::a"
-          - shard: auth2
-            suites: auth
-            matrix: "0"
-            auth_args: "--skip signin:: --skip ops::a"
-          - shard: tokens
-            suites: restart,tokens,coordinator
-            matrix: "0"
-          # #1957 T040: the provisioner (ci/provisioner.yaml): a pod daemon added, started, stopped and removed over
-          # the client API, and the kube-system refusal with the provisioner token. `ops` runs on the shared release first.
-          - shard: provisioner
-            suites: ops
-            matrix: "0"
-            provisioner: "1"
-          # #2689: the crd backend's daemon listener (ci/listener.yaml, scripts/e2e-kind-listener.sh): CRDs
-          # applied, add/start/stop/remove through DaemonInstance objects, RBAC, repair and the leak check.
-          # #2830: the steps took 24 to 25 min on one cluster, so they run in two parts on a cluster each (the parts are
-          # listed in scripts/e2e-kind-listener.sh; e2e-images.test.sh checks that both exist): `listener` ~14 min, `listener2` ~16.
-          - shard: listener
-            suites: ops
-            matrix: "0"
-            listener: "1"
-            listener_part: a
-          - shard: listener2
-            suites: ops
-            matrix: "0"
-            listener: "1"
-            listener_part: b
-          # #2460: coordinators' dedicated pods (ci/listener.yaml + ci/coordinator.yaml,
-          # scripts/e2e-kind-coordinator.sh): C4..C6, one pod per coordinator, three bounded attempts.
-          - shard: coordinator
-            suites: ops
-            matrix: "0"
-            coordinator: "1"
-          # #2286 M9, M10: the unit restart ladder (scripts/e2e-kind-units.sh) runs on the coordinator
-          # shard's release when MICOLD_E2E_UNITS=1. Not a shard yet: it has not passed on kind (follow-up
-          # in specs/2286-coordinator/autopilot.md), so a `units` entry here would only turn CI red.
+        include: ${{ fromJSON(needs.classify.outputs.kube_matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # #2826: a leg only runs when the plan selects it (scripts/ci-plan-select.sh e2e-shard); the others stop here, cheaply.
-      - id: pick
-        env:
-          PLAN: ${{ needs.classify.outputs.plan }}
-        run: |
-          if scripts/ci-plan-select.sh e2e-shard kube-e2e "${{ matrix.shard }}"; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "run=false" >> "$GITHUB_OUTPUT"; echo "not selected by the plan: ${{ matrix.shard }}" >> "$GITHUB_STEP_SUMMARY"; fi
       - uses: ./.github/actions/peak-memory
-        if: steps.pick.outputs.run == 'true'
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        if: steps.pick.outputs.run == 'true'
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: steps.pick.outputs.run == 'true'
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install kind, kubectl and helm at pinned versions
-        if: steps.pick.outputs.run == 'true'
         run: |
           set -euo pipefail
           scripts/install-kube-tools.sh kind kubectl helm websocat
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: The harness's own cases
-        if: steps.pick.outputs.run == 'true'
-        run: scripts/tests/e2e-kind.test.sh
       - uses: ./.github/actions/load-e2e-images
-        if: steps.pick.outputs.run == 'true'
       - name: Run the kind end-to-end suites
-        if: steps.pick.outputs.run == 'true'
         env:
           MICOLD_NO_BUILD_LOCK: "1"
           MICOLD_E2E_SUITES: ${{ matrix.suites }}
@@ -1222,7 +1074,7 @@ jobs:
           MICOLD_E2E_ARGS_auth: ${{ matrix.auth_args }}
         run: scripts/e2e-kind.sh
       - name: Upload the failure logs
-        if: (failure()) && steps.pick.outputs.run == 'true'
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kube-e2e-logs-${{ matrix.shard }}
@@ -1251,58 +1103,34 @@ jobs:
     # `phase <name> <n>s` lines and a table at its end give the timing; ~15 to 17 min for `local-a`/`local-b`, ~14 for each `upgrade-*`).
     timeout-minutes: 25
     # #2657 M1, T037 (#2826 dropped the carry-over shards): one job, one matrix. `prod` is the production path (scripts/e2e-kind-prod.sh, rows
-    # P1..P8); `local-a` and `local-b` the kind-mode local stack on the same chart (scripts/e2e-kind-local.sh, MICOLD_E2E_PART=a|b:
-    # a is S1..S4, L01..L09, L11..L14, L16, L17, B3; b is L10, L15, B1, B2); scripts/e2e-inventory.txt lists the rows of each and
-    # scripts/tests/e2e-inventory.test.sh keeps the registry, the scripts, this matrix and the timeout together.
+    # P1..P8); `local-a` to `local-d` the kind-mode local stack on the same chart (scripts/e2e-kind-local.sh, MICOLD_E2E_PART=a|b|c|d:
+    # a is S1..S4, L01..L09, L11..L14, L16, L17, B3; b is L10, L15; c is L20, L21 and d is L22..L24, BUG-2829); scripts/e2e-inventory.txt lists the rows of each and
+    # scripts/tests/e2e-inventory.test.sh keeps the registry, the scripts, the matrix and the timeout together.
     strategy:
       fail-fast: false
       matrix:
-        shard: [prod, local-a, local-b]
+        include: ${{ fromJSON(needs.classify.outputs.prod_matrix) }} # the legs of scripts/ci-kube-shards.json the plan selects (#2845)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # #2826: a leg only runs when the plan selects it (scripts/ci-plan-select.sh e2e-shard); the others stop here, cheaply.
-      - id: pick
-        env:
-          PLAN: ${{ needs.classify.outputs.plan }}
-        run: |
-          if scripts/ci-plan-select.sh e2e-shard kube-prod-e2e "${{ matrix.shard }}"; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "run=false" >> "$GITHUB_OUTPUT"; echo "not selected by the plan: ${{ matrix.shard }}" >> "$GITHUB_STEP_SUMMARY"; fi
       - uses: ./.github/actions/peak-memory
-        if: steps.pick.outputs.run == 'true'
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        if: steps.pick.outputs.run == 'true'
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: steps.pick.outputs.run == 'true'
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install kind, kubectl, helm and the pinned cluster manifests
-        if: steps.pick.outputs.run == 'true'
         run: |
           set -euo pipefail
           scripts/install-kube-tools.sh kind kubectl helm gateway-api envoy-gateway cloudnative-pg websocat
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.pick.outputs.run == 'true'
         with:
           node-version: "24"
       - name: The registry's own cases
-        if: steps.pick.outputs.run == 'true'
         run: scripts/tests/e2e-inventory.test.sh
-      - name: The local stack's helper suites (secrets, doctor, session probe)
-        if: (matrix.shard == 'local-a') && steps.pick.outputs.run == 'true'
-        run: |
-          set -euo pipefail
-          scripts/tests/local-stack-secrets.test.sh
-          scripts/tests/local-stack-doctor.test.sh
-          scripts/tests/local-stack-session-probe.test.sh
       - uses: ./.github/actions/load-e2e-images
-        if: steps.pick.outputs.run == 'true'
       - name: Run the production-path end to end (rows P1..P8, the harness's own cases first)
-        if: (matrix.shard == 'prod') && steps.pick.outputs.run == 'true'
+        if: matrix.shard == 'prod'
         env:
           MICOLD_NO_BUILD_LOCK: "1"
         run: scripts/e2e-kind-prod.sh
-      - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, B3, part b rows L10, L15, B1, B2)
-        if: (startsWith(matrix.shard, 'local-')) && steps.pick.outputs.run == 'true'
+      - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, B3, part b rows L10, L15, part c rows L20, L21, part d rows L22..L24)
+        if: startsWith(matrix.shard, 'local-')
         env:
           MICOLD_NO_BUILD_LOCK: "1"
           MICOLD_E2E_PREBUILT: "1"
@@ -1310,7 +1138,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: MICOLD_E2E_PART="${SHARD##*-}" scripts/e2e-kind-local.sh
       - name: Upload the failure logs
-        if: (failure()) && steps.pick.outputs.run == 'true'
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kube-prod-e2e-logs-${{ matrix.shard }}
@@ -1335,10 +1163,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install kind, kubectl, helm and Calico at their pinned versions
         run: |
           set -euo pipefail
@@ -1534,7 +1358,7 @@ jobs:
   # repository.
   ci-complete:
     name: ci complete
-    needs: [classify, lint, shell, fail-fast, client, client-e2e, test-build, test, test-extras, real-runtime-build, sandbox-runtime, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, assertions, docs, diff-coverage, mutants]
+    needs: [classify, lint, shell, fail-fast, client, client-e2e, test, test-extras, real-runtime-build, sandbox-runtime, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, assertions, docs, mutants]
     # Load-bearing. Without it the implicit `success()` applies, so this job would be *skipped*
     # whenever a covered job failed -- and a skipped check reports success. The gate would go green
     # exactly when the run went red. `crates/micold-core/tests/ci_gate_covers_every_job.rs` asserts
@@ -1566,11 +1390,8 @@ jobs:
           CLIENTE2E: ${{ needs.client-e2e.result }}
           TEST: ${{ needs.test.result }}
           TESTEXTRAS: ${{ needs.test-extras.result }}
-          # #2382 M4b: the archive job is a Rust job when the plan shards (SHARDS > 1); `fail-fast`
-          # is information only (the red check it reacted to blocks by name).
-          TESTBUILD: ${{ needs.test-build.result }}
+          # #2382 M4b: `fail-fast` is information only (the red check it reacted to blocks by name).
           FAILFAST: ${{ needs.fail-fast.result }}
-          SHARDS: ${{ needs.classify.outputs.shards }}
           # #2623: the archive the two jobs below run from.
           REALRUNTIMEBUILD: ${{ needs.real-runtime-build.result }}
           SANDBOX: ${{ needs.sandbox-runtime.result }}
@@ -1583,7 +1404,8 @@ jobs:
           DOCS: ${{ needs.docs.result }}
           ASSERTIONS: ${{ needs.assertions.result }}
           # #1931: the guardrails; whether each blocks is the workflow-level GUARDRAIL_* switch.
-          DIFFCOVERAGE: ${{ needs.diff-coverage.result }}
+          # #2845: diff coverage is a step of `test`; no result means the job did not reach it.
+          DIFFCOVERAGE: ${{ needs.test.outputs.diff_coverage || 'skipped' }}
           MUTANTS: ${{ needs.mutants.result }}
           # #2382: what the run selected. `ci-complete-verdict.sh` fails a Rust job skipped while `rust` is true.
           RUST: ${{ needs.classify.outputs.rust }}

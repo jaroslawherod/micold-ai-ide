@@ -55,15 +55,21 @@ hostData:
 provisioner:
   enabled: true
   backend: crd
+  crd:
+    # BUG-2829: a restart of the stack or its node may take any time; no pod is retired for it.
+    onUnlinked: keep
 listener:
   enabled: true
   replicas: 1
+  # BUG-2829: the claims of coordinator pods keep their directory (class micold-instances).
+  volumesPersist: true
 daemonTemplates:
   default:
     image: micold-daemon:local
     roles:
       coordinator: {cpu: {requests: 500m, limits: 500m}, memory: {requests: 8Gi, limits: 8Gi}}
       worker: {cpu: {requests: "1", limits: "1"}, memory: {requests: 2Gi, limits: 2Gi}}
-    storage: {size: 2Gi, className: "", retention: delete}
+    # BUG-2829: <data>/instance-pvc/<claim>/volume, found again by a new cluster (hostdata-volumes.yaml).
+    storage: {size: 2Gi, className: micold-instances, retention: delete}
     allowedSecrets: []
     maxInstances: 2

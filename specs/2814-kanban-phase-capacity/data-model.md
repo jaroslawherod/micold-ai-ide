@@ -86,18 +86,19 @@ one transaction.
 - `task_decisions (tenant_id, id, task_id, kind, by_user, by_name, note, heads, decided_at, void_at, void_cause,
   merging_at, merging_pr, finished_at, error)`: `kind` is `approve`, `auto`, `changes`, `reject_close` or `reject_todo`;
   `auto` is the runtime's own under FR-049 and has no `by_user`; `heads` is JSON, one `{repository, number, head, result?,
-  result_at?, reason?, refused_facts?, ready?}` per PR shown (`ready` is `done`, `already` or `failed` with its reason: FR-056), where `result` is `merged`, `refused` or `closed` and stays when the
+  result_at?, reason?, refused_facts?, ready?, tries?}` per PR shown (`ready` is `due`, `done`, `already` or `failed` with its reason: FR-056; `tries` is `{count, at}` of the requests that failed in a row, for the wait before the next), where `result` is `merged`, `refused` or `closed` and stays when the
   decision is voided; `refused_facts` are the PR facts of a refusal, so the request is sent again only when they change.
   `merging_at` and `merging_pr` are the claim and the hold of one merge request. `finished_at` is set when the last PR is
   merged, or with the move of any other kind; a PR of a rejected item is closed until its entry says `closed`. A unique
   index on `(tenant_id, task_id)` where `void_at` and `finished_at` are null makes the first decision win. A user's
-  decision voids an open `auto` one first, unless `merging_at` is set.
+  decision finishes an open `auto` one first (`finished_at`, with no result), unless `merging_at` is set.
 - `queue_tasks`: `attempt` (bigint, default 1), `reject_note` (text, null), `review_reminded_at` (bigint, null),
-  `merged_without_approval` (bigint 0/1).
+  `merged_without_approval` (bigint 0/1); `review_since` (bigint, null) and `review_waited` (bigint, default 0): the clock
+  of the reminder (`ReviewClock`), which stands while the item is paused for its dependency (FR-046).
 - `project_registry.require_approval` (bigint 0/1, default 1): FR-049; not part of the `kanban` overrides, because only the
   owner may change it.
-- `pr_monitors`: `merge_methods` (text), `merged_head` (text, null: the head it was merged at), `review_required` (bigint 0/1:
-  GitHub waits for a review).
+- `pr_monitors.review_required` (bigint 0/1): GitHub waits for a review. The merge methods are read when a merge is sent, and
+  the head of a merged PR is the one it was merged at, so neither has a column.
 
 ## Types (`micold-core`)
 
@@ -108,11 +109,11 @@ ItemState   = Open { phase, holds_slot, want: Option<Want>, blocks: Set<BlockCau
 Want        = { to: Phase, cause: MoveCause, since }
 MoveCause   = Started | FastPath | Planned | Reported | Green | Merged
             | ChecksFailed | ChangesRequested | Conflict | PlanInvalid          (returns)
-            | NewHead | RejectedToTodo | ...endings
+            | NewHead | Behind | RejectedToTodo | Rejected | ...endings
 BlockCause  = Question | Dependency | ProjectUnselected | ProjectRemoved                (M1)
             | BounceLimit | WorkerFailed | WorkerStopped | WorkspaceLost | PrClosed     (M2)
-WaitCause   = Phase(Phase) | Machine | Checks | NoChecks | GithubUnreadable(CiReason) | Dependency | GithubReview
-            | GithubRule | MergeRefused
+WaitCause   = Phase(Phase) | Machine | Checks | NoChecks | GithubUnreadable(CiReason) | Dependency | Decision
+            | GithubReview | GithubRule | MergeRefused | Draft
 Limits      = { plan, implement, ci, review_ship, max_ci_bounces, return_overflow,
                 review_reminder_hours, fast_path_label, no_checks_green }
 ```

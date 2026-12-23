@@ -525,7 +525,13 @@ gives the cause, each pull request with its failing checks and their links or th
 count of failed attempts; fix it, push, and call `report_pr` again. The runtime reads the pull
 request anew for that report: with the same failed checks and nothing new it is refused
 `checks_still_failed`, naming them. After the third failure the user is asked and the task is blocked
-until the user answers; a coordinator's `answer_question` for it is refused `user_only`. A task is done when its pull requests merged, or when its worker
+until the user answers; a coordinator's `answer_question` for it is refused `user_only`. Do not merge the pull request of a
+task yourself: the runtime merges it after the owner's approval, or at once in a project that needs
+none ([Approval and merge](coordinators.md#approval-and-merge)). `list_queue` says which with
+`require_approval`, and shows what a task waits for. The coordinator gets `item_decided` with the
+decision, the note and the outcome, `review_waiting` once when a task waits long, and
+`merged_without_approval` when somebody else merged it. A `returned` event for requested changes
+carries the user's `note`. A task is done when its pull requests merged, or when its worker
 reports `succeeded` without a pull request.
 
 `start_task` is refused `unknown_task`, `task_running`, `task_finished`, `task_blocked`,
@@ -585,6 +591,13 @@ a *notice* rather than to the worker.
 When a worker's session ends, or its coordinator is removed, its open questions close as *asker
 gone*: an answer is refused `question_closed`, and you can dismiss the question from the inbox.
 
+A worker whose session or machine is gone is shown *stopped*. One whose session is no longer on its
+machine stops within a minute, as does one whose machine was removed from the list of machines. One
+whose machine is offline stops only when it stays away for over 15 minutes, so a restarted pod has
+time to come back. Until then its session tools are refused `unit_unreachable`, afterwards
+`unit_ended`. When the machine is back and the worker's session was interrupted, the coordinator's
+`start_session` resumes it.
+
 ### Refusal codes
 
 | Code | Meaning |
@@ -595,6 +608,8 @@ gone*: an answer is refused `question_closed`, and you can dismiss the question 
 | `invalid_argument` | a required field is missing or blank (`invalid_answer` in the web client: give exactly one of a text and an option) |
 | `request_mismatch` | the `request_id` was used before with other content |
 | `not_found` | no such question, unit or coordinator |
+| `unit_ended` | the worker's session is gone; start a new worker, or `close_unit` one that reported done |
+| `unit_unreachable` | the worker's machine does not answer now; try again later |
 | `unknown_task` | no such task in the coordinator's queue |
 | `task_running`, `task_finished` | the task already started, or is done, failed or cancelled |
 | `task_blocked`, `task_waiting` | the task is blocked, or comes after a task that is not in CI yet |

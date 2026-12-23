@@ -238,6 +238,12 @@
             "relinkSeconds": {
               "type": "integer",
               "minimum": 1
+            },
+            "onUnlinked": {
+              "enum": [
+                "replace",
+                "keep"
+              ]
             }
           }
         }
@@ -989,6 +995,9 @@
         },
         "caSecret": {
           "type": "string"
+        },
+        "volumesPersist": {
+          "type": "boolean"
         },
         "credential": {
           "type": "object",

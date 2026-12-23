@@ -49,6 +49,9 @@ pub trait PeerGateway: Send + Sync {
     }
 }
 
+/// The code of a coordinator call the orchestrator gave no answer to; it never sends this one.
+pub(crate) const NO_ANSWER: &str = "no_answer";
+
 type CoordinatorPending =
     Mutex<HashMap<u64, oneshot::Sender<Result<String, CoordinatorCallError>>>>;
 
@@ -106,7 +109,7 @@ impl LinkGateway {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&req);
         CoordinatorCallError {
-            code: "internal".to_owned(),
+            code: NO_ANSWER.to_owned(),
             message: why.to_owned(),
         }
     }
