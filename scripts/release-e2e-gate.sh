@@ -2,34 +2,43 @@
 # Blocks a release until every e2e job is green on the release commit (#2475).
 #
 #   REPO=owner/name SHA=<release commit> REF=<tag> scripts/release-e2e-gate.sh
+#   scripts/release-e2e-gate.sh jobs     print the names of the jobs it requires
 #
-# The e2e jobs (kube-e2e shards, local stack on kind, web client e2e on the real stack) run on main,
-# the nightly and on demand, not on every pull request. This reuses a green run of the same SHA
+# The e2e jobs (every shard of scripts/ci-kube-shards.json, network policy, compose, the web client in each browser)
+# all run on main, the nightly and on demand, not on every pull request. This reuses a green run of the same SHA
 # (the push to main, the nightly or an earlier dispatch). When no run of the SHA has all of them
 # green and none is red, it dispatches ci.yml on $REF and waits for it (E2E_WAIT_MINUTES, default
 # 90). A red e2e job on the SHA blocks the release and is not retried: fix it and release again.
 # Needs `gh` with GH_TOKEN and `actions: write`. Tested by scripts/tests/release-e2e-gate.test.sh.
 set -euo pipefail
 
-: "${REPO:?}" "${SHA:?}" "${REF:?}"
 WAIT_MINUTES="${E2E_WAIT_MINUTES:-90}"
 POLL_SECONDS="${E2E_POLL_SECONDS:-60}"
 
-# The job names in ci.yml, as the API reports them.
-REQUIRED=(
-  "orchestrator end to end on kind (linux, base)"
-  "orchestrator end to end on kind (linux, auth)"
-  "orchestrator end to end on kind (linux, tokens)"
-  "local stack on kind (linux)"
-  "web client e2e on the real stack"
+# The job names in ci.yml, as the API reports them: the shards from the file the matrices are made of (#2850), so a new shard is
+# required without an edit here. The test compares the names with ci.yml.
+shard_jobs="$(jq -er '
+  (.["kube-e2e"] | if length > 0 then .[] else error("no kube-e2e shard") end | "orchestrator end to end on kind (linux, \(.shard))"),
+  (.["kube-prod-e2e"] | if length > 0 then .[] else error("no kube-prod-e2e shard") end | "production path end to end on kind (linux) (\(.shard))")
+' "$(dirname "${BASH_SOURCE[0]}")/ci-kube-shards.json")" ||
+  { echo "scripts/ci-kube-shards.json does not give the e2e shards: the release is blocked" >&2; exit 1; }
+mapfile -t REQUIRED <<<"$shard_jobs"
+REQUIRED+=(
+  "network policy end to end on kind with Calico (linux)"
+  "compose example end to end (linux)"
+  "web client e2e (chromium)"
+  "web client e2e (firefox)"
+  "web client e2e (webkit)"
 )
+if [ "${1:-}" = jobs ]; then printf '%s\n' "${REQUIRED[@]}"; exit 0; fi
+: "${REPO:?}" "${SHA:?}" "${REF:?}"
 
 # Prints "<name>\t<conclusion>" for every e2e job of every CI run of the SHA, newest run first.
 e2e_jobs() {
   local run
   for run in $(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=50" \
     --jq '.workflow_runs | sort_by(.created_at) | reverse | .[].id'); do
-    gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
+    gh api --paginate "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
       --jq '.jobs[] | [.name, (.conclusion // "pending")] | @tsv'
   done
 }
