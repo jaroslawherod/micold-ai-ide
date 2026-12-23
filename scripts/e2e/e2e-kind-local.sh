@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shards `local-a` to `local-d` of CI's `kube-prod-e2e` (#2657 M1, FR-014..FR-017, contracts/e2e-inventory.md): the kind-mode local stack
 # (scripts/local-stack/local-stack.sh) on the production chart, the database as CloudNativePG and daemons only as provisioned pods (#2838: no fixed daemons).
-# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e/e2e-inventory.txt): S1..S4 the script suites, L01..L24 the live
+# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e/e2e-inventory.txt): S1..S4 the script suites, L01..L25 the live
 # run, B3 seeded breakage that must make the state assertion fail. Each prints `check: <ID> ok|skip|FAILED`; the end
 # compares them with the registry rows of the part that ran. The run is split in four parts, one CI shard each, so that each
 # stays within SC-008's 25 minutes:
@@ -12,14 +12,15 @@
 #   3. a rerun reuses the cluster (L08), a stopped node (L09)
 #   4. a cluster without the data mount (B3), down and reset (L11), the default ephemeral stack with a coordinator (L18), the
 #      phase durations (L14)
-#   part b (shard local-b): its own new cluster with a marker row, then `down` and a new cluster over the kept data (L10) and the
+#   part b (shard local-b): its own new cluster with a marker row, a rerun on it with the operator as a stack from before the
+#      helmfile had it (L25), then `down` and a new cluster over the kept data (L10) and the
 #      secret scan (L15).
 #   part c (shard local-c, BUG-2829): its own new cluster with no static daemon and a coordinator, whose daemon, volume, Claude login,
 #      conversation and worker's session record must survive a rerun (L20) and its pod unlinked past relinkSeconds (L21)
 #   part d (shard local-d, BUG-2829): the same start on its own cluster, then a stopped node (L22) and `down` then up (L23); last,
 #      `down` keeps a claim an older stack made (L24). Apart from part c for SC-008's 25 minutes.
 # MICOLD_E2E_PART=a|b|c|d runs one part (what CI does); unset runs a to d, each as its own process on a new cluster.
-# Needs docker or podman, kind, kubectl, helm, cargo, node and openssl; Linux amd64 only.
+# Needs docker or podman, kind, kubectl, helm, helmfile, cargo, node and openssl; Linux amd64 only.
 #   MICOLD_E2E_KEEP=1  keep the cluster afterwards   MICOLD_E2E_LOG_DIR  failure logs (target/e2e-logs/micold-local)
 # Prints each phase's duration (`phase <name> <n>s`, L14) and a table of them at the end.
 
@@ -92,10 +93,10 @@ psql() { k -n "$NS" exec "$(primary)" -c postgres -- psql -d app -tAc "$1"; }
 marker_kept() { [ "$(psql "SELECT v FROM local_stack_marker")" = kept ]; }
 orchestrator_pods() { k -n "$NS" get pods -l app.kubernetes.io/component=orchestrator -o name | wc -l; }
 
-# Third-party images pulled before the timer (SC-004: the warm cache): the operator's from its pinned manifest.
+# Third-party images pulled before the timer (SC-004: the warm cache): the operator's from its pinned chart.
 warm_cache() {
   local img
-  for img in $(grep -hE '^\s+image: ' "$(manifest cloudnative-pg)" | sed 's/.*image: *//; s/"//g' | sort -u); do
+  for img in $(helm template operator "$(manifest cloudnative-pg)" | grep -hE '^\s+image: ' | sed 's/.*image: *//; s/"//g' | sort -u); do
     "$CONTAINER_RT" pull "$img" >/dev/null 2>&1 || true
   done
 }
@@ -293,6 +294,35 @@ b_baseline() {
 if [ "$PART" = b ]; then
   b_baseline || { cat "$LOG"; compare_registry "local-$PART" || true; exit 1; }
 fi
+# L25 (#2913): a stack started before the helmfile has the CloudNativePG operator from its plain manifest, which Helm does not
+# own. `up` hands it to the chart: the same database (object and rows), one operator, no refusal.
+# before_helmfile: this cluster as such a stack left it. The chart keeps its CRDs, so the database stays while the operator is swapped.
+before_helmfile() {
+  helm uninstall cloudnative-pg -n cnpg-system --kube-context "$CTX" --wait >/dev/null || return 1
+  local crds
+  crds="$(k get crd -o name | grep '\.postgresql\.cnpg\.io$')" || return 1
+  # shellcheck disable=SC2086 # one name per word
+  k annotate $crds meta.helm.sh/release-name- meta.helm.sh/release-namespace- helm.sh/resource-policy- >/dev/null &&
+    k label $crds app.kubernetes.io/managed-by- >/dev/null || return 1
+  k apply --server-side --force-conflicts -f "$(manifest cloudnative-pg-manifest)" >/dev/null || return 1
+  k -n cnpg-system wait deployment/cnpg-controller-manager --for=condition=Available --timeout=300s
+}
+operator_adopted() {
+  local before after operators
+  before_helmfile || { say "could not put the operator back as it was before the helmfile" >&2; return 1; }
+  before="$(k -n "$NS" get cluster.postgresql.cnpg.io micold-db -o jsonpath='{.metadata.uid}')"
+  up || return 1
+  grep -q "the chart takes it over" "$LOG" || { say "the operator of the plain manifest was not recognised" >&2; return 1; }
+  helm status cloudnative-pg -n cnpg-system --kube-context "$CTX" >/dev/null || { say "the operator is not a Helm release" >&2; return 1; }
+  operators="$(k -n cnpg-system get deployments -o name)"
+  [ "$(wc -l <<<"$operators")" = 1 ] || { say "more than one operator:" $operators >&2; return 1; }
+  after="$(k -n "$NS" get cluster.postgresql.cnpg.io micold-db -o jsonpath='{.metadata.uid}')"
+  [ -n "$before" ] && [ "$before" = "$after" ] || { say "the database was made anew: $before became ${after:-none}" >&2; return 1; }
+  probe adopted && marker_kept || { say "the marker row did not survive the new operator" >&2; return 1; }
+}
+row b L25 operator_adopted || note_rc 1
+stop_stack
+
 recreate() {
   "$ROOT/scripts/local-stack/local-stack.sh" down || return 1
   kind get clusters | grep -qx "$CLUSTER" && { say "down left the cluster" >&2; return 1; }

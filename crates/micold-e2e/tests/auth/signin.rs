@@ -367,7 +367,7 @@ fn a_burst_is_throttled_with_retry_after_while_another_client_is_not() {
             break;
         }
     }
-    let limited = limited.expect("ci/signin.yaml allows 10 a minute");
+    let limited = limited.expect("deploy/environments/e2e/signin.yaml allows 10 a minute");
     assert_eq!(limited.status, 429, "{}", limited.body);
     let retry: u64 = limited
         .header("retry-after")

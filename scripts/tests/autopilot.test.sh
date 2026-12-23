@@ -676,20 +676,20 @@ d="$(new_repo)"
 msg() { printf '{"type":"assistant","message":{"id":"%s","model":"claude-x","usage":{"input_tokens":1,"cache_creation_input_tokens":%s,"cache_read_input_tokens":%s,"output_tokens":1}}}\n' "$@"; }
 { msg m1 40000 0; msg m2 500 40000; msg m3 41000 0; msg m3 41000 0; msg m4 9000 1000; } > "$d/s.jsonl"
 check "autopilot-tokens counts one cache rebuild" 0 '^\| orchestrator \(main session\) \| x \| 4 \| [^|]+\| [^|]+\| [^|]+\| 1 \|' \
-  "$(dirname "$S")/autopilot-tokens.py" "$d/s.jsonl"
+  "$S/autopilot-tokens.py" "$d/s.jsonl"
 check "autopilot-tokens prices the rebuild's cache write" 0 '^\| orchestrator \(main session\) .*\| 51k \| 100% \|$' \
-  "$(dirname "$S")/autopilot-tokens.py" "$d/s.jsonl"
+  "$S/autopilot-tokens.py" "$d/s.jsonl"
 # --rebuilds lists each one with the idle time before it and what the request before it called.
 tmsg() { printf '{"type":"assistant","timestamp":"2026-01-01T00:%s:00Z","message":{"id":"%s","model":"claude-x","content":[%s],"usage":{"input_tokens":1,"cache_creation_input_tokens":%s,"cache_read_input_tokens":%s,"output_tokens":1}}}\n' "$@"; }
 gate='{"type":"tool_use","name":"Bash","input":{"command":"cd /w && X=1 scripts/dev/build-lock.sh mise run gate"}}'
 { tmsg 00 m1 '' 40000 0; tmsg 01 m2 "$gate" 500 40000; tmsg 01 m2 '{"type":"tool_use","name":"Edit","input":{}}' 500 40000
   tmsg 08 m3 '' 41000 0; tmsg 09 m4 '' 500 41000; tmsg 30 m5 '' 42000 0; } > "$d/r.jsonl"
 check "autopilot-tokens --rebuilds names what a rebuild waited on" 0 '^\| orchestrator \(main session\) \| 41k \| 51k \| 7 \| Bash:build-lock.sh, Edit \|$' \
-  "$(dirname "$S")/autopilot-tokens.py" --rebuilds "$d/r.jsonl"
+  "$S/autopilot-tokens.py" --rebuilds "$d/r.jsonl"
 check "autopilot-tokens --rebuilds marks a rebuild after a turn ended" 0 '^\| orchestrator \(main session\) \| 42k \| 52k \| 21 \| \(turn ended\) \|$' \
-  "$(dirname "$S")/autopilot-tokens.py" --rebuilds "$d/r.jsonl"
+  "$S/autopilot-tokens.py" --rebuilds "$d/r.jsonl"
 check "autopilot-tokens --rebuilds totals them" 0 '2 rebuild\(s\), 104k cost_eq' \
-  "$(dirname "$S")/autopilot-tokens.py" --rebuilds "$d/r.jsonl"
+  "$S/autopilot-tokens.py" --rebuilds "$d/r.jsonl"
 
 # context.py: finds a unit's transcript by its description (the newest one) under a fake HOME,
 # and reports the last request's context against the cap.
@@ -722,9 +722,9 @@ gr='{"type":"tool_use","name":"Bash","input":{"command":"grep -n x y"}}'
 wr='{"type":"tool_use","name":"Bash","input":{"command":"cargo test"}}'
 { tmsg u1 "$rd"; tmsg u2 "$gr"; tmsg u3 "$rd"; tmsg u4 "$rd" "$gr"; tmsg u5 "$rd"; tmsg u6 "$wr"; tmsg u7 "$rd"; } > "$d/b.jsonl"
 check "autopilot-tokens counts unbatched reads" 0 '^\| orchestrator \(main session\) \| x \| 7 \| [^|]+\| [^|]+\| [^|]+\| 0 \| 2 \|' \
-  "$(dirname "$S")/autopilot-tokens.py" "$d/b.jsonl"
+  "$S/autopilot-tokens.py" "$d/b.jsonl"
 
-check "autopilot-tokens classifies shell reads and writes" 0 '^ok$' python3 - "$(dirname "$S")/autopilot-tokens.py" <<'PY'
+check "autopilot-tokens classifies shell reads and writes" 0 '^ok$' python3 - "$S/autopilot-tokens.py" <<'PY'
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("t", sys.argv[1]); t = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(t)

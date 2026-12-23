@@ -14,7 +14,7 @@ use crate::support::{
 };
 
 const REPOSITORY: &str = "https://github.com/octo/repo";
-/// A second project both daemons can clone (`deploy/e2e/fake-github.yaml`), added to a selection
+/// A second project both daemons can clone (`deploy/e2e/fake-github/`), added to a selection
 /// after the first (US7 s1).
 const SECOND_REPOSITORY: &str = "https://github.com/octo/second";
 pub(crate) const SECOND_IDENTITY: &str = "remote:github.com/octo/second";

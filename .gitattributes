@@ -165,7 +165,13 @@ scripts/e2e/e2e-images.sh                 micold-kube
 scripts/lib/e2e-prebuilt.sh           micold-kube
 /.github/actions/load-e2e-images/**   micold-kube
 scripts/tests/e2e-images.test.sh      micold-kube
-deploy/e2e/gateway.yaml               micold-kube
+deploy/environments/**                micold-kube
+deploy/helmfile.yaml.gotmpl           micold-kube
+deploy/hooks/**                       micold-kube
+deploy/e2e/**                         micold-kube
+scripts/lib/helmfile.sh               micold-kube
+scripts/lib/local-stack-secrets.sh    micold-kube
+scripts/tests/helmfile.test.sh        micold-kube
 deploy/examples/**                    micold-kube
 scripts/dev/install-kube-tools.sh         micold-kube
 # The chart job's own check and the tests only it runs.

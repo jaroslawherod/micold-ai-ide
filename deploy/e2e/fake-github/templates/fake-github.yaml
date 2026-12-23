@@ -1,9 +1,7 @@
 # The fake GitHub (#2126 M3, FR-021; tests only): a Pod and a Service `fake-github:8080` that speak
 # GitHub's REST and GraphQL API and git smart-HTTP (crates/micold-e2e/src/bin/micold-fake-github.rs,
-# the `fake-github` target of packaging/orchestrator/Dockerfile). A plain manifest, applied beside the release
-# by scripts/local-stack/local-stack-kind.sh (MICOLD_LOCAL_FAKES=1) and scripts/e2e/e2e-kind.sh with
-# `kubectl apply -f`, the image tag substituted for `local`; the chart's ci/local-fakes.yaml and
-# ci/tokens.yaml point the orchestrator and the daemons at it.
+# the `fake-github` target of packaging/orchestrator/Dockerfile). deploy/helmfile.yaml.gotmpl installs it beside the
+# release; deploy/environments/local/fakes.yaml and deploy/environments/e2e/tokens.yaml point the orchestrator and the daemons at it.
 apiVersion: v1
 kind: Pod
 metadata:
@@ -19,7 +17,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: fake-github
-      image: micold-fake-github:local
+      image: {{ printf "micold-fake-github:%s" .Values.imageTag | quote }}
       imagePullPolicy: Never
       # acme/lib and globex/app are private: only the owner's token clones them (#2126 M7).
       args: ["--listen", "0.0.0.0:8080", "--repos", "/srv/git", "--seed", "olden/repo", "--seed", "olden/refresh", "--seed", "octo/second", "--seed-private", "acme/lib", "--seed-private", "globex/app", "--seed-private", "initech/core", "--seed-private", "octo/recovery"]
@@ -60,3 +58,15 @@ spec:
     - name: http
       port: 8080
       targetPort: http
+{{- with .Values.aliasNamespace }}
+---
+# The daemons run in another namespace: the name they clone from points back at this one.
+apiVersion: v1
+kind: Service
+metadata:
+  name: fake-github
+  namespace: {{ . }}
+spec:
+  type: ExternalName
+  externalName: fake-github.{{ $.Release.Namespace }}.svc.cluster.local
+{{- end }}

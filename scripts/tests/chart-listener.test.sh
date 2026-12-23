@@ -10,7 +10,7 @@ ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 # shellcheck source=lib/chart-render.sh
 . "$ROOT/scripts/tests/lib/chart-render.sh"
 
-ON=(-f "$CHART/ci/provisioner.yaml")
+ON=(-f "$ROOT/deploy/environments/e2e/provisioner.yaml")
 # The crd backend's templates need the daemon image (the orchestrator image has no shell).
 DIMG=(--set daemonTemplates.default.image=micold-daemon:ci)
 
@@ -140,11 +140,11 @@ rejects "explicit enable on file state is refused" filestate 'needs state\.mode=
   "${ON[@]}" --set state.mode=file
 
 # T025: the listener shard's values: two templates, the keep one with retention keep.
-if render lisci -f "$CHART/ci/listener.yaml"; then
-  [ "$(grep -c '^kind: DaemonTemplate$' "$work/lisci.yaml")" = 2 ] && ok "ci/listener.yaml: two DaemonTemplates" || fail "ci/listener.yaml: two DaemonTemplates"
-  check "ci/listener.yaml: retention keep" "$work/lisci.yaml" 'retention: "keep"'
+if render lisci -f "$ROOT/deploy/environments/e2e/listener.yaml"; then
+  [ "$(grep -c '^kind: DaemonTemplate$' "$work/lisci.yaml")" = 2 ] && ok "deploy/environments/e2e/listener.yaml: two DaemonTemplates" || fail "deploy/environments/e2e/listener.yaml: two DaemonTemplates"
+  check "deploy/environments/e2e/listener.yaml: retention keep" "$work/lisci.yaml" 'retention: "keep"'
 else
-  fail "ci/listener.yaml renders ($(cat "$work/lisci.err"))"
+  fail "deploy/environments/e2e/listener.yaml renders ($(cat "$work/lisci.err"))"
 fi
 
 finish chart-listener

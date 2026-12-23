@@ -83,7 +83,7 @@ check "MICOLD_E2E_PREBUILT=1 with the image not loaded fails, naming it, and doe
 
 # e2e_suite (#2845): the prebuilt test binary in CI, cargo elsewhere. A copy of the tree's shape, so ROOT is ours.
 tree="$work/tree"
-mkdir -p "$tree/e2e-bin/tests" "$tree/crates/micold-e2e" "$tree/scripts"
+mkdir -p "$tree/e2e-bin/tests" "$tree/crates/micold-e2e" "$tree/scripts/dev"
 printf '#!/usr/bin/env bash\necho "locked $*"; exit "${STUB_RC:-0}"\n' >"$tree/scripts/dev/build-lock.sh"
 printf '#!/usr/bin/env bash\necho "running ${STUB_TESTS:-3} tests"; echo "in $PWD: $*"; exit "${STUB_RC:-0}"\n' >"$tree/e2e-bin/tests/ops"
 chmod +x "$tree/scripts/dev/build-lock.sh" "$tree/e2e-bin/tests/ops"
@@ -144,7 +144,7 @@ check "load: a missing archive fails" '[ "$rc" -ne 0 ]'
 # The test binaries travel beside the images. The script finds e2e-bin/ from its own path: use a copy.
 copy="$work/copy"
 mkdir -p "$copy/scripts/lib" "$copy/e2e-bin/tests"
-cp "$SCRIPT" "$copy/scripts/"; cp "$LIB" "$copy/scripts/lib/"
+mkdir -p "$copy/scripts/e2e"; cp "$SCRIPT" "$copy/scripts/e2e/"; cp "$LIB" "$copy/scripts/lib/"
 echo suite-bytes >"$copy/e2e-bin/tests/ops"; chmod +x "$copy/e2e-bin/tests/ops"
 run "$copy/scripts/e2e/e2e-images.sh" save-tests "$work/tests.tar.zst"
 saved=$rc
@@ -275,7 +275,7 @@ check "the kind matrices are the legs the plan selects, and no leg starts only t
 # No suite without a runner: each directory is run by e2e-kind.sh or by its own script. `edge` needs a second cluster and
 # only skips itself anywhere else (#2051): the one known gap, named here so that a second one fails.
 check "every micold-e2e suite is run by a kind script" \
-  'known=" $(sed -n "s/^KNOWN_SUITES=\"\(.*\)\"/\1/p" "$ROOT/scripts/e2e/e2e-kind.sh") edge "; for d in "$ROOT"/crates/micold-e2e/tests/*/main.rs; do s="$(basename "$(dirname "$d")")"; case "$known" in *" $s "*) continue ;; esac; grep -q "e2e_suite $s " "$ROOT"/scripts/e2e-kind-*.sh || { echo "no script runs $s"; exit 1; }; done'
+  'known=" $(sed -n "s/^KNOWN_SUITES=\"\(.*\)\"/\1/p" "$ROOT/scripts/e2e/e2e-kind.sh") edge "; for d in "$ROOT"/crates/micold-e2e/tests/*/main.rs; do s="$(basename "$(dirname "$d")")"; case "$known" in *" $s "*) continue ;; esac; grep -q "e2e_suite $s " "$ROOT"/scripts/e2e/e2e-kind-*.sh || { echo "no script runs $s"; exit 1; }; done'
 check "no job runs the real-stack web e2e, the sshd remote daemon or the musl bundle any more" \
   '! grep -qE "^  (client-e2e-stack|ssh-remote|linux-daemons):" "$ROOT/.github/workflows/ci.yml"'
 

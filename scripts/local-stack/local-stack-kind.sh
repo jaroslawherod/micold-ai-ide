@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The local stack in a kind cluster (#1732 M5, #2657): `mise run local-stack` runs this
-# (scripts/local-stack/local-stack.sh). The production chart, installed over
-# ci/prod.yaml and ci/overlays/local.yaml: a CloudNativePG database, the orchestrator Deployment and the
+# (scripts/local-stack/local-stack.sh). The `local` environment of deploy/helmfile.yaml.gotmpl, which is the production chart with
+# deploy/environments/prod/micold.yaml and deploy/environments/local/micold.yaml: a CloudNativePG database, the orchestrator Deployment and the
 # daemon listener. Daemons are only provisioned pods (#2689): the listener makes one from a DaemonInstance
 # when a daemon or a coordinator is added through the client (#2838: no fixed daemons). Creates or reuses the kind cluster micold-local
 # (deploy/kind/local.yaml), builds micold-orchestrator:local, micold-daemon:local and micold-web:local,
@@ -27,7 +27,7 @@
 #   reset  delete the cluster and the data directory, without sudo (`mise run local-stack-reset`)
 #
 # Needs a container runtime (docker, else podman; MICOLD_CONTAINER_RUNTIME picks, scripts/lib/container-runtime.sh),
-# kind, kubectl, helm, openssl and node (scripts/dev/install-kube-tools.sh pins kind, kubectl and helm).
+# kind, kubectl, helm, helmfile, openssl and node (scripts/dev/install-kube-tools.sh pins kind, kubectl, helm and helmfile).
 
 set -euo pipefail
 
@@ -36,7 +36,6 @@ CLUSTER=micold-local
 CONTEXT="kind-$CLUSTER"
 NS=micold
 RELEASE=micold
-CHART="$ROOT/deploy/helm/micold"
 export MICOLD_LOCAL_CONTEXT="$CONTEXT" MICOLD_LOCAL_NAMESPACE="$NS" MICOLD_LOCAL_RELEASE="$RELEASE"
 API_PORT="${MICOLD_LOCAL_API_PORT:-8730}"
 WEB_PORT="${MICOLD_LOCAL_WEB_PORT:-8731}"
@@ -64,17 +63,19 @@ flock -n 9 || { say "another local-stack is running; stop it first" >&2; exit 1;
 . "$ROOT/scripts/lib/container-runtime.sh"
 # shellcheck source=../lib/local-stack-secrets.sh
 . "$ROOT/scripts/lib/local-stack-secrets.sh"
+# shellcheck source=../lib/helmfile.sh
+. "$ROOT/scripts/lib/helmfile.sh"
 # shellcheck source=../lib/e2e-prebuilt.sh
 . "$ROOT/scripts/lib/e2e-prebuilt.sh"
 detect_container_runtime || {
-  say "kind mode needs docker or podman, kind, kubectl, helm, openssl and node." >&2
+  say "kind mode needs docker or podman, kind, kubectl, helm, helmfile, openssl and node." >&2
   exit 1
 }
-tools="kind kubectl helm openssl node"
+tools="kind kubectl helm helmfile openssl node"
 [ "$CMD" = up ] || tools=kind
 for tool in $tools; do
   command -v "$tool" >/dev/null 2>&1 || {
-    say "$tool is not installed (kind mode needs docker or podman, kind, kubectl, helm, openssl and node; mise run local-stack fetches kind, kubectl and helm; scripts/dev/install-kube-tools.sh installs them too)." >&2
+    say "$tool is not installed (kind mode needs docker or podman, kind, kubectl, helm, helmfile, openssl and node; mise run local-stack fetches kind, kubectl, helm and helmfile; scripts/dev/install-kube-tools.sh installs them too)." >&2
     exit 1
   }
 done
@@ -288,13 +289,13 @@ rm -f "$probe"
 SECRETS="$DATA/secrets"
 secrets_init "$SECRETS" || unwritable "cannot make the generated secrets (is openssl working?)"
 
-# The CloudNativePG manifest: fetched through the pinned installer if missing, before any change to a
+# The CloudNativePG chart: fetched through the pinned installer if missing, before any change to a
 # cluster (FR-019).
-CNPG_MANIFEST="${KUBE_MANIFESTS_DEST:-$HOME/.local/share/micold-kube}/cloudnative-pg.yaml"
-if [ ! -s "$CNPG_MANIFEST" ]; then
-  if ! reason="$("$ROOT/scripts/dev/install-kube-tools.sh" cloudnative-pg 9>&- 2>&1)" || [ ! -s "$CNPG_MANIFEST" ]; then
+CNPG_CHART="$("$ROOT/scripts/dev/install-kube-tools.sh" --path cloudnative-pg)"
+if [ ! -s "$CNPG_CHART" ]; then
+  if ! reason="$("$ROOT/scripts/dev/install-kube-tools.sh" cloudnative-pg 9>&- 2>&1)" || [ ! -s "$CNPG_CHART" ]; then
     url="$("$ROOT/scripts/dev/install-kube-tools.sh" --print-pins 9>&- 2>/dev/null | awk '$1 == "cloudnative-pg" { print $4 }')"
-    say "cannot get the CloudNativePG manifest (${url:-unknown url}): $(printf '%s' "$reason" | tail -n 1); check the network and run it again, or run scripts/dev/install-kube-tools.sh cloudnative-pg" >&2
+    say "cannot get the CloudNativePG chart (${url:-unknown url}): $(printf '%s' "$reason" | tail -n 1); check the network and run it again, or run scripts/dev/install-kube-tools.sh cloudnative-pg" >&2
     exit 1
   fi
 fi
@@ -399,44 +400,28 @@ for img in micold-orchestrator micold-web micold-daemon; do
   fi
 done
 
-# MICOLD_LOCAL_FAKES=1: a stand-in `claude` and a fake GitHub for the provisioned daemons (tests only, #2115).
 KC=(kubectl --context "$CONTEXT")
-FAKES_VALUES=""
-kubectl "${KC[@]:1}" create namespace "$NS" --dry-run=client -o yaml 9>&- | "${KC[@]}" apply -f - 9>&-
+# What the helmfile's `local` environment is told on every call (deploy/helmfile.yaml.gotmpl).
+STATE=(--state-values-set "secretsDir=$SECRETS")
+# MICOLD_LOCAL_FAKES=1: a stand-in `claude` and a fake GitHub (#2126) for the provisioned daemons (tests only, #2115):
+# REST, GraphQL and git over HTTP as Service fake-github:8080, which deploy/environments/local/fakes.yaml points the
+# orchestrator and the daemons at. Up before the release, so the first clone finds it.
 if [ "${MICOLD_LOCAL_FAKES:-}" = 1 ]; then
-  FAKES_VALUES="$CHART/ci/local-fakes.yaml"
-  # The fake GitHub (#2126): REST, GraphQL and git over HTTP as Service fake-github:8080, which
-  # ci/local-fakes.yaml points the orchestrator and the daemons at. Up before the release, so the
-  # first clone finds it.
+  STATE+=(--state-values-set fakes=true)
   e2e_image fake-github micold-fake-github:local "$CONTAINER_RT" build -f "$ROOT/packaging/orchestrator/Dockerfile" --target fake-github -t micold-fake-github:local "$ROOT" 9>&-
   kind_load_image "$CLUSTER" micold-fake-github:local 9>&-
-  "${KC[@]}" -n "$NS" apply -f "$ROOT/deploy/e2e/fake-github.yaml" 9>&-
-  "${KC[@]}" -n "$NS" wait pod/fake-github --for=condition=Ready --timeout=120s 9>&-
 fi
-
-# The CloudNativePG operator and the generated Secrets (from files, through pipes; no value is an argument).
-"${KC[@]}" apply --server-side --force-conflicts -f "$CNPG_MANIFEST" 9>&- >/dev/null
-"${KC[@]}" -n cnpg-system wait deployment/cnpg-controller-manager --for=condition=Available --timeout=300s 9>&-
-# #2738: after a node restart the Deployment still reads Available, from before the stop, while its webhook refuses and
-# fails the release. Ask the webhook itself: a server-side dry run of a Cluster goes through it and creates nothing. Any
-# other answer is left for helm to report.
-probe='{"apiVersion":"postgresql.cnpg.io/v1","kind":"Cluster","metadata":{"name":"webhook-probe"},"spec":{"instances":1,"storage":{"size":"1Gi"}}}'
-for _ in $(seq 1 150); do
-  err="$(printf '%s' "$probe" | "${KC[@]}" -n "$NS" create --dry-run=server -f - 2>&1 >/dev/null 9>&-)" && break
-  case "$err" in *"failed calling webhook"*) sleep 2 ;; *) break ;; esac
-done
-secrets_apply "$SECRETS" --context "$CONTEXT" -n "$NS" 9>&-
+# MICOLD_LOCAL_RELINK_SECS (tests only, BUG-2829) sets provisioner.crd.relinkSeconds.
+[ -z "${MICOLD_LOCAL_RELINK_SECS:-}" ] || STATE+=(--state-values-set "relinkSeconds=$MICOLD_LOCAL_RELINK_SECS")
 # #2722: coordinator pods are signed in to Claude Code with the owner's long-lived token, when saved.
-CLAUDE_SET=()
-if [ "$(secrets_claude_apply "$SECRETS" --context "$CONTEXT" -n "$NS" 9>&-)" = yes ]; then
-  CLAUDE_SET=(--set-json 'daemonTemplates.default.allowedSecrets=[{"signIn":"claude"}]')
+if [ -s "$SECRETS/claude-token" ]; then
+  STATE+=(--state-values-set claudeSignIn=true)
 else
   say "coordinator pods are not signed in to Claude Code: run \`claude setup-token\` and save the token in $SECRETS/claude-token (mode 600), then run this again"
 fi
-# #2689 (FR-020): the provisioner (backend crd) is on in ci/overlays/local.yaml. helm installs crds/
-# only on a first install and never upgrades them, so they are applied before every release; the CA
-# and link Secrets it needs are secrets_apply's micold-ca and micold-link-tls.
-"${KC[@]}" apply --server-side --force-conflicts -f "$CHART/crds/" 9>&- >/dev/null
+
+# The CloudNativePG operator, up to its webhook answering, and the fake GitHub.
+helmfile_sync local "$CONTEXT" "$NS" -l 'tier!=app' "${STATE[@]}" 9>&-
 
 diagnose() {
   # Say why before the trap tears anything down: pods, their events and the last logs.
@@ -444,16 +429,14 @@ diagnose() {
   "${KC[@]}" -n "$NS" describe pods | tail -n 80 || true
   "${KC[@]}" -n "$NS" logs --all-containers --prefix --tail 40 -l app.kubernetes.io/instance="$RELEASE" || true
 }
-# install [stopped]: the production chart with the local overlay (FR-002).
-# MICOLD_LOCAL_RELINK_SECS (tests only, BUG-2829) sets provisioner.crd.relinkSeconds.
+# install [stopped]: the production chart with the local values over it (FR-002), its CRDs and the generated Secrets first
+# (from files, through pipes; no value is an argument).
 install() {
   local stopped=()
   # #2657 M4: no orchestrator on the new, empty database before its restore: at start it deletes
   # every GitHub/Jira/upstream token value file (carried in orchestrator-pvc) whose row is missing.
-  [ "${1:-}" != stopped ] || stopped=(--set orchestrator.replicas=0)
-  if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
-    -f "$CHART/ci/prod.yaml" -f "$CHART/ci/overlays/local.yaml" ${FAKES_VALUES:+-f "$FAKES_VALUES"} \
-    ${MICOLD_LOCAL_RELINK_SECS:+--set "provisioner.crd.relinkSeconds=$MICOLD_LOCAL_RELINK_SECS"} --set capabilityChecks=true ${CLAUDE_SET[@]+"${CLAUDE_SET[@]}"} ${stopped[@]+"${stopped[@]}"} --wait --timeout "${MICOLD_LOCAL_HELM_TIMEOUT:-10m}" 9>&-; then
+  [ "${1:-}" != stopped ] || stopped=(--state-values-set orchestratorStopped=true)
+  if ! helmfile_sync local "$CONTEXT" "$NS" -l tier=app "${STATE[@]}" ${stopped[@]+"${stopped[@]}"} 9>&-; then
     diagnose
     exit 1
   fi

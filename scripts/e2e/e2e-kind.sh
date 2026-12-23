@@ -1,41 +1,42 @@
 #!/usr/bin/env bash
 # Run the orchestrator end-to-end suites on a throwaway kind cluster (#1981/#1984, FR-008, FR-013,
 # FR-014). `mise run e2e-kind` and CI's `kube-e2e` job run this. Needs docker or podman
-# (MICOLD_CONTAINER_RUNTIME picks; scripts/lib/container-runtime.sh), kind, kubectl, helm and cargo on PATH (scripts/dev/install-kube-tools.sh pins kind, kubectl and helm). Linux amd64 only:
-# anywhere else it prints a skip line and exits 0.
+# (MICOLD_CONTAINER_RUNTIME picks; scripts/lib/container-runtime.sh), kind, kubectl, helm,
+# helmfile and cargo on PATH (scripts/dev/install-kube-tools.sh pins all but cargo). Every install goes through
+# deploy/helmfile.yaml.gotmpl, one of its e2e environments each (#2913). Linux amd64 only: anywhere else it prints a skip line and exits 0.
 #
 # Flow: delete-then-create the cluster, build packaging/orchestrator/Dockerfile, `kind load` it, install the
-# chart with ci/e2e.yaml and --wait, then one `cargo test -p micold-e2e --test <suite>` per suite
+# chart with deploy/environments/e2e/micold.yaml and --wait, then one `cargo test -p micold-e2e --test <suite>` per suite
 # with MICOLD_E2E=1 MICOLD_E2E_REQUIRED=1, in KNOWN_SUITES order (restart before link: it expects an
 # empty registry). Two steps follow in the same cluster (#1985):
-#   auth     #1733: after the other suites, `helm upgrade` with ci/auth.yaml (the client API, the
+#   auth     #1733: after the other suites, an upgrade with deploy/environments/e2e/auth.yaml (the client API, the
 #            AUTH_TEST_CONTROL hook of the `auth-test-control` image build), then `--test auth`; the suite
 #            reinstalls a loopback fresh-install release in its own namespace
 #            (scripts/e2e/e2e-fresh-release.sh, namespace <ns>-fresh) for the owner-creation case, and a
 #            provider sign-in release (scripts/e2e/e2e-signin-release.sh, namespace <ns>-signin: GitHub and
-#            Google against the fake identity provider of deploy/e2e/fake-idp.yaml, #1733 M2), and a
+#            Google against the fake identity provider of deploy/e2e/fake-idp/, #1733 M2), and a
 #            bind-rule release (scripts/e2e/e2e-bindrule-release.sh, namespace <ns>-bindrule: every pod
 #            address, no provider, never Ready, #1733 M4).
-#   tokens   #2126: after the other suites, `helm upgrade` with ci/auth.yaml, ci/listener.yaml and ci/tokens.yaml
-#            (postgres token store, the listener; the fake GitHub from deploy/e2e/fake-github.yaml), three daemons
+#   tokens   #2126: after the other suites, an upgrade with deploy/environments/e2e/auth.yaml, deploy/environments/e2e/listener.yaml and deploy/environments/e2e/tokens.yaml
+#            (postgres token store, the listener; the fake GitHub from deploy/e2e/fake-github/), three daemons
 #            added as pods (scripts/e2e/e2e-kind-daemons.sh, namespace <ns>-sessions; needs websocat and jq), then
 #            `--test tokens`; the daemon image is
 #            smoke-tested first (scripts/checks/image-smoke.sh: every binary of scripts/checks/image-binaries.list).
 #   access   #2816: on the tokens release too, after `coordinator`: `--test access` (a worker's gh, commit, merge and push).
-#   refusal  after the other suites: `helm upgrade` with ci/corrupt-registry.yaml (no --wait: the pod
+#   refusal  after the other suites: an upgrade with deploy/environments/e2e/corrupt-registry.yaml (no --wait: the pod
 #            must never be Ready), then `--test refusal`.
-#   provisioner  #1957 T040: with MICOLD_E2E_PROVISIONER=1, after the other suites: `helm upgrade` with
-#            ci/auth.yaml + ci/provisioner.yaml (postgres in the release, the sessions namespace
+#   provisioner  #1957 T040: with MICOLD_E2E_PROVISIONER=1, after the other suites: an upgrade with
+#            deploy/environments/e2e/auth.yaml + deploy/environments/e2e/provisioner.yaml (postgres in the release, the sessions namespace
 #            $MICOLD_E2E_PROVISIONER_NAMESPACE, default <ns>-sessions), sign in as the owner (a local access link
 #            minted in the orchestrator pod), add and start a pod daemon over the client API with websocat
 #            (needs websocat and jq; scripts/dev/install-kube-tools.sh pins websocat), wait for it to run, then
 #            stop, remove and the kube-system refusal below. Without the variable the block prints a skip line.
-#   listener #2689: with MICOLD_E2E_LISTENER=1, after the other suites: CRDs applied, ci/listener.yaml
+#   listener #2689: with MICOLD_E2E_LISTENER=1, after the other suites: CRDs applied, deploy/environments/e2e/listener.yaml
 #            installed, the listener's steps A1..A10 and the leak check (scripts/e2e/e2e-kind-listener.sh);
 #            MICOLD_E2E_LISTENER_PART=a or b runs half of them (#2830, one shard of the full set each), unset runs all
 #   units        #2286: MICOLD_E2E_UNITS=1 beside MICOLD_E2E_COORDINATOR=1 also runs scripts/e2e/e2e-kind-units.sh on the unit of C5
 #   coordinator  #2460: with MICOLD_E2E_COORDINATOR=1, after the other suites: CRDs applied,
-#            ci/listener.yaml + ci/coordinator.yaml installed, coordinators' dedicated pods, steps C4..C6
+#            deploy/environments/e2e/listener.yaml + deploy/environments/e2e/coordinator.yaml installed, coordinators' dedicated pods, steps C4..C6
 #            (scripts/e2e/e2e-kind-coordinator.sh)
 #   matrix   SC-003, with the default selection or MICOLD_E2E_MATRIX=1: for each seeded breakage
 #            (command user volume dataDir opsPort) uninstall the release (this deletes its PVC, so a
@@ -60,7 +61,6 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-CHART="$ROOT/deploy/helm/micold"
 KNOWN_SUITES="ops restart link auth tokens coordinator access refusal network ui"
 # Placeholder suites: name:blocking issue. Listed as skipped, no cargo test run (FR-013).
 PLACEHOLDERS="network:#1732 ui:#1954"
@@ -80,11 +80,13 @@ fi
 . "$ROOT/scripts/lib/container-runtime.sh"
 # shellcheck source=../lib/e2e-prebuilt.sh
 . "$ROOT/scripts/lib/e2e-prebuilt.sh"
+# shellcheck source=../lib/helmfile.sh
+. "$ROOT/scripts/lib/helmfile.sh"
 # shellcheck source=../lib/kind-checks.sh
 . "$ROOT/scripts/lib/kind-checks.sh"
-detect_container_runtime || { say "needed: docker or podman, kind, kubectl, helm, cargo" >&2; exit 1; }
-for tool in kind kubectl helm cargo; do
-  command -v "$tool" >/dev/null 2>&1 || { say "$tool is not installed (needed: docker or podman, kind, kubectl, helm, cargo)" >&2; exit 1; }
+detect_container_runtime || { say "needed: docker or podman, kind, kubectl, helm, helmfile, cargo" >&2; exit 1; }
+for tool in kind kubectl helm helmfile cargo; do
+  command -v "$tool" >/dev/null 2>&1 || { say "$tool is not installed (needed: docker or podman, kind, kubectl, helm, helmfile, cargo)" >&2; exit 1; }
 done
 
 cluster="${MICOLD_E2E_CLUSTER:-micold-e2e}"
@@ -253,14 +255,12 @@ if [ "$want_auth" = 1 ]; then
   kind_load_image "$cluster" "$IDP_IMAGE"
 fi
 
-# install_chart <wait|nowait> <timeout> [helm args...]: the e2e values, then the extra arguments.
+# install_chart <environment> [helmfile args...]: the release as deploy/helmfile.yaml.gotmpl describes it in that environment.
 install_chart() {
-  local mode="$1" timeout="$2"
-  shift 2
-  local wait_args=()
-  [ "$mode" = wait ] && wait_args=(--wait)
-  helm upgrade --install micold "$CHART" -n "$ns" --create-namespace --kube-context "kind-$cluster" \
-    -f "$CHART/ci/e2e.yaml" --set image.tag="$IMAGE_TAG" "$@" ${wait_args[@]+"${wait_args[@]}"} --timeout "$timeout"
+  local environment="$1"
+  shift
+  helmfile_sync "$environment" "kind-$cluster" "$ns" \
+    --state-values-set "imageTag=$IMAGE_TAG" --state-values-set "daemonImage=$DAEMON_IMAGE" "$@"
 }
 
 # fresh_release: the release uninstalled and every claim left in its namespace deleted, so the next install starts from nothing
@@ -301,7 +301,7 @@ if [ "$want_tokens" = 1 ]; then
 fi
 
 say "installing the chart into namespace $ns"
-if ! install_chart wait 180s; then
+if ! install_chart e2e; then
   say "the release did not become ready; pods:" >&2
   pods="$(kubectl --context "kind-$cluster" -n "$ns" get pods -o wide 2>&1 || true)"
   echo "$pods" >&2
@@ -331,8 +331,8 @@ done
 
 case " ${suites[*]} " in
   *" auth "*)
-    say "upgrading with ci/auth.yaml: the client API and the AUTH_TEST_CONTROL hook"
-    if install_chart wait 180s -f "$CHART/ci/auth.yaml"; then
+    say "upgrading with deploy/environments/e2e/auth.yaml: the client API and the AUTH_TEST_CONTROL hook"
+    if install_chart e2e-auth; then
       run_suite auth || note_rc $?
     else
       say "the auth release did not become ready; pods:" >&2
@@ -344,19 +344,6 @@ case " ${suites[*]} " in
     ;;
 esac
 
-# make_ca_and_link_secrets <workdir>: a random CA (Secret micold-ca) and a link certificate it signs
-# (Secret micold-link-tls) in $ns, as ci/provisioner.yaml names them. The CA
-# files stay in <workdir> (ca.crt) for the caller's digest.
-make_ca_and_link_secrets() {
-  local w="$1"
-  openssl req -x509 -newkey rsa:2048 -nodes -keyout "$w/ca.key" -out "$w/ca.crt" -days 2 -subj "/CN=micold e2e CA" 2>/dev/null &&
-    openssl req -newkey rsa:2048 -nodes -keyout "$w/link.key" -out "$w/link.csr" -subj "/CN=micold-orchestrator-link" 2>/dev/null &&
-    printf 'subjectAltName=DNS:micold-orchestrator-link,DNS:micold-orchestrator-link.%s.svc,DNS:micold-orchestrator-link.%s.svc.cluster.local\n' "$ns" "$ns" >"$w/link.ext" &&
-    openssl x509 -req -in "$w/link.csr" -CA "$w/ca.crt" -CAkey "$w/ca.key" -CAcreateserial -out "$w/link.crt" -days 2 -extfile "$w/link.ext" 2>/dev/null &&
-    kubectl --context "kind-$cluster" -n "$ns" create secret generic micold-ca --from-file=ca.key="$w/ca.key" --from-file=ca.crt="$w/ca.crt" &&
-    kubectl --context "kind-$cluster" -n "$ns" create secret tls micold-link-tls --cert="$w/link.crt" --key="$w/link.key"
-}
-
 if [ "$want_tokens" = 1 ]; then
   if [ "$want_auth" = 1 ]; then
     # The auth suite's own releases go, their pods would use the node for nothing, and so do the daemons and users its and the
@@ -364,13 +351,10 @@ if [ "$want_tokens" = 1 ]; then
     kubectl --context "kind-$cluster" delete namespace "$ns-fresh" "$ns-signin" "$ns-bindrule" --ignore-not-found --wait=false >/dev/null 2>&1 || true
     fresh_release
   fi
-  say "installing with ci/tokens.yaml: token store, provisioned daemons and the fake GitHub"
+  say "installing with deploy/environments/e2e/tokens.yaml: token store, provisioned daemons and the fake GitHub"
   tok_ns="$ns-sessions"
   # shellcheck source=e2e-kind-daemons.sh
   . "$ROOT/scripts/e2e/e2e-kind-daemons.sh"
-  sed "s|micold-fake-github:local|$FAKE_IMAGE|" "$ROOT/deploy/e2e/fake-github.yaml" |
-    kubectl --context "kind-$cluster" -n "$ns" apply -f - || note_rc $?
-  kubectl --context "kind-$cluster" -n "$ns" wait pod/fake-github --for=condition=Ready --timeout=120s || note_rc $?
   if tok_release && tok_daemons && tok_files_pod; then
     case " ${suites[*]} " in *" tokens "*) run_suite tokens || note_rc $? ;; esac
     case " ${suites[*]} " in
@@ -412,7 +396,7 @@ if [ "$want_tokens" = 1 ]; then
 fi
 
 # The provisioner's add, start, stop, remove and permission boundary (#1957 T040, spec US1 scenario 7,
-# US2): with MICOLD_E2E_PROVISIONER=1 the release is upgraded with ci/provisioner.yaml, the owner adds
+# US2): with MICOLD_E2E_PROVISIONER=1 the release is upgraded with deploy/environments/e2e/provisioner.yaml, the owner adds
 # and starts a pod daemon over the client API (websocat, jq), then it is stopped and removed. Each step
 # asserts through kubectl, in the sessions namespace $prov_ns. A caller that already has a provisioned
 # daemon sets MICOLD_E2E_CLIENT_URL (ws://...), MICOLD_E2E_OWNER_TOKEN (an access token) and
@@ -424,21 +408,9 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
   prov_call() { e2e_client_call "$@"; }
   prov_pf_pid=""
   prov_setup() {
-    kubectl --context "kind-$cluster" create namespace "$prov_ns" >/dev/null 2>&1 || true
-    # The orchestrator needs the CA and the link certificate (ci/provisioner.yaml: the enrollment and
-    # link listeners): the first run of this suite had neither, built no provisioning service and
-    # refused every add with kind_unavailable. The tokens release may have made them already.
-    if ! kubectl --context "kind-$cluster" -n "$ns" get secret micold-ca micold-link-tls >/dev/null 2>&1; then
-      kubectl --context "kind-$cluster" -n "$ns" delete secret micold-ca micold-link-tls --ignore-not-found >/dev/null 2>&1 || true
-      local provwork
-      provwork="$(mktemp -d "${TMPDIR:-/tmp}/micold-e2e-prov-XXXXXX")"
-      make_ca_and_link_secrets "$provwork" || { rm -rf "$provwork"; return 1; }
-      rm -rf "$provwork"
-    fi
-    # postgres in the release replaces ci/provisioner.yaml's external Secret (no database in kind).
-    install_chart wait 300s -f "$CHART/ci/auth.yaml" -f "$CHART/ci/provisioner.yaml" \
-      --set database.existingSecret=null --set postgres.enabled=true \
-      --set "provisioner.namespace=$prov_ns" --set provisioner.advertiseUrl= || return 1
+    # The CA and the link certificate come from the helmfile's hook: without them the orchestrator builds no
+    # provisioning service and refuses every add with kind_unavailable.
+    install_chart e2e-provisioner --state-values-set "sessionsNamespace=$prov_ns" || return 1
     e2e_owner_signin "$ns" || return 1
     prov_pf_pid="$E2E_PF_PID"
     local added
@@ -561,9 +533,9 @@ fi
 
 case " ${suites[*]} " in
   *" refusal "*)
-    say "reinstalling with ci/corrupt-registry.yaml: the pod must never become Ready"
+    say "reinstalling with deploy/environments/e2e/corrupt-registry.yaml: the pod must never become Ready"
     case "$want_auth$want_tokens$want_prov$want_lis" in *1*) fresh_release ;; esac
-    install_chart nowait 60s -f "$CHART/ci/corrupt-registry.yaml" || note_rc $?
+    install_chart e2e-refusal || note_rc $?
     run_suite refusal || note_rc $?
     ;;
 esac
@@ -575,8 +547,8 @@ if [ "$matrix" = 1 ]; then
     say "breakage $breakage: install; the suites must fail"
     # `user` and `volume` come up, and `volume` has to: its suite is not the first. The others never do, so they get half the
     # wait; a sound release is Ready within 10 s of its install.
-    case "$breakage" in user | volume) ready=60s ;; *) ready=30s ;; esac
-    install_chart wait "$ready" --set "testing.breakage=$breakage" || say "breakage $breakage: not Ready (expected for most)"
+    case "$breakage" in user | volume) ready=60 ;; *) ready=30 ;; esac
+    install_chart e2e --state-values-set "timeout=$ready" --set "testing.breakage=$breakage" || say "breakage $breakage: not Ready (expected for most)"
     # Each breakage has the suite that must catch it: the first suite to fail has to be that one,
     # so an infrastructure failure elsewhere cannot pass for a catch.
     case "$breakage" in volume) expected=restart ;; *) expected=ops ;; esac

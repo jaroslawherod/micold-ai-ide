@@ -5,7 +5,7 @@
 //! It fails before M1, because `/api/ws` then serves every socket as the owner: the first test
 //! sends no token and must be refused.
 //!
-//! Releases: the shared one (`ci/e2e.yaml` + `ci/auth.yaml`: the client API on the pod's loopback,
+//! Releases: the shared one (`deploy/environments/e2e/micold.yaml` + `deploy/environments/e2e/auth.yaml`: the client API on the pod's loopback,
 //! the `AUTH_TEST_CONTROL` hook on 127.0.0.1:9199, an image built with the `auth-test-control`
 //! feature), and a loopback fresh-install release in its own namespace, reinstalled empty per case
 //! by `scripts/e2e/e2e-fresh-release.sh` (T048a), and (M2, T048b) a provider sign-in release in its own

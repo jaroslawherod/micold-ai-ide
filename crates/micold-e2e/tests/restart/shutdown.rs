@@ -55,7 +55,7 @@ fn readyz(addr: std::net::SocketAddr) -> Option<u16> {
 fn prepared(name: &str) -> Option<(Cluster, Api)> {
     let cluster = cluster_or_skip(name)?;
     if std::env::var("MICOLD_E2E_DAEMONS").as_deref() != Ok("1") {
-        eprintln!("{name}: skipped, it needs the release with real daemons (ci/tokens.yaml)");
+        eprintln!("{name}: skipped, it needs the release with real daemons (deploy/environments/e2e/tokens.yaml)");
         return None;
     }
     ready(&cluster);

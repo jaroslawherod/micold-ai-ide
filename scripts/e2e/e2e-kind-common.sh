@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Shared by scripts/e2e/e2e-kind-prod.sh and scripts/e2e/e2e-kind-policy.sh (#1740 M5): checks, the pinned
-# cluster manifests of scripts/dev/install-kube-tools.sh, waits and the failure logs. Sourced, never run.
+# charts and manifests of scripts/dev/install-kube-tools.sh, waits and the failure logs. Sourced, never run.
 # The caller sets ROOT, CLUSTER and NS first.
 
 say() { echo "${SCRIPT_NAME:-e2e-kind}: $*"; }
 
+# shellcheck source=../lib/helmfile.sh
+. "$ROOT/scripts/lib/helmfile.sh"
 # shellcheck source=../lib/e2e-prebuilt.sh
 . "$ROOT/scripts/lib/e2e-prebuilt.sh"
 
@@ -16,16 +18,17 @@ require_environment() {
   fi
   # shellcheck source=../lib/container-runtime.sh
   . "$ROOT/scripts/lib/container-runtime.sh"
-  detect_container_runtime || { say "needed: docker or podman, kind, kubectl, helm, cargo" >&2; exit 1; }
+  detect_container_runtime || { say "needed: docker or podman, kind, kubectl, helm, helmfile, cargo" >&2; exit 1; }
   local tool
-  for tool in kind kubectl helm cargo "$@"; do
-    command -v "$tool" >/dev/null 2>&1 || { say "$tool is not installed (needed: docker or podman, kind, kubectl, helm, cargo $*)" >&2; exit 1; }
+  for tool in kind kubectl helm helmfile cargo "$@"; do
+    command -v "$tool" >/dev/null 2>&1 || { say "$tool is not installed (needed: docker or podman, kind, kubectl, helm, helmfile, cargo $*)" >&2; exit 1; }
   done
 }
 
-# manifest <name>: the path of a pinned manifest, which scripts/dev/install-kube-tools.sh <name> installs.
+# manifest <name>: the path of a pinned chart or manifest, which scripts/dev/install-kube-tools.sh <name> installs.
 manifest() {
-  local path="${KUBE_MANIFESTS_DEST:-$HOME/.local/share/micold-kube}/$1.yaml"
+  local path
+  path="$("$ROOT/scripts/dev/install-kube-tools.sh" --path "$1")" || exit 1
   [ -s "$path" ] || { say "$path is missing: run scripts/dev/install-kube-tools.sh $1" >&2; exit 1; }
   echo "$path"
 }
@@ -37,27 +40,6 @@ k() { kubectl --context "kind-$CLUSTER" "$@"; }
 # make it a subshell, and killing that leaves kubectl running (a port-forward then keeps its port
 # on a deleted pod, #2689 L07).
 k_bg() { exec kubectl --context "kind-$CLUSTER" "$@"; }
-
-# apply_server_side <file>: the big operator manifests exceed the client-side annotation limit.
-apply_server_side() { k apply --server-side --force-conflicts -f "$1" >/dev/null; }
-
-# without_gateway_api_crds <file>: the manifest without Gateway API's own CRDs (group
-# gateway.networking.k8s.io) and its safe-upgrades policy. Envoy Gateway's install.yaml bundles an
-# older experimental channel of them, which the pinned standard channel's policy refuses (#2486).
-without_gateway_api_crds() {
-  awk '
-    function flush() {
-      if (doc !~ /\n  group: gateway\.networking\.k8s\.io\n/ && doc !~ /\n  name: "?safe-upgrades\.gateway\.networking\.k8s\.io"?\n/) printf "%s", doc
-      doc = ""
-    }
-    /^---$/ { flush() }
-    { doc = doc $0 "\n" }
-    END { flush() }
-  ' "$1"
-}
-
-# wait_deployment <namespace> <name> [timeout]
-wait_deployment() { k -n "$1" wait "deployment/$2" --for=condition=Available --timeout="${3:-300s}"; }
 
 # collect_logs: pods, events and logs of every namespace this run touched, for the CI artifact.
 collect_logs() {
@@ -100,7 +82,7 @@ build_image() {
 build_orchestrator_image() { build_image orchestrator "$1"; }
 
 # #2689: the client-API helpers of scripts/e2e/e2e-kind.sh's provisioner and listener shards.
-# E2E_ORIGIN is ci/auth.yaml's allowOrigins.
+# E2E_ORIGIN is deploy/environments/e2e/auth.yaml's allowOrigins.
 E2E_ORIGIN="${E2E_ORIGIN:-http://127.0.0.1:8081}"
 
 # e2e_ns_kubectl <namespace> <kubectl args...>: kubectl on the cluster in that namespace.

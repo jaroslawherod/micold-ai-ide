@@ -89,22 +89,9 @@ tok_end_units() {
     'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}" -c "update units set state = '"'"'done'"'"' where state = '"'"'running'"'"'"'
 }
 
-# tok_release: the sessions namespace, the CA and link certificate, the CRDs, the release with the
-# token store and the listener, and the Service name the daemons clone from.
-tok_release() {
-  local work
-  kubectl --context "kind-$cluster" create namespace "$tok_ns" >/dev/null 2>&1 || true
-  work="$(mktemp -d "${TMPDIR:-/tmp}/micold-e2e-tok-XXXXXX")"
-  make_ca_and_link_secrets "$work" || { rm -rf "$work"; return 1; }
-  rm -rf "$work"
-  # helm installs crds/ only on a first install, and this is an upgrade.
-  kubectl --context "kind-$cluster" apply --server-side --force-conflicts -f "$CHART/crds/" >/dev/null || return 1
-  # The daemons run in another namespace: the name they clone from points back at the release's.
-  tokk create service externalname fake-github --external-name "fake-github.$ns.svc.cluster.local" >/dev/null || return 1
-  install_chart wait 300s -f "$CHART/ci/auth.yaml" -f "$CHART/ci/listener.yaml" -f "$CHART/ci/tokens.yaml" \
-    --set database.existingSecret=null --set "provisioner.namespace=$tok_ns" --set provisioner.advertiseUrl= \
-    --set "daemonTemplates.default.image=$DAEMON_IMAGE" --set "daemonTemplates.keep.image=$DAEMON_IMAGE"
-}
+# tok_release: the fake GitHub (also by its name in the sessions namespace, where the daemons clone from it) and the
+# release with the token store and the listener.
+tok_release() { install_chart e2e-tokens --state-values-set "sessionsNamespace=$tok_ns"; }
 
 # tok_files_pod: the pod `orchestrator-files`, with a shell and the orchestrator's data volume
 # read-only as the user that owns it: the orchestrator's image has no shell to list its files

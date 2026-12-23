@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The production path end to end on kind (#1740 M5, T043, FR-009, FR-010, FR-015, US5, US3-3): CI's
-# `kube-prod-e2e` job runs this. A kind cluster (deploy/kind/prod.yaml) with Envoy Gateway,
-# CloudNativePG and the Gateway API CRDs from the pinned manifests (scripts/dev/install-kube-tools.sh
-# gateway-api envoy-gateway cloudnative-pg), the Gateway of deploy/e2e/gateway.yaml, then the chart
-# with ci/prod.yaml and random OAuth, enrollment, CA and link Secrets. It checks:
+# `kube-prod-e2e` job runs this. A kind cluster (deploy/kind/prod.yaml) with the helmfile's `prod` environment:
+# Envoy Gateway, CloudNativePG and the Gateway API CRDs (scripts/dev/install-kube-tools.sh gateway-api
+# gateway-helm gateway-crds-helm cloudnative-pg), the Gateway of deploy/e2e/gateway, then the chart
+# with deploy/environments/prod/micold.yaml and random OAuth, enrollment, CA and link Secrets. It checks:
 #   - the HTTPRoute reaches the API through the Gateway's NodePort (the sign-in, enrollment and session
 #     flow is the `gateway` suite, T042, which waits for #1742: it runs here once its directory exists);
 #   - the secret scan (SC-004, FR-009): no random Secret value in `helm get values`, a container's
@@ -13,7 +13,7 @@
 #   - Secret rotation (US3-3): a changed OAuth Secret and a rollout, and the new pod reads the new file.
 # The orchestrator process is read from a Ready, non-terminating pod through a detached ephemeral
 # container whose log is read after it terminates (an attached `kubectl debug -i` can lose the output, #2547).
-# Needs docker or podman, kind, kubectl, helm, cargo and openssl; Linux amd64 only (a skip line elsewhere).
+# Needs docker or podman, kind, kubectl, helm, helmfile, cargo and openssl; Linux amd64 only (a skip line elsewhere).
 #
 #   MICOLD_E2E_CLUSTER  kind cluster name (micold-prod)   MICOLD_E2E_NAMESPACE  release namespace (micold)
 #   MICOLD_E2E_KEEP=1   keep the cluster afterwards        MICOLD_E2E_LOG_DIR    failure logs (target/e2e-logs/<cluster>)
@@ -26,7 +26,6 @@ SCRIPT_NAME=e2e-kind-prod
 CLUSTER="${MICOLD_E2E_CLUSTER:-micold-prod}"
 NS="${MICOLD_E2E_NAMESPACE:-micold}"
 LOG_DIR="${MICOLD_E2E_LOG_DIR:-$ROOT/target/e2e-logs/$CLUSTER}"
-CHART="$ROOT/deploy/helm/micold"
 IMAGE_TAG=e2e
 HOST=micold.e2e.test
 # shellcheck source=e2e-kind-common.sh
@@ -46,34 +45,23 @@ build_orchestrator_image "ghcr.io/jaroslawherod/micold-orchestrator:$IMAGE_TAG"
 build_image fake-idp "micold-fake-idp:$IMAGE_TAG" fake-idp
 
 say "installing Gateway API, Envoy Gateway and CloudNativePG at their pinned versions"
-apply_server_side "$(manifest gateway-api)"
-without_gateway_api_crds "$(manifest envoy-gateway)" >"${TMPDIR:-/tmp}/micold-envoy-gateway-$$.yaml"
-apply_server_side "${TMPDIR:-/tmp}/micold-envoy-gateway-$$.yaml"
-rm -f "${TMPDIR:-/tmp}/micold-envoy-gateway-$$.yaml"
-wait_deployment envoy-gateway-system envoy-gateway 300s
-apply_server_side "$(manifest cloudnative-pg)"
-wait_deployment cnpg-system cnpg-controller-manager 300s
-k apply -f "$ROOT/deploy/e2e/gateway.yaml" >/dev/null
+helmfile_sync prod "kind-$CLUSTER" "$NS" -l tier=cluster
 
 say "making the random Secrets"
-k create namespace "$NS"
 gh_secret="$(openssl rand -hex 16)"
 google_secret="$(openssl rand -hex 16)"
 token="$(openssl rand -hex 16)"
-openssl req -x509 -newkey rsa:2048 -nodes -keyout "$work/ca.key" -out "$work/ca.crt" -days 2 -subj "/CN=micold e2e CA" 2>/dev/null
-openssl req -newkey rsa:2048 -nodes -keyout "$work/link.key" -out "$work/link.csr" -subj "/CN=micold-orchestrator-link" 2>/dev/null
-printf 'subjectAltName=DNS:micold-orchestrator-link,DNS:micold-orchestrator-link.%s.svc,DNS:micold-orchestrator-link.%s.svc.cluster.local\n' "$NS" "$NS" >"$work/link.ext"
-openssl x509 -req -in "$work/link.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -CAcreateserial -out "$work/link.crt" -days 2 -extfile "$work/link.ext" 2>/dev/null
-k -n "$NS" create secret generic micold-auth --from-literal=github-secret="$gh_secret" --from-literal=google-secret="$google_secret"
-k -n "$NS" create secret generic micold-ca --from-file=ca.key="$work/ca.key" --from-file=ca.crt="$work/ca.crt"
-k -n "$NS" create secret tls micold-link-tls --cert="$work/link.crt" --key="$work/link.key"
-sed "s|micold-fake-idp:local|micold-fake-idp:$IMAGE_TAG|" "$ROOT/deploy/e2e/fake-idp.yaml" | k -n "$NS" apply -f - >/dev/null
-k -n "$NS" wait pod/fake-idp --for=condition=Ready --timeout=120s >/dev/null
+mkdir -p "$work/secrets/auth"
+printf %s "$gh_secret" >"$work/secrets/auth/github-secret"
+printf %s "$google_secret" >"$work/secrets/auth/google-secret"
 
-install_chart() { helm upgrade --install micold "$CHART" -n "$NS" --kube-context "kind-$CLUSTER" -f "${1:-$CHART/ci/prod.yaml}" \
-  --set image.tag="$IMAGE_TAG" --set capabilityChecks=true --wait --timeout 420s; }
-say "installing the chart with ci/prod.yaml"
-# P1: the chart installs with ci/prod.yaml and capabilityChecks on Gateway API, Envoy Gateway and CloudNativePG.
+# install_chart [selector [helmfile args...]]: the fake identity provider, the Secrets of $work/secrets (with a CA made there) and the release.
+install_chart() {
+  helmfile_sync prod "kind-$CLUSTER" "$NS" --state-values-set "imageTag=$IMAGE_TAG" --state-values-set "secretsDir=$work/secrets" \
+    -l "${1:-tier!=cluster}" "${@:2}"
+}
+say "installing the chart with deploy/environments/prod/micold.yaml"
+# P1: the chart installs with deploy/environments/prod/micold.yaml and capabilityChecks on Gateway API, Envoy Gateway and CloudNativePG.
 run_check P1 install_chart || exit 1
 
 rc=0
@@ -185,11 +173,11 @@ config_rollout() {
   before_sum="$(checksum)"
   # One more redirect URI: a change to the rendered ConfigMap that the orchestrator still accepts.
   sed 's|\["https://micold.e2e.test/signin/complete"\]|["https://micold.e2e.test/signin/complete", "https://micold.e2e.test/signin/again"]|' \
-    "$CHART/ci/prod.yaml" >"$work/prod-changed.yaml"
-  if cmp -s "$CHART/ci/prod.yaml" "$work/prod-changed.yaml"; then
-    say "config checksum rollout: the edit of ci/prod.yaml changed nothing" >&2
+    "$ROOT/deploy/environments/prod/micold.yaml" >"$work/prod-changed.yaml"
+  if cmp -s "$ROOT/deploy/environments/prod/micold.yaml" "$work/prod-changed.yaml"; then
+    say "config checksum rollout: the edit of deploy/environments/prod/micold.yaml changed nothing" >&2
     return 1
-  elif ! install_chart "$work/prod-changed.yaml"; then return 1; fi
+  elif ! install_chart name=micold --values "$work/prod-changed.yaml"; then return 1; fi
   after_uid="$(pod_uid)"
   after_sum="$(checksum)"
   if [ -n "$before_sum" ] && [ "$before_sum" != "$after_sum" ] && [ "$before_uid" != "$after_uid" ]; then

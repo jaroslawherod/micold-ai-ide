@@ -212,3 +212,4 @@ pr|e2e-kind-local.sh|L21
 pr|e2e-kind-local.sh|L22
 pr|e2e-kind-local.sh|L23
 pr|e2e-kind-local.sh|L24
+pr|e2e-kind-local.sh|L25

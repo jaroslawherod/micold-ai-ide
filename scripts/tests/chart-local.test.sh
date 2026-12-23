@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # S1 (#2657, FR-001, FR-002, SC-001): the local stack installs the production values plus one
-# overlay. Renders ci/prod.yaml (A) and ci/prod.yaml + ci/overlays/local.yaml (B, B' with the fakes)
+# overlay. Renders deploy/environments/prod/micold.yaml (A) and deploy/environments/prod/micold.yaml + deploy/environments/local/micold.yaml (B, B' with the fakes)
 # and fails on any difference outside the allowed groups of
 # specs/2657-local-stack-prod-chart/contracts/chart-values.md: (a) images and pull policy, (b) test
 # fakes, (c) access, (d) the data binding, and (f) #2689's provisioner and listener (FR-020). Negative controls
@@ -23,8 +23,8 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 render() { helm template micold "$CHART" --namespace micold "$@" 2>&1; }
-PROD=(-f "$CHART/ci/prod.yaml" --set daemons.image=ghcr.io/example/micold-daemon:test)
-OVERLAY=(-f "$CHART/ci/overlays/local.yaml")
+PROD=(-f "$ROOT/deploy/environments/prod/micold.yaml" --set daemons.image=ghcr.io/example/micold-daemon:test)
+OVERLAY=(-f "$ROOT/deploy/environments/local/micold.yaml")
 
 # The allowed differences, one regex per line over "<Kind>/<name>:<path>" (path with list items keyed by
 # their name), each tagged with its group. A difference matching none fails.
@@ -100,9 +100,9 @@ disallowed() {
   done
 }
 
-render "${PROD[@]}" >"$tmp/A.yaml" || { fail "ci/prod.yaml does not render: $(head -c 600 "$tmp/A.yaml")"; exit 1; }
+render "${PROD[@]}" >"$tmp/A.yaml" || { fail "deploy/environments/prod/micold.yaml does not render: $(head -c 600 "$tmp/A.yaml")"; exit 1; }
 render "${PROD[@]}" "${OVERLAY[@]}" >"$tmp/B.yaml" || { fail "prod + overlay does not render: $(head -c 600 "$tmp/B.yaml")"; exit 1; }
-render "${PROD[@]}" "${OVERLAY[@]}" -f "$CHART/ci/local-fakes.yaml" >"$tmp/B2.yaml" || fail "prod + overlay + fakes does not render: $(head -c 600 "$tmp/B2.yaml")"
+render "${PROD[@]}" "${OVERLAY[@]}" -f "$ROOT/deploy/environments/local/fakes.yaml" >"$tmp/B2.yaml" || fail "prod + overlay + fakes does not render: $(head -c 600 "$tmp/B2.yaml")"
 
 for b in B B2; do
   extra="$(disallowed "$tmp/A.yaml" "$tmp/$b.yaml")"
@@ -123,9 +123,12 @@ negative "resources.limits.cpu=1" --set resources.limits.cpu=1
 # The production render is unchanged by this feature (FR-001: one production values file): the chart and
 # prod.yaml of the base (CHART_BASE_REF, default origin/main) render the same as now, at the same inputs.
 base="${CHART_BASE_REF:-origin/main}"
-if git -C "$ROOT" rev-parse -q --verify "$base^{commit}" >/dev/null && git -C "$ROOT" cat-file -e "$base:deploy/helm/micold/ci/prod.yaml" 2>/dev/null; then
-  mkdir -p "$tmp/base" && git -C "$ROOT" archive "$base" deploy/helm/micold | tar -x -C "$tmp/base"
-  helm template micold "$tmp/base/deploy/helm/micold" --namespace micold -f "$tmp/base/deploy/helm/micold/ci/prod.yaml" \
+prod=deploy/environments/prod/micold.yaml
+# A base from before #2913 has the values beside the chart.
+git -C "$ROOT" cat-file -e "$base:$prod" 2>/dev/null || prod=deploy/helm/micold/ci/prod.yaml
+if git -C "$ROOT" cat-file -e "$base:$prod" 2>/dev/null; then
+  mkdir -p "$tmp/base" && git -C "$ROOT" archive "$base" deploy/helm/micold "$prod" | tar -x -C "$tmp/base"
+  helm template micold "$tmp/base/deploy/helm/micold" --namespace micold -f "$tmp/base/$prod" \
     --set daemons.image=ghcr.io/example/micold-daemon:test >"$tmp/base.yaml" 2>&1
   # #2824 pins the CloudNativePG Cluster to the image the dump client uses (`imageName`, and its comment): the pin is the
   # fix, the same Postgres major the operator's default already runs, so those two lines are left out.
@@ -198,7 +201,7 @@ grep -qE '@sha256:[0-9a-f]{64}$' <<<"${pg1[0]:-}" && pass "the database image is
 out="$(render "${PROD[@]}" "${OVERLAY[@]}" --set cloudnativepg.imageName=)"
 grep -qF "cloudnativepg.imageName" <<<"$out" && grep -qiE "fail|error" <<<"$out" && pass "an empty cloudnativepg.imageName is refused" || fail "empty cloudnativepg.imageName rendered: $(head -c 300 <<<"$out")"
 
-# Default off: the chart's defaults and ci/prod.yaml alone render no PersistentVolume and no dump CronJob.
+# Default off: the chart's defaults and deploy/environments/prod/micold.yaml alone render no PersistentVolume and no dump CronJob.
 grep -qE '^kind: (PersistentVolume|CronJob)$' "$tmp/A.yaml" && fail "production render has a PersistentVolume or CronJob" || pass "production render has no PersistentVolume and no CronJob"
 
 exit "$failures"

@@ -1,6 +1,6 @@
 # The `listener` shard of scripts/e2e/e2e-kind.sh (#2689, FR-018; plan.md *kind e2e plan*): the crd
 # backend's daemon listener on kind. Sourced by scripts/e2e/e2e-kind.sh with MICOLD_E2E_LISTENER=1, after
-# the other suites; uses its cluster, ns, CHART, install_chart, make_ca_and_link_secrets, note_rc
+# the other suites; uses its cluster, ns, install_chart, note_rc
 # and the scripts/e2e/e2e-kind-common.sh helpers. Every miss is a `listener_fail`; the run goes on.
 # Steps A1..A10 (with A8b), #2794 M1's B1..B4 (an instance is a Deployment), M2's B5..B9 (a
 # template change rolls out, paced; storage drift is reported) and the leak check.
@@ -43,12 +43,6 @@ listener_step_mark=0
 # The listener's ServiceAccount lives in the release namespace; its Role is in the sessions one.
 lis_sa="system:serviceaccount:$ns:micold-listener"
 prov_sa_name="system:serviceaccount:$ns:micold-provisioner"
-# The release's values: the listener file plus postgres in the release (no database in kind).
-# The templates run the daemon image built for this run (ci/listener.yaml's is a placeholder).
-lis_values=(-f "$CHART/ci/auth.yaml" -f "$CHART/ci/listener.yaml" --set database.existingSecret=null
-  --set "daemonTemplates.default.image=$DAEMON_IMAGE" --set "daemonTemplates.keep.image=$DAEMON_IMAGE"
-  --set postgres.enabled=true --set "provisioner.namespace=$lis_ns" --set provisioner.advertiseUrl=)
-
 # listener_dump: the listener's objects and the Lease, into the failure logs.
 listener_dump() {
   mkdir -p "$log_dir"
@@ -77,9 +71,9 @@ listener_diagnose() {
   } >&2 2>&1
 }
 
-# listener_install [helm args...]: the listener release with extra arguments, then both rollouts.
+# listener_install [helmfile args...]: the listener release with extra arguments, then both rollouts.
 listener_install() {
-  install_chart wait 300s "${lis_values[@]}" --force-conflicts "$@" || return 1
+  install_chart e2e-listener --state-values-set "sessionsNamespace=$lis_ns" "$@" || return 1
   k -n "$ns" rollout status deployment/micold-listener --timeout=180s >/dev/null &&
     k -n "$ns" rollout status deployment/micold-orchestrator --timeout=180s >/dev/null || return 1
   # An old replica that is terminating still leads and makes pods from the old values (A9, A10): wait until none is left.
@@ -200,7 +194,7 @@ listener_wait_rolled() {
 }
 
 # listener_template_patch <json>: merge-patch the default DaemonTemplate, then clear its field
-# owners: kubectl-patch would own the patched fields, and the next helm upgrade (server-side
+# owners: kubectl-patch would own the patched fields, and the next upgrade (server-side
 # apply) would fail on the conflict; with no owner, helm takes them back and puts the chart's back.
 listener_template_patch() {
   lisk patch daemontemplate default --type merge -p "$1" >/dev/null &&
@@ -209,16 +203,6 @@ listener_template_patch() {
 }
 
 listener_setup() {
-  k create namespace "$lis_ns" >/dev/null 2>&1 || true
-  if ! k -n "$ns" get secret micold-ca micold-link-tls >/dev/null 2>&1; then
-    k -n "$ns" delete secret micold-ca micold-link-tls --ignore-not-found >/dev/null 2>&1 || true
-    local work
-    work="$(mktemp -d "${TMPDIR:-/tmp}/micold-e2e-lis-XXXXXX")"
-    make_ca_and_link_secrets "$work" || { rm -rf "$work"; return 1; }
-    rm -rf "$work"
-  fi
-  # helm installs crds/ only on a first install and never upgrades them: the documented step.
-  k apply --server-side --force-conflicts -f "$CHART/crds/" >/dev/null || return 1
   listener_install || return 1
   e2e_owner_signin "$ns"
 }

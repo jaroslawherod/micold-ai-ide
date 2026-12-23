@@ -10,13 +10,12 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-CHART="$ROOT/deploy/helm/micold"
+# shellcheck source=../lib/helmfile.sh
+. "$ROOT/scripts/lib/helmfile.sh"
 ctx="${MICOLD_E2E_CONTEXT:?MICOLD_E2E_CONTEXT is not set}"
 ns="${MICOLD_E2E_BINDRULE_NAMESPACE:?MICOLD_E2E_BINDRULE_NAMESPACE is not set}"
 tag="${MICOLD_E2E_IMAGE_TAG:-e2e}"
 
 helm uninstall micold -n "$ns" --kube-context "$ctx" --wait >/dev/null 2>&1 || true
 kubectl --context "$ctx" -n "$ns" delete pvc --all --wait=true >/dev/null 2>&1 || true
-helm upgrade --install micold "$CHART" -n "$ns" --create-namespace --kube-context "$ctx" \
-  -f "$CHART/ci/e2e.yaml" -f "$CHART/ci/auth.yaml" \
-  --set orchestrator.api.bindAll=true --set image.tag="$tag" --timeout 60s
+helmfile_sync e2e-bindrule "$ctx" "$ns" --state-values-set "imageTag=$tag"

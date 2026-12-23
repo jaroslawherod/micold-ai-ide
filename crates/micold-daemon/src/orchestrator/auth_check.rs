@@ -451,20 +451,19 @@ client_secret_file = "{secret}"
         )
     }
 
-    /// #2486: the kind jobs deploy the chart's CI values, and an `[auth]` table the orchestrator
-    /// refuses crash-loops its pod. Only the secret files (mounted in the cluster) are absent here.
+    /// #2486: the kind jobs deploy these values, and an `[auth]` table the orchestrator refuses
+    /// crash-loops its pod. Only the secret files (mounted in the cluster) are absent here.
     #[test]
-    fn every_chart_ci_auth_config_passes_the_check() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/helm/micold/ci");
+    fn every_deployed_auth_config_passes_the_check() {
+        let deploy = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy");
         let mut checked = 0;
-        // `ci/overlays/` holds overlays installed over a values file: an `[auth]` block there is
-        // deployed too (#2657), so it is checked like a values file.
-        let overlays = std::fs::read_dir(dir.join("overlays")).unwrap();
-        for entry in std::fs::read_dir(&dir).unwrap().chain(overlays) {
+        // The values clusters are installed with, a directory per environment, and the chart's own test values.
+        let dirs = std::fs::read_dir(deploy.join("environments"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .chain([deploy.join("helm/micold/ci")]);
+        for entry in dirs.flat_map(|dir| std::fs::read_dir(dir).unwrap()) {
             let path = entry.unwrap().path();
-            if path.is_dir() {
-                continue;
-            }
             let Some(block) = auth_config_block(&std::fs::read_to_string(&path).unwrap()) else {
                 continue;
             };
@@ -477,6 +476,10 @@ client_secret_file = "{secret}"
                 .collect();
             assert!(found.is_empty(), "{}: {found:?}", path.display());
         }
-        assert!(checked > 0, "no auth config found under {}", dir.display());
+        assert!(
+            checked > 0,
+            "no auth config found under {}",
+            deploy.display()
+        );
     }
 }

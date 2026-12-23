@@ -20,7 +20,7 @@ trap 'rm -rf "$work"' EXIT
 
 # The script under test runs from a copy beside a list of its own (it resolves the list relative to
 # itself), so a case can swap the list.
-mkdir -p "$work/tree/scripts/autopilot"
+mkdir -p "$work/tree/scripts/autopilot" "$work/tree/scripts/checks"
 cp "$PWD/scripts/autopilot/preflight.sh" "$work/tree/scripts/autopilot/preflight.sh"
 SCRIPT="$work/tree/scripts/autopilot/preflight.sh"
 use_list() { cp "${1:-$REAL_LIST}" "$work/tree/scripts/checks/image-binaries.list"; }

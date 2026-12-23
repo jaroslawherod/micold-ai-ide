@@ -252,7 +252,7 @@ expect_count() {
   if [ "$got" = "$4" ]; then ok "$1"; else fail "$1 (want $4 lines matching /$3/, got $got)"; fi
 }
 
-if render e2e -f "$CHART/ci/e2e.yaml"; then
+if render e2e -f "$ROOT/deploy/environments/e2e/micold.yaml"; then
   e="$work/e2e.yaml"
   check "testDaemon.enabled adds the test-daemon container" "$e" '^ +- name: test-daemon$'
   check "test-daemon runs /micold-daemon e2e-link idle" "$e" \
@@ -265,12 +265,12 @@ if render e2e -f "$CHART/ci/e2e.yaml"; then
   expect_count "both containers run as 65532" "$e" '^ +runAsUser: 65532$' 3
   refute "no init container without testing.corruptRegistry" "$e" '^ +initContainers:$'
 else
-  fail "ci/e2e.yaml renders: $(cat "$work/e2e.err")"
+  fail "deploy/environments/e2e/micold.yaml renders: $(cat "$work/e2e.err")"
 fi
 refute "the default (production) values have no test daemon" "$work/default.yaml" 'test-daemon|e2e-link'
 refute "the default values have no init container" "$work/default.yaml" 'initContainers:|busybox'
 
-if render corrupt -f "$CHART/ci/e2e.yaml" -f "$CHART/ci/corrupt-registry.yaml"; then
+if render corrupt -f "$ROOT/deploy/environments/e2e/micold.yaml" -f "$ROOT/deploy/environments/e2e/corrupt-registry.yaml"; then
   c="$work/corrupt.yaml"
   check "corruptRegistry adds an init container" "$c" '^ +initContainers:$'
   check "the init container image is busybox pinned by digest" "$c" \
@@ -279,7 +279,7 @@ if render corrupt -f "$CHART/ci/e2e.yaml" -f "$CHART/ci/corrupt-registry.yaml"; 
     'orchestrator/registry\.json'
   check "the init container mounts the data volume" "$c" '^ +mountPath: /var/lib/micold$'
 else
-  fail "ci/corrupt-registry.yaml renders: $(cat "$work/corrupt.err")"
+  fail "deploy/environments/e2e/corrupt-registry.yaml renders: $(cat "$work/corrupt.err")"
 fi
 
 for breakage in command user volume dataDir opsPort; do

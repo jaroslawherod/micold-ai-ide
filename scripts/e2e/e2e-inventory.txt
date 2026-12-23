@@ -28,8 +28,9 @@ L21|local-c|the coordinator's pod stopped for three times relinkSeconds: the sam
 L22|local-d|the node stopped and started: the same daemon and claim, all of L20 kept
 L23|local-d|down, then up on a new cluster: the same coordinator and daemon, all of L20 kept
 L24|local-d|down copies a claim of an older stack (kind's own class) into the data directory
+L25|local-b|a cluster with the operator from its plain manifest (a stack from before the helmfile) is started again: the chart takes the operator over, the database stays (#2913)
 B3|local-a|negative control: cluster without the data mount, up refuses naming local-stack-down
-P1|prod|chart installs with ci/prod.yaml and capabilityChecks on Gateway API, Envoy Gateway, CloudNativePG
+P1|prod|chart installs with deploy/environments/prod/micold.yaml and capabilityChecks on Gateway API, Envoy Gateway, CloudNativePG
 P2|prod|the HTTPRoute reaches the API through the Gateway NodePort
 P3|prod|the gateway suite (skip until crates/micold-e2e/tests/gateway exists)
 P4|prod|the secret scan of the production release

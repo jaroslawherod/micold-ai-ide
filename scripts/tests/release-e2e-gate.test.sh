@@ -68,7 +68,7 @@ for n in sorted(set(want) ^ set(required)):
 sys.exit(1 if set(want) != set(required) or len(want) < 15 else 0)
 ')"; then printf 'ok    the gate requires exactly the e2e jobs of ci.yml\n'
 else printf 'FAIL  the gate and ci.yml differ:\n%s\n' "$problems"; failures=$((failures + 1)); fi
-mkdir -p "$work/scripts"; cp "$SCRIPT" "$work/scripts/"
+mkdir -p "$work/scripts/ci"; cp "$SCRIPT" "$work/scripts/ci/"
 for bad in '{' '{"kube-e2e":[],"kube-prod-e2e":[{"shard":"prod"}]}'; do
   echo "$bad" >"$work/scripts/ci/ci-kube-shards.json"
   if "$work/scripts/ci/release-e2e-gate.sh" jobs >/dev/null 2>&1; then printf 'FAIL  a shard list that names no shard (%s) passed\n' "$bad"; failures=$((failures + 1))

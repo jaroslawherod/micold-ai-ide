@@ -80,7 +80,7 @@ http (D-M1-cookie-scope), except in a daemon built with `auth-test-control` that
   provider in the test process: invites, the email rule, refusals, tampering, provider failures,
   20-way invite and bootstrap races, rate limiting. `store_suite` runs the claim methods on SQLite.
 - `crates/micold-e2e/tests/auth/signin.rs` (kind, M2): the same against the provider sign-in release
-  (`scripts/e2e/e2e-signin-release.sh`, `ci/signin.yaml`, `deploy/e2e/fake-idp.yaml`), including the
+  (`scripts/e2e/e2e-signin-release.sh`, `deploy/environments/e2e/signin.yaml`, `deploy/e2e/fake-idp/`), including the
   generated (`BOOTSTRAP-CODE-ONCE`) and Secret-file bootstrap codes.
 - `--test orchestrator ws_users` (M4): the owner operations over a real socket against the fake
   identity provider: invite and redeem, role change on the next message, removal cutting sockets and

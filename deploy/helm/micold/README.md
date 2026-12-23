@@ -57,7 +57,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `provisioner.enabled` | `false` | `true`: the orchestrator may create daemon pods in `provisioner.namespace` (#1957). Renders a ServiceAccount `<release>-provisioner` (the orchestrator pod uses it and mounts its token), a `Role` and a `RoleBinding`. Needs `state.mode=postgres`, `orchestrator.enroll.enabled` and `link.enabled`; without them it fails to render (the orchestrator mints the daemons' enrollment tokens and they dial the link Service). Off, none of these exist |
 | `provisioner.namespace` | `""` | The one sessions namespace. Empty uses the release namespace |
 | `provisioner.advertiseUrl` | `""` | The in-cluster URL provisioned daemons dial; sets `MICOLD_PROVISION_ADVERTISE_URL`. Empty derives the link Service URL (`https://<release>-orchestrator-link.<namespace>.svc:<link.port>`) |
-| `provisioner.crd.onUnlinked` | `replace` | a coordinator's daemon unlinked for longer than `provisioner.crd.relinkSeconds` (`180`) is replaced by a new one; `keep` never replaces one for being unlinked (`ci/overlays/local.yaml` sets it) |
+| `provisioner.crd.onUnlinked` | `replace` | a coordinator's daemon unlinked for longer than `provisioner.crd.relinkSeconds` (`180`) is replaced by a new one; `keep` never replaces one for being unlinked (`deploy/environments/local/micold.yaml` sets it) |
 | `state.persistence.enabled` | `true` | `false` loses the registry with the pod |
 | `state.persistence.size` | `1Gi` | |
 | `state.persistence.storageClass` | `""` | empty uses the cluster default |
@@ -111,8 +111,8 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `daemons.env` | `[]` | extra environment of each provisioned daemon's container (tests only); a template's own `env` replaces it |
 | `resources` | `{}` | the orchestrator container's requests and limits |
 
-| `testDaemon.enabled` | `false` | test only (`ci/e2e.yaml`): a second container, same image, running `micold-daemon e2e-link idle` on the shared `/run/micold` volume |
-| `testing.corruptRegistry.enabled` | `false` | test only (`ci/corrupt-registry.yaml`): a digest-pinned busybox init container writes an invalid `orchestrator/registry.json` |
+| `testDaemon.enabled` | `false` | test only (`deploy/environments/e2e/micold.yaml`): a second container, same image, running `micold-daemon e2e-link idle` on the shared `/run/micold` volume |
+| `testing.corruptRegistry.enabled` | `false` | test only (`deploy/environments/e2e/corrupt-registry.yaml`): a digest-pinned busybox init container writes an invalid `orchestrator/registry.json` |
 | `testing.breakage` | `none` | test only: `command`, `user`, `volume`, `dataDir` or `opsPort` renders one deliberately wrong manifest for the e2e seeded-breakage matrix |
 
 `values.schema.json` refuses any other key.
@@ -180,7 +180,7 @@ CloudNativePG app Secret's `uri` key as `database/url`; `ci/policy.yaml` renders
 ## Checking it
 
 `mise run chart-check` (or `scripts/checks/chart-check.sh`) runs `helm lint`, `kubeconform` over the
-defaults and every `ci/*.yaml`, then `scripts/tests/chart-conformance.test.sh`. It needs `helm` and
+defaults, every `ci/*.yaml` and the values of real setups in `deploy/environments/`, then `scripts/tests/chart-conformance.test.sh`. It needs `helm` and
 `kubeconform`; `scripts/dev/install-kube-tools.sh helm kubeconform` installs the pinned versions.
 `scripts/checks/chart-check.sh --image` builds `packaging/orchestrator/Dockerfile` and runs it as UID 65532 on a
 read-only root. CI runs both in the `kube-chart` job.

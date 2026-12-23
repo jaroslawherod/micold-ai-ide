@@ -146,7 +146,7 @@ while IFS=$'\t' read -r suite path; do
   done
 done < <(awk -F'|' '$1 == "full" && $2 !~ /\.sh$/ { split($3, m, "::"); print $2 "\tcrates/micold-e2e/tests/" $2 "/" m[1] ".rs" }' "$ROOT/scripts/ci/ci-kind-checks.txt" | sort -u)
 # What the sign-in releases are installed from.
-for f in deploy/e2e/fake-idp.yaml deploy/helm/micold/ci/{e2e,auth,signin}.yaml crates/micold-e2e/src/{bin/micold-fake-idp,fake_github}.rs; do
+for f in deploy/e2e/fake-idp/values.yaml deploy/environments/e2e/{micold,auth,signin}.yaml crates/micold-e2e/src/{bin/micold-fake-idp,fake_github}.rs; do
   [ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
   plan "$f runs the sign-in tests of both sets (#2850)" '(.e2e.kube | index("core") != null and index("auth2") != null)' "$f"
 done
@@ -181,12 +181,12 @@ plan "everything selected, no full-set test changed: two kind jobs for the orche
   and .e2e.compose and .e2e.local and .e2e.sandbox and (.e2e.full | not)' "${plain[@]}"
 # Only a test, a helper of one, or the scripts and values that run it may select a shard of the full set.
 cases=$((cases + 1))
-stray="$(grep -vE '^(#|$)' "$ROOT/scripts/ci/ci-e2e-map.txt" | grep -E "[|,]($full_shards)(,|\$)" | grep -vE '^(crates/micold-e2e/|deploy/e2e/|deploy/helm/micold/ci/|deploy/kind/e2e\.yaml\||scripts/)' || true)"
+stray="$(grep -vE '^(#|$)' "$ROOT/scripts/ci/ci-e2e-map.txt" | grep -E "[|,]($full_shards)(,|\$)" | grep -vE '^(crates/micold-e2e/|deploy/e2e/|deploy/environments/e2e/|deploy/helmfile\.yaml\.gotmpl\||deploy/hooks/|deploy/kind/e2e\.yaml\||scripts/)' || true)"
 if [ -n "$stray" ]; then echo "FAIL  product code selects a shard of the full set: $stray"; failures=$((failures + 1)); fi
 # A script with steps declared for the full set runs them when it changes.
 while read -r script key; do
   leg="$(jq -r --arg k "$key" '[."kube-e2e"[] | select(.[$k] == "1" and .set != "pr") | .shard][0] // "none"' "$ROOT/scripts/ci/ci-kube-shards.json")"
-  plan "scripts/$script runs its full-set steps (#2852)" ".e2e.kube | index(\"$leg\") != null" "scripts/$script"
+  plan "scripts/e2e/$script runs its full-set steps (#2852)" ".e2e.kube | index(\"$leg\") != null" "scripts/e2e/$script"
 done <<<"e2e-kind-listener.sh listener
 e2e-kind-coordinator.sh coordinator
 e2e-kind-units.sh units"
@@ -194,10 +194,10 @@ ENVV="CI_PLAN_E2E_FULL=1" plan "the run-e2e label selects every e2e target" '.e2
 ENVV="EVENT=push" plan "a push to main runs every e2e target in every browser" '.e2e.full and .e2e.images and .e2e.local and (.e2e.browsers | length) == 3' crates/tool/src/lib.rs
 # #2845: a map line naming a target no job has would select nothing: the plan is full instead. An unreadable shard list too.
 broken="$work/broken-scripts"; cp -r "$ROOT/scripts" "$broken"
-echo 'crates/tool/*|listener3' >>"$broken/ci-e2e-map.txt"
-PLAN_REAL="$PLAN"; PLAN="$broken/ci-plan.sh"
+echo 'crates/tool/*|listener3' >>"$broken/ci/ci-e2e-map.txt"
+PLAN_REAL="$PLAN"; PLAN="$broken/ci/ci-plan.sh"
 plan "a target no kind job has selects everything" '.full and (.reason | contains("listener3")) and .e2e.full' crates/tool/src/lib.rs
-cp "$ROOT/scripts/ci/ci-e2e-map.txt" "$broken/"; echo '{' >"$broken/ci-kube-shards.json"
+cp "$ROOT/scripts/ci/ci-e2e-map.txt" "$broken/ci/"; echo '{' >"$broken/ci/ci-kube-shards.json"
 plan "an unreadable shard list selects everything" '.full and .e2e.full' crates/tool/src/lib.rs
 PLAN="$PLAN_REAL"
 # Workflow change, and unknown path: full.

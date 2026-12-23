@@ -1,8 +1,8 @@
-# Added to ci/e2e.yaml + ci/auth.yaml for the provider sign-in release of the `auth` suite (#1733
+# Added to deploy/environments/e2e/micold.yaml + deploy/environments/e2e/auth.yaml for the provider sign-in release of the `auth` suite (#1733
 # M2, T048b, T019): its own namespace, an empty data dir, reinstalled per bootstrap case by
 # scripts/e2e/e2e-signin-release.sh. The client API binds every pod address (`bindAll`), which the
 # orchestrator allows only because a provider is configured (FR-016), so `/auth/local` is 404 here
-# (T015). Both providers point at the fake identity provider (deploy/e2e/fake-idp.yaml, Service
+# (T015). Both providers point at the fake identity provider (deploy/e2e/fake-idp/, Service
 # fake-idp:8080); their client secrets come from the Secret `micold-auth` the script creates with
 # random values per run. The port-forward reaches the pod from 127.0.0.1, so 127.0.0.1 is a trusted
 # proxy and each simulated client of the suite sends its own X-Forwarded-For (rate limit keys).

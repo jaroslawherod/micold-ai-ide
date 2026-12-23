@@ -26,7 +26,7 @@ orchestrator**, then open **Settings > Daemons** and choose **Add daemon** ([Kub
 to the orchestrator. The stack runs no fixed daemons (#2838).
 
 Each daemon pod is bounded by its template: in the local stack (`daemonTemplates.default.roles` in
-`deploy/helm/micold/ci/overlays/local.yaml`) a coordinator's pod has 500m CPU and 8Gi of memory, and a worker's 1 CPU and
+`deploy/environments/local/micold.yaml`) a coordinator's pod has 500m CPU and 8Gi of memory, and a worker's 1 CPU and
 2Gi, requests equal to limits. A daemon whose sessions (a large build, say) pass the memory limit is stopped by the
 cluster and restarted, taking its running sessions with it: raise the limit for such work
 ([Daemon templates](daemon-templates.md)). The orchestrator container has no requests or limits.

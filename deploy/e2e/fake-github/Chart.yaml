@@ -1,0 +1,4 @@
+apiVersion: v2
+name: fake-github
+description: A stand-in for GitHub's API and git over HTTP (tests only)
+version: 0.0.0

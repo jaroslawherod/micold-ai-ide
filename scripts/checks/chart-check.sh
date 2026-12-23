@@ -2,7 +2,7 @@
 # Check the Helm chart deploy/helm/micold with no cluster (#1981, FR-005, SC-004).
 #
 #   chart-check.sh            helm lint and kubeconform with every ci/*.yaml (ci/default.yaml is
-#                             the defaults), then the render tests: scripts/tests/chart-{conformance,secrets,exposure,defaults,provisioner,listener}.test.sh
+#                             the defaults) and every deploy/environments/*/*.yaml of this chart, then the render tests: scripts/tests/chart-{conformance,secrets,exposure,defaults,provisioner,listener}.test.sh
 #   chart-check.sh --image    build packaging/orchestrator/Dockerfile and smoke-run it as UID 65532 on a
 #                             read-only root (FR-001); needs docker. MICOLD_E2E_PREBUILT=1 takes the image
 #                             scripts/e2e/e2e-images.sh built instead of building it (#2845, the e2e-images job)
@@ -114,7 +114,7 @@ for crd in "$CHART"/crds/*.yaml; do
 done
 crd_schemas=(-schema-location "$work/crd-schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" "${crd_schemas[@]}")
 
-# One run per values file under ci/; ci/default.yaml (`{}`) is the chart's defaults, and required.
+# One run per values file under ci/ and deploy/environments/; ci/default.yaml (`{}`) is the chart's defaults, and required.
 [ -f "$CHART/ci/default.yaml" ] || {
   echo "chart-check: $CHART/ci/default.yaml is missing (the defaults' values set, '{}')" >&2
   exit 1
@@ -127,16 +127,20 @@ sets=()
 for f in "$CHART"/ci/*.yaml; do
   sets+=("ci/$(basename "$f")")
 done
-# Overlays (#2657) are installed over ci/prod.yaml, as scripts/local-stack/local-stack-kind.sh does.
-for f in "$CHART"/ci/overlays/*.yaml; do
-  [ -e "$f" ] && sets+=("ci/overlays/$(basename "$f")")
-done
+# The values clusters are installed with (#2913); a fixture chart has none.
+if [ "$CHART" = "$ROOT/deploy/helm/micold" ]; then
+  for f in "$ROOT"/deploy/environments/*/*.yaml; do
+    # Another chart's values: the helmfile gives them to Calico's operator.
+    [ "$(basename "$f")" = calico.yaml ] || sets+=("${f#"$ROOT/deploy/"}")
+  done
+fi
 
 failed=0
 for set in "${sets[@]}"; do
   args=(-f "$CHART/$set")
   case "$set" in
-    ci/overlays/*) args=(-f "$CHART/ci/prod.yaml" -f "$CHART/$set") ;;
+    environments/local/micold.yaml) args=(-f "$ROOT/deploy/environments/prod/micold.yaml" -f "$ROOT/deploy/$set") ;; # over the production values, as deploy/helmfile.yaml.gotmpl does
+    environments/*) args=(-f "$ROOT/deploy/$set") ;;
   esac
   echo "== $set"
   if ! helm lint --strict "$CHART" "${args[@]}"; then

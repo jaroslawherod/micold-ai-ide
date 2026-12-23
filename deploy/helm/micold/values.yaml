@@ -133,7 +133,7 @@ orchestrator:
   # Origins allowed to open /api/ws: one `--allow-origin` each.
   allowOrigins: []
   # Extra environment of the orchestrator container, a list of {name, value} (tests only, #2126:
-  # ci/local-fakes.yaml sets MICOLD_GITHUB_API_URL to the fake GitHub).
+  # deploy/environments/local/fakes.yaml sets MICOLD_GITHUB_API_URL to the fake GitHub).
   env: []
   # The signing key set (#1740): a Secret with `signing-key.pem`, mounted read-only at
   # /etc/micold/signing and named by `signing_key_file`. "" lets the orchestrator generate one.
@@ -351,7 +351,7 @@ hostData:
 daemons:
   # Daemons are provisioned pods, added through the client (provisioner); these are their defaults.
   # Extra environment of each provisioned daemon's container, a list of {name, value} (tests only,
-  # #2115: ci/local-fakes.yaml puts a stand-in `claude` on PATH and a fake GitHub behind git).
+  # #2115: deploy/environments/local/fakes.yaml puts a stand-in `claude` on PATH and a fake GitHub behind git).
   env: []
   # The daemon image. It needs a shell, `git` and ca-certificates (the enroll step, and adding a
   # project by GitHub URL, which clones it): packaging/orchestrator/Dockerfile `--target daemon`. Empty: the
@@ -379,17 +379,17 @@ web:
 # Requests and limits for the orchestrator container.
 resources: {}
 
-# Test support (#1981/#1985); set only by ci/*.yaml and the e2e harness, never in production.
+# Test support (#1981/#1985); set only by deploy/environments/e2e/ and the e2e harness, never in production.
 testDaemon:
   # true: a second container in the orchestrator pod, the same image running
   # `micold-daemon e2e-link idle`, sharing /run/micold so the suites can `kubectl exec` link
-  # verbs against the orchestrator's socket (ci/e2e.yaml).
+  # verbs against the orchestrator's socket (deploy/environments/e2e/micold.yaml).
   enabled: false
 
 testing:
   corruptRegistry:
     # true: a digest-pinned busybox init container writes an invalid orchestrator/registry.json
-    # into the data volume, so the pod must refuse to start (ci/corrupt-registry.yaml).
+    # into the data volume, so the pod must refuse to start (deploy/environments/e2e/corrupt-registry.yaml).
     enabled: false
   # One deliberately wrong manifest for the harness's seeded-breakage matrix (SC-003), set with
   # `--set testing.breakage=<v>`: none | command | user | volume | dataDir | opsPort.

@@ -19,7 +19,7 @@ The script:
 1. deletes any cluster with the same name, then creates `micold-e2e`;
 2. builds `packaging/orchestrator/Dockerfile` as `ghcr.io/jaroslawherod/micold-orchestrator:e2e` and
    loads it into the cluster (`<runtime> save` and `kind load image-archive`);
-3. installs the chart `deploy/helm/micold` with `deploy/helm/micold/ci/e2e.yaml` and `--wait`, into namespace
+3. installs the chart `deploy/helm/micold` through the helmfile (*What is installed: the helmfile*, below) with `deploy/environments/e2e/micold.yaml` and `--wait`, into namespace
    `micold-e2e`;
 4. runs `cargo test -p micold-e2e --test <suite>` once per suite, in the order `ops`, `restart`,
    `link` (`restart` expects an empty registry, so it goes before the suites that register
@@ -27,7 +27,7 @@ The script:
 5. runs `tokens` (#2126) after them: it builds the daemon image (`--target daemon`, with `git` and
    `gh`) and the fake GitHub (`--target fake-github`), runs `scripts/checks/image-smoke.sh` on the daemon
    image (it fails naming a program of `scripts/checks/image-binaries.list` that the image lacks), loads
-   both, applies `deploy/e2e/fake-github.yaml` and upgrades the release with `ci/tokens.yaml` (postgres token
+   both, installs the chart `deploy/e2e/fake-github/` and upgrades the release with `deploy/environments/e2e/tokens.yaml` (postgres token
    store, the client API, the daemon listener) and adds three provisioned daemons through the client API
    (`scripts/e2e/e2e-kind-daemons.sh`; the third announces `sessions` only). The suite (`--test-threads=1`, in
    this order) adds tokens, maps a project, reads the
@@ -39,9 +39,9 @@ The script:
    address and with the session's token found there, and checks from the fake upstream's log that the
    real header arrived, the agent's own did not, a token for another upstream, an invented one and an
    ended session's are refused `403` with nothing forwarded, and that `SECRET_PROBE` (in the daemon's
-   environment by `ci/tokens.yaml`) is absent from the session and the setup script until the project
+   environment by `deploy/environments/e2e/tokens.yaml`) is absent from the session and the setup script until the project
    allowlists it; its `git_author` test (#2261) sets a project's git author through `update_project`, has a terminal session commit and reads the commit's author and committer, then clears the author and checks that a new session's commit is refused with `MICOLD_GIT_IDENTITY_MISSING` set;
-6. runs `refusal`: it reinstalls the chart with `ci/corrupt-registry.yaml` (an init container
+6. runs `refusal`: it reinstalls the chart with `deploy/environments/e2e/corrupt-registry.yaml` (an init container
    plants an invalid `orchestrator/registry.json`) and expects the pod never Ready and its log to
    name the file;
 7. runs the seeded-breakage matrix (SC-003): for each of `command`, `user`, `volume`, `dataDir`
@@ -53,7 +53,7 @@ The script:
 9. deletes the cluster.
 
 The `link` and `restart` suites reach the orchestrator's link socket through the chart's test
-daemon (`testDaemon.enabled`, set by `deploy/helm/micold/ci/e2e.yaml`): a second container, same image, running
+daemon (`testDaemon.enabled`, set by `deploy/environments/e2e/micold.yaml`): a second container, same image, running
 `micold-daemon e2e-link idle`. The suites `kubectl exec` `e2e-link register --name N [--hold]` and
 `e2e-link list` into it; no other path to the socket exists.
 
@@ -140,7 +140,7 @@ harness list only:
 2. `network`: replace `crates/micold-e2e/tests/network/main.rs` with tests that start with the
    gate above. `ui`: add the Playwright project in `e2e/ui/` (see its README) and have the suite
    run it with the web URL from the harness.
-3. Set any chart values the suite needs (for `ui`, `web.enabled=true`) in `deploy/helm/micold/ci/e2e.yaml`.
+3. Set any chart values the suite needs (for `ui`, `web.enabled=true`) in `deploy/environments/e2e/micold.yaml`.
 
 ## Images built once in CI (#2473)
 
@@ -185,13 +185,36 @@ on one cluster, so `listener` runs part `a` (A1 to A7, B1 to B3, B5 to B9) and `
 each on its own cluster, with `MICOLD_E2E_LISTENER_PART`; both end with the leak check, and an unset part runs every step, as a
 local run does. `e2e-images.test.sh` checks that one shard of the full set runs each part.
 
+## What is installed: the helmfile
+
+`deploy/helmfile.yaml.gotmpl` is the one place that installs a chart or an operator into a cluster (#2913); no script runs
+`helm install` or applies an operator's manifest. It has one environment per setup:
+
+| Environment | Used by | Installs |
+| --- | --- | --- |
+| `local` | `mise run local-stack` | CloudNativePG, the fake GitHub when asked, the chart |
+| `prod` | `e2e-kind-prod.sh` | Gateway API, Envoy Gateway, `deploy/e2e/gateway/`, CloudNativePG, the fake identity provider, the chart |
+| `policy` | `e2e-kind-policy.sh` | Calico, the chart |
+| `e2e`, `e2e-auth`, `e2e-signin`, `e2e-bindrule`, `e2e-tokens`, `e2e-provisioner`, `e2e-listener`, `e2e-coordinator`, `e2e-refusal` | `e2e-kind.sh` | the chart with that step's values, and the fake it needs |
+
+- The values of real setups are in `deploy/environments/<name>/`; the chart's own `ci/` holds only values that test the chart.
+- What a release needs before or after it is a hook in `deploy/hooks/`: namespaces, CRDs, generated Secrets, CloudNativePG's
+  webhook answering. A Secret's value goes through files, never an argument.
+- Scripts call it through `helmfile_sync` (`scripts/lib/helmfile.sh`); `-l tier=cluster|fakes|app` picks a part. The kind
+  cluster itself, image builds and loads, the database dump and the test steps stay in the scripts.
+- To read what an environment installs, with no cluster: `helmfile -f deploy/helmfile.yaml.gotmpl -e e2e --state-values-set
+  capabilityChecks=false template`. The charts of the operators must be installed for `local`, `prod` and `policy`
+  (`scripts/dev/install-kube-tools.sh cloudnative-pg`, for example). `scripts/tests/helmfile.test.sh` checks every environment.
+- A local stack from before the helmfile has the CloudNativePG operator from its plain manifest. The next `mise run
+  local-stack` hands it to the chart and keeps the database (`deploy/hooks/cloudnative-pg-adopt.sh`); row L25 checks it.
+
 ## The production and policy jobs
 
 Two more CI jobs run on the same `micold-kube` paths as `kube-e2e` and need no suite shard. Both
-install pinned manifests with `scripts/dev/install-kube-tools.sh` (sha256-checked, #1740).
+install the operators from charts that `scripts/dev/install-kube-tools.sh` pins (sha256-checked, #1740), through the helmfile.
 
 - `kube-prod-e2e` is a matrix of five shards, each capped at 25 minutes (#2657, SC-008; the registry's test pins the cap): `prod` runs `scripts/e2e/e2e-kind-prod.sh` (rows P1..P8), `local-a` to `local-d`
-  run parts a to d (`MICOLD_E2E_PART`) of `scripts/e2e/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L24, B1..B3, below; L10, L15, B1, B2 in part b; L20, L21 in part c and
+  run parts a to d (`MICOLD_E2E_PART`) of `scripts/e2e/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L25, B1..B3, below; L25, L10, L15, B1, B2 in part b; L20, L21 in part c and
   L22..L24 in part d: a coordinator's daemon, volume, sign-in file, conversation and worker's session record over each restart of the
   stack, #2829; a worker resumed from its conversation needs a signed-in CLI, so only in-process tests cover it). The carry-over from an earlier
   local-stack layout (`upgrade-a/b/c`, rows S5, M1..M9) is gone (#2826), and so is the process-mode local stack. A pull request runs the legs
@@ -199,15 +222,15 @@ install pinned manifests with `scripts/dev/install-kube-tools.sh` (sha256-checke
   lists the rows of each shard; every row prints `check: <ID> ok|skip|FAILED` and the shard compares them with the registry;
   `scripts/tests/e2e-inventory.test.sh` keeps the registry, the scripts, the matrix and the spec together. The `prod` shard:
   It creates `deploy/kind/prod.yaml` with NodePorts published, installs Gateway API,
-  Envoy Gateway and CloudNativePG, then the chart with `deploy/helm/micold/ci/prod.yaml` (host,
-  CNPG database, two random OAuth Secrets, a random enrollment token) and `deploy/e2e/gateway.yaml`.
+  Envoy Gateway and CloudNativePG, then the chart with `deploy/environments/prod/micold.yaml` (host,
+  CNPG database, two random OAuth Secrets, a random enrollment token) and `deploy/e2e/gateway/`.
   It checks the routes through the gateway, scans `helm get values`, the pod environment and the
   logs for each random secret value (SC-004), checks that a changed config rolls the pod, and
   rotates an OAuth Secret and reads the new file in the pod. The `gateway` suite
   (`crates/micold-e2e/tests/gateway`, sign-in, a daemon through the in-cluster Services, orchestrator
   pod delete, the `/metrics` scrape) runs once that directory exists; it waits on #1742 (T042, T048).
 - `kube-policy` runs `scripts/e2e/e2e-kind-policy.sh`: a kind cluster without the default CNI
-  (`deploy/kind/policy.yaml`) with Calico, the chart with `ci/policy-e2e.yaml`, and the `policy`
+  (`deploy/kind/policy.yaml`) with Calico, the chart with `deploy/environments/policy/micold.yaml`, and the `policy`
   suite (`crates/micold-e2e/tests/policy`): a probe pod reaches the database, DNS and an external 443
   stand-in and nothing else; only the gateway namespace reaches the API and web, and the ops port
   only the monitoring namespace.
@@ -239,7 +262,7 @@ Reach the ops port with `kubectl port-forward svc/micold-orchestrator 9090` and
 ## The local stack on kind
 
 `mise run local-stack` (#1732 M5, #2657) installs the production chart on its own kind cluster `micold-local`
-(`deploy/kind/local.yaml`): `deploy/helm/micold/ci/prod.yaml` plus the one overlay `ci/overlays/local.yaml` (images, test
+(`deploy/kind/local.yaml`): `deploy/environments/prod/micold.yaml` plus the one overlay `deploy/environments/local/micold.yaml` (images, test
 fakes, access by port-forward, the data binding, the provisioner), no other values source. The database is CloudNativePG,
 the web client is `packaging/web/Dockerfile`, and there are **no fixed daemons** (#2838): every daemon is a provisioned pod
 `micold-<id>` (container `daemon`, from a `DaemonInstance` the listener makes, #2689), added through the owner's client API.
@@ -251,8 +274,8 @@ binaries and need no cluster (`scripts/tests/local-stack-kind.test.sh`,
 the `local-a` to `local-d` shards of `kube-prod-e2e` (`scripts/e2e/e2e-kind-local.sh`). It adds a provisioned daemon through
 the client API (L16, L06) and also runs the black-box
 session probe (L06, #2115, `scripts/local-stack/local-stack-session-probe.sh`) on it, with `MICOLD_PROBE_POD` and `MICOLD_PROBE_DAEMON`: with `MICOLD_LOCAL_FAKES=1`
-(`ci/local-fakes.yaml`) git clones `https://github.com/<owner>/<repo>` from the fake GitHub
-(`deploy/e2e/fake-github.yaml`, #2126: REST, GraphQL and git over HTTP, `octo/repo`), the orchestrator reads
+(`deploy/environments/local/fakes.yaml`) git clones `https://github.com/<owner>/<repo>` from the fake GitHub
+(`deploy/e2e/fake-github/`, #2126: REST, GraphQL and git over HTTP, `octo/repo`), the orchestrator reads
 GitHub's API from it (`MICOLD_GITHUB_API_URL`) and a stand-in `claude` in `/tmp/fake-bin` leads the daemon's `PATH` (a provisioned pod
 gets `daemons.env` too, #2722); the
 probe adds a project by that URL over `/api/ws` on the provisioned daemon (the pod `micold-<id>` it
@@ -286,7 +309,7 @@ The same run covers, against the real daemon image and the fake GitHub, in this 
 What it does not prove: the stand-in, not Claude Code, makes the commit and push (a signed-in Claude
 Code needs an account), and the rewrite of `https://github.com/` to the fake is added by the stand-in
 to its own git: a session's git environment is the daemon's (`GIT_CONFIG_*` is not inherited), so the
-rewrite the daemon's own git has through `ci/local-fakes.yaml` does not reach it. The helper, the
+rewrite the daemon's own git has through `deploy/environments/local/fakes.yaml` does not reach it. The helper, the
 token handed per task and the push itself are the product's.
 
 #2255: the project's git author is set first. The session an agent starts over MCP (`create_worktree`)
@@ -351,7 +374,7 @@ pod's own log says only that one was present).
 
 **Why the existing tests missed the missing `gh`.** The daemon reads GitHub by running `gh`
 (`micold-core/src/github.rs`, `Command::new(&self.gh)`), so on any host with `gh` every unit and
-integration test passed; `ci/local-fakes.yaml` faked `claude` and rewrote clones to local files but
+integration test passed; `deploy/environments/local/fakes.yaml` faked `claude` and rewrote clones to local files but
 faked no `gh`; the #2120 kind e2e never called the issue list; and the daemon image was never
 checked for the programs the daemon starts. Three things close it: `gh` is installed in the daemon
 image, `scripts/checks/image-smoke.sh` fails naming any program of `scripts/checks/image-binaries.list` that an
@@ -376,7 +399,7 @@ real daemon image; the third announces only `sessions` through `MICOLD_LINK_CAPA
 orchestrator meets a daemon of an older release. The suite never starts a fake `claude`:
 sessions are terminals, started through `create_session`, so only GitHub is faked. The fake takes
 `--seed owner/repo` (public) and `--seed-private owner/repo` (git answers only a `fake-good*` token;
-`deploy/e2e/fake-github.yaml` seeds `acme/lib`, `globex/app`, `initech/core`, `octo/recovery`; `octo/repo` is public, git serves it without asking the credential helper, so a test that counts tokens needs a private one), and the suite reads
+`deploy/e2e/fake-github/` seeds `acme/lib`, `globex/app`, `initech/core`, `octo/recovery`; `octo/repo` is public, git serves it without asking the credential helper, so a test that counts tokens needs a private one), and the suite reads
 which token each git request carried from `GET /__requests` (`micold_e2e::fake_github::git_token`).
 
 - `tests/tokens/flow.rs` (A, M3): tokens, mapping, reads through the orchestrator, on the first daemon.
@@ -404,7 +427,7 @@ which token each git request carried from `GET /__requests` (`micold_e2e::fake_g
 
 **Daemon git base.** `MICOLD_GITHUB_GIT_URL` (daemon environment; unset in production) points the
 daemon's clones and a task's git at another forge than `https://github.com`, as the orchestrator's
-`MICOLD_GITHUB_API_URL` does for its reads. `ci/tokens.yaml` sets it to the fake GitHub; a task's git
+`MICOLD_GITHUB_API_URL` does for its reads. `deploy/environments/e2e/tokens.yaml` sets it to the fake GitHub; a task's git
 gets `url.<base>/.insteadOf = https://github.com/` so the remote's identity stays GitHub's.
 `MICOLD_LINK_CAPABILITIES` (comma list, unset in production) replaces the capabilities a daemon
 announces; kind only.

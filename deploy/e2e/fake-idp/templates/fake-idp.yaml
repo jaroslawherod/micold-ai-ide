@@ -1,9 +1,8 @@
 # The fake identity provider (#1733 M2, FR-024; tests only): a Pod and a Service `fake-idp:8080`
 # that speak GitHub's OAuth and Google's OpenID Connect sign-in with a fixture RS256 key
 # (crates/micold-e2e/src/bin/micold-fake-idp.rs, the `fake-idp` target of packaging/orchestrator/Dockerfile).
-# A plain manifest, applied in the sign-in release's namespace by scripts/e2e/e2e-signin-release.sh with
-# `kubectl apply -f`, the image tag substituted for `local`; the chart's ci/signin.yaml points the
-# orchestrator's providers at it.
+# deploy/helmfile.yaml.gotmpl installs it in the release's namespace; deploy/environments/e2e/signin.yaml and
+# deploy/environments/prod/micold.yaml point the orchestrator's providers at it.
 apiVersion: v1
 kind: Pod
 metadata:
@@ -19,7 +18,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: fake-idp
-      image: micold-fake-idp:local
+      image: {{ printf "micold-fake-idp:%s" .Values.imageTag | quote }}
       imagePullPolicy: Never
       args: ["--listen", "0.0.0.0:8080", "--issuer", "http://fake-idp:8080"]
       ports:

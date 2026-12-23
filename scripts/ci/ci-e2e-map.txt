@@ -48,15 +48,21 @@ crates/micold-e2e/src/fake_upstream.rs|core,tokens2
 crates/micold-e2e/src/signin.rs|core,auth2
 crates/micold-e2e/src/fake_idp.rs|core,auth2
 crates/micold-e2e/src/bin/micold-fake-idp.rs|core,auth2
-deploy/e2e/fake-github.yaml|core,tokens2
-deploy/e2e/fake-idp.yaml|core,auth2
+deploy/e2e/fake-github/*|core,tokens2,local
+deploy/e2e/fake-idp/*|core,auth2,prod
 # The values the kind releases are installed with.
-deploy/helm/micold/ci/e2e.yaml|core,auth2
-deploy/helm/micold/ci/auth.yaml|core,auth2
-deploy/helm/micold/ci/signin.yaml|core,auth2
-deploy/helm/micold/ci/tokens.yaml|core,tokens2
-deploy/helm/micold/ci/listener.yaml|core,tokens2,provisioning,listener,listener2,coordinator
-deploy/helm/micold/ci/coordinator.yaml|provisioning,coordinator
+deploy/environments/e2e/micold.yaml|core,auth2
+deploy/environments/e2e/auth.yaml|core,auth2
+deploy/environments/e2e/signin.yaml|core,auth2
+deploy/environments/e2e/tokens.yaml|core,tokens2
+deploy/environments/e2e/listener.yaml|core,tokens2,provisioning,listener,listener2,coordinator
+deploy/environments/e2e/coordinator.yaml|provisioning,coordinator
+deploy/environments/e2e/provisioner.yaml|provisioning
+deploy/environments/e2e/corrupt-registry.yaml|core
+# The local stack is installed with the production values and its own over them.
+deploy/environments/prod/*|prod,local
+deploy/environments/local/*|local
+deploy/environments/policy/*|policy
 # The source each suite exercises.
 crates/micold-core/src/orchestrator/auth*|core
 crates/micold-core/src/orchestrator/enroll*|core
@@ -98,7 +104,15 @@ scripts/basic-image-hash.sh|sandbox
 # The chart, the images and the kind harness.
 deploy/helm/*|core,breakage,provisioning,prod,policy,local
 deploy/examples/*|compose
-deploy/e2e/gateway.yaml|prod
+deploy/e2e/gateway/*|prod
+# What installs all of it into kind (#2913), and its hooks: each hook has its own users.
+deploy/helmfile.yaml.gotmpl|core,breakage,provisioning,auth2,tokens2,listener,listener2,coordinator,prod,policy,local
+scripts/lib/helmfile.sh|core,breakage,provisioning,auth2,tokens2,listener,listener2,coordinator,prod,policy,local
+deploy/hooks/namespaces.sh|core,provisioning
+deploy/hooks/secrets.sh|core,provisioning,auth2,prod,policy,local
+deploy/hooks/crds.sh|core,provisioning,prod,policy,local
+deploy/hooks/cloudnative-pg-*|prod,local
+deploy/hooks/calico-*|policy
 packaging/orchestrator/Dockerfile|core,provisioning,prod,local
 scripts/e2e/e2e-kind.sh|core,breakage,provisioning,auth2,tokens2,listener,listener2,coordinator
 scripts/lib/kind-checks.sh|core,provisioning,auth2,tokens2,listener,listener2,coordinator

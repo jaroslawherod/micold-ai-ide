@@ -16,8 +16,9 @@ const VOLUME: &str = "/var/lib/micold-daemon";
 /// Every daemon of the release, the older-capability one last: `MICOLD_E2E_DAEMON_IDS`
 /// (comma-separated), set by the harness script that added them.
 static IDS: LazyLock<[&'static str; 3]> = LazyLock::new(|| {
-    let listed = std::env::var("MICOLD_E2E_DAEMON_IDS")
-        .expect("MICOLD_E2E_DAEMON_IDS names the release's three daemons (scripts/e2e/e2e-kind.sh)");
+    let listed = std::env::var("MICOLD_E2E_DAEMON_IDS").expect(
+        "MICOLD_E2E_DAEMON_IDS names the release's three daemons (scripts/e2e/e2e-kind.sh)",
+    );
     let ids: Vec<&'static str> = listed
         .split(',')
         .map(|id| &*Box::leak(id.trim().to_owned().into_boxed_str()))

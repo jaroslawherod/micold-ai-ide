@@ -964,10 +964,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
-      - name: Install helm and kubeconform at pinned versions
+      - name: Install helm, helmfile, kubeconform and the operator charts at pinned versions
         run: |
           set -euo pipefail
-          scripts/dev/install-kube-tools.sh helm kubeconform
+          scripts/dev/install-kube-tools.sh helm helmfile kubeconform gateway-api gateway-helm gateway-crds-helm cloudnative-pg tigera-operator calico-crds
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: The pinned-tools script's own cases
         run: scripts/tests/install-kube-tools.test.sh
@@ -975,6 +975,10 @@ jobs:
         run: scripts/tests/chart-check.test.sh
       - name: The local kind stack's chart values (#1732 M5)
         run: scripts/tests/chart-local.test.sh
+      - name: What the helmfile installs in each environment (#2913)
+        env:
+          MICOLD_HELMFILE_REQUIRED: "1"
+        run: scripts/tests/helmfile.test.sh
       - name: Lint, validate and conformance-test the chart
         # What `mise run chart-check` runs.
         run: scripts/checks/chart-check.sh
@@ -1045,7 +1049,7 @@ jobs:
   kube-e2e:
     name: orchestrator end to end on kind (linux, ${{ matrix.shard }})
     # #1981/#1984 (FR-008, FR-009, FR-014, SC-002): the orchestrator image built, loaded into a
-    # throwaway kind cluster, the chart installed with ci/e2e.yaml and the `micold-e2e` suites run
+    # throwaway kind cluster, the chart installed with deploy/environments/e2e/micold.yaml and the `micold-e2e` suites run
     # against it by scripts/e2e/e2e-kind.sh, which deletes the cluster at exit. Gated like kube-chart.
     # #2473: the images come from the `e2e-images` job (loaded, MICOLD_E2E_PREBUILT=1): no shard compiles them.
     # #2475/#2633: on every code pull request (not a documentation-only one), main and the nightly.
@@ -1070,10 +1074,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
-      - name: Install kind, kubectl and helm at pinned versions
+      - name: Install kind, kubectl, helm and helmfile at pinned versions
         run: |
           set -euo pipefail
-          scripts/dev/install-kube-tools.sh kind kubectl helm websocat
+          scripts/dev/install-kube-tools.sh kind kubectl helm helmfile websocat
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - uses: ./.github/actions/load-e2e-images
       - name: Run the kind end-to-end suites
@@ -1102,7 +1106,7 @@ jobs:
   kube-prod-e2e:
     name: production path end to end on kind (linux)
     # #1740 M5 (FR-009, FR-010, FR-015, SC-001, SC-004): Envoy Gateway and CloudNativePG on a throwaway
-    # kind cluster, the chart installed with ci/prod.yaml and random Secrets, the route checked through the
+    # kind cluster, the chart installed with deploy/environments/prod/micold.yaml and random Secrets, the route checked through the
     # Gateway's NodePort (the images come from `e2e-images`, #2473), the secret scan, the config checksum rollout and a Secret rotation, by
     # scripts/e2e/e2e-kind-prod.sh. The sign-in, daemon and pod-delete flow is the `gateway` suite (#1740 T042,
     # waiting for #1742). Gated like kube-e2e: every code pull request, always on main.
@@ -1122,7 +1126,7 @@ jobs:
     timeout-minutes: 25
     # #2657 M1, T037 (#2826 dropped the carry-over shards): one job, one matrix. `prod` is the production path (scripts/e2e/e2e-kind-prod.sh, rows
     # P1..P8); `local-a` to `local-d` the kind-mode local stack on the same chart (scripts/e2e/e2e-kind-local.sh, MICOLD_E2E_PART=a|b|c|d:
-    # a is S1..S4, L01..L09, L11..L14, L16, L17, B3; b is L10, L15; c is L20, L21 and d is L22..L24, BUG-2829); scripts/e2e/e2e-inventory.txt lists the rows of each and
+    # a is S1..S4, L01..L09, L11..L14, L16, L17, B3; b is L25, L10, L15; c is L20, L21 and d is L22..L24, BUG-2829); scripts/e2e/e2e-inventory.txt lists the rows of each and
     # scripts/tests/e2e-inventory.test.sh keeps the registry, the scripts, the matrix and the timeout together.
     strategy:
       fail-fast: false
@@ -1131,10 +1135,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
-      - name: Install kind, kubectl, helm and the pinned cluster manifests
+      - name: Install kind, kubectl, helm, helmfile and the pinned operator charts
         run: |
           set -euo pipefail
-          scripts/dev/install-kube-tools.sh kind kubectl helm gateway-api envoy-gateway cloudnative-pg websocat
+          scripts/dev/install-kube-tools.sh kind kubectl helm helmfile gateway-api gateway-helm gateway-crds-helm cloudnative-pg cloudnative-pg-manifest websocat
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -1147,7 +1151,7 @@ jobs:
         env:
           MICOLD_NO_BUILD_LOCK: "1"
         run: scripts/e2e/e2e-kind-prod.sh
-      - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, B3, part b rows L10, L15, part c rows L20, L21, part d rows L22..L24)
+      - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, B3, part b rows L25, L10, L15, part c rows L20, L21, part d rows L22..L24)
         if: startsWith(matrix.shard, 'local-')
         env:
           MICOLD_NO_BUILD_LOCK: "1"
@@ -1166,7 +1170,7 @@ jobs:
   kube-policy:
     name: network policy end to end on kind with Calico (linux)
     # #1740 M5 (FR-006, US4-1, US4-2): a kind cluster without its default CNI and with Calico, the chart
-    # installed with ci/policy-e2e.yaml, and the `policy` suite probing what the NetworkPolicies allow,
+    # installed with deploy/environments/policy/micold.yaml, and the `policy` suite probing what the NetworkPolicies allow,
     # by scripts/e2e/e2e-kind-policy.sh. Gated like kube-e2e.
     needs: [classify, e2e-images]
     if: >-
@@ -1181,10 +1185,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
-      - name: Install kind, kubectl, helm and Calico at their pinned versions
+      - name: Install kind, kubectl, helm, helmfile and Calico's chart at their pinned versions
         run: |
           set -euo pipefail
-          scripts/dev/install-kube-tools.sh kind kubectl helm calico
+          scripts/dev/install-kube-tools.sh kind kubectl helm helmfile tigera-operator calico-crds
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - uses: ./.github/actions/load-e2e-images
       - name: Run the network policy end to end

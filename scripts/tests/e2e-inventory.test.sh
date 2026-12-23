@@ -161,7 +161,7 @@ for suite in sorted({g for g, _ in full}):
         if suite not in SWITCH:
             problems.append("%s has steps declared for the full set and no shard of its own there" % suite)
         for step in sorted(c for g, c in full if g == suite):
-            if not re.search(r"\bkind_step %s \"?%s\b" % (re.escape(suite), re.escape(step)), read("scripts/" + suite)):
+            if not re.search(r"\bkind_step %s \"?%s\b" % (re.escape(suite), re.escape(step)), read("scripts/e2e/" + suite)):
                 problems.append("%s|%s is declared for the full set, but the script runs it without kind_step" % (suite, step))
         continue
     sets = sorted(str(leg.get("set")) for leg in legs if suite in leg["suites"].split(","))

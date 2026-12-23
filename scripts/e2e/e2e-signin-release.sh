@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # (Re)install the provider sign-in release of the `auth` suite (#1733 M2, T048b): its own namespace,
 # an empty data dir, the client API on every pod address with GitHub and Google configured against
-# the fake identity provider (ci/signin.yaml, deploy/e2e/fake-idp.yaml). It is uninstalled first
+# the fake identity provider (deploy/environments/e2e/signin.yaml, deploy/e2e/fake-idp). It is uninstalled first
 # and its volume claims deleted, so the release starts with no owner. The Secret `micold-auth` holds
 # random client secrets and a random bootstrap code, new on every call.
 #
@@ -15,7 +15,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-CHART="$ROOT/deploy/helm/micold"
+# shellcheck source=../lib/helmfile.sh
+. "$ROOT/scripts/lib/helmfile.sh"
 ctx="${MICOLD_E2E_CONTEXT:?MICOLD_E2E_CONTEXT is not set}"
 ns="${MICOLD_E2E_SIGNIN_NAMESPACE:?MICOLD_E2E_SIGNIN_NAMESPACE is not set}"
 tag="${MICOLD_E2E_IMAGE_TAG:-e2e}"
@@ -26,17 +27,12 @@ random() { head -c 24 /dev/urandom | base64 | tr -d '/+=\n'; }
 
 helm uninstall micold -n "$ns" --kube-context "$ctx" --wait >/dev/null 2>&1 || true
 kubectl --context "$ctx" -n "$ns" delete pvc --all --wait=true >/dev/null 2>&1 || true
-kubectl --context "$ctx" create namespace "$ns" >/dev/null 2>&1 || true
-sed "s|micold-fake-idp:local|micold-fake-idp:$tag|" "$ROOT/deploy/e2e/fake-idp.yaml" |
-  kubectl --context "$ctx" -n "$ns" apply -f - >/dev/null
-kubectl --context "$ctx" -n "$ns" wait pod/fake-idp --for=condition=Ready --timeout=120s >/dev/null
-kubectl --context "$ctx" -n "$ns" delete secret micold-auth --ignore-not-found >/dev/null
-kubectl --context "$ctx" -n "$ns" create secret generic micold-auth \
-  --from-literal=github-secret="gh-$(random)" \
-  --from-literal=google-secret="go-$(random)" \
-  --from-literal=bootstrap-code="BC$(random)" >/dev/null
+secrets="$(mktemp -d "${TMPDIR:-/tmp}/micold-signin-XXXXXX")"
+trap 'rm -rf "$secrets"' EXIT
+mkdir -p "$secrets/auth"
+printf 'gh-%s' "$(random)" >"$secrets/auth/github-secret"
+printf 'go-%s' "$(random)" >"$secrets/auth/google-secret"
+printf 'BC%s' "$(random)" >"$secrets/auth/bootstrap-code"
 extra=()
-[ "$mode" = secret ] && extra=(--set orchestrator.auth.bootstrapCodeFile=/etc/micold/auth/bootstrap-code)
-helm upgrade --install micold "$CHART" -n "$ns" --kube-context "$ctx" \
-  -f "$CHART/ci/e2e.yaml" -f "$CHART/ci/auth.yaml" -f "$CHART/ci/signin.yaml" \
-  --set image.tag="$tag" ${extra[@]+"${extra[@]}"} --wait --timeout 180s
+[ "$mode" = secret ] && extra=(--state-values-set bootstrapCodeFile=/etc/micold/auth/bootstrap-code)
+helmfile_sync e2e-signin "$ctx" "$ns" --state-values-set "imageTag=$tag" --state-values-set "secretsDir=$secrets" ${extra[@]+"${extra[@]}"}

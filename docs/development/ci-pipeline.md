@@ -448,6 +448,8 @@ but not in the plan's list, so its leg stopped early and passed (#2830). What gu
   exactly one shard of its set or by its own script (`edge`, which needs a second cluster, is the one named
   exception), and that every timed test the coverage run leaves out is run by `test-extras`.
 - A kind suite whose binary is missing, or whose filter matches no test, fails its job.
+- A path pattern in a workflow, `.gitattributes` or `scripts/ci/ci-e2e-map.txt` that matches no tracked file (a moved
+  file left behind) fails `scripts/checks/check-ci-paths.py`, whose test runs before it.
 - `scripts/ci/ci-shell-suites.sh` fails when a suite left no result.
 
 ## The merge gate

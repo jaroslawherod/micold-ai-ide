@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # The `coordinator` shard of scripts/e2e/e2e-kind.sh (#2460; specs/2460-coordinator-pods/quickstart.md):
 # coordinators' dedicated daemon pods on the crd backend. Sourced by scripts/e2e/e2e-kind.sh with
-# MICOLD_E2E_COORDINATOR=1, after the other suites; uses its cluster, ns, CHART, DAEMON_IMAGE,
-# install_chart, make_ca_and_link_secrets, note_rc and the scripts/e2e/e2e-kind-common.sh helpers. The
-# release is ci/listener.yaml plus ci/coordinator.yaml (enrol bound 30 s, research R11). Every miss
+# MICOLD_E2E_COORDINATOR=1, after the other suites; uses its cluster, ns, DAEMON_IMAGE,
+# install_chart, note_rc and the scripts/e2e/e2e-kind-common.sh helpers. The
+# release is deploy/environments/e2e/listener.yaml plus deploy/environments/e2e/coordinator.yaml (enrol bound 30 s, research R11). Every miss
 # is a `coord_fail`; the run goes on. On a pull request (MICOLD_E2E_SET=pr, #2852) they run after the listener's steps, on
 # that release, and C6, C8 and the unit steps are left out: `kind_step` asks scripts/ci/ci-kind-checks.txt.
 #
@@ -16,7 +16,7 @@
 #   C6  (runs last, after C9: the image change rolls every coordinator instance, #2806) the template image patched to a tag that does not exist; create_coordinator {c3,[]}: exactly
 #       3 instances over time, then `failed` (attempts 3); nothing of c3 left within 60 s; the image
 #       back; stop and remove of c2's daemon refused `coordinator_owned`.
-#   C7  c2's pod and claim deleted together: within the relink bound (150 s, ci/coordinator.yaml)
+#   C7  c2's pod and claim deleted together: within the relink bound (150 s, deploy/environments/e2e/coordinator.yaml)
 #       plus a start, c2 `running` on a new instance, the old one gone, one instance; the briefing
 #       names P and the C5 unit and no daemon, and says the area was restored; from M5 the area is
 #       restored from C4's backup: notes/old.md and its commit are there, `state` at or after the
@@ -41,11 +41,6 @@ coord_fail() {
 trap 'say "coordinator: ERR exit $? at line $LINENO: $BASH_COMMAND" >&2' ERR
 # P: a small public repository, added on the coordinator's daemon by URL (FR-002).
 co_project="remote:github.com/octocat/hello-world"
-co_values=(-f "$CHART/ci/auth.yaml" -f "$CHART/ci/listener.yaml" -f "$CHART/ci/coordinator.yaml"
-  --set database.existingSecret=null --set "daemonTemplates.default.image=$DAEMON_IMAGE"
-  --set "daemonTemplates.keep.image=$DAEMON_IMAGE" --set postgres.enabled=true
-  --set "provisioner.namespace=$co_ns" --set provisioner.advertiseUrl=)
-
 # co_call <json>: one client API request as the owner; prints the answer.
 co_call() { e2e_client_call "$1"; }
 
@@ -95,16 +90,8 @@ co_backup_head() {
 co_psql() { k -n "$ns" exec micold-postgres-0 -c postgres -- psql -U micold -d micold -tAc "$1"; }
 
 co_setup() {
-  k create namespace "$co_ns" >/dev/null 2>&1 || true
-  if ! k -n "$ns" get secret micold-ca micold-link-tls >/dev/null 2>&1; then
-    local work
-    work="$(mktemp -d "${TMPDIR:-/tmp}/micold-e2e-co-XXXXXX")"
-    make_ca_and_link_secrets "$work" || { rm -rf "$work"; return 1; }
-    rm -rf "$work"
-  fi
-  k apply --server-side --force-conflicts -f "$CHART/crds/" >/dev/null || return 1
-  # #2852: after the listener's steps, whose template edits another field owner made.
-  install_chart wait 300s "${co_values[@]}" --force-conflicts || return 1
+  # #2852: after the listener's steps, whose template edits another field owner made: the environment forces conflicts.
+  install_chart e2e-coordinator --state-values-set "sessionsNamespace=$co_ns" || return 1
   k -n "$ns" rollout status deployment/micold-listener --timeout=180s >/dev/null || return 1
   k -n "$ns" rollout status deployment/micold-orchestrator --timeout=180s >/dev/null || return 1
   e2e_owner_signin "$ns"

@@ -1,6 +1,6 @@
-# The crd backend's daemon listener (#2689, FR-018): ci/provisioner.yaml's prerequisites with the
+# The crd backend's daemon listener (#2689, FR-018): deploy/environments/e2e/provisioner.yaml's prerequisites with the
 # chart defaults for the rest (provisioner on, backend crd, listener on). scripts/e2e/e2e-kind.sh's
-# `listener` shard installs it with ci/auth.yaml and postgres in the release (no database in kind);
+# `listener` shard installs it with deploy/environments/e2e/auth.yaml and postgres in the release (no database in kind);
 # the Secrets micold-ca and micold-link-tls are made at random there.
 state:
   mode: postgres
