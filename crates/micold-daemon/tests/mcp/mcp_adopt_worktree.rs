@@ -479,6 +479,29 @@ impl HeldCreate {
     }
 }
 
+/// Puts a stand-in `claude` on the `PATH` of `f`'s sessions, so a create that starts one does not
+/// depend on the CLI being installed where the test runs. The returned directory holds it.
+///
+/// The create looks for the CLI in the new worktree's directory before git makes it, where no
+/// startup script can run, so the empty directory is made here; `git worktree add` accepts it.
+fn stand_in_claude(f: &Fixture, worktree: &str) -> tempfile::TempDir {
+    std::fs::create_dir_all(f.path().join(".claude/worktrees").join(worktree)).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let cli = dir.path().join("claude");
+    std::fs::write(&cli, "#!/bin/sh\nexec sleep 600\n").unwrap();
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let script = dir.path().join("env-include.sh");
+    std::fs::write(
+        &script,
+        format!("export PATH=\"{}:$PATH\"\n", dir.path().display()),
+    )
+    .unwrap();
+    f.state
+        .set_env_include(Some(true), Some(script.display().to_string()), Some(20))
+        .unwrap();
+    dir
+}
+
 /// S3 creates `c1` under its own worktree `w`, at depth 1 then, so `c1` is admitted at 2. While git
 /// works the user gives `w` a parent: `c1` is stored one below where `w` is now, and the call fails
 /// `depth_limit` when that is past the maximum, naming the worktree that is left.
@@ -496,6 +519,7 @@ async fn a_create_whose_parent_is_adopted_meanwhile_stores_the_depth_it_has_and_
             "kid",
             ParentChoice::Worktree("hand".into()),
         );
+        let _cli = stand_in_claude(&f, "c1");
         let mut a = fake_window(&f.state);
         let held = HeldCreate::new(&f);
         let mut args = json!({"branch": "c1"});
