@@ -157,6 +157,23 @@ export const boardTask = (id: string, phase: string, position: number, extra: Re
   },
 });
 
+/** An open, green pull request of `unit` at `head` on the board's project (#2814 US4). */
+export const boardPr = (number: number, unit: string, head: string): Record<string, unknown> => ({
+  kind: "upsert",
+  entity: {
+    type: "pr",
+    value: { key: `${BOARD_PROJECT}/app#${number}`, coordinator: "coord-1", project: BOARD_PROJECT, repository: "app", number, state: "open", ci: "passing", review: "none", units: [unit], head: head.slice(0, 7), head_full: head },
+  },
+});
+
+/** Opens the reject dialog of a new item in REVIEW/SHIP: the one with every field (#2814 US4). */
+export async function openDecision(page: Page): Promise<void> {
+  await pushChange(page, boardPr(90, "u-dlg", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"));
+  await pushChange(page, boardTask("dlg", "review_ship", 90, { unit: "u-dlg", waiting: { cause: "decision" } }));
+  await page.getByTestId("task-reject-dlg").click();
+  await expect(page.getByTestId("decision-dialog")).toBeVisible();
+}
+
 /**
  * Gives the mock's first coordinator (`coord-1`) the board of the contract's scenario (#2814 FR-062):
  * an item in every phase and ending, every mark and cause, IMPLEMENT over its limit and CI full. The same
