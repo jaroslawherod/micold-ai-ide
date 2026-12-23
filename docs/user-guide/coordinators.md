@@ -162,7 +162,7 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   and one question with all the failures waits for you under **Needs you**. Only you can answer it;
   your answer reaches the worker, the count starts again at 0, and the task goes on.
 - **Its worker is parked** means the task needs no worker now: its checks run, it waits for your
-  review, or it is blocked by its failed checks. The worker's session is stopped and gives its room
+  review, it is blocked by its failed checks, or it is done, also when you merged it on GitHub. The worker's session is stopped and gives its room
   to other work; its worktree and its conversation stay. When the task needs it again the same
   session resumes, and when that fails three times a new one starts in the same worktree. When its
   machine has no room, the task says that it waits for it.
@@ -174,7 +174,7 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   | its worker waits for an answer | Answer the question. |
   | the task it waits for did not succeed | **Remove dependency** on the task lets it go on alone. |
   | its checks failed too often | Answer the question under **Needs you**. |
-  | its worker failed, or stopped | Open **Worker** to see why, then restart its session: once it runs the mark goes and the worker is told to go on. Or ask the coordinator to close the unit. |
+  | its worker failed, or stopped | Open **Worker** to see why, then restart its session: once it runs the mark goes, and the worker is told to go on if the task needs it now. Or ask the coordinator to close the unit. |
   | its workspace is gone | The worktree or its machine is lost: ask the coordinator to close the unit and queue the task again. |
   | its pull request was closed without a merge | Reopen it: the runtime sees that within a minute. Or open another one in the same repository and ask the coordinator to watch it for the task, or to close the unit. |
   | its project is not selected, or was removed | Select the project again. |

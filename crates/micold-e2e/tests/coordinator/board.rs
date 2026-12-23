@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use micold_e2e::cluster::{Cluster, PortForward};
 use micold_e2e::env::cluster_or_skip;
-use micold_e2e::mcp_tools::{in_container, Tools, EACH_SESSION_CLI};
+use micold_e2e::mcp_tools::{on_daemon, Tools, EACH_SESSION_CLI};
 use serde_json::{json, Value};
 
 use crate::rig::{
@@ -153,12 +153,12 @@ fn script_check(api: &Api, number: u64, head: &str, check: &str, conclusion: Opt
 }
 
 /// The directory the AI CLI with the binding file `binding` works in.
-fn worktree_of(cluster: &Cluster, (container, file): &(String, String)) -> String {
+fn worktree_of(cluster: &Cluster, (daemon, file): &(String, String)) -> String {
     let script = format!(
         "{EACH_SESSION_CLI}if tr '\\0' '\\n' <$p/cmdline | grep -qx -e '{file}'; then \
             readlink $p/cwd; fi; fi; done"
     );
-    let dir = in_container(cluster, container, &script);
+    let dir = on_daemon(cluster, daemon, &script);
     dir.lines()
         .next()
         .unwrap_or_else(|| panic!("no process has {file}"))
@@ -418,7 +418,7 @@ fn failed_checks_resume_the_parked_worker_and_the_third_time_asks_the_user() {
     );
     let there = format!("test -d '{worktree}' && echo yes");
     assert_eq!(
-        in_container(&cluster, &binding.0, &there).trim(),
+        on_daemon(&cluster, &binding.0, &there).trim(),
         "yes",
         "the worktree stays: {worktree}"
     );

@@ -16,16 +16,14 @@
 #            Google against the fake identity provider of deploy/e2e/fake-idp.yaml, #1733 M2), and a
 #            bind-rule release (scripts/e2e-bindrule-release.sh, namespace <ns>-bindrule: every pod
 #            address, no provider, never Ready, #1733 M4).
-#   tokens   #2126: after the other suites, `helm upgrade` with ci/tokens.yaml (postgres token store, a
-#            daemon, the fake GitHub from deploy/e2e/fake-github.yaml), then `--test tokens`; the daemon image is
+#   tokens   #2126: after the other suites, `helm upgrade` with ci/auth.yaml, ci/listener.yaml and ci/tokens.yaml
+#            (postgres token store, the listener; the fake GitHub from deploy/e2e/fake-github.yaml), three daemons
+#            added as pods (scripts/e2e-kind-daemons.sh, namespace <ns>-sessions; needs websocat and jq), then
+#            `--test tokens`; the daemon image is
 #            smoke-tested first (scripts/image-smoke.sh: every binary of scripts/image-binaries.list).
 #   access   #2816: on the tokens release too, after `coordinator`: `--test access` (a worker's gh, commit, merge and push).
 #   refusal  after the other suites: `helm upgrade` with ci/corrupt-registry.yaml (no --wait: the pod
 #            must never be Ready), then `--test refusal`.
-#   pod      #2492 M3 (FR-019): with MICOLD_E2E_POD_MODE=1, after the other suites: random CA, link and
-#            enrollment Secrets, `helm upgrade` with ci/pod-mode.yaml (the daemons in a StatefulSet of
-#            their own, no volume shared with the orchestrator pod; count 0 for now: minting an
-#            enrollment token is a follow-up), and the release must become Ready. Beside the shared-pod releases, not in place of them.
 #   provisioner  #1957 T040: with MICOLD_E2E_PROVISIONER=1, after the other suites: `helm upgrade` with
 #            ci/auth.yaml + ci/provisioner.yaml (postgres in the release, the sessions namespace
 #            $MICOLD_E2E_PROVISIONER_NAMESPACE, default <ns>-sessions), sign in as the owner (a local access link
@@ -167,11 +165,6 @@ want_tokens=0
 # #2778 M2: the coordinator suite drives real daemons through the client API, so it runs on the tokens release;
 # #2816: so does the access suite.
 case " ${suites[*]} " in *" tokens "* | *" coordinator "* | *" access "*) want_tokens=1 ;; esac
-want_pod=0
-[ "${MICOLD_E2E_POD_MODE:-0}" = 1 ] && want_pod=1
-if [ "$want_pod" = 1 ]; then
-  command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for MICOLD_E2E_POD_MODE=1)" >&2; exit 1; }
-fi
 want_prov=0
 [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ] && want_prov=1
 if [ "$want_prov" = 1 ]; then
@@ -213,7 +206,7 @@ image_build() {
 # cores and could not share a mount, which also fails with "File exists" in the registry).
 build_images() {
   image_build "$IMAGE" orchestrator-auth-test-control || return 1
-  if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ]; then
+  if [ "$want_tokens" = 1 ] || [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ]; then
     image_build "$DAEMON_IMAGE" daemon daemon || return 1
   fi
   if [ "$want_tokens" = 1 ]; then
@@ -226,11 +219,15 @@ build_images() {
 }
 
 extra=""
+if [ "$want_tokens" = 1 ]; then
+  command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for the tokens release: the CA and link certificate)" >&2; exit 1; }
+fi
 [ "$want_tokens" = 1 ] && extra="$extra, $DAEMON_IMAGE, $FAKE_IMAGE"
-[ "$want_tokens" = 0 ] && { [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ]; } && extra="$extra, $DAEMON_IMAGE"
+[ "$want_tokens" = 0 ] && { [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ]; } && extra="$extra, $DAEMON_IMAGE"
 [ "$want_auth" = 1 ] && extra="$extra, $IDP_IMAGE"
 say "creating kind cluster $cluster while building $IMAGE (with the auth-test-control feature: the e2e image only)$extra"
-par_start cluster kind create cluster --name "$cluster" --wait 300s
+par_start cluster kind create cluster --name "$cluster" --wait 300s \
+  --config "${MICOLD_E2E_KIND_CONFIG:-$ROOT/deploy/kind/e2e.yaml}"
 par_start images build_images
 par_rc=0
 for i in "${!par_pids[@]}"; do
@@ -245,7 +242,7 @@ done
 [ "$par_rc" -eq 0 ] || { mkdir -p "$log_dir"; cp "$par_dir"/*.log "$log_dir"/ 2>/dev/null || true; exit 1; }
 rm -rf "$par_dir"; par_dir=""
 kind_load_image "$cluster" "$IMAGE"
-if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ]; then
+if [ "$want_tokens" = 1 ] || [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ]; then
   kind_load_image "$cluster" "$DAEMON_IMAGE"
 fi
 if [ "$want_tokens" = 1 ]; then
@@ -284,6 +281,7 @@ run_suite() {
     MICOLD_E2E_SIGNIN_NAMESPACE="$ns-signin" MICOLD_E2E_SIGNIN_REINSTALL="$ROOT/scripts/e2e-signin-release.sh" \
     MICOLD_E2E_BINDRULE_NAMESPACE="$ns-bindrule" MICOLD_E2E_BINDRULE_INSTALL="$ROOT/scripts/e2e-bindrule-release.sh" \
     MICOLD_E2E_IMAGE_TAG="$IMAGE_TAG" MICOLD_E2E_DAEMONS="${MICOLD_E2E_DAEMONS:-}" \
+    MICOLD_E2E_DAEMON_IDS="${MICOLD_E2E_DAEMON_IDS:-}" MICOLD_E2E_SESSIONS_NAMESPACE="$ns-sessions" \
     e2e_suite "$1" --test-threads=1 ${2:+"$2"} ${extra[@]+"${extra[@]}"} ${set_args[@]+"${set_args[@]}"}
 }
 
@@ -337,37 +335,8 @@ case " ${suites[*]} " in
     ;;
 esac
 
-if [ "$want_tokens" = 1 ]; then
-  say "upgrading with ci/tokens.yaml: token store, a daemon and the fake GitHub"
-  sed "s|micold-fake-github:local|$FAKE_IMAGE|" "$ROOT/deploy/e2e/fake-github.yaml" |
-    kubectl --context "kind-$cluster" -n "$ns" apply -f - || note_rc $?
-  kubectl --context "kind-$cluster" -n "$ns" wait pod/fake-github --for=condition=Ready --timeout=120s || note_rc $?
-  if install_chart wait 300s -f "$CHART/ci/tokens.yaml"; then
-    case " ${suites[*]} " in *" tokens "*) run_suite tokens || note_rc $? ;; esac
-    case " ${suites[*]} " in *" coordinator "*) run_suite coordinator || note_rc $? ;; esac
-    case " ${suites[*]} " in *" access "*) run_suite access || note_rc $? ;; esac
-    # #2309: the pod-recovery test of the restart suite needs the real daemons this release has;
-    # on the plain e2e release it skips.
-    case " ${suites[*]} " in
-      *" restart "*)
-        MICOLD_E2E_DAEMONS=1 run_suite restart pod_recovery || note_rc $?
-        # #1742: SIGTERM drains the orchestrator inside the grace period; it needs the client API
-        # and the real daemons too, and runs after the recovery test, which deletes the pod itself.
-        MICOLD_E2E_DAEMONS=1 run_suite restart shutdown || note_rc $?
-        ;;
-    esac
-  else
-    say "the tokens release did not become ready; pods:" >&2
-    kubectl --context "kind-$cluster" -n "$ns" get pods -o wide >&2 || true
-    kubectl --context "kind-$cluster" -n "$ns" describe pods >&2 || true
-    kubectl --context "kind-$cluster" -n "$ns" logs --all-containers --prefix --tail=100 \
-      -l app.kubernetes.io/instance=micold >&2 || true
-    note_rc 1
-  fi
-fi
-
 # make_ca_and_link_secrets <workdir>: a random CA (Secret micold-ca) and a link certificate it signs
-# (Secret micold-link-tls) in $ns, as ci/pod-mode.yaml and ci/provisioner.yaml name them. The CA
+# (Secret micold-link-tls) in $ns, as ci/provisioner.yaml names them. The CA
 # files stay in <workdir> (ca.crt) for the caller's digest.
 make_ca_and_link_secrets() {
   local w="$1"
@@ -379,32 +348,50 @@ make_ca_and_link_secrets() {
     kubectl --context "kind-$cluster" -n "$ns" create secret tls micold-link-tls --cert="$w/link.crt" --key="$w/link.key"
 }
 
-# The daemons in pods of their own (#2492 M3, FR-019): the Secrets are the operator's, made here at
-# random, as scripts/e2e-kind-prod.sh does; the release enrolls its pod and the pod must be Ready.
-if [ "$want_pod" = 1 ]; then
-  say "upgrading with ci/pod-mode.yaml: the daemons in a StatefulSet of their own"
-  podk() { kubectl --context "kind-$cluster" -n "$ns" "$@"; }
-  podwork="$(mktemp -d "${TMPDIR:-/tmp}/micold-e2e-pod-XXXXXX")"
-  if make_ca_and_link_secrets "$podwork" &&
-    podk create secret generic micold-daemon-tokens --from-literal=token-0="$(openssl rand -hex 16)"; then
-    ca_sha="$(openssl x509 -in "$podwork/ca.crt" -outform DER | sha256sum | cut -d' ' -f1)"
-    # daemons.count=0: the orchestrator's side of pod mode (link and enrollment listeners, CA, no
-    # sidecar, no test daemon) must come up. The orchestrator only redeems tokens it issued
-    # (crates/micold-core/src/orchestrator/enroll.rs), so a daemon pod needs a token minted over the
-    # client API first; that step is a follow-up of #2492 (ledger, M3), not faked with a random one.
-    if install_chart wait 300s -f "$CHART/ci/pod-mode.yaml" --set daemons.count=0 --set "daemons.enroll.caSha256=$ca_sha"; then
-      say "pod mode: the orchestrator is Ready with the link and enrollment listeners, no daemon in its pod"
-    else
-      say "the pod-mode release did not become ready; pods:" >&2
-      podk get pods -o wide >&2 || true
-      podk logs --all-containers --prefix --tail=100 -l app.kubernetes.io/instance=micold >&2 || true
-      note_rc 1
-    fi
+if [ "$want_tokens" = 1 ]; then
+  say "upgrading with ci/tokens.yaml: token store, provisioned daemons and the fake GitHub"
+  tok_ns="$ns-sessions"
+  # shellcheck source=e2e-kind-daemons.sh
+  . "$ROOT/scripts/e2e-kind-daemons.sh"
+  sed "s|micold-fake-github:local|$FAKE_IMAGE|" "$ROOT/deploy/e2e/fake-github.yaml" |
+    kubectl --context "kind-$cluster" -n "$ns" apply -f - || note_rc $?
+  kubectl --context "kind-$cluster" -n "$ns" wait pod/fake-github --for=condition=Ready --timeout=120s || note_rc $?
+  if tok_release && tok_daemons && tok_files_pod; then
+    case " ${suites[*]} " in *" tokens "*) run_suite tokens || note_rc $? ;; esac
+    case " ${suites[*]} " in
+      *" coordinator "*)
+        tok_end_units || note_rc $?
+        run_suite coordinator || note_rc $?
+        ;;
+    esac
+    case " ${suites[*]} " in
+      *" access "*)
+        tok_end_units || note_rc $?
+        run_suite access || note_rc $?
+        ;;
+    esac
+    # #2309: the pod-recovery test of the restart suite needs the real daemons this release has;
+    # on the plain e2e release it skips.
+    case " ${suites[*]} " in
+      *" restart "*)
+        MICOLD_E2E_DAEMONS=1 run_suite restart pod_recovery || note_rc $?
+        # #1742: SIGTERM drains the orchestrator inside the grace period; it needs the client API
+        # and the real daemons too, and runs after the recovery test, which deletes the pod itself.
+        MICOLD_E2E_DAEMONS=1 run_suite restart shutdown || note_rc $?
+        ;;
+    esac
   else
-    say "pod mode: the Secrets could not be made" >&2
+    say "the tokens release or its daemons did not come up; pods:" >&2
+    kubectl --context "kind-$cluster" -n "$ns" get pods -o wide >&2 || true
+    kubectl --context "kind-$cluster" -n "$ns" describe pods >&2 || true
+    kubectl --context "kind-$cluster" -n "$ns" logs --all-containers --prefix --tail=100 \
+      -l app.kubernetes.io/instance=micold >&2 || true
     note_rc 1
   fi
-  rm -rf "$podwork"
+  kubectl --context "kind-$cluster" -n "$ns" delete pod orchestrator-files --ignore-not-found --wait=true >/dev/null 2>&1 || true
+  # The owner sign-in's port-forward that added the daemons.
+  [ -z "${E2E_PF_PID:-}" ] || kill "$E2E_PF_PID" 2>/dev/null || true
+  E2E_PF_PID=""
 fi
 
 # The provisioner's add, start, stop, remove and permission boundary (#1957 T040, spec US1 scenario 7,
@@ -423,7 +410,7 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
     kubectl --context "kind-$cluster" create namespace "$prov_ns" >/dev/null 2>&1 || true
     # The orchestrator needs the CA and the link certificate (ci/provisioner.yaml: the enrollment and
     # link listeners): the first run of this suite had neither, built no provisioning service and
-    # refused every add with kind_unavailable. The pod-mode suite may have made them already.
+    # refused every add with kind_unavailable. The tokens release may have made them already.
     if ! kubectl --context "kind-$cluster" -n "$ns" get secret micold-ca micold-link-tls >/dev/null 2>&1; then
       kubectl --context "kind-$cluster" -n "$ns" delete secret micold-ca micold-link-tls --ignore-not-found >/dev/null 2>&1 || true
       local provwork

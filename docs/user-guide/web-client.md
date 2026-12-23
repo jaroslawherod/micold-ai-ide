@@ -25,22 +25,11 @@ runs reuse the build cache. The stack starts with no project. Open `http://127.0
 orchestrator**, then open **Settings > Daemons** and choose **Add daemon** ([Kubernetes daemons](kubernetes-daemons.md)): it starts in a pod of its own and appears in the list once it has linked
 to the orchestrator. The stack runs no fixed daemons (#2838).
 
-Each daemon pod is bounded: it requests 500m CPU and 512Mi of memory and can use at most 4
-CPUs and 8Gi, so one busy daemon cannot take the whole machine. Two busy daemons can still use 8
-CPUs together, and a daemon whose sessions (a large build, say) pass 8Gi is stopped by the cluster
-and restarted, taking its running sessions with it: raise the limit for such work. The orchestrator
-container has no requests or limits. To change them, set `daemons.resources` in a values file the
-chart reads, for the local stack `deploy/helm/micold/ci/local.yaml`:
-
-```yaml
-daemons:
-  resources:
-    requests: {cpu: 500m, memory: 512Mi}
-    limits: {cpu: "2", memory: 4Gi}
-```
-
-A key set to `null` removes that request or limit; a request removed while its limit stays becomes
-equal to the limit.
+Each daemon pod is bounded by its template: in the local stack (`daemonTemplates.default.roles` in
+`deploy/helm/micold/ci/overlays/local.yaml`) a coordinator's pod has 500m CPU and 8Gi of memory, and a worker's 1 CPU and
+2Gi, requests equal to limits. A daemon whose sessions (a large build, say) pass the memory limit is stopped by the
+cluster and restarted, taking its running sessions with it: raise the limit for such work
+([Daemon templates](daemon-templates.md)). The orchestrator container has no requests or limits.
 
 Press `Ctrl+C` to stop: the cluster is kept. Running the command again reuses it, rebuilds the
 images and restarts the pods on them, and the web client lists the same projects, worktrees and
@@ -232,6 +221,15 @@ already had keep the kind they were created with.
   the prompt; if it was refused, the text stays and the client says why. A session that is not running,
   as every session is after the daemon restarts, is resumed by the prompt you send it; if it does not
   start, the client says so and the session shows why.
+- **Earlier messages**: with the caret on the first line of the box, **Up** shows the last message sent
+  to this session. Until you edit a shown message or move the caret in it, **Up** and **Down** keep
+  stepping to older and newer ones, however many lines it has; **Down** ends on what you had typed. Change
+  a shown message if you like and send it as any other. Once you edited it or moved the caret, **Up**
+  steps on from the first line of the box and **Down** from the last. With text selected, with **Shift**,
+  **Ctrl**, **Alt** or **Cmd** held, or on any line where the arrows do not step, they move the caret as in
+  any text field. Where a long line wraps, one more press may be needed. The messages are those in the
+  session's transcript, so they are there after a reload too, and include what others sent to it. Attached
+  pictures stay as they are.
 - **Large editor**: choose **Large editor** beside **Send** to edit the prompt in a tall dialog. **Done**
   (or **Ctrl+Enter** / **Cmd+Enter**) puts the text back in the box; **Cancel** (or **Escape**) leaves
   the box as it was. Only the text is in the dialog; attached pictures stay where they are.
@@ -835,6 +833,7 @@ Press **?** anywhere outside a text field to see every shortcut in a sheet; **Es
 | **Alt+Down / Alt+Up** (**Option** on a Mac) | Opens the next / previous session |
 | **Enter** | Sends the message in the composer |
 | **Alt+Enter** (**Option+Enter** on a Mac), **Shift+Enter** | Adds a new line in the composer |
+| **Up / Down** | In the composer, shows the previous message sent to the session from the first line / the next one from the last line; a message shown this way steps on from any line until you edit it or move the caret. Otherwise moves the caret |
 | **Esc** | Closes the topmost dialog or menu |
 
 **?**, **Alt+N** and **Alt+Down / Alt+Up** do nothing while a text field has the keyboard or a dialog,

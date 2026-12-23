@@ -1,5 +1,5 @@
 //! Daemons of another release against this orchestrator (#2126 M7, T060, FR-015, FR-025, SC-012).
-//! `local-2` is a real daemon (the chart's third sidecar) that announces only `sessions`
+//! `OLDER` is a real provisioned daemon that announces only `sessions`
 //! (`MICOLD_LINK_CAPABILITIES`), so the orchestrator meets a daemon without work orders or task
 //! tokens and must drive it the old way. The link stubs below announce other releases' versions.
 //! The test daemon announces a protocol version and capability set of its own (`register
@@ -14,8 +14,8 @@ use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::support::{cloned_project, ready, Api, DAEMONS};
+use micold_e2e::daemons::OLDER;
 
-const OLDER: &str = "local-2";
 const PUBLIC_URL: &str = "https://github.com/olden/repo";
 
 /// The row `list_daemon_details` has for the daemon named `name`, once it is listed.
@@ -59,18 +59,23 @@ fn an_older_daemon_works_the_old_way_and_one_too_old_is_not_online() {
     // A real daemon of an older release (announces `sessions` only): a session starts on it the
     // old way, with no token handed over and no error, and the client's view of its held tokens
     // is the refusal "unsupported" (needs a newer daemon, FR-025, SC-012).
-    api.wait_online(OLDER, Duration::from_secs(120));
-    let older = row(&api, OLDER);
-    assert_eq!(older["capabilities"], json!(["sessions"]), "{older}");
+    api.wait_online(*OLDER, Duration::from_secs(120));
+    let older = row(&api, *OLDER);
+    // `cert-renew` is added for every enrolled daemon, whatever the knob says.
+    assert_eq!(
+        older["capabilities"],
+        json!(["cert-renew", "sessions"]),
+        "{older}"
+    );
     let mut ws = api.connect();
-    let project = cloned_project(&api, &mut ws, OLDER, PUBLIC_URL);
+    let project = cloned_project(&api, &mut ws, *OLDER, PUBLIC_URL);
     let created = api.check(
-        ws.ask(json!({"type":"create_session","daemon":OLDER,"project":project,"location":format!("{project}#"),"kind":"terminal"}))
+        ws.ask(json!({"type":"create_session","daemon":*OLDER,"project":project,"location":format!("{project}#"),"kind":"terminal"}))
             .expect("create_session"),
         "create_session on the older daemon",
     );
     assert_eq!(created["type"], "session_created", "{created}");
-    let refusal = held(&api, OLDER);
+    let refusal = held(&api, *OLDER);
     assert_eq!(refusal["type"], "error", "{refusal}");
     assert_eq!(refusal["code"], "refused", "{refusal}");
     assert_eq!(refusal["reason"], "unsupported", "{refusal}");
@@ -81,7 +86,7 @@ fn an_older_daemon_works_the_old_way_and_one_too_old_is_not_online() {
     );
     let session = created["session"].as_str().expect("a session id");
     api.check(
-        ws.ask(json!({"type":"end_session","daemon":OLDER,"session":session}))
+        ws.ask(json!({"type":"end_session","daemon":*OLDER,"session":session}))
             .expect("end_session"),
         "end_session on the older daemon",
     );

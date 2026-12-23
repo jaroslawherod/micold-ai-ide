@@ -259,7 +259,7 @@ export function TranscriptView({ daemon, project, sessionId, model, effort, perm
   // window is anchored to it, so entries streaming in below do not shift its top (#2249).
   const [pages, setPages] = useState(1);
   const anchor = useRef<number | null>(null);
-  const bottom = useFollowBottom<React.ComponentRef<typeof ScrollView>>();
+  const bottom = useFollowBottom<React.ComponentRef<typeof ScrollView>>(`${state.entries.at(-1)?.seq ?? 0}:${state.prompts.length}`);
 
   useEffect(() => {
     let current = initialTranscript();
@@ -406,7 +406,7 @@ export function TranscriptView({ daemon, project, sessionId, model, effort, perm
           shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
       <WhenMayChange>
         <ScrollView testID="composer-scroll" style={{ flexGrow: 0, flexShrink: 1 }}>
-          <Composer daemon={daemon} sessionId={sessionId} model={model} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} onSend={bottom.follow} />
+          <Composer daemon={daemon} sessionId={sessionId} model={model} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} />
         </ScrollView>
       </WhenMayChange>
     </View>

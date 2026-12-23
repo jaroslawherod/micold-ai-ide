@@ -9,8 +9,8 @@ use micold_e2e::mcp_tools::{binding_files, binding_files_in, Tools};
 use serde_json::{json, Value};
 
 use crate::support::{
-    cloned_project, container_of, forget_tokens_of, map_project, ok, token_id, tools_in, tools_of,
-    Api, DAEMONS, IDENTITY,
+    cloned_project, forget_tokens_of, map_project, ok, token_id, tools_in, tools_of, Api, DAEMONS,
+    IDENTITY,
 };
 
 const REPOSITORY: &str = "https://github.com/octo/repo";
@@ -128,7 +128,7 @@ pub(crate) fn end_workers(coordinator: &Running<'_>, units: &[String]) {
 /// that is not listed yet is refused `not_permitted`: each is waited for first.
 pub(crate) fn clone_on_both(api: &Api) {
     let mut ws = api.connect();
-    for daemon in DAEMONS {
+    for daemon in *DAEMONS {
         api.wait_online(daemon, Duration::from_secs(180));
         cloned_project(api, &mut ws, daemon, REPOSITORY);
         cloned_project(api, &mut ws, daemon, SECOND_REPOSITORY);
@@ -210,20 +210,24 @@ pub(crate) fn placed_on(api: &Api, branch: &str) -> Option<&'static str> {
 
 pub(crate) fn assert_no_daemon_names(what: &str, result: &Value) {
     let text = result.to_string();
-    for daemon in DAEMONS {
+    for daemon in *DAEMONS {
         assert!(!text.contains(daemon), "{what} names {daemon}: {text}");
     }
+    // The display names scripts/e2e-kind-daemons.sh gives them.
+    assert!(
+        !text.contains("e2e-daemon-"),
+        "{what} names a daemon: {text}"
+    );
 }
 
-/// The binding files of every daemon's AI CLIs, with the container each is in.
+/// The binding files of every daemon's AI CLIs, with the daemon each is on.
 pub(crate) fn bindings(cluster: &Cluster) -> BTreeSet<(String, String)> {
     DAEMONS
         .into_iter()
-        .map(container_of)
-        .flat_map(|container| {
-            binding_files_in(cluster, &container)
+        .flat_map(|daemon| {
+            binding_files_in(cluster, daemon)
                 .into_iter()
-                .map(move |file| (container.clone(), file))
+                .map(move |file| (daemon.to_owned(), file))
         })
         .collect()
 }
@@ -236,15 +240,15 @@ pub(crate) fn start(
     task: &str,
 ) -> (String, Tools, PortForward) {
     let worker = start_worker(cluster, api, coordinator, task);
-    let (tools, forward) = tools_in(cluster, api, &worker.container, &worker.binding);
+    let (tools, forward) = tools_in(cluster, api, &worker.daemon, &worker.binding);
     (worker.unit, tools, forward)
 }
 
-/// A worker `start_task` started: its unit, the daemon container it runs in and its AI CLI's MCP
+/// A worker `start_task` started: its unit, the daemon it runs on and its AI CLI's MCP
 /// binding file.
 pub(crate) struct Worker {
     pub(crate) unit: String,
-    pub(crate) container: String,
+    pub(crate) daemon: String,
     pub(crate) binding: String,
 }
 
@@ -259,14 +263,14 @@ pub(crate) fn start_worker(
     let started = coordinator.tools.call("start_task", json!({"task": task}));
     assert_no_daemon_names("start_task", &started);
     let unit = started["unit"].as_str().expect("a unit").to_owned();
-    let (container, binding) = api.until(
+    let (daemon, binding) = api.until(
         "the worker's MCP binding file",
         Duration::from_secs(60),
         || bindings(cluster).into_iter().find(|b| !before.contains(b)),
     );
     Worker {
         unit,
-        container,
+        daemon,
         binding,
     }
 }

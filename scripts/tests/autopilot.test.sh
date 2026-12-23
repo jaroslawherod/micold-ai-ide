@@ -357,6 +357,116 @@ pr_json "$d/fx" 5 MERGED COMPLETED SUCCESS > "$d/fx/pr-5.merged.json"; merge_rea
 check "wait-merge: a crates/ diff merges on green CI without --admin" 0 '^MERGED 5 abc123' "$S/wait-merge.sh" 5
 check "wait-merge: a green merge does not use --admin" 0 '^ok$' bash -c "! grep -q admin '$d/fx/gh.log' && echo ok"
 
+# --- wait-merge.sh and a draft pull request (#2849) ------------------------------------------------
+# A draft run's gate is `draft checks`; marking ready starts the full run, whose gate is `ci complete`.
+# A real poll and a cap, so a wait that never ends fails its case instead of holding the suite.
+export AUTOPILOT_POLL=1 AUTOPILOT_MAX_WAIT=20
+draft_json() { # draft_json <file> <isDraft> <checks-json>
+  pr_json "$d/fx" 5 OPEN | jq -c --argjson d "$2" --argjson r "$3" '.isDraft = $d | .statusCheckRollup = $r' > "$1"
+}
+run_check() { # run_check <name> <conclusion> <run-id> [start-hour]: 10 is before the stub's "ready" (11:00), 12 after
+  printf '{"name":"%s","status":"COMPLETED","conclusion":"%s","startedAt":"2026-01-01T%s:00:00Z","detailsUrl":"https://x/actions/runs/%s/job/1"}' \
+    "$1" "$2" "${4:-10}" "$3"
+}
+green_draft="[$(run_check 'fmt + clippy' SUCCESS 60),$(run_check 'draft checks' SUCCESS 60)]"
+red_draft="[$(run_check 'fmt + clippy' CANCELLED 60),$(run_check 'draft checks' FAILURE 60)]"
+full_green="[$(run_check 'fmt + clippy' CANCELLED 60),$(run_check 'draft checks' FAILURE 60),$(run_check 'ci complete' SUCCESS 71 12)]"
+
+wm; draft_json "$d/fx/pr-5.json" true "$green_draft"; draft_json "$d/fx/pr-5.json.6" false "$full_green"
+pr_json "$d/fx" 5 MERGED COMPLETED SUCCESS > "$d/fx/pr-5.merged.json"; merge_ready
+check "wait-merge: marks a draft ready, waits for the full run and merges" 0 '^READY 5
+MERGED 5 abc123' env AUTOPILOT_CHECKLESS_AFTER=60 "$S/wait-merge.sh" 5
+check "wait-merge: marked it ready before merging" 0 '^pr ready 5' head -1 "$d/fx/gh.log"
+
+wm; draft_json "$d/fx/pr-5.json" true "$green_draft"; echo "GraphQL: Resource not accessible" > "$d/fx/ready-5.fail"
+check "wait-merge: a draft it cannot mark ready is reported, not waited on" 8 '^DRAFT 5 GraphQL: Resource not accessible' "$S/wait-merge.sh" 5
+
+wm; draft_json "$d/fx/pr-5.json" false "$red_draft"
+check "wait-merge: right after ready, the draft's red result is not the PR's" 6 '^TIMEOUT 5 waiting for ci complete to appear' \
+  env AUTOPILOT_POLL=1 AUTOPILOT_MAX_WAIT=2 AUTOPILOT_CHECKLESS_AFTER=60 "$S/wait-merge.sh" 5
+check "wait-merge: only a draft run's checks is checkless" 3 '^CHECKLESS 5 no-run' "$S/wait-merge.sh" 5
+
+wm; draft_json "$d/fx/pr-5.json" false "$red_draft"; files_json "$d/fx" docs/a.md; merge_ready
+head="$(git rev-parse wt)"; for f in "$d/fx"/pr-5.json*; do sed "s/\"h1\"/\"$head\"/;s/1111111111111111111111111111111111111111/$head/" "$f" > "$f.x" && mv "$f.x" "$f"; done
+git rev-parse 'wt^{tree}' >> "$(git rev-parse --git-path autopilot-gate-ok)"
+check "wait-merge: the CI bypass never uses a draft's result" 6 '^TIMEOUT 5 ' \
+  env AUTOPILOT_POLL=1 AUTOPILOT_MAX_WAIT=2 AUTOPILOT_CHECKLESS_AFTER=60 "$S/wait-merge.sh" 5
+check "wait-merge: no merge came of the draft's result" 0 '^ok$' bash -c "! grep -q 'pr merge' '$d/fx/gh.log' 2>/dev/null && echo ok"
+
+wm; draft_json "$d/fx/pr-5.json" false "[$(run_check 'fmt + clippy' CANCELLED 60),$(run_check 'draft checks' FAILURE 60),$(run_check 'build + test' FAILURE 71 12),$(run_check 'ci complete' FAILURE 71 12)]"
+check "wait-merge: red names the full run's run id" 1 '^RED 5 71 ' "$S/wait-merge.sh" 5
+check "wait-merge: red does not list the draft run's checks" 0 '^ok$' bash -c \
+  "out=\$('$S/wait-merge.sh' 5); grep -q 'build + test FAILURE' <<<\"\$out\" && ! grep -qE 'draft checks|fmt \+ clippy' <<<\"\$out\" && echo ok"
+# A full run of the same head from before "ready" (workflow_dispatch, an earlier ready period) is not the ready run's result.
+old_red="$(run_check 'build + test' FAILURE 50),$(run_check 'ci complete' FAILURE 50)"
+stale_draft() { draft_json "$d/fx/pr-5.json" true "[$(run_check 'draft checks' SUCCESS 60),$old_red]"; }
+newer_run() { draft_json "$d/fx/pr-5.json.8" false "[$(run_check 'draft checks' SUCCESS 60),$old_red,$1]"; }
+
+wm; stale_draft; newer_run "$(run_check 'ci complete' SUCCESS 71 12)"
+pr_json "$d/fx" 5 MERGED COMPLETED SUCCESS > "$d/fx/pr-5.merged.json"; merge_ready
+check "wait-merge: an older red run is not the result of the ready run" 0 '^READY 5
+MERGED 5 abc123' env AUTOPILOT_CHECKLESS_AFTER=60 "$S/wait-merge.sh" 5
+
+wm; stale_draft; newer_run "$(run_check 'lint' FAILURE 71 12),$(run_check 'ci complete' FAILURE 71 12)"
+check "wait-merge: the newer run's red is reported as its own" 1 '^RED 5 71 ' env AUTOPILOT_CHECKLESS_AFTER=60 "$S/wait-merge.sh" 5
+wm; stale_draft; newer_run "$(run_check 'lint' FAILURE 71 12),$(run_check 'ci complete' FAILURE 71 12)"
+check "wait-merge: the older run's failed checks are not listed" 0 '^ok$' bash -c \
+  "out=\$(AUTOPILOT_CHECKLESS_AFTER=60 '$S/wait-merge.sh' 5); grep -q 'lint FAILURE' <<<\"\$out\" && ! grep -q 'runs/50' <<<\"\$out\" && echo ok"
+
+wm; stale_draft; echo '[]' > "$d/fx/runs.json"
+check "wait-merge: no run after ready is checkless despite an older one" 3 'CHECKLESS 5 no-run' "$S/wait-merge.sh" 5
+
+wm; stale_draft; files_json "$d/fx" docs/a.md; merge_ready
+head="$(git rev-parse wt)"; for f in "$d/fx"/pr-5.json*; do sed "s/\"h1\"/\"$head\"/;s/1111111111111111111111111111111111111111/$head/" "$f" > "$f.x" && mv "$f.x" "$f"; done
+git rev-parse 'wt^{tree}' >> "$(git rev-parse --git-path autopilot-gate-ok)"
+check "wait-merge: the CI bypass never uses an older run's red" 6 'TIMEOUT 5 ' \
+  env AUTOPILOT_POLL=1 AUTOPILOT_MAX_WAIT=2 AUTOPILOT_CHECKLESS_AFTER=60 "$S/wait-merge.sh" 5
+
+# Two old results on one head: neither the older green nor the later red is the ready run's.
+old_green_red="[$(run_check 'draft checks' SUCCESS 60),$(run_check 'ci complete' SUCCESS 40),$old_red]"
+wm; draft_json "$d/fx/pr-5.json" true "$old_green_red"
+draft_json "$d/fx/pr-5.json.8" false "[$(run_check 'draft checks' SUCCESS 60),$(run_check 'ci complete' SUCCESS 40),$old_red,$(run_check 'ci complete' FAILURE 71 12)]"
+check "wait-merge: an old green under an old red does not pass for the ready run" 1 'RED 5 71 ' \
+  env AUTOPILOT_CHECKLESS_AFTER=60 "$S/wait-merge.sh" 5 --no-merge
+
+# Something else marked the PR ready (merge.md's DRAFT line, the PR page): the timeline says when.
+marked_ready() { echo '[{"event":"ready_for_review","created_at":"2026-01-01T11:00:00Z"}]' > "$d/fx/timeline-5.json"; }
+old_result() { draft_json "$d/fx/pr-5.json" false "[$(run_check 'draft checks' SUCCESS 60),$1]"; marked_ready; }
+wm; old_result "$old_red"; draft_json "$d/fx/pr-5.json.6" false "[$(run_check 'draft checks' SUCCESS 60),$old_red,$(run_check 'ci complete' SUCCESS 71 12)]"
+pr_json "$d/fx" 5 MERGED COMPLETED SUCCESS > "$d/fx/pr-5.merged.json"; merge_ready
+check "wait-merge: marked ready elsewhere, an older red is not reported" 0 '^MERGED 5 abc123' \
+  env AUTOPILOT_CHECKLESS_AFTER=60 "$S/wait-merge.sh" 5
+wm; old_result "$(run_check 'ci complete' SUCCESS 50)"; merge_ready
+check "wait-merge: marked ready elsewhere, an older green is not merged" 6 'TIMEOUT 5 waiting for ci complete to appear' \
+  env AUTOPILOT_MAX_WAIT=2 AUTOPILOT_CHECKLESS_AFTER=60 "$S/wait-merge.sh" 5
+check "wait-merge: no merge came of the older green" 0 '^ok$' bash -c "! grep -q 'pr merge' '$d/fx/gh.log' 2>/dev/null && echo ok"
+# tooling_red <fx-setup...>: a tooling-only diff with a recorded local gate, so only the wait keeps it from --admin.
+tooling_red() {
+  old_result "$old_red"; files_json "$d/fx" docs/a.md; merge_ready
+  head="$(git rev-parse wt)"; sed -i "s/\"h1\"/\"$head\"/;s/1111111111111111111111111111111111111111/$head/" "$d/fx/pr-5.json"
+  git rev-parse 'wt^{tree}' >> "$(git rev-parse --git-path autopilot-gate-ok)"
+}
+wm; tooling_red
+check "wait-merge: marked ready elsewhere, the CI bypass never uses an older red" 6 'TIMEOUT 5 ' \
+  env AUTOPILOT_MAX_WAIT=2 AUTOPILOT_CHECKLESS_AFTER=60 "$S/wait-merge.sh" 5
+check "wait-merge: no bypass came of the older red" 0 '^ok$' bash -c "! grep -q 'pr merge' '$d/fx/gh.log' 2>/dev/null && echo ok"
+
+wm; old_result "$(run_check 'ci complete' SUCCESS 71 12),{\"name\":\"ci complete\",\"status\":\"QUEUED\",\"conclusion\":\"\",\"startedAt\":\"0001-01-01T00:00:00Z\"}"
+check "wait-merge: a queued run is not dropped as older than ready" 6 '^TIMEOUT 5 waiting for ci complete to finish' \
+  env AUTOPILOT_MAX_WAIT=2 "$S/wait-merge.sh" 5 --no-merge
+
+# An unreadable timeline: no old result is told from a new one, so nothing is merged, bypassed or reported; the wait ends.
+error_body='{"message":"Server Error","status":"502"}'
+wm; old_result "$(run_check 'ci complete' SUCCESS 71 12)"; echo "$error_body" > "$d/fx/timeline-5.fail"; merge_ready
+check "wait-merge: an unreadable timeline is not merged past, and times out" 6 "^TIMEOUT 5 reading the PR's timeline" \
+  env AUTOPILOT_MAX_WAIT=2 "$S/wait-merge.sh" 5
+check "wait-merge: no merge came with the timeline unreadable" 0 '^ok$' bash -c "! grep -q 'pr merge' '$d/fx/gh.log' 2>/dev/null && echo ok"
+# This script marked it ready and the timeline does not show it yet: the latest event there is an older one.
+wm; stale_draft; echo '[{"event":"ready_for_review","created_at":"2026-01-01T09:00:00Z"}]' > "$d/fx/timeline-5.json"; : > "$d/fx/ready-5.unseen"
+check "wait-merge: waits until the timeline shows its own ready" 6 'TIMEOUT 5 waiting for the timeline to show ready' \
+  env AUTOPILOT_MAX_WAIT=2 AUTOPILOT_CHECKLESS_AFTER=60 "$S/wait-merge.sh" 5
+export AUTOPILOT_POLL=0; unset AUTOPILOT_MAX_WAIT
+
 # --- brief.py ---------------------------------------------------------------------------------
 d="$(mktemp -d "$tmp/brief.XXXX")"; mkdir -p "$d/f"
 cat > "$d/f/spec.md" <<'MD'

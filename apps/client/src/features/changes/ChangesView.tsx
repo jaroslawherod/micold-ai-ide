@@ -232,36 +232,40 @@ export function ChangesView({ project, location, onClose, width, file, onFile }:
   const [editor, setEditor] = useState<{ location: string; path: string; pr?: number; head?: PrHead; editing?: Editing }>({ location: "", path: "" });
   const locationId = location.id;
   const mine = editor.location === locationId && editor.path === path && editor.pr === pr;
+  // The setter outlives the typing, so the diff's lines that hold no editor are not rendered again (#2370).
+  const setEditing = useCallback<EditorControl["set"]>(
+    (next) =>
+      setEditor((was) => {
+        const held = was.location === locationId && was.path === path && was.pr === pr;
+        // An update (typing, closing after a save) of an editor the user has since left changes nothing.
+        if (path === undefined || (typeof next === "function" && !held)) return was;
+        const now = typeof next === "function" ? next(was.editing) : next;
+        // Opening an editor takes the head of the diff shown now; typing in it keeps the one it opened on.
+        const kept = typeof next === "function" && now?.kind === "add" && isEditor(was.editing, now.at);
+        return { location: locationId, path, pr, head: now?.kind === "add" ? (kept ? was.head : head) : undefined, editing: now };
+      }),
+    [locationId, path, pr, head],
+  );
   const control = useMemo((): EditorControl | undefined => {
     // No `mayChange` gate: a viewer's `tools` (below) are undefined, so no comment or editor is drawn and
     // DiffView's own fallback control is never used (#1736 T034).
     if (path === undefined) return undefined;
-    return {
-      editing: mine ? editor.editing : undefined,
-      set: (next) =>
-        setEditor((was) => {
-          const held = was.location === locationId && was.path === path && was.pr === pr;
-          // An update (typing, closing after a save) of an editor the user has since left changes nothing.
-          if (typeof next === "function" && !held) return was;
-          const now = typeof next === "function" ? next(was.editing) : next;
-          // Opening an editor takes the head of the diff shown now; typing in it keeps the one it opened on.
-          const kept = typeof next === "function" && now?.kind === "add" && isEditor(was.editing, now.at);
-          return { location: locationId, path, pr, head: now?.kind === "add" ? (kept ? was.head : head) : undefined, editing: now };
-        }),
-    };
-  }, [editor, mine, locationId, path, pr, head]);
+    return { editing: mine ? editor.editing : undefined, set: setEditing };
+  }, [editor, mine, path, setEditing]);
   const anchor = mine && editor.head ? editor.head : head;
+  // `review` itself is a new object on every render; its parts are not.
+  const { busy, add, setText, remove } = review;
   const tools = useMemo((): CommentTools | undefined => {
     if (!mayChange || !entry || path === undefined) return undefined;
     return {
       comments: commentsOf(entry, pr).filter((c) => c.path === path),
-      busy: review.busy,
-      onAdd: (at, text) => review.add(path, at, text, anchor && { number: anchor.number, headBranch: anchor.headBranch, headCommit: anchor.headCommit }),
-      onEdit: review.setText,
-      onDelete: review.remove,
+      busy,
+      onAdd: (at, text) => add(path, at, text, anchor && { number: anchor.number, headBranch: anchor.headBranch, headCommit: anchor.headCommit }),
+      onEdit: setText,
+      onDelete: remove,
       focus: focus?.location === locationId && focus.path === path && focus.pr === pr ? focus.id : undefined,
     };
-  }, [mayChange, entry, path, review, pr, anchor, focus, locationId]);
+  }, [mayChange, entry, path, busy, add, setText, remove, pr, anchor, focus, locationId]);
   return (
     <View testID="changes-view" style={{ gap: spacing.md }}>
       <View testID="changes-pane-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>

@@ -23,22 +23,13 @@
       "shard": "tokens",
       "suites": "restart,tokens,coordinator",
       "matrix": "0",
-      "tokens_args": "stateless::",
-      "about": "restart, tokens stateless::, then restart's pod-recovery on the tokens release. Pod-recovery passes only after stateless:: ran on the same cluster (#2621), so the two stay together."
+      "about": "restart, then every tokens test, coordinator and restart's pod-recovery case on the tokens release. Pod-recovery passes only after stateless:: ran on the same cluster (#2621), so the two stay together."
     },
     {
       "shard": "access",
       "suites": "access",
       "matrix": "0",
       "about": "#2816: a worker's GitHub access and git author, on the tokens release. Not on the tokens shard, which is near its time limit."
-    },
-    {
-      "shard": "pod",
-      "suites": "ops,tokens",
-      "matrix": "0",
-      "pod_mode": "1",
-      "tokens_args": "--skip stateless::",
-      "about": "#2473: the other tokens tests on the tokens release, then #2492 M3: daemons.mode=pod (ci/pod-mode.yaml)."
     },
     {
       "shard": "provisioner",

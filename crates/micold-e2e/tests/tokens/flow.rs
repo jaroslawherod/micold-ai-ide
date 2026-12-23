@@ -155,29 +155,17 @@ fn tokens_mapping_and_reads_through_the_orchestrator() {
     }
 
     // SC-003: no value in any log, nor in the argv and environment of the daemon's processes.
-    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
     let mut haystacks = vec![
         (
             "orchestrator log",
             cluster.logs("orchestrator", false).expect("log"),
         ),
-        ("daemon log", cluster.logs("daemon-0", false).expect("log")),
+        (
+            "daemon log",
+            micold_e2e::daemons::logs(&cluster, &daemon, false).expect("log"),
+        ),
     ];
-    let scan = cluster
-        .exec(
-            &pod,
-            "daemon-0",
-            &[
-                "sh",
-                "-c",
-                "for p in /proc/[0-9]*; do cat $p/cmdline $p/environ 2>/dev/null | tr '\\0' '\\n'; done",
-            ],
-        )
-        .expect("scan the daemon's processes");
-    haystacks.push((
-        "daemon argv and environment",
-        String::from_utf8_lossy(&scan.stdout).into_owned(),
-    ));
+    haystacks.push(("daemon argv and environment", api.scan_processes(0)));
     for (what, text) in &haystacks {
         // The orchestrator logs nothing to stdout at the default level on this path, so only the
         // daemon's haystacks must be non-empty to prove the scan reached something.

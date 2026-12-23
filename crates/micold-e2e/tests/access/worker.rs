@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use micold_e2e::cluster::Cluster;
 use micold_e2e::env::cluster_or_skip;
-use micold_e2e::mcp_tools::in_container;
+use micold_e2e::mcp_tools::on_daemon;
 use serde_json::json;
 
 use crate::gh;
@@ -18,7 +18,7 @@ use crate::session::{enqueue, handed, run_in, set_author, set_token, stamp, AUTH
 use crate::support::{claude_sessions_lock, Api, IDENTITY};
 
 /// Moves the base branch as another contributor would: a commit pushed to the fake's `main`.
-fn move_the_base(cluster: &Cluster, container: &str, stamp: u64) {
+fn move_the_base(cluster: &Cluster, daemon: &str, stamp: u64) {
     let script = format!(
         "d=$(mktemp -d) && cd \"$d\" && \
          git clone -q http://x-access-token:fake-good-contributor@fake-github:8080/octo/repo.git w && cd w && \
@@ -26,7 +26,7 @@ fn move_the_base(cluster: &Cluster, container: &str, stamp: u64) {
          git -c user.name=other -c user.email=other@example.org commit -qm 'base {stamp}' && \
          git push -q origin HEAD:main && echo moved"
     );
-    let moved = in_container(cluster, container, &script);
+    let moved = on_daemon(cluster, daemon, &script);
     assert_eq!(moved.trim(), "moved", "the base branch was not moved");
 }
 
@@ -69,7 +69,7 @@ pub(crate) fn missing_access(
         ),
         &|p| p == author,
     );
-    move_the_base(cluster, &worker.container, stamp);
+    move_the_base(cluster, &worker.daemon, stamp);
     check(
         "the merge is not the project's author's",
         &format!(

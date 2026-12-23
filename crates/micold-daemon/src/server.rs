@@ -426,6 +426,12 @@ pub async fn run() -> io::Result<()> {
 
     // Restart supervision runs on its own timer, independent of any client connection: a session
     // that crashes with no window open is restarted anyway (US4, FR-005).
+    // #2763: what an earlier run or a delete outside the app left behind, before anything resumes.
+    {
+        let startup = Arc::clone(&state);
+        let _ = tokio::task::spawn_blocking(move || startup.sweep_removed_worktrees()).await;
+    }
+    spawn_worktree_sweeper(Arc::clone(&state));
     spawn_supervisor(Arc::clone(&state));
     spawn_history_saver(Arc::clone(&state));
     // #2383 (FR-010, FR-011): the sessions that were running resume on their own. Before the
@@ -802,6 +808,22 @@ pub fn spawn_input_driver(state: Arc<DaemonState>) {
         tokio::spawn(crate::input_driver::drive(state, feed));
     }
 }
+
+/// Look again, while the daemon runs, for worktrees removed behind its back (#2763).
+fn spawn_worktree_sweeper(state: Arc<DaemonState>) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(WORKTREE_SWEEP_EVERY);
+        tick.tick().await;
+        loop {
+            tick.tick().await;
+            let sweeping = Arc::clone(&state);
+            let _ = tokio::task::spawn_blocking(move || sweeping.sweep_removed_worktrees()).await;
+        }
+    });
+}
+
+/// How often the daemon looks for worktrees removed outside it.
+const WORKTREE_SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Spawn the restart-supervision loop (US4, FR-005). Ticks on `SUPERVISION_INTERVAL`, drives the
 /// crash-loop policy for any session whose child exited, and broadcasts `CatalogChanged` when a

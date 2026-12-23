@@ -400,22 +400,26 @@ pub fn serve(
         "set_task_after" => {
             let task = required(&args, "task")?;
             let after = str_arg(&args, "after").filter(|a| !a.is_empty());
-            let stored = env.queue.list(Some(coordinator)).map_err(internal)?;
-            let t = find(&stored, task)?;
-            if !t.is_open() {
-                return Err(start_refusal(&StartRefusal::TaskFinished));
-            }
-            let tasks = tasks_of(&stored);
-            if let Some(a) = after {
-                edge_check(&tasks, Some(task), a).map_err(|e| {
-                    refusal(
-                        e.code(),
-                        "after must name a task of your queue that does not wait for this one",
-                    )
-                })?;
-            }
-            env.queue.set_after(task, after).map_err(internal)?;
-            let pointers = advance(env, &Projects::of(coordinator, selection))?;
+            let projects = Projects::of(coordinator, selection);
+            // Judged under the lock of the board: two edges set at once could make a cycle.
+            let (set, pointers, _) = change(env, &projects, None, |b| {
+                let mine = b.tasks.iter().filter(|t| t.task.coordinator == coordinator);
+                let mine: Vec<StoredTask> = mine.cloned().collect();
+                if !find(&mine, task)?.is_open() {
+                    return Err(start_refusal(&StartRefusal::TaskFinished));
+                }
+                if let Some(a) = after {
+                    edge_check(&tasks_of(&mine), Some(task), a).map_err(|e| {
+                        refusal(
+                            e.code(),
+                            "after must name a task of your queue that does not wait for this one",
+                        )
+                    })?;
+                }
+                b.set_after(task, after);
+                Ok(())
+            })?;
+            let ((), pointers) = judged(env, set, pointers)?;
             Ok((one_value(env, task)?, pointers))
         }
         _ => Err(refusal("not_found", "no such tool")),
@@ -427,19 +431,22 @@ pub fn remove_dependency(
     env: &QueueEnv<'_>,
     task: &str,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
-    let t = env
-        .queue
-        .get(task)
-        .map_err(internal)?
-        .ok_or_else(|| refusal("not_found", "no such task"))?;
-    if !t.blocks().contains(&BlockCause::Dependency) {
-        return Err(refusal(
-            "not_blocked",
-            "the task is not blocked by the task it comes after",
-        ));
-    }
-    env.queue.set_after(task, None).map_err(internal)?;
-    advance(env, &Projects::default())
+    // The edge and the mark it made go in one transaction: a reader never sees one without the other.
+    let (removed, pointers, _) = change(env, &Projects::default(), None, |b| {
+        let t = b
+            .task(task)
+            .ok_or_else(|| refusal("not_found", "no such task"))?;
+        if !t.blocks().contains(&BlockCause::Dependency) {
+            return Err(refusal(
+                "not_blocked",
+                "the task is not blocked by the task it comes after",
+            ));
+        }
+        b.set_after(task, None);
+        Ok(())
+    })?;
+    let ((), pointers) = judged(env, removed, pointers)?;
+    Ok(pointers)
 }
 
 fn one_value(env: &QueueEnv<'_>, id: &str) -> Result<Value, CoordinatorCallError> {

@@ -213,6 +213,11 @@ fn a_failed_request_waits_twice_as_long_each_time_up_to_an_hour() {
         at: 0
     }
     .is_due(3600));
+    let ahead = Tries {
+        count: 12,
+        at: NOW + 3600,
+    };
+    assert!(ahead.is_due(NOW), "the clock went back");
 }
 
 // The merge conditions (FR-043, FR-044) and the table of FR-049.

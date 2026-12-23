@@ -17,7 +17,7 @@ use crate::rig::{
 };
 use crate::session::{clear_token, enqueue, run_in, set_author, set_token, stamp, AUTHOR};
 use crate::support::{
-    claude_sessions_lock, cloned_project, container_of, ok, restart_daemon, Api, DAEMONS, IDENTITY,
+    claude_sessions_lock, cloned_project, ok, restart_daemon, Api, DAEMONS, IDENTITY,
 };
 use crate::worker::missing_access;
 
@@ -72,7 +72,7 @@ fn refused(api: &Api, coordinator: &Running<'_>, task: &str) -> Value {
     assert!(made.is_empty(), "a refused start created {made:?}");
     let branch = format!("task-{}", task.split('-').next().unwrap_or(task));
     let mut ws = api.connect();
-    for daemon in DAEMONS {
+    for daemon in *DAEMONS {
         let project = format!("{daemon}:{IDENTITY}");
         let branches = ws
             .ask(json!({"type":"list_branches","daemon":daemon,"project":project}))
@@ -284,8 +284,7 @@ fn author_is_known(coordinator: &Running<'_>) {
 /// The worker is on the daemon with the author, and commits as that author.
 fn assert_on_the_author(cluster: &Cluster, worker: &Worker, what: &str) {
     assert_eq!(
-        worker.container,
-        container_of(DAEMONS[1]),
+        worker.daemon, DAEMONS[1],
         "{what} is on the daemon with no author"
     );
     let (name, email) = DAEMON_AUTHOR;
@@ -363,7 +362,7 @@ fn a_users_session_starts_with_no_access_and_the_checks_fail_in_it() {
         "a user's session with no token and no author",
     );
     let session = created["session"].as_str().expect("a session").to_owned();
-    let (container, binding) = api.until(
+    let (runs_on, binding) = api.until(
         "the session's MCP binding file",
         Duration::from_secs(60),
         || {
@@ -374,7 +373,7 @@ fn a_users_session_starts_with_no_access_and_the_checks_fail_in_it() {
     );
     let own = Worker {
         unit: String::new(),
-        container,
+        daemon: runs_on,
         binding,
     };
     let failed = missing_access(&api, &api.cluster, &own, "");

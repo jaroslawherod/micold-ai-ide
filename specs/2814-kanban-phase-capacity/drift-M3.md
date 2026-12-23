@@ -4,6 +4,10 @@ As in [drift-M2.md](drift-M2.md): one row for each changed file that the script 
 
 | Path | Task | Reason |
 |---|---|---|
+| `apps/client/e2e/coordinator-board.spec.ts` | T046 | the texts of the new wait causes on the seeded board |
+| `crates/micold-daemon/src/orchestrator/board_sessions.rs` | T050 | stops the worker of an item that was decided before it was parked (D70) |
+| `crates/micold-daemon/src/orchestrator/db/board_sessions.rs` | T050 | `park_closed`, for the same (D70) |
+| `crates/micold-daemon/tests/orchestrator/board_sessions.rs` | T044 | its test (D70) |
 | `apps/client/src/features/coordinators/board.ts` | T052 | the generated `WaitCause` has five new values; the map must name each |
 | `apps/client/src/features/session/errors.ts` | T052 | the texts of the new refusals: the contract asks for one per code |
 | `apps/client/src/i18n/en.json` | T052 | the texts of the new refusals and causes |

@@ -1,18 +1,21 @@
-//! US3 (T014): a worker's access outlives its daemon. The pod is deleted under a running worker, and
-//! the worker the new pod resumes passes every check of `worker`; then the pod goes with the daemons'
-//! volumes, and a worker started from the orchestrator's records alone passes them too.
+//! US3 (T014): a worker's access outlives its daemon. The orchestrator's pod is deleted and
+//! the daemons restart under a running worker, and the worker its daemon resumes passes every check
+//! of `worker`; then the daemons' volumes are emptied too, and a worker started from the
+//! orchestrator's records alone passes them. A daemon keeps its own configuration and link
+//! certificate: with no certificate its pod does not start (BUG-2829).
 
 use std::time::Duration;
 
 use micold_e2e::cluster::Cluster;
+use micold_e2e::daemons;
 use micold_e2e::env::cluster_or_skip;
-use micold_e2e::mcp_tools::in_container;
+use micold_e2e::mcp_tools::on_daemon;
 use serde_json::json;
 
 use crate::gh;
 use crate::rig::{bindings, clone_on_both, end_workers, start_worker, Running, Worker};
 use crate::session::{enqueue, handed, run_in, set_author, set_token, stamp, AUTHOR};
-use crate::support::{claude_sessions_lock, container_of, ready, Api, DAEMONS, IDENTITY};
+use crate::support::{claude_sessions_lock, ready, restart_daemon, Api, DAEMONS, IDENTITY};
 use crate::worker::missing_access;
 
 /// Leaves the conversation the worker's CLI would have recorded, once its daemon has recorded the
@@ -51,37 +54,36 @@ true
 "#;
 
 fn seed(api: &Api, worker: &Worker) {
-    let index = worker.container.trim_start_matches("daemon-");
     let script = format!(
-        "BINDING='{}'; DATA=/var/lib/micold-daemons/daemon-{index}/daemon\n{SEED}",
-        worker.binding
+        "BINDING='{}'; DATA={}\n{SEED}",
+        worker.binding,
+        daemons::data_dir(&worker.daemon)
     );
     api.until(
         "the worker's session to be recorded as running",
         Duration::from_secs(60),
-        || {
-            (in_container(&api.cluster, &worker.container, &script).trim() == "seeded")
-                .then_some(())
-        },
+        || (on_daemon(&api.cluster, &worker.daemon, &script).trim() == "seeded").then_some(()),
     );
 }
 
-/// Deletes the pod the orchestrator and the daemons run in and reaches the new one.
-fn replace_the_pod(cluster: &Cluster) -> Api {
+/// Deletes the orchestrator's pod, restarts the daemons, whose own pods outlive it, and reaches the
+/// new ones.
+fn replace_the_processes(cluster: &Cluster) -> Api {
     cluster
         .delete_orchestrator_pod()
         .expect("delete the orchestrator pod");
     ready(cluster);
     let api = Api::open(cluster);
-    for daemon in DAEMONS {
+    for daemon in *DAEMONS {
+        restart_daemon(&api, daemon);
         api.wait_online(daemon, Duration::from_secs(180));
     }
     gh::reaches_the_fake(cluster);
     api
 }
 
-/// A coordinator whose session went with its pod: its rig's port-forward is dead, so it is removed
-/// over the new one.
+/// A coordinator whose session went with its daemon's process: its rig's port-forward is dead, so
+/// it is removed over the new one.
 fn forget(coordinator: Running<'_>, api: &Api) {
     let id = coordinator.made.id.clone();
     std::mem::forget(coordinator);
@@ -114,51 +116,51 @@ fn a_workers_access_outlives_its_daemons_pod_and_volume() {
     let (_, worktree) = run_in(&cluster, &worker, "pwd -P");
     seed(&first, &worker);
 
-    let index = worker.container.trim_start_matches("daemon-");
-    let recorded = format!("DATA=/var/lib/micold-daemons/daemon-{index}/daemon\n{RECORDED}");
+    let recorded = format!("DATA={}\n{RECORDED}", daemons::data_dir(&worker.daemon));
 
-    // 1. The pod is deleted: the new one resumes the worker, and its access with it.
-    let api = replace_the_pod(&cluster);
+    // 1. The processes are replaced: the daemon resumes the worker, and its access with it.
+    let api = replace_the_processes(&cluster);
     let resumed = api.until_explained(
-        "the worker to be resumed in the new pod",
+        "the worker to be resumed by its daemon",
         Duration::from_secs(180),
         || {
             format!(
                 "worktree {worktree}\n{}\n{}",
-                in_container(&cluster, &worker.container, &recorded),
+                on_daemon(&cluster, &worker.daemon, &recorded),
                 api.diagnostics()
             )
         },
         || {
             bindings(&cluster)
                 .into_iter()
-                .find_map(|(container, binding)| {
+                .find_map(|(daemon, binding)| {
                     let found = Worker {
                         unit: worker.unit.clone(),
-                        container,
+                        daemon,
                         binding,
                     };
                     (run_in(&cluster, &found, "pwd -P").1 == worktree).then_some(found)
                 })
         },
     );
-    assert_eq!(resumed.container, worker.container);
+    assert_eq!(resumed.daemon, worker.daemon);
     let mut failed: Vec<String> = missing_access(&api, &cluster, &resumed, &value)
         .into_iter()
         .map(|f| format!("resumed worker: {f}"))
         .collect();
     forget(coordinator, &api);
 
-    // 2. The daemons' volumes go too: what is left is what the orchestrator recorded.
-    for daemon in DAEMONS {
-        let container = container_of(daemon);
-        in_container(
+    // 2. The daemons' volumes go too: but for each daemon's own configuration and link certificate,
+    // what is left is what the orchestrator recorded.
+    for daemon in *DAEMONS {
+        let volume = daemons::volume_dir(daemon);
+        on_daemon(
             &cluster,
-            &container,
-            &format!("find /var/lib/micold-daemons/{container} -mindepth 1 -delete"),
+            daemon,
+            &format!("find {volume} -mindepth 2 -not -path '{volume}/enrollment/*' -delete"),
         );
     }
-    let api = replace_the_pod(&cluster);
+    let api = replace_the_processes(&cluster);
     clone_on_both(&api);
     let before = handed(&cluster).len();
     let coordinator = Running::start(&cluster, &api, &format!("anew-{stamp}"), &[IDENTITY]);

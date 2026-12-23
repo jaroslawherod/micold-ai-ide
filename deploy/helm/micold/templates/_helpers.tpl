@@ -92,61 +92,6 @@ hostPath:
 {{- end -}}
 
 {{/*
-Where daemon <i>'s directory (daemon.toml, catalog, clones) is inside its containers. On the
-persistent claim it is `daemon-<i>` under the whole data volume mounted at /var/lib/micold-daemons,
-created by the seed init container (a subPath mount would be root-owned and unwritable by UID 65532).
-Otherwise a volume of its own at /var/lib/micold-daemon.
-*/}}
-{{- define "micold.daemonDir" -}}
-{{- if include "micold.persistent" (index . 0) -}}{{ printf "/var/lib/micold-daemons/daemon-%d" (int (index . 1)) }}{{- else -}}/var/lib/micold-daemon{{- end -}}
-{{- end -}}
-
-{{/* The volumeMount of daemon <i>'s directory, for its seed init container and its sidecar. */}}
-{{- define "micold.daemonMount" -}}
-{{- if include "micold.persistent" (index . 0) -}}
-- name: data
-  mountPath: /var/lib/micold-daemons
-{{- else -}}
-- name: daemon-{{ index . 1 }}
-  mountPath: /var/lib/micold-daemon
-{{- end -}}
-{{- end -}}
-
-{{/*
-#2456: how the daemons run. `pod` (the default, #2492) runs each in a StatefulSet pod of its own, dialling the link Service over mTLS; `sidecar` puts `daemons.count` of them in the orchestrator
-pod beside its socket. The number of sidecars: 0 in `pod` mode.
-*/}}
-{{- define "micold.sidecarCount" -}}
-{{- if eq .Values.daemons.mode "pod" -}}0{{- else -}}{{ .Values.daemons.count }}{{- end -}}
-{{- end -}}
-
-{{/* Fails the render when `daemons.mode` is not usable. Included by the daemon StatefulSet. */}}
-{{- define "micold.daemonPodChecks" -}}
-{{- if not (has .Values.daemons.mode (list "sidecar" "pod")) -}}
-{{- fail (printf "daemons.mode=%s is not supported: use sidecar or pod" .Values.daemons.mode) -}}
-{{- end -}}
-{{- if eq .Values.daemons.mode "pod" -}}
-{{- if gt (int .Values.daemons.count) 0 -}}
-{{- if not .Values.link.enabled -}}
-{{- fail "daemons.mode=pod needs link.enabled=true: the daemon pods dial the orchestrator's link Service over mTLS" -}}
-{{- end -}}
-{{- if not .Values.orchestrator.enroll.enabled -}}
-{{- fail "daemons.mode=pod needs orchestrator.enroll.enabled=true: the daemon pods get their client certificate from the enrollment listener" -}}
-{{- end -}}
-{{- if not .Values.daemons.enroll.tokenSecret -}}
-{{- fail "daemons.mode=pod needs daemons.enroll.tokenSecret: a Secret with one enrollment token per daemon, key token-<ordinal>" -}}
-{{- end -}}
-{{- if not .Values.daemons.enroll.caSha256 -}}
-{{- fail "daemons.mode=pod needs daemons.enroll.caSha256: the SHA-256 of the orchestrator CA certificate the daemons pin" -}}
-{{- end -}}
-{{- if not .Values.daemons.image -}}
-{{- fail "daemons.mode=pod needs daemons.image: the enroll init container needs a shell, which the orchestrator image does not have (Dockerfile.orchestrator --target daemon)" -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
 The pod security context every component uses (US1-1). Not a value: it cannot be weakened, except
 by the test-only seeded breakage `testing.breakage=user` (root), which the e2e suite must catch.
 */}}

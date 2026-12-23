@@ -2,7 +2,7 @@
 //! its directory, with its own environment. CI has no Claude sign-in, so no model runs them.
 
 use micold_e2e::cluster::Cluster;
-use micold_e2e::mcp_tools::in_container;
+use micold_e2e::mcp_tools::on_daemon;
 use serde_json::json;
 
 use crate::rig::{Running, Worker};
@@ -75,7 +75,7 @@ pub(crate) fn run_in(cluster: &Cluster, worker: &Worker, line: &str) -> (bool, S
         "python3 - '{}' '{quoted}' <<'PY'\n{AS_THE_CLI}\nPY",
         worker.binding
     );
-    let printed = in_container(cluster, &worker.container, &script);
+    let printed = on_daemon(cluster, &worker.daemon, &script);
     let printed = printed.trim_end();
     let (text, code) = printed
         .rsplit_once("\nrc=")

@@ -412,6 +412,10 @@ impl GhRest for Sender<'_> {
 impl World {
     /// One run of the gate at `clock`, with its audit entries as `actor action detail`.
     fn gate_at(&self, hub: &Arc<Hub>, clock: &AtomicI64, before: Before<'_>) -> Vec<String> {
+        self.gate_by(hub, &|| clock.load(Ordering::SeqCst), before)
+    }
+
+    fn gate_by(&self, hub: &Arc<Hub>, clock: &dyn Fn() -> i64, before: Before<'_>) -> Vec<String> {
         let entries = Mutex::new(Vec::new());
         let target = |_: &str, label: &str| {
             let url = format!("https://github.com/octo/{label}");
@@ -426,7 +430,7 @@ impl World {
         let env = GateEnv {
             queue: self.env(),
             prs: &self.prs,
-            clock: &|| clock.load(Ordering::SeqCst),
+            clock,
             target: &target,
             audit: &|actor, action, _, detail| {
                 let line = format!("{actor} {action} {detail}");
@@ -747,16 +751,37 @@ fn a_request_older_than_twenty_seconds_is_not_sent_and_the_next_run_starts_again
         let hub = Hub::with(&[("repo", 12)]);
         let (task, _) = w.in_review();
         w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        // The process stands still right after it claimed the merge.
+        let clock = || {
+            let claimed = w.decisions(&task).iter().any(|d| d.merging.is_some());
+            w.now + if claimed { 21 } else { 0 }
+        };
+        w.gate_by(&hub, &clock, &|_, _| ());
+        assert_eq!(hub.merges(), 0);
+        let held = &w.decisions(&task)[0];
+        assert_eq!(held.merging, None);
+        assert_eq!(held.error, None, "GitHub did not fail");
+        assert_eq!(held.decision.heads[0].tries, None);
+        w.gate_after(&hub, 22);
+        assert_eq!(hub.merges(), 1, "the wait was the claim");
+    });
+}
+
+/// A GitHub that takes 21 to 30 seconds for each read must not hold a merge back for ever.
+#[test]
+fn a_slow_github_does_not_use_up_the_claim() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let (task, _) = w.in_review();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
         let clock = AtomicI64::new(w.now);
         w.gate_at(&hub, &clock, &|method, _| {
             if method == "GET" {
-                clock.fetch_add(21, Ordering::SeqCst);
+                clock.fetch_add(25, Ordering::SeqCst);
             }
         });
-        assert_eq!(hub.merges(), 0);
-        assert_eq!(w.decisions(&task)[0].merging, None);
-        w.gate_after(&hub, 60);
         assert_eq!(hub.merges(), 1);
+        assert_eq!(w.phase(&task), "done");
     });
 }
 
@@ -1341,5 +1366,57 @@ fn a_merge_forgets_the_refusal_before_it() {
         w.gate_after(&hub, 60);
         assert_eq!(w.phase(&task), "done");
         assert_eq!(w.decisions(&task)[0].decision.heads[0].reason, None);
+    });
+}
+
+#[test]
+fn an_accepted_merge_forgets_the_failures_before_it() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let (task, _) = w.in_review();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        let count = || {
+            w.decisions(&task)[0].decision.heads[0]
+                .tries
+                .map(|t| t.count)
+        };
+        *hub.fails.lock().unwrap() = Some(("GET", 301));
+        for second in [0, 10, 30] {
+            w.gate_after(&hub, second);
+        }
+        assert_eq!(count(), Some(3));
+        *hub.fails.lock().unwrap() = None;
+        w.gate_at(&hub, &AtomicI64::new(w.now + 70), &|method, _| {
+            if method == "PUT" {
+                hub.unreadable.store(true, Ordering::SeqCst);
+            }
+        });
+        assert_eq!(hub.merges(), 1);
+        assert_eq!(count(), Some(1), "only the read after it failed");
+    });
+}
+
+/// FR-047: GitHub refuses the approved head, as a person pushed and merged another commit meanwhile.
+#[test]
+fn a_merge_of_another_commit_under_the_claim_is_not_the_approved_one() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let (task, _) = w.in_review();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        *hub.merge.lock().unwrap() =
+            Some(Ok((409, json!({"message": "Head branch was modified"}))));
+        let audit = w.gate_at(&hub, &AtomicI64::new(w.now), &|method, _| {
+            if method == "PUT" {
+                hub.set("repo", 12, |p| (p.head, p.state) = ("h2", "MERGED"));
+            }
+        });
+        assert_eq!(audit, [""; 0], "nobody approved h2");
+        let decided = &w.decisions(&task)[0];
+        assert_eq!(decided.decision.heads[0].result, None);
+        assert_eq!(decided.merging, None);
+        assert_eq!(w.phase(&task), "done");
+        let t = w.queue.get(&task).unwrap().unwrap();
+        assert!(t.merged_without_approval);
+        assert_eq!(w.events("merged_without_approval").len(), 1);
     });
 }

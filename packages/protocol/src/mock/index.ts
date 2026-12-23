@@ -7,7 +7,7 @@ import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, Proj
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
 import { applyChanges } from "../order";
 import { parsePromptTemplate } from "../promptTemplate";
-import { buildFixture, mockChanges, mockDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
+import { buildFixture, mockChanges, mockDiff, mockLargeDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
 
 /** How long the mock's start stays on each step (#1957), so a test can walk it with a timer. */
 export const MOCK_PROVISION_STEP_MS = 200;
@@ -101,12 +101,22 @@ export interface MockControl {
   setSessionMemoryState(session: SessionId, state: { lostToOom?: boolean; waitingForMemory?: boolean }): void;
   /** Gives a session a long existing history of `LONG_TRANSCRIPT_ENTRIES` entries (prompts, replies, tool calls and results) that ends with the reply "Echo: long history" and a finished turn, as a session opened long after it ran has (#2249). */
   seedLongTranscript(session: SessionId): void;
+  /** Makes the diff of `src/app.ts` `lines` added lines long, in hunks of 500 (#2370). */
+  seedLargeDiff(lines: number): void;
+  /** Adds one reply of about `chars` characters of markdown to a session's history (#2557). */
+  seedLargeMessage(session: SessionId, chars: number): void;
   /** Gives a session a 30-entry history of one prompt, then ten tool calls each answered by a result, with a text entry before most of them (2296 SC-001). */
   seedToolRun(session: SessionId): void;
   /** Ends a session's transcript with a `closed` event, as when its session leaves the feed, without removing the session row (2296 header pill). */
   endTranscript(session: SessionId): void;
   /** Gives a session the tool-card edge cases: a call that never gets a result, a result whose call is not in the history, a failed result, and a truncated one (2296 FR-003). */
   seedToolEdgeCases(session: SessionId): void;
+  /** Adds prompts to a session's transcript as another window sends them, with no reply (2376). */
+  addPrompts(session: SessionId, texts: string[]): void;
+  /** Empties a session's transcript, as that of a session nothing was sent to (2376). */
+  clearTranscript(session: SessionId): void;
+  /** Refuses the next prompt of any session: it is not in the transcript (2376). */
+  refuseNextPrompt(): void;
   /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
   markReviewSent(location: LocationId): void;
   /** Makes the signed-in user a non-Owner: every enrollment request is refused `forbidden` (#1729 FR-019). */
@@ -212,6 +222,7 @@ const MOCK_PULL_REQUESTS: Omit<PullRequestBadge, "number" | "url">[] = [
 export const LONG_TRANSCRIPT_ENTRIES = 1500;
 
 export function createMockApi(): { api: Api; control: MockControl } {
+  let largeDiffLines = 0;
   // Used at runtime, so no minifier can drop the string the bundle check looks for.
   (globalThis as Record<string, unknown>)[MOCK_SENTINEL] = true;
   let snap = buildFixture();
@@ -380,6 +391,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const sendDrafts = (location: LocationId, pr?: number) => reviews.set(location, (reviews.get(location) ?? []).map((c) => (c.status === "draft" && c.pr === pr ? { ...c, status: "sent" } : c)));
   let settingsFailure = false;
   let rateLimited = false;
+  let promptRefused = false;
   // Enrollment tokens and certificates (#1729 M3): fixture daemons hold a valid certificate until a test changes it.
   let isOwner = true;
   let enrollSerial = 0;
@@ -723,8 +735,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
           onEvent: (cb) => listen(listeners, cb),
         };
       },
-      async sendPrompt(ref, text, images = []) {
-        const said = addEntry(ref.session, "user", "text", images.length ? `${text} [${images.map((i) => i.name).join(", ")}]` : text);
+      async sendPrompt(ref, text) {
+        if (promptRefused) {
+          promptRefused = false;
+          throw new ApiError("refused", "mock");
+        }
+        const said = addEntry(ref.session, "user", "text", text);
         if (/subagent permission/i.test(text)) {
           // "subagent permission" (#2296 FR-007): a subagent's own Bash call asks for permission while
           // its run is folded, so the prompt must show under the folded group line.
@@ -1141,6 +1157,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const found = snap.locations.find((l) => l.id === location && l.projectId === project);
         if (!found) throw new ApiError("not_found");
         if (file.path.startsWith("/") || file.path.split("/").includes("..")) throw new ApiError("refused", "invalid_path");
+        if (largeDiffLines > 0 && file.path === "src/app.ts") return mockLargeDiff(largeDiffLines);
         return mockDiff(file.path, options?.forceLarge === true);
       },
       async prFileDiff(_daemon, project, location, pr, path, options) {
@@ -1698,6 +1715,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
         addEntry(session, "user", "tool_result", `check ${i} ok`, id);
       }
     },
+    seedLargeDiff: (lines) => {
+      largeDiffLines = lines;
+    },
+    seedLargeMessage: (session, chars) => {
+      const part = "## Part\n\nSome **bold** text with `code` and [a link](https://e.x).\n\n- item\n  - sub\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```ts\nconst a = 1;\n```\n\n";
+      addEntry(session, "assistant", "text", `${part.repeat(Math.ceil(chars / part.length))}The end of the large reply.`);
+    },
     seedToolEdgeCases: (session) => {
       addEntry(session, "user", "text", "Show the edge cases");
       addEntry(session, "assistant", "tool_call", 'Bash {"command":"sleep 600"}', "toolu_mock_edge_running");
@@ -1837,6 +1861,16 @@ export function createMockApi(): { api: Api; control: MockControl } {
     goingAway: () => {
       setConnection({ kind: "reconnecting", attempt: 1, rollout: true });
       setTimeout(() => setConnection({ kind: "connected" }), 300);
+    },
+    addPrompts: (session, texts) => {
+      const entries = texts.map((text) => addEntry(session, "user", "text", text));
+      queueMicrotask(() => tell(session, { type: "entries", entries }));
+    },
+    clearTranscript: (session) => {
+      transcripts.set(session, []);
+    },
+    refuseNextPrompt: () => {
+      promptRefused = true;
     },
     rateLimitNext: () => {
       rateLimited = true;

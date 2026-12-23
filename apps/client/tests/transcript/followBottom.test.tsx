@@ -8,7 +8,7 @@ const at = (y: number, content = 2000, view = 500) => ({ contentOffset: { x: 0, 
 const scrolled = (y: number) => ({ nativeEvent: at(y) }) as unknown as NativeSyntheticEvent<NativeScrollEvent>;
 
 async function setup() {
-  const { result } = await renderHook(() => useFollowBottom<Scrollable>());
+  const { result } = await renderHook(() => useFollowBottom<Scrollable>(""));
   const scrollToEnd = jest.fn();
   (result.current.ref as { current: Scrollable | null }).current = { scrollToEnd };
   return { hook: result.current, scrollToEnd };
@@ -46,14 +46,14 @@ describe("follow the bottom", () => {
   });
 
   it("marks the view away, with new output unread, while scrolled up, and clears both on the jump (#2251)", async () => {
-    const { result } = await renderHook(() => useFollowBottom<Scrollable>());
+    const { result, rerender } = await renderHook(({ latest }: { latest: string }) => useFollowBottom<Scrollable>(latest), { initialProps: { latest: "1" } });
     const scrollToEnd = jest.fn();
     (result.current.ref as { current: Scrollable | null }).current = { scrollToEnd };
     expect(result.current.away).toBe(false);
     await act(async () => result.current.onScroll(scrolled(200)));
     expect(result.current.away).toBe(true);
     expect(result.current.unread).toBe(false);
-    await act(async () => result.current.onContentSizeChange());
+    await act(async () => rerender({ latest: "2" }));
     expect(result.current.unread).toBe(true);
     expect(scrollToEnd).not.toHaveBeenCalled();
     await act(async () => result.current.follow());
@@ -62,10 +62,31 @@ describe("follow the bottom", () => {
   });
 
   it("clears away when the user scrolls back to the bottom (#2251)", async () => {
-    const { result } = await renderHook(() => useFollowBottom<Scrollable>());
+    const { result } = await renderHook(() => useFollowBottom<Scrollable>(""));
     await act(async () => result.current.onScroll(scrolled(200)));
     await act(async () => result.current.onContentSizeChange());
     await act(async () => result.current.onScroll(scrolled(1500)));
     expect(result.current).toMatchObject({ away: false, unread: false });
+  });
+});
+
+describe("unread follows new output, not size", () => {
+  async function scrolledUp() {
+    const rendered = await renderHook(({ latest }: { latest: string }) => useFollowBottom<Scrollable>(latest), { initialProps: { latest: "1" } });
+    (rendered.result.current.ref as { current: Scrollable | null }).current = { scrollToEnd: jest.fn() };
+    await act(async () => rendered.result.current.onScroll(scrolled(200)));
+    return rendered;
+  }
+
+  it("is not set by content changing size, as a part mounting does", async () => {
+    const { result } = await scrolledUp();
+    await act(async () => result.current.onContentSizeChange());
+    expect(result.current.unread).toBe(false);
+  });
+
+  it("is set by a new entry", async () => {
+    const { result, rerender } = await scrolledUp();
+    await act(async () => rerender({ latest: "2" }));
+    expect(result.current.unread).toBe(true);
   });
 });
