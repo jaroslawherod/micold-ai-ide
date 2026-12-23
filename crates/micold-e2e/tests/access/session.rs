@@ -1,14 +1,21 @@
 //! A project with its access configured, and commands run as a session's AI CLI would run them: in
 //! its directory, with its own environment. CI has no Claude sign-in, so no model runs them.
 
-use micold_e2e::cluster::Cluster;
+use micold_e2e::cluster::{Cluster, ForwardsClosed};
 use micold_e2e::mcp_tools::on_daemon;
 use serde_json::json;
 
 use crate::rig::{Running, Worker};
-use crate::support::{forget_tokens_of, ok, Api, IDENTITY};
+use crate::support::{claude_sessions_lock, forget_tokens_of, ok, Api, IDENTITY};
 
 pub(crate) use crate::rig::{set_token, AUTHOR};
+
+/// Held by each test: the only one that runs sessions, and it fails if it leaves a port-forward
+/// running. The check is first: it runs before the next test gets the lock.
+pub(crate) fn alone() -> (ForwardsClosed, std::sync::MutexGuard<'static, ()>) {
+    let lock = claude_sessions_lock();
+    (ForwardsClosed::check(), lock)
+}
 
 /// Saves `author` as the project's git author, or clears it.
 pub(crate) fn set_author(api: &Api, author: Option<(&str, &str)>) {

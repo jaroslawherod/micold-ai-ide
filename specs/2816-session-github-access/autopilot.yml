@@ -148,6 +148,9 @@ tasks:
       - gate: full-gate
         status: excluded
         reason: "CI on the PR is the full gate"
+      - gate: ci-54d8c1b6c
+        status: run
+        result: "run 51352236766 attempt 2, job 158696435726: the 7 access tests passed on kind (251 s), then the job hung to its 25 min cap. restart.rs forgot a whole Running, so the kubectl port-forward it holds was never killed and kept the pipe of `| tee` open (orphans at cancel: tee, kubectl). Fixed: only the removal is forgotten; a forward has pipes of its own; ForwardsClosed fails an access test that leaves one. The pipe test was seen red with stderr inherited. Not run on kind yet"
       - gate: kind-checks-rows
         status: run
         result: "the 7 access tests declared pr in scripts/ci-kind-checks.txt (main's #2859 requires a row); e2e-inventory was red without them, then e2e-inventory, ci-plan, e2e-kind and e2e-images green"
@@ -366,7 +369,8 @@ handover: |
   the first wording of all three and of SC-005: amend them before T030 (tasks.md, M2 precondition). M2 is not started.
   Main merged after #2853 (daemons are provisioned pods): the access suite names daemons by id, and its restart test now
   deletes the orchestrator's pod, restarts the daemons and empties their volumes except the link certificate and
-  daemon.toml. Not run on kind yet: the PR's access shard is the first run. No review verdict covers this merge.
+  daemon.toml. All 7 access tests passed on kind at 54d8c1b6c, but the job hung after them (gate ci-54d8c1b6c); the fix's
+  own kind run is the PR's access shard. No review verdict covers this merge or that fix.
   Facts: this branch has protocol 124 and migration 0029. Running the orchestrator suite leaves *-record files in
   crates/micold-daemon and one busy /bin/sh in a deleted /tmp/.tmp* directory (on main too): delete the files, and kill
   the shells by pid. Playwright's own browsers are not installed: use launchOptions.executablePath

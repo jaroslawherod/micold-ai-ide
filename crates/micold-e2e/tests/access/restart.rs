@@ -14,8 +14,8 @@ use serde_json::json;
 
 use crate::gh;
 use crate::rig::{bindings, clone_on_both, end_workers, start_worker, Running, Worker};
-use crate::session::{enqueue, handed, run_in, set_author, set_token, stamp, AUTHOR};
-use crate::support::{claude_sessions_lock, ready, restart_daemon, Api, DAEMONS, IDENTITY};
+use crate::session::{alone, enqueue, handed, run_in, set_author, set_token, stamp, AUTHOR};
+use crate::support::{ready, restart_daemon, Api, DAEMONS, IDENTITY};
 use crate::worker::missing_access;
 
 /// Leaves the conversation the worker's CLI would have recorded, once its daemon has recorded the
@@ -82,11 +82,12 @@ fn replace_the_processes(cluster: &Cluster) -> Api {
     api
 }
 
-/// A coordinator whose session went with its daemon's process: its rig's port-forward is dead, so
-/// it is removed over the new one.
+/// A coordinator whose session went with its daemon's process: the client API its rig would remove
+/// it over went with the orchestrator's pod, so it is removed over the new one. Only that removal is
+/// left out: its port-forward is closed here.
 fn forget(coordinator: Running<'_>, api: &Api) {
     let id = coordinator.made.id.clone();
-    std::mem::forget(coordinator);
+    std::mem::forget(coordinator.made);
     let removed = api
         .connect()
         .ask(json!({"type":"remove_coordinator","coordinator":id}))
@@ -99,7 +100,7 @@ fn a_workers_access_outlives_its_daemons_pod_and_volume() {
     let Some(cluster) = cluster_or_skip("access::restart") else {
         return;
     };
-    let _alone = claude_sessions_lock();
+    let _alone = alone();
     ready(&cluster);
     let first = Api::open(&cluster);
     clone_on_both(&first);

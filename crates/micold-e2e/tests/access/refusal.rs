@@ -15,10 +15,8 @@ use crate::harness::{edit_config, GateOfOne};
 use crate::rig::{
     assert_no_daemon_names, bindings, clone_on_both, end_workers, start_worker, Running, Worker,
 };
-use crate::session::{clear_token, enqueue, run_in, set_author, set_token, stamp, AUTHOR};
-use crate::support::{
-    claude_sessions_lock, cloned_project, ok, restart_daemon, Api, DAEMONS, IDENTITY,
-};
+use crate::session::{alone, clear_token, enqueue, run_in, set_author, set_token, stamp, AUTHOR};
+use crate::support::{cloned_project, ok, restart_daemon, Api, DAEMONS, IDENTITY};
 use crate::worker::missing_access;
 
 /// The author only [`DAEMONS`]`[1]` has.
@@ -107,7 +105,7 @@ fn a_start_with_no_token_or_no_author_is_refused_until_both_are_saved() {
     let Some(api) = opened("access::refusal_missing") else {
         return;
     };
-    let _alone = claude_sessions_lock();
+    let _alone = alone();
     let stamp = stamp();
     let coordinator = Running::start(&api.cluster, &api, &format!("missing-{stamp}"), &[IDENTITY]);
     let task = enqueue(&coordinator, &format!("missing {stamp}"));
@@ -141,7 +139,7 @@ fn a_token_github_rejects_is_refused_and_a_silent_github_is_not() {
     let Some(api) = opened("access::refusal_token") else {
         return;
     };
-    let _alone = claude_sessions_lock();
+    let _alone = alone();
     let stamp = stamp();
     set_author(&api, Some(AUTHOR));
     let coordinator = Running::start(&api.cluster, &api, &format!("token-{stamp}"), &[IDENTITY]);
@@ -214,7 +212,7 @@ fn a_project_with_several_repositories_is_refused_and_nothing_is_created() {
     let Some(api) = opened("access::refusal_several") else {
         return;
     };
-    let _alone = claude_sessions_lock();
+    let _alone = alone();
     let stamp = stamp();
     set_author(&api, Some(AUTHOR));
     set_token(
@@ -302,7 +300,7 @@ fn with_no_author_on_the_project_every_worker_goes_to_the_daemon_that_has_one() 
     let Some(api) = opened("access::refusal_placement") else {
         return;
     };
-    let _alone = claude_sessions_lock();
+    let _alone = alone();
     let stamp = stamp();
     set_author(&api, None);
     set_token(
@@ -345,7 +343,7 @@ fn a_users_session_starts_with_no_access_and_the_checks_fail_in_it() {
     let Some(api) = opened("access::refusal_control") else {
         return;
     };
-    let _alone = claude_sessions_lock();
+    let _alone = alone();
     gh::reaches_the_fake(&api.cluster);
     clear_token(&api);
     set_author(&api, None);

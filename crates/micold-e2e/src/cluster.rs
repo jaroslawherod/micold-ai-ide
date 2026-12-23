@@ -5,6 +5,8 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use crate::listing::{parse_listing, Daemon};
@@ -472,28 +474,10 @@ impl Cluster {
 
     /// Starts `kubectl port-forward <target> :<port>` and waits for the local address it prints.
     pub fn port_forward(&self, target: &str, port: u16) -> std::io::Result<PortForward> {
-        let mut child = self
-            .kubectl(["port-forward", target, &format!(":{port}")])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()?;
-        let stdout = child.stdout.take().expect("piped stdout");
-        let mut lines = BufReader::new(stdout).lines();
-        let addr = loop {
-            let Some(line) = lines.next() else {
-                let _ = child.kill();
-                let status = child.wait()?;
-                return Err(std::io::Error::other(format!(
-                    "kubectl port-forward {target} exited ({status}) before forwarding"
-                )));
-            };
-            if let Some(addr) = forwarded_addr(&line?) {
-                break addr;
-            }
-        };
-        // Keep draining stdout so kubectl never blocks on a full pipe ("Handling connection ...").
-        std::thread::spawn(move || lines.for_each(drop));
-        Ok(PortForward { child, addr })
+        PortForward::start(
+            self.kubectl(["port-forward", target, &format!(":{port}")]),
+            target,
+        )
     }
 }
 
@@ -659,15 +643,111 @@ pub fn signed_in_of(reply: &HttpReply) -> std::io::Result<SignedIn> {
 }
 
 /// A running `kubectl port-forward`; killed on drop.
+///
+/// Its process is kept in [`FORWARDS`], so [`ForwardsClosed`] finds one whose drop never ran.
 pub struct PortForward {
-    child: Child,
+    pid: u32,
     pub addr: SocketAddr,
+}
+
+/// A forward that runs: the thread that opened it, what it forwards to, and its process.
+struct OpenForward {
+    opened_by: ThreadId,
+    target: String,
+    child: Child,
+}
+
+impl OpenForward {
+    fn end(mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+static FORWARDS: Mutex<Vec<OpenForward>> = Mutex::new(Vec::new());
+
+fn forwards() -> MutexGuard<'static, Vec<OpenForward>> {
+    FORWARDS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl PortForward {
+    /// Runs `cmd` until it prints the local address. Neither of its outputs is the suite's own: a
+    /// forward that outlives the suite would keep that pipe open, and `cargo test | tee` waits for
+    /// its end (#2816).
+    fn start(mut cmd: Command, target: &str) -> std::io::Result<Self> {
+        let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        let stderr = BufReader::new(child.stderr.take().expect("piped stderr"));
+        let errors = std::thread::spawn(move || {
+            for line in stderr.lines().map_while(Result::ok) {
+                eprintln!("{line}");
+            }
+        });
+        let mut lines = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
+        let addr = loop {
+            let Some(Ok(line)) = lines.next() else {
+                let _ = child.kill();
+                let status = child.wait()?;
+                let _ = errors.join();
+                return Err(other(format!(
+                    "kubectl port-forward {target} exited ({status}) before forwarding"
+                )));
+            };
+            if let Some(addr) = forwarded_addr(&line) {
+                break addr;
+            }
+        };
+        // Keep draining stdout so kubectl never blocks on a full pipe ("Handling connection ...").
+        std::thread::spawn(move || lines.for_each(drop));
+        let pid = child.id();
+        forwards().push(OpenForward {
+            opened_by: std::thread::current().id(),
+            target: target.to_owned(),
+            child,
+        });
+        Ok(Self { pid, addr })
+    }
 }
 
 impl Drop for PortForward {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let mut open = forwards();
+        let found = open.iter().position(|f| f.child.id() == self.pid);
+        let ended = found.map(|at| open.swap_remove(at));
+        drop(open);
+        if let Some(forward) = ended {
+            forward.end();
+        }
+    }
+}
+
+/// Fails the test that leaves a port-forward running: when this is dropped, every forward its
+/// thread opened since [`Self::check`] must be closed. One that is not is killed and named.
+pub struct ForwardsClosed {
+    before: Vec<u32>,
+}
+
+impl ForwardsClosed {
+    pub fn check() -> Self {
+        Self {
+            before: forwards().iter().map(|f| f.child.id()).collect(),
+        }
+    }
+}
+
+impl Drop for ForwardsClosed {
+    fn drop(&mut self) {
+        let this_thread = std::thread::current().id();
+        let left: Vec<OpenForward> = forwards()
+            .extract_if(.., |f| {
+                f.opened_by == this_thread && !self.before.contains(&f.child.id())
+            })
+            .collect();
+        let targets: Vec<String> = left.iter().map(|f| f.target.clone()).collect();
+        left.into_iter().for_each(OpenForward::end);
+        // A second panic would abort the suite, and hide every other test's result.
+        if !targets.is_empty() && !std::thread::panicking() {
+            panic!("the test left kubectl port-forward running to {targets:?}");
+        }
     }
 }
 
@@ -821,6 +901,57 @@ fn reply_of(response: &[u8]) -> Option<(HttpReply, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stand-in for `kubectl port-forward`: it says where it forwards from, and stays.
+    fn forward() -> PortForward {
+        let mut cmd = Command::new("sh");
+        cmd.args([
+            "-c",
+            "echo 'Forwarding from 127.0.0.1:41235 -> 9090'; exec sleep 600",
+        ]);
+        PortForward::start(cmd, "svc/stand-in").expect("it forwards")
+    }
+
+    fn is_open(pid: u32) -> bool {
+        forwards().iter().any(|f| f.child.id() == pid)
+    }
+
+    #[test]
+    fn a_forward_left_running_fails_its_test_and_is_killed() {
+        let closed = ForwardsClosed::check();
+        let left = forward();
+        let pid = left.pid;
+        std::mem::forget(left);
+        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(closed)))
+            .expect_err("the forward is still running");
+        let message = failed.downcast_ref::<String>().expect("a message");
+        assert!(message.contains("svc/stand-in"), "{message}");
+        assert!(!is_open(pid));
+    }
+
+    #[test]
+    fn a_closed_forward_and_one_opened_before_the_check_pass() {
+        let earlier = forward();
+        let closed = ForwardsClosed::check();
+        let pid = forward().pid;
+        assert!(!is_open(pid), "dropped, so it was killed");
+        drop(closed);
+        assert!(is_open(earlier.pid));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_forward_holds_neither_output_of_the_suite() {
+        let running = forward();
+        let output = |pid: &str, fd: u32| {
+            std::fs::read_link(format!("/proc/{pid}/fd/{fd}")).expect("an open descriptor")
+        };
+        for fd in [1, 2] {
+            let own = [output("self", 1), output("self", 2)];
+            let held = output(&running.pid.to_string(), fd);
+            assert!(!own.contains(&held), "descriptor {fd} is {held:?}");
+        }
+    }
 
     #[test]
     fn a_followed_log_returns_all_output_once_the_stream_ends() {

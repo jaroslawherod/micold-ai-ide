@@ -14,8 +14,8 @@ use serde_json::json;
 
 use crate::gh;
 use crate::rig::{clone_on_both, end_workers, start_worker, Running, Worker};
-use crate::session::{enqueue, handed, run_in, set_author, set_token, stamp, AUTHOR};
-use crate::support::{claude_sessions_lock, Api, IDENTITY};
+use crate::session::{alone, enqueue, handed, run_in, set_author, set_token, stamp, AUTHOR};
+use crate::support::{Api, IDENTITY};
 
 /// Moves the base branch as another contributor would: a commit pushed to the fake's `main`.
 fn move_the_base(cluster: &Cluster, daemon: &str, stamp: u64) {
@@ -104,7 +104,7 @@ fn a_worker_commits_merges_pushes_and_uses_gh_with_no_setup() {
     let Some(cluster) = cluster_or_skip("access::worker") else {
         return;
     };
-    let _alone = claude_sessions_lock();
+    let _alone = alone();
     let api = Api::open(&cluster);
     cluster
         .wait_ready(Duration::from_secs(180))
