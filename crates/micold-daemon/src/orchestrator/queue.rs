@@ -1272,3 +1272,107 @@ impl super::tokens::TokenService {
         Ok((self.task_view(task)?, first))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! The user's changes (`cancel_as_user` and its kin) keep the pointers their caller cannot take
+    //! (#2814): one is returned, the others wait in the outbox for the next tick.
+
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    use micold_core::orchestrator::queue::TaskState;
+
+    use super::super::db::StoreHandle;
+    use super::super::tokens::TokenService;
+    use super::super::Clock;
+    use super::*;
+
+    struct Fixed;
+
+    impl Clock for Fixed {
+        fn now(&self) -> Instant {
+            Instant::now()
+        }
+        fn wall_secs(&self) -> u64 {
+            1_000
+        }
+    }
+
+    fn service(dir: &std::path::Path) -> TokenService {
+        let db = StoreHandle::open_sqlite(dir).unwrap();
+        TokenService::open(db, dir, Arc::new(Fixed)).unwrap()
+    }
+
+    fn enqueue(tokens: &TokenService, title: &str) -> String {
+        let args = json!({"project": "p", "title": title, "brief": "go"}).to_string();
+        let (made, _) = serve(
+            &tokens.queue_env(),
+            "c1",
+            &["p".to_owned()],
+            &|p| Some(p.to_owned()),
+            &|_| vec!["repo".to_owned()],
+            "enqueue_task",
+            &args,
+        )
+        .unwrap();
+        made["id"].as_str().unwrap().to_owned()
+    }
+
+    fn pointer(session: Option<&str>) -> Pointer {
+        Pointer {
+            coordinator: "c1".to_owned(),
+            session: session.map(str::to_owned),
+            text: "read_inbox".to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_change_returns_its_last_pointer_and_parks_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let tokens = service(dir.path());
+        let task = enqueue(&tokens, "one");
+        let (coordinator, worker) = (pointer(None), pointer(Some("s1")));
+        let (_, first) = tokens
+            .changed_by_user(&task, Ok(vec![coordinator.clone(), worker.clone()]))
+            .unwrap();
+        assert_eq!(first, Some(worker));
+        assert_eq!(tokens.outbox.parked(), [coordinator]);
+    }
+
+    #[test]
+    fn a_refused_change_parks_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let tokens = service(dir.path());
+        let task = enqueue(&tokens, "one");
+        let refused = tokens.changed_by_user(&task, Err(refusal("not_blocked", "no")));
+        assert_eq!(refused.unwrap_err().code, "not_blocked");
+        assert!(tokens.outbox.parked().is_empty());
+    }
+
+    #[test]
+    fn a_user_cancel_ends_the_task_and_hands_over_the_pointers_it_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let tokens = service(dir.path());
+        let (a, b) = (enqueue(&tokens, "one"), enqueue(&tokens, "two"));
+        let args = json!({"task": b, "after": a}).to_string();
+        serve(
+            &tokens.queue_env(),
+            "c1",
+            &["p".to_owned()],
+            &|p| Some(p.to_owned()),
+            &|_| vec!["repo".to_owned()],
+            "set_task_after",
+            &args,
+        )
+        .unwrap();
+        let (row, first) = tokens.cancel_as_user(&a).unwrap();
+        assert_eq!(row.id, a);
+        let state = tokens.queue.get(&a).unwrap().unwrap().task.state;
+        assert_eq!(state, TaskState::Cancelled);
+        // Whatever the cancel made is either typed to the user's caller or kept for the tick:
+        // never lost.
+        let kept = tokens.outbox.parked().len() + usize::from(first.is_some());
+        assert!(kept >= 1, "the blocked dependent's event is told");
+    }
+}
