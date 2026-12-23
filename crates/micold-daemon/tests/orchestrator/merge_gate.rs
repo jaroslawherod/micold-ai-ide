@@ -754,9 +754,12 @@ fn a_request_older_than_twenty_seconds_is_not_sent_and_the_next_run_starts_again
             }
         });
         assert_eq!(hub.merges(), 0);
-        assert_eq!(w.decisions(&task)[0].merging, None);
-        w.gate_after(&hub, 60);
-        assert_eq!(hub.merges(), 1);
+        let held = &w.decisions(&task)[0];
+        assert_eq!(held.merging, None);
+        assert_eq!(held.error, None, "GitHub did not fail");
+        assert_eq!(held.decision.heads[0].tries, None);
+        w.gate_after(&hub, 22);
+        assert_eq!(hub.merges(), 1, "the wait was the claim");
     });
 }
 
@@ -1341,5 +1344,32 @@ fn a_merge_forgets_the_refusal_before_it() {
         w.gate_after(&hub, 60);
         assert_eq!(w.phase(&task), "done");
         assert_eq!(w.decisions(&task)[0].decision.heads[0].reason, None);
+    });
+}
+
+#[test]
+fn an_accepted_merge_forgets_the_failures_before_it() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let (task, _) = w.in_review();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        let count = || {
+            w.decisions(&task)[0].decision.heads[0]
+                .tries
+                .map(|t| t.count)
+        };
+        *hub.fails.lock().unwrap() = Some(("GET", 301));
+        for second in [0, 10, 30] {
+            w.gate_after(&hub, second);
+        }
+        assert_eq!(count(), Some(3));
+        *hub.fails.lock().unwrap() = None;
+        w.gate_at(&hub, &AtomicI64::new(w.now + 70), &|method, _| {
+            if method == "PUT" {
+                hub.unreadable.store(true, Ordering::SeqCst);
+            }
+        });
+        assert_eq!(hub.merges(), 1);
+        assert_eq!(count(), Some(1), "only the read after it failed");
     });
 }

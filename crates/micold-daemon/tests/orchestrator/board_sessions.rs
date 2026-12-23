@@ -58,6 +58,8 @@ struct Fake {
     deaf: Mutex<bool>,
     /// A create whose answer is lost: the session is there.
     cut: Mutex<bool>,
+    /// How often its sessions were listed.
+    listed: Mutex<u32>,
 }
 
 impl Fake {
@@ -109,6 +111,7 @@ fn session_row(id: &str, location: &str) -> Session {
 
 impl LinkDirectory for Fake {
     fn list(&self) -> BoxFuture<'_, Snapshot> {
+        *self.listed.lock().unwrap() += 1;
         let snapshot = self.snapshot.lock().unwrap().clone();
         async move { snapshot }.boxed()
     }
@@ -558,6 +561,95 @@ fn the_worker_of_an_item_that_was_decided_before_it_was_parked_is_stopped_once()
             assert!(w.fake.called().is_empty(), "{kind:?}: stopped once");
         });
     }
+}
+
+/// FR-030: a merge on GitHub ends the item too, and its unit stays open until the coordinator closes it.
+#[test]
+fn the_worker_of_an_item_that_was_merged_on_github_is_parked_and_its_unit_stays_open() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        let session = format!("s-{task}");
+        let monitor = w.report(&unit);
+        w.fake.state(&session, SessionState::Working);
+        w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+        assert!(!w.queue.get(&task).unwrap().unwrap().is_open());
+        w.look();
+        w.look();
+        assert!(w.fake.called().is_empty(), "its turn runs");
+        w.fake.state(&session, SessionState::Idle);
+        assert_eq!(w.looks(), [format!("stop {session}")]);
+        assert_eq!(w.unit(&unit).record.state, UnitState::Running);
+        assert!(w.unit(&unit).is_parked());
+        // A user may start it again to look around: it is not stopped a second time.
+        w.fake.state(&session, SessionState::Idle);
+        w.look();
+        w.look();
+        assert!(w.fake.called().is_empty(), "stopped once");
+    });
+}
+
+#[test]
+fn only_the_worker_of_an_item_that_is_over_is_stopped() {
+    each(|w| {
+        let (closed, over) = w.decided(DecisionKind::Approve);
+        // Idle too, and its item is open.
+        let (task, unit) = w.implementing();
+        // Its coordinator closed it by its own word: no decision was carried out.
+        let (other, ended) = w.implementing();
+        w.units
+            .set_state(&UnitId::new(&ended), UnitState::Done)
+            .unwrap();
+        advance(&w.env(), &Projects::default()).unwrap();
+        assert!(!w.queue.get(&other).unwrap().unwrap().is_open());
+        assert_eq!(w.looks(), [format!("stop {over}")]);
+        for _ in 0..3 {
+            w.look();
+        }
+        assert_eq!(w.fake.called(), Vec::<String>::new());
+        assert!(w.unit(&closed).is_parked());
+        for id in [&unit, &ended] {
+            assert!(!w.unit(id).is_parked(), "{task} {other}");
+        }
+    });
+}
+
+#[test]
+fn the_daemons_are_not_asked_every_second_for_a_worker_that_is_still_in_its_last_turn() {
+    each(|mut w| {
+        let (_, session) = w.decided(DecisionKind::Approve);
+        w.fake.state(&session, SessionState::Working);
+        for second in 0..20 {
+            w.now = 1_000 + second;
+            w.look();
+        }
+        assert_eq!(*w.fake.listed.lock().unwrap(), 4);
+        w.fake.state(&session, SessionState::Idle);
+        for second in 20..30 {
+            w.now = 1_000 + second;
+            w.look();
+        }
+        assert_eq!(w.fake.called(), [format!("stop {session}")]);
+    });
+}
+
+#[test]
+fn a_worker_started_again_in_ci_is_told_nothing_and_parked() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        let session = format!("s-{task}");
+        w.report(&unit);
+        w.units
+            .set_state(&UnitId::new(&unit), UnitState::Stopped)
+            .unwrap();
+        advance(&w.env(), &Projects::default()).unwrap();
+        assert_eq!(w.blocks(&task), [BlockCause::WorkerStopped].into());
+        w.fake.state(&session, SessionState::Idle);
+        assert!(w.look().is_empty());
+        assert_eq!(w.look(), [], "it has nothing to go on with");
+        assert_eq!(w.unit(&unit).record.state, UnitState::Running);
+        assert!(w.blocks(&task).is_empty());
+        assert_eq!(w.looks(), [format!("stop {session}")]);
+    });
 }
 
 /// A session row as the daemon's watch reads it.
