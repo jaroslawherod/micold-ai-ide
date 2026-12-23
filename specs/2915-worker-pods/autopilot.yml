@@ -12,10 +12,20 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-91z7pj
 started: 2026-12-23
-phase: plan
-next_step: "Review plan, round 3 (sonnet, the last counted round): the prompt is /tmp/scratch-wp/plan-review-r3-prompt.txt. CLEAN or only MINORs: tasks unit. A BLOCKER or MAJOR: escalate (category 5)."
+phase: tasks
+next_step: "Tasks review, round 1 (opus): the prompt is /tmp/scratch-wp/tasks-review-prompt.txt. Then the design PR (/tmp/scratch-wp/pr-title.txt, pr-body.md). After its merge: milestone M1."
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T047
+    tier: full
+    deliverable: A coordinator's worker runs in a pod of its own, waits when there is no room, and its pod is released when nothing in it is unsaved, else kept and shown.
+    state: queued
+  - id: M2
+    tasks: T048-T058
+    tier: full
+    deliverable: A restarted worker pod goes on with its files and conversation; an unreachable or lost worker is marked and told once.
+    state: queued
 tasks:
   - id: SPEC
     unit: Spec 2915
@@ -44,6 +54,19 @@ tasks:
     executes: unit
     state: in-review
     gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: TASKS
+    unit: Tasks 2915
+    model: opus
+    effort: default
+    executes: unit
+    state: in-review
+    gates:
+      - gate: doc-set-complete
+        status: run
+        result: "check-doc-set-complete.sh origin/main HEAD: complete; check-criteria-observables.sh: rc 0"
       - gate: local-gate
         status: excluded
         reason: documents only, no code to build or test
@@ -180,6 +203,18 @@ decisions:
     answer: "No. It only holds back the sending; told_at is cleared by a claim, a refusal for want of room and a look at which the task cannot be started. FR-014 also says that its 60 seconds run from the acknowledgement of an earlier event."
     by: agent-resolved
     evidence: "plan review round 2, F3; research.md R7"
+  - phase: tasks
+    question: "Accept the round 3 fixes of the plan review and continue without a fourth round (escalation, category 5: the last counted round found a MAJOR)? Options: accept and have the tasks review check the F1 fix (recommended); run a fourth plan review."
+    answer: "Accept and continue. The tasks review checks the F1 fix (plan Design 2, 6; research R2; data-model; T010, T016, T024)."
+    by: agent-resolved
+    id: D23
+    evidence: "resolved 2026-12-23 by the orchestrator, the same way the coordinator decided the spec's (D16); the coordinator was told"
+  - id: D24
+    phase: tasks
+    question: "Do the tokens release's kind suites, which place workers on owner-added daemons, get worker pods?"
+    answer: "No. worker_pods::enabled() is false under MICOLD_E2E_SHARED_COORDINATORS (auth-test-control builds only)."
+    by: agent-resolved
+    evidence: "speckit-analyze G1; deploy/helm/micold/ci/tokens.yaml; crates/micold-daemon/src/orchestrator/mod.rs coordinator_pods_namespace"
 reviews:
   - review: Review spec
     round: 1
@@ -215,8 +250,8 @@ reviews:
     round: 3
     scope: design
     snapshot: "ce52e56d01691e400c197d67830c6eb808ad80bf:fd21cf22fb30c9d601a6abb06ac5d1c8891209b8"
-    head: fd21cf22fb30c9d601a6abb06ac5d1c8891209b8
-    verdict: pending
+    head: ee66c183d3f19d0bb3077f4c828e43b2478e5846
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed; the fixes have no fourth review (D23)"
 declined: []
 handover: None.
 escalation: None.

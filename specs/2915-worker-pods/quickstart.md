@@ -25,7 +25,7 @@ scripts/e2e-kind-workers.sh            # rows W1 to W8; W1 to W4 with M1, W5 to 
 | W1 | template of 3 places; one coordinator starts three tasks | two new pods with the worker limits, each with the project cloned and one session, within 180 s; none in the coordinator's pod; the third start is refused `no_capacity` naming 3 |
 | W2 | close a unit whose commits are pushed | pod, claim and secrets gone within 60 s; the coordinator is told once; the third task's worker runs within 240 s |
 | W3 | close a unit with an uncommitted file; then discard it as the owner | the pod stays and the file is named; after the discard nothing is left within 60 s |
-| W4 | a worker size that no node has, then a quota with no room | after 120 s the item is in TODO with the reason, no instance is left, 0 failed attempts |
+| W4 | a worker size that no node has, then a quota with no room, then an image that never enrols | after 120 s the item is in TODO with the reason, no instance is left, 0 failed attempts; with the image, 3 instances one after another, then TODO with the cause and nothing left (SC-006) |
 | W5 | delete a worker's pod, keep its claim | the uncommitted file is there and the same conversation goes on within 240 s |
 | W6 | delete a pod and its claim | unit `stopped`, item BLOCKED, one message within 300 s, nothing left |
 | W7 | one worker fills its memory | only it is interrupted; the coordinator and the other worker answer within 30 s |

@@ -110,8 +110,9 @@ restructure small.
 
 ### 1. Switch
 
-`worker_pods::enabled()` is true when the provisioner is on with the backend `crd` and a template. Every new branch asks this one
-function. When it is false, `candidates_for` and `start_unit` run as today, and no row is made (FR-006, US1.6). Rows that exist when it
+`worker_pods::enabled()` is true when the provisioner is on with the backend `crd` and a template, and the kind tests' switch
+that keeps coordinators on existing daemons (`MICOLD_E2E_SHARED_COORDINATORS`, `auth-test-control` builds only) is not set:
+the `tokens` release's suites place workers on owner-added daemons. Every new branch asks this one function. When it is false, `candidates_for` and `start_unit` run as today, and no row is made (FR-006, US1.6). Rows that exist when it
 turns false are left alone until it is true again (*Life cycle*). Workers without a row (started before the upgrade in a
 coordinator's pod) keep today's paths until their units end.
 
