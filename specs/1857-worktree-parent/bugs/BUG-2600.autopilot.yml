@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-xnw6jy
 started: 2026-12-23
 phase: bugfix
-next_step: "review A (medium) on origin/main...HEAD and round 2 of the patch review, then the PR"
+next_step: "review A round 2 on the fix diff (prompt: /tmp/scratch-2600/review-A-round2-prompt.txt; round 1 snapshot in reviews), record it, fill @@RA@@ in pr-body, then the PR"
 prs: []
 milestones:
   - id: M4
@@ -74,6 +74,18 @@ decisions:
     answer: bugfix; the spec deferred this case by name, 9 tasks
     by: agent-resolved
     evidence: "specs/1857-worktree-parent/bugs/BUG-2600.md#Decision"
+  - id: D4
+    phase: bugfix
+    question: amend the constitution (4.2.0) so a Default session may call adopt_worktree
+    answer: "Amend it in this PR"
+    by: user
+    evidence: "relayed by the orchestrator from the decision card, 2026-12-23T14:41Z; .specify/memory/constitution-history.md"
+  - id: D5
+    phase: bugfix
+    question: what happens to a worktree whose parent an adoption moves past the limit while git creates it
+    answer: it stays with its link and true depth, gets no session, and the call fails depth_limit; no git work is undone
+    by: agent-resolved
+    evidence: "specs/1857-worktree-parent/contracts/mcp-parent.md"
 reviews:
   - review: bug patch
     round: 1
@@ -86,9 +98,14 @@ reviews:
     scope: code
     snapshot: "ab62f294e079ccf09db28cd59c75b2abf7a19bbe:629ac57a55ea693b23a3cef533d4e250c6335181"
     head: 629ac57a55ea693b23a3cef533d4e250c6335181
-    verdict: "due"
+    verdict: "CHANGES: 1 BLOCKER, 2 MAJOR, 2 MINOR; all fixed in 1432683, round 2 due"
+  - review: bug patch
+    round: 2
+    scope: design
+    snapshot: "1e22f4dc942999b93bd179ae889f7b0a8fe24700:2f28a1f6e0da5d154fc05eb2889af4eee978820c"
+    head: 2f28a1f6e0da5d154fc05eb2889af4eee978820c
+    verdict: "MINOR-ONLY: 1 MINOR (spec 2286 data-model depth), fixed in 1432683"
 declined: []
 handover: None.
 escalation: None.
-followups:
-  - "before the merge: record the owner's approval of constitution 4.2.0 in constitution-history.md, once the orchestrator reports it"
+followups: []
