@@ -458,13 +458,20 @@ impl HeldCreate {
         Self { started, go }
     }
 
-    async fn wait_until_started(&self) {
-        within("the create to reach git", async {
+    /// Waits for `create` to be inside the hook. A create that ends first fails the test with its
+    /// answer. The wait is long because a loaded CI runner can take seconds to get as far as git.
+    async fn wait_until_started(&self, create: &mut tokio::task::JoinHandle<Value>) {
+        let started = async {
             while !self.started.exists() {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
-        })
-        .await;
+        };
+        tokio::select! {
+            result = create => panic!("the create ended before git ran the hook: {result:?}"),
+            waited = tokio::time::timeout(Duration::from_secs(25), started) => {
+                waited.expect("the create to reach git within 25 s");
+            }
+        }
     }
 
     fn release(&self) {
@@ -496,9 +503,9 @@ async fn a_create_whose_parent_is_adopted_meanwhile_stores_the_depth_it_has_and_
             .unwrap()
             .extend(extra.as_object().cloned().unwrap());
         let (addr, key) = (f.addr, credential(&f.state, sid(3)));
-        let create =
+        let mut create =
             tokio::spawn(async move { call_tool(addr, &key, "create_worktree", args).await });
-        held.wait_until_started().await;
+        held.wait_until_started(&mut create).await;
 
         assert_ok(&answered(&f, &mut a, asked(&f, "w", parent), true).await);
         held.release();
