@@ -663,6 +663,10 @@ pub struct Session {
     /// `[session.start_gate]` (spec 2449): the cap and the resource gate on starting a session.
     #[serde(default)]
     pub start_gate: crate::start_gate::StartGate,
+    /// `[session.worker_auto_compact]` (#2891): whether the CLI of a worker session compacts its
+    /// own context when it fills, and at what percent of the window. Absent: the CLI's own.
+    #[serde(default)]
+    pub worker_auto_compact: crate::auto_compact::AutoCompactConfig,
 }
 
 impl Session {

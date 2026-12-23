@@ -639,6 +639,7 @@ daemon.toml:7:10: `orchestrator_link.socket` is empty: give a path, or remove th
 | `session.env` | `{}` | Added to every session's environment. |
 | `session.secret_env` | `{}` | Variable name to secret file; set to the file's content (trailing newline stripped) at session start. |
 | `session.env_allowlist` | `[]` | Names of the daemon's own variables that every session and worktree setup script also gets, besides the basics (see below). Names only; a reserved name is refused (V16). A project's allowlist, set in the orchestrator, is added to this one. |
+| `session.worker_auto_compact` | CLI default | `[session.worker_auto_compact]` with `mode` (`default`, `on`, `off`) and `threshold_pct` (1 to 95, `on` only): whether the CLI of a coordinator's worker session compacts its own context when it fills (#2891). Absent or `default`: the CLI's own behaviour, which for Claude Code is on. Applied to worker sessions only, as environment variables; a variable you set in `[[ai.cli]].env` or `[session.env]` wins. A bad value is refused (V21). See [Auto-compact of worker sessions](#auto-compact-of-worker-sessions). |
 | `session.files` | `[]` | `{ file, as, mode }`: copied into the session home, `mode` default `"0600"`. `as` is relative, stays inside the home and outside every CLI config dir. |
 | `session.max_depth` | `3` | How deep agents may nest worktrees below the project root: a whole number from 1 to 4, anything else is refused (V20). It is live: an edit is in force within 5 seconds without a restart, and an invalid edit keeps the last good value and shows in `last_error`. Lowering it removes nothing: worktrees and sessions deeper than the new value stay, only new creation is limited. `create_worktree` and `create_session` refuse deeper with `depth_limit`; see [agent tools](agent-tools.md#how-deep-a-tree-of-worktrees-can-grow). |
 | `session.role_rules.<code>` | `warn` | Each role rule's mode, `warn` or `block`; the codes are in [agent tools](agent-tools.md#role-rules). `warn` lets the call through and logs it; `block` refuses it with `refused_by_policy`. |
@@ -652,6 +653,28 @@ These names are reserved and refused in `session.env`, `session.secret_env` and 
 `GITHUB_TOKEN`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `PI_CODING_AGENT_DIR`,
 `XDG_DATA_HOME`, `MICOLD_*`, and the key variable of a CLI that has an `api_key_file` or `token_file`
 (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `COPILOT_GITHUB_TOKEN`).
+
+#### Auto-compact of worker sessions
+
+A worker whose context fills compacts and goes on instead of stalling. The setting is the daemon's
+default for every worker session (a session of a coordinator's task); other sessions are not touched.
+
+```toml
+[session.worker_auto_compact]
+mode = "on"          # "default" (the CLI's own), "on" or "off"
+threshold_pct = 70   # percent of the context window, with "on"; 1 to 95
+```
+
+What each CLI supports (checked against Claude Code 2.1.337):
+
+| CLI | `off` | `on` + `threshold_pct` | Mechanism |
+|---|---|---|---|
+| Claude Code | yes | yes | `DISABLE_AUTO_COMPACT=1`; `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=<pct>`. `DISABLE_COMPACT` is not used: it also turns off a manual `/compact`. `on` without a threshold leaves the CLI's own |
+| Codex, Copilot, Pi, OpenCode | no | no | No control known: the session starts as before, nothing is added, no error |
+
+When the CLI compacts a worker's context, the coordinator gets a `compacted` event in its inbox
+(`read_inbox`) naming the worker, and a `context_full` event can be raised again if the context
+fills again. Per-coordinator and per-task settings follow with #2891's second slice.
 
 #### What a session and a setup script inherit
 
