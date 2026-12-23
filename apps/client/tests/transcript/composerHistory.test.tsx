@@ -128,6 +128,25 @@ describe("US1: recalling a sent message", () => {
     expect(await walk("up", "up", "up")).toEqual(["c", "b", "a"]);
   });
 
+  it("a sent message the transcript never shows does not stay ahead of later ones", async () => {
+    const { arrive } = await open(transcript("a"));
+    for (const text of ["queued", "later"]) {
+      await type(text);
+      await press("Enter");
+    }
+    await arrive(transcript("a", "later"));
+    expect(await walk("up", "up", "up")).toEqual(["later", "queued", "a"]);
+  });
+
+  it("Alt+Enter adds its line at the caret of a recalled text sent with CR LF", async () => {
+    await open(transcript("a\r\nb"));
+    expect(await walk("up")).toEqual(["a\nb"]);
+    // The field counts a line break as one character, and so do the offsets it reports.
+    await select(3);
+    await press("Enter", { altKey: true });
+    expect(shown()).toBe("a\nb\n");
+  });
+
   it("the oldest message keeps the key and the caret", async () => {
     await open(transcript("a"));
     await up();

@@ -29,6 +29,8 @@ export interface OwnSend {
   readonly text: string;
   /** The newest entry held when it was sent: only a later one can be its own. */
   readonly after: ContentEntry | undefined;
+  /** The entry of a message sent later: this one is older, so no longer the newest (US1-3). */
+  readonly before?: ContentEntry;
 }
 
 /** `own` with `send`, unless the history would leave its text out. */
@@ -42,23 +44,29 @@ export const removeOwnSend = (own: readonly OwnSend[], id: number): readonly Own
 
 /** `own` without the sends that `entries` now shows. One entry settles one send, the oldest first; the
  * later equal ones then wait for an entry after it. An `after` that is no longer held (the transcript was
- * reopened, and numbers from 1 again) rules nothing out. */
+ * reopened, and numbers from 1 again) rules nothing out. A send older than the settled one is placed before
+ * its entry, as its own may never come; it is dropped when that entry is no longer held. */
 export function settleOwnSends(own: readonly OwnSend[], entries: readonly ContentEntry[]): readonly OwnSend[] {
-  const left: OwnSend[] = [];
+  let left: OwnSend[] = [];
   const settledBy = new Map<string, ContentEntry>();
   for (const send of own) {
     const after = settledBy.get(send.text) ?? send.after;
     const from = after && entries.includes(after) ? after.seq : 0;
     const shown = entries.find((e) => e.seq > from && e.text === send.text && isSent(e));
-    if (shown) settledBy.set(send.text, shown);
-    else left.push({ ...send, after });
+    if (shown) {
+      settledBy.set(send.text, shown);
+      left = left.map((older) => (older.before ? older : { ...older, before: shown }));
+    } else if (!send.before || entries.includes(send.before)) left.push({ ...send, after });
   }
-  return settledBy.size === 0 ? own : left;
+  return left.length === own.length ? own : left;
 }
 
-/** The history, oldest first; equal neighbours count once (FR-002). */
+/** The history, oldest first; equal neighbours count once (FR-002). Line breaks are one character each, as
+ * a text field makes them: the caret's offsets count them so. */
 export function historyOf(entries: readonly ContentEntry[], own: readonly OwnSend[]): string[] {
-  const texts = [...entries.filter(isSent), ...own].map((sent) => sent.text);
+  const placed = own.filter((o) => o.before);
+  const inOrder = entries.filter(isSent).flatMap((e) => [...placed.filter((o) => o.before === e), e]);
+  const texts = [...inOrder, ...own.filter((o) => !o.before)].map((sent) => sent.text.replace(/\r\n?/g, "\n"));
   return texts.filter((text, i) => text !== texts[i - 1]);
 }
 

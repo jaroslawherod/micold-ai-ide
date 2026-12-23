@@ -45,8 +45,15 @@ nothing can read it, as the arrows are off while a message is being sent (FR-010
 effect whenever entries change, not only on a key press: otherwise an entry evicted later would leave its
 own send behind as "newest" for good.
 
+An accepted prompt's entry may also never come: one queued behind a running turn is lost when the agent's
+process exits. So when an entry settles an own send, the older ones still waiting are placed before that
+entry (`before`), and US1-3 holds for every later message. They stay recallable, and move to their own entry if it
+comes after all. A reopen that replaces the `before` entry removes them: their place is then unknown, and
+the transcript just read shows what was delivered.
+
 **Accepted limit**: if the transcript is reopened before it shows a prompt just sent, and the same text was
-sent earlier too, that prompt can be missing from the history until its entry arrives.
+sent earlier too, that prompt can be missing from the history until its entry arrives. So can a prompt
+not shown yet while one sent after it is, once the transcript is reopened.
 
 **Rejected**: adding at acceptance (an entry that came first has to be searched for afterwards, and may
 already have settled another send); counting equal texts (eviction lowers the count); comparing with the last entry only

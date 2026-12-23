@@ -5,8 +5,8 @@ Client only, in memory. Nothing is persisted and no wire type changes.
 ## History
 
 `string[]`, oldest first. Built when browsing starts: the texts of the entries that qualify
-([research.md](research.md) R1) in `seq` order, then the own sends not yet settled, then equal
-neighbours merged.
+([research.md](research.md) R1) in `seq` order, each own send with a `before` in front of that entry, then
+the other own sends; line breaks made `\n`, then equal neighbours merged.
 
 ## OwnSend
 
@@ -15,9 +15,11 @@ neighbours merged.
 | `id` | Which send it is, so that a refused one can be removed after its `after` moved |
 | `text` | The text as sent |
 | `after` | The newest entry held when Send was pressed (a reference), or none |
+| `before` | The entry of a message sent later that arrived first (a reference), or none |
 
 Added when Send is pressed, if the text qualifies; removed when the prompt is refused, or when its entry
-arrives. An entry that settles an own send becomes the `after` of the later ones with the same text (R2).
+arrives. An entry that settles an own send becomes the `after` of the later ones with the same text, and the `before` of the older ones that have
+none (R2). An own send whose `before` is no longer held is removed.
 
 ## Browsing
 

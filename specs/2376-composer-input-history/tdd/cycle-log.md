@@ -44,3 +44,10 @@ Append only. Newest last. Jest is `pnpm --filter @micold/client test`; single fi
 - Mutation: `caretLines.ts` counting line breaks only fails the 3 wrapped-text tests and no other.
 - Jest 2457 of 2457. One earlier run had 1 failure, `settings/daemons.test.tsx` (reconnect), which this change does not touch; it
   passed alone twice and in the next full run.
+
+## Cycle 7: review round 1 of M1 (A-F1, A-F2)
+
+- Red: 5 of 71 failed: a prompt the transcript never shows stayed the newest after a later one's entry (`history`, `composer`), it was
+  kept after a reopen, and CR LF was left in a recalled text (`history`, `composer`). The sixth new test, a late entry settling its own
+  send, passed before and guards it.
+- Green: 71 of 71 (`history`, `composer`); Jest 2463 of 2463; typecheck and lint clean; Chromium 43 of 43 on a fresh mock export.

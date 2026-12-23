@@ -141,7 +141,8 @@ A user writing a prompt of several lines moves the caret with Up and Down, as in
 
 - A transcript does not say who sent a message, so the history includes what another member or a coordinator sent to the same session. This matches what the user sees in the transcript.
 - Texts nobody sent are recognised by the forms listed under *Terms*, since the transcript carries no mark for them. Another text the CLI writes in the user's name, in a form not listed, can appear in the history. No server change is part of this feature.
-- If the transcript is reopened before it shows a prompt just sent, and the same text was sent earlier too, that prompt can be missing from the history until it appears there (an exception to FR-003).
+- If the transcript is reopened before it shows a prompt just sent, and the same text was sent earlier too, that prompt can be missing from the history until it appears there (an exception to FR-003). The same holds for a prompt the transcript does not show yet while it shows one sent after it.
+- A message whose line breaks were sent as CR LF is shown with plain line breaks, as a text field turns them into (FR-002 "exactly as sent" otherwise holds).
 - A message of the user's own that starts with one of the listed forms is left out of the history, even when sent from this composer (an exception to FR-003).
 - Someone who may only view a session has no composer, so nothing changes for them.
 - Sending a recalled message gives up the draft typed before it (FR-009), as a shell does.

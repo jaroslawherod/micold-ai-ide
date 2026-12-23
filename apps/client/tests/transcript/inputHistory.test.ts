@@ -70,6 +70,10 @@ describe("the history of a transcript", () => {
   it("counts equal neighbours once, also when a left-out line is between them", () => {
     expect(historyOf([...texts("a", "a", "b"), said(4, "x", { role: "assistant" }), said(5, "b"), said(6, "a")], [])).toEqual(["a", "b", "a"]);
   });
+
+  it("holds line breaks as a text field does: one character each", () => {
+    expect(historyOf(texts("a\r\nb", "a\nb", "c\rd"), [])).toEqual(["a\nb", "c\nd"]);
+  });
 });
 
 describe("texts sent from here", () => {
@@ -143,6 +147,36 @@ describe("texts sent from here", () => {
     own = settleOwnSends(own, held);
     own = addOwnSend(own, { id: 1, text: "c", after: held[0] });
     expect(historyOf(held, own)).toEqual(["x", "c"]);
+  });
+
+  it("give way to a message sent later once that one's entry arrives (US1-3)", () => {
+    const held = texts("a");
+    const own = sendAll(held[0], "queued", "later", "last");
+    const withLater = [...held, said(2, "later")];
+    const left = settleOwnSends(own, withLater);
+    expect(historyOf(withLater, left)).toEqual(["a", "queued", "later", "last"]);
+    const withLast = [...withLater, said(3, "reply", { role: "assistant" }), said(4, "last")];
+    const queued = settleOwnSends(left, withLast);
+    expect(historyOf(withLast, queued)).toEqual(["a", "queued", "later", "last"]);
+    // A second look changes nothing, and what is sent next is the newest.
+    expect(settleOwnSends(queued, withLast)).toBe(queued);
+    expect(historyOf(withLast, addOwnSend(queued, { id: 9, text: "z", after: withLast.at(-1) }))).toEqual(["a", "queued", "later", "last", "z"]);
+  });
+
+  it("move to their own entry when it arrives after that of a later message", () => {
+    const own = sendAll(undefined, "queued", "later");
+    const withLater = texts("later");
+    const both = texts("later", "queued");
+    const left = settleOwnSends(settleOwnSends(own, withLater), both);
+    expect(left).toEqual([]);
+    expect(historyOf(both, left)).toEqual(["later", "queued"]);
+  });
+
+  it("are dropped when a reopen replaced the entry they were placed before, unless it shows them", () => {
+    const left = settleOwnSends(sendAll(undefined, "queued", "later"), texts("later"));
+    expect(settleOwnSends(left, texts("later"))).toEqual([]);
+    expect(historyOf(texts("later"), left)).toEqual(["later"]);
+    expect(settleOwnSends(left, texts("queued", "later"))).toEqual([]);
   });
 
   it("are gone once refused, and only the refused one", () => {
