@@ -104,7 +104,7 @@ un_fail() { say "units: FAIL $*" >&2; note_rc 1; }
 un_session_of_pod() {
   cok logs "$(un_pod "$1")" -c daemon --tail=-1 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' |
     awk '/cwd=\/var\/lib\/micold-daemon\/e2e-unit2/ { want = 1; next }
-      want && match($0, /session=[0-9a-f-]{36}/) { print substr($0, RSTART + 8, 36); exit }'
+      want && !done && match($0, /session=[0-9a-f-]{36}/) { print substr($0, RSTART + 8, 36); done = 1 }'
 }
 
 # un_session_of_row <unit>: the session id recorded on the unit's row.
@@ -137,7 +137,7 @@ unit_ladder_steps() {
   [ "$(un_unit "$unit" state)" = failed ] || { un_dump "$unit" "unit not failed"; un_fail "A the unit did not fail after the crash loop"; return; }
   mapfile -t ts < <(un_log_ts "$unit" "$sid" 'session crashed; restarting')
   [ "${#ts[@]}" = 2 ] || un_fail "A ${#ts[@]} crashes before the give-up, not 2: ${ts[*]}"
-  give="$(un_log_ts "$unit" "$sid" 'gave up after repeated crashes' | head -n1)"
+  give="$(un_log_ts "$unit" "$sid" 'gave up after repeated crashes' | sed -n 1p)"
   [ -n "$give" ] || un_fail "A the daemon did not log the give-up"
   if [ "${#ts[@]}" = 2 ] && [ -n "$give" ]; then
     say "units: A crash 1 -> crash 2 $(awk -v a="${ts[0]}" -v b="${ts[1]}" 'BEGIN { printf "%.1f", b - a }') s, crash 2 -> give-up $(awk -v a="${ts[1]}" -v b="$give" 'BEGIN { printf "%.1f", b - a }') s"
