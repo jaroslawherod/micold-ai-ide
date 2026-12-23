@@ -120,7 +120,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ## BUG-2514
 
-- [ ] T047 [US3] Regression tests, red first: `tests/transcript/runStatus.test.ts` (live, no prompt: `running` only while `working`, else `idle`; disconnected, needsAnswer and ended still win); `tests/transcript/TranscriptView.test.tsx` (the pill follows the `sessionState` prop); `e2e/transcript-state.spec.ts`: opening the mock's idle structured session (`d1-p1-l2-s1`) shows "Idle", not "Running".
-- [ ] T048 [US3] `src/features/transcript/runStatus.ts` takes `working` and returns `idle` otherwise; `TranscriptView.tsx` takes `sessionState` (passed by `features/session/SessionContent.tsx` from `session.state`); `components/StatusPill.tsx` gets an `idle` icon; `runStatus.idle` in `src/i18n/en.json` ("Idle") and `pl.json` ("Bezczynna"), and `catalog.ts` if keys are listed there. Client only (FR-012). Depends on T047.
+- [x] T047 [US3] Regression tests, red first: `tests/transcript/runStatus.test.ts` (live, no prompt: `running` only while `working`, else `idle`; disconnected, needsAnswer and ended still win); `tests/transcript/TranscriptView.test.tsx` (the pill follows the `sessionState` prop); `e2e/transcript-state.spec.ts`: opening the mock's idle structured session (`d1-p1-l2-s1`) shows "Idle", not "Running"; `tests/components/StatusPill.test.tsx` gets the `idle` row.
+- [x] T048 [US3] `src/features/transcript/runStatus.ts` takes `working` and returns `idle` otherwise; `TranscriptView.tsx` takes `sessionState` (passed by `features/session/SessionContent.tsx` from `session.state`); `components/StatusPill.tsx` gets an `idle` icon; `runStatus.idle` in `src/i18n/en.json` ("Idle") and `pl.json` ("Bezczynna"), and `catalog.ts` if keys are listed there. `docs/user-guide/web-client.md` lists **Idle** and says Running means a turn is in progress. Client only (FR-012). Depends on T047.
 
 **Bugfix**: 2026-12-23 — [BUG-2514] Updated from bugfix patch.
