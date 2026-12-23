@@ -1287,6 +1287,327 @@
   ]
  },
  {
+  "name": "only the latest pull request of a repository is decided about, and changes wait for a place in IMPLEMENT",
+  "seed": {
+   "tasks": [
+    {
+     "id": "t1",
+     "coordinator": "$coordinator",
+     "title": "task t1",
+     "project": "$project",
+     "phase": "implement",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 0,
+     "unit": "u-t1"
+    },
+    {
+     "id": "t2",
+     "coordinator": "$coordinator",
+     "title": "task t2",
+     "project": "$project",
+     "phase": "implement",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 1,
+     "unit": "u-t2"
+    },
+    {
+     "id": "t3",
+     "coordinator": "$coordinator",
+     "title": "task t3",
+     "project": "$project",
+     "phase": "implement",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 2,
+     "unit": "u-t3"
+    },
+    {
+     "id": "t4",
+     "coordinator": "$coordinator",
+     "title": "task t4",
+     "project": "$project",
+     "phase": "review_ship",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 3,
+     "unit": "u-t4",
+     "waiting": {
+      "cause": "decision"
+     }
+    },
+    {
+     "id": "t5",
+     "coordinator": "$coordinator",
+     "title": "task t5",
+     "project": "$project",
+     "phase": "review_ship",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 4,
+     "unit": "u-t5",
+     "waiting": {
+      "cause": "decision"
+     }
+    }
+   ],
+   "prs": [
+    {
+     "task": "t4",
+     "repository": "a",
+     "number": 5,
+     "head": "h5"
+    },
+    {
+     "task": "t4",
+     "repository": "a",
+     "number": 9,
+     "head": "h9"
+    },
+    {
+     "task": "t5",
+     "repository": "a",
+     "number": 12,
+     "head": "h1"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t4",
+     "decision": "approve",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 5,
+       "head": "h5"
+      },
+      {
+       "repository": "a",
+       "number": 9,
+       "head": "h9"
+      }
+     ]
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "heads_changed",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t4",
+     "decision": "approve",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 5,
+       "head": "h5"
+      }
+     ]
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "heads_changed",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t4",
+     "decision": "approve",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 9,
+       "head": "h9"
+      }
+     ]
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t4",
+      "coordinator": "$coordinator",
+      "title": "task t4",
+      "project": "$project",
+      "phase": "review_ship",
+      "phase_since": 5,
+      "holds_slot": true,
+      "position": 3,
+      "unit": "u-t4",
+      "waiting": {
+       "cause": "github_review"
+      },
+      "decision": {
+       "kind": "approve",
+       "by": "$decided_by",
+       "at": "$decided_at",
+       "merging": false
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t4",
+        "coordinator": "$coordinator",
+        "title": "task t4",
+        "project": "$project",
+        "phase": "review_ship",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 3,
+        "unit": "u-t4",
+        "waiting": {
+         "cause": "github_review"
+        },
+        "decision": {
+         "kind": "approve",
+         "by": "$decided_by",
+         "at": "$decided_at",
+         "merging": false
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t5",
+     "decision": "request_changes",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 12,
+       "head": "h1"
+      }
+     ],
+     "note": "rename it"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t5",
+      "coordinator": "$coordinator",
+      "title": "task t5",
+      "project": "$project",
+      "phase": "review_ship",
+      "phase_since": 5,
+      "holds_slot": true,
+      "position": 4,
+      "unit": "u-t5",
+      "waiting": {
+       "cause": "phase",
+       "phase": "implement"
+      },
+      "returning": true,
+      "decision": {
+       "kind": "changes",
+       "by": "$decided_by",
+       "at": "$decided_at",
+       "merging": false
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t5",
+        "coordinator": "$coordinator",
+        "title": "task t5",
+        "project": "$project",
+        "phase": "review_ship",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 4,
+        "unit": "u-t5",
+        "waiting": {
+         "cause": "phase",
+         "phase": "implement"
+        },
+        "returning": true,
+        "decision": {
+         "kind": "changes",
+         "by": "$decided_by",
+         "at": "$decided_at",
+         "merging": false
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t5",
+     "decision": "approve",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 12,
+       "head": "h1"
+      }
+     ]
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "already_decided",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t5",
+     "decision": "reject_close",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 12,
+       "head": "h1"
+      }
+     ],
+     "note": "no"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "already_decided",
+     "message": "$message"
+    },
+    "changes": []
+   }
+  ]
+ },
+ {
   "name": "the runtime pushes every phase, mark and cause, and changed limits",
   "seed": {
    "tasks": []

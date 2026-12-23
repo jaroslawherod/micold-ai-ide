@@ -122,6 +122,23 @@ describe("approval before a merge (#2814 US6 s6, FR-049)", () => {
     await expect(mock.api.orchestrator.updateProject(APP, { requireApproval: false })).rejects.toMatchObject({ code: "forbidden" });
   });
 
+  it("does not ask again by itself after the question was taken away", async () => {
+    const mock = await openSettings();
+    const set = (requireApproval: boolean) => act(async () => void (await mock.api.orchestrator.updateProject(APP, { requireApproval })));
+    // Another window switches it off, or the feed is faster than the answer.
+    await press(toggle);
+    await set(false);
+    expect(screen.queryByTestId("approval-dialog")).toBeNull();
+    await set(true);
+    expect(screen.queryByTestId("approval-dialog")).toBeNull();
+    // The owner is made an operator and an owner again.
+    await press(toggle);
+    expect(screen.getByTestId("approval-dialog")).toBeTruthy();
+    await act(async () => mock.control.setRole("operator"));
+    await act(async () => mock.control.setRole("owner"));
+    expect(screen.queryByTestId("approval-dialog")).toBeNull();
+  });
+
   it("says when the orchestrator refuses, in the dialog", async () => {
     const mock = await openSettings();
     jest.spyOn(mock.api.orchestrator, "updateProject").mockRejectedValue(new ApiError("forbidden"));

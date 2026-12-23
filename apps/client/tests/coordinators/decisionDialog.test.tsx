@@ -37,10 +37,11 @@ async function mounted() {
   const pr = (tid: string, over: Partial<PrRow> = {}) =>
     act(async () => mock.control.pushBatch([{ kind: "upsert", entity: { type: "pr", value: { key: `${PROJECT}/app#9`, coordinator: id, project: PROJECT, repository: "app", number: 9, state: "open", ci: "passing", review: "none", units: [`u-${tid}`], head: HEAD.slice(0, 7), head_full: HEAD, ...over } } }]));
   const press = (testID: string) => act(async () => void fireEvent.press(screen.getByTestId(testID)));
+  const older = (tid: string, over: Partial<PrRow> = {}) => pr(tid, { key: `${PROJECT}/app#5`, number: 5, head_full: NEXT, ...over });
   const note = (text: string) => act(async () => void fireEvent.changeText(screen.getByTestId("decision-note"), text));
   const decide = jest.spyOn(mock.api.orchestrator, "decideTask");
   const stored = async (tid: string) => (await mock.api.orchestrator.getSnapshot()).tasks!.find((t) => t.id === tid)!;
-  return { mock, id, second, item, push, pr, press, note, decide, stored };
+  return { mock, id, second, item, push, pr, older, press, note, decide, stored };
 }
 
 beforeEach(() => localeStore.getState().setLocale("en"));
@@ -165,6 +166,78 @@ describe("deciding about an item (#2814 US4, FR-041)", () => {
     expect(screen.getByTestId("task-reject-a")).not.toBeDisabled();
   });
 
+  it("is about the latest pull request of a repository only, as the orchestrator is", async () => {
+    const { item, push, pr, older, press, decide, stored } = await mounted();
+    await push(item("a"));
+    await older("a");
+    await pr("a");
+    await press("task-approve-a");
+    expect(screen.queryByTestId("decision-head-app-5")).toBeNull();
+    await press("decision-submit");
+    expect(decide).toHaveBeenCalledWith("a", "approve", [{ repository: "app", number: 9, head: HEAD }], undefined);
+    expect((await stored("a")).decision).toMatchObject({ kind: "approve" });
+  });
+
+  it("has nothing to approve when the latest pull request is closed, though an older one is open", async () => {
+    const { item, push, pr, older, press, note, decide, stored } = await mounted();
+    await push(item("a"));
+    await older("a");
+    await pr("a", { state: "closed" });
+    expect(screen.getByTestId("task-approve-a")).toBeDisabled();
+    expect(screen.getByTestId("task-approve-why-a")).toHaveTextContent("There is no open pull request to approve.");
+    await press("task-changes-a");
+    await note("Open it again");
+    await press("decision-submit");
+    expect(decide).toHaveBeenCalledWith("a", "request_changes", [], "Open it again");
+    expect((await stored("a")).phase).toBe("implement");
+  });
+
+  it("offers no decision while the item waits to go back with the changes asked for", async () => {
+    const { mock, item, push, pr, press, note, stored } = await mounted();
+    await push(item("a"), ...["x", "y", "z"].map((id) => item(id, { phase: "implement", waiting: null })));
+    await pr("a");
+    await press("task-changes-a");
+    await note("Rename the flag.");
+    await press("decision-submit");
+    // IMPLEMENT is at its limit of 2 with one more returned: the item keeps its place until one leaves.
+    expect(await stored("a")).toMatchObject({ phase: "review_ship", returning: true, waiting: { cause: "phase", phase: "implement" }, decision: { kind: "changes" } });
+    expect(screen.queryByTestId("decision-dialog")).toBeNull();
+    expect(screen.getByTestId("task-returning-a")).toBeTruthy();
+    for (const action of ["approve", "changes", "reject"]) expect(screen.queryByTestId(`task-${action}-a`)).toBeNull();
+    await expect(mock.api.orchestrator.decideTask("a", "approve", [{ repository: "app", number: 9, head: HEAD }])).rejects.toMatchObject({ reason: "already_decided" });
+  });
+
+  it("approves no commit that was not read yet, and says so in the open dialog", async () => {
+    const { item, push, pr, press, decide } = await mounted();
+    await push(item("a"));
+    await pr("a");
+    await press("task-approve-a");
+    expect(screen.queryByTestId("decision-why")).toBeNull();
+    await pr("a", { key: `${PROJECT}/lib#3`, repository: "lib", number: 3, head: null, head_full: null });
+    await press("decision-refresh");
+    expect(screen.getByTestId("decision-submit")).toBeDisabled();
+    expect(screen.getByTestId("decision-why")).toHaveTextContent("The commits of its pull request were not read yet.");
+    await pr("a", { key: `${PROJECT}/lib#3`, repository: "lib", number: 3, head_full: NEXT });
+    await press("decision-refresh");
+    expect(screen.queryByTestId("decision-why")).toBeNull();
+    await press("decision-submit");
+    expect(decide).toHaveBeenCalledWith("a", "approve", [{ repository: "app", number: 9, head: HEAD }, { repository: "lib", number: 3, head: NEXT }], undefined);
+  });
+
+  it("says why the open dialog cannot approve any more", async () => {
+    const { mock, item, push, pr, press } = await mounted();
+    await push(item("a"));
+    await pr("a");
+    await press("task-approve-a");
+    await act(async () => mock.control.setRole("operator"));
+    expect(screen.getByTestId("decision-why")).toHaveTextContent("Only an owner can approve.");
+    await act(async () => mock.control.setRole("owner"));
+    await pr("a", { state: "closed" });
+    await press("decision-refresh");
+    expect(screen.getByTestId("decision-submit")).toBeDisabled();
+    expect(screen.getByTestId("decision-why")).toHaveTextContent("There is no open pull request to approve.");
+  });
+
   it("offers a decision in REVIEW/SHIP only, on the coordinator's own items, and again after earlier changes", async () => {
     const { second, item, push, pr, press, stored } = await mounted();
     await push(item("c", { phase: "ci" }), item("d", { phase: "done", holds_slot: false }), item("o", { coordinator: second }), item("m", { decision: { kind: "auto", at: 7, merging: true } }));
@@ -211,6 +284,15 @@ describe("what an item in review shows (#2814 FR-044, FR-046, FR-047)", () => {
     expect(screen.getByTestId("task-wait-d")).toHaveTextContent(/The pull request is still a draft$/);
     expect(screen.getByTestId("task-decision-error-d")).toHaveTextContent(/The project's GitHub token may not do this\.$/);
     expect(screen.getByTestId("task-retry-d")).toBeTruthy();
+  });
+
+  it("tries again also while a merge that was sent cannot be read back", async () => {
+    const { item, push, press, stored } = await mounted();
+    await push(item("a", { decision: { ...approve, merging: true, error: "unavailable" }, waiting: null }), item("b", { decision: { ...approve, merging: true }, waiting: null }));
+    expect(screen.queryByTestId("task-retry-b")).toBeNull();
+    await press("task-retry-a");
+    expect((await stored("a")).decision).toEqual({ ...approve, merging: true });
+    expect(screen.queryByTestId("task-decision-error-a")).toBeNull();
   });
 
   it("keeps an approved item in place and says why while GitHub cannot be read", async () => {

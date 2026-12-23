@@ -66,6 +66,18 @@ test("changes need a note and send the item back (s4, s12)", async ({ page }) =>
   await expect(page.getByRole("button", { name: "Approve task a" })).toBeEnabled();
 });
 
+test("changes wait for a place in Implement, and nobody decides meanwhile (s4)", async ({ page }) => {
+  for (const id of ["x", "y", "z"]) await pushChange(page, boardTask(id, "implement", 0));
+  await inReview(page, "a", 9);
+  await page.getByRole("button", { name: "Ask for changes to task a" }).click();
+  await dialog(page).getByRole("textbox").fill("Rename the flag.");
+  await page.getByTestId("decision-submit").click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(item(page, "review_ship", "a")).toContainText("you asked for changes");
+  await expect(page.getByTestId("task-returning-a")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve task a" })).toHaveCount(0);
+});
+
 test("a rejection closes the item or sends it back to To do (s5)", async ({ page }) => {
   await inReview(page, "a", 9);
   await inReview(page, "b", 10);
