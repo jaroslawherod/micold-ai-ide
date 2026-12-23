@@ -111,7 +111,10 @@ async fn sandbox_real_limits_stop_the_session_not_the_daemon() {
     // reported, so under a working limit the process is killed and the screen shows exactly what
     // the test asks for. It surfaced the moment the limit was not enforced (T098), which is the
     // one run where this probe had to be trustworthy.
-    let probe = format!("perl -e '$x = \"A\" x ({ASK_MIB} * 1024 * 1024); print \"ALLOCATED\\n\"'");
+    //
+    // The success word is printed in two halves, so the typed command, which stays on the screen
+    // when the shell is stopped before answering, never holds it (#2861).
+    let probe = format!("perl -e '$x = \"A\" x ({ASK_MIB} * 1024 * 1024); print \"ALLOC\", \"ATED\\n\"'");
     match term.try_run_within(&probe, Duration::from_secs(30)).await {
         // The usual end: the kernel killed perl, the shell reported it and answered.
         Some(out) => {
