@@ -201,6 +201,12 @@ tasks:
       - gate: T032-T047-T057-red
         status: excluded
         reason: "written (tests/access/secrecy.rs, issues.rs), clippy -D warnings clean, e2e-inventory green; the first CI run of the PR gives the red. secrecy::two_projects_on_one_daemon is expected green there: its peer check (T042) was built before it, its red is the daemon tests of T035 only"
+      - gate: per-session-confirmation-tests
+        status: run
+        result: "the kind issue tests changed for D29 before any issue tool exists: the second write unasked, a third test for another repository and another coordinator session, the approval kept over a restart of the orchestrator and of the daemon. clippy -D warnings clean, e2e-inventory green. Their red comes from the next kind run"
+      - gate: T038-wire
+        status: run
+        result: "seen red: a skipped None token could not be read back from the binary wire; the fields are now always written, with a default on read. core lib 98 and main 127 passed (protocol, schema_hash, routing, wire, work_order); clippy -D warnings clean on core, daemon and e2e. The daemon answers WorkspaceHold NotFound and ignores access until T040, and does not announce workspace-access/1"
       - gate: full-gate
         status: excluded
         reason: "CI on the PR is the full gate; the access shard (label run-e2e) is the kind gate and gives the red runs of T031, T032 and T047"

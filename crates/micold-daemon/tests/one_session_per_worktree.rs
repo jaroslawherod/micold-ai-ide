@@ -2388,6 +2388,7 @@ fn workspace_provision(req: u64, worktrees: Vec<(String, String)>, harness: &str
         first_prompt: "go".into(),
         worktrees,
         harness: harness.into(),
+        access: None,
     }
 }
 

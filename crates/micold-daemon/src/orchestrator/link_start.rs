@@ -66,6 +66,7 @@ impl WorkspaceAsk {
             first_prompt: self.first_prompt,
             worktrees: self.worktrees,
             harness: self.harness,
+            access: None,
         }
     }
 }

@@ -1698,6 +1698,29 @@ pub enum ClientMsg {
         worktrees: Vec<(String, String)>,
         /// The harness repository's label, one of `worktrees`.
         harness: String,
+        /// The session's tokens and author (#2816), held before it starts. Absent from an
+        /// orchestrator before protocol 125: the session then has neither.
+        #[serde(default)]
+        access: Option<crate::work_order::WorkspaceAccess>,
+    },
+    /// The orchestrator hands the access of a unit's workspace session again (#2816, FR-013): after
+    /// a restart of the daemon, before the session resumes, and when a token or the author of its
+    /// project changes. Sent only to a daemon announcing `workspace-access/1`. The daemon rebuilds
+    /// the session's directories and deny rules from `worktrees`. Answered `OperationOk { Ack }`, or
+    /// `NotFound` when it has no such unit's session, which holds nothing.
+    WorkspaceHold {
+        /// Correlation id.
+        req: u64,
+        /// The unit's id, as in [`ClientMsg::WorkspaceProvision`].
+        unit: String,
+        /// The unit's session on this daemon.
+        session: SessionId,
+        /// Each worktree's label and location on this daemon.
+        worktrees: Vec<(String, String)>,
+        /// The harness repository's label, one of `worktrees`.
+        harness: String,
+        /// The session's tokens and author.
+        access: crate::work_order::WorkspaceAccess,
     },
     /// The orchestrator replaces the state area's `ledger.md` and commits it (#2460 M1). Answered
     /// `OperationOk { Ack }`, or `NotFound` when the area is absent.
@@ -4698,6 +4721,44 @@ mod coordinator_area_tests {
             first_prompt: "go".into(),
             worktrees: vec![("api".into(), "/w/api".into())],
             harness: "api".into(),
+            access: None,
+        });
+        let access = crate::work_order::WorkspaceAccess {
+            task_id: crate::work_order::TaskId::for_location("d:/w"),
+            git_identity: None,
+            grants: vec![
+                crate::work_order::RepositoryGrant {
+                    repository: "github.com/octo/api".into(),
+                    token: Some(crate::work_order::HandedToken::new(
+                        "api",
+                        crate::scoped_credential::SecretToken::new("ghp_wire"),
+                    )),
+                },
+                crate::work_order::RepositoryGrant {
+                    repository: "gitlab.com/octo/web".into(),
+                    token: None,
+                },
+            ],
+        };
+        let hold = ClientMsg::WorkspaceHold {
+            req: 4,
+            unit: "u1".into(),
+            session: crate::session::SessionId::new(),
+            worktrees: vec![("api".into(), "/w/api".into())],
+            harness: "api".into(),
+            access: access.clone(),
+        };
+        both_wires(&hold);
+        assert!(!format!("{hold:?}").contains("ghp_wire"), "{hold:?}");
+        both_wires(&ClientMsg::WorkspaceProvision {
+            req: 5,
+            unit: "u1".into(),
+            name: "Task".into(),
+            provider: crate::session::AiCli::ClaudeCode,
+            first_prompt: "go".into(),
+            worktrees: vec![("api".into(), "/w/api".into())],
+            harness: "api".into(),
+            access: Some(access),
         });
         both_wires(&OperationResult::WorkspaceProvisioned {
             session: crate::session::SessionId::new(),

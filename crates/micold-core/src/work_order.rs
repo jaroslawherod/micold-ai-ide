@@ -103,6 +103,11 @@ pub const CAP_COORDINATOR_CALL: &str = "coordinator-call/1";
 /// Daemon-announced only: not in [`ORCHESTRATOR_CAPABILITIES`].
 pub const CAP_WORKSPACE_PROVISION: &str = "workspace-provision/1";
 
+/// A daemon that holds the tokens and the author of a session over several repositories (#2816):
+/// the orchestrator sends `WorkspaceHold` only to one that announced it. Daemon-announced only: not
+/// in [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_WORKSPACE_ACCESS: &str = "workspace-access/1";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
 pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
     CAP_COORDINATOR_CALL,
@@ -234,7 +239,7 @@ pub struct RepositoryGrant {
     /// The repository, `host/owner/name`.
     pub repository: String,
     /// Its token; `None` when none can be used for it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub token: Option<HandedToken>,
 }
 

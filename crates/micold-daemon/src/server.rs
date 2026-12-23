@@ -3567,6 +3567,7 @@ where
             // --- #2460 M1: a coordinator's state area (contracts/link-protocol.md) ---
             // The orchestrator's requests: refused on any connection but its link.
             ClientMsg::WorkspaceProvision { req, .. }
+            | ClientMsg::WorkspaceHold { req, .. }
             | ClientMsg::CoordinatorSessionStart { req, .. }
             | ClientMsg::CoordinatorLedgerWrite { req, .. }
             | ClientMsg::CoordinatorAreaRemove { req, .. }
@@ -3583,6 +3584,19 @@ where
                     },
                 );
             }
+            // #2816: the access of a workspace session. Nothing is held before T040, so no unit is
+            // known here.
+            ClientMsg::WorkspaceHold { req, unit, .. } => {
+                state.send(
+                    id,
+                    DaemonMsg::OperationError {
+                        req,
+                        kind: ErrorKind::NotFound,
+                        message: format!("no workspace session of unit {unit}"),
+                        detail: None,
+                    },
+                );
+            }
             // #2778 M2: the workspace root of a several-repository task and its session.
             ClientMsg::WorkspaceProvision {
                 req,
@@ -3592,6 +3606,8 @@ where
                 first_prompt,
                 worktrees,
                 harness,
+                // Not held yet (#2816 T040): `workspace-access/1` is not announced either.
+                access: _,
             } => {
                 let preparing = Arc::clone(state);
                 let worktrees: Vec<(String, std::path::PathBuf)> = worktrees
