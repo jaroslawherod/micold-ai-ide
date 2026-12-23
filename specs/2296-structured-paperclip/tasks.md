@@ -117,3 +117,10 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - [x] T044 [US2] `tests/transcript/toolCards.test.ts`: a call with no result before a turn outcome is `noResult` (red first); `src/features/transcript/toolCards.ts` `toolCards` marks it.
 - [x] T045 [US2] `tests/components/ToolCard.test.tsx`, `toolCards.test.ts`: an AskUserQuestion call is a question card: answerable from its pending prompt (one card, no tool row), read-only with "Awaiting your answer" / "No answer" otherwise (en, pl), never JSON; `QuestionList.tsx` shared with `PermissionCard.tsx`, `AskCard.tsx`, `TranscriptView.tsx`, `parseQuestions`, `tests/transcript/TranscriptView.test.tsx`.
 - [x] T046 [US2] `TranscriptView.test.tsx` matrix of AskUserQuestion cases (prompt before/after the call row, reconnect, withdrawn/answered elsewhere/declined, turn ended, odd input, inside a folded run); `crates/micold-core/src/structured/history.rs`: a restored history cut off inside a turn ends it (`ends_mid_turn`), tests in the same file.
+
+## BUG-2514
+
+- [ ] T047 [US3] Regression tests, red first: `tests/transcript/runStatus.test.ts` (live, no prompt: `running` only while `working`, else `idle`; disconnected, needsAnswer and ended still win); `tests/transcript/TranscriptView.test.tsx` (the pill follows the `sessionState` prop); `e2e/transcript-state.spec.ts`: opening the mock's idle structured session (`d1-p1-l2-s1`) shows "Idle", not "Running".
+- [ ] T048 [US3] `src/features/transcript/runStatus.ts` takes `working` and returns `idle` otherwise; `TranscriptView.tsx` takes `sessionState` (passed by `features/session/SessionContent.tsx` from `session.state`); `components/StatusPill.tsx` gets an `idle` icon; `runStatus.idle` in `src/i18n/en.json` ("Idle") and `pl.json` ("Bezczynna"), and `catalog.ts` if keys are listed there. Client only (FR-012). Depends on T047.
+
+**Bugfix**: 2026-12-23 — [BUG-2514] Updated from bugfix patch.

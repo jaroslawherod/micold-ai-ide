@@ -1,0 +1,29 @@
+flow: bugfix
+issue: 2514
+slug: status-pill-running-idle
+input: "Bugfix 2514; labels: bug, flow:bugfix, area:ui"
+labels:
+  - "bug"
+  - "flow:bugfix"
+  - "area:ui"
+effort: default
+model: sonnet
+supervised: true
+worktree_branch: claude/project-thread-oc77jp
+started: 2026-12-23
+phase: bugfix
+next_step: Review A of the bug patch, then the milestone unit implements T047-T048
+prs: []
+milestones:
+  - id: M1
+    tasks: T047-T048
+    tier: light
+    deliverable: header pill reads Idle when no turn is in progress
+    state: queued
+tasks: []
+decisions: []
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
