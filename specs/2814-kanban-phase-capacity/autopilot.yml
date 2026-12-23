@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: claude/kanban-close-1798100000
 started: 2026-12-21
-phase: milestones
-next_step: "the review of the close-out (/tmp/scratch-2814/close-review-prompt.txt), then the merge of the close PR, then handoff"
+phase: done
+next_step: handoff
 prs:
   - pr: 2818
     purpose: design
@@ -35,6 +35,9 @@ prs:
     purpose: M4
     state: merged
     sha: b7aea4568
+  - pr: 2864
+    purpose: close
+    state: open
 milestones:
   - id: M1
     tasks: T001-T024
