@@ -150,7 +150,7 @@ impl Shop {
 }
 
 /// The environment the session in `cwd` was started with, once it is.
-async fn started_in(cwd: &Path) -> String {
+pub(crate) async fn started_in(cwd: &Path) -> String {
     let record = cwd.join("env-record");
     eventually("the session's environment", || {
         std::fs::read_to_string(&record).is_ok_and(|env| env.ends_with('\n'))

@@ -652,3 +652,47 @@ fn a_write_whose_answer_was_lost_on_the_link_asks_again() {
         assert!(again["confirm"].is_object(), "{again}");
     }
 }
+
+/// R8, FR-005: whatever author the daemon knows for the directories around it, a coordinator's
+/// session commits in its area as the runtime, on its first spawn and when it is resumed.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_in_a_state_area_has_the_runtimes_author_on_every_spawn() {
+    use micold_core::terminal::LaunchMode;
+    let _quiet = crate::support::children_quiet().await;
+    crate::structured::fake_stream_cli();
+    let data = tempfile::tempdir().unwrap();
+    let state = Arc::new(micold_daemon::state::DaemonState::new(
+        micold_daemon::catalog::Catalog::ephemeral(),
+    ));
+    state.set_pasted_data_dir(data.path().to_path_buf());
+    let ada = micold_core::project_registry::GitIdentity {
+        name: "Ada".into(),
+        email: "ada@example.com".into(),
+    };
+    state.remember_project_identity(data.path(), Some(&ada));
+    let started = state
+        .start_coordinator_session(
+            "c-1",
+            "Planner",
+            micold_core::session::AiCli::ClaudeCode,
+            false,
+        )
+        .unwrap();
+    let area = micold_daemon::state_area::StateArea::at(data.path(), "c-1").unwrap();
+    for mode in [LaunchMode::Fresh, LaunchMode::Resume] {
+        state.start_session(started.session, mode).unwrap();
+        let env = crate::workspace_access::started_in(&area.worktree()).await;
+        for who in ["AUTHOR", "COMMITTER"] {
+            let name = format!("GIT_{who}_NAME=micold coordinator runtime\n");
+            let email = format!("GIT_{who}_EMAIL=coordinator-runtime@micold.invalid\n");
+            assert!(env.contains(&name) && env.contains(&email), "{env}");
+        }
+        assert!(!env.contains("ada@example.com"), "{env}");
+        let st = Arc::clone(&state);
+        tokio::task::spawn_blocking(move || st.stop_session(started.session))
+            .await
+            .unwrap();
+        std::fs::remove_file(area.worktree().join("env-record")).unwrap();
+    }
+}

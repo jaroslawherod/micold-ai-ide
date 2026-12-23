@@ -3627,8 +3627,15 @@ impl DaemonState {
 
     /// The git environment of the task whose session runs in `cwd`. With no task there, the author
     /// of the last order for the project it is under, if one carried it (#2248); else empty. The
-    /// names come from [`crate::credential_config::task_env`].
+    /// names come from [`crate::credential_config::task_env`]. A coordinator's state area has the
+    /// runtime's author and no task (#2816, FR-005).
     fn task_env_for(&self, cwd: &Path) -> Vec<(String, String)> {
+        let in_area = |data: &Path| crate::state_area::holds(data, cwd);
+        if self.data_dir().is_some_and(in_area) {
+            let mut env = crate::state_area::author_env();
+            env.push((crate::git_identity::MISSING_ENV.to_owned(), String::new()));
+            return env;
+        }
         let held = self
             .task_session_env
             .lock()
