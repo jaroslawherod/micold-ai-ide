@@ -23,7 +23,10 @@ tasks:
     effort: high
     executes: unit
     state: in-review
-    gates: []
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "spec text only, no code"
 decisions:
   - id: D1
     phase: spec
