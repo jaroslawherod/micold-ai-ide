@@ -227,9 +227,21 @@ The runtime merges by squash when the repository allows it, else with a merge co
 The project's GitHub token needs write access to pull requests and contents.
 Every decision, merge and change of the setting is in the audit log.
 
-The board shows what a task waits for. It has no buttons for these decisions yet: decide with the
-client API requests `decide_task` and `retry_merge`, and change the setting with
-`update_project` and `require_approval`. You can also merge on GitHub as before.
+**In the web client.** A task in **Review and ship** has the buttons **Approve**, **Ask for changes** and
+**Reject**. Each opens a dialog with the pull requests and the commits the decision is about. When a
+commit is pushed while the dialog is open, it says so and sends nothing until you choose **Show the new
+commits**. An operator sees **Approve** switched off with the reason; a viewer sees no buttons, and
+neither does a task of another coordinator: decide about that on its own coordinator's page.
+
+The task then shows who decided, **Merging now** while the merge is under way, and GitHub's reason when
+a request failed, with **Try the merge again**. A finished task says **Merged automatically, without an
+approval** when the project needed none, and **Merged on GitHub without the owner's approval** when
+somebody went past it.
+
+**The setting.** An owner switches the approval off and on in Settings › Projects, under **Board limits**.
+Switching it off names the tasks in **Review and ship** that would then merge, and asks you to confirm; it
+also warns when the project counts pull requests without checks as green. The board of such a project says
+**Merges without approval** under its name.
 
 ### Pull requests
 
@@ -246,7 +258,11 @@ child of a task that it merged itself, and stops its session once its turn is ov
 
 ### Needs you
 
-**Needs you** holds the questions waiting for you: the ones the coordinator escalated, and every
+**Needs you** first lists the tasks that wait in **Review and ship** longer than the project's *hours in
+review*, with what each waits for: your approval or, for example, a review on GitHub. Decide about them
+on the board.
+
+It also holds the questions waiting for you: the ones the coordinator escalated, and every
 question of a coordinator that failed or was removed. Each shows its subject, text, the asking
 worker and its request id. Answer with free text or by picking an option; the answer reaches the
 asking session with the same request id, once, even if that session was resumed or restarted. The

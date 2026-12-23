@@ -877,12 +877,12 @@ coordinator**; a coordinator's page has its own address (`/coordinator?id=…`).
 and their state area](coordinators.md#in-the-web-client). A project's repositories are in Settings
 › Projects ([Projects and their repositories](projects.md)).
 
-A coordinator's row carries a badge with the number of its questions waiting for you; the status
-bar shows **Questions: N** and the Overview a **Questions for you** group, each line opening its
+A coordinator's row carries a badge with the number of its questions waiting for you and of its tasks
+that wait too long in review; the status bar shows **Questions: N** and the Overview a **Questions for you** group, each line opening its
 coordinator. The page lists the coordinator's children and its **Needs you** inbox, where you
 answer ([Children](coordinators.md#children), [Needs you](coordinators.md#needs-you)), its
-[board](coordinators.md#board), which shows what comes back from its checks and what is blocked, and
-the [pull requests](coordinators.md#pull-requests) its workers opened, read only, each child that may
+[board](coordinators.md#board), which shows what comes back from its checks and what is blocked, and where you
+[approve a task, ask for changes or reject it](coordinators.md#approval-and-merge), and the [pull requests](coordinators.md#pull-requests) its workers opened, read only, each child that may
 be closed marked **Ready to close**.
 
 ## Settings
@@ -907,7 +907,7 @@ index marks the section you are looking at.
 One card per project, with its name and identity at the top; the arrow at its right hides and shows
 its groups. The groups are **Repository and branch**, **Token it uses** (map it to one of your named
 GitHub tokens, or **None** to fall back to the token of the repository's owner), **Git author**,
-**Jira**, **Default prompt**, **Board limits** ([what they do](projects.md#the-limits-of-a-projects-board)), **Environment variables** and **Placements** (the daemons that may run it, with its folder
+**Jira**, **Default prompt**, **Board limits** ([what they do](projects.md#the-limits-of-a-projects-board); the [approval before a merge](coordinators.md#approval-and-merge) is there too), **Environment variables** and **Placements** (the daemons that may run it, with its folder
 on each). Each group has its own save button and saves on its own: when a save is refused, the
 reason shows in that group, and what you typed in the other groups stays. A project no daemon has
 any more says **Placed nowhere** and offers to delete it, after a confirmation naming the credentials

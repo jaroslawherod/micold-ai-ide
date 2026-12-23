@@ -27,8 +27,8 @@ Every task the user hands over (an issue, a bug, a chore or a skill change) runs
 child session, never in the bot's own session. A task without an issue gets one filed first
 (load the skill `autopilot-issue`: type, flow, effort and area labels, outcome-only body; then `gh issue create`). Record it with `queue.sh add`, then start it as in "Queue" with
 `/speckit-autopilot #<n> supervised` and the orchestrator block. The bot keeps the ledger, runs the
-queue. It never merges a PR and never closes an issue: the unit does both. It never asks the user
-whether to merge.
+queue. It never merges a PR and never asks the user whether to merge: who merges and who closes the
+issue is in "Merging and closing".
 
 ## Flow and effort labels, model and effort of a session (#2533)
 
@@ -237,6 +237,11 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   `workspace_lost` (`close_unit`, then queue the work again) and `pr_closed` (the user reopens it, or
   you name another one with `watch_pr` and `task`, or `close_unit`). When a plan proves wrong, the worker, or you with `task`,
   calls `report_plan_invalid {reason}` and the task goes back to PLAN.
+- **Approval and merge (#2814 M3, M4).** Neither you nor a worker merges the pull request of a queued task.
+  The runtime does: after an owner approved it on the board, or, in a project that needs no approval, as
+  soon as GitHub's rules allow it. Say so in every brief ("report the PR with `report_pr` and stop; the
+  runtime merges it, do not run `wait-merge.sh`"), as the autopilot's own merge task says otherwise. No
+  tool approves, and you never ask a worker to get round it. `list_queue` says what a task waits for.
 - **PR monitors.** A worker reports its PR with `report_pr {number, repository?}`; you name one with
   `watch_pr {project, number, repository?}`. One monitor per PR, read by the runtime's shared poller
   (no agent polls GitHub). `list_prs` and `get_pr` return state, CI (`unknown` with its reason when
@@ -280,7 +285,7 @@ A child's `q` message (see "Message format") arrives as input to your session. F
 2. Decide whether you may answer. Never answer a question about scope, cost, credentials, security,
    or anything the user must own, and never guess without evidence. If the repo, a spec or a ledger
    answers it, answer with the evidence and send it down (step 4). "May I merge this green PR?" is
-   answered with an `a` message (`yes, merge it yourself per autopilot`); the bot does not merge, do not ask the user.
+   answered from "Merging and closing" with an `a` message: for a queued task `no, the runtime merges it after the owner's approval`. Do not ask the user.
 3. Otherwise escalate to the user with an `ESC` message as plain text in this session (never
    `AskUserQuestion` while #2487 is open), one per question, with its `Recommended`. Send one
    `PushNotification` first (`ToolSearch("select:PushNotification")`) saying which units need a
@@ -327,13 +332,18 @@ as in the recover rule above, then escalate to the user. Never send /clear on yo
 a child that did not ask, nor to a session you do not own. More than 3 resets for one unit in 24
 hours go to the user in the heartbeat report.
 
-## Merging and closing: the unit's job
+## Merging and closing
 
-The worker (the autopilot unit) merges its own PR on green (`scripts/autopilot/wait-merge.sh <n>
---squash`, `tasks/merge.md`), closes its issue, marks the task done (`scripts/autopilot/issue.sh
-done`), and only then sends its `done` message (`result: merged`, `prs` with `sha`). The bot never merges a PR
-and never closes an issue. For a dead or stuck unit it restarts the unit once (see "Wake and
-recover"), then escalates to the user; the restarted unit finishes its own merge.
+**A task of the runtime's queue** has a board, where an owner can approve it. Its worker reports its PR and
+stops there: the runtime merges, closes the unit and stops its session, so no `done` message follows. When
+its `pr_merged` event says that the last PR of the issue merged, mark the issue done yourself
+(`scripts/autopilot/issue.sh done`). The steps of "Cleanup of done units" that ask for a `DONE` do not apply.
+
+**A unit you started without the runtime's queue** has no board and nobody to approve it there. It follows
+the autopilot's own `tasks/merge.md` to the end, closes its issue, marks the task done, and only then sends
+its `done` message (`result: merged`, `prs` with `sha`); you do none of that for it. Restart a
+dead or stuck one once (see "Wake and recover"), then escalate to the user; the restarted unit finishes the
+rest itself.
 
 ## Cleanup of done units
 
@@ -385,7 +395,7 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
 2. Recover as in "Wake and recover": restart a dead child once, then escalate. Re-send the
    orchestrator block when a restarted child lost it.
 3. For `done` rows with a PR, check it once with `gh pr view <n> --json state,mergeable,isDraft,statusCheckRollup` (no CI
-   polling) and note merged, open or conflicting in the ledger. Green and open: leave it; the unit merges it. If the
+   polling) and note merged, open or conflicting in the ledger. Green and open: leave it ("Merging and closing" says who merges it). If the
    unit is dead or stalled, restart it as in step 2.
 4. Run "Cleanup of done units" for every `done` row that is merged and not yet cleaned.
 5. Run "Queue": read `start_capacity`, run `queue.sh pop <bot> --gate PASS|FAIL "<reason>"` and start
