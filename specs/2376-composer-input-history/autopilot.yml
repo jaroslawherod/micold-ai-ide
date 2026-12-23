@@ -59,6 +59,12 @@ reviews:
     snapshot: "aac4aaa2e7a790d93cdd1d8e7e213267f015a94f:6c71db8d926c3fbab2ee2311420ad9e8b346ed8d"
     head: cfc54dd5d90da34b598f7c2e59f940c1baa76287
     verdict: "CHANGES: 2 MAJOR"
+  - review: Review spec
+    round: 2
+    scope: spec
+    snapshot: "7e5ce1c5b959e2baf2afa264f393f2465c3ce2ab:f564c720bb823072b0a93ca29cf33c0ed8eb1e52"
+    head: a4d25284736561e2b64424eb2ac77d869e9c661f
+    verdict: "CLEAN: 1 MINOR, fixed"
 declined: []
 handover: None.
 escalation: None.
