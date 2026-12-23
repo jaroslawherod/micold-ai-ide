@@ -20,6 +20,7 @@ use micold_core::client_api::messages::{
     SessionState, Settings, SettingsChange, Snapshot, StartupRun, StartupRunOutcome,
     StartupRunReason, StartupRunReasonKind, StartupState, TerminalPosition,
 };
+use micold_core::client_api::models::ModelTracker;
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::issue_types::LabelTypeEntry;
 use micold_core::orchestrator::{DaemonRecord, Forgotten, Health};
@@ -2177,6 +2178,8 @@ impl InProcess {
         // later one (#2351 research R4).
         let mut commands = CommandTracker::default();
         let (commands_seq, commands_list) = commands.observe(&history).unzip();
+        let mut models = ModelTracker::default();
+        let model_state = models.observe(&history).unwrap_or_default();
         let mut prompts = transcript::Pending::default();
         for msg in &seen {
             prompts.apply(id, msg);
@@ -2186,6 +2189,7 @@ impl InProcess {
             session: id,
             cursor,
             commands,
+            models,
             sink,
         }
         .spawn();
@@ -2196,6 +2200,8 @@ impl InProcess {
             raw,
             commands: commands_list,
             commands_seq,
+            models: model_state.models,
+            resolved_model: model_state.resolved,
         };
         Ok((opened, handle))
     }

@@ -2018,6 +2018,11 @@ export type ServerMessage1 =
        */
       entries: ContentEntry[];
       /**
+       * The models the agent reported it accepts, when it has (#1737 FR-002); absent means
+       * the client offers its fixed shortcuts.
+       */
+      models?: ReportedModelRow[];
+      /**
        * Its permission prompts pending now, oldest first (#2061 M3c).
        */
       prompts?: PermissionPrompt[];
@@ -2026,6 +2031,11 @@ export type ServerMessage1 =
        * know `raw`, whose pushes then carry none either.
        */
       raw?: boolean;
+      /**
+       * The full id of the model the session runs now, as the agent reported it (#1737
+       * FR-015); absent before it has.
+       */
+      resolved_model?: string | null;
       /**
        * The session.
        */
@@ -2067,6 +2077,25 @@ export type ServerMessage1 =
        */
       session: string;
       type: "transcript_commands";
+    }
+  | {
+      /**
+       * The models the agent reported it accepts.
+       */
+      models?: ReportedModelRow[];
+      /**
+       * The `raw` of the open whose relay sent it, as on `transcript_entries`.
+       */
+      raw?: boolean;
+      /**
+       * The full id of the model the session runs now.
+       */
+      resolved_model?: string | null;
+      /**
+       * The session.
+       */
+      session: string;
+      type: "transcript_models";
     }
   | {
       /**
@@ -4829,6 +4858,23 @@ export interface SessionCommand {
    * Why it needs the terminal; absent for a command that can be sent.
    */
   terminal_only?: TerminalReason | null;
+}
+/**
+ * One model the agent reported it accepts. No effort support: the effort chip has its own.
+ */
+export interface ReportedModelRow {
+  /**
+   * What it is, when the agent said.
+   */
+  description?: string | null;
+  /**
+   * Its name for a person, when the agent gave one.
+   */
+  display_name?: string | null;
+  /**
+   * What `set_model` takes (`default`, `sonnet`, ...).
+   */
+  value: string;
 }
 /**
  * A pending permission prompt, shown under its tool call.
