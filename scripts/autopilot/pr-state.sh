@@ -13,17 +13,20 @@ set -uo pipefail
 
 pr="${1:?usage: pr-state.sh <pr>}"
 now="${AUTOPILOT_NOW:-$(date +%s)}"
+. "$(dirname "${BASH_SOURCE[0]}")/draft-runs.sh"
 
 json="$(gh pr view "$pr" --json state,isDraft,mergeable,autoMergeRequest,statusCheckRollup,commits 2>/dev/null)" \
   || { echo "PR $pr STATE UNKNOWN gh failed" >&2; exit 2; }
 
-parsed="$(jq -r '
+# A draft run's checks are not a state of the ready PR (draft-runs.sh); they still count for the dwell.
+parsed="$(jq -r "$FULL_CHECKS_JQ"'
   def ts: if . == null or . == "" or startswith("0001") then 0 else (sub("\\.[0-9]+Z$";"Z") | fromdateiso8601) end;
-  (.statusCheckRollup // []) as $c
+  (.statusCheckRollup // []) as $all
+  | ($all | full_checks) as $c
   | ([$c[] | select((.conclusion // "") | IN("FAILURE","TIMED_OUT","CANCELLED","STARTUP_FAILURE"))
           , select((.state // "") | IN("FAILURE","ERROR"))]) as $red
   | ([$c[] | select((.status // "COMPLETED") != "COMPLETED"), select((.state // "") == "PENDING")]) as $run
-  | (([.commits[-1].committedDate // ""] + [$c[] | (.completedAt // "")]) | map(ts) | max) as $since
+  | (([.commits[-1].committedDate // ""] + [$all[] | (.completedAt // "")]) | map(ts) | max) as $since
   | (if .state != "OPEN" then .state
      elif .isDraft then "DRAFT"
      elif .mergeable == "CONFLICTING" then "CONFLICTING"
@@ -37,7 +40,7 @@ read -r state since <<<"$parsed"
 [ -n "${state:-}" ] || { echo "PR $pr STATE UNKNOWN empty state" >&2; exit 2; }
 
 case "$state" in
-  DRAFT)       limit=1800; action="ready: gh pr ready, else escalate blocked" ;;
+  DRAFT)       limit=1800; action="ready: wait-merge.sh marks it ready once its review covers the head, else escalate blocked" ;;
   CHECKLESS)   limit=300;  action="unblock: tasks/ci.md, no-checks section" ;;
   CI-RUNNING)  limit=3600; action="cancel and rerun: gh run cancel <run>, gh run rerun <run>, else escalate blocked" ;;
   CI-RED)      limit=1800; action="fix: tasks/red-ci.md, else escalate blocked" ;;

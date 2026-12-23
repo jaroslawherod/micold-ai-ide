@@ -10,8 +10,8 @@ worktree's own branch** for every PR. Never create other branches.
 2. **Push:** `git push -u origin HEAD`, a fast-forward. Never force-push (the hook refuses it): a
    branch behind `main` takes it with `git merge origin/main`. No local gate record is needed: CI
    on the PR is the gate.
-3. **Open it:** `gh pr create --base main --title "<title>" --body-file "$SCRATCHPAD/pr-body.md"`.
-   The body ends with `Refs #<issue>`, never `Closes`: the first merge would close the issue. Build it from the `pr` template ([formats](../schemas/formats.md)): `schema.sh new pr` (`why`, `proof`, `classify`, `local_checks`, `followups`), `validate pr <file>`, `render pr <file>` (it adds the `Refs` line). The milestone and bugfix layout below stays free text.
+3. **Open it as a draft:** `gh pr create --draft --base main --title "<title>" --body-file "$SCRATCHPAD/pr-body.md"`. The body ends with `Refs #<issue>`, never `Closes`: the first merge would close the issue. Build it from the `pr` template ([formats](../schemas/formats.md)): `schema.sh new pr` (`why`, `proof`, `classify`, `local_checks`, `followups`), `validate pr <file>`, `render pr <file>` (it adds the `Refs` line). The milestone and bugfix layout below stays free text.
+   **Draft, then ready** (#2849). A draft runs only the cheap checks and never reports `ci complete` (`docs/development/ci-pipeline.md`), so push review fixes and handover commits while it is a draft. **Mark it ready** once, when the last review verdict covers its head and you wait for the merge: `wait-merge.sh` does that (`gh pr ready`, which starts the full run without a push); a red-CI fix is then pushed to the ready PR. Where a session can open a PR but cannot mark a draft ready (`gh api` cannot: GitHub's REST API has no call for it), open it ready instead. The labels `run-e2e` and `full-ci` run every job on a draft too.
 4. Record the PR number in the ledger at once.
 
 | PR | Title |

@@ -2,9 +2,8 @@
 
 When: a unit returned `DONE` with a PR. Every PR merges on green before the next unit starts, and
 the orchestrator never asks the user whether to merge. A supervising bot never merges: the unit
-owns the merge. Only red, pending, conflicting or draft PRs and the `wait-merge.sh` checks stop a
-merge; never bypass or force. **CI is the gate**: a push needs no local gate record. Branches take
-`main` by `git merge origin/main` and fast-forward pushes, never a rebase or force push.
+owns the merge. Only red, pending or conflicting PRs and the `wait-merge.sh` checks stop a
+merge; never bypass or force. A draft does not: `wait-merge.sh` marks it ready first ([pr.md](pr.md), *Draft, then ready*), so arm it only when the PR may merge. **CI is the gate**: a push needs no local gate record. Branches take `main` by `git merge origin/main` and fast-forward pushes, never a rebase or force push.
 
 **Before arming the wait**, run the loop of [premerge.md](premerge.md). Then run `scripts/autopilot/wait-merge.sh <n>` detached (it runs as long as CI does), wait on its last line:
 
@@ -56,5 +55,6 @@ never do. The guard comments `verdict carried <H> -> <P>` once per pair and prin
 | `CHECKLESS <n> <reason>` | [ci.md](ci.md), *A PR with no checks*, then run the script again. |
 | `VERDICT-REFUSED <n> reviewed <H\|none> current <P> re-review: <why>` | Do not merge. The head moved after the check, or the check was skipped: continue the unit that opened the PR ([dispatch.md](dispatch.md), *Continuing a unit*) with [premerge.md](premerge.md), then run the script again. |
 | `MERGE-FAILED <n> <message>` | [ci.md](ci.md), *Merge problems*, then run the script again. |
+| `DRAFT <n> <message>` | `gh pr ready` refused: mark the PR ready another way (a GitHub tool, or the PR page), then run the script again; no way to: escalate *blocked*. |
 | `CLOSED <n>` | Someone closed the PR. Escalate (category 1); never reopen it unasked. |
 | `TIMEOUT <n> <what>` or no result line | Check `gh auth status` and the PR by hand, then run the script again. A timeout means 6 h passed: CI is stuck or queued, so say so in one line and re-arm once; do not re-arm a third time without asking. |

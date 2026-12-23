@@ -66,6 +66,15 @@ fixture OPEN false MERGEABLE null "$LATE" '[{"name":"ci complete","status":"COMP
 expect "green unmerged past 10 min" 1 "PR 7 STATE GREEN DWELL 1200 LIMIT 600 STUCK ACTION merge"
 fixture MERGED false UNKNOWN null "$LATE" "$OK_CHECK"
 expect "merged is terminal" 0 "PR 7 STATE MERGED DWELL 0 LIMIT 0 OK ACTION none"
+# #2849: the draft run's cancelled and red checks are not the ready pull request's result.
+DRAFT_RUN='[{"name":"fmt + clippy","status":"COMPLETED","conclusion":"CANCELLED","detailsUrl":"https://x/actions/runs/60/job/1","completedAt":"'$PUSH'"},{"name":"draft checks","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://x/actions/runs/60/job/2","completedAt":"'$PUSH'"}]'
+fixture OPEN false MERGEABLE null "$PUSH" "$DRAFT_RUN"
+expect "only the draft run: checkless until the full run shows" 1 "PR 7 STATE CHECKLESS DWELL 600"
+fixture OPEN false MERGEABLE null "$PUSH" "$(jq -c '. + [{"name":"test","status":"IN_PROGRESS","conclusion":"","detailsUrl":"https://x/actions/runs/71/job/1"}]' <<<"$DRAFT_RUN")"
+expect "the full run running over a cancelled draft run" 0 "PR 7 STATE CI-RUNNING"
+fixture OPEN true MERGEABLE null "$LATE" '[]'
+AUTOPILOT_LIMIT_DRAFT=900 expect "a stuck draft: the wait marks it ready" 1 "PR 7 STATE DRAFT DWELL 1200 LIMIT 900 STUCK ACTION ready: wait-merge.sh"
+
 rm -f "$GH_FIXTURE"
 expect "gh failure" 2 "PR 7 STATE UNKNOWN"
 

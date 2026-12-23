@@ -7,6 +7,7 @@
 #   pr-<n>.json          what `gh pr view <n>` sees; pr-<n>.json.<k> replaces it from the k-th view on
 #   pr-<n>.merged.json   becomes pr-<n>.json when `gh pr merge <n>` succeeds
 #   merge-<n>.fail       `gh pr merge <n>` prints it and fails
+#   ready-<n>.fail       `gh pr ready <n>` prints it and fails; else it clears isDraft on every pr-<n> view
 #   runs.json            what `gh run list` sees
 
 ROOT="$(git rev-parse --show-toplevel)"
@@ -34,6 +35,11 @@ case "$1 $2" in
     for k in "$F/pr-$n.json".*; do [ -f "$k" ] && rm -f "$k"; done
     cp "$F/pr-$n.merged.json" "$F/pr-$n.json" ;;
   "pr comment") echo "$*" >> "$F/gh.log" ;;
+  "pr ready")
+    n="$3"; echo "$*" >> "$F/gh.log"
+    if [ -f "$F/ready-$n.fail" ]; then cat "$F/ready-$n.fail" >&2; exit 1; fi
+    for f in "$F/pr-$n.json" "$F/pr-$n.json".*; do [ -f "$f" ] && jq -c '.isDraft = false' "$f" > "$f.x" && mv "$f.x" "$f"; done
+    exit 0 ;;
   "pr list") [ -f "$F/pr-list.json" ] && jq -r "$(q "$@")" "$F/pr-list.json" || echo "" ;;
   "run list") jq -r "$(q "$@")" "$F/runs.json" ;;
   "run view") echo "error[E0308]: mismatched types" ;;

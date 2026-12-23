@@ -27,6 +27,9 @@
 # `run-e2e` label run all of them. A skip of a job the plan selects is BLOCKED, and so is any skip when the plan
 # is missing or unusable (a doubt selects everything). A skip of a job the plan does not select is fine, and the
 # verdict names those; so is a documentation-only change.
+# The draft fast lane (#2849, $FAST_LANE): a draft pull request with no full-ci or run-e2e label skips the e2e jobs and the
+# web client browsers, and those skips pass. ci.yml names a draft's gate `draft checks`, never `ci complete`, so this verdict
+# cannot let a draft merge; marking the pull request ready starts a full run, whose verdict is the one the merge needs.
 # `fail-fast` (it cancels the run after a red cheap check) is shown for information and never blocks:
 # the red check itself does.
 set -uo pipefail
@@ -117,6 +120,8 @@ e2e_check() { # <name> <result> [<plan job name>]
   if [ "$2" = "skipped" ]; then
     if [ "${DOCS_ONLY:-}" = "true" ]; then
       printf 'ok       %-18s skipped (documentation-only change)\n' "$1"
+    elif [ "${FAST_LANE:-}" = true ]; then
+      printf 'ok       %-18s skipped (draft fast lane)\n' "$1"
     elif ! "$here/ci-plan-select.sh" e2e-job "${3:-$1}"; then
       printf 'ok       %-18s skipped (the build plan does not select it)\n' "$1"
       e2e_skipped+=("$1")
@@ -133,7 +138,12 @@ check classify "${CLASSIFY:-}"
 rust_check lint "${LINT:-}" proven
 shell_check "shell suites" "${SHELLSUITES:-}"
 client_check client "${CLIENT:-}"
-client_check client-e2e "${CLIENTE2E:-}"
+# #2849: the browsers are the one client job a draft's fast lane leaves out.
+if [ "${FAST_LANE:-}" = true ] && [ "${CLIENTE2E:-}" = skipped ]; then
+  printf 'ok       %-18s skipped (draft fast lane)\n' client-e2e
+else
+  client_check client-e2e "${CLIENTE2E:-}"
+fi
 rust_check test "${TEST:-}"
 # #2633: the uninstrumented extras (build, timed and doc tests, release checks), a job of their own.
 rust_check test-extras "${TESTEXTRAS:-}"
@@ -159,7 +169,13 @@ guardrail mutants "${MUTANTS:-}" "${GUARDRAIL_MUTANTS_BLOCK:-false}"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
-    echo "### ci complete"
+    if [ "${FAST_LANE:-}" = true ]; then
+      echo "### draft checks"
+      echo
+      echo "A draft's fast lane: no kind, image, browser or sandbox job. This is not \`ci complete\`: mark the pull request ready for the full run."
+    else
+      echo "### ci complete"
+    fi
     echo
     echo "Rust jobs selected: \`rust=${RUST:-unset}\`, \`docs_only=${DOCS_ONLY:-unset}\`, \`full_ci=${FULL_CI:-unset}\`, event \`${EVENT:-unset}\`."
     if [ -n "$rust_skip_reason" ]; then

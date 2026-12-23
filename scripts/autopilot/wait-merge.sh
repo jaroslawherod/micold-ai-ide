@@ -10,10 +10,14 @@
 # optional local gate (scripts/gate.sh / `mise run gate`, run by a human) is recorded for the head's tree, the merge proceeds with
 # `--admin`, after SKIPPED-CI is printed, written to <log-dir>/pr-<pr>-skipped-checks.txt and commented on the
 # PR. The caller records it in the ledger and the epic checklist. Any product change keeps the full CI requirement.
+# A draft (#2849) cannot merge and its run reports no `ci complete`, so a draft is marked ready first (`gh pr ready`, which
+# starts the full run without a push; `--no-merge` too, as it waits for that run). The draft run's checks are never read as
+# the PR's result (draft-runs.sh): the wait is for the full run's `ci complete`, the tooling bypass included.
 # Before any merge it runs verdict-guard.sh: a head whose approved review covers another head is refused.
 # Runs for as long as CI does, so start it detached and wait on its last line (see SKILL.md).
 #
 # Last line, and exit code:
+#   READY <pr>                          printed once when the PR was a draft and is now marked ready
 #   MERGED <pr> <merge-sha>          0  merged (or already merged)
 #   GREEN <pr>                       0  green, --no-merge given
 #   SKIPPED-CI <pr> <head> <checks>  printed before MERGED when a red CI was bypassed (tooling-only diff, local gate green)
@@ -22,6 +26,7 @@
 #                                       reason: conflicting | action_required <run-ids> | no-run
 #   MERGE-FAILED <pr> <message>      4  green, but `gh pr merge` refused
 #   CLOSED <pr>                      5  the PR was closed while waiting
+#   DRAFT <pr> <message>             8  the PR is a draft and `gh pr ready` refused: mark it ready, run this again
 #   VERDICT-REFUSED <pr> ...         7  green, but the review verdict does not cover the head (see verdict-guard.sh)
 #   TIMEOUT <pr> <what>              6  no result within AUTOPILOT_MAX_WAIT seconds (default 6 h; gh failing, CI stuck).
 #                                       Each wake after a timeout re-writes the orchestrator's cache (about 170k cost_eq at 100k of
@@ -35,6 +40,7 @@
 set -uo pipefail
 
 pr="${1:?usage: wait-merge.sh <pr> [--no-merge|--squash]}"
+. "$(dirname "${BASH_SOURCE[0]}")/draft-runs.sh"
 merge=1; method=--squash
 case "${2:-}" in --no-merge) merge=0 ;; esac
 poll="${AUTOPILOT_POLL:-20}"
@@ -76,11 +82,17 @@ tick() {
   sleep "$poll"; waited=$((waited + poll))
 }
 
-any_checks() { [ "$(view statusCheckRollup '.statusCheckRollup | length' 2>/dev/null)" -gt 0 ] 2>/dev/null; }
+any_checks() { [ "$(view statusCheckRollup "$FULL_CHECKS_JQ .statusCheckRollup | full_checks | length" 2>/dev/null)" -gt 0 ] 2>/dev/null; }
 
 tick "before checks"
+if [ "$(view isDraft .isDraft 2>/dev/null)" = true ]; then
+  if ! err="$(gh pr ready "$pr" 2>&1)"; then
+    echo "DRAFT $pr $(echo "$err" | grep -v '^\s*$' | head -1)"; exit 8
+  fi
+  echo "READY $pr"
+fi
 # `ci complete` needs every other job, so it appears only when they finish: while other checks run,
-# keep waiting. Only a PR with no check at all is checkless.
+# keep waiting. Only a PR with no check at all (a draft run's aside, #2849) is checkless.
 while [ -z "$(ci_state)" ]; do
   if [ "$waited" -ge "$checkless_after" ] && ! any_checks; then
     if [ "$(view mergeable .mergeable)" = CONFLICTING ]; then
@@ -130,7 +142,7 @@ tooling_bypass() {
   tree="$(git rev-parse "$head^{tree}" 2>/dev/null)" || return 1
   stamps="$(git rev-parse --git-path autopilot-gate-ok)"
   grep -qxF "$tree" "$stamps" 2>/dev/null || return 1
-  names="$( { view statusCheckRollup ".statusCheckRollup[] | $bad | .name"
+  names="$( { view statusCheckRollup "$checks | $bad | .name"
               view statusCheckRollup '.statusCheckRollup[] | select(.context != null and (.state=="FAILURE" or .state=="ERROR")) | .context'
               echo "ci complete"; } | paste -sd, -)"
   skipped="SKIPPED-CI $pr $head $names"; skipped_names="$names"
@@ -145,13 +157,15 @@ announce_skip() {
 }
 
 if [ "$conclusion" != SUCCESS ]; then
+  # The full run's checks only: a cancelled or red draft run on the same head is not this PR's result (#2849).
+  checks="$FULL_CHECKS_JQ .statusCheckRollup | full_checks | .[]"
   bad='select(.name != null and .name != "ci complete" and (.conclusion // "") != ""
               and ([.conclusion] | inside(["SUCCESS","SKIPPED","NEUTRAL"]) | not))'
   echo "Failed checks:"
-  view statusCheckRollup ".statusCheckRollup[] | $bad | \"- \(.name) \(.conclusion) \(.detailsUrl)\""
+  view statusCheckRollup "$checks | $bad | \"- \(.name) \(.conclusion) \(.detailsUrl)\""
   view statusCheckRollup '.statusCheckRollup[] | select(.context != null and (.state=="FAILURE" or .state=="ERROR"))
     | "- \(.context) \(.state) \(.targetUrl // "")"'
-  run="$( { view statusCheckRollup ".statusCheckRollup[] | $bad | .detailsUrl"
+  run="$( { view statusCheckRollup "$checks | $bad | .detailsUrl"
             view statusCheckRollup '.statusCheckRollup[] | select(.name=="ci complete") | .detailsUrl'; } \
     | grep -oE 'runs/[0-9]+' | head -1 | cut -d/ -f2)"
   out="$logdir/pr-$pr-failed.log"

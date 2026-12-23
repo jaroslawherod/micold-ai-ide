@@ -88,9 +88,9 @@ run flakes-empty.yaml
 is "an empty run log falls back to the API log" '.jobs[0].class == "INFRA"'
 grep -q "actions/jobs/8/logs" "$work/log" && pass "the API log was asked for" || fail "the API log was asked for" "$(cat "$work/log")"
 
-jobs "10|ci complete|failure|code-panic.txt" "11|test|cancelled|code-panic.txt" "12|docs|success|-" "13|kube|skipped|-" "14|lint|failure|infra-429.txt"
+jobs "10|ci complete|failure|code-panic.txt" "11|test|cancelled|code-panic.txt" "12|docs|success|-" "13|kube|skipped|-" "14|lint|failure|infra-429.txt" "15|draft checks|failure|code-panic.txt"
 run flakes-empty.yaml
-is "ci complete, cancelled, skipped and green jobs are not classified" '(.jobs | map(.id)) == [14] and .overall == "INFRA"'
+is "ci complete, draft checks, cancelled, skipped and green jobs are not classified" '(.jobs | map(.id)) == [14] and .overall == "INFRA"'
 exit_is "only INFRA among the rest" 0
 
 jobs "21|lint|failure|infra-429.txt" "22|a|failure|flake.txt" "23|b|timed_out|unmatched.txt"
