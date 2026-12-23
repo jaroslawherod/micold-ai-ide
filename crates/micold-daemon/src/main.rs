@@ -109,6 +109,10 @@ fn main() {
     // No `announce_running` here: the installer's `AppMutex` prompt asks the user to close the app,
     // and a windowless daemon cannot be closed, so setup would never get past it. Setup stops the
     // daemon itself instead, in `[Code] PrepareToInstall` (feature 030, research R12).
+    // Started from inside a session, the daemon must not hand its own children that session's mark.
+    std::env::remove_var(micold_daemon::worktree_procs::SESSION_CWD_VAR);
+    // As a container's PID 1 the daemon leaves an init behind to reap orphans (#2763).
+    micold_daemon::init::split_off_if_pid_one();
     if let Err(e) = start() {
         let line = format!("micold-daemon: fatal: {e}");
         // A detached daemon (and on Windows, a GUI-subsystem one) has no stderr anyone reads, so

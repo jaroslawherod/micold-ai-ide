@@ -321,8 +321,11 @@ smaller (80%), while remaining legible in light and dark themes.
      remove the row from the sidebar, exactly as in case 1. The surviving paths MUST be
      reported to the user as a distinct, non-fatal notice.
   3. **Failure** — git did not release the worktree; nothing was removed. The system MUST
-     surface a clear error and MUST leave the worktree's sessions untouched (neither stopped
-     nor archived), so a later retry can still recover them.
+     surface a clear error and MUST NOT archive the worktree's sessions, so a later retry can
+     still recover them. A delete stops the worktree's sessions first, so that no process of
+     theirs outlives the directory; a locked worktree is refused before anything is stopped; on
+     any other git failure the sessions are left stopped, not archived, and can be resumed
+     (amended for #2763).
 - **FR-023d**: A partial-success or failure notice MUST identify *what* blocked the removal —
   the specific surviving paths, and (where the platform exposes it) the owning user of each.
   A notice carrying only an error code is not a "clear error" under FR-023: the ordinary cause
