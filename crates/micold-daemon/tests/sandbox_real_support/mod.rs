@@ -1313,6 +1313,17 @@ pub async fn provision_then_restart(container: &str, port: u16) {
     }
 }
 
+/// View `session`: its screen is streamed from the process it has now. Again after the daemon
+/// replaced that process, since the stream of the old one stays silent.
+pub async fn view_session(conn: &mut DaemonConnection, project: &Path, session: SessionId) {
+    conn.send(Frame::Control(ClientMsg::SetViewedSession {
+        project: project.to_path_buf(),
+        session: Some(session),
+    }))
+    .await
+    .expect("view");
+}
+
 /// Start `session`, view it, and wait for the shell to draw its prompt.
 ///
 /// Waiting is not politeness: input sent while the start is still in flight is *held* by the daemon
@@ -1330,12 +1341,7 @@ pub async fn open_session(
     }))
     .await
     .expect("start");
-    conn.send(Frame::Control(ClientMsg::SetViewedSession {
-        project: project.to_path_buf(),
-        session: Some(session),
-    }))
-    .await
-    .expect("view");
+    view_session(conn, project, session).await;
 
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut screen = Screen::default();
