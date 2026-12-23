@@ -67,7 +67,7 @@ A user who has started typing looks up an earlier prompt, and then wants what th
 5. **Given** a three-line draft with the caret on the first line, **When** the user presses Up, Down, Up, **Then** the field shows the newest sent message, then the draft with the caret at its end, then the same draft with the caret one line higher.
 6. **Given** a picture is attached to the draft "dr" and "b" is recalled, **When** the user sends it and it is accepted, **Then** "b" is sent with that picture, the field and the attached pictures empty, and Down does not bring back "dr".
 7. **Given** "b" is recalled over the draft "dr", **When** the user sends it and it is refused, **Then** the field still shows "b"; **and when** they press Down, **Then** it shows "dr".
-8. **Given** "a" then "b" were sent and "b" is recalled, **When** a message "c" arrives from another window and the user presses Up, then Down, then Down, **Then** the field shows "a", "b" and the draft; **and when** they then press Up, **Then** it shows "c".
+8. **Given** "a" then "b" were sent and "b" is recalled over an empty draft, **When** a message "c" arrives from another window and the user presses Up, then Down, then Down, **Then** the field shows "a", "b" and the empty draft; **and when** they then press Up, **Then** it shows "c".
 
 ---
 
