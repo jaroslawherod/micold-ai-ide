@@ -107,6 +107,12 @@ reviews:
     snapshot: "2e5843fdff258d795d41aa4f20b48d0644de26c2:1bc2bfebfc1c37b07ceda3840407b946330e1213"
     head: 32288c2a7da722aafcf5d7d5e83d9ab6f315a8e6
     verdict: "CHANGES: 1 BLOCKER, 5 MAJOR, 2 MINOR, all fixed"
+  - review: Review spec
+    round: 2
+    scope: design
+    snapshot: "f4196ef9105486aa5c40aad9ef969b4ae0d7676f:4c9fe8522bd2b4a9a01a3e0d0ceccf1a0e214337"
+    head: 4c9fe8522bd2b4a9a01a3e0d0ceccf1a0e214337
+    verdict: "pending: round 2 to be dispatched by the orchestrator"
 declined: []
 handover: None.
 escalation: None.
