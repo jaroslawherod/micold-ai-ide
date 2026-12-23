@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-xnw6jy
 started: 2026-12-23
 phase: bugfix
-next_step: dispatch the bug patch reviewer (/tmp/scratch-2600/review-bug-prompt.txt), act on it, then milestone M4 (T042-T050)
+next_step: "act on the bug patch review (round 1, snapshot 6cf33a4c7ceeeeba49b7411074a98430544c3268:af8678c2857ac716e85d564a19c8caaf236a20e7), record it in reviews, then milestone M4 (T042-T050)"
 prs: []
 milestones:
   - id: M4
