@@ -11,6 +11,7 @@ use micold_core::orchestrator::access::{
 };
 use micold_core::orchestrator::placement::{self, Candidate, PlacedRepository};
 use micold_core::orchestrator::pr_monitor::CiReason;
+use micold_core::project_identity::ProjectIdentity;
 use micold_core::project_registry::GitIdentity;
 use micold_core::protocol::messages::CoordinatorCallError;
 
@@ -18,7 +19,8 @@ use super::db::projects::ProjectRow;
 use super::github_writes::{repository, GhRest, TIMEOUT};
 use super::tokens::{ChosenToken, TokenService};
 
-/// The code of a start on a project with several repositories, until their workers get access too.
+/// The code of a start on a project with several repositories, or whose one repository is another
+/// project's, until their workers get access too.
 pub const SEVERAL_REPOSITORIES: &str = "several_repositories";
 
 /// One question to GitHub: may `token` push to `repo`?
@@ -87,24 +89,42 @@ pub fn chosen(
     }
 }
 
+/// Refuses `row` unless its one repository is the project's own: a worker is handed the token and
+/// the author of the project its repository's URL names, not those of the project it works for.
+pub fn one_of_its_own(row: &ProjectRow) -> Result<(), CoordinatorCallError> {
+    let project = super::coordinator_calls::display_name(&row.identity, &row.name);
+    let why = match &row.repositories[..] {
+        [_, _, ..] => format!(
+            "project {project} has several repositories; workers over several repositories cannot \
+             get GitHub access yet"
+        ),
+        [one]
+            if one
+                .url
+                .as_deref()
+                .and_then(ProjectIdentity::from_remote_url)
+                .is_some_and(|of_url| of_url.as_str() != row.identity) =>
+        {
+            format!(
+                "repository {} is not the one project {project} was made for; workers over it \
+                 cannot get the project's GitHub access yet",
+                one.label
+            )
+        }
+        _ => return Ok(()),
+    };
+    Err(CoordinatorCallError::new(SEVERAL_REPOSITORIES, why))
+}
+
 /// The GitHub access of the repositories of `row`, one of `rows`; nothing is remembered, so a saved
-/// setting counts at once (SC-003). A project with several repositories is refused. **Blocking**,
-/// up to [`TIMEOUT`].
+/// setting counts at once (SC-003). A project that is not [`one_of_its_own`] is refused.
+/// **Blocking**, up to [`TIMEOUT`].
 pub fn repositories(
     tokens: &TokenService,
     rows: &[ProjectRow],
     row: &ProjectRow,
 ) -> Result<Vec<RepositoryAccess>, CoordinatorCallError> {
-    if row.repositories.len() > 1 {
-        return Err(CoordinatorCallError::new(
-            SEVERAL_REPOSITORIES,
-            format!(
-                "project {} has several repositories; workers over several repositories cannot get \
-                 GitHub access yet",
-                super::coordinator_calls::display_name(&row.identity, &row.name)
-            ),
-        ));
-    }
+    one_of_its_own(row)?;
     let base = super::github_api::base_url();
     let (mut known, mut asks) = (Vec::new(), Vec::new());
     for one in &row.repositories {
@@ -156,11 +176,17 @@ pub fn admit(access: &ProjectAccess) -> Result<(), CoordinatorCallError> {
 }
 
 /// The daemons a start with `author` may go to (FR-022): those with one of their own when the
-/// project has none.
+/// project has none, and none while it is not known whether one has.
 #[must_use]
 pub fn offered(candidates: &[Candidate], author: AuthorAccess) -> Vec<Candidate> {
     match author {
         AuthorAccess::Daemon => placement::with_author(candidates.to_vec()),
+        // Nobody is known to have one: no room anywhere until the daemons have reported.
+        AuthorAccess::Unknown => {
+            let mut none = candidates.to_vec();
+            none.iter_mut().for_each(|c| c.headroom = false);
+            none
+        }
         _ => candidates.to_vec(),
     }
 }

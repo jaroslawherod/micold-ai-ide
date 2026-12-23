@@ -184,7 +184,7 @@ async fn choose(directory: &dyn LinkDirectory) -> Result<String, ApiError> {
                 .count() as u64,
             placements: Default::default(),
             clonable: Default::default(),
-            git_author: false,
+            git_author: Some(false),
         })
         .collect();
     choose_daemon(&candidates, &[])

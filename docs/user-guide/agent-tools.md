@@ -790,7 +790,7 @@ category and the only code for it). The more specific codes are the role rules a
 | `no_capacity` | `service_error` | the start gate, in `block` mode, found no capacity to start another session: workers at the daemon's cap, or memory or load short |
 | `project_not_assigned` | `refused_by_policy` | a coordinator's `create_worktree` names a project that is not in its selection; nothing was created. Ask the user to add the project to the coordinator |
 | `access_missing` | `refused_by_policy` | the project has no usable GitHub token or no Git author for a worker; nothing was created. `access` lists every missing item ([What a worker needs](coordinators.md#what-a-worker-needs)) |
-| `several_repositories` | `refused_by_policy` | the project has several repositories, which a worker cannot be given access to yet; nothing was created |
+| `several_repositories` | `refused_by_policy` | the project has several repositories, or only one that is another project's, which a worker cannot be given access to yet; nothing was created |
 | `invalid_argument` | `invalid_input` | a coordinator call's argument is missing or not one non-empty string |
 | `internal` | `service_error` | the orchestrator could not carry out an allowed coordinator call: retry later |
 

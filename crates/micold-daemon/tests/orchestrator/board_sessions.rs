@@ -470,7 +470,7 @@ fn a_reported_worker_is_parked_after_its_turn_and_is_no_exit() {
             load: 0,
             placements: Default::default(),
             clonable: Default::default(),
-            git_author: false,
+            git_author: Some(false),
         }];
         let facts = Default::default();
         apply_room(&mut candidates, &facts, &w.units, &reservations, w.now).unwrap();

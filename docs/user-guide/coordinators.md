@@ -297,8 +297,9 @@ would go through, and what the project has
 ([Asking about a project](agent-tools.md#asking-about-a-project)).
 
 **A project with several repositories** is refused `several_repositories` for now: a worker cannot
-yet be given a token for each of them. Such a start worked before, with no GitHub access in the
-worker; a later version starts it again, with access.
+yet be given a token for each of them. So is a project left with a repository other than the one it
+was made for. Such a start worked before, with no GitHub access in the worker; a later version
+starts it again, with access.
 
 Who gets what:
 

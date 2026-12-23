@@ -21,8 +21,9 @@ pub struct Candidate {
     pub placements: BTreeSet<String>,
     /// Repository ids this daemon could clone with a token resolved for it.
     pub clonable: BTreeSet<String>,
-    /// It has a complete git author of its own ([`DaemonFacts::git_author`]).
-    pub git_author: bool,
+    /// It has a complete git author of its own ([`DaemonFacts::git_author`]); none: it has not
+    /// reported yet.
+    pub git_author: Option<bool>,
 }
 
 /// A repository of the project to place, as far as placement needs it.
@@ -100,6 +101,8 @@ pub enum DaemonAuthor {
     Present,
     /// None of them has one.
     Missing,
+    /// None of them is known to have one, and one has not reported yet.
+    Unknown,
     /// No daemon could take the work, room aside.
     NoneEligible,
 }
@@ -107,24 +110,30 @@ pub enum DaemonAuthor {
 /// Whether a daemon that could take `repositories`, room aside, has a git author of its own.
 #[must_use]
 pub fn author(candidates: &[Candidate], repositories: &[PlacedRepository]) -> DaemonAuthor {
-    let mut eligible = candidates
+    let eligible: Vec<Option<bool>> = candidates
         .iter()
         .filter(|c| could_take(c, repositories))
-        .peekable();
-    if eligible.peek().is_none() {
+        .map(|c| c.git_author)
+        .collect();
+    if eligible.is_empty() {
         DaemonAuthor::NoneEligible
-    } else if eligible.any(|c| c.git_author) {
+    } else if eligible.contains(&Some(true)) {
         DaemonAuthor::Present
+    } else if eligible.contains(&None) {
+        DaemonAuthor::Unknown
     } else {
         DaemonAuthor::Missing
     }
 }
 
-/// `candidates` for a start whose author has to be the daemon's: those that have one, so the order,
+/// `candidates` for a start whose author has to be the daemon's: those known to have one, so the order,
 /// the room and what `no_capacity` means stay [`choose_daemon`]'s.
 #[must_use]
 pub fn with_author(candidates: Vec<Candidate>) -> Vec<Candidate> {
-    candidates.into_iter().filter(|c| c.git_author).collect()
+    candidates
+        .into_iter()
+        .filter(|c| c.git_author == Some(true))
+        .collect()
 }
 
 /// The eligible daemons, least loaded first, ties by daemon id; or why there is none.
@@ -170,7 +179,7 @@ mod tests {
             load,
             placements: placed.iter().map(|s| s.to_string()).collect(),
             clonable: clonable.iter().map(|s| s.to_string()).collect(),
-            git_author: false,
+            git_author: Some(false),
         }
     }
 
@@ -310,7 +319,7 @@ mod tests {
     fn the_author_of_a_daemon_counts_when_it_could_take_the_work_room_aside() {
         let repos = [repo("a", true)];
         let with = |mut c: Candidate| {
-            c.git_author = true;
+            c.git_author = Some(true);
             c
         };
         let plain = daemon("d1", 0, &["a"], &[]);
@@ -334,6 +343,15 @@ mod tests {
         let mut mixed = ineligible.to_vec();
         mixed.push(plain.clone());
         assert_eq!(author(&mixed, &repos), DaemonAuthor::Missing);
+
+        // Linked and not reported yet (a restarted orchestrator): not known, and not offered.
+        let mut silent = daemon("d7", 0, &["a"], &[]);
+        silent.git_author = None;
+        mixed.push(silent.clone());
+        assert_eq!(author(&mixed, &repos), DaemonAuthor::Unknown);
+        assert!(with_author(vec![silent]).is_empty());
+        mixed.push(full.clone());
+        assert_eq!(author(&mixed, &repos), DaemonAuthor::Present);
 
         // Only daemons with an author are offered; when they are full, that is what is said.
         assert_eq!(

@@ -146,7 +146,7 @@ pub const REFUSALS: &[Refusal] = &[
     row(
         "several_repositories",
         ErrorCategory::RefusedByPolicy,
-        "a worker over several repositories cannot get GitHub access yet (#2816); nothing was created and the task stays queued",
+        "a worker over several repositories, or over one that is another project's, cannot get GitHub access yet (#2816); nothing was created and the task stays queued",
         "ask the user; work on a project with one repository meanwhile",
     ),
     row(

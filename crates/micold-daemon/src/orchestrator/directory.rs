@@ -904,14 +904,14 @@ const GITHUB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 const COORDINATOR_AREA_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How long a daemon has to create and start a session.
-const CREATE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+pub(crate) const CREATE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// How long a review read waits, in all, on GitHub for its pull request marks' currency (#2061
 /// M5e5): past it the marks not yet read have no `current`, and the comments still answer.
 const PR_MARKS_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// How long a daemon has to create a worktree: its setup scripts and submodules run first.
-const WORKTREE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(300);
+pub(crate) const WORKTREE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(300);
 /// How [`InProcess::hold_location`] treats the task book and an order with nothing to hand over.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Hold {

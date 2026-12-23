@@ -305,7 +305,7 @@ mod service {
             load,
             placements: BTreeSet::new(),
             clonable: clonable.iter().map(|s| (*s).to_string()).collect(),
-            git_author: false,
+            git_author: Some(false),
         }
     }
 
@@ -641,7 +641,7 @@ mod calls {
             load: 0,
             placements: ["r1".to_owned(), "r2".to_owned()].into(),
             clonable: Default::default(),
-            git_author: false,
+            git_author: Some(false),
         };
         let ops = Ops(Default::default());
         let repos = |project: &str| {
@@ -764,7 +764,7 @@ mod calls {
             load: 0,
             placements: ["r1".to_owned()].into(),
             clonable: Default::default(),
-            git_author: false,
+            git_author: Some(false),
         }
     }
 

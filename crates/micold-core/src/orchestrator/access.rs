@@ -102,6 +102,8 @@ pub enum AuthorAccess {
     Missing,
     /// The project has none and no daemon can take the work, so none was asked.
     NoneEligible,
+    /// The project has none, and a daemon that can take the work has not reported yet.
+    Unknown,
 }
 
 impl AuthorAccess {
@@ -117,6 +119,7 @@ impl AuthorAccess {
             DaemonAuthor::Present => Self::Daemon,
             DaemonAuthor::Missing => Self::Missing,
             DaemonAuthor::NoneEligible => Self::NoneEligible,
+            DaemonAuthor::Unknown => Self::Unknown,
         }
     }
 
@@ -126,7 +129,7 @@ impl AuthorAccess {
         match self {
             Self::Project | Self::Daemon => ItemState::Present,
             Self::Missing => ItemState::Missing,
-            Self::NoneEligible => ItemState::NotVerified,
+            Self::NoneEligible | Self::Unknown => ItemState::NotVerified,
         }
     }
 }
@@ -363,6 +366,11 @@ mod tests {
             (
                 DaemonAuthor::NoneEligible,
                 AuthorAccess::NoneEligible,
+                ItemState::NotVerified,
+            ),
+            (
+                DaemonAuthor::Unknown,
+                AuthorAccess::Unknown,
                 ItemState::NotVerified,
             ),
         ] {

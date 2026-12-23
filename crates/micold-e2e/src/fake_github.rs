@@ -9,8 +9,8 @@
 //!
 //! `GET /repos/{owner}/{name}` answers a seeded repository with the token's `permissions` (#2816):
 //! `push` is true, except for a token starting with `fake-good-ro`; one starting with
-//! `fake-good-silent` gets no answer at all (the connection closes). `GET /`, `GET /user` and
-//! GraphQL's `viewer` answer what `gh auth status` asks. `gh` sends `Authorization: token <value>`,
+//! `fake-good-silent` gets no answer at all (the connection stays open until the caller closes it).
+//! `GET /`, `GET /user` and GraphQL's `viewer` answer what `gh auth status` asks. `gh` sends `Authorization: token <value>`,
 //! which is read as a bearer token is.
 //!
 //! A bearer token starting with `fake-good` is accepted; any other gets 401, and one named
@@ -332,6 +332,9 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
                 pushed,
             });
         if silent {
+            // Held open until the caller gives up, as a GitHub that hangs: the whole limit counts.
+            let _ = stream.set_read_timeout(None);
+            while stream.read(&mut [0; 64]).is_ok_and(|n| n > 0) {}
             return;
         }
         reply
@@ -474,7 +477,7 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
 const VIEWER: &str = "fake-user";
 /// A token that may read and not push.
 const READ_ONLY: &str = "fake-good-ro";
-/// A token whose repository read gets no answer.
+/// A token whose repository read gets no answer while the caller waits.
 const SILENT: &str = "fake-good-silent";
 
 /// `GET /repos/{owner}/{name}` (#2816): a seeded repository and what `token` may do there; `None`
@@ -497,7 +500,7 @@ fn repository(path: &str, token: &str, repos: &Path) -> Option<Reply> {
     ))
 }
 
-/// Whether the fake hangs up on `request` instead of answering ([`SILENT`]).
+/// Whether the fake leaves `request` without an answer ([`SILENT`]).
 fn stays_silent(request: &Request, authorization: &str) -> bool {
     request.method == "GET"
         && request.path().starts_with("/repos/")
@@ -1149,7 +1152,24 @@ mod tests {
         assert_eq!(status("/repos/octo/none", "Bearer fake-good-a"), 404);
         assert_eq!(status("/repos/octo/repo", "Bearer revoked"), 401);
         assert_eq!(status("/", "token fake-good-a"), 200);
-        assert!(get("/repos/octo/repo", "Bearer fake-good-silent").is_err());
+
+        let mut held = TcpStream::connect(addr).unwrap();
+        held.write_all(
+            b"GET /repos/octo/repo HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer fake-good-silent\r\n\r\n",
+        )
+        .unwrap();
+        let patience = std::time::Duration::from_secs(1);
+        held.set_read_timeout(Some(patience)).unwrap();
+        let waited = held
+            .read(&mut [0; 1])
+            .expect_err("neither an answer nor a hang-up");
+        assert!(
+            matches!(
+                waited.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+            ),
+            "{waited}"
+        );
     }
 
     #[test]

@@ -22,7 +22,7 @@ A new row in `crates/micold-core/src/mcp/errors.rs`. Returned by `start_task` an
 
 ## Refusal `several_repositories` (M1 only)
 
-From M1 until M2 merges, `start_task` and a coordinator's `create_worktree` refuse a project with several repositories, before the access check and before anything is created: "project app has several repositories; workers over several repositories cannot get GitHub access yet". `start_capacity` with that project answers `admit: false` with the same reason. The task stays queued. It is not stored on the task and the board shows nothing for it. M2 removes the code and its row.
+From M1 until M2 merges, `start_task` and a coordinator's `create_worktree` refuse a project with several repositories, before the access check and before anything is created: "project app has several repositories; workers over several repositories cannot get GitHub access yet". A project whose one repository is another project's (its first one was removed) is refused with the same code, "repository lib is not the one project app was made for; workers over it cannot get the project's GitHub access yet": a worker is handed the token and author of the project its repository's URL names. `start_capacity` with that project answers `admit: false` with the same reason. The task stays queued. It is not stored on the task and the board shows nothing for it. M2 removes the code and its row.
 
 ## `start_capacity`
 
@@ -34,7 +34,7 @@ New optional argument `project`. Without it, the answer is today's, from the dae
   "author": "present"}}
 ```
 
-States: `present`, `missing`, `not_verified`. `admit` is the verdict of the decision `start_task` takes. With no eligible daemon the author is `not_verified` and `reason` is the placement's.
+States: `present`, `missing`, `not_verified`. `admit` is the verdict of the decision `start_task` takes. With no eligible daemon, or while an eligible one has not reported yet and none is known to have an author, the author is `not_verified` and `reason` is the placement's.
 
 ## `get_issue` (read only)
 

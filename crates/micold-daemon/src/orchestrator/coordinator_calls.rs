@@ -363,7 +363,7 @@ pub(super) fn room_on(
             load: 0,
             placements: Default::default(),
             clonable: Default::default(),
-            git_author: false,
+            git_author: Some(false),
         })
         .collect();
     let reservations = SqlReservationStore::new(
@@ -542,13 +542,13 @@ fn project_arg(args: &str) -> String {
 fn candidates_for(shared: &super::Shared, rows: &[ProjectRow], named: &str) -> Vec<Candidate> {
     use micold_core::orchestrator::Health;
     use micold_core::project_identity::ProjectIdentity;
-    // The last report of the link counts, stale or not: an author does not go out of date (R3).
-    let with_author: std::collections::BTreeSet<String> = shared
+    // The last report of the link counts, stale or not: an author does not go out of date (R3). A
+    // daemon with no report yet (its link, or the orchestrator, is new) is not in it.
+    let authors: std::collections::BTreeMap<String, bool> = shared
         .facts()
         .views(&shared.registry(), shared.now())
         .into_iter()
-        .filter(|v| v.facts.is_some_and(|f| f.git_author))
-        .map(|v| v.daemon.as_str().to_owned())
+        .filter_map(|v| Some((v.daemon.as_str().to_owned(), v.facts?.git_author)))
         .collect();
     shared
         .registry()
@@ -578,7 +578,7 @@ fn candidates_for(shared: &super::Shared, rows: &[ProjectRow], named: &str) -> V
                 .map(|(r, repo)| placed_id(&r.identity, repo))
                 .collect(),
             clonable: Default::default(),
-            git_author: with_author.contains(d.id.as_str()),
+            git_author: authors.get(d.id.as_str()).copied(),
         })
         .collect()
 }

@@ -3,7 +3,7 @@
 //! only while the link is up and its orchestrator listed `mcp-peer/1` (FR-009, research R8).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -17,8 +17,20 @@ use micold_core::protocol::messages::CoordinatorCallError;
 use micold_core::protocol::routing::{control_payload, WireDaemonId};
 use tokio::sync::{mpsc, oneshot};
 
-/// The longest a call waits for the orchestrator's answer: more than its own deadlines (15 s).
+use crate::orchestrator::{directory, github_writes};
+
+/// The longest a [`PeerOp`] waits for the orchestrator's answer: more than its own deadlines (15 s).
 const ANSWER_DEADLINE: Duration = Duration::from_secs(20);
+
+/// The longest a coordinator's call waits: more than a start may take, which asks GitHub, creates a
+/// worktree and starts a session (#2816). A start answered as failed must not go on. The end of the
+/// link ends the wait at once ([`LinkGateway::link_ended`]).
+const COORDINATOR_DEADLINE: Duration = Duration::from_secs(
+    github_writes::TIMEOUT.as_secs()
+        + directory::WORKTREE_DEADLINE.as_secs()
+        + directory::CREATE_DEADLINE.as_secs()
+        + 30,
+);
 
 /// What the tools use to reach the other daemons of a project.
 pub trait PeerGateway: Send + Sync {
@@ -62,6 +74,7 @@ pub struct LinkGateway {
     next: AtomicU64,
     pending: Pending,
     coordinator_pending: CoordinatorPending,
+    ended: AtomicBool,
 }
 
 impl LinkGateway {
@@ -73,7 +86,22 @@ impl LinkGateway {
             next: AtomicU64::new(1),
             pending: Mutex::new(HashMap::new()),
             coordinator_pending: Mutex::new(HashMap::new()),
+            ended: AtomicBool::new(false),
         })
+    }
+
+    /// The link is gone: no answer can come any more, so every call in flight ends now.
+    pub fn link_ended(&self) {
+        // Set before the calls are dropped: one that joins them later finds it set.
+        self.ended.store(true, Ordering::SeqCst);
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+        self.coordinator_pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
     }
 
     /// The orchestrator's answer to request `req`; one for no request in flight is dropped.
@@ -146,10 +174,11 @@ impl PeerGateway for LinkGateway {
                 args,
             })
             .map_err(|_| self.coordinator_lost(req, "the call could not be encoded"))?;
-            if self.out.send(Bytes::from(frame)).await.is_err() {
+            if self.ended.load(Ordering::SeqCst) || self.out.send(Bytes::from(frame)).await.is_err()
+            {
                 return Err(self.coordinator_lost(req, "the orchestrator link is down"));
             }
-            match tokio::time::timeout(ANSWER_DEADLINE, rx).await {
+            match tokio::time::timeout(COORDINATOR_DEADLINE, rx).await {
                 Ok(Ok(result)) => result,
                 Ok(Err(_)) => Err(self.coordinator_lost(req, "the orchestrator link is down")),
                 Err(_) => Err(self.coordinator_lost(req, "the orchestrator did not answer")),
@@ -175,7 +204,8 @@ impl PeerGateway for LinkGateway {
                 call,
             })
             .map_err(|_| self.lost(req, "the peer call could not be encoded"))?;
-            if self.out.send(Bytes::from(frame)).await.is_err() {
+            if self.ended.load(Ordering::SeqCst) || self.out.send(Bytes::from(frame)).await.is_err()
+            {
                 return Err(self.lost(req, "the orchestrator link is down"));
             }
             match tokio::time::timeout(ANSWER_DEADLINE, rx).await {
@@ -237,5 +267,48 @@ mod coordinator_tests {
         assert_eq!((session.as_str(), tool.as_str()), ("s1", "create_worktree"));
         gateway.coordinator_answered(req, Ok("{\"ref\":\"a / b\"}".into()));
         assert_eq!(call.await.unwrap().unwrap(), "{\"ref\":\"a / b\"}");
+    }
+
+    /// A gateway, its frames, and a `start_task` in flight on it whose frame has left.
+    async fn started() -> (
+        Arc<LinkGateway>,
+        mpsc::Receiver<Bytes>,
+        tokio::task::JoinHandle<Result<String, CoordinatorCallError>>,
+    ) {
+        let (out, mut frames) = mpsc::channel(4);
+        let gateway = LinkGateway::new(WireDaemonId::new("d1").unwrap(), out);
+        let g = Arc::clone(&gateway);
+        let call = tokio::spawn(async move {
+            g.coordinator_call("s1".into(), "start_task".into(), "{}".into())
+                .await
+        });
+        frames.recv().await.unwrap();
+        (gateway, frames, call)
+    }
+
+    /// #2816: GitHub answers nothing for its whole limit and the start still takes its time: the
+    /// coordinator hears of the worker, not of a failure.
+    #[tokio::test(start_paused = true)]
+    async fn a_start_that_waited_for_github_is_answered() {
+        let (gateway, _frames, call) = started().await;
+        tokio::time::sleep(github_writes::TIMEOUT + directory::WORKTREE_DEADLINE).await;
+        gateway.coordinator_answered(1, Ok("started".into()));
+        assert_eq!(call.await.unwrap().unwrap(), "started");
+    }
+
+    /// The long wait is for a slow start only: a link that ends ends it, and a call after that.
+    #[tokio::test(start_paused = true)]
+    async fn the_end_of_the_link_ends_the_calls_in_flight() {
+        let (gateway, _frames, call) = started().await;
+        let before = tokio::time::Instant::now();
+        gateway.link_ended();
+        let lost = call.await.unwrap().unwrap_err();
+        assert_eq!(lost.message, "the orchestrator link is down");
+        let late = gateway.coordinator_call("s1".into(), "list_queue".into(), "{}".into());
+        assert_eq!(
+            late.await.unwrap_err().message,
+            "the orchestrator link is down"
+        );
+        assert_eq!(before.elapsed(), Duration::ZERO);
     }
 }

@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 
 use micold_core::github::GithubRepo;
 use micold_core::orchestrator::access::{ItemState, RepositoryAccess, TokenReason};
+use micold_core::scoped_credential::SecretToken;
+use micold_daemon::orchestrator::github_api::HttpGh;
 use micold_daemon::orchestrator::github_writes::{GhRest, NoAnswer};
 use micold_daemon::orchestrator::project_access::{ask_all, chosen, Ask};
 use micold_daemon::orchestrator::tokens::ChosenToken;
@@ -108,6 +110,32 @@ fn repositories_are_asked_at_once_under_one_limit_and_none_is_remembered() {
         ask_all(vec![one], Duration::from_secs(20));
     }
     assert_eq!(asked.load(Ordering::SeqCst), 2);
+}
+
+/// GitHub that takes the connection and never answers holds a start no longer than the limit.
+#[test]
+fn a_github_that_accepts_the_connection_and_never_answers_is_not_verified() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let (heard, took) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let held: Vec<_> = listener
+            .incoming()
+            .inspect(|_| heard.send(()).unwrap())
+            .collect();
+        drop(held);
+    });
+    let mut one = ask("api", Err(NoAnswer), Duration::ZERO);
+    one.gh = Box::new(HttpGh::new(&base, SecretToken::new("t")));
+    let started = Instant::now();
+    let got = ask_all(vec![one], Duration::from_secs(2));
+    assert_eq!(got, [RepositoryAccess::not_verified("api")]);
+    assert!(
+        started.elapsed() >= Duration::from_secs(2),
+        "it was not held"
+    );
+    assert!(started.elapsed() < Duration::from_secs(20));
+    took.try_recv().expect("the connection was accepted");
 }
 
 #[test]

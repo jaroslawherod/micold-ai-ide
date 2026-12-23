@@ -8,9 +8,11 @@ use micold_core::orchestrator::access::{
 };
 use micold_core::orchestrator::board::Phase;
 use micold_core::orchestrator::queue::Enqueue;
+use micold_core::orchestrator::repository::Repository;
 use micold_core::orchestrator::{MemoryUnitStore, TenantId};
 use micold_core::protocol::messages::CoordinatorCallError;
 use micold_daemon::orchestrator::db::messages::SqlMessageStore;
+use micold_daemon::orchestrator::db::projects::ProjectRow;
 use micold_daemon::orchestrator::db::queue::SqlQueueStore;
 use micold_daemon::orchestrator::outbox::Outbox;
 use micold_daemon::orchestrator::project_access;
@@ -79,6 +81,55 @@ fn a_project_with_no_author_goes_to_the_daemon_that_has_one() {
         .unwrap_err();
     assert_eq!(refused.code, "no_capacity");
     assert_eq!(w.asked(), 0);
+}
+
+/// Before the daemons have reported, nobody knows of an author: not missing, and no room yet.
+#[test]
+fn a_start_before_any_daemon_reported_its_author_finds_no_room() {
+    let w = World::new();
+    let unknown = access(RepositoryAccess::present("api"), AuthorAccess::Unknown);
+    let refused = w
+        .create_with(&w.caller(), CALL, vec![api()], &[], Ok(unknown))
+        .unwrap_err();
+    assert_eq!(refused.code, "no_capacity");
+    assert!(refused.message.contains("room"), "{}", refused.message);
+    assert_eq!(refused.access, None);
+    assert_eq!(w.asked(), 0);
+}
+
+/// A worker is handed the access of the project its repository's URL names, so a project left with
+/// another one's repository is refused as one with several is, until that is the project's own.
+#[test]
+fn a_project_whose_one_repository_is_another_projects_is_refused() {
+    let repository = |url: Option<&str>| Repository {
+        id: "r1".into(),
+        label: "lib".into(),
+        url: url.map(str::to_owned),
+        default_branch: None,
+        harness: true,
+    };
+    let judge = |repositories| {
+        project_access::one_of_its_own(&ProjectRow {
+            identity: P.into(),
+            name: "shop".into(),
+            repositories,
+            ..ProjectRow::default()
+        })
+        .map_err(|refused| (refused.code, refused.message))
+    };
+    let own = Some("https://github.com/o/api.git");
+    assert_eq!(judge(vec![repository(own)]), Ok(()));
+    assert_eq!(judge(vec![repository(None)]), Ok(()));
+    let foreign = Some("https://github.com/o/lib");
+    let (code, message) = judge(vec![repository(foreign)]).unwrap_err();
+    assert_eq!(code, "several_repositories");
+    assert!(
+        message.contains("lib") && message.contains("shop"),
+        "{message}"
+    );
+    let (code, message) = judge(vec![repository(own), repository(foreign)]).unwrap_err();
+    assert_eq!(code, "several_repositories");
+    assert!(message.contains("has several repositories"), "{message}");
 }
 
 /// FR-022's rule for a named daemon has no caller: the call takes a project and a branch.
