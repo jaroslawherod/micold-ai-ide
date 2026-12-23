@@ -6,11 +6,13 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { boardColumn, boardTask, BOARD_PROJECT, createCoordinator, openSettings, provisionMock, pushChange, seedBoard, signIn } from "./helpers";
 
-async function open(page: Page): Promise<void> {
+/** Signs in and creates the coordinator; `kanban` opens its Kanban tab (the page opens on Chat, #2890). */
+async function open(page: Page, kanban = true): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signIn(page);
   await createCoordinator(page, "board-c");
+  if (kanban) await page.getByTestId("coordinator-tab-kanban").click();
 }
 
 const count = (page: Page, phase: string) => page.getByTestId(`${boardColumn(phase)}-count`);
@@ -150,14 +152,13 @@ test("a limit set in Settings holds on the board, and the default comes back", a
 });
 
 test("Chat and Kanban are tabs at every width, and the page keeps the one chosen (#2890)", async ({ page }) => {
-  await open(page);
+  await open(page, false);
   await expect(page.getByTestId("coordinator-chat")).toBeVisible();
   await expect(page.getByTestId("coordinator-board")).toHaveCount(0);
   await page.getByTestId("coordinator-tab-kanban").click();
   await expect(page.getByTestId("coordinator-board")).toBeVisible();
   await expect(page.getByTestId("coordinator-chat")).toHaveCount(0);
-  await page.reload();
-  await signIn(page);
-  await page.getByText("board-c").first().click();
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByTestId("coordinator-row-board-c").click();
   await expect(page.getByTestId("coordinator-board")).toBeVisible();
 });

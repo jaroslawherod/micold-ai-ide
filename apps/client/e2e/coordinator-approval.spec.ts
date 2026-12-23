@@ -27,6 +27,7 @@ test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signIn(page);
   await createCoordinator(page, "gate-c");
+  await page.getByTestId("coordinator-tab-kanban").click();
 });
 
 test("the owner approves with the keyboard; it merges and is done (s1, s3)", async ({ page }) => {
@@ -119,6 +120,7 @@ test("a conflict and a failed check bring it back; checks that run again hold it
 
 test("an overdue item is under Needs you with what it waits for (s8)", async ({ page }) => {
   await inReview(page, "a", 9, { review_overdue: true });
+  await page.getByTestId("coordinator-tab-inbox").click();
   const card = page.getByTestId("needs-you-review-a");
   await expect(card).toContainText("task a");
   await expect(card).toContainText("Waits for the owner's approval");
