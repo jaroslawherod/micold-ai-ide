@@ -139,8 +139,8 @@ appending `[picture names]` to the entry's text: the real transcript holds the t
 
 ## Order of work (one milestone, one PR)
 
-1. `inputHistory.ts`. 2. `caretLines.ts`. 3. Hook, `Composer`, `TranscriptView`. 4. Shortcut rows and
-i18n. 5. Mock controls and the e2e spec. 6. User guide.
+1. `inputHistory.ts`. 2. Mock controls and the e2e spec, seen failing. 3. `caretLines.ts`. 4. Hook,
+`Composer`, `TranscriptView`. 5. Shortcut rows and i18n; e2e green. 6. User guide.
 
 ## Complexity Tracking
 

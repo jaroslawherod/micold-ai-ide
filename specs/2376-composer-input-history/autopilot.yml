@@ -17,7 +17,7 @@ next_step: "Tasks review round 1 (dispatched by the orchestrator), then unit M1;
 prs: []
 milestones:
   - id: M1
-    tasks: T001-T018
+    tasks: T001-T019
     tier: full
     deliverable: "Web composer: Up and Down step through the session's sent messages, keep the draft, leave caret movement, slash list and IME alone"
     state: queued
@@ -129,7 +129,7 @@ decisions:
   - id: D11
     phase: tasks
     question: "Design PR and milestone count?"
-    answer: "no design PR: design, M1 and close ship as one PR from this branch; one milestone, over the about-15-tasks split point (T001-T018), so CI runs once"
+    answer: "no design PR: design, M1 and close ship as one PR from this branch; one milestone, over the about-15-tasks split point (T001-T019), so CI runs once"
     by: agent-resolved
     evidence: "the orchestrator's scope for this unit: fewer CI round trips"
 reviews:
