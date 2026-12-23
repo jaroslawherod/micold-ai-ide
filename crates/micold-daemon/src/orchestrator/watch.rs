@@ -105,7 +105,7 @@ fn apply_confirmation(held: &mut Vec<HeldConfirmation>, msg: &DaemonMsg, now: In
             let count = |len: usize, more: u32| u32::try_from(len).unwrap_or(u32::MAX) + more;
             held.push(HeldConfirmation {
                 id: *id,
-                operation: *operation,
+                operation: operation.clone(),
                 target: target_label.clone(),
                 requester: caller_label.clone(),
                 deadline: now + Duration::from_millis(u64::from(*expires_in_ms)),
@@ -126,13 +126,22 @@ fn apply_confirmation(held: &mut Vec<HeldConfirmation>, msg: &DaemonMsg, now: In
     }
 }
 
-fn operation_of(operation: ConfirmOperation) -> ConfirmationOperation {
+/// The parent an adoption's prompt names.
+fn parent_of(operation: &ConfirmOperation) -> Option<String> {
+    match operation {
+        ConfirmOperation::AdoptWorktree { parent } => Some(parent.clone()),
+        _ => None,
+    }
+}
+
+fn operation_of(operation: &ConfirmOperation) -> ConfirmationOperation {
     match operation {
         ConfirmOperation::DeleteWorktree { .. } => ConfirmationOperation::DeleteWorktree,
         ConfirmOperation::DeleteSession => ConfirmationOperation::DeleteSession,
         ConfirmOperation::StopSession => ConfirmationOperation::StopSession,
         ConfirmOperation::InterruptSession => ConfirmationOperation::InterruptSession,
         ConfirmOperation::SendInput => ConfirmationOperation::SendInput,
+        ConfirmOperation::AdoptWorktree { .. } => ConfirmationOperation::AdoptWorktree,
     }
 }
 
@@ -269,8 +278,9 @@ impl Watches {
                     .map(|h| PendingConfirmation {
                         daemon: daemon.as_str().to_owned(),
                         id: h.id,
-                        operation: operation_of(h.operation),
+                        operation: operation_of(&h.operation),
                         target: h.target.clone(),
+                        parent: parent_of(&h.operation),
                         requester: h.requester.clone(),
                         expires_in_ms: u32::try_from((h.deadline - now).as_millis())
                             .unwrap_or(u32::MAX),
@@ -837,8 +847,14 @@ pub(crate) mod tests {
                 ConfirmOperation::SendInput,
                 ConfirmationOperation::SendInput,
             ),
+            (
+                ConfirmOperation::AdoptWorktree {
+                    parent: "default".to_owned(),
+                },
+                ConfirmationOperation::AdoptWorktree,
+            ),
         ] {
-            assert_eq!(operation_of(operation), want);
+            assert_eq!(operation_of(&operation), want);
         }
     }
 

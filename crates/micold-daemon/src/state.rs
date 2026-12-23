@@ -7611,6 +7611,36 @@ impl DaemonState {
             .record_worktree_parent(project, dir_name, parent)
     }
 
+    /// Whether the worktree `dir_name` may be adopted under `choice` now, and the identities the
+    /// user is asked about (spec 1857 FR-018).
+    pub fn check_adoption(
+        &self,
+        project: &Path,
+        dir_name: &str,
+        choice: &micold_core::worktree_parent::ParentChoice,
+    ) -> Result<micold_core::worktree_parent::AdoptionIds, micold_core::worktree_parent::AdoptRefusal>
+    {
+        let max = self.max_depth();
+        self.lock()
+            .catalog
+            .check_adoption(project, dir_name, choice, max)
+    }
+
+    /// Record the adoption the user allowed for the identities `asked` (spec 1857 FR-018): the
+    /// checks run again and the write is one step under the state's lock.
+    pub fn adopt_worktree(
+        &self,
+        project: &Path,
+        dir_name: &str,
+        asked: micold_core::worktree_parent::AdoptionIds,
+        choice: &micold_core::worktree_parent::ParentChoice,
+    ) -> std::io::Result<Result<(), micold_core::worktree_parent::AdoptRefusal>> {
+        let max = self.max_depth();
+        self.lock()
+            .catalog
+            .adopt_worktree(project, dir_name, asked, choice, max)
+    }
+
     /// Where a new worktree of `project` under `choice` goes, at the depth the maximum in force
     /// admits (spec 2286, FR-004); a refusal when it would be deeper.
     pub fn place_worktree(

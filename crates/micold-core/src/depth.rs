@@ -85,6 +85,11 @@ impl Standing {
         Self { role, depth }
     }
 
+    /// The same standing at another depth: a moved worktree keeps its role (spec 1857 FR-018).
+    pub fn at(self, depth: Depth) -> Self {
+        Self { depth, ..self }
+    }
+
     pub fn role(self) -> Role {
         self.role
     }
@@ -101,6 +106,8 @@ pub enum RefusalTarget {
     NewWorktree(Option<String>),
     /// A new session in this existing worktree.
     Session(String),
+    /// An existing worktree, by an adoption of it or of one above it (spec 1857 FR-018).
+    Adopted(String),
 }
 
 /// A `depth_limit` refusal: the daemon maps it to `ErrorCategory::DepthLimit`.
@@ -132,6 +139,10 @@ impl DepthRefusal {
                 };
                 format!("creating {what} would put it at depth {depth}, {limit}; do not create it: {HAND_UP}")
             }
+            RefusalTarget::Adopted(dir) => format!(
+                "the adoption would put worktree \"{dir}\" at depth {depth}, {limit}; choose a \
+                 parent nearer to default"
+            ),
             RefusalTarget::Session(dir) => format!(
                 "worktree \"{dir}\" is at depth {depth}, {limit}; no new session may be created there: {HAND_UP}"
             ),

@@ -54,7 +54,7 @@ use micold_core::worktree::{
     BranchSituation, CreateError, CreateMode,
 };
 use micold_core::worktree_parent::{
-    depth_of, neighbourhood, ParentChoice, ParentSide, ParentView, Placement,
+    depth_of, neighbourhood, AdoptRefusal, ParentChoice, ParentSide, ParentView, Placement,
 };
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
@@ -695,6 +695,9 @@ async fn dispatch(
             worktree,
             display_name,
         } => rename_worktree(&state, caller, worktree, display_name).await,
+        Operation::AdoptWorktree { worktree, parent } => {
+            adopt_worktree(&state, caller, worktree, parent, asking).await
+        }
         Operation::InterruptSession { session } => {
             interrupt_session(&state, caller, session, asking).await
         }
@@ -964,6 +967,7 @@ fn read_call(
         | Operation::InterruptSession { .. }
         | Operation::DeleteSession { .. }
         | Operation::DeleteWorktree { .. }
+        | Operation::AdoptWorktree { .. }
         | Operation::Message { .. }
         | Operation::ReportReviewComment { .. } => {
             unreachable!("mutating tools are dispatched by call")
@@ -1295,6 +1299,7 @@ fn wire_operation(op: ConfirmedOp) -> ConfirmOperation {
             stop_sessions,
             delete_branch,
         },
+        ConfirmedOp::AdoptWorktree { parent } => ConfirmOperation::AdoptWorktree { parent },
         ConfirmedOp::DeleteSession => ConfirmOperation::DeleteSession,
         ConfirmedOp::StopSession => ConfirmOperation::StopSession,
         ConfirmedOp::InterruptSession => ConfirmOperation::InterruptSession,
@@ -2484,6 +2489,120 @@ async fn rename_worktree(
     })
     .await?;
     worktree_row(state, caller, dir_name).await
+}
+
+/// `adopt_worktree` (spec 1857 FR-018): the policy (only a session in `default`), then every check
+/// of the target and the parent, then always the user's confirmation, then the record, checked
+/// again against the identities the user was asked about.
+async fn adopt_worktree(
+    state: &Arc<DaemonState>,
+    caller: SessionId,
+    worktree: WorktreeRef,
+    parent: WorktreeRef,
+    asking: &Asking,
+) -> Result<Value, OpError> {
+    let WorktreeRef::Named(dir_name) = worktree.clone() else {
+        return Err(OpError::invalid_input(
+            "\"default\" is the project root, not a worktree; it has no parent",
+        ));
+    };
+    let st = Arc::clone(state);
+    let (who, project) = blocking(move || resolve_caller(&st, caller)).await?;
+    let confirm = policy_for(
+        &who,
+        &Operation::AdoptWorktree {
+            worktree,
+            parent: parent.clone(),
+        },
+    )?;
+    let find = |dir: &str| project.worktrees.iter().find(|wt| wt.dir_name == dir);
+    // A follow-up answers for the prompt it repeats: what that named and is gone has changed.
+    let gone = |error: OpError| match asking.follow_up {
+        Some(_) => target_changed(),
+        None => error,
+    };
+    let unknown_worktree =
+        || OpError::not_found(format!("no worktree \"{dir_name}\" in this project"));
+    let unknown_parent = || {
+        OpError::invalid_input(format!(
+            "parent \"{}\" is not \"default\" or a worktree of this project; see list_worktrees",
+            parent.as_str()
+        ))
+    };
+    let target = find(&dir_name).ok_or_else(|| gone(unknown_worktree()))?;
+    let (choice, parent_label, parent_path) = match &parent {
+        WorktreeRef::Default => (ParentChoice::Default, WorktreeRef::DEFAULT, None),
+        WorktreeRef::Named(name) => {
+            let wt = find(name).ok_or_else(|| gone(unknown_parent()))?;
+            (
+                ParentChoice::Worktree(name.clone()),
+                wt.display_name.as_str(),
+                Some(&wt.path),
+            )
+        }
+    };
+    let refused = |refusal: AdoptRefusal| match refusal {
+        AdoptRefusal::UnknownWorktree => gone(unknown_worktree()),
+        AdoptRefusal::UnknownParent => gone(unknown_parent()),
+        AdoptRefusal::HasParent(name) => OpError::new(
+            ErrorCategory::Conflict,
+            format!("worktree \"{dir_name}\" has a live parent, \"{name}\"; it keeps it"),
+        ),
+        AdoptRefusal::Itself => {
+            OpError::invalid_input(format!("worktree \"{dir_name}\" cannot be its own parent"))
+        }
+        AdoptRefusal::Below => OpError::invalid_input(format!(
+            "worktree \"{}\" is below \"{dir_name}\" and cannot be its parent",
+            parent.as_str()
+        )),
+        AdoptRefusal::TooDeep(refusal) => {
+            OpError::new(ErrorCategory::DepthLimit, refusal.message())
+        }
+        AdoptRefusal::Changed => target_changed(),
+    };
+    let asked = state
+        .check_adoption(&project.path, &dir_name, &choice)
+        .map_err(&refused)?;
+    ask_user(
+        state,
+        asking,
+        &who,
+        &project,
+        // The prompt names the parent as the app shows it.
+        confirm.map(|_| ConfirmedOp::AdoptWorktree {
+            parent: parent_label.to_owned(),
+        }),
+        ConfirmTarget::Worktree {
+            dir_name: dir_name.clone(),
+        },
+        target.display_name.clone(),
+        Binding::Adoption(asked),
+        false,
+    )
+    .await?;
+    // A worktree removed outside the app keeps its id until the next refresh.
+    if !target.path.exists() || parent_path.is_some_and(|path| !path.exists()) {
+        return Err(target_changed());
+    }
+    match state.adopt_worktree(&project.path, &dir_name, asked, &choice) {
+        Ok(Ok(())) => {}
+        Ok(Err(AdoptRefusal::UnknownWorktree | AdoptRefusal::UnknownParent)) => {
+            return Err(target_changed());
+        }
+        Ok(Err(refusal)) => return Err(refused(refusal)),
+        Err(e) => {
+            return Err(OpError::service_error(format!(
+                "could not save the new parent: {e}"
+            )));
+        }
+    }
+    state.broadcast_catalog();
+    worktree_row(state, caller, dir_name.clone()).await
+}
+
+/// The `conflict` of an allow whose target is no longer the one the user was asked about.
+fn target_changed() -> OpError {
+    OpError::new(ErrorCategory::Conflict, crate::mcp::confirm::TARGET_CHANGED)
 }
 
 /// `list_resumable_sessions` (feature 582, contracts/list-resumable-sessions-tool.md): what the

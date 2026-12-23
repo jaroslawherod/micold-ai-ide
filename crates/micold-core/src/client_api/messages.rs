@@ -1119,6 +1119,8 @@ pub enum ConfirmationOperation {
     InterruptSession,
     /// `send_session_input`.
     SendInput,
+    /// `adopt_worktree`.
+    AdoptWorktree,
 }
 
 /// An agent's request waiting for the user's answer (#2284).
@@ -1132,6 +1134,10 @@ pub struct PendingConfirmation {
     pub operation: ConfirmationOperation,
     /// The worktree's display name, or the session's label.
     pub target: String,
+    /// For an adoption: the display name of the parent the worktree gets (`default` for the project
+    /// root).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
     /// The asking session's label.
     pub requester: String,
     /// Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.
@@ -4346,6 +4352,7 @@ mod tests {
             id: 4,
             operation: ConfirmationOperation::StopSession,
             target: "t".into(),
+            parent: None,
             requester: "r".into(),
             expires_in_ms: 599_000,
             self_targeted: false,

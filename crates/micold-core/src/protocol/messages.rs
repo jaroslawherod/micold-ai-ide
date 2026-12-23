@@ -2578,7 +2578,7 @@ pub enum RefusedRequest {
 
 /// The destructive operation a [`DaemonMsg::ConfirmationRequested`] asks the user to allow
 /// (feature 034, FR-014). Names the operation only: `SendInput` deliberately carries no text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ConfirmOperation {
     /// Delete a worktree.
     DeleteWorktree {
@@ -2595,6 +2595,11 @@ pub enum ConfirmOperation {
     InterruptSession,
     /// Type into another session (FR-016 "Confirm each send").
     SendInput,
+    /// Give a worktree without a live parent this one (spec 1857 FR-018, protocol 124).
+    AdoptWorktree {
+        /// The parent's display name; `default` is the project root.
+        parent: String,
+    },
 }
 
 /// What deleting a worktree would lose, read when the prompt opens (#1602). Each list is bounded;

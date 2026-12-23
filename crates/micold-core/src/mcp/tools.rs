@@ -244,6 +244,12 @@ pub enum Operation {
         worktree: WorktreeRef,
         display_name: String,
     },
+    /// Give a worktree (never `default`) that has no live parent the parent named, once the user
+    /// allows it (spec 1857 FR-018).
+    AdoptWorktree {
+        worktree: WorktreeRef,
+        parent: WorktreeRef,
+    },
     /// Delete a worktree (never `default`).
     DeleteWorktree {
         worktree: WorktreeRef,
@@ -567,6 +573,7 @@ impl Operation {
             Operation::ListResumableSessions { .. } => "list_resumable_sessions",
             Operation::RenameWorktree { .. } => "rename_worktree",
             Operation::DeleteWorktree { .. } => "delete_worktree",
+            Operation::AdoptWorktree { .. } => "adopt_worktree",
             Operation::Message { tool, .. } => tool,
         }
     }
@@ -616,6 +623,7 @@ impl Operation {
             Operation::ReportReviewComment { comment, .. } => comment.to_string(),
             Operation::CreateSession { worktree, .. }
             | Operation::RenameWorktree { worktree, .. }
+            | Operation::AdoptWorktree { worktree, .. }
             | Operation::DeleteWorktree { worktree, .. } => worktree.as_str().to_string(),
         }
     }
@@ -900,6 +908,26 @@ const TOOLS: &[Tool] = &[
             })
         },
         required: &["worktree", "display_name"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "adopt_worktree",
+        description: "Give a worktree that has no parent, or whose parent was removed, a parent, \
+            after the user confirms in an app window. Call it only when the user ordered it for \
+            this worktree. Only a session in \"default\" may ask. A worktree with a live parent \
+            keeps it (conflict). The worktrees below it move with it. The parent's sessions can \
+            then act on the worktree.",
+        properties: || {
+            json!({
+                "worktree": worktree_property(),
+                "parent": {"type": "string",
+                    "description": "The parent to record: \"default\" or a worktree's directory \
+                        name, never the worktree itself or one below it."},
+            })
+        },
+        required: &["worktree", "parent"],
         read_only: false,
         destructive: false,
         shipped: true,
@@ -1422,7 +1450,8 @@ fn listing<'a>(tools: impl Iterator<Item = &'a Tool>) -> Value {
 
 /// The tools whose operation asks the user first; they take an optional `confirmation_id`
 /// (spec 2349 FR-004).
-pub const CONFIRMING_TOOLS: [&str; 6] = [
+pub const CONFIRMING_TOOLS: [&str; 7] = [
+    "adopt_worktree",
     "delete_worktree",
     "stop_session",
     "delete_session",
@@ -1597,6 +1626,14 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         "rename_worktree" => Operation::RenameWorktree {
             worktree: named_worktree(args, "worktree", "renamed")?,
             display_name: display_name(args, "display_name")?,
+        },
+        "adopt_worktree" => Operation::AdoptWorktree {
+            worktree: named_worktree(args, "worktree", "adopted")?,
+            parent: optional_worktree(args, "parent")?.ok_or_else(|| {
+                OpError::invalid_input(
+                    "parent must be \"default\" or a worktree ref from list_worktrees",
+                )
+            })?,
         },
         "delete_worktree" => Operation::DeleteWorktree {
             worktree: named_worktree(args, "worktree", "deleted")?,
@@ -1958,9 +1995,13 @@ mod tests {
 
     const SESSION: &str = "5f0c3e1a-8b7d-4c2e-9a61-0d4b2f6e7a90";
 
-    /// The six confirming tools, each with arguments that parse.
-    fn confirming_calls() -> [(&'static str, Value); 6] {
+    /// The confirming tools, each with arguments that parse.
+    fn confirming_calls() -> [(&'static str, Value); 7] {
         [
+            (
+                "adopt_worktree",
+                json!({"worktree": "feature-x", "parent": "default"}),
+            ),
             ("delete_worktree", json!({"worktree": "feature-x"})),
             ("stop_session", json!({"session": SESSION})),
             ("delete_session", json!({})),

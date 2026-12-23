@@ -1694,7 +1694,7 @@ fn the_minimum_compatible_version_stays_97() {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 123);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 124);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

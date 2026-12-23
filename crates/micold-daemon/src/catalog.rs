@@ -15,7 +15,7 @@
 use micold_core::agent_run::AgentSignal;
 use micold_core::attach::{cap_per_location, AttachOutcome, RefuseReason};
 use micold_core::attention::{NotificationKind, NotificationKinds};
-use micold_core::depth::{Depth, Standing};
+use micold_core::depth::{Depth, MaxDepth, Standing};
 use micold_core::occupancy::{occupancy, refusal_text, Additional, ExistingSession, Occupancy};
 use std::collections::{BTreeSet, HashSet};
 use std::io;
@@ -280,6 +280,14 @@ pub fn wire_settings(settings: &Settings) -> DaemonSettings {
         plan_usage_enabled: settings.plan_usage_enabled,
         plan_usage_warn_percent: settings.plan_usage_warn_percent,
     }
+}
+
+/// Put back what `map` held for `project` before a write that failed.
+fn restore<V>(map: &mut std::collections::BTreeMap<PathBuf, V>, project: &Path, before: Option<V>) {
+    match before {
+        Some(value) => map.insert(project.to_path_buf(), value),
+        None => map.remove(project),
+    };
 }
 
 impl Catalog {
@@ -1902,6 +1910,84 @@ impl Catalog {
             wp::record(ids, links, roles, dir_name, parent);
             (true, ())
         })
+    }
+
+    /// [`wp::check_adoption`] over the recorded links of `project`.
+    pub fn check_adoption(
+        &self,
+        project: &Path,
+        dir_name: &str,
+        choice: &wp::ParentChoice,
+        max: MaxDepth,
+    ) -> Result<wp::AdoptionIds, wp::AdoptRefusal> {
+        let empty = wp::Links::new();
+        let links = self.workspace.worktree_parents.get(project);
+        wp::check_adoption(
+            &self.worktree_ids(project),
+            links.unwrap_or(&empty),
+            dir_name,
+            choice,
+            max,
+        )
+    }
+
+    /// Give the worktree `dir_name` the parent the user allowed (spec 1857 FR-018), and it, the
+    /// worktrees below it and their sessions the depth of their new place, in one write. A refusal
+    /// or a failed write changes nothing.
+    pub fn adopt_worktree(
+        &mut self,
+        project: &Path,
+        dir_name: &str,
+        asked: wp::AdoptionIds,
+        choice: &wp::ParentChoice,
+        max: MaxDepth,
+    ) -> io::Result<Result<(), wp::AdoptRefusal>> {
+        let links = self.workspace.worktree_parents.get(project).cloned();
+        let roles = self.workspace.worktree_roles.get(project).cloned();
+        let adopted = self.edit_worktree_parents(project, |ids, links, roles| {
+            // Not written yet: the sessions' depths go in the same write.
+            let adopted = wp::adopt(ids, links, roles, dir_name, asked, choice, max);
+            (false, adopted)
+        })?;
+        let moved = match adopted {
+            Ok(moved) => moved,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let mut before = Vec::new();
+        for session in self
+            .workspace
+            .sessions
+            .get_mut(project)
+            .into_iter()
+            .flatten()
+        {
+            let SessionLocation::Worktree(dir) = &session.location else {
+                continue;
+            };
+            let Some(depth) = moved.get(dir) else {
+                continue;
+            };
+            before.push((session.id, session.standing));
+            let standing = session.standing.unwrap_or(Standing::worker(*depth));
+            session.standing = Some(standing.at(*depth));
+        }
+        let Err(error) = self.persist() else {
+            return Ok(Ok(()));
+        };
+        restore(&mut self.workspace.worktree_parents, project, links);
+        restore(&mut self.workspace.worktree_roles, project, roles);
+        for session in self
+            .workspace
+            .sessions
+            .get_mut(project)
+            .into_iter()
+            .flatten()
+        {
+            if let Some((_, standing)) = before.iter().find(|(id, _)| *id == session.id) {
+                session.standing = *standing;
+            }
+        }
+        Err(error)
     }
 
     /// The worktree `dir_name` was deleted: tombstone its children, drop its own entries.
