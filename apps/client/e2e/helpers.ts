@@ -140,7 +140,11 @@ export async function seedChildren(page: Page): Promise<void> {
       },
     },
   });
+  // The question is on the Needs-you tab; the children stay shown.
+  await page.getByTestId("coordinator-tab-inbox").click();
   await expect(page.getByTestId("question-rq-1")).toBeVisible();
+  await page.getByTestId("coordinator-tab-children").click();
+  await expect(page.getByTestId("child-state-u1")).toBeVisible();
 }
 
 /** The registry identity of the mock's seeded project, which `createCoordinator` selects. */
