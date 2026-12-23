@@ -1168,9 +1168,30 @@ impl InProcess {
             for daemon in daemons {
                 if let Ok(daemon) = WireDaemonId::new(daemon) {
                     self.watches.ensure(&daemon);
+                    self.read_held(&daemon).await;
                 }
             }
             tokio::time::sleep(UNIT_WATCH_EVERY).await;
+        }
+    }
+
+    /// The unit ladder reads again what `daemon`'s watch holds: a stuck session pushes no frame, so
+    /// its silence is only seen on this clock (#2286 M9).
+    async fn read_held(&self, daemon: &WireDaemonId) {
+        let held = self.watches.held_summaries(daemon);
+        if held.is_empty() {
+            return;
+        }
+        let (shared, name) = (Arc::clone(&self.shared), daemon.to_string());
+        let acted = tokio::task::spawn_blocking(move || {
+            held.iter()
+                .map(|summary| (summary.id, shared.observe_unit(&name, summary)))
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        for (session, action) in acted {
+            super::watch::act_on(&self.shared, daemon.as_str(), session, &action);
         }
     }
 

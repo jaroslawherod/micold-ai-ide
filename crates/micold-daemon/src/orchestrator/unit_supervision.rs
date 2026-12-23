@@ -91,8 +91,15 @@ pub struct UnitSupervisor {
 }
 
 impl Default for UnitSupervisor {
+    /// The silent window is [`STUCK_AFTER_SECS`], or `MICOLD_UNIT_STUCK_AFTER_SECS` seconds when
+    /// that is set to a positive number (a test cluster's short window).
     fn default() -> Self {
-        Self::new(BREAKER, STUCK_AFTER_SECS)
+        let window = std::env::var("MICOLD_UNIT_STUCK_AFTER_SECS")
+            .ok()
+            .and_then(|v| v.parse::<i64>().ok())
+            .filter(|v| *v > 0)
+            .unwrap_or(STUCK_AFTER_SECS);
+        Self::new(BREAKER, window)
     }
 }
 

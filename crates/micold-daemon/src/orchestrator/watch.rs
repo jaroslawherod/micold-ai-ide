@@ -205,6 +205,23 @@ impl Watches {
         entries.insert(daemon.clone(), entry);
     }
 
+    /// The session summaries `daemon`'s live watch holds: what the unit ladder reads again on its
+    /// own clock, because a silent session pushes nothing (#2286 M9). Empty with no live watch.
+    pub fn held_summaries(&self, daemon: &WireDaemonId) -> Vec<SessionSummary> {
+        let entries = self.entries();
+        let Some(entry) = entries.get(daemon) else {
+            return Vec::new();
+        };
+        let seen = entry.seen.borrow();
+        if seen.phase != Phase::Live {
+            return Vec::new();
+        }
+        seen.rows
+            .as_deref()
+            .map(catalog_summaries)
+            .unwrap_or_default()
+    }
+
     fn entries(&self) -> std::sync::MutexGuard<'_, HashMap<WireDaemonId, Entry>> {
         self.entries
             .lock()
@@ -405,7 +422,7 @@ const RESTART_BUILD: &str = "orchestrator-unit-restart";
 /// Carry out what the unit ladder asked of `session` on `daemon`. Only a stuck unit's second
 /// silent window asks anything of the daemon: stop the process now, start it again (the same
 /// conversation) when the ladder's backoff says (#2286 M9).
-fn act_on(
+pub(crate) fn act_on(
     shared: &Arc<Shared>,
     daemon: &str,
     session: SessionId,
