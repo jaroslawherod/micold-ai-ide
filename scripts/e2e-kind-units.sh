@@ -33,9 +33,6 @@ un_pod() {
   cok get pods -l "micold.dev/daemon=$daemon" -o name | head -n1 | sed 's|^pod/||' | grep . || return 1
 }
 
-# un_session <unit>: the daemon session id of the unit (its claude's command line carries it).
-un_session() { co_psql "select session_id from units where id = $(un_sql_quote "$1")"; }
-
 # un_kill <unit>: SIGKILL the unit's own claude child in its pod (the daemon sees an unexpected
 # exit). Only that process: the coordinator's claude on the same daemon is not the unit's, and a
 # `-f` match would also hit the daemon. SIGKILL is a crash; SIGTERM is read as a rollout (#2819).
@@ -56,13 +53,11 @@ un_unit() {
 }
 
 # un_claude_pid <unit>: the pid of the unit's own live claude child in its pod (empty while none runs):
-# the claude whose command line names the unit's session. A killed claude stays a zombie until reaped.
+# the claude working in the unit's repo (/var/lib/micold-daemon/e2e-unit, C5), not the coordinator's
+# own claude in its area on the same daemon. A killed claude stays a zombie until reaped.
 un_claude_pid() {
-  local sid
-  sid="$(un_session "$1")" || return 0
-  [ -n "$sid" ] || return 0
   cok exec "$(un_pod "$1")" -c daemon -- sh -c \
-    'for p in $(pgrep -x claude); do grep -q "^State:[[:space:]]*Z" /proc/$p/status 2>/dev/null && continue; tr "\0" " " </proc/$p/cmdline | grep -q -- "$0" && { echo $p; break; }; done; true' "$sid" 2>/dev/null || true
+    'for p in $(pgrep -x claude); do grep -q "^State:[[:space:]]*Z" /proc/$p/status 2>/dev/null && continue; case "$(readlink /proc/$p/cwd 2>/dev/null)" in *e2e-unit*) echo $p; break;; esac; done; true' 2>/dev/null || true
 }
 
 # un_dump <unit> <what>: into the job log, the unit's row, its pod's processes and the daemon's log.
@@ -72,6 +67,7 @@ un_dump() {
   co_psql "select state, attempt, daemon_id, session_id from units where id = $(un_sql_quote "$1")" || true
   pod="$(un_pod "$1")" || return 0
   cok exec "$pod" -c daemon -- ps -eo pid,ppid,stat,etime,args || true
+  cok exec "$pod" -c daemon -- sh -c 'for p in $(pgrep -x claude); do echo "$p cwd=$(readlink /proc/$p/cwd)"; done' || true
   cok logs "$pod" -c daemon --tail=400 | grep -vE "client attached|client disconnected" | tail -60 || true
   say "units: orchestrator log lines naming the unit"
   k -n "$ns" logs deployment/micold-orchestrator --tail=-1 2>&1 | grep -E "$1|unit supervision|unit_supervision|escalat" | cut -c1-300 | tail -30 || true
