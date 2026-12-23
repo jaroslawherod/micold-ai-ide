@@ -305,6 +305,7 @@ mod service {
             load,
             placements: BTreeSet::new(),
             clonable: clonable.iter().map(|s| (*s).to_string()).collect(),
+            git_author: Some(false),
         }
     }
 
@@ -640,6 +641,7 @@ mod calls {
             load: 0,
             placements: ["r1".to_owned(), "r2".to_owned()].into(),
             clonable: Default::default(),
+            git_author: Some(false),
         };
         let ops = Ops(Default::default());
         let repos = |project: &str| {
@@ -667,6 +669,7 @@ mod calls {
             project: &|_| None,
             repositories: &repos,
             harness: &|_| Some("api".to_owned()),
+            access: &crate::coordinator_calls::with_all,
             warnings: Some(&warnings),
             now: 10,
         };
@@ -761,6 +764,7 @@ mod calls {
             load: 0,
             placements: ["r1".to_owned()].into(),
             clonable: Default::default(),
+            git_author: Some(false),
         }
     }
 
@@ -783,6 +787,7 @@ mod calls {
             load_limit: 4.0,
             load1: None,
             cores: 4,
+            git_author: false,
         };
         let by_daemon = [("d1".to_owned(), facts(2)), ("d2".to_owned(), facts(0))].into();
         let repo = [PlacedRepository {
@@ -866,6 +871,7 @@ mod calls {
             project: &key,
             repositories: &repos,
             harness: &harness,
+            access: &crate::coordinator_calls::with_all,
             warnings: None,
             now: 10,
         };

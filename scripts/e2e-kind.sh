@@ -21,6 +21,7 @@
 #            added as pods (scripts/e2e-kind-daemons.sh, namespace <ns>-sessions; needs websocat and jq), then
 #            `--test tokens`; the daemon image is
 #            smoke-tested first (scripts/image-smoke.sh: every binary of scripts/image-binaries.list).
+#   access   #2816: on the tokens release too, after `coordinator`: `--test access` (a worker's gh, commit, merge and push).
 #   refusal  after the other suites: `helm upgrade` with ci/corrupt-registry.yaml (no --wait: the pod
 #            must never be Ready), then `--test refusal`.
 #   provisioner  #1957 T040: with MICOLD_E2E_PROVISIONER=1, after the other suites: `helm upgrade` with
@@ -59,7 +60,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHART="$ROOT/deploy/helm/micold"
-KNOWN_SUITES="ops restart link auth tokens coordinator refusal network ui"
+KNOWN_SUITES="ops restart link auth tokens coordinator access refusal network ui"
 # Placeholder suites: name:blocking issue. Listed as skipped, no cargo test run (FR-013).
 PLACEHOLDERS="network:#1732 ui:#1954"
 BREAKAGES="command user volume dataDir opsPort"
@@ -161,8 +162,9 @@ DAEMON_IMAGE="micold-daemon:$IMAGE_TAG"
 FAKE_IMAGE="micold-fake-github:$IMAGE_TAG"
 IDP_IMAGE="micold-fake-idp:$IMAGE_TAG"
 want_tokens=0
-# #2778 M2: the coordinator suite drives real daemons through the client API, so it runs on the tokens release.
-case " ${suites[*]} " in *" tokens "* | *" coordinator "*) want_tokens=1 ;; esac
+# #2778 M2: the coordinator suite drives real daemons through the client API, so it runs on the tokens release;
+# #2816: so does the access suite.
+case " ${suites[*]} " in *" tokens "* | *" coordinator "* | *" access "*) want_tokens=1 ;; esac
 want_prov=0
 [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ] && want_prov=1
 if [ "$want_prov" = 1 ]; then
@@ -313,6 +315,7 @@ for s in "${suites[@]}"; do
   [ "$s" = refusal ] && continue
   [ "$s" = tokens ] && continue
   [ "$s" = coordinator ] && continue
+  [ "$s" = access ] && continue
   [ "$s" = auth ] && continue
   run_suite "$s" || note_rc $?
 done
@@ -359,6 +362,12 @@ if [ "$want_tokens" = 1 ]; then
       *" coordinator "*)
         tok_end_units || note_rc $?
         run_suite coordinator || note_rc $?
+        ;;
+    esac
+    case " ${suites[*]} " in
+      *" access "*)
+        tok_end_units || note_rc $?
+        run_suite access || note_rc $?
         ;;
     esac
     # #2309: the pod-recovery test of the restart suite needs the real daemons this release has;

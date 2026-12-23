@@ -63,6 +63,11 @@ path = "tests/tokens/main.rs"
 name = "coordinator"
 path = "tests/coordinator/main.rs"
 
+# A worker's GitHub access and git author (#2816).
+[[test]]
+name = "access"
+path = "tests/access/main.rs"
+
 [[test]]
 name = "provisioning_api"
 path = "tests/provisioning_api.rs"

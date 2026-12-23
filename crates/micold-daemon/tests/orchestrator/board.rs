@@ -891,10 +891,7 @@ fn a_move_inside_another_call_leaves_its_pointer_to_type() {
             };
             claim(&still, "c1", &["b".to_owned()], third, false).unwrap();
             assert!(parked(w).is_empty());
-            let refused = CoordinatorCallError {
-                code: "no_capacity".to_owned(),
-                message: "no daemon has room".to_owned(),
-            };
+            let refused = CoordinatorCallError::new("no_capacity", "no daemon has room");
             link_start(&w.env(), third, Err(refused)).unwrap_err();
         }),
         ("a boot", |w, _| {
@@ -1110,10 +1107,7 @@ fn a_failed_start_tells_the_others_that_its_place_is_free_and_not_its_own_coordi
         claim(&w.env(), "c1", &selection, &mine, false).unwrap();
         claim(&w.env(), "c2", &selection, theirs, false).unwrap_err();
         let before = w.queue.capacity().unwrap();
-        let refused = CoordinatorCallError {
-            code: "no_capacity".to_owned(),
-            message: "no daemon has room".to_owned(),
-        };
+        let refused = CoordinatorCallError::new("no_capacity", "no daemon has room");
         link_start(&w.env(), &mine, Err(refused)).unwrap_err();
         let after = w.queue.capacity().unwrap();
         assert_eq!(

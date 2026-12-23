@@ -21,6 +21,7 @@ import { approvalObstacle, BLOCK_KEY, isEnded, mayDecide, mayRetry, movesOf, ope
 import { projectLabel } from "./coordinatorCauseKey";
 import type { DecisionAsk } from "./DecisionDialog";
 import { PrChip } from "./PrChip";
+import { StartRefusal } from "./StartRefusal";
 import { useItemText } from "./useItemText";
 
 export interface BoardItemProps {
@@ -117,6 +118,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide }: BoardIte
           text={t("board.blocked", { cause: t(BLOCK_KEY[b.cause]) })}
         />
       ))}
+      {task.start_refusal ? <StartRefusal task={id} refusal={task.start_refusal} /> : null}
       {bounces > 0 ? <Mark testID={`task-bounces-${id}`} icon="undo-variant" text={t("board.bounces", { count: bounceCount })} /> : null}
       {task.returning ? <Mark testID={`task-returning-${id}`} icon="arrow-u-left-top" text={t("board.returning")} /> : null}
       {task.merged_without_approval ? <Mark testID={`task-unapproved-${id}`} icon="shield-alert-outline" colour={theme.colors.error} text={t("board.mergedWithoutApproval")} /> : null}

@@ -5,12 +5,12 @@
 | Type | Fields or values | Rule |
 |---|---|---|
 | `ItemState` | `Present`, `Missing`, `NotVerified` | what `start_capacity` reports |
-| `TokenGap` | `None`, `Unsaved { name }`, `Ambiguous { names }`, `Rejected { name }`, `CannotPush { name }` | names only, never a value |
-| `RepositoryAccess` | `label`, `on_github`, `token: ItemState`, `gap: Option<TokenGap>` | not on github.com: `Present`, no gap |
-| `AuthorAccess` | `Project`, `Daemon`, `Missing`, `NoneEligible` | `NoneEligible` is reported as not verified and refuses nothing |
+| `TokenGap` | `reason` (`None`, `Unsaved`, `Ambiguous`, `Rejected`, `CannotPush`), `names` | names only, never a value; `names` is empty for `None` |
+| `RepositoryAccess` | `label`, `token: ItemState`, `gap: Option<TokenGap>` | not on github.com: `Present`, no gap |
+| `AuthorAccess` | `Project`, `Daemon`, `Missing`, `NoneEligible`, `Unknown` | `NoneEligible` and `Unknown` (an eligible daemon has not reported yet) are reported as not verified; the start then finds no room (`no_capacity`) |
 | `ProjectAccess` | `project`, `repositories`, `author` | one snapshot per decision |
 | `AccessRefusal` | `project`, `missing: Vec<MissingItem>` | never empty; every gap in one refusal |
-| `MissingItem` | `Token { repository, gap }`, `Author` | names no daemon |
+| `MissingItem` | `Token { repository, reason, names }`, `Author` | names no daemon |
 
 `decide(&ProjectAccess) -> Result<(), AccessRefusal>` refuses on any `Missing`, never on `NotVerified`. Refusal order in a start: selection and queue rules, `access_missing`, then placement (`no_capacity`). An author needs a non-empty name and email.
 
@@ -19,7 +19,7 @@
 | Type | Change |
 |---|---|
 | `DaemonFacts`, `StructuralKey` (`orchestrator/facts.rs`) | `git_author: bool`, default false |
-| `Candidate` (`orchestrator/placement.rs`) | `git_author: bool` |
+| `Candidate` (`orchestrator/placement.rs`) | `git_author: Option<bool>`; none until the daemon reports |
 | `CoordinatorCallError` | optional `access: AccessRefusal`, beside today's code and message |
 | `TaskRow` (`client_api/messages.rs`) | optional `start_refusal: AccessRefusal` |
 | `ClientMsg::WorkspaceProvision` | optional `access: WorkspaceAccess` |
@@ -32,7 +32,7 @@ These change the link and client protocols, so each milestone that touches them 
 
 ## Stored state (orchestrator)
 
-Migration `0027_start_refusal.sql`, for `migrations/sqlite` and `migrations/postgres`: `queue_tasks.start_refusal`, nullable JSON of `AccessRefusal`.
+Migration `0029_start_refusal.sql`, for `migrations/sqlite` and `migrations/postgres`: `queue_tasks.start_refusal`, nullable JSON of `AccessRefusal`.
 
 - Set when a start of the task is refused with `access_missing`; the task stays in TODO and takes no place.
 - Cleared when the task starts, is cancelled, or a later start is refused for another reason.

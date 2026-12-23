@@ -28,7 +28,7 @@ These tools only read. None of them changes anything.
 | `list_resumable_sessions` | Sessions the AI CLIs recorded for this project that the application does not list yet, newest first, with the worktree each ran in and whether it can be resumed (`resumable` or `unresumable`, with the reason). It takes `limit` (1 to 200, 50 unless given), `offset` and an optional `worktree`. It only reads (so a Default session may call it), and it touches none of the CLIs' files. `total` counts at most the 200 newest sessions, and `provider` names the AI CLI by its tool name, such as `claude_code`. Resuming one is done in the app |
 | `read_session_output` | The most recent lines of another session's terminal, as plain text: 200 lines unless the assistant asks for a different number, and never more than 2,000. See [Reading and typing into other sessions](#reading-and-typing-into-other-sessions) |
 | `neighbourhood` | Where the calling session stands, in one call: its own worktree and sessions, its parent worktree (with `state`, `known` or `removed`, and `recorded`, which is `false` when no parent was recorded and `default` is taken as the parent) and the parent's sessions, its siblings and its direct children, each with its sessions as `list_sessions` gives them. A `note` says when the parent is implicit, was removed, or when the session runs in `default`, which has no parent; in `default` the children that have no recorded parent are marked `implicit`. Every answer carries `max_depth`, the maximum depth in force, and `session`, the caller's own `depth` and `role`; the session's own worktree, its parent (a removed one too), each sibling, each child and each listed session carry their `depth` and `role` (`coordinator` or `worker`, as stored when it was created; see [How deep a tree of worktrees can grow](#how-deep-a-tree-of-worktrees-can-grow)). It lists only what the session [can see](#which-worktrees-a-session-can-see) |
-| `start_capacity` | Whether this daemon can start one more session now, without starting anything: its cap, the live sessions, the free worker slots, and `admit` with the `reason` a refusal would give (see [Asking whether a start would be admitted](#asking-whether-a-start-would-be-admitted)). Any session may call it |
+| `start_capacity` | Whether this daemon can start one more session now, without starting anything: its cap, the live sessions, the free worker slots, and `admit` with the `reason` a refusal would give (see [Asking whether a start would be admitted](#asking-whether-a-start-would-be-admitted)). Any session may call it. A coordinator can name a `project` (see [Asking about a project](#asking-about-a-project)) |
 
 Every worktree is listed, as it is in the sidebar; no name hides one.
 
@@ -598,6 +598,28 @@ time to come back. Until then its session tools are refused `unit_unreachable`, 
 `unit_ended`. When the machine is back and the worker's session was interrupted, the coordinator's
 `start_session` resumes it.
 
+#### Asking about a project
+
+A coordinator can name one of its projects: `start_capacity {"project": "app"}` answers whether
+`start_task` would start work on it now, by the same checks in the same order, on whichever host
+would take it. It starts nothing:
+
+```json
+{"admit": false, "reason": "access_missing",
+ "message": "project app cannot start work: ...",
+ "access": {"repositories": [{"repository": "app", "token": "missing", "reason": "none"}],
+            "author": "present"}}
+```
+
+| Field | Means |
+|---|---|
+| `admit` | `true` when a start would go through |
+| `reason`, `message` | `null` and absent, or the code and the text a start would be refused with |
+| `access` | what the project gives a worker: for each repository its `token`, and the `author`, each `present`, `missing` or `not_verified` (GitHub gave no answer, or no host can take the work). A missing token has its `reason` and, when it is about certain tokens, their `names`; see [What a worker needs](coordinators.md#what-a-worker-needs) |
+
+A project outside the selection is refused `project_not_assigned`; a worker that names a project is
+refused `worker_queue`.
+
 ### Refusal codes
 
 | Code | Meaning |
@@ -744,7 +766,7 @@ Every session is a `worker` for now, so blocking a worker rule binds the session
 ### Asking whether a start would be admitted
 
 Before it starts a session, a coordinator can ask the daemon whether there is room. `start_capacity`
-takes no arguments, is open to every session, changes nothing and is not itself held back by the
+without arguments is open to every session, changes nothing and is not itself held back by the
 start gate. It answers from the same figures and the same decision that `create_session` and a
 session-starting `create_worktree` refuse by, so for the same readings the two agree. The answer is
 advisory: memory, load and the live sessions can change before the start:
@@ -782,6 +804,8 @@ category and the only code for it). The more specific codes are the role rules a
 | `depth_limit` | `depth_limit` | the worktree would be deeper than `session.max_depth` |
 | `no_capacity` | `service_error` | the start gate, in `block` mode, found no capacity to start another session: workers at the daemon's cap, or memory or load short |
 | `project_not_assigned` | `refused_by_policy` | a coordinator's `create_worktree` names a project that is not in its selection; nothing was created. Ask the user to add the project to the coordinator |
+| `access_missing` | `refused_by_policy` | the project has no usable GitHub token or no Git author for a worker; nothing was created. `access` lists every missing item ([What a worker needs](coordinators.md#what-a-worker-needs)) |
+| `several_repositories` | `refused_by_policy` | the project has several repositories, or only one that is another project's, which a worker cannot be given access to yet; nothing was created |
 | `invalid_argument` | `invalid_input` | a coordinator call's argument is missing or not one non-empty string |
 | `internal` | `service_error` | the orchestrator could not carry out an allowed coordinator call: retry later |
 

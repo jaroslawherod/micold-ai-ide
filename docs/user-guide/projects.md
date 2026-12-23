@@ -61,6 +61,25 @@ next worker only, and a running worker keeps the one it began with.
 
 A viewer sees the list and no control that changes it.
 
+## GitHub access and Git author
+
+A coordinator starts a worker only on a project that has a usable GitHub token and a Git author
+([What a worker needs](coordinators.md#what-a-worker-needs)). Both are groups of the project's card:
+
+- **GitHub token** maps one of the orchestrator's tokens to the project. With **None**, the
+  project uses the only token declared for its repository's owner; two of them are ambiguous, so map
+  one. You add tokens under Settings › **Tokens**
+  ([GitHub tokens of the orchestrator](orchestrator-mode.md#github-tokens-of-the-orchestrator)).
+- **Git author** is the name and email its workers commit as; both must be filled in. Without it a
+  worker commits as its daemon's author, if a daemon has one
+  ([Git author of a session](daemon-configuration.md#git-author-of-a-session)).
+
+The token must be able to push. Before each start the orchestrator asks GitHub what may be done in
+the repository with it. For a **fine-grained token** GitHub can answer with your own role in the
+repository instead of what the token allows, so a token with read-only *Contents* can pass this
+check and fail at the first push. Give the token *Contents: Read and write*, and *Pull requests:
+Read and write* for a worker that opens one.
+
 ## The limits of a project's board
 
 **Board limits** in a project's settings card sets how many tasks each phase of its

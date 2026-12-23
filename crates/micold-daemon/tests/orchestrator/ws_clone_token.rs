@@ -55,6 +55,28 @@ pub(crate) async fn daemon_holding(
     older: bool,
     sessions: Vec<micold_core::session::Session>,
 ) -> crate::linked_daemon::Daemon {
+    daemon_set_up(api, s, older, sessions, |_| {}).await
+}
+
+/// [`daemon`] with room for a worker however busy the machine of the test is: the start gate reads
+/// the host's own load.
+pub(crate) async fn daemon_with_room(api: &Api, s: &Stand) -> crate::linked_daemon::Daemon {
+    // The id is the one it links as: a configuration in force replaces the catalog's.
+    let config =
+        crate::mcp::host_config("id = \"d1\"\n[session.start_gate]\nmax_load = 1000000.0\n");
+    daemon_set_up(api, s, false, vec![], |state| {
+        state.set_config(config);
+    })
+    .await
+}
+
+async fn daemon_set_up(
+    api: &Api,
+    s: &Stand,
+    older: bool,
+    sessions: Vec<micold_core::session::Session>,
+    more: impl FnOnce(&micold_daemon::state::DaemonState),
+) -> crate::linked_daemon::Daemon {
     let (root, base): (&Path, String) = (s.root.path(), s.forge.base.clone());
     let setup = move |state: &micold_daemon::state::DaemonState| {
         state.recover_clones(None, Some(root));
@@ -62,6 +84,7 @@ pub(crate) async fn daemon_holding(
             clones.set_base(base);
             clones.set_helper(env!("CARGO_BIN_EXE_micold-daemon").into());
         });
+        more(state);
     };
     let catalog = catalog(s.home.path(), sessions);
     if older {

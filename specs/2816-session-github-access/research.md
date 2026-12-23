@@ -110,7 +110,7 @@ The guide lists these cases. The first task of that work tries a `PostToolUse` h
 
 ## R12. Is the hand-over itself sound?
 
-The observed worker's cause is still not established. The first test written is User Story 1 on a configured project against unchanged code. If it passes, the bug is G1 and the refusal is the fix. If it fails, the defect is fixed in M1 before the refusal is built, and the ledger records which.
+No (ledger D19). The start flow of a coordinator used a directory with no token store, so `hold_location` sent no order: a worker over one repository got no token and no author, whatever the project's settings. M1 fixes this as well as building the refusal, because the refusal alone would let such a worker start without access. The daemon test `access_start` and the kind test `access::worker` cover it. Which gap the observed worker hit first was not checked in its deployment; a configured project would have hit this one.
 
 ## Unverified
 

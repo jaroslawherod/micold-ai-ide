@@ -16,13 +16,13 @@ use std::time::{Duration, Instant};
 
 use micold_e2e::cluster::{Cluster, PortForward};
 use micold_e2e::env::cluster_or_skip;
-use micold_e2e::mcp_tools::{binding_files_in, on_daemon, Tools, EACH_SESSION_CLI};
+use micold_e2e::mcp_tools::{on_daemon, Tools, EACH_SESSION_CLI};
 use serde_json::{json, Value};
 
-use crate::support::{
-    claude_sessions_lock, map_project, ok, token_id, tools_in, Api, DAEMONS, IDENTITY,
+use crate::rig::{
+    assert_no_daemon_names, bindings, end_workers, ready_on_both, refusal, start, Running,
 };
-use crate::tools::{assert_no_daemon_names, clone_on_both, end_workers, refusal, Running};
+use crate::support::{claude_sessions_lock, map_project, ok, token_id, tools_in, Api, IDENTITY};
 
 /// The fake GitHub repository behind `IDENTITY`.
 const REPO: &str = "octo/repo";
@@ -32,33 +32,6 @@ const LIMIT_REACHES_OTHERS: Duration = Duration::from_secs(5);
 
 /// The time a worker has to be parked, and to be back after its checks failed (SC-003, SC-005).
 const PARKED_OR_BACK_WITHIN: Duration = Duration::from_secs(60);
-
-/// The binding files of every daemon's AI CLIs, with the daemon each is on.
-fn bindings(cluster: &Cluster) -> BTreeSet<(String, String)> {
-    DAEMONS
-        .into_iter()
-        .flat_map(|daemon| {
-            binding_files_in(cluster, daemon)
-                .into_iter()
-                .map(move |file| (daemon.to_owned(), file))
-        })
-        .collect()
-}
-
-/// Starts `task` and returns its unit and its worker's tool server, on whichever daemon it landed.
-fn start(
-    cluster: &Cluster,
-    api: &Api,
-    coordinator: &Running<'_>,
-    task: &str,
-) -> (String, Tools, PortForward) {
-    let before = bindings(cluster);
-    let started = coordinator.tools.call("start_task", json!({"task": task}));
-    assert_no_daemon_names("start_task", &started);
-    let unit = started["unit"].as_str().expect("a unit").to_owned();
-    let (tools, forward, _) = new_worker(cluster, api, &before);
-    (unit, tools, forward)
-}
 
 /// The tool server of the AI CLI that runs now and did not in `before`, and its binding file.
 fn new_worker(
@@ -227,7 +200,7 @@ fn phases_limit_starts_and_a_plan_and_a_green_pull_request_move_an_item_on() {
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
-    clone_on_both(&api);
+    ready_on_both(&api);
     let stamp = stamp();
 
     // US6: the limits are the project's, set through the client API.
@@ -403,7 +376,7 @@ fn failed_checks_resume_the_parked_worker_and_the_third_time_asks_the_user() {
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
-    clone_on_both(&api);
+    ready_on_both(&api);
     let stamp = stamp();
     map_token(&api, &format!("loop-{stamp}"));
     // Both issues take the fast path: K1 covers PLAN.
@@ -676,7 +649,7 @@ fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
-    clone_on_both(&api);
+    ready_on_both(&api);
     let _approval = ApprovalOn(&cluster);
     require_approval(&api, true);
     let stamp = stamp();

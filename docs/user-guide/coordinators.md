@@ -178,6 +178,11 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   | its workspace is gone | The worktree or its machine is lost: ask the coordinator to close the unit and queue the task again. |
   | its pull request was closed without a merge | Reopen it: the runtime sees that within a minute. Or open another one in the same repository and ask the coordinator to watch it for the task, or to close the unit. |
   | its project is not selected, or was removed | Select the project again. |
+
+- **Not started** says that the last start was refused because the project lacks something its worker
+  needs: a GitHub token for its repository, a Git author, or both. Each missing item is named, with
+  a link to the project's settings ([What a worker needs](#what-a-worker-needs)). The text goes
+  away with the next start, not when you save the setting: ask the coordinator to start it again.
 - A task whose GitHub issue has the label `fast-path` skips **Plan** and is marked **Fast path**.
 - **Plan** on a task opens the recorded plan. For a task with an issue, the plan is also one comment
   on that issue; a new plan edits the comment.
@@ -328,6 +333,57 @@ ones are refused; a project added is usable at once.
 A coordinator reaches only its own workers. Results name the project and worktree as
 `project / worktree` and never a host. A worker cannot start workers: its `create_worktree` and
 `create_session` are refused.
+
+## What a worker needs
+
+A worker commits, pushes and uses `gh` on its own, so a coordinator can start one only on a project
+that gives it both of these:
+
+- **A GitHub token** for the project's repository, which can push to it. It is the token mapped to
+  the project, or the only one declared for the repository's owner. A repository that is not on
+  github.com needs none.
+- **A Git author**, a name and an email: the project's own, or that of a daemon
+  ([Git author of a session](daemon-configuration.md#git-author-of-a-session)).
+
+Both are in the project's settings ([Projects](projects.md#github-access-and-git-author)). The
+worker gets them when it starts and keeps them when its daemon restarts or is replaced: it is
+signed in to `gh`, pushes with the project's token and commits as the author. The audit log records
+each hand-over (`token.handed`) with the coordinator, the token's name and the project, never the
+token itself.
+
+When one is missing, `start_task` and the coordinator's `create_worktree` are refused
+`access_missing` before anything is created: no worktree, no branch, no session, and the task stays
+in **To do** without taking a place. The refusal names every missing item, for a token also why:
+
+| reason | what is wrong |
+|---|---|
+| `none` | no token is mapped to the project or declared for the repository's owner |
+| `unsaved` | the token has no saved value |
+| `ambiguous` | several tokens are declared for the owner: map one to the project |
+| `rejected` | GitHub does not accept the token: it expired or was revoked |
+| `cannot_push` | the token cannot see the repository or cannot push to it |
+
+Save what is missing and start again; nothing needs a restart. The token is checked with GitHub at
+each start. When GitHub does not answer within 30 seconds, or answers that its rate limit is used
+up, the start goes on: only what is known to be missing stops it. There is no way to start a worker
+past this check.
+
+The coordinator can ask first: `start_capacity` with a `project` answers whether a start there
+would go through, and what the project has
+([Asking about a project](agent-tools.md#asking-about-a-project)).
+
+**A project with several repositories** is refused `several_repositories` for now: a worker cannot
+yet be given a token for each of them. So is a project left with a repository other than the one it
+was made for. Such a start worked before, with no GitHub access in the worker; a later version
+starts it again, with access.
+
+Who gets what:
+
+| Session | GitHub token | Git author |
+|---|---|---|
+| a worker a coordinator started | the project's, always | the project's, or its daemon's |
+| a session you start yourself | the project's, when it has one | the project's, or its daemon's; it starts without either |
+| the coordinator's own | none | the runtime's, for the commits in its state area |
 
 ## The state area
 

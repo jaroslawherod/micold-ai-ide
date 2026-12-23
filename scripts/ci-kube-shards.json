@@ -26,6 +26,12 @@
       "about": "restart, then every tokens test, coordinator and restart's pod-recovery case on the tokens release. Pod-recovery passes only after stateless:: ran on the same cluster (#2621), so the two stay together."
     },
     {
+      "shard": "access",
+      "suites": "access",
+      "matrix": "0",
+      "about": "#2816: a worker's GitHub access and git author, on the tokens release. Not on the tokens shard, which is near its time limit."
+    },
+    {
       "shard": "provisioner",
       "suites": "ops",
       "matrix": "0",

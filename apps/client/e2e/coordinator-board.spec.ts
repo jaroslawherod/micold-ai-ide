@@ -74,6 +74,32 @@ test("the user reorders and cancels in TODO with the keyboard alone; nothing sta
   await expect(count(page, "plan")).toHaveText("0/3");
 });
 
+test("a start refused for the project's access says what is missing and where to set it (#2816)", async ({ page, context }) => {
+  await open(page);
+  const missing = [{ item: "token", repository: "app", reason: "cannot_push", names: ["org"] }, { item: "author" }];
+  await pushChange(page, boardTask("a", "todo", 0, { start_refusal: { project: "app", missing } }));
+  const refusal = page.getByTestId("task-refusal-a");
+  await expect(refusal).toContainText("Not started");
+  await expect(refusal).toContainText("app: the GitHub token org cannot push to it.");
+  await expect(refusal).toContainText("No Git author");
+  const result = await new AxeBuilder({ page }).include('[data-testid="task-refusal-a"]').withRules(["color-contrast", "link-name"]).analyze();
+  expect(result.violations.map((v) => v.id)).toEqual([]);
+  // The guide opens beside the board; its page is not needed here.
+  await context.route("https://jaroslawherod.github.io/**", (route) => route.fulfill({ body: "guide" }));
+  const guide = context.waitForEvent("page");
+  await refusal.getByRole("link", { name: "Set the Git author of a daemon" }).focus();
+  await page.keyboard.press("Enter");
+  expect((await guide).url()).toContain("#git-author-of-a-session");
+  await refusal.getByRole("link", { name: "Open the project's settings" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("settings-body-projects")).toBeVisible();
+  await page.goBack();
+  // The next start goes through: the item moves on and the reason is gone.
+  await pushChange(page, boardTask("a", "plan", 0));
+  await expect(page.getByTestId("task-a")).toBeVisible();
+  await expect(page.getByTestId("task-refusal-a")).toHaveCount(0);
+});
+
 test("on a phone one column shows at a time, behind a selector with the counts", async ({ page }) => {
   await open(page);
   await page.setViewportSize({ width: 390, height: 844 });
