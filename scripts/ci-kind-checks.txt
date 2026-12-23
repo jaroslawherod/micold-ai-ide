@@ -9,12 +9,14 @@
 #
 # <check> of a suite is a test as `cargo test -p micold-e2e --test <suite> -- --list` names it; of a script, a step's id: what its
 # `*_fail "<id> ..."` and `row`/`run_check` calls name, and in e2e-kind.sh also a seeded breakage or a MICOLD_E2E_* switch.
-# <twin> is the cluster-free test (or tests) that proves the same, as <file>::<function>; <fault> was seeded to show that every
-# twin sees it (a row that proves two things names two faults, split by `;`, and each twin saw one), and <failure> is how the
-# first one failed. A check goes to `full` only with a twin that failed on its fault.
+# <twin> is the cluster-free test (or tests) that proves the same, as <file>::<function>; for what the chart renders,
+# <shell suite>::<name of the render>. <fault> was seeded to show that every twin sees it (a row that proves two things names two
+# faults, split by `;`, and each twin saw one), and <failure> is how the first one failed. A check goes to `full` only with a twin
+# that failed on its fault.
 #
 # To move a check: change its row and give it a twin. A shard of scripts/ci-kube-shards.json with `"set": "pr"` runs a suite's `pr`
 # tests, one with `"set": "full"` the others; a script step that moves asks `kind_step` (scripts/lib/kind-checks.sh) first.
+# A script with steps of both needs a shard with its switch of each set (#2852).
 # scripts/tests/e2e-inventory.test.sh fails on a check that is not here, a row with no check and a twin that does not exist.
 
 pr|ops|endpoints::an_unknown_path_answers_404_and_the_probes_still_pass
@@ -92,11 +94,12 @@ full|tokens|settings::a_jira_edit_reaches_the_daemon_with_the_next_work_order|cr
 pr|tokens|stateless::a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token
 full|tokens|stateless::a_project_cloned_after_migration_is_listed_again_when_the_daemon_restarts|crates/micold-daemon/tests/orchestrator/ws_registry_sync.rs::a_project_added_is_listed_again_when_orchestrator_and_daemon_both_restart crates/micold-daemon/tests/orchestrator/ws_stateless_restart.rs::a_restarted_daemon_with_an_empty_catalog_lists_its_placed_projects_again|a restarted daemon is not given its placed projects|the project is never listed again
 
+# A worker's access (#2816): what stays needs the images' gh and git, a pod that is replaced, or has no twin (#2852).
 pr|access|refusal::a_project_with_several_repositories_is_refused_and_nothing_is_created
 pr|access|refusal::a_start_with_no_token_or_no_author_is_refused_until_both_are_saved
-pr|access|refusal::a_token_github_rejects_is_refused_and_a_silent_github_is_not
+full|access|refusal::a_token_github_rejects_is_refused_and_a_silent_github_is_not|crates/micold-daemon/tests/orchestrator/access_github.rs::githubs_answer_is_present_missing_or_no_verdict|a token GitHub rejects is only not verified; a GitHub that gives no verdict counts as a rejected token|a 401 is answered not verified, expected missing and rejected
 pr|access|refusal::a_users_session_starts_with_no_access_and_the_checks_fail_in_it
-pr|access|refusal::with_no_author_on_the_project_every_worker_goes_to_the_daemon_that_has_one
+full|access|refusal::with_no_author_on_the_project_every_worker_goes_to_the_daemon_that_has_one|crates/micold-daemon/tests/orchestrator/access_gate.rs::a_project_with_no_author_goes_to_the_daemon_that_has_one|the daemons are offered whether or not they have an author|the worker is on the daemon with no author
 pr|access|restart::a_workers_access_outlives_its_daemons_pod_and_volume
 pr|access|worker::a_worker_commits_merges_pushes_and_uses_gh_with_no_setup
 
@@ -117,6 +120,8 @@ pr|policy|ingress::only_the_gateway_namespace_reaches_api_and_web_and_only_monit
 
 none|edge|*
 
+# On a pull request (#2852) the `core` shard runs the suites above and `provisioning` the steps below. The seeded breakages have
+# no twin and only a chart change can break what they check: `core` runs them when the chart or a suite that catches them changes.
 pr|e2e-kind.sh|R1
 pr|e2e-kind.sh|R2
 pr|e2e-kind.sh|R3
@@ -135,41 +140,43 @@ pr|e2e-kind-coordinator-area.sh|C1
 pr|e2e-kind-coordinator-area.sh|C2
 pr|e2e-kind-coordinator-area.sh|C3
 
+# What stays creates, rolls out, stops and removes one instance.
 pr|e2e-kind-listener.sh|A1
 pr|e2e-kind-listener.sh|A2
 pr|e2e-kind-listener.sh|A3
 pr|e2e-kind-listener.sh|A4
 pr|e2e-kind-listener.sh|A5
-pr|e2e-kind-listener.sh|A6
-pr|e2e-kind-listener.sh|A7
+full|e2e-kind-listener.sh|A6|crates/micold-daemon/tests/listener_reconcile.rs::max_instances_holds_the_third|the template's limit is not checked; an instance held for it is never looked at again|the third instance is Ready, expected Pending and TemplateFull
+full|e2e-kind-listener.sh|A7|crates/micold-daemon/tests/listener_reconcile.rs::a_killed_pod_is_replaced_by_kubernetes_without_a_listener_action crates/micold-daemon/tests/crd_provisioner.rs::reinstate_makes_a_missing_instance_and_leaves_a_present_one|a replaced pod makes the listener start the workload over; a restarted orchestrator makes the instance again under another name|the listener deletes the Deployment
 pr|e2e-kind-listener.sh|A8
-pr|e2e-kind-listener.sh|A8b
-pr|e2e-kind-listener.sh|A9
-pr|e2e-kind-listener.sh|A10
+full|e2e-kind-listener.sh|A8b|crates/micold-daemon/tests/listener_reconcile.rs::retention_keep_leaves_the_volume crates/micold-daemon/src/orchestrator/config.rs::the_backend_defaults_to_crd_and_the_chart_can_pick_pod|retention keep is ignored; the orchestrator ignores the template the chart picks|the claim is gone
+full|e2e-kind-listener.sh|A9|crates/micold-daemon/tests/crd_provisioner.rs::the_enrol_clock_starts_at_the_first_status_and_deletes_the_instance|the instance of a daemon that never links is left|the instance is still there after the enrol bound
+full|e2e-kind-listener.sh|A10|crates/micold-daemon/tests/crd_provisioner.rs::no_status_within_30_s_is_listener_not_running_and_the_instance_stays crates/micold-daemon/tests/crd_provisioner.rs::a_stale_lease_is_listener_not_running crates/micold-daemon/tests/provisioning_supervisor.rs::a_listener_not_running_failure_uses_up_no_attempt|a listener that is not running is reported as a link timeout; such a start uses up its attempt|LinkTimeout, expected ListenerNotRunning
 pr|e2e-kind-listener.sh|B1
-pr|e2e-kind-listener.sh|B2
-pr|e2e-kind-listener.sh|B3
-pr|e2e-kind-listener.sh|B4
+full|e2e-kind-listener.sh|B2|crates/micold-daemon/tests/listener_reconcile.rs::a_killed_pod_is_replaced_by_kubernetes_without_a_listener_action|the status keeps the name of the first pod|the status names the killed pod
+full|e2e-kind-listener.sh|B3|crates/micold-daemon/tests/listener_reconcile.rs::suspend_scales_to_zero_then_resume_reuses_the_volume crates/micold-daemon/tests/crd_provisioner.rs::stop_suspends_and_a_restart_resumes_the_same_instance_without_a_duplicate|a suspended instance keeps its replica; a stop does not suspend the instance|1 replica, expected 0
+full|e2e-kind-listener.sh|B4|crates/micold-daemon/tests/listener_reconcile.rs::a_bare_pod_of_2689_migrates_to_a_deployment_on_its_claim|a bare pod is not looked for|the bare pod is still there
 pr|e2e-kind-listener.sh|B5
-pr|e2e-kind-listener.sh|B6
-pr|e2e-kind-listener.sh|B7
-pr|e2e-kind-listener.sh|B8
-pr|e2e-kind-listener.sh|B9
+full|e2e-kind-listener.sh|B6|crates/micold-core/src/daemon_instance/workload.rs::the_hash_follows_image_resources_and_env_but_not_storage scripts/tests/chart-listener.test.sh::dimage|the template hash leaves out the image; the chart leaves out daemons.image|the hash is the same for another image
+full|e2e-kind-listener.sh|B7|crates/micold-daemon/tests/listener_reconcile.rs::a_listener_restart_or_an_edit_outside_the_inputs_rolls_nothing_out|a new listener does not read the hash of the Deployments it finds|the Deployment is patched twice, expected never
+full|e2e-kind-listener.sh|B8|crates/micold-daemon/tests/listener_reconcile.rs::rollout_concurrency_one_rolls_one_instance_at_a_time|the instances that roll out are not counted|2 instances roll out at once, expected 1
+full|e2e-kind-listener.sh|B9|crates/micold-daemon/tests/listener_reconcile.rs::a_storage_change_is_reported_and_not_rolled_out|a storage change is not reported; a reported one stays after the template is put back|Ready with no reason, expected StorageDrift
 pr|e2e-kind-listener.sh|leak
 
+# What stays creates, loses and removes one coordinator's pod. C7's briefing names C5's unit.
 pr|e2e-kind-coordinator.sh|C4
 pr|e2e-kind-coordinator.sh|C5
-pr|e2e-kind-coordinator.sh|C6
+full|e2e-kind-coordinator.sh|C6|crates/micold-daemon/tests/orchestrator/coordinator_pods.rs::a_never_enrolling_image_ends_failed_after_exactly_three_instances|one more attempt is allowed|4 attempts, expected 3
 pr|e2e-kind-coordinator.sh|C7
-pr|e2e-kind-coordinator.sh|C8
+full|e2e-kind-coordinator.sh|C8|crates/micold-daemon/tests/orchestrator/coordinator_pods.rs::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance crates/micold-daemon/tests/orchestrator/coordinator_pods.rs::a_restart_gives_an_unlinked_daemon_the_whole_relink_bound_again|a start the restart cut counts as failed; the time a daemon was unlinked before the restart still counts|another instance takes the place of the first
 pr|e2e-kind-coordinator.sh|C9
 pr|e2e-kind-coordinator.sh|leak
 pr|e2e-kind-coordinator.sh|W1
 
-# The coordinator shard runs A with `"units": "1"` (#2286); B and C are not wired yet.
-pr|e2e-kind-units.sh|A
-pr|e2e-kind-units.sh|B
-pr|e2e-kind-units.sh|C
+# The coordinator shard runs A and C with `"units": "1"` (#2286), in the full set only (#2852); B is not wired yet.
+full|e2e-kind-units.sh|A|crates/micold-core/src/orchestrator/unit_ladder.rs::first_failure_resumes_after_ten_seconds crates/micold-daemon/tests/respawn_backoff_ladder.rs::a_structured_session_waits_the_same_backoff_and_gives_up_the_third_time crates/micold-daemon/src/orchestrator/unit_supervision.rs::a_give_up_fails_the_unit_with_one_escalated crates/micold-daemon/src/orchestrator/unit_supervision.rs::restarts_then_a_give_up_fail_the_unit_with_one_escalated_naming_the_cause|a crash is resumed with no wait; a give-up does not fail the unit|the first resume is at once, expected after 10 s
+full|e2e-kind-units.sh|B|crates/micold-core/src/orchestrator/unit_ladder.rs::silence_past_the_window_is_stuck_then_restart crates/micold-daemon/src/orchestrator/unit_supervision.rs::silence_emits_stuck_once_then_a_second_window_restarts|silence past the window is healthy|Healthy, expected Stuck
+full|e2e-kind-units.sh|C|crates/micold-core/src/orchestrator/unit_ladder.rs::cleanup_refuses_each_missing_check crates/micold-daemon/src/orchestrator/unit_supervision.rs::reset_and_cleanup_refuse_with_a_code_and_change_nothing|the merge of the pull request is not checked|the cleanup is Ok, expected pr_not_merged
 
 pr|e2e-kind-prod.sh|P1
 pr|e2e-kind-prod.sh|P2

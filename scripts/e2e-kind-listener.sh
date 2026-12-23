@@ -5,7 +5,10 @@
 # Steps A1..A10 (with A8b), #2794 M1's B1..B4 (an instance is a Deployment), M2's B5..B9 (a
 # template change rolls out, paced; storage drift is reported) and the leak check.
 #
-# #2830: the steps take over 20 minutes on one cluster, so CI runs them as two shards, each on its
+# #2852: on a pull request (MICOLD_E2E_SET=pr) a step scripts/ci-kind-checks.txt declares for the full set is left
+# out: `kind_step` asks. What stays needs none of them: A1 to A5, B1, B5, A8 and the leak check.
+#
+# #2830: the steps take over 20 minutes on one cluster, so the full set runs them as two shards, each on its
 # own cluster, with MICOLD_E2E_LISTENER_PART: `a` is A1..A7, B1, B2, B3, B5..B9 (the first
 # instance's life and its template rollouts), `b` is A3 (an instance to stop), A8, B4, A8b, A9 and
 # A10 (stop and remove, migration, other templates and failures); both end with the leak check.
@@ -344,6 +347,7 @@ EOF
     lisk delete daemoninstance e2e-worker --ignore-not-found --wait=false >/dev/null 2>&1 || true
     listener_ok A5
 
+    if kind_step e2e-kind-listener.sh A6; then
     # A6: maxInstances 2: with the A3 instance, a second fits and a third is TemplateFull until the
     # second goes (US5.1).
     for n in 2 3; do
@@ -364,7 +368,9 @@ EOF
     lisk delete daemoninstance e2e-max3 --ignore-not-found --wait=false >/dev/null 2>&1 || true
     for n in 2 3; do e2e_wait_gone "$lis_ns" daemoninstance "micold.dev/daemon=e2e-max$n" 30 || true; done
     listener_ok A6
+    fi
 
+    if kind_step e2e-kind-listener.sh A7; then
     # A7: a deleted pod is repaired; never two pods at once (SC-005).
     # items[*], not items[0]: kubectl's jsonpath exits 1 on an empty list, which under set -e ended
     # the run right after "A6 ok" with no output.
@@ -388,7 +394,9 @@ EOF
     [ "$(lisk get daemoninstances -o name | wc -l)" = 1 ] || listener_fail "A7 a second instance after the orchestrator restart"
     listener_wait_state "$did" running || listener_fail "A7 $did not running after the repair"
     listener_ok A7
+    fi
 
+    if kind_step e2e-kind-listener.sh B2; then
     # B2: with the listener scaled to 0, a killed pod is replaced by Kubernetes alone; the
     # instance is Ready again once the listener is back.
     old="$(listener_live_pods "$sel")"
@@ -422,7 +430,9 @@ EOF
     [ "$named" = "$replaced" ] || listener_fail "B2 status.podName is '$named', not $replaced"
     listener_wait_state "$did" running || listener_fail "B2 $did not running after the pod was replaced"
     listener_ok B2
+    fi
 
+    if kind_step e2e-kind-listener.sh B7; then
     # B7 (#2794 M2): a listener restart with unchanged inputs rolls nothing out: the same pod.
     uid="$(listener_pod_uid "$sel")"
     hash="$(listener_hash "$inst")"
@@ -436,11 +446,13 @@ EOF
     [ "$(listener_hash "$inst")" = "$hash" ] || listener_fail "B7 the template hash changed: $(listener_hash "$inst")"
     listener_wait_phase "$inst" "Ready/" 15 || listener_fail "B7 instance is $(listener_phase "$inst")"
     listener_ok B7
+    fi
 
     # B5: a template resources edit replaces the pod (never two), with the new request; the
     # instance is Ready, the daemon runs, the orchestrator's project and session and the volume's
     # repository are still there.
     uid="$(listener_pod_uid "$sel")"
+    hash="$(listener_hash "$inst")"
     claim="$(listener_claim_uid "$sel")"
     listener_template_patch '{"spec":{"roles":{"coordinator":{"cpu":{"requests":"300m","limits":"300m"}}}}}' || listener_fail "B5 template edit"
     listener_wait_rolled "$inst" "$sel" "$uid" B5 ||
@@ -461,6 +473,7 @@ EOF
     [ -z "$session" ] || grep -qF "$session" <<<"$snap" || listener_fail "B5 session $session is gone from the orchestrator"
     listener_ok B5
 
+    if kind_step e2e-kind-listener.sh B9; then
     # B9: a storage.size change rolls nothing out; the instance reports StorageDrift.
     uid="$(listener_pod_uid "$sel")"
     listener_template_patch '{"spec":{"storage":{"size":"2Gi"}}}' || listener_fail "B9 template edit"
@@ -474,7 +487,9 @@ EOF
     listener_template_patch '{"spec":{"storage":{"size":"1Gi"}}}' || listener_fail "B9 template edit back"
     listener_wait_phase "$inst" "Ready/" 30 || listener_fail "B9 the drift stayed after the edit back: $(listener_phase "$inst")"
     listener_ok B9
+    fi
 
+    if kind_step e2e-kind-listener.sh B8; then
     # B8: two instances, rolloutConcurrency 1: never both rolling out or not ready at once.
     if pid="$(listener_add_start e2e-pace)" && listener_wait_state "$pid" running; then
       pinst="micold-$pid"
@@ -516,7 +531,9 @@ EOF
       listener_fail "B8 add and start the second instance"
     fi
     listener_ok B8
+    fi
 
+    if kind_step e2e-kind-listener.sh B6; then
     # B6: a helm upgrade with a new daemons.image (the template's image empty, so the chart renders
     # it from daemons.image) rolls the instance onto that image; the release's own values come back.
     b6_image="${DAEMON_IMAGE%:*}:e2e-b6"
@@ -539,7 +556,9 @@ EOF
     listener_wait_rolled "$inst" "$sel" "$uid" B6 || listener_fail "B6 the instance did not roll back to $DAEMON_IMAGE"
     listener_wait_state "$did" running || listener_fail "B6 $did not running after the restore"
     listener_ok B6
+    fi
 
+    if kind_step e2e-kind-listener.sh B3; then
     # B3: stop scales the Deployment to 0 and keeps the claim; start scales it back on that claim.
     claim="$(listener_claim_uid "$sel")"
     [ -n "$claim" ] || listener_fail "B3 no claim of $did"
@@ -555,6 +574,7 @@ EOF
     [ "$(listener_claim_uid "$sel")" = "$claim" ] || listener_fail "B3 the start did not reuse the claim of $did"
     listener_wait_phase "$inst" "Ready/" 30 || listener_fail "B3 instance is $(listener_phase "$inst") after start"
     listener_ok B3
+    fi
     fi
 
     if lis_in b; then
@@ -598,6 +618,7 @@ EOF
     k -n "$ns" rollout status deployment/micold-listener --timeout=180s >/dev/null || true
     listener_ok A8
 
+    if kind_step e2e-kind-listener.sh B4; then
     # B4: an instance as #2689 (M7) left it, a bare pod named like the instance and no Deployment,
     # moves to a Deployment once the listener is back: the bare pod goes, the claim stays.
     if mid="$(listener_add_start e2e-m7)" && listener_wait_state "$mid" running; then
@@ -641,10 +662,12 @@ EOF
     listener_scale 2 >/dev/null 2>&1 || true
     listener_ok B4
     fi
+    fi
   fi
 
   if lis_in b; then
 
+  if kind_step e2e-kind-listener.sh A8b; then
   # A8b: the keep template leaves the claim on remove (US3.5), then the default comes back.
   if listener_install --set provisioner.crd.template=keep && e2e_owner_signin "$ns" && kid="$(listener_add_start e2e-keep)"; then
     listener_wait_state "$kid" running || listener_fail "A8b $kid not running"
@@ -661,7 +684,9 @@ EOF
     listener_fail "A8b install with the keep template, add and start"
   fi
   listener_install && e2e_owner_signin "$ns" || listener_fail "A8b restoring the default template"
+  fi
 
+  if kind_step e2e-kind-listener.sh A9; then
   # A9: an advertised link URL nothing answers on: the daemon never links, so the enrol clock runs
   # out and the start fails LinkTimeout, the provisioner's cause for the spec's NotEnrolled (the
   # same clock: no link within the bound); the instance goes (FR-009, US3.3). Then the default
@@ -680,7 +705,9 @@ EOF
     listener_fail "A9 install with a dead advertiseUrl, add and start"
   fi
   listener_install && e2e_owner_signin "$ns" || listener_fail "A9 restoring advertiseUrl"
+  fi
 
+  if kind_step e2e-kind-listener.sh A10; then
   # A10: no listener: the start fails ListenerNotRunning (FR-019); back up, the daemon runs.
   k -n "$ns" scale deployment/micold-listener --replicas=0 >/dev/null || listener_fail "A10 scale the listener to 0"
   # A terminating replica still leads and would renew the lease (and even make the pod).
@@ -707,6 +734,7 @@ EOF
     listener_fail "A10 add and start"
   fi
   k -n "$ns" scale deployment/micold-listener --replicas=2 >/dev/null 2>&1 || true
+  fi
   fi
 
   # Leak check (FR-012): no token and no Secret value in the objects, events or logs.
