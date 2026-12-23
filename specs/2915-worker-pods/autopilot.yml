@@ -174,7 +174,13 @@ reviews:
     scope: design
     snapshot: "88a8c3803568c76d59f414cf76795abea955a9b7:6259d72fb7a30005b16d682593a87f0f07fd1d16"
     head: 6259d72fb7a30005b16d682593a87f0f07fd1d16
-    verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed; the fixes have no fourth review (see escalation)"
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed; the fixes have no fourth review (D16)"
+  - review: Review plan
+    round: 1
+    scope: design
+    snapshot: "6173a89f2d430eabdfdf4def5a892b83c4216b46:5dcc431a54376ec5085f1345b13b47bc4d95305a"
+    head: 5dcc431a54376ec5085f1345b13b47bc4d95305a
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
