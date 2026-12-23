@@ -754,7 +754,12 @@ async fn an_order_applies_jira_only_once_it_is_held() {
     let state = state_with(project.path(), store.path(), vec![], &[]);
     let mut client = connect(&state).await;
     let mut entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
-    let bare = entry.clone();
+    // Without a tracker, but with an author: an order with nothing to hold runs no task (#2816).
+    let mut bare = entry.clone();
+    bare.git_identity = Some(micold_core::project_registry::GitIdentity {
+        name: "Ada".into(),
+        email: "ada@example.com".into(),
+    });
     entry.jira = Some(ProjectJira {
         connection: Some(JiraLink {
             site: "https://acme.atlassian.net".into(),

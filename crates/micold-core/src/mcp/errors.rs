@@ -144,12 +144,6 @@ pub const REFUSALS: &[Refusal] = &[
         "ask the user to set what the message names, then call again; start_capacity with the project answers the same without starting anything",
     ),
     row(
-        "several_repositories",
-        ErrorCategory::RefusedByPolicy,
-        "a worker over several repositories, or over one that is another project's, cannot get GitHub access yet (#2816); nothing was created and the task stays queued",
-        "ask the user; work on a project with one repository meanwhile",
-    ),
-    row(
         "invalid_argument",
         ErrorCategory::InvalidInput,
         "a coordinator call's argument is missing or not one non-empty string",
@@ -760,9 +754,7 @@ mod tests {
             ],
         };
         let message = access.message();
-        for code in [AccessRefusal::CODE, "several_repositories"] {
-            assert!(refusal(code).is_some(), "{code}");
-        }
+        assert!(refusal(AccessRefusal::CODE).is_some());
         let error = OpError::new(ErrorCategory::RefusedByPolicy, message.clone())
             .with_code(AccessRefusal::CODE)
             .with_access(Some(access.clone()));

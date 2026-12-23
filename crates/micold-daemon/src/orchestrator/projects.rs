@@ -21,7 +21,7 @@ use micold_core::scoped_credential::SecretToken;
 
 use micold_core::work_order::{
     build_clone_order, build_location_order, build_work_order, BuiltOrder, HandedToken,
-    OrderRefusal, OrderRequest, TaskId, WorkOrder,
+    OrderRefusal, OrderRequest, RepositoryGrant, TaskId, WorkOrder, WorkspaceAccess,
 };
 
 use super::db::projects::{ProjectRow, RowChange, RowDelete};
@@ -121,15 +121,19 @@ impl TokenService {
     /// order carries the project's token, its value read now, and the hand-over is audited like a
     /// clone's (FR-016). A project no token serves, or a chosen token with no saved value, gets
     /// an order with none.
+    ///
+    /// `access` is the project the work belongs to (#2816, research R5): its token and author go
+    /// with the order, and the audit entry names it.
     pub fn work_order_handed(
         &self,
         actor: &str,
         identity: &ProjectIdentity,
+        access: &str,
         request: OrderRequest,
     ) -> Result<Result<Handed, OrderRefusal>, TokenFailure> {
-        let (entry, choice) = self.entry_and_choice(identity)?;
+        let (entry, choice) = self.entry_and_choice_for(identity, access)?;
         match build_work_order(&entry, &choice, request) {
-            Ok(built) => self.hand_over(actor, built).map(Ok),
+            Ok(built) => self.hand_over(actor, access, built).map(Ok),
             Err(refusal) => Ok(Err(refusal)),
         }
     }
@@ -148,30 +152,77 @@ impl TokenService {
     ) -> Result<Result<Handed, OrderRefusal>, TokenFailure> {
         let (entry, choice) = self.entry_and_choice(identity)?;
         match build_clone_order(&entry, &choice, task, url) {
-            Ok(built) => self.hand_over(actor, built).map(Ok),
+            Ok(built) => self.hand_over(actor, identity.as_str(), built).map(Ok),
             Err(refusal) => Ok(Err(refusal)),
         }
     }
 
     /// The order that holds project `identity`'s token for the sessions in its location
     /// `dir_name` (#2126 M6, FR-008): built like [`Self::clone_order`], the hand-over audited.
+    /// `access` is as in [`Self::work_order_handed`].
     pub fn location_order(
         &self,
         actor: &str,
         identity: &ProjectIdentity,
+        access: &str,
         task: TaskId,
         dir_name: &str,
     ) -> Result<Result<Handed, OrderRefusal>, TokenFailure> {
-        let (entry, choice) = self.entry_and_choice(identity)?;
+        let (entry, choice) = self.entry_and_choice_for(identity, access)?;
         match build_location_order(&entry, &choice, task, dir_name) {
-            Ok(built) => self.hand_over(actor, built).map(Ok),
+            Ok(built) => self.hand_over(actor, access, built).map(Ok),
             Err(refusal) => Ok(Err(refusal)),
         }
     }
 
-    /// `built` with its token's value in it, and the hand-over audited naming the token and the
-    /// project, never the value (FR-016).
-    fn hand_over(&self, actor: &str, built: BuiltOrder) -> Result<Handed, TokenFailure> {
+    /// The access of a session over the repositories `labels` of project `identity` (#2816,
+    /// FR-002): each repository's own token, its value read now and the hand-over audited, and the
+    /// project's author. A repository with no address is left out; one no token serves has none.
+    pub fn workspace_access(
+        &self,
+        actor: &str,
+        identity: &str,
+        labels: &[String],
+        task: TaskId,
+    ) -> Result<WorkspaceAccess, TokenFailure> {
+        let rows = self.projects.list()?;
+        let author = rows.iter().find(|row| row.identity == identity);
+        let author = author.and_then(|row| row.git_author.clone());
+        let mut grants = Vec::new();
+        for label in labels {
+            let url = super::pr_watch::repository_url_of(identity, label, &rows);
+            let named = url.as_deref().and_then(ProjectIdentity::from_remote_url);
+            let named = named.as_ref().map(|named| named.as_str());
+            let Some(repository) = named.and_then(|named| named.strip_prefix("remote:")) else {
+                continue;
+            };
+            let token = match self.resolve_for_repository(identity, url.as_deref())? {
+                super::tokens::ChosenToken::Token { name, value } => {
+                    self.audit(actor, HANDED, &name, identity);
+                    Some(HandedToken::new(name, value))
+                }
+                _ => None,
+            };
+            grants.push(RepositoryGrant {
+                repository: repository.to_owned(),
+                token,
+            });
+        }
+        Ok(WorkspaceAccess {
+            task_id: task,
+            git_identity: author.map(|(name, email)| GitIdentity { name, email }),
+            grants,
+        })
+    }
+
+    /// `built` with its token's value in it, and the hand-over audited naming the token and
+    /// `project`, never the value (FR-016).
+    fn hand_over(
+        &self,
+        actor: &str,
+        project: &str,
+        built: BuiltOrder,
+    ) -> Result<Handed, TokenFailure> {
         let BuiltOrder { order, token } = built;
         let Some(id) = token else {
             return Ok(Handed { order, token: None });
@@ -185,7 +236,7 @@ impl TokenService {
             tracing::warn!(token = %name, "a chosen token has no saved value: none is handed over");
             return Ok(Handed { order, token: None });
         };
-        self.audit(actor, HANDED, &name, &order.project_identity);
+        self.audit(actor, HANDED, &name, project);
         Ok(Handed {
             order: order.with_token(HandedToken::new(name.clone(), value)),
             token: Some((id, name)),
@@ -221,6 +272,30 @@ impl TokenService {
         }
         let choice =
             choose_project_token(mapped.as_ref(), entry.repo_owner.as_deref(), &candidates);
+        Ok((entry, choice))
+    }
+
+    /// [`Self::entry_and_choice`] of `identity`'s repository with the author and the token project
+    /// `access` uses there.
+    fn entry_and_choice_for(
+        &self,
+        identity: &ProjectIdentity,
+        access: &str,
+    ) -> Result<(ProjectEntry, ProjectTokenChoice), TokenFailure> {
+        let (mut entry, choice) = self.entry_and_choice(identity)?;
+        if identity.as_str() == access {
+            return Ok((entry, choice));
+        }
+        let rows = self.projects.list()?;
+        let row = rows.into_iter().find(|row| row.identity == access);
+        let (author, token) = row.map_or((None, None), |row| (row.git_author, row.token));
+        entry.git_identity = author.map(|(name, email)| GitIdentity { name, email });
+        let parsed = self.parsed_tokens()?;
+        let choice = choose_project_token(
+            token.as_deref().and_then(TokenId::parse).as_ref(),
+            entry.repo_owner.as_deref(),
+            &candidates(&parsed),
+        );
         Ok((entry, choice))
     }
 

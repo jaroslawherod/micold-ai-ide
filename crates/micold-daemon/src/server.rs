@@ -580,6 +580,12 @@ async fn resume_after_restart(state: Arc<DaemonState>) {
     }
 }
 
+/// A workspace's worktrees as the link carries them, by path.
+fn located(worktrees: Vec<(String, String)>) -> Vec<(String, std::path::PathBuf)> {
+    let path = |(label, at): (String, String)| (label, at.into());
+    worktrees.into_iter().map(path).collect()
+}
+
 /// The resume sweep for sessions restored after the startup one (#2479); those it queues behind the
 /// memory gate are left to a loop of its own.
 async fn resume_restored(state: Arc<DaemonState>) {
@@ -3591,18 +3597,41 @@ where
                     },
                 );
             }
-            // #2816: the access of a workspace session. Nothing is held before T040, so no unit is
-            // known here.
-            ClientMsg::WorkspaceHold { req, unit, .. } => {
-                state.send(
-                    id,
-                    DaemonMsg::OperationError {
-                        req,
-                        kind: ErrorKind::NotFound,
-                        message: format!("no workspace session of unit {unit}"),
-                        detail: None,
-                    },
-                );
+            // #2816: the access of a workspace session, again: held before the session resumes.
+            ClientMsg::WorkspaceHold {
+                req,
+                unit,
+                session,
+                worktrees,
+                harness,
+                access,
+            } => {
+                let holding = Arc::clone(state);
+                let held = tokio::task::spawn_blocking(move || {
+                    let worktrees = located(worktrees);
+                    holding.hold_workspace(&unit, session, &worktrees, &harness, &access)
+                })
+                .await
+                .unwrap_or_else(|e| Err(io::Error::other(e)));
+                match held {
+                    Ok(restored) => {
+                        if restored {
+                            state.broadcast_catalog();
+                            tokio::spawn(resume_restored(Arc::clone(state)));
+                        }
+                        send_ack(state, id, req);
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => state.send(
+                        id,
+                        DaemonMsg::OperationError {
+                            req,
+                            kind: ErrorKind::NotFound,
+                            message: e.to_string(),
+                            detail: None,
+                        },
+                    ),
+                    Err(e) => send_io_error(state, id, req, "failed to hold the access", &e),
+                }
             }
             // #2778 M2: the workspace root of a several-repository task and its session.
             ClientMsg::WorkspaceProvision {
@@ -3613,16 +3642,15 @@ where
                 first_prompt,
                 worktrees,
                 harness,
-                // Not held yet (#2816 T040): `workspace-access/1` is not announced either.
-                access: _,
+                access,
             } => {
                 let preparing = Arc::clone(state);
-                let worktrees: Vec<(String, std::path::PathBuf)> = worktrees
-                    .into_iter()
-                    .map(|(label, location)| (label, std::path::PathBuf::from(location)))
-                    .collect();
                 let started = tokio::task::spawn_blocking(move || {
-                    preparing.start_workspace_session(&unit, &name, provider, &worktrees, &harness)
+                    let worktrees = located(worktrees);
+                    let access = access.as_ref();
+                    preparing.start_workspace_session(
+                        &unit, &name, provider, &worktrees, &harness, access,
+                    )
                 })
                 .await;
                 match started {

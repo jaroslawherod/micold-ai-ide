@@ -12,6 +12,7 @@ use micold_core::orchestrator::placement::PlacedRepository;
 use micold_core::orchestrator::workspace::WorkspacePlan;
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::protocol::messages::{ClientMsg, OperationResult};
+use micold_core::work_order::WorkspaceAccess;
 use tokio::runtime::Handle;
 
 use super::directory::{CreateOptions, LinkDirectory};
@@ -49,15 +50,16 @@ pub struct WorkspaceAsk {
     pub provider: micold_core::session::AiCli,
     /// The session's first prompt.
     pub first_prompt: String,
-    /// Each worktree's label and location on the daemon.
+    /// Each worktree's label and location: its id in the client API, or its path once
+    /// [`super::directory`] sends it.
     pub worktrees: Vec<(String, String)>,
     /// The harness repository's label.
     pub harness: String,
 }
 
 impl WorkspaceAsk {
-    /// The link message carrying this request as `req`.
-    pub fn into_message(self, req: u64) -> ClientMsg {
+    /// The link message carrying this request as `req`, and the session's `access` (#2816).
+    pub fn into_message(self, req: u64, access: Option<WorkspaceAccess>) -> ClientMsg {
         ClientMsg::WorkspaceProvision {
             req,
             unit: self.unit,
@@ -66,9 +68,14 @@ impl WorkspaceAsk {
             first_prompt: self.first_prompt,
             worktrees: self.worktrees,
             harness: self.harness,
-            access: None,
+            access,
         }
     }
+}
+
+/// The key of the unit on `branch` of project `identity`.
+pub fn unit_key(identity: &str, branch: &str) -> String {
+    format!("{identity} / {branch}")
 }
 
 /// The directory name of a unit key (`project / branch`): ASCII letters, digits, `-` and `_`.

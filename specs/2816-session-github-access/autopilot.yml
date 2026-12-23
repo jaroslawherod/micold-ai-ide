@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-yzoxgk
 started: 2026-12-22
 phase: milestones
-next_step: "M2: read the access job of the push after 7232e56d3 for the red of T032 and of the issues tests, then T033, T036, T039 to T041, T044, T045; see handover"
+next_step: "T045 (orchestrator mask), then T036 with T044, T037, T046"
 prs:
   - pr: 2833
     purpose: design
@@ -222,6 +222,12 @@ tasks:
       - gate: regressions-fixed
         status: run
         result: "ws_stateless_restart asks the socket from a line its stand-in CLI runs (new directive run); the local stack probe asks from inside the session through session_runner.py (its suite green against the stub, not run on kind); EACH_SESSION_CLI leaves out the staying wrapper. Orchestrator suite 913 passed, 1 failed (no_task_is_held..., the first form of the empty order), then 95 of the touched modules green; clippy clean on daemon and e2e"
+      - gate: ci-red-M2-secrecy-issues
+        status: run
+        result: "CI run 51428141353 (27553bc08), access job 158926461437, read before any code of T044, T045 or T050 to T053 was written: 7 passed, 6 failed, each for the missing behaviour. secrecy no_record: the value in the CLI's transcript, the saved events, the table messages and the coordinator's inbox; secrecy recorded: in the transcript and the subagent's file after the resume; the three issues tests: unknown tool list_issues, create_issue, comment_on_issue (the restart one after the coordinator's session was resumed); repos: several_repositories. Every other shard but build + test green"
+      - gate: workspace-access
+        status: run
+        result: "T033 in tests/orchestrator/workspace_access.rs, 4 tests green. Seen red by taking parts out of the code (D30): no holds after a restart (the session never resumes), the unit not looked up (a changed mapping does not arrive), no holds after a token change, the start not naming its project (another project's author), the deny rules not rebuilt. Whole orchestrator suite 917 passed, one_session_per_worktree 42 passed, clippy and fmt clean"
       - gate: full-gate
         status: excluded
         reason: "CI on the PR is the full gate; the access shard (label run-e2e) is the kind gate and gives the red runs of T031, T032 and T047"
@@ -400,6 +406,18 @@ decisions:
     answer: "Per coordinator session, chosen by the owner (jaro) on a decision card on 2026-12-21: \"Confirm per coordinator session: One tap approves writes for that coordinator session for its project repo; reads need none.\" The first write of a coordinator session to a repository asks and shows the draft; an allow covers its later issues and comments there; a decline or no answer approves nothing; a viewer may not answer. Read by the unit: the approval is kept in the orchestrator's store with the session and ends with it; the same draft asks again after an unknown outcome. Supersedes D6 (one allow files once) and FR-007's per-write rule"
     by: user
     evidence: "thread cmsg_01RyHdfvmnDGyHasLedRFLeQRsECkPYzep9iqG5ktX741h, ask_decision cmsg_01RyHdfvmnDGyHasLedRFLeQPT1BmYjueid1J6PPz9bdy3, option_index 1; read by the unit on 2026-12-23"
+  - id: D30
+    phase: milestones
+    question: "T039 to T041 were written before the tests of T033: is that acceptable?"
+    answer: "An order slip, recorded as one. The tests were written next and each part seen red by taking it out of the code; T031's kind test was recorded red before the code. No assertion was fitted to the code"
+    by: agent-resolved
+    evidence: "tasks.md T033; gate workspace-access"
+  - id: D31
+    phase: milestones
+    question: "A project that maps a token and has several repositories: whose token does each get?"
+    answer: "The mapped one for all of them, as FR-082 of #2778 has it (resolve_for_repository); each owner's own only when none is mapped. The guide says so"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/tokens.rs resolve_for_repository"
 reviews:
   - review: Spec review
     round: 1

@@ -62,6 +62,7 @@ mod store_suite;
 mod task_book_persist;
 mod task_tokens_git;
 mod version_mismatch;
+mod workspace_access;
 mod workspace_peers;
 mod workspace_socket;
 mod ws_admin;

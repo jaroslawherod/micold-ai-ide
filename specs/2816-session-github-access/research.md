@@ -116,7 +116,7 @@ No (ledger D19). The start flow of a coordinator used a directory with no token 
 
 ## Unverified
 
-- That a session at a workspace root resumes by itself after a daemon restart. The restart test of M2 decides; if not, M2 adds it.
+- Settled in M2: a session at a workspace root did not resume by itself after a daemon restart, because nothing listed its root again. `WorkspaceHold` lists it and starts the resume sweep (T040).
 - That `gh auth status` succeeds with only `GH_TOKEN` against the fake: the endpoints it calls were not listed.
 - The `PostToolUse` replacement of R10, and which files Claude Code puts under `<conversation>/`.
 - Settled in M2: Claude Code (2.1.357) does not collect the detached children it adopts as a subreaper (R7); one stayed a zombie until the CLI ended. The wrapper therefore stays as the parent and collects them. Other AI CLIs were not checked and do not need to be.

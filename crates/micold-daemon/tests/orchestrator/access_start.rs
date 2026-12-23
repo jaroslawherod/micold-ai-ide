@@ -25,19 +25,19 @@ pub(crate) const SESSION: &str = "7b1f3a52-0000-4000-8000-000000000001";
 
 /// A project with a token and an author, and a coordinator over it whose session is [`SESSION`]:
 /// the coordinator's id.
-pub(crate) async fn coordinator_of_a_ready_project(api: &Api) -> String {
+pub(crate) async fn coordinator_of_a_ready_project(api: &Api, project: &str) -> String {
     let mut ws = api.client().await;
     project_of(&mut ws, "max-speed/app").await;
     let token = add_org_token(&mut ws, "org", ORG_TOKEN).await;
     let saved = ws
         .ask(
-            json!({"id":2,"type":"update_project","project":PROJECT,"patch":{
+            json!({"id":2,"type":"update_project","project":project,"patch":{
             "token":token,"git_identity":{"name":"Ada","email":"ada@example.com"}}}),
         )
         .await;
     assert_eq!(saved["type"], "project_registry", "{saved}");
     let made = ws
-        .ask(json!({"id":3,"type":"create_coordinator","name":"api","projects":[PROJECT]}))
+        .ask(json!({"id":3,"type":"create_coordinator","name":"api","projects":[project]}))
         .await;
     let coordinator = made["coordinator"]["id"].as_str().unwrap().to_owned();
     let (data, id) = (
@@ -76,7 +76,7 @@ async fn a_started_worker_is_handed_the_projects_token_in_the_coordinators_name(
     with_origin(s.home.path(), URL);
     let api = Api::start_with_tokens(fast(), |_, _| {}).await;
     let d = daemon_with_room(&api, &s).await;
-    let coordinator = coordinator_of_a_ready_project(&api).await;
+    let coordinator = coordinator_of_a_ready_project(&api, PROJECT).await;
 
     let gateway = d.state.peer_gateway().expect("a linked daemon");
     let call = |tool: &str, args: Value| {

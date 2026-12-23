@@ -863,6 +863,29 @@ fn materialise_pi_activity_component() -> io::Result<PathBuf> {
     Ok(path)
 }
 
+/// Whether `unit`, a workspace's name on this daemon, can name a directory.
+fn valid_unit(unit: &str) -> bool {
+    !unit.is_empty()
+        && unit.len() <= 64
+        && unit
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// The deny rules every workspace session's plan starts from.
+fn managed_deny() -> Vec<String> {
+    let rules = micold_core::worktree_guard::DENY_RULES.iter();
+    rules.map(|r| (*r).to_owned()).collect()
+}
+
+/// The tag of unit `unit`'s workspace root, which keeps it out of the projects a link announces.
+fn workspace_tag(unit: &str, name: &str) -> micold_core::project::CoordinatorAreaTag {
+    micold_core::project::CoordinatorAreaTag {
+        coordinator: format!("workspace-{unit}"),
+        name: name.to_owned(),
+    }
+}
+
 /// `env`, a session's resolved environment, with `provider`'s own
 /// [`AiCliProvider::launch_env`] merged in where `env` does not already name the variable
 /// ([`DaemonState::ai_cli_env_for`] says why the session's own wins).
@@ -1951,6 +1974,7 @@ impl DaemonState {
         provider: AiCli,
         worktrees: &[(String, PathBuf)],
         harness: &str,
+        access: Option<&micold_core::work_order::WorkspaceAccess>,
     ) -> Result<
         (
             SessionId,
@@ -1958,12 +1982,7 @@ impl DaemonState {
         ),
         crate::workspace_root::WorkspaceRefusal,
     > {
-        let valid = !unit.is_empty()
-            && unit.len() <= 64
-            && unit
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-        if !valid {
+        if !valid_unit(unit) {
             return Err(crate::workspace_root::WorkspaceRefusal::InvalidUnit);
         }
         if !worktrees.iter().any(|(label, _)| label == harness) {
@@ -1973,21 +1992,20 @@ impl DaemonState {
             .data_dir()
             .ok_or(crate::workspace_root::WorkspaceRefusal::NoDataDir)?;
         let root = data.join("workspaces").join(unit);
-        let managed: Vec<String> = micold_core::worktree_guard::DENY_RULES
-            .iter()
-            .map(|r| (*r).to_owned())
-            .collect();
-        let plan = crate::workspace_root::provision_workspace(&root, worktrees, harness, &managed)
-            .map_err(crate::workspace_root::WorkspaceRefusal::Io)?;
-        let tag = micold_core::project::CoordinatorAreaTag {
-            coordinator: format!("workspace-{unit}"),
-            name: name.to_owned(),
-        };
+        let plan =
+            crate::workspace_root::provision_workspace(&root, worktrees, harness, &managed_deny())
+                .map_err(crate::workspace_root::WorkspaceRefusal::Io)?;
+        let tag = workspace_tag(unit, name);
         self.lock()
             .catalog
             .register_area_project(&root, tag, &micold_core::fs_scan::StdFolderScanner::new())
             .map_err(crate::workspace_root::WorkspaceRefusal::Io)?;
         let root = micold_core::project::canonicalize_best_effort(&root);
+        // Held before the session is made, so its first process has it (#2816, FR-002).
+        if let Some(access) = access {
+            self.begin_workspace_task(access, &root)
+                .map_err(crate::workspace_root::WorkspaceRefusal::Io)?;
+        }
         let session = self
             .create_session_in_mode(
                 &root,
@@ -1999,8 +2017,20 @@ impl DaemonState {
                 micold_core::depth::Standing::worker(micold_core::depth::Depth(0)),
             )
             .map_err(crate::workspace_root::WorkspaceRefusal::Create)?;
+        self.note_workspace(session, worktrees, plan.deny.clone());
+        Ok((session, plan))
+    }
+
+    /// What a workspace session is started with besides its root: one directory per repository and
+    /// the plan's deny rules. The guard is off for it ([`Self::start_workspace_session`]).
+    fn note_workspace(
+        &self,
+        session: SessionId,
+        worktrees: &[(String, PathBuf)],
+        deny: Vec<String>,
+    ) {
         if let Some(hooks) = self.hooks.get() {
-            hooks.set_workspace_deny(session, plan.deny.clone());
+            hooks.set_workspace_deny(session, deny);
         }
         self.set_session_guard(session, crate::hooks::GuardState::Off);
         self.workspace_sessions
@@ -2010,7 +2040,54 @@ impl DaemonState {
                 session,
                 worktrees.iter().map(|(_, path)| path.clone()).collect(),
             );
-        Ok((session, plan))
+    }
+
+    /// Hold the access of unit `unit`'s workspace session again (`WorkspaceHold`, #2816, FR-013,
+    /// FR-014). After a restart the root is listed again with its recorded sessions, which the
+    /// caller resumes: `Ok(true)` then. A unit whose session this daemon does not have is
+    /// `NotFound`, and holds nothing. **Blocking**.
+    pub fn hold_workspace(
+        &self,
+        unit: &str,
+        session: SessionId,
+        worktrees: &[(String, PathBuf)],
+        harness: &str,
+        access: &micold_core::work_order::WorkspaceAccess,
+    ) -> io::Result<bool> {
+        let missing = || {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("no workspace session of unit {unit}"),
+            )
+        };
+        let root = self
+            .data_dir()
+            .filter(|_| valid_unit(unit))
+            .map(|data| data.join("workspaces").join(unit))
+            .filter(|root| root.is_dir())
+            .ok_or_else(missing)?;
+        let root = micold_core::project::canonicalize_best_effort(&root);
+        let (plan, _) = crate::workspace_root::workspace_plan(worktrees, harness, &managed_deny())?;
+        // Before its session is listed: from then on a resume sweep may start it.
+        self.begin_workspace_task(access, &root)?;
+        self.note_workspace(session, worktrees, plan.deny);
+        let restored = self.area_of(&root).is_none()
+            && self.restore_tagged_project(&root, workspace_tag(unit, unit)) > 0;
+        let there = self
+            .lock()
+            .catalog
+            .workspace()
+            .find_session(session)
+            .is_some_and(|(project, _)| project == root);
+        if !there {
+            self.workspace_sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&session);
+            self.end_vacant_locations();
+            return Err(missing());
+        }
+        Ok(restored)
     }
 
     /// Whether `coordinator`'s area is on this daemon, its lost worktree aside (#2460 M5).
@@ -3661,6 +3738,59 @@ impl DaemonState {
         self.task_tokens
             .upstreams()
             .hold(task, project, upstreams, lease);
+        let (env, rewrites) = self.task_env_with(
+            &held,
+            token.is_some(),
+            git_identity,
+            identity_missing,
+            git_env,
+        );
+        sessions.insert(cwd.to_path_buf(), (task.clone(), env, rewrites));
+        self.task_allowlist
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(cwd.to_path_buf(), (task.clone(), env_allowlist.to_vec()));
+        Ok(())
+    }
+
+    /// Hold the tokens and the author of a session over several repositories, whose root is `root`
+    /// (#2816, FR-002). It is a location's task, so it ends with the last session there. **Blocking**:
+    /// the identity probe runs git.
+    fn begin_workspace_task(
+        &self,
+        access: &micold_core::work_order::WorkspaceAccess,
+        root: &Path,
+    ) -> io::Result<()> {
+        let author = access.git_identity.as_ref();
+        let missing =
+            crate::git_identity::missing_for(&crate::settings::current(), author, Some(root));
+        let base = self.with_clones(|clones, _| clones.base_or_github());
+        let mut sessions = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let held = self.task_tokens.hold_repositories(
+            &access.task_id,
+            &root.display().to_string(),
+            &access.grants,
+            &crate::credential_config::bare_host(&base),
+        )?;
+        let any = access.grants.iter().any(|grant| grant.token.is_some());
+        let (env, rewrites) = self.task_env_with(&held, any, author, missing, true);
+        sessions.insert(root.to_path_buf(), (access.task_id.clone(), env, rewrites));
+        Ok(())
+    }
+
+    /// The environment of a held task's sessions and the ssh rewrites of its git; `any_token` false
+    /// rewrites nothing, `git_env` false leaves git alone but for the author.
+    fn task_env_with(
+        &self,
+        held: &crate::task_tokens::TaskEnv,
+        any_token: bool,
+        git_identity: Option<&micold_core::project_registry::GitIdentity>,
+        identity_missing: bool,
+        git_env: bool,
+    ) -> (Vec<(String, String)>, Vec<String>) {
         let helper = crate::project_clone::Job::helper_of(self);
         let base = self.with_clones(|clones, _| clones.base_or_github());
         // A token in hand lets a GitHub submodule named by an SSH URL be fetched over HTTPS with it
@@ -3673,8 +3803,8 @@ impl DaemonState {
             crate::credential_config::task_env(
                 &base,
                 &helper,
-                &held,
-                token.is_some() && ssh_to_https,
+                held,
+                any_token && ssh_to_https,
                 git_identity,
             )
         } else if let Some(identity) = git_identity {
@@ -3697,17 +3827,12 @@ impl DaemonState {
         } else if !env.is_empty() {
             env.push((crate::git_identity::MISSING_ENV.to_owned(), String::new()));
         }
-        let rewrites = if token.is_some() {
+        let rewrites = if any_token {
             crate::credential_config::ssh_rewrites(&base, ssh_to_https)
         } else {
             Vec::new()
         };
-        sessions.insert(cwd.to_path_buf(), (task.clone(), env, rewrites));
-        self.task_allowlist
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(cwd.to_path_buf(), (task.clone(), env_allowlist.to_vec()));
-        Ok(())
+        (env, rewrites)
     }
 
     /// Hold a `location` order's token for the sessions in `cwd` (#2126 M6, FR-008):

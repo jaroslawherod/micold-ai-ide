@@ -339,7 +339,7 @@ A coordinator reaches only its own workers. Results name the project and worktre
 A worker commits, pushes and uses `gh` on its own, so a coordinator can start one only on a project
 that gives it both of these:
 
-- **A GitHub token** for the project's repository, which can push to it. It is the token mapped to
+- **A GitHub token** for each of the project's repositories, which can push to it. It is the token mapped to
   the project, or the only one declared for the repository's owner. A repository that is not on
   github.com needs none.
 - **A Git author**, a name and an email: the project's own, or that of a daemon
@@ -372,10 +372,11 @@ The coordinator can ask first: `start_capacity` with a `project` answers whether
 would go through, and what the project has
 ([Asking about a project](agent-tools.md#asking-about-a-project)).
 
-**A project with several repositories** is refused `several_repositories` for now: a worker cannot
-yet be given a token for each of them. So is a project left with a repository other than the one it
-was made for. Such a start worked before, with no GitHub access in the worker; a later version
-starts it again, with access.
+**A project with several repositories** needs a token for each of them, and the refusal names the
+repository that has none. A token mapped to the project is used for all of them; with none mapped,
+each repository gets the one declared for its owner. The worker uses the right one by itself: in a repository's directory `git`
+and `gh` get that repository's token, wherever that repository is a project of its own too. The
+author is the project's in all of them. In the folder above the repositories, `gh` has no token.
 
 Who gets what:
 

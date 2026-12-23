@@ -237,7 +237,7 @@ fn create_worktree_unit(
     let candidates = project_access::offered(env.candidates, access.author);
     let mut labels: Vec<_> = repositories.iter().map(|r| r.label.clone()).collect();
     labels.sort();
-    let unit_key = format!("{} / {branch}", key.identity);
+    let unit_key = super::link_start::unit_key(&key.identity, branch);
     // FR-097: the harness is read once; the workspace is laid out and recorded with this one.
     let harness = (env.harness)(called);
     if labels.len() > 1 {
@@ -652,7 +652,7 @@ fn project_capacity(
     );
     authorize_create(&*tokens.coordinators, caller, &key)?;
     let row = row.ok_or(CallRefusal::NotFound)?;
-    let answer = |refused: Option<&CoordinatorCallError>, access: Option<&ProjectAccess>| {
+    let answer = |refused: Option<&CoordinatorCallError>, access: &ProjectAccess| {
         let mut answer = serde_json::json!({
             "admit": refused.is_none(),
             "reason": refused.map(|r| r.code.clone()),
@@ -660,17 +660,10 @@ fn project_capacity(
         if let Some(refused) = refused {
             answer["message"] = refused.message.clone().into();
         }
-        if let Some(access) = access {
-            answer["access"] = access_value(access);
-        }
+        answer["access"] = access_value(access);
         Ok(answer.to_string())
     };
-    let repositories = match project_access::repositories(tokens, rows, row) {
-        Err(refused) if refused.code == project_access::SEVERAL_REPOSITORIES => {
-            return answer(Some(&refused), None)
-        }
-        other => other?,
-    };
+    let repositories = project_access::repositories(tokens, rows, row)?;
     let now = tokens.now();
     let reservations = SqlReservationStore::new(
         std::sync::Arc::clone(&tokens.reservations_db),
@@ -694,7 +687,7 @@ fn project_capacity(
             refusal(none.code(), none.cause())
         })
     });
-    answer(judged.as_ref().err(), Some(&access))
+    answer(judged.as_ref().err(), &access)
 }
 
 /// What a coordinator reads of a project's access: states, reasons and token names.
@@ -785,6 +778,9 @@ async fn start_worktree(
             InProcess::new(shared).with_tokens(Some(std::sync::Arc::clone(&tokens)));
         if let CallerRole::Coordinator(id) = &caller {
             directory = directory.acting_as(format!("coordinator:{}", id.as_str()));
+        }
+        if let Some(row) = row_of(&rows, &project_arg(&args)) {
+            directory = directory.working_for(row.identity.clone());
         }
         let ops = super::link_start::LinkStartOps::new(
             std::sync::Arc::new(directory),

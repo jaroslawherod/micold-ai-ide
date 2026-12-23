@@ -817,9 +817,9 @@ const TOOLS: &[Tool] = &[
             the readings of this call, so it can change before a start; in warn mode a start \
             that is not admitted still goes through. Any session may call it. With project, a \
             coordinator's question about a project of its selection: whether start_task would start \
-            work on it. admit is that verdict, reason the refusal's code (access_missing, \
-            several_repositories, no_capacity) and message its text; access has the GitHub token of \
-            each of its repositories and the git author, each present, missing or not_verified.",
+            work on it. admit is that verdict, reason the refusal's code (access_missing or \
+            no_capacity) and message its text; access has the GitHub token of each of its \
+            repositories and the git author, each present, missing or not_verified.",
         properties: start_capacity_properties,
         required: &[],
         read_only: true,
