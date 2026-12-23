@@ -6827,7 +6827,7 @@
           "type": "boolean"
         },
         "target": {
-          "description": "The worktree's display name, or the session's label.",
+          "description": "The worktree's display name, the session's label, or the repository.",
           "type": "string"
         },
         "unpushed_commits": {

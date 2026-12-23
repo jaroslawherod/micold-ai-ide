@@ -1148,7 +1148,7 @@ pub struct PendingConfirmation {
     pub id: u64,
     /// What the agent asks to do.
     pub operation: ConfirmationOperation,
-    /// The worktree's display name, or the session's label.
+    /// The worktree's display name, the session's label, or the repository.
     pub target: String,
     /// The asking session's label.
     pub requester: String,
@@ -4401,6 +4401,7 @@ mod tests {
             unsaved_files: None,
             unpushed_commits: None,
             retained,
+            issue: None,
         };
         let json = serde_json::to_value(pending(true)).unwrap();
         assert_eq!(json["retained"], true);

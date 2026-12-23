@@ -5769,7 +5769,7 @@ export interface PendingConfirmation {
    */
   self_targeted: boolean;
   /**
-   * The worktree's display name, or the session's label.
+   * The worktree's display name, the session's label, or the repository.
    */
   target: string;
   /**
