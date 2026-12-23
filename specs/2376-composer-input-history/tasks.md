@@ -65,7 +65,7 @@ line moves the caret and leaves the text.
 
 ## Phase 7: Polish
 
-- [ ] T020 Run the quickstart.md §B visual pass in light and dark against the mock export and record the result (no code; done by the close step, in the same PR)
+- [x] T020 Run the quickstart.md §B visual pass in light and dark against the mock export and record the result (no code; done by the close step, in the same PR)
 
 ## Dependencies & Execution Order
 

@@ -23,6 +23,19 @@ Serve the mock export (`node e2e/serve.mjs dist-mock 8091` in `apps/client`) and
    the list.
 4. Press **?** outside the field: the sheet names Up and Down for older and newer messages.
 
+### Result, 2026-12-23
+
+Run at f57d4fd5f on a fresh mock export, Chromium, 1280 x 800, light and dark, the same in both:
+
+1. As expected, the caret at the end each time.
+2. As expected, on a draft that wrapped over four lines: three presses moved the caret, the fourth showed `b`, and Down brought back
+   the same text. The field shows two lines, and a text longer than that is shown from its top while the caret is at its end; the
+   next key typed scrolls to it. No requirement covers this.
+3. As expected.
+4. As expected.
+
+§C was not run: no real session here.
+
 ## C. With a real session
 
 On the local stack, send `/compact` to an agent session, wait for it to finish, reload the page and press

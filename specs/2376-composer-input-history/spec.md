@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-23
 
-**Status**: Draft
+**Status**: Closed 2026-12-23 — shipped in the single PR of branch `claude/project-thread-zoutmr`
 
 **Input**: GitHub issue #2376 "Web client composer: arrow keys should navigate the input history": "In the composer, Up and Down do nothing for history. Like a shell or the Claude Code CLI, they should step through the messages the user sent before, so a previous prompt can be recalled, edited and sent again."
 
