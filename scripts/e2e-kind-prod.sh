@@ -107,9 +107,9 @@ run_check P2 route_reaches_api || note_rc 1
 # The gateway suite (T042): sign-in, a linked daemon and a structured session, then the pod delete.
 if [ -f "$ROOT/crates/micold-e2e/tests/gateway/main.rs" ]; then
   say "running the gateway suite"
-  run_check P3 env MICOLD_E2E=1 MICOLD_E2E_REQUIRED=1 MICOLD_E2E_NAMESPACE="$NS" MICOLD_E2E_CONTEXT="kind-$CLUSTER" MICOLD_E2E_HOST="$HOST" \
+  MICOLD_E2E=1 MICOLD_E2E_REQUIRED=1 MICOLD_E2E_NAMESPACE="$NS" MICOLD_E2E_CONTEXT="kind-$CLUSTER" MICOLD_E2E_HOST="$HOST" \
     MICOLD_E2E_GATEWAY_URL=http://127.0.0.1:18080 MICOLD_E2E_GH_SECRET="$gh_secret" MICOLD_E2E_ENROLL_TOKEN="$token" \
-    "$ROOT/scripts/build-lock.sh" cargo test -p micold-e2e --test gateway -- --test-threads=1 || note_rc 1
+    run_check P3 e2e_suite gateway --test-threads=1 || note_rc 1
 else
   check_skip P3 "the gateway suite is T042 and waits for #1742"
 fi

@@ -2,7 +2,7 @@
 
 The orchestrator's end-to-end suites run against the real image and the real Helm chart on a
 throwaway [kind](https://kind.sigs.k8s.io/) cluster. `scripts/e2e-kind.sh` does the whole run, and
-CI's `kube-e2e` job (five shards: `base`, `auth`, `auth2`, `tokens`, `pod`, #2427, #2473, #2633) runs the same script on every change to a `micold-kube` path
+CI's `kube-e2e` job (nine shards, listed in `scripts/ci-kube-shards.json`) runs the same script on every change to a `micold-kube` path
 (`.gitattributes`).
 
 ## Run it locally
@@ -120,15 +120,18 @@ the `e2e-images` job runs `scripts/e2e-images.sh`, which compiles the daemon (pl
 (so they match the runtime images' glibc), with a target dir and cargo home that `Swatinem/rust-cache` keeps
 between runs (main saves it, a pull request restores it). It then builds the five images from those binaries
 (`Dockerfile.orchestrator --build-arg BIN_SOURCE=prebuilt`), tags them `micold-prebuilt/<key>:ci`
-(`scripts/lib/e2e-prebuilt.sh`) and uploads one zstd archive as the `e2e-images` artifact. Each job that
+(`scripts/lib/e2e-prebuilt.sh`), compiles the `micold-e2e` suites into one test binary each (`e2e-bin/tests/<suite>`,
+#2845) and uploads both as the `e2e-images` artifact. Each job that
 `needs` it (`kube-e2e` shards, `kube-prod-e2e`, `kube-policy`, `compose-example`) runs
-`./.github/actions/load-e2e-images`, which `docker load`s the archive and sets `MICOLD_E2E_PREBUILT=1`. With
+`./.github/actions/load-e2e-images`, which `docker load`s the images, unpacks the test binaries and sets `MICOLD_E2E_PREBUILT=1`. With
 that switch `e2e-kind.sh`, `e2e-kind-prod.sh`, `e2e-kind-policy.sh`, `e2e-compose.sh` and
-`local-stack-kind.sh` tag the loaded image under the name they use and build nothing (unset, they build as
-before; an image that was not loaded fails the run naming it). The web image of the local stack is still
+`local-stack-kind.sh` tag the loaded image under the name they use, run the prebuilt suites and build nothing (unset, they build as
+before; an image or a test binary that is missing fails the run naming it). `e2e-images` also runs the chart job's image
+check (`chart-check.sh --image`) on its image; the chart job builds one of its own, compiling inside the Dockerfile as a
+release does, only when there is none, when `Dockerfile.orchestrator`, `.dockerignore`, a `Cargo.toml`, `Cargo.lock`, a `build.rs` or `.cargo/` changed, and on the nightly. The web image of the local stack is still
 built there.
 
-The shards (`kube-e2e` matrix in `ci.yml`, about 7 to 14 minutes each once the images are loaded) can split a
+The shards (`scripts/ci-kube-shards.json`, about 4 to 15 minutes each) can split a
 suite with `MICOLD_E2E_ARGS_<suite>`, extra libtest arguments of that suite's `cargo test` (a filter in one shard,
 its `--skip` complement in another). The `tokens` suite is not split: `restart`'s pod-recovery case only passes
 after the whole `tokens` suite ran on the same cluster (#2473, run 49658472644). `scripts/tests/e2e-images.test.sh`
