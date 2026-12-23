@@ -15,6 +15,7 @@ pub mod agent_run;
 pub mod ai_cli_sign_in;
 pub mod attach;
 pub mod attention;
+pub mod auto_compact;
 pub mod backoff;
 pub mod cancel;
 pub mod claude_state;

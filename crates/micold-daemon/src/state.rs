@@ -362,6 +362,8 @@ struct Inner {
     /// The context a structured session's last turn read, in tokens (#2286 M9): input plus cache
     /// reads and writes of its newest `result`. Shared with the session's event callback.
     context_tokens: Arc<Mutex<HashMap<SessionId, u64>>>,
+    /// Compactions the CLI reported per session (#2891), from its `compact_boundary` events.
+    compactions: Arc<Mutex<HashMap<SessionId, u32>>>,
     /// How many `set_permission_mode` requests per session are sent to the CLI and not yet answered
     /// (#2206 R5): a `default` report landing meanwhile is not an Auto fallback. A count, not a
     /// set, so one of two overlapping switches finishing does not open the guard for the other.
@@ -1480,6 +1482,7 @@ impl DaemonState {
                 env_received: HashMap::new(),
                 binding_notices: HashMap::new(),
                 context_tokens: Arc::default(),
+                compactions: Arc::default(),
                 mode_switching: HashMap::new(),
                 resumed: std::collections::HashSet::new(),
                 event_streams: HashMap::new(),
@@ -1733,6 +1736,25 @@ impl DaemonState {
 
     /// `which`'s own `[[ai.cli]]` entry in the live configuration (#1532), or `None` with no
     /// configuration file at all, or none naming `which`.
+    /// The auto-compact setting of a worker session in `cwd` (#2891): the daemon's
+    /// `[session.worker_auto_compact]` when `cwd` is a work order's task, else the CLI's own.
+    fn worker_auto_compact_for(&self, cwd: &Path) -> micold_core::auto_compact::AutoCompact {
+        use micold_core::auto_compact::AutoCompact;
+        let is_worker = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains_key(cwd);
+        if !is_worker {
+            return AutoCompact::Default;
+        }
+        self.config
+            .get()
+            .map(|runtime| runtime.current())
+            .and_then(|config| config.session.worker_auto_compact.setting().ok())
+            .unwrap_or_default()
+    }
+
     fn configured_ai_cli(&self, which: AiCli) -> Option<micold_core::daemon_config::AiCli> {
         self.config
             .get()
@@ -4631,6 +4653,12 @@ impl DaemonState {
                 .lock()
                 .ok()
                 .and_then(|m| m.get(&summary.id).copied());
+            summary.compactions = inner
+                .compactions
+                .lock()
+                .ok()
+                .and_then(|m| m.get(&summary.id).copied())
+                .unwrap_or(0);
             if let Some(live) = inner.sessions.get(&summary.id) {
                 // Unix seconds of the last activity change or input (#2286 M9): what the stuck
                 // rule reads. Output frames alone do not move it.
@@ -9521,14 +9549,17 @@ impl DaemonState {
                 // pre-override choice named a model nothing launches, letting an effort level the
                 // configured model does not support through unfiltered.
                 let effective_model = self.effective_model_for(plan.provider, plan.model.clone());
+                let mut ai_cli_env =
+                    ai_cli_env.expect("the launch gate resolves every AI-CLI start's environment");
+                self.worker_auto_compact_for(&plan.cwd)
+                    .apply(plan.provider, &mut ai_cli_env);
                 let mut spec = LaunchSpec {
                     cwd: plan.cwd.clone(),
                     session_id: id.0,
                     resume_handle: plan.resume_handle,
                     provider: plan.provider,
                     mode: launch,
-                    env: ai_cli_env
-                        .expect("the launch gate resolves every AI-CLI start's environment"),
+                    env: ai_cli_env,
                     effort: self.launch_effort(id, &effective_model, &plan.effort),
                     model: effective_model,
                     cli_args: self.ai_cli_args_for(plan.provider),
@@ -9672,6 +9703,7 @@ impl DaemonState {
         // loop of `claude_state::run` runs it, and nothing here waits (#1952, FR-005).
         let claude_check = self.claude_state.trigger();
         let context_tokens = Arc::clone(&self.lock().context_tokens);
+        let compactions = Arc::clone(&self.lock().compactions);
         let on_event = move |event: micold_core::structured::StructuredEvent| {
             use micold_core::structured::StructuredEvent;
             if let StructuredEvent::Result {
@@ -9679,6 +9711,9 @@ impl DaemonState {
             } = &event
             {
                 remember_context(&context_tokens, id, usage);
+            }
+            if matches!(event, StructuredEvent::CompactBoundary { .. }) {
+                note_compaction(&compactions, &context_tokens, id);
             }
             if crate::claude_state::asks_for_check(&event) {
                 claude_check.notify_one();
@@ -13922,10 +13957,38 @@ fn remember_context(
     }
 }
 
+/// The CLI compacted the session's context (#2891): count it, and drop the context size read
+/// before it, which no longer holds.
+fn note_compaction(
+    compactions: &Mutex<HashMap<SessionId, u32>>,
+    context_tokens: &Mutex<HashMap<SessionId, u64>>,
+    id: SessionId,
+) {
+    if let Ok(mut map) = compactions.lock() {
+        let n = map.entry(id).or_insert(0);
+        *n = n.saturating_add(1);
+    }
+    if let Ok(mut map) = context_tokens.lock() {
+        map.remove(&id);
+    }
+}
+
 #[cfg(test)]
 mod context_tests {
     use super::*;
     use micold_core::structured::Usage;
+
+    #[test]
+    fn a_compaction_is_counted_and_forgets_the_context_read_before_it() {
+        let compactions = Mutex::new(HashMap::new());
+        let tokens = Mutex::new(HashMap::new());
+        let id = SessionId(uuid::Uuid::from_u128(2));
+        tokens.lock().unwrap().insert(id, 190_000u64);
+        note_compaction(&compactions, &tokens, id);
+        note_compaction(&compactions, &tokens, id);
+        assert_eq!(compactions.lock().unwrap().get(&id), Some(&2));
+        assert!(tokens.lock().unwrap().is_empty());
+    }
 
     #[test]
     fn a_result_keeps_the_context_it_read_and_an_empty_one_changes_nothing() {
