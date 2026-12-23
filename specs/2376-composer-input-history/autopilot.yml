@@ -203,7 +203,25 @@ reviews:
     snapshot: "8411859ec2551559745fde112798e8b5a6bb4b85:fa576949517a1cf7b93df52566dfa826b53acb85"
     head: fa576949517a1cf7b93df52566dfa826b53acb85
     verdict: "CLEAN"
+  - review: Review A M1
+    round: 1
+    scope: M1
+    snapshot: "e1e0a34c10c5d9063d9245d46316eb5549c7ef5f:a7e9a4893bfc051d44e3e02dfcff31e136b818bd"
+    head: a7e9a4893bfc051d44e3e02dfcff31e136b818bd
+    verdict: pending
+  - review: Review B M1
+    round: 1
+    scope: M1
+    snapshot: "e1e0a34c10c5d9063d9245d46316eb5549c7ef5f:a7e9a4893bfc051d44e3e02dfcff31e136b818bd"
+    head: a7e9a4893bfc051d44e3e02dfcff31e136b818bd
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
 followups: []
+phase_times:
+  - phase: "Milestone M1 2376"
+    kind: work
+    started_at: "2026-12-23T10:36:14Z"
+    ended_at: "2026-12-23T10:59:39Z"
+    wall_seconds: 1405
