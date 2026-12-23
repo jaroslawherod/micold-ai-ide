@@ -48,7 +48,7 @@ const snap = (tasks: TaskRow[], limits = LIMITS, cap = 8): Snapshot => ({
   sessions: [],
   tasks,
   projectBoards: [
-    { project: PROJECT, limits, rules: { max_ci_bounces: 3, return_overflow: 1, review_reminder_hours: 24, fast_path_label: "fast-path", no_checks_green: false }, own: {}, global_cap: cap },
+    { project: PROJECT, limits, rules: { max_ci_bounces: 3, return_overflow: 1, review_reminder_hours: 24, fast_path_label: "fast-path", no_checks_green: false }, own: {}, global_cap: cap, require_approval: true},
   ],
 });
 
@@ -375,6 +375,11 @@ describe("every phase, cause and wait has words in both languages (#2814 SC-007)
     github_unreadable: { cause: "github_unreadable", reason: "rate_limited" },
     dependency: { cause: "dependency" },
     machine: { cause: "machine" },
+    decision: { cause: "decision" },
+    github_review: { cause: "github_review" },
+    github_rule: { cause: "github_rule" },
+    merge_refused: { cause: "merge_refused" },
+    draft: { cause: "draft" },
   };
 
   it.each([

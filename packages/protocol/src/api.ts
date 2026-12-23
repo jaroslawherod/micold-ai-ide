@@ -2,7 +2,7 @@
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
 import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
-import type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskPhase, AccessRefusal, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview } from "./generated/client-api";
+import type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, DecidedHead, TaskPhase, AccessRefusal, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -262,6 +262,13 @@ export interface OrchestratorApi {
   cancelQueueTask(task: string): Promise<TaskRow>;
   /** Takes away the task that a task BLOCKED by it comes after (#2814 FR-053). Refused `not_found`, `not_blocked`. */
   removeTaskDependency(task: string): Promise<TaskRow>;
+  /**
+   * Decides about an item in REVIEW/SHIP at exactly the commits the user saw (#2814 FR-041). `approve` is for the owner.
+   * Refused `not_found`, `not_in_review`, `heads_changed`, `already_decided`, `note_required`, `too_large`.
+   */
+  decideTask(task: string, decision: TaskDecision, heads: DecidedHead[], note?: string): Promise<TaskRow>;
+  /** Tries the merge again that GitHub refused (#2814 FR-044). Refused `not_found`, `not_approved`. */
+  retryMerge(task: string): Promise<TaskRow>;
   /** A coordinator's PR monitors (#2778 M6, FR-071, FR-079); read only, the client never writes to GitHub. Refused `not_found`. The feed keeps the snapshot's `prs` current. */
   listPrs(coordinator: string): Promise<PrRow[]>;
   /** Answers a question as the user; the first answer wins (#2778 FR-033). Refused `already_answered` (the message names who answered first), `question_closed`, `not_found`, `too_large`, `invalid_answer`. */
@@ -391,7 +398,7 @@ export interface RepositoryEntry {
   harness: boolean;
 }
 
-export type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskPhase, AccessRefusal, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview };
+export type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskDecision, TaskDecisionRow, DecidedHead, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskPhase, AccessRefusal, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview };
 
 /** The user's answer to a question: free text, or one of its options (#2778 M3, FR-033). */
 export type QuestionAnswer = { text: string } | { option: string };
@@ -422,6 +429,8 @@ export interface RegistryPatch {
   tracker?: ProjectTracker;
   /** Replaces what the project sets itself for its board (#2814 FR-012); a missing value is the install's default. A value outside its range is refused `invalid_kanban` and nothing is saved. */
   kanban?: KanbanOverride;
+  /** Whether an item is merged only after the owner approved it (#2814 FR-049). Owner only. */
+  requireApproval?: boolean;
 }
 
 /** A task's recorded plan (#2814 FR-021). */

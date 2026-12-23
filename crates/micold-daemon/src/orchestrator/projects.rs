@@ -434,6 +434,13 @@ impl TokenService {
         let mut fields = Vec::new();
         for (field, set) in [
             ("kanban", limits_changed),
+            (
+                match patch.require_approval {
+                    Some(false) => "require_approval=off",
+                    _ => "require_approval=on",
+                },
+                patch.require_approval.is_some(),
+            ),
             ("default_prompt", default_prompt.is_some()),
             ("env_allowlist", env_allowlist.is_some()),
             ("jira", jira.is_some()),
@@ -460,6 +467,7 @@ impl TokenService {
             tracker,
             default_prompt,
             kanban,
+            require_approval: patch.require_approval,
         };
         let outcome = self.projects.update(identity.as_str(), &change)?;
         if let Some(token) = token {

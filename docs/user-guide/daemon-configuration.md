@@ -513,7 +513,7 @@ no_checks_green = false
 | `kanban.rules.no_checks_green` | `false` | Whether a pull request without any check counts as green. |
 | `kanban.rules.return_overflow` | `1` | Tasks that may come back to IMPLEMENT over its limit. 0 to 10. Not used yet. |
 | `kanban.rules.max_ci_bounces` | `3` | Failed checks before a user is asked. 1 to 20. Not used yet. |
-| `kanban.rules.review_reminder_hours` | `24` | Hours in REVIEW/SHIP before a reminder. 1 to 720. Not used yet. |
+| `kanban.rules.review_reminder_hours` | `24` | Hours in REVIEW/SHIP before a reminder. 1 to 720. |
 
 A value outside its range stops the start and names its key.
 

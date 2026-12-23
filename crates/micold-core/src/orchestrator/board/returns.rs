@@ -1,6 +1,7 @@
 //! The tables of the CI loop (#2814 M2): returns, the bound, closed chains, evidence, bounces and
 //! parked sessions, and generated boards that must never lock up (SC-001, SC-008).
 
+use super::approval::decided;
 use super::tests::{item, pr, reported, tight, With, A, B, NOW};
 use super::*;
 
@@ -526,6 +527,9 @@ enum Pending {
     Review,
     Conflict,
     Push,
+    Approve,
+    Reject,
+    Allow,
     Merge,
     Answer,
 }
@@ -552,10 +556,17 @@ impl World {
                 i
             })
             .collect::<Vec<_>>();
+        let off = projects.map(|_| rng.below(2) == 0);
         Self {
             facts: items
                 .iter()
-                .map(|i| (i.id.clone(), Facts::default()))
+                .map(|i| {
+                    let facts = Facts {
+                        approval_off: off[usize::from(i.project == B)],
+                        ..Facts::default()
+                    };
+                    (i.id.clone(), facts)
+                })
                 .collect(),
             board: Board {
                 items,
@@ -576,6 +587,9 @@ impl World {
             let item = self.board.item(id).unwrap();
             if let Some(s) = observe(&self.board, item, &self.facts[id]) {
                 absorb(&mut self.board, id, &s, self.clock);
+                if s.void.is_some() {
+                    self.facts.get_mut(id).unwrap().decisions.clear();
+                }
                 seen.insert(id.clone(), s);
             }
         }
@@ -588,6 +602,13 @@ impl World {
             };
             let facts = self.facts.get_mut(&item).unwrap();
             facts.evidence.add(seen[&item].evidence.clone());
+            facts.decisions.clear();
+            if to == Phase::Todo {
+                *facts = Facts {
+                    approval_off: facts.approval_off,
+                    ..Facts::default()
+                };
+            }
             if cause.is_return() && to != Phase::Ci {
                 facts.reported_at = None;
             }
@@ -642,13 +663,17 @@ impl World {
                     }
                 }
                 Phase::ReviewShip => {
-                    let dep_done = i.after.as_ref().is_none_or(|a| {
-                        self.board.item(a).unwrap().state == ItemState::Ended(Ending::Done)
-                    });
-                    if idle && open.holds_slot && dep_done {
-                        add(Pending::Merge);
+                    let facts = &self.facts[&i.id];
+                    match gate(&self.board, i, facts) {
+                        Gate::Merge { .. } => add(Pending::Merge),
+                        Gate::GithubReview => add(Pending::Allow),
+                        _ => {}
+                    }
+                    if idle && facts.decisions.is_empty() && !facts.approval_off {
+                        add(Pending::Approve);
                     }
                     if self.trouble > 0 {
+                        add(Pending::Reject);
                         add(Pending::Review);
                         add(Pending::Push);
                         add(Pending::Ci(Ci::Failing));
@@ -678,6 +703,7 @@ impl World {
                 | Pending::Conflict
                 | Pending::Review
                 | Pending::Push
+                | Pending::Reject
         ) {
             self.trouble -= 1;
         }
@@ -689,6 +715,7 @@ impl World {
                 facts.reported_at = Some(clock);
                 facts.prs = vec![PrFacts {
                     head: format!("h{clock}"),
+                    review_required: clock % 3 == 0,
                     ..pr("web", 1, PrState::Open, Ci::Pending)
                 }];
                 fresh(facts);
@@ -710,6 +737,13 @@ impl World {
                 facts.prs[0].head = format!("h{clock}");
                 facts.prs[0].ci = Ci::Pending;
             }
+            Pending::Approve => {
+                facts.decisions = vec![decided(DecisionKind::Approve, &facts.prs)];
+            }
+            Pending::Reject => {
+                facts.decisions = vec![decided(DecisionKind::RejectTodo, &facts.prs)];
+            }
+            Pending::Allow => facts.prs[0].review_required = false,
             Pending::Merge => facts.prs[0].state = PrState::Merged,
             Pending::Answer => self.board.items[at].bounces = 0,
         }

@@ -921,6 +921,11 @@ mod ws {
                 "cancel_queue_task",
                 "RemoveTaskDependency",
                 "remove_task_dependency",
+                "DecideTask",
+                "decide_task",
+                "RetryMerge",
+                "retry_merge",
+                "require_approval",
             ] {
                 assert!(!text.contains(name), "{} names {name}", source.display());
             }

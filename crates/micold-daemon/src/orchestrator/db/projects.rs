@@ -67,6 +67,8 @@ pub struct RowChange {
     pub default_prompt: Option<Option<String>>,
     /// The project's own limits and rules of its board, as JSON; `Some(None)` clears them.
     pub kanban: Option<Option<String>>,
+    /// Whether a merge needs the owner's approval (#2814 FR-049).
+    pub require_approval: Option<bool>,
 }
 
 /// What [`SqlProjectStore::update`] did.
@@ -342,6 +344,17 @@ impl SqlProjectStore {
                 .execute(&mut *tx)
                 .await?;
             }
+            if let Some(required) = change.require_approval {
+                sqlx::query(
+                    "UPDATE project_registry SET require_approval = $1 \
+                     WHERE tenant_id = $2 AND identity = $3",
+                )
+                .bind(i64::from(required))
+                .bind(tenant.clone())
+                .bind(identity.clone())
+                .execute(&mut *tx)
+                .await?;
+            }
             if let Some(kanban) = &change.kanban {
                 sqlx::query(
                     "UPDATE project_registry SET kanban = $1 \
@@ -406,7 +419,7 @@ const EMPTY: &str = "(r.repository_url IS NULL OR r.repository_url = '') \
      AND (r.default_branch IS NULL OR r.default_branch = '') \
      AND r.git_author_name IS NULL AND r.jira_settings IS NULL AND r.issue_tracker IS NULL \
      AND (r.default_prompt IS NULL OR r.default_prompt = '') \
-     AND r.kanban IS NULL \
+     AND r.kanban IS NULL AND r.require_approval = 1 \
      AND (r.env_allowlist = '[]' OR r.env_allowlist = '') \
      AND NOT EXISTS (SELECT 1 FROM project_tokens t \
        WHERE t.tenant_id = r.tenant_id AND t.project_identity = r.identity) \

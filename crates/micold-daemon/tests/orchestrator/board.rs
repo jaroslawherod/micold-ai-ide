@@ -27,6 +27,7 @@ use micold_daemon::orchestrator::board::{
 use micold_daemon::orchestrator::db::board::{DuePlan, Reads};
 use micold_daemon::orchestrator::db::messages::SqlMessageStore;
 use micold_daemon::orchestrator::db::pr_monitors::{Registered, SqlPrStore};
+use micold_daemon::orchestrator::db::projects::SqlProjectStore;
 use micold_daemon::orchestrator::db::queue::SqlQueueStore;
 use micold_daemon::orchestrator::db::StoreHandle;
 use micold_daemon::orchestrator::github_writes::{labels, GhRest, NoAnswer};
@@ -44,14 +45,15 @@ use serde_json::{json, Value};
 
 use super::store_support::dialect_handles;
 
-struct World {
-    queue: SqlQueueStore,
-    messages: SqlMessageStore,
-    prs: SqlPrStore,
-    units: Arc<MemoryUnitStore>,
-    outbox: Outbox,
-    posting: Mutex<()>,
-    now: i64,
+pub(super) struct World {
+    pub(super) queue: SqlQueueStore,
+    pub(super) messages: SqlMessageStore,
+    pub(super) prs: SqlPrStore,
+    pub(super) projects: SqlProjectStore,
+    pub(super) units: Arc<MemoryUnitStore>,
+    pub(super) outbox: Outbox,
+    pub(super) posting: Mutex<()>,
+    pub(super) now: i64,
 }
 
 fn on(handle: &Arc<StoreHandle>, units: Arc<MemoryUnitStore>) -> World {
@@ -59,6 +61,7 @@ fn on(handle: &Arc<StoreHandle>, units: Arc<MemoryUnitStore>) -> World {
         queue: SqlQueueStore::new(handle.clone(), TenantId::default()),
         messages: SqlMessageStore::new(handle.clone(), TenantId::default()),
         prs: SqlPrStore::new(handle.clone(), TenantId::default()),
+        projects: SqlProjectStore::new(handle.clone(), TenantId::default()),
         units,
         outbox: Outbox::default(),
         posting: Mutex::default(),
@@ -67,7 +70,7 @@ fn on(handle: &Arc<StoreHandle>, units: Arc<MemoryUnitStore>) -> World {
 }
 
 /// Runs `case` in an empty world on each dialect.
-fn each(case: impl Fn(World)) {
+pub(super) fn each(case: impl Fn(World)) {
     for (_, handle, _keep) in dialect_handles() {
         case(on(&handle, Arc::default()));
     }
@@ -81,13 +84,13 @@ fn limits(plan: u32, implement: u32, ci: u32, review_ship: u32) -> KanbanDefault
 }
 
 /// The time of a report made now: later than any read before it, which would count as made for it.
-fn report_ms() -> i64 {
+pub(super) fn report_ms() -> i64 {
     std::thread::sleep(std::time::Duration::from_millis(2));
     wall_ms()
 }
 
 impl World {
-    fn env(&self) -> QueueEnv<'_> {
+    pub(super) fn env(&self) -> QueueEnv<'_> {
         QueueEnv {
             queue: &self.queue,
             messages: &self.messages,
@@ -97,7 +100,7 @@ impl World {
         }
     }
 
-    fn call(&self, coordinator: &str, tool: &str, args: Value) -> Result<Value, String> {
+    pub(super) fn call(&self, coordinator: &str, tool: &str, args: Value) -> Result<Value, String> {
         serve(
             &self.env(),
             coordinator,
@@ -111,7 +114,7 @@ impl World {
         .map_err(|e| e.code)
     }
 
-    fn add(&self, project: &str, title: &str, after: Option<&str>) -> String {
+    pub(super) fn add(&self, project: &str, title: &str, after: Option<&str>) -> String {
         let args = json!({"project": project, "title": title, "brief": "go", "after": after,
             "issue": {"number": 7}});
         let made = self.call("c1", "enqueue_task", args).unwrap();
@@ -119,7 +122,7 @@ impl World {
     }
 
     /// Starts `task` with its unit; the unit's id.
-    fn start(&self, task: &str) -> String {
+    pub(super) fn start(&self, task: &str) -> String {
         let t = self.queue.get(task).unwrap().unwrap().task;
         claim(
             &self.env(),
@@ -138,14 +141,14 @@ impl World {
         unit.record.id.as_str().to_owned()
     }
 
-    fn planned(&self, task: &str) -> String {
+    pub(super) fn planned(&self, task: &str) -> String {
         let unit = self.start(task);
         record_plan(&self.env(), &unit, "first this, then that").unwrap();
         unit
     }
 
     /// Reports pull request `number` of the worker of `task`.
-    fn report(&self, task: &str, number: u64) -> String {
+    pub(super) fn report(&self, task: &str, number: u64) -> String {
         let t = self.queue.get(task).unwrap().unwrap();
         let unit = t.unit.unwrap();
         let registered = self
@@ -164,7 +167,7 @@ impl World {
     }
 
     /// Reads the pull request at `head`, whose newest check started at `started`.
-    fn read_at(&self, monitor: &str, head: &str, started: &str, state: PrState, ci: Ci) {
+    pub(super) fn read_at(&self, monitor: &str, head: &str, started: &str, state: PrState, ci: Ci) {
         let m = self.prs.get(monitor).unwrap().unwrap();
         let failing = ci == Ci::Failing;
         let checks: Vec<CheckLink> = failing
@@ -184,6 +187,7 @@ impl World {
             details: Box::new(PrDetails {
                 checks,
                 checks_key: started.to_owned(),
+                merge_state: "clean".to_owned(),
                 ..PrDetails::default()
             }),
         };
@@ -197,7 +201,7 @@ impl World {
         self.advance();
     }
 
-    fn advance(&self) {
+    pub(super) fn advance(&self) {
         advance(&self.env(), &Projects::default()).unwrap();
     }
 
@@ -207,7 +211,7 @@ impl World {
         rows.iter().find(|t| t["id"] == *task).unwrap().clone()
     }
 
-    fn phase(&self, task: &str) -> String {
+    pub(super) fn phase(&self, task: &str) -> String {
         self.queue
             .get(task)
             .unwrap()
@@ -216,7 +220,7 @@ impl World {
             .to_owned()
     }
 
-    fn events(&self, kind: &str) -> Vec<(Option<String>, String)> {
+    pub(super) fn events(&self, kind: &str) -> Vec<(Option<String>, String)> {
         let all = self.messages.list("c1").unwrap();
         all.into_iter()
             .filter(|(m, _)| m.message.event_type.as_deref() == Some(kind))
@@ -224,7 +228,13 @@ impl World {
             .collect()
     }
 
-    fn message(&self, kind: MessageKind, unit: &str, outcome: Option<Outcome>, prs: Vec<PrRef>) {
+    pub(super) fn message(
+        &self,
+        kind: MessageKind,
+        unit: &str,
+        outcome: Option<Outcome>,
+        prs: Vec<PrRef>,
+    ) {
         let message = NewMessage {
             coordinator: "c1".to_owned(),
             kind,
@@ -1256,12 +1266,12 @@ impl World {
             .collect()
     }
 
-    fn blocks(&self, task: &str) -> Vec<&'static str> {
+    pub(super) fn blocks(&self, task: &str) -> Vec<&'static str> {
         let blocks = self.queue.get(task).unwrap().unwrap().blocks();
         blocks.into_iter().map(BlockCause::as_str).collect()
     }
 
-    fn store_read(&self, monitor: &str, details: PrDetails, head: &str, ci: Ci) {
+    pub(super) fn store_read(&self, monitor: &str, details: PrDetails, head: &str, ci: Ci) {
         let m = self.prs.get(monitor).unwrap().unwrap();
         let read = PrRead::Read {
             state: PrState::Open,

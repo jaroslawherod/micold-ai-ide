@@ -525,7 +525,13 @@ gives the cause, each pull request with its failing checks and their links or th
 count of failed attempts; fix it, push, and call `report_pr` again. The runtime reads the pull
 request anew for that report: with the same failed checks and nothing new it is refused
 `checks_still_failed`, naming them. After the third failure the user is asked and the task is blocked
-until the user answers; a coordinator's `answer_question` for it is refused `user_only`. A task is done when its pull requests merged, or when its worker
+until the user answers; a coordinator's `answer_question` for it is refused `user_only`. Do not merge the pull request of a
+task yourself: the runtime merges it after the owner's approval, or at once in a project that needs
+none ([Approval and merge](coordinators.md#approval-and-merge)). `list_queue` says which with
+`require_approval`, and shows what a task waits for. The coordinator gets `item_decided` with the
+decision, the note and the outcome, `review_waiting` once when a task waits long, and
+`merged_without_approval` when somebody else merged it. A `returned` event for requested changes
+carries the user's `note`. A task is done when its pull requests merged, or when its worker
 reports `succeeded` without a pull request.
 
 `start_task` is refused `unknown_task`, `task_running`, `task_finished`, `task_blocked`,

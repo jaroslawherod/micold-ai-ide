@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-r8u166
 started: 2026-12-22
 phase: milestones
-next_step: "M1: Review A (code-review high) and Review B (conformance) on PR 2841, then merge; then M2 (T030 onwards)"
+next_step: "M1: re-review of the round 1 fixes on PR 2841 (Review A and Review B round 2), then merge; then M2 (T030 onwards)"
 prs:
   - pr: 2833
     purpose: design
@@ -114,7 +114,22 @@ tasks:
         result: "run 51159145137 (f2b9d999e) success, whole run: access 7 passed (job 158021277268), coordinator (T026) and tokens green. PR 2841 mergeable, not behind main"
       - gate: phase-3-tests-2
         status: run
-        result: "T017: 2 daemon tests of start_capacity with a project, green (written after the code, not seen red). T018: an older daemon gets no work, no token; seen red with the version check of candidates_for taken out. T019: board and catalog tests seen red before the component (the texts themselves were already in the catalogs)"
+        result: "T017: 2 daemon tests of start_capacity with a project, green. Written in the same step as the code they test (T024), so not seen red first, an order slip and not a limit of the test; checked since with the routing of the call taken out of mcp/tools.rs: the coordinator's question fails, the worker's refusal passes either way (the daemon refuses it too). T018: an older daemon gets no work, no token; seen red with the version check of candidates_for taken out. T019: board and catalog tests seen red before the component (the texts themselves were already in the catalogs)"
+      - gate: review-fixes-red
+        status: run
+        result: "with the fixes taken out: a start answered after 330 s is 'did not answer' (peer.rs), a call outlives the end of the link (peer.rs), a daemon that has not reported refuses access_missing (access_placement.rs); all fail by assertion. The refusal of another project's repository and the fake GitHub that holds the connection were not seen red"
+      - gate: review-fixes-green
+        status: run
+        result: "after the merge of main at 98324a881: clippy -D warnings clean on core, daemon and e2e; daemon lib 865, mcp 345 and orchestrator 869 passed, 0 failed; e2e lib 35 passed; core: 4 failed, all expect a write or a removal to be refused and this sandbox runs as root (settings_refuses_save_over_failed_read, settings_write_is_logged, 2 of worktree_leftovers; files this branch does not touch); client typecheck clean, Jest coordinators and i18n 267 passed; ci-plan, e2e-images, e2e-inventory, e2e-kind, api-types suites green"
+      - gate: tdd-cycle-log
+        status: run
+        result: "these gates are the record of red and green runs; tdd/cycle-log.md points to them"
+      - gate: plan-drift
+        status: run
+        result: "drift-M1.md has a reason for every UNPLANNED path and for each MISSING one"
+      - gate: ci-593d931cc
+        status: run
+        result: "run 51174893656, both attempts red for one test only: sandbox_real_limits_stop_the_session_not_the_daemon at its line 149. Not from this branch, which does not touch the test or the sandbox: the check reads ALLOCATED in the echoed command when the probe gets no answer, the open issue #2855"
       - gate: orchestrator-suite
         status: run
         result: "whole suite after the merge of main, with the v0028 fixture: 822 passed, 0 failed. Before the merge 795 passed, 1 failed: coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance fails under load (3 of the last 5 full runs, passes 3 of 3 alone); origin/main fails the same way here (2 of 3 full runs at load 14 to 20), so it is not from this branch"
@@ -257,6 +272,24 @@ decisions:
     answer: "Again: the harness fix alone was pushed (c5082cb63, e9e5ba94f), the implementation stays local until its access job is read"
     by: agent-resolved
     evidence: "job 157804536209; tasks.md M1 Verify: T003, T013 and T014 recorded red before the code"
+  - id: D22
+    phase: milestones
+    question: "Review A F1: a daemon older than this version still gives a coordinator's call 20 s. Shorten the GitHub check for it?"
+    answer: "No. It lasts until that daemon is upgraded with the orchestrator, a slow worktree has the same effect there before this feature, and FR-012 fixes the limit at 30 s"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/mcp/peer.rs COORDINATOR_DEADLINE; directory.rs WORKTREE_DEADLINE 300 s against the older 20 s"
+  - id: D23
+    phase: milestones
+    question: "Review A F3: refuse a project whose one repository is another project's, or resolve from the project's row?"
+    answer: "Refuse with several_repositories until M2, whose T039 hands over the access project's token and author"
+    by: agent-resolved
+    evidence: "research.md R5; project_access.rs one_of_its_own"
+  - id: D24
+    phase: milestones
+    question: "Main took migration 0028 for #2814 M3: what becomes of this branch's?"
+    answer: "It is 0029_start_refusal.sql, with the fixtures v0029; protocol stays 124"
+    by: agent-resolved
+    evidence: "merge of main at 98324a881"
 reviews:
   - review: Spec review
     round: 1
@@ -306,11 +339,12 @@ declined:
     finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
 handover: |
-  M1's tasks T001 to T029 are done and pushed; CI run 51159145137 is green. No review has run.
+  M1's tasks T001 to T029 are done and pushed. Review A and B round 1 are fixed (none declined); round 2 has not run.
+  The fix diff from the round 1 snapshot also holds two merges of main; read the fixes in the commits fix(2816) and docs(2816).
   For the reviews: the kind tests for US1 (T003), placement by author and several repositories (T013 b, d) and restart
   (T014) were never seen red in kind for the right reason, see gate red-run-kind-2. The daemon tests stand in for all but
   restart, which has no red evidence.
-  Facts: this branch has protocol 124 and migration 0028. Running the orchestrator suite leaves *-record files in
+  Facts: this branch has protocol 124 and migration 0029. Running the orchestrator suite leaves *-record files in
   crates/micold-daemon and one busy /bin/sh in a deleted /tmp/.tmp* directory (on main too): delete the files, and kill
   the shells by pid. Playwright's own browsers are not installed: use launchOptions.executablePath
   /opt/pw-browsers/chromium in a temporary config.
