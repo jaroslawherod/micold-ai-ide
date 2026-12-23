@@ -32,6 +32,10 @@ orchestrator:
     # #1733: a list replaces ci/e2e.yaml's, so the hook is named here too.
     - name: MICOLD_AUTH_TEST_CONTROL
       value: 127.0.0.1:9199
+    # #2838: the coordinator suite runs each coordinator on a daemon it chose; pods of their own
+    # are the `coordinator` shard's.
+    - name: MICOLD_E2E_SHARED_COORDINATORS
+      value: "1"
 listener:
   replicas: 1
 # The template's env is daemons.env (the template sets none of its own).

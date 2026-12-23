@@ -221,7 +221,8 @@ fi
 [ "$want_tokens" = 0 ] && { [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ]; } && extra="$extra, $DAEMON_IMAGE"
 [ "$want_auth" = 1 ] && extra="$extra, $IDP_IMAGE"
 say "creating kind cluster $cluster while building $IMAGE (with the auth-test-control feature: the e2e image only)$extra"
-par_start cluster kind create cluster --name "$cluster" --wait 300s
+par_start cluster kind create cluster --name "$cluster" --wait 300s \
+  --config "${MICOLD_E2E_KIND_CONFIG:-$ROOT/deploy/kind/e2e.yaml}"
 par_start images build_images
 par_rc=0
 for i in "${!par_pids[@]}"; do
@@ -347,7 +348,12 @@ if [ "$want_tokens" = 1 ]; then
   kubectl --context "kind-$cluster" -n "$ns" wait pod/fake-github --for=condition=Ready --timeout=120s || note_rc $?
   if tok_release && tok_daemons && tok_files_pod; then
     case " ${suites[*]} " in *" tokens "*) run_suite tokens || note_rc $? ;; esac
-    case " ${suites[*]} " in *" coordinator "*) run_suite coordinator || note_rc $? ;; esac
+    case " ${suites[*]} " in
+      *" coordinator "*)
+        tok_end_units || note_rc $?
+        run_suite coordinator || note_rc $?
+        ;;
+    esac
     # #2309: the pod-recovery test of the restart suite needs the real daemons this release has;
     # on the plain e2e release it skips.
     case " ${suites[*]} " in

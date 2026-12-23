@@ -738,7 +738,11 @@ async fn build_provisioning(
         clock,
     ));
     // Created coordinators get a daemon of their own from the template (#2460, FR-001, R7).
-    if let (true, Some(namespace)) = (crd, settings.pod_namespace.as_deref()) {
+    if let (true, Some(namespace), false) = (
+        crd,
+        settings.pod_namespace.as_deref(),
+        e2e_shared_coordinators(),
+    ) {
         if let Ok(client) = kube::Client::try_default().await {
             service.set_coordinator_template(provisioning::CoordinatorTemplate {
                 api: Arc::new(provisioning::crd::KubeTemplates::new(client, namespace)),
@@ -748,6 +752,20 @@ async fn build_provisioning(
         }
     }
     Some(service)
+}
+
+/// The kind e2e's switch that leaves coordinators without a daemon of their own (#2838): its
+/// coordinator suite starts each one on a daemon it chose. Only an `auth-test-control` build,
+/// never a release image, reads it.
+fn e2e_shared_coordinators() -> bool {
+    #[cfg(feature = "auth-test-control")]
+    {
+        std::env::var_os("MICOLD_E2E_SHARED_COORDINATORS").is_some()
+    }
+    #[cfg(not(feature = "auth-test-control"))]
+    {
+        false
+    }
 }
 
 /// Serve `/listener/v1` on the enrollment listener when the chart mounted the listener

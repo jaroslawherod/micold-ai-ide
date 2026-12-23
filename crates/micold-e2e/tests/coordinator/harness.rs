@@ -8,6 +8,9 @@ use crate::support::{restart_daemon, Api, DAEMONS};
 /// A `per_unit_mib` above any host's memory: the daemon's worker cap is then its floor of one.
 const HUGE_PER_UNIT_MIB: &str = "per_unit_mib = 100000000";
 
+/// The line `scripts/e2e-kind-daemons.sh` gives every daemon of the release.
+const PER_UNIT_MIB: &str = "per_unit_mib = 64";
+
 /// The daemon container's own config file, from the `--config` argument of its main process.
 const CONFIG_PATH: &str =
     "f=$(tr '\\0' '\\n' </proc/1/cmdline | grep -x -A1 -e '--config' | tail -n1); test -f \"$f\"";
@@ -23,6 +26,14 @@ fn edit_config(api: &Api, daemon: &str, change: &str) {
     );
 }
 
+/// The change that makes `line` the gate's `per_unit_mib` line, failing when the config has none.
+fn per_unit_line(line: &str) -> String {
+    format!(
+        "sed 's/^per_unit_mib = .*/{line}/' \"$f\" >\"$f.new\" && cat \"$f.new\" >\"$f\" \
+         && grep -q '^{line}$' \"$f\""
+    )
+}
+
 /// Both daemons run with a gate of one worker while this is alive (the placement room refuses a
 /// second worker on a daemon with `no_capacity`, whatever the gate mode). Setting it restarts the
 /// daemons, which forget their projects (stateless daemon): clone them again afterwards. Dropping
@@ -35,15 +46,7 @@ impl<'a> GateOfOne<'a> {
     pub(crate) fn set(api: &'a Api) -> Self {
         let gate = Self { api };
         for daemon in *DAEMONS {
-            edit_config(
-                api,
-                daemon,
-                &format!(
-                    "grep -q '^{HUGE_PER_UNIT_MIB}$' \"$f\" || {{ \
-                     sed 's/^\\[session.start_gate\\]$/&\\n{HUGE_PER_UNIT_MIB}/' \"$f\" >\"$f.new\" \
-                     && cat \"$f.new\" >\"$f\"; }} && grep -q '^{HUGE_PER_UNIT_MIB}$' \"$f\""
-                ),
-            );
+            edit_config(api, daemon, &per_unit_line(HUGE_PER_UNIT_MIB));
             restart_daemon(api, daemon);
         }
         gate
@@ -51,13 +54,7 @@ impl<'a> GateOfOne<'a> {
 
     fn restore(&self) {
         for daemon in *DAEMONS {
-            edit_config(
-                self.api,
-                daemon,
-                &format!(
-                    "grep -v '^{HUGE_PER_UNIT_MIB}$' \"$f\" >\"$f.new\"; cat \"$f.new\" >\"$f\""
-                ),
-            );
+            edit_config(self.api, daemon, &per_unit_line(PER_UNIT_MIB));
             restart_daemon(self.api, daemon);
         }
     }

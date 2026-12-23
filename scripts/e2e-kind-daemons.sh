@@ -20,13 +20,15 @@ tok_wait_online() {
   return 1
 }
 
-# tok_start_gate <id>: the start gate the kind suites need (the provisioned daemon.toml has none, and
-# the runner's load is the whole host's): `warn` and a load limit out of reach, appended to the config
-# on the volume, then the process restarts to read it. A new pod would seed the config afresh.
+# tok_start_gate <id>: the start gate the kind suites need (the provisioned daemon.toml has none):
+# `warn` with a load limit out of reach, as the runner's load is the whole host's, and a worker's share
+# of the pod's memory small enough for the suites' sessions (tests/coordinator/harness.rs replaces that
+# line). Appended to the config on the volume, then the process restarts to read it: a new pod would
+# seed the config afresh.
 tok_start_gate() {
   local i
   tokk exec "deployment/micold-$1" -c daemon -- sh -ec \
-    "f=$TOK_VOLUME/daemon.toml; chmod u+w \"\$f\"; printf '\n[session.start_gate]\nmode = \"warn\"\nmax_load = 1000000.0\n' >>\"\$f\"" || return 1
+    "f=$TOK_VOLUME/daemon.toml; chmod u+w \"\$f\"; printf '\n[session.start_gate]\nmode = \"warn\"\nmax_load = 1000000.0\nreserve_mib = 0\nper_unit_mib = 64\nmin_available_mib = 64\n' >>\"\$f\"" || return 1
   tokk exec "deployment/micold-$1" -c daemon -- sh -c 'kill -TERM 1' >/dev/null 2>&1 || true
   for i in $(seq 1 60); do
     [ "$(tokk get pods -l "micold.dev/daemon=$1" \
@@ -51,6 +53,10 @@ tok_daemons() {
     tok_wait_online "$id" || return 1
     ids+=("$id")
   done
+  # Placement breaks a tie of load by id, and the suites expect it to go to the first daemon.
+  if [[ "${ids[0]}" > "${ids[1]}" ]]; then
+    ids=("${ids[1]}" "${ids[0]}" "${ids[2]}")
+  fi
   tokk set env "deployment/micold-${ids[2]}" -c daemon MICOLD_LINK_CAPABILITIES=sessions >/dev/null &&
     tokk rollout status "deployment/micold-${ids[2]}" --timeout=180s >/dev/null || return 1
   for id in "${ids[@]}"; do
@@ -59,6 +65,13 @@ tok_daemons() {
   MICOLD_E2E_DAEMON_IDS="$(IFS=,; echo "${ids[*]}")"
   export MICOLD_E2E_DAEMON_IDS
   say "daemons: $MICOLD_E2E_DAEMON_IDS"
+}
+
+# tok_end_units: marks the units the suites before left `running` as done. Placement counts them as a
+# daemon's load, and the coordinator suite asserts how it spreads workers by load.
+tok_end_units() {
+  kubectl --context "kind-$cluster" -n "$ns" exec micold-postgres-0 -- sh -c \
+    'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}" -c "update units set state = '"'"'done'"'"' where state = '"'"'running'"'"'"'
 }
 
 # tok_release: the sessions namespace, the CA and link certificate, the CRDs, the release with the

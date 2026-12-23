@@ -61,7 +61,12 @@ fn an_older_daemon_works_the_old_way_and_one_too_old_is_not_online() {
     // is the refusal "unsupported" (needs a newer daemon, FR-025, SC-012).
     api.wait_online(*OLDER, Duration::from_secs(120));
     let older = row(&api, *OLDER);
-    assert_eq!(older["capabilities"], json!(["sessions"]), "{older}");
+    // `cert-renew` is added for every enrolled daemon, whatever the knob says.
+    assert_eq!(
+        older["capabilities"],
+        json!(["cert-renew", "sessions"]),
+        "{older}"
+    );
     let mut ws = api.connect();
     let project = cloned_project(&api, &mut ws, *OLDER, PUBLIC_URL);
     let created = api.check(
