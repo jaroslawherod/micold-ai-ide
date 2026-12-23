@@ -4,7 +4,12 @@
 //! its own, a process left by an earlier daemon, and a start that lost a race with a delete. Every
 //! session process is therefore spawned with [`SESSION_CWD_VAR`], which its descendants inherit,
 //! and these functions find them by it. The scan reads `/proc`, so it does nothing off Linux.
+//!
+//! A long-lived program first launched from a session (a build server, an editor) inherits the
+//! variable too and is killed with the worktree. That is accepted: no process may leak. Each kill
+//! is logged.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 /// The working directory a session was started in, set on every process the daemon spawns for one.
@@ -46,7 +51,21 @@ pub fn worktree_removed(cwd: &Path) -> bool {
     worktrees.ends_with(".claude/worktrees")
         && claude.ends_with(".claude")
         && repo.is_dir()
-        && !cwd.is_dir()
+        && matches!(std::fs::metadata(cwd), Err(e) if e.kind() == ErrorKind::NotFound)
+        // A directory that cannot be read, or a link to an unmounted one, proves nothing.
+        && match std::fs::read_dir(worktrees) {
+            Ok(_) => true,
+            Err(e) => {
+                e.kind() == ErrorKind::NotFound
+                    && absent(worktrees)
+                    && (claude.is_dir() || absent(claude))
+            }
+        }
+}
+
+/// Whether nothing at all is at `path`, not even a dangling link.
+fn absent(path: &Path) -> bool {
+    matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == ErrorKind::NotFound)
 }
 
 /// Which processes a scan looks at.
@@ -81,10 +100,13 @@ mod imp {
         let mut signalled = std::collections::HashSet::new();
         loop {
             let found = scan(scope, matches);
-            for pid in &found {
+            for (pid, args) in &found {
+                if signalled.insert(*pid) {
+                    let command = args.join(" ");
+                    tracing::info!(pid, command = %command.trim_end(), "killing a session process");
+                }
                 // SAFETY: `kill` borrows no memory; a pid that is already gone is an ignored error.
                 unsafe { libc::kill(*pid, libc::SIGKILL) };
-                signalled.insert(*pid);
             }
             if found.is_empty() || Instant::now() >= deadline {
                 return signalled.len();
@@ -96,7 +118,7 @@ mod imp {
     /// The matching processes in `scope`: a sandbox's processes show up in its host's `/proc` with
     /// paths that may mean something else there. A zombie has no environment or arguments, so it is
     /// never matched.
-    fn scan(scope: Scope, matches: &dyn Fn(&Found) -> bool) -> Vec<libc::pid_t> {
+    fn scan(scope: Scope, matches: &dyn Fn(&Found) -> bool) -> Vec<(libc::pid_t, Vec<String>)> {
         let own_pid = std::process::id();
         let own_mounts = std::fs::read_link("/proc/self/ns/mnt").ok();
         let Ok(entries) = std::fs::read_dir("/proc") else {
@@ -133,7 +155,8 @@ mod imp {
                         .map(|arg| String::from_utf8_lossy(arg).into_owned())
                         .collect(),
                 };
-                matches(&found).then(|| libc::pid_t::try_from(pid).ok())?
+                let pid = libc::pid_t::try_from(pid).ok()?;
+                matches(&found).then_some((pid, found.args))
             })
             .collect()
     }
@@ -161,5 +184,29 @@ mod tests {
         assert!(!worktree_removed(&worktree));
         assert!(!worktree_removed(Path::new("/nowhere/.claude/worktrees/x")));
         assert!(!worktree_removed(&repo.path().join("some/missing/dir")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_worktree_that_cannot_be_looked_at_does_not_count_as_removed() {
+        use std::os::unix::fs::symlink;
+
+        let repo = tempfile::tempdir().unwrap();
+        let worktrees = repo.path().join(".claude/worktrees");
+        let worktree = worktrees.join("w");
+        std::fs::create_dir_all(&worktrees).unwrap();
+        // A stat that fails for another reason than absence: a link to itself.
+        symlink(&worktree, &worktree).unwrap();
+        assert!(!worktree_removed(&worktree));
+
+        std::fs::remove_file(&worktree).unwrap();
+        std::fs::remove_dir(&worktrees).unwrap();
+        symlink(repo.path().join("unmounted"), &worktrees).unwrap();
+        assert!(!worktree_removed(&worktree));
+
+        std::fs::remove_file(&worktrees).unwrap();
+        std::fs::remove_dir(repo.path().join(".claude")).unwrap();
+        symlink(repo.path().join("unmounted"), repo.path().join(".claude")).unwrap();
+        assert!(!worktree_removed(&worktree));
     }
 }

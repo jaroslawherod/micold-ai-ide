@@ -197,6 +197,50 @@ async fn a_delete_refused_for_a_lock_leaves_the_session_running() {
     assert_eq!(running.state.live_session_counts(), (1, 0));
 }
 
+/// FR-023c (amended for #2763): when git fails for another reason than a lock, the sessions are
+/// already stopped; they are not archived and can be resumed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_git_fails_leaves_the_session_stopped_and_resumable() {
+    let _serial = SERIAL.lock().await;
+    let running = Running::start().await;
+    // Git refuses to remove a working tree whose `.git` is not a link back to its repository.
+    let link = running.project.path().join(".claude/worktrees/w/.git");
+    std::fs::write(link, "not a gitdir link\n").unwrap();
+
+    let mut client = connect(&running.state).await;
+    client
+        .send(Frame::Control(ClientMsg::WorktreeDelete {
+            req: 1,
+            project: running.project.path().to_path_buf(),
+            dir_name: "w".into(),
+            stop_sessions: true,
+            delete_branch: true,
+        }))
+        .await
+        .unwrap();
+    let reply = answer(&mut client, 1).await;
+
+    assert!(
+        matches!(reply, DaemonMsg::OperationError { .. }),
+        "git fails: {reply:?}"
+    );
+    wait_for("the session to stop", || !running.anything_left()).await;
+    assert_eq!(running.state.live_session_counts(), (0, 0));
+    let resumed = micold_daemon::ops::start_session(
+        &running.state,
+        running.session,
+        micold_core::terminal::LaunchMode::Resume,
+        micold_core::occupancy::Additional::Yes,
+    )
+    .await
+    .unwrap();
+    assert!(resumed, "the session is not archived and starts again");
+    wait_for("the resumed session to run", || {
+        running.state.live_session_counts() == (1, 0)
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worktree_removed_outside_the_app_is_swept_and_its_session_is_not_restarted() {
     let _serial = SERIAL.lock().await;
