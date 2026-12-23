@@ -9,6 +9,7 @@ describe("StatusPill", () => {
   beforeEach(() => localeStore.getState().setLocale("en"));
   it.each([
     ["running", "Running", "progress-clock"],
+    ["idle", "Idle", "sleep"],
     ["needsAnswer", "Needs your answer", "help-circle-outline"],
     ["ended", "Ended", "check-circle-outline"],
     ["disconnected", "Disconnected", "wifi-off"],

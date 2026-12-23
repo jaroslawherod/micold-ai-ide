@@ -10,8 +10,8 @@
 - **Rejected**: parsing tool-specific inputs (brittle, per-tool code).
 
 ## R3 Header status
-- **Decision**: derive `runStatus` from connection state, held prompts and transcript end: disconnected, then needs-answer (a prompt held), then ended (`closed`/last turn end), else running.
-- **Rejected**: using the session row state (not per-transcript, lags the stream).
+- **Decision**: derive `runStatus` from connection state, held prompts and transcript end: disconnected, then needs-answer (a prompt held), then ended (`closed`/last turn end), else running if the session row's state is `working`, else idle (BUG-2514).
+- **Rejected**: deriving turn-open from transcript entries (the daemon already reports it as the session state).
 
 ## R4 Send options (F2)
 - **Decision**: the client API exposes one send action, `sendPrompt` (the daemon queues while a turn is open). `TurnInterrupt` and queue-release exist only in the daemon protocol; the client calls neither. So `SplitSendButton` renders the chevron only when `options.length > 1`; today it is hidden.

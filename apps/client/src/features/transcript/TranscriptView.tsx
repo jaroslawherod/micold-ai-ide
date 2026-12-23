@@ -9,7 +9,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
-import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type PermissionMode, type ProjectId, type SessionId } from "@micold/protocol";
+import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type PermissionMode, type ProjectId, type SessionId, type SessionState } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -234,6 +234,8 @@ export interface TranscriptViewProps {
   autoUnavailable?: boolean;
   /** The session row's subagent runs (#2061 T059). */
   agents?: readonly AgentRow[];
+  /** The session row's state; the header reads Running only while it is `working` (BUG-2514). */
+  sessionState?: SessionState;
   /** The session title, shown in the run header. */
   title?: string;
 }
@@ -247,7 +249,7 @@ export const ENTRY_PAGE = 200;
 /** The transcript's least height above a tall composer, in px. */
 const TRANSCRIPT_MIN_HEIGHT = 96;
 
-export function TranscriptView({ daemon, project, sessionId, model, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, title }: TranscriptViewProps) {
+export function TranscriptView({ daemon, project, sessionId, model, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, title }: TranscriptViewProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
@@ -363,7 +365,7 @@ export function TranscriptView({ daemon, project, sessionId, model, effort, perm
     <View testID="transcript-view" style={{ flex: 1, minHeight: 0, gap: spacing.md }}>
       <TranscriptHeader
         {...(title ? { title } : {})}
-        status={runStatus({ connected, connection: state.connection, pendingPrompts: state.prompts.filter((h) => h.resolution === null).length })}
+        status={runStatus({ connected, connection: state.connection, pendingPrompts: state.prompts.filter((h) => h.resolution === null).length, working: sessionState === "working" })}
         usage={usageOf(state.entries)}
         activity={activityOf(state.entries)}
         showRaw={showRaw}

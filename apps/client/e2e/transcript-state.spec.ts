@@ -124,6 +124,18 @@ test("the run header shows pill and figures, stays while scrolling, and holds th
   await expect(header.getByRole("switch", { name: "Raw events" })).toBeChecked();
 });
 
+// BUG-2514: a session with history and no turn in progress, as one restored after a daemon restart,
+// reads Idle. `session 3` is `d1-p1-l2-s1`, whose snapshot state is `idle` (mock fixture).
+test("an idle session with a restored history reads Idle, not Running", async ({ page }) => {
+  await signIn(page);
+  await page.evaluate(() => (globalThis as unknown as { __micoldMock: { seedToolRun(s: string): void } }).__micoldMock.seedToolRun("d1-p1-l2-s1"));
+  await page.getByRole("treeitem", { name: "feature-2, branch feature/2" }).first().getByTestId("location-name").click();
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("treeitem", { name: "session 3, Idle" }).click();
+  await expect(page.getByTestId("transcript-scroll")).toContainText("Check 9");
+  await expect(page.getByTestId("transcript-header").getByTestId("status-pill")).toContainText("Idle");
+});
+
 test("the pill reads Needs your answer during a held permission prompt", async ({ page }) => {
   await signIn(page);
   await send(page, "permission please");

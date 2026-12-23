@@ -261,6 +261,7 @@
   "usage.toolCalls": "{count, plural, one {# tool call} other {# tool calls}}",
   "usage.subagents": "{count, plural, one {# subagent} other {# subagents}}",
   "runStatus.running": "Running",
+  "runStatus.idle": "Idle",
   "runStatus.needsAnswer": "Needs your answer",
   "runStatus.ended": "Ended",
   "runStatus.disconnected": "Disconnected",
