@@ -7532,8 +7532,10 @@ impl DaemonState {
                 // Feature 482 (Edge Case "removed worktree"): a worktree removed outside the app
                 // takes its review comments with it, and spec 1857 retires its id. Both only when
                 // discovery no longer lists it *and* its absence is proven: a stat that fails, or
-                // a folder that cannot be listed (an unmounted drive, a renamed or unreadable
-                // worktrees directory), proves nothing (review A M8 F1, F2; #2478, #2600).
+                // a folder that is missing or cannot be listed (renamed, unreadable, on an absent
+                // drive), proves nothing (review A M8 F1, F2; #2478, #2600). An unmounted
+                // worktrees directory that leaves an empty mount point behind still reads as
+                // deletion: that looks the same as every worktree having been removed.
                 let root = micold_core::worktree::worktrees_root(&repo);
                 let absent = |p: &Path| {
                     matches!(p.try_exists(), Ok(false))
