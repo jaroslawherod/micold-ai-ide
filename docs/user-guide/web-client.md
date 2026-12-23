@@ -327,8 +327,8 @@ already had keep the kind they were created with.
   arrives or the agent's turn ends (for example when you interrupt it), and while the transcript is
   closed.
 - **Run header**: above the transcript, and in view while it scrolls, the header shows the session's
-  title, a status pill (**Running**, **Needs your answer**, **Ended** or **Disconnected**; each has an
-  icon and a word, never colour alone) and the figures so far: tokens, cost, tool calls and subagents.
+  title, a status pill (**Running** while a turn is in progress, **Idle** while none is, **Needs your
+  answer**, **Ended** or **Disconnected**; each has an icon and a word, never colour alone) and the figures so far: tokens, cost, tool calls and subagents.
 - **Raw events**: turn on **Raw events** in the run header to also see the agent's
   thinking and the lines the CLI wrote that the transcript does not otherwise show, such as the
   session start and compaction markers. Each raw line starts collapsed under **Raw event**; **Show

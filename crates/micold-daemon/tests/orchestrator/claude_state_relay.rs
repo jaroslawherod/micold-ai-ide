@@ -4,7 +4,6 @@
 // unix-only: the stand-in `claude` is a `#!/bin/sh` script, made executable with `PermissionsExt`.
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
@@ -14,13 +13,16 @@ use serde_json::{json, Value};
 use crate::history::catalog;
 use crate::ws_support::Api;
 
+#[path = "../support/stand_in_script.rs"]
+mod stand_in_script;
+use stand_in_script::write_sh;
+
 const SIGNED_IN: &str = r#"{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","email":"someone@example.com"}"#;
 
 /// A stand-in `claude` that prints `stdout`.
 fn stand_in(dir: &Path, stdout: &str) -> Probe {
     let path = dir.join("claude");
-    std::fs::write(&path, format!("#!/bin/sh\nprintf '%s' '{stdout}'\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_sh(&path, &format!("printf '%s' '{stdout}'\n"));
     Probe {
         program: path.into_os_string(),
         env: Vec::new(),
