@@ -61,6 +61,8 @@ pub struct DaemonConfig {
     #[serde(default)]
     pub github: Github,
     #[serde(default)]
+    pub coordinator: Coordinator,
+    #[serde(default)]
     pub ai: Ai,
     #[serde(default)]
     pub session: Session,
@@ -467,6 +469,15 @@ pub struct Git {
     pub ssh_key_file: Option<SecretPath>,
     pub known_hosts_file: Option<PathBuf>,
     pub signing_key_file: Option<SecretPath>,
+}
+
+/// `[coordinator]`: permission rules of a coordinator's session (#2888). A list set here replaces
+/// that list of the built-in defaults (`coordinator_permissions`); absent keeps the default.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Coordinator {
+    pub allow: Option<Vec<String>>,
+    pub ask: Option<Vec<String>>,
 }
 
 /// `[github]` — the container of `[[github.tokens]]`.
