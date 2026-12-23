@@ -17,6 +17,7 @@ next_step: handoff
 prs: []
 milestones:
   - id: M1
+    pr: 2867
     tasks: T001-T019
     tier: full
     deliverable: "Web composer: Up and Down step through the session's sent messages, keep the draft, leave caret movement, slash list and IME alone"
