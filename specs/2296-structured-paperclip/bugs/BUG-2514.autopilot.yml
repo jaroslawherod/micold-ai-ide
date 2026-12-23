@@ -61,6 +61,12 @@ reviews:
     snapshot: "4e65939a62a907c98239b37aedd6b77f98c1e1e3:c3dcf4f1b718319ad48672708df1a814076ec0a0"
     head: c3dcf4f1b718319ad48672708df1a814076ec0a0
     verdict: "CHANGES: F1 MAJOR (user guide lacks Idle), F2-F4 MINOR; all fixed (F1-F3 prose only, F4 idle row in StatusPill test)"
+  - review: review A
+    round: 1
+    scope: M1
+    snapshot: "3984c7b0e1212d29e68bef6bee1264c7345ef53c:03b6f05028b446e7c18527966b7ed582573bf3e3"
+    head: 03b6f05028b446e7c18527966b7ed582573bf3e3
+    verdict: "CLEAN (3 MINOR, noted in PR)"
 declined: []
 handover: None.
 escalation: None.
