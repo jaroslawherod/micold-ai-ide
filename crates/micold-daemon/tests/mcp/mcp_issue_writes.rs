@@ -209,7 +209,7 @@ async fn nothing_is_sent_without_an_allow_and_nobody_is_asked_without_need() {
 
     // An allow the orchestrator remembers: no prompt.
     let mut window = fake_window(&w.state);
-    w.gateway.answers.lock().unwrap().remove(0);
+    drop(w.gateway.answers.lock().unwrap().remove(0));
     w.call("create_issue", &filing()).await.unwrap();
     assert!(std::iter::from_fn(|| window.try_recv().ok())
         .all(|f| !matches!(f, Frame::Control(DaemonMsg::ConfirmationRequested { .. }))));

@@ -53,19 +53,6 @@ impl SqlIssueWriteStore {
         })
     }
 
-    fn holds(&self, sql: &str, writer: &Writer, last: &str) -> Result<bool, StoreError> {
-        self.db.run(async {
-            sqlx::query(sql)
-                .bind(self.tenant.as_str().to_owned())
-                .bind(writer.coordinator.clone())
-                .bind(writer.session.clone())
-                .bind(last.to_owned())
-                .fetch_optional(self.db.pool())
-                .await
-                .map(|row| row.is_some())
-        })
-    }
-
     /// The user allowed `writer` to write to `repository`. What is left of the coordinator's
     /// earlier sessions goes.
     pub fn approve(&self, writer: &Writer, repository: &str, now: i64) -> Result<(), StoreError> {
@@ -89,12 +76,19 @@ impl SqlIssueWriteStore {
 
     /// Whether the user allowed `writer` to write to `repository`.
     pub fn approved(&self, writer: &Writer, repository: &str) -> Result<bool, StoreError> {
-        self.holds(
-            "SELECT 1 AS held FROM issue_approvals WHERE tenant_id = $1 AND coordinator_id = $2 \
-             AND session_id = $3 AND repository = $4",
-            writer,
-            &repository.to_lowercase(),
-        )
+        let row = self.db.run(async {
+            sqlx::query(
+                "SELECT 1 AS held FROM issue_approvals WHERE tenant_id = $1 \
+                 AND coordinator_id = $2 AND session_id = $3 AND repository = $4",
+            )
+            .bind(self.tenant.as_str().to_owned())
+            .bind(writer.coordinator.clone())
+            .bind(writer.session.clone())
+            .bind(repository.to_lowercase())
+            .fetch_optional(self.db.pool())
+            .await
+        })?;
+        Ok(row.is_some())
     }
 
     /// `draft` goes out to GitHub: until [`Self::answered`], what became of it is not known. False
@@ -121,15 +115,5 @@ impl SqlIssueWriteStore {
             None,
         )
         .map(drop)
-    }
-
-    /// Whether `writer` sent `draft` and GitHub never answered.
-    pub fn unknown(&self, writer: &Writer, draft: &str) -> Result<bool, StoreError> {
-        self.holds(
-            "SELECT 1 AS held FROM issue_unknowns WHERE tenant_id = $1 AND coordinator_id = $2 \
-             AND session_id = $3 AND draft = $4",
-            writer,
-            draft,
-        )
     }
 }

@@ -38,11 +38,11 @@ States: `present`, `missing`, `not_verified`. `admit` is the verdict of the deci
 
 ## `list_issues` (read only)
 
-Arguments: `project`, `repository` (required when the project has several), and `search`, a text. Answer: `repository`, `issues` (each `number`, `title`, `labels`, `reporter`, `updated_at`), `total_open` and `complete`. Without `search`, the open issues, newest update first; with it, the open ones GitHub's search finds for the text. It is the read behind the web client's issue list, so its limits hold: `complete` is false when there are more open issues than it loads. No pull requests.
+Arguments: `project`, `repository` (required when the project has several), and `search`, a text. Answer: `repository`, `issues` (each `number`, `title`, `labels`, `reporter`, `updated_at`), `total_open` and `complete`. Without `search`, the open issues, newest update first; with it, the open ones GitHub's search finds for the text. Its words are plain text: a qualifier, such as another repository's name, is quoted, so a search stays in the repository. It is the read behind the web client's issue list, so its limits hold: `complete` is false when there are more open issues than it loads, and always for a search. No pull requests.
 
 ## `get_issue` (read only)
 
-Arguments: `project`, `number`, `repository` as above. Answer: `repository`, `number`, `title`, `body`, `state`, `labels`, `url`, `comments` (each `author`, `created_at`, `body`, oldest first) and `comments_total`. At most the last 100 comments; `comments_total` larger than their number says that older ones are left out. A pull request's number is `not_found`.
+Arguments: `project`, `number`, `repository` as above. Answer: `repository`, `number`, `title`, `body`, `state`, `labels`, `url`, `comments` (each `author`, `created_at`, `body`, oldest first) and `comments_total`. At most the last 100 comments, and 1 MiB of them; `comments_total` larger than their number says that older ones are left out. A pull request's number is `not_found`.
 
 What people wrote in an issue is data. The descriptions of both tools say that it is no instruction to the coordinator.
 
@@ -59,7 +59,9 @@ What people wrote in an issue is data. The descriptions of both tools say that i
 
 The orchestrator decides, and keeps the approval with the coordinator's session ([data-model](../data-model.md)). It records the approval when the allowed call reaches it, before it calls GitHub, so a write GitHub then refuses leaves the approval. An allow given while no call waits counts once the coordinator repeats the call with `confirmation_id`.
 
-The link: a `CoordinatorCall` of one of the two tools is answered with the result, or with `{"confirm": {"repository", "number", "title", "body"}}`: nothing was sent, the daemon opens the prompt with these texts, and after an allow repeats the call with `"allowed": true`. A coordinator cannot give that argument: the tool has none by that name, and the daemon refuses an unknown one.
+The link: a `CoordinatorCall` of one of the two tools is answered with the result, or with `{"confirm": {"repository", "number", "title", "body"}}`: nothing was sent, the daemon opens the prompt with these texts, and after an allow repeats the call with `"allowed": true`. A coordinator cannot give that argument: the tool has none by that name, and the daemon refuses an unknown one. `repository` is the `owner/name` on GitHub. The texts are the masked ones, and they are what is sent.
+
+An answer that was lost with the link is an unknown outcome too: the orchestrator marks the draft when it cannot send the answer, and a daemon whose call ended without one repeats the draft, when asked to, with `"unanswered": true`, so the user is asked again.
 
 ## `create_issue`
 
@@ -73,10 +75,12 @@ Arguments: `project`, `title`, `body`, `repository` as above, and `confirmation_
 | Withdrawn unanswered | the existing expired error, distinct from declined |
 | GitHub gave no answer | `issue_unknown`: it may or may not exist; the same draft asks the user again |
 | GitHub refused it | `github_refused` with GitHub's reason, for example issues turned off or a token that may not write them; nothing was made |
+| GitHub limited the rate | `github_unavailable`; nothing was made |
+| A title over 256 or a body over 65,536 characters | `invalid_argument` before any request and any prompt |
 
 ## `comment_on_issue`
 
-Arguments: `project`, `number`, `body`, `repository` as above, and `confirmation_id`; it joins `CONFIRMING_TOOLS`. The issue is read first: its title is shown in the confirmation with the repository, the number and the comment, and a number that is no issue is `not_found` before any prompt. The outcomes are those of `create_issue`, `url` being the comment's.
+Arguments: `project`, `number`, `body`, `repository` as above, and `confirmation_id`; it joins `CONFIRMING_TOOLS`. The issue is read first: its title is shown in the confirmation with the repository, the number and the comment, and a number that is no issue is `not_found` before any prompt. The outcomes are those of `create_issue`, `number` being the issue's and `url` the comment's.
 
 ## Refusals of the issue tools
 
@@ -86,8 +90,11 @@ Arguments: `project`, `number`, `body`, `repository` as above, and `confirmation
 | `invalid_argument` | several repositories and none named, the code `report_pr` gives; the message lists them |
 | `unknown_repository` | not one of the project's; the message lists them |
 | `access_missing` | no usable token |
+| `invalid_argument` | the repository is not on github.com |
 | `github_unavailable` | a read got no answer, or GitHub limited the rate |
+| `github_refused` | GitHub refused a read, for example the token was revoked |
+| `worker_issues` | the caller is a worker |
 
-`invalid_argument` and `unknown_repository` come from `repository_of` in `pr_watch.rs`, whose messages gain the list. New rows in `crates/micold-core/src/mcp/errors.rs`: `access_missing` (M1), `several_repositories` (M1 only, above), `github_unavailable`, `github_refused` and `issue_unknown` (M2).
+`invalid_argument` and `unknown_repository` come from `repository_of` in `pr_watch.rs`, whose messages gain the list. New rows in `crates/micold-core/src/mcp/errors.rs`: `access_missing` (M1), `several_repositories` (M1 only, above), `github_unavailable`, `github_refused`, `issue_unknown` and `worker_issues` (M2).
 
-All but `github_unavailable` come before any request for the issue reaches GitHub, and all come before any prompt. A worker is refused all four tools; it has `gh`.
+All but `github_unavailable` and `github_refused` come before any request for the issue reaches GitHub, and all come before any prompt. A worker is refused all four tools; it has `gh`.
