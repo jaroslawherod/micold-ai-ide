@@ -946,8 +946,7 @@ pub(crate) const WORKTREE_DEADLINE: std::time::Duration = std::time::Duration::f
 /// How [`InProcess::hold_location`] treats the task book and an order with nothing to hand over.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Hold {
-    /// A session starts: the task is booked, and no order is sent for a project with nothing to
-    /// hand over.
+    /// A session starts: the task is booked, unless the project has nothing to hand over.
     Begin,
     /// A restarted daemon is handed a task its row already lists: the book is left alone.
     Restore,
@@ -1768,9 +1767,9 @@ impl InProcess {
     /// daemon that takes task tokens holds it for the location's task, the same for every session
     /// there; the hand-over is noted so a change of the token reaches it (FR-010). `None` for an
     /// older daemon, an orchestrator with no token store or a project with neither a token nor an
-    /// upstream credential mapped and no git author (review A F4): no order is sent, so the
-    /// session's git keeps the user's own credentials. A project with upstream credentials only gets an order without a
-    /// token, which the daemon holds without pointing git at its socket (review A F1, M17).
+    /// upstream credential mapped and no git author (review A F4). An order without a token, or with
+    /// nothing at all, is held without pointing git at its socket (review A F1, M17), so the
+    /// session's git keeps the user's own credentials.
     /// `hold` says what the task book and an empty order do ([`Hold`]).
     async fn hold_location(
         &self,
@@ -1809,22 +1808,28 @@ impl InProcess {
         // only a worktree order did, and no session ran in one.
         let order = self.with_upstreams(daemon, handed.order).await?;
         let order = self.for_daemon(daemon, order);
-        // An order that carries only the project's git author, or its tracker, is still sent: the
+        // An order that carries only the project's git author, or its tracker, books a task: the
         // sessions commit as it (#2248) and follow its tracker (#2341).
-        if hold != Hold::Change
+        let empty = hold != Hold::Change
             && handed.token.is_none()
             && order.upstreams.is_empty()
             && order.git_identity.is_none()
-            && order.tracker.is_none()
-        {
-            return Ok(None);
-        }
+            && order.tracker.is_none();
         let upstreamed = order.clone();
         let order = ClientMsg::WorkOrder {
             req: REQ,
             project: found.path.to_path_buf(),
             order: Box::new(order),
         };
+        // One that carries nothing is sent all the same, or the daemon would go on with the author
+        // of an earlier order that the project no longer has (#2816). It hands over nothing, so no
+        // task is booked and a daemon that refuses it refuses no session.
+        if empty {
+            if let Err(error) = Self::operation(conversation, &order, LIST_DEADLINE).await {
+                tracing::warn!(daemon, project, ?error, "the empty order was not taken");
+            }
+            return Ok(None);
+        }
         if track {
             self.shared
                 .tasks()

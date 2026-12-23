@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-yzoxgk
 started: 2026-12-22
 phase: milestones
-next_step: "M2: fix the 3 test regressions and the invalid reds of run 51415628762, take the red of T032 again, then T033, T036, T039 to T041, T044, T045; see handover"
+next_step: "M2: read the access job of the push after 7232e56d3 for the red of T032 and of the issues tests, then T033, T036, T039 to T041, T044, T045; see handover"
 prs:
   - pr: 2833
     purpose: design
@@ -213,6 +213,15 @@ tasks:
       - gate: T038-wire
         status: run
         result: "seen red: a skipped None token could not be read back from the binary wire; the fields are now always written, with a default on read. core lib 98 and main 127 passed (protocol, schema_hash, routing, wire, work_order); clippy -D warnings clean on core, daemon and e2e. The daemon answers WorkspaceHold NotFound and ignores access until T040, and does not announce workspace-access/1"
+      - gate: coordinator-session-resume
+        status: run
+        result: "PRODUCT FAULT, fixed (handover 1e): a stateless daemon starts with an empty project list; the orchestrator lists the placed projects again but a state area is a tagged project it knows nothing of, and watch_existing_areas only watches it. So the recorded coordinator session was never loaded, nor resumed. The daemon now lists its areas at start and resumes their sessions after its tool server is bound and before its link. Test in session_records_restore.rs seen red (0 sessions), then green; the kind proof is the issues restart test. A workspace root (several repositories) has the same fault: T040, through WorkspaceHold"
+      - gate: removed-author-forgotten
+        status: run
+        result: "PRODUCT FAULT, fixed (handover 1d), older than this branch: a daemon remembers the author of a project order for sessions with no order, and a project left with nothing to hand over got no order at all, so the next session went on committing as the removed author. The empty order is sent now, books no task, and a daemon with no task there holds none. access_start a_removed_author_is_forgotten seen red, then green"
+      - gate: regressions-fixed
+        status: run
+        result: "ws_stateless_restart asks the socket from a line its stand-in CLI runs (new directive run); the local stack probe asks from inside the session through session_runner.py (its suite green against the stub, not run on kind); EACH_SESSION_CLI leaves out the staying wrapper. Orchestrator suite 913 passed, 1 failed (no_task_is_held..., the first form of the empty order), then 95 of the touched modules green; clippy clean on daemon and e2e"
       - gate: full-gate
         status: excluded
         reason: "CI on the PR is the full gate; the access shard (label run-e2e) is the kind gate and gives the red runs of T031, T032 and T047"

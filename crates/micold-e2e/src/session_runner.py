@@ -105,12 +105,12 @@ def hook():
 
 
 def session(chosen):
-    """The place of the session whose CLI `chosen` picks, once its runner is ready."""
-    for pid in filter(str.isdigit, os.listdir("/proc")):
-        if CLI in argv(pid) and chosen(pid):
-            at = place(pid)
-            if at and os.path.exists(f"{at}/ready"):
-                return at
+    """The place of the session whose process `chosen` picks, once its runner is ready."""
+    for ready in glob.glob(f"{ROOT}/*/ready"):
+        at = os.path.dirname(ready)
+        pid = os.path.basename(at).split("-")[0]
+        if place(pid) == at and chosen(pid):
+            return at
     return None
 
 

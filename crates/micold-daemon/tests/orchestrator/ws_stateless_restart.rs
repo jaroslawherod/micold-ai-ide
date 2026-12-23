@@ -429,7 +429,8 @@ fn claude_home() -> &'static std::path::Path {
 }
 
 /// What a stateless daemon that stopped with a structured session running at `project` leaves on
-/// its volume: the session's record, and its conversation in the provider's store.
+/// its volume: the session's record, and its conversation in the provider's store. The CLI it is
+/// resumed with asks its task's socket, which answers only what descends from the session.
 pub(crate) fn leave_running_session(
     data: &std::path::Path,
     project: &std::path::Path,
@@ -438,6 +439,12 @@ pub(crate) fn leave_running_session(
     use micold_core::session::{
         AiCli, Session, SessionId, SessionKind, SessionLabel, SessionLocation, TerminalMode,
     };
+    let ask = concat!(
+        "run '",
+        env!("CARGO_BIN_EXE_micold-daemon"),
+        "' gh-token --cwd \"$PWD\"\n"
+    );
+    crate::structured::stream_script(project, ask);
     let key: String = project
         .to_string_lossy()
         .chars()
@@ -473,7 +480,7 @@ pub(crate) fn leave_running_session(
 /// The session the restarted daemon resumed by itself recorded its environment (the stand-in
 /// CLI): it names a task whose socket serves the project's token, never the value itself.
 async fn resumed_session_serves_the_token(home: &std::path::Path) {
-    use micold_daemon::task_tokens::{ask, TASK_ID_ENV, TASK_SOCK_ENV};
+    use micold_daemon::task_tokens::TASK_ID_ENV;
     let env_record = home.join("env-record");
     let deadline = Instant::now() + Duration::from_secs(30);
     while !std::fs::read_to_string(&env_record).is_ok_and(|e| e.ends_with('\n')) {
@@ -490,8 +497,13 @@ async fn resumed_session_serves_the_token(home: &std::path::Path) {
         var(TASK_ID_ENV).is_some(),
         "no task in its environment: {env}"
     );
-    let sock = std::path::PathBuf::from(var(TASK_SOCK_ENV).expect("a task socket"));
-    assert_eq!(ask(&sock).unwrap().expose(), ORG_TOKEN);
+    let answered = home.join("run-record");
+    while !answered.exists() {
+        assert!(Instant::now() < deadline, "its socket never answered");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let answered = std::fs::read_to_string(&answered).unwrap();
+    assert_eq!(answered.lines().next(), Some(ORG_TOKEN), "{answered}");
     assert!(!env.contains(ORG_TOKEN), "no value in the environment");
 }
 

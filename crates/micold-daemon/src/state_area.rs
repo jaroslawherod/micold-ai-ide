@@ -121,6 +121,13 @@ impl StateArea {
         self.repo.join(".claude/worktrees").join(WORKTREE)
     }
 
+    /// The coordinator's name, as the area was created with it.
+    pub fn name(&self) -> Option<String> {
+        let text = std::fs::read_to_string(self.worktree().join("coordinator.toml")).ok()?;
+        let document: toml_edit::DocumentMut = text.parse().ok()?;
+        document.get("name")?.as_str().map(str::to_owned)
+    }
+
     /// Whether the area is there: its repository and its worktree.
     pub fn exists(&self) -> bool {
         self.repo.join(".git").is_dir() && self.worktree().join(".git").exists()

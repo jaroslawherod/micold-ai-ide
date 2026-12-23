@@ -489,6 +489,14 @@ pub async fn run() -> io::Result<()> {
         }
     }
 
+    // #2816: the coordinators' sessions, with their tools (bound above) and before the link, so the
+    // orchestrator finds a coordinator's session running rather than starting another.
+    let restoring = Arc::clone(&state);
+    let areas = tokio::task::spawn_blocking(move || restoring.restore_existing_areas()).await;
+    if areas.is_ok_and(|sessions| sessions > 0) {
+        resume_restored(Arc::clone(&state)).await;
+    }
+
     // The claim (above) is served now that state is restored.
     match claim {
         Claim::Tcp(addr, listener) => serve_tcp(state, &addr, listener).await,
@@ -572,21 +580,20 @@ async fn resume_after_restart(state: Arc<DaemonState>) {
     }
 }
 
-/// The resume sweep for sessions restored after the startup one (#2479), and the waiting loop
-/// for those it queues behind the memory gate.
+/// The resume sweep for sessions restored after the startup one (#2479); those it queues behind the
+/// memory gate are left to a loop of its own.
 async fn resume_restored(state: Arc<DaemonState>) {
     let config = crate::resume::ResumeConfig::from_settings(&crate::settings::current());
     let source = memory_source();
     let launch = crate::resume::launch_resume(&state);
     let waiting = crate::resume::after_restore(&state, config, source.as_ref(), &launch).await;
     if waiting > 0 {
-        crate::resume::run_waiting(
+        tokio::spawn(crate::resume::run_waiting(
             state,
             config,
             source,
             micold_core::memory::sample_interval(None),
-        )
-        .await;
+        ));
     }
 }
 

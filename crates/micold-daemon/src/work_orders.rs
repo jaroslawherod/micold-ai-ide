@@ -163,7 +163,8 @@ fn hold_tracker(state: &Arc<DaemonState>, project: &Path, order: &WorkOrder) {
 /// and shells get the task's git environment, and the task lives until the location has no session
 /// left (`DaemonState::begin_location_task`). A location this daemon does not have is refused,
 /// holding nothing; a plain folder that is no git repository is acknowledged and holds nothing
-/// either, as a worktree order there does (review A F3).
+/// either, as a worktree order there does (review A F3). So is an order with nothing to hold, unless
+/// a task is there to take what it had from (#2816).
 async fn hold_location(
     state: &Arc<DaemonState>,
     id: ClientId,
@@ -194,7 +195,11 @@ async fn hold_location(
             format!("work order refused: no location {}", cwd.display()),
         );
     }
-    if !git {
+    let nothing = order.token.is_none()
+        && order.upstreams.is_empty()
+        && order.git_identity.is_none()
+        && order.tracker.is_none();
+    if !git || (nothing && !state.has_task_in(&cwd)) {
         return match apply_jira(state, project, order, listed).await {
             Ok(()) => ack(state, id, req),
             Err(message) => refuse(state, id, req, message),

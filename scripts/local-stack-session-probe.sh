@@ -15,9 +15,9 @@
 #
 # #2126 M9 as amended by #2309: the structured session of #2205 comes back after the daemon restarts (its record is on the volume;
 # FR-007, FR-008), and the project is added again; before M9 (BUG-2216) the prompt resumed the session too.
-# BUG-2222: before the restart and after the resume, that session's own `gh auth token` and `git
-# credential fill` (run with its process's environment) must give the project's token. So must those of
-# a session an agent starts with the daemon's MCP tools (create_worktree from an issue, whose read from
+# BUG-2222: before the restart, that session's own `gh auth token` and `git credential fill` (run
+# inside the session: its task's socket answers nothing else, #2816) must give the project's token. So
+# must those of a session an agent starts with the daemon's MCP tools (create_worktree from an issue, whose read from
 # the fake GitHub must carry the project's token too).
 #
 # #2199: the run first covers the flow the product is for, against the real daemon image: create a
@@ -84,6 +84,13 @@ if missing="$(printf '%s\n' "$out" | grep -F 'missing tool')"; then
   exit 1
 fi
 echo "local-stack-session-probe: preflight.sh in $dname reports no missing tool"
+
+# #2816: the sessions started from here on run lines for the probe (crates/micold-e2e/src/session_runner.py).
+if ! out="$(kubectl --context "$ctx" -n "$ns" exec -i "pod/$dpod" -c "$dctr" -- sh -c 'cat >/tmp/session_runner.py && python3 /tmp/session_runner.py install' \
+  <"$(git -C "$(dirname "$0")" rev-parse --show-toplevel)/crates/micold-e2e/src/session_runner.py" 2>&1)" || [ "$out" != installed ]; then
+  echo "local-stack-session-probe: the session runner was not installed in $dname: $(printf '%s' "$out" | tail -n 1)" >&2
+  exit 1
+fi
 
 # A leftover stand-in from an earlier run would lead the PATH and hide the real claude: the real
 # session runs first, and the stand-in is planted by the probe itself afterwards.
@@ -192,50 +199,23 @@ ok(await conn.ask({ type: "update_project", project: "remote:github.com/octo/rep
 
 const inDaemon = (script) => execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
   `pod/${process.env.dpod}`, "-c", process.env.dctr, "--", "sh", "-eu", "-c", script], { encoding: "utf8" });
-/** Runs `script` with bash in the daemon's container and returns its standard output. */
-const inDaemonBash = (script) => execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
-  `pod/${process.env.dpod}`, "-c", process.env.dctr, "--", "bash", "-c", script], { encoding: "utf8" });
 /**
- * BUG-2222: the GitHub credential a structured session's CLI got. In the working directory and with
- * exactly the environment of the running structured `claude` (with `--resume` on its command line
- * when `resumed`), runs the session's own `gh auth token` (the daemon's gh shim, which asks the task
- * socket) and `git credential fill` for the project's repository. Undefined while no such process runs.
+ * The credentials of the session whose directory matches `where`, a shell pattern, asked from inside it:
+ * `gh auth token` (the daemon's gh shim, which asks the task socket) and `gh auth status` (#2255: it must
+ * name GH_TOKEN), `git credential fill`, and the author git would give a commit (`git var
+ * GIT_AUTHOR_IDENT`, #2255). `act`, a shell snippet, runs last and its output is appended (the commit and
+ * push of #2255). Throws while no such session runs.
  */
-// #2657: only a process in this probe's worktree (`under`, a path suffix): a stack carried over from the old
-// layout already runs the old probe's session, resumed, and the first stream-json process may be that one.
-const sessionCredentials = (resumed, under = "") => credentialsOf(String.raw`
-    for p in /proc/[0-9]*; do
-      case "$(readlink $p/cwd 2>/dev/null)" in *"${under}") ;; *) continue ;; esac
-      if tr '\0' '\n' <$p/cmdline 2>/dev/null | grep -qx -e stream-json; then
-        if [ "${resumed ? "yes" : "no"}" = no ] || tr '\0' '\n' <$p/cmdline | grep -qx -e --resume; then pid=$p; break; fi
-      fi
-    done`);
-/** BUG-2222: the same for the session process whose working directory is `dir`. */
-const credentialsIn = (dir, act = "") => credentialsOf(String.raw`
-    for p in /proc/[0-9]*; do
-      if [ "$(readlink $p/cwd 2>/dev/null)" = "${dir}" ] && tr '\0' '\n' <$p/environ 2>/dev/null | grep -q '^MICOLD_'; then pid=$p; break; fi
-    done`, act);
-/**
- * The credentials of the process the shell `find` sets `pid` to, run with its working directory and exact
- * environment: `gh auth token` and `gh auth status` (#2255: it must name GH_TOKEN), `git credential fill`, and the author git
- * would give a commit (`git var GIT_AUTHOR_IDENT`, #2255). `act`, a shell snippet, runs last with the
- * session's environment as `"$@"` and its output appended (the commit and push of #2255).
- */
-const credentialsOf = (find, act = "") => {
-  const out = inDaemonBash(String.raw`
-    pid=
-    ${find}
-    if [ -z "$pid" ]; then echo none; exit 0; fi
-    cd "$(readlink $pid/cwd)"
-    set --
-    while IFS= read -r -d '' v; do set -- "$@" "$v"; done <$pid/environ
-    echo "gh=$(env -i "$@" GIT_TERMINAL_PROMPT=0 gh auth token 2>&1 | tail -n 1)"
-    echo "status=$(env -i "$@" GIT_TERMINAL_PROMPT=0 gh auth status 2>&1 | tr '\n' ' ')"
-    echo "git=$(printf 'protocol=https\nhost=github.com\npath=octo/repo\n\n' | env -i "$@" GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | sed -n 's/^password=//p')"
-    echo "author=$(env -i "$@" git var GIT_AUTHOR_IDENT 2>&1 | tail -n 1 | sed 's/ [0-9]* [-+][0-9]*$//')"
+const credentialsIn = (where, act = "") => {
+  const out = execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
+    `pod/${process.env.dpod}`, "-c", process.env.dctr, "--", "python3", "/tmp/session_runner.py", "run", "directory", where, String.raw`
+    export GIT_TERMINAL_PROMPT=0
+    echo "gh=$(gh auth token 2>&1 | tail -n 1)"
+    echo "status=$(gh auth status 2>&1 | tr '\n' ' ')"
+    echo "git=$(printf 'protocol=https\nhost=github.com\npath=octo/repo\n\n' | git credential fill 2>/dev/null | sed -n 's/^password=//p')"
+    echo "author=$(git var GIT_AUTHOR_IDENT 2>&1 | tail -n 1 | sed 's/ [0-9]* [-+][0-9]*$//')"
     ${act}
-  `);
-  if (out.trim() === "none") return undefined;
+  `], { encoding: "utf8" });
   const field = (name) => new RegExp(`^${name}=(.*)$`, "m").exec(out)?.[1] ?? "";
   return { gh: field("gh"), status: field("status"), git: field("git"), author: field("author"), commit: field("commit"), push: field("push") };
 };
@@ -265,7 +245,7 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
   const s = ok(await conn.ask({ type: "create_session", daemon, project, location: wt.location, kind: { provider: "claude_code" }, structured: true, prompt: "Reply with the single word OK." }), "create_session structured");
   const opened = ok(await conn.ask({ type: "open_transcript", daemon, project, session: s.session }), "open_transcript");
   // BUG-2222: the baseline: the session the create started has the project's token in its gh and git.
-  assertCredentials(await until("the structured claude's process", async () => sessionCredentials(false, `/.claude/worktrees/${branch}`)), "before the restart");
+  assertCredentials(await until("the structured claude's process", async () => credentialsIn(`*/.claude/worktrees/${branch}`)), "before the restart");
   say("the structured session's gh and git get the project's token");
   const answer = await until("the real claude's answer in the structured transcript", async () => {
     const rows = (await conn.ask({ type: "list_sessions" })).rows ?? [];
@@ -378,6 +358,8 @@ for a in "$@"; do
     exec "$real" "$@"
   fi
 done
+# As the real CLI's SessionStart hook does: the session runs lines for the probe (#2816).
+python3 /tmp/session_runner.py hook </dev/null >/dev/null 2>&1
 echo "fake-claude: ready in $(pwd)"
 echo "fake-claude: readme: $(cat README.md)"
 if [ "$(git rev-parse --abbrev-ref HEAD)" = "${BRANCH}" ]; then
@@ -441,15 +423,14 @@ const clonePath = /fake-claude: ready in (\S*\/octo\/repo)\b/.exec(output)[1];
   if (!reads.some((r) => r.authorization === `Bearer ${TOKEN}`)) fail("the issue was not read from GitHub with the project's token");
   say("an agent's create_worktree read issue #7 with the project's token");
   const dir = row.directory.startsWith("/") ? row.directory : `${clonePath}/.claude/worktrees/${row.directory}`;
-  // #2255: the session's own `git commit` (an empty commit, as the session's git would, with its own
-  // environment: no identity is passed in) and `git push` to the fake GitHub, which takes the session's
+  // #2255: the session's own `git commit` (an empty commit: no identity is passed in) and `git push` to the fake GitHub, which takes the session's
   // credential helper for its host as the stand-in CLI's push below does.
   const act = String.raw`
-    helper=$(printf '%s\n' "$@" | sed -n 's/^GIT_CONFIG_VALUE_[0-9]*=\(!.* git-credential\)$/\1/p' | head -n 1)
-    if env -i "$@" git commit -q --allow-empty -m "an MCP session's commit" >/tmp/mcp-commit.log 2>&1; then
-      echo "commit=$(env -i "$@" git log -1 --format='%an <%ae>|%cn <%ce>')"
+    helper=$(env | sed -n 's/^GIT_CONFIG_VALUE_[0-9]*=\(!.* git-credential\)$/\1/p' | head -n 1)
+    if git commit -q --allow-empty -m "an MCP session's commit" >/tmp/mcp-commit.log 2>&1; then
+      echo "commit=$(git log -1 --format='%an <%ae>|%cn <%ce>')"
     else echo "commit=failed: $(tail -n 1 /tmp/mcp-commit.log)"; fi
-    if env -i "$@" git -c url.http://fake-github:8080/.insteadOf=https://github.com/ -c "credential.http://fake-github:8080.helper=$helper" -c credential.http://fake-github:8080.useHttpPath=true push -q origin HEAD:refs/heads/${MCP_PUSHED} >/tmp/mcp-push.log 2>&1; then echo push=ok; else echo "push=failed: $(tail -n 1 /tmp/mcp-push.log)"; fi`;
+    if git -c url.http://fake-github:8080/.insteadOf=https://github.com/ -c "credential.http://fake-github:8080.helper=$helper" -c credential.http://fake-github:8080.useHttpPath=true push -q origin HEAD:refs/heads/${MCP_PUSHED} >/tmp/mcp-push.log 2>&1; then echo push=ok; else echo "push=failed: $(tail -n 1 /tmp/mcp-push.log)"; fi`;
   const creds = await until("the agent-made session's process", async () => credentialsIn(dir, act));
   assertCredentials(creds, "in a session an agent started over MCP");
   say("the session an agent started over MCP has the project's token in its gh and git, `gh auth status` passes and git has the project's author");

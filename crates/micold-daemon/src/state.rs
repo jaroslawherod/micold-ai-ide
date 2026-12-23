@@ -2132,6 +2132,48 @@ impl DaemonState {
         }
     }
 
+    /// List the areas of this daemon's disk that its catalog does not hold, with their recorded
+    /// sessions (#2816, US3 s3), for the resume sweep. A stateless daemon starts with no project,
+    /// and an area is no project the orchestrator could list again. Returns how many sessions came
+    /// back. **Blocking**.
+    pub fn restore_existing_areas(&self) -> usize {
+        let Some(data) = self.data_dir() else {
+            return 0;
+        };
+        let mut restored = 0;
+        for id in crate::state_area::existing(data) {
+            let area = match crate::state_area::StateArea::at(data, &id) {
+                Ok(area) if area.exists() && self.area_of(area.repo()).is_none() => area,
+                _ => continue,
+            };
+            let tag = micold_core::project::CoordinatorAreaTag {
+                name: area.name().unwrap_or_else(|| id.clone()),
+                coordinator: id,
+            };
+            restored += self.restore_tagged_project(area.repo(), tag);
+        }
+        restored
+    }
+
+    /// Register `root` with `tag` and add the sessions recorded for it.
+    fn restore_tagged_project(
+        &self,
+        root: &Path,
+        tag: micold_core::project::CoordinatorAreaTag,
+    ) -> usize {
+        let scanner = micold_core::fs_scan::StdFolderScanner::new();
+        let registered = self
+            .lock()
+            .catalog
+            .register_area_project(root, tag, &scanner);
+        if let Err(error) = registered {
+            tracing::warn!(root = %root.display(), %error, "could not list it again");
+            return 0;
+        }
+        self.refresh_worktrees(root);
+        self.restore_session_records(root)
+    }
+
     /// The coordinator `project` is the state area of, when it is one (#2460 FR-018).
     pub fn area_of(&self, project: &Path) -> Option<micold_core::project::CoordinatorAreaTag> {
         self.lock().catalog.area_of(project)
@@ -3464,6 +3506,14 @@ impl DaemonState {
             .get(cwd)
             .map(|(_, env, _)| env.clone());
         held.unwrap_or_else(|| self.remembered_identity_env(cwd))
+    }
+
+    /// Whether a task is held for the sessions in `cwd`.
+    pub fn has_task_in(&self, cwd: &Path) -> bool {
+        self.task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains_key(cwd)
     }
 
     /// Remember the author `order` carried for `project` (none clears it), for the sessions that
