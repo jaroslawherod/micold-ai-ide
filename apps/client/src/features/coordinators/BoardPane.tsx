@@ -4,15 +4,17 @@
 import React, { useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { Text } from "react-native-paper";
-import type { ChildRow } from "@micold/protocol";
+import type { ChildRow, TaskRow } from "@micold/protocol";
+import { useChangingState } from "../../api/useMayChange";
 import { BoardColumn } from "../../components/BoardColumn";
 import { ChoiceGroup } from "../../components/ChoiceGroup";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { boardOf, boardProjects, PHASE_KEY, reachedCap, type BoardColumnView, type ColumnId } from "./board";
-import { BoardItem } from "./BoardItem";
+import { BoardItem, Mark } from "./BoardItem";
 import { projectLabel } from "./coordinatorCauseKey";
+import { DecisionDialog, type DecisionAsk } from "./DecisionDialog";
 
 export interface BoardPaneProps {
   coordinator: string;
@@ -21,9 +23,16 @@ export interface BoardPaneProps {
   onOpenChild(child: ChildRow): void;
 }
 
+interface Deciding {
+  task: TaskRow;
+  ask: DecisionAsk;
+}
+
 export function BoardPane({ coordinator, projects, onOpenChild }: BoardPaneProps) {
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
+  // Held here, not by the item: an item that changes its column is drawn anew, the dialog stays.
+  const [deciding, setDeciding] = useChangingState<Deciding | null>(null);
   return (
     <View testID="coordinator-board" role="region" accessibilityLabel={t("board.title")} style={{ gap: spacing.md }}>
       <View style={{ gap: spacing.xs }}>
@@ -33,20 +42,27 @@ export function BoardPane({ coordinator, projects, onOpenChild }: BoardPaneProps
         <Text variant="bodySmall">{t("board.hint")}</Text>
       </View>
       {boardProjects(snapshot, coordinator, projects).map((project) => (
-        <ProjectBoardView key={project} project={project} coordinator={coordinator} onOpenChild={onOpenChild} />
+        <ProjectBoardView key={project} project={project} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={(task, ask) => setDeciding({ task, ask })} />
       ))}
+      {deciding ? <DecisionDialog task={deciding.task} ask={deciding.ask} onDismiss={() => setDeciding(null)} /> : null}
     </View>
   );
 }
 
-function ProjectBoardView({ project, coordinator, onOpenChild }: { project: string; coordinator: string; onOpenChild(child: ChildRow): void }) {
+interface ProjectBoardViewProps extends Pick<BoardPaneProps, "coordinator" | "onOpenChild"> {
+  project: string;
+  onDecide(task: TaskRow, ask: DecisionAsk): void;
+}
+
+function ProjectBoardView({ project, coordinator, onOpenChild, onDecide }: ProjectBoardViewProps) {
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
   const phone = useWindowDimensions().width < 600;
   const [shown, setShown] = useState<ColumnId>("todo");
   const name = projectLabel(project, snapshot?.projects);
   const columns = boardOf(snapshot, project, coordinator);
-  const cap = reachedCap(snapshot, snapshot?.projectBoards?.find((b) => b.project === project));
+  const board = snapshot?.projectBoards?.find((b) => b.project === project);
+  const cap = reachedCap(snapshot, board);
   const id = `board-${project}`;
   const column = (c: BoardColumnView) => {
     const title = t(PHASE_KEY[c.id]);
@@ -65,7 +81,7 @@ function ProjectBoardView({ project, coordinator, onOpenChild }: { project: stri
         wide={phone}
       >
         {c.items.map((task) => (
-          <BoardItem key={task.id} task={task} coordinator={coordinator} onOpenChild={onOpenChild} />
+          <BoardItem key={task.id} task={task} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={onDecide} />
         ))}
       </BoardColumn>
     );
@@ -76,6 +92,7 @@ function ProjectBoardView({ project, coordinator, onOpenChild }: { project: stri
       <Text variant="titleSmall" role="heading" aria-level={3}>
         {name}
       </Text>
+      {board && !board.require_approval ? <Mark testID={`${id}-unapproved`} icon="shield-off-outline" text={t("board.mergesWithoutApproval")} /> : null}
       {cap ? (
         <Text variant="bodySmall" testID={`${id}-cap`}>
           {t("board.capReached", cap)}

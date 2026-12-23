@@ -79,7 +79,8 @@ it. Save with the group's own button: the new values hold at once, in every open
 
 A task whose checks fail goes back to **Implement**, and may stand over that limit by the number of
 returning items. A task that waits longer in **Review and ship** than the hours in review is told to
-its coordinator once. Whether a merge needs the owner's approval is a setting of the project too:
+its coordinator once and stands under [Needs you](coordinators.md#needs-you). Whether a merge needs the
+owner's approval is set in the same place, by an owner only:
 [Approval and merge](coordinators.md#approval-and-merge).
 
 A limit below what a phase holds stops nothing: the phase shows **Over the limit** and takes no new

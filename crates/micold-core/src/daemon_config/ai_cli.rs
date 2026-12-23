@@ -591,11 +591,15 @@ mod tests {
     }
 
     #[test]
-    fn the_content_reaches_only_foundrys_key_and_every_variable_it_sets_is_reserved() {
+    fn the_content_never_reaches_a_bedrock_or_vertex_variable() {
         for p in [ClaudeProvider::Bedrock, ClaudeProvider::Vertex] {
             let env = provider_env(p, Path::new("/p"), "secret-content");
             assert!(env.iter().all(|(_, v)| !v.contains("secret-content")));
         }
+    }
+
+    #[test]
+    fn every_variable_a_provider_sets_is_reserved() {
         for p in [
             ClaudeProvider::Bedrock,
             ClaudeProvider::Vertex,
