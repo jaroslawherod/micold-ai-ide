@@ -456,6 +456,8 @@ The default branch requires exactly one status check: **`ci complete`**. It summ
 rather than enumerating the pipeline, and that is what makes the skipping possible at all —
 requiring individual job names welds the merge gate to the pipeline's internal shape, so no job can
 be skipped without leaving a required check unreported and the pull request unmergeable forever.
+A [draft's run](#draft-pull-requests-run-the-cheap-checks) reports `draft checks` instead, so it
+cannot satisfy the requirement.
 
 `ci complete` fails if any job it covers failed or was cancelled. A **skipped** job satisfies it: a
 job that did not need to run is not a failure.
@@ -702,6 +704,32 @@ runs `base`, `prod`, `policy`, `compose` and `local`. A doubt, a full plan, a pu
   dispatches `ci.yml` on the tag and waits. It requires every shard of `scripts/ci-kube-shards.json`, network policy, compose
   and the web client in each browser (`scripts/release-e2e-gate.sh jobs` lists them). A red or missing e2e run keeps the release a draft.
 - `gh workflow run ci.yml --ref <branch>` runs everything on a branch.
+
+## Draft pull requests run the cheap checks
+
+A push to a draft pull request runs the cheap checks only. Marking it ready starts the full run,
+without a push (`ci.yml` and `basic-image.yml` run on `ready_for_review`), and a ready pull request
+gets on each push the jobs the sections above describe (#2849).
+
+| On a draft | Jobs |
+|------------|------|
+| run, as planned by path | `classify change`, `fmt + clippy`, `shell suites`, `build + test`, the build, timed and doc tests, `web client` (lint, typecheck, Jest, export), `assertion freeze`, `docs check`, fail-fast, and mutants on demand |
+| do not run | the web client's browsers, `helm chart and orchestrator image`, the e2e images and every kind job, the compose example, the real-runtime archive and sandbox job, the basic image build |
+
+- **Labels.** `run-e2e`, `full-ci` and `ci:full` run everything on a draft too.
+- **A draft never satisfies the merge gate.** The gate job of a draft's run is named `draft checks`,
+  never `ci complete`, so a commit tested only as a draft stays unmergeable after it is marked ready
+  until the full run reports `ci complete`. That holds for a labelled draft that ran every job: mark it
+  ready, and the full run runs again.
+- **How it works.** `classify` sets `fast_lane` (`ci-plan-select.sh fast-lane`: a draft with none of
+  those labels). With it, the plan's selector picks no e2e job, the browser and chart jobs read the
+  output in their `if`, and the verdict accepts those skips. A skipped cheap check still blocks.
+- **The autopilot** opens its pull request as a draft, and `scripts/autopilot/wait-merge.sh` marks it
+  ready before it waits. It reads only the full run's checks (`scripts/autopilot/draft-runs.sh`), so a
+  red or cancelled draft run on the same commit is not taken for the result, by the tooling-only
+  bypass either. Nor is any result, green or red, of a check that started before the pull request was
+  last marked ready, whoever marked it: the script reads that time from the pull request's timeline,
+  and merges nothing while it cannot.
 
 ## Forcing the full pipeline
 

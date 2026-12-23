@@ -123,11 +123,13 @@ jobs "shell suites=failure"
 run "$plan_none"
 filed "#2463: shell suites the plan skips are a miss" create "shell suites"
 
-# Every job of ci.yml is known to the mapping: a renamed job would otherwise go unchecked.
+# Every job of ci.yml is known to the mapping: a renamed job would otherwise go unchecked. The gate's name is an
+# expression (#2849), so both names it can take are checked.
 unknown=""
 while IFS= read -r name; do
   [ "$("$S" need "$name")" = unknown ] && unknown="$unknown [$name]"
-done < <(sed -n 's/^    name: //p' "$ROOT/.github/workflows/ci.yml")
+done < <(sed -n 's/^    name: //p' "$ROOT/.github/workflows/ci.yml" \
+  | sed "s/^\${{ github.event.pull_request.draft && '\(.*\)' || '\(.*\)' }}\$/\1\n\2/")
 [ -z "$unknown" ] && pass "every ci.yml job name maps to a plan need" || fail "every ci.yml job name maps to a plan need" "$unknown"
 
 echo
