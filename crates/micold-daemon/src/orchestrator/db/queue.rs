@@ -370,15 +370,6 @@ impl SqlQueueStore {
         )
     }
 
-    /// Set or clear the `after` edge (the caller has run the edge rules).
-    pub fn set_after(&self, id: &str, after: Option<&str>) -> Result<bool, StoreError> {
-        self.update(
-            "UPDATE queue_tasks SET after_task = $3 WHERE tenant_id = $1 AND id = $2",
-            vec![after.map(str::to_owned)],
-            id,
-        )
-    }
-
     /// Write the positions a reorder computed, in one transaction (FR-065).
     pub fn set_positions(&self, positions: &[(String, u32)]) -> Result<(), StoreError> {
         if positions.is_empty() {

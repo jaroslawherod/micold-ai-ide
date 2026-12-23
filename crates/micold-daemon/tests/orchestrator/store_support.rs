@@ -303,6 +303,18 @@ pub fn tables_and_columns(handle: &StoreHandle, postgres: bool) -> Vec<(String, 
         .collect()
 }
 
+/// The rows of `sql`, whose columns are all text.
+pub fn text_rows(handle: &StoreHandle, sql: &str) -> Vec<Vec<String>> {
+    use sqlx::Row as _;
+    let rows = handle
+        .block_on(async { sqlx::query(sql).fetch_all(handle.pool()).await })
+        .unwrap()
+        .unwrap_or_else(|e| panic!("{sql}: {e}"));
+    rows.iter()
+        .map(|row| (0..row.len()).map(|at| row.get(at)).collect())
+        .collect()
+}
+
 /// What looks like key material in the store (FR-006): a column named for a private key or a
 /// secret, or a value of any column, cast to text, holding a PEM marker. Empty when clean.
 /// Limit: the scan finds PEM armour only, not key material in another encoding (raw or base64

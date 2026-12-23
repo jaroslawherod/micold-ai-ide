@@ -388,7 +388,6 @@ fn read_claimed(
 /// A merge request that was claimed.
 struct Claim {
     since: i64,
-    project: String,
     repository: String,
     number: u64,
     head: String,
@@ -425,6 +424,8 @@ fn step(env: &GateEnv<'_>, id: &str) -> Result<Step, CoordinatorCallError> {
         return Ok(Step::Over(false));
     }
     refresh(env, id)?;
+    // Every slow read comes before the claim, which lets a merge out for a short time only.
+    let sender = sender(env, id)?;
     match claim(env, id)? {
         Next::Wait => Ok(Step::Over(true)),
         Next::Ready(repository, number) => {
@@ -436,9 +437,18 @@ fn step(env: &GateEnv<'_>, id: &str) -> Result<Step, CoordinatorCallError> {
             }
         }
         Next::Merge(claim) => {
-            let sent = send(env, &claim);
             let pr = format!("{}#{}", claim.repository, claim.number);
-            record(env, id, &(claim.since, pr), Some(&sent))
+            let held = (claim.since, pr);
+            let Some(sent) = send(env, &claim, sender) else {
+                // GitHub did not fail: the next run starts again at once.
+                env.change(|b| {
+                    b.edit_decision(id, |d| {
+                        d.merging = d.merging.take().filter(|m| *m != held);
+                    })
+                })?;
+                return Ok(Step::Over(true));
+            };
+            record(env, id, &held, Some(&sent))
         }
     }
 }
@@ -448,9 +458,9 @@ fn step(env: &GateEnv<'_>, id: &str) -> Result<Step, CoordinatorCallError> {
 fn claim(env: &GateEnv<'_>, id: &str) -> Result<Next, CoordinatorCallError> {
     let now = (env.clock)();
     env.change(|board| {
-        let Some(project) = board.task(id).map(|t| t.task.project.clone()) else {
+        if board.task(id).is_none() {
             return Next::Wait;
-        };
+        }
         let (repository, number, head) = match board.gate(id) {
             Gate::Merge {
                 repository,
@@ -490,7 +500,6 @@ fn claim(env: &GateEnv<'_>, id: &str) -> Result<Next, CoordinatorCallError> {
         board.edit_decision(id, |d| d.merging = Some((now, pr)));
         Next::Merge(Claim {
             since: now,
-            project,
             repository,
             number,
             head,
@@ -498,22 +507,39 @@ fn claim(env: &GateEnv<'_>, id: &str) -> Result<Next, CoordinatorCallError> {
     })
 }
 
-/// Sends the claimed merge while the claim is young: another run takes it over at 60 s, and a
-/// request may take 30.
-fn send(env: &GateEnv<'_>, claim: &Claim) -> Sent {
-    let unsent = |reason: CiReason| Sent::Unsent(reason.as_str().to_owned());
-    let target = match (env.target)(&claim.project, &claim.repository) {
-        Ok(target) => target,
-        Err(reason) => return unsent(reason),
+/// What a merge into one repository is sent with, or why it cannot be.
+struct Sender<'a> {
+    repository: String,
+    with: Result<(Target<'a>, &'static str), CiReason>,
+}
+
+/// The [`Sender`] for the pull request that the item `id` merges next; none when it merges none.
+fn sender<'a>(env: &GateEnv<'a>, id: &str) -> Result<Option<Sender<'a>>, CoordinatorCallError> {
+    let board = env.board()?;
+    let (Some(task), Gate::Merge { repository, .. }) = (board.task(id), board.gate(id)) else {
+        return Ok(None);
     };
-    let method = match merge_method(&*target.gh, &target.repo) {
-        Ok(method) => method,
-        Err(reason) => return unsent(reason),
+    let with = (env.target)(&task.task.project, &repository).and_then(|target| {
+        let method = merge_method(&*target.gh, &target.repo)?;
+        Ok((target, method))
+    });
+    Ok(Some(Sender { repository, with }))
+}
+
+/// Sends the claimed merge while the claim is young: another run takes it over at 60 s, and a
+/// request may take 30. None when it is too old by the time it would go out, or when the claim names
+/// another repository than `sender`, as the item changed in between.
+fn send(env: &GateEnv<'_>, claim: &Claim, sender: Option<Sender<'_>>) -> Option<Sent> {
+    let sender = sender.filter(|s| s.repository == claim.repository)?;
+    let (target, method) = match sender.with {
+        Ok(with) => with,
+        Err(reason) => return Some(Sent::Unsent(reason.as_str().to_owned())),
     };
     if (env.clock)() - claim.since > SEND_SECS {
-        return unsent(CiReason::Unavailable);
+        return None;
     }
-    merge(&*target.gh, &target.repo, claim.number, &claim.head, method)
+    let (gh, repo) = (&*target.gh, &target.repo);
+    Some(merge(gh, repo, claim.number, &claim.head, method))
 }
 
 /// Who a merge is recorded for.
@@ -551,6 +577,9 @@ fn record(
                 d.merging = None;
                 return;
             };
+            if sent == Some(&Sent::Accepted) {
+                entry.tries = None;
+            }
             match &read {
                 Some(Err(reason)) => {
                     d.error = Some(reason.as_str().to_owned());

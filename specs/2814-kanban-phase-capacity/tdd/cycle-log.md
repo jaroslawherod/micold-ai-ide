@@ -243,3 +243,39 @@ that it was written first.
 - The same scenario passed against the orchestrator as it was: the fake backend was wrong, not the server. `ws_board_contract` ran
   7 times; the first run failed in the older scenario of `remove_task_dependency`, the flake noted under M3.
 - Green, commit b996933e8: jest of client and protocol 2359 of 2359; Chromium 71 of 71, with a new test for changes that wait.
+
+## Close-out: the follow-ups of the reviews
+
+- Red, commit 304c41909, on the code of b7aea4568: five service tests and one core row failed, each for its finding:
+  `a_dependency_goes_together_with_the_mark_it_made` (the edge gone, the mark still there; on PostgreSQL),
+  `a_worker_started_again_in_ci_is_told_nothing_and_parked`, `the_daemons_are_not_asked_every_second_…` (20 looks, not 4),
+  `the_worker_of_an_item_that_was_merged_on_github_…` (no stop), `an_accepted_merge_forgets_the_failures_before_it` (4, not 1),
+  two assertions of `a_request_older_than_twenty_seconds_…` (`unavailable`), and `Tries::is_due` after a clock went back.
+- Passed at its first run, as it is a check that nothing else is stopped: `only_the_worker_of_an_item_that_is_over_is_stopped`.
+- Green: orchestrator suite 941 of 941 on both dialects; clippy of micold-core and micold-daemon clean. The first green run
+  failed in the test of the worker in CI: without a message to type, the mark of the item stayed. Fixed before the commit.
+
+## Close-out: the findings of tdd-verify
+
+- Tests alone, no code changed; both passed at their first run and were shown to be able to fail by a mutant, restored after:
+  `a_merge_of_another_commit_under_the_claim_is_not_the_approved_one` (the check for the head taken out: `item.merged` in the audit
+  log), and the rows of `board_moves` in `an_item_goes_through_every_phase_to_done_and_each_move_is_kept` (the time off by one).
+- `a_dependency_goes_together_…` starts its reader and its writer together now. It still gives the writer 500 ms, so a very slow
+  machine could pass it with the fault in place; it cannot fail without one.
+
+## Close-out: the findings of its review
+
+- Red, commit 79c8151a4, on the code of 953e285cc: seven tests failed, each for its finding:
+  `a_worker_whose_unit_was_closed_during_its_last_turn_is_stopped_once` and the closed unit in
+  `only_the_worker_of_an_item_that_is_over_is_stopped` (F1, no stop),
+  `a_worker_started_again_after_its_workspace_came_back_is_told_to_go_on` (F2, nothing typed),
+  `the_unit_of_a_finished_item_is_parked_before_its_session_is_stopped` (F3, not parked at the stop),
+  `a_stop_of_a_finished_items_worker_that_fails_is_made_again` (its half with a closed unit, by F1),
+  `a_slow_github_does_not_use_up_the_claim` (F5, no merge), `two_edges_set_at_once_never_make_a_cycle` (F6, both edges stored).
+- `only_the_worker_…` had asserted the leak of F1: that a unit closed by its coordinator is left running. It asserts the stop now.
+- Passed at its first run: the half of the failed stop with an open unit, which was right before and had no test.
+- `a_request_older_than_twenty_seconds_…` was changed, as no read of GitHub lies between the claim and the request any more: the
+  process stands still there now. It passed on the old code too; with the limit of 20 s taken out it fails (a merge went out).
+- `two_edges_set_at_once_…` gives the second call 500 ms to read the queue, so a very slow machine could pass it with the fault
+  in place; it cannot fail without one.
+- Green: orchestrator suite 948 of 948 on both dialects; clippy of micold-core and micold-daemon clean.

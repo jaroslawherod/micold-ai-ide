@@ -104,10 +104,10 @@ impl Tries {
     }
 
     /// Whether the next request may go out: 10 s after the first failure, then twice as long
-    /// after each, up to an hour.
+    /// after each, up to an hour. A failure in the future says that the clock went back since.
     pub fn is_due(self, now: i64) -> bool {
         let doubled = self.count.saturating_sub(1).min(16);
-        now - self.at >= (10_i64 << doubled).min(Self::MAX_WAIT)
+        self.at > now || now - self.at >= (10_i64 << doubled).min(Self::MAX_WAIT)
     }
 }
 

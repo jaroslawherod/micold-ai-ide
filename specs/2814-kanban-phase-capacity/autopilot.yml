@@ -10,10 +10,10 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/kanban-m4-1798012270
+worktree_branch: claude/kanban-close-1798100000
 started: 2026-12-21
-phase: milestones
-next_step: "M4 UI, PR #2858: the sonnet re-review of the fixes (/tmp/scratch-2814/m4-rereview-prompt.txt), then its CI, then the close-out unit"
+phase: done
+next_step: handoff
 prs:
   - pr: 2818
     purpose: design
@@ -33,6 +33,10 @@ prs:
     sha: 98324a881
   - pr: 2858
     purpose: M4
+    state: merged
+    sha: b7aea4568
+  - pr: 2864
+    purpose: close
     state: open
 milestones:
   - id: M1
@@ -54,14 +58,14 @@ milestones:
     tasks: T047, T053, T056
     tier: full
     deliverable: "M4 UI: the same decisions and the setting in the web client; the coordinator skill stops self-merges"
-    state: in-review
+    state: done
 tasks:
   - id: SPEC
     unit: Spec 2814
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: local-gate
         status: excluded
@@ -71,14 +75,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: local-gate
         status: run
         result: "clippy for the workspace and fmt clean; orchestrator suite 844 of 844 on both dialects; client 2315 jest, types, lint; Playwright in Chromium for the board, pseudo, rtl and screenshots specs"
       - gate: ci
-        status: excluded
-        reason: "not run yet: kind, chart-check, Firefox and WebKit and the stack specs need the CI of the PR (T002, T010, T012, T021, T022, T024)"
+        status: run
+        result: "kind, chart, three engines and the stack specs in three engines green on PR #2821: https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50983542128"
   - id: T001
     unit: Milestone M1 2814
     model: opus
@@ -100,14 +104,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: ci
+    state: done
     gates:
       - gate: rust
         status: run
         result: "compiles; clippy for the workspace clean at 616a1ec0a"
       - gate: kind-e2e
-        status: excluded
-        reason: "no kind cluster here; the PR's CI runs it. Neither its red nor its green run was seen"
+        status: run
+        result: "the coordinator shard of the kind job of PR #2821 concluded success: https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50983542128/job/157403243209. The red run was never seen"
       - gate: client
         status: excluded
         reason: "no client code in this task"
@@ -228,14 +232,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: ci
+    state: done
     gates:
       - gate: playwright-chromium
         status: run
         result: "board, pseudo, rtl and screenshots specs green at 616a1ec0a"
       - gate: playwright-firefox-webkit
-        status: excluded
-        reason: "not installed here; the PR's CI runs them"
+        status: run
+        result: "web client e2e in Firefox and WebKit concluded success on PR #2821: https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50983542128/job/157397253016, https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50983542128/job/157397253009"
       - gate: rust
         status: excluded
         reason: "no Rust in this task"
@@ -263,14 +267,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: ci
+    state: done
     gates:
       - gate: rust
         status: run
         result: "micold-core --lib at a51c06961: 2545 passed"
       - gate: chart-check
-        status: excluded
-        reason: "no helm here; the PR's CI runs it"
+        status: run
+        result: "the job helm chart and orchestrator image concluded success on PR #2821: https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50983542128/job/157397252934"
       - gate: client
         status: excluded
         reason: "no client code in this task"
@@ -410,14 +414,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: ci
+    state: done
     gates:
       - gate: playwright-chromium
         status: run
         result: "the matrix specs green at 616a1ec0a"
       - gate: playwright-firefox-webkit
-        status: excluded
-        reason: "not installed here; the PR's CI runs them"
+        status: run
+        result: "web client e2e in Firefox and WebKit concluded success on PR #2821: https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50983542128/job/157397253016, https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50983542128/job/157397253009"
       - gate: rust
         status: excluded
         reason: "no Rust in this task"
@@ -429,14 +433,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: ci
+    state: done
     gates:
       - gate: rust
         status: run
         result: "compiles; clippy for the workspace clean at 616a1ec0a"
       - gate: kind-e2e
-        status: excluded
-        reason: "no kind cluster here; the PR's CI runs it"
+        status: run
+        result: "the coordinator shard of the kind job of PR #2821 concluded success: https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50983542128/job/157403243209"
       - gate: client-e2e-stack
         status: run
         result: "Chromium only: coordinator-journey, -queue, -children, -prs and -worker, 8 of 8, with a raised load limit; Firefox and WebKit run in the PR's CI"
@@ -464,17 +468,17 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: ci
+    state: done
     gates:
       - gate: kind-e2e
-        status: excluded
-        reason: "no kind cluster here; the PR's CI runs it"
+        status: run
+        result: "the coordinator shard of the kind job of PR #2821 concluded success: https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50983542128/job/157403243209"
       - gate: playwright-firefox-webkit
-        status: excluded
-        reason: "not installed here; the PR's CI runs them"
+        status: run
+        result: "web client e2e in Firefox and WebKit concluded success on PR #2821: https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50983542128/job/157397253016, https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50983542128/job/157397253009"
       - gate: shard-time
-        status: excluded
-        reason: "measured in the PR's CI"
+        status: run
+        result: "on PR #2821 the shard tokens took 12 min 27 s and the shard coordinator 15 min 37 s, both under 20 minutes"
   - id: T025
     unit: Milestone M2 2814
     model: opus
@@ -649,8 +653,8 @@ tasks:
         status: run
         result: "coordinator-ci-loop, coordinator-board, pseudo and rtl: 36 of 36; screenshots green one build earlier. The new spec's red run was made later: 3 of 5 failed without the change of BoardItem.tsx"
       - gate: playwright-firefox-webkit
-        status: excluded
-        reason: "not installed here; the PR's CI runs them"
+        status: run
+        result: "web client e2e in Firefox and WebKit concluded success on PR #2832: https://github.com/jaroslawherod/micold-ai-ide/actions/runs/51072318103/job/157699257791, https://github.com/jaroslawherod/micold-ai-ide/actions/runs/51072318103/job/157699257667"
       - gate: rust
         status: run
         result: "a_viewer_lists_the_queue_and_is_forbidden_to_reorder_or_cancel, in queue.rs"
@@ -719,8 +723,8 @@ tasks:
         status: run
         result: "as T033"
       - gate: playwright-firefox-webkit
-        status: excluded
-        reason: "not installed here; the PR's CI runs them"
+        status: run
+        result: "web client e2e in Firefox and WebKit concluded success on PR #2832: https://github.com/jaroslawherod/micold-ai-ide/actions/runs/51072318103/job/157699257791, https://github.com/jaroslawherod/micold-ai-ide/actions/runs/51072318103/job/157699257667"
       - gate: rust
         status: excluded
         reason: "no Rust in this task"
@@ -956,8 +960,8 @@ tasks:
         status: run
         result: "red 13 of 14 against the sources of e269170e5, run after the reviews (the 14th needs nothing of M4); green 71 of 71 at 8e847ecb4: coordinator-approval 14 of 14, coordinator-board, -ci-loop, pseudo, rtl and screenshots"
       - gate: playwright-firefox-webkit
-        status: excluded
-        reason: "not installed here, and since #2826 the CI of a pull request runs Chromium alone unless it has the label full-ci or run-e2e"
+        status: run
+        result: "web client e2e in Firefox and WebKit concluded success on PR #2858: https://github.com/jaroslawherod/micold-ai-ide/actions/runs/51288398946/job/158454108411, https://github.com/jaroslawherod/micold-ai-ide/actions/runs/51288398946/job/158454108238"
       - gate: rust
         status: excluded
         reason: "no Rust in this task"
@@ -978,8 +982,8 @@ tasks:
         status: run
         result: "as T047"
       - gate: playwright-firefox-webkit
-        status: excluded
-        reason: "not installed here, and since #2826 the CI of a pull request runs Chromium alone unless it has the label full-ci or run-e2e"
+        status: run
+        result: "web client e2e in Firefox and WebKit concluded success on PR #2858: https://github.com/jaroslawherod/micold-ai-ide/actions/runs/51288398946/job/158454108411, https://github.com/jaroslawherod/micold-ai-ide/actions/runs/51288398946/job/158454108238"
       - gate: rust
         status: run
         result: "ws_board_contract with the new scenario: 6 of 7 runs green, the seventh failed in remove_dependency, the known flake of the followups; cargo fmt clean. No product code in Rust changed"
@@ -1471,6 +1475,24 @@ decisions:
     answer: "When they were asked for in this stay: decision.at is not before phase_since. The item then waits for a place in IMPLEMENT and nobody decides about it. The fake backend keeps it there too, at the limit and return_overflow"
     by: agent-resolved
     evidence: "db/decisions.rs, decide and left_review; board.ts, isDecided; mock/index.ts, returnHasRoom"
+  - id: D77
+    phase: milestones
+    question: "Close-out: which worker of a finished item is stopped?"
+    answer: "Of every item that is DONE, also one merged on GitHub or done without a pull request, and of an item that ended in another way once its unit is closed (close review F1), when its turn is over: FR-030 allows a session in PLAN and IMPLEMENT only. A unit that is open is parked and stays open until the coordinator closes it; a session that a user starts again runs on. The daemons are asked every 10 s, so the stop takes up to about 20 s"
+    by: agent-resolved
+    evidence: "board_sessions.rs, unclosed and stop_closed; FR-030"
+  - id: D78
+    phase: milestones
+    question: "Close-out: is tdd-verify's FAIL a reason not to close?"
+    answer: "No: it rests on tests that were not written first, which history cannot change and the cycle log says, and on one surviving mutant, whose test exists now. The verdict stays in the report"
+    by: agent-resolved
+    evidence: "tdd/verification.md, After the audit"
+  - id: D79
+    phase: milestones
+    question: "Close review F5: how does a merge get out when each answer of GitHub takes 21 to 30 seconds?"
+    answer: "The target and the merge method are read before the claim, so only the merge request itself lies in the 20 s. A claim that is still too old, as the process stood still, is released without a wait as before"
+    by: agent-resolved
+    evidence: "merge_gate.rs, sender and send; a_slow_github_does_not_use_up_the_claim"
 reviews:
   - review: Re-review M1
     round: 2
@@ -1556,26 +1578,28 @@ reviews:
     snapshot: "52dc787da"
     head: 52dc787da
     verdict: "MINOR-ONLY: 2 MINOR; F1 the red run of the Playwright spec is recorded, F2 Firefox and WebKit stay excluded: the CI of PR #2858 runs them only with the label full-ci or run-e2e"
+  - review: Close review
+    round: 1
+    scope: close
+    snapshot: "953e285cc"
+    head: 953e285cc
+    verdict: "CHANGES: 1 MAJOR, 6 MINOR; F1 to F3 and F5 to F7 fixed (tests 79c8151a4, then the fixes), F4 in the followups"
 declined: []
 handover: None.
 escalation: None.
 followups:
-  - "M3 re-review N1 (MINOR), close-out unit: Tries::is_due (board/decision.rs) holds a request while its last attempt lies in the future, after a clock went back; treat such a time as due"
-  - "M3 re-review N2 (MINOR), close-out unit: an accepted merge keeps the count of earlier failures (merge_gate.rs), and a request skipped for its age counts as a failure and shows unavailable"
-  - "M3 re-review N3 (MINOR), close-out unit: a close answered 401, 403 or 404 is repeated every hour for ever (merge_gate.rs)"
-  - "M3 re-review N4 (MINOR), close-out unit: plan.md says the fixes of the M3 review were test-first; two were not seen red (cycle log)"
-  - "M3 leak-fix review (D70) F1, close-out unit: while the session of a closed unit is not stopped yet, the throttle of the looks in board_sessions.rs is bypassed"
-  - "M3 leak-fix review (D70) F2, close-out unit: no negative test for the stop of a closed unit's session, that is, of a case in which it must not be stopped"
-  - "M3 leak-fix review (D70) F3, close-out unit: quiet() in the kind end-to-end test relies on what the binding files mean, not on the session itself"
-  - "An item merged on GitHub, not by the runtime, before its worker is parked keeps that worker running (FR-030), as D70 covers decisions only; its unit also waits for close_unit. Read in the code, not seen; close-out unit"
-  - "Flaky, M2 code: ws_board_contract sees the row between the two writes of remove_dependency (queue.rs: set_after, then advance), in about 1 of 7 runs under load. One board transaction for both fixes it; close-out unit"
-  - "M1 re-review F1 (MINOR): two coordinators whose starts keep failing for a cause other than capacity wake each other with capacity_free. Needs a stored mark of who was refused for capacity; close-out unit"
-  - "M1 re-review F4 (MINOR): no test that watch_pr calls check_watched, nor that cancel_as_user and the removal of a coordinator park their pointers. Needs a TokenService fixture; close-out unit"
-  - "Flaky, not of this feature: coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance fails at coordinator_pods.rs:933 (two instances) in 5 of 24 runs alone at f26d67285, before the M2 review fixes, and in 3 of 12 after them. Not checked on main; no issue filed yet"
-  - "M2 re-review F1 (MINOR), close-out unit: a go-on pointer of started_again that fails to send is never retried (board_sessions.rs)"
-  - "M2 re-review F2 (MINOR), close-out unit: started_again tells workers of items in CI or REVIEW/SHIP to go on, though they need no session"
-  - "M2 re-review F3 (MINOR), close-out unit: two orchestrator processes can both send the brief or the go-on; the result of unpark_unit is ignored"
-  - "M2 re-review F4 (MINOR), close-out unit: an online daemon that lists no project reads as Unknown for ever, so its lost workspace is never marked"
-  - "M2 re-review F5 (MINOR), close-out unit: the monitor of a closed pull request polls GitHub at full rate while its item is open"
-  - "M2 re-review F6 (MINOR), close-out unit: a CLI that crashes after two looks revives a failed unit and resets its restart ladder"
-  - "M2 re-review F7 (MINOR), close-out unit: a create_session with a lost answer whose session is not listed yet is created twice"
+  - "Left: the visual pass of quickstart section B by a person on the kind stack was not done: no kind here. Playwright covers its points against the fake backend in three engines"
+  - "Left (M2 F1): a go-on message to a worker that a user started again is not repeated when its send fails; the worker sits at its prompt. The way of bring_back would delay every such message by 30 s, so it needs a stored mark"
+  - "Left (M2 F3): two orchestrator processes can both send the brief or the go-on. The send comes before the store on purpose, so one is never lost; the cost is a prompt told twice"
+  - "Left (M2 F4): an online daemon that lists no project reads as Unknown for ever. On purpose, as a daemon lists none right after it links; telling the two apart needs a mark from the daemon"
+  - "Left (M2 F5): the monitor of a closed pull request under an open item is read at the full rate. It shares one request with every other pull request of its token, and a reopened one is seen within a minute, as the user guide says"
+  - "Left (M2 F6, F7): a CLI that crashes after two looks revives a failed unit; a create_session with a lost answer is made twice when its session is not listed yet. Both need a mark that is stored, not a small fix"
+  - "Left (M3 N3): a close answered 401, 403 or 404 is repeated every hour. On purpose: FR-045 wants the pull request closed, and the token may get the right later. One request an hour"
+  - "Left (M3 D70 F3): quiet() in the kind end-to-end test reads the binding files, not the sessions"
+  - "Left (M1 F1): two coordinators whose starts keep failing for a cause other than capacity wake each other with capacity_free. Needs a stored mark of who was refused for capacity"
+  - "Left (M1 F4): no test that watch_pr calls check_watched, nor that cancel_as_user and the removal of a coordinator park their pointers. Needs a TokenService fixture"
+  - "Left: the three minor notes of the M4 re-review are in no file of the repository; only the body of PR #2858 says that there are three. Not looked at in the close-out"
+  - "Left, not of this feature: coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance is flaky (two instances), 5 of 24 runs alone at f26d67285, once more in the close-out. Not checked on main; no issue filed yet"
+  - "Left (close review F4): a message of the coordinator to the parked worker of an item that is DONE and whose unit is still open is stored and not typed, and a session that somebody starts by hand stays marked as parked. To reopen such an item or to refuse the message is a rule the spec does not give, so it needs a decision; clearing the mark alone would stop a session that a user started to look around"
+  - "Left (close review F3): when the orchestrator dies between parking the unit of a finished item and stopping its session, that session runs on until somebody stops it. The order is needed, so that the stop is no exit; closing the gap needs a stored mark that the stop is due"
+  - "Seen, not of this feature: setup::tests::a_setup_run_gets_only_the_basics_and_the_allowlisted_variables failed once in the CI of PR #2864 at 953e285cc, its run ended by signal 9. This branch does not touch setup.rs. Cause not known; no issue filed"
