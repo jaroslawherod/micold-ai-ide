@@ -75,10 +75,12 @@ pub fn run(args: &[OsString], input: &mut impl Read, output: &mut impl Write) ->
 /// reason on stderr (it names the token or the project, never a value) so git's failure says why.
 fn answer_from_task(sock: &Path, request_text: &str) -> String {
     let request = parse_request(request_text);
-    if request.host.is_none() {
+    let Some(host) = request.host else {
         return String::new();
-    }
-    match crate::task_tokens::ask(sock) {
+    };
+    // Git sends the path with `credential.<base>.useHttpPath`, which every task's git has.
+    let repository = request.path.map(|path| format!("{host}/{path}"));
+    match crate::task_tokens::ask_for(sock, repository.as_deref()) {
         Ok(token) => format!(
             "username={}\npassword={}\n",
             micold_core::scoped_credential::helper::CREDENTIAL_USERNAME,

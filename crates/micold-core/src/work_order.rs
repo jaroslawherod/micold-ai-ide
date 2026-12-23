@@ -228,6 +228,29 @@ impl HandedToken {
     }
 }
 
+/// The token of one repository of a task over several (#2816, FR-002).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryGrant {
+    /// The repository, `host/owner/name`.
+    pub repository: String,
+    /// Its token; `None` when none can be used for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<HandedToken>,
+}
+
+/// The access of a session over several repositories (#2816): one task, one token per repository,
+/// and the project's author.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceAccess {
+    /// The session's task.
+    pub task_id: TaskId,
+    /// The project's git author.
+    #[serde(default)]
+    pub git_identity: Option<GitIdentity>,
+    /// One token per repository.
+    pub grants: Vec<RepositoryGrant>,
+}
+
 /// The issue a worktree is created for (FR-019): the daemon does only git work with it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrderIssue {

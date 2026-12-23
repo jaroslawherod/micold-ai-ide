@@ -66,6 +66,7 @@ pub mod review;
 pub mod runs;
 pub mod runtime_status;
 pub mod server;
+pub mod session_exec;
 pub mod session_extras;
 pub mod session_records;
 pub mod settings;

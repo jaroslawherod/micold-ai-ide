@@ -1026,6 +1026,7 @@ async fn sessions_for_two_projects_hold_two_tokens_then_release_and_sweep() {
             !env.contains(secret_one) && !env.contains(secret_two),
             "no value in the session's environment"
         );
+        micold_core::socket_peers::register(std::process::id(), &sock);
         assert_eq!(ask(&sock).unwrap().expose(), *secret, "{name}'s own token");
         socks.push(sock);
     }
@@ -1220,6 +1221,7 @@ async fn an_order_for_a_directory_a_live_task_is_in_cannot_end_that_task() {
         "its environment is intact"
     );
     let env = state.task_tokens().env_of(&first).unwrap();
+    micold_core::socket_peers::register(std::process::id(), &env.sock);
     assert_eq!(
         micold_daemon::task_tokens::ask(&env.sock).unwrap().expose(),
         "ghp_one_secret"
