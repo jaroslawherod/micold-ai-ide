@@ -27,6 +27,7 @@ use micold_core::orchestrator::{
 use micold_core::orchestrator::{CoordinatorId, CoordinatorRecord, CoordinatorStore as _};
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::protocol::messages::{ClientMsg, OperationResult};
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::config::OnUnlinked;
 use super::coordinator_pods::{self, Answered, InsertFailure, PodPorts, SessionStart};
@@ -119,22 +120,23 @@ pub struct DedicatedPods {
     runtime: tokio::runtime::Handle,
     bounds: Bounds,
     poll: Duration,
+    /// Cancelled when the orchestrator stops serving: its coordinators' tasks end with it (#2835).
+    stopped: CancellationToken,
 }
 
 impl DedicatedPods {
     /// The hooks of `tokens`, starting pods through `provisioning` from its coordinator template;
     /// installed in `tokens` and, as the owner lookup, in `provisioning`. Nothing is installed
-    /// when the backend makes no dedicated pods (US1.4). Call it inside the runtime.
+    /// when the backend makes no dedicated pods (US1.4). Call it inside the runtime. The
+    /// coordinators' tasks end when the guard returned is dropped.
     pub fn install(
         tokens: &Arc<TokenService>,
         directory: Weak<dyn LinkDirectory>,
         provisioning: &Arc<ProvisioningService>,
         enrollment: Option<&Arc<EnrollmentService>>,
         poll: Duration,
-    ) {
-        let Some(template) = provisioning.coordinator_template() else {
-            return;
-        };
+    ) -> Option<DropGuard> {
+        let template = provisioning.coordinator_template()?;
         let bounds = Bounds {
             relink: i64::try_from(template.relink_secs).unwrap_or(i64::MAX),
             keep_unlinked: template.on_unlinked == OnUnlinked::Keep,
@@ -153,12 +155,15 @@ impl DedicatedPods {
             runtime: tokio::runtime::Handle::current(),
             bounds,
             poll,
+            stopped: CancellationToken::new(),
         });
+        let guard = hooks.stopped.clone().drop_guard();
         tokens.set_coordinator_hooks(Arc::clone(&hooks) as Arc<dyn CoordinatorHooks>);
         hooks.reconcile_on_start(Arc::clone(tokens));
         provisioning.set_owners(Arc::new(Owners {
             tokens: Arc::downgrade(tokens),
         }));
+        Some(guard)
     }
 
     /// FR-014: every dedicated coordinator found starting, recovering or running when this
@@ -238,7 +243,7 @@ impl DedicatedPods {
             self.bounds,
             self.poll,
         );
-        self.runtime.spawn(async move {
+        let driving = async move {
             loop {
                 coordinator_pods::run(&*ports, &coordinator, &bounds, poll).await;
                 driven.release(&coordinator);
@@ -252,7 +257,10 @@ impl DedicatedPods {
                     return;
                 }
             }
-        });
+        };
+        let stopped = self.stopped.clone();
+        self.runtime
+            .spawn(async move { stopped.run_until_cancelled_owned(driving).await });
     }
 }
 
