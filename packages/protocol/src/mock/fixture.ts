@@ -77,6 +77,17 @@ export function shownContent(held: ContentEntry[], raw: boolean): [number, Conte
 
 const HUNK_LINES = (n: number) => Array.from({ length: n }, (_, i) => ({ kind: "added" as const, new: i + 1, text: `line ${i + 1}` }));
 
+/** A diff of `count` added lines, in hunks of 500, as a large generated file has (#2370). */
+export function mockLargeDiff(count: number): FileDiff {
+  const hunks = Array.from({ length: Math.ceil(count / 500) }, (_, h) => {
+    const size = Math.min(500, count - h * 500);
+    const start = h * 500 + 1;
+    const lines = Array.from({ length: size }, (_, i) => ({ kind: "added" as const, new: start + i, text: `const value${start + i} = compute(${start + i}); // line ${start + i}` }));
+    return { oldStart: 0, oldLen: 0, newStart: start, newLen: size, section: "", lines, oldNoNewline: false, newNoNewline: false };
+  });
+  return { kind: "text", hunks };
+}
+
 /** The mock's changes of one location (#2098): the project root is against `HEAD`, a worktree against `main`. */
 export function mockChanges(isRoot: boolean): ChangeList {
   if (isRoot) {

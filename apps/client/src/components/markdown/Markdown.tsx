@@ -1,13 +1,15 @@
 // The shared markdown renderer (#2377; contract: specs/2377-markdown-session-view/contracts/
 // markdown-component.md). Agent text, the user's own messages and a plan are untrusted: `marked`
 // lexes them, and our own components render the tokens. No HTML is built or interpreted, no `href`
-// is set and no image is fetched.
+// is set and no image is fetched. Past its first part, a long message shows its source as written
+// until that part is scrolled to (#2557).
 import React, { useMemo } from "react";
 import type { Token } from "marked";
 import { View } from "react-native";
-import { useTheme } from "react-native-paper";
+import { Text, useTheme } from "react-native-paper";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
+import { Deferred } from "../Deferred";
 import { renderBlock } from "./blocks";
 import { blockKey, lexSafely, refsKey, trimStreamingTail } from "./lex";
 
@@ -42,17 +44,67 @@ const Block = React.memo(
   (a, b) => a.index === b.index && a.refs === b.refs && blockKey(a.token) === blockKey(b.token),
 );
 
+/** A long message is mounted in runs of blocks of about this much source (#2557)... */
+const CHUNK_CHARS = 4_000;
+/** ...and only this much of it before any of it is scrolled to. */
+const EAGER_CHARS = 12_000;
+
+interface Run {
+  /** The index of its first block. */
+  start: number;
+  tokens: Token[];
+  /** The source above it, in characters. */
+  before: number;
+}
+
+/** `tokens` in runs of about `CHUNK_CHARS`. A run's blocks do not change once it is full, so a
+ *  growing message keeps its earlier runs. */
+function runs(tokens: Token[]): Run[] {
+  const out: Run[] = [];
+  let before = 0;
+  let size = CHUNK_CHARS;
+  tokens.forEach((token, i) => {
+    if (size >= CHUNK_CHARS) {
+      out.push({ start: i, tokens: [], before });
+      size = 0;
+    }
+    out[out.length - 1]!.tokens.push(token);
+    size += token.raw.length;
+    before += token.raw.length;
+  });
+  return out;
+}
+
+/** A run not yet near the screen: its source as written. */
+function Source({ tokens }: { tokens: Token[] }) {
+  const theme = useTheme();
+  return (
+    <Text testID="md-deferred" variant="bodyMedium" selectable style={{ color: theme.colors.onSurface }}>
+      {tokens.map((token) => token.raw).join("\n\n").replace(/\n{3,}/g, "\n\n")}
+    </Text>
+  );
+}
+
 export const Markdown = React.memo(function Markdown({ source, final = false, testID }: MarkdownProps) {
   const { tokens, refs } = useMemo(() => {
     const lexed = lexSafely(final ? source : trimStreamingTail(source));
     return { tokens: lexed.filter((token) => token.type !== "space"), refs: refsKey(lexed.links) };
   }, [source, final]);
   if (tokens.length === 0) return null;
+  const block = (token: Token, i: number) => <Block key={i} token={token} index={i} refs={refs} />;
   return (
     <View testID={testID} style={{ gap: spacing.xs }}>
-      {tokens.map((token, i) => (
-        <Block key={i} token={token} index={i} refs={refs} />
-      ))}
+      {runs(tokens).map((run) => {
+        const blocks = () => run.tokens.map((token, i) => block(token, run.start + i));
+        // The first runs are the message's own children, as a short message's blocks are.
+        return run.before < EAGER_CHARS ? (
+          <React.Fragment key={run.start}>{blocks()}</React.Fragment>
+        ) : (
+          <Deferred key={run.start} placeholder={<Source tokens={run.tokens} />}>
+            {() => <View style={{ gap: spacing.xs }}>{blocks()}</View>}
+          </Deferred>
+        );
+      })}
     </View>
   );
 });
