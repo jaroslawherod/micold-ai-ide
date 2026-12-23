@@ -4409,6 +4409,11 @@
           "const": "send_input",
           "description": "`send_session_input`.",
           "type": "string"
+        },
+        {
+          "const": "adopt_worktree",
+          "description": "`adopt_worktree`.",
+          "type": "string"
         }
       ]
     },
@@ -6686,6 +6691,13 @@
             }
           ],
           "description": "What the agent asks to do."
+        },
+        "parent": {
+          "description": "For an adoption: the display name of the parent the worktree gets (`default` for the project\nroot).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "requester": {
           "description": "The asking session's label.",

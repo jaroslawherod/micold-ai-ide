@@ -8,7 +8,7 @@ import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, Loc
 export type Unsubscribe = () => void;
 
 /** The destructive tool an agent asked the user to confirm (#2284). */
-export type ConfirmationOperation = "delete_worktree" | "delete_session" | "stop_session" | "interrupt_session" | "send_input";
+export type ConfirmationOperation = "delete_worktree" | "delete_session" | "stop_session" | "interrupt_session" | "send_input" | "adopt_worktree";
 
 /** An agent's request that waits for the user (#2284). */
 export interface PendingConfirmation {
@@ -17,6 +17,8 @@ export interface PendingConfirmation {
   operation: ConfirmationOperation;
   /** The worktree's display name, or the session's label. */
   target: string;
+  /** An adoption: the display name of the parent the worktree gets, `default` for the project folder (BUG-2600). */
+  parent?: string;
   /** The asking session's label. */
   requester: string;
   /** Milliseconds left when the list was sent. */

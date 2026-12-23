@@ -974,6 +974,8 @@
   "confirmation.stopSession": "{requester} wants to stop the session “{target}”.",
   "confirmation.interruptSession": "{requester} wants to interrupt the session “{target}”.",
   "confirmation.sendInput": "{requester} wants to type into the session “{target}”.",
+  "confirmation.adoptWorktree": "{requester} wants to make “{parent}” the parent of the worktree “{target}”.",
+  "confirmation.adoptEffect": "The sessions of “{parent}” can then read and act on “{target}”.",
   "confirmation.loss": "Unsaved files: {files}. Unpushed commits: {commits}.",
   "confirmation.self": "This ends the session that asked.",
   "confirmation.allow": "Confirm",

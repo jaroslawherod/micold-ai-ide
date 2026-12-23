@@ -40,6 +40,16 @@ describe("RealOrchestratorApi confirmations (#2284)", () => {
     expect(late).toHaveLength(2);
   });
 
+  it("maps the parent an adoption names (BUG-2600)", async () => {
+    const { api, transport } = await connected();
+    const seen: PendingConfirmation[][] = [];
+    api.onConfirmations((items) => seen.push(items));
+    transport.deliver({ type: "confirmations", items: [{ ...wire, operation: "adopt_worktree", target: "Feat X", parent: "supervisor" }] });
+    expect(seen.at(-1)).toEqual([
+      { daemon: d1, id: 7, operation: "adopt_worktree", target: "Feat X", parent: "supervisor", requester: "main", expiresInMs: 59000, selfTargeted: false, retained: false },
+    ]);
+  });
+
   it("maps a retained prompt from the wire", async () => {
     const { api, transport } = await connected();
     const seen: PendingConfirmation[][] = [];

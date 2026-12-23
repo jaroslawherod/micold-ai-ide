@@ -974,6 +974,8 @@
   "confirmation.stopSession": "{requester} chce zatrzymać sesję „{target}”.",
   "confirmation.interruptSession": "{requester} chce przerwać sesję „{target}”.",
   "confirmation.sendInput": "{requester} chce wpisać tekst w sesji „{target}”.",
+  "confirmation.adoptWorktree": "{requester} chce ustawić „{parent}” jako rodzica worktree „{target}”.",
+  "confirmation.adoptEffect": "Sesje „{parent}” będą mogły wtedy odczytywać worktree „{target}” i na nim działać.",
   "confirmation.loss": "Niezapisane pliki: {files}. Niewypchnięte commity: {commits}.",
   "confirmation.self": "To kończy sesję, która o to poprosiła.",
   "confirmation.allow": "Potwierdź",

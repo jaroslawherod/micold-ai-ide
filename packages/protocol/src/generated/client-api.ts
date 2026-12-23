@@ -3046,7 +3046,7 @@ export type SetupRunState = "running" | "succeeded" | "failed" | "stopped" | "in
  * The destructive operation an agent asked the user to confirm (#2284).
  */
 export type ConfirmationOperation =
-  "delete_worktree" | "delete_session" | "stop_session" | "interrupt_session" | "send_input";
+  "delete_worktree" | "delete_session" | "stop_session" | "interrupt_session" | "send_input" | "adopt_worktree";
 /**
  * A typed error (data-model.md *ErrorCode*).
  */
@@ -5654,6 +5654,11 @@ export interface PendingConfirmation {
    * What the agent asks to do.
    */
   operation: ConfirmationOperation;
+  /**
+   * For an adoption: the display name of the parent the worktree gets (`default` for the project
+   * root).
+   */
+  parent?: string | null;
   /**
    * The asking session's label.
    */

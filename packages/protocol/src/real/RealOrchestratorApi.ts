@@ -1400,6 +1400,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
             expiresInMs: c.expires_in_ms,
             selfTargeted: c.self_targeted,
             retained: c.retained ?? false,
+            ...(c.parent != null ? { parent: c.parent } : {}),
             ...(c.unsaved_files != null ? { unsavedFiles: c.unsaved_files } : {}),
             ...(c.unpushed_commits != null ? { unpushedCommits: c.unpushed_commits } : {}),
           })),

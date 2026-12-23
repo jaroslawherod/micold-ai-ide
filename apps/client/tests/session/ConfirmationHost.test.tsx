@@ -42,6 +42,20 @@ describe("ConfirmationHost", () => {
     expect(mock.control.confirmationAnswers()).toEqual([{ id: 1, allow: false }]);
   });
 
+  // BUG-2600: a user who confirms gives the parent's sessions a right, so the prompt names both and says so.
+  it.each([
+    ["en", "main wants to make “supervisor” the parent of the worktree “fix/1”.", "The sessions of “supervisor” can then read and act on “fix/1”.", "Confirm", true],
+    ["pl", "main chce ustawić „supervisor” jako rodzica worktree „fix/1”.", "Sesje „supervisor” będą mogły wtedy odczytywać worktree „fix/1” i na nim działać.", "Odrzuć", false],
+  ] as const)("names the worktree, its new parent and what that allows (%s)", async (locale, prompt, effect, button, allow) => {
+    localeStore.getState().setLocale(locale);
+    const mock = await open();
+    await act(async () => void mock.control.requestConfirmation({ ...stop, operation: "adopt_worktree", target: "fix/1", parent: "supervisor" }));
+    expect(screen.getByText(prompt)).toBeTruthy();
+    expect(screen.getByText(effect)).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: button })));
+    expect(mock.control.confirmationAnswers()).toEqual([{ id: 1, allow }]);
+  });
+
   it("asks no viewer (#1736 FR-004)", async () => {
     const mock = createMockApi();
     mock.control.setRole("viewer");

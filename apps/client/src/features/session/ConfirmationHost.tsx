@@ -18,6 +18,7 @@ const OPERATION_KEY = {
   stop_session: "confirmation.stopSession",
   interrupt_session: "confirmation.interruptSession",
   send_input: "confirmation.sendInput",
+  adopt_worktree: "confirmation.adoptWorktree",
 } as const;
 
 /** `m:ss` of the time left, never below zero. */
@@ -80,7 +81,10 @@ function ConfirmationDialog() {
     <AppDialog visible onDismiss={() => answer(false)} busy={busy} testID="confirmation-dialog">
       <Dialog.Title>{t("confirmation.title")}</Dialog.Title>
       <Dialog.Content>
-        <Text variant="bodyMedium">{t(OPERATION_KEY[current.operation], { requester: current.requester, target: current.target })}</Text>
+        <Text variant="bodyMedium">{t(OPERATION_KEY[current.operation], { requester: current.requester, target: current.target, parent: current.parent ?? "" })}</Text>
+        {current.operation === "adopt_worktree" ? (
+          <Text variant="bodyMedium">{t("confirmation.adoptEffect", { target: current.target, parent: current.parent ?? "" })}</Text>
+        ) : null}
         <Text variant="bodySmall">{t("confirmation.tool", { tool: current.operation })}</Text>
         {current.unsavedFiles !== undefined || current.unpushedCommits !== undefined ? (
           <Text variant="bodySmall">{t("confirmation.loss", { files: current.unsavedFiles ?? 0, commits: current.unpushedCommits ?? 0 })}</Text>
