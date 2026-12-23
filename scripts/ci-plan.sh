@@ -311,6 +311,9 @@ fi
 # targets scripts/ci-e2e-map.txt gives each changed path, and the floor of its attributes when no line matches.
 case "${CI_PLAN_E2E_FULL:-}" in 1 | true | TRUE | yes) e2e_all=true ;; *) e2e_all=false ;; esac
 [ "$event" != push ] || e2e_all=true
+# #2850: the release gate reuses a push run's web client jobs and sees only their conclusion, so a run of everything that runs
+# them at all runs every spec, not only the changed ones (or none).
+if $e2e_all && $client_any; then e2e_json='["*"]'; fi
 if $e2e_all; then
   e2e_plan="$E2E_ALL"
 else

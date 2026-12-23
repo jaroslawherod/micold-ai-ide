@@ -33,6 +33,11 @@ crates/micold-e2e/src/secret_scan.rs|auth,auth2
 crates/micold-e2e/src/ws.rs|auth,auth2
 crates/micold-e2e/src/cluster.rs|auth,auth2
 crates/micold-e2e/src/env.rs|auth,auth2
+crates/micold-e2e/src/bin/micold-fake-idp.rs|auth,auth2
+deploy/e2e/fake-idp.yaml|auth,auth2
+deploy/helm/micold/ci/e2e.yaml|auth,auth2
+deploy/helm/micold/ci/auth.yaml|auth,auth2
+deploy/helm/micold/ci/signin.yaml|auth,auth2
 # The source each suite exercises.
 crates/micold-core/src/orchestrator/auth*|auth
 crates/micold-core/src/orchestrator/enroll*|base,auth

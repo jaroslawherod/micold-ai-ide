@@ -142,6 +142,11 @@ while IFS=$'\t' read -r suite path; do
     plan "$f runs the full-set shard of $suite" ".e2e.kube | index(\"${leg:-none}\") != null" "$f"
   done
 done < <(awk -F'|' '$1 == "full" && $2 !~ /\.sh$/ { split($3, m, "::"); print $2 "\tcrates/micold-e2e/tests/" $2 "/" m[1] ".rs" }' "$ROOT/scripts/ci-kind-checks.txt" | sort -u)
+# What the sign-in releases are installed from.
+for f in deploy/e2e/fake-idp.yaml deploy/helm/micold/ci/{e2e,auth,signin}.yaml crates/micold-e2e/src/bin/micold-fake-idp.rs; do
+  [ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
+  plan "$f runs both sign-in shards (#2850)" '(.e2e.kube | index("auth") != null and index("auth2") != null)' "$f"
+done
 plan "a tokens suite change runs tokens and pod" '.e2e.kube == ["pod","tokens"] or .e2e.kube == ["tokens","pod"]' crates/micold-e2e/tests/tokens/flow.rs
 plan "a coordinator suite change runs only that shard" '.e2e.kube == ["coordinator"]' crates/micold-e2e/tests/coordinator/board.rs
 plan "a listener change runs both parts of the listener suite (#2830)" '(.e2e.kube | sort) == ["listener","listener2","provisioner"]' crates/micold-daemon/src/listener/x.rs
@@ -168,6 +173,11 @@ plan "unknown path" '.full and (.reason | startswith("unknown path"))' mystery/n
 ENVV="EVENT=push" plan "push plans a leaf crate" '(.full | not) and .rust.crates == ["tool"] and .client.jest == []' crates/tool/src/lib.rs
 ENVV="EVENT=push" plan "push plans docs only" '.docs_only and (.full | not)' docs/a.md
 ENVV="EVENT=push" plan "push plans the client" '(.full | not) and .rust.crates == [] and .client.jest == ["apps/client/src/a.ts"]' apps/client/src/a.ts
+# #2850: the release gate reuses these runs, so their web client jobs never run a part of the specs.
+for f in apps/client/tests/a.test.ts apps/client/e2e/x.spec.ts; do
+  ENVV="EVENT=push" plan "a push that runs the web client runs every spec: $f" '.client.e2e == ["*"]' "$f"
+done
+ENVV="EVENT=push" plan "a push that leaves the web client runs no spec" '.client.e2e == []' crates/tool/src/lib.rs
 ENVV="EVENT=push" plan "push plans a script's suite" '(.full | not) and .shell == ["alpha.test.sh"]' scripts/alpha.sh
 ENVV="EVENT=push" plan "push of a workflow is full" '.full and (.reason | startswith("CI configuration"))' .github/workflows/ci.yml
 for f in scripts/ci-plan.sh scripts/ci-plan-select.sh scripts/ci-main-base.sh scripts/classify-change.sh scripts/ci-complete-verdict.sh scripts/ci-kube-shards.json scripts/ci-kind-checks.txt; do

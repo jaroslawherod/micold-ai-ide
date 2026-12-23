@@ -365,7 +365,7 @@ own jq:
 | `test`: the coverage run under nextest | the same selection |
 | `test-extras`: build, doctests, timed, release budgets (#2633) | the same selection; the `micold-core` and `micold-daemon` steps (release budgets, timed history tests) run when the selection has that crate |
 | `client`: Jest | `--findRelatedTests <changed files>`; the whole suite for `*`, an empty list and a full plan |
-| `client-e2e`: Playwright (one job per browser, #2618) | the changed spec files; every spec for `*`; none when the plan lists none (each browser job runs `--project=<browser> --pass-with-no-tests`) |
+| `client-e2e`: Playwright (one job per browser, #2618) | the changed spec files; every spec for `*`, and on a full e2e run (a push to main, `run-e2e`) that changes the client at all, since the release gate reuses it (#2850); none when the plan lists none (each browser job runs `--project=<browser> --pass-with-no-tests`) |
 
 A client job also runs when the plan needs it (`plan_client`), on top of the existing `client`
 output. The Rust jobs and `mutants` (when asked for, #2568) run when the plan needs them (`plan_rust`, #2463), and an
