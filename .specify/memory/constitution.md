@@ -201,6 +201,33 @@ props on top of that matches the React idiom (consistency and discoverability), 
 optional parameters optional, and lets a component gain new configuration without breaking
 every call site — which itself removes a common excuse to fork a bespoke widget.
 
+### IX. Standard, Domain-Named Layout
+
+The repository MUST keep each ecosystem's standard layout, and inside it code MUST be grouped by
+what the product does, not by technical layer.
+
+- The top level is: the Cargo workspace in `crates/`, the pnpm workspace in `apps/` and
+  `packages/`, Helm charts in `deploy/helm/<chart>/`, image build files in `packaging/<image>/`,
+  scripts grouped by purpose in `scripts/<purpose>/`, feature artifacts in `specs/`, documentation
+  in `docs/`. A script that an image's content hash or an agent's settings name by path MAY stay
+  directly in `scripts/`.
+- Rust and web client code MUST be grouped by product domain: `sessions`, `workspaces`,
+  `coordination`, `review`, `trackers`, `fleet`, `access`, and `platform` for the technical kernel
+  every domain uses. A new folder named only after a layer (`db`, `utils`, `helpers`) MUST NOT be
+  added. The shared building blocks of Principle VIII are the one exception. Code that predates
+  this principle moves under issue #2914; until then a change MAY extend it where it is.
+- Every chart and cluster operator the project's own tooling installs into a cluster MUST be
+  declared in `deploy/helmfile.yaml.gotmpl`; a script MUST NOT install one with its own `helm` or
+  `kubectl apply` command. A test that rebuilds an earlier release's state to prove an upgrade is
+  the exception.
+- Values for real environments live in `deploy/environments/`. A chart's `ci/` folder holds only
+  values that test the chart.
+
+Rationale: A reader who knows the ecosystem finds things where they expect them, and a reader who
+knows the product finds a feature by its name instead of collecting it from several layers. One
+declaration of what a cluster gets keeps the local, test and production-like setups from drifting
+apart.
+
 ## Technology, Storage & Licensing Constraints
 
 - **Language**: Rust, stable toolchain, managed via `mise`.
@@ -294,4 +321,4 @@ convention, or habit conflicts with it, this constitution prevails.
   principles. Complexity that violates a principle MUST be either removed or explicitly
   justified and recorded.
 
-**Version**: 4.1.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-23
+**Version**: 4.2.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-23
