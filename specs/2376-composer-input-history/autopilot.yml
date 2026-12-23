@@ -131,6 +131,8 @@ reviews:
     round: 2
     scope: plan
     snapshot: "0ae117d30f3d4a691dd368b61787711df905fefe:f2b90a71970b068228143e2ab24bee4620df2e7e"
+    head: f2b90a71970b068228143e2ab24bee4620df2e7e
+    verdict: "pending"
 declined: []
 handover: None.
 escalation: None.
