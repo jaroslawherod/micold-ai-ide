@@ -243,6 +243,9 @@ tasks:
       - gate: issue-confirmation-client
         status: run
         result: "T049 seen red (7 of 10 cases) and confirmations.test.ts seen red, then green; whole client suite 2531 passed, typecheck and eslint clean"
+      - gate: visual-pass
+        status: run
+        result: "apps/client/e2e/issue-confirmation.spec.ts, new: the dialog with a long comment at 1280x800 and 390x664 in Chromium, 2 passed, screenshots read. The whole text scrolls, what an allow covers and both buttons stay on screen, Markdown is shown as text. Written after the dialog, not seen red"
       - gate: M2-local
         status: run
         result: "after the merge of main at baccf52c6: clippy -D warnings clean on core, daemon and e2e; fmt; core, daemon and the e2e library tests green but for 7 that fail on this machine only and pass in CI: 6 need a path that root cannot get past, mcp_start_capacity::with_no_setting... reads the host's load. Script suites touched by the diff green; retired-env-release left to CI (it waits for the build lock), ci-plan ran past the local limit twice and is green in CI's shell suites"

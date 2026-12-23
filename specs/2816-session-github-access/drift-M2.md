@@ -7,6 +7,7 @@ the file; `none` is real drift, with its reason.
 | Path | Task | Reason |
 |---|---|---|
 | `.claude/skills/coordinator/SKILL.md` | T060 | tells a coordinator which tools it has for issues |
+| `apps/client/e2e/issue-confirmation.spec.ts` | none | the visual pass of T054's dialog, kept as a browser test |
 | `apps/client/src/features/session/ConfirmationHost.tsx` | T054 | the existing dialog; the task names it by what it is, and `.tsx` is not in the script's list of endings |
 | `apps/client/tests/coordinators/issueConfirmation.test.tsx` | T049 | `.tsx` is not in the script's list of endings |
 | `apps/client/tests/i18n/issue-confirmation.test.ts` | T049 | `.ts` is not in the script's list of endings |
