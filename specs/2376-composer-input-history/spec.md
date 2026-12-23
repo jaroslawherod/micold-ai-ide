@@ -94,6 +94,7 @@ A user writing a prompt of several lines moves the caret with Up and Down, as in
 
 - **IME**: arrows pressed while composing choose among the IME's candidates; the history does not move.
 - **Modifiers and selection**: Shift, Ctrl, Alt or Meta with an arrow, or an arrow while text is selected, does what it did before this feature.
+- **Where a line wraps**, one caret position is both the end of a line and the start of the next, and a browser does not say which. There Up and Down always move the caret first; the press after that acts on the history if the caret is then on the first (last) line. The start and the end of the text are never such a place.
 - **Repeats**: the same text sent several times in a row is one step.
 - **Texts nobody sent**: the kinds listed under *Terms* appear in the transcript in the user's name although the agent or its CLI wrote them. They are not in the history.
 - **A message too long for the transcript to show whole** is left out, even when it was sent from this composer, so that a cut text is never sent again by mistake.
@@ -112,7 +113,7 @@ A user writing a prompt of several lines moves the caret with Up and Down, as in
 - **FR-002**: The history MUST hold the text, exactly as sent, of every message sent to this session that its transcript holds whole. It MUST NOT hold messages of another session, or any text nobody sent (*Terms*). Equal neighbours count as one.
 - **FR-003**: A message sent from this composer, short enough for the transcript to hold whole, MUST be the newest in the history from the moment the field empties, even if the transcript does not show it yet, and MUST NOT appear twice once it does.
 - **FR-004**: The history MUST be available after a reload as soon as the transcript has loaded.
-- **FR-005**: Up MUST act on the history only when nothing is selected and the caret is on the first line; Down only while browsing, when nothing is selected and the caret is on the last line. An empty field counts as both. In every other case, except the one FR-006 names, the caret MUST move as it did before this feature.
+- **FR-005**: Up MUST act on the history only when nothing is selected and the caret is on the first line; Down only while browsing, when nothing is selected and the caret is on the last line. An empty field counts as both. A caret where a displayed line wraps counts as on neither (*Edge Cases*). In every other case, except the one FR-006 names, the caret MUST move as it did before this feature.
 - **FR-006**: Each step MUST put the caret at the end of the text shown. Until the user edits the recalled message or moves the caret in it after that step, Up and Down MUST keep stepping through the history whatever its number of lines. A restored draft is not a recalled message: once it is back, FR-005 applies to it.
 - **FR-007**: The draft MUST be kept while browsing and restored unchanged when Down returns to it. Browsing MUST NOT add, remove or change attached pictures; whatever is sent while browsing takes the attached pictures with it, as any send does.
 - **FR-008**: An edit to a recalled message MUST be kept while the user steps to other messages and back, until browsing ends. It MUST NOT change the message in the transcript.

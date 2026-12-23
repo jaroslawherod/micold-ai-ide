@@ -28,21 +28,28 @@ wire for who wrote an entry (the spec rules out a server change).
 
 ## R2. A message just sent, before the transcript shows it (FR-003)
 
-**Decision**: keep "own sends" in the composer: text, plus the newest entry held when Send was pressed.
-An own send is dropped when an entry with the same text and a higher `seq` than that newest entry
-arrives. One entry settles one own send, oldest first; the next own send then searches after that
-entry. The held entry is a reference: once a reopen has replaced the entries, it is no longer in the
-list and the search covers all of them, since `seq` starts again from 1. Texts that FR-002 would leave
-out (over 64 KiB in UTF-8, `MAX_ENTRY_TEXT`, or with a listed prefix) are never recorded.
+**Decision**: keep "own sends" in the composer: text, plus the newest entry held when Send was pressed
+(`after`). An own send is added when Send is pressed and removed again if the prompt is refused. It is
+settled, and dropped, by the first entry with the same text and a higher `seq` than `after`. Own sends
+settle oldest first, and one entry settles one own send: every later own send with the same text gets
+that entry as its `after`. So `x`, `y`, `x` sent while a turn runs, all with the same `after`, stay three
+messages while their entries arrive one by one or together.
 
-The position is taken at Send, not at acceptance, because the entry may arrive first. Settling runs
-whenever entries change, not only on a key press: otherwise an entry evicted later would leave its own
-send behind as "newest" for good.
+`after` is a reference: once a reopen has replaced the entries, or the entry was evicted, it is no longer
+in the list and the search covers all of them, since `seq` starts again from 1. Texts that FR-002 would
+leave out (over 64 KiB in UTF-8, `MAX_ENTRY_TEXT`, or with a listed prefix) are never added.
 
-**Accepted limit**: if a prompt is accepted while the transcript is being reopened, and the same text was
-sent earlier too, it can be missing from the history until its live entry arrives.
+Adding at Send, not at acceptance, matters because the entry may arrive before the answer: the own send
+is then already there to be settled, and an entry cannot be taken for a later one. Until the answer
+nothing can read it, as the arrows are off while a message is being sent (FR-010). Settling runs in an
+effect whenever entries change, not only on a key press: otherwise an entry evicted later would leave its
+own send behind as "newest" for good.
 
-**Rejected**: counting equal texts (eviction lowers the count); comparing with the last entry only
+**Accepted limit**: if the transcript is reopened before it shows a prompt just sent, and the same text was
+sent earlier too, that prompt can be missing from the history until its entry arrives.
+
+**Rejected**: adding at acceptance (an entry that came first has to be searched for afterwards, and may
+already have settled another send); counting equal texts (eviction lowers the count); comparing with the last entry only
 (another window's message may come between); an epoch in `stream.ts` (#2375 changes that file).
 
 ## R3. Is the caret on the first or last displayed line (FR-005, SC-003)
@@ -52,23 +59,32 @@ as the React state can be one event old. Cheap answers come first: a line break 
 not the first line, one after it means not the last; empty text is both. Otherwise it lays the text out
 in a hidden `div` with the field's font, spacing, padding, direction and wrapping properties
 (`white-space: pre-wrap`), as wide as the field without borders and scrollbar, and compares the tops of
-three spans: at the start, at the caret and at the end. The `div` is removed at once.
+characters. **Up** steps when the character *after* the caret is on the line of the first one; **Down**
+when the character *before* the caret is on the line of the end (the one after it, if the one before is
+a line break). A caret at the start of the text is on the first line, one at the end on the last,
+without measuring. The `div` is removed at once.
 
 **Probe** (Chromium, 8 texts with wrapped words, a 70-character word, CJK, blank lines and trailing
 breaks; 347 caret positions): the line agreed with the number of native Up presses, to the one extra
 press Chromium may need to reach offset 0, at every position. 65 KB took 13 ms.
 
 **A caret at a soft wrap** is one offset with two places: the end of a line and the start of the next.
-The copy reports the next line. **End** puts the caret at the former (seen in the probe: offset 20,
-drawn on line 1, reported on line 2). So the hook remembers that the last key was a move to the line's
-end (End; on macOS also Cmd+Right and Ctrl+E) and then measures the character before the caret instead,
-unless that is a line break. After a *click* past the end of a wrapped line the place is unknown and the
-next line is assumed: Up then needs one more press; Down on the last line but one steps early, and the
-text it leaves is kept (FR-008), so Up brings it back.
+**End**, a click, and a plain Up or Down that lands past the end of a line all lead to the former, and
+the DOM does not tell. The rule above needs no knowledge of it: at a wrap, Up measures the lower line and
+Down the upper one, so both leave the key to the browser. The caret then moves, and the next press is
+measured afresh. The cost is one extra press there, which the spec records (*Edge Cases*, *Where a line
+wraps*); the history never takes a key that had a line to move to.
+
+**Probe of the rule** (Chromium): 1,928 presses that the rule gives to the history, over 41 field widths,
+from set carets and after End, Up and Down (266 vertical moves landed on a wrap): none had a line left to
+move to. From every offset of 9 texts, also after Home and End (2,298 runs), each press left to the browser
+moved the caret, and the rule stepped after at most 7. Firefox and WebKit are not installed here; the e2e
+spec repeats the case there.
 
 **Without a DOM or layout** (native, jsdom) only line breaks count, with the `selection` state as caret.
 
-**Rejected**: letting the browser move the caret and looking whether it did (engines differ on the outer
+**Rejected**: tracking which side the caret is on from the keys pressed (End, macOS Cmd+Right and Ctrl+E,
+Up and Down by the column they came from; a click stays unknown); letting the browser move the caret and looking whether it did (engines differ on the outer
 lines, which is the spec's *Browsers* edge case); comparing `scrollHeight` of the text up to the caret (a
 word that wraps only as a whole gives the wrong line); a caret-position package (a dependency for about
 40 lines).
@@ -76,7 +92,9 @@ word that wraps only as a whole gives the wrong line); a caret-position package 
 ## R4. Stepping on through a recalled message of several lines (FR-006)
 
 **Decision**: a flag, `untouched`, set by each step onto a message and cleared by an edit or by a
-selection report that is not the end of the text. While it is set the caret's line is not looked at. The
+selection report that is not the end of the text. The report can be later than the next key, so on web
+the key press itself also reads the textarea: a selection that is not collapsed at the end of its value
+clears the flag first. While the flag is set the caret's line is not looked at. The
 draft is not a message: browsing is over once it is back, so there is no flag.
 
 **Rejected**: testing "caret at the end" on each key press: a caret moved away and back would step, where

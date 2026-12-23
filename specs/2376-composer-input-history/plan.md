@@ -82,8 +82,8 @@ The first row that matches decides; "field" means the key is left to the browser
 | Composing, or the slash list shows commands (existing code) | as today |
 | Not `ArrowUp`/`ArrowDown`, or Shift/Ctrl/Alt/Meta held, or `busy` | field |
 | Down while not browsing | field |
-| Browsing and `untouched` (R4) | step |
-| Text selected, or caret not on the first line (Up) / last line (Down) | field |
+| Browsing, `untouched`, and the textarea's selection collapsed at the end of its value (R4) | step |
+| Text selected, or caret not on the first line (Up) / last line (Down), or where a line wraps (R3) | field |
 | Up while not browsing and the history is empty | field |
 | otherwise | step |
 
@@ -99,10 +99,10 @@ clears `terminalRefused`. It does not go through `edit`. The attached pictures a
   resets `closedFor`. Without the reset, retyping a recalled `/compact` would leave the list closed.
 - `onSelectionChange` reports the selection, which ends `untouched` when it is not the end of the text.
   Lengths are compared with the field's own text (`nativeEvent.text`), as a textarea drops `\r`.
-- `send` takes the transcript position when Send is pressed. On acceptance it records the own send and
-  ends browsing, which drops the draft; on refusal it does nothing, so Down still reaches the draft
-  (FR-009).
-- An effect on `entries` drops own sends the transcript now shows (R2).
+- `send` adds the own send, with the transcript's newest entry, when Send is pressed. On acceptance it
+  ends browsing, which drops the draft; on refusal it removes that own send and nothing else, so Down
+  still reaches the draft (FR-009).
+- An effect on `entries` settles the own sends the transcript now shows (R2).
 
 ### Requirement map
 
@@ -120,11 +120,11 @@ clears `terminalRefused`. It does not go through `edit`. The attached pictures a
 
 | Layer | Covers |
 |---|---|
-| `inputHistory.test.ts` | FR-001 to FR-004, FR-006 to FR-008, FR-012: each kind of text nobody sent; `/compact` kept next to the CLI's lines (US3-5); truncated and over-64-KiB texts; equal neighbours; own sends across a reopen; SC-004 on 1,000 messages |
+| `inputHistory.test.ts` | FR-001 to FR-004, FR-006 to FR-008, FR-012: each kind of text nobody sent; `/compact` kept next to the CLI's lines (US3-5); truncated and over-64-KiB texts; equal neighbours; own sends across a reopen; `x`, `y`, `x` sent with one `after`, their entries arriving one by one and together; an entry that arrives before the answer (`x` and then `c` sent gives `x`, `c`); a refused send removed; SC-004 on 1,000 messages |
 | `composerHistory.test.tsx` | US1-3, 5, 6, 7; US2-3, 4, 6, 7, 8; US3-4 to 7; edits from the large editor and the palette; arrows while a send is pending; disconnected and ended transcripts; transcript not loaded (FR-009 to FR-011) |
 | `caretLines.test.ts` | Line breaks, empty text, no DOM, and no layout (jsdom) |
 | `shortcuts.test.ts`, i18n suite | FR-013 |
-| `composer-history.spec.ts` (Playwright) | Every acceptance scenario of US1 to US3 through real key presses (SC-003), plus a paragraph that wraps (Up, Down, and after **End**, R3). US1-4 is a real `page.reload()`, after which the mock is given the same prompts before the session opens |
+| `composer-history.spec.ts` (Playwright) | Every acceptance scenario of US1 to US3 through real key presses (SC-003), plus wrapped text (R3): a wrapped draft, **End** on its first line, Up (text stays, caret moves), Up (history); a recalled message of two wrapped lines, Left, Up, Down (text stays). US1-4 is a real `page.reload()`, after which the mock is given the same prompts before the session opens |
 | Quickstart, visual pass | The hint sheet and a recalled long message, light and dark |
 
 CI runs a pull request's Playwright specs in Chromium only (`scripts/ci-plan.sh`). Caret behaviour is

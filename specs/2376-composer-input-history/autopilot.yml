@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-zoutmr
 started: 2026-12-23
 phase: plan
-next_step: Review plan round 1 (dispatched by the orchestrator), then the tasks unit
+next_step: Review plan round 2 (dispatched by the orchestrator), then the tasks unit
 prs: []
 milestones: []
 tasks:
@@ -96,6 +96,18 @@ decisions:
     answer: "mock backend only, justified in Complexity Tracking"
     by: agent-resolved
     evidence: "#2826 (PR #2827) removed the real-stack web e2e"
+  - id: D9
+    phase: plan
+    question: "Plan review 1 F1: which line is a caret on where a line wraps?"
+    answer: "neither: Up and Down leave the key to the browser there, one more press reaches the history. Recorded in the spec (FR-005, Edge Cases)"
+    by: agent-resolved
+    evidence: "research.md R3: probe in Chromium, 1928 history presses, none with a line left; a browser does not report the side"
+  - id: D10
+    phase: plan
+    question: "Plan review 1 F2: when is a sent text added to the history?"
+    answer: "when Send is pressed, removed on refusal; an entry that settles one moves `after` of the later equal ones"
+    by: agent-resolved
+    evidence: "research.md R2; FR-010 keeps the arrows off while a message is being sent"
 reviews:
   - review: Review spec
     round: 1
@@ -109,10 +121,6 @@ reviews:
     snapshot: "7e5ce1c5b959e2baf2afa264f393f2465c3ce2ab:f564c720bb823072b0a93ca29cf33c0ed8eb1e52"
     head: a4d25284736561e2b64424eb2ac77d869e9c661f
     verdict: "CLEAN: 1 MINOR, fixed"
-  - review: Review plan
-    round: 1
-    scope: plan
-    snapshot: "5d1fa56398071e9d2b62d337e60d20e7d1553364:b9f1066864dbfdfa503ec4047af41e7a2d726282"
 declined: []
 handover: None.
 escalation: None.

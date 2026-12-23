@@ -15,7 +15,8 @@ neighbours merged.
 | `text` | The text as sent |
 | `after` | The newest entry held when Send was pressed (a reference), or none |
 
-Created when a send is accepted, if the text qualifies. Removed when its entry arrives (R2).
+Added when Send is pressed, if the text qualifies; removed when the prompt is refused, or when its entry
+arrives. An entry that settles an own send becomes the `after` of the later ones with the same text (R2).
 
 ## Browsing
 
@@ -37,7 +38,7 @@ Created when a send is accepted, if the text qualifies. Removed when its entry a
 | Down | `at` < newest | `at` + 1, `untouched` |
 | Down | `at` = newest | `null`; the field shows `draft` |
 | Edit | browsing | `edits[at]` = the new text, not `untouched` |
-| Caret moved or text selected | browsing | not `untouched` |
+| Caret moved or text selected (reported, or read at a key press) | browsing | not `untouched` |
 | Send accepted | any | `null`; `draft` is dropped |
 | Send refused | any | unchanged |
 
