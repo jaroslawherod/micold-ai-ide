@@ -65,6 +65,7 @@ pub mod resume;
 pub mod review;
 pub mod runs;
 pub mod runtime_status;
+pub mod secrets;
 pub mod server;
 pub mod session_exec;
 pub mod session_extras;

@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-yzoxgk
 started: 2026-12-22
 phase: milestones
-next_step: "T045 (orchestrator mask), then T036 with T044, T037, T046"
+next_step: "T048 with T058 and T049 (tests first), then T050 to T054 with T059, T055 with T060, T056"
 prs:
   - pr: 2833
     purpose: design
@@ -228,6 +228,12 @@ tasks:
       - gate: workspace-access
         status: run
         result: "T033 in tests/orchestrator/workspace_access.rs, 4 tests green. Seen red by taking parts out of the code (D30): no holds after a restart (the session never resumes), the unit not looked up (a changed mapping does not arrive), no holds after a token change, the start not naming its project (another project's author), the deny rules not rebuilt. Whole orchestrator suite 917 passed, one_session_per_worktree 42 passed, clippy and fmt clean"
+      - gate: access-repos-green
+        status: run
+        result: "CI run 51438603869 (47b9e5b14), access job 158959334765: 8 passed, 5 failed. repos::a_worker_over_two_repositories_uses_each_ones_own_token is green for the first time (red on M1's code in run 51415628762 and 51428141353), also after the restart. The five red ones are the three issues tests and the two secrecy tests, whose code was not pushed. Every other shard and build + test green"
+      - gate: secret-mask
+        status: run
+        result: "T036, each test seen red before its code: tests/secret_mask.rs (8 tests: events, terminal history, a value streamed in pieces, a tool's output, the CLI's files at a turn's end while it appends, a subagent's file and none outside the CLI's directory, a structured turn's end, before a resume and at the end) and tests/orchestrator/secrecy.rs (2: a coordinator's call, an audit detail). Green after; targets main 165 and orchestrator 919 passed, clippy and fmt clean"
       - gate: full-gate
         status: excluded
         reason: "CI on the PR is the full gate; the access shard (label run-e2e) is the kind gate and gives the red runs of T031, T032 and T047"
@@ -418,6 +424,18 @@ decisions:
     answer: "The mapped one for all of them, as FR-082 of #2778 has it (resolve_for_repository); each owner's own only when none is mapped. The guide says so"
     by: agent-resolved
     evidence: "crates/micold-daemon/src/orchestrator/tokens.rs resolve_for_repository"
+  - id: D32
+    phase: milestones
+    question: "Which of Claude Code's files are masked: only the conversations the session is known to have run?"
+    answer: "Every file below the directory it keeps for the session's working directory, and each reported subagent file. A daemon that restarted does not know the conversations before a /clear, and masking another conversation there changes only a token's value. A pass goes on where the last one ended, as the files only grow"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/secrets.rs; research R10"
+  - id: D33
+    phase: milestones
+    question: "Does the PostToolUse hook replace a tool's output for every tool (T037)?"
+    answer: "Yes in Claude Code 2.1.357, tried with Bash, Read and Grep against a scripted API: request, transcript and stream all hold the replaced text. The daemon answers it. A failed tool is not covered and stays with the scrub"
+    by: agent-resolved
+    evidence: "research R10, trial"
 reviews:
   - review: Spec review
     round: 1

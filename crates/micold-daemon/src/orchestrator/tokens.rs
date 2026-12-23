@@ -323,6 +323,9 @@ impl TokenService {
             .files
             .remove_temporaries()
             .map_err(|e| io_failure(&e))?;
+        service
+            .reservations_db
+            .mask_values_of(service.files.clone());
         // #2277 (FR-004, data-model.md): rows no operation removes (left by a migration, a manual
         // add or a forget before the registry followed the sidebar) go before any daemon links.
         match service.projects.prune_empty_unplaced() {

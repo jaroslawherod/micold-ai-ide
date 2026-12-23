@@ -1327,7 +1327,7 @@ where
                 token_name,
                 value,
                 task_ids,
-            } => state.task_tokens().update(&token_name, &value, &task_ids),
+            } => state.update_token(&token_name, &value, &task_ids),
             ClientMsg::TokenRevoke {
                 token_name,
                 task_ids,

@@ -12,6 +12,7 @@ use std::ops::Range;
 use serde::{de::DeserializeOwned, Serialize};
 
 use crate::scoped_credential::SecretToken;
+use crate::structured::{Delta, StructuredEvent};
 
 /// The shortest value that is masked. A GitHub token has 40 characters or more; a few characters
 /// would match ordinary text and could break the JSON around it.
@@ -55,6 +56,11 @@ impl SecretMask {
         self.forms.is_empty()
     }
 
+    /// The length of the longest value: how far a search goes back to find one cut in two.
+    pub fn longest(&self) -> usize {
+        self.forms.iter().map(Vec::len).max().unwrap_or(0)
+    }
+
     /// Where `text` holds a value: in order, apart from each other. Matches that overlap or touch
     /// are one range.
     pub fn find(&self, text: &[u8]) -> Vec<Range<usize>> {
@@ -76,6 +82,21 @@ impl SecretMask {
             }
         }
         merged
+    }
+
+    /// Where `text` holds a value, or ends with the first [`MIN_LEN`] characters or more of one.
+    fn find_begun(&self, text: &[u8]) -> Vec<Range<usize>> {
+        let mut found = self.find(text);
+        if text.len() < MIN_LEN {
+            return found;
+        }
+        for form in &self.forms {
+            let first = text.len().saturating_sub(form.len() - 1);
+            let begun =
+                (first..=text.len() - MIN_LEN).find(|start| form.starts_with(&text[*start..]));
+            found.extend(begun.map(|start| start..text.len()));
+        }
+        found
     }
 
     /// `text` with every value masked, its length unchanged.
@@ -109,6 +130,81 @@ impl SecretMask {
             Cow::Owned(masked) => serde_json::from_str(&masked).unwrap_or(value),
         }
     }
+}
+
+/// Masks a structured session's events one after another. What a model writes arrives in pieces, so
+/// a value in one of these is masked from its first [`MIN_LEN`] characters on, before the rest of it
+/// is there.
+#[derive(Default)]
+pub struct EventMask {
+    /// The end of the text so far of each block being written, by its agent and its place.
+    written: HashMap<(Option<String>, Option<u64>), String>,
+}
+
+impl EventMask {
+    /// `event` with every value of `mask` masked.
+    pub fn apply(&mut self, mask: &SecretMask, event: StructuredEvent) -> StructuredEvent {
+        if mask.is_empty() {
+            return event;
+        }
+        let StructuredEvent::StreamDelta {
+            event_type,
+            index,
+            delta,
+            parent_tool_use_id,
+            raw,
+        } = event
+        else {
+            return mask.apply_to(event);
+        };
+        let block = (parent_tool_use_id.clone(), index);
+        let (mut delta, mut raw) = (delta, raw);
+        let text = match &mut delta {
+            Some(Delta::Text { text }) => Some(text),
+            Some(Delta::Thinking { thinking }) => Some(thinking),
+            Some(Delta::InputJson { partial_json }) => Some(partial_json),
+            // Another kind, or the start or the end of a block.
+            _ => {
+                self.written.remove(&block);
+                None
+            }
+        };
+        if let Some(text) = text {
+            let written = self.written.entry(block).or_default();
+            let before = written.len();
+            written.push_str(text);
+            let mut masked = std::mem::take(text).into_bytes();
+            for range in mask.find_begun(written.as_bytes()) {
+                for at in range.start.max(before)..range.end {
+                    masked[at - before] = b'*';
+                }
+            }
+            let plain = written[before..].to_owned();
+            // Every byte of a value is replaced or none, so this is text still.
+            *text = String::from_utf8_lossy(&masked).into_owned();
+            if *text != plain {
+                raw = raw.replace(&inside_json(&plain), &inside_json(text));
+            }
+            let mut cut = written.len().saturating_sub(mask.longest());
+            while !written.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            written.drain(..cut);
+        }
+        mask.apply_to(StructuredEvent::StreamDelta {
+            event_type,
+            index,
+            delta,
+            parent_tool_use_id,
+            raw,
+        })
+    }
+}
+
+/// `text` as a JSON string holds it, without the quotes.
+fn inside_json(text: &str) -> String {
+    let quoted = serde_json::Value::from(text).to_string();
+    quoted[1..quoted.len() - 1].to_owned()
 }
 
 /// The values handed over, by who they were handed to (a session's directory on a daemon). A value
@@ -173,6 +269,37 @@ mod tests {
         assert_eq!(m.apply(text).len(), text.len());
         assert_eq!(m.find(b"xghp_abcdefy"), vec![1..11]);
         assert!(matches!(m.apply("nothing here"), Cow::Borrowed(_)));
+    }
+
+    fn written(pieces: &[&str]) -> String {
+        let (m, mut events) = (mask(&["ghp_abcdefgh"]), EventMask::default());
+        let mut all = String::new();
+        for piece in pieces {
+            let line = serde_json::json!({"type":"stream_event","event":{"type":
+                "content_block_delta","index":0,"delta":{"type":"text_delta","text":piece}}});
+            let event = crate::structured::parse_line(&line.to_string());
+            let StructuredEvent::StreamDelta {
+                delta: Some(Delta::Text { text }),
+                raw,
+                ..
+            } = events.apply(&m, event)
+            else {
+                panic!("not a text delta");
+            };
+            assert!(raw.contains(&inside_json(&text)), "{raw} without {text}");
+            all.push_str(&text);
+        }
+        all
+    }
+
+    #[test]
+    fn a_value_in_pieces_is_masked_once_its_start_is_known() {
+        assert_eq!(written(&["x ghp_abcdefgh y"]), "x ************ y");
+        assert_eq!(written(&["x ghp_abcd", "ef", "gh y"]), "x ************ y");
+        assert_eq!(written(&["x ghp_", "abcd", "efgh y"]), "x ghp_******** y");
+        // What only began like one, a quote before it, and text that is no ASCII.
+        assert_eq!(written(&["\"żó ghp_abcd", "żó"]), "\"żó ********żó");
+        assert_eq!(written(&["ghp_ab", " and ghp_ab"]), "ghp_ab and ghp_ab");
     }
 
     #[test]

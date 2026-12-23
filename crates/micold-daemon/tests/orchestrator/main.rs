@@ -50,6 +50,7 @@ mod project_repositories;
 mod queue;
 mod read_structured_events;
 mod restart;
+mod secrecy;
 mod shutdown;
 mod start_flow;
 mod store_config;

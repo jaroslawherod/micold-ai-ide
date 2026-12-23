@@ -96,7 +96,11 @@ The daemon keeps each value handed to a session, replaced ones included, in memo
 - the session runs another AI CLI: the stores of Codex, Copilot, Pi and OpenCode are not scrubbed (items 1, 2 and 4 still apply);
 - the value is in a file Claude Code shares between sessions, such as its prompt history. That holds what a user typed, not what an agent printed.
 
-The guide lists these cases. The first task of that work tries a `PostToolUse` hook that replaces the tool's output; if the installed CLI supports it for every tool and writes the replaced text, it closes the gap for tool output. It never covers text the model repeats.
+The guide lists these cases.
+
+**Trial of the `PostToolUse` hook (T037, Claude Code 2.1.357)**: the CLI ran against a scripted stand-in of the API and an HTTP hook, as the daemon's is, that answered `hookSpecificOutput.updatedToolOutput` with the tool's own response, the token masked. For Bash, Read and Grep the CLI put it in the place of the output everywhere: in the request to the model, in the transcript (`tool_result` and `toolUseResult`) and in its stream. The plain value was in no file. The answer has to keep the shape of the tool's response, which masking in place does. **Decision**: the daemon answers it. It closes the gap for the output of a tool that succeeded. Not covered, and left to the scrub: a tool that failed (another hook reports it), an answer too long for one hook call (4 MiB), and text the model wrote itself.
+
+**Pieces**: what a model writes reaches the event stream in pieces, so a value in several of them is masked from its first 8 characters on (`EventMask`); up to 7 characters of it can stay.
 
 **Rejected**: rewriting the file through a rename (the CLI may hold it open); masking the live terminal (out of the requirement).
 
@@ -118,5 +122,5 @@ No (ledger D19). The start flow of a coordinator used a directory with no token 
 
 - Settled in M2: a session at a workspace root did not resume by itself after a daemon restart, because nothing listed its root again. `WorkspaceHold` lists it and starts the resume sweep (T040).
 - That `gh auth status` succeeds with only `GH_TOKEN` against the fake: the endpoints it calls were not listed.
-- The `PostToolUse` replacement of R10, and which files Claude Code puts under `<conversation>/`.
+- Which files Claude Code puts under `<conversation>/`: all of them are masked, so the list does not matter.
 - Settled in M2: Claude Code (2.1.357) does not collect the detached children it adopts as a subreaper (R7); one stayed a zombie until the CLI ended. The wrapper therefore stays as the parent and collects them. Other AI CLIs were not checked and do not need to be.

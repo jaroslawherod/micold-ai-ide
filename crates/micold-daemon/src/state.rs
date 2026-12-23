@@ -140,6 +140,8 @@ pub struct DaemonState {
     /// The session environment of each worktree a work order started a session in, by working
     /// directory: the task's git environment ([`crate::credential_config::task_env`]).
     task_session_env: Mutex<HashMap<PathBuf, TaskSessionEnv>>,
+    /// The tokens handed to the sessions here, which nothing kept of them may hold (#2816).
+    secrets: Arc<crate::secrets::Secrets>,
     /// The git author the last work order for each project root carried (#2248): the sessions
     /// started with no order of their own (MCP `create_session`, a sidebar create) commit as it.
     project_identities: Mutex<HashMap<PathBuf, micold_core::project_registry::GitIdentity>>,
@@ -1140,6 +1142,9 @@ const COPILOT_HOME_VAR: &str = "COPILOT_HOME";
 /// Relocates the Codex home, `config.toml` (its trust record) included.
 const CODEX_HOME_VAR: &str = "CODEX_HOME";
 
+/// How long after a turn's end its files are searched for tokens once more (#2816).
+const FILES_SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Home and `CLAUDE_CONFIG_DIR` as a session launched with `spec` sees them.
 fn claude_locations(spec: &LaunchSpec) -> ConfigLocations {
     ConfigLocations {
@@ -1543,6 +1548,7 @@ impl DaemonState {
                 &crate::task_tokens::TaskTokens::base_dir(),
             ),
             task_session_env: Mutex::default(),
+            secrets: Arc::default(),
             project_identities: Mutex::default(),
             location_waits: Mutex::default(),
             task_allowlist: Mutex::default(),
@@ -3746,6 +3752,9 @@ impl DaemonState {
             git_env,
         );
         sessions.insert(cwd.to_path_buf(), (task.clone(), env, rewrites));
+        if let Some(token) = token {
+            self.secrets.remember(cwd, &token.value);
+        }
         self.task_allowlist
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -3778,7 +3787,105 @@ impl DaemonState {
         let any = access.grants.iter().any(|grant| grant.token.is_some());
         let (env, rewrites) = self.task_env_with(&held, any, author, missing, true);
         sessions.insert(root.to_path_buf(), (access.task_id.clone(), env, rewrites));
+        for token in access
+            .grants
+            .iter()
+            .filter_map(|grant| grant.token.as_ref())
+        {
+            self.secrets.remember(root, &token.value);
+        }
         Ok(())
+    }
+
+    /// The orchestrator replaced token `name` with `value` for each of `tasks` (#2126, FR-010).
+    pub fn update_token(
+        &self,
+        name: &str,
+        value: &micold_core::scoped_credential::SecretToken,
+        tasks: &[micold_core::work_order::TaskId],
+    ) {
+        let sessions = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (cwd, (task, _, _)) in sessions.iter() {
+            if tasks.contains(task) {
+                self.secrets.remember(cwd, value);
+            }
+        }
+        drop(sessions);
+        self.task_tokens.update(name, value, tasks);
+    }
+
+    /// The mask of the tokens handed to the sessions here (#2816).
+    pub(crate) fn secret_mask(&self) -> Arc<micold_core::secret_mask::SecretMask> {
+        self.secrets.mask()
+    }
+
+    /// Forget the tokens of directories with no session on the list and no task held (#2816).
+    fn forget_unlisted_secrets(&self) {
+        let listed: std::collections::HashSet<PathBuf> = {
+            let inner = self.lock();
+            let sessions = &inner.catalog.workspace().sessions;
+            let of = |(project, sessions): (&PathBuf, &Vec<Session>)| {
+                let cwd = |s: &Session| s.location.cwd(project);
+                sessions.iter().map(cwd).collect::<Vec<_>>()
+            };
+            sessions.iter().flat_map(of).collect()
+        };
+        // Held meanwhile: a start remembers its token under this lock before its session is listed.
+        let tasks = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.secrets
+            .keep(|cwd| listed.contains(cwd) || tasks.contains_key(cwd));
+    }
+
+    /// Claude Code's directory and, in it, the files of the sessions in `session`'s own directory;
+    /// `None` when there is nothing to mask in them.
+    fn files_to_mask(&self, session: SessionId) -> Option<(PathBuf, PathBuf)> {
+        if self.secrets.mask().is_empty() {
+            return None;
+        }
+        let (cli, cwd) = {
+            let inner = self.lock();
+            let (project, found) = inner.catalog.workspace().find_session(session)?;
+            (found.provider, found.location.cwd(project))
+        };
+        let provider = cli.provider();
+        let env = self.ai_cli_env_for(&cwd, cli);
+        let config =
+            session_dir_var(&env, CLAUDE_CONFIG_DIR_VAR).or_else(|| provider.config_dir())?;
+        let store = provider.conversation_store(&config, &cwd)?;
+        Some((config, store))
+    }
+
+    /// Mask the tokens in the files `session`'s CLI keeps (#2816, FR-017): before the CLI reads them
+    /// again, and once it ended. **Blocking**.
+    fn mask_session_files(&self, session: SessionId) {
+        if let Some((config, store)) = self.files_to_mask(session) {
+            self.secrets.mask_below(&config, &store);
+        }
+    }
+
+    /// [`Self::mask_session_files`] on a thread of its own, at once and again a moment later: the CLI
+    /// writes a turn's last lines about when it says that the turn ended. `reported` is a file it
+    /// named, which may be anywhere in its directory.
+    pub(crate) fn mask_session_files_soon(&self, session: SessionId, reported: Option<PathBuf>) {
+        let Some((config, store)) = self.files_to_mask(session) else {
+            return;
+        };
+        let secrets = Arc::clone(&self.secrets);
+        std::thread::spawn(move || {
+            for wait in [std::time::Duration::ZERO, FILES_SETTLE] {
+                std::thread::sleep(wait);
+                match &reported {
+                    Some(file) => secrets.mask_file(&config, file),
+                    None => secrets.mask_below(&config, &store),
+                }
+            }
+        });
     }
 
     /// The environment of a held task's sessions and the ssh rewrites of its git; `any_token` false
@@ -6557,6 +6664,7 @@ impl DaemonState {
             }
         }
         drop(live);
+        self.mask_session_files(session);
     }
 
     /// The tools `caller` is offered (#942 FR-001): the prompt tool too when it is a structured
@@ -8764,6 +8872,7 @@ impl DaemonState {
     /// those prompts are withdrawn here too (FR-014, edge case *Target changes while pending*), as
     /// are their pending permission requests (#942 FR-011).
     fn revoke_tool_credentials(&self, ids: &[SessionId]) {
+        self.forget_unlisted_secrets();
         if let Some(server) = self.tool_server() {
             for id in ids {
                 server.revoke(*id);
@@ -9638,6 +9747,8 @@ impl DaemonState {
                 // mode: it is `claude`'s mechanism, and `copilot` has no `--settings` flag to hand
                 // it to (feature 026, T016a).
                 let extra = self.ai_cli_extra(id, &mut spec, false, plan.kind);
+                // What a stop in the middle of a turn left there (#2816, FR-017).
+                self.mask_session_files(id);
                 match plan.kind {
                     SessionKind::Terminal => {
                         let (seed, from) = self.start_seed(id);
@@ -9773,6 +9884,8 @@ impl DaemonState {
         // loop of `claude_state::run` runs it, and nothing here waits (#1952, FR-005).
         let claude_check = self.claude_state.trigger();
         let context_tokens = Arc::clone(&self.lock().context_tokens);
+        let secrets = Arc::clone(&self.secrets);
+        let mut masking = micold_core::secret_mask::EventMask::default();
         let on_event = move |event: micold_core::structured::StructuredEvent| {
             use micold_core::structured::StructuredEvent;
             if let StructuredEvent::Result {
@@ -9843,7 +9956,8 @@ impl DaemonState {
                 event,
                 StructuredEvent::Result { .. } | StructuredEvent::TurnEndedWithoutResult
             );
-            stream.push(event);
+            // No token is streamed or saved (#2816, FR-017).
+            stream.push(masking.apply(&secrets.mask(), event));
             if turn_ended {
                 turn_ends.end(
                     id,
@@ -9901,6 +10015,7 @@ impl DaemonState {
             .recorded_events(&config, &cwd, handle)
             .iter()
             .map(|line| micold_core::structured::parse_line(line))
+            .map(|event| self.secrets.mask().apply_to(event))
             .collect()
     }
 
@@ -11121,6 +11236,7 @@ impl DaemonState {
     /// (the teardown above waits), which is where the write belongs.
     fn carry_history(&self, id: SessionId, pty: &PtySession) {
         pty.teardown(TEARDOWN_WAIT);
+        self.mask_session_files(id);
         let snapshot = Arc::new(history::capture(&pty.term().lock()));
         let kept = {
             let mut inner = self.lock();
@@ -11146,7 +11262,16 @@ impl DaemonState {
         id: SessionId,
         snapshot: &micold_core::terminal_history::HistorySnapshot,
     ) -> std::io::Result<micold_core::terminal_history::SaveOutcome> {
-        let outcome = store.save(id, snapshot);
+        let mask = self.secrets.mask();
+        let outcome = if mask.is_empty() {
+            store.save(id, snapshot)
+        } else {
+            let mut masked = snapshot.clone();
+            for line in &mut masked.lines {
+                line.text = mask.apply(&line.text).into_owned();
+            }
+            store.save(id, &masked)
+        };
         self.note_missing_directory(&outcome);
         outcome
     }
@@ -11446,6 +11571,7 @@ impl DaemonState {
                     Proc::Structured(_) => SessionKind::Structured,
                 };
                 let extra = self.ai_cli_extra(id, &mut spec, true, kind);
+                self.mask_session_files(id);
                 match dead {
                     Proc::Pty { pty, .. } => {
                         // The dead process's history first, whole, then the seed from it (R4).
@@ -11934,6 +12060,7 @@ impl DaemonState {
     /// queue's head goes out when the turn is idle and the queue not on hold, the activity
     /// follows, and every window is told. **Blocking**: it writes the delivery.
     pub fn turn_closed(&self, closed: crate::structured::TurnClosed) {
+        self.mask_session_files_soon(closed.session, None);
         let delivery = {
             let mut guard = self.lock();
             let inner = &mut *guard;

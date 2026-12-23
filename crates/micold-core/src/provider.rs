@@ -431,6 +431,13 @@ pub trait AiCliProvider {
         StoreDirs::known(root, worktrees)
     }
 
+    /// The directory this CLI keeps the conversations of sessions run in `cwd` in, with every file
+    /// that belongs to one (#2816, research R10). Pure path derivation. `None` for a CLI whose files
+    /// the application leaves alone: only Claude Code appends lines that can be masked in place.
+    fn conversation_store(&self, _config_dir: &Path, _cwd: &Path) -> Option<PathBuf> {
+        None
+    }
+
     /// When the conversation was last written, for ordering a listing newest first (feature 582,
     /// research R4). One `stat`, never a read. `None` when it cannot be told.
     fn last_activity(
@@ -935,6 +942,10 @@ impl AiCliProvider for ClaudeProvider {
 
     fn folder_trust(&self) -> FolderTrust {
         FolderTrust::ClaudeProjects
+    }
+
+    fn conversation_store(&self, config_dir: &Path, cwd: &Path) -> Option<PathBuf> {
+        Some(self.transcript_dir(config_dir, cwd))
     }
 
     fn store_dirs(&self, config_dir: &Path, root: &Path, worktrees: &[PathBuf]) -> StoreDirs {

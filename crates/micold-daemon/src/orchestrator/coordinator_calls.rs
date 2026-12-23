@@ -457,10 +457,13 @@ pub async fn answer(
     // The store blocks: never on the async runtime.
     let store = std::sync::Arc::clone(&tokens);
     let who = session.clone();
-    let (caller, rows) =
-        tokio::task::spawn_blocking(move || (role_of(&store, &who), store.projects.list()))
-            .await
-            .map_err(internal)?;
+    // A token an agent puts in a message, a plan or a brief is kept nowhere (#2816, FR-017).
+    let (caller, rows, args) = tokio::task::spawn_blocking(move || {
+        let args = store.files.mask().apply(&args).into_owned();
+        (role_of(&store, &who), store.projects.list(), args)
+    })
+    .await
+    .map_err(internal)?;
     let rows = rows.map_err(store_error)?;
     if super::messages::MESSAGE_TOOLS.contains(&tool.as_str())
         || tool == super::messages::PARENT_INPUT

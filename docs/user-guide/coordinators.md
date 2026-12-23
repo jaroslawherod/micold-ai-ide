@@ -386,6 +386,38 @@ Who gets what:
 | a session you start yourself | the project's, when it has one | the project's, or its daemon's; it starts without either |
 | the coordinator's own | none | the runtime's, for the commits in its state area |
 
+### What keeps a token with its work
+
+A worker gets its token by asking a socket of its daemon, and only a process that its own session
+started is answered: another project's session on the same daemon gets nothing from it. This holds
+between sessions that behave. A hostile process that runs as the same user on the daemon's machine
+can still read another process's memory or environment, and `gh` has the token in its environment
+while it runs.
+
+When an agent prints its token, for example with `gh auth token`, or writes it in a message, the
+value is replaced with as many `*` before it is kept:
+
+- in the session's saved events and its saved terminal history;
+- in the output of a tool, before Claude Code stores it or the model reads it;
+- in messages, reports, plans and task briefs to the coordinator, and in the audit log;
+- in the files Claude Code writes itself, those of its subagents included, when the turn or the
+  subagent ends, when the session ends and before it resumes.
+
+This is best effort. It does not cover:
+
+- **Until the turn ends**, a value the model wrote itself, or that a failed tool printed, is in
+  Claude Code's own transcript. It stays there longer when the daemon stops in the middle of a turn:
+  until the session resumes, and for good when it never does or when the token was replaced or
+  removed meanwhile.
+- **Other AI CLIs.** The files that Codex, Copilot, Pi and OpenCode write themselves are not masked.
+- **A changed value.** One that the agent encodes, splits or writes to a file is not found.
+- **The live terminal** shows what was printed.
+- **What you type.** A prompt that waits in a session's queue, and Claude Code's own prompt history,
+  hold your text as you typed it.
+
+If a token was exposed, replace it in *Settings*: running workers get the new one, and revoke the old
+one on GitHub.
+
 ## The state area
 
 The session runs in the coordinator's **state area**: a folder on that daemon that belongs to the

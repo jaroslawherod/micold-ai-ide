@@ -202,6 +202,11 @@ that project and hands it to the daemon, and to no daemon that has no work for t
   credential helper of that work, and to the `gh` shim, which sets `GH_TOKEN` on the one `gh`
   process it starts. Git configuration, process arguments and the daemon's environment never hold a
   value.
+- **Who gets it.** Only processes that the work's own session started are answered on its socket.
+  What the daemon keeps of a session has the token masked, with limits: see
+  [What keeps a token with its work](coordinators.md#what-keeps-a-token-with-its-work). For that it
+  keeps the values it was handed, replaced ones included, in memory while a session of that
+  directory is listed.
 - **When it goes.** The daemon drops the token and removes the socket when the work ends, and removes
   any socket left by a previous run when it starts. A token the orchestrator cannot renew within 60
   seconds (the link is down) is no longer served; git then fails naming the token.
