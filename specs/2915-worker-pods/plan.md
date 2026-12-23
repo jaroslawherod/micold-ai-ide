@@ -122,8 +122,11 @@ coordinator's pod) keep today's paths until their units end.
 1. The project's rules and access, as today, with 5 s for GitHub. Every repository has a URL, else `no_repository_url`.
 2. The template is read: missing, invalid, no worker entry or retention `keep` is refused with that cause.
 3. For a task: `queue::claim` moves the item into its phase.
-4. Under the place lock: count the places, judge the hold, insert the row (refused also when the project has left the registry).
-   Refused: the claim is undone (`queue::unclaim`), as for today's failed start. `told_at` and `last_start` are null then, also when
+4. Under the place lock: count the places, judge the hold, insert the row. The insert reads the coordinator's runtime row in
+   its own transaction and is refused `removed` when that is `removing` or `removed`, and refused when the project has left the
+   registry. A coordinator whose session has not yet ended can still call, so the role check of the call is not enough.
+   Refused: the claim is undone (`queue::unclaim`), as for today's failed start; for a removed coordinator the item is then
+   cancelled, as the removal does with its TODO items, whichever of the two ran first. `told_at` and `last_start` are null then, also when
    the claim itself is refused for a full phase, so the task is told when there is room (R7).
 5. The driver is woken. The answer says `starting`.
 
@@ -145,15 +148,22 @@ the record, performs the effects.
 | `workspace`, `session` | `start_unit` with this daemon as the only candidate answered, or its session is already listed | a failed attempt |
 
 **One transaction per change of state**: a change writes the row (`put_if`), the unit, the item, its message and its audit entry
-in one transaction, or nothing. `SqlQueueStore::change` (`db/board.rs`) gains a step that runs inside its transaction, and the
-inserts of messages, units and audit entries a form that takes one. A `put_if` that finds another state rolls all of it back.
-Only the typed pointer comes after the commit; `untyped` at boot types a lost one again.
+in one transaction, or nothing. `SqlQueueStore::change` (`db/board.rs`) gains a step that runs inside its transaction; a step
+that wrote forces the commit, because `change` today rolls back when no item, plan or decision changed. A form that takes the
+transaction is needed for the inserts of messages and audit entries, for the unit insert with the id chosen at accept
+(`db/units.rs`), for `link_unit` (`db/queue.rs`) and for `mark_removing` (`db/coordinator_runtime.rs`). A `put_if` that finds
+another state rolls all of it back.
+Only the typed pointer comes after the commit; `untyped` at boot types a lost one again. `untyped` takes coordinators from
+units and tasks today; it also takes those of `worker_pods` rows, else a message of a direct `create_worktree` with no unit and
+no task would not be typed again.
 
 The id of an attempt's instance is stored in the row before the instance is made; a tick that finds it missing makes it under that
 id, so a crash between the two makes no second one.
 
 When the session runs, one such transaction inserts the unit row, links the task, sets `running` and stores `worker_started`.
-Then the first prompt is sent and `briefed` set; a tick that finds `running` without `briefed` sends it. After a failure the
+Then the first prompt is sent and `briefed` set; a tick that finds `running` without `briefed` sends it. The brief is sent at
+least once: a crash between the prompt and `briefed` sends the same text again, which is accepted, because the window is one
+write and reading the session's history to rule it out is not worth it. After a failure the
 instance is removed and seen gone before the next one is made. The third failure ends the start. The listener not running, or an
 interrupted start, resumes the same instance and counts nothing.
 
@@ -164,7 +174,8 @@ task), `last_start` and `start_cause` are set, `quiet_until` too when the cluste
 **Cancel** (FR-011): `cancel_task`, the user's cancel, `close_unit`, `delete_worktree` and the coordinator's removal write
 `over` and `releasing` with `put_if`, end the item as `cancelled` and, when a user cancelled, store the message: one transaction. A
 crash therefore never leaves a started item whose row is already `releasing`, which boot would put into TODO. The provisioner's cancel
-token stops a start that is in flight.
+token stops a start that is in flight. The driver also ends, as `over=removed`, a `starting` row whose coordinator is
+`removing` or `removed`.
 
 ### 4. Room and coordinators (FR-013 to FR-016)
 
@@ -210,7 +221,7 @@ it can be removed.
 
 `coordinator_runtime::remove` first reads all its workers' unsaved work in parallel, 8 s each. The list holds a worker with
 unsaved work, unknown work or a running turn. Not all accepted: the list is the answer and nothing has changed. All accepted, or
-the list is empty: in one transaction the coordinator is `removing`, every row of it `releasing` with `over=removed` and
+the list is empty: under the place lock, which `accept` holds for its insert (2), in one transaction the coordinator is `removing`, every row of it `releasing` with `over=removed` and
 `confirmed_by`, the items whose worker was starting are `cancelled` (without a unit `ending` would call them failed), and the
 audit entry is written; then today's removal goes on. A row in `releasing` is never on the list, so a removal that a boot
 finishes asks nothing. The drivers release the pods; the removal does not wait for them. The audit entry names the user, the
@@ -292,6 +303,7 @@ loss loses, unreachable workers.
 | Store | the new tables on PostgreSQL and SQLite; insert at the limit from two tasks; `put_if` |
 | End to end without a cluster | `tests/orchestrator/worker_pods.rs`: real orchestrator, a real daemon per instance (R14). Covers US1 to US5 but for what needs a cluster |
 | Announcements, in `worker_pods.rs` with a paused clock, counting `capacity_free` | after three clones that broke off with the daemon online, 0 events for the task in 2 h, 1 for another coordinator's; a fast-path start without room, 0 in 5 min, then 1 for its coordinator and 1 for one whose task was never told, 0 for one whose task was told before; a second one, 0 in 10 min; started again after a failure and refused, 1 when room frees; a limit raised while the orchestrator is down, 1 after boot; a crash before and after the event's transaction, 1; a worker placed or released during the quiet time |
+| Removal against a start, in `worker_pods.rs` | a coordinator removed between a start's claim and its insert, and a start called after the removal and before the session ends: refused `removed`, no row, no pod, the item `cancelled` |
 | Restart and crash, in `worker_pods.rs` | the orchestrator restarted at each start step, between two attempts, before the instance is made, and with the switch off: one row, one instance, the item still in its phase, no `capacity_free`, no failed attempt; a crash after the claim and before the row: TODO. A crash injected before and after each transaction of Design 3, 5, 6 and 8: item, unit, row and message all changed or none, and after the boot exactly one message |
 | Guard and project | one case per request of the contract, and the classifier over every request; a project deleted at each step of a start |
 | Kind | `scripts/e2e-kind-workers.sh`, shard `workers`: rows W1 to W8 of [quickstart.md](quickstart.md). Each has its row in `scripts/ci-kind-checks.txt`: W1, W2 and W4 to W7

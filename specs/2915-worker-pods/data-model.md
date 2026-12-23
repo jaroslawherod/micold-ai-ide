@@ -31,7 +31,8 @@ names a daemon (#2778 FR-013).
 | `created_at`, `updated_at` | int | |
 
 Rules the store enforces: at most one row per `unit_id`; an insert is refused when the places are taken (see *Places*), in the
-same transaction; it is refused too when the project is no longer in the registry; every later write names the state it expects
+same transaction; it is refused too when the project is no longer in the registry, or when the coordinator's runtime row, read
+in that transaction, is `removing` or `removed` (the removal's transaction holds the same place lock); every later write names the state it expects
 (`put_if`, as `coordinator_runtime` does), so a cancel or a confirmed discard wins over the driver's tick. The unit, the item,
 the message and the audit entry that belong to a change of `state` are written in the same transaction as the row (plan *Design
 3*).

@@ -22,6 +22,7 @@ or a pod.
 | `no_capacity` | no place | "all 10 places for daemons are taken" |
 | `no_capacity` | FR-015 | "a coordinator is waiting for room"; for a task: "you are told when to try again" |
 | `no_capacity` | template or cluster not readable | that it could not be read |
+| `removed` | the coordinator is being removed, or was | that it is being removed; no task stays queued |
 | `no_repository_url` | a repository of the project has no URL | which one, and that the project needs it |
 | `starting` | the session does not run yet | that the worker is starting |
 
