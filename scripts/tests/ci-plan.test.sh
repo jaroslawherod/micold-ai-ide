@@ -163,6 +163,16 @@ plan "sign-in source runs one kind job (#2850)" '.e2e.kube == ["core"]' crates/m
 plan "daemon source with no owner floors at core" '.e2e.kube == ["core"] and (.e2e.breakage | not) and (.e2e.sandbox | not) and (.e2e.prod | not)' crates/micold-daemon/src/idle.rs
 plan "sandbox source runs the sandbox job" '.e2e.sandbox and .e2e.kube == [] and (.e2e.images | not)' crates/micold-core/src/sandbox/exec.rs
 plan "two suites add up" '.e2e.kube == ["core","auth2","tokens2"]' crates/micold-e2e/tests/auth/new.rs crates/micold-e2e/tests/coordinator/board.rs
+# Orchestrator sources the pull request steps of the `provisioning` shard exercise, besides the `core` suites (#2852).
+for f in crates/micold-core/src/orchestrator/{provisioning/mod.rs,briefing.rs} \
+  crates/micold-daemon/src/{orchestrator/{coordinator_runtime,area_backups,db/provisioned,db/coordinator_runtime},orchestrator_link/area_backup,state_area}.rs; do
+  [ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
+  plan "$f runs both pull request shards (#2852)" '.e2e.kube == ["core","provisioning"] and (.e2e.breakage | not) and (.e2e.prod | not)' "$f"
+done
+# Each kind config has one reader (#2852): e2e-kind.sh and e2e-kind-policy.sh.
+plan "deploy/kind/e2e.yaml runs the shards of e2e-kind.sh, not local or prod" '.e2e.kube == ["core","provisioning","auth2","tokens2","listener","listener2","coordinator"]
+  and (.e2e.local | not) and (.e2e.prod | not) and (.e2e.policy | not)' deploy/kind/e2e.yaml
+plan "deploy/kind/policy.yaml runs the policy job alone" '.e2e.policy and .e2e.kube == [] and (.e2e.local | not) and (.e2e.prod | not)' deploy/kind/policy.yaml
 # #2852: a pull request that selects everything but changes no full-set test, and nothing that runs one, starts two kind jobs for
 # the orchestrator: a path for each line of the map that names no shard of the full set, all in one change (a CI file is a full run by its own rule).
 full_shards="$(jq -r '."kube-e2e"[] | select(.set != "pr") | .shard' "$ROOT/scripts/ci-kube-shards.json" | paste -sd'|')"
@@ -171,7 +181,7 @@ plan "everything selected, no full-set test changed: two kind jobs for the orche
   and .e2e.compose and .e2e.local and .e2e.sandbox and (.e2e.full | not)' "${plain[@]}"
 # Only a test, a helper of one, or the scripts and values that run it may select a shard of the full set.
 cases=$((cases + 1))
-stray="$(grep -vE '^(#|$)' "$ROOT/scripts/ci-e2e-map.txt" | grep -E "[|,]($full_shards)(,|\$)" | grep -vE '^(crates/micold-e2e/|deploy/e2e/|deploy/helm/micold/ci/|scripts/)' || true)"
+stray="$(grep -vE '^(#|$)' "$ROOT/scripts/ci-e2e-map.txt" | grep -E "[|,]($full_shards)(,|\$)" | grep -vE '^(crates/micold-e2e/|deploy/e2e/|deploy/helm/micold/ci/|deploy/kind/e2e\.yaml\||scripts/)' || true)"
 if [ -n "$stray" ]; then echo "FAIL  product code selects a shard of the full set: $stray"; failures=$((failures + 1)); fi
 # A script with steps declared for the full set runs them when it changes.
 while read -r script key; do

@@ -75,6 +75,14 @@ crates/micold-daemon/src/orchestrator/provisioning/*|provisioning
 crates/micold-daemon/src/orchestrator/coordinator_pods.rs|provisioning
 crates/micold-daemon/src/orchestrator/coordinator_hooks.rs|provisioning
 crates/micold-daemon/src/orchestrator/coordinator_calls*|core,provisioning
+crates/micold-core/src/orchestrator/provisioning/*|core,provisioning
+crates/micold-core/src/orchestrator/briefing.rs|core,provisioning
+crates/micold-daemon/src/orchestrator/coordinator_runtime.rs|core,provisioning
+crates/micold-daemon/src/orchestrator/area_backups.rs|core,provisioning
+crates/micold-daemon/src/orchestrator/db/provisioned.rs|core,provisioning
+crates/micold-daemon/src/orchestrator/db/coordinator_runtime.rs|core,provisioning
+crates/micold-daemon/src/orchestrator_link/area_backup.rs|core,provisioning
+crates/micold-daemon/src/state_area.rs|core,provisioning
 crates/micold-daemon/src/orchestrator/project_access*|core
 crates/micold-daemon/src/gh_shim.rs|core
 crates/micold-daemon/src/git_*|core
@@ -110,7 +118,11 @@ scripts/e2e-kind-local.sh|local
 scripts/e2e-compose.sh|compose
 scripts/local-stack*|local
 scripts/lib/local-stack*|local
-deploy/kind/*|local,prod
+# One line per kind config: a path takes every line it matches, and each config has its own reader. A new one gets the floor.
+deploy/kind/local.yaml|local,prod
+deploy/kind/prod.yaml|local,prod
+deploy/kind/e2e.yaml|core,provisioning,auth2,tokens2,listener,listener2,coordinator
+deploy/kind/policy.yaml|policy
 Dockerfile.web|local
 scripts/e2e-images.sh|core,prod,policy,compose,local
 scripts/lib/e2e-prebuilt.sh|core,breakage,auth2,tokens2,prod,policy,compose,local

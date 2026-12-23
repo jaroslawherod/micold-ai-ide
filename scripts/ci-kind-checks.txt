@@ -146,10 +146,10 @@ pr|e2e-kind-listener.sh|A2
 pr|e2e-kind-listener.sh|A3
 pr|e2e-kind-listener.sh|A4
 pr|e2e-kind-listener.sh|A5
-full|e2e-kind-listener.sh|A6|crates/micold-daemon/tests/listener_reconcile.rs::max_instances_holds_the_third|the template's limit is not checked; an instance held for it is never looked at again|the third instance is Ready, expected Pending and TemplateFull
+full|e2e-kind-listener.sh|A6|crates/micold-daemon/tests/listener_reconcile.rs::max_instances_holds_the_third scripts/tests/chart-listener.test.sh::crdvals|the template's limit is not checked; an instance held for it is never looked at again; the chart hard-codes the maxInstances of a template|the third instance is Ready, expected Pending and TemplateFull
 full|e2e-kind-listener.sh|A7|crates/micold-daemon/tests/listener_reconcile.rs::a_killed_pod_is_replaced_by_kubernetes_without_a_listener_action crates/micold-daemon/tests/crd_provisioner.rs::reinstate_makes_a_missing_instance_and_leaves_a_present_one|a replaced pod makes the listener start the workload over; a restarted orchestrator makes the instance again under another name|the listener deletes the Deployment
 pr|e2e-kind-listener.sh|A8
-full|e2e-kind-listener.sh|A8b|crates/micold-daemon/tests/listener_reconcile.rs::retention_keep_leaves_the_volume crates/micold-daemon/src/orchestrator/config.rs::the_backend_defaults_to_crd_and_the_chart_can_pick_pod|retention keep is ignored; the orchestrator ignores the template the chart picks|the claim is gone
+full|e2e-kind-listener.sh|A8b|crates/micold-daemon/tests/listener_reconcile.rs::retention_keep_leaves_the_volume crates/micold-daemon/src/orchestrator/config.rs::the_backend_defaults_to_crd_and_the_chart_can_pick_pod scripts/tests/chart-listener.test.sh::crdvals|retention keep is ignored; the orchestrator ignores the template the chart picks; the chart hard-codes provisioner.crd.template|the claim is gone
 full|e2e-kind-listener.sh|A9|crates/micold-daemon/tests/crd_provisioner.rs::the_enrol_clock_starts_at_the_first_status_and_deletes_the_instance|the instance of a daemon that never links is left|the instance is still there after the enrol bound
 full|e2e-kind-listener.sh|A10|crates/micold-daemon/tests/crd_provisioner.rs::no_status_within_30_s_is_listener_not_running_and_the_instance_stays crates/micold-daemon/tests/crd_provisioner.rs::a_stale_lease_is_listener_not_running crates/micold-daemon/tests/provisioning_supervisor.rs::a_listener_not_running_failure_uses_up_no_attempt|a listener that is not running is reported as a link timeout; such a start uses up its attempt|LinkTimeout, expected ListenerNotRunning
 pr|e2e-kind-listener.sh|B1
@@ -166,7 +166,7 @@ pr|e2e-kind-listener.sh|leak
 # What stays creates, loses and removes one coordinator's pod. C7's briefing names C5's unit.
 pr|e2e-kind-coordinator.sh|C4
 pr|e2e-kind-coordinator.sh|C5
-full|e2e-kind-coordinator.sh|C6|crates/micold-daemon/tests/orchestrator/coordinator_pods.rs::a_never_enrolling_image_ends_failed_after_exactly_three_instances|one more attempt is allowed|4 attempts, expected 3
+full|e2e-kind-coordinator.sh|C6|crates/micold-daemon/tests/orchestrator/coordinator_pods.rs::a_never_enrolling_image_ends_failed_after_exactly_three_instances scripts/tests/chart-listener.test.sh::crdvals|one more attempt is allowed; the chart hard-codes provisioner.crd.enrolSeconds|4 attempts, expected 3
 pr|e2e-kind-coordinator.sh|C7
 full|e2e-kind-coordinator.sh|C8|crates/micold-daemon/tests/orchestrator/coordinator_pods.rs::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance crates/micold-daemon/tests/orchestrator/coordinator_pods.rs::a_restart_gives_an_unlinked_daemon_the_whole_relink_bound_again|a start the restart cut counts as failed; the time a daemon was unlinked before the restart still counts|another instance takes the place of the first
 pr|e2e-kind-coordinator.sh|C9
