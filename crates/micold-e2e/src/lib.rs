@@ -15,5 +15,6 @@ pub mod fake_upstream;
 pub mod listing;
 pub mod mcp_tools;
 pub mod secret_scan;
+pub mod session_runner;
 pub mod signin;
 pub mod ws;

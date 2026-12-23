@@ -28,6 +28,10 @@
 //! `fake-good*` token whatever `--private-git` says ([`seed_private`], #2126 M7: a project of each
 //! owner on one fake, only the private ones proving which token cloned them).
 //!
+//! `POST /__bind` with `{"token":"fake-good-a","repos":["octo/repo"]}` binds a token to these
+//! repositories (#2816): on any other its git requests get 401 and its REST requests 404. A token
+//! never bound works everywhere.
+//!
 //! Scripted pull requests (#2778 M6, T072): `POST /__pr` with
 //! `{"repo":"octo/repo","number":12,"state":"OPEN|MERGED|CLOSED","checks":[{"name":"build",
 //! "conclusion":"FAILURE"}],"review":"CHANGES_REQUESTED","head":"abc"}` sets what the PR monitor's
@@ -45,6 +49,7 @@
 //! comments of every issue are kept as they are added and edited over REST, and `GET /__comments`
 //! returns them: `[{"repo":"octo/repo","number":7,"id":1,"body":"..."}]`.
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
@@ -213,6 +218,8 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
         script_pr(&request.body)
     } else if request.path() == "/__issue" && request.method == "POST" {
         script_issue(&request.body)
+    } else if request.path() == "/__bind" && request.method == "POST" {
+        bind_token(&request.body)
     } else if request.path() == "/__comments" {
         Reply::json(200, &Value::Array(lock(&COMMENTS).clone()))
     } else if request.path() == "/__pr_reads" {
@@ -439,6 +446,15 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
         return Reply::json(status, &json!({"message": "Bad credentials"}));
     }
     let path = request.path();
+    let mut named = path
+        .strip_prefix("/repos/")
+        .into_iter()
+        .flat_map(|p| p.split('/'));
+    if let (Some(owner), Some(name)) = (named.next(), named.next()) {
+        if !may_use(token, &format!("{owner}/{name}")) {
+            return Reply::json(404, &json!({"message": "Not Found"}));
+        }
+    }
     if request.method == "POST" && path == "/graphql" {
         return graphql(&request.body);
     }
@@ -545,7 +561,9 @@ fn git_http(
             .join(format!("{repo}.git/{PRIVATE_MARKER}"))
             .exists();
     let receive = is_receive_pack(request) || request.query().contains("service=git-receive-pack");
-    if (private || receive) && !git_authorised(authorization) {
+    let elsewhere =
+        git_token(authorization).is_some_and(|token| !may_use(&token, &format!("{owner}/{repo}")));
+    if elsewhere || ((private || receive) && !git_authorised(authorization)) {
         return Some(Reply {
             status: 401,
             headers: vec![(
@@ -698,14 +716,12 @@ fn cgi_reply(out: &[u8]) -> Reply {
 }
 
 /// The scripted pull requests by `(owner/name, number)` (T072).
-static SCRIPTED: Mutex<std::collections::BTreeMap<(String, u64), Value>> =
-    Mutex::new(std::collections::BTreeMap::new());
+static SCRIPTED: Mutex<BTreeMap<(String, u64), Value>> = Mutex::new(BTreeMap::new());
 /// The batched PR reads served and the PRs they read (T072, SC-011).
 static PR_READS: Mutex<(u64, u64)> = Mutex::new((0, 0));
 
 /// The labels of the scripted issues by `(owner/name, number)` (#2814).
-static LABELS: Mutex<std::collections::BTreeMap<(String, u64), Vec<String>>> =
-    Mutex::new(std::collections::BTreeMap::new());
+static LABELS: Mutex<BTreeMap<(String, u64), Vec<String>>> = Mutex::new(BTreeMap::new());
 /// The comments of every issue, oldest first, as `/__comments` answers them (#2814). Never removed,
 /// so a comment's id is its place plus one.
 static COMMENTS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
@@ -714,6 +730,25 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The repositories each bound token works on; see `POST /__bind`.
+static BOUND: Mutex<BTreeMap<String, Vec<String>>> = Mutex::new(BTreeMap::new());
+
+fn bind_token(body: &[u8]) -> Reply {
+    let asked: Value = serde_json::from_slice(body).unwrap_or_default();
+    let (Some(token), Some(repos)) = (asked["token"].as_str(), asked["repos"].as_array()) else {
+        return Reply::json(400, &json!({"message": "token and repos are required"}));
+    };
+    let repos = repos.iter().filter_map(|r| r.as_str().map(str::to_owned));
+    lock(&BOUND).insert(token.to_owned(), repos.collect());
+    Reply::json(200, &json!({"ok": true}))
+}
+
+fn may_use(token: &str, repo: &str) -> bool {
+    lock(&BOUND)
+        .get(token)
+        .is_none_or(|repos| repos.iter().any(|r| r.eq_ignore_ascii_case(repo)))
 }
 
 fn script_issue(body: &[u8]) -> Reply {
@@ -1278,6 +1313,39 @@ mod tests {
             ),
             "{waited}"
         );
+    }
+
+    #[test]
+    fn a_bound_token_works_on_its_repositories_only() {
+        let (_dir, fake, clone) = stand();
+        let addr = fake.base.trim_start_matches("http://").parse().unwrap();
+        let bound = crate::cluster::http_post(
+            addr,
+            "/__bind",
+            &[],
+            r#"{"token":"fake-good-bound","repos":["octo/other"]}"#,
+        )
+        .unwrap();
+        assert_eq!(bound.status, 200);
+        let push = |token: &str, branch: &str| {
+            let url = run_git(&clone, &["remote", "get-url", "origin"]);
+            let url = String::from_utf8_lossy(&url.stdout)
+                .trim()
+                .replace("http://", &format!("http://x-access-token:{token}@"));
+            run_git(&clone, &["push", "-q", &url, &format!("HEAD:{branch}")])
+                .status
+                .success()
+        };
+        let rest = |token: &str| {
+            let auth = format!("Bearer {token}");
+            crate::cluster::http_get_with(addr, "/repos/octo/repo", &[("Authorization", &auth)])
+                .unwrap()
+                .status
+        };
+        assert_eq!(rest("fake-good-bound"), 404);
+        assert!(!push("fake-good-bound", "refs/heads/bound"));
+        assert_eq!(rest("fake-good-free"), 200);
+        assert!(push("fake-good-free", "refs/heads/free"));
     }
 
     #[test]

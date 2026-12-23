@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-yzoxgk
 started: 2026-12-22
 phase: milestones
-next_step: "M2: finish T043 (the wrapper stays as the parent), then T031, T033, T038 to T040; see handover"
+next_step: "M2: T032 and T047 (kind tests), then the draft PR for their red run; see handover"
 prs:
   - pr: 2833
     purpose: design
@@ -183,6 +183,15 @@ tasks:
       - gate: T043-stays
         status: run
         result: "the wrapper stays as an AI CLI's parent and collects (session-exec --stay); a shell collects itself and keeps the exec form. With the stay taken out 2 of the workspace_peers tests fail (a zombie left; the detached process adopted by the CLI). Exit status, signal, Ctrl-C once, terminal hang-up, death with the wrapper: green, not seen red. daemon lib 885, structured_session 25, structured_lifecycle 7, session_env 1, orchestrator workspace_* 28 passed; clippy clean; claude --version runs below it"
+      - gate: T031-fake-binding
+        status: run
+        result: "a_bound_token_works_on_its_repositories_only seen red by assertion with the check always true, then green; fake_github 8 passed"
+      - gate: session-runner
+        status: run
+        result: "by hand with Claude Code 2.1.357 below session-exec --stay: its SessionStart hook starts the runner with no sign-in, the runner is adopted by the wrapper, lines run with the session's directory and environment, and it ends with the CLI. Not run on kind yet"
+      - gate: T031-red
+        status: excluded
+        reason: "not run yet: written (tests/access/repos.rs), clippy clean, waits for the first CI run of the PR"
       - gate: full-gate
         status: excluded
         reason: "CI on the PR is the full gate; the access shard (label run-e2e) is the kind gate and gives the red runs of T031, T032 and T047"
@@ -340,7 +349,7 @@ decisions:
   - id: D26
     phase: milestones
     question: "D18: how do kind tests run a command in a worker's session once the socket checks its peer?"
-    answer: "Proposed, not built: a SessionStart hook in the CLI's user settings in the pod starts a runner as a descendant of the session, and run_in gives it its lines. The hook runs with no sign-in and no prompt (checked with Claude Code 2.1.357 in stream-json mode after initialize)"
+    answer: "Built as crates/micold-e2e/src/session_runner.rs and .py, for the tokens suite too (tests/tokens/resume.rs ran git from outside the session): a SessionStart hook in the CLI's user settings in the pod starts a runner as a descendant of the session, and run_in gives it its lines. wait_online installs it. The hook runs with no sign-in and no prompt (checked with Claude Code 2.1.357 in stream-json mode after initialize)"
     by: agent-resolved
     evidence: "crates/micold-e2e/tests/access/session.rs AS_THE_CLI is no descendant of the session, so it is refused from now on"
 reviews:
@@ -410,23 +419,24 @@ declined:
     finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
 handover: |
-  M2 is in progress on claude/project-thread-yzoxgk, no PR yet. Work comes from tasks.md; skip branch-start.sh.
-  DONE: the spec amendment; T030, T034, T035, T042.
+  M2 is in progress on claude/project-thread-yzoxgk, pushed, no PR yet. Work comes from tasks.md; skip branch-start.sh.
+  DONE: the spec amendment; T030, T034, T035, T042, T043; the kind helper that runs a line inside a session (D26).
   PARTLY:
-  - T043: session-exec sets the subreaper and execs. It must stay as the parent, since Claude Code leaves adopted
-    children as zombies (gate T043-claude-collects). init.rs serve_as_init is the pattern to share. Mind: the daemon
-    signals the whole group, so forwarding a signal would give the CLI two; Ctrl-C reaches the group too; the wrapper must
-    close its copies of stdin, stdout, stderr and the terminal; the CLI must die with it (PR_SET_PDEATHSIG) and its exit
-    status must come back; prefer_for_oom_kill marks the wrapper's pid and not the CLI's; other users of a session's root
-    pid must be checked. workspace_peers.rs then needs a test that no zombie stays.
+  - T031: tests/access/repos.rs, the fake's POST /__bind and the row in scripts/ci-kind-checks.txt are written; it
+    replaced T013 (d) in refusal.rs. Its red run on kind is open.
   - T041: the socket, the credential helper and the gh shim are done; the author variables of a workspace come with T040.
   - T044: SecretMask and HandedSecrets (by holder) exist in the core; the daemon does not use them yet.
   - T038: the types WorkspaceAccess and RepositoryGrant exist; the messages, the capability and protocol 125 do not.
-  NEXT: finish T043, then T031 to T033 (tests first), T038 to T040. TaskTokens::hold_repositories(task, project, grants,
-  forge) is what T040 calls; forge is bare_host of the clones' base, so a request at the kind stack's fake counts as
-  github.com.
-  KIND: the access tests of M1 (worker, restart) fail from this commit on until run_in is replaced (D26), and their
-  failure is no red run of T031 or T032. For valid red runs push the new helper and tests before T038 to T040.
+  NEXT, in this order, so that one CI run gives every red:
+  1. T032 (tests/access/secrecy.rs) and T047 (tests/access/issues.rs, with the fake answering an issue's title and body
+     and recording a filed one), each with its row in scripts/ci-kind-checks.txt and its mod line in main.rs.
+  2. Push, open the draft PR with the label run-e2e, and read its access job: repos, secrecy and issues red for the
+     reasons they name; worker, refusal, restart and the tokens shard (resume, mcp_resume, change) green, which is the
+     first kind run of the runner, the peer check and the staying wrapper.
+  3. T033 and T036 (tests first), then T038 to T041, T044, T045, T037, T046; then T048 to T056.
+  TaskTokens::hold_repositories(task, project, grants, forge) is what T040 calls; forge is bare_host of the clones' base,
+  so a request at the kind stack's fake counts as github.com. The implementation may be built while step 2 runs, but
+  not pushed before its access job is read.
 escalation: None.
 followups:
   - "gh in a session of a project on GitHub Enterprise Server is not signed in: the shim sets GH_TOKEN, which gh does not read for such a host (GH_ENTERPRISE_TOKEN); older than #2816: not filed"
