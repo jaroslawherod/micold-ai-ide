@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-yzoxgk
 started: 2026-12-22
 phase: milestones
-next_step: "M2: T030 onwards"
+next_step: "M2: finish T043 (the wrapper stays as the parent), then T031, T033, T038 to T040; see handover"
 prs:
   - pr: 2833
     purpose: design
@@ -165,6 +165,21 @@ tasks:
       - gate: spec-amended
         status: run
         result: "FR-003, FR-017, FR-020 and SC-005 carry the wording accepted on 2026-12-23, before T030"
+      - gate: T030-red-green
+        status: run
+        result: "8 tests of secret_mask.rs seen red by assertion against an empty implementation, then green"
+      - gate: T034-T035-red
+        status: run
+        result: "ORDER SLIP: the socket, peer and wrapper code was written before these tests. Seen red since with parts of the finished code taken out: without the choice by repository 6 of 7 workspace_socket tests fail (the seventh is today's behaviour of one grant), without the subreaper and the look-up of a missing command 3 of 5 workspace_peers tests fail, without the peer check 3 of 5. a_git_child_the_daemon_registered_is_answered was not seen red"
+      - gate: setup-command-red
+        status: run
+        result: "test first: a worktree's setup command gets the task's socket on a spawn of its own (StreamingChild) and was refused, left Some(false); green once that spawn registers its child"
+      - gate: socket-and-peers-green
+        status: run
+        result: "orchestrator suite filtered to workspace_, task_tokens_git 29 passed; daemon lib 884, gh_shim 9, one_session_per_worktree 51, mcp_create_session 42, structured_session 25, structured_lifecycle 7, git_identity 5, session_env 1 passed. The whole orchestrator suite was not run"
+      - gate: T043-claude-collects
+        status: run
+        result: "NO: Claude Code 2.1.357 as a child subreaper keeps a detached child it adopted as a zombie (18 s, until it ended). So the exec form of session-exec, which is committed, is not final: the wrapper has to stay as the parent (R7)"
       - gate: full-gate
         status: excluded
         reason: "CI on the PR is the full gate; the access shard (label run-e2e) is the kind gate and gives the red runs of T031, T032 and T047"
@@ -313,6 +328,18 @@ decisions:
     answer: "It is 0029_start_refusal.sql, with the fixtures v0029; protocol stays 124"
     by: agent-resolved
     evidence: "crates/micold-daemon/migrations/sqlite"
+  - id: D25
+    phase: milestones
+    question: "R7: where is the registry of session roots and git children, and the wrapper's path?"
+    answer: "The registry is process-wide in the core (socket_peers.rs), keyed by socket path: git children start in the core as well as in the daemon, and the spawn sites have no state. The wrapper's path is process-wide too (session_exec::install, called by main), not a setting of the state. A process that does not install it starts sessions directly"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/git.rs extra_command, process.rs StreamingChild; crates/micold-daemon/src/supervisor.rs spawn_answering takes no state"
+  - id: D26
+    phase: milestones
+    question: "D18: how do kind tests run a command in a worker's session once the socket checks its peer?"
+    answer: "Proposed, not built: a SessionStart hook in the CLI's user settings in the pod starts a runner as a descendant of the session, and run_in gives it its lines. The hook runs with no sign-in and no prompt (checked with Claude Code 2.1.357 in stream-json mode after initialize)"
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/access/session.rs AS_THE_CLI is no descendant of the session, so it is refused from now on"
 reviews:
   - review: Spec review
     round: 1
@@ -379,7 +406,24 @@ declined:
     review: Plan review
     finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
-handover: None.
+handover: |
+  M2 is in progress on claude/project-thread-yzoxgk, no PR yet. Work comes from tasks.md; skip branch-start.sh.
+  DONE: the spec amendment; T030, T034, T035, T042.
+  PARTLY:
+  - T043: session-exec sets the subreaper and execs. It must stay as the parent, since Claude Code leaves adopted
+    children as zombies (gate T043-claude-collects). init.rs serve_as_init is the pattern to share. Mind: the daemon
+    signals the whole group, so forwarding a signal would give the CLI two; Ctrl-C reaches the group too; the wrapper must
+    close its copies of stdin, stdout, stderr and the terminal; the CLI must die with it (PR_SET_PDEATHSIG) and its exit
+    status must come back; prefer_for_oom_kill marks the wrapper's pid and not the CLI's; other users of a session's root
+    pid must be checked. workspace_peers.rs then needs a test that no zombie stays.
+  - T041: the socket, the credential helper and the gh shim are done; the author variables of a workspace come with T040.
+  - T044: SecretMask and HandedSecrets (by holder) exist in the core; the daemon does not use them yet.
+  - T038: the types WorkspaceAccess and RepositoryGrant exist; the messages, the capability and protocol 125 do not.
+  NEXT: finish T043, then T031 to T033 (tests first), T038 to T040. TaskTokens::hold_repositories(task, project, grants,
+  forge) is what T040 calls; forge is bare_host of the clones' base, so a request at the kind stack's fake counts as
+  github.com.
+  KIND: the access tests of M1 (worker, restart) fail from this commit on until run_in is replaced (D26), and their
+  failure is no red run of T031 or T032. For valid red runs push the new helper and tests before T038 to T040.
 escalation: None.
 followups:
   - "gh in a session of a project on GitHub Enterprise Server is not signed in: the shim sets GH_TOKEN, which gh does not read for such a host (GH_ENTERPRISE_TOKEN); older than #2816: not filed"
