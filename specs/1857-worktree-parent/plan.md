@@ -121,4 +121,13 @@ Milestone **M4**, tier full (wire protocol, stored state). Design, against the c
 - **Rejected**: automatic adoption at a restart (the user's order is required), a `parent` argument on
   `rename_worktree` (it does not confirm), and a sidebar action (no user asked for one).
 
+**Constitution re-check** (against 4.2.0): PASS, given the amendment T051 carries.
+
+- **I**: T042 and T043 fail before the code. **II**: the write is one step under the state's lock.
+- **III**: Principle III listed the worktree tools a Default session may call and did not name this one.
+  4.2.0 adds `adopt_worktree`, always after the user's confirmation. The amendment needs the owner's
+  approval before it merges.
+- **IV**: only the project's stored state changes. **V**: the operation, the binding and the refusals are
+  enums. **VII**: T049. **VIII**: the prompt is the existing `ConfirmationHost`.
+
 **Bugfix**: 2026-12-23 — [BUG-2600] Updated from bugfix patch

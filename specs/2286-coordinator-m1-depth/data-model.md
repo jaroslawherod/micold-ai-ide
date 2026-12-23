@@ -2,7 +2,7 @@
 
 ## Depth (`micold_core::depth::Depth`, `u8` newtype)
 
-- 0 for `default`; a worktree's is fixed at creation (FR-002, FR-003).
+- 0 for `default`; a worktree's is fixed at creation (FR-002, FR-003). Changes only on an adoption the user confirms (spec 1857 FR-018, BUG-2600).
 - Derived when not stored: see [plan.md](plan.md) D1.
 
 ## MaxDepth (`micold_core::depth::MaxDepth`, `u8` newtype)

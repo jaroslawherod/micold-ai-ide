@@ -276,8 +276,9 @@ state, a session in `default` reports none.
   at the sidebar, and can narrow the sidebar to one parent's children in at most two interactions.
 - **SC-005**: The supervisor milestones #1813, #1814 and #1816 can scope every action to their own
   runs using only the listing result, with no transcript reading.
-- **SC-006** *(BUG-2600)*: An owner whose worktree lost its parent link makes its ownership check pass
-  again with one tool call and one confirmation, without deleting the worktree or editing a file.
+- **SC-006** *(BUG-2600)*: An owner in `default` whose worktree lost its parent link makes its ownership
+  check pass again with one tool call and one confirmation, without deleting the worktree or editing a
+  file. An owner in a worktree cannot call the tool (FR-018); it asks through its parent (FR-017).
 
 **Bugfix**: 2026-12-23 — [BUG-2600] a lost parent link could not be recovered: FR-004 narrowed, FR-018,
 US3 AC4 and AC5, SC-006 added.

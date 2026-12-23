@@ -38,7 +38,7 @@ Each milestone merges to `main` on its own (speckit-autopilot). The ledger
 
 ### M4: adoption on the user's order (#2600)
 
-- **Tasks**: T042–T050
+- **Tasks**: T042–T051
 - **Satisfies**: FR-018, US3 AC4 and AC5, SC-006
 - **Blocked by**: M1, M1b, M3 (all merged)
 - **Tier**: full
@@ -122,7 +122,7 @@ Each milestone merges to `main` on its own (speckit-autopilot). The ledger
 - Phase 1 -> Phase 2 -> Phases 3, 4, 6 (M1; Phase 4 and 6 after Phase 3's create path exists).
 - M1b (Phase 3b, T030-T032) after M1's create and list paths (T007-T009); T033 after T031.
 - M2 (Phase 5) after M1's row shape exists (T008, T009, T013).
-- M4 (Phase 10, BUG-2600) after M1, M1b and M3, all merged; T042-T047 in order, then T048-T050.
+- M4 (Phase 10, BUG-2600) after M1, M1b and M3, all merged; T042-T047 in order, then T048-T051.
 - M3 (Phase 7) after M1 (T009 for the row shape); #1813 starts after M1 (needs the default parent on creation), #1814 and #1816 after M3.
 - Parallel: T002 with T004; T006 with T007; T011 with T012; T015 with M1 docs; T023 with M2.
 
@@ -156,8 +156,9 @@ plan.md, *BUG-2600*. No task edits an existing test in `mcp_worktree_parent.rs`.
 - [ ] T047 The catalog and state method, `Binding::Adoption` and the handler (`crates/micold-daemon/src/{catalog,state}.rs`, `mcp/{confirm,tools}.rs`); the audit line in `tests/mcp_audit_log.rs`; T042 and T043 green. Catalog tests: the depths of the sessions in the moved worktrees after a reload, their roles unchanged, and a failed write that leaves the links and depths as they were
 - [ ] T048 [P] Web client: `parent` in `packages/protocol/src/api.ts` and `real/RealOrchestratorApi.ts`, the prompt in `ConfirmationHost.tsx` naming requester, worktree and parent and saying that the parent's sessions can then act on the worktree, in `en.json` and `pl.json`; tests in `ConfirmationHost.test.tsx` (the copy in both locales, Confirm and Deny) and `packages/protocol/tests/real/confirmations.test.ts`
 - [ ] T049 [P] Docs in `docs/user-guide/agent-tools.md`: the tools list, *Which worktree created this one*, *Requests that wait for you*, the depth section (stored depths move on adoption) and the `agent_parent` row; correct "nothing in the app or the tools changes a parent"
-- [ ] T050 [P] Skills: `.claude/skills/coordinator/SKILL.md` and `supervisor.md` and the messages of `scripts/autopilot/runs-of-parent.sh`: orphans are still reported and never adopted on the skill's own initiative; when the person orders it for a named worktree, call `adopt_worktree`, which asks them in the web client, and treat a denial or no answer as no. `scripts/tests/supervisor-ownership.test.sh`: an adopted run passes `--check`, an orphan is still refused
+- [ ] T050 [P] Skills: `.claude/skills/coordinator/SKILL.md` and `supervisor.md` and the messages of `scripts/autopilot/runs-of-parent.sh`: orphans are still reported and never adopted on the skill's own initiative; when the person orders it for a named worktree, call `adopt_worktree`, which asks them in the web client, and treat a denial or no answer as no. Only a session in `default` can call it: an owner in a worktree asks its parent to (FR-017). `scripts/tests/supervisor-ownership.test.sh`: an adopted run passes `--check`, an orphan is still refused
+- [x] T051 [P] Constitution 4.2.0: Principle III names `adopt_worktree`, only after the user's confirmation (`.specify/memory/constitution.md`, `constitution-history.md`), the re-check in `plan.md`, and the amended depth rule in specs 2414 and 2286. The owner approves it before the merge
 
-Order: T042 and T043 (red), T044, T045, T046, T047 (green), then T048 to T050 in any order.
+Order: T042 and T043 (red), T044, T045, T046, T047 (green), then T048 to T051 in any order.
 
 **Bugfix**: 2026-12-23 — [BUG-2600] Updated from bugfix patch
