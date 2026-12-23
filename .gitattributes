@@ -99,17 +99,6 @@ specs/**      micold-docs
 # Read by a test, so a test input rather than documentation: `crates/micold-core/tests/client_routing_contract.rs` (#1726): every example frame in it must decode.
 /specs/orchestrator/contracts/client-routing.md -micold-docs
 
-# Read by a test, so a test input rather than documentation: this page's provider table must list
-# every `AiCli` variant, which `crates/micold-core/tests/provider_origin_docs.rs` checks (feature
-# 551, SC-005). If it stayed documentation, a provider added without a row would skip the pipeline
-# that catches it. Must stay after `docs/**`, which sets the attribute.
-/docs/user-guide/worktrees-and-sessions.md -micold-docs
-
-# Read by a test, so a test input rather than documentation: this page's review shortcut table
-# must equal the review key table, which `crates/micold-core/tests/review_keys_doc.rs` checks
-# (feature 1276, FR-004). Must stay after `docs/**`, which sets the attribute.
-/docs/user-guide/reviewing-changes.md -micold-docs
-
 # The packaging set (#952).
 #
 # `micold-packaging` marks paths that can change the shipped packages or how they are built. No
@@ -279,8 +268,6 @@ packages/protocol/**                  micold-rust
 /specs/014-hide-agent-worktrees/spec.md                   micold-rust
 /specs/029-worktree-provenance/spec.md                    micold-rust
 /specs/582-attach-provider-worktrees-sessions/spec.md     micold-rust
-/docs/user-guide/worktrees-and-sessions.md                 micold-rust
-/docs/user-guide/reviewing-changes.md                      micold-rust
 # Read by shell suites under scripts/tests (site stage and checks, docs and skill greps, the token
 # drift check, the autopilot eval, this file itself), so a change to them can change a result.
 /docs/user-guide/**                   micold-rust

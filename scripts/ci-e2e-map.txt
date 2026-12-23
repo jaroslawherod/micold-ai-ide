@@ -99,7 +99,6 @@ scripts/basic-image-hash.sh|sandbox
 deploy/helm/*|core,breakage,provisioning,prod,policy,local
 deploy/examples/*|compose
 deploy/e2e/gateway.yaml|prod
-/Dockerfile.orchestrator|core,provisioning,prod,local
 Dockerfile.orchestrator|core,provisioning,prod,local
 scripts/e2e-kind.sh|core,breakage,provisioning,auth2,tokens2,listener,listener2,coordinator
 scripts/lib/kind-checks.sh|core,provisioning,auth2,tokens2,listener,listener2,coordinator

@@ -1268,6 +1268,11 @@ jobs:
       # #2476: the completeness check of a documentation-only change. Every file a touched spec
       # directory, skill or agent requires is still there; it judges no wording and takes seconds.
       # Its own cases first, as for the gates below. Pull requests only: a push to main was checked.
+      # #2913: here because this job has no path gate: a pattern goes stale by a move of files no suite is selected for.
+      - name: The CI path patterns check's own cases
+        run: scripts/tests/check-ci-paths.test.sh
+      - name: Every path pattern CI uses matches a tracked file
+        run: scripts/checks/check-ci-paths.py
       - name: The completeness check's own cases
         run: scripts/tests/check-doc-set-complete.test.sh
       - name: Every file a touched doc set requires is present
