@@ -11,7 +11,7 @@ model: sonnet
 supervised: true
 worktree_branch: claude/project-thread-oc77jp
 started: 2026-12-23
-phase: milestone
+phase: milestones
 next_step: Review A (code-review medium) of origin/main...HEAD, then push and open the M1 PR
 prs: []
 milestones:
