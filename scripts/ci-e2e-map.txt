@@ -47,6 +47,8 @@ deploy/helm/micold/ci/listener.yaml|tokens,tokens2
 # What the auth tests are made of.
 crates/micold-e2e/src/signin.rs|auth,auth2
 crates/micold-e2e/src/fake_idp.rs|auth,auth2
+# The fake IdP parses its requests with the fake GitHub's reader.
+crates/micold-e2e/src/fake_github.rs|auth,auth2
 crates/micold-e2e/src/secret_scan.rs|auth,auth2
 crates/micold-e2e/src/ws.rs|auth,auth2
 crates/micold-e2e/src/cluster.rs|auth,auth2

@@ -146,7 +146,7 @@ while IFS=$'\t' read -r suite path; do
   done
 done < <(awk -F'|' '$1 == "full" && $2 !~ /\.sh$/ { split($3, m, "::"); print $2 "\tcrates/micold-e2e/tests/" $2 "/" m[1] ".rs" }' "$ROOT/scripts/ci-kind-checks.txt" | sort -u)
 # What the sign-in releases are installed from.
-for f in deploy/e2e/fake-idp.yaml deploy/helm/micold/ci/{e2e,auth,signin}.yaml crates/micold-e2e/src/bin/micold-fake-idp.rs; do
+for f in deploy/e2e/fake-idp.yaml deploy/helm/micold/ci/{e2e,auth,signin}.yaml crates/micold-e2e/src/{bin/micold-fake-idp,fake_github}.rs; do
   [ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
   plan "$f runs both sign-in shards (#2850)" '(.e2e.kube | index("auth") != null and index("auth2") != null)' "$f"
 done
