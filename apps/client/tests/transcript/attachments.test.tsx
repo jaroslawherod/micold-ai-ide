@@ -83,7 +83,7 @@ describe("transcript header", () => {
 
   it("shows the header with its status and counts before any usage, and no usage figures", async () => {
     const { mock, send } = scripted();
-    const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} />, mock);
+    const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} sessionState="working" />, mock);
     await view;
     await send({ type: "opened", entries: [status(1)] });
     expect(screen.getByTestId("transcript-header")).toBeTruthy();
