@@ -51,7 +51,8 @@ pub fn worktree_removed(cwd: &Path) -> bool {
     worktrees.ends_with(".claude/worktrees")
         && claude.ends_with(".claude")
         && repo.is_dir()
-        && matches!(std::fs::metadata(cwd), Err(e) if e.kind() == ErrorKind::NotFound)
+        // Not even a link: one into an unmounted disk is a worktree that may still be there.
+        && absent(cwd)
         // A directory that cannot be read, or a link to an unmounted one, proves nothing.
         && match std::fs::read_dir(worktrees) {
             Ok(_) => true,
@@ -100,10 +101,12 @@ mod imp {
         let mut signalled = std::collections::HashSet::new();
         loop {
             let found = scan(scope, matches);
-            for (pid, args) in &found {
+            for pid in &found {
                 if signalled.insert(*pid) {
-                    let command = args.join(" ");
-                    tracing::info!(pid, command = %command.trim_end(), "killing a session process");
+                    // The program name only: arguments can hold secrets and prompts (010 FR-047).
+                    let program =
+                        std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+                    tracing::info!(pid, program = %program.trim_end(), "killing a session process");
                 }
                 // SAFETY: `kill` borrows no memory; a pid that is already gone is an ignored error.
                 unsafe { libc::kill(*pid, libc::SIGKILL) };
@@ -118,7 +121,7 @@ mod imp {
     /// The matching processes in `scope`: a sandbox's processes show up in its host's `/proc` with
     /// paths that may mean something else there. A zombie has no environment or arguments, so it is
     /// never matched.
-    fn scan(scope: Scope, matches: &dyn Fn(&Found) -> bool) -> Vec<(libc::pid_t, Vec<String>)> {
+    fn scan(scope: Scope, matches: &dyn Fn(&Found) -> bool) -> Vec<libc::pid_t> {
         let own_pid = std::process::id();
         let own_mounts = std::fs::read_link("/proc/self/ns/mnt").ok();
         let Ok(entries) = std::fs::read_dir("/proc") else {
@@ -156,7 +159,7 @@ mod imp {
                         .collect(),
                 };
                 let pid = libc::pid_t::try_from(pid).ok()?;
-                matches(&found).then_some((pid, found.args))
+                matches(&found).then_some(pid)
             })
             .collect()
     }
@@ -197,6 +200,11 @@ mod tests {
         std::fs::create_dir_all(&worktrees).unwrap();
         // A stat that fails for another reason than absence: a link to itself.
         symlink(&worktree, &worktree).unwrap();
+        assert!(!worktree_removed(&worktree));
+
+        // A worktree that is itself a link into an unmounted disk.
+        std::fs::remove_file(&worktree).unwrap();
+        symlink(repo.path().join("unmounted"), &worktree).unwrap();
         assert!(!worktree_removed(&worktree));
 
         std::fs::remove_file(&worktree).unwrap();
