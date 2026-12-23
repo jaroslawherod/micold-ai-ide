@@ -10,10 +10,10 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/kanban-m3-1797953893
+worktree_branch: claude/kanban-m4-1798012270
 started: 2026-12-21
 phase: milestones
-next_step: "M3: re-review of the fixes (/tmp/scratch-2814/m3-rereview-prompt.txt), the kind run of PR #2847 with the label run-e2e ticks T042 and T055. After its merge M4 UI: T047, T053, T056"
+next_step: "M4 UI, PR #2858: the sonnet re-review of the fixes (/tmp/scratch-2814/m4-rereview-prompt.txt), then its CI, then the close-out unit"
 prs:
   - pr: 2818
     purpose: design
@@ -29,6 +29,10 @@ prs:
     sha: 03244fbdf
   - pr: 2847
     purpose: M3
+    state: merged
+    sha: 98324a881
+  - pr: 2858
+    purpose: M4
     state: open
 milestones:
   - id: M1
@@ -45,12 +49,12 @@ milestones:
     tasks: T042-T046, T048-T052, T054-T055
     tier: full
     deliverable: "Over the client API the owner approves and the runtime merges exactly the approved commits once; a project can switch the approval off"
-    state: in-review
+    state: done
   - id: M4
     tasks: T047, T053, T056
     tier: full
     deliverable: "M4 UI: the same decisions and the setting in the web client; the coordinator skill stops self-merges"
-    state: queued
+    state: in-review
 tasks:
   - id: SPEC
     unit: Spec 2814
@@ -805,14 +809,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: ci
+    state: done
     gates:
       - gate: rust
         status: run
         result: "compiles, clippy clean; fake_github tests 6 of 6"
       - gate: kind-e2e
-        status: excluded
-        reason: "no kind cluster here; the PR's CI runs it. Neither its red nor its green run was seen"
+        status: run
+        result: "all kind shards of PR #2847 at 2df079216 concluded success, coordinator among them (K1 to K3)"
       - gate: client
         status: excluded
         reason: "no client code in this task"
@@ -933,11 +937,77 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: ci
+    state: done
     gates:
       - gate: kind-e2e
+        status: run
+        result: "all kind shards of PR #2847 at 2df079216 concluded success, coordinator among them (K1 to K3)"
+  - id: T047
+    unit: Milestone M4 UI 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: client
+        status: run
+        result: "red 19 of 24 before the code (the 5 older ones pass); 2359 of 2359 jest at 8e847ecb4, types and lint clean"
+      - gate: playwright-chromium
+        status: run
+        result: "red 13 of 14 against the sources of e269170e5, run after the reviews (the 14th needs nothing of M4); green 71 of 71 at 8e847ecb4: coordinator-approval 14 of 14, coordinator-board, -ci-loop, pseudo, rtl and screenshots"
+      - gate: playwright-firefox-webkit
         status: excluded
-        reason: "no kind cluster here; the PR's CI runs it"
+        reason: "not installed here, and since #2826 the CI of a pull request runs Chromium alone unless it has the label full-ci or run-e2e"
+      - gate: rust
+        status: excluded
+        reason: "no Rust in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no backend change in M4; K1 to K3 ran green on the PR of M3"
+  - id: T053
+    unit: Milestone M4 UI 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: client
+        status: run
+        result: "the 8 tests of the review findings red before the fixes; 2359 of 2359 jest of client and protocol at 8e847ecb4, types and lint clean"
+      - gate: playwright-chromium
+        status: run
+        result: "as T047"
+      - gate: playwright-firefox-webkit
+        status: excluded
+        reason: "not installed here, and since #2826 the CI of a pull request runs Chromium alone unless it has the label full-ci or run-e2e"
+      - gate: rust
+        status: run
+        result: "ws_board_contract with the new scenario: 6 of 7 runs green, the seventh failed in remove_dependency, the known flake of the followups; cargo fmt clean. No product code in Rust changed"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no backend change in M4; K1 to K3 ran green on the PR of M3"
+  - id: T056
+    unit: Milestone M4 UI 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: docs
+        status: run
+        result: "check-doc-set-complete.sh; the suites supervisor and autopilot-schema-drift"
+      - gate: user-guide
+        status: excluded
+        reason: "check-user-guide-updated.sh needs the PR's title; the PR's CI runs it"
+      - gate: rust
+        status: excluded
+        reason: "no Rust in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no backend change in M4; K1 to K3 ran green on the PR of M3"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
 decisions:
   - id: D1
     phase: spec
@@ -1371,6 +1441,36 @@ decisions:
     answer: "After 10 s, then doubled up to an hour, per pull request of a decision, kept in heads.tries over a restart. RetryMerge clears it. It covers the ready mark, the merge, the read of a held claim and the close; 401, 403 and 404 of a close count as failed, of a merge as refused. So that the wait of a draft without approval can be kept, the auto decision is made before the ready mark"
     by: agent-resolved
     evidence: "board/decision.rs, Tries; github_writes.rs, close"
+  - id: D72
+    phase: milestones
+    question: "The coordinator skill must not tell a worker to merge its own PR (T056). Who merges a unit that is not in the runtime queue?"
+    answer: "Nothing changes for it: it has no board, so nobody can approve there, and the autopilot merge task holds. A queued task is merged by the runtime only; the coordinator marks its issue done after pr_merged, as the worker session is stopped by then"
+    by: agent-resolved
+    evidence: ".claude/skills/coordinator/SKILL.md, Merging and closing; T056, only once an owner can approve on the board"
+  - id: D73
+    phase: milestones
+    question: "Where does the decision dialog live, and what if the item changes while it is open?"
+    answer: "In the board pane, not in the item: the item is drawn anew when it changes its column. The dialog keeps the commits it opened with, sends none after they changed until the user has seen the new ones, and keeps the note when somebody else decided first"
+    by: agent-resolved
+    evidence: "DecisionDialog.tsx; FR-041, FR-042"
+  - id: D74
+    phase: milestones
+    question: "May a user decide about an item that still shows the changes asked for in an earlier stay?"
+    answer: "Yes: only an approval that holds and a merge under way refuse a later decision. The fake backend refused it, and let an operator approve and switch the setting; both follow the orchestrator now"
+    by: agent-resolved
+    evidence: "queue.rs decision_row; authz may_approve; mock/index.ts"
+  - id: D75
+    phase: milestones
+    question: "Which pull requests is a decision about when an older one of the same repository is still open (review A 1)?"
+    answer: "The latest of each repository, if it is open, as latest() of the engine. A contract scenario holds the orchestrator and the fake backend to it"
+    by: agent-resolved
+    evidence: "board.ts, openPrs; board-scenarios.json; ws_board_contract.rs"
+  - id: D76
+    phase: milestones
+    question: "When do changes asked for still hold (review A 3)?"
+    answer: "When they were asked for in this stay: decision.at is not before phase_since. The item then waits for a place in IMPLEMENT and nobody decides about it. The fake backend keeps it there too, at the limit and return_overflow"
+    by: agent-resolved
+    evidence: "db/decisions.rs, decide and left_review; board.ts, isDecided; mock/index.ts, returnHasRoom"
 reviews:
   - review: Re-review M1
     round: 2
@@ -1444,24 +1544,29 @@ reviews:
     snapshot: "3bb40919a"
     head: 3bb40919a
     verdict: "CHANGES: 2 MAJOR, 1 MINOR: T042 unticked and K3 named unobserved in the constitution check; the T050 line corrected"
+  - review: Review A M4
+    round: 1
+    scope: M4
+    snapshot: "52dc787da"
+    head: 52dc787da
+    verdict: "CHANGES: 4 important, 1 medium, 2 minor, all fixed (tests 73dd1baf7, then b996933e8 and 8e847ecb4)"
+  - review: Review B M4
+    round: 1
+    scope: M4
+    snapshot: "52dc787da"
+    head: 52dc787da
+    verdict: "MINOR-ONLY: 2 MINOR; F1 the red run of the Playwright spec is recorded, F2 Firefox and WebKit stay excluded: the CI of PR #2858 runs them only with the label full-ci or run-e2e"
 declined: []
-handover: |
-  M3, PR #2847 open; the findings of reviews A and B are fixed and wait for the re-review (/tmp/scratch-2814/m3-rereview-prompt.txt; the PR's body is
-  m3-pr-body.md there). The PR needs the label run-e2e: K3 has never run. T042 and T055 are ticked once it is green on kind.
-  Red CI round 1 (run 51141845443, web client e2e): coordinator-board.spec.ts still counted 2 items in REVIEW/SHIP; the shared scenario has 8 since
-  0a898278b. The spec now counts 8 and reads the five new waits; its chromium run is green here, Firefox and WebKit are left to CI.
-  Red CI round 2 (kind, K3 and queue.rs:289, both runs): D70. Orchestrator suite 924 of 924 on both dialects; K3 itself does not run here, and its
-  steps after the first merge have never run anywhere: the kind job has to show board:: and queue:: green.
-  M4 UI starts from what is there: decideTask, retryMerge and requireApproval in packages/protocol, the mock with setReviewRequired, the texts of the
-  refusals and of the new causes in en and pl; TaskRow.decision, review_overdue, merged_without_approval, PrRow.head_full, ProjectBoard.require_approval.
-  Environment: `. /tmp/scratch-2814/m2/env.sh` sets PATH, CARGO_INCREMENTAL and the PostgreSQL variables; m2/ot.sh [filters] runs the
-  orchestrator suite (4 minutes). PostgreSQL start, if down: as user postgres,
-  /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/scratch-2814/pg/data -o "-p 55432 -k /tmp" -l /tmp/pg2814.log start
-  Test runs write *-record files into crates/micold-daemon/: do not commit them (git add by path). Never rebase or force-push.
-  Known local failures from running as root: settings_refuses_save_over_failed_read, settings_write_is_logged,
-  the_leftover_report_is_capped, a_directory_that_cannot_be_emptied_names_what_survived.
+handover: None.
 escalation: None.
 followups:
+  - "M3 re-review N1 (MINOR), close-out unit: Tries::is_due (board/decision.rs) holds a request while its last attempt lies in the future, after a clock went back; treat such a time as due"
+  - "M3 re-review N2 (MINOR), close-out unit: an accepted merge keeps the count of earlier failures (merge_gate.rs), and a request skipped for its age counts as a failure and shows unavailable"
+  - "M3 re-review N3 (MINOR), close-out unit: a close answered 401, 403 or 404 is repeated every hour for ever (merge_gate.rs)"
+  - "M3 re-review N4 (MINOR), close-out unit: plan.md says the fixes of the M3 review were test-first; two were not seen red (cycle log)"
+  - "M3 leak-fix review (D70) F1, close-out unit: while the session of a closed unit is not stopped yet, the throttle of the looks in board_sessions.rs is bypassed"
+  - "M3 leak-fix review (D70) F2, close-out unit: no negative test for the stop of a closed unit's session, that is, of a case in which it must not be stopped"
+  - "M3 leak-fix review (D70) F3, close-out unit: quiet() in the kind end-to-end test relies on what the binding files mean, not on the session itself"
   - "An item merged on GitHub, not by the runtime, before its worker is parked keeps that worker running (FR-030), as D70 covers decisions only; its unit also waits for close_unit. Read in the code, not seen; close-out unit"
   - "Flaky, M2 code: ws_board_contract sees the row between the two writes of remove_dependency (queue.rs: set_after, then advance), in about 1 of 7 runs under load. One board transaction for both fixes it; close-out unit"
   - "M1 re-review F1 (MINOR): two coordinators whose starts keep failing for a cause other than capacity wake each other with capacity_free. Needs a stored mark of who was refused for capacity; close-out unit"

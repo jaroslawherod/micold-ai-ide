@@ -2,7 +2,7 @@
 // bracketed by the pseudo-locale), the text grows by about 40 percent, and no state indicator is
 // clipped by the growth.
 import { expect, test, type Page } from "@playwright/test";
-import { createCoordinator, openSettings, seedChildren, seedBoard, pickFromComposerMenu, pickLocale, signIn, startInLocale } from "./helpers";
+import { createCoordinator, openSettings, seedChildren, openDecision, seedBoard, pickFromComposerMenu, pickLocale, signIn, startInLocale } from "./helpers";
 
 /** The texts under `testId` that look like an untransformed English sentence. */
 function plainTextIn(page: Page, testId: string): Promise<string[]> {
@@ -306,4 +306,7 @@ test("the pseudo-locale transforms the coordinators section, its dialog and the 
   await seedBoard(page);
   expect(await plainTextIn(page, "coordinator-page")).toEqual([]);
   await expect(page.getByTestId("child-state-u1")).not.toHaveText("waiting on you");
+  // #2814 US4: the decision dialog.
+  await openDecision(page);
+  expect(await plainTextIn(page, "decision-dialog")).toEqual([]);
 });

@@ -4,14 +4,17 @@
 import React, { useState } from "react";
 import { View } from "react-native";
 import { Button, Text, TextInput } from "react-native-paper";
-import type { QuestionRow } from "@micold/protocol";
+import type { QuestionRow, TaskRow } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useMayChange } from "../../api/useMayChange";
+import { RelativeTime } from "../../components/RelativeTime";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
+import { overdueItems } from "./board";
 import { inboxQuestions, waitsForUser } from "./child";
+import { useItemText } from "./useItemText";
 
 export function InboxPane({
   coordinator,
@@ -23,6 +26,7 @@ export function InboxPane({
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
   const questions = inboxQuestions(snapshot, coordinator);
+  const overdue = overdueItems(snapshot, coordinator);
   return (
     <View
       testID="coordinator-needs-you"
@@ -33,11 +37,14 @@ export function InboxPane({
       <Text variant="titleMedium" role="heading" aria-level={2}>
         {t("coordinator.page.needsYou")}
       </Text>
-      {questions.length === 0 ? (
+      {questions.length === 0 && overdue.length === 0 ? (
         <Text variant="bodySmall" testID="needs-you-empty">
           {t("coordinator.page.needsYouEmpty")}
         </Text>
       ) : null}
+      {overdue.map((task) => (
+        <OverdueCard key={task.id} task={task} />
+      ))}
       {questions.map((q) => (
         <QuestionCard
           key={q.request_id}
@@ -45,6 +52,24 @@ export function InboxPane({
           focused={q.request_id === focus}
         />
       ))}
+    </View>
+  );
+}
+
+/** An item that waits in REVIEW/SHIP longer than its project allows (#2814 FR-046). It is decided on the board. */
+function OverdueCard({ task }: { task: TaskRow }) {
+  const t = useT();
+  const { wait, error } = useItemText()(task);
+  return (
+    <View testID={`needs-you-review-${task.id}`} role="group" accessibilityLabel={task.title} style={{ gap: spacing.xs, paddingVertical: spacing.xs }}>
+      <Text variant="bodyLarge">{task.title}</Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
+        <Text variant="bodySmall">{t("needsYou.review.since")}</Text>
+        <RelativeTime at={task.phase_since * 1000} />
+      </View>
+      {wait ? <Text variant="bodyMedium">{wait}</Text> : null}
+      {error ? <Text variant="bodySmall">{error}</Text> : null}
+      <Text variant="bodySmall">{t("needsYou.review.hint")}</Text>
     </View>
   );
 }
