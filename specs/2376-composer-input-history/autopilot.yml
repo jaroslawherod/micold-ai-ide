@@ -12,15 +12,15 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-zoutmr
 started: 2026-12-23
-phase: tasks
-next_step: "Tasks review round 2 (sonnet, dispatched by the orchestrator, prompt /tmp/scratch-2376/tasks-review-r2-prompt.txt), then unit M1; no design PR, one PR for everything"
+phase: milestones
+next_step: "Unit M1: T001-T019 test-first, then reviews A and B by the orchestrator; no design PR, one PR for everything"
 prs: []
 milestones:
   - id: M1
     tasks: T001-T019
     tier: full
     deliverable: "Web composer: Up and Down step through the session's sent messages, keep the draft, leave caret movement, slash list and IME alone"
-    state: queued
+    state: running
 tasks:
   - id: spec
     unit: Spec 2376
@@ -57,7 +57,7 @@ tasks:
     model: opus
     effort: medium
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
@@ -65,6 +65,25 @@ tasks:
       - gate: tasks-fresh-review
         status: excluded
         reason: "a cloud unit has no Agent tool; the orchestrator runs tasks review round 1 (opus, rubrics/tasks.md)"
+  - id: M1
+    unit: Milestone M1 2376
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: client-jest-typecheck-lint
+        status: run
+        result: pending
+      - gate: client-e2e-chromium
+        status: run
+        result: pending
+      - gate: scoped-gate
+        status: excluded
+        reason: "no Rust file changes"
+      - gate: client-e2e-firefox-webkit
+        status: excluded
+        reason: "engines absent in the cloud container; CI runs them on the run-e2e label"
 decisions:
   - id: D1
     phase: spec
@@ -168,7 +187,7 @@ reviews:
     scope: tasks
     snapshot: "8411859ec2551559745fde112798e8b5a6bb4b85:fa576949517a1cf7b93df52566dfa826b53acb85"
     head: fa576949517a1cf7b93df52566dfa826b53acb85
-    verdict: pending
+    verdict: "CLEAN"
 declined: []
 handover: None.
 escalation: None.
