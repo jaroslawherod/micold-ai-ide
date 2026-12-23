@@ -333,6 +333,18 @@ reviews:
     snapshot: "2d4783f55341085abf4666a1044f51a16d14c4ce:544c679e01b9015ae98db65cc2060e6dffc3e49d"
     head: a9f26d52fd5799769bbffe600ce62851f095eb85
     verdict: "CHANGES: 1 MAJOR (T007 marked parallel), 2 MINOR; all fixed (dependency prose only), none declined"
+  - review: Review A M1
+    round: 1
+    scope: M1
+    snapshot: "89fd6bd543cb3772d5d67e5a5bb64fa6cff09ce5:593d931cc27fdd46237df6f8ac92136118a4c9ac"
+    head: 593d931cc27fdd46237df6f8ac92136118a4c9ac
+    verdict: "CHANGES: 1 MAJOR (F1 the 20 s wait of a coordinator's call), 2 MINOR (F2 author not reported yet, F3 another project's repository); all fixed, none declined"
+  - review: Review B M1
+    round: 1
+    scope: M1
+    snapshot: "89fd6bd543cb3772d5d67e5a5bb64fa6cff09ce5:593d931cc27fdd46237df6f8ac92136118a4c9ac"
+    head: 593d931cc27fdd46237df6f8ac92136118a4c9ac
+    verdict: "CHANGES: 1 MAJOR (F1 no drift-M1.md), 2 MINOR (F2 no cycle log, F3 T017 not seen red without a reason); all fixed, prose only, none declined"
 declined:
   - milestone: design
     review: Plan review
@@ -340,7 +352,7 @@ declined:
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
 handover: |
   M1's tasks T001 to T029 are done and pushed. Review A and B round 1 are fixed (none declined); round 2 has not run.
-  The fix diff from the round 1 snapshot also holds two merges of main; read the fixes in the commits fix(2816) and docs(2816).
+  The fix diff from the round 1 snapshot also holds two merges of main; read the fixes in 3de8ede37 and the documents in the merge commit after it.
   For the reviews: the kind tests for US1 (T003), placement by author and several repositories (T013 b, d) and restart
   (T014) were never seen red in kind for the right reason, see gate red-run-kind-2. The daemon tests stand in for all but
   restart, which has no red evidence.
