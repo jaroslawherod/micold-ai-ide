@@ -4,7 +4,7 @@
 //! is seen within the 5 s Settings polls at. Then the daemon is restarted (a stateless one comes
 //! back with an empty catalog): its placement survives, and a project forgotten before the restart
 //! stays forgotten. The restart case lives here rather than in the `restart` suite: only this suite
-//! installs the orchestrator's store and a daemon sidecar to restart.
+//! installs the orchestrator's store and daemons to restart.
 
 use std::time::Duration;
 
@@ -86,9 +86,7 @@ fn the_registry_follows_add_and_forget_and_survives_a_daemon_restart() {
     let forgot = ws
         .ask(json!({"type":"forget_project","daemon":daemon,"project":again}))
         .unwrap_or_else(|e| {
-            let previous = api
-                .cluster
-                .logs(&crate::support::container_of(daemon), true)
+            let previous = micold_e2e::daemons::logs(&api.cluster, daemon, true)
                 .unwrap_or_else(|e| format!("unavailable: {e}"));
             panic!(
                 "forget_project after a restart: {e}\n{}\n--- {daemon} previous log ---\n{previous}",

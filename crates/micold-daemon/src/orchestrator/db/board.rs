@@ -142,6 +142,19 @@ impl Loaded {
             .is_some_and(|i| wants_session(i, self.judged(id)))
     }
 
+    /// [`Self::wants_session`] once its worker, which failed or was stopped, runs again: then its
+    /// workspace is there too, and every mark of the worker goes.
+    pub fn wants_session_again(&self, id: &str) -> bool {
+        self.board.item(id).cloned().is_some_and(|mut item| {
+            if let ItemState::Open(open) = &mut item.state {
+                open.blocks.remove(&BlockCause::WorkerFailed);
+                open.blocks.remove(&BlockCause::WorkerStopped);
+                open.blocks.remove(&BlockCause::WorkspaceLost);
+            }
+            wants_session(&item, self.judged(id))
+        })
+    }
+
     /// How the last report of the item `id` stands.
     pub fn judged(&self, id: &str) -> Judged {
         self.judged.get(id).copied().unwrap_or_default()
@@ -214,6 +227,17 @@ impl Loaded {
         });
     }
 
+    /// Makes the item `id` come after `after`, or after none (FR-017).
+    pub fn set_after(&mut self, id: &str, after: Option<&str>) {
+        let after = after.map(str::to_owned);
+        if let Some(item) = self.item_mut(id) {
+            item.after.clone_from(&after);
+        }
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
+            t.task.after = after;
+        }
+    }
+
     /// Records the plan of the item `id` (FR-021).
     pub fn record_plan(&mut self, id: &str, body: &str) {
         let facts = self.facts.entry(id.to_owned()).or_default();
@@ -262,17 +286,6 @@ impl Loaded {
     pub fn set_fast_path(&mut self, id: &str, fast: bool) {
         if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
             t.fast_path = fast;
-        }
-    }
-
-    /// Sets or clears what `id` comes after (the caller has run the edge rules).
-    pub fn set_after(&mut self, id: &str, after: Option<&str>) {
-        let after = after.map(str::to_owned);
-        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
-            t.task.after.clone_from(&after);
-        }
-        if let Some(item) = self.item_mut(id) {
-            item.after = after;
         }
     }
 
@@ -1178,15 +1191,6 @@ impl SqlQueueStore {
             ItemState::Open(o) => (o.phase.as_str(), o.holds_slot, o.want),
             ItemState::Ended(e) => (e.as_str(), true, None),
         };
-        // Written only when this change set it.
-        if t.task.after != old.task.after {
-            sqlx::query("UPDATE queue_tasks SET after_task = $3 WHERE tenant_id = $1 AND id = $2")
-                .bind(self.tenant())
-                .bind(t.task.id.clone())
-                .bind(t.task.after.clone())
-                .execute(&mut *conn)
-                .await?;
-        }
         sqlx::query(
             "UPDATE queue_tasks SET phase = $3, phase_since = $4, want = $5, want_cause = $6, \
              want_since = $7, holds_slot = $8, fast_path = $9, reported_at = $10, \
@@ -1195,7 +1199,7 @@ impl SqlQueueStore {
              return_evidence = $20, plan_invalid = $21, attempt = $22, reject_note = $23, \
              review_reminded_at = $24, review_since = $25, review_waited = $26, \
              merged_without_approval = $27, \
-             unit_id = CASE WHEN $28 = 1 THEN NULL ELSE unit_id END \
+             unit_id = CASE WHEN $28 = 1 THEN NULL ELSE unit_id END, after_task = $29 \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -1226,6 +1230,7 @@ impl SqlQueueStore {
         .bind(t.review.waited)
         .bind(i64::from(t.merged_without_approval))
         .bind(i64::from(t.attempt != old.attempt))
+        .bind(t.task.after.clone())
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {

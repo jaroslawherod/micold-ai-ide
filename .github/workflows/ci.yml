@@ -1081,7 +1081,6 @@ jobs:
           MICOLD_NO_BUILD_LOCK: "1"
           MICOLD_E2E_SUITES: ${{ matrix.suites }}
           MICOLD_E2E_MATRIX: ${{ matrix.matrix }}
-          MICOLD_E2E_POD_MODE: ${{ matrix.pod_mode || '0' }}
           MICOLD_E2E_PROVISIONER: ${{ matrix.provisioner || '0' }}
           MICOLD_E2E_LISTENER: ${{ matrix.listener || '0' }}
           MICOLD_E2E_LISTENER_PART: ${{ matrix.listener_part }}

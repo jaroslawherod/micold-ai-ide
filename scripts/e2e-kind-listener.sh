@@ -89,14 +89,7 @@ listener_install() {
 }
 
 # listener_add_start <name>: add and start a daemon; prints its id.
-listener_add_start() {
-  local added id
-  added="$(e2e_client_call "{\"id\": 1, \"type\": \"add_provisioned_daemon\", \"name\": \"$1\", \"settings\": {\"kind\": \"kubernetes\", \"image\": \"$DAEMON_IMAGE\", \"storage_size\": \"1Gi\", \"cpu_milli\": 250, \"memory_bytes\": 268435456}}")" || return 1
-  id="$(jq -r '.row.id // empty' <<<"$added")"
-  [ -n "$id" ] || { say "listener: add answered: $added" >&2; return 1; }
-  e2e_client_call "{\"id\": 2, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$id\"}" >/dev/null || return 1
-  echo "$id"
-}
+listener_add_start() { e2e_add_start "$1"; }
 
 # listener_row <id> <field>: the field of the daemon's list_provisioned_daemons row.
 listener_row() {

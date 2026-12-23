@@ -1,56 +1,59 @@
-//! #2492 FR-014 (research R5): what only a container daemon does is unreachable in the pod the
-//! chart renders, so removing it later changes nothing there. The pod's data directory and `HOME`
-//! come from `scripts/chart-daemon-env.sh` (the chart rendered with helm), not retyped here.
-//! Without helm on PATH the rendered cases print a skip; `MICOLD_CHART_REQUIRED=1` makes that a failure.
+//! #2492 FR-014 (research R5): what only a container daemon does is unreachable in a provisioned
+//! pod, so removing it later changes nothing there. The pod's data directory and `HOME` come from
+//! the provisioner's own pod (`provisioning::pod::build`), not retyped here.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 
+use micold_core::orchestrator::provisioning::pod::{build, PodInputs};
+use micold_core::orchestrator::provisioning::settings::KubernetesSettings;
 use micold_core::sandbox::STATE_CONTAINER_DIR;
 use micold_daemon::server::in_app_owned_container;
 use micold_daemon::state::{container_home_fix, DaemonState};
 
-/// The daemon container's data directory and `HOME`, as the chart renders them.
+/// The daemon container's data directory and `HOME`, as the provisioner builds them.
 struct PodEnv {
     data_dir: PathBuf,
     home: PathBuf,
 }
 
-fn parse(output: &str) -> Option<PodEnv> {
-    let value = |key: &str| {
-        output
-            .lines()
-            .find_map(|l| l.strip_prefix(key))
-            .map(PathBuf::from)
+fn built() -> PodEnv {
+    let settings = KubernetesSettings {
+        image: "example/daemon:1".into(),
+        storage_size: "1Gi".into(),
+        storage_class: None,
+        cpu_milli: 100,
+        memory_bytes: 1 << 28,
+        allowed_secrets: vec![],
+        project_repo: None,
     };
-    Some(PodEnv {
-        data_dir: value("DATA_DIR=")?,
-        home: value("ENV_HOME=")?,
-    })
-}
-
-fn rendered() -> Option<PodEnv> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(2)
-        .unwrap();
-    let out = Command::new(root.join("scripts/chart-daemon-env.sh"))
-        .output()
-        .unwrap();
-    match out.status.code() {
-        Some(0) => {
-            Some(parse(&String::from_utf8_lossy(&out.stdout)).expect("the chart's daemon env"))
-        }
-        Some(3) if std::env::var_os("MICOLD_CHART_REQUIRED").is_none() => {
-            eprintln!("SKIP: helm is not on PATH (scripts/install-kube-tools.sh installs it)");
-            None
-        }
-        _ => panic!(
-            "chart-daemon-env.sh: {:?}\n{}",
-            out.status,
-            String::from_utf8_lossy(&out.stderr)
-        ),
+    let manifest = build(&PodInputs {
+        daemon_id: "d-1",
+        daemon_name: "d",
+        namespace: "sessions",
+        settings: &settings,
+        advertise_url: "https://link:8443",
+        helper_image: "helper:1",
+        enrollment: None,
+    });
+    let container = &manifest.pod["spec"]["containers"][0];
+    let command = container["command"].as_array().expect("command");
+    let config = command
+        .iter()
+        .skip_while(|a| *a != "--config")
+        .nth(1)
+        .and_then(|a| a.as_str())
+        .expect("--config");
+    let home = container["env"]
+        .as_array()
+        .expect("env")
+        .iter()
+        .find(|e| e["name"] == "HOME")
+        .and_then(|e| e["value"].as_str())
+        .expect("HOME");
+    PodEnv {
+        data_dir: Path::new(config).parent().expect("data dir").into(),
+        home: home.into(),
     }
 }
 
@@ -116,20 +119,19 @@ fn assert_unreachable(pod: &PodEnv, image: &str, daemon_home: Option<&Path>) {
 }
 
 #[test]
-fn the_pod_the_chart_renders_reaches_no_container_only_path() {
-    let Some(pod) = rendered() else { return };
-    assert_unreachable(&pod, "", None);
+fn the_provisioned_pod_reaches_no_container_only_path() {
+    assert_unreachable(&built(), "", None);
 }
 
 #[test]
 fn a_pod_with_an_image_and_a_daemon_home_reaches_none_either() {
-    let Some(pod) = rendered() else { return };
+    let pod = built();
     assert_unreachable(&pod, "example/daemon:1", Some(&pod.home));
 }
 
 /// What a pod still reaches today, pinned so M6 changes it on purpose: `main` calls
 /// `align_container_home` for every kind, so an `image` with a `daemon.home` that differs from the
-/// chart's `HOME` does rewrite `HOME`. The chart sets neither, so a rendered pod never gets here;
+/// pod's `HOME` does rewrite `HOME`. The provisioner sets neither, so a provisioned pod never gets here;
 /// M6 ignores `image` on a pod and this assertion goes with it.
 #[test]
 fn an_image_with_a_foreign_daemon_home_is_still_reachable_until_m6() {
@@ -158,10 +160,5 @@ fn the_same_probes_see_a_container_daemon() {
             Some(Path::new("/root").as_os_str())
         ),
         Some(home.to_path_buf())
-    );
-    let parsed = parse("DATA_DIR=/d\nENV_HOME=/d/home\n").unwrap();
-    assert_eq!(
-        (parsed.data_dir, parsed.home),
-        ("/d".into(), "/d/home".into())
     );
 }

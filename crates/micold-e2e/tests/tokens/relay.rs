@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 
 use crate::support::{claude_sessions_lock, cloned_project, ok, Api, DAEMONS, IDENTITY};
 pub(crate) use micold_e2e::mcp_tools::{
-    binding_files, in_daemon, server_entry, Entry, DAEMON, EACH_SESSION_CLI,
+    binding_files, in_daemon, server_entry, Entry, EACH_SESSION_CLI,
 };
 
 const PROBE_NAME: &str = "SECRET_PROBE";
@@ -91,7 +91,7 @@ pub(crate) fn start_session(ws: &mut Ws, daemon: &str, project: &str, location: 
         .to_owned()
 }
 
-/// Ends the sessions a test started, passed or not: `tokens` tests share `daemon-0` and count its
+/// Ends the sessions a test started, passed or not: `tokens` tests share the first daemon and count its
 /// AI CLIs, so a session left running makes the next test see two (shape of `git_author.rs`'s
 /// `Cleanup`). A session a daemon restart resumed has the id it started with.
 pub(crate) struct Ending<'a> {
@@ -291,7 +291,7 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
     assert_ne!(metrics.token, other.token, "a token for each upstream");
     assert_eq!(metrics.path, "/u/metrics", "{binding}");
 
-    let (_forward, addr) = api.pod_port(metrics.port);
+    let (_forward, addr) = api.daemon_port(&daemon, metrics.port);
 
     // SC-018: the call reaches the upstream with the real header; the agent's own is dropped.
     let init = call(addr, &metrics.path, &metrics.token, &rpc("initialize"), &[]);
@@ -435,7 +435,10 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
     );
 
     let logs = [
-        ("daemon log", cluster.logs(DAEMON, false).expect("log")),
+        (
+            "daemon log",
+            micold_e2e::daemons::logs(&cluster, &daemon, false).expect("log"),
+        ),
         (
             "orchestrator log",
             cluster.logs("orchestrator", false).expect("log"),
@@ -498,7 +501,7 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
             })
         },
     );
-    let (_forward2, addr2) = api.pod_port(theirs.port);
+    let (_forward2, addr2) = api.daemon_port(&daemon, theirs.port);
     let before = upstream_rows(&api, "/mcp/metrics").len();
     let stolen = call(addr2, &theirs.path, &metrics.token, &rpc("initialize"), &[]);
     assert_eq!(stolen.status, 403, "{stolen:?}");

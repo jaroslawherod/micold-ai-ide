@@ -78,7 +78,7 @@ fn a_child_worktree_session_resumed_after_a_daemon_restart_gets_its_projects_tok
     );
     let mcp_id = made["session"].as_str().expect("a session id");
     let child_id = listed(&api, mcp_id).0;
-    let record = format!("{DATA}/sessions/{child_id}.json");
+    let record = format!("{}/sessions/{child_id}.json", *DATA);
     ending.sessions.push(child_id);
     api.until("the child's AI CLI", Duration::from_secs(60), || {
         in_daemon(&cluster, CHILD_ENVIRONMENT)
