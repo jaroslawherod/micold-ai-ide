@@ -23,7 +23,14 @@
       "shard": "tokens",
       "suites": "restart,tokens,coordinator",
       "matrix": "0",
-      "about": "restart, then every tokens test, coordinator and restart's pod-recovery case on the tokens release. Pod-recovery passes only after stateless:: ran on the same cluster (#2621), so the two stay together."
+      "set": "pr",
+      "about": "#2851: restart, then the tokens and coordinator tests scripts/ci-kind-checks.txt declares for pull requests and restart's pod-recovery case on the tokens release; tokens2 runs the others, in the full set and for a pull request that changes them."
+    },
+    {
+      "shard": "tokens2",
+      "suites": "tokens,coordinator",
+      "matrix": "0",
+      "set": "full"
     },
     {
       "shard": "provisioner",

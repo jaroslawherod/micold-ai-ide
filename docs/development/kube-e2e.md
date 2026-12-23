@@ -160,11 +160,15 @@ built there.
 
 The shards (`scripts/ci-kube-shards.json`, about 4 to 15 minutes each) can split a
 suite with `MICOLD_E2E_ARGS_<suite>`, extra libtest arguments of that suite's `cargo test` (a filter in one shard,
-its `--skip` complement in another). The `tokens` suite is not split: `restart`'s pod-recovery case only passes
-after the whole `tokens` suite ran on the same cluster (#2473, run 49658472644). `scripts/tests/e2e-images.test.sh`
+its `--skip` complement in another). `restart`'s pod-recovery case runs on the
+tokens release after the `tokens` and `coordinator` tests, on new daemon pods (`tok_fresh_daemons`): kubelet's crash backoff
+counts per pod, so the restarts those tests made do not reach it, whichever of them ran (#2621). `scripts/tests/e2e-images.test.sh`
 checks from the matrix that every suite and the breakage matrix run, a split suite as a filter and its `--skip`
 complement. The `auth` suite is split by its declarations (#2850, [above](#declare-a-kind-check-2850)): `auth` runs the
-tests declared for pull requests, `auth2` the others.
+tests declared for pull requests, `auth2` the others. The `tokens` and
+`coordinator` suites are split the same way (#2851): `tokens` runs `restart` and their pull request tests (a private clone
+with the project's token, a session with the image's Claude Code, a restart with a running task, one worker placed across the
+daemons), `tokens2` the others.
 
 The `listener` steps (`scripts/e2e-kind-listener.sh`) are split by step, not by suite (#2830): they took 24 to 25 minutes
 on one cluster, so `listener` runs part `a` (A1 to A7, B1 to B3, B5 to B9) and `listener2` part `b` (A3, A8, B4, A8b, A9, A10),

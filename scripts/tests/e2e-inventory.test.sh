@@ -95,14 +95,21 @@ for line in read(FILE).splitlines():
 found = set()
 # The kind tests: each directory of crates/micold-e2e/tests is a suite; a file beside them is one when it asks for the cluster.
 tests = os.path.join(root, "crates/micold-e2e/tests")
-for path in sorted(glob.glob(tests + "/**/*.rs", recursive=True)):
+files = sorted(glob.glob(tests + "/**/*.rs", recursive=True))
+# A `#[path = "x.rs"] mod name;` beside x.rs gives its tests the module of the file that declares it, then `name`.
+aliases = {}
+for path in files:
+    parts = os.path.relpath(path, tests)[:-3].split(os.sep)
+    for target, name in re.findall(r'^#\[path = "(\w+)\.rs"\]\s*(?:pub(?:\([a-z]+\))? )?mod (\w+);', open(path, encoding="utf-8").read(), re.M):
+        aliases[os.path.join(os.path.dirname(path), target + ".rs")] = [p for p in parts[1:] if p not in ("main", "mod")] + [name]
+for path in files:
     parts = os.path.relpath(path, tests)[:-3].split(os.sep)
     text = open(path, encoding="utf-8").read()
     if parts[0] == "edge" or (len(parts) == 1 and "cluster_or_skip" not in text):
         continue
     if re.search(r"^\s*(pub(\([a-z]+\))? )?mod \w+ \{|macro_rules!", text, re.M):
         problems.append("%s has an inline module or a macro: this check cannot name its tests, use a file" % "/".join(parts))
-    module = [p for p in parts[1:] if p not in ("main", "mod")]
+    module = aliases.get(path, [p for p in parts[1:] if p not in ("main", "mod")])
     names = re.findall(r"^\s*#\[(?:\w+::)*test\b[^\n]*\]\s*(?:(?:#\[[^\n]*\]|//[^\n]*)\s*)*(?:pub )?(?:async )?fn (\w+)", text, re.M)
     if len(names) != len(re.findall(r"^\s*#\[(?:\w+::)*test\b", text, re.M)):
         problems.append("%s: a test whose name this check cannot read" % "/".join(parts))

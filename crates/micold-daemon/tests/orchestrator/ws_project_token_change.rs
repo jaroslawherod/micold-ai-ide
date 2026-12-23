@@ -40,6 +40,7 @@ struct Running {
     one: String,
     org: String,
     other: String,
+    home: std::path::PathBuf,
 }
 
 async fn running_session() -> Running {
@@ -77,7 +78,9 @@ async fn running_session() -> Running {
         .await;
     assert_eq!(made["type"], "session_created", "{made}");
     assert_eq!(served(&d, &one).as_deref(), Some(ORG_TOKEN));
+    let home = s.home.path().to_path_buf();
     Running {
+        home,
         _quiet: Box::new(quiet),
         _stand: Box::new(s),
         _api: api,
@@ -102,6 +105,7 @@ async fn a_running_session_uses_the_token_the_project_maps_now() {
         one,
         org,
         other,
+        ..
     } = running_session().await;
     // Another token mapped, by the settings page's request.
     let changed = ws
@@ -166,4 +170,70 @@ async fn a_refused_change_stops_the_old_token_being_served() {
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+}
+
+/// The variables a session started now at `cwd` gets.
+fn session_env(
+    d: &crate::linked_daemon::Daemon,
+    cwd: &std::path::Path,
+) -> std::collections::BTreeMap<String, String> {
+    d.state.shell_env_for(cwd).into_iter().collect()
+}
+
+/// Sets the project's git author, or clears it with `null`, then starts a session and gives what
+/// it got: the order for a session's start carries the author the project has then.
+async fn set_author(
+    r: &mut Running,
+    author: serde_json::Value,
+) -> std::collections::BTreeMap<String, String> {
+    let saved =
+        r.ws.ask(json!({"id":10,"type":"update_project","project":REPO,
+            "patch":{"git_identity":author}}))
+            .await;
+    assert_eq!(saved["type"], "project_registry", "{saved}");
+    let made =
+        r.ws.ask(
+            json!({"id":11,"type":"create_session","daemon":"d1","project":r.one,
+            "location":format!("{}#", r.one),"kind":"terminal"}),
+        )
+        .await;
+    assert_eq!(made["type"], "session_created", "{made}");
+    session_env(&r.d, &r.home)
+}
+
+/// The git author the settings save for a project is the one its sessions commit as, and clearing
+/// it takes it from the next one (FR-023). What that one is then told is `git_identity.rs`'s.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_commits_as_the_author_the_project_has_now() {
+    let mut r = running_session().await;
+    let ada = |env: &std::collections::BTreeMap<String, String>| {
+        env.values().any(|v| v == "Ada Lovelace")
+    };
+    let env = set_author(
+        &mut r,
+        json!({"name":"Ada Lovelace","email":"ada@example.org"}),
+    )
+    .await;
+    assert!(ada(&env), "{env:?}");
+    let commit = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&r.home)
+        .args(["commit", "--allow-empty", "-qm", "author-set"])
+        .envs(&env)
+        .output()
+        .unwrap();
+    assert!(commit.status.success(), "{commit:?}");
+    let author = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&r.home)
+        .args(["log", "-1", "--format=%an|%ae|%cn|%ce"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&author.stdout).trim(),
+        "Ada Lovelace|ada@example.org|Ada Lovelace|ada@example.org"
+    );
+
+    let cleared = set_author(&mut r, serde_json::Value::Null).await;
+    assert!(!ada(&cleared), "{cleared:?}");
 }
