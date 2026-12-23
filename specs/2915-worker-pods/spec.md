@@ -76,6 +76,17 @@ coordinator), #2778 (coordinators, workers, queue), #2814 (board, phases, parked
 - Q: Ten places can be more than a cluster can run. Is a pod that waits for a node a failed attempt? → A: no, a full cluster
   is handled like a full template: the start waits, with the reason, and no attempt is spent. For a worker the waiting is
   done in the queue, for a coordinator in its start. Effect: FR-008, FR-013, FR-015.
+- Q: A worker's daemon is in the user's lists like any other. May a user remove the worker's project from it? → A: no, it is
+  refused as stopping or removing that daemon is. Removing a cloned project deletes its clone folder, so it would destroy
+  unsaved work past the check of FR-017. Effect: FR-028.
+  _(agent-resolved: docs/user-guide/web-client.md#Add a project by GitHub URL; issue #2915#Acceptance, unsaved work is
+  reported and kept)_
+- Q: May a user start a session, add a project or make a worktree of their own on a worker's daemon? → A: no. A worker pod
+  is made for one worker and goes with it, and so would the user's work. Effect: FR-028.
+  _(agent-resolved: this spec#Terms, *Worker pod*; SC-002; issue #2915#Goal)_
+- Q: May a project be deleted from the registry while a worker pod holds it? → A: no, the existing refusal for a project that
+  is still on a daemon covers worker pods too. Effect: Edge Cases.
+  _(agent-resolved: crates/micold-daemon/src/orchestrator/projects.rs#delete_project, `still_placed`)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -263,6 +274,9 @@ state and reason, and an owner can discard the kept one by keyboard alone.
    past the page is refused.
 4. **Given** the owner's list of daemons, **When** a worker pod's daemon is in it, **Then** it names the coordinator it
    belongs to, and stopping or removing it there is refused with a message that says closing the unit releases it.
+5. **Given** a worker with an uncommitted file, **When** the owner removes the worker's project from its daemon, or starts a
+   session of their own there, **Then** it is refused with a message that says why, and the file and the worker are
+   untouched.
 
 ### Edge Cases
 
@@ -310,6 +324,7 @@ state and reason, and an owner can discard the kept one by keyboard alone.
 - A discard is confirmed at the moment an unreachable worker comes back: whichever is handled first counts. After the release
   the returning daemon is refused.
 - A project leaves the coordinator's selection while its worker starts: the worker goes on (#2778 FR-010).
+- A project is deleted from the registry while a worker pod holds it: refused, as for a project that is still on any daemon.
 - An item returns from CI: its worker resumes in the pod it had, not in a new one.
 
 **Life cycle**
@@ -380,10 +395,12 @@ keyboard and with a screen reader.
   hold a place of the template and a slot of its phase for a time nobody knows.
 - **FR-014**: When room frees that the orchestrator can see (a pod was released, the template's limit was raised, or the
   hold of FR-015 ended, each with a place free), every running coordinator with a startable queued task MUST be told within
-  60 seconds by the existing `capacity_free` event, once per change; during that hold nobody is told. The phase slot and the
-  place that a start gives back under FR-013 MUST NOT be announced for any task, because no other worker pod would fit
-  either. The orchestrator cannot see when that changes, so these coordinators MUST be told 5 minutes after such an end, and
-  after each further one in a row twice as long, up to 60 minutes; a worker pod that is placed begins the row anew.
+  60 seconds by the existing `capacity_free` event, once per change; during that hold nobody is told. A pod released between
+  the attempts of a start (FR-008) is no room that frees and is announced to nobody. The phase slot and the place that a
+  start gives back under FR-013 MUST NOT be announced for any task, because no other worker pod would fit either. The
+  orchestrator cannot see when that changes, so every running coordinator with a startable queued task MUST be told 5
+  minutes after such an end, and after each further one in a row twice as long, up to 60 minutes; a worker pod that is
+  placed begins the row anew.
 - **FR-015**: A coordinator whose pod is being made or replaced MUST get a free place before any worker, the longest waiting
   coordinator first. While it has no free place, or its pod no room in the cluster, it MUST stay `starting` or `recovering`
   with that cause shown, spend no attempt however long it waits, and go on by itself when there is room; the user can remove
@@ -440,12 +457,12 @@ keyboard and with a screen reader.
   `stopped`, the board item is BLOCKED with that cause, the coordinator gets one message (US5.2), and what is left of the
   pod is released without a check. The worker is not started again by itself. When the unit is over, only the rest of its
   pod is released and its row says that the work is gone.
-- **FR-034**: A worker of a unit that is not over whose daemon stays unlinked longer than the installation's relink bound
-  (default 180 seconds), or whose pod failed or is not placed again, while its volume exists MUST be reported once as
-  unreachable: its item is BLOCKED with that cause and the coordinator gets one message. Its unit stays as it is and its pod
-  and volume stay, however long. When the daemon is back, the conversation is resumed, the mark clears, the coordinator is
-  told once, and no failed attempt is counted. An owner or operator MUST be able to discard the pod before that, with the
-  confirmation of FR-019 for unknown content.
+- **FR-034**: A worker whose session has run, of a unit that is not over, whose daemon stays unlinked longer than the
+  installation's relink bound (default 180 seconds), or whose pod failed or is not placed again, while its volume exists
+  MUST be reported once as unreachable: its item is BLOCKED with that cause and the coordinator gets one message. Its unit
+  stays as it is and its pod and volume stay, however long. When the daemon is back, the conversation is resumed, the mark
+  clears, the coordinator is told once, and no failed attempt is counted. An owner or operator MUST be able to discard the
+  pod before that, with the confirmation of FR-019 for unknown content.
 - **FR-025**: Losing, replacing or restarting a coordinator's pod MUST NOT stop, restart or release its workers' pods. The
   new session's briefing MUST list them as running, and their questions and reports MUST reach it.
 - **FR-026**: After an orchestrator restart, each running worker MUST have exactly one pod, and starts and releases that were
@@ -457,7 +474,9 @@ keyboard and with a screen reader.
   room with the cause, unreachable, and kept with its unsaved work. No tool result, message or answer names a daemon or a pod
   (#2778 FR-013); the owner's list of daemons is the one exception, and there a worker's daemon names its coordinator.
 - **FR-028**: Stopping or removing a worker's daemon from the owner's list MUST be refused, naming the way to release it,
-  while its unit is not over or its pod is kept.
+  while its unit is not over or its pod is kept. So MUST be, on that daemon, removing the worker's project, and starting a
+  session, adding a project or making a worktree by hand, also when the request is sent past the page. The worker's own
+  session can be ended (its pod then stays, FR-033) and started again as today, in a kept pod as FR-019 says.
 - **FR-029**: Every new string MUST be a key in the client's `en` and `pl` catalogues, with plural forms for counts.
 
 **Proof and documentation**
@@ -486,7 +505,7 @@ These hold where the orchestrator makes pods from a template (FR-001). Elsewhere
 | #2778 FR-065: `cancel` of a running task is refused `task_running` | Allowed while its worker is starting, for the user and with `cancel_task` for the coordinator (FR-011). |
 | #2778 FR-068: coordinator removal ends the running units as `done` | Unchanged for workers that run; an item whose worker is starting is `cancelled` (FR-011). |
 | #2814 FR-006: the moves are exactly its table | Two more, only while the worker is starting: PLAN or IMPLEMENT to TODO when the start fails or finds no room (FR-032), and PLAN or IMPLEMENT to cancelled when it is cancelled, its unit is closed or its coordinator is removed (FR-011). |
-| #2814 FR-016: `capacity_free` when a slot opens for a pull | Not for a slot that a failed start gives back to a task whose last start failed (FR-010), nor for one given back for want of room in the cluster (FR-014). Also sent when room for a pod frees, and 5 to 60 minutes after a start that found none (FR-014). |
+| #2814 FR-016: `capacity_free` when a slot opens for a pull | Not for a slot that a failed start gives back to a task whose last start failed (FR-010), nor for one given back for want of room in the cluster, nor while FR-015 holds back worker pods (FR-014). Also sent when room for a pod frees, and 5 to 60 minutes after a start that found none (FR-014). |
 | #2814 FR-031: parking frees the machine slot | It frees the slot of the start gate, but the pod stays and takes a place (FR-012). |
 | #2814 FR-036: causes of BLOCKED | One more: the worker cannot be reached (FR-034). |
 

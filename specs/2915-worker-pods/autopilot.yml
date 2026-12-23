@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-91z7pj
 started: 2026-12-23
-phase: spec
-next_step: "Dispatch the round 3 spec review (the last counted round, prompt written by the spec unit, sonnet), act on it, then the clarify unit: no marker is open"
+phase: clarify
+next_step: "Plan unit. Clarify is done (round 1: 3 questions, all agent-resolved; round 2: no open doubt). The escalation on a fourth spec review is open with jaro: if he answers 'review once more', review the spec before the plan's review."
 prs: []
 milestones: []
 tasks:
@@ -21,6 +21,16 @@ tasks:
     unit: Spec 2915
     model: opus
     effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: CLARIFY
+    unit: Clarify 2915
+    model: opus
+    effort: default
     executes: unit
     state: in-review
     gates:
@@ -106,6 +116,18 @@ decisions:
     answer: "After 3 failed attempts: only tasks whose last start did not fail. After no room in the cluster: nobody at once, every coordinator with a startable task after 5 minutes, doubling to 60, or when visible room frees."
     by: agent-resolved
     evidence: "specs/2814-kanban-phase-capacity/spec.md#FR-016; review round 2 F2"
+  - id: D14
+    phase: clarify
+    question: "May a user remove the worker's project from a worker's daemon, or start a session, add a project or make a worktree there by hand?"
+    answer: "No, refused like stopping or removing that daemon. Ending and restarting the worker's own session stays."
+    by: agent-resolved
+    evidence: "docs/user-guide/web-client.md: removing a cloned project deletes its clone folder; spec Terms (Worker pod) and SC-002"
+  - id: D15
+    phase: clarify
+    question: "May a project be deleted from the registry while a worker pod holds it?"
+    answer: "No, the existing still_placed refusal covers it."
+    by: agent-resolved
+    evidence: crates/micold-daemon/src/orchestrator/projects.rs delete_project
 reviews:
   - review: Review spec
     round: 1
@@ -124,10 +146,10 @@ reviews:
     scope: design
     snapshot: "88a8c3803568c76d59f414cf76795abea955a9b7:6259d72fb7a30005b16d682593a87f0f07fd1d16"
     head: 6259d72fb7a30005b16d682593a87f0f07fd1d16
-    verdict: "pending: round 3 to be dispatched by the orchestrator"
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed; the fixes have no fourth review (see escalation)"
 declined: []
 handover: None.
-escalation: None.
+escalation: "Category 5 (non-convergence): the spec review ended its third and last counted round with CHANGES. Question: Accept the round 3 fix and continue without a fourth review? Options: (1) accept and continue (Recommended); (2) review once more. Evidence: round 3 found 1 MAJOR and 3 MINOR against 1 BLOCKER, 5 MAJOR, 2 MINOR in round 1 and 4 MAJOR, 2 MINOR in round 2; all four fixes are wording in FR-014, FR-034 and the change table of spec.md, applied exactly as the reviewer proposed, but no reviewer has read them, nor the additions of clarify (FR-028, US6.5, one edge case). Asked to jaro by decision card on 2026-12-23. OPEN, no answer yet; the run proceeds on the recommendation meanwhile."
 followups:
   - "#2873 and #2820 (coordinator pod recovery) make the coordinator kind shard fail or leave coordinators failed: settle them before this feature's kind results are trusted"
   - "PR #2880 (#2816 M2) changes the same start path and is open: the plan decides the order"
