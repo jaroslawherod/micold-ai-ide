@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-zoutmr
 started: 2026-12-23
 phase: spec
-next_step: Dispatch the spec review round 1 (/tmp/scratch-2376/spec-review-r1-prompt.txt), act on it, then clarify
+next_step: Dispatch the spec review round 2 (/tmp/scratch-2376/spec-review-r2-prompt.txt, sonnet), record its verdict, then clarify
 prs: []
 milestones: []
 tasks:
@@ -52,7 +52,13 @@ decisions:
     answer: "the history does not move"
     by: agent-resolved
     evidence: "apps/client/src/features/transcript/Composer.tsx onKeyPress"
-reviews: []
+reviews:
+  - review: Review spec
+    round: 1
+    scope: spec
+    snapshot: "aac4aaa2e7a790d93cdd1d8e7e213267f015a94f:6c71db8d926c3fbab2ee2311420ad9e8b346ed8d"
+    head: cfc54dd5d90da34b598f7c2e59f940c1baa76287
+    verdict: "CHANGES: 2 MAJOR"
 declined: []
 handover: None.
 escalation: None.
