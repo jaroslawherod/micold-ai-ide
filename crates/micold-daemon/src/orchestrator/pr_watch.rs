@@ -465,7 +465,7 @@ pub fn apply_read(
 
 /// [`apply_read`] of a read that started at `started`, Unix milliseconds: the board counts it only
 /// for a report made before (#2814 FR-018).
-fn apply_read_since(
+pub(super) fn apply_read_since(
     env: &PrEnv<'_>,
     m: &Monitor,
     read: &PrRead,
@@ -746,6 +746,7 @@ pub fn pr_row(m: &Monitor, links: &[Link]) -> micold_core::client_api::messages:
             .collect(),
         review: m.record.review,
         head: m.record.head.as_ref().map(|h| h.chars().take(7).collect()),
+        head_full: m.record.head.clone(),
         url: m.record.url.clone(),
         units: links
             .iter()

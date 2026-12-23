@@ -241,6 +241,17 @@ async fn remove_deletes_the_instance_and_is_idempotent() {
     );
 }
 
+/// BUG-2829: an instance whose pod found no certificate on its volume can never link again.
+#[tokio::test(start_paused = true)]
+async fn an_instance_on_a_volume_without_its_certificate_is_emptied() {
+    let rig = rig(true).await;
+    assert!(rig.provisioner.reinstate(&row()).await.unwrap());
+    rig.status(Phase::Starting, Some(Reason::CrashLoop));
+    assert_eq!(rig.provisioner.state(&row()).await, TargetState::Present);
+    rig.status(Phase::Starting, Some(Reason::IdentityMissing));
+    assert_eq!(rig.provisioner.state(&row()).await, TargetState::Emptied);
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_api_down_is_unknown_state() {
     let rig = rig(true).await;
@@ -330,4 +341,24 @@ async fn a_coordinator_start_reads_the_template_retention_and_refusal() {
         read_template(&templates, "default").await,
         TemplateSeen::NotRead
     );
+}
+
+/// BUG-2829: a daemon recorded running whose instance went with its cluster gets it again under the
+/// same name and id, resumed; one that is there is left as it is, status and all.
+#[tokio::test(start_paused = true)]
+async fn reinstate_makes_a_missing_instance_and_leaves_a_present_one() {
+    let rig = rig(true).await;
+    assert_eq!(rig.provisioner.reinstate(&row()).await, Ok(true));
+    let made = rig.instances.instance(&name()).unwrap();
+    assert_eq!(
+        (made.spec.daemon_id.as_str(), made.spec.suspended),
+        (ID, false)
+    );
+    rig.status(Phase::Ready, None);
+    let before = rig.instances.instance(&name());
+    assert_eq!(rig.provisioner.reinstate(&row()).await, Ok(false));
+    assert_eq!(rig.instances.instance(&name()), before);
+    assert_eq!(rig.instances.creates(), 1);
+    rig.instances.set_down(true);
+    assert!(rig.provisioner.reinstate(&row()).await.is_err());
 }

@@ -48,6 +48,7 @@ describe("the reducer over the boards of the projects (#2814 FR-012)", () => {
     rules: { max_ci_bounces: 3, return_overflow: 1, review_reminder_hours: 24, fast_path_label: "fast-path", no_checks_green: false },
     own: { limits: { plan } },
     global_cap: 8,
+    require_approval: true,
   });
 
   it("keys a board by its project and replaces it in place", () => {

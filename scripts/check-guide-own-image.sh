@@ -29,7 +29,7 @@ example() {
 }
 
 text="$(example)"
-if [ -z "$text" ] || ! printf '%s\n' "$text" | grep -q '^FROM '; then
+if [ -z "$text" ] || ! grep -q '^FROM ' <<<"$text"; then
   echo "check-guide-own-image: no dockerfile block with a FROM line in the section of $GUIDE" >&2
   exit 1
 fi

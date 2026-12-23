@@ -1182,6 +1182,32 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * What.
+       */
+      decision: TaskDecision;
+      /**
+       * The pull requests and commits the user saw.
+       */
+      heads: DecidedHead[];
+      /**
+       * What the user wrote.
+       */
+      note?: string | null;
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "decide_task";
+    }
+  | {
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "retry_merge";
+    }
+  | {
+      /**
        * The task's id.
        */
       task: string;
@@ -1631,6 +1657,10 @@ export type SecretText = string;
  * A question's status as the user sees it.
  */
 export type QuestionStatus = "pending" | "answered" | "asker_gone" | "dismissed";
+/**
+ * What a user decides about an item in REVIEW/SHIP (#2814 FR-041).
+ */
+export type TaskDecision = "approve" | "request_changes" | "reject_close" | "reject_todo";
 /**
  * Which issue tracker a project uses: exactly one (FR-001), so a two-tracker state cannot be built.
  */
@@ -2668,6 +2698,10 @@ export type BlockCause =
   | "workspace_lost"
   | "pr_closed";
 /**
+ * What was decided about an item in REVIEW/SHIP.
+ */
+export type DecisionKind = "approve" | "auto" | "changes" | "reject_close" | "reject_todo";
+/**
  * Where a task is on its project's board (#2814 FR-001): a phase, or how it ended.
  */
 export type TaskPhase =
@@ -2704,6 +2738,21 @@ export type WaitCause =
     }
   | {
       cause: "dependency";
+    }
+  | {
+      cause: "decision";
+    }
+  | {
+      cause: "github_review";
+    }
+  | {
+      cause: "github_rule";
+    }
+  | {
+      cause: "merge_refused";
+    }
+  | {
+      cause: "draft";
     };
 /**
  * A phase an unended item is in (FR-001), in board order.
@@ -3175,6 +3224,23 @@ export interface UpstreamAuthSpec {
   scheme?: string | null;
 }
 /**
+ * A pull request at the commit the user saw.
+ */
+export interface DecidedHead {
+  /**
+   * The whole commit.
+   */
+  head: string;
+  /**
+   * Its number.
+   */
+  number: number;
+  /**
+   * The repository's label within the project.
+   */
+  repository: string;
+}
+/**
  * A change to one registry project (#2126 M4): an absent field is kept; `null` clears `token`
  * and `git_identity`.
  */
@@ -3219,6 +3285,11 @@ export interface ProjectPatch {
    * The repository URL.
    */
   repository_url?: string | null;
+  /**
+   * Whether an item of the project is merged only after the owner approved it (#2814 FR-049).
+   * Owner only: from anybody else the whole patch is refused `forbidden`.
+   */
+  require_approval?: boolean | null;
   /**
    * The token id to map it to; `null` clears the mapping.
    */
@@ -4245,6 +4316,10 @@ export interface ProjectBoard {
    */
   project: string;
   /**
+   * Whether a merge needs the owner's approval (FR-049).
+   */
+  require_approval: boolean;
+  /**
    * The rules.
    */
   rules: BoardRules;
@@ -4400,6 +4475,10 @@ export interface PrRow {
    */
   head?: string | null;
   /**
+   * The whole head commit: the one a decision names (#2814 FR-042).
+   */
+  head_full?: string | null;
+  /**
    * `<project>/<repository>#<number>`.
    */
   key: string;
@@ -4534,6 +4613,10 @@ export interface TaskRow {
    */
   coordinator: string;
   /**
+   * The decision about it that holds, or the last one that was carried out.
+   */
+  decision?: TaskDecisionRow | null;
+  /**
    * It skipped PLAN.
    */
   fast_path?: boolean;
@@ -4549,6 +4632,10 @@ export interface TaskRow {
    * The issue it works on.
    */
   issue?: TaskIssue | null;
+  /**
+   * It was merged on GitHub past the approval its project requires (FR-047).
+   */
+  merged_without_approval?: boolean;
   /**
    * Its worker is stopped until the item needs it again.
    */
@@ -4578,6 +4665,10 @@ export interface TaskRow {
    */
   returning?: boolean;
   /**
+   * It waits in REVIEW/SHIP longer than its project allows (FR-046).
+   */
+  review_overdue?: boolean;
+  /**
    * Its worker's session.
    */
   session?: string | null;
@@ -4606,6 +4697,31 @@ export interface TaskBlock {
    * More on it, when there is more.
    */
   detail?: string | null;
+}
+/**
+ * The decision of a [`TaskRow`].
+ */
+export interface TaskDecisionRow {
+  /**
+   * When, Unix seconds.
+   */
+  at: number;
+  /**
+   * The user's name.
+   */
+  by?: string | null;
+  /**
+   * Why it could not be carried out yet, in GitHub's words or as a reason code.
+   */
+  error?: string | null;
+  /**
+   * What was decided; `auto` is the runtime's own, in a project without approval.
+   */
+  kind: DecisionKind;
+  /**
+   * A merge request is under way.
+   */
+  merging: boolean;
 }
 /**
  * The GitHub issue a task works on (#2814 FR-020).

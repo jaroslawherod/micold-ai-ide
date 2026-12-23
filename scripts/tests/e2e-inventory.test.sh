@@ -3,7 +3,7 @@
 # shard scripts, the CI matrix and the spec's inventory. No cluster. `verify <root>` prints one line per breach and returns
 # non-zero on any; the cases run it on the repository and on temporary copies with one breakage each, which must fail.
 # A row left in the shard `pending-M2` (M2 of #2657 is built) is a breach. T037: the `local` script runs as
-# parts, one matrix shard per part (`local-a`, `local-b`); the job's timeout is 25 minutes for every shard (SC-008).
+# parts, one matrix shard per part (`local-a` to `local-d`); the job's timeout is 25 minutes for every shard (SC-008).
 # Rows the registry lists as `# retired|<ids>` (#2826) are not required of the spec.
 
 set -uo pipefail
@@ -39,8 +39,8 @@ verify() {
     [ -f "$root/$script" ] || { echo "row $id: shard $shard has no script $script"; bad=1; continue; }
     grep -qE "(run_check|check_ok|check_skip|check_fail|check_row|row[[:space:]]+[a-z])[[:space:]]+\"?$id\\b" "$root/$script" || { echo "row $id has no check call in $script"; bad=1; }
   done < <(grep -v '^#' "$reg")
-  # The matrix and the registry list the same shards (pending rows aside).
-  matrix="$(awk '/^  kube-prod-e2e:/ {f=1; next} f && /^  [a-z]/ {f=0} f' "$root/.github/workflows/ci.yml" | grep -oE 'shard: \[[^]]*\]' | head -n 1 | sed 's/shard: \[//; s/\]//; s/,/ /g')"
+  # The matrix (scripts/ci-kube-shards.json) and the registry list the same shards (pending rows aside).
+  matrix="$(jq -r '."kube-prod-e2e"[].shard' "$root/scripts/ci-kube-shards.json" | tr '\n' ' ')"
   for s in $matrix; do
     grep -qE "^[A-Z][0-9]+[a-z]?\|$s\|" "$reg" || { echo "matrix shard $s has no registry row"; bad=1; }
   done
@@ -63,7 +63,7 @@ verify() {
 # copy_tree <dest>: the files verify reads.
 copy_tree() {
   local d="$1" f
-  for f in scripts/e2e-inventory.txt scripts/e2e-kind-prod.sh scripts/e2e-kind-local.sh .github/workflows/ci.yml "$SPEC"; do
+  for f in scripts/e2e-inventory.txt scripts/ci-kube-shards.json scripts/e2e-kind-prod.sh scripts/e2e-kind-local.sh .github/workflows/ci.yml "$SPEC"; do
     mkdir -p "$d/$(dirname "$f")"
     [ ! -e "$ROOT/$f" ] || cp "$ROOT/$f" "$d/$f"
   done
@@ -88,10 +88,12 @@ mk; printf 'L07|prod|duplicate\n' >>"$tmp/t/scripts/e2e-inventory.txt"
 expect_breach "a row in two shards fails" "row L07 is registered more than once"
 mk; sed -i 's/^L07|local-a|/L07||/' "$tmp/t/scripts/e2e-inventory.txt"
 expect_breach "a row in no shard fails" "row L07 has no shard"
-mk; sed -i 's/shard: \[[^]]*\]/shard: [prod, local-a, local-b, extra]/' "$tmp/t/.github/workflows/ci.yml"
+mk; jq '."kube-prod-e2e" += [{shard: "extra"}]' "$ROOT/scripts/ci-kube-shards.json" >"$tmp/t/scripts/ci-kube-shards.json"
 expect_breach "a matrix shard without rows fails" "matrix shard extra has no registry row"
-mk; sed -i 's/shard: \[[^]]*\]/shard: [prod, local-b]/' "$tmp/t/.github/workflows/ci.yml"
+mk; jq 'del(."kube-prod-e2e"[] | select(.shard == "local-a"))' "$ROOT/scripts/ci-kube-shards.json" >"$tmp/t/scripts/ci-kube-shards.json"
 expect_breach "a registry shard missing from the matrix fails" "registry shard local-a is not in the matrix"
+mk; sed -i 's/row d L23 /row d X23 /' "$tmp/t/scripts/e2e-kind-local.sh"
+expect_breach "a restart row without a check call fails" "row L23 has no check call"
 mk; printf '  local-stack-kind:\n    runs-on: x\n' >>"$tmp/t/.github/workflows/ci.yml"
 expect_breach "local-stack-kind still a job fails" "local-stack-kind is still a job"
 mk; sed -i '/^P4|/d' "$tmp/t/scripts/e2e-inventory.txt"
@@ -101,8 +103,8 @@ expect_breach "a row still pending M2 fails" "row L09 is still pending M2"
 
 mk; sed -i '/^  kube-prod-e2e:/,/^  kube-policy:/ s/^    timeout-minutes: .*/    timeout-minutes: ${{ matrix.shard == '"'"'local-a'"'"' \&\& 35 || 25 }}/' "$tmp/t/.github/workflows/ci.yml"
 expect_breach "a shard timeout longer than 25 minutes fails" "timeout-minutes is .*not 25"
-mk; sed -i 's/^L15|local-b|/L15|local-d|/' "$tmp/t/scripts/e2e-inventory.txt"
-expect_breach "a registry shard with no matrix leg fails" "registry shard local-d is not in the matrix"
+mk; sed -i 's/^L15|local-b|/L15|local-e|/' "$tmp/t/scripts/e2e-inventory.txt"
+expect_breach "a registry shard with no matrix leg fails" "registry shard local-e is not in the matrix"
 mk; sed -i 's/row b L15 /row b X15 /' "$tmp/t/scripts/e2e-kind-local.sh"
 expect_breach "a part's row without a check call fails" "row L15 has no check call"
 

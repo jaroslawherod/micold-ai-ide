@@ -17,8 +17,8 @@
 # selects everything). A documentation-only change needs neither. A job the plan selected that did
 # not run at all (no result, cancelled) is already BLOCKED by `check`.
 #
-# Sharding and fail fast (#2382 M4b): `test-build` (the nextest archive) is a Rust job when $SHARDS > 1
-# and may only be skipped otherwise. The core alone, doctests and budgets run in the last `test` leg (#2619).
+# Diff coverage (#2845) is a step of the `test` job and comes here as that step's own result; on a pull request
+# whose tests ran green it may not be skipped.
 # `real-runtime-build` (#2623) archives the tests `sandbox-runtime` runs; when it fails that job is
 # skipped, so its own failure is what blocks.
 # E2E jobs (#2826): `e2e-images` (the images the kind jobs load), `kube-e2e`, `kube-prod-e2e`, `kube-policy`,
@@ -135,9 +135,8 @@ shell_check "shell suites" "${SHELLSUITES:-}"
 client_check client "${CLIENT:-}"
 client_check client-e2e "${CLIENTE2E:-}"
 rust_check test "${TEST:-}"
-# #2633: the uninstrumented extras (core, build, timed and doc tests, release checks), a job of their own.
+# #2633: the uninstrumented extras (build, timed and doc tests, release checks), a job of their own.
 rust_check test-extras "${TESTEXTRAS:-}"
-if [ "${SHARDS:-1}" -gt 1 ] 2>/dev/null; then rust_check test-build "${TESTBUILD:-}"; else check test-build "${TESTBUILD:-}"; fi
 printf 'info     %-18s %s\n' fail-fast "${FAILFAST:-}"
 check real-runtime-build "${REALRUNTIMEBUILD:-}"
 e2e_check sandbox-runtime "${SANDBOX:-}" sandbox
@@ -149,7 +148,13 @@ e2e_check kube-policy "${KUBEPOLICY:-}"
 e2e_check compose-example "${COMPOSEEXAMPLE:-}"
 check docs "${DOCS:-}"
 check assertions "${ASSERTIONS:-}"
-guardrail diff-coverage "${DIFFCOVERAGE:-}" "${GUARDRAIL_COVERAGE_BLOCK:-false}"
+if [ "${GUARDRAIL_COVERAGE_BLOCK:-false}" = true ] && [ "${EVENT:-}" = pull_request ] && [ "${TEST:-}" = success ] \
+  && [ "${DIFFCOVERAGE:-}" = skipped ]; then
+  printf 'BLOCKED  %-18s skipped, though the tests ran\n' diff-coverage
+  status=1
+else
+  guardrail diff-coverage "${DIFFCOVERAGE:-}" "${GUARDRAIL_COVERAGE_BLOCK:-false}"
+fi
 guardrail mutants "${MUTANTS:-}" "${GUARDRAIL_MUTANTS_BLOCK:-false}"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
@@ -166,7 +171,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| job | result | gated |"
     echo "| --- | --- | --- |"
     for row in "classify:${CLASSIFY:-}" "lint:${LINT:-}" "shell suites:${SHELLSUITES:-}" "client:${CLIENT:-}" "client-e2e:${CLIENTE2E:-}" \
-      "test:${TEST:-}" "test-extras:${TESTEXTRAS:-}" "test-build:${TESTBUILD:-}" \
+      "test:${TEST:-}" "test-extras:${TESTEXTRAS:-}" \
       "real-runtime-build:${REALRUNTIMEBUILD:-}" "sandbox-runtime:${SANDBOX:-}" "kube-chart:${KUBECHART:-}" \
       "e2e-images:${E2EIMAGES:-}" "kube-e2e:${KUBEE2E:-}" "kube-prod-e2e:${KUBEPRODE2E:-}" "kube-policy:${KUBEPOLICY:-}" "compose-example:${COMPOSEEXAMPLE:-}" "docs:${DOCS:-}" \
       "assertions:${ASSERTIONS:-}"; do

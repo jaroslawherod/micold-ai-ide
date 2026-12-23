@@ -54,6 +54,10 @@ spec:
               value: /etc/micold/listener/credential
             - name: MICOLD_LISTENER_LEASE
               value: {{ printf "%s-listener" (include "micold.fullname" .) | quote }}
+            {{- if .Values.listener.volumesPersist }}
+            - name: MICOLD_LISTENER_VOLUMES_PERSIST
+              value: "true"
+            {{- end }}
             {{- if $ca }}
             - name: MICOLD_LISTENER_CA_FILE
               value: /etc/micold/listener-ca/ca.crt

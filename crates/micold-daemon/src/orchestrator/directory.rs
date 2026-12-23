@@ -58,6 +58,7 @@ use super::setup::{self, SetupHandle};
 use super::terminal::{InputSerial, Relay, TerminalHandle};
 use super::transcript::{self, TranscriptHandle};
 use super::Shared;
+use crate::mcp::tools::lifecycle_name;
 
 /// The first protocol version whose `SessionCreate` carries `first_prompt` (#2061 M6c3).
 const FIRST_PROMPT_PROTOCOL_VERSION: u32 = 102;
@@ -235,6 +236,17 @@ pub trait LinkDirectory: Send + Sync {
         daemon: &'a str,
         session: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Start a session no process hosts again, resuming its conversation (#2823), as Start does; one
+    /// that runs is left as it is. Its lifecycle afterwards, by the name an agent reads: not
+    /// `running` when it failed to start or another session of its worktree runs.
+    fn start_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<&'static str, ApiError>> {
         let _ = (daemon, session);
         async { Err(unsupported()) }.boxed()
     }
@@ -905,6 +917,11 @@ const COORDINATOR_AREA_DEADLINE: std::time::Duration = std::time::Duration::from
 
 /// How long a daemon has to create and start a session.
 const CREATE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long a session's start is followed before it is answered `starting`: well inside the 20 s a
+/// daemon waits for the answer to a coordinator's call.
+const START_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// How often its state is read meanwhile.
+const START_POLL: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// How long a review read waits, in all, on GitHub for its pull request marks' currency (#2061
 /// M5e5): past it the marks not yet read have no `current`, and the comments still answer.
@@ -1860,18 +1877,57 @@ impl InProcess {
                 allow_additional_session: true,
             })
             .map_err(missing)?;
-        // Leaving drops the link: wait until the daemon has read the restart; a closed link or no
-        // answer in time fails the request (`ok` promises the daemon read it).
+        // `ok` promises the daemon read it.
+        read_so_far(&mut conversation).await
+    }
+
+    /// [`LinkDirectory::start_session`]. The start is fire-and-forget on the wire, so the outcome
+    /// is read from the daemon's catalogue, where a start in flight shows `Starting`.
+    async fn start_again(&self, daemon: &str, session: &str) -> Result<&'static str, ApiError> {
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (project, summary) =
+            find_session(&catalog, session).ok_or_else(|| no_session(session))?;
+        if summary_is_hosted(&summary.lifecycle) {
+            return Ok(lifecycle_name(&summary.lifecycle));
+        }
+        self.hold_before_resume(&mut conversation, daemon, project, summary)
+            .await?;
         conversation
-            .send(&ClientMsg::Ping { nonce: 1 })
+            .send(&ClientMsg::SessionStart {
+                session: summary.id,
+                allow_additional_session: false,
+            })
             .map_err(missing)?;
-        within(
-            LIST_DEADLINE,
-            answer(&mut conversation, |m| {
-                matches!(m, DaemonMsg::Pong { .. }).then_some(())
-            }),
-        )
-        .await
+        read_so_far(&mut conversation).await?;
+        let deadline = tokio::time::Instant::now() + START_WAIT;
+        loop {
+            let (_, catalog) = self.welcome(daemon).await?;
+            let (_, now) = find_session(&catalog, session).ok_or_else(|| no_session(session))?;
+            if now.lifecycle != WireLifecycle::Starting || tokio::time::Instant::now() >= deadline {
+                return Ok(lifecycle_name(&now.lifecycle));
+            }
+            tokio::time::sleep(START_POLL).await;
+        }
+    }
+
+    /// BUG-2222: the daemon holds a location's token in memory only, so after a restart the
+    /// session `summary` of `project` would resume with no GitHub credential. Hand it over again,
+    /// as a create does, before its CLI starts; a running session already has it.
+    async fn hold_before_resume(
+        &self,
+        conversation: &mut Conversation,
+        daemon: &str,
+        project: &ProjectSnapshot,
+        summary: &SessionSummary,
+    ) -> Result<(), ApiError> {
+        if summary_is_hosted(&summary.lifecycle) {
+            return Ok(());
+        }
+        let dir = summary.worktree_dir.as_deref().unwrap_or("");
+        let (id, placed) = (project_id(project), Placed::of(project));
+        self.hold_location(conversation, daemon, &id, &placed, dir, Hold::Begin)
+            .await?;
+        Ok(())
     }
 
     /// Stop a session's process; its record, conversation and worktree stay (#2814 FR-031).
@@ -2082,21 +2138,8 @@ impl InProcess {
         // A session nothing hosts is resumed first (BUG-2216): allow for its start.
         let (mut conversation, catalog) = self.welcome(daemon).await?;
         let (found, summary) = structured_session(&catalog, session)?;
-        // BUG-2222: the daemon holds a location's token in memory only, so after a restart the
-        // session this prompt resumes would start with no GitHub credential. Hand it over again,
-        // as a create does, before the prompt starts the CLI; a running session already has it.
-        if !summary_is_hosted(&summary.lifecycle) {
-            let dir = summary.worktree_dir.as_deref().unwrap_or("");
-            self.hold_location(
-                &mut conversation,
-                daemon,
-                &project_id(found),
-                &Placed::of(found),
-                dir,
-                Hold::Begin,
-            )
+        self.hold_before_resume(&mut conversation, daemon, found, summary)
             .await?;
-        }
         let request = ClientMsg::SessionUserMessage {
             req: REQ,
             session: summary.id,
@@ -2481,7 +2524,8 @@ impl InProcess {
         let Ok(Ok(rows)) = tokio::task::spawn_blocking(move || store.projects.list()).await else {
             return Vec::new();
         };
-        // A daemon that lists a project of its own is left as it is ([`Self::relist_placed`]): its
+        // A daemon that lists a project of its own (a coordinator's state area is none) is left as
+        // it is ([`Self::relist_placed`]): its
         // placements are not adopted by orders, which would list them.
         let placed: Vec<std::path::PathBuf> = rows
             .iter()
@@ -2493,7 +2537,9 @@ impl InProcess {
             return Vec::new();
         };
         let own = |p: &ProjectSnapshot| {
-            !placed.contains(&p.path) && !known.iter().any(|(_, _, k, _)| *k == p.path)
+            p.area.is_none()
+                && !placed.contains(&p.path)
+                && !known.iter().any(|(_, _, k, _)| *k == p.path)
         };
         if catalog.projects.iter().any(own) {
             return Vec::new();
@@ -2567,7 +2613,8 @@ impl InProcess {
     }
 
     /// Give `daemon` the projects at `paths` (the registry's placements on it) when its catalog
-    /// lists none but those `ordered` (adopted by a work order): a stateless daemon after a restart
+    /// lists none but those `ordered` (adopted by a work order) and coordinators' state areas, which
+    /// their sessions list and no placement names (BUG-2829): a stateless daemon after a restart
     /// (#2126 M9, FR-023). A path that is no longer a repository is skipped; the others are still
     /// added. The `ordered` ones are added too, which restores their sessions.
     pub(crate) async fn relist_placed(
@@ -2577,7 +2624,9 @@ impl InProcess {
         ordered: &[String],
     ) -> Result<(), ApiError> {
         let (_, catalog) = self.welcome(daemon).await?;
-        let own = |p: &ProjectSnapshot| !ordered.iter().any(|o| std::path::Path::new(o) == p.path);
+        let own = |p: &ProjectSnapshot| {
+            p.area.is_none() && !ordered.iter().any(|o| std::path::Path::new(o) == p.path)
+        };
         if catalog.projects.iter().any(own) {
             return Ok(());
         }
@@ -4993,6 +5042,14 @@ impl LinkDirectory for InProcess {
         self.end(daemon, session).boxed()
     }
 
+    fn start_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<&'static str, ApiError>> {
+        self.start_again(daemon, session).boxed()
+    }
+
     fn stop_session<'a>(
         &'a self,
         daemon: &'a str,
@@ -5643,6 +5700,21 @@ async fn answer<T>(
             return Ok(found);
         }
     }
+}
+
+/// Wait until the daemon has read what `conversation` sent: leaving drops the link. A closed link
+/// or no answer in time is an error.
+async fn read_so_far(conversation: &mut Conversation) -> Result<(), ApiError> {
+    conversation
+        .send(&ClientMsg::Ping { nonce: 1 })
+        .map_err(missing)?;
+    within(
+        LIST_DEADLINE,
+        answer(conversation, |m| {
+            matches!(m, DaemonMsg::Pong { .. }).then_some(())
+        }),
+    )
+    .await
 }
 
 fn terminal() -> ApiError {

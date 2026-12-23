@@ -30,6 +30,10 @@
 //! `{"requests": <batched reads>, "prs": <PRs read>}`, so a test asserts that reads depend on the
 //! number of PRs only (SC-011).
 //!
+//! A scripted pull request can be merged and closed over REST, and a draft (`"draft": true`) made ready
+//! over GraphQL (#2814 M3): `PUT /repos/{repo}/pulls/{number}/merge` merges it at exactly its head
+//! once, and refuses while it is a draft or `"review"` is `REVIEW_REQUIRED`.
+//!
 //! Scripted issues (#2814): `POST /__issue` with `{"repo":"octo/repo","number":7,"labels":["bug"]}`
 //! sets the labels `GET /repos/{repo}/issues/{number}` answers; an issue never scripted has none. The
 //! comments of every issue are kept as they are added and edited over REST, and `GET /__comments`
@@ -421,10 +425,18 @@ fn route(request: &Request, authorization: &str, repos: &Path, private_git: bool
     if let Some(reply) = issue_request(request) {
         return reply;
     }
+    if let Some(reply) = pull_write(request) {
+        return reply;
+    }
     if request.method != "GET" {
         return Reply::json(404, &json!({"message": "Not Found"}));
     }
     match path {
+        "/repos/octo/repo" => Reply::json(
+            200,
+            &json!({"allow_squash_merge": true, "allow_merge_commit": true,
+                "allow_rebase_merge": false}),
+        ),
         "/repos/octo/repo/pulls/30" => Reply::text(200, DIFF),
         "/repos/octo/repo/issues" => Reply::json(
             200,
@@ -744,6 +756,72 @@ fn script_pr(body: &[u8]) -> Reply {
     Reply::json(200, &json!({"ok": true}))
 }
 
+/// Merges or closes a scripted pull request (#2814 M3). `None` for any other request.
+fn pull_write(request: &Request) -> Option<Reply> {
+    let rest = request.path().strip_prefix("/repos/")?;
+    let (repo, rest) = rest.split_once("/pulls/")?;
+    let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+    let (number, merge) = match (request.method.as_str(), rest.strip_suffix("/merge")) {
+        ("PUT", Some(number)) => (number, true),
+        ("PATCH", None) if body["state"] == "closed" => (rest, false),
+        _ => return None,
+    };
+    let number: u64 = number.parse().ok()?;
+    let mut scripted = lock(&SCRIPTED);
+    let Some(script) = scripted.get_mut(&(repo.to_owned(), number)) else {
+        return Some(Reply::json(404, &json!({"message": "Not Found"})));
+    };
+    let state = script["state"].as_str().unwrap_or("OPEN").to_owned();
+    if !merge {
+        if state == "OPEN" {
+            script["state"] = json!("CLOSED");
+        }
+        return Some(Reply::json(200, &json!({"number": number})));
+    }
+    let held = script["draft"] == true || script["review"] == "REVIEW_REQUIRED";
+    if state != "OPEN" || held {
+        let message = "Pull Request is not mergeable";
+        return Some(Reply::json(405, &json!({ "message": message })));
+    }
+    if body["sha"] != script["head"] {
+        let message = "Head branch was modified. Review and try the merge again.";
+        return Some(Reply::json(409, &json!({ "message": message })));
+    }
+    script["state"] = json!("MERGED");
+    Some(Reply::json(200, &json!({"merged": true})))
+}
+
+/// The id and draft state of a scripted pull request, or its change to ready for review. `None` for
+/// any other GraphQL request.
+fn ready_for_review(query: &Value) -> Option<Reply> {
+    let text = query["query"].as_str()?;
+    let variables = &query["variables"];
+    let mut scripted = lock(&SCRIPTED);
+    if text.contains("markPullRequestReadyForReview") {
+        let (repo, number) = variables["id"].as_str()?.split_once('#')?;
+        let script = scripted.get_mut(&(repo.to_owned(), number.parse().ok()?))?;
+        script["draft"] = json!(false);
+        let done =
+            json!({"data": {"markPullRequestReadyForReview": {"pullRequest": {"isDraft": false}}}});
+        return Some(Reply::json(200, &done));
+    }
+    if !text.contains("{ id isDraft }") {
+        return None;
+    }
+    let repo = format!(
+        "{}/{}",
+        variables["owner"].as_str()?,
+        variables["name"].as_str()?
+    );
+    let number = variables["number"].as_u64()?;
+    let draft = scripted.get(&(repo.clone(), number))?["draft"] == true;
+    let pr = json!({"id": format!("{repo}#{number}"), "isDraft": draft});
+    Some(Reply::json(
+        200,
+        &json!({"data": {"repository": {"pullRequest": pr}}}),
+    ))
+}
+
 /// The `(owner/name, number)` of each `pr<i>` alias of a PR monitor read, in alias order.
 pub fn pr_targets(text: &str) -> Vec<(String, u64)> {
     let mut out = Vec::new();
@@ -811,6 +889,9 @@ fn scripted_pr(repo: &str, number: u64) -> Value {
 
 fn graphql(body: &[u8]) -> Reply {
     let query: Value = serde_json::from_slice(body).unwrap_or_default();
+    if let Some(reply) = ready_for_review(&query) {
+        return reply;
+    }
     let text = query["query"].as_str().unwrap_or_default();
     let targets = pr_targets(text);
     if !targets.is_empty() {
@@ -976,6 +1057,37 @@ mod tests {
     use super::*;
 
     /// #2814: an issue's scripted labels are read, and its comment is added once and edited in place.
+    #[test]
+    fn a_scripted_pull_request_is_made_ready_and_merged_once_at_its_head() {
+        let ask = |method: &str, path: &str, body: Value| {
+            let request = Request {
+                method: method.to_owned(),
+                target: path.to_owned(),
+                headers: Vec::new(),
+                body: body.to_string().into_bytes(),
+            };
+            let reply = route(&request, "Bearer fake-good", Path::new("/nowhere"), false);
+            let answer: Value = serde_json::from_slice(&reply.body).unwrap_or_default();
+            (reply.status, answer)
+        };
+        let script = json!({"repo": "octo/merge", "number": 5, "head": "h1", "draft": true});
+        script_pr(script.to_string().as_bytes());
+        let merge = "/repos/octo/merge/pulls/5/merge";
+        let at = |sha: &str| json!({"sha": sha, "merge_method": "squash"});
+        assert_eq!(ask("PUT", merge, at("h1")).0, 405, "a draft");
+        let read = json!({"query": "query { repository { pullRequest { id isDraft } } }",
+            "variables": {"owner": "octo", "name": "merge", "number": 5}});
+        let (_, seen) = ask("POST", "/graphql", read);
+        let pr = &seen["data"]["repository"]["pullRequest"];
+        assert_eq!(pr["isDraft"], true, "{seen}");
+        let ready = json!({"query": "mutation { markPullRequestReadyForReview }",
+            "variables": {"id": pr["id"]}});
+        assert_eq!(ask("POST", "/graphql", ready).0, 200);
+        assert_eq!(ask("PUT", merge, at("h0")).0, 409, "another head");
+        assert_eq!(ask("PUT", merge, at("h1")).0, 200);
+        assert_eq!(ask("PUT", merge, at("h1")).0, 405, "once");
+    }
+
     #[test]
     fn an_issue_keeps_its_labels_and_comments() {
         let ask = |method: &str, target: &str, body: Value| {
