@@ -13,8 +13,10 @@
 # A draft (#2849) cannot merge and its run reports no `ci complete`, so a draft is marked ready first (`gh pr ready`, which
 # starts the full run without a push; `--no-merge` too, as it waits for that run). The draft run's checks are never read as
 # the PR's result (draft-runs.sh): the wait is for the full run's `ci complete`, the tooling bypass included.
-# Nor is a red from before this script marked it ready (a `workflow_dispatch` run or an earlier ready period on the same
-# head): the newest `ci complete` run is noted first, and only a success of it, or of an older run, counts.
+# Nor is a result, green or red, from before the PR was last marked ready, by this script or by anyone else (a
+# `workflow_dispatch` run, an earlier ready period on the same head): the PR's timeline says when, and no check that
+# started before it and has finished counts. A PR never marked ready from draft has no such time. While the timeline cannot
+# be read, or does not show this script's own ready yet, nothing is reported, merged or bypassed (TIMEOUT at the cap).
 # Before any merge it runs verdict-guard.sh: a head whose approved review covers another head is refused.
 # Runs for as long as CI does, so start it detached and wait on its last line (see SKILL.md).
 #
@@ -66,12 +68,11 @@ beat() {
 
 view() { gh pr view "$pr" --json "$1" -q "$2"; }
 merged_line() { echo "MERGED $pr $(view mergeCommit '.mergeCommit.oid' 2>/dev/null)"; }
-# `current`: the full run's checks, less those of runs up to $stale, the newest `ci complete` run there was when this
-# script marked the PR ready (0: it did not). A success of theirs still counts.
-stale=0
+# `current`: the full run's checks, less the finished ones that started before $ready, when the PR was last marked ready
+# from draft (empty: never, so all count). An unfinished check and a commit status always count.
+ready=""
 current_jq() {
-  echo "$FULL_CHECKS_JQ def current: full_checks | [.[] | select((.name == \"ci complete\" and .conclusion == \"SUCCESS\")
-    or ((run_id | tonumber? // null) as \$r | \$r == null or \$r > $stale))];"
+  echo "$FULL_CHECKS_JQ def current: full_checks | [.[] | select(.status != \"COMPLETED\" or (.startedAt // \"\") >= \"$ready\")];"
 }
 # The current `ci complete` run on the head: a relabel re-run leaves a superseded one. A run not yet
 # completed wins (a queued run may carry a zero startedAt); otherwise the latest started.
@@ -93,15 +94,30 @@ tick() {
 
 any_checks() { [ "$(view statusCheckRollup "$(current_jq) .statusCheckRollup | current | length" 2>/dev/null)" -gt 0 ] 2>/dev/null; }
 
+# Sets $marks to the times the PR was marked ready from draft, oldest first; waits while the timeline cannot be read (a
+# failed `gh api` prints the error body on stdout, so only its exit status tells).
+read_marks() {
+  until marks="$(gh api "repos/{owner}/{repo}/issues/$pr/timeline?per_page=100" --paginate \
+    -q '.[] | select(.event == "ready_for_review") | .created_at' 2>/dev/null)"; do
+    tick "reading the PR's timeline"
+  done
+}
+
 tick "before checks"
+expected=0  # the ready times the timeline must hold: one more than before when this script marks the PR ready
 if [ "$(view isDraft .isDraft 2>/dev/null)" = true ]; then
-  stale="$(view statusCheckRollup "$FULL_CHECKS_JQ"' [.statusCheckRollup[] | select(.name=="ci complete") | run_id | tonumber?] | max // 0' 2>/dev/null)"
-  [[ "$stale" =~ ^[0-9]+$ ]] || { echo "TIMEOUT $pr gh pr view failing"; exit 6; }
+  read_marks; expected=$(($(grep -c . <<<"$marks") + 1))
   if ! err="$(gh pr ready "$pr" 2>&1)"; then
     echo "DRAFT $pr $(echo "$err" | grep -v '^\s*$' | head -1)"; exit 8
   fi
   echo "READY $pr"
 fi
+read_marks
+while [ "$(grep -c . <<<"$marks")" -lt "$expected" ]; do
+  tick "waiting for the timeline to show ready"
+  read_marks
+done
+ready="$(tail -n 1 <<<"$marks")"
 # `ci complete` needs every other job, so it appears only when they finish: while other checks run,
 # keep waiting. Only a PR with no check at all (a draft run's aside, #2849) is checkless.
 while [ -z "$(ci_state)" ]; do

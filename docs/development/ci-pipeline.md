@@ -721,7 +721,9 @@ gets on each push the jobs the sections above describe (#2849).
 - **The autopilot** opens its pull request as a draft, and `scripts/autopilot/wait-merge.sh` marks it
   ready before it waits. It reads only the full run's checks (`scripts/autopilot/draft-runs.sh`), so a
   red or cancelled draft run on the same commit is not taken for the result, by the tooling-only
-  bypass either.
+  bypass either. Nor is any result, green or red, of a check that started before the pull request was
+  last marked ready, whoever marked it: the script reads that time from the pull request's timeline,
+  and merges nothing while it cannot.
 
 ## Forcing the full pipeline
 

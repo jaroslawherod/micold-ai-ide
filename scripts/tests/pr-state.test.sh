@@ -9,7 +9,14 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
 # `gh api` (the PR's timeline) prints $GH_READY, the ready_for_review times; every other call prints $GH_FIXTURE.
-printf '#!/usr/bin/env bash\n[ "$1" = api ] && f="$GH_READY" || f="$GH_FIXTURE"\n[ -f "$f" ] && cat "$f" || exit 1\n' > "$tmp/bin/gh"
+# Without $GH_READY, `gh api` fails as the real one does on an HTTP error: the error body on stdout, exit 1.
+cat > "$tmp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = api ] && f="$GH_READY" || f="$GH_FIXTURE"
+[ -f "$f" ] && exec cat "$f"
+[ "$1" = api ] && echo '{"message":"Server Error","status":"502"}'
+exit 1
+STUB
 chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH" GH_FIXTURE="$tmp/pr.json" GH_READY="$tmp/ready"
 export AUTOPILOT_NOW=1000000000   # 2001-09-09T01:46:40Z

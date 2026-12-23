@@ -24,7 +24,8 @@ json="$(gh pr view "$pr" --json state,isDraft,mergeable,autoMergeRequest,statusC
 ready=""; ready_unknown=0
 if jq -e '.state == "OPEN" and (.isDraft | not) and any((.statusCheckRollup // [])[]; .name == "draft checks")' <<<"$json" >/dev/null 2>&1; then
   ready="$(gh api "repos/{owner}/{repo}/issues/$pr/timeline?per_page=100" --paginate \
-    -q '.[] | select(.event == "ready_for_review") | .created_at' 2>/dev/null | tail -n 1)"
+    -q '.[] | select(.event == "ready_for_review") | .created_at' 2>/dev/null | tail -n 1)" \
+    || ready=""  # a failed `gh api` prints the error body on stdout
   [ -n "$ready" ] || ready_unknown=1
 fi
 
