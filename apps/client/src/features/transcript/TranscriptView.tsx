@@ -398,7 +398,7 @@ export function TranscriptView({ daemon, project, sessionId, model, effort, perm
       {bottom.away ? (
         <Button mode="contained-tonal" compact testID="transcript-jump" onPress={bottom.follow} style={{ position: "absolute", bottom: spacing.md, alignSelf: "center" }}>
           {bottom.unread ? <Text testID="transcript-jump-unread">{"● "}</Text> : null}
-          {t("transcript.jump")}
+          {bottom.unreadCount > 0 ? t("transcript.jumpNew", { count: bottom.unreadCount }) : t("transcript.jump")}
         </Button>
       ) : null}
       </View>
@@ -406,7 +406,7 @@ export function TranscriptView({ daemon, project, sessionId, model, effort, perm
           shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
       <WhenMayChange>
         <ScrollView testID="composer-scroll" style={{ flexGrow: 0, flexShrink: 1 }}>
-          <Composer daemon={daemon} sessionId={sessionId} model={model} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} />
+          <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} />
         </ScrollView>
       </WhenMayChange>
     </View>

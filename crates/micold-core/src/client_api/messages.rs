@@ -2240,6 +2240,14 @@ pub enum ServerBody {
         /// `transcript_commands` (#2351).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         commands_seq: Option<u64>,
+        /// The models the agent reported it accepts, when it has (#1737 FR-002); absent means
+        /// the client offers its fixed shortcuts.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        models: Vec<super::models::ReportedModelRow>,
+        /// The full id of the model the session runs now, as the agent reported it (#1737
+        /// FR-015); absent before it has.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resolved_model: Option<String>,
     },
     /// New transcript entries, unsolicited, in `seq` order (#2061).
     TranscriptEntries {
@@ -2261,6 +2269,21 @@ pub enum ServerBody {
         seq: u64,
         /// The list.
         commands: Vec<super::commands::SessionCommand>,
+        /// The `raw` of the open whose relay sent it, as on `transcript_entries`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        raw: bool,
+    },
+    /// The session's model list or resolved model changed, unsolicited: the whole new state
+    /// (#1737).
+    TranscriptModels {
+        /// The session.
+        session: String,
+        /// The models the agent reported it accepts.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        models: Vec<super::models::ReportedModelRow>,
+        /// The full id of the model the session runs now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resolved_model: Option<String>,
         /// The `raw` of the open whose relay sent it, as on `transcript_entries`.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         raw: bool,
@@ -5195,6 +5218,23 @@ mod tests {
         let value = serde_json::to_value(&msg).unwrap();
         assert!(value.get("commands").is_none(), "{value}");
         assert!(value.get("commands_seq").is_none(), "{value}");
+        assert!(value.get("models").is_none(), "{value}");
+        assert!(value.get("resolved_model").is_none(), "{value}");
+    }
+
+    #[test]
+    fn the_model_list_and_resolved_model_contract_round_trips() {
+        let opened = json!({"id":4,"type":"transcript_opened","session":"s9","entries":[],
+            "resolved_model":"claude-sonnet-5-5","models":[
+            {"value":"default","display_name":"Default (recommended)","description":"Sonnet 5.5"},
+            {"value":"opus"}]});
+        round_trips_server(opened);
+        let push = json!({"type":"transcript_models","session":"s9",
+            "models":[{"value":"haiku"}],"resolved_model":"claude-haiku-5-5"});
+        round_trips_server(push.clone());
+        let mut raw = push;
+        raw["raw"] = json!(true);
+        round_trips_server(raw);
     }
 }
 

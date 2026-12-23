@@ -2162,3 +2162,17 @@ fn a_kanban_value_out_of_range_is_named_by_its_key() {
     }
     assert!(parse(&host("[kanban.limits]\ntodo = 3\n"), "daemon.toml").is_err());
 }
+
+#[test]
+fn the_coordinator_table_sets_permission_lists_and_refuses_other_keys() {
+    let config = ok(&host("[coordinator]\nallow = [\"Bash(ls:*)\"]\nask = []\n"));
+    assert_eq!(
+        config.coordinator.allow,
+        Some(vec!["Bash(ls:*)".to_owned()])
+    );
+    assert_eq!(config.coordinator.ask, Some(vec![]));
+    assert_eq!(ok(&host("")).coordinator, Coordinator::default());
+    assert!(diagnose(&host("[coordinator]\nbogus = 1\n"), ORIGIN)
+        .0
+        .is_none());
+}

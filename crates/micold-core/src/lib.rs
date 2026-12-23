@@ -22,6 +22,7 @@ pub mod cli_reason;
 pub mod client_api;
 pub mod clock;
 pub mod connect;
+pub mod coordinator_permissions;
 pub mod daemon_config;
 pub mod daemon_instance;
 pub mod daemon_resources;

@@ -24,23 +24,32 @@ export function useFollowBottom<T extends Scrollable>(latest: string) {
   // `away`: the user scrolled up (show a jump control); `unread`: output arrived meanwhile (#2251).
   const [away, setAway] = useState(false);
   const [unread, setUnread] = useState(false);
+  // How many times the newest output changed since the user left the bottom.
+  const [unreadCount, setUnreadCount] = useState(0);
   const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const at = atBottom(e.nativeEvent);
     following.current = at;
     setAway(!at);
-    if (at) setUnread(false);
+    if (at) {
+      setUnread(false);
+      setUnreadCount(0);
+    }
   }, []);
   const onContentSizeChange = useCallback(() => {
     if (following.current) ref.current?.scrollToEnd({ animated: false });
   }, []);
   useEffect(() => {
-    if (!following.current) setUnread(true);
+    if (!following.current) {
+      setUnread(true);
+      setUnreadCount((n) => n + 1);
+    }
   }, [latest]);
   const follow = useCallback(() => {
     following.current = true;
     setAway(false);
     setUnread(false);
+    setUnreadCount(0);
     ref.current?.scrollToEnd({ animated: false });
   }, []);
-  return { ref, onScroll, onContentSizeChange, follow, away, unread };
+  return { ref, onScroll, onContentSizeChange, follow, away, unread, unreadCount };
 }

@@ -10,7 +10,8 @@
 # <check> of a suite is a test as `cargo test -p micold-e2e --test <suite> -- --list` names it; of a script, a step's id: what its
 # `*_fail "<id> ..."` and `row`/`run_check` calls name, and in e2e-kind.sh also a seeded breakage or a MICOLD_E2E_* switch.
 # <twin> is the cluster-free test (or tests) that proves the same, as <file>::<function>; <fault> was seeded to show that every
-# twin sees it, and <failure> is how the first one failed. A check goes to `full` only with a twin that failed on its fault.
+# twin sees it (a row that proves two things names two faults, split by `;`, and each twin saw one), and <failure> is how the
+# first one failed. A check goes to `full` only with a twin that failed on its fault.
 #
 # To move a check: change its row and give it a twin. A shard of scripts/ci-kube-shards.json with `"set": "pr"` runs a suite's `pr`
 # tests, one with `"set": "full"` the others; a script step that moves asks `kind_step` (scripts/lib/kind-checks.sh) first.
@@ -66,27 +67,30 @@ full|auth|sockets::a_socket_without_a_valid_first_frame_is_closed_and_sent_nothi
 full|auth|sockets::the_same_socket_is_accepted_after_a_link_is_redeemed_and_the_link_works_once|crates/micold-daemon/tests/orchestrator/ws_auth.rs::a_redeemed_link_gives_a_token_the_socket_accepts_and_a_second_use_is_refused|a used local link is accepted again, in both stores|the used link answers 200, expected 401
 full|auth|sockets::a_role_change_applies_to_the_next_message_and_a_removal_closes_the_socket_within_two_seconds|crates/micold-daemon/tests/orchestrator/ws_auth.rs::a_role_change_applies_to_the_next_message_with_no_reconnect crates/micold-daemon/tests/orchestrator/ws_auth.rs::removing_the_user_closes_the_real_socket_and_refuses_the_next_refresh|a socket keeps the role it connected with; and, seeded apart, a removed user still counts as active|refused unsupported, expected forbidden; the socket is not closed within 5 s
 
+# The token and coordinator checks a pull request keeps need the real deployment (#2851): a private clone with the project's own
+# token, a session with the image's Claude Code, a restart with a running task and one worker placed across the daemons
+# (with restart's pod-recovery case, above).
 pr|tokens|b_flow::each_project_clones_fetches_and_works_with_its_own_token
-pr|tokens|change::a_running_session_uses_the_token_its_project_maps_now
-pr|tokens|flow::tokens_mapping_and_reads_through_the_orchestrator
-pr|tokens|git_author::a_session_commits_as_the_projects_git_author_and_is_refused_once_it_is_cleared
-pr|tokens|issue_tracker::a_projects_tracker_and_jira_token_are_saved_read_back_hidden_and_removed_with_it
-pr|tokens|issue_tracker::each_projects_tracker_decides_which_fake_its_issue_and_ticket_lists_read
-pr|tokens|issue_tracker::an_agents_create_worktree_from_an_issue_is_refused_in_a_jira_project
-pr|tokens|mcp_depth::a_worktree_beyond_the_maximum_depth_is_refused_and_not_created
-pr|tokens|mcp_resume::a_child_worktree_session_resumed_after_a_daemon_restart_gets_its_projects_token
-pr|tokens|mcp_structured::mcp_created_claude_sessions_are_structured_unless_structured_false
-pr|tokens|migration::two_daemons_on_one_repository_migrate_once_and_a_retry_changes_nothing
-pr|tokens|pairs::an_older_daemon_works_the_old_way_and_one_too_old_is_not_online
-pr|tokens|project_mcp::a_project_mcp_server_token_reaches_sessions_only_through_the_relay
-pr|tokens|project_prompt::a_project_default_prompt_is_what_its_next_session_is_prefilled_with
-pr|tokens|registry_sync::the_registry_follows_add_and_forget_and_survives_a_daemon_restart
+full|tokens|change::a_running_session_uses_the_token_its_project_maps_now|crates/micold-daemon/tests/orchestrator/ws_project_token_change.rs::a_running_session_uses_the_token_the_project_maps_now|a changed token mapping is not handed to the running location|the session is still served the old token
+full|tokens|flow::tokens_mapping_and_reads_through_the_orchestrator|crates/micold-daemon/tests/orchestrator/ws_github_api.rs::the_five_reads_are_answered_from_github_with_the_projects_token crates/micold-core/src/project_registry.rs::a_mapping_to_an_existing_token_wins_over_an_owner_match|the project's token mapping is ignored and the owner's token used|a read of the mapped project is answered with the owner's token
+full|tokens|git_author::a_session_commits_as_the_projects_git_author_and_is_refused_once_it_is_cleared|crates/micold-daemon/tests/orchestrator/ws_project_token_change.rs::a_session_commits_as_the_author_the_project_has_now crates/micold-daemon/tests/git_identity.rs::a_session_commits_as_the_orders_git_identity|a work order leaves out the project's git author|the session gets no author and the commit fails
+full|tokens|issue_tracker::a_projects_tracker_and_jira_token_are_saved_read_back_hidden_and_removed_with_it|crates/micold-daemon/tests/orchestrator/ws_project_tracker.rs::delete_project_names_and_removes_the_saved_jira_token crates/micold-daemon/tests/orchestrator/ws_project_tracker.rs::the_jira_token_is_reported_saved_only_and_null_clears_it|a saved Jira token is never removed|the deleted project's token file is still there
+full|tokens|issue_tracker::each_projects_tracker_decides_which_fake_its_issue_and_ticket_lists_read|crates/micold-daemon/tests/orchestrator/ws_jira.rs::a_jira_tracker_with_a_saved_token_is_read_by_the_orchestrator crates/micold-daemon/tests/orchestrator/ws_jira.rs::github_issues_and_none_refuse_ticket_lists crates/micold-daemon/tests/orchestrator/ws_github_api.rs::jira_and_none_refuse_issue_lists_and_read_no_issue_rows|a project's chosen tracker is ignored when its lists are read|a jira project lists GitHub issues
+full|tokens|issue_tracker::an_agents_create_worktree_from_an_issue_is_refused_in_a_jira_project|crates/micold-daemon/tests/mcp/mcp_create_worktree.rs::a_held_jira_or_none_tracker_refuses_github_issue_before_any_request crates/micold-daemon/tests/orchestrator/ws_work_orders.rs::orders_carry_the_tracker_only_to_a_daemon_that_follows_it|the daemon does not keep the order's tracker|create_worktree from a GitHub issue succeeds in a Jira project
+full|tokens|mcp_depth::a_worktree_beyond_the_maximum_depth_is_refused_and_not_created|crates/micold-daemon/tests/mcp/mcp_depth_limit.rs::a_chain_grows_to_the_maximum_and_the_next_create_is_refused crates/micold-daemon/tests/mcp/mcp_depth_limit.rs::naming_a_parent_at_the_maximum_is_refused|the maximum depth is not checked when a worktree is placed|create_worktree beyond the maximum succeeds
+full|tokens|stateless::child_worktree::a_child_worktree_session_resumed_after_a_daemon_restart_gets_its_projects_token|crates/micold-daemon/tests/mcp_create_session.rs::a_session_resumed_in_a_worktree_gets_its_projects_token crates/micold-daemon/tests/orchestrator/ws_stateless_restart.rs::a_carried_session_with_no_task_row_gets_its_projects_token_when_resumed|a resumed child worktree gets no share of its parent task; a session with no task row is handed no token|the resumed child has no token
+full|tokens|mcp_structured::mcp_created_claude_sessions_are_structured_unless_structured_false|crates/micold-daemon/tests/mcp_session_parameters.rs::structured_false_is_terminal_and_omitted_is_structured_for_both_tools crates/micold-daemon/tests/mcp_session_parameters.rs::send_and_read_drive_a_structured_session crates/micold-daemon/tests/mcp_session_parameters.rs::interrupt_reaches_a_structured_session_in_a_turn|an omitted structured starts a terminal session|the omitted call records a Terminal session
+full|tokens|migration::two_daemons_on_one_repository_migrate_once_and_a_retry_changes_nothing|crates/micold-daemon/tests/orchestrator/ws_migration.rs::two_daemons_on_one_repository_give_one_entry crates/micold-daemon/tests/orchestrator/ws_migration.rs::a_cut_at_each_step_resumes_with_no_duplicate|the second daemon's token is not imported; a retried upload does not see what is already imported|the second daemon's token is not listed
+full|tokens|pairs::an_older_daemon_works_the_old_way_and_one_too_old_is_not_online|crates/micold-daemon/tests/orchestrator/ws_work_orders.rs::worktrees_come_from_work_orders_and_an_older_daemon_works_the_old_way crates/micold-daemon/tests/orchestrator/ws_session_token.rs::an_older_daemon_cannot_report_held_tokens|every daemon is taken to announce every capability|the older daemon's create is refused for want of one token
+full|tokens|project_mcp::a_project_mcp_server_token_reaches_sessions_only_through_the_relay|crates/micold-daemon/tests/orchestrator/ws_session_token.rs::a_client_created_session_binds_and_calls_its_projects_mapped_upstream crates/micold-daemon/tests/orchestrator/ws_upstreams.rs::a_daemon_is_handed_only_the_credentials_mapped_to_its_project|a work order carries none of the project's upstream credentials|the binding file names no server of the project
+full|tokens|project_prompt::a_project_default_prompt_is_what_its_next_session_is_prefilled_with|crates/micold-daemon/tests/orchestrator/ws_project_prompt.rs::a_project_prompt_is_stored_replaces_the_daemons_and_falls_back_once_cleared|a project's default prompt is not read back|the daemon's prompt is the prefill
+full|tokens|registry_sync::the_registry_follows_add_and_forget_and_survives_a_daemon_restart|crates/micold-daemon/tests/orchestrator/ws_registry_sync.rs::a_project_added_by_path_is_listed_and_forgetting_it_removes_it crates/micold-daemon/tests/orchestrator/ws_registry_sync.rs::a_restarted_stateless_daemon_keeps_its_placements|a forget leaves the placement in the registry; a restarted daemon is not given its placed projects|the forgotten project is still placed
 pr|tokens|relay::a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_environment
-pr|tokens|restart_refresh::an_upstream_mapped_while_a_session_runs_reaches_it_after_restart_and_refresh
-pr|tokens|resume::a_session_resumed_after_a_daemon_restart_gets_its_projects_token
-pr|tokens|settings::a_jira_edit_reaches_the_daemon_with_the_next_work_order
+full|tokens|restart_refresh::an_upstream_mapped_while_a_session_runs_reaches_it_after_restart_and_refresh|crates/micold-daemon/tests/orchestrator/ws_session_token.rs::restart_session_resumes_a_live_session_with_the_newly_mapped_upstream|neither the upstream mapping nor restart_session hands the running location a new order|the restarted session's binding file names no server
+full|tokens|resume::a_session_resumed_after_a_daemon_restart_gets_its_projects_token|crates/micold-daemon/tests/orchestrator/ws_stateless_restart.rs::a_session_resumed_after_a_restart_gets_its_projects_token|a restarted daemon is handed none of the tokens it held|the resumed session has no task
+full|tokens|settings::a_jira_edit_reaches_the_daemon_with_the_next_work_order|crates/micold-daemon/tests/orchestrator/ws_project_settings.rs::a_jira_edit_reaches_the_next_work_order_and_the_daemon_applies_it|a work order leaves out the project's Jira settings|the order and the daemon have no Jira connection
 pr|tokens|stateless::a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token
-pr|tokens|stateless::a_project_cloned_after_migration_is_listed_again_when_the_daemon_restarts
+full|tokens|stateless::a_project_cloned_after_migration_is_listed_again_when_the_daemon_restarts|crates/micold-daemon/tests/orchestrator/ws_registry_sync.rs::a_project_added_is_listed_again_when_orchestrator_and_daemon_both_restart crates/micold-daemon/tests/orchestrator/ws_stateless_restart.rs::a_restarted_daemon_with_an_empty_catalog_lists_its_placed_projects_again|a restarted daemon is not given its placed projects|the project is never listed again
 
 pr|access|issues::a_coordinator_finds_reads_files_and_comments_once_the_user_allows_it
 pr|access|issues::a_coordinators_commits_and_issue_tools_outlive_a_restart
@@ -102,17 +106,17 @@ pr|access|secrecy::recorded_tool_output_with_a_token_is_masked_when_the_session_
 pr|access|secrecy::two_projects_on_one_daemon_never_get_each_others_token
 pr|access|worker::a_worker_commits_merges_pushes_and_uses_gh_with_no_setup
 
-pr|coordinator|board::phases_limit_starts_and_a_plan_and_a_green_pull_request_move_an_item_on
-pr|coordinator|board::failed_checks_resume_the_parked_worker_and_the_third_time_asks_the_user
-pr|coordinator|board::an_approved_item_merges_once_and_a_project_can_do_without_the_approval
-pr|coordinator|lost::a_worker_killed_with_its_daemon_ends_stopped_and_its_tools_say_so
-pr|coordinator|messages::a_question_is_answered_once_and_the_first_answer_wins
-pr|coordinator|prs::one_monitor_per_pr_tells_each_party_once_and_a_merge_is_ready_to_close
-pr|coordinator|queue::the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees
-pr|coordinator|queue::start_task_stops_at_the_gate_and_leaves_the_rest_queued
-pr|coordinator|queue::an_orchestrator_restart_keeps_the_queue_and_starts_nothing
+full|coordinator|board::phases_limit_starts_and_a_plan_and_a_green_pull_request_move_an_item_on|crates/micold-daemon/tests/orchestrator/board.rs::a_start_into_a_full_phase_names_it_and_the_item_stays_in_todo crates/micold-daemon/tests/orchestrator/board.rs::an_item_goes_through_every_phase_to_done_and_each_move_is_kept|a phase's limit is not checked; no pending move is made|the start into a full phase succeeds
+full|coordinator|board::failed_checks_resume_the_parked_worker_and_the_third_time_asks_the_user|crates/micold-daemon/tests/orchestrator/board.rs::failed_checks_return_an_item_once_and_the_third_time_block_it crates/micold-daemon/tests/orchestrator/board.rs::the_third_failure_asks_the_user_once_and_the_answer_starts_the_count_anew crates/micold-daemon/tests/orchestrator/board_sessions.rs::failed_checks_resume_the_session_once_and_type_its_message|no pending move is made, so failed checks return nothing|the item never leaves its phase
+full|coordinator|board::an_approved_item_merges_once_and_a_project_can_do_without_the_approval|crates/micold-daemon/tests/orchestrator/merge_gate.rs::an_approved_item_merges_once_at_the_approved_head_and_its_unit_is_closed crates/micold-daemon/tests/orchestrator/merge_gate.rs::the_fresh_read_decides_and_the_setting_and_the_rule_make_four_rows crates/micold-daemon/tests/orchestrator/merge_gate.rs::a_rejected_item_has_its_pull_request_and_unit_closed_and_starts_over_on_a_new_branch|the merge gate does nothing|no merge request is sent
+full|coordinator|lost::a_worker_killed_with_its_daemon_ends_stopped_and_its_tools_say_so|crates/micold-daemon/tests/orchestrator/messages.rs::a_lost_worker_that_would_show_working_shows_stopped crates/micold-daemon/tests/orchestrator/ws_coordinator_runtime.rs::a_worker_whose_daemon_is_gone_ends_stopped_and_its_tools_say_so|a lost worker is left working|the row still says Working
+full|coordinator|messages::a_question_is_answered_once_and_the_first_answer_wins|crates/micold-daemon/tests/orchestrator/messages.rs::the_first_answer_wins_by_a_conditional_update|an answered question can be claimed again|the second answer claims it too
+full|coordinator|prs::one_monitor_per_pr_tells_each_party_once_and_a_merge_is_ready_to_close|crates/micold-daemon/tests/orchestrator/pr_monitors.rs::a_failure_reaches_each_linked_worker_once_and_the_coordinator_once crates/micold-daemon/tests/orchestrator/pr_monitors.rs::merge_ends_the_monitor_and_readiness_counts_the_latest_pr_per_repository crates/micold-daemon/tests/orchestrator/pr_monitors.rs::the_kind_prs_flow_names_the_unit_by_its_create_worktree_ref_and_a_merge_is_ready_to_close|a read of a pull request is not applied|no party gets a copy of the failure
+full|coordinator|queue::the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees|crates/micold-daemon/tests/orchestrator/queue.rs::capacity_free_is_once_per_transition_and_not_doubled_while_undelivered crates/micold-daemon/tests/orchestrator/queue.rs::capacity_free_waits_for_a_free_slot|capacity is never reported free|no event is there
+full|coordinator|queue::start_task_stops_at_the_gate_and_leaves_the_rest_queued|crates/micold-core/src/orchestrator/placement.rs::a_full_daemon_is_skipped_for_the_one_with_room crates/micold-daemon/tests/orchestrator/queue.rs::a_start_links_the_unit_it_answered_and_a_failed_one_is_queued_again|a full daemon stays eligible; a failed start leaves its task claimed|the full daemon is chosen
+full|coordinator|queue::an_orchestrator_restart_keeps_the_queue_and_starts_nothing|crates/micold-daemon/tests/orchestrator/queue.rs::boot_links_or_requeues_a_claimed_task_and_starts_nothing|a restart neither links nor requeues a claimed task|the claimed task has no unit
 pr|coordinator|tools::a_coordinator_works_in_its_selection_and_the_next_call_follows_a_change
-pr|coordinator|tools::another_coordinators_unit_is_not_found
+full|coordinator|tools::another_coordinators_unit_is_not_found|crates/micold-daemon/tests/orchestrator/coordinator_calls.rs::a_ref_of_nothing_or_of_another_coordinator_is_not_found_and_a_missing_ref_is_invalid|another coordinator's unit is not checked|the call answers with the other coordinator's session
 
 pr|policy|egress::the_orchestrator_reaches_the_database_dns_and_an_external_443_and_nothing_else
 pr|policy|ingress::only_the_gateway_namespace_reaches_api_and_web_and_only_monitoring_reaches_ops

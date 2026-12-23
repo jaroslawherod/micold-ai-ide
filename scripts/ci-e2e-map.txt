@@ -3,6 +3,7 @@
 # One rule per line: `<glob>|<target>[,<target>...]`. The glob is a bash pattern matched against the repo-relative path, and
 # `*` also matches `/`. A path takes the union of every line it matches. Targets:
 #   kube-e2e shards  base auth auth2 tokens access provisioner listener listener2 coordinator
+#                    tokens2
 #                    (the matrix of the `kube-e2e` job; scripts/tests/e2e-images.test.sh checks the names)
 #   other jobs       prod policy compose local sandbox
 # A path no line matches gets a floor from its attributes: a daemon-runtime path selects `base`; a kube path (chart, image,
@@ -10,29 +11,45 @@
 # on main, the nightly and a dispatch. Main, the nightly, a dispatch and the `full-ci` and `run-e2e` labels run every target.
 #
 # `auth2` runs the auth tests of the full set (scripts/ci-kind-checks.txt, #2850). A pull request runs it only for a line that is one
-# of those tests, its helpers or the script that runs it; the orchestrator's own code selects `auth`.
+# of those tests, its helpers or the script that runs it; the orchestrator's own code selects `auth`. `tokens2` is the same for
+# the tokens and coordinator tests (#2851); the `coordinator` shard is the script's own steps.
 #
 # The e2e suites, by directory.
 crates/micold-e2e/tests/ops/*|base
-crates/micold-e2e/tests/restart/*|base
+# pod_recovery, in restart/, runs only on the tokens release (#2621).
+crates/micold-e2e/tests/restart/*|base,tokens
 crates/micold-e2e/tests/link/*|base
 crates/micold-e2e/tests/refusal/*|base
 crates/micold-e2e/tests/network/*|base
 crates/micold-e2e/tests/ui/*|base
 crates/micold-e2e/tests/edge/*|base
 crates/micold-e2e/tests/auth/*|auth,auth2
-crates/micold-e2e/tests/tokens/*|tokens
+crates/micold-e2e/tests/tokens/*|tokens,tokens2
 crates/micold-e2e/tests/access/*|access
-crates/micold-e2e/tests/coordinator/*|coordinator
+crates/micold-e2e/tests/coordinator/*|coordinator,tokens,tokens2
 crates/micold-e2e/tests/provisioning*|provisioner,listener,listener2
 crates/micold-e2e/tests/policy/*|policy
 crates/micold-e2e/src/*|base
 # The kind daemons the tokens, coordinator and access suites use (#2838).
-crates/micold-e2e/src/daemons.rs|tokens,access
-crates/micold-e2e/src/mcp_tools.rs|tokens,access
+crates/micold-e2e/src/daemons.rs|tokens,tokens2,access
+crates/micold-e2e/src/mcp_tools.rs|tokens,tokens2,access
+# What the tokens and coordinator tests are made of.
+crates/micold-e2e/src/ws.rs|tokens,tokens2
+crates/micold-e2e/src/cluster.rs|tokens,tokens2
+crates/micold-e2e/src/env.rs|tokens,tokens2
+crates/micold-e2e/src/secret_scan.rs|tokens,tokens2
+crates/micold-e2e/src/bin/micold-fake-github.rs|tokens,tokens2
+crates/micold-e2e/src/fake_github.rs|tokens,tokens2
+crates/micold-e2e/src/fake_jira.rs|tokens,tokens2
+crates/micold-e2e/src/fake_upstream.rs|tokens,tokens2
+deploy/e2e/fake-github.yaml|tokens,tokens2
+deploy/helm/micold/ci/tokens.yaml|tokens,tokens2
+deploy/helm/micold/ci/listener.yaml|tokens,tokens2
 # What the auth tests are made of.
 crates/micold-e2e/src/signin.rs|auth,auth2
 crates/micold-e2e/src/fake_idp.rs|auth,auth2
+# The fake IdP parses its requests with the fake GitHub's reader.
+crates/micold-e2e/src/fake_github.rs|auth,auth2
 crates/micold-e2e/src/secret_scan.rs|auth,auth2
 crates/micold-e2e/src/ws.rs|auth,auth2
 crates/micold-e2e/src/cluster.rs|auth,auth2
@@ -76,13 +93,13 @@ deploy/examples/*|compose
 deploy/e2e/gateway.yaml|prod
 /Dockerfile.orchestrator|base,prod,local
 Dockerfile.orchestrator|base,prod,local
-scripts/e2e-kind.sh|base,auth,auth2
-scripts/lib/kind-checks.sh|base,auth,auth2
-scripts/e2e-kind-common.sh|base,auth,auth2,prod,policy,compose,local
+scripts/e2e-kind.sh|base,auth,auth2,tokens,tokens2
+scripts/lib/kind-checks.sh|base,auth,auth2,tokens,tokens2
+scripts/e2e-kind-common.sh|base,auth,auth2,tokens,tokens2,prod,policy,compose,local
 scripts/e2e-signin-release.sh|auth,auth2
 scripts/e2e-fresh-release.sh|auth,auth2
 scripts/e2e-bindrule-release.sh|auth
-scripts/e2e-kind-daemons.sh|tokens,access
+scripts/e2e-kind-daemons.sh|tokens,tokens2,access
 scripts/e2e-kind-prod.sh|prod
 scripts/e2e-kind-policy.sh|policy
 scripts/e2e-kind-listener.sh|listener,listener2
@@ -94,5 +111,5 @@ scripts/lib/local-stack*|local
 deploy/kind/*|local,prod
 Dockerfile.web|local
 scripts/e2e-images.sh|base,prod,policy,compose,local
-scripts/lib/e2e-prebuilt.sh|base,auth,auth2,prod,policy,compose,local
+scripts/lib/e2e-prebuilt.sh|base,auth,auth2,tokens,tokens2,prod,policy,compose,local
 .github/actions/load-e2e-images/*|base,prod,policy,compose,local

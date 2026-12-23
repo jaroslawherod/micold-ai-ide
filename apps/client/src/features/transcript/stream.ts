@@ -2,7 +2,7 @@
 // Pure: the history on open replaces what is held (a new relay numbers from 1 again), live entries
 // append in `seq` order with repeats dropped, and a reset asks the view to open again. Permission
 // prompts (#2061 T057) are held with their resolution once one arrives; the open's list replaces them.
-import type { ApiErrorCode, ContentEntry, PermissionPrompt, PermissionResolution, TranscriptEvent } from "@micold/protocol";
+import type { ApiErrorCode, ContentEntry, PermissionPrompt, PermissionResolution, ReportedModel, TranscriptEvent } from "@micold/protocol";
 
 /** A permission prompt as shown: pending while `resolution` is null. */
 export interface HeldPrompt {
@@ -25,6 +25,12 @@ export interface TranscriptState {
   earlyPrompts: HeldPrompt[];
   /** Resolutions that arrived before the history, applied after `earlyPrompts`. */
   earlyResolutions: { id: number; resolution: PermissionResolution }[];
+  /** The models the agent reported it accepts (#1737); empty until it has. */
+  models: ReportedModel[];
+  /** The full id of the model the session runs, as the agent reported it. */
+  resolvedModel: string | undefined;
+  /** A model push that arrived before the history: newer than it, so it wins. */
+  earlyModels: { models: ReportedModel[]; resolvedModel: string | undefined } | null;
 }
 
 export interface TranscriptStep {
@@ -34,7 +40,7 @@ export interface TranscriptStep {
 }
 
 export function initialTranscript(): TranscriptState {
-  return { entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [] };
+  return { entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [], models: [], resolvedModel: undefined, earlyModels: null };
 }
 
 /** At most this many live entries are held while the history is awaited. */
@@ -92,7 +98,14 @@ export function onTranscriptEvent(state: TranscriptState, event: TranscriptEvent
         prompts: withEarlyPrompts(event.prompts ?? [], state),
         earlyPrompts: [],
         earlyResolutions: [],
+        models: state.earlyModels?.models ?? event.models ?? [],
+        resolvedModel: state.earlyModels ? state.earlyModels.resolvedModel : event.resolvedModel,
+        earlyModels: null,
       });
+    case "models":
+      if (state.connection === "opening") return step({ ...state, earlyModels: { models: event.models, resolvedModel: event.resolvedModel } });
+      if (state.connection !== "live") return step(state);
+      return step({ ...state, models: event.models, resolvedModel: event.resolvedModel });
     case "permission_requested":
       if (state.connection === "opening") return step({ ...state, earlyPrompts: withPrompt(state.earlyPrompts, event.prompt).slice(0, MAX_EARLY) });
       if (state.connection !== "live") return step(state);
@@ -123,5 +136,5 @@ export function onTranscriptEvent(state: TranscriptState, event: TranscriptEvent
 
 /** Open again after a loss; the entries stay shown until the history replaces them. */
 export function reopenTranscript(state: TranscriptState): TranscriptState {
-  return { ...state, connection: "opening", refused: null, early: [], earlyPrompts: [], earlyResolutions: [] };
+  return { ...state, connection: "opening", refused: null, early: [], earlyPrompts: [], earlyResolutions: [], earlyModels: null };
 }

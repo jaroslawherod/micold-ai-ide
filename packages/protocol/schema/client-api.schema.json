@@ -8351,6 +8351,33 @@
       ],
       "type": "object"
     },
+    "ReportedModelRow": {
+      "description": "One model the agent reported it accepts. No effort support: the effort chip has its own.",
+      "properties": {
+        "description": {
+          "description": "What it is, when the agent said.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "description": "Its name for a person, when the agent gave one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "description": "What `set_model` takes (`default`, `sonnet`, ...).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "type": "object"
+    },
     "RepositoryView": {
       "description": "One repository of a registry project (#2778, FR-080).",
       "properties": {
@@ -9642,6 +9669,13 @@
               },
               "type": "array"
             },
+            "models": {
+              "description": "The models the agent reported it accepts, when it has (#1737 FR-002); absent means\nthe client offers its fixed shortcuts.",
+              "items": {
+                "$ref": "#/definitions/ReportedModelRow"
+              },
+              "type": "array"
+            },
             "prompts": {
               "description": "Its permission prompts pending now, oldest first (#2061 M3c).",
               "items": {
@@ -9652,6 +9686,13 @@
             "raw": {
               "description": "Whether it shows raw entries (#2061 T266): absent from an orchestrator that does not\nknow `raw`, whose pushes then carry none either.",
               "type": "boolean"
+            },
+            "resolved_model": {
+              "description": "The full id of the model the session runs now, as the agent reported it (#1737\nFR-015); absent before it has.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "session": {
               "description": "The session.",
@@ -9733,6 +9774,42 @@
             "session",
             "seq",
             "commands"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The session's model list or resolved model changed, unsolicited: the whole new state\n(#1737).",
+          "properties": {
+            "models": {
+              "description": "The models the agent reported it accepts.",
+              "items": {
+                "$ref": "#/definitions/ReportedModelRow"
+              },
+              "type": "array"
+            },
+            "raw": {
+              "description": "The `raw` of the open whose relay sent it, as on `transcript_entries`.",
+              "type": "boolean"
+            },
+            "resolved_model": {
+              "description": "The full id of the model the session runs now.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session": {
+              "description": "The session.",
+              "type": "string"
+            },
+            "type": {
+              "const": "transcript_models",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session"
           ],
           "type": "object"
         },

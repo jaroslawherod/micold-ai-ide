@@ -1774,4 +1774,109 @@ mod tests {
         assert_eq!(placed_id("local:x", &repo(None)), "local:x");
         assert_eq!(placed_id("local:x", &repo(Some("https://h/o/r"))), "r1");
     }
+
+    use futures_util::future::{BoxFuture, FutureExt};
+    use micold_core::orchestrator::{CoordinatorId, NewCoordinator, NewUnit};
+
+    use super::super::db::projects::ProjectRow;
+    use super::super::directory::{ApiError, LinkDirectory};
+    use super::super::test_world::service;
+    use micold_core::client_api::messages::Snapshot;
+
+    /// A directory that serves only the required methods.
+    struct ListOnly;
+
+    impl LinkDirectory for ListOnly {
+        fn list(&self) -> BoxFuture<'_, Snapshot> {
+            async { Snapshot::default() }.boxed()
+        }
+        fn read_session<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a str,
+            _: &'a str,
+            _: bool,
+        ) -> BoxFuture<'a, Result<Vec<micold_core::client_api::messages::ContentEntry>, ApiError>>
+        {
+            async { Ok(Vec::new()) }.boxed()
+        }
+        fn changed(&self) -> BoxFuture<'_, ()> {
+            futures_util::future::pending().boxed()
+        }
+    }
+
+    /// A coordinator that selects `p` and `q`, with one task of project `p` whose worker has its
+    /// plan recorded. The tokens, the coordinator's id and the task.
+    fn board_with_a_planned_task(
+        dir: &std::path::Path,
+    ) -> (
+        std::sync::Arc<super::super::tokens::TokenService>,
+        String,
+        String,
+    ) {
+        let tokens = std::sync::Arc::new(service(dir));
+        let new = NewCoordinator::new("me", vec!["p".into(), "q".into()]).unwrap();
+        let id = tokens.coordinators.create(new, "t").unwrap().id;
+        let env = tokens.queue_env();
+        let args = serde_json::json!({"project": "p", "title": "one", "brief": "go"});
+        let (made, _) = super::super::queue::serve(
+            &env,
+            id.as_str(),
+            &["p".to_owned(), "q".to_owned()],
+            &|p| Some(p.to_owned()),
+            &|_| vec!["p".to_owned()],
+            "enqueue_task",
+            &args.to_string(),
+        )
+        .unwrap();
+        let task = made["id"].as_str().unwrap().to_owned();
+        let selection = ["p".to_owned(), "q".to_owned()];
+        super::super::queue::claim(&env, id.as_str(), &selection, &task, false).unwrap();
+        let unit = NewUnit::new("p", super::super::queue::task_branch(&task), "d1")
+            .unwrap()
+            .for_coordinator(CoordinatorId::new(id.as_str()))
+            .with_session("s1");
+        let unit = tokens.units.start_unit(unit).unwrap();
+        tokens
+            .queue
+            .link_unit(&task, unit.record.id.as_str())
+            .unwrap();
+        super::super::board::record_plan(&env, unit.record.id.as_str(), "first this").unwrap();
+        (tokens, id.as_str().to_owned(), task)
+    }
+
+    fn watch(
+        tokens: &std::sync::Arc<super::super::tokens::TokenService>,
+        coordinator: &str,
+        args: serde_json::Value,
+    ) -> Result<String, CoordinatorCallError> {
+        let row = |identity: &str| ProjectRow {
+            identity: identity.to_owned(),
+            ..ProjectRow::default()
+        };
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(serve_prs(
+            std::sync::Arc::clone(tokens),
+            std::sync::Arc::new(ListOnly),
+            CallerRole::Coordinator(CoordinatorId::new(coordinator)),
+            "session".to_owned(),
+            vec![row("p"), row("q")],
+            "watch_pr".to_owned(),
+            args.to_string(),
+            1_000,
+        ))
+    }
+
+    #[test]
+    fn watching_a_pull_request_of_another_project_than_the_tasks_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tokens, coordinator, task) = board_with_a_planned_task(dir.path());
+        let named =
+            |project: &str| serde_json::json!({"task": task, "project": project, "number": 5});
+        let refused = watch(&tokens, &coordinator, named("q")).unwrap_err();
+        assert_eq!(refused.code, "not_in_unit");
+        assert!(tokens.prs.open().unwrap().is_empty(), "nothing registered");
+        watch(&tokens, &coordinator, named("p")).expect("its own project is watched");
+        assert_eq!(tokens.prs.open().unwrap().len(), 1);
+    }
 }

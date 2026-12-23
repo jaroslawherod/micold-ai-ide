@@ -12,6 +12,7 @@ pub mod content;
 pub mod diff;
 pub mod log;
 pub mod messages;
+pub mod models;
 pub mod origin;
 pub mod permission;
 pub mod schema;

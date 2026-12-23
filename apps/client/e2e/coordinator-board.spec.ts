@@ -6,11 +6,13 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { boardColumn, boardTask, BOARD_PROJECT, createCoordinator, openSettings, provisionMock, pushChange, seedBoard, signIn } from "./helpers";
 
-async function open(page: Page): Promise<void> {
+/** Signs in and creates the coordinator; `kanban` opens its Kanban tab (the page opens on Chat, #2890). */
+async function open(page: Page, kanban = true): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signIn(page);
   await createCoordinator(page, "board-c");
+  if (kanban) await page.getByTestId("coordinator-tab-kanban").click();
 }
 
 const count = (page: Page, phase: string) => page.getByTestId(`${boardColumn(phase)}-count`);
@@ -103,7 +105,7 @@ test("a start refused for the project's access says what is missing and where to
 test("on a phone one column shows at a time, behind a selector with the counts", async ({ page }) => {
   await open(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByTestId("coordinator-tab-board").click();
+  await page.getByTestId("coordinator-tab-kanban").click();
   await seedBoard(page);
   await expect(page.getByTestId(boardColumn("todo"))).toBeVisible();
   await expect(page.getByTestId(boardColumn("ci"))).toHaveCount(0);
@@ -147,4 +149,16 @@ test("a limit set in Settings holds on the board, and the default comes back", a
   await page.getByTestId("coordinator-row-board-c").click();
   await expect(count(page, "implement")).toHaveText("2/1");
   await expect(page.getByTestId(`${boardColumn("implement")}-mark`)).toContainText("Over the limit");
+});
+
+test("Chat and Kanban are tabs at every width, and the page keeps the one chosen (#2890)", async ({ page }) => {
+  await open(page, false);
+  await expect(page.getByTestId("coordinator-chat")).toBeVisible();
+  await expect(page.getByTestId("coordinator-board")).toHaveCount(0);
+  await page.getByTestId("coordinator-tab-kanban").click();
+  await expect(page.getByTestId("coordinator-board")).toBeVisible();
+  await expect(page.getByTestId("coordinator-chat")).toHaveCount(0);
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByTestId("coordinator-row-board-c").click();
+  await expect(page.getByTestId("coordinator-board")).toBeVisible();
 });
