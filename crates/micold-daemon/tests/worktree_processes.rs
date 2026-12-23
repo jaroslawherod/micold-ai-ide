@@ -350,7 +350,7 @@ async fn an_orphan_of_the_daemon_as_init_is_reaped() {
     )
     .unwrap();
 
-    let daemon = spawn_daemon(
+    let mut daemon = spawn_daemon(
         home.path(),
         &config,
         &[(micold_daemon::init::AS_INIT_ENV, "1")],
@@ -377,4 +377,19 @@ async fn an_orphan_of_the_daemon_as_init_is_reaped() {
         !stat.exists()
     })
     .await;
+
+    // The init passes a stop signal on to the daemon and ends with the daemon's status.
+    // SAFETY: `kill` borrows no memory.
+    unsafe { libc::kill(daemon.0.id() as libc::pid_t, libc::SIGTERM) };
+    let mut ended = None;
+    wait_for("the init to end with its daemon", || {
+        ended = daemon.0.try_wait().unwrap();
+        ended.is_some()
+    })
+    .await;
+    let code = ended.and_then(|status| status.code());
+    assert!(
+        matches!(code, Some(0) | Some(143)),
+        "the init ends with the daemon's status, not by the signal: {code:?}"
+    );
 }
