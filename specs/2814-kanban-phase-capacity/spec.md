@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-21
 
-**Status**: Approved by jaro on 2026-12-21 with six changes (A to F), all applied here; see [Changes at approval](#changes-at-approval)
+**Status**: Closed 2026-12-23 — shipped in PRs #2818 (design), #2821 (M1), #2832 (M2), #2847 (M3), #2858 (M4) and the close PR. tdd-verify says `FAIL` for tests that were not written first; its two main findings on test strength are closed (tdd/verification.md). Approved by jaro on 2026-12-21 with six changes (A to F), all applied here; see [Changes at approval](#changes-at-approval)
 
 **Input**: issue #2814, verbatim in [Input](#input-issue-2814-verbatim) at the end.
 

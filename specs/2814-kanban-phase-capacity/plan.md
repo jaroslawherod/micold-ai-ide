@@ -70,10 +70,10 @@ names a daemon; plans are at most 16 KiB (FR-021); no GitHub or daemon call runs
 
 *Checked before Phase 0 and again after Phase 1.*
 
-- [x] **I. Test-First**: each milestone starts with its failing kind test and its failing engine tables. *M3 deviates*: its
-  kind test K3 was written, but neither its red nor its green run has been observed; T042 stays open until the CI of the
-  M3 pull request runs it on kind. Of its service tests, most of T044 to T046 were written with or after the code; the
-  fixes of its review were test-first (tdd/cycle-log.md). On kind a fake stands
+- [x] **I. Test-First**: each milestone starts with its failing kind test and its failing engine tables. *M3 deviates*: the
+  red run of its kind test K3 was never observed, its green one only in the CI of PR #2847. Of its service tests, most of
+  T044 to T046 were written with or after the code; the fixes of its review were test-first but for two that were not seen
+  red (tdd/cycle-log.md). On kind a fake stands
   in for GitHub only; orchestrator, store, link, daemon and CLI process are real. The principle names the web client as part
   of the end-to-end path; by jaro's decision it is tested against a fake backend instead (see *Complexity Tracking*).
 - [x] **II. Multi-Session**: state is keyed by task and lives in the orchestrator store. Coordinators share only the

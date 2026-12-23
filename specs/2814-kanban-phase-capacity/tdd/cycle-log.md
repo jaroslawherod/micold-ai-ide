@@ -243,3 +243,22 @@ that it was written first.
 - The same scenario passed against the orchestrator as it was: the fake backend was wrong, not the server. `ws_board_contract` ran
   7 times; the first run failed in the older scenario of `remove_task_dependency`, the flake noted under M3.
 - Green, commit b996933e8: jest of client and protocol 2359 of 2359; Chromium 71 of 71, with a new test for changes that wait.
+
+## Close-out: the follow-ups of the reviews
+
+- Red, commit 304c41909, on the code of b7aea4568: five service tests and one core row failed, each for its finding:
+  `a_dependency_goes_together_with_the_mark_it_made` (the edge gone, the mark still there; on PostgreSQL),
+  `a_worker_started_again_in_ci_is_told_nothing_and_parked`, `the_daemons_are_not_asked_every_second_…` (20 looks, not 4),
+  `the_worker_of_an_item_that_was_merged_on_github_…` (no stop), `an_accepted_merge_forgets_the_failures_before_it` (4, not 1),
+  two assertions of `a_request_older_than_twenty_seconds_…` (`unavailable`), and `Tries::is_due` after a clock went back.
+- Passed at its first run, as it is a check that nothing else is stopped: `only_the_worker_of_an_item_that_is_over_is_stopped`.
+- Green: orchestrator suite 941 of 941 on both dialects; clippy of micold-core and micold-daemon clean. The first green run
+  failed in the test of the worker in CI: without a message to type, the mark of the item stayed. Fixed before the commit.
+
+## Close-out: the findings of tdd-verify
+
+- Tests alone, no code changed; both passed at their first run and were shown to be able to fail by a mutant, restored after:
+  `a_merge_of_another_commit_under_the_claim_is_not_the_approved_one` (the check for the head taken out: `item.merged` in the audit
+  log), and the rows of `board_moves` in `an_item_goes_through_every_phase_to_done_and_each_move_is_kept` (the time off by one).
+- `a_dependency_goes_together_…` starts its reader and its writer together now. It still gives the writer 500 ms, so a very slow
+  machine could pass it with the fault in place; it cannot fail without one.
