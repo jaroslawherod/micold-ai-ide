@@ -1136,13 +1136,16 @@ mod tests {
                 dir.path(),
             )
             .unwrap();
-        let ended = run_blocking(
-            &state,
-            &key("a"),
-            RunId(1),
-            dir.path(),
-            &SetupCommand::parse("env > env.out").expect("a command"),
-        );
+        let command = SetupCommand::parse("env > env.out").expect("a command");
+        // Registered first: a shell of a run that is not there is ended at once
+        // (`SetupRuns::spawned`), and whether `env` had written by then was luck.
+        let begun = state
+            .setup(|runs, out| {
+                runs.set_command(Path::new("/p"), Some(command.clone()));
+                runs.start(Path::new("/p"), &key("a").1, 1, out)
+            })
+            .expect("the run starts");
+        let ended = run_blocking(&state, &key("a"), begun.id, dir.path(), &command);
         // Clean up before any assertion can panic, so a failure cannot leak into other tests.
         let read = std::fs::read_to_string(dir.path().join("env.out"));
         std::env::remove_var(OTHER);
