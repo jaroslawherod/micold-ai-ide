@@ -57,3 +57,11 @@ Append only. Newest last. Jest is `pnpm --filter @micold/client test`; single fi
 - Red: 1 of 43 failed in `history`: a lost prompt sent again kept the later send listed as the newest after its entry came (`Expected: []`,
   received the send with `after` moved).
 - Green: `history` 43 of 43; Jest 2470 of 2470 (with `main` merged); typecheck and lint clean; Chromium 43 of 43 on a fresh mock export.
+
+## Cycle 9: red CI in Firefox (FR-005, SC-003)
+
+- Red: CI's Firefox job failed 4 of the spec's 21 tests (US3-1, US3-2, the wrapped draft, US3-7); the same 4 failed in the image of the
+  project's Playwright version. A trace of the field showed the arrow moving the caret (13 to 7) and the composer's `selection` prop
+  putting it back (`setSelectionRange(13, 13)`); a plain textarea kept the move. New unit test: the reported selection came back as prop.
+- Green: `composerHistory` 30 of 30, transcript and platform suites 384 of 384, typecheck and lint clean. `composer-history`, `composer`,
+  `composer-enter`, `shortcuts` 43 of 43 in each of Firefox, WebKit and Chromium. No browser test was changed.

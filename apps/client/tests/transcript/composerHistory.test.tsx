@@ -354,4 +354,16 @@ describe("US3: the arrows keep their other jobs", () => {
     expect(await down()).toBe(false);
     expect(shown()).toBe("b");
   });
+
+  it("a caret the field reports is not put back in it, one the composer places is", async () => {
+    await open(transcript("a", "b"));
+    await type("one\ntwo");
+    await select(5);
+    expect(box().props.selection).toBeUndefined();
+    await press("Enter", { altKey: true });
+    expect(shown()).toBe("one\nt\nwo");
+    expect(box().props.selection).toEqual({ start: 6, end: 6 });
+    await select(6);
+    expect(box().props.selection).toBeUndefined();
+  });
 });

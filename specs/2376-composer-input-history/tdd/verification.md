@@ -83,6 +83,7 @@ and trace to FR-002, FR-003 and US1-3.
 
 ## What was not audited
 
-- Firefox and WebKit (SC-003): not installed here. CI runs the same spec on the `run-e2e` label.
+- Firefox and WebKit (SC-003): not run before the PR was opened. CI's Firefox run then found a real fault, fixed in cycle 9; the four
+  composer specs now pass in Firefox, WebKit and Chromium.
 - A real daemon: quickstart.md §C was not run.
 - Mutants were a sample; `useInputHistory.ts` ordering of key and selection events was not mutated.

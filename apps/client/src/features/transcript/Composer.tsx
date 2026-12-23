@@ -39,6 +39,7 @@ type KeyPress = TextInputKeyPressEvent & {
 
 /** A terminal-only command that was typed to be sent: not sent, and why. */
 type Refused = { name: string; why: MessageId };
+type Caret = { start: number; end: number };
 
 const NO_ENTRIES: readonly ContentEntry[] = [];
 
@@ -89,7 +90,14 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
   const sendsOnEnter = enterSends();
   const canSend = enabled && !busy && text.trim() !== "";
   // The caret, so Alt+Enter can add a line where it is; unknown until the field reports it.
-  const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
+  const caret = useRef<Caret | null>(null);
+  // Where the composer puts the caret, until the field reports one. A report is never handed back as
+  // `selection`: a render that comes after the browser moved the caret on would undo that move (Firefox).
+  const [placed, setPlaced] = useState<Caret | null>(null);
+  const place = (next: Caret | null) => {
+    caret.current = next;
+    setPlaced(next);
+  };
   const history = useInputHistory(entries);
   const dropZone = useRef<React.ComponentRef<typeof View>>(null);
 
@@ -125,7 +133,7 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
   /** A text the history puts in the field: no edit, and it opens no command list (2376 FR-011). */
   const show = (next: string) => {
     setText(next);
-    setSelection({ start: next.length, end: next.length });
+    place({ start: next.length, end: next.length });
     setClosedFor(next);
     setTerminalRefused(null);
   };
@@ -135,7 +143,7 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
       return;
     }
     edit(`/${c.name} `);
-    setSelection(null);
+    place(null);
   };
 
   const send = () => {
@@ -156,7 +164,7 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
         setBusy(false);
         recorded.accepted();
         setText((now) => (now === prompt ? "" : now));
-        setSelection(null);
+        place(null);
         if (held.current === sent) held.current = [];
         setPictures((now) => (now === sent ? [] : now));
         setRefusal(null);
@@ -171,10 +179,10 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
 
   /** A new line at the caret, replacing any selection (Alt+Enter: a browser adds none of its own). */
   const insertNewline = () => {
-    const start = Math.min(selection?.start ?? text.length, text.length);
-    const end = Math.min(selection?.end ?? text.length, text.length);
+    const start = Math.min(caret.current?.start ?? text.length, text.length);
+    const end = Math.min(caret.current?.end ?? text.length, text.length);
     edit(`${text.slice(0, start)}\n${text.slice(end)}`);
-    setSelection({ start: start + 1, end: start + 1 });
+    place({ start: start + 1, end: start + 1 });
   };
 
   const onKeyPress = (e: KeyPress) => {
@@ -203,8 +211,8 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
       }
     }
     if ((key === "ArrowUp" || key === "ArrowDown") && !(ctrlKey || metaKey || altKey || shiftKey || busy)) {
-      const at = Math.min(selection?.start ?? text.length, text.length);
-      const step = history.step(key, text, fieldCaret(e.target) ?? { text, start: at, end: Math.min(selection?.end ?? at, text.length), field: null });
+      const at = Math.min(caret.current?.start ?? text.length, text.length);
+      const step = history.step(key, text, fieldCaret(e.target) ?? { text, start: at, end: Math.min(caret.current?.end ?? at, text.length), field: null });
       if (!step.taken) return;
       e.preventDefault?.();
       if (step.show !== undefined) show(step.show);
@@ -259,11 +267,12 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
             onSelectionChange={(e) => {
-              setSelection(e.nativeEvent.selection);
+              caret.current = e.nativeEvent.selection;
+              setPlaced(null);
               // On the web the event carries the field's text too, whose line breaks are always one character.
               history.selected(e.nativeEvent.selection, (e.nativeEvent as { text?: string }).text?.length);
             }}
-            {...(selection ? { selection } : {})}
+            {...(placed ? { selection: placed } : {})}
           />
           <IconAction compact testID="composer-attach" icon="paperclip" label={t("attach.action")} onPress={choosePicture} disabled={idle} />
           <IconAction compact testID="composer-commands" icon="slash-forward" label={t("composer.commands")} onPress={slash} disabled={idle || text !== ""} />
@@ -325,7 +334,7 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
           onCancel={() => setEditing(false)}
           onDone={(next) => {
             edit(next);
-            setSelection(null);
+            place(null);
             setEditing(false);
           }}
         />

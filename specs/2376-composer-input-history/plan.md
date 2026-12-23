@@ -99,6 +99,9 @@ clears `terminalRefused`. It does not go through `edit`. The attached pictures a
   resets `closedFor`. Without the reset, retyping a recalled `/compact` would leave the list closed.
 - `onSelectionChange` reports the selection, which ends `untouched` when it is not the end of the text.
   Lengths are compared with the field's own text (`nativeEvent.text`), as a textarea drops `\r`.
+  A report is never handed back through the `selection` prop, which holds only a caret the composer
+  placed itself (a step, Alt+Enter): a render that comes after the browser moved the caret on would undo
+  the move, as CI's Firefox run showed (FR-005, SC-003).
 - `send` adds the own send, with the transcript's newest entry, when Send is pressed. On acceptance it
   ends browsing, which drops the draft; on refusal it removes that own send and nothing else, so Down
   still reaches the draft (FR-009).

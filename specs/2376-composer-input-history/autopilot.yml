@@ -198,6 +198,12 @@ decisions:
     answer: "before the later one's entry, still recallable; dropped when a reopen replaces that entry"
     by: agent-resolved
     evidence: "research.md R2; US1-3; apps/client/tests/transcript/inputHistory.test.ts, give way to a message sent later"
+  - id: D15
+    phase: milestones
+    question: "Red CI: why does the first arrow after a selection change do nothing in Firefox?"
+    answer: "the composer handed the field's own selection report back as a prop and so undid the move; the prop now holds only a caret the composer places"
+    by: agent-resolved
+    evidence: "plan.md, Hooks into the composer; tdd/cycle-log.md Cycle 9; CI run 51320193146"
 reviews:
   - review: Review spec
     round: 1
@@ -291,3 +297,8 @@ phase_times:
     started_at: "2026-12-23T11:12:00Z"
     ended_at: "2026-12-23T11:21:44Z"
     wall_seconds: 584
+  - phase: "Red CI firefox 2376"
+    kind: work
+    started_at: "2026-12-23T11:51:00Z"
+    ended_at: "2026-12-23T12:00:39Z"
+    wall_seconds: 579
