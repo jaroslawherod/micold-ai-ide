@@ -111,6 +111,12 @@ export interface MockControl {
   endTranscript(session: SessionId): void;
   /** Gives a session the tool-card edge cases: a call that never gets a result, a result whose call is not in the history, a failed result, and a truncated one (2296 FR-003). */
   seedToolEdgeCases(session: SessionId): void;
+  /** Adds prompts to a session's transcript as another window sends them, with no reply (2376). */
+  addPrompts(session: SessionId, texts: string[]): void;
+  /** Empties a session's transcript, as that of a session nothing was sent to (2376). */
+  clearTranscript(session: SessionId): void;
+  /** Refuses the next prompt of any session: it is not in the transcript (2376). */
+  refuseNextPrompt(): void;
   /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
   markReviewSent(location: LocationId): void;
   /** Makes the signed-in user a non-Owner: every enrollment request is refused `forbidden` (#1729 FR-019). */
@@ -385,6 +391,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const sendDrafts = (location: LocationId, pr?: number) => reviews.set(location, (reviews.get(location) ?? []).map((c) => (c.status === "draft" && c.pr === pr ? { ...c, status: "sent" } : c)));
   let settingsFailure = false;
   let rateLimited = false;
+  let promptRefused = false;
   // Enrollment tokens and certificates (#1729 M3): fixture daemons hold a valid certificate until a test changes it.
   let isOwner = true;
   let enrollSerial = 0;
@@ -728,8 +735,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
           onEvent: (cb) => listen(listeners, cb),
         };
       },
-      async sendPrompt(ref, text, images = []) {
-        const said = addEntry(ref.session, "user", "text", images.length ? `${text} [${images.map((i) => i.name).join(", ")}]` : text);
+      async sendPrompt(ref, text) {
+        if (promptRefused) {
+          promptRefused = false;
+          throw new ApiError("refused", "mock");
+        }
+        const said = addEntry(ref.session, "user", "text", text);
         if (/subagent permission/i.test(text)) {
           // "subagent permission" (#2296 FR-007): a subagent's own Bash call asks for permission while
           // its run is folded, so the prompt must show under the folded group line.
@@ -1850,6 +1861,16 @@ export function createMockApi(): { api: Api; control: MockControl } {
     goingAway: () => {
       setConnection({ kind: "reconnecting", attempt: 1, rollout: true });
       setTimeout(() => setConnection({ kind: "connected" }), 300);
+    },
+    addPrompts: (session, texts) => {
+      const entries = texts.map((text) => addEntry(session, "user", "text", text));
+      queueMicrotask(() => tell(session, { type: "entries", entries }));
+    },
+    clearTranscript: (session) => {
+      transcripts.set(session, []);
+    },
+    refuseNextPrompt: () => {
+      promptRefused = true;
     },
     rateLimitNext: () => {
       rateLimited = true;

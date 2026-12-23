@@ -198,6 +198,49 @@ describe("mock echo agent", () => {
 
   const ref = { daemon: daemonIdOf("d1"), project: projectIdOf("d1-p1"), session: sessionId("d1-p1-l1-s1") };
 
+  /** The user's texts as a transcript opened now shows them. */
+  const userTexts = async (api: ReturnType<typeof createMockApi>["api"]) => {
+    const opened = await new Promise<TranscriptEvent>((resolve) => api.orchestrator.openTranscript(ref).onEvent(resolve));
+    return opened.type === "opened" ? opened.entries.filter((e) => e.role === "user" && e.kind === "text").map((e) => e.text) : [];
+  };
+
+  it("adds prompts as another window sends them: to an open transcript, and to one opened later (2376)", async () => {
+    const { api, control } = createMockApi();
+    const before = await userTexts(api);
+    const events: TranscriptEvent[] = [];
+    api.orchestrator.openTranscript(ref).onEvent((e) => events.push(e));
+    await Promise.resolve();
+    control.addPrompts(ref.session, ["one", "two"]);
+    await Promise.resolve();
+    expect(events.flatMap((e) => (e.type === "entries" ? e.entries : [])).map((e) => [e.role, e.kind, e.text])).toEqual([
+      ["user", "text", "one"],
+      ["user", "text", "two"],
+    ]);
+    expect(await userTexts(api)).toEqual([...before, "one", "two"]);
+  });
+
+  it("empties a transcript, as that of a session nothing was sent to (2376)", async () => {
+    const { api, control } = createMockApi();
+    expect(await userTexts(api)).not.toEqual([]);
+    control.clearTranscript(ref.session);
+    expect(await userTexts(api)).toEqual([]);
+  });
+
+  it("refuses the next prompt only, and shows nothing of it (2376)", async () => {
+    const { api, control } = createMockApi();
+    const before = await userTexts(api);
+    control.refuseNextPrompt();
+    await expect(api.orchestrator.sendPrompt(ref, "no")).rejects.toMatchObject({ code: "refused" });
+    await api.orchestrator.sendPrompt(ref, "yes");
+    expect(await userTexts(api)).toEqual([...before, "yes"]);
+  });
+
+  it("shows a prompt's text alone, without its pictures, as the daemon does (2376)", async () => {
+    const { api } = createMockApi();
+    await api.orchestrator.sendPrompt(ref, "look", [{ name: "a.png", data: "iVBORw==" }]);
+    expect((await userTexts(api)).at(-1)).toBe("look");
+  });
+
   it("seeds a long finished history on request (#2249)", async () => {
     const { api, control } = createMockApi();
     control.seedLongTranscript(ref.session);

@@ -57,7 +57,13 @@ describe("shortcut matchers", () => {
     const ids = SHORTCUTS.map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const s of SHORTCUTS) expect(Object.keys(en)).toContain(s.label);
-    for (const id of ["switcher", "next", "previous", "newSession", "sheet", "send", "newline", "close"]) expect(ids).toContain(id);
+    for (const id of ["switcher", "next", "previous", "newSession", "sheet", "send", "newline", "olderMessage", "newerMessage", "close"]) expect(ids).toContain(id);
+  });
+
+  it("names Up and Down of the composer's history, which the composer handles itself (2376 FR-013)", () => {
+    for (const [id, keys] of [["olderMessage", "Up"], ["newerMessage", "Down"]] as const) {
+      expect(SHORTCUTS.find((s) => s.id === id)).toEqual({ id, label: `shortcuts.${id}`, keys: { mac: keys, other: keys }, scope: "composer", guarded: false });
+    }
   });
 
   it("a tooltip names the shortcut after the label", () => {
