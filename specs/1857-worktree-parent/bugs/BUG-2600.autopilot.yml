@@ -1,0 +1,56 @@
+flow: bugfix
+issue: 2600
+slug: adopt-orphaned-worktree
+input: "Bugfix 2600: re-adopt path only (reproduce and hardening shipped in PR #2868)"
+labels:
+  - "in-progress"
+  - "flow:bug"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-xnw6jy
+started: 2026-12-23
+phase: bugfix
+next_step: dispatch the bug patch reviewer (/tmp/scratch-2600/review-bug-prompt.txt), act on it, then milestone M4 (T042-T050)
+prs: []
+milestones:
+  - id: M4
+    tasks: T042-T050
+    tier: full
+    deliverable: adopt_worktree records a parent for an orphaned worktree once the user confirms it in the web client
+    state: queued
+tasks:
+  - id: BF
+    unit: Bugfix 2600
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: speckit-bugfix-verify
+        status: run
+        result: "consistent after 2 fixes (target_gone against conflict; tests for session depths and a failed write)"
+decisions:
+  - id: D1
+    phase: bugfix
+    question: may a parent be recorded for a worktree that has none
+    answer: yes, only on the user's explicit order; orphans are never adopted otherwise
+    by: user
+    evidence: "relayed by the orchestrator from the decision card, 2026-12-23; specs/1857-worktree-parent/bugs/BUG-2600.md#Decision"
+  - id: D2
+    phase: bugfix
+    question: what happens to stored depths, and does the agent_parent role rule apply
+    answer: depths of the worktree, its live descendants and their sessions move, the limit binds the deepest; the rule does not apply because the user chooses
+    by: agent-resolved
+    evidence: "specs/1857-worktree-parent/bugs/BUG-2600.md#Decision"
+  - id: D3
+    phase: bugfix
+    question: bugfix or feature flow
+    answer: bugfix; the spec deferred this case by name, 9 tasks
+    by: agent-resolved
+    evidence: "specs/1857-worktree-parent/bugs/BUG-2600.md#Decision"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []

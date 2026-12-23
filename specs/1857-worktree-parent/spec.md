@@ -26,7 +26,7 @@ user in the app, or before this feature).
 
 - Q: Is the directory name a safe identity for the link, given FR-007 (no re-adoption of a recreated same-name parent)? → A: No. A rename keeps the directory name, but a deleted and recreated worktree reuses it. Each worktree gets a stable id recorded in app state when first seen (lazily, for worktrees that predate this feature); the link stores the parent's id and resolves to its current name for display. Deleting through the app or tool marks the children removed at once; a worktree removed outside the app is marked at the next reconcile.
 - Q: Does a parent filter return direct children only or all descendants? → A: Direct children only; a caller walks deeper levels with further calls. `default` is a valid filter value.
-- Q: Who may change a parent after creation? → A: Nobody in this feature (FR-004). Deferred to a later issue if a supervisor needs to adopt runs.
+- Q: Who may change a parent after creation? → A: Nobody in this feature (FR-004). Deferred to a later issue if a supervisor needs to adopt runs. *(Amended by BUG-2600: the user, by confirming an `adopt_worktree` request, for a worktree that has no live parent; FR-018.)*
 - Q: Sidebar nesting or label? → A: Label plus a filter (see Assumptions); no user question needed, the repo's state grouping and stable ordering rule nesting out.
 - Q: Keep `origin`? → A: Yes, unchanged and independent (FR-011).
 
@@ -104,6 +104,12 @@ parent name and a removed marker, and no error.
    (see Edge Cases).
 3. **Given** a child whose parent is `default`, **When** any other worktree is deleted, **Then**
    nothing changes for that child.
+4. *(BUG-2600)* **Given** a worktree with no parent or a removed one, **When** a session in `default`
+   calls `adopt_worktree` for it and the user allows it in the web client, **Then** it lists the named
+   parent with state `known`, also after a restart, and the ownership check
+   (`runs-of-parent.sh <parent> --check`) accepts it.
+5. *(BUG-2600)* **Given** the same call, **When** the user denies it or does not answer, **Then** the
+   worktree's parent is unchanged.
 
 ---
 
@@ -164,6 +170,8 @@ state, a session in `default` reports none.
   implicitly.
 - A session whose caller worktree cannot be determined: the worktree is created unparented, not
   failed.
+- *(BUG-2600)* The parent or the worktree is deleted, or recreated under the same name, while the user
+  is being asked: nothing is recorded; the call fails.
 - A child's own worktree is deleted: its record is dropped with it; nothing is left behind.
 - Depth: parents of parents are allowed; no nesting limit applies to the link itself.
   *Amended by spec 2286 M1*: the agent tools now refuse a worktree deeper than `session.max_depth`
@@ -182,12 +190,13 @@ state, a session in `default` reports none.
   parent, and no later operation MUST assign one implicitly. *(Amended by spec 1945: such a
   worktree has no recorded parent, but is treated as a child of `default` for visibility and for
   `send_parent_input`.)*
-- **FR-004**: The parent MUST be fixed when the worktree is created. Changing it after creation is
-  out of scope for this feature (see Assumptions).
+- **FR-004**: The parent MUST be fixed when the worktree is created. ~~Changing it after creation is
+  out of scope for this feature (see Assumptions).~~ A live parent MUST NOT be changed. *(BUG-2600: the
+  one exception is FR-018, which gives a parent to a worktree that has no live one.)*
 - **FR-005**: The recorded parent MUST remain correct across a rename of the parent or the child,
   an app and service restart, and relocation of the project on disk.
 - **FR-006**: When the parent worktree is deleted or no longer exists, the child MUST keep the
-  recorded parent and report a removed state; it MUST NOT lose the link, be re-parented, or fail.
+  recorded parent and report a removed state; it MUST NOT lose the link, be re-parented, or fail. *(BUG-2600: re-parented only by FR-018.)*
 - **FR-007**: A new worktree with the same name as a deleted parent MUST NOT be treated as that
   parent (no re-adoption).
 - **FR-008**: The worktree listing MUST return each worktree's parent and parent state (`known` or
@@ -217,6 +226,27 @@ state, a session in `default` reports none.
   FR-015. The daemon enforces the first half (no tool bypasses FR-015; tested in
   `mcp_worktree_parent_visibility`); the relay itself is a skill convention (supervisor skill, #1860),
   not enforced by the daemon.
+- **FR-018** *(BUG-2600)*: The user MUST be able to give a parent to a worktree whose parent link was
+  lost, through a tool (`adopt_worktree {worktree, parent}`) that a session asks with and the user
+  answers:
+  - **The order is the user's.** Every call waits for the user's confirmation in an app window, naming
+    the session that asks, the worktree and the parent. No setting, role rule or earlier answer skips
+    it. Declined, unanswered or with no window open, nothing changes.
+  - **Who may ask.** Only a session in `default`; any other caller is refused before anything is asked,
+    so FR-012 and FR-015 stay as they are.
+  - **Which worktree.** One with no recorded parent, or a removed one. A worktree with a live parent is
+    refused (`conflict`), and `default` is no worktree.
+  - **Which parent.** `default` or a live worktree of the project, never the worktree itself nor one
+    below it.
+  - **Depth.** The worktree, every live worktree below it and their sessions move to the depth the new
+    parent gives them; refused (`depth_limit`) when any of the worktrees would be deeper than
+    `session.max_depth`. Roles do not change.
+  - **Refused first.** Every refusal comes before the prompt, and the same checks run again when the
+    allow is used: a worktree or parent that is no longer the one the user was asked about fails
+    `conflict` and changes nothing. A worktree deleted through the app or a tool while the prompt is
+    open closes it (`target_gone`), as for every prompt.
+  - The recorded link is an ordinary one: FR-005 to FR-010 and FR-015 apply to it.
+  - Nothing else adopts: no reconcile, restart, listing or skill gives a worktree a parent.
 - **FR-013**: The user guide for the agent tools MUST describe the parent, its default, the
   override, the removed state and the filter, and the supervisor skills MUST be told to use the
   parent to find their runs and to leave runs with another parent alone.
@@ -227,7 +257,7 @@ state, a session in `default` reports none.
 ### Key Entities
 
 - **Worktree parent**: a reference from one worktree to the worktree (or `default`) whose session
-  created it; fixed at creation; carries a state, `known` or `removed`.
+  created it, or that the user gave it (FR-018); otherwise fixed at creation; carries a state, `known` or `removed`.
 - **Parent state**: whether the referenced worktree still exists (`known`) or not (`removed`).
 - **Supervisor run**: a worktree whose parent is the supervisor's own worktree.
 
@@ -246,6 +276,11 @@ state, a session in `default` reports none.
   at the sidebar, and can narrow the sidebar to one parent's children in at most two interactions.
 - **SC-005**: The supervisor milestones #1813, #1814 and #1816 can scope every action to their own
   runs using only the listing result, with no transcript reading.
+- **SC-006** *(BUG-2600)*: An owner whose worktree lost its parent link makes its ownership check pass
+  again with one tool call and one confirmation, without deleting the worktree or editing a file.
+
+**Bugfix**: 2026-12-23 — [BUG-2600] a lost parent link could not be recovered: FR-004 narrowed, FR-018,
+US3 AC4 and AC5, SC-006 added.
 
 ## Assumptions
 
@@ -254,8 +289,9 @@ state, a session in `default` reports none.
   state, not on the name. A worktree outside the app's knowledge when first seen gets its id then.
 - The parent is stored with the project's other per-worktree app state (next to display names), so
   it follows the project through restart and relocation. A git-config location is not used.
-- Re-parenting is out of scope: the user's recourse is to delete and recreate the worktree. Revisit
-  if a supervisor needs to adopt user-started runs.
+- Re-parenting is out of scope: ~~the user's recourse is to delete and recreate the worktree. Revisit
+  if a supervisor needs to adopt user-started runs.~~ *(BUG-2600: a worktree with a live parent keeps it;
+  one without is adopted on the user's order, FR-018.)*
 - The parent is the basis of visibility (FR-015), enforced by the daemon for every caller except one
   in `default`. A supervisor running in `default` is not limited by it, so its skill still lists
   runs by `parent` and leaves other runs alone; a supervisor running in its own worktree, and every
