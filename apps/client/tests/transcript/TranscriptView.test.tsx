@@ -71,6 +71,19 @@ describe("TranscriptView", () => {
     jest.mocked(enterSends).mockReturnValue(true);
   });
 
+  // BUG-2514: the header pill says Running only while the session reports `working`.
+  it.each([
+    ["working", "Running"],
+    ["idle", "Idle"],
+    [undefined, "Idle"],
+  ] as const)("shows the pill of a session whose state is %s as %s", async (sessionState, word) => {
+    const { mock, send } = scripted();
+    const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} {...(sessionState ? { sessionState } : {})} />, mock);
+    await view;
+    await send({ type: "opened", entries: [e(1, "text", "restored history")] });
+    expect(within(screen.getByTestId("status-pill")).getByText(word)).toBeTruthy();
+  });
+
   it("shows the history, then a live entry without a reload", async () => {
     const { mock, send } = scripted();
     await show(mock);
