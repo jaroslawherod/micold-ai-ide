@@ -65,7 +65,6 @@ openssl req -newkey rsa:2048 -nodes -keyout "$work/link.key" -out "$work/link.cs
 printf 'subjectAltName=DNS:micold-orchestrator-link,DNS:micold-orchestrator-link.%s.svc,DNS:micold-orchestrator-link.%s.svc.cluster.local\n' "$NS" "$NS" >"$work/link.ext"
 openssl x509 -req -in "$work/link.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -CAcreateserial -out "$work/link.crt" -days 2 -extfile "$work/link.ext" 2>/dev/null
 k -n "$NS" create secret generic micold-auth --from-literal=github-secret="$gh_secret" --from-literal=google-secret="$google_secret"
-k -n "$NS" create secret generic micold-daemon-tokens --from-literal=token-0="$token"
 k -n "$NS" create secret generic micold-ca --from-file=ca.key="$work/ca.key" --from-file=ca.crt="$work/ca.crt"
 k -n "$NS" create secret tls micold-link-tls --cert="$work/link.crt" --key="$work/link.key"
 sed "s|micold-fake-idp:local|micold-fake-idp:$IMAGE_TAG|" "$ROOT/deploy/e2e/fake-idp.yaml" | k -n "$NS" apply -f - >/dev/null

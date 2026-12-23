@@ -2,7 +2,7 @@
 //! SIGTERM fails `/readyz` at once, tells a connected client to reconnect (`going_away`, then close
 //! 1012), and exits well inside the 30 s grace period (its own deadline is 25 s), exit code 0,
 //! with a second SIGTERM during the drain changing nothing. The daemons and a new client are back
-//! on the replacement. Runs on the tokens release (real sidecar daemons, the client API, the
+//! on the replacement. Runs on the tokens release (real provisioned daemons, the client API, the
 //! ops listener): skips elsewhere. The in-process drain, the stuck write and the 1012 on the
 //! links are covered by `crates/micold-daemon/tests/orchestrator/shutdown.rs`.
 

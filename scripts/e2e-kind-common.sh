@@ -186,3 +186,13 @@ compare_registry() {
   done < <(grep -v '^#' "$reg")
   return "$bad"
 }
+
+# e2e_add_start <name>: add a provisioned daemon (image $DAEMON_IMAGE) and start it; prints its id.
+e2e_add_start() {
+  local added id
+  added="$(e2e_client_call "{\"id\": 1, \"type\": \"add_provisioned_daemon\", \"name\": \"$1\", \"settings\": {\"kind\": \"kubernetes\", \"image\": \"$DAEMON_IMAGE\", \"storage_size\": \"1Gi\", \"cpu_milli\": 250, \"memory_bytes\": 268435456}}")" || return 1
+  id="$(jq -r '.row.id // empty' <<<"$added")"
+  [ -n "$id" ] || { say "add answered: $added" >&2; return 1; }
+  e2e_client_call "{\"id\": 2, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$id\"}" >/dev/null || return 1
+  echo "$id"
+}

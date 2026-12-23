@@ -10,10 +10,9 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 d="$tmp/secrets"
 secrets_init "$d" && pass "secrets_init creates the CA and the link certificate" || fail "secrets_init failed"
 [ "$(stat -c %a "$d")" = 700 ] && [ "$(stat -c %a "$d/ca.key")" = 600 ] && [ "$(stat -c %a "$d/link.key")" = 600 ] && pass "0700 directory, 0600 files" || fail "modes: $(stat -c '%a %n' "$d" "$d"/*)"
-ca="$(cat "$d/ca.crt")"; link="$(cat "$d/link.crt")"; sha="$(secrets_ca_sha256 "$d")"
+ca="$(cat "$d/ca.crt")"; link="$(cat "$d/link.crt")"
 secrets_init "$d"
 [ "$(cat "$d/ca.crt")" = "$ca" ] && [ "$(cat "$d/link.crt")" = "$link" ] && pass "a rerun keeps both certificates" || fail "a rerun regenerated a certificate"
-[ "${#sha}" = 64 ] && [ "$sha" = "$(secrets_ca_sha256 "$d")" ] && pass "the CA fingerprint is 64 hex characters and stable" || fail "fingerprint '$sha'"
 openssl verify -CAfile "$d/ca.crt" "$d/link.crt" >/dev/null 2>&1 && pass "the link certificate chains to the CA" || fail "link certificate does not verify"
 # Expiring link certificate: renewed under the same CA.
 openssl req -newkey rsa:2048 -nodes -keyout "$d/link.key" -out "$tmp/l.csr" -subj "/CN=x" 2>/dev/null

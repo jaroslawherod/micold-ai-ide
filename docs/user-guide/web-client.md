@@ -25,22 +25,11 @@ runs reuse the build cache. The stack starts with no project. Open `http://127.0
 orchestrator**, then open **Settings > Daemons** and choose **Add daemon** ([Kubernetes daemons](kubernetes-daemons.md)): it starts in a pod of its own and appears in the list once it has linked
 to the orchestrator. The stack runs no fixed daemons (#2838).
 
-Each daemon pod is bounded: it requests 500m CPU and 512Mi of memory and can use at most 4
-CPUs and 8Gi, so one busy daemon cannot take the whole machine. Two busy daemons can still use 8
-CPUs together, and a daemon whose sessions (a large build, say) pass 8Gi is stopped by the cluster
-and restarted, taking its running sessions with it: raise the limit for such work. The orchestrator
-container has no requests or limits. To change them, set `daemons.resources` in a values file the
-chart reads, for the local stack `deploy/helm/micold/ci/local.yaml`:
-
-```yaml
-daemons:
-  resources:
-    requests: {cpu: 500m, memory: 512Mi}
-    limits: {cpu: "2", memory: 4Gi}
-```
-
-A key set to `null` removes that request or limit; a request removed while its limit stays becomes
-equal to the limit.
+Each daemon pod is bounded by its template: in the local stack (`daemonTemplates.default.roles` in
+`deploy/helm/micold/ci/overlays/local.yaml`) a coordinator's pod has 500m CPU and 8Gi of memory, and a worker's 1 CPU and
+2Gi, requests equal to limits. A daemon whose sessions (a large build, say) pass the memory limit is stopped by the
+cluster and restarted, taking its running sessions with it: raise the limit for such work
+([Daemon templates](daemon-templates.md)). The orchestrator container has no requests or limits.
 
 Press `Ctrl+C` to stop: the cluster is kept. Running the command again reuses it, rebuilds the
 images and restarts the pods on them, and the web client lists the same projects, worktrees and

@@ -1136,13 +1136,16 @@ mod tests {
                 dir.path(),
             )
             .unwrap();
-        let ended = run_blocking(
-            &state,
-            &key("a"),
-            RunId(1),
-            dir.path(),
-            &SetupCommand::parse("env > env.out").expect("a command"),
-        );
+        // Recorded as a running run first: `run_blocking` kills a run nobody recorded (#2610).
+        let command = SetupCommand::parse("env > env.out").expect("a command");
+        let (project, location) = key("a");
+        let begun = state
+            .setup(|runs, out| {
+                runs.set_command(&project, Some(command.clone()));
+                runs.start(&project, &location, 0, out)
+            })
+            .expect("the run is recorded");
+        let ended = run_blocking(&state, &key("a"), begun.id, dir.path(), &command);
         // Clean up before any assertion can panic, so a failure cannot leak into other tests.
         let read = std::fs::read_to_string(dir.path().join("env.out"));
         std::env::remove_var(OTHER);

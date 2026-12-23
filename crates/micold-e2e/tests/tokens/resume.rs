@@ -22,7 +22,8 @@ use crate::support::{
 pub(crate) const OWN: &str = "fake-good-initech-0123456789";
 pub(crate) const IDENTITY: &str = "remote:github.com/initech/core";
 pub(crate) const URL: &str = "https://github.com/initech/core";
-pub(crate) const DATA: &str = "/var/lib/micold-daemons/daemon-0/daemon";
+pub(crate) static DATA: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| micold_e2e::daemons::data_dir(DAEMONS[0]));
 pub(crate) const TASK_SOCK: &str = "MICOLD_TASK_SOCK=";
 
 /// Leaves the conversation the CLI would have recorded for the newest session record, in the
@@ -100,7 +101,7 @@ fn a_session_resumed_after_a_daemon_restart_gets_its_projects_token() {
         || {
             let found = in_daemon(
                 &cluster,
-                &format!("grep -l '\"was_running\": *true' {DATA}/sessions/*.json"),
+                &format!("grep -l '\"was_running\": *true' {}/sessions/*.json", *DATA),
             );
             (!found.trim().is_empty()).then_some(())
         },
@@ -142,7 +143,7 @@ pub(crate) const NEWEST_RECORD: &str = "$(ls -t DATA/sessions/*.json | head -n1)
 pub(crate) fn seed_script(cwd: &str, record: &str) -> String {
     SEED_CONVERSATION
         .replace("RECORD", record)
-        .replace("DATA", DATA)
+        .replace("DATA", &DATA)
         .replace("CWD", cwd)
 }
 

@@ -1,9 +1,9 @@
 //! #2309 M1 (US5, FR-013, FR-014, SC-001 to SC-006): a dropped pod comes back intact. On the stack
-//! with real daemon sidecars (`ci/tokens.yaml`: postgres, `local-0`, the fake GitHub), the test
+//! with provisioned daemons (`ci/tokens.yaml`: postgres, the fake GitHub), the test
 //! makes what a developer makes: a project, a Claude Code conversation recorded on the daemon's
 //! volume, a project setting, a Claude sign-in file and a task handed to the daemon. Then it
-//! deletes the orchestrator pod, restarts the orchestrator container alone and restarts the
-//! daemon container alone, and after each asserts all of it is back: the conversation is a
+//! deletes the orchestrator pod (and restarts the daemon), restarts the orchestrator container alone and restarts the
+//! daemon alone, and after each asserts all of it is back: the conversation is a
 //! structured Auto session (never a terminal one), the setting and the sign-in are there, the task
 //! is running or interrupted, and the token's value is in no file of the orchestrator's state.
 //! The recovered session shows its earlier messages and a prompt sent to it continues the recorded
@@ -33,7 +33,9 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 
 use micold_e2e::cluster::Cluster;
+use micold_e2e::daemons;
 use micold_e2e::env::cluster_or_skip;
+use micold_e2e::mcp_tools::in_daemon;
 use micold_e2e::secret_scan::SecretScan;
 use serde_json::{json, Value};
 
@@ -42,7 +44,6 @@ use crate::support::{
     cloned_project, forget_tokens_of, ok, ready, restart_daemon, token_id, Api, DAEMONS,
 };
 
-const DAEMON: &str = "daemon-0";
 // Private on the fake: git asks the credential helper for a token only when the fake answers 401,
 // and the fake counts only requests that carry one (a public repository is served anonymously).
 const URL: &str = "https://github.com/octo/recovery";
@@ -57,27 +58,21 @@ const BRANCH: &str = "pod-recovery-worktree";
 const BRANCH_LATE: &str = "pod-recovery-late";
 /// The conversation recorded before the first deletion.
 const CONVERSATION: &str = "00000000-0000-4000-8000-0000002309c1";
-/// The daemon's data directory: `data_dir` of the seeded daemon.toml (`<daemon dir>/daemon`), where its
-/// session records live under `sessions/` (#2309, FR-007). Not the daemon dir itself.
-const DAEMON_DATA: &str = "/var/lib/micold-daemons/daemon-0/daemon";
 const CLAUDE_HOME: &str = "$HOME/.claude";
 const SIGN_IN_FILE: &str = "$HOME/.claude/.credentials.json";
 const ORCHESTRATOR_DATA: &str = "/var/lib/micold";
 
-fn in_daemon(cluster: &Cluster, script: &str) -> String {
-    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
-    let out = cluster
-        .exec(&pod, DAEMON, &["sh", "-c", script])
-        .expect("kubectl exec into the daemon");
+/// `script`'s output beside the orchestrator's data volume; panics when it fails.
+fn beside_orchestrator(cluster: &Cluster, script: &str) -> String {
+    let out = daemons::orchestrator_files(cluster, &["sh", "-ec", script])
+        .expect("exec beside the orchestrator's data volume");
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-fn in_orchestrator(cluster: &Cluster, script: &str) -> String {
-    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
-    let out = cluster
-        .exec(&pod, "orchestrator", &["sh", "-c", script])
-        .expect("kubectl exec into the orchestrator");
-    String::from_utf8_lossy(&out.stdout).into_owned()
+fn restart_orchestrator(cluster: &Cluster) {
+    cluster
+        .restart_orchestrator()
+        .expect("restart the orchestrator container");
 }
 
 /// The path the project is placed at on the daemon.
@@ -129,18 +124,19 @@ fn record_conversation(cluster: &Cluster, project_path: &str) {
 /// What the daemon's volume and logs hold, for a failure that needs them: the CLI's transcripts,
 /// the saved histories, and the daemon's log (this run's and the one before its last restart).
 fn volume_dump(cluster: &Cluster) -> String {
+    let data = daemons::data_dir(DAEMONS[0]);
     let files = in_daemon(
         cluster,
         &format!(
-            "echo HOME=$HOME; echo DATA_DIR={DAEMON_DATA}; ls -la {DAEMON_DATA} 2>&1 | head -40; \
-             echo sessions/:; ls -la {DAEMON_DATA}/sessions 2>&1 | head -40; \
+            "echo HOME=$HOME; echo DATA_DIR={data}; ls -la {data} 2>&1 | head -40; \
+             echo sessions/:; ls -la {data}/sessions 2>&1 | head -40; \
              ls -laR {CLAUDE_HOME}/projects 2>&1 | head -60; \
              find $HOME/.local/share /var/lib/micold-daemon* -name '*.events' -o -name '*.history' \
              2>/dev/null | head -40"
         ),
     );
     let tail = |previous| {
-        cluster.logs(DAEMON, previous).map_or_else(
+        daemons::logs(cluster, DAEMONS[0], previous).map_or_else(
             |e| format!("unavailable: {e}"),
             |text| {
                 let lines: Vec<&str> = text.lines().collect();
@@ -251,6 +247,7 @@ fn assert_back(
     terminals: &[&str],
     what: &str,
 ) {
+    let data = daemons::data_dir(DAEMONS[0]);
     ready(cluster);
     let api = Api::open(cluster);
     api.wait_online(DAEMONS[0], Duration::from_secs(180));
@@ -377,10 +374,12 @@ fn assert_back(
         .secret("project token", TOKEN)
         .secret("replaced token", REPLACED_TOKEN)
         .secret("second replaced token", REPLACED_AGAIN);
-    let found = in_orchestrator(
+    // grep exits 1 for no match and 2 for a file it could not read, which fails the test; so does
+    // an empty directory, which has nothing to scan.
+    let found = beside_orchestrator(
         cluster,
         &format!(
-            "grep -rla -F -e '{TOKEN}' -e '{REPLACED_TOKEN}' -e '{REPLACED_AGAIN}' {ORCHESTRATOR_DATA} --exclude-dir=github-tokens 2>/dev/null; true"
+            "test -n \"$(find {ORCHESTRATOR_DATA} -type f | head -1)\"; s=0; grep -rla -D skip -F -e '{TOKEN}' -e '{REPLACED_TOKEN}' -e '{REPLACED_AGAIN}' --exclude-dir=github-tokens {ORCHESTRATOR_DATA} || s=$?; test $s -le 1"
         ),
     );
     // SC-006: nor in the daemon's volume, its session records included. The scan is only worth
@@ -388,7 +387,7 @@ fn assert_back(
     // listed above that is not the recorded conversation.
     let records = in_daemon(
         cluster,
-        &format!("ls -1 {DAEMON_DATA}/sessions/*.json 2>/dev/null | wc -l"),
+        &format!("ls -1 {data}/sessions/*.json 2>/dev/null | wc -l"),
     );
     let records: usize = records.trim().parse().unwrap_or(0);
     assert!(
@@ -616,10 +615,13 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
     assert!(held(&api) >= 1, "the task is held before any deletion");
     drop((ws, api));
 
-    // 1. The pod is deleted: the orchestrator and every sidecar are replaced.
+    // 1. The orchestrator pod is deleted, and the daemon restarts too: its own pod outlives the
+    // orchestrator's, and what follows is what a replaced pair gives back.
     cluster
         .delete_orchestrator_pod()
         .expect("delete the orchestrator pod");
+    ready(&cluster);
+    restart_daemon(&Api::open(&cluster), DAEMONS[0]);
     assert_back(
         &cluster,
         &project,
@@ -634,8 +636,7 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
     let holder = hold_terminal(&cluster, &project, &format!("{project}#"));
 
     // 2. The orchestrator container alone restarts.
-    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
-    let _ = cluster.exec(&pod, "orchestrator", &["sh", "-c", "kill -TERM 1"]);
+    restart_orchestrator(&cluster);
     assert_back(
         &cluster,
         &project,
@@ -658,8 +659,7 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
     // FR-013, FR-015: a note made after that restart survives the next one. A terminal at the
     // worktree holds a task whose note is written now; the orchestrator stops again.
     let late_holder = hold_terminal(&cluster, &project, &worktree);
-    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
-    let _ = cluster.exec(&pod, "orchestrator", &["sh", "-c", "kill -TERM 1"]);
+    restart_orchestrator(&cluster);
     assert_back(
         &cluster,
         &project,

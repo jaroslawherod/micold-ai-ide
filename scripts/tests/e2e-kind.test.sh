@@ -35,12 +35,12 @@ stub kind 'exit 0'
 # STUB_HELM_RC says; the cargo stub fails while a breakage is in force with STUB_BREAK_CARGO_RC
 # (default 1: the suites catch it), else with STUB_CARGO_RC.
 stub helm 'case "$*" in
-  *ci/pod-mode.yaml*) exit "${STUB_HELM_POD_RC:-0}" ;;
   uninstall*) : >"'"$work"'/breakage" ;;
   *"testing.breakage="*) sed -E "s/.*testing.breakage=([A-Za-z]+).*/\1/" <<<"$*" >"'"$work"'/breakage" ;;
 esac
 exit "${STUB_HELM_RC:-0}"'
 stub cargo 'echo "MICOLD_E2E=${MICOLD_E2E:-} REQUIRED=${MICOLD_E2E_REQUIRED:-} NS=${MICOLD_E2E_NAMESPACE:-}" >>"'"$calls"'"
+echo "DAEMON_IDS=${MICOLD_E2E_DAEMON_IDS:-}" >>"'"$calls"'"
 if [ -s "'"$work"'/breakage" ]; then
   b="$(cat "'"$work"'/breakage")"; want=ops; [ "$b" = volume ] && want=restart
   [ -n "${STUB_FAIL_SUITE:-}" ] && want="$STUB_FAIL_SUITE"
@@ -50,14 +50,14 @@ fi
 exit "${STUB_CARGO_RC:-0}"'
 # `apply -f -` reads its manifest: a stub that leaves the pipe unread lets `sed | kubectl` die of
 # SIGPIPE (141) when sed is slow to finish (#2418).
-stub kubectl 'case "$*" in *"get pods"*) printf "%s\n" "${STUB_PODS:-micold-0 1/1 Running}" ;; *) echo "kubectl-out $*"; case "$*" in *"apply -f -"*) cat >/dev/null ;; esac ;; esac'
+stub kubectl 'case "$*" in *"get pods"*"-o json"*) echo "{\"items\": [{\"spec\": {\"containers\": [{}], \"volumes\": [{\"name\": \"data\"}]}}]}" ;; *"get pods"*) printf "%s\n" "${STUB_PODS:-micold-0 1/1 Running}" ;; *) echo "kubectl-out $*"; case "$*" in *"apply -f -"*) cat >/dev/null ;; esac ;; esac'
 stub uname 'case "$1" in -s) echo "${STUB_OS:-Linux}" ;; -m) echo "${STUB_ARCH:-x86_64}" ;; esac'
 
 # run [env...]: runs the harness with only the stubs and the system basics on PATH.
 run() {
   : >"$calls"
   : >"$work/breakage"
-  out="$(env PATH="$stubs:/usr/bin:/bin" MICOLD_NO_BUILD_LOCK=1 MICOLD_E2E_LOG_DIR="$work/logs" "$@" "$SCRIPT" 2>&1)"
+  out="$(env PATH="$stubs:/usr/bin:/bin" MICOLD_NO_BUILD_LOCK=1 MICOLD_E2E_DAEMON_IDS=a,b,c MICOLD_E2E_LOG_DIR="$work/logs" "$@" "$SCRIPT" 2>&1)"
   rc=$?
 }
 
@@ -96,6 +96,8 @@ check "the matrix installs each of the five breakages" \
   '[ "$(grep -c "^helm upgrade .*--set testing.breakage=" "$calls")" -eq 5 ] && for b in command user volume dataDir opsPort; do grep -q "^helm upgrade .*--set testing.breakage=$b " "$calls" || exit 1; done'
 check "tokens (#2126) runs after link and before refusal, after an upgrade with ci/tokens.yaml" \
   '[ "$(line_of "^cargo test -p micold-e2e --test link ")" -lt "$(line_of "^helm upgrade .*ci/tokens.yaml")" ] && [ "$(line_of "^helm upgrade .*ci/tokens.yaml")" -lt "$(line_of "^cargo test -p micold-e2e --test tokens")" ] && [ "$(line_of "^cargo test -p micold-e2e --test tokens")" -lt "$(line_of "^helm upgrade .*ci/corrupt-registry.yaml")" ]'
+check "the tokens release has the listener and its daemons run in the sessions namespace (#2838)" \
+  'grep "^helm upgrade .*ci/tokens.yaml" "$calls" | grep -q "ci/listener.yaml.*provisioner.namespace=micold-e2e-sessions.*daemonTemplates.default.image=micold-daemon:e2e" && grep -q "^kubectl .*create service externalname fake-github" "$calls" && grep -q "^DAEMON_IDS=a,b,c" "$calls"'
 check "the tokens install waits for Ready" 'grep "^helm upgrade .*ci/tokens.yaml" "$calls" | grep -q -- "--wait"'
 check "the daemon and fake GitHub images are built, smoke-tested (gh among them) and loaded for tokens" \
   'grep -q "^docker build -f .*Dockerfile.orchestrator --target daemon -t micold-daemon:e2e" "$calls" && grep -q "^docker build -f .*Dockerfile.orchestrator --target fake-github -t micold-fake-github:e2e" "$calls" && grep -q "^docker run --rm --entrypoint gh micold-daemon:e2e --version" "$calls" && [ "$(grep -c "^kind load image-archive" "$calls")" -eq 4 ]'
@@ -175,13 +177,7 @@ check "an unknown suite is refused before cluster work" '[ "$rc" -eq 2 ] && grep
 run MICOLD_E2E_SUITES=ops
 check "without tokens selected no extra image is built and ci/tokens.yaml is not installed" '! grep -q "ci/tokens.yaml\|--target daemon\|--target fake-github\|^docker run" "$calls"'
 
-run MICOLD_E2E_SUITES=ops MICOLD_E2E_POD_MODE=1
-check "pod mode (#2492 M3): the daemon image is built and loaded, the release installed with ci/pod-mode.yaml and the StatefulSet awaited" \
-  '[ "$rc" -eq 0 ] && grep -q "^docker build -f .*--target daemon -t micold-daemon:e2e" "$calls" && grep "^helm upgrade .*ci/pod-mode.yaml" "$calls" | grep -q -- "--wait" && grep "^helm upgrade .*ci/pod-mode.yaml" "$calls" | grep -q "daemons.enroll.caSha256=[0-9a-f]\{64\}" && grep "^helm upgrade .*ci/pod-mode.yaml" "$calls" | grep -q -- "daemons.count=0" && ! grep -q "ci/tokens.yaml\|--target fake-github" "$calls"'
-run MICOLD_E2E_SUITES=ops MICOLD_E2E_POD_MODE=1 STUB_HELM_POD_RC=1
-check "a pod-mode release that does not become ready fails the run, after the shared-pod suites ran" '[ "$rc" -ne 0 ] && grep -q "^cargo test -p micold-e2e --test ops " "$calls" && grep -q "pod-mode release did not become ready" <<<"$out"'
 run MICOLD_E2E_SUITES=ops
-check "pod mode is off by default: no pod-mode install" '! grep -q "ci/pod-mode.yaml" "$calls"'
 check "the provisioner block is skipped visibly without MICOLD_E2E_PROVISIONER (#1957 T040)" \
   'grep -q "provisioner e2e skipped (MICOLD_E2E_PROVISIONER not set)" <<<"$out" && ! grep -q "ci/provisioner.yaml" "$calls"'
 check "the provisioner mode makes the CA and link Secrets ci/provisioner.yaml names (static)" \
@@ -228,6 +224,29 @@ check "a suite's extra libtest arguments (MICOLD_E2E_ARGS_<suite>, #2473) reach 
 
 run STUB_RUN_RC=1 MICOLD_E2E_SUITES=tokens
 check "an image that fails the smoke test fails the run before any install" '[ "$rc" -ne 0 ] && grep -q "MISSING: git" <<<"$out" && ! grep -q "^helm upgrade" "$calls"'
+
+# #2838: the tokens release's daemons, added through stubbed client calls.
+tok_log="$work/tok.log"
+tok_out="$(
+  ns=micold-e2e tok_ns=micold-e2e-sessions
+  say() { echo "$*"; }
+  sleep() { :; }
+  e2e_owner_signin() { :; }
+  e2e_add_start() { echo "id-${1#e2e-daemon-}"; }
+  e2e_client_call() { echo '{"rows": [{"id": "id-0", "status": "online"}, {"id": "id-1", "status": "online"}, {"id": "id-2", "status": "online"}]}'; }
+  e2e_ns_kubectl() {
+    echo "$*" >>"$tok_log"
+    case "$*" in *"get pods"*) printf 1:true ;; esac
+  }
+  # shellcheck source=../e2e-kind-daemons.sh
+  . "$ROOT/scripts/e2e-kind-daemons.sh"
+  tok_daemons && echo "ids=$MICOLD_E2E_DAEMON_IDS"
+)"
+rc=$? out="$tok_out" calls="$tok_log"
+check "three daemons are added and named to the suites" '[ "$rc" -eq 0 ] && grep -qx "ids=id-0,id-1,id-2" <<<"$out"'
+check "the third daemon alone announces only sessions, before every start gate (#2838)" \
+  '[ "$(grep -c "set env" "$calls")" -eq 1 ] && grep -q "set env deployment/micold-id-2 -c daemon MICOLD_LINK_CAPABILITIES=sessions" "$calls" && [ "$(grep -n "set env" "$calls" | cut -d: -f1)" -lt "$(grep -n -m1 "session.start_gate" "$calls" | cut -d: -f1)" ]'
+check "every daemon gets the warn start gate" '[ "$(grep -c "session.start_gate" "$calls")" -eq 3 ]'
 
 echo
 if [ "$failures" -ne 0 ]; then

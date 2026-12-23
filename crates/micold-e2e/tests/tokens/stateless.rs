@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::support::{cloned_project, forget_tokens_of, ready, restart_daemon, Api, DAEMONS};
 
-/// #2626 restarts daemon-0, so it runs here with the other restart cases (the tokens shard's
+/// #2626 restarts the first daemon, so it runs here with the other restart cases (the tokens shard's
 /// `stateless::` filter): among the other tests its restart, on top of theirs, put the container
 /// in kubelet's crash backoff while their sockets were open.
 #[path = "mcp_resume.rs"]
@@ -20,12 +20,12 @@ mod child_worktree;
 
 const OWN: &str = "fake-good-initech-0123456789";
 const URL: &str = "https://github.com/initech/core";
-const DATA: &str = "/var/lib/micold-daemons/daemon-0/daemon";
+use crate::resume::DATA;
 
 fn exists(api: &Api, name: &str) -> bool {
     api.exec_daemon(
         0,
-        &["sh", "-c", &format!("test -e {DATA}/{name} && echo yes")],
+        &["sh", "-c", &format!("test -e {}/{name} && echo yes", *DATA)],
     )
     .trim()
         == "yes"
@@ -86,13 +86,7 @@ fn a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token(
     );
 
     // Killed: the container restarts and dials again as a new process.
-    let _ = api.cluster.exec(
-        &api.cluster
-            .orchestrator_pod()
-            .expect("the orchestrator pod"),
-        "daemon-0",
-        &["sh", "-c", "kill -TERM 1"],
-    );
+    micold_e2e::daemons::terminate(&api.cluster, daemon);
     let listed = api.until(
         "the restart to interrupt the task",
         Duration::from_secs(180),
@@ -122,7 +116,7 @@ fn a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token(
     assert!(interrupted(&api).is_empty());
 }
 
-/// #2299: a project cloned after the daemon went stateless is listed again once daemon-0 restarts
+/// #2299: a project cloned after the daemon went stateless is listed again once the first daemon restarts
 /// and the orchestrator container restarts (what `local-stack-down` then `local-stack` does): the
 /// orchestrator's registry places it, and lists it to the restarted daemon, which keeps no catalog.
 #[test]
@@ -151,8 +145,9 @@ fn a_project_cloned_after_migration_is_listed_again_when_the_daemon_restarts() {
     // #2299 is the whole stack: the daemon restarts (until the new process answers), then the
     // orchestrator container, which forgets the daemon's earlier boot.
     restart_daemon(&api, daemon);
-    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
-    let _ = cluster.exec(&pod, "orchestrator", &["sh", "-c", "kill -TERM 1"]);
+    cluster
+        .restart_orchestrator()
+        .expect("restart the orchestrator container");
     ready(&cluster);
     let api = Api::open(&cluster);
     api.wait_online(daemon, Duration::from_secs(180));
