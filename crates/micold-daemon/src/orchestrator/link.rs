@@ -453,9 +453,24 @@ where
     // Refused when the token expired or a replaced silent link answered meanwhile: either way
     // this link closes. A live old link is named, so the daemon learns why without redialling;
     // the wire has no `AlreadyLinked`, so it goes as `NotPermitted` with the preamble's sentence.
-    let confirmed = shared
-        .registry()
-        .confirm(link, shared.now(), shared.wall_secs());
+    // The hub takes the link under the same registry guard: a daemon listed `online` takes
+    // conversations (#2835). Their frames, and `LinkResume` before them, wait in `outbound` until
+    // `steady` writes them, after the `Welcome`.
+    let (out_tx, outbound) = mpsc::channel::<Bytes>(WRITER_QUEUE);
+    let (confirmed, registered) = {
+        let mut registry = shared.registry();
+        let confirmed = registry.confirm(link, shared.now(), shared.wall_secs());
+        let registered = confirmed.is_ok().then(|| Registered {
+            shared,
+            daemon: &announcement.id,
+            generation: shared.hub().link_up(
+                &announcement.id,
+                out_tx.clone(),
+                &announcement.streams,
+            ),
+        });
+        (confirmed, registered)
+    };
     match confirmed {
         Ok(confirmed) => {
             // What this daemon reported on an earlier link is not this link's (#2452, FR-006).
@@ -490,7 +505,19 @@ where
     };
     send_bounded(&mut framed, Frame::Control(welcome)).await?;
 
-    steady(shared, framed, link, announcement, identity).await
+    let Some(registered) = registered else {
+        return Ok(());
+    };
+    let outbound = (out_tx, outbound);
+    steady(
+        shared,
+        framed,
+        link,
+        announcement,
+        identity,
+        (outbound, registered),
+    )
+    .await
 }
 
 /// Tell a start waiting for daemon `id` (#1957) how its link was answered.
@@ -585,6 +612,7 @@ async fn steady<S>(
     link: LinkToken,
     announcement: &LinkAnnouncement,
     mut identity: Option<LinkIdentity>,
+    ((out_tx, mut out_rx), registered): (Outbound, Registered<'_>),
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -593,7 +621,6 @@ where
     // written by a task of its own: a loop that wrote while the daemon wrote back would stop
     // reading, and two full socket buffers would hold both sides for ever.
     let (mut sink, mut stream) = framed.map_codec(|_| raw_frame_codec()).split();
-    let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(WRITER_QUEUE);
     let metrics = Arc::clone(shared.metrics());
     // Counted from the welcome until the transport ends (#1742, FR-002).
     let mut linked = Some(metrics.connected(Gauge::LinkedDaemons));
@@ -642,9 +669,8 @@ where
     // This link's area bundle being joined from its parts (#2460 M4).
     let mut joining = super::area_backups::Joining::default();
     let hub = shared.hub();
-    let ping_tx = out_tx.clone();
-    // `LinkResume` first, then each held route's replay (#1730, contracts/resume.md).
-    let generation = hub.link_up(daemon, out_tx, &announcement.streams);
+    let ping_tx = out_tx;
+    let generation = registered.generation;
     // #2126 M9 (FR-023): a daemon back as another process holds nothing of its earlier tasks.
     // Their hand-over notes stay (#2309, FR-010): a token changed before Restart still names the
     // task, and Restart hands the current token again, replacing the note.
@@ -671,11 +697,8 @@ where
             follow_catalog(shared, daemon, restarted).await;
         });
     }
-    let _registered = Registered {
-        shared,
-        daemon,
-        generation,
-    };
+    // Bound here so the link leaves the hub before the writer is aborted.
+    let _registered = registered;
     // An edge shows `Online` while its link is steady (#2051, FR-005).
     let edge = announcement
         .capabilities
@@ -964,7 +987,11 @@ impl<T> Drop for AbortOnDrop<T> {
     }
 }
 
-/// Unhooks the link from the hub, and parks what is left on it, however `steady` returns.
+/// What a link's writer task writes, and the sender the hub holds.
+type Outbound = (mpsc::Sender<Bytes>, mpsc::Receiver<Bytes>);
+
+/// The link registered in the hub: unhooks it, and parks what is left on it, however the link
+/// task returns.
 struct Registered<'a> {
     shared: &'a Arc<Shared>,
     daemon: &'a WireDaemonId,
