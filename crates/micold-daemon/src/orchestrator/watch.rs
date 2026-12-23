@@ -849,6 +849,7 @@ pub(crate) mod tests {
 
     fn requested(id: u64, operation: ConfirmOperation) -> DaemonMsg {
         DaemonMsg::ConfirmationRequested {
+            issue: None,
             id,
             project: std::path::PathBuf::from("/p"),
             caller: SessionId::new(),
