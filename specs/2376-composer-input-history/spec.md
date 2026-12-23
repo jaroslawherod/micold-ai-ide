@@ -18,6 +18,7 @@ The issue's open questions, each settled from the repository _(agent-resolved)_:
 - Q: Is there a size limit? → A: None of its own. The history reaches back as far as the transcript the client holds.
 - Q: Is the history shared between a project's sessions? → A: No. Constitution, Principle II: no session may leak state into another.
 - Q: What happens during IME composition? → A: The arrows belong to the IME, as Enter already does; the history does not move.
+- Q: What happens when a recalled message is changed in the large editor, or by choosing from the slash command list? → A: It is an edit like typing (FR-008): browsing goes on and the draft can still be reached. Cancel in the large editor changes nothing. _(agent-resolved: docs/user-guide/web-client.md, *Large editor*: Done "puts the text back in the box")_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -100,6 +101,7 @@ A user writing a prompt of several lines moves the caret with Up and Down, as in
 - **Sending in progress**: between Send and the answer, Up and Down leave the text alone, so that a refused prompt is still in the field.
 - **Disconnected, or the transcript ended**: the messages the client already holds can still be recalled; sending stays unavailable as today.
 - **Transcript not loaded yet**: Up does nothing.
+- **Large editor and slash command list while browsing**: text put in the field by either is an edit to the recalled message, as if typed (FR-008).
 - **Browsers**: Chromium, Firefox and Safari move the caret differently when there is no line above or below. The history behaves the same in all three.
 
 ## Requirements *(mandatory)*

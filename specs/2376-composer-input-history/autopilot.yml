@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-zoutmr
 started: 2026-12-23
-phase: spec
-next_step: Dispatch the spec review round 2 (/tmp/scratch-2376/spec-review-r2-prompt.txt, sonnet), record its verdict, then clarify
+phase: plan
+next_step: Dispatch the plan unit
 prs: []
 milestones: []
 tasks:
@@ -22,7 +22,17 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: "spec text only, no code"
+  - id: clarify
+    unit: Clarify 2376
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
@@ -52,6 +62,12 @@ decisions:
     answer: "the history does not move"
     by: agent-resolved
     evidence: "apps/client/src/features/transcript/Composer.tsx onKeyPress"
+  - id: D5
+    phase: clarify
+    question: "Is a change made to a recalled message in the large editor, or by the slash command list, an edit?"
+    answer: "yes, like typing (FR-008); browsing goes on"
+    by: agent-resolved
+    evidence: "docs/user-guide/web-client.md Large editor; apps/client/src/features/transcript/Composer.tsx edit"
 reviews:
   - review: Review spec
     round: 1
