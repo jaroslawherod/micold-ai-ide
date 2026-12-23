@@ -155,7 +155,7 @@ pr|e2e-kind-coordinator.sh|C9
 pr|e2e-kind-coordinator.sh|leak
 pr|e2e-kind-coordinator.sh|W1
 
-# Not run yet: the coordinator shard runs them once it sets `"units": "1"` (#2286).
+# The coordinator shard runs A with `"units": "1"` (#2286); B and C are not wired yet.
 pr|e2e-kind-units.sh|A
 pr|e2e-kind-units.sh|B
 pr|e2e-kind-units.sh|C
