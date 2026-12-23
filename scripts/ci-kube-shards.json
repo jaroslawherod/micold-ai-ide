@@ -10,14 +10,14 @@
       "shard": "auth",
       "suites": "auth",
       "matrix": "0",
-      "auth_args": "signin:: ops::a",
-      "about": "#2633: the auth suite in two halves, a libtest filter and its --skip complement (auth2), each on its own cluster."
+      "set": "pr",
+      "about": "#2850: the auth tests scripts/ci-kind-checks.txt declares for pull requests; auth2 runs the others, in the full set and for a pull request that changes them."
     },
     {
       "shard": "auth2",
       "suites": "auth",
       "matrix": "0",
-      "auth_args": "--skip signin:: --skip ops::a"
+      "set": "full"
     },
     {
       "shard": "tokens",

@@ -192,6 +192,11 @@ if len(matrix_shards) != 1:
 for name, kv in shards:
     for s in kv["suites"].split(","):
         args = kv.get(s + "_args", "")
+        # #2850: `set` halves a suite by scripts/ci-kind-checks.txt, `full` being the `--skip` of all that `pr` names.
+        if "set" in kv:
+            if args or len(kv["suites"].split(",")) != 1:
+                problems.append("shard %s has a set: it runs one suite and no %s_args" % (name, s))
+            args = {"pr": "set:pr", "full": "--skip set:pr"}.get(kv["set"], "bad set " + kv["set"])
         # By design a shard beside a suite's own: the pod, provisioner, listener and coordinator shards run `ops` again on their own release (#2492 M3, #1957 T040), and
         # the tokens shard runs `restart` whole (~35 s) because its pod-recovery case needs the tokens release (#2309)
         # and must follow the tokens `stateless::` tests on the same cluster (#2473, bug #2621).
@@ -235,12 +240,12 @@ PY
 check "every suite and the matrix run in exactly one kube-e2e shard (a split suite has a filter and its --skip complement)" \
   '[ "$(grep -v "^shards=" <<<"$shards")" = "" ]'
 check "kube-e2e has at least the base, auth, tokens and pod shards" '[ "$(sed -n "s/^shards=//p" <<<"$shards")" -ge 4 ]'
-# #2633: no kind shard's suite step runs past ~10 min: `auth` (25 tests, ~528 s on its own release) is split in two
-# by module, one libtest filter and its `--skip` complement (the guard above proves they cover the whole suite).
+# #2850: a pull request runs `auth` (the tests declared for it), the full set runs `auth2` (the others) too; the guard above
+# proves they cover the whole suite. The split also keeps each suite step below ~10 min (#2633).
 check "the auth suite is split over two kube-e2e shards" '[ "$(jq "[.[\"kube-e2e\"][] | select(.suites == \"auth\")] | length" "$SHARDS")" -eq 2 ]'
 check "every setting of a shard reaches the harness" \
   'b="$(job_block kube-e2e)"; for k in $(jq -r "[.[\"kube-e2e\"][] | keys[]] | unique | .[]" "$SHARDS"); do [ "$k" = about ] || grep -q "matrix\.$k\b" <<<"$b" || { echo "no use of matrix.$k"; exit 1; }; done'
-check "kube-e2e reads the auth shards' libtest arguments from MICOLD_E2E_ARGS_auth" 'grep -q "MICOLD_E2E_ARGS_auth: " "$CI"'
+check "kube-e2e passes a shard's set to the harness as MICOLD_E2E_SET (#2850)" 'grep -qF "MICOLD_E2E_SET: \${{ matrix.set }}" "$CI"'
 
 # #2633: the uninstrumented extras (build, timed + doctests, release checks) are a job of their own.
 block="$(job_block test-extras)"

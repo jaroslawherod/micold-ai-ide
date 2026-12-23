@@ -99,6 +99,32 @@ let Some(cluster) = micold_e2e::env::cluster_or_skip("<suite>::<test>") else { r
 Use `cluster.exec(...)`, `cluster.port_forward(...)` and `cluster.kubectl(...)` from
 `micold_e2e::cluster`. Do not call `kubectl` directly.
 
+### Which test a fix needs
+
+Every fix ships with an end-to-end test (constitution, Principle I). A real orchestrator with a real daemon over
+real sockets counts, and needs no cluster: `crates/micold-daemon/tests/orchestrator`. Write a kind test only when the
+fault is in Kubernetes behaviour (a restart, a probe, a mount, RBAC, the network), in an image or in the chart.
+
+### Declare a kind check (#2850)
+
+`scripts/ci-kind-checks.txt` names every kind test and every step of the kind scripts, once:
+
+- `pr|<suite or script>|<check>`: runs on the pull requests whose paths select its shard, and in the full set.
+- `full|<suite or script>|<check>|<twin>|<fault>|<failure>`: runs in the full set only (push to main, nightly, dispatch, the
+  `run-e2e` and `full-ci` labels) and on a pull request that changes the test or the script that runs it.
+
+A check may be `full` only with a **twin**: a test without a cluster that was seen to fail on the same seeded fault. The
+row names the twin, the fault and the failure. To move a check off pull requests, seed the fault, watch the twin fail, revert
+the fault and write the row. If the twin stays green, fix the twin first; until then the check stays `pr`.
+
+How the harness reads it: a shard of `scripts/ci-kube-shards.json` with `"set": "pr"` or `"set": "full"` passes `MICOLD_E2E_SET`
+to `scripts/e2e-kind.sh`, which runs the tests declared `pr`, or all the others. A suite with `full` tests needs one shard
+of each, and `scripts/ci-e2e-map.txt` selects the `full` one for the test files and the harness only. A script step declared
+`full` is wrapped in `if kind_step <script> <step>; then`. Unset, as in a local run, everything runs.
+
+`scripts/tests/e2e-inventory.test.sh` fails for a check that is not declared, is declared twice or does not exist, and for a twin
+that does not exist. `edge` needs a second cluster and runs nowhere; it is the one named exception (`none|edge|*`).
+
 ### Placeholder suites: `network` and `ui`
 
 `network` (blocked on #1732) and `ui` (blocked on #1954) exist as placeholders. The harness lists
@@ -136,7 +162,8 @@ suite with `MICOLD_E2E_ARGS_<suite>`, extra libtest arguments of that suite's `c
 its `--skip` complement in another). The `tokens` suite is not split: `restart`'s pod-recovery case only passes
 after the whole `tokens` suite ran on the same cluster (#2473, run 49658472644). `scripts/tests/e2e-images.test.sh`
 checks from the matrix that every suite and the breakage matrix run, a split suite as a filter and its `--skip`
-complement. The `auth` suite is split by module (#2633): `auth` runs `signin::`, `auth2` runs `--skip signin::`.
+complement. The `auth` suite is split by its declarations (#2850, [above](#declare-a-kind-check-2850)): `auth` runs the
+tests declared for pull requests, `auth2` the others.
 
 The `listener` steps (`scripts/e2e-kind-listener.sh`) are split by step, not by suite (#2830): they took 24 to 25 minutes
 on one cluster, so `listener` runs part `a` (A1 to A7, B1 to B3, B5 to B9) and `listener2` part `b` (A3, A8, B4, A8b, A9, A10),

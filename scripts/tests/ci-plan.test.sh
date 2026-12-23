@@ -134,11 +134,19 @@ plan "chart: base, prod, policy, local, no sandbox" '.e2e.images and .e2e.kube =
 plan "compose example: only compose" '.e2e.compose and (.e2e.prod | not) and .e2e.kube == [] and .e2e.images' deploy/examples/compose.yaml
 plan "a kube path no line names selects every kind job" '.e2e.kube == ["base"] and .e2e.prod and .e2e.policy and .e2e.compose and .e2e.local' scripts/chart-check.sh
 plan "an auth suite change runs the auth shards" '.e2e.kube == ["auth","auth2"] and (.e2e.prod | not) and .e2e.images' crates/micold-e2e/tests/auth/new.rs
+# #2850: a pull request that changes a full-set test, its harness or its helpers runs that test: a shard of the full set of its suite.
+while IFS=$'\t' read -r suite path; do
+  leg="$(jq -r --arg s "$suite" '.["kube-e2e"][] | select(.set == "full" and .suites == $s) | .shard' "$ROOT/scripts/ci-kube-shards.json")"
+  for f in "$path" scripts/e2e-kind.sh scripts/e2e-kind-common.sh scripts/lib/kind-checks.sh scripts/e2e-signin-release.sh; do
+    [ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
+    plan "$f runs the full-set shard of $suite" ".e2e.kube | index(\"${leg:-none}\") != null" "$f"
+  done
+done < <(awk -F'|' '$1 == "full" && $2 !~ /\.sh$/ { split($3, m, "::"); print $2 "\tcrates/micold-e2e/tests/" $2 "/" m[1] ".rs" }' "$ROOT/scripts/ci-kind-checks.txt" | sort -u)
 plan "a tokens suite change runs tokens and pod" '.e2e.kube == ["pod","tokens"] or .e2e.kube == ["tokens","pod"]' crates/micold-e2e/tests/tokens/flow.rs
 plan "a coordinator suite change runs only that shard" '.e2e.kube == ["coordinator"]' crates/micold-e2e/tests/coordinator/board.rs
 plan "a listener change runs both parts of the listener suite (#2830)" '(.e2e.kube | sort) == ["listener","listener2","provisioner"]' crates/micold-daemon/src/listener/x.rs
 plan "the listener script runs both listener shards (#2830)" '(.e2e.kube | sort) == ["listener","listener2"]' scripts/e2e-kind-listener.sh
-plan "owned source runs its shards" '.e2e.kube == ["auth","auth2"]' crates/micold-core/src/orchestrator/auth.rs
+plan "sign-in source runs one sign-in shard (#2850)" '.e2e.kube == ["auth"]' crates/micold-core/src/orchestrator/auth.rs
 plan "daemon source with no owner floors at base" '.e2e.kube == ["base"] and (.e2e.sandbox | not) and (.e2e.prod | not)' crates/micold-daemon/src/idle.rs
 plan "sandbox source runs the sandbox job" '.e2e.sandbox and .e2e.kube == [] and (.e2e.images | not)' crates/micold-core/src/sandbox/exec.rs
 plan "two suites add up" '.e2e.kube == ["auth","auth2","coordinator"] or (.e2e.kube | sort) == ["auth","auth2","coordinator"]' crates/micold-e2e/tests/auth/new.rs crates/micold-e2e/tests/coordinator/board.rs
@@ -162,7 +170,7 @@ ENVV="EVENT=push" plan "push plans docs only" '.docs_only and (.full | not)' doc
 ENVV="EVENT=push" plan "push plans the client" '(.full | not) and .rust.crates == [] and .client.jest == ["apps/client/src/a.ts"]' apps/client/src/a.ts
 ENVV="EVENT=push" plan "push plans a script's suite" '(.full | not) and .shell == ["alpha.test.sh"]' scripts/alpha.sh
 ENVV="EVENT=push" plan "push of a workflow is full" '.full and (.reason | startswith("CI configuration"))' .github/workflows/ci.yml
-for f in scripts/ci-plan.sh scripts/ci-plan-select.sh scripts/ci-main-base.sh scripts/classify-change.sh scripts/ci-complete-verdict.sh scripts/ci-kube-shards.json; do
+for f in scripts/ci-plan.sh scripts/ci-plan-select.sh scripts/ci-main-base.sh scripts/classify-change.sh scripts/ci-complete-verdict.sh scripts/ci-kube-shards.json scripts/ci-kind-checks.txt; do
   ENVV="EVENT=push" plan "push of $f is full" '.full and (.reason | startswith("CI plan changed")) and .shell == ["alpha.test.sh","beta.test.sh","lib.test.sh"]' "$f"
 done
 ENVV="EVENT=push" plan "push of an unknown path is full" '.full' mystery/new.bin

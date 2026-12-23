@@ -193,7 +193,7 @@ for p in "${paths[@]}"; do
   case "$p" in .github/workflows/* | .github/actions/*) full_plan "CI configuration changed: $p" ;; esac
   # The scripts that decide what runs (#2578): a change to one is judged by nothing but a full run.
   case "$p" in
-    scripts/ci-plan.sh | scripts/ci-plan-select.sh | scripts/ci-main-base.sh | scripts/classify-change.sh | scripts/ci-complete-verdict.sh | scripts/ci-kube-shards.json)
+    scripts/ci-plan.sh | scripts/ci-plan-select.sh | scripts/ci-main-base.sh | scripts/classify-change.sh | scripts/ci-complete-verdict.sh | scripts/ci-kube-shards.json | scripts/ci-kind-checks.txt)
       full_plan "CI plan changed: $p" ;;
   esac
 

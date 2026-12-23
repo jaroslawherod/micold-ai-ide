@@ -9,6 +9,9 @@
 # harness) selects every kind job (`base prod policy compose local`). The browsers are chromium on a pull request and all three
 # on main, the nightly and a dispatch. Main, the nightly, a dispatch and the `full-ci` and `run-e2e` labels run every target.
 #
+# `auth2` runs the auth tests of the full set (scripts/ci-kind-checks.txt, #2850). A pull request runs it only for a line that is one
+# of those tests, its helpers or the script that runs it; the orchestrator's own code selects `auth`.
+#
 # The e2e suites, by directory.
 crates/micold-e2e/tests/ops/*|base
 crates/micold-e2e/tests/restart/*|base
@@ -23,8 +26,15 @@ crates/micold-e2e/tests/coordinator/*|coordinator
 crates/micold-e2e/tests/provisioning*|provisioner,listener,listener2
 crates/micold-e2e/tests/policy/*|policy
 crates/micold-e2e/src/*|base
+# What the auth tests are made of.
+crates/micold-e2e/src/signin.rs|auth,auth2
+crates/micold-e2e/src/fake_idp.rs|auth,auth2
+crates/micold-e2e/src/secret_scan.rs|auth,auth2
+crates/micold-e2e/src/ws.rs|auth,auth2
+crates/micold-e2e/src/cluster.rs|auth,auth2
+crates/micold-e2e/src/env.rs|auth,auth2
 # The source each suite exercises.
-crates/micold-core/src/orchestrator/auth*|auth,auth2
+crates/micold-core/src/orchestrator/auth*|auth
 crates/micold-core/src/orchestrator/enroll*|base,auth
 crates/micold-core/src/orchestrator/cert_identity*|base,auth
 crates/micold-core/src/orchestrator/coordinator*|coordinator,listener,listener2
@@ -51,7 +61,12 @@ deploy/examples/*|compose
 deploy/e2e/gateway.yaml|prod
 /Dockerfile.orchestrator|base,prod,local
 Dockerfile.orchestrator|base,prod,local
-scripts/e2e-kind.sh|base
+scripts/e2e-kind.sh|base,auth,auth2
+scripts/lib/kind-checks.sh|base,auth,auth2
+scripts/e2e-kind-common.sh|base,auth,auth2,prod,policy,compose,local
+scripts/e2e-signin-release.sh|auth,auth2
+scripts/e2e-fresh-release.sh|auth,auth2
+scripts/e2e-bindrule-release.sh|auth
 scripts/e2e-kind-prod.sh|prod
 scripts/e2e-kind-policy.sh|policy
 scripts/e2e-kind-listener.sh|listener,listener2
@@ -63,5 +78,5 @@ scripts/lib/local-stack*|local
 deploy/kind/*|local,prod
 Dockerfile.web|local
 scripts/e2e-images.sh|base,prod,policy,compose,local
-scripts/lib/e2e-prebuilt.sh|base,prod,policy,compose,local
+scripts/lib/e2e-prebuilt.sh|base,auth,auth2,prod,policy,compose,local
 .github/actions/load-e2e-images/*|base,prod,policy,compose,local
