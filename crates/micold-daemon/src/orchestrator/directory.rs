@@ -54,6 +54,20 @@ use micold_core::scoped_credential::SecretToken;
 use super::github_api::Issues;
 use super::list::{self, Conversation, CLAUDE_CHECK_DEADLINE, LIST_DEADLINE};
 use super::review_relay;
+/// How often the daemons of live units are checked for a running watch (#2286 M9).
+const UNIT_WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The daemons that run a live, unparked unit: the ones whose sessions the unit ladder must read.
+fn watched_daemons(units: &[micold_core::orchestrator::StoredUnit]) -> BTreeSet<String> {
+    units
+        .iter()
+        .filter(|u| {
+            u.record.state == micold_core::orchestrator::UnitState::Running && !u.is_parked()
+        })
+        .map(|u| u.daemon.clone())
+        .collect()
+}
+
 use super::setup::{self, SetupHandle};
 use super::terminal::{InputSerial, Relay, TerminalHandle};
 use super::transcript::{self, TranscriptHandle};
@@ -1133,15 +1147,43 @@ impl InProcess {
         self
     }
 
+    /// Keep a watch on every daemon that runs a live unit, with or without a subscribed client: the
+    /// unit ladder reads the daemon's session summaries through the watches, so without this an
+    /// unattended orchestrator would never see a unit crash or give up (#2286 M9). Runs until
+    /// dropped; the store is read every [`UNIT_WATCH_EVERY`].
+    pub async fn keep_units_watched(self: Arc<Self>) {
+        let Some(units) = self.units.clone() else {
+            return;
+        };
+        loop {
+            let store = Arc::clone(&units);
+            let daemons = tokio::task::spawn_blocking(move || {
+                store
+                    .units()
+                    .map(|rows| watched_daemons(&rows))
+                    .unwrap_or_default()
+            })
+            .await
+            .unwrap_or_default();
+            for daemon in daemons {
+                if let Ok(daemon) = WireDaemonId::new(daemon) {
+                    self.watches.ensure(&daemon);
+                }
+            }
+            tokio::time::sleep(UNIT_WATCH_EVERY).await;
+        }
+    }
+
     /// Record the unit of a session the daemon accepted (#2450, FR-003). Nothing is recorded when
     /// the worktree already has a live unit (the session is that unit's). The session exists, so a
     /// store failure or a lost race on the live-unit index is logged, never returned.
-    async fn record_unit(&self, daemon: &str, project: &str, dir: &str) {
+    async fn record_unit(&self, daemon: &str, project: &str, dir: &str, session: &str) {
         let Some(units) = self.units.clone() else {
             return;
         };
         let worktree = if dir.is_empty() { "." } else { dir }.to_owned();
-        let (project, daemon) = (project.to_owned(), daemon.to_owned());
+        let (project, daemon, session) =
+            (project.to_owned(), daemon.to_owned(), session.to_owned());
         let tokens = self.tokens.clone();
         let recorded = tokio::task::spawn_blocking(move || {
             // A unit started on a coordinator's dedicated daemon is that coordinator's (#2460 R8).
@@ -1158,7 +1200,9 @@ impl InProcess {
                 project.as_str(),
                 worktree.as_str(),
                 daemon,
-            )?;
+            )?
+            // The unit ladder matches a daemon's session summary to its unit by this id (#2286 M9).
+            .with_session(session);
             if let Some(owner) = owner {
                 new = new.for_coordinator(micold_core::orchestrator::CoordinatorId::new(
                     owner.coordinator,
@@ -1630,7 +1674,8 @@ impl InProcess {
             .await??;
         }
         if structured && *kind != NewSessionKind::Terminal {
-            self.record_unit(daemon, found.identity.as_str(), dir).await;
+            self.record_unit(daemon, found.identity.as_str(), dir, &created.to_string())
+                .await;
         }
         Ok(created.to_string())
     }
@@ -6479,7 +6524,7 @@ mod tests {
             });
             let directory = directory.with_units(Some(stub.clone()));
             directory
-                .record_unit("d1", "remote:github.com/acme/tool", "")
+                .record_unit("d1", "remote:github.com/acme/tool", "", "s1")
                 .await;
             assert_eq!(stub.started.load(std::sync::atomic::Ordering::SeqCst), 1);
             assert_eq!(
@@ -6494,6 +6539,37 @@ mod tests {
         }
     }
 
+    /// #2286 M9: the unit of a started session carries the session's id (the unit ladder matches a
+    /// daemon's session summary to its unit by it), and only a live, unparked unit's daemon is watched.
+    #[tokio::test]
+    async fn a_recorded_unit_carries_its_session_and_only_live_units_are_watched() {
+        use micold_core::orchestrator::{MemoryUnitStore, UnitState, UnitStore};
+        let (directory, _saving) = bare();
+        let store = Arc::new(MemoryUnitStore::default());
+        let directory = directory.with_units(Some(store.clone()));
+        directory.record_unit("d1", "p", "w1", "s1").await;
+        directory.record_unit("d2", "p", "w2", "s2").await;
+        directory.record_unit("d3", "p", "w3", "s3").await;
+        let rows = store.units().unwrap();
+        let session_of = |worktree: &str| {
+            rows.iter()
+                .find(|u| u.record.worktree == worktree)
+                .and_then(|u| u.session_id.clone())
+        };
+        assert_eq!(session_of("w1").as_deref(), Some("s1"));
+        assert_eq!(session_of("w2").as_deref(), Some("s2"));
+        let failed = rows.iter().find(|u| u.record.worktree == "w3").unwrap();
+        store
+            .set_state(&failed.record.id, UnitState::Failed)
+            .unwrap();
+        let watched = watched_daemons(&store.units().unwrap());
+        assert_eq!(
+            watched.into_iter().collect::<Vec<_>>(),
+            ["d1".to_owned(), "d2".to_owned()],
+            "a failed unit's daemon is not kept watched for it"
+        );
+    }
+
     /// #2450 FR-004: a live unit on the worktree means the session is that unit's: no new row.
     #[tokio::test]
     async fn a_session_beside_a_live_unit_records_nothing() {
@@ -6504,10 +6580,10 @@ mod tests {
             .start_unit(NewUnit::new("p", "w1", "d").unwrap())
             .unwrap();
         let directory = directory.with_units(Some(store.clone()));
-        directory.record_unit("d1", "p", "w1").await;
+        directory.record_unit("d1", "p", "w1", "s1").await;
         assert_eq!(store.units().unwrap(), [live]);
         // Another worktree of the project has no live unit: it is recorded.
-        directory.record_unit("d1", "p", "w2").await;
+        directory.record_unit("d1", "p", "w2", "s2").await;
         assert_eq!(store.units().unwrap().len(), 2);
     }
 }

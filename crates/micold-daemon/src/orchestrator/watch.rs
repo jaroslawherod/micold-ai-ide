@@ -13,8 +13,9 @@
 //! backoff step and otherwise reported as unavailable, so its previous rows stay, marked
 //! unreachable: a failing watch never turns into an attach per feed pass.
 //!
-//! Watches run only while the feed polls ([`Watches::start`] and [`Watches::stop`]); a list made
-//! outside a subscription asks each daemon once. Besides `CatalogChanged`, a watch applies each
+//! Watches run only while the feed polls ([`Watches::start`] and [`Watches::stop`]), except those of
+//! a live unit's daemon ([`Watches::ensure`], #2286); a list made outside a subscription asks each
+//! daemon once. Besides `CatalogChanged`, a watch applies each
 //! `SessionChanged` to the rows it holds, so a change the daemon pushes only as one is not lost.
 
 use std::collections::HashMap;
@@ -199,6 +200,18 @@ impl Watches {
     /// The feed polls: lists may start watches.
     pub fn start(&self) {
         self.enabled.store(true, Ordering::SeqCst);
+    }
+
+    /// Have `daemon`'s watch running whether or not a client subscribes: the unit ladder reads the
+    /// sessions of a live unit through it (#2286 M9). A watch that ended is spawned again; one for a
+    /// daemon that is not online ends at once and is spawned again on the next call.
+    pub fn ensure(&self, daemon: &WireDaemonId) {
+        let mut entries = self.entries();
+        if entries.get(daemon).is_some_and(|e| !e.task.is_finished()) {
+            return;
+        }
+        let entry = self.spawn(daemon);
+        entries.insert(daemon.clone(), entry);
     }
 
     fn entries(&self) -> std::sync::MutexGuard<'_, HashMap<WireDaemonId, Entry>> {

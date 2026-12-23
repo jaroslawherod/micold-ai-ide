@@ -50,13 +50,12 @@ None.
 - Units e2e has never run on kind; template-patch step not covered.
 - PR2: retire `scripts/autopilot/supervisor*.sh` and the coordinator skill "Wake and recover".
 
-## Units kind e2e: where it stands (2026-12-22, PR #2812)
+## Units kind e2e: where it stands (2026-12-23, PR #2844)
 
-Script: `scripts/e2e-kind-units.sh`, run inside the `coordinator` shard under `MICOLD_E2E_UNITS=1` (own CI shard `units`). Never green yet.
+Script: `scripts/e2e-kind-units.sh`, step A runs inside the `coordinator` shard (`"units": "1"` in `scripts/ci-kube-shards.json`). B (stuck) and C (cleanup refusals) are not wired.
 
-- Kill 1 (SIGKILL of the unit's `claude` in its pod): works. Respawn after about 10 s, attempt stays 1.
-- Kill 2: the daemon logs show the 30 s backoff (job 157386281257: crash 2 at :13.7, new `claude` at :43). The e2e still measured about 10 s from the new `claude`'s own start (`un_claude_age`, jobs run 50982869514), so the "after the 30 s backoff" check fails. Suspect the measured process is not the respawn: `pgrep -x claude` can also match another process named claude (a sandbox wrapper or helper), or the kill hits only one of several claude processes.
-- Kill 3: the unit row stays `running` attempt 1 and no `escalated` event is stored. Give-up reaches `UnitSupervisor` in-process (tests `restarts_then_a_give_up_fail_the_unit...`, `respawn_backoff_ladder.rs`), but on kind the daemon's `Failed` lifecycle may not reach `watch.rs` (CatalogChanged path added in 496d1415e): check the orchestrator log for the unit id (`un_dump` prints daemon log and `ps`).
-- Gotchas found: `set -e` kills the script on a non-zero `pgrep`; a killed `claude` stays a zombie (named claude) until reaped, so skip State Z; `un_dump` and an ERR trap print the failing command; pods are found by label `micold.dev/daemon=<daemon id>`.
-- Coordinator shard C7/C8/C9 flake ("c2 failed on ''") also fails on main after 2819, and makes both shards run past the timeout (cancelled): triage that first, or the units run cannot finish.
+- The kind CLI has no conversation to resume, so one kill makes the daemon's ladder run for real: resume after 10 s, after 30 s, give-up (daemon log, checked by timestamp in the script).
+- **Fixed in #2844:** the orchestrator read a daemon's sessions through the feed's watches (`watch.rs`), which ran only while a client was subscribed, so the ladder and `escalated` did nothing on an unattended orchestrator. `keep_units_watched` (directory.rs) now keeps a watch on every live unit's daemon; the e2e subscribes nobody.
+- **Fixed in #2844:** a unit row made by `create_session` had no `session_id`, and `UnitSupervisor` matches on it; `record_unit` now stores the session's id.
+- The daemon applies the give-up when the third crash's deferred respawn is due (~30 s later), not at the crash.
 - Follow-ups already in this ledger: real shutdown signal for rollouts, daemon kill message for the stuck second window, `context_tokens`/`context_full`.
