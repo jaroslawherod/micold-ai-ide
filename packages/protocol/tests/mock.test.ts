@@ -219,6 +219,13 @@ describe("mock echo agent", () => {
     expect(await userTexts(api)).toEqual([...before, "one", "two"]);
   });
 
+  it("empties a transcript, as that of a session nothing was sent to (2376)", async () => {
+    const { api, control } = createMockApi();
+    expect(await userTexts(api)).not.toEqual([]);
+    control.clearTranscript(ref.session);
+    expect(await userTexts(api)).toEqual([]);
+  });
+
   it("refuses the next prompt only, and shows nothing of it (2376)", async () => {
     const { api, control } = createMockApi();
     const before = await userTexts(api);

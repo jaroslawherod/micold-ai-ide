@@ -4,19 +4,21 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { signIn } from "./helpers";
 
 const SESSION = "d1-p1-l1-s1";
-type Mock = { addPrompts(session: string, texts: string[]): void; refuseNextPrompt(): void };
+type Mock = { addPrompts(session: string, texts: string[]): void; clearTranscript(session: string): void; refuseNextPrompt(): void };
 
 /** Prompts already in the transcript, or sent from another window (mock builds only). */
 const addPrompts = (page: Page, texts: string[], session = SESSION) =>
   page.evaluate(([id, all]) => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock.addPrompts(id, all), [session, texts] as const);
+const clearTranscript = (page: Page) => page.evaluate((id) => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock.clearTranscript(id), SESSION);
 const refuseNextPrompt = (page: Page) => page.evaluate(() => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock.refuseNextPrompt());
 
 const field = (page: Page) => page.getByLabel("Prompt", { exact: true });
 const caret = (box: Locator) => box.evaluate((el) => (el as HTMLTextAreaElement).selectionStart);
 
-/** Opens the first agent session, whose transcript holds `texts`, with the keyboard in the prompt field. */
+/** Opens the first agent session, whose transcript holds `texts` and nothing else, with the keyboard in the prompt field. */
 async function open(page: Page, texts: string[] = []): Promise<Locator> {
   await signIn(page);
+  await clearTranscript(page);
   if (texts.length > 0) await addPrompts(page, texts);
   await page.getByTestId("session-row").first().click();
   const box = field(page);
@@ -95,13 +97,14 @@ test.describe("US1: a sent message is recalled", () => {
   test("5: another session's messages are never shown", async ({ page }) => {
     const box = await open(page, ["a"]);
     await presses(box, [["ArrowUp", "a"]]);
-    const other = page.getByTestId("session-row").nth(1);
-    await other.click();
+    await page.getByTestId("session-row").filter({ hasText: "session 11" }).click();
+    await expect(page.getByTestId("transcript-scroll")).toContainText("Hello from d1-p2-l1-s1");
     await expect(field(page)).toHaveValue("");
     await send(field(page), "other");
     await presses(field(page), [
       ["ArrowUp", "other"],
-      ["ArrowUp", "other"],
+      ["ArrowUp", "Hello from d1-p2-l1-s1"],
+      ["ArrowUp", "Hello from d1-p2-l1-s1"],
     ]);
   });
 
@@ -281,11 +284,18 @@ test.describe("US3: the arrows keep their other jobs", () => {
   test("4: the open command list keeps the arrows", async ({ page }) => {
     const box = await open(page, ["a", "b"]);
     await page.keyboard.type("/co");
-    await expect(page.getByTestId("command-row-compact")).toHaveAttribute("aria-selected", "true");
-    await presses(box, [["ArrowDown", "/co"]]);
-    await expect(page.getByTestId("command-row-context")).toHaveAttribute("aria-selected", "true");
-    await presses(box, [["ArrowUp", "/co"]]);
-    await expect(page.getByTestId("command-row-compact")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("command-palette")).toBeVisible();
+    // Enter fills in the highlighted command: the first is /compact, the next one /context.
+    await presses(box, [
+      ["ArrowDown", "/co"],
+      ["Enter", "/context "],
+    ]);
+    await box.fill("/co");
+    await presses(box, [
+      ["ArrowDown", "/co"],
+      ["ArrowUp", "/co"],
+      ["Enter", "/compact "],
+    ]);
   });
 
   test("5: a recalled command does not open the list, typing does", async ({ page }) => {

@@ -924,6 +924,8 @@
   "shortcuts.previous": "Previous session",
   "shortcuts.send": "Send the message",
   "shortcuts.newline": "Add a new line",
+  "shortcuts.olderMessage": "Show the previous message you sent",
+  "shortcuts.newerMessage": "Show the next message you sent, or your draft",
   "shortcuts.close": "Close the dialog or menu",
   "session.back": "Back to the Overview",
   "session.menu": "More session actions",

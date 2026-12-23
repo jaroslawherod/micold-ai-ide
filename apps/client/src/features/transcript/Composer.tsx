@@ -7,10 +7,11 @@
 // quiet icon buttons, and a split Send. The Model chip always shows in the row below the bar (#2344 FR-001);
 // the mode and effort chips open from the menu into that row;
 // the hint naming the keys shows only while the field is focused (2174 FR-028).
+// Up and Down step through the messages sent to the session (2376, useInputHistory).
 import React, { useEffect, useRef, useState } from "react";
 import { View, type TextInputKeyPressEvent } from "react-native";
 import { Chip, Text, TextInput, useTheme } from "react-native-paper";
-import type { DaemonId, PermissionMode, SessionId } from "@micold/protocol";
+import type { ContentEntry, DaemonId, PermissionMode, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -18,6 +19,7 @@ import { shape, spacing } from "../../theme/tokens.generated";
 import { IconAction } from "../../components/IconAction";
 import { OverflowMenu } from "../../components/OverflowMenu";
 import { SplitSendButton } from "../../components/SplitSendButton";
+import { fieldCaret } from "../../platform/caretLines";
 import { enterSends } from "../../platform/composerKeys";
 import { isMac } from "../../platform/keyboard";
 import { errorKeyOf } from "../session/errors";
@@ -27,6 +29,7 @@ import { narrow, paletteQuery, terminalOnlyOf, type SlashCommand } from "./comma
 import { CommandPalette } from "./CommandPalette";
 import { LargeEditor } from "./LargeEditor";
 import { EffortChip, ModeChip, ModelChip } from "./SessionChoiceChips";
+import { useInputHistory } from "./useInputHistory";
 
 /** On the web the key event carries its modifiers. */
 type KeyPress = TextInputKeyPressEvent & {
@@ -36,6 +39,8 @@ type KeyPress = TextInputKeyPressEvent & {
 
 /** A terminal-only command that was typed to be sent: not sent, and why. */
 type Refused = { name: string; why: MessageId };
+
+const NO_ENTRIES: readonly ContentEntry[] = [];
 
 
 export interface ComposerProps {
@@ -52,13 +57,15 @@ export interface ComposerProps {
   /** False while sending is not possible (disconnected, or the transcript ended). */
   enabled: boolean;
   connected: boolean;
+  /** The session's transcript, which the input history is read from (2376). */
+  entries?: readonly ContentEntry[];
   /** The file picker; the browser's by default. */
   pickFiles?: () => Promise<PickedFile[]>;
   /** Called when a prompt is sent, before the orchestrator answers. */
   onSend?: () => void;
 }
 
-export function Composer({ daemon, sessionId, model, effort, permissionMode, autoUnavailable, enabled, connected, pickFiles = browserPick, onSend }: ComposerProps) {
+export function Composer({ daemon, sessionId, model, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend }: ComposerProps) {
   const t = useT();
   const theme = useTheme();
   const { orchestrator } = useApi();
@@ -83,6 +90,7 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
   const canSend = enabled && !busy && text.trim() !== "";
   // The caret, so Alt+Enter can add a line where it is; unknown until the field reports it.
   const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
+  const history = useInputHistory(entries);
   const dropZone = useRef<React.ComponentRef<typeof View>>(null);
 
   // Read through a ref by the drop listener and the picker, so each sees the pictures held now.
@@ -108,8 +116,17 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
   useEffect(() => onFileDrop(dropZone.current, (files) => attachRef.current(files)), []);
 
   const edit = (next: string) => {
+    history.edited(next);
+    setClosedFor(null);
     setText(next);
     setHighlight(0);
+    setTerminalRefused(null);
+  };
+  /** A text the history puts in the field: no edit, and it opens no command list (2376 FR-011). */
+  const show = (next: string) => {
+    setText(next);
+    setSelection({ start: next.length, end: next.length });
+    setClosedFor(next);
     setTerminalRefused(null);
   };
   const pick = (c: SlashCommand) => {
@@ -133,9 +150,11 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
     setBusy(true);
     setFailure(null);
     onSend?.();
+    const recorded = history.sending(prompt);
     orchestrator.sendPrompt({ daemon, session: sessionId }, prompt, promptImages(sent)).then(
       () => {
         setBusy(false);
+        recorded.accepted();
         setText((now) => (now === prompt ? "" : now));
         setSelection(null);
         if (held.current === sent) held.current = [];
@@ -144,6 +163,7 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
       },
       (err: unknown) => {
         setBusy(false);
+        recorded.refused();
         setFailure(errorKeyOf(err));
       },
     );
@@ -181,6 +201,14 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
           return;
         }
       }
+    }
+    if ((key === "ArrowUp" || key === "ArrowDown") && !(ctrlKey || metaKey || altKey || shiftKey || busy)) {
+      const at = Math.min(selection?.start ?? text.length, text.length);
+      const step = history.step(key, text, fieldCaret(e.target) ?? { text, start: at, end: Math.min(selection?.end ?? at, text.length), field: null });
+      if (!step.taken) return;
+      e.preventDefault?.();
+      if (step.show !== undefined) show(step.show);
+      return;
     }
     if (key !== "Enter") return;
     if (ctrlKey || metaKey) {
@@ -230,7 +258,11 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
             onKeyPress={onKeyPress}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
-            onSelectionChange={(e) => setSelection(e.nativeEvent.selection)}
+            onSelectionChange={(e) => {
+              setSelection(e.nativeEvent.selection);
+              // On the web the event carries the field's text too, whose line breaks are always one character.
+              history.selected(e.nativeEvent.selection, (e.nativeEvent as { text?: string }).text?.length);
+            }}
             {...(selection ? { selection } : {})}
           />
           <IconAction compact testID="composer-attach" icon="paperclip" label={t("attach.action")} onPress={choosePicture} disabled={idle} />

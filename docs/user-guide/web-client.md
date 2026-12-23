@@ -232,6 +232,13 @@ already had keep the kind they were created with.
   the prompt; if it was refused, the text stays and the client says why. A session that is not running,
   as every session is after the daemon restarts, is resumed by the prompt you send it; if it does not
   start, the client says so and the session shows why.
+- **Earlier messages**: with the caret on the first line of the box, **Up** shows the message sent to
+  this session before, and pressing it again an older one; **Down** comes back, and ends on what you had
+  typed. Change a shown message if you like and send it as any other. The messages are those in the
+  session's transcript, so they are there after a reload too, and include what others sent to it.
+  Attached pictures stay as they are. On another line of the box, with text selected or with **Shift**,
+  **Ctrl**, **Alt** or **Cmd** held, the arrows move the caret as in any text field; where a long line
+  wraps, one more press may be needed.
 - **Large editor**: choose **Large editor** beside **Send** to edit the prompt in a tall dialog. **Done**
   (or **Ctrl+Enter** / **Cmd+Enter**) puts the text back in the box; **Cancel** (or **Escape**) leaves
   the box as it was. Only the text is in the dialog; attached pictures stay where they are.
@@ -835,6 +842,7 @@ Press **?** anywhere outside a text field to see every shortcut in a sheet; **Es
 | **Alt+Down / Alt+Up** (**Option** on a Mac) | Opens the next / previous session |
 | **Enter** | Sends the message in the composer |
 | **Alt+Enter** (**Option+Enter** on a Mac), **Shift+Enter** | Adds a new line in the composer |
+| **Up / Down** | In the composer, shows the previous / next message sent to the session; on a line in between it moves the caret |
 | **Esc** | Closes the topmost dialog or menu |
 
 **?**, **Alt+N** and **Alt+Down / Alt+Up** do nothing while a text field has the keyboard or a dialog,

@@ -109,6 +109,8 @@ export interface MockControl {
   seedToolEdgeCases(session: SessionId): void;
   /** Adds prompts to a session's transcript as another window sends them, with no reply (2376). */
   addPrompts(session: SessionId, texts: string[]): void;
+  /** Empties a session's transcript, as that of a session nothing was sent to (2376). */
+  clearTranscript(session: SessionId): void;
   /** Refuses the next prompt of any session: it is not in the transcript (2376). */
   refuseNextPrompt(): void;
   /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
@@ -1850,6 +1852,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
     addPrompts: (session, texts) => {
       const entries = texts.map((text) => addEntry(session, "user", "text", text));
       queueMicrotask(() => tell(session, { type: "entries", entries }));
+    },
+    clearTranscript: (session) => {
+      transcripts.set(session, []);
     },
     refuseNextPrompt: () => {
       promptRefused = true;
