@@ -115,6 +115,14 @@ impl Drop for Repository<'_> {
 
 /// The `token.handed` rows of the orchestrator's audit log, as `(actor, token name, project)`.
 pub(crate) fn handed(cluster: &Cluster) -> Vec<(String, String, String)> {
+    audited(cluster, "token.handed")
+}
+
+/// The rows of the orchestrator's audit log for `action`, as `(actor, target, detail)`.
+pub(crate) fn audited(cluster: &Cluster, action: &str) -> Vec<(String, String, String)> {
+    let query = format!(
+        "SELECT actor, target, detail FROM audit_log WHERE action = '{action}' ORDER BY seq"
+    );
     let out = cluster
         .kubectl([
             "exec",
@@ -130,7 +138,7 @@ pub(crate) fn handed(cluster: &Cluster) -> Vec<(String, String, String)> {
             "-tAF",
             "|",
             "-c",
-            "SELECT actor, target, detail FROM audit_log WHERE action = 'token.handed' ORDER BY seq",
+            query.as_str(),
         ])
         .output()
         .expect("kubectl exec into postgres");

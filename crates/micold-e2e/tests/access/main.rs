@@ -3,6 +3,7 @@
 //! fake GitHub) on a CI shard of its own. `worker` (US1) proves `gh`, a commit, a merge and a push
 //! from inside the worker's session, `refusal` (US2) that a start that could not work creates nothing,
 //! `repos` (US1) that each of several repositories gets its own token,
+//! `issues` (US4) that a coordinator's issue tools write only what a user allowed,
 //! `restart` (US3) that the access outlives the daemon's pod and its volume.
 
 // The tokens suite's helpers and the coordinator suite's rig (a coordinator and its workers).
@@ -17,6 +18,7 @@ mod rig;
 mod support;
 
 mod gh;
+mod issues;
 mod refusal;
 mod repos;
 mod restart;
