@@ -24,6 +24,26 @@
 # un_sql_quote <text>: the text as a SQL string literal.
 un_sql_quote() { printf "'%s'" "${1//\'/\'\'}"; }
 
+# un_make_unit <daemon>: a structured session in a new repo on the daemon (as C5 makes the coordinator's first unit);
+# prints the id of the unit row made for it.
+un_make_unit() {
+  local d="$1" pod snap project location created repo=/var/lib/micold-daemon/e2e-unit2
+  pod="$(cok get pods -l "micold.dev/daemon=$d" -o name | head -n1)"
+  cok exec "$pod" -c daemon -- sh -c \
+    "git init -q $repo && git -C $repo -c user.name=e2e -c user.email=e2e@example.invalid commit -q --allow-empty -m init" || return 1
+  co_call "{\"id\": 95, \"type\": \"add_project\", \"daemon\": \"$d\", \"path\": \"$repo\"}" >/dev/null || return 1
+  snap="$(co_call '{"id": 96, "type": "subscribe"}')"
+  project="$(jq -r '[.snapshot.projects[] | select(tostring | contains("e2e-unit2"))][0].id // empty' <<<"$snap")"
+  location="$(jq -r --arg p "$project" '[.snapshot.locations[] | select(.project_id == $p and .is_default)][0].id // empty' <<<"$snap")"
+  created="$(co_call "{\"id\": 97, \"type\": \"create_session\", \"daemon\": \"$d\", \"project\": \"$project\", \"location\": \"$location\", \"kind\": {\"provider\": \"claude_code\"}, \"structured\": true}")"
+  jq -e '.session // empty' >/dev/null 2>&1 <<<"$created" || { echo "un_make_unit: create_session answered: $created" >&2; return 1; }
+  for _ in $(seq 1 15); do
+    co_psql "select id from units where daemon_id = '$d' and state = 'running' limit 1" | grep . && return 0
+    sleep 1
+  done
+  return 1
+}
+
 # un_pod <unit>: the pod of the daemon the unit runs on (label micold.dev/daemon, as C4 does).
 un_pod() {
   local daemon
@@ -80,10 +100,10 @@ un_events() {
 un_fail() { say "units: FAIL $*" >&2; note_rc 1; }
 
 # un_session_of_pod <unit>: the daemon session id of the unit's own session, read from the daemon's log
-# (the line after the one naming the unit's repo, /var/lib/micold-daemon/e2e-unit, C5).
+# (the line after the one naming the unit's repo, /var/lib/micold-daemon/e2e-unit2).
 un_session_of_pod() {
   cok logs "$(un_pod "$1")" -c daemon --tail=-1 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' |
-    awk '/cwd=\/var\/lib\/micold-daemon\/e2e-unit/ { want = 1; next }
+    awk '/cwd=\/var\/lib\/micold-daemon\/e2e-unit2/ { want = 1; next }
       want && match($0, /session=[0-9a-f-]{36}/) { print substr($0, RSTART + 8, 36); exit }'
 }
 
