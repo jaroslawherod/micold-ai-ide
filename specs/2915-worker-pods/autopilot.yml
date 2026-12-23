@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-91z7pj
 started: 2026-12-23
 phase: tasks
-next_step: "Tasks review, round 1 (opus): the prompt is /tmp/scratch-wp/tasks-review-prompt.txt. Then the design PR (/tmp/scratch-wp/pr-title.txt, pr-body.md). After its merge: milestone M1."
+next_step: "Tasks review, round 2 (sonnet): the prompt is /tmp/scratch-wp/tasks-review-r2-prompt.txt. Then the design PR (/tmp/scratch-wp/pr-title.txt, pr-body.md). After its merge: milestone M1."
 prs: []
 milestones:
   - id: M1
@@ -257,7 +257,7 @@ reviews:
     scope: design
     snapshot: "3c3dbfe134664bffa2c3969761a63702eee6f0e7:0ce34cea95c9942b887840324852c85362eaa1b0"
     head: 0ce34cea95c9942b887840324852c85362eaa1b0
-    verdict: pending
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed"
 declined: []
 handover: None.
 escalation: None.

@@ -127,7 +127,8 @@ coordinator's pod) keep today's paths until their units end.
    its own transaction and is refused `removed` when that is `removing` or `removed`, and refused when the project has left the
    registry. A coordinator whose session has not yet ended can still call, so the role check of the call is not enough.
    Refused: the claim is undone (`queue::unclaim`), as for today's failed start; for a removed coordinator the item is then
-   cancelled, as the removal does with its TODO items, whichever of the two ran first. `told_at` and `last_start` are null then, also when
+   cancelled, as the removal does with its TODO items. Whichever of the two ran first, the item ends `cancelled`: a removal that
+   completes between the claim and the insert meets a started item with no unit, which the board ends as `cancelled` (6). `told_at` and `last_start` are null then, also when
    the claim itself is refused for a full phase, so the task is told when there is room (R7).
 5. The driver is woken. The answer says `starting`.
 
@@ -223,9 +224,11 @@ it can be removed.
 `coordinator_runtime::remove` first reads all its workers' unsaved work in parallel, 8 s each. The list holds a worker with
 unsaved work, unknown work or a running turn. Not all accepted: the list is the answer and nothing has changed. All accepted, or
 the list is empty: under the place lock, which `accept` holds for its insert (2), in one transaction the coordinator is `removing`, every row of it `releasing` with `over=removed` and
-`confirmed_by`, the items whose worker was starting are `cancelled` (without a unit `ending` would call them failed), and the
+`confirmed_by`, the items whose worker was starting are `cancelled`, and the
 audit entry is written; then today's removal goes on. A row in `releasing` is never on the list, so a removal that a boot
-finishes asks nothing. The drivers release the pods; the removal does not wait for them. The audit entry names the user, the
+finishes asks nothing. A start claimed but not yet inserted has no row for that transaction: `board.rs` `ending` gets the
+rule that a started item with no unit whose coordinator is removed ends `cancelled`, not `failed` (`Facts::no_unit`, set in
+`db/board.rs` `facts_in`). The drivers release the pods; the removal does not wait for them. The audit entry names the user, the
 units and the counts and names of what was lost.
 
 A discard does the same for one row, with its audit entry; its unit, when it is not over, is lost (M2, US5.7).
@@ -304,7 +307,7 @@ loss loses, unreachable workers.
 | Store | the new tables on PostgreSQL and SQLite; insert at the limit from two tasks; `put_if` |
 | End to end without a cluster | `tests/orchestrator/worker_pods.rs`: real orchestrator, a real daemon per instance (R14). Covers US1 to US5 but for what needs a cluster |
 | Announcements, in `worker_pods.rs` with a paused clock, counting `capacity_free` | after three clones that broke off with the daemon online, 0 events for the task in 2 h, 1 for another coordinator's; a fast-path start without room, 0 in 5 min, then 1 for its coordinator and 1 for one whose task was never told, 0 for one whose task was told before; a second one, 0 in 10 min; started again after a failure and refused, 1 when room frees; a limit raised while the orchestrator is down, 1 after boot; a crash before and after the event's transaction, 1; a worker placed or released during the quiet time |
-| Removal against a start, in `worker_pods.rs` | a coordinator removed between a start's claim and its insert, and a start called after the removal and before the session ends: refused `removed`, no row, no pod, the item `cancelled` |
+| Removal against a start, in `worker_pods.rs` | a coordinator removed between a start's claim and its insert, and a start called while the coordinator is `removing`: refused `removed`, no row, no pod, the item `cancelled`, also when the removal ended before the undone claim |
 | Restart and crash, in `worker_pods.rs` | the orchestrator restarted at each start step, between two attempts, before the instance is made, and with the switch off: one row, one instance, the item still in its phase, no `capacity_free`, no failed attempt; a crash after the claim and before the row: TODO. A crash injected before and after each transaction of Design 3, 5, 6 and 8: item, unit, row and message all changed or none, and after the boot exactly one message |
 | Guard and project | one case per request of the contract, and the classifier over every request; a project deleted at each step of a start |
 | Kind | `scripts/e2e-kind-workers.sh`, shard `workers`: rows W1 to W8 of [quickstart.md](quickstart.md). Each has its row in `scripts/ci-kind-checks.txt`: W1, W2 and W4 to W7

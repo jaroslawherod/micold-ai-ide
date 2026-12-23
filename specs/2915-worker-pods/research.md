@@ -35,7 +35,7 @@ Every path that meets a started task without a unit, or puts one back (verified)
 |---|---|
 | `queue::boot`: links the live unit of the task's branch, else `unclaim` | leaves the task alone, before either; also when worker pods are switched off. Without this a restart during a start gives a task in TODO, a `capacity_free` for it, and a second row and pod |
 | `unclaim` in `admit` and `link_start` | not reached: `admit` ends before the row exists, and `accept` replaces `link_start`. `accept` calls `unclaim` only when the insert was refused |
-| `db/board.rs` `facts_in`, `board.rs` `ending` | no unit reads as a worker that runs: the item stays. Only `coordinator_removed` ends it, as `failed`; the removal's transaction has cancelled it before (plan Design 6) |
+| `db/board.rs` `facts_in`, `board.rs` `ending` | no unit reads as a worker that runs: the item stays. Only `coordinator_removed` ends it: today as `failed`, with this feature as `cancelled` (a new rule), also for a claim whose row the removal's transaction did not see (plan Design 6) |
 | `settle_exited`, the lost watch, `board_sessions`, `stop_units_on`, `untyped` | go by units, so they do not see it |
 | `CoordinatorHooks::reconcile_on_start`, `finish_removal` | no row of a `removing` coordinator is `starting`: the removal's transaction moves every row to `releasing`, and the insert of a new one reads the coordinator's runtime row in its own transaction and is refused `removing` or `removed` (both under the place lock). The driver ends a `starting` row of such a coordinator all the same |
 | the boot step for worker instances without a row (plan Design 5) | an instance that a row names is not one; the row names it before it is made |

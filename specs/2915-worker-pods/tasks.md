@@ -56,7 +56,8 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
   `crates/micold-daemon/tests/crd_provisioner.rs`
 - [ ] T013 Board: failing tests, then `MoveCause::NoRoom` and `StartCancelled` (no bounce), PLAN or IMPLEMENT back to TODO at
   the old position or to cancelled while the worker starts, a starting item holds its slot, in
-  `core/orchestrator/board.rs` and `queue.rs`
+  `core/orchestrator/board.rs` and `queue.rs`; then, failing test first, a started item with no unit whose coordinator is
+  removed ends `Cancelled`, not `failed` (`Facts::no_unit`, set in `orch/db/board.rs` `facts_in`)
 
 ## Phase 3: User Story 1 - a worker gets a pod of its own (P1) MVP
 
@@ -70,12 +71,15 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
   is T042's) and US1.5 to US1.7, the call answered within 10 s while the pod is held back, `starting` for tools that need the session, the two
   refusals `no_repository_url` and a template that is missing, invalid, without a worker entry or with retention `keep`,
   two starts of one task, a worker of a coordinator that has no pod of its own, no access to the coordinator's state area
-  (FR-005), and a coordinator removed between claim and insert (refused `removed`, no row, item `cancelled`)
+  (FR-005), and a coordinator removed between claim and insert (no row, item `cancelled` whether the removal ends before or
+  after the undone claim; refused `removed` while it is `removing`, and also once it is `removed` for a call already past
+  the role check)
 - [ ] T016 [US1] `worker_pods::enabled()` and `worker_calls::accept` for `start_task` and `create_worktree` (plan Design 1, 2:
   access check with 5 s for GitHub, template, claim, insert under the place lock, undo the claim and cancel the item of a
   removed coordinator, `told_at` and `last_start` cleared), with one branch each in `orch/coordinator_calls.rs` and
   `orch/queue.rs`, in `orch/worker_calls.rs`; `enabled()` is false under `MICOLD_E2E_SHARED_COORDINATORS` (plan Design 1,
-  with a failing unit test), so the `tokens` release's suites stay; `starting` in the tool answers (contracts/agent-tools.md *Tools*)
+  with a failing unit test), so the `tokens` release's suites stay; `starting` in the tool answers (contracts/agent-tools.md *Tools*); the descriptions agents read of `start_task` and
+  `create_worktree`, in `crates/micold-core/src/mcp/tools.rs` (`crates/micold-core/tests/mcp_tools_catalog.rs` first)
 - [ ] T017 [US1] Additive clone failure `reason` (`refused`, `empty`, `broken_off`; missing means `broken_off`) in
   `core/protocol/messages.rs` and the daemon's clone code, with failing tests in `crates/micold-daemon/tests/clone_restart.rs`
   or beside the existing clone tests
@@ -94,14 +98,15 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 
 - [ ] T021 [US4] Failing end-to-end tests: three pods made and released one after the other, then the start fails; refused and
   empty clone end it at once; listener not running counts nothing; cancel by `cancel_task`, the user, `close_unit`,
-  `delete_worktree` and removal at each step leaves nothing; a crash before and after each of these transactions, in
+  `delete_worktree` and removal at each step leaves nothing; a project deletion at each step is refused `still_placed`; a crash before and after each of these transactions, in
   `crates/micold-daemon/tests/orchestrator/worker_pods.rs`
 - [ ] T022 [US4] Failed attempts and the end of a start without a worker (plan Design 3: item to TODO at its position,
   `last_start`, `start_cause`, `releasing`, `worker_start_failed`, one transaction), in `orch/worker_pods.rs` and
   `orch/db/worker_pods.rs`
 - [ ] T023 [US4] Cancel: `over` and `releasing` with `put_if`, item `cancelled`, the provisioner's cancel token, `cancel_task`
   for a starting task, in `orch/worker_calls.rs`; the driver ends a `starting` row whose coordinator is `removing` or
-  `removed`, in `orch/worker_pods.rs`
+  `removed`, in `orch/worker_pods.rs`; the description of `cancel_task` in `crates/micold-core/src/mcp/tools.rs`
+  (`crates/micold-core/tests/mcp_tools_catalog.rs` first)
 - [ ] T024 [US4] `releasing`: credentials revoked, instance deleted and looked at every 2 s until gone, registration revoked
   (`enroll_api::revoke_daemon`), its project placements dropped, row deleted, in `orch/worker_pods.rs`
 
@@ -124,12 +129,14 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
   check), answered within 8 s or `unknown`, in `daemon/unsaved_work.rs`
 - [ ] T029 [US2] Failing end-to-end tests: US2.1 to US2.6 and US2.8 to US2.11, both checks of a kept pod, a worker instance without a row, a worker from before the upgrade (no row: close, delete, removal), in `crates/micold-daemon/tests/orchestrator/worker_pods.rs`
 - [ ] T030 [US2] Failing tests: a deletion that fails and is tried again, the orchestrator restarted in `checking`, `kept` and
-  `releasing`, a crash around each transaction of the release, in `crates/micold-daemon/tests/orchestrator/worker_pods.rs`
+  `releasing`, a crash around each transaction of the release, a unit closed while worker pods are switched off and released once they are on
+  again, in `crates/micold-daemon/tests/orchestrator/worker_pods.rs`
 - [ ] T031 [US2] `checking` and `kept` (plan Design 5: end of turn or 10 minutes after `over_at`, `worker_kept` in the
   transaction, re-check every 30 s and at turn end, second check before release) in `orch/worker_pods.rs`;
   `board_sessions::stop_closed` skips units with a pod row, in `orch/board_sessions.rs`
 - [ ] T032 [US2] `delete_worktree` and `close_unit` on a worker in a pod (end at once, `released`, `kept` or `checking` within
-  10 s; on a starting unit cancel), in `orch/worker_calls.rs` and `orch/coordinator_calls.rs`
+  10 s; on a starting unit cancel), in `orch/worker_calls.rs` and `orch/coordinator_calls.rs`; the descriptions of
+  `close_unit` and `delete_worktree` in `crates/micold-core/src/mcp/tools.rs` (`crates/micold-core/tests/mcp_tools_catalog.rs` first)
 - [ ] T033 [US2] The boot step for worker instances without a row (not taking work, checked, released or listed,
   removable there after the confirmation of its unsaved work, with a failing test), in `orch/worker_pods.rs` and `orch/ws.rs`
 - [ ] T034 [US2] Remove `check_cleanup` and `UnitSupervisor::cleanup`, keeping the `reset` part of the twin test, in
@@ -152,7 +159,8 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
   and `orch/{coordinator_pods.rs,coordinator_hooks.rs,coordinator_runtime.rs}`
 - [ ] T039 [US3] Failing tests, then a worker start without room: `no_capacity` with its three causes, `NoRoom` after the enrol
   bound with no failed attempt, a next attempt under a hold, the quiet time of 5, 10, 20, 40, 60 minutes in `room_backoff`,
-  `places` in `start_capacity`, in `orch/worker_calls.rs`, `orch/worker_pods.rs` and `orch/db/worker_pods.rs`
+  `places` in `start_capacity` and in its description (`crates/micold-core/src/mcp/tools.rs`, test first in
+  `crates/micold-core/tests/mcp_tools_catalog.rs`), in `orch/worker_calls.rs`, `orch/worker_pods.rs` and `orch/db/worker_pods.rs`
 - [ ] T040 [US3] Failing announcement tests with a paused clock, each case of plan *Test strategy* (data-model invariants 4
   and 5), then the look of research R7 in `watch_worker_exits` (`orch/messages.rs`), `queue::emit_capacity_free` returning
   at once where worker pods are made, and the tellable rule in `core/orchestrator/queue.rs`; off the switch nothing changes
