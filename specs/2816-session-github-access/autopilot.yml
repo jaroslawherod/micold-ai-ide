@@ -180,6 +180,9 @@ tasks:
       - gate: T043-claude-collects
         status: run
         result: "NO: Claude Code 2.1.357 as a child subreaper keeps a detached child it adopted as a zombie (18 s, until it ended). So the exec form of session-exec, which is committed, is not final: the wrapper has to stay as the parent (R7)"
+      - gate: T043-stays
+        status: run
+        result: "the wrapper stays as an AI CLI's parent and collects (session-exec --stay); a shell collects itself and keeps the exec form. With the stay taken out 2 of the workspace_peers tests fail (a zombie left; the detached process adopted by the CLI). Exit status, signal, Ctrl-C once, terminal hang-up, death with the wrapper: green, not seen red. daemon lib 885, structured_session 25, structured_lifecycle 7, session_env 1, orchestrator workspace_* 28 passed; clippy clean; claude --version runs below it"
       - gate: full-gate
         status: excluded
         reason: "CI on the PR is the full gate; the access shard (label run-e2e) is the kind gate and gives the red runs of T031, T032 and T047"

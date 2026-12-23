@@ -589,15 +589,11 @@ impl StructuredSession {
                 KindRefusal::NotSupported(spec.provider).to_string(),
             ));
         };
-        let command_in = |prefix: Option<[OsString; 3]>| {
-            let mut cmd = match prefix {
-                Some([wrapper, name, dashes]) => {
-                    let mut cmd = Command::new(wrapper);
-                    cmd.args([name, dashes, provider.command().into()]);
-                    cmd
-                }
-                None => Command::new(provider.command()),
-            };
+        let command_in = |prefix: Option<Vec<OsString>>| {
+            let mut argv = prefix.unwrap_or_default();
+            argv.push(provider.command().into());
+            let mut cmd = Command::new(&argv[0]);
+            cmd.args(&argv[1..]);
             // First: what the environment is cleaned of depends on it.
             cmd.current_dir(&spec.cwd);
             apply_session_base(&mut cmd);
@@ -617,6 +613,7 @@ impl StructuredSession {
             provider.command().as_ref(),
             path.as_deref(),
             Some(&spec.cwd),
+            crate::session_exec::Reaper::Wrapper,
         ) {
             None => direct,
             wrapped => command_in(wrapped),

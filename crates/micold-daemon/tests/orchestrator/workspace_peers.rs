@@ -10,9 +10,12 @@ use micold_core::session::{AiCli, SessionId};
 use micold_core::terminal::{LaunchMode, LaunchSpec};
 use micold_core::work_order::{HandedToken, TaskId};
 use micold_daemon::credential_config::task_env;
+use micold_daemon::history::Seed;
 use micold_daemon::structured::StructuredSession;
+use micold_daemon::supervision::ExitOutcome;
 use micold_daemon::supervisor::PtySession;
 use micold_daemon::task_tokens::{ask, TaskEnv, TaskTokens};
+use micold_daemon::terminal::TerminalColors;
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_micold-daemon");
 const OURS: &str = "ghp_token_of_this_session";
@@ -70,7 +73,8 @@ impl Rig {
 
     /// A script that asks with git's helper and with what the `gh` shim runs, from a process that
     /// detached twice and outlived its parents, then asks the other session's socket.
-    fn script(&self) -> String {
+    /// `adopter` is the shell's name for the process that is to adopt it.
+    fn script(&self, adopter: &str) -> String {
         let at = self.dir.path().display();
         let ask = format!(
             "sleep 0.3; \
@@ -83,7 +87,7 @@ impl Rig {
         );
         std::fs::write(self.dir.path().join("ask.sh"), ask).unwrap();
         format!(
-            "(setsid sh {at}/ask.sh </dev/null >/dev/null 2>&1 &); echo $$ >{at}/root; sleep 20"
+            "(setsid sh {at}/ask.sh </dev/null >/dev/null 2>&1 &); echo {adopter} >{at}/root; sleep 20"
         )
     }
 
@@ -132,7 +136,7 @@ impl Rig {
 fn a_detached_git_and_gh_of_a_terminal_session_get_its_own_token() {
     let rig = rig();
     let mut cmd = portable_pty::CommandBuilder::new("sh");
-    cmd.args(["-c", &rig.script()]);
+    cmd.args(["-c", &rig.script("$$")]);
     cmd.cwd(rig.repo());
     for (key, value) in rig.env() {
         cmd.env(key, value);
@@ -142,12 +146,24 @@ fn a_detached_git_and_gh_of_a_terminal_session_get_its_own_token() {
     let _ = session.kill();
 }
 
-fn structured(rig: &Rig, bin: &Path) -> std::io::Result<StructuredSession> {
-    let id = SessionId::new();
-    let mut env = rig.env();
+/// Puts `script` where the session looks for its CLI: only the CLI is a stand-in; git, the helper
+/// and the shim's command are the real ones.
+fn cli(rig: &Rig, script: &str) -> LaunchSpec {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = rig.dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let cli = bin.join("claude");
+    std::fs::write(&cli, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = std::env::var("PATH").unwrap();
+    let mut env = rig.env();
     env.push(("PATH".to_owned(), format!("{}:{path}", bin.display())));
-    let spec = LaunchSpec {
+    launch(rig, env)
+}
+
+fn launch(rig: &Rig, env: Vec<(String, String)>) -> LaunchSpec {
+    let id = SessionId::new();
+    LaunchSpec {
         cwd: rig.repo(),
         session_id: id.0,
         resume_handle: id.0,
@@ -157,23 +173,161 @@ fn structured(rig: &Rig, bin: &Path) -> std::io::Result<StructuredSession> {
         model: Default::default(),
         effort: Default::default(),
         cli_args: Vec::new(),
-    };
-    StructuredSession::spawn(id, &spec, &[], |_| {}, |_| {}, || {})
+    }
+}
+
+fn structured(spec: &LaunchSpec) -> std::io::Result<StructuredSession> {
+    StructuredSession::spawn(SessionId(spec.session_id), spec, &[], |_| {}, |_| {}, || {})
+}
+
+fn terminal(spec: &LaunchSpec) -> PtySession {
+    PtySession::spawn_ai_cli(
+        SessionId(spec.session_id),
+        spec,
+        100,
+        None,
+        &[],
+        &TerminalColors::default(),
+        Seed::None,
+    )
+    .unwrap()
+}
+
+fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
+    let until = Instant::now() + Duration::from_secs(15);
+    while !holds() {
+        assert!(Instant::now() < until, "{what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 #[test]
 fn a_detached_git_and_gh_of_a_structured_session_get_its_own_token() {
-    use std::os::unix::fs::PermissionsExt;
     let rig = rig();
-    let bin = rig.dir.path().join("bin");
-    std::fs::create_dir(&bin).unwrap();
-    // Only the CLI is a stand-in: git, the helper and the shim's command are the real ones.
-    let cli = bin.join("claude");
-    std::fs::write(&cli, format!("#!/bin/sh\n{}\n", rig.script())).unwrap();
-    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let session = structured(&rig, &bin).unwrap();
+    let session = structured(&cli(&rig, &rig.script("$PPID"))).unwrap();
     rig.check();
     let _ = session.kill();
+}
+
+/// The state letter in `/proc/<pid>/stat`, or `None` once nobody has the process any more.
+fn state_of(pid: &str) -> Option<char> {
+    let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid.trim())).ok()?;
+    stat.rsplit_once(')')?.1.trim_start().chars().next()
+}
+
+/// Claude Code collects only the children it started, so what detaches from it would stay a zombie
+/// for as long as the session runs. `exec sleep` collects nothing either.
+#[test]
+fn a_detached_process_that_ends_leaves_no_zombie_while_its_cli_runs() {
+    let rig = rig();
+    let at = rig.dir.path().display().to_string();
+    let script = format!("(setsid sh -c 'echo $$ >{at}/gone' &); echo $$ >{at}/cli; exec sleep 20");
+    let spec = cli(&rig, &script);
+    for start in ["terminal", "structured"] {
+        for name in ["gone", "cli"] {
+            let _ = std::fs::remove_file(rig.dir.path().join(name));
+        }
+        let kept: Box<dyn std::any::Any> = match start {
+            "terminal" => Box::new(terminal(&spec)),
+            _ => Box::new(structured(&spec).unwrap()),
+        };
+        eventually("the detached process never ran", || {
+            !rig.read("gone").trim().is_empty() && !rig.read("cli").trim().is_empty()
+        });
+        eventually("the detached process was left a zombie", || {
+            state_of(&rig.read("gone")).is_none()
+        });
+        assert!(state_of(&rig.read("cli")).is_some(), "{start}: the CLI ran");
+        drop(kept);
+        eventually("the CLI outlived its session", || {
+            state_of(&rig.read("cli")).is_none_or(|state| state == 'Z')
+        });
+    }
+}
+
+/// The daemon sees the wrapper's end where it saw the CLI's, so it has to be the same.
+#[test]
+fn a_cli_s_exit_status_and_signal_are_the_session_s() {
+    let rig = rig();
+    let ends = |script: &str| {
+        let mut spec = cli(&rig, script);
+        spec.session_id = SessionId::new().0;
+        let session = structured(&spec).unwrap();
+        eventually("the session never ended", || {
+            session.exit_outcome().is_some()
+        });
+        std::fs::remove_dir_all(rig.dir.path().join("bin")).unwrap();
+        session.exit_outcome().unwrap()
+    };
+    assert_eq!(ends("exit 0"), ExitOutcome::Clean);
+    assert_eq!(ends("exit 3"), ExitOutcome::crashed("exit status 3"));
+    assert_eq!(ends("kill -TERM $$"), ExitOutcome::Rollout);
+}
+
+/// The terminal's keys and a signal to the group reach the CLI without the wrapper's help.
+#[test]
+fn a_cli_s_terminal_signals_reach_it_once() {
+    let rig = rig();
+    let at = rig.dir.path().display().to_string();
+    let script = format!(
+        "trap 'echo int >>{at}/got' INT; trap 'echo hup >>{at}/got; exit 0' HUP; echo up >{at}/up; \
+         while :; do sleep 0.1; done"
+    );
+    let session = terminal(&cli(&rig, &script));
+    eventually("the CLI never started", || !rig.read("up").is_empty());
+    session.write_input(b"\x03").unwrap();
+    eventually("no interrupt", || !rig.read("got").is_empty());
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(rig.read("got"), "int\n");
+    // SAFETY: a signal to the group this test started.
+    unsafe { libc::kill(-(session.pid().unwrap() as libc::pid_t), libc::SIGHUP) };
+    eventually("no hang-up", || rig.read("got").contains("hup"));
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(rig.read("got"), "int\nhup\n");
+}
+
+/// The kernel tells only the session's leader, the wrapper, that the terminal is gone.
+#[test]
+fn a_terminal_that_hangs_up_tells_the_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = dir.path().display().to_string();
+    let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap_or_default();
+    let pair = portable_pty::native_pty_system()
+        .openpty(portable_pty::PtySize::default())
+        .unwrap();
+    let mut cmd = portable_pty::CommandBuilder::new(DAEMON);
+    cmd.args([
+        "session-exec",
+        "--stay",
+        "--",
+        "sh",
+        "-c",
+        &format!(
+            "trap 'echo hup >>{at}/got; exit 7' HUP; echo up >{at}/up; \
+             while :; do sleep 0.1; done"
+        ),
+    ]);
+    let mut child = pair.slave.spawn_command(cmd).unwrap();
+    eventually("the command never started", || !read("up").is_empty());
+    drop(pair);
+    assert_eq!(child.wait().unwrap().exit_code(), 7);
+    assert_eq!(read("got"), "hup\n");
+}
+
+/// A wrapper that alone is killed takes its CLI with it.
+#[test]
+fn a_cli_does_not_outlive_its_wrapper() {
+    let rig = rig();
+    let at = rig.dir.path().display().to_string();
+    let session = structured(&cli(&rig, &format!("echo $$ >{at}/cli; exec sleep 20"))).unwrap();
+    eventually("the CLI never started", || {
+        !rig.read("cli").trim().is_empty()
+    });
+    // SAFETY: a signal to the process this test started.
+    unsafe { libc::kill(session.pid().unwrap() as libc::pid_t, libc::SIGKILL) };
+    eventually("the CLI outlived its wrapper", || {
+        state_of(&rig.read("cli")).is_none_or(|state| state == 'Z')
+    });
 }
 
 /// The daemon is no session: it starts them, and its own process is given no socket.
@@ -211,26 +365,13 @@ fn a_missing_cli_still_gives_the_spawn_error() {
     let rig = rig();
     let empty = rig.dir.path().join("empty");
     std::fs::create_dir(&empty).unwrap();
-    let id = SessionId::new();
-    let spec = LaunchSpec {
-        cwd: rig.repo(),
-        session_id: id.0,
-        resume_handle: id.0,
-        provider: AiCli::ClaudeCode,
-        mode: LaunchMode::Fresh,
-        env: vec![("PATH".to_owned(), empty.display().to_string())],
-        model: Default::default(),
-        effort: Default::default(),
-        cli_args: Vec::new(),
-    };
-    let refused = StructuredSession::spawn(id, &spec, &[], |_| {}, |_| {}, || {})
-        .err()
-        .expect("no claude there");
+    let spec = launch(&rig, vec![("PATH".to_owned(), empty.display().to_string())]);
+    let refused = structured(&spec).err().expect("no claude there");
     assert_eq!(refused.kind(), std::io::ErrorKind::NotFound, "{refused}");
     let mut cmd = portable_pty::CommandBuilder::new("claude");
     cmd.cwd(rig.repo());
     cmd.env("PATH", &empty);
-    let refused = PtySession::spawn(id, cmd, 100, None)
+    let refused = PtySession::spawn(SessionId::new(), cmd, 100, None)
         .err()
         .expect("no claude there")
         .to_string();
