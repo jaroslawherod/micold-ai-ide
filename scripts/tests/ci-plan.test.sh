@@ -2,7 +2,6 @@
 # Drives scripts/ci-plan.sh (#2382) over crafted diffs, each in a throwaway repository whose
 # .gitattributes is copied from this one. `cargo metadata` is stubbed by a fixture
 # (CI_PLAN_METADATA): core <- daemon <- e2e, and a leaf crate `tool`. Nothing is compiled.
-# `shards` is 1 below the whole workspace, CI_PLAN_SHARDS (4) at it.
 #
 # The invariant: every doubt (error, unknown path, empty or unreadable diff, an event other than a pull request or a push,
 # ci:full) prints the full plan, never a smaller one.
@@ -66,23 +65,19 @@ check() {
 }
 
 # Leaf crate: only itself.
-plan "leaf crate" '.full == false and .rust.crates == ["tool"] and .rust.run_lint and .rust.shards == 1
+plan "leaf crate" '.full == false and .rust.crates == ["tool"] and .rust.run_lint
   and .rust.run_mutants and .client.jest == [] and .shell == [] and .kube == false' crates/tool/src/lib.rs
 # Shared crate: its reverse dependencies follow.
-plan "shared crate" '.rust.crates == ["core","daemon","e2e"] and (.full | not) and .rust.shards == 1' crates/core/src/lib.rs
+plan "shared crate" '.rust.crates == ["core","daemon","e2e"] and (.full | not)' crates/core/src/lib.rs
 plan "middle crate" '.rust.crates == ["daemon","e2e"]' crates/daemon/tests/x.rs
 # Non-source file of a crate: selected, no mutants.
 plan "crate non-source" '.rust.crates == ["tool"] and (.rust.run_mutants | not)' crates/tool/README.txt
 # Whole-workspace triggers.
 for f in Cargo.lock Cargo.toml rust-toolchain.toml clippy.toml .cargo/config.toml crates/tool/build.rs; do
-  plan "whole workspace: $f" '.rust.crates == ["core","daemon","e2e","tool"] and (.full | not) and .rust.shards == 4' "$f"
+  plan "whole workspace: $f" '.rust.crates == ["core","daemon","e2e","tool"] and (.full | not)' "$f"
 done
-# Sharding (#2382 M4b): a selection of every crate is large and runs in CI_PLAN_SHARDS partitions (4).
-ENVV="CI_PLAN_SHARDS=6" plan "shards from CI_PLAN_SHARDS" '.rust.shards == 6' Cargo.lock
-ENVV="CI_PLAN_SHARDS=many" plan "a malformed CI_PLAN_SHARDS is the default" '.rust.shards == 4' Cargo.lock
-ENVV="CI_PLAN_SHARDS=0" plan "CI_PLAN_SHARDS=0 is one job" '.rust.shards == 1' Cargo.lock
 # Client only: no Rust, jest and e2e selected by file.
-plan "client source" '.rust.crates == [] and .rust.shards == 0 and (.rust.run_lint | not) and (.rust.run_mutants | not)
+plan "client source" '.rust.crates == [] and (.rust.run_lint | not) and (.rust.run_mutants | not)
   and .client.jest == ["apps/client/src/a/b.ts"] and .client.e2e == ["*"] and (.full | not)
   and (.e2e.images | not) and .e2e.kube == [] and .e2e.browsers == ["chromium"]' apps/client/src/a/b.ts
 plan "client jest test only" '.client.jest == ["apps/client/tests/a.test.ts"] and .client.e2e == []' apps/client/tests/a.test.ts
@@ -94,12 +89,12 @@ plan "script another script calls" '.shell == ["alpha.test.sh","beta.test.sh","l
 plan "suite file" '.shell == ["beta.test.sh"]' scripts/tests/beta.test.sh
 plan "script without a suite" '.shell == ["alpha.test.sh","beta.test.sh","lib.test.sh"]' scripts/gamma.sh
 # #2463: a path only the shell suites read selects no crate, unless a crate names it.
-plan "script alone builds no crate" '.rust.crates == [] and .rust.shards == 0 and (.full | not)' scripts/alpha.sh
+plan "script alone builds no crate" '.rust.crates == [] and (.full | not)' scripts/alpha.sh
 for f in site/index.html evals/a.yaml .claude/settings.json; do
   plan "shell-only path: $f" '.rust.crates == [] and (.shell | length) == 3 and (.full | not)' "$f"
 done
 # #2716: ci/flakes.yaml is read by scripts/ci-triage.sh only: its suite, no crate, not the full plan.
-plan "ci/flakes.yaml runs the triage suite only" '.shell == ["ci-triage.test.sh"] and .rust.crates == [] and .rust.shards == 0 and (.full | not) and (.docs_only | not)' ci/flakes.yaml
+plan "ci/flakes.yaml runs the triage suite only" '.shell == ["ci-triage.test.sh"] and .rust.crates == [] and (.full | not) and (.docs_only | not)' ci/flakes.yaml
 plan "mise.toml still builds the workspace" '.rust.crates == ["core","daemon","e2e","tool"]' mise.toml
 # seeded <name> <expr> <seed-path> <seed-text> <changed-path>: commit a seed file first, then change a path.
 seeded() {
@@ -149,8 +144,16 @@ plan "sandbox source runs the sandbox job" '.e2e.sandbox and .e2e.kube == [] and
 plan "two suites add up" '.e2e.kube == ["auth","auth2","coordinator"] or (.e2e.kube | sort) == ["auth","auth2","coordinator"]' crates/micold-e2e/tests/auth/new.rs crates/micold-e2e/tests/coordinator/board.rs
 ENVV="CI_PLAN_E2E_FULL=1" plan "the run-e2e label selects every e2e target" '.e2e.full and .e2e.sandbox and .e2e.browsers == ["chromium","firefox","webkit"] and (.e2e.kube | length) == 10 and (.full | not)' crates/micold-daemon/src/idle.rs
 ENVV="EVENT=push" plan "a push to main runs every e2e target in every browser" '.e2e.full and .e2e.images and .e2e.local and (.e2e.browsers | length) == 3' crates/tool/src/lib.rs
+# #2845: a map line naming a target no job has would select nothing: the plan is full instead. An unreadable shard list too.
+broken="$work/broken-scripts"; cp -r "$ROOT/scripts" "$broken"
+echo 'crates/tool/*|listener3' >>"$broken/ci-e2e-map.txt"
+PLAN_REAL="$PLAN"; PLAN="$broken/ci-plan.sh"
+plan "a target no kind job has selects everything" '.full and (.reason | contains("listener3")) and .e2e.full' crates/tool/src/lib.rs
+cp "$ROOT/scripts/ci-e2e-map.txt" "$broken/"; echo '{' >"$broken/ci-kube-shards.json"
+plan "an unreadable shard list selects everything" '.full and .e2e.full' crates/tool/src/lib.rs
+PLAN="$PLAN_REAL"
 # Workflow change, and unknown path: full.
-plan "workflow change" '.full and .reason != "" and .rust.crates == ["core","daemon","e2e","tool"] and .rust.shards == 4' .github/workflows/ci.yml
+plan "workflow change" '.full and .reason != "" and .rust.crates == ["core","daemon","e2e","tool"]' .github/workflows/ci.yml
 plan "unknown path" '.full and (.reason | startswith("unknown path"))' mystery/new.bin
 # Events and ci:full.
 # #2578: a push to main plans its range like a pull request; only other events are full.
@@ -159,7 +162,7 @@ ENVV="EVENT=push" plan "push plans docs only" '.docs_only and (.full | not)' doc
 ENVV="EVENT=push" plan "push plans the client" '(.full | not) and .rust.crates == [] and .client.jest == ["apps/client/src/a.ts"]' apps/client/src/a.ts
 ENVV="EVENT=push" plan "push plans a script's suite" '(.full | not) and .shell == ["alpha.test.sh"]' scripts/alpha.sh
 ENVV="EVENT=push" plan "push of a workflow is full" '.full and (.reason | startswith("CI configuration"))' .github/workflows/ci.yml
-for f in scripts/ci-plan.sh scripts/ci-plan-select.sh scripts/ci-main-base.sh scripts/classify-change.sh scripts/ci-complete-verdict.sh; do
+for f in scripts/ci-plan.sh scripts/ci-plan-select.sh scripts/ci-main-base.sh scripts/classify-change.sh scripts/ci-complete-verdict.sh scripts/ci-kube-shards.json; do
   ENVV="EVENT=push" plan "push of $f is full" '.full and (.reason | startswith("CI plan changed")) and .shell == ["alpha.test.sh","beta.test.sh","lib.test.sh"]' "$f"
 done
 ENVV="EVENT=push" plan "push of an unknown path is full" '.full' mystery/new.bin
@@ -196,7 +199,7 @@ out="$(cd "$d" && EVENT=push CI_PLAN_METADATA="$work/metadata.json" "$PLAN" HEAD
 check "the last commit alone would miss them" '.docs_only' "$out"
 # Metadata missing or garbage: full, with a crate list that cannot be wrong.
 out="$(cd "$d" && CI_PLAN_METADATA="$work/none.json" "$PLAN" HEAD HEAD 2>/dev/null)"
-check "metadata unreadable" '.full and .rust.crates == ["*"] and .rust.shards == 4' "$out"
+check "metadata unreadable" '.full and .rust.crates == ["*"]' "$out"
 echo '{' >"$work/bad.json"
 out="$(cd "$d" && CI_PLAN_METADATA="$work/bad.json" "$PLAN" HEAD HEAD 2>/dev/null)"
 check "metadata garbage" '.full and .rust.crates == ["*"]' "$out"

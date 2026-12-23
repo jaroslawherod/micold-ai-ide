@@ -277,7 +277,7 @@ run_suite() {
     MICOLD_E2E_SIGNIN_NAMESPACE="$ns-signin" MICOLD_E2E_SIGNIN_REINSTALL="$ROOT/scripts/e2e-signin-release.sh" \
     MICOLD_E2E_BINDRULE_NAMESPACE="$ns-bindrule" MICOLD_E2E_BINDRULE_INSTALL="$ROOT/scripts/e2e-bindrule-release.sh" \
     MICOLD_E2E_IMAGE_TAG="$IMAGE_TAG" MICOLD_E2E_DAEMONS="${MICOLD_E2E_DAEMONS:-}" \
-    "$ROOT/scripts/build-lock.sh" cargo test -p micold-e2e --test "$1" -- --test-threads=1 ${2:+"$2"} ${extra[@]+"${extra[@]}"}
+    e2e_suite "$1" --test-threads=1 ${2:+"$2"} ${extra[@]+"${extra[@]}"}
 }
 
 # The tokens suite's daemon image is smoke-tested before the release (#2126, FR-020): an image

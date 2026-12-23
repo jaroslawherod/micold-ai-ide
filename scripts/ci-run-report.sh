@@ -11,8 +11,8 @@
 #
 # Critical path: from the job that finished last, step back along its `needs:` in the workflow
 # ($CI_WORKFLOW, default ci.yml) to the needed job that finished last, until a job needs nothing that
-# ran. A job is matched to its workflow entry by its name, or by the name's text before `${{` for a
-# matrix job. Wall time is from the first job's creation to the start of `ci complete`.
+# ran. A job is matched to its workflow entry by its name, or by the name's text before `${{` (or before
+# the " (<leg>)" GitHub adds) for a matrix job. Wall time is from the first job's creation to the start of `ci complete`.
 #
 # Never fails: when the jobs cannot be read it prints a note and exits 0.
 # Tested by scripts/tests/ci-run-report.test.sh.
@@ -50,8 +50,9 @@ graph="$(awk '
 jq -r --argjson mem "$mem" --argjson graph "${graph:-[]}" '
   def t: fromdateiso8601;
   def mins: (. / 6 | round / 10 | tostring) | if test("\\.") then . else . + ".0" end;
-  # wid: the workflow job id of a run job, by exact name or by the text before a matrix expression.
-  def wid: .name as $n | [$graph[] | .name as $p | select($p == $n or (($p | endswith("(")) and ($n | startswith($p))))] | .[0].id // null;
+  # wid: the workflow job id of a run job, by exact name, by the text before a matrix expression, or by the name before the
+  # " (<leg>)" GitHub adds to a matrix job whose name has no expression.
+  def wid: .name as $n | [$graph[] | .name as $p | select($p == $n or (($p | test("\\([^()]*$")) and ($n | startswith($p))) or ($n | startswith($p + " (")))] | .[0].id // null;
   (map(.created_at | t) | min) as $t0
   | (map(select(.status == "completed" and .conclusion != "skipped" and .started_at != null and .completed_at != null and .name != "ci complete")
       | . + {s: (.started_at | t), e: (.completed_at | t), c: (.created_at | t), w: wid}) | sort_by(.s, .name)) as $ran

@@ -4,7 +4,7 @@ Two checks look only at the lines a pull request changed (#1931). They answer di
 
 | Check | Question | CI job | Merge-blocking? |
 |-------|----------|--------|-----------------|
-| Diff coverage | Do the tests run the changed lines? | `diff coverage` | **Yes** |
+| Diff coverage | Do the tests run the changed lines? | `build + test`, its last step | **Yes** |
 | Mutants on the diff | Would the tests notice if the changed lines were wrong? | `mutants on the diff` | No, advisory |
 
 Both are Linux-only, pull-request-only, and skipped on a documentation-only change.
@@ -24,11 +24,10 @@ language (`**` crosses directories, `*` does not), plus the coverage threshold (
 
 The `test` job runs the workspace suite once, through `cargo llvm-cov nextest`, which also writes
 `lcov.info`. The doctests, the release frame-budget step and the wall-clock budget tests listed in
-`TIMED` in that step stay outside the instrumented run, because instrumentation slows them past
-their bounds; they run uninstrumented right after. The test job also builds the workspace twice
-(instrumented for nextest, plain for the doctests and `TIMED`). In-scope changed files with no lcov
-record (no test binary built them) are listed as not instrumented rather than passed silently. The
-`diff-coverage` job downloads that file and runs `scripts/diff-coverage.py`, which takes the lines
+`NEXTEST_TIMED` in `ci.yml` stay outside the instrumented run, because instrumentation slows them past
+their bounds; `test-extras` runs them uninstrumented. In-scope changed files with no lcov
+record (no test binary built them) are listed as not instrumented rather than passed silently. On a
+pull request the job's last step (#2845; a job of its own before) runs `scripts/diff-coverage.py` on that file, which takes the lines
 added or changed against the merge base, keeps the in-scope files, and compares the executable ones
 (those with a line record in the lcov file) with their hit counts. It passes at the threshold or
 above, and when no executable line in scope changed. The parsing lives in
@@ -60,7 +59,8 @@ GUARDRAIL_COVERAGE_BLOCK: "true"   # diff coverage red blocks the merge
 GUARDRAIL_MUTANTS_BLOCK: "false"   # mutants red is shown, never blocks
 ```
 
-Flip the value to change it. Both jobs are in `ci-complete`'s `needs`, so
+Flip the value to change it. With `GUARDRAIL_COVERAGE_BLOCK` false the step's red does not fail
+the `test` job. Both jobs are in `ci-complete`'s `needs`, so
 `crates/micold-core/tests/ci_gate_covers_every_job.rs` stays satisfied either way; an advisory one
 prints `advisory` instead of `ok` or `BLOCKED` in the gate step.
 

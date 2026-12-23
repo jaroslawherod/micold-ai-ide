@@ -4,7 +4,7 @@
 #   ci-plan.sh [<base-ref> [<head-ref>]]      (defaults: origin/main HEAD)
 #
 # Prints, on stdout:
-#   {rust:{crates,shards,run_lint,run_mutants}, client:{jest,e2e}, shell, kube,
+#   {rust:{crates,run_lint,run_mutants}, client:{jest,e2e}, shell, kube,
 #    e2e:{full,images,kube,prod,policy,compose,local,sandbox,browsers}, docs_only, reason, full}
 # and the reason for every decision on stderr. ci.yml's `classify` job runs it and exposes the JSON as
 # its `plan` output; the jobs read it through scripts/ci-plan-select.sh.
@@ -19,8 +19,6 @@
 #   CI_PLAN_METADATA            a `cargo metadata --no-deps` JSON file to use instead of running cargo
 #                               (the test suite's fixture).
 #   CI_PLAN_E2E_FULL            1|true|yes forces every e2e target (the `run-e2e` label).
-#   CI_PLAN_SHARDS              how many partitions a large test selection runs in (default 4; not a
-#                               positive number: the default; 0: one job).
 #
 # Safety, one rule: every doubt selects everything. Any error, an unreadable or empty diff, a path this
 # script cannot place, or `cargo metadata` failing prints the full plan (`full: true`) and exits 0. The
@@ -37,9 +35,6 @@
 #                clippy.toml, .cargo/**, deploy/**, ...) or a build.rs in a crate. A path only the shell
 #                suites read (scripts/**, site/**, evals/**, .claude/**, docs/user-guide/**) selects no
 #                crate unless a file under crates/ names it or its file name (#2463).
-#   shards       0 with no crates; CI_PLAN_SHARDS (4) when the selection is every crate of the workspace
-#                (a large set: ci.yml builds one nextest archive and runs it in that many partitions);
-#                else 1 (one test job).
 #   run_lint     crates is not empty.   run_mutants: a .rs file changed.
 #   client.jest  changed files under apps/client/{src,app,tests}, for `jest --findRelatedTests`; "*" for
 #                config, packages/** or the pnpm files. client.e2e: changed spec files only when nothing
@@ -63,22 +58,21 @@ head="${2:-HEAD}"
 event="${EVENT:-${GITHUB_EVENT_NAME:-pull_request}}"
 
 crates_json='["*"]'
-# The kube-e2e shards (the matrix of that job in ci.yml; scripts/tests/e2e-images.test.sh keeps the two in step) and the e2e
-# plan of everything: the fallback of every failure path, and what main, the nightly and a dispatch run.
-KUBE_SHARDS="base auth auth2 tokens access pod provisioner listener listener2 coordinator"
-E2E_ALL='{"full":true,"images":true,"kube":["base","auth","auth2","tokens","access","pod","provisioner","listener","listener2","coordinator"],"prod":true,"policy":true,"compose":true,"local":true,"sandbox":true,"browsers":["chromium","firefox","webkit"]}'
+# The kube-e2e shards, from the file ci.yml's matrix is made of (scripts/ci-plan-select.sh e2e-matrix), so the plan and the
+# matrix cannot differ (#2830), and the e2e plan of everything: the fallback of every failure path, and what main, the nightly
+# and a dispatch run. `full` alone selects every leg, so an unreadable file still leaves nothing out.
+KUBE_SHARDS="$(jq -r '."kube-e2e"[].shard' "$here/ci-kube-shards.json" 2>/dev/null | tr '\n' ' ')"
+kube_all="$(jq -c '[."kube-e2e"[].shard]' "$here/ci-kube-shards.json" 2>/dev/null)" || kube_all=""
+E2E_ALL='{"full":true,"images":true,"kube":'"${kube_all:-[]}"',"prod":true,"policy":true,"compose":true,"local":true,"sandbox":true,"browsers":["chromium","firefox","webkit"]}'
 E2E_NONE='{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}'
-case "${CI_PLAN_SHARDS:-4}" in '' | *[!0-9]*) shards_large=4 ;; *) shards_large="$((10#${CI_PLAN_SHARDS:-4}))" ;; esac
-[ "$shards_large" -ge 1 ] || shards_large=1
 suites_json='[]'
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 # full_plan <reason>: everything on. The fallback of every failure path.
 full_plan() {
-  jq -n --argjson crates "$crates_json" --argjson shell "$suites_json" --arg reason "$1" \
-    --argjson shards "$shards_large" '{
-    rust: {crates: $crates, shards: $shards, run_lint: true, run_mutants: true},
+  jq -n --argjson crates "$crates_json" --argjson shell "$suites_json" --arg reason "$1" '{
+    rust: {crates: $crates, run_lint: true, run_mutants: true},
     client: {jest: ["*"], e2e: ["*"]},
     shell: $shell, kube: true, e2e: '"$E2E_ALL"', docs_only: false, reason: $reason, full: true}'
   echo "plan: full ($1)" >&2
@@ -88,7 +82,7 @@ fail() { full_plan "plan error: $1"; }
 
 command -v jq >/dev/null 2>&1 || {
   # No jq: print the full plan by hand.
-  printf '{"rust":{"crates":["*"],"shards":1,"run_lint":true,"run_mutants":true},"client":{"jest":["*"],"e2e":["*"]},"shell":[],"kube":true,"e2e":'"$E2E_ALL"',"docs_only":false,"reason":"plan error: jq missing","full":true}\n'
+  printf '{"rust":{"crates":["*"],"run_lint":true,"run_mutants":true},"client":{"jest":["*"],"e2e":["*"]},"shell":[],"kube":true,"e2e":'"$E2E_ALL"',"docs_only":false,"reason":"plan error: jq missing","full":true}\n'
   exit 0
 }
 
@@ -148,7 +142,7 @@ done
 
 if [ "$(cval docs_only)" = "true" ]; then
   jq -n --arg reason "documentation only" '{
-    rust: {crates: [], shards: 0, run_lint: false, run_mutants: false},
+    rust: {crates: [], run_lint: false, run_mutants: false},
     client: {jest: [], e2e: []},
     shell: [], kube: false, e2e: '"$E2E_NONE"', docs_only: true, reason: $reason, full: false}'
   echo "plan: documentation only" >&2
@@ -199,7 +193,7 @@ for p in "${paths[@]}"; do
   case "$p" in .github/workflows/* | .github/actions/*) full_plan "CI configuration changed: $p" ;; esac
   # The scripts that decide what runs (#2578): a change to one is judged by nothing but a full run.
   case "$p" in
-    scripts/ci-plan.sh | scripts/ci-plan-select.sh | scripts/ci-main-base.sh | scripts/classify-change.sh | scripts/ci-complete-verdict.sh)
+    scripts/ci-plan.sh | scripts/ci-plan-select.sh | scripts/ci-main-base.sh | scripts/classify-change.sh | scripts/ci-complete-verdict.sh | scripts/ci-kube-shards.json)
       full_plan "CI plan changed: $p" ;;
   esac
 
@@ -277,7 +271,6 @@ else
       $changed | until(. == step; step)')" || fail "cannot compute reverse dependencies"
 fi
 n_crates="$(jq 'length' <<<"$sel_json")" || fail "cannot count crates"
-n_total="$(jq 'length' <<<"$crates_json")" || fail "cannot count crates"
 
 # Client selection.
 if $client_all; then
@@ -322,6 +315,7 @@ if $e2e_all; then
   e2e_plan="$E2E_ALL"
 else
   [ -f "$here/ci-e2e-map.txt" ] || fail "scripts/ci-e2e-map.txt is missing"
+  [ -n "$KUBE_SHARDS" ] || fail "scripts/ci-kube-shards.json lists no kube-e2e shard"
   declare -A e2e_target=()
   for p in "${paths[@]}"; do
     hit=false
@@ -342,6 +336,10 @@ else
   done
   # #2830: the listener suite runs in two parts (shards `listener` and `listener2`); a map line names `listener` for both.
   [ -z "${e2e_target[listener]:-}" ] || e2e_target[listener2]=1
+  # A target no job has (a shard renamed or never added) would select nothing: a doubt, so everything (#2845).
+  for t in "${!e2e_target[@]}"; do
+    case " $KUBE_SHARDS prod policy compose local sandbox " in *" $t "*) ;; *) full_plan "unknown e2e target in ci-e2e-map.txt: $t" ;; esac
+  done
   kube_json="$(for t in $KUBE_SHARDS; do if [ -n "${e2e_target[$t]:-}" ]; then echo "$t"; fi; done | jq -R . | jq -sc .)" || fail "cannot list the kube shards"
   flag() { if [ -n "${e2e_target[$1]:-}" ]; then echo true; else echo false; fi; }
   e2e_plan="$(jq -nc --argjson kube "$kube_json" --argjson prod "$(flag prod)" --argjson policy "$(flag policy)" \
@@ -356,12 +354,11 @@ reason="$(printf '%s; ' "${notes[@]:-}")"
 reason="${reason%; }"
 [ -n "$reason" ] || reason="selected by changed paths"
 
-plan_json="$(jq -n --argjson crates "$sel_json" --argjson n "$n_crates" --argjson total "$n_total" \
-  --argjson large "$shards_large" --argjson jest "$jest_json" \
+plan_json="$(jq -n --argjson crates "$sel_json" --argjson n "$n_crates" --argjson jest "$jest_json" \
   --argjson e2e_specs "$e2e_json" --argjson shell "$shell_json" --arg reason "$reason" \
   --argjson rust_src "$rust_src" --argjson e2e "$e2e_plan" \
   --argjson kube "$(cval kube_paths)" --argjson runtime "$(cval daemon_runtime)" '{
-    rust: {crates: $crates, shards: (if $n == 0 then 0 elif $n >= $total then $large else 1 end), run_lint: ($n > 0), run_mutants: $rust_src},
+    rust: {crates: $crates, run_lint: ($n > 0), run_mutants: $rust_src},
     client: {jest: $jest, e2e: $e2e_specs},
     shell: $shell, kube: $kube, e2e: $e2e, docs_only: false, reason: $reason, full: false}')" || fail "cannot assemble the plan"
 printf '%s\n' "$plan_json"
