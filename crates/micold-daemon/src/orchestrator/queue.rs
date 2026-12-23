@@ -1278,31 +1278,11 @@ mod tests {
     //! The user's changes (`cancel_as_user` and its kin) keep the pointers their caller cannot take
     //! (#2814): one is returned, the others wait in the outbox for the next tick.
 
-    use std::sync::Arc;
-    use std::time::Instant;
-
     use micold_core::orchestrator::queue::TaskState;
 
-    use super::super::db::StoreHandle;
+    use super::super::test_world::service;
     use super::super::tokens::TokenService;
-    use super::super::Clock;
     use super::*;
-
-    struct Fixed;
-
-    impl Clock for Fixed {
-        fn now(&self) -> Instant {
-            Instant::now()
-        }
-        fn wall_secs(&self) -> u64 {
-            1_000
-        }
-    }
-
-    fn service(dir: &std::path::Path) -> TokenService {
-        let db = StoreHandle::open_sqlite(dir).unwrap();
-        TokenService::open(db, dir, Arc::new(Fixed)).unwrap()
-    }
 
     fn enqueue(tokens: &TokenService, title: &str) -> String {
         let args = json!({"project": "p", "title": title, "brief": "go"}).to_string();
