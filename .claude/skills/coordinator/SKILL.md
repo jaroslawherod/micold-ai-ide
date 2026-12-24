@@ -185,9 +185,10 @@ a refusal prints `refused: <why>` and exits 1.
 | `list` | the queue in order: position, issue, flow, goal, blocked-by |
 | `next` | the first row whose `blocked_by` issues are all closed (`refused: none` when there is none) |
 | `pop --gate PASS\|FAIL "<reason>"` | takes the `start_capacity` verdict (`PASS` when `admit` is true, else `FAIL` with its `reason`; the flag is required, exit 2 without it), checks the ledger's `cap` against the live rows, prints `next` and marks it `starting`; `refused: FAIL ...` leaves the row `queued` |
+| `resume-check <unit>` | before every `start_session` of an existing unit: passes (`ok`) when the ledger's live rows except the unit's own are below `cap`; else exit 1, `refused: cap-breach: N running, cap C`, noted in the ledger. Do not resume on a refusal. It calls no `supervisor.sh` command |
 
 1. Waiting units are ledger rows in state `queued N` (N is the order). A parked unit that is queued
-   again keeps its worktree and session id: resume it with `start_session`, then
+   again keeps its worktree and session id: run `queue.sh resume-check <bot> <unit>`, then resume it with `start_session` (not on a refusal), then
    `/speckit-autopilot resume` plus the orchestrator block (a restart keeps the context only if the
    session resumes). A new unit is started as in "Delegate" (`create_worktree`, child prompt).
 2. On every wake, every heartbeat tick and as soon as a child sends `DONE`, if a slot is free run
@@ -388,8 +389,13 @@ last PR. Steps 1 to 3 verify that.
 6. **Delete.** `delete_worktree` with `stop_sessions: true` (the branch is deleted too).
 7. **Record.** Set `worktree_deleted: true` in the ledger row, next to `done_received`, and add a `deleted` event.
 
-If `delete_worktree` needs user confirmation (`needs_confirmation`) and nobody answers, note it in the
-row and retry on the next tick: once per tick, never in a loop.
+If `delete_worktree` needs user confirmation (`needs_confirmation`) and nobody answers, record it
+once: `bot-ledger.sh row <bot> <unit> left_reason=delete-unconfirmed` and a `left` event with the
+text `delete-unconfirmed`. A row that already carries `delete-unconfirmed` is pending: do not call
+`delete_worktree` for it again, on this tick or a later one. `bot-status.sh` lists the pending
+deletes on one `pending deletes:` line. The owner's confirmation stays (D7); once the owner has
+answered, the worktree is deleted by the owner's reply or by `delete_worktree` run on their say-so,
+and the row then takes `worktree_deleted: true` and a `deleted` event.
 
 A unit removes its own worktree after its `DONE` ([supervised.md](../speckit-autopilot/rules/supervised.md)),
 so this sweep is the fallback for what it left: a worktree its `DONE` says it left, a unit that died
