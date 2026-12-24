@@ -1,0 +1,83 @@
+flow: feature
+issue: 2956
+slug: hold-and-run-first
+input: "Issue #2956: Put tasks on hold and run one task first. jaro 2026-12-24: \"add ability to pause the work on task with will pause the session\", \"put some work on hold and select CI fix as top prio\", \"it should not be limited to only CI tasks but all\"."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "effort:default"
+  - "area:coordinator"
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-an7a1x
+started: 2026-12-24
+phase: spec
+next_step: "Spec review, round 1 (opus): the prompt is /tmp/scratch-2956/spec-review-prompt.txt, the snapshot 3e0ce47ff5983f1549ba17a02df73ecd9d2c70d1:c49216b27eb0c9c3230ffeb2aabab861885d354d. Then clarify: one marker is open in FR-002."
+prs: []
+milestones: []
+tasks:
+  - id: SPEC
+    unit: Spec 2956
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+decisions:
+  - id: D1
+    phase: spec
+    question: "Does a held task keep its slot, as a BLOCKED one does?"
+    answer: "No, it frees its slot."
+    by: user
+    evidence: "told to jaro in the project thread, 2026-12-24; issue #2956#Acceptance"
+  - id: D2
+    phase: spec
+    question: "Who chooses what goes on hold to make room for a task that runs first?"
+    answer: "The user picks the tasks; picking none is allowed."
+    by: user
+    evidence: "told to jaro in the project thread, 2026-12-24; issue #2956#Scope"
+  - id: D3
+    phase: spec
+    question: "Do tasks that were held to make room go on by themselves when the first task is over?"
+    answer: "No, a person resumes each; the coordinator is told once that they are still on hold."
+    by: agent-resolved
+    evidence: "issue #2956#Acceptance (is not restarted automatically)"
+  - id: D4
+    phase: spec
+    question: "Does run first start a task in TODO by itself, also without auto-start?"
+    answer: "Yes, the user's order is the start."
+    by: agent-resolved
+    evidence: "issue #2956#Acceptance (starts it ahead of every other waiting task once room exists)"
+  - id: D5
+    phase: spec
+    question: "Does run first apply to started tasks too?"
+    answer: "Yes, to every unfinished task, until it ends or the mark is taken away."
+    by: agent-resolved
+    evidence: "jaro, 2026-12-24: a task that failed its checks must get back to implementation before the others"
+  - id: D6
+    phase: spec
+    question: "Ahead of which tasks does a first task go?"
+    answer: "Of all that compete for the same room, of every coordinator and project."
+    by: agent-resolved
+    evidence: "issue #2956#Acceptance; specs/2814-kanban-phase-capacity/spec.md#FR-015"
+  - id: D7
+    phase: spec
+    question: "Which decisions can a user make on a held task in REVIEW/SHIP?"
+    answer: "Only reject it; resume it first for an approval or a request for changes."
+    by: agent-resolved
+    evidence: "issue #2956#Acceptance (not moved by the runtime)"
+  - id: D8
+    phase: spec
+    question: "Does a held worker's own pod stay, as a parked worker's does?"
+    answer: "No, the pod is given back and its files are kept; the resume brings it back on them."
+    by: agent-resolved
+    evidence: "issue #2956#Acceptance (no host room); docs/user-guide/provisioned-daemons.md: Stop deletes the pod, keeping the volume"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
