@@ -15,7 +15,10 @@ worktree_branch: task-5ad773fe
 started: 2026-12-24
 phase: tasks
 next_step: design PR opened; await approval/merge, then M1
-prs: []
+prs:
+  - pr: 2923
+    purpose: Design
+    state: open
 milestones:
   - id: M1
     tasks: T001-T014
