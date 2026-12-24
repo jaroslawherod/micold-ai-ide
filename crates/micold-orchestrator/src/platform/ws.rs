@@ -1119,14 +1119,22 @@ impl Connection {
             | RequestBody::GetStartAttempt { .. }
             | RequestBody::ReplaceProvisionedDaemon { .. }) => {
                 let service = self.directory.provisioning();
-                crate::fleet::provisioning::service::handle(
+                let removing = match &body {
+                    RequestBody::RemoveProvisionedDaemon { daemon, .. } => Some(daemon.clone()),
+                    _ => None,
+                };
+                let answer = crate::fleet::provisioning::service::handle(
                     service.as_deref(),
                     self.role(),
                     &self.actor(),
                     body,
                 )
                 .await
-                .map_err(|e| Box::new(e.to_message(id)))?
+                .map_err(|e| Box::new(e.to_message(id)))?;
+                if let (Some(daemon), ServerBody::Removed { .. }) = (removing, &answer) {
+                    self.directory.unplace(&daemon).await;
+                }
+                answer
             }
             RequestBody::RevokeDaemon { daemon_id, reason } => {
                 let service = self.enrollment(id)?;
@@ -1139,6 +1147,7 @@ impl Connection {
                 )
                 .await
                 .map_err(|e| Box::new(e.to_message(id)))?;
+                self.directory.unplace(&daemon_id).await;
                 ServerBody::Ok
             }
             RequestBody::ListSessions => {

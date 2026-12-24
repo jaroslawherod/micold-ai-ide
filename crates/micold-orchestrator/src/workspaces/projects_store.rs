@@ -415,7 +415,7 @@ pub enum RowDelete {
 
 /// The rows that hold nothing but their identity (data-model.md, *Entry is "empty"*): no token or
 /// upstream mapping, repository URL, default branch, git author, Jira settings, issue tracker, default
-/// prompt, allowlist or board limits.
+/// prompt, allowlist or board limits, and that no coordinator selects.
 const EMPTY: &str = "(r.repository_url IS NULL OR r.repository_url = '') \
      AND (r.default_branch IS NULL OR r.default_branch = '') \
      AND r.git_author_name IS NULL AND r.jira_settings IS NULL AND r.issue_tracker IS NULL \
@@ -427,7 +427,9 @@ const EMPTY: &str = "(r.repository_url IS NULL OR r.repository_url = '') \
      AND NOT EXISTS (SELECT 1 FROM project_upstreams u \
        WHERE u.tenant_id = r.tenant_id AND u.project_identity = r.identity) \
      AND NOT EXISTS (SELECT 1 FROM project_repositories x \
-       WHERE x.tenant_id = r.tenant_id AND x.project = r.identity AND x.url IS NOT NULL)";
+       WHERE x.tenant_id = r.tenant_id AND x.project = r.identity AND x.url IS NOT NULL) \
+     AND NOT EXISTS (SELECT 1 FROM coordinator_projects c \
+       WHERE c.tenant_id = r.tenant_id AND c.project = r.identity)";
 
 /// No placement of the row.
 const UNPLACED: &str = "NOT EXISTS (SELECT 1 FROM project_placements p \
@@ -506,6 +508,51 @@ impl SqlProjectStore {
             }
             tx.commit().await?;
             Ok(())
+        })
+    }
+
+    /// Remove every placement on `daemon`, which was forgotten or revoked, and each row that
+    /// leaves empty and unplaced; how many placements went. A daemon that links again places what
+    /// it lists.
+    pub fn drop_daemon(&self, daemon: &str) -> Result<u64, StoreError> {
+        self.drop_where("p.daemon_id = $2", Some(daemon))
+    }
+
+    /// Remove the placements nothing will reconcile away: those on a revoked daemon, and those of
+    /// a coordinator's state area, which is no project (#2460 FR-018); how many went.
+    pub fn drop_stale_placements(&self) -> Result<u64, StoreError> {
+        self.drop_where(
+            "EXISTS (SELECT 1 FROM enrolled_daemons d WHERE d.tenant_id = p.tenant_id \
+                 AND d.daemon_id = p.daemon_id AND d.revoked_at IS NOT NULL) \
+             OR EXISTS (SELECT 1 FROM coordinators c WHERE c.tenant_id = p.tenant_id \
+                 AND p.path LIKE '%/coordinator-areas/' || c.id)",
+            None,
+        )
+    }
+
+    /// Drop, as [`Self::drop_placement`] does, the placements `p` that `stale` picks, its `$2`
+    /// bound to `daemon`; how many went.
+    fn drop_where(&self, stale: &str, daemon: Option<&str>) -> Result<u64, StoreError> {
+        self.db.run(async {
+            let tenant = self.tenant();
+            let mut tx = self.db.begin_write().await?;
+            let sql = format!(
+                "SELECT p.identity, p.daemon_id, p.path FROM project_placements p \
+                 WHERE p.tenant_id = $1 AND ({stale})"
+            );
+            let mut query = sqlx::query(&sql).bind(tenant.clone());
+            if let Some(daemon) = daemon {
+                query = query.bind(daemon.to_owned());
+            }
+            let found = query.fetch_all(&mut *tx).await?;
+            for row in &found {
+                let identity: String = row.try_get("identity")?;
+                let daemon: String = row.try_get("daemon_id")?;
+                let path: String = row.try_get("path")?;
+                drop_in(&mut tx, &tenant, &identity, &daemon, &path, &*self.holds).await?;
+            }
+            tx.commit().await?;
+            Ok(found.len() as u64)
         })
     }
 
@@ -1046,7 +1093,109 @@ fn kept_json<T: serde::de::DeserializeOwned>(
 
 #[cfg(test)]
 mod tests {
-    use super::{allowlist_of, jira_of, tracker_of};
+    use super::{allowlist_of, jira_of, tracker_of, SqlProjectStore};
+    use crate::platform::store::StoreHandle;
+    use micold_core::fleet::record::TenantId;
+
+    fn store(dir: &std::path::Path) -> SqlProjectStore {
+        SqlProjectStore::new(StoreHandle::open_sqlite(dir).unwrap(), TenantId::default())
+    }
+
+    fn exec(store: &SqlProjectStore, sql: &'static str) {
+        store
+            .db
+            .run(async {
+                sqlx::query(sql).execute(store.db.pool()).await?;
+                Ok::<_, sqlx::Error>(())
+            })
+            .unwrap();
+    }
+
+    /// The `(identity, daemon)` of every placement, and the identity of every row.
+    fn kept(store: &SqlProjectStore) -> (Vec<(String, String)>, Vec<String>) {
+        let rows = store.list().unwrap();
+        let placements = rows
+            .iter()
+            .flat_map(|r| {
+                r.placements
+                    .iter()
+                    .map(|(daemon, _)| (r.identity.clone(), daemon.clone()))
+            })
+            .collect();
+        (placements, rows.into_iter().map(|r| r.identity).collect())
+    }
+
+    #[test]
+    fn a_dropped_daemon_loses_its_placements_and_the_rows_left_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path());
+        store.ensure("remote:h/o/shared", "gone", "/s").unwrap();
+        store.ensure("remote:h/o/shared", "live", "/s").unwrap();
+        store.ensure("local:gone:/only", "gone", "/only").unwrap();
+
+        assert_eq!(store.drop_daemon("gone").unwrap(), 2);
+
+        let (placements, rows) = kept(&store);
+        assert_eq!(placements, [("remote:h/o/shared".into(), "live".into())]);
+        assert_eq!(rows, ["remote:h/o/shared"]);
+    }
+
+    #[test]
+    fn a_row_a_coordinator_selects_stays_when_its_last_daemon_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path());
+        store.ensure("remote:h/o/picked", "gone", "/p").unwrap();
+        exec(
+            &store,
+            "INSERT INTO coordinators (tenant_id, id) VALUES ('default','c1')",
+        );
+        exec(
+            &store,
+            "INSERT INTO coordinator_projects (tenant_id, coordinator_id, project) \
+             VALUES ('default','c1','remote:h/o/picked')",
+        );
+
+        store.drop_daemon("gone").unwrap();
+        store.prune_empty_unplaced().unwrap();
+
+        assert_eq!(kept(&store), (vec![], vec!["remote:h/o/picked".into()]));
+    }
+
+    #[test]
+    fn stale_placements_are_those_of_revoked_daemons_and_of_state_areas() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path());
+        exec(
+            &store,
+            "INSERT INTO coordinators (tenant_id, id) VALUES ('default','c1')",
+        );
+        exec(
+            &store,
+            "INSERT INTO enrolled_daemons (tenant_id, daemon_id, enrolled_at, token_id, \
+             current_serial, current_expires_at, revoked_at) \
+             VALUES ('default','lost',1,'t','s',2,3)",
+        );
+        let area = "/var/lib/d/coordinator-areas/c1";
+        store.ensure("local:live:area", "live", area).unwrap();
+        store.ensure("remote:h/o/app", "lost", "/app").unwrap();
+        store.ensure("remote:h/o/app", "live", "/app").unwrap();
+        // A user's own folder of that name is not a state area.
+        store
+            .ensure("local:live:own", "live", "/home/u/coordinator-areas/mine")
+            .unwrap();
+
+        assert_eq!(store.drop_stale_placements().unwrap(), 2);
+
+        let (placements, rows) = kept(&store);
+        assert_eq!(
+            placements,
+            [
+                ("local:live:own".into(), "live".into()),
+                ("remote:h/o/app".into(), "live".into())
+            ]
+        );
+        assert_eq!(rows, ["local:live:own", "remote:h/o/app"]);
+    }
 
     #[test]
     fn a_kept_tracker_that_does_not_parse_is_not_set() {
