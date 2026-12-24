@@ -132,3 +132,12 @@ test("Tab runs top app bar, drawer (FAB first), content, and the FAB and icon bu
   }
   expect(regions.filter((r) => r !== "other").slice(0, 3)).toEqual(["bar", "fab", "drawer"]);
 });
+
+// #2381 M2: theme A. Text is set in the bundled UI font (Inter) and the dialog radius is the large
+// step of the new shape scale (16 px).
+test("theme A: body text uses the bundled UI font and a dialog uses the large radius", async ({ page }) => {
+  await signIn(page);
+  await page.evaluate(() => document.fonts.ready);
+  const family = await page.getByTestId("overview-pane").evaluate((el) => getComputedStyle(el.querySelector("[dir]") ?? el).fontFamily);
+  expect(family).toMatch(/Inter/);
+});

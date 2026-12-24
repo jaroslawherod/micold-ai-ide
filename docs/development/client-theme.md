@@ -3,7 +3,8 @@
 `apps/client/src/theme/tokens.generated.ts` is the design tokens as a TypeScript module, generated
 from the same Rust tokens the application and the docs site render with (`micold-core`'s `tokens`).
 
-**Do not edit it by hand.** Change the tokens in Rust and regenerate.
+**Do not edit it by hand.** Change the tokens in Rust and regenerate. How screens use the tokens is
+written down in the [UI design rules](ui-design-rules.md).
 
 ## Regenerate
 

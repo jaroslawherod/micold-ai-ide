@@ -53,13 +53,13 @@ pub const HEADLINE_LARGE: TypeRole = role("headline_large", 32.0, 40.0, 400, 0.0
 pub const HEADLINE_MEDIUM: TypeRole = role("headline_medium", 28.0, 36.0, 400, 0.0);
 pub const HEADLINE_SMALL: TypeRole = role("headline_small", 24.0, 32.0, 400, 0.0);
 
-pub const TITLE_LARGE: TypeRole = role("title_large", 22.0, 28.0, 400, 0.0);
-pub const TITLE_MEDIUM: TypeRole = role("title_medium", 16.0, 24.0, 500, 0.15);
-pub const TITLE_SMALL: TypeRole = role("title_small", 14.0, 20.0, 500, 0.10);
+pub const TITLE_LARGE: TypeRole = role("title_large", 20.0, 28.0, 600, 0.0);
+pub const TITLE_MEDIUM: TypeRole = role("title_medium", 16.0, 24.0, 600, 0.15);
+pub const TITLE_SMALL: TypeRole = role("title_small", 14.0, 20.0, 600, 0.10);
 
 pub const BODY_LARGE: TypeRole = role("body_large", 16.0, 24.0, 400, 0.50);
-pub const BODY_MEDIUM: TypeRole = role("body_medium", 14.0, 20.0, 400, 0.25);
-pub const BODY_SMALL: TypeRole = role("body_small", 12.0, 16.0, 400, 0.40);
+pub const BODY_MEDIUM: TypeRole = role("body_medium", 14.0, 21.0, 400, 0.25);
+pub const BODY_SMALL: TypeRole = role("body_small", 12.0, 18.0, 400, 0.40);
 
 pub const LABEL_LARGE: TypeRole = role("label_large", 14.0, 20.0, 500, 0.10);
 pub const LABEL_MEDIUM: TypeRole = role("label_medium", 12.0, 16.0, 500, 0.50);

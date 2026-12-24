@@ -45,6 +45,7 @@
 - [Orchestrator process: gap list](design/orchestrator-process-gaps.md)
 - [The documentation site](development/docs-site.md)
 - [The client theme tokens](development/client-theme.md)
+- [UI design rules](development/ui-design-rules.md)
 - [The client API types and drift check](development/api-types.md)
 - [Authentication of the client API](development/auth.md)
 - [The web client](development/client.md)

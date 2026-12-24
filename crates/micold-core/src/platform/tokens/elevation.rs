@@ -1,6 +1,6 @@
 //! Elevation (feature 018, T000i — FR-014, FR-015, FR-016, FR-017; contract §4).
 //!
-//! Six levels, each carrying **both** a tonal surface role and a drop shadow.
+//! Six levels (flat by default in theme A, see `LEVELS`), each carrying **both** a tonal surface role and a drop shadow.
 //!
 //! Carrying both is the point. A black shadow on a dark background is nearly invisible, so in the
 //! dark scheme the tonal shift is what makes a level read at all (FR-016) — a level defined by its
@@ -41,16 +41,19 @@ pub struct Level {
     pub shadow: Option<Shadow>,
 }
 
-const fn shadow(offset_y: f32, blur: f32) -> Option<Shadow> {
+const fn shadow(offset_y: f32, blur: f32, alpha_light: f32, alpha_dark: f32) -> Option<Shadow> {
     Some(Shadow {
         offset_y,
         blur,
-        alpha_light: 0.30,
-        alpha_dark: 0.45,
+        alpha_light,
+        alpha_dark,
     })
 }
 
-/// The six levels, in order (contract §4).
+/// The levels, in order. Theme A is flat by default (#2381, M2): levels 0 and 1 (page, cards, the
+/// sidebar) cast no shadow and are told apart by a 1 px border; level 2 (menus, popovers) and level
+/// 3 (dialogs, the mockup's `0 8px 28px`) are the only ones that lift. Levels 4 and 5 stay because
+/// Paper's theme reads six surfaces; no screen assigns them.
 pub const LEVELS: [Level; 6] = [
     Level {
         level: 0,
@@ -60,32 +63,34 @@ pub const LEVELS: [Level; 6] = [
     Level {
         level: 1,
         surface: SurfaceRole::SurfaceContainerLow,
-        shadow: shadow(1.0, 4.0),
+        shadow: None,
     },
     Level {
         level: 2,
         surface: SurfaceRole::SurfaceContainer,
-        shadow: shadow(2.0, 7.0),
+        shadow: shadow(4.0, 16.0, 0.10, 0.40),
     },
     Level {
         level: 3,
         surface: SurfaceRole::SurfaceContainerHigh,
-        shadow: shadow(4.0, 10.0),
+        shadow: shadow(8.0, 28.0, 0.14, 0.50),
     },
     Level {
         level: 4,
         surface: SurfaceRole::SurfaceContainerHigh,
-        shadow: shadow(6.0, 12.0),
+        shadow: shadow(8.0, 30.0, 0.14, 0.50),
     },
     Level {
         level: 5,
         surface: SurfaceRole::SurfaceContainerHighest,
-        shadow: shadow(8.0, 15.0),
+        shadow: shadow(10.0, 32.0, 0.16, 0.55),
     },
 ];
 
 /// Modal surfaces draw `scrim` at this alpha over everything beneath them (contract §4).
-pub const SCRIM_ALPHA: f32 = 0.32;
+pub const SCRIM_ALPHA: f32 = 0.38;
+/// The same, in the dark scheme, where a scrim must be stronger to read (theme A mockup).
+pub const SCRIM_ALPHA_DARK: f32 = 0.55;
 
 // --- level assignment (contract §4) ------------------------------------------------------------
 //
