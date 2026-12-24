@@ -646,6 +646,17 @@
           "format": "int64",
           "type": "integer"
         },
+        "pod": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/WorkerPodView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its pod, when it has one of its own (#2915)."
+        },
         "project": {
           "description": "The project's registry identity.",
           "type": "string"
@@ -3989,8 +4000,18 @@
           "type": "object"
         },
         {
-          "description": "Remove a coordinator: stop its session and remove its state areas, now on an online daemon\nand when it next links on an offline one (#2460, FR-020); answered `coordinator_runtime`.\nEvery later request on it is refused `removed`. User-only.",
+          "description": "Remove a coordinator: stop its session and remove its state areas, now on an online daemon\nand when it next links on an offline one (#2460, FR-020); answered `coordinator_runtime`.\nEvery later request on it is refused `removed`. User-only. Where its workers have pods of\ntheir own (#2915), `loss_confirmation` when one would lose work that `accept_loss` does not\nname; without the field, as an older client asks, refused `unsaved_work`.",
           "properties": {
+            "accept_loss": {
+              "description": "The units whose loss the user confirmed; an empty list asks what would be lost.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
             "coordinator": {
               "description": "The coordinator's id.",
               "type": "string"
@@ -4003,6 +4024,47 @@
           "required": [
             "type",
             "coordinator"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Release the kept pod of a closed worker with what is unsaved in it (#2915 FR-019); answered\n`ok`, or `loss_confirmation` when `seen` does not name what is unsaved now. User-only;\nrefused `not_kept`.",
+          "properties": {
+            "seen": {
+              "default": "",
+              "description": "The `digest` of the `loss_confirmation` the user confirmed; empty to ask for one.",
+              "type": "string"
+            },
+            "type": {
+              "const": "discard_worker_pod",
+              "type": "string"
+            },
+            "unit": {
+              "description": "The unit's id.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "unit"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Start the session of a worker again, in a kept pod too (#2915 FR-019); answered `ok`.\nUser-only.",
+          "properties": {
+            "type": {
+              "const": "start_worker_session",
+              "type": "string"
+            },
+            "unit": {
+              "description": "The unit's id.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "unit"
           ],
           "type": "object"
         },
@@ -4664,6 +4726,21 @@
         {
           "const": "waiting",
           "description": "Its start is waiting.",
+          "type": "string"
+        },
+        {
+          "const": "no_place",
+          "description": "It waits: every place for a daemon is taken (#2915 FR-015).",
+          "type": "string"
+        },
+        {
+          "const": "no_node",
+          "description": "It waits: no node of the cluster has room for its pod.",
+          "type": "string"
+        },
+        {
+          "const": "quota",
+          "description": "It waits: the quota of the cluster is used up.",
           "type": "string"
         },
         {
@@ -6009,6 +6086,21 @@
         }
       ]
     },
+    "FileState": {
+      "description": "The state of an unsaved file.",
+      "oneOf": [
+        {
+          "const": "changed",
+          "description": "Tracked, and not as committed.",
+          "type": "string"
+        },
+        {
+          "const": "untracked",
+          "description": "Not tracked, and not ignored.",
+          "type": "string"
+        }
+      ]
+    },
     "GitIdentity": {
       "description": "A project's git author (FR-023): trimmed, one line each; the email has an `@` and no space.",
       "properties": {
@@ -6700,6 +6792,24 @@
           "type": "string"
         }
       ]
+    },
+    "LossCommit": {
+      "description": "One unpushed commit in a [`LossSummary`].",
+      "properties": {
+        "short_hash": {
+          "description": "Abbreviated hash.",
+          "type": "string"
+        },
+        "subject": {
+          "description": "First line of the message.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "short_hash",
+        "subject"
+      ],
+      "type": "object"
     },
     "MemoryEvents": {
       "description": "The cumulative `memory.events` counters of a cgroup.",
@@ -8087,6 +8197,21 @@
       ],
       "type": "object"
     },
+    "ProvisionedRole": {
+      "description": "For whom a daemon was made (#2915).",
+      "oneOf": [
+        {
+          "const": "coordinator",
+          "description": "For a coordinator.",
+          "type": "string"
+        },
+        {
+          "const": "worker",
+          "description": "For one worker of a coordinator.",
+          "type": "string"
+        }
+      ]
+    },
     "ProvisionedSummary": {
       "description": "A provisioned daemon as the client lists it: no settings detail, no secret, no path (#1957).",
       "properties": {
@@ -8138,6 +8263,17 @@
         "name": {
           "description": "Its name.",
           "type": "string"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProvisionedRole"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For whom of `coordinator` it was made (#2915): `coordinator` for itself, `worker` for one of\nits workers. Absent for a daemon that an owner added."
         },
         "state": {
           "description": "The state's name, as `ProvisionState` serializes it.",
@@ -8397,6 +8533,21 @@
         }
       ]
     },
+    "ReadState": {
+      "description": "Whether the work could be read.",
+      "oneOf": [
+        {
+          "const": "read",
+          "description": "Everything was read.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "It could not be told, which is never \"nothing unsaved\".",
+          "type": "string"
+        }
+      ]
+    },
     "RegistryProject": {
       "description": "One project of the orchestrator's registry as a client sees it (#2126 M4, FR-023).",
       "properties": {
@@ -8547,6 +8698,64 @@
       },
       "required": [
         "value"
+      ],
+      "type": "object"
+    },
+    "RepositoryUnsaved": {
+      "description": "What is unsaved in one repository.",
+      "properties": {
+        "commits": {
+          "description": "The newest [`COMMITS`] commits that are on no remote.",
+          "items": {
+            "$ref": "#/definitions/LossCommit"
+          },
+          "type": "array"
+        },
+        "commits_total": {
+          "description": "How many there are.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "files": {
+          "description": "The first [`FILES`] changed or untracked files of all its worktrees.",
+          "items": {
+            "$ref": "#/definitions/UnsavedFile"
+          },
+          "type": "array"
+        },
+        "files_total": {
+          "description": "How many there are.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "label": {
+          "description": "The repository's label in the project.",
+          "type": "string"
+        },
+        "stashes": {
+          "description": "The newest [`STASHES`] stashes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "stashes_total": {
+          "description": "How many there are.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "label",
+        "files",
+        "files_total",
+        "commits",
+        "commits_total",
+        "stashes",
+        "stashes_total"
       ],
       "type": "object"
     },
@@ -9304,6 +9513,17 @@
               "const": "confirmation_required",
               "type": "string"
             },
+            "unsaved": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/UnsavedWork"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What a removal would lose of a worker's work (#2915): only for a worker's daemon that\nbelongs to no worker."
+            },
             "will_delete": {
               "default": [],
               "description": "What a removal would delete.",
@@ -9315,6 +9535,27 @@
           },
           "required": [
             "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What a `remove_coordinator` or a `discard_worker_pod` would lose (#2915): nothing was done.",
+          "properties": {
+            "type": {
+              "const": "loss_confirmation",
+              "type": "string"
+            },
+            "workers": {
+              "description": "Each worker with unsaved work, with work that cannot be read, or in a turn.",
+              "items": {
+                "$ref": "#/definitions/WorkerLoss"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "workers"
           ],
           "type": "object"
         },
@@ -11778,6 +12019,26 @@
       ],
       "type": "object"
     },
+    "StartEnd": {
+      "description": "How the last start of a task ended without a worker (#2915 FR-010, FR-013).",
+      "properties": {
+        "cause": {
+          "description": "Why, an i18n key (`worker.pod.*`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "no_room": {
+          "description": "The cluster had no room, which is no failure.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "no_room"
+      ],
+      "type": "object"
+    },
     "StartStepRow": {
       "description": "One step of a start attempt as the detail view shows it (#1957).",
       "properties": {
@@ -12405,6 +12666,17 @@
           ],
           "description": "Its recorded plan."
         },
+        "pod": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/WorkerPodView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its worker's pod, when it has one of its own (#2915)."
+        },
         "position": {
           "description": "Its place in the queue, 0 first (a priority hint).",
           "format": "uint32",
@@ -12429,6 +12701,17 @@
             "string",
             "null"
           ]
+        },
+        "start_cause": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StartEnd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How its last start ended, while it waits in TODO after one without a worker (#2915)."
         },
         "start_refusal": {
           "anyOf": [
@@ -12643,6 +12926,64 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "UnsavedFile": {
+      "description": "One unsaved file.",
+      "properties": {
+        "path": {
+          "description": "Its path in its worktree.",
+          "type": "string"
+        },
+        "state": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/FileState"
+            }
+          ],
+          "description": "What is unsaved about it."
+        }
+      },
+      "required": [
+        "path",
+        "state"
+      ],
+      "type": "object"
+    },
+    "UnsavedWork": {
+      "description": "The unsaved work of one worker.",
+      "properties": {
+        "read": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ReadState"
+            }
+          ],
+          "description": "Whether it could be read."
+        },
+        "repositories": {
+          "description": "The repositories that have unsaved work; none when it could not be read.",
+          "items": {
+            "$ref": "#/definitions/RepositoryUnsaved"
+          },
+          "type": "array"
+        },
+        "why": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Why"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it could not; `None` when it was read."
+        }
+      },
+      "required": [
+        "read",
+        "repositories"
+      ],
       "type": "object"
     },
     "UpstreamAuthSpec": {
@@ -12945,6 +13286,158 @@
           "type": "object"
         }
       ]
+    },
+    "Why": {
+      "description": "Why unsaved work could not be read.",
+      "oneOf": [
+        {
+          "const": "offline",
+          "description": "Its daemon is not connected.",
+          "type": "string"
+        },
+        {
+          "const": "not_supported",
+          "description": "Its daemon is too old to be asked.",
+          "type": "string"
+        },
+        {
+          "const": "timed_out",
+          "description": "There was no answer in time.",
+          "type": "string"
+        },
+        {
+          "const": "git_failed",
+          "description": "Git failed, or a repository is not there.",
+          "type": "string"
+        }
+      ]
+    },
+    "WorkerLoss": {
+      "description": "A worker that would lose work (#2915, contracts/client-api.md).",
+      "properties": {
+        "branch": {
+          "description": "Its branch.",
+          "type": "string"
+        },
+        "digest": {
+          "description": "Names `unsaved`, for `discard_worker_pod`.",
+          "type": "string"
+        },
+        "in_turn": {
+          "description": "Its session is in a turn, which would be cut off.",
+          "type": "boolean"
+        },
+        "project": {
+          "description": "The project's registry identity.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "The unit's id.",
+          "type": "string"
+        },
+        "unsaved": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/UnsavedWork"
+            }
+          ],
+          "description": "What is unsaved."
+        }
+      },
+      "required": [
+        "unit",
+        "project",
+        "branch",
+        "in_turn",
+        "unsaved",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "WorkerPodState": {
+      "description": "How far a worker's pod is (#2915).",
+      "oneOf": [
+        {
+          "const": "starting",
+          "description": "Its worker does not run yet.",
+          "type": "string"
+        },
+        {
+          "const": "running",
+          "description": "Its worker runs, or its unit is not over.",
+          "type": "string"
+        },
+        {
+          "const": "checking",
+          "description": "Its unit is over; its last turn ends and its work is checked.",
+          "type": "string"
+        },
+        {
+          "const": "kept",
+          "description": "Its unit is over and something in it is unsaved.",
+          "type": "string"
+        },
+        {
+          "const": "releasing",
+          "description": "It is being deleted.",
+          "type": "string"
+        }
+      ]
+    },
+    "WorkerPodView": {
+      "description": "The pod of a worker as the client sees it (#2915 FR-027): never which daemon it is.",
+      "properties": {
+        "attempt": {
+          "description": "Which attempt of the start this is, from the second on.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "can_discard": {
+          "description": "`discard_worker_pod` may release it, for a user who may change a coordinator.",
+          "type": "boolean"
+        },
+        "cause": {
+          "description": "Why it waits or what failed last, an i18n key (`worker.pod.*`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cause_detail": {
+          "description": "More of `cause`, in the cluster's words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/WorkerPodState"
+            }
+          ],
+          "description": "How far it is."
+        },
+        "unsaved": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/UnsavedWork"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What is unsaved in a kept pod."
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
     }
   },
   "description": "A text frame of the orchestrator's /api/ws client API (specs/1732-client-ws-api/contracts/ws-protocol.md).",

@@ -238,6 +238,10 @@ pub struct TokenService {
         crate::coordination::coordinator_runtime_store::SqlCoordinatorRuntimeStore,
     /// The coordinators' messages (#2778 M3, migration 0023), on the same store.
     pub(crate) messages: Arc<crate::coordination::messages_store::SqlMessageStore>,
+    /// The rows of workers' pods (#2915, migration 0032), on the same store.
+    pub(crate) worker_pods: crate::coordination::worker_pods_store::SqlWorkerPodStore,
+    /// What makes them, where the backend does.
+    worker_service: std::sync::OnceLock<Arc<crate::coordination::worker_pods::WorkerPods>>,
     /// The coordinators' task queues (#2778 M5, migration 0024), on the same store.
     pub(crate) queue: Arc<crate::coordination::queue_store::SqlQueueStore>,
     /// What a board change still has to tell (#2814).
@@ -305,6 +309,11 @@ impl TokenService {
                 Arc::clone(&db),
                 tenant.clone(),
             )),
+            worker_pods: crate::coordination::worker_pods_store::SqlWorkerPodStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
+            worker_service: std::sync::OnceLock::new(),
             queue: Arc::new(crate::coordination::queue_store::SqlQueueStore::new(
                 Arc::clone(&db),
                 tenant.clone(),
@@ -349,6 +358,12 @@ impl TokenService {
             .mask_values_of(service.files.clone());
         // #2277 (FR-004, data-model.md): rows no operation removes (left by a migration, a manual
         // add or a forget before the registry followed the sidebar) go before any daemon links.
+        // Placements on revoked daemons and of coordinator state areas, kept by earlier builds.
+        match service.projects.drop_stale_placements() {
+            Ok(0) => {}
+            Ok(gone) => tracing::info!(gone, "stale registry placements removed"),
+            Err(error) => tracing::warn!(error = %error, "stale registry placements not swept"),
+        }
         match service.projects.prune_empty_unplaced() {
             Ok(0) => {}
             Ok(gone) => tracing::info!(gone, "empty unplaced registry projects removed"),
@@ -622,6 +637,22 @@ impl TokenService {
         hooks: Arc<dyn crate::coordination::coordinator_hooks::CoordinatorHooks>,
     ) {
         let _ = self.coordinator_hooks.set(hooks);
+    }
+
+    /// Install what makes workers' pods (#2915); set once, at wiring.
+    pub(crate) fn set_worker_service(
+        &self,
+        pods: Arc<crate::coordination::worker_pods::WorkerPods>,
+    ) {
+        let _ = self.worker_service.set(pods);
+    }
+
+    /// What makes a pod for each worker; `None` where workers go to the daemons there are
+    /// (plan *Design* 1: the one switch, FR-006).
+    pub(crate) fn worker_service(
+        &self,
+    ) -> Option<&Arc<crate::coordination::worker_pods::WorkerPods>> {
+        self.worker_service.get()
     }
 
     /// What a created coordinator starts, when provisioning makes dedicated pods.

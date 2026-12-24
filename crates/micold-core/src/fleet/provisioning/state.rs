@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::failure::Step;
+use super::failure::{RoomWait, Step};
 
 /// The last failed attempt, as stored and shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -30,6 +30,9 @@ pub enum ProvisionState {
         step: Step,
         /// When the attempt began, unix seconds.
         since: u64,
+        /// The room its pod waits for (#2915).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        waiting: Option<RoomWait>,
     },
     /// Believed running; link health comes from the registry.
     Running,
@@ -132,6 +135,7 @@ mod tests {
             Starting => ProvisionState::Starting {
                 step: Step::CreatePod,
                 since: 1,
+                waiting: None,
             },
             Running => ProvisionState::Running,
             Stopping => ProvisionState::Stopping,

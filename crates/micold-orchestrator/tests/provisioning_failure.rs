@@ -14,7 +14,9 @@ use micold_core::fleet::provisioning::{
     Step,
 };
 use micold_core::fleet::record::TenantId;
-use micold_orchestrator::fleet::provisioned_store::{Desired, ProvisionedRow, SqlProvisionedStore};
+use micold_orchestrator::fleet::provisioned_store::{
+    Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
+};
 use micold_orchestrator::fleet::provisioning::cluster::{ClusterError, ObjectKind};
 use micold_orchestrator::fleet::provisioning::fake_cluster::FakeCluster;
 use micold_orchestrator::fleet::provisioning::pod::{PodConfig, PodProvisioner, StepBounds};
@@ -93,6 +95,7 @@ fn settings(allowed_secrets: Vec<AllowedSecret>) -> KindSettings {
 
 fn row(id: &str, settings: KindSettings) -> ProvisionedRow {
     ProvisionedRow {
+        made_for: MadeFor::Owner,
         id: id.to_owned(),
         name: format!("daemon {id}"),
         kind: ProvisionKind::Kubernetes,

@@ -117,6 +117,10 @@ pub enum MoveCause {
     FastPath,
     /// Its start failed; it is back in TODO.
     StartFailed,
+    /// The start of its worker found no room; it is back in TODO.
+    NoRoom,
+    /// It was cancelled while its worker started.
+    StartCancelled,
     /// Its plan is recorded.
     Planned,
     /// Its pull requests are reported.
@@ -155,10 +159,12 @@ pub enum MoveCause {
 
 impl MoveCause {
     /// Every cause.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 22] = [
         Self::Started,
         Self::FastPath,
         Self::StartFailed,
+        Self::NoRoom,
+        Self::StartCancelled,
         Self::Planned,
         Self::Reported,
         Self::Green,
@@ -198,6 +204,8 @@ impl MoveCause {
             Self::Started => "started",
             Self::FastPath => "fast_path",
             Self::StartFailed => "start_failed",
+            Self::NoRoom => "no_room",
+            Self::StartCancelled => "start_cancelled",
             Self::Planned => "planned",
             Self::Reported => "reported",
             Self::Green => "green",
@@ -863,6 +871,8 @@ pub struct Facts {
     pub prs: Vec<PrFacts>,
     /// Its worker.
     pub worker: Worker,
+    /// It has no unit: when it is started, its worker starts, or was claimed and nothing more.
+    pub no_unit: bool,
     /// The outcome of its worker's latest `done`.
     pub done: Option<Outcome>,
     /// Its plan was reported as wrong since it entered IMPLEMENT.
@@ -1035,6 +1045,10 @@ fn ending(open: &Open, facts: &Facts) -> Option<(Ending, MoveCause)> {
             .is_some_and(|d| d.kind == DecisionKind::RejectClose)
     {
         return Some((Ending::Rejected, MoveCause::Rejected));
+    }
+    if facts.coordinator_removed && facts.no_unit {
+        // Nothing worked on it yet, as in TODO.
+        return Some((Ending::Cancelled, MoveCause::CoordinatorRemoved));
     }
     if facts.coordinator_removed {
         return Some((by_outcome, MoveCause::CoordinatorRemoved));

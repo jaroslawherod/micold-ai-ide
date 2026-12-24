@@ -29,6 +29,7 @@ use micold_core::sessions::agent_run::{AgentRun, AgentRunState};
 use micold_core::sessions::plan_usage::UsageReading;
 use micold_core::trackers::issue_types::LabelTypeEntry;
 use micold_core::workspaces::project_identity::ProjectIdentity;
+use micold_core::workspaces::unsaved::{UnsavedWork, Why};
 
 use crate::workspaces::projects_store::{ProjectRow, Reconcile};
 use micold_core::coordination::work_order::{
@@ -497,6 +498,18 @@ pub trait LinkDirectory: Send + Sync {
     ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
         async { Err(unsupported()) }.boxed()
     }
+    /// What is saved nowhere but on `daemon` (#2915 FR-018), within 8 seconds: in `repositories`
+    /// (label, project id), which must all be there, and in every other clone that it has. `saved`
+    /// are commits known to be saved. Whatever goes wrong is an answer that it is unknown. A test
+    /// double has no daemon to ask.
+    fn check_unsaved_work<'a>(
+        &'a self,
+        _daemon: &'a str,
+        _repositories: Vec<(String, String)>,
+        _saved: Vec<String>,
+    ) -> BoxFuture<'a, UnsavedWork> {
+        async { UnsavedWork::unknown(Why::NotSupported) }.boxed()
+    }
     /// Restore a coordinator's state area on `daemon` from its backup (#2460 M5, FR-024): the
     /// bundle in parts on one conversation, the last part's answer handed back. Refused
     /// `daemon_too_old` for a daemon that did not announce `coordinator-area-restore/1`, and
@@ -522,6 +535,12 @@ pub trait LinkDirectory: Send + Sync {
     }
     /// Drop an offline daemon from the registry; an online one is refused `daemon_online`
     /// (#2061 M5g3a).
+    /// Remove the registry's placements on `daemon`, which is removed or revoked. A directory
+    /// without a registry has none.
+    fn unplace<'a>(&'a self, _daemon: &'a str) -> BoxFuture<'a, ()> {
+        async {}.boxed()
+    }
+
     fn forget_daemon<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
         let _ = daemon;
         async { Err(unsupported()) }.boxed()
@@ -937,6 +956,8 @@ pub struct PrFileRequest {
 
 /// How long a daemon has for a GitHub or Jira read; it is awaited on the socket loop, as a create is.
 const GITHUB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long a daemon has to say what is unsaved on it (#2915 research R9).
+const UNSAVED_DEADLINE: std::time::Duration = std::time::Duration::from_secs(8);
 /// How long a state-area request may take: a first start creates a repository and a session.
 const COORDINATOR_AREA_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -2588,7 +2609,9 @@ impl InProcess {
             Ok((_, catalog)) => catalog
                 .projects
                 .iter()
-                .filter(|p| which(p))
+                // A coordinator's state area is no project of the registry (#2460 FR-018); under
+                // `Full`, a placement it got before goes.
+                .filter(|p| which(p) && p.area.is_none())
                 .map(|p| (p.identity.as_str().to_owned(), placement_path(p)))
                 .collect::<Vec<_>>(),
             Err(err) => {
@@ -3757,6 +3780,65 @@ impl InProcess {
         .await
     }
 
+    /// [`LinkDirectory::check_unsaved_work`], without its bound.
+    async fn check_unsaved_work_of(
+        &self,
+        daemon: &str,
+        repositories: Vec<(String, String)>,
+        saved: Vec<String>,
+    ) -> UnsavedWork {
+        if self.online(daemon).is_err() {
+            return UnsavedWork::unknown(Why::Offline);
+        }
+        if !self.announced(
+            daemon,
+            micold_core::coordination::work_order::CAP_UNSAVED_WORK,
+        ) {
+            return UnsavedWork::unknown(Why::NotSupported);
+        }
+        let asked = async {
+            let (mut conversation, catalog) = self.welcome(daemon).await?;
+            for (_, project) in &repositories {
+                find_project(&catalog, project)?;
+            }
+            // One without a remote too: it may have been removed. The daemon answers for a folder
+            // that is no repository that it could not be read.
+            let clones = catalog.projects.iter().filter(|p| p.area.is_none());
+            let labelled = clones.map(|p| {
+                let id = project_id(p);
+                let label = repositories.iter().find(|(_, project)| *project == id);
+                let label =
+                    label.map_or_else(|| p.display_name.clone(), |(label, _)| label.clone());
+                (label, p.path.to_string_lossy().into_owned())
+            });
+            let repositories: Vec<_> = labelled.collect();
+            if repositories.is_empty() {
+                // It listed nothing yet, or lost its list: that says nothing of what is there.
+                return Ok(OperationResult::UnsavedWork(UnsavedWork::unknown(
+                    Why::GitFailed,
+                )));
+            }
+            let request = ClientMsg::CheckUnsavedWork {
+                req: REQ,
+                repositories,
+                saved,
+            };
+            let reason = |kind, _| refusal_reason(kind);
+            Self::operation_with(&mut conversation, &request, UNSAVED_DEADLINE, reason).await
+        };
+        match asked.await {
+            Ok(OperationResult::UnsavedWork(work)) => work,
+            Ok(_) => UnsavedWork::unknown(Why::GitFailed),
+            Err(error) => {
+                tracing::warn!(daemon, ?error, "the unsaved work was not read");
+                UnsavedWork::unknown(match self.online(daemon) {
+                    Ok(_) => Why::GitFailed,
+                    Err(_) => Why::Offline,
+                })
+            }
+        }
+    }
+
     /// The access of unit `unit`'s session over the repositories `labels` of project `identity`;
     /// `None` without a token store.
     async fn workspace_access(
@@ -4839,6 +4921,19 @@ impl InProcess {
             .remove(&(daemon.to_owned(), project.to_owned()));
     }
 
+    /// Remove the registry's placements on `daemon`; a failure is logged, and a revoked daemon's
+    /// are swept at the next start.
+    async fn unplace_daemon(&self, daemon: &str) {
+        let Some(store) = self.shared.token_store().cloned() else {
+            return;
+        };
+        let id = daemon.to_owned();
+        let dropped = tokio::task::spawn_blocking(move || store.projects.drop_daemon(&id)).await;
+        if !matches!(dropped, Ok(Ok(_))) {
+            tracing::warn!(daemon, "a removed daemon's placements were not removed");
+        }
+    }
+
     /// Forget the setup commands kept for a forgotten daemon's projects, each under its project's
     /// lock, and drop those locks; a failure is logged.
     async fn forget_setups(&self, daemon: &str) {
@@ -5130,6 +5225,20 @@ impl LinkDirectory for InProcess {
         self.provision_workspace_of(daemon, ask).boxed()
     }
 
+    fn check_unsaved_work<'a>(
+        &'a self,
+        daemon: &'a str,
+        repositories: Vec<(String, String)>,
+        saved: Vec<String>,
+    ) -> BoxFuture<'a, UnsavedWork> {
+        let asked = self.check_unsaved_work_of(daemon, repositories, saved);
+        async move {
+            let answer = tokio::time::timeout(UNSAVED_DEADLINE, asked).await;
+            answer.unwrap_or_else(|_| UnsavedWork::unknown(Why::TimedOut))
+        }
+        .boxed()
+    }
+
     fn restore_coordinator_area<'a>(
         &'a self,
         daemon: &'a str,
@@ -5179,6 +5288,10 @@ impl LinkDirectory for InProcess {
         .boxed()
     }
 
+    fn unplace<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, ()> {
+        self.unplace_daemon(daemon).boxed()
+    }
+
     fn forget_daemon<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
         async move {
             let id = self.known(daemon)?;
@@ -5188,6 +5301,7 @@ impl LinkDirectory for InProcess {
                     self.shared.hub().end_link(&id);
                     self.shared.facts().clear(id.as_str());
                     self.forget_setups(daemon).await;
+                    self.unplace_daemon(daemon).await;
                     if let Err(e) = self.dismiss_notice(daemon).await {
                         tracing::warn!(daemon, error = %e.message, "a forgotten daemon's environment notice was not forgotten");
                     }

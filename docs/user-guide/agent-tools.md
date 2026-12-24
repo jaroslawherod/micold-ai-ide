@@ -54,6 +54,11 @@ gives one workspace folder with a worktree per repository
 ([projects](projects.md#a-workspace-of-several-repositories)). A worker's own call to either tool
 is refused, and a project outside the selection is refused `project_not_assigned`.
 
+Where each worker gets a pod of its own ([A pod for each worker](coordinators.md#a-pod-for-each-worker)), the call does not wait
+for the worker: it answers within 10 seconds with the `ref` and the `state` `starting`. A `worker_started` message says when the
+session runs. Until then a tool that needs the session, such as `send_session_input`, is refused `starting`. `delete_worktree` on a unit that is starting cancels the start; on
+one that runs it ends the session, and the answer says `released`, `kept` (with the unsaved work) or `checking`.
+
 #### Starting the worktree's session with it
 
 A worktree's session is defined when the worktree starts. Give `create_worktree` an `ai_cli` (one
@@ -533,7 +538,7 @@ session and of the orchestrator, and each one is read once.
 | `read_inbox` | both | Returns what has not been acknowledged yet, oldest first: answers and events for a worker; questions, dones, events and notices for the coordinator. Pass the ids you handled in `ack`. |
 | `answer_question` | the coordinator | Answers a question with `text` or one of its `option`s. |
 | `escalate_question` | the coordinator | Flags a question for you; the coordinator may still answer it. |
-| `close_unit` | the coordinator | Ends a worker's unit: its state becomes `done`. `session` is the worker's session, or the `unit` that `list_queue` shows, also when the worker stopped or its worktree was deleted. When the unit belongs to a queued task that is over by then, a worker session that still runs is stopped once its turn ends. |
+| `close_unit` | the coordinator | Ends a worker's unit: its state becomes `done`. One that is still starting is cancelled. The place of the worker is free once nothing in it is unsaved. `session` is the worker's session, or the `unit` that `list_queue` shows, also when the worker stopped or its worktree was deleted. When the unit belongs to a queued task that is over by then, a worker session that still runs is stopped once its turn ends. |
 
 A worker that calls a coordinator's tool, or a coordinator that calls `ask_coordinator` or
 `report_done`, is refused (`worker_answer`, `coordinator_ask`).
@@ -548,10 +553,10 @@ the phases of its project's [board](coordinators.md#board) by what happens to it
 |---|---|---|
 | `enqueue_task` | the coordinator | Adds a task: `project`, `title`, and the `brief` the worker starts with; `after` names a task it comes after; `issue` (`number`, optional `repository`) the GitHub issue it works on. |
 | `list_queue` | the coordinator | Lists the queue top first, each task with its `phase`, `blocks`, what it is `waiting` for, `after`, project and unit; `boards` gives each project's count and limit per phase, its rules and the global cap. |
-| `start_task` | the coordinator | Starts a worker for a `task` in TODO with its brief as the first prompt; returns its `unit`. |
+| `start_task` | the coordinator | Starts a worker for a `task` in TODO with its brief as the first prompt; returns its `unit`, with the `state` `starting` when the worker gets a pod of its own. |
 | `reorder_task` | the coordinator | Moves a `task` in TODO to `position`; starts nothing. |
 | `set_task_after` | the coordinator | Sets or clears the task a `task` comes after, also when it already started; a task that was blocked by it goes on. |
-| `cancel_task` | the coordinator | Cancels a `task` in TODO. |
+| `cancel_task` | the coordinator | Cancels a `task` in TODO, or one whose worker is still starting. |
 | `record_plan` | the worker of a task | Stores its `plan` (at most 16 KiB) and answers the `phase` the task is in now: `implement`, or still `plan` when that phase is full or a question is open. |
 | `report_plan_invalid` | the worker of a task, or the coordinator | Says that the recorded plan does not hold, with the `reason` (at most 4 KiB; a coordinator also names the `task`): the task goes back to PLAN and needs a new plan. |
 
@@ -590,7 +595,22 @@ tasks that could start and the phase each would enter. Only a coordinator refuse
 is told; one whose start failed for another cause is not. A task that comes after one that fails or is
 cancelled becomes blocked. One `item_blocked` event per cause tells the coordinator: `dependency`,
 `bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost` or `pr_closed`. When a pull request still has no check
-after 10 minutes, one `no_checks` event says so. A worker has none of the coordinator's tools
+after 10 minutes, one `no_checks` event says so.
+
+A worker with a pod of its own starts in the background: `start_task` answers `starting` at once, and exactly one of these
+messages follows in `read_inbox`. Do not start the task again before it.
+
+| Event | Means |
+|---|---|
+| `worker_started` | the worker runs and has its brief |
+| `worker_start_failed` | no worker could be made; the task is in TODO again with the `cause`. No `capacity_free` names it until you start it again: do that when the cause is cured |
+| `worker_no_room` | the cluster had no room; the task is in TODO again. Wait for the `capacity_free` that names it |
+
+A `worker_kept` event says that a worker that is over still has unsaved work, and lists it: its place is not free until the work is
+pushed or a user discards it. `no_capacity` also comes when no place for a worker is free, or while a coordinator waits for one.
+`removed` says that the coordinator itself is being removed.
+
+A worker has none of the coordinator's tools
 (`worker_queue`), and a coordinator records no plan (`coordinator_record_plan`).
 
 ### Pull requests the runtime watches
@@ -859,6 +879,9 @@ advisory: memory, load and the live sessions can change before the start:
 | `admit` | `true` when a worker start passes the cap, memory and load checks |
 | `reason` | `null`, or why `admit` is `false`: the text a refusal carries after `no_capacity: ` |
 
+Where each worker gets a pod of its own, a coordinator's `start_capacity` also has `places`, with the `limit` of places and how many
+are `taken` ([Places](daemon-templates.md#places)), and `hold` with its cause while a coordinator waits for room.
+
 In `warn` mode `admit` is still the decision's verdict: a start that is not admitted goes through
 and the daemon logs it. Without a memory limit only the load check runs.
 
@@ -879,6 +902,11 @@ category and the only code for it). The more specific codes are the role rules a
 | `no_capacity` | `service_error` | the start gate, in `block` mode, found no capacity to start another session: workers at the daemon's cap, or memory or load short |
 | `project_not_assigned` | `refused_by_policy` | a coordinator's `create_worktree` names a project that is not in its selection; nothing was created. Ask the user to add the project to the coordinator |
 | `access_missing` | `refused_by_policy` | the project has no usable GitHub token or no Git author for a worker; nothing was created. `access` lists every missing item ([What a worker needs](coordinators.md#what-a-worker-needs)) |
+| `several_repositories` | `refused_by_policy` | workers run in pods of their own, and the project has several repositories, or only one that is another project's, which such a worker cannot work on yet; nothing was created |
+| `no_repository_url` | `refused_by_policy` | a repository of the project has no github.com URL that a new pod can clone; nothing was created. Ask the user to set it in the project's settings |
+| `no_template`, `retention_keep` | `refused_by_policy` | the [daemon template](daemon-templates.md) cannot make a pod for a worker; nothing was created. The administrator of the installation has to change it |
+| `starting` | `conflict` | the worker is starting and its session does not run yet; wait for its `worker_started` message |
+| `removed` | `refused_by_policy` | the coordinator is being removed; nothing was created |
 | `invalid_argument` | `invalid_input` | a coordinator call's argument is missing or not one non-empty string |
 | `internal` | `service_error` | the orchestrator could not carry out an allowed coordinator call: retry later |
 

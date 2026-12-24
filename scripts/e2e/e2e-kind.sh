@@ -23,6 +23,8 @@
 #            `--test tokens`; the daemon image is
 #            smoke-tested first (scripts/checks/image-smoke.sh: every binary of scripts/checks/image-binaries.list).
 #   access   #2816: on the tokens release too, after `coordinator`: `--test access` (a worker's gh, commit, merge and push).
+#   workers  #2915: on a release of its own (deploy/environments/e2e/workers.yaml, scripts/e2e/e2e-kind-workers.sh): `--test workers`,
+#            workers in pods of their own, rows W1..W4.
 #   refusal  after the other suites: an upgrade with deploy/environments/e2e/corrupt-registry.yaml (no --wait: the pod
 #            must never be Ready), then `--test refusal`.
 #   provisioner  #1957 T040: with MICOLD_E2E_PROVISIONER=1, after the other suites: an upgrade with
@@ -61,7 +63,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-KNOWN_SUITES="ops restart link auth tokens coordinator access refusal network ui"
+KNOWN_SUITES="ops restart link auth tokens coordinator access workers refusal network ui"
 # Placeholder suites: name:blocking issue. Listed as skipped, no cargo test run (FR-013).
 PLACEHOLDERS="network:#1732 ui:#1954"
 BREAKAGES="command user volume dataDir opsPort"
@@ -169,6 +171,12 @@ want_tokens=0
 # #2816: so does the access suite.
 case " ${suites[*]} " in *" tokens "* | *" coordinator "* | *" access "*) want_tokens=1 ;; esac
 want_prov=0
+# #2915: the workers suite has a release of its own (scripts/e2e/e2e-kind-workers.sh), with the same images and the CA.
+want_workers=0
+case " ${suites[*]} " in *" workers "*) want_workers=1 ;; esac
+if [ "$want_workers" = 1 ]; then
+  command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for the workers suite: the CA and link certificate)" >&2; exit 1; }
+fi
 [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ] && want_prov=1
 if [ "$want_prov" = 1 ]; then
   command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for MICOLD_E2E_PROVISIONER=1: the CA and link certificate)" >&2; exit 1; }
@@ -209,10 +217,10 @@ image_build() {
 # cores and could not share a mount, which also fails with "File exists" in the registry).
 build_images() {
   image_build "$IMAGE" orchestrator-auth-test-control || return 1
-  if [ "$want_tokens" = 1 ] || [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ]; then
+  if [ "$want_tokens" = 1 ] || [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ] || [ "$want_workers" = 1 ]; then
     image_build "$DAEMON_IMAGE" daemon daemon || return 1
   fi
-  if [ "$want_tokens" = 1 ]; then
+  if [ "$want_tokens" = 1 ] || [ "$want_workers" = 1 ]; then
     image_build "$FAKE_IMAGE" fake-github fake-github || return 1
   fi
   # The auth suite's sign-in release needs the fake identity provider (#1733 M2).
@@ -227,6 +235,7 @@ if [ "$want_tokens" = 1 ]; then
 fi
 [ "$want_tokens" = 1 ] && extra="$extra, $DAEMON_IMAGE, $FAKE_IMAGE"
 [ "$want_tokens" = 0 ] && { [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ]; } && extra="$extra, $DAEMON_IMAGE"
+[ "$want_tokens" = 0 ] && [ "$want_workers" = 1 ] && extra="$extra, $DAEMON_IMAGE, $FAKE_IMAGE"
 [ "$want_auth" = 1 ] && extra="$extra, $IDP_IMAGE"
 say "creating kind cluster $cluster while building $IMAGE (with the auth-test-control feature: the e2e image only)$extra"
 par_start cluster kind create cluster --name "$cluster" --wait 300s \
@@ -245,10 +254,10 @@ done
 [ "$par_rc" -eq 0 ] || { mkdir -p "$log_dir"; cp "$par_dir"/*.log "$log_dir"/ 2>/dev/null || true; exit 1; }
 rm -rf "$par_dir"; par_dir=""
 kind_load_image "$cluster" "$IMAGE"
-if [ "$want_tokens" = 1 ] || [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ]; then
+if [ "$want_tokens" = 1 ] || [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ] || [ "$want_workers" = 1 ]; then
   kind_load_image "$cluster" "$DAEMON_IMAGE"
 fi
-if [ "$want_tokens" = 1 ]; then
+if [ "$want_tokens" = 1 ] || [ "$want_workers" = 1 ]; then
   kind_load_image "$cluster" "$FAKE_IMAGE"
 fi
 if [ "$want_auth" = 1 ]; then
@@ -290,7 +299,7 @@ run_suite() {
     MICOLD_E2E_SIGNIN_NAMESPACE="$ns-signin" MICOLD_E2E_SIGNIN_REINSTALL="$ROOT/scripts/e2e/e2e-signin-release.sh" \
     MICOLD_E2E_BINDRULE_NAMESPACE="$ns-bindrule" MICOLD_E2E_BINDRULE_INSTALL="$ROOT/scripts/e2e/e2e-bindrule-release.sh" \
     MICOLD_E2E_IMAGE_TAG="$IMAGE_TAG" MICOLD_E2E_DAEMONS="${MICOLD_E2E_DAEMONS:-}" \
-    MICOLD_E2E_DAEMON_IDS="${MICOLD_E2E_DAEMON_IDS:-}" MICOLD_E2E_SESSIONS_NAMESPACE="$ns-sessions" \
+    MICOLD_E2E_DAEMON_IDS="${MICOLD_E2E_DAEMON_IDS:-}" MICOLD_E2E_SESSIONS_NAMESPACE="${sessions_ns:-$ns-sessions}" \
     e2e_suite "$1" --test-threads=1 ${2:+"$2"} ${extra[@]+"${extra[@]}"} ${set_args[@]+"${set_args[@]}"}
 }
 
@@ -325,6 +334,7 @@ for s in "${suites[@]}"; do
   [ "$s" = tokens ] && continue
   [ "$s" = coordinator ] && continue
   [ "$s" = access ] && continue
+  [ "$s" = workers ] && continue
   [ "$s" = auth ] && continue
   run_suite "$s" || note_rc $?
 done
@@ -531,10 +541,17 @@ else
   say "coordinator e2e skipped (MICOLD_E2E_COORDINATOR not set)"
 fi
 
+# #2915: workers in pods of their own, on a release of its own.
+if [ "$want_workers" = 1 ]; then
+  fresh_release
+  # shellcheck source=e2e-kind-workers.sh
+  . "$ROOT/scripts/e2e/e2e-kind-workers.sh"
+fi
+
 case " ${suites[*]} " in
   *" refusal "*)
     say "reinstalling with deploy/environments/e2e/corrupt-registry.yaml: the pod must never become Ready"
-    case "$want_auth$want_tokens$want_prov$want_lis" in *1*) fresh_release ;; esac
+    case "$want_auth$want_tokens$want_prov$want_lis$want_workers" in *1*) fresh_release ;; esac
     install_chart e2e-refusal || note_rc $?
     run_suite refusal || note_rc $?
     ;;

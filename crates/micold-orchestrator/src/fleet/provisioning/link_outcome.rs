@@ -1,7 +1,7 @@
 //! How a start learns that its daemon linked (`AwaitLink`) and how it gets the daemon's enrollment
 //! token (`StartLinked`) (#1957, contracts/provisioner.md, start sequence 3 and 4).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -29,6 +29,9 @@ pub enum LinkOutcome {
 #[derive(Default)]
 pub struct LinkOutcomeSink {
     waiting: Mutex<HashMap<String, oneshot::Sender<LinkOutcome>>>,
+    /// The daemons that linked while nobody waited: one whose start an orchestrator's restart
+    /// interrupted may link again before that start is resumed (#2915).
+    early: Mutex<HashSet<String>>,
 }
 
 /// What a start awaits after [`LinkOutcomeSink::expect`].
@@ -41,25 +44,39 @@ impl LinkOutcomeSink {
     }
 
     /// A start is about to start `daemon_id`'s daemon: register before it can link, so no link is
-    /// missed. A second wait on the same daemon replaces the first.
+    /// missed. A second wait on the same daemon replaces the first. A link that came before counts,
+    /// unless it was forgotten ([`Self::forget`]).
     pub fn expect(&self, daemon_id: &str) -> LinkWait {
         let (tx, rx) = oneshot::channel();
-        self.waiting
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(daemon_id.to_owned(), tx);
+        let mut waiting = self.waiting.lock().unwrap_or_else(|p| p.into_inner());
+        if self.early().remove(daemon_id) {
+            let _ = tx.send(LinkOutcome::Accepted);
+        } else {
+            waiting.insert(daemon_id.to_owned(), tx);
+        }
         LinkWait(rx)
+    }
+
+    /// The next start of `daemon_id` makes its daemon anew: a link of the one before is not its.
+    pub fn forget(&self, daemon_id: &str) {
+        self.early().remove(daemon_id);
+    }
+
+    fn early(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.early.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Daemon `daemon_id` linked with `outcome`. `true` when a start was waiting for it; a daemon
     /// that links by itself (nobody waiting) is the normal case and answers `false`.
     pub fn report(&self, daemon_id: &str, outcome: LinkOutcome) -> bool {
-        let waiter = self
-            .waiting
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(daemon_id);
-        waiter.is_some_and(|tx| tx.send(outcome).is_ok())
+        let mut waiting = self.waiting.lock().unwrap_or_else(|p| p.into_inner());
+        let accepted = outcome == LinkOutcome::Accepted;
+        let waiter = waiting.remove(daemon_id);
+        let told = waiter.is_some_and(|tx| tx.send(outcome).is_ok());
+        if accepted && !told {
+            self.early().insert(daemon_id.to_owned());
+        }
+        told
     }
 }
 
@@ -266,10 +283,23 @@ mod tests {
         assert_eq!(failure.cause, FailureCause::Cancelled);
     }
 
+    /// #2915: a daemon that linked again before its interrupted start is resumed is not waited for
+    /// until the bound, at which its pod would be deleted under it.
+    #[tokio::test(start_paused = true)]
+    async fn a_link_before_the_wait_counts_once() {
+        let sink = LinkOutcomeSink::new();
+        assert!(!sink.report("d1", LinkOutcome::Accepted));
+        let linked = sink.expect("d1").wait(BOUND, &CancelToken::new()).await;
+        assert_eq!(linked, Ok(()));
+        let again = sink.expect("d1").wait(BOUND, &CancelToken::new()).await;
+        assert_eq!(again.unwrap_err().cause, FailureCause::LinkTimeout);
+    }
+
     #[test]
     fn a_link_nobody_waits_for_is_not_reported_and_a_report_is_heard_once() {
         let sink = LinkOutcomeSink::new();
         assert!(!sink.report("d1", LinkOutcome::Accepted));
+        sink.forget("d1");
         let _wait = sink.expect("d1");
         assert!(sink.report("d1", LinkOutcome::Accepted));
         assert!(!sink.report("d1", LinkOutcome::Accepted));

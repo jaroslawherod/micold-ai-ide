@@ -6,10 +6,11 @@
 import React, { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Button, SegmentedButtons, Text, useTheme } from "react-native-paper";
-import type { ChildRow, CoordinatorView, SessionId } from "@micold/protocol";
+import type { ChildRow, CoordinatorView, SessionId, WorkerLoss } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useMayChange } from "../../platform/api/useMayChange";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { UnsavedWorkList } from "../../ui/UnsavedWorkList";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
@@ -78,6 +79,8 @@ function Coordinator({
   const mayChange = useMayChange();
   const { busy, failure, run } = useRequest();
   const [dialog, setDialog] = useState<"edit" | "remove" | null>(null);
+  // The workers that a confirmed removal would take work from (#2915 FR-020), and whether they changed since.
+  const [loss, setLoss] = useState<{ workers: WorkerLoss[]; again: boolean } | null>(null);
   const [child, setChild] = useState<ChildRow | null>(null);
   const [focus, setFocus] = useState<string | undefined>(undefined);
   const [tab, setTab] = useCoordinatorTab(c.id);
@@ -160,7 +163,7 @@ function Coordinator({
           <Button
             mode="outlined"
             disabled={busy}
-            onPress={() => setDialog("remove")}
+            onPress={() => (setLoss(null), setDialog("remove"))}
           >
             {t("coordinator.action.remove")}
           </Button>
@@ -233,17 +236,29 @@ function Coordinator({
       {dialog === "remove" ? (
         <ConfirmDialog
           title={c.name}
-          body={t("coordinator.remove.confirm", { name: c.name })}
-          confirmLabel={t("coordinator.remove.yes")}
+          body={loss ? t("coordinator.worker.removeBody", { name: c.name, count: loss.workers.length }) : t("coordinator.remove.confirm", { name: c.name })}
+          notice={loss?.again ? t("coordinator.worker.changed") : null}
+          confirmLabel={t(loss ? "coordinator.worker.removeConfirm" : "coordinator.remove.yes")}
           cancelLabel={t("coordinator.form.cancel")}
           busy={busy}
           failure={failure ? t(failure) : null}
           testID="coordinator-remove-dialog"
           onDismiss={() => setDialog(null)}
           onConfirm={() =>
-            run(() => orchestrator.removeCoordinator(c.id), onRemoved)
+            run(
+              () => orchestrator.removeCoordinator(c.id, loss?.workers.map((w) => w.unit)),
+              (answer) => (answer.outcome === "loss" ? setLoss({ workers: answer.workers, again: loss !== null }) : onRemoved()),
+            )
           }
-        />
+        >
+          {loss?.workers.map((w) => (
+            <View key={w.unit} testID={`remove-loss-${w.unit}`} style={{ gap: spacing.xs, paddingBottom: spacing.sm }}>
+              <Text variant="titleSmall">{t("coordinator.worker.place", { project: projectLabel(w.project, projects), branch: w.branch })}</Text>
+              {w.in_turn ? <Text variant="bodySmall">{t("coordinator.worker.inTurn")}</Text> : null}
+              <UnsavedWorkList work={w.unsaved} testID={`remove-unsaved-${w.unit}`} />
+            </View>
+          ))}
+        </ConfirmDialog>
       ) : null}
     </>
   );

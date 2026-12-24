@@ -100,7 +100,7 @@ daemonTemplates:
     allowedSecrets: []
     # Extra environment of the daemon container, a list of {name, value}; empty uses daemons.env (#2722).
     env: []
-    maxInstances: 4
+    maxInstances: 10
     # Instances of this template that roll out a template change at once (#2794); the rest wait.
     rolloutConcurrency: 1
 

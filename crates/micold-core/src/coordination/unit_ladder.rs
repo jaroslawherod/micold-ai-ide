@@ -1,4 +1,4 @@
-//! The unit restart ladder, stuck detection, and the reset and cleanup preconditions (#2286 M9, M10).
+//! The unit restart ladder, stuck detection, and the reset preconditions (#2286 M9, M10).
 //!
 //! Pure decisions only: the daemon's `supervise_exit` stays the one crash counter (it owns
 //! `--resume`), and this module adds what it lacks for a unit: a backoff before each resume, the
@@ -180,40 +180,6 @@ pub fn assess(
     }
 }
 
-/// What the orchestrator knows when asked to clean a unit up (M10).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CleanupFacts {
-    /// The pull request is merged on GitHub.
-    pub pr_merged: bool,
-    /// A `done` message arrived.
-    pub done_received: bool,
-    /// That `done` carried `outcome=succeeded`.
-    pub succeeded: bool,
-    /// The unit belongs to the caller's coordinator.
-    pub owned: bool,
-    /// The worktree has no uncommitted changes.
-    pub clean: bool,
-    /// Every commit is pushed.
-    pub pushed: bool,
-}
-
-/// The first failed cleanup check as a refusal code; `Ok` when the worktree may go.
-pub fn check_cleanup(facts: &CleanupFacts) -> Result<(), &'static str> {
-    if !facts.owned {
-        Err("not_owner")
-    } else if !facts.done_received || !facts.succeeded {
-        Err("not_done_succeeded")
-    } else if !facts.pr_merged {
-        Err("pr_not_merged")
-    } else if !facts.clean {
-        Err("worktree_dirty")
-    } else if !facts.pushed {
-        Err("unpushed_work")
-    } else {
-        Ok(())
-    }
-}
-
 /// What the orchestrator knows when asked to reset a unit (M10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResetFacts {
@@ -371,36 +337,6 @@ mod tests {
         let mut r = report(0, Some(1), false);
         r.context_window = 0;
         assert_eq!(assess(&r, 1, 900, None), ActivityVerdict::Healthy);
-    }
-
-    fn clean_facts() -> CleanupFacts {
-        CleanupFacts {
-            pr_merged: true,
-            done_received: true,
-            succeeded: true,
-            owned: true,
-            clean: true,
-            pushed: true,
-        }
-    }
-
-    #[test]
-    fn cleanup_refuses_each_missing_check() {
-        assert_eq!(check_cleanup(&clean_facts()), Ok(()));
-        type Case = (fn(&mut CleanupFacts), &'static str);
-        let cases: [Case; 6] = [
-            (|f| f.owned = false, "not_owner"),
-            (|f| f.done_received = false, "not_done_succeeded"),
-            (|f| f.succeeded = false, "not_done_succeeded"),
-            (|f| f.pr_merged = false, "pr_not_merged"),
-            (|f| f.clean = false, "worktree_dirty"),
-            (|f| f.pushed = false, "unpushed_work"),
-        ];
-        for (mutate, code) in cases {
-            let mut f = clean_facts();
-            mutate(&mut f);
-            assert_eq!(check_cleanup(&f), Err(code));
-        }
     }
 
     #[test]

@@ -39,10 +39,13 @@ use crate::access::authz;
 use crate::access::enroll_api;
 use crate::access::user_ops::wire_role;
 use crate::coordination::coordinator_runtime;
+use crate::coordination::coordinator_runtime::Removal;
+use crate::coordination::worker_loss::Accept;
 use crate::fleet::directory::{
     ApiError, CreateOptions, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest,
     ReviewedFile,
 };
+use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::sessions::lifecycle::{
     self, record, LifecycleAudit, LifecycleCommand, Outcome, Refusal,
 };
@@ -973,6 +976,13 @@ impl Connection {
                 }
             }
         }
+        crate::coordination::worker_loss::refuse_on_worker(
+            self.directory.github_token_store(),
+            &*self.directory,
+            &request.body,
+        )
+        .await
+        .map_err(|e| Box::new(e.to_message(id)))?;
         let body = match request.body {
             RequestBody::Ping => ServerBody::Pong,
             RequestBody::ListDaemons => {
@@ -1119,14 +1129,39 @@ impl Connection {
             | RequestBody::GetStartAttempt { .. }
             | RequestBody::ReplaceProvisionedDaemon { .. }) => {
                 let service = self.directory.provisioning();
-                crate::fleet::provisioning::service::handle(
+                // Read before it is removed: a worker's that belongs to no worker (#2915).
+                let removes = match (&body, &service) {
+                    (RequestBody::RemoveProvisionedDaemon { daemon, .. }, Some(service)) => {
+                        let row = service.row(daemon).await.ok().flatten();
+                        let worker =
+                            |r: &ProvisionedRow| matches!(r.made_for, MadeFor::Worker { .. });
+                        row.filter(worker).map(|row| row.id)
+                    }
+                    _ => None,
+                };
+                let removing = match &body {
+                    RequestBody::RemoveProvisionedDaemon { daemon, .. } => Some(daemon.clone()),
+                    _ => None,
+                };
+                let answer = crate::fleet::provisioning::service::handle(
                     service.as_deref(),
                     self.role(),
                     &self.actor(),
                     body,
                 )
                 .await
-                .map_err(|e| Box::new(e.to_message(id)))?
+                .map_err(|e| Box::new(e.to_message(id)))?;
+                if let (Some(daemon), ServerBody::Removed { .. }) = (removing, &answer) {
+                    self.directory.unplace(&daemon).await;
+                }
+                match removes {
+                    Some(daemon) => {
+                        let tokens = self.directory.github_token_store();
+                        crate::coordination::worker_loss::removed_orphan(tokens, &daemon, answer)
+                            .await
+                    }
+                    None => answer,
+                }
             }
             RequestBody::RevokeDaemon { daemon_id, reason } => {
                 let service = self.enrollment(id)?;
@@ -1139,6 +1174,7 @@ impl Connection {
                 )
                 .await
                 .map_err(|e| Box::new(e.to_message(id)))?;
+                self.directory.unplace(&daemon_id).await;
                 ServerBody::Ok
             }
             RequestBody::ListSessions => {
@@ -1976,16 +2012,35 @@ impl Connection {
                     coordinator_runtime::restart(tokens, self.actor(), coordinator).await;
                 runtime_answer(id, restarted)?
             }
-            RequestBody::RemoveCoordinator { coordinator } => {
+            RequestBody::RemoveCoordinator {
+                coordinator,
+                accept_loss,
+            } => {
                 let tokens = self.coordinator_tokens(id)?;
                 let removed = coordinator_runtime::remove(
                     &*self.directory,
                     tokens,
                     self.actor(),
                     coordinator,
+                    &Accept::Shown(accept_loss),
                 )
                 .await;
-                runtime_answer(id, removed)?
+                match removed.map_err(|e| Box::new(e.to_message(id)))? {
+                    Removal::Done(runtime) => ServerBody::CoordinatorRuntime { runtime: *runtime },
+                    Removal::Losing(workers) => ServerBody::LossConfirmation { workers },
+                }
+            }
+            RequestBody::DiscardWorkerPod { unit, seen } => {
+                let tokens = self.coordinator_tokens(id)?;
+                crate::coordination::worker_loss::discard(tokens, self.actor(), unit, seen)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?
+            }
+            RequestBody::StartWorkerSession { unit } => {
+                let tokens = self.coordinator_tokens(id)?;
+                crate::coordination::worker_loss::start_session(&*self.directory, tokens, unit)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?
             }
             RequestBody::GetCoordinatorRuntime { coordinator } => {
                 let tokens = self.coordinator_tokens(id)?;

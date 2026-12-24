@@ -9,6 +9,8 @@ import {
   type ApiErrorCode,
   type BranchRow,
   type ChildRow,
+  type CoordinatorRemoveResult,
+  type WorkerDiscardResult,
   type TaskPlan,
   type DecidedHead, type TaskDecision, type TaskRow,
   type PrRow,
@@ -645,7 +647,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
   async removeProvisionedDaemon(daemon: string, confirm?: boolean): Promise<ProvisionRemoveResult> {
     const reply = await this.request({ type: "remove_provisioned_daemon", daemon, ...(confirm !== undefined ? { confirm } : {}) });
     if (reply.type === "removed") return { outcome: "removed", leftovers: reply.leftovers };
-    if (reply.type === "confirmation_required") return { outcome: "confirmation_required", willDelete: reply.will_delete ?? [] };
+    if (reply.type === "confirmation_required") return { outcome: "confirmation_required", willDelete: reply.will_delete ?? [], ...(reply.unsaved ? { unsaved: reply.unsaved } : {}) };
     throw new ApiError("internal");
   }
 
@@ -1103,8 +1105,23 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return this.coordinatorRuntime({ type: "start_coordinator", coordinator });
   }
 
-  async removeCoordinator(coordinator: string): Promise<void> {
-    return this.coordinatorRuntime({ type: "remove_coordinator", coordinator });
+  async removeCoordinator(coordinator: string, acceptLoss: string[] = []): Promise<CoordinatorRemoveResult> {
+    const reply = await this.request({ type: "remove_coordinator", coordinator, accept_loss: acceptLoss });
+    if (reply.type === "coordinator_runtime") return { outcome: "removed" };
+    if (reply.type === "loss_confirmation") return { outcome: "loss", workers: reply.workers };
+    throw new ApiError("internal");
+  }
+
+  async discardWorkerPod(unit: string, seen: string): Promise<WorkerDiscardResult> {
+    const reply = await this.request({ type: "discard_worker_pod", unit, seen });
+    if (reply.type === "ok") return { outcome: "discarded" };
+    if (reply.type === "loss_confirmation") return { outcome: "loss", workers: reply.workers };
+    throw new ApiError("internal");
+  }
+
+  async startWorkerSession(unit: string): Promise<void> {
+    const reply = await this.request({ type: "start_worker_session", unit });
+    if (reply.type !== "ok") throw new ApiError("internal");
   }
 
   async listChildren(coordinator: string): Promise<ChildRow[]> {

@@ -163,7 +163,7 @@ coordinator_steps() {
   [ "$(cok get daemoninstance "$inst" -o jsonpath='{.spec.role}' 2>/dev/null)" = coordinator ] ||
     coord_fail "C4 $inst is not a coordinator instance"
   lim="$(cok get pods -l "micold.dev/daemon=$d2" -o jsonpath='{.items[*].spec.containers[0].resources.requests.cpu} {.items[*].spec.containers[0].resources.limits.memory}')"
-  [ "$lim" = "250m 268435456" ] || coord_fail "C4 pod resources '$lim', not the template's coordinator entry"
+  [ "$lim" = "250m 536870912" ] || coord_fail "C4 pod resources '$lim', not the template's coordinator entry"
   [ "$(co_instances e2e-c2 | wc -l)" = 1 ] || coord_fail "C4 c2 has $(co_instances e2e-c2 | wc -l) instances"
   snap="$(co_call '{"id": 64, "type": "subscribe"}')"
   jq -e --arg d "$d2" '[.snapshot.projects[] | select(.daemon_id == $d and (tostring | contains("octocat/hello-world")))] | length > 0' >/dev/null <<<"$snap" ||
@@ -271,7 +271,6 @@ coordinator_steps() {
     unit="$(un_make_unit "$d7")" || unit=""
     if [ -n "$unit" ]; then
       unit_ladder_steps "$unit" "$c2"
-      unit_cleanup_steps "$unit"
     else
       coord_fail "units: no unit made on $d7"
     fi

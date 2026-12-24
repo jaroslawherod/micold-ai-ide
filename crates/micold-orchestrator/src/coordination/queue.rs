@@ -16,10 +16,13 @@ use micold_core::coordination::queue::{
     Candidate, Enqueue, StartRefusal, Task, TaskState, CAPACITY_FREE_EVENT,
 };
 use micold_core::coordination::unit::UnitState;
+use micold_core::coordination::worker_pod::WorkerRecord;
+use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
+use super::beside_store::LastStart;
 use super::board::{advance, advance_seen, change, judged, Projects};
 use super::messages::{store_event, MessageEnv, Pointer};
 use crate::coordination::board_store::{Capacity, Loaded};
@@ -252,7 +255,7 @@ fn board_value(project: &str, loaded: &Loaded) -> Value {
 }
 
 /// The board as stored.
-fn loaded(env: &QueueEnv<'_>) -> Result<Loaded, CoordinatorCallError> {
+pub(super) fn loaded(env: &QueueEnv<'_>) -> Result<Loaded, CoordinatorCallError> {
     let units = env.units.units().map_err(internal)?;
     env.queue.board(&units).map_err(internal)
 }
@@ -701,6 +704,16 @@ pub const AUTO_STARTED_EVENT: &str = "auto_started";
 /// The event type of a start auto-start tried and failed (#2910, edge case).
 pub const AUTO_START_FAILED_EVENT: &str = "auto_start_failed";
 
+/// `t` as the auto-start selector reads it.
+pub(super) fn candidate(t: &StoredTask) -> Candidate<'_> {
+    Candidate {
+        task: &t.task,
+        fast_path: t.fast_path,
+        created_at: t.created_at,
+        held: t.held,
+    }
+}
+
 /// The task auto-start starts next among the queues of `running` coordinators, or `None` (#2910).
 pub fn auto_start_next(
     env: &QueueEnv<'_>,
@@ -711,12 +724,7 @@ pub fn auto_start_next(
         .tasks
         .iter()
         .filter(|t| t.task.state == TaskState::Queued)
-        .map(|t| Candidate {
-            task: &t.task,
-            fast_path: t.fast_path,
-            created_at: t.created_at,
-            held: t.held,
-        })
+        .map(candidate)
         .collect();
     Ok(auto_start_pick(running, &loaded.board, &candidates))
 }
@@ -763,7 +771,19 @@ pub fn tell_auto_start(
 /// Boot (data-model.md, *Boot*): each started task with no unit is linked to the live unit of its
 /// key or put back into TODO, and what a crash left untold is told. Starts nothing.
 pub fn boot(env: &QueueEnv<'_>) -> Result<(), CoordinatorCallError> {
+    // A worker that is starting has no unit yet either (#2915): its driver goes on with it.
+    let starting: BTreeSet<String> = env
+        .queue
+        .worker_rows()
+        .map_err(internal)?
+        .into_iter()
+        .filter(|row| row.state == WorkerState::Starting)
+        .filter_map(|row| row.task)
+        .collect();
     for t in env.queue.list(None).map_err(internal)? {
+        if starting.contains(&t.task.id) {
+            continue;
+        }
         if !t.is_open() || t.place_in(Phase::Todo) || t.unit.is_some() {
             continue;
         }
@@ -792,10 +812,13 @@ pub fn boot(env: &QueueEnv<'_>) -> Result<(), CoordinatorCallError> {
 fn untyped(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> {
     let units = env.units.units().map_err(internal)?;
     let tasks = env.queue.list(None).map_err(internal)?;
+    // A direct `create_worktree` that failed has neither a unit nor a task.
+    let workers = env.queue.worker_rows().map_err(internal)?;
     let coordinators: BTreeSet<&str> = units
         .iter()
         .map(|u| u.record.coordinator.as_str())
         .chain(tasks.iter().map(|t| t.task.coordinator.as_str()))
+        .chain(workers.iter().map(|w| w.coordinator.as_str()))
         .collect();
     let mut pointers = Vec::new();
     for coordinator in coordinators {
@@ -845,6 +868,12 @@ pub(crate) fn running_coordinators(
         .collect())
 }
 
+/// Whether every worker gets a pod of its own (#2915): [`super::announce`] is then the only one that
+/// says that there is room, and no transition does.
+fn own_pods(tokens: &crate::trackers::tokens::TokenService) -> bool {
+    tokens.worker_service().is_some()
+}
+
 /// A capacity transition may have happened (a unit ended, a coordinator runs again, a daemon
 /// came or went; research R18): settle the tasks whose unit ended, record a transition when
 /// `bump`, send `capacity_free` to the running coordinators with a startable task and type the
@@ -858,6 +887,7 @@ pub(crate) fn capacity_changed(
     slot_free: bool,
 ) {
     let env = tokens.queue_env();
+    let slot_free = slot_free && !own_pods(tokens);
     let run = || -> Result<Vec<Pointer>, CoordinatorCallError> {
         if bump {
             env.queue.bump_capacity().map_err(internal)?;
@@ -985,6 +1015,7 @@ pub(crate) fn board_tick(
     if *before == now {
         return seen;
     }
+    let slot_free = slot_free && !own_pods(tokens);
     let env = tokens.queue_env();
     let told = running_coordinators(tokens).and_then(|running| {
         let news: Vec<String> = running
@@ -1074,7 +1105,7 @@ pub fn task_row(
     sessions: &Sessions,
 ) -> micold_core::platform::client_api::messages::TaskRow {
     use micold_core::platform::client_api::messages::{
-        TaskBlock, TaskIssue, TaskPhase, TaskPlanRow, TaskRow,
+        StartEnd, TaskBlock, TaskIssue, TaskPhase, TaskPlanRow, TaskRow,
     };
     let phase = match &t.place {
         ItemState::Open(o) => match o.phase {
@@ -1133,7 +1164,29 @@ pub fn task_row(
         review_overdue: t.is_open() && t.review_reminded_at.is_some(),
         merged_without_approval: t.merged_without_approval,
         start_refusal: t.start_refusal.clone(),
+        pod: None,
+        start_cause: t
+            .last_start
+            .filter(|_| t.is_open() && t.place_in(Phase::Todo))
+            .map(|end| StartEnd {
+                no_room: end == LastStart::NoRoom,
+                cause: t.start_cause.clone(),
+            }),
     }
+}
+
+/// [`task_row`] with the pod of its worker, whether that has a unit yet or not (#2915).
+fn with_pod(
+    mut row: micold_core::platform::client_api::messages::TaskRow,
+    pods: &[WorkerRecord],
+) -> micold_core::platform::client_api::messages::TaskRow {
+    let its = |pod: &&WorkerRecord| match &row.unit {
+        Some(unit) => pod.unit == *unit,
+        None => pod.state == WorkerState::Starting && pod.task.as_ref() == Some(&row.id),
+    };
+    let pod = pods.iter().find(its).map(super::worker_calls::pod_view);
+    row.pod = pod.map(Box::new);
+    row
 }
 
 /// A user's request names a task by id alone: `not_found` when no queue holds it.
@@ -1179,12 +1232,13 @@ impl crate::trackers::tokens::TokenService {
         }
         // A removed coordinator's rows go with it (contracts/client-api.md, *Feed*).
         let (loaded, sessions) = self.board_read()?;
+        let pods = self.worker_pods.list().map_err(internal)?;
         Ok(loaded
             .tasks
             .iter()
             .filter(|t| coordinator.is_none_or(|only| t.task.coordinator == only))
             .filter(|t| known.contains(&t.task.coordinator))
-            .map(|t| task_row(t, &loaded, &sessions))
+            .map(|t| with_pod(task_row(t, &loaded, &sessions), &pods))
             .collect())
     }
 
@@ -1206,9 +1260,10 @@ impl crate::trackers::tokens::TokenService {
         task: &str,
     ) -> Result<micold_core::platform::client_api::messages::TaskRow, CoordinatorCallError> {
         let (loaded, sessions) = self.board_read()?;
+        let pods = self.worker_pods.list().map_err(internal)?;
         loaded
             .task(task)
-            .map(|t| task_row(t, &loaded, &sessions))
+            .map(|t| with_pod(task_row(t, &loaded, &sessions), &pods))
             .ok_or_else(|| refusal("not_found", "no such task"))
     }
 
@@ -1311,7 +1366,10 @@ impl crate::trackers::tokens::TokenService {
         CoordinatorCallError,
     > {
         let t = users_task(self, task)?;
-        let cancelled = cancel(&self.queue_env(), &t.task.coordinator, task);
+        let cancelled = match self.worker_pods.starting(task).map_err(internal)? {
+            Some(worker) => super::worker_calls::cancel(self, worker, Ended::Closed, true),
+            None => cancel(&self.queue_env(), &t.task.coordinator, task),
+        };
         self.changed_by_user(task, cancelled)
     }
 

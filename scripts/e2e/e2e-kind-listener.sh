@@ -266,7 +266,7 @@ else
     done
     [ "$phase" = "Ready/" ] || listener_fail "A3 instance $inst is '$phase'"
     lim="$(lisk get pods -l "$sel" -o jsonpath='{.items[*].spec.containers[0].resources.requests.cpu} {.items[*].spec.containers[0].resources.limits.memory}')"
-    [ "$lim" = "250m 268435456" ] || listener_fail "A3 pod limits '$lim'"
+    [ "$lim" = "250m 536870912" ] || listener_fail "A3 pod limits '$lim'"
     [ "${listener_fails:-0}" = "$a3_fails" ] || listener_diagnose "$did"
     listener_ok A3
 
@@ -314,21 +314,40 @@ else
       listener_fail "B1 status.podName is not the running pod"
     listener_ok B1
 
-    # A5: a worker instance gets no pod and reason Unsupported; forbidden fields are refused.
-    cat <<EOF | lisk apply -f - >/dev/null || listener_fail "A5 worker apply"
-apiVersion: micold.dev/v1alpha1
-kind: DaemonInstance
-metadata: {name: e2e-worker}
-spec: {templateRef: {name: default}, daemonId: e2e-worker, displayName: e2e-worker, role: worker, parent: {name: $inst}}
-EOF
-    sleep 10
-    [ "$(listener_phase e2e-worker)" = "Pending/Unsupported" ] || listener_fail "A5 worker is $(listener_phase e2e-worker)"
-    [ -z "$(lisk get pods -l micold.dev/daemon=e2e-worker -o name)" ] || listener_fail "A5 a pod for the worker"
+    # A5 (#2915): a worker instance gets exactly one pod, with the limits of the template's worker
+    # entry, and nothing is left after its deletion; forbidden fields are refused. Its provisioned row
+    # is written by hand, so that the orchestrator gives its daemon an enrolment token.
+    k -n "$ns" exec micold-postgres-0 -c postgres -- psql -v ON_ERROR_STOP=1 -U micold -d micold -tAc \
+      "insert into provisioned_daemons (tenant_id, id, name, kind, settings, desired, state, attempt, created_by, created_at, updated_at, role, parent)
+       select tenant_id, 'e2e-worker', 'e2e-worker', kind, settings, 'running', '{\"state\":\"starting\",\"step\":\"create_pod\",\"since\":1}', 1, created_by, created_at, updated_at, 'worker', 'e2e'
+       from provisioned_daemons where id = '$did'" >/dev/null || listener_fail "A5 the worker's row"
+    printf 'apiVersion: micold.dev/v1alpha1\nkind: DaemonInstance\nmetadata: {name: micold-e2e-worker}\nspec: {templateRef: {name: default}, daemonId: e2e-worker, displayName: e2e-worker, role: worker, parent: {name: coordinator-e2e}}\n' | lisk apply -f - >/dev/null || listener_fail "A5 worker apply"
+    wsel="micold.dev/daemon=e2e-worker"
+    for _ in $(seq 1 60); do
+      [ "$(listener_phase micold-e2e-worker)" = "Ready/" ] && break
+      sleep 2
+    done
+    [ "$(listener_phase micold-e2e-worker)" = "Ready/" ] || listener_fail "A5 worker is $(listener_phase micold-e2e-worker)"
+    [ "$(lisk get pods -l "$wsel" -o name | wc -l)" = 1 ] || listener_fail "A5 the worker's pod count is not 1"
+    lim="$(lisk get pods -l "$wsel" -o jsonpath='{.items[*].spec.containers[0].resources.limits.cpu} {.items[*].spec.containers[0].resources.limits.memory}')"
+    [ "$lim" = "200m 201326592" ] || listener_fail "A5 the worker's pod limits '$lim'"
+    lisk delete daemoninstance micold-e2e-worker --ignore-not-found --wait=false >/dev/null 2>&1 || true
+    for kind in deployment pod secret pvc; do
+      e2e_wait_gone "$lis_ns" "$kind" "$wsel" 60 || listener_fail "A5 a $kind of the worker is left"
+    done
+    # The instance has no such label: ask for it by name. A6 counts the instances that are left.
+    for _ in $(seq 1 30); do
+      left="$(lisk get daemoninstance micold-e2e-worker --ignore-not-found -o name)"
+      [ -z "$left" ] && break
+      sleep 2
+    done
+    [ -z "$left" ] || listener_fail "A5 the worker's instance is left"
+    k -n "$ns" exec micold-postgres-0 -c postgres -- psql -U micold -d micold -tAc \
+      "delete from provisioned_daemons where id = 'e2e-worker'" >/dev/null || listener_fail "A5 the worker's row stays"
     if printf 'apiVersion: micold.dev/v1alpha1\nkind: DaemonInstance\nmetadata: {name: e2e-forbidden}\nspec: {templateRef: {name: default}, daemonId: e2e-forbidden, displayName: e2e-forbidden, role: coordinator, image: evil, privileged: true}\n' |
       lisk apply --validate=strict -f - >/dev/null 2>&1; then
       listener_fail "A5 forbidden fields accepted under strict validation"
     fi
-    lisk delete daemoninstance e2e-worker --ignore-not-found --wait=false >/dev/null 2>&1 || true
     listener_ok A5
 
     if kind_step e2e-kind-listener.sh A6; then

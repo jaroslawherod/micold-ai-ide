@@ -5,4 +5,5 @@ pub mod ops;
 pub mod project_clone;
 pub mod repo_clone;
 pub mod setup;
+pub mod unsaved_work;
 pub mod workspace_root;

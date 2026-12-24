@@ -6,6 +6,7 @@ pub mod crd;
 pub mod names;
 pub mod reconcile;
 pub mod retry;
+pub mod room;
 pub mod spec;
 pub mod workload;
 

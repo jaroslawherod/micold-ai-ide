@@ -13,7 +13,7 @@ use micold_core::coordination::unit::{
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::UnitStore;
 use sqlx::any::AnyRow;
-use sqlx::Row as _;
+use sqlx::{AnyConnection, Row as _};
 
 use crate::platform::store::{to_i64, to_u64, StoreHandle};
 
@@ -97,31 +97,55 @@ impl SqlUnitStore {
         }
         Ok(units)
     }
+}
 
-    async fn insert_coordinator(
-        &self,
-        tx: &mut sqlx::Transaction<'static, sqlx::Any>,
-    ) -> Result<(), sqlx::Error> {
-        // #2451 (FR-008): the record is named `implicit`, with no creator.
-        sqlx::query(
-            "INSERT INTO coordinators (tenant_id, id, name, created_at) VALUES ($1, $2, $3, $4) \
-             ON CONFLICT DO NOTHING",
-        )
-        .bind(self.tenant())
-        .bind(IMPLICIT_COORDINATOR.to_owned())
-        .bind(IMPLICIT_COORDINATOR.to_owned())
-        .bind(unix_now())
-        .execute(&mut **tx)
-        .await?;
-        Ok(())
-    }
+async fn insert_coordinator(conn: &mut AnyConnection, tenant: &str) -> Result<(), sqlx::Error> {
+    // #2451 (FR-008): the record is named `implicit`, with no creator.
+    sqlx::query(
+        "INSERT INTO coordinators (tenant_id, id, name, created_at) VALUES ($1, $2, $3, $4) \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(tenant.to_owned())
+    .bind(IMPLICIT_COORDINATOR.to_owned())
+    .bind(IMPLICIT_COORDINATOR.to_owned())
+    .bind(unix_now())
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Insert `new` as the running unit `id`, in the caller's transaction.
+pub(super) async fn insert_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    id: &str,
+    new: &NewUnit,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    insert_coordinator(&mut *conn, tenant).await?;
+    sqlx::query(&format!(
+        "INSERT INTO units (tenant_id, {COLUMNS}, created_at) \
+         VALUES ($1, $2, $3, $4, $5, 1, 'running', NULL, $6, $7, $8, $9)"
+    ))
+    .bind(tenant.to_owned())
+    .bind(id.to_owned())
+    .bind(new.project().to_owned())
+    .bind(new.worktree().to_owned())
+    .bind(new.coordinator().as_str().to_owned())
+    .bind(new.daemon().to_owned())
+    .bind(new.session_id().map(str::to_owned))
+    .bind(new.workspace().and_then(|w| serde_json::to_string(w).ok()))
+    .bind(now)
+    .execute(conn)
+    .await
+    .map(|_| ())
 }
 
 impl UnitStore for SqlUnitStore {
     fn ensure_coordinator(&self) -> Result<CoordinatorId, UnitError> {
         self.run(async {
             let mut tx = self.db.begin_write().await?;
-            self.insert_coordinator(&mut tx).await?;
+            insert_coordinator(&mut tx, self.tenant.as_str()).await?;
             tx.commit().await
         })?;
         Ok(CoordinatorId::implicit())
@@ -132,22 +156,7 @@ impl UnitStore for SqlUnitStore {
         let now = micold_core::fleet::startup_result::now_secs();
         self.run(async {
             let mut tx = self.db.begin_write().await?;
-            self.insert_coordinator(&mut tx).await?;
-            sqlx::query(&format!(
-                "INSERT INTO units (tenant_id, {COLUMNS}, created_at) \
-                 VALUES ($1, $2, $3, $4, $5, 1, 'running', NULL, $6, $7, $8, $9)"
-            ))
-            .bind(self.tenant())
-            .bind(id.clone())
-            .bind(new.project().to_owned())
-            .bind(new.worktree().to_owned())
-            .bind(new.coordinator().as_str().to_owned())
-            .bind(new.daemon().to_owned())
-            .bind(new.session_id().map(str::to_owned))
-            .bind(new.workspace().and_then(|w| serde_json::to_string(w).ok()))
-            .bind(to_i64(now))
-            .execute(&mut *tx)
-            .await?;
+            insert_in(&mut tx, self.tenant.as_str(), &id, &new, to_i64(now)).await?;
             tx.commit().await
         })?;
         Ok(StoredUnit {

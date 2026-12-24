@@ -33,9 +33,17 @@ pub static DAEMONS: LazyLock<[&'static str; 2]> = LazyLock::new(|| [IDS[0], IDS[
 /// A daemon that announces only `sessions`, as one of an older release does.
 pub static OLDER: LazyLock<&'static str> = LazyLock::new(|| IDS[2]);
 
+/// The daemons `MICOLD_E2E_DAEMON_IDS` names; none on a release whose daemons are made by its tests.
+pub fn named() -> Vec<&'static str> {
+    match std::env::var_os("MICOLD_E2E_DAEMON_IDS") {
+        Some(ids) if !ids.is_empty() => IDS.to_vec(),
+        _ => Vec::new(),
+    }
+}
+
 /// `cluster` in the namespace the daemons run in: `MICOLD_E2E_SESSIONS_NAMESPACE`, else
 /// `<release namespace>-sessions`.
-fn sessions(cluster: &Cluster) -> Cluster {
+pub fn sessions(cluster: &Cluster) -> Cluster {
     Cluster {
         namespace: std::env::var("MICOLD_E2E_SESSIONS_NAMESPACE")
             .unwrap_or_else(|_| format!("{}-sessions", cluster.namespace)),
@@ -43,9 +51,13 @@ fn sessions(cluster: &Cluster) -> Cluster {
     }
 }
 
-/// `daemon`'s Deployment.
+/// `daemon`'s Deployment. Where the harness named the daemons, it must be one of them.
 fn deployment(daemon: &str) -> String {
-    assert!(IDS.contains(&daemon), "{daemon} is not one of {:?}", *IDS);
+    let named = named();
+    assert!(
+        named.is_empty() || named.contains(&daemon),
+        "{daemon} is not one of {named:?}"
+    );
     format!("deployment/micold-{daemon}")
 }
 

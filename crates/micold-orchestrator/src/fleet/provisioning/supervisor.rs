@@ -11,7 +11,7 @@ use futures_util::FutureExt as _;
 use micold_core::access::redact::scrub;
 use micold_core::fleet::provisioning::{
     FailureCause, FailureRecord, ProvisionEvent, ProvisionFailure, ProvisionKind, ProvisionState,
-    StateKind, Step, TransitionError,
+    Room, RoomWait, StateKind, Step, TransitionError,
 };
 use micold_core::fleet::store::StoreError;
 use micold_core::platform::cancel::CancelToken;
@@ -19,7 +19,7 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
 use super::{
     Availability, CreatedResource, EnrollmentMinter, Ledger, LinkOutcomeSink, Provisioner,
-    StartRun, Started, TargetState,
+    RoomPolicy, StartRun, Started, TargetState,
 };
 use crate::fleet::provisioned_store::{AttemptRow, Desired, ProvisionedRow, SqlProvisionedStore};
 
@@ -221,6 +221,7 @@ struct Progress {
     steps: Vec<Step>,
     tail: Vec<String>,
     created: Vec<CreatedResource>,
+    waiting: Option<RoomWait>,
 }
 
 impl Progress {
@@ -230,6 +231,7 @@ impl Progress {
             steps: Vec::new(),
             tail: Vec::new(),
             created: Vec::new(),
+            waiting: None,
         }
     }
 
@@ -282,6 +284,11 @@ fn cause_name(cause: &FailureCause) -> &'static str {
         FailureCause::Unsupported => "unsupported",
         FailureCause::Internal => "internal",
         FailureCause::ListenerNotRunning => "listener_not_running",
+        FailureCause::ImagePull => "image_pull",
+        FailureCause::StorageFailed => "storage_failed",
+        FailureCause::NoRoom(Room::Place) => "no_room_place",
+        FailureCause::NoRoom(Room::Node) => "no_room_node",
+        FailureCause::NoRoom(Room::Quota) => "no_room_quota",
     }
 }
 
@@ -367,6 +374,15 @@ impl Supervisor {
                 TransitionError::AlreadyStarting => Refusal::Busy,
                 other => Refusal::NotAllowed(other),
             })?;
+        // After these the instance stays, and its daemon may link before this start.
+        let resumed = matches!(
+            &row.state,
+            ProvisionState::Failed { failure }
+                if matches!(failure.cause.as_str(), "interrupted" | "listener_not_running")
+        );
+        if !resumed {
+            inner.links.forget(id);
+        }
         let now = inner.now();
         let (owned, expected) = (id.to_owned(), row.attempt);
         let attempt = inner
@@ -377,6 +393,7 @@ impl Supervisor {
         row.state = ProvisionState::Starting {
             step: first_step(row.kind),
             since: now,
+            waiting: None,
         };
         row.failure = None;
         let (owned, state) = (id.to_owned(), row.state.clone());
@@ -761,12 +778,15 @@ async fn forward(
             Update::Event(ProvisionEvent::Entered(step)) => {
                 progress.step = step;
                 progress.steps.push(step);
+                progress.waiting = None;
             }
+            Update::Event(ProvisionEvent::Waiting(wait)) => progress.waiting = Some(wait),
             Update::Ledger(created) => progress.created = created,
         }
         let state = ProvisionState::Starting {
             step: progress.step,
             since: started_at,
+            waiting: progress.waiting.clone(),
         };
         let saved = progress.row(attempt, started_at, None);
         let id = id.clone();
@@ -800,6 +820,7 @@ async fn run_start(
     ));
     let events_tx = tx.clone();
     let run = StartRun {
+        room: RoomPolicy::of(&row.made_for),
         daemon: row.clone(),
         cancel: cancel.clone(),
         events: Arc::new(move |event| {

@@ -15,13 +15,13 @@ use micold_core::fleet::provisioning::{
 use micold_core::fleet::record::TenantId;
 use micold_orchestrator::fleet::listener::lease::MemoryLease;
 use micold_orchestrator::fleet::provisioned_store::{
-    AttemptRow, Desired, ProvisionedRow, SqlProvisionedStore,
+    AttemptRow, Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
 };
 use micold_orchestrator::fleet::provisioning::crd::{CrdBounds, CrdProvisioner};
 use micold_orchestrator::fleet::provisioning::fake_instances::FakeInstances;
 use micold_orchestrator::fleet::provisioning::{
-    Behavior, CreatedResource, FakeMinter, FakeProvisioner, LinkOutcomeSink, Provisioner, Refusal,
-    Supervisor, TargetState,
+    Behavior, CreatedResource, FakeMinter, FakeProvisioner, LinkOutcome, LinkOutcomeSink,
+    Provisioner, Refusal, Supervisor, TargetState,
 };
 use store_support::SqliteBackend;
 use tokio::sync::Semaphore;
@@ -34,6 +34,7 @@ struct Rig {
     store: Arc<SqlProvisionedStore>,
     fake: Arc<FakeProvisioner>,
     minter: Arc<FakeMinter>,
+    links: Arc<LinkOutcomeSink>,
     supervisor: Supervisor,
 }
 
@@ -63,11 +64,12 @@ fn rig_with(provisioner: Arc<dyn Provisioner>) -> Rig {
     let store = Arc::new(SqlProvisionedStore::new(db.handle(), TenantId::default()));
     let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
     let minter = FakeMinter::new();
+    let links = Arc::new(LinkOutcomeSink::new());
     let supervisor = Supervisor::new(
         Arc::clone(&store),
         vec![provisioner],
         minter.clone(),
-        Arc::new(LinkOutcomeSink::new()),
+        Arc::clone(&links),
         Arc::new(|| 1_000),
     );
     Rig {
@@ -80,12 +82,14 @@ fn rig_with(provisioner: Arc<dyn Provisioner>) -> Rig {
         store,
         fake,
         minter,
+        links,
         supervisor,
     }
 }
 
 fn row(id: &str, state: ProvisionState, attempt: u64) -> ProvisionedRow {
     ProvisionedRow {
+        made_for: MadeFor::Owner,
         id: id.to_owned(),
         name: format!("daemon {id}"),
         kind: ProvisionKind::Kubernetes,
@@ -265,6 +269,32 @@ fn a_listener_not_running_failure_uses_up_no_attempt() {
     assert_eq!(rig.state("d1"), ProvisionState::Running);
 }
 
+/// #2915: the instance of a start that failed for want of a listener stays and is resumed, so the
+/// link of its daemon in between is the next start's. After any other failure the daemon is made anew.
+#[test]
+fn a_link_after_a_listener_not_running_failure_is_the_next_starts() {
+    for (cause, counts) in [
+        (FailureCause::ListenerNotRunning, true),
+        (FailureCause::LinkTimeout, false),
+    ] {
+        let rig = rig();
+        rig.add("d1", ProvisionState::Stopped, 0);
+        rig.fake
+            .default_behavior(Behavior::Fail(ProvisionFailure::new(
+                Step::CreatePod,
+                cause.clone(),
+            )));
+        rig.run("d1");
+        assert!(!rig.links.report("d1", LinkOutcome::Accepted));
+        rig.fake.default_behavior(Behavior::Succeed);
+        rig.run("d1");
+        let bound = std::time::Duration::from_millis(50);
+        let cancel = micold_core::platform::cancel::CancelToken::new();
+        let linked = rig.block(async { rig.links.expect("d1").wait(bound, &cancel).await });
+        assert_eq!(linked.is_ok(), counts, "{cause:?}");
+    }
+}
+
 #[test]
 fn what_a_rollback_cannot_delete_stays_in_the_ledger_and_the_failure() {
     let rig = rig();
@@ -312,6 +342,7 @@ fn restore_fails_a_start_under_way_and_leaves_a_running_daemon_alone() {
         ProvisionState::Starting {
             step: Step::AwaitPod,
             since: 900,
+            waiting: None,
         },
         1,
     );
