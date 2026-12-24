@@ -266,7 +266,7 @@ else
     done
     [ "$phase" = "Ready/" ] || listener_fail "A3 instance $inst is '$phase'"
     lim="$(lisk get pods -l "$sel" -o jsonpath='{.items[*].spec.containers[0].resources.requests.cpu} {.items[*].spec.containers[0].resources.limits.memory}')"
-    [ "$lim" = "250m 268435456" ] || listener_fail "A3 pod limits '$lim'"
+    [ "$lim" = "250m 536870912" ] || listener_fail "A3 pod limits '$lim'"
     [ "${listener_fails:-0}" = "$a3_fails" ] || listener_diagnose "$did"
     listener_ok A3
 
