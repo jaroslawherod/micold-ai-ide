@@ -133,7 +133,7 @@ describe("a worker's pod (#2915)", () => {
     expect(screen.queryByTestId("discard-worker-dialog")).toBeNull();
     expect(screen.queryByTestId("child-pod-u1")).toBeNull();
     await push({ type: "child", value: child("u1", { state: "releasing", cause: "worker.pod.lost" }, { state: "stopped" }) });
-    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Its pod is being removed: its volume is gone, with the work that was not pushed", { exact: false });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Its pod is being removed: its work that was not pushed is lost", { exact: false });
   });
 
   it("marks the item of an unreachable worker", async () => {

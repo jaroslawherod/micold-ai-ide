@@ -171,6 +171,14 @@ pub fn plan(
         out.push(Action::AddFinalizer);
     }
     if prev.phase == Phase::Failed {
+        // A lost worker's pod must not run on over a volume that is going: a deletion that failed is
+        // made again (#2915 FR-024).
+        let lost = spec.role == Role::Worker && prev.reason == Some(Reason::IdentityMissing);
+        let volume_gone = observed.pvc_deleting || !observed.pvc;
+        if lost && volume_gone && !observed.volumes_persist && observed.workload.is_some() {
+            out.push(Action::DeleteWorkload);
+            out.push(Action::RequeueAfter(STARTING_POLL));
+        }
         return out;
     }
     // Migration (M7 to M1): the bare pod goes first and nothing else is done while it exists,
@@ -647,6 +655,10 @@ mod tests {
                 said.as_ref().and_then(|s| s.message.as_deref()),
                 Some("the volume is gone")
             );
+            // A deletion of the workload that failed is made again, and nothing else is.
+            let again = plan(&s, said.as_ref(), &o);
+            assert_eq!(again.contains(&Action::DeleteWorkload), drops, "{again:?}");
+            assert!(phase_set(&again).is_none(), "{again:?}");
             o.workload = None;
             o.pvc = false;
             assert!(plan(&s, said.as_ref(), &o).is_empty(), "nothing after it");

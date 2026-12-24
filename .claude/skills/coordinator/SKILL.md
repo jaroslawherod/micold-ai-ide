@@ -229,7 +229,7 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   refused `starting` works after `worker_started`; `cancel_task` or `close_unit` cancels a start.
 - **Unsaved work keeps a place (#2915).** Close a unit only when its work is pushed. `worker_kept` lists what a closed worker did
   not push: tell the user, who starts its session again to save it or discards it. No tool of yours discards work.
-- **A worker's pod can go away (#2915).** `worker_unreachable`: its work is kept on its volume. Wait for `worker_back`; start nothing
+- **A worker's pod can go away (#2915).** `worker_unreachable`: its work is kept on its volume. Wait for `worker_back`, whose `next` says whether its session resumed; start nothing
   in its place and do not close its unit. Tell the user when it stays away: only they can discard it. `worker_lost`: what was not
   pushed is gone. See what is on the `branch` it names, `close_unit`, then queue the rest again. A first prompt that lists units as
   running means that those workers go on: start none of them again.
@@ -263,8 +263,9 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   (no agent polls GitHub). `list_prs` and `get_pr` return state, CI (`unknown` with its reason when
   GitHub cannot be read), failing checks, review and each linked unit's `ready_to_close`. CI
   failures, requested changes, merges and closes arrive once each as `read_inbox` events
-  (`ci_failed`, `review_changes`, for you; a queued task's worker reads `returned`; `pr_merged`, `pr_closed`, `pr_unreadable`). A unit whose latest PR
-  per repository merged is ready to close: close it with `close_unit`; it is not done before.
+  (`ci_failed`, `review_changes`, for you; a queued task's worker reads `returned`; `pr_merged`, `pr_closed`, `pr_unreadable`). The runtime
+  closes the unit of a queued task that is done, whoever merged its PR. A unit without a task whose latest PR per
+  repository merged is ready to close: close it with `close_unit`; it is not done before.
   `pr_watched_elsewhere` means another coordinator watches that PR.
 - **GitHub issues (#2816).** Read and write the issues of your projects with `list_issues {project,
   search?}`, `get_issue {project, number}`, `create_issue {project, title, body}` and

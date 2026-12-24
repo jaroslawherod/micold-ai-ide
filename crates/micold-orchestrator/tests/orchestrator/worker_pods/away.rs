@@ -13,7 +13,7 @@ fn blocks(item: &Value) -> Vec<&str> {
 
 impl Stand {
     /// A worker of `office` on a task of its own with its first turn over, and the task.
-    async fn briefed(&self, office: &Office) -> (WorkerRecord, String) {
+    pub(super) async fn briefed(&self, office: &Office) -> (WorkerRecord, String) {
         let task = self.enqueue(office, "one").await;
         let start = json!({"task": task});
         self.call(office, "start_task", start).await.unwrap();
@@ -23,7 +23,7 @@ impl Stand {
     }
 
     /// [`Self::briefed`], with its conversation on its volume.
-    async fn at_work(&self, office: &Office) -> (WorkerRecord, String) {
+    pub(super) async fn at_work(&self, office: &Office) -> (WorkerRecord, String) {
         let (row, task) = self.briefed(office).await;
         let session = self.session(&row).await;
         crate::ws_stateless_restart::leave_conversation(
@@ -33,13 +33,13 @@ impl Stand {
         (row, task)
     }
 
-    async fn unit(&self, row: &WorkerRecord) -> StoredUnit {
+    pub(super) async fn unit(&self, row: &WorkerRecord) -> StoredUnit {
         let units = self.units().await;
         let unit = units.into_iter().find(|u| u.record.id.as_str() == row.unit);
         unit.unwrap()
     }
 
-    async fn session(&self, row: &WorkerRecord) -> String {
+    pub(super) async fn session(&self, row: &WorkerRecord) -> String {
         self.unit(row).await.session_id.unwrap()
     }
 
@@ -222,6 +222,62 @@ async fn a_pod_that_is_held_back_is_unreachable_once_and_back_once() {
     stand.stays_away(&row).await;
     let told = stand.events_since(&office).await;
     assert_eq!(told.len(), 3, "{told:?}");
+}
+
+/// US5.6, FR-034: what was stored for a worker while it was away for longer than a pointer is kept is
+/// told to it when it is back, so that its conversation goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_is_back_is_told_of_the_answer_it_waits_for() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.at_work(&office).await;
+    let (daemon, session) = (row.instance.clone().unwrap(), stand.session(&row).await);
+    let ask = json!({"subject": "Which port?", "request_id": "q1"});
+    let asked = stand.call_from(&daemon, &session, "ask_coordinator", ask);
+    asked.await.unwrap();
+    stand.stays_away(&row).await;
+    let answer = json!({"request_id": "q1", "text": "Port 80."});
+    stand
+        .call(&office, "answer_question", answer)
+        .await
+        .unwrap();
+    stand.leaps(700).await;
+    // The board lets go of a pointer that waited too long at its next look, one a second.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+
+    stand.listener.revive(&daemon).await;
+    stand
+        .worker_when("it is back", |w| w.state == WorkerState::Running)
+        .await;
+    let at = stand.worktree(&row);
+    until("it is told of the answer", async || {
+        let typed = crate::structured::stdin_lines(&at);
+        typed.iter().any(|line| line.contains("read_inbox"))
+    })
+    .await;
+}
+
+/// FR-034: a worker whose session does not resume is reachable again, and its coordinator is not told
+/// that its conversation goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_back_without_its_session_is_told_so() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.briefed(&office).await;
+    stand.stays_away(&row).await;
+    stand.listener.revive(row.instance.as_ref().unwrap()).await;
+    stand
+        .worker_when("it is linked again", |w| w.online_at.is_some())
+        .await;
+    stand.leaps(60).await;
+    stand
+        .worker_when("it is back", |w| w.state == WorkerState::Running)
+        .await;
+    let told = stand.told_since(&office).await;
+    assert_eq!(told.len(), 2, "{told:?}");
+    let (event, body) = &told[1];
+    assert_eq!(event, "worker_back");
+    let text = body.to_string();
+    assert!(text.contains("did not resume"), "{text}");
+    assert!(!text.contains("goes on"), "{text}");
 }
 
 /// US5.2, FR-024, SC-004, SC-008: the worker whose instance or volume is gone is lost: its unit

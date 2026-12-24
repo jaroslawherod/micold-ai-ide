@@ -1179,7 +1179,7 @@
   "coordinator.worker.cause.quota": "the quota of the cluster is used up",
   "coordinator.worker.cause.listenerNotRunning": "the service that makes pods is not running",
   "coordinator.worker.cause.unreachable": "its pod does not answer, its work is kept there",
-  "coordinator.worker.cause.lost": "its volume is gone, with the work that was not pushed",
+  "coordinator.worker.cause.lost": "its work that was not pushed is lost",
   "coordinator.worker.cause.unknown": "the reason is not known to this app",
   "coordinator.section.title": "Coordinators",
   "coordinator.new.action": "New coordinator",

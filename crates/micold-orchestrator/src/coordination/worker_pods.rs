@@ -1470,7 +1470,7 @@ fn store_change(
                 &body,
             ));
         }
-        Some(kind @ (Change::Unreachable | Change::Back)) => {
+        Some(kind @ (Change::Unreachable | Change::Back { .. })) => {
             // Both name the same absence: a worker that goes away again is told again.
             let since = old.unlinked_since.unwrap_or(new.updated_at);
             let absence = format!("{UNREACHABLE_EVENT}:{}:{since}", new.unit);
@@ -1489,7 +1489,12 @@ fn store_change(
                     BACK_EVENT,
                     "a worker is back",
                     "its workspace answers again",
-                    "nothing: its conversation goes on where it was",
+                    if kind == (Change::Back { resumed: true }) {
+                        "nothing: its conversation goes on where it was"
+                    } else {
+                        "its session did not resume: ask the user to start it again, or look at what \
+                         was pushed and close its unit with close_unit"
+                    },
                 )
             };
             let body = json!({
@@ -1509,10 +1514,29 @@ fn store_change(
             end_start(board, task, end, now);
         }
     })?;
-    Ok(match stored {
-        Some(((), pointers)) => (true, pointers),
-        None => (false, Vec::new()),
-    })
+    let Some(((), mut pointers)) = stored else {
+        return Ok((false, Vec::new()));
+    };
+    if change == Some(Change::Back { resumed: true }) {
+        pointers.extend(unread_of(tokens, &new));
+    }
+    Ok((true, pointers))
+}
+
+/// What the live session of `row` has to be told once it is back: a pointer that was stored while it
+/// was away is dropped after a while (FR-034). The board tells a parked one when it resumes it.
+fn unread_of(tokens: &TokenService, row: &WorkerRecord) -> Option<super::messages::Pointer> {
+    let units = tokens.units.units().ok()?;
+    let live = |u: &&StoredUnit| u.record.id.as_str() == row.unit && !u.is_parked();
+    let session = units.iter().find(live)?.session_id.as_deref()?;
+    let env = tokens.queue_env();
+    match super::messages::unread_pointer(&env.message_env(), &row.coordinator, session) {
+        Ok(pointer) => pointer,
+        Err(error) => {
+            tracing::warn!(unit = row.unit, "worker pod: not told: {}", error.message);
+            None
+        }
+    }
 }
 
 /// The item of `task`, whose start ended without a worker.
@@ -1554,6 +1578,22 @@ fn no_room(tokens: &TokenService, row: &WorkerRecord) -> NewMessage {
     )
 }
 
+/// The sessions of the `units` that are away in the rows read `before` the sessions were listed, or
+/// in those read after them (FR-034): the list may show one down that came back in between.
+pub(super) fn away_sessions<'a>(
+    units: &'a [StoredUnit],
+    before: &[WorkerRecord],
+    after: &[WorkerRecord],
+) -> BTreeSet<&'a str> {
+    let rows = before.iter().chain(after);
+    let away: BTreeSet<&str> = rows
+        .filter(|row| row.is_away())
+        .map(|row| row.unit.as_str())
+        .collect();
+    let units = units.iter().filter(|u| away.contains(u.record.id.as_str()));
+    units.filter_map(|u| u.session_id.as_deref()).collect()
+}
+
 /// The unit that the transaction inserts, as the board reads it in the same transaction.
 fn running_unit(row: &WorkerRecord, at: &StartedAs) -> StoredUnit {
     StoredUnit {
@@ -1593,6 +1633,8 @@ pub(super) fn give_back(
 
 #[cfg(test)]
 mod tests {
+    use micold_core::coordination::worker_pod::Accepted;
+
     use super::*;
 
     fn cloned(clone: Option<CloneState>) -> Option<CloneSeen> {
@@ -1602,6 +1644,40 @@ mod tests {
         }))
         .unwrap();
         clone_of(&project, "a")
+    }
+
+    /// Review A of M2, F2: a worker that came back between the two reads is not judged by the list of
+    /// sessions, which was made while it was down.
+    #[test]
+    fn a_worker_that_was_away_before_or_after_the_sessions_were_listed_is_left_alone() {
+        let row = |unit: &str, unlinked_since| {
+            let start = Accepted {
+                unit: unit.into(),
+                coordinator: "c1".into(),
+                project: "a".into(),
+                branch: "b".into(),
+                worktree: "w".into(),
+                task: None,
+                start_id: "s".into(),
+                has_prompt: false,
+            };
+            WorkerRecord {
+                state: WorkerState::Running,
+                unlinked_since,
+                ..WorkerRecord::accepted(start, 1)
+            }
+        };
+        let units = ["u1", "u2", "u3"].map(|unit| {
+            let at = StartedAs {
+                daemon: "d".into(),
+                session: format!("s-{unit}"),
+            };
+            running_unit(&row(unit, None), &at)
+        });
+        let before = [row("u1", Some(5)), row("u2", None), row("u3", None)];
+        let after = [row("u1", None), row("u2", Some(6)), row("u3", None)];
+        let away = away_sessions(&units, &before, &after);
+        assert_eq!(away, BTreeSet::from(["s-u1", "s-u2"]));
     }
 
     /// T017: only a host that refuses the repository ends a start at once; whatever else a clone

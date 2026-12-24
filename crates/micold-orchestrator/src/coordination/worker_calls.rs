@@ -644,9 +644,7 @@ pub(super) async fn outcome(
             .map_err(internal)?;
         match row {
             None => return Ok(json!({ "state": "released" })),
-            Some(row) if row.state == WorkerState::Releasing => {
-                return Ok(json!({ "state": "released" }))
-            }
+            Some(row) if row.state == WorkerState::Releasing => return Ok(released(&row)),
             Some(WorkerRecord {
                 state: WorkerState::Kept,
                 unsaved: Some(left),
@@ -661,6 +659,16 @@ pub(super) async fn outcome(
             Some(_) => tokio::time::sleep(OUTCOME_LOOK).await,
         }
     }
+}
+
+/// What is told of the pod of `row`, which is on its way out: also that its work went with its
+/// volume, which no message tells of a unit that is over.
+fn released(row: &WorkerRecord) -> serde_json::Value {
+    let mut answer = json!({ "state": "released" });
+    if row.cause.as_deref() == Some(WorkerCause::Lost.key()) {
+        answer["lost"] = json!("its workspace is gone: its work that was not pushed is lost");
+    }
+    answer
 }
 
 /// The pod of `row` as the client sees it.
@@ -712,6 +720,33 @@ pub(super) fn starting_child(row: &WorkerRecord) -> ChildRow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// FR-024, FR-033: the answer of a close or a deletion does not call lost work saved.
+    #[test]
+    fn a_release_after_a_loss_says_that_the_work_is_lost() {
+        let start = Accepted {
+            unit: "u1".into(),
+            coordinator: "c1".into(),
+            project: "remote:github.com/acme/a".into(),
+            branch: "feat/one".into(),
+            worktree: "/w".into(),
+            task: None,
+            start_id: "s1".into(),
+            has_prompt: false,
+        };
+        let row = WorkerRecord {
+            state: WorkerState::Releasing,
+            ..WorkerRecord::accepted(start, 1)
+        };
+        assert_eq!(released(&row), json!({ "state": "released" }));
+        let lost = WorkerRecord {
+            cause: Some(WorkerCause::Lost.key().to_owned()),
+            ..row
+        };
+        let said = released(&lost);
+        assert_eq!(said["state"], "released");
+        assert!(said["lost"].as_str().unwrap().contains("not pushed"));
+    }
 
     /// Review A round 2, FR-012: a wait has its own limit while there is time, and none of them
     /// goes past the bound of the call.

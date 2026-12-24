@@ -516,7 +516,10 @@ pub enum Change {
     /// The item's mark and `worker_unreachable`.
     Unreachable,
     /// The mark away again and `worker_back`.
-    Back,
+    Back {
+        /// Whether its session is there again, or needs none now.
+        resumed: bool,
+    },
     /// The unit `stopped`, the item's mark and `worker_lost`.
     Lost,
     /// The row itself is deleted: nothing of the pod is left.
@@ -925,8 +928,9 @@ fn relinked(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     if !is_back {
         return unreachable_after(linked, online, seen, bounds);
     }
+    let resumed = seen.at_rest || seen.session != Some(SessionSeen::Ended);
     Stepped {
-        change: (record.state == WorkerState::Unreachable).then_some(Change::Back),
+        change: (record.state == WorkerState::Unreachable).then_some(Change::Back { resumed }),
         ..Stepped::stay(&WorkerRecord {
             state: WorkerState::Running,
             ..linked.reached()

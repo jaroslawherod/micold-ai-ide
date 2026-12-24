@@ -826,7 +826,7 @@ fn a_worker_is_back_when_its_session_is_there_and_not_before() {
         assert_eq!(back.record.unlinked_since, None);
         assert_eq!(back.record.cause, None);
         assert_eq!(back.record.attempts, 0);
-        assert_eq!(back.change, Some(Change::Back));
+        assert_eq!(back.change, Some(Change::Back { resumed: true }));
         assert_eq!(back.effects, []);
     }
     // A unit that is parked has no session to wait for.
@@ -834,10 +834,13 @@ fn a_worker_is_back_when_its_session_is_there_and_not_before() {
         at_rest: true,
         ..linked(Some(SessionSeen::Ended), T0 + 900)
     };
-    assert_eq!(run(&unreachable(), &parked).change, Some(Change::Back));
+    assert_eq!(
+        run(&unreachable(), &parked).change,
+        Some(Change::Back { resumed: true })
+    );
     // A session that does not come back is not the pod's matter: the worker can be reached.
     let waited = run(&link.record, &linked(Some(SessionSeen::Ended), T0 + 960));
-    assert_eq!(waited.change, Some(Change::Back));
+    assert_eq!(waited.change, Some(Change::Back { resumed: false }));
 }
 
 #[test]

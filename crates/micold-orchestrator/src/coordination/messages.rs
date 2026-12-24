@@ -873,6 +873,13 @@ pub(crate) fn watch_worker_exits(
             if !any || !tick.is_multiple_of(EXIT_EVERY) {
                 continue;
             }
+            let read_pods = || {
+                let store = std::sync::Arc::clone(&tokens);
+                let read = tokio::task::spawn_blocking(move || store.worker_pods.list().ok());
+                async move { read.await.ok().flatten() }
+            };
+            // Read before the sessions too: a worker that comes back meanwhile is still down in them.
+            let before = read_pods().await;
             let snapshot = directory.list().await;
             let mut stopped = stopped_sessions(&snapshot);
             let store = std::sync::Arc::clone(&tokens);
@@ -886,27 +893,16 @@ pub(crate) fn watch_worker_exits(
                 Some(service) => service.with_an_instance().await.ok(),
                 None => Some(std::collections::BTreeSet::new()),
             };
-            let store = std::sync::Arc::clone(&tokens);
-            let pods = tokio::task::spawn_blocking(move || store.worker_pods.list().ok())
-                .await
-                .ok()
-                .flatten();
             // Rows that cannot be read tell nothing: this look is the next one's.
-            let (Some(mut kept), Some(pods)) = (kept, pods) else {
+            let (Some(mut kept), Some(before), Some(pods)) = (kept, before, read_pods().await)
+            else {
                 continue;
             };
             // A worker in a pod of its own is never lost for being away (#2915 FR-034), and what
             // became of it while it was is its driver's to say.
             kept.extend(pods.iter().filter_map(|row| row.instance.clone()));
             watch.keep(kept);
-            let away: std::collections::BTreeSet<&str> = units
-                .iter()
-                .filter(|u| {
-                    let mut away = pods.iter().filter(|row| row.is_away());
-                    away.any(|row| row.unit == u.record.id.as_str())
-                })
-                .filter_map(|u| u.session_id.as_deref())
-                .collect();
+            let away = super::worker_pods::away_sessions(&units, &before, &pods);
             let mut lost = watch.look(&snapshot, &units, &answered, tokens.now());
             stopped.retain(|session| !away.contains(session.as_str()));
             lost.retain(|session| !away.contains(session.as_str()));
