@@ -24,6 +24,7 @@ use micold_core::orchestrator::{
 /// How often a replica reads the revocations other replicas made (#1729 FR-014: within 5 s).
 const REVOCATION_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
+mod announce;
 pub mod area_backups;
 pub mod auth_check;
 pub mod auth_cli;

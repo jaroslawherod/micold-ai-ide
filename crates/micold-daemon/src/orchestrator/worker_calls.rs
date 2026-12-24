@@ -7,12 +7,12 @@ use std::time::Duration;
 
 use micold_core::client_api::messages::{ChildRow, WorkerPodState, WorkerPodView};
 use micold_core::mcp::peer::split_project_ref;
-use micold_core::orchestrator::access::RepositoryAccess;
+use micold_core::orchestrator::access::{ProjectAccess, RepositoryAccess};
 use micold_core::orchestrator::board::{Ending, MoveCause, Phase, StartRefusal};
 use micold_core::orchestrator::child_state::ChildState;
 use micold_core::orchestrator::coordinator_pod::TemplateSeen;
 use micold_core::orchestrator::placement::Candidate;
-use micold_core::orchestrator::places::Refused;
+use micold_core::orchestrator::places::{Asks, Book, Refused};
 use micold_core::orchestrator::worker_pod::{Accepted, Ended, WorkerRecord, WorkerState};
 use micold_core::orchestrator::{StoredUnit, UnitState, UnitStore as _};
 use micold_core::protocol::messages::CoordinatorCallError;
@@ -78,6 +78,21 @@ pub(super) fn judge(
 ) -> Result<(), CoordinatorCallError> {
     let repositories: Vec<RepositoryAccess> =
         project_access::repositories_within(tokens, rows, row, ACCESS_LIMIT)?;
+    startable(
+        row,
+        &access(shared, tokens, row, coordinator, repositories),
+        template,
+    )
+}
+
+/// What `row` has for work in a pod of its own for `coordinator`: its `repositories`, and an author.
+fn access(
+    shared: &Shared,
+    tokens: &TokenService,
+    row: &ProjectRow,
+    coordinator: &str,
+    repositories: Vec<RepositoryAccess>,
+) -> ProjectAccess {
     let placed = placed_of(row);
     // Its daemon is made from the same template as the coordinator's, so it has the same author.
     let like = Candidate {
@@ -90,12 +105,17 @@ pub(super) fn judge(
         clonable: Default::default(),
         git_author: author_beside(shared, tokens, coordinator),
     };
-    project_access::admit(&project_access::project(
-        row,
-        repositories,
-        &[like],
-        &placed,
-    ))?;
+    project_access::project(row, repositories, &[like], &placed)
+}
+
+/// Whether a worker on `row` can be made from the template, with what `access` has.
+fn startable(
+    row: &ProjectRow,
+    access: &ProjectAccess,
+    template: TemplateSeen,
+) -> Result<(), CoordinatorCallError> {
+    project_access::admit(access)?;
+    let placed = placed_of(row);
     if let Some(without) = placed.iter().find(|r| clone_source(row, r).is_none()) {
         return Err(refusal(
             "no_repository_url",
@@ -228,10 +248,69 @@ pub(super) fn untold(tokens: &TokenService, task: &str) -> Result<(), Coordinato
     give_back(&tokens.queue_env(), task, |_| ())
 }
 
+/// The places as a coordinator's question about a project reads them.
+pub(super) struct Room {
+    template: TemplateSeen,
+    /// `None` when they could not be read.
+    book: Option<Book>,
+}
+
+impl Room {
+    /// What there is now.
+    pub(super) async fn read(pods: &WorkerPods, tokens: &Arc<TokenService>) -> Self {
+        let template = template(pods).await;
+        let cluster = tokio::time::timeout(TEMPLATE_LIMIT, pods.cluster()).await;
+        let store = Arc::clone(tokens);
+        let book = match cluster {
+            Ok(Ok(cluster)) => {
+                tokio::task::spawn_blocking(move || store.worker_pods.book(&cluster).ok())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            _ => None,
+        };
+        Self { template, book }
+    }
+
+    /// `answer` to `start_capacity` with the places in it.
+    pub(super) fn shown(&self, answer: &mut serde_json::Value) {
+        let Some(book) = &self.book else { return };
+        answer["places"] = serde_json::json!({ "limit": book.limit, "taken": book.taken() });
+        if book.hold() {
+            answer["hold"] = HOLD.into();
+        }
+    }
+
+    /// Whether `start_task` would start work on `row` for `coordinator` now, judged as that does,
+    /// with what the project has. **Blocking.**
+    pub(super) fn judge(
+        &self,
+        shared: &Shared,
+        tokens: &TokenService,
+        row: &ProjectRow,
+        coordinator: &str,
+        repositories: Vec<RepositoryAccess>,
+        full: impl FnOnce() -> Result<(), CoordinatorCallError>,
+    ) -> (ProjectAccess, Result<(), CoordinatorCallError>) {
+        let access = access(shared, tokens, row, coordinator, repositories);
+        let judged = startable(row, &access, self.template)
+            .and_then(|()| full())
+            .and_then(|()| {
+                let book = self.book.as_ref().ok_or_else(unreadable)?;
+                book.judge(Asks::Worker).map_err(|why| no_place(why, false))
+            });
+        (access, judged)
+    }
+}
+
+/// Why no worker starts although there are places.
+const HOLD: &str = "a coordinator is waiting for room";
+
 fn no_place(why: Refused, of_task: bool) -> CoordinatorCallError {
     let why = match why {
         Refused::Full { limit } => format!("all {limit} places for daemons are taken"),
-        Refused::Hold => "a coordinator is waiting for room".to_owned(),
+        Refused::Hold => HOLD.to_owned(),
     };
     let next = if of_task {
         "you are told when to try again"

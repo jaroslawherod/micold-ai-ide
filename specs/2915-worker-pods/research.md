@@ -113,7 +113,7 @@ durable column per task, `queue_tasks.told_at`.
 ```text
 quiet        = now < room_backoff.quiet_until
 startable(t) = its coordinator is running, start_check(t) admits it (its phase, the global cap, its edge, its blocks),
-               places::judge admits a worker (a free place, no hold; an unreadable template or cluster admits none),
+               places::judge admits a worker (a free place, no hold; when the template or cluster cannot be read, the look is skipped),
                and last_start(t) is not `failed`
 look         : for a task in TODO that is not startable: told_at = null (quiet or not)
                unless quiet, for a coordinator with a startable task whose told_at is null, and no unacknowledged

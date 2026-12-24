@@ -771,6 +771,7 @@ pub(crate) fn watch_worker_exits(
         let mut last: Option<String> = None;
         let mut capacity: Option<super::db::board::Capacity> = None;
         let mut watch = LostWatch::default();
+        let mut announced = super::announce::Looks::default();
         loop {
             every.tick().await;
             tick = tick.wrapping_add(1);
@@ -797,9 +798,14 @@ pub(crate) fn watch_worker_exits(
             let store = std::sync::Arc::clone(&tokens);
             let dir = std::sync::Arc::clone(&directory);
             let gate = std::sync::Arc::clone(&strong);
+            // The load of the daemons that exist says nothing about a pod that is not made yet.
+            let own_pods = tokens.worker_service().cloned();
+            let by_daemon = own_pods.is_none();
             let (print, any, free) = tokio::task::spawn_blocking(move || {
-                let free = super::coordinator_calls::slot_free(&gate, &store);
-                let print = capacity_fingerprint(&store, &online, free);
+                let free = by_daemon && super::coordinator_calls::slot_free(&gate, &store);
+                let print = by_daemon
+                    .then(|| capacity_fingerprint(&store, &online, free))
+                    .flatten();
                 let any = store.units.units().is_ok_and(|units| {
                     units
                         .iter()
@@ -835,6 +841,9 @@ pub(crate) fn watch_worker_exits(
             })
             .await
             .unwrap_or(capacity);
+            if let Some(pods) = own_pods {
+                announced.look(&pods, &tokens, &directory).await;
+            }
             if !any || !tick.is_multiple_of(EXIT_EVERY) {
                 continue;
             }

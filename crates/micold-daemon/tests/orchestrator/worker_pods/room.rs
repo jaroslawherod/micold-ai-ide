@@ -1,0 +1,530 @@
+//! Room for workers' pods and what coordinators are told about it (#2915 US3).
+
+use super::*;
+
+impl Stand {
+    /// The runtime row of `coordinator`.
+    async fn runtime(&self, coordinator: &str) -> RuntimeRow {
+        let id = coordinator.to_owned();
+        read(self.dir(), move |db| {
+            let store = SqlCoordinatorRuntimeStore::new(db, TenantId::default());
+            store.get(&id).unwrap().unwrap()
+        })
+        .await
+    }
+
+    /// The template gets places for `max` pods.
+    fn places(&self, max: u32) {
+        self.templates.put(TEMPLATE, template(max));
+    }
+
+    /// The pod of `coordinator` is lost while the cluster plays `play` with a new one, and the one
+    /// that replaces it is made.
+    async fn lose(&self, office: &Office, play: Play) {
+        self.listener.play(play);
+        self.listener.kill(&office.daemon);
+        self.later(10);
+        until("the loss is seen", async || {
+            let row = self.runtime(&office.coordinator).await;
+            row.unlinked_since.is_some()
+        })
+        .await;
+        self.later(181);
+        until("it is being replaced", async || {
+            let row = self.runtime(&office.coordinator).await;
+            row.state == PodState::Recovering && row.unlinked_since.is_none()
+        })
+        .await;
+    }
+}
+
+/// US3.5, US3.6: a coordinator that is created while every place is taken waits, however long, with
+/// that cause and no attempt; the next place is its, before any worker's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_coordinator_waits_for_a_place_and_goes_before_the_workers() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    stand.places(2);
+    let row = stand.worker(&office, "feat/one").await;
+    let mut ws = stand.api.client().await;
+    let second = create(&mut ws, 1, "second", &[A]).await;
+    let waits = runtime_when(&mut ws, &second, |v| !v["cause"].is_null()).await;
+    assert_eq!(waits["state"], "starting", "{waits}");
+    assert_eq!(waits["cause"], "coordinator.pod.no_place");
+    stand.passes(600).await;
+    let waiting = stand.runtime(&second).await;
+    assert_eq!(waiting.state, PodState::Starting);
+    assert_eq!((waiting.attempts, waiting.instance), (0, None));
+
+    until("the coordinator is online", async || {
+        online(&stand, &office.daemon).await
+    })
+    .await;
+    stand.places(1);
+    let task = stand.enqueue(&office, "two").await;
+    let start = json!({"task": task});
+    let full = stand
+        .call(&office, "start_task", start.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(full.code, "no_capacity");
+    assert!(full.message.contains("all 1 places"), "{full:?}");
+    stand.places(2);
+    stand.close(&office, &row).await;
+    runtime_when(&mut ws, &second, |v| v["state"] == "running").await;
+    let full = stand.call(&office, "start_task", start).await.unwrap_err();
+    assert!(full.message.contains("all 2 places"), "{full:?}");
+    assert_eq!(stand.listener.instances.all().len(), 2);
+}
+
+/// US3.7, FR-015: a coordinator whose pod has to be replaced while no node has room stays
+/// `recovering` with the cluster's words, and no worker is started meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replaced_coordinator_without_a_node_waits_and_holds_the_workers_back() {
+    let (stand, office) = Stand::with_office().await;
+    let mut ws = stand.api.client().await;
+    let second = create(&mut ws, 1, "second", &[A]).await;
+    runtime_when(&mut ws, &second, |v| v["state"] == "running").await;
+    let lost = stand.office(&second).await;
+    let no_node = DaemonInstanceStatus {
+        message: Some("0/3 nodes: insufficient cpu".into()),
+        ..waits(Reason::Unschedulable)
+    };
+    stand.lose(&lost, Play::Refuse(no_node)).await;
+    let told = runtime_when(&mut ws, &second, |v| {
+        v["cause"] == "coordinator.pod.unschedulable"
+    })
+    .await;
+    assert_eq!(told["state"], "recovering", "{told}");
+    assert!(told["cause_detail"].as_str().unwrap().contains("cpu"));
+    stand.passes(600).await;
+    let waiting = stand.runtime(&second).await;
+    assert_eq!(waiting.state, PodState::Recovering);
+    assert_eq!(waiting.attempts, 1, "the loss alone");
+
+    until("the first is online", async || {
+        online(&stand, &office.daemon).await
+    })
+    .await;
+    let task = stand.enqueue(&office, "one").await;
+    let start = json!({"task": task});
+    let held = stand
+        .call(&office, "start_task", start.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(held.code, "no_capacity");
+    assert!(
+        held.message.contains("a coordinator is waiting"),
+        "{held:?}"
+    );
+    assert!(!held.message.contains("second") && !held.message.contains(&second));
+    assert!(stand.workers().await.is_empty());
+
+    stand.listener.play(Play::Run);
+    runtime_when(&mut ws, &second, |v| v["state"] == "running").await;
+    stand.call(&office, "start_task", start).await.unwrap();
+}
+
+/// FR-015: the user removes a coordinator that waits, for a place or for the cluster's room.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_coordinator_can_be_removed() {
+    let (stand, _office) = Stand::with_office().await;
+    let mut ws = stand.api.client().await;
+    let quota = waits(Reason::QuotaExceeded);
+    stand.listener.play(Play::Refuse(quota));
+    for (id, places, cause) in [(1, 1, "no_place"), (2, 4, "quota_exceeded")] {
+        stand.places(places);
+        let waiting = create(&mut ws, id, cause, &[A]).await;
+        let key = format!("coordinator.pod.{cause}");
+        runtime_when(&mut ws, &waiting, |v| v["cause"] == json!(key)).await;
+        let ask = json!({"id":9,"type":"remove_coordinator","coordinator":waiting,
+                         "accept_loss":[]});
+        let removed = ws.ask(ask).await;
+        assert_eq!(removed["type"], "coordinator_runtime", "{removed}");
+        until("its pod is gone", async || {
+            stand.listener.instances.all().len() == 1
+        })
+        .await;
+        assert_eq!(stand.runtime(&waiting).await.state, PodState::Removed);
+    }
+}
+
+/// The event that says what can be started.
+const FREE: &str = "capacity_free";
+
+impl Stand {
+    /// The tasks that each `capacity_free` of `office`'s coordinator names, oldest first.
+    async fn announced(&self, office: &Office) -> Vec<Vec<String>> {
+        let id = office.coordinator.clone();
+        let all = read(self.dir(), move |db| {
+            let store = SqlMessageStore::new(db, TenantId::default());
+            store.list(&id).unwrap()
+        })
+        .await;
+        all.into_iter()
+            .filter(|(m, _)| m.message.event_type.as_deref() == Some(FREE))
+            .map(|(m, _)| {
+                let body: Value = serde_json::from_str(&m.message.body).unwrap();
+                let tasks = body["tasks"].as_array().unwrap().clone();
+                tasks
+                    .iter()
+                    .map(|t| t["id"].as_str().unwrap().to_owned())
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// `office`'s coordinator was told `count` times by now, the last time of `tasks`.
+    async fn told_of(&self, office: &Office, count: usize, tasks: &[&String]) {
+        until("the coordinator is told", async || {
+            self.announced(office).await.len() >= count
+        })
+        .await;
+        let told = self.announced(office).await;
+        assert_eq!(told.len(), count, "{told:?}");
+        let last: Vec<&String> = told.last().unwrap().iter().collect();
+        assert_eq!(last, tasks);
+        self.all_read().await;
+    }
+
+    /// Every message is read, so that none holds back the next.
+    async fn all_read(&self) {
+        self.sql("UPDATE message_state SET acked_at = 1 WHERE acked_at IS NULL")
+            .await;
+    }
+
+    /// The clock goes on by `minutes`, and a look follows with the coordinators online.
+    async fn rests(&self, offices: &[&Office], minutes: u64) {
+        self.later(minutes * 60);
+        // The capacity watch ticks every 2 s.
+        tokio::time::sleep(Duration::from_millis(2_500)).await;
+        until("the coordinators are online", async || {
+            for office in offices {
+                if !online(self, &office.daemon).await {
+                    return false;
+                }
+            }
+            true
+        })
+        .await;
+    }
+
+    /// Another coordinator that runs in its own pod.
+    async fn second_office(&self) -> Office {
+        let mut ws = self.api.client().await;
+        let id = create(&mut ws, 1, "second", &[A]).await;
+        runtime_when(&mut ws, &id, |v| v["state"] == "running").await;
+        let office = self.office(&id).await;
+        self.listener.play_for(&office.daemon, Play::Run);
+        office
+    }
+
+    async fn start_task(&self, office: &Office, task: &str) -> Result<Value, CoordinatorCallError> {
+        self.call(office, "start_task", json!({"task": task})).await
+    }
+
+    /// The end of `office`'s newest start, once `count` starts ended.
+    async fn ended(&self, office: &Office, count: usize) -> (String, Value) {
+        until("the start ended", async || {
+            self.told(office).await.len() >= count && self.workers().await.is_empty()
+        })
+        .await;
+        let told = self.told(office).await;
+        assert_eq!(told.len(), count, "{told:?}");
+        told.into_iter().last().unwrap()
+    }
+
+    /// Until when nothing is announced.
+    async fn quiet_until(&self) -> Option<i64> {
+        read(self.dir(), |db| {
+            let store = SqlWorkerPodStore::new(db, TenantId::default());
+            store.quiet_until().unwrap()
+        })
+        .await
+    }
+
+    fn now(&self) -> i64 {
+        use micold_daemon::orchestrator::Clock as _;
+        i64::try_from(self.api.orchestrator.clock.wall_secs()).unwrap()
+    }
+}
+
+/// How long a start waits for room in the cluster here.
+const ENROL: Duration = Duration::from_secs(4);
+
+fn no_node() -> Play {
+    Play::Refuse(waits(Reason::Unschedulable))
+}
+
+/// US3.1, FR-012: without a free place a start is refused and nothing is made; `start_capacity`
+/// shows the places, and says so of a coordinator that goes first and of a cluster that it cannot read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_without_a_place_is_refused_and_the_places_are_shown() {
+    let (stand, office) = Stand::with_office().await;
+    let task = stand.enqueue(&office, "one").await;
+    let capacity = async || {
+        let args = json!({"project": A});
+        stand.call(&office, "start_capacity", args).await.unwrap()
+    };
+    let free = capacity().await;
+    assert_eq!(
+        (&free["admit"], &free["reason"]),
+        (&json!(true), &Value::Null),
+        "{free}"
+    );
+    assert_eq!(free["places"], json!({"limit": 4, "taken": 1}));
+    assert!(free.get("hold").is_none());
+
+    stand.places(1);
+    let refused = stand.start_task(&office, &task).await.unwrap_err();
+    assert_eq!(refused.code, "no_capacity");
+    assert!(refused.message.contains("all 1 places"), "{refused:?}");
+    assert!(refused.message.contains("you are told"), "{refused:?}");
+    assert_eq!(stand.task(&office, &task).await["phase"], "todo");
+    assert!(stand.workers().await.is_empty());
+    let full = capacity().await;
+    assert_eq!(
+        (&full["admit"], &full["reason"]),
+        (&json!(false), &json!("no_capacity"))
+    );
+    assert_eq!(full["places"], json!({"limit": 1, "taken": 1}));
+
+    let mut ws = stand.api.client().await;
+    let second = create(&mut ws, 1, "second", &[A]).await;
+    runtime_when(&mut ws, &second, |v| !v["cause"].is_null()).await;
+    let held = capacity().await;
+    assert_eq!(held["hold"], "a coordinator is waiting for room", "{held}");
+
+    stand.listener.instances.set_down(true);
+    let unread = capacity().await;
+    assert_eq!(unread["reason"], "no_capacity", "{unread}");
+    assert!(unread.get("places").is_none(), "{unread}");
+    let refused = stand.start_task(&office, &task).await.unwrap_err();
+    assert_eq!(refused.code, "no_capacity");
+    assert!(refused.message.contains("could not be read"), "{refused:?}");
+}
+
+/// US3.4: of two starts at the same moment on one free place one is taken.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_starts_at_once_take_one_place() {
+    let (stand, office) = Stand::with_office().await;
+    let other = stand.second_office().await;
+    stand.places(3);
+    let (one, two) = (
+        stand.enqueue(&office, "one").await,
+        stand.enqueue(&other, "two").await,
+    );
+    let (a, b) = tokio::join!(
+        stand.start_task(&office, &one),
+        stand.start_task(&other, &two)
+    );
+    assert!(a.is_ok() != b.is_ok(), "{a:?} {b:?}");
+    let refused = a.err().or(b.err()).unwrap();
+    assert_eq!(refused.code, "no_capacity");
+    stand.worker_when("one runs", |w| w.briefed).await;
+    assert_eq!(stand.listener.instances.all().len(), 3);
+}
+
+/// US3.3, FR-013, FR-014: a cluster without room ends the start with no failed attempt; the item is
+/// back at its place, and nothing is announced for 5 minutes, then 10.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_without_room_in_the_cluster_goes_back_and_is_announced_after_a_quiet_time() {
+    let (stand, office) = Stand::start_with(ENROL).await.furnished().await;
+    let other = stand.second_office().await;
+    let (first, second) = (
+        stand.enqueue(&office, "one").await,
+        stand.enqueue(&office, "two").await,
+    );
+    let known = stand.enqueue(&other, "known").await;
+    stand.told_of(&office, 1, &[&first, &second]).await;
+    stand.told_of(&other, 1, &[&known]).await;
+
+    stand.listener.play(no_node());
+    let creates = stand.listener.instances.creates();
+    stand.start_task(&office, &first).await.unwrap();
+    let waits = |w: &WorkerRecord| w.cause.as_deref() == Some("worker.pod.no_node");
+    let row = stand.worker_when("it waits for a node", waits).await;
+    assert_eq!((row.state, row.attempts), (WorkerState::Starting, 0));
+    let (event, body) = stand.ended(&office, 1).await;
+    assert_eq!(event, "worker_no_room");
+    assert_eq!(body["task"], json!(first));
+    assert!(
+        body["cause"].as_str().unwrap().contains("no node"),
+        "{body}"
+    );
+    assert_eq!(stand.listener.instances.creates() - creates, 1, "one pod");
+    let item = stand.task(&office, &first).await;
+    assert_eq!(item["phase"], "todo");
+    let mut ws = stand.api.client().await;
+    let queue = ws
+        .ask(json!({"id":1,"type":"list_queue","coordinator":office.coordinator}))
+        .await;
+    let shown = queue["tasks"].as_array().unwrap();
+    let shown = shown.iter().find(|t| t["id"] == json!(first)).unwrap();
+    assert_eq!(
+        shown["start_cause"],
+        json!({"no_room": true, "cause": "worker.pod.no_node"})
+    );
+    assert!(item["position"].as_u64() < stand.task(&office, &second).await["position"].as_u64());
+    assert_eq!(stand.quiet_until().await, Some(stand.now() + 300));
+
+    let new = stand.enqueue(&other, "new").await;
+    let both = [&office, &other];
+    stand.rests(&both, 4).await;
+    assert_eq!(stand.announced(&office).await.len(), 1, "quiet");
+    assert_eq!(stand.announced(&other).await.len(), 1, "for the others too");
+    stand.rests(&both, 2).await;
+    stand.told_of(&office, 2, &[&first, &second]).await;
+    stand.told_of(&other, 2, &[&known, &new]).await;
+    stand.rests(&both, 60).await;
+    assert_eq!(stand.announced(&office).await.len(), 2, "once");
+
+    stand.start_task(&office, &first).await.unwrap();
+    stand.ended(&office, 2).await;
+    assert_eq!(stand.quiet_until().await, Some(stand.now() + 600));
+    stand.rests(&both, 9).await;
+    assert_eq!(stand.announced(&office).await.len(), 2);
+    stand.rests(&both, 2).await;
+    stand.told_of(&office, 3, &[&first, &second]).await;
+    assert_eq!(
+        stand.announced(&other).await.len(),
+        2,
+        "it knows both already"
+    );
+}
+
+/// FR-014, research R7: the pod of a worker that has run is news, so its release ends the quiet
+/// time; one that is placed only makes the next quiet time short again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_released_worker_ends_the_quiet_time() {
+    let (stand, office) = Stand::start_with(ENROL).await.furnished().await;
+    let running = stand.worker(&office, "feat/one").await;
+    let task = stand.enqueue(&office, "two").await;
+    stand.told_of(&office, 1, &[&task]).await;
+    let daemon = running.instance.clone().unwrap();
+    stand.listener.play_for(&daemon, Play::Run);
+    stand.listener.play(no_node());
+    stand.start_task(&office, &task).await.unwrap();
+    until("the start ended", async || {
+        let told = stand.told(&office).await;
+        told.iter().any(|(event, _)| event == "worker_no_room")
+    })
+    .await;
+    assert!(stand.quiet_until().await.is_some());
+    stand.all_read().await;
+    let args = json!({"project": A, "worktree": "feat/one", "ref": running.unit});
+    stand.call(&office, "delete_worktree", args).await.unwrap();
+    let discarded = async || stand.workers().await.is_empty();
+    if !discarded().await {
+        // What the stand-in left in the worktree is nobody's work.
+        stand
+            .sql("UPDATE worker_pods SET state = 'releasing', confirmed_by = 'ada'")
+            .await;
+        until("its pod is gone", discarded).await;
+    }
+    assert_eq!(stand.quiet_until().await, None);
+    stand.rests(&[&office], 1).await;
+    stand.told_of(&office, 2, &[&task]).await;
+}
+
+/// FR-015: an attempt that failed while a coordinator waits is not followed by another: the start
+/// ends without room and without a quiet time, and the coordinator gets the place.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_makes_no_further_attempt_while_a_coordinator_waits() {
+    let (stand, office) = Stand::with_office().await;
+    stand.places(2);
+    let task = stand.enqueue(&office, "one").await;
+    stand.listener.play(Play::HoldBack);
+    let creates = stand.listener.instances.creates();
+    stand.start_task(&office, &task).await.unwrap();
+    let made = |w: &WorkerRecord| w.instance.is_some() && w.step.is_some();
+    let row = stand.worker_when("its pod is made", made).await;
+    let mut ws = stand.api.client().await;
+    let second = create(&mut ws, 1, "second", &[A]).await;
+    runtime_when(&mut ws, &second, |v| !v["cause"].is_null()).await;
+    let failed = DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::StorageFailed);
+    stand
+        .listener
+        .play_for(&row.instance.unwrap(), Play::Refuse(failed));
+    stand.listener.play(Play::Run);
+    let (event, body) = stand.ended(&office, 1).await;
+    assert_eq!(event, "worker_no_room", "{body}");
+    assert!(
+        body["cause"].as_str().unwrap().contains("a coordinator"),
+        "{body}"
+    );
+    assert_eq!(stand.quiet_until().await, None);
+    runtime_when(&mut ws, &second, |v| v["state"] == "running").await;
+    assert_eq!(stand.listener.instances.creates() - creates, 2);
+
+    // US3.8: the place that is free now is told of once.
+    stand.all_read().await;
+    let before = stand.announced(&office).await.len();
+    stand.places(3);
+    stand.rests(&[&office], 1).await;
+    stand.told_of(&office, before + 1, &[&task]).await;
+}
+
+/// US4.3, FR-014: a task whose start failed is not announced, however long; the place that its last
+/// pod gave back is news for another coordinator's. Started again and refused, it is told again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_task_is_announced_only_after_it_was_started_again() {
+    let (stand, office) = Stand::with_office().await;
+    let other = stand.second_office().await;
+    stand.places(3);
+    let (task, waits) = (
+        stand.enqueue(&office, "one").await,
+        stand.enqueue(&other, "two").await,
+    );
+    stand.told_of(&office, 1, &[&task]).await;
+    stand.told_of(&other, 1, &[&waits]).await;
+    let objects = stand.listener.remotes.path().join("acme/a.git/objects");
+    let away = stand.listener.remotes.path().join("away");
+    std::fs::rename(&objects, &away).unwrap();
+    std::fs::create_dir(&objects).unwrap();
+    stand.start_task(&office, &task).await.unwrap();
+    let refused = stand.start_task(&other, &waits).await.unwrap_err();
+    assert_eq!(refused.code, "no_capacity");
+    let (event, body) = stand.ended(&office, 1).await;
+    assert_eq!(
+        (event.as_str(), &body["attempts"]),
+        ("worker_start_failed", &json!(3))
+    );
+    stand.all_read().await;
+    let both = [&office, &other];
+    stand.rests(&both, 1).await;
+    stand.told_of(&other, 2, &[&waits]).await;
+    for _ in 0..3 {
+        stand.rests(&both, 40).await;
+    }
+    assert_eq!(stand.announced(&office).await.len(), 1, "it failed");
+    assert_eq!(stand.announced(&other).await.len(), 2, "once");
+
+    stand.places(2);
+    let refused = stand.start_task(&office, &task).await.unwrap_err();
+    assert_eq!(refused.code, "no_capacity");
+    stand.rests(&both, 1).await;
+    assert_eq!(stand.announced(&office).await.len(), 1, "there is no room");
+    stand.places(3);
+    stand.rests(&both, 1).await;
+    stand.told_of(&office, 2, &[&task]).await;
+}
+
+/// Research R7: a limit that was raised while the orchestrator was down is told once by the next one,
+/// and what was told before a restart is not told again.
+#[tokio::test(flavor = "multi_thread")]
+async fn room_that_came_while_the_orchestrator_was_down_is_announced_once() {
+    let (stand, office) = Stand::with_office().await;
+    stand.places(1);
+    let task = stand.enqueue(&office, "one").await;
+    let refused = stand.start_task(&office, &task).await.unwrap_err();
+    assert_eq!(refused.code, "no_capacity");
+    stand.rests(&[&office], 1).await;
+    assert!(stand.announced(&office).await.is_empty());
+    let templates = Arc::clone(&stand.templates);
+    templates.put(TEMPLATE, template(2));
+    let stand = stand.restart().await;
+    stand.told_of(&office, 1, &[&task]).await;
+    let stand = stand.restart().await;
+    stand.rests(&[&office], 1).await;
+    assert_eq!(stand.announced(&office).await.len(), 1);
+}

@@ -157,11 +157,11 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 - [X] T038 [US3] Failing tests, then coordinators take places and wait: `no_place` and room waits with no attempt spent, the
   enrol clock from placement, `remove_coordinator` in both waits (US3.5 to US3.7), in `core/orchestrator/coordinator_pod.rs`
   and `orch/{coordinator_pods.rs,coordinator_hooks.rs,coordinator_runtime.rs}`
-- [ ] T039 [US3] Failing tests, then a worker start without room: `no_capacity` with its three causes, `NoRoom` after the enrol
+- [X] T039 [US3] Failing tests, then a worker start without room: `no_capacity` with its three causes, `NoRoom` after the enrol
   bound with no failed attempt, a next attempt under a hold, the quiet time of 5, 10, 20, 40, 60 minutes in `room_backoff`,
   `places` in `start_capacity` and in its description (`crates/micold-core/src/mcp/tools.rs`, test first in
   `crates/micold-core/tests/mcp_tools_catalog.rs`), in `orch/worker_calls.rs`, `orch/worker_pods.rs` and `orch/db/worker_pods.rs`
-- [ ] T040 [US3] Failing announcement tests with a paused clock, each case of plan *Test strategy* (data-model invariants 4
+- [X] T040 [US3] Failing announcement tests with a paused clock, each case of plan *Test strategy* (data-model invariants 4
   and 5), then the look of research R7 in `watch_worker_exits` (`orch/messages.rs`), `queue::emit_capacity_free` returning
   at once where worker pods are made, and the tellable rule in `core/orchestrator/queue.rs`; off the switch nothing changes
 

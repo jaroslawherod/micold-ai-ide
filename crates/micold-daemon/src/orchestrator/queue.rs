@@ -250,7 +250,7 @@ fn board_value(project: &str, loaded: &Loaded) -> Value {
 }
 
 /// The board as stored.
-fn loaded(env: &QueueEnv<'_>) -> Result<Loaded, CoordinatorCallError> {
+pub(super) fn loaded(env: &QueueEnv<'_>) -> Result<Loaded, CoordinatorCallError> {
     let units = env.units.units().map_err(internal)?;
     env.queue.board(&units).map_err(internal)
 }
@@ -766,6 +766,12 @@ pub(super) fn running_coordinators(
         .collect())
 }
 
+/// Whether every worker gets a pod of its own (#2915): [`super::announce`] is then the only one that
+/// says that there is room, and no transition does.
+fn own_pods(tokens: &super::tokens::TokenService) -> bool {
+    tokens.worker_service().is_some()
+}
+
 /// A capacity transition may have happened (a unit ended, a coordinator runs again, a daemon
 /// came or went; research R18): settle the tasks whose unit ended, record a transition when
 /// `bump`, send `capacity_free` to the running coordinators with a startable task and type the
@@ -779,6 +785,7 @@ pub(super) fn capacity_changed(
     slot_free: bool,
 ) {
     let env = tokens.queue_env();
+    let slot_free = slot_free && !own_pods(tokens);
     let run = || -> Result<Vec<Pointer>, CoordinatorCallError> {
         if bump {
             env.queue.bump_capacity().map_err(internal)?;
@@ -906,6 +913,7 @@ pub(super) fn board_tick(
     if *before == now {
         return seen;
     }
+    let slot_free = slot_free && !own_pods(tokens);
     let env = tokens.queue_env();
     let told = running_coordinators(tokens).and_then(|running| {
         let news: Vec<String> = running

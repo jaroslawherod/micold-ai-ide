@@ -24,6 +24,7 @@ mod ai_cli_registry;
 mod attach_discovery;
 mod branch_candidates;
 mod branch_conflict;
+mod capacity_look;
 mod ci_gate_covers_every_job;
 mod cli_reason;
 mod client_api_issue_body;

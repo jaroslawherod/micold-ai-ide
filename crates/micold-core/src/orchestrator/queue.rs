@@ -2,6 +2,8 @@
 //! No function here picks a task to start: the coordinator decides with `start_task` (FR-062); the
 //! position is a priority hint it reads (data-model.md, `queue_tasks`).
 
+use std::collections::BTreeSet;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -287,6 +289,67 @@ pub fn capacity_free_for(
             (!list.is_empty()).then(|| (c.clone(), list))
         })
         .collect()
+}
+
+/// A task as the [`look`] at what can be started reads it (#2915 research R7).
+#[derive(Debug, Clone, Copy)]
+pub struct Looked<'a> {
+    /// The task.
+    pub task: &'a Task,
+    /// Whether it skips PLAN.
+    pub fast_path: bool,
+    /// Whether its last start failed: only its coordinator starts it again.
+    pub failed: bool,
+    /// Whether its coordinator was told that it can be started, and it could be since.
+    pub told: bool,
+}
+
+/// What a [`look`] came to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Announced {
+    /// Told tasks that cannot be started now: they are told again once they can.
+    pub forgotten: Vec<String>,
+    /// The coordinators to tell, each with every task that it can start now.
+    pub told: Vec<(String, Vec<TaskSummary>)>,
+}
+
+/// The look at what can be started where every worker gets a pod of its own (#2915 research R7,
+/// FR-014): it compares states, so nothing that made room has to say so. `room` is whether a worker
+/// gets a place now, `quiet` whether nothing is announced yet, and `unread` the coordinators with a
+/// [`CAPACITY_FREE_EVENT`] that they did not acknowledge.
+pub fn look(
+    running_coordinators: &[String],
+    board: &Board,
+    tasks: &[Looked<'_>],
+    room: bool,
+    quiet: bool,
+    unread: &BTreeSet<String>,
+) -> Announced {
+    let could: Vec<(&Task, bool)> = tasks
+        .iter()
+        .filter(|t| room && !t.failed)
+        .map(|t| (t.task, t.fast_path))
+        .collect();
+    let mut startable = capacity_free_for(running_coordinators, board, &could);
+    let named: BTreeSet<&str> = startable
+        .iter()
+        .flat_map(|(_, list)| list.iter().map(|t| t.id.as_str()))
+        .collect();
+    let told: BTreeSet<&str> = tasks
+        .iter()
+        .filter(|t| t.told)
+        .map(|t| t.task.id.as_str())
+        .collect();
+    let forgotten = told.difference(&named).map(|id| (*id).to_owned()).collect();
+    startable.retain(|(coordinator, list)| {
+        !quiet
+            && !unread.contains(coordinator)
+            && list.iter().any(|t| !told.contains(t.id.as_str()))
+    });
+    Announced {
+        forgotten,
+        told: startable,
+    }
 }
 
 /// The phase a task starts in: a fast-path one skips PLAN (FR-024).

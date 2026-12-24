@@ -540,8 +540,14 @@ pub async fn answer(
     if tool == "start_capacity" {
         let candidates = candidates_for(shared, &rows, &project_arg(&args));
         let facts = fresh_facts(shared);
+        let room = match tokens.worker_service() {
+            Some(pods) => Some(super::worker_calls::Room::read(pods, &tokens).await),
+            None => None,
+        };
+        let shared = std::sync::Arc::clone(shared);
         return tokio::task::spawn_blocking(move || {
-            project_capacity(&tokens, &rows, candidates, &facts, &caller, &args)
+            let own = room.as_ref().map(|room| (&*shared, room));
+            project_capacity(&tokens, &rows, candidates, &facts, &caller, &args, own)
         })
         .await
         .map_err(internal)?;
@@ -732,7 +738,8 @@ fn row_of<'a>(rows: &'a [ProjectRow], named: &str) -> Option<&'a ProjectRow> {
 }
 
 /// `start_capacity` with a project (#2816, FR-011): whether `start_task` would start work on it now,
-/// by the same decisions in the same order, and what the project has. Starts nothing. **Blocking.**
+/// by the same decisions in the same order, and what the project has. `own` is the room for pods where
+/// every worker gets one of its own. Starts nothing. **Blocking.**
 fn project_capacity(
     tokens: &super::tokens::TokenService,
     rows: &[ProjectRow],
@@ -740,9 +747,10 @@ fn project_capacity(
     facts: &std::collections::BTreeMap<String, micold_core::orchestrator::facts::DaemonFacts>,
     caller: &CallerRole,
     args: &str,
+    own: Option<(&super::Shared, &super::worker_calls::Room)>,
 ) -> Result<String, CoordinatorCallError> {
     use micold_core::orchestrator::board::{full_for, Phase};
-    let CallerRole::Coordinator(_) = caller else {
+    let CallerRole::Coordinator(coordinator) = caller else {
         return Err(CallRefusal::Role("worker_queue").into());
     };
     let named = project_arg(args);
@@ -770,6 +778,9 @@ fn project_capacity(
         if let Some(access) = access {
             answer["access"] = access_value(access);
         }
+        if let Some((_, room)) = own {
+            room.shown(&mut answer);
+        }
         Ok(answer.to_string())
     };
     let repositories = match project_access::repositories(tokens, rows, row) {
@@ -778,6 +789,22 @@ fn project_capacity(
         }
         other => other?,
     };
+    // A task that skips PLAN needs a place in IMPLEMENT instead; which one it is, is the task's.
+    let full = || {
+        let board = tokens
+            .queue
+            .board(&tokens.units.units().map_err(internal)?)
+            .map_err(internal)?;
+        match full_for(&board.board, &row.identity, Phase::Plan) {
+            Some(full) => Err(refusal("no_capacity", full.text())),
+            None => Ok(()),
+        }
+    };
+    if let Some((shared, room)) = own {
+        let id = coordinator.as_str();
+        let (access, judged) = room.judge(shared, tokens, row, id, repositories, full);
+        return answer(judged.as_ref().err(), Some(&access));
+    }
     let now = tokens.now();
     let reservations = SqlReservationStore::new(
         std::sync::Arc::clone(&tokens.reservations_db),
@@ -786,21 +813,15 @@ fn project_capacity(
     apply_room(&mut candidates, facts, &*tokens.units, &reservations, now).map_err(internal)?;
     let placed = placed_of(row);
     let access = project_access::project(row, repositories, &candidates, &placed);
-    let judged = project_access::admit(&access).and_then(|()| {
-        let board = tokens
-            .queue
-            .board(&tokens.units.units().map_err(internal)?)
-            .map_err(internal)?;
-        // A task that skips PLAN needs a place in IMPLEMENT instead; which one it is, is the task's.
-        if let Some(full) = full_for(&board.board, &row.identity, Phase::Plan) {
-            return Err(refusal("no_capacity", full.text()));
-        }
-        let offered = project_access::offered(&candidates, access.author);
-        choose_daemon(&offered, &placed).map(drop).map_err(|none| {
-            let none = StartRefusal::from(none);
-            refusal(none.code(), none.cause())
-        })
-    });
+    let judged = project_access::admit(&access)
+        .and_then(|()| full())
+        .and_then(|()| {
+            let offered = project_access::offered(&candidates, access.author);
+            choose_daemon(&offered, &placed).map(drop).map_err(|none| {
+                let none = StartRefusal::from(none);
+                refusal(none.code(), none.cause())
+            })
+        });
     answer(judged.as_ref().err(), Some(&access))
 }
 

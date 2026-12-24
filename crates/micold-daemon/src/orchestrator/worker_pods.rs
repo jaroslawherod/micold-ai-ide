@@ -227,6 +227,11 @@ impl WorkerPods {
         read_template(&*self.hands.template.api, &self.hands.template.name).await
     }
 
+    /// The places of the template and its instances in the cluster now; the error is the log's.
+    pub(super) async fn cluster(&self) -> Result<super::db::worker_pods::Cluster, String> {
+        self.hands.cluster().await
+    }
+
     /// Take a place for the accepted `row` and start its task.
     pub(super) async fn place(
         self: &Arc<Self>,

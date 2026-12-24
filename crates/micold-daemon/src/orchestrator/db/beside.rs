@@ -51,7 +51,10 @@ pub struct Beside {
     pub ended_start: Option<(String, LastStart, Option<String>)>,
     /// Tasks that a refusal for want of room leaves to be told again.
     pub untold: Vec<String>,
-    /// Tasks whose coordinator is told that it can start them.
+    /// Told tasks in TODO that cannot be started now: they are told again once they can.
+    pub forgotten: Vec<String>,
+    /// Tasks in TODO whose coordinator is told that it can start them. One that is not there any
+    /// more takes everything back.
     pub told: Vec<String>,
     /// The cluster had no room: a quiet time begins.
     pub quiet: bool,
@@ -81,6 +84,7 @@ impl Beside {
             && self.link.is_none()
             && self.ended_start.is_none()
             && self.untold.is_empty()
+            && self.forgotten.is_empty()
             && self.told.is_empty()
             && !self.quiet
             && !self.placed
@@ -138,14 +142,26 @@ impl Beside {
             .execute(&mut *conn)
             .await?;
         }
-        for task in &self.told {
+        for task in &self.forgotten {
             start(
-                "UPDATE queue_tasks SET told_at = $3 WHERE tenant_id = $1 AND id = $2",
+                "UPDATE queue_tasks SET told_at = NULL WHERE tenant_id = $1 AND id = $2",
+                task,
+            )
+            .execute(&mut *conn)
+            .await?;
+        }
+        for task in &self.told {
+            let done = start(
+                "UPDATE queue_tasks SET told_at = $3 WHERE tenant_id = $1 AND id = $2 \
+                 AND phase = 'todo' AND COALESCE(last_start, '') <> 'failed'",
                 task,
             )
             .bind(now)
             .execute(&mut *conn)
             .await?;
+            if done.rows_affected() != 1 {
+                return Ok(None);
+            }
         }
         if self.quiet {
             super::worker_pods::quiet_in(&mut *conn, tenant, now).await?;
