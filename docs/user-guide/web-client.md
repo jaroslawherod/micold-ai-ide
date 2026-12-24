@@ -274,7 +274,11 @@ already had keep the kind they were created with.
   applies from the next turn: a turn already running finishes on the model it started with. Every
   window shows the change. If the change is refused, the chip says the model was not changed and why,
   and keeps naming the session's model. A choice made while a turn runs is accepted at once; if Claude
-  Code refuses it when the turn ends, the chip goes back to the previous model without a message. With the client in Polish the chip reads **Model: ...** and the
+  Code refuses it when the turn ends, the chip goes back to the previous model without a message.
+  The last choice, **Other model…**, opens a dialog for any model name: one word, not starting with
+  `-`, at most 128 bytes; a name that breaks the rule shows why and cannot be confirmed, and
+  nothing is sent. The transcript marks each change (**Model: Sonnet 5.5**) and each refusal
+  (**Model gpt-9 not used: …**). With the client in Polish the chip reads **Model: ...** and the
   default is **Domyślny**.
 - **Permission mode and Auto**: a structured Claude session runs in one permission mode: **Auto**,
   **Default** (asks as your rules say), **Accept edits**, **Plan** or **Bypass** (never asks). **A new
@@ -302,6 +306,9 @@ already had keep the kind they were created with.
   - **Polish**: with the client in Polish the mode names are **Auto**, **Domyślny**, **Akceptuj
     edycje**, **Plan** and **Bypass**, the list is **Tryb uprawnień**, the chip reads **Tryb: ...**, and the
     confirmation and the notice are in Polish too.
+  - **Choosing the model at the start**: for a Claude Code session the dialog also has a **Model**
+    dropdown, **Default** preselected, with **Sonnet**, **Opus**, **Haiku** and **Other model…**. The
+    session's first prompt runs on the model you picked.
   - **Web API**: a client of the API picks the mode with `permission_mode` on `create_session`
     (`auto`, `default`, `accept_edits`, `plan` or `bypass`) and changes a running session's with
     `set_permission_mode`; a `create_session` of a Claude session (structured unless it sends
@@ -309,7 +316,7 @@ already had keep the kind they were created with.
     on a daemon that supports it, in Default on one that does not. The session's row carries
     `auto_unavailable` after a fallback, and choosing a mode clears it. A client sets a session's
     model with `set_model`: a name such as `sonnet`, `opus` or `haiku`, or none for Claude Code's
-    default. The session's row carries `model`, absent for the default. `transcript_opened` carries
+    default. The session's row carries `model`, absent for the default, and `provider`, the id `list_providers` uses, for a structured session. `create_session` takes `model` too, stored before the first launch (refused `invalid_model`, `not_structured` for a terminal or another provider's session, and `daemon_outdated` for an older daemon). Transcript entries `model_changed` and `model_refused` mark each change. `transcript_opened` carries
     `models` (the list Claude Code reported: `value`, `display_name`, `description`) and
     `resolved_model` (the full id the session runs, from `system/init` or an accepted change);
     `transcript_models` pushes both again when either changes.

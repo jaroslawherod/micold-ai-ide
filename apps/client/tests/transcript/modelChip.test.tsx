@@ -142,9 +142,9 @@ describe("model chip", () => {
     expect(screen.getByTestId("model-name-problem")).toHaveTextContent("A model name is one word, with no spaces.");
     expect(screen.getByTestId("model-name-confirm")).toBeDisabled();
     await act(async () => fireEvent.changeText(input, "-x"));
-    expect(screen.getByTestId("model-name-problem")).toHaveTextContent("cannot start with");
+    expect(screen.getByTestId("model-name-problem")).toHaveTextContent(/cannot start with/);
     await act(async () => fireEvent.changeText(input, "a".repeat(129)));
-    expect(screen.getByTestId("model-name-problem")).toHaveTextContent("at most 128 bytes");
+    expect(screen.getByTestId("model-name-problem")).toHaveTextContent(/at most 128 bytes/);
     expect(models).toEqual([]);
   });
 

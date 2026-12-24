@@ -157,7 +157,7 @@ describe("NewSessionDialog", () => {
     await open();
     await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
     await act(async () => fireEvent.press(screen.getByTestId("new-session-mode-select")));
-    for (const n of ["Domyślny", "Akceptuj edycje", "Plan", "Bypass"]) expect(screen.getByText(n)).toBeTruthy();
+    for (const n of ["Domyślny", "Akceptuj edycje", "Plan", "Bypass"]) expect(screen.getAllByText(n).length).toBeGreaterThan(0); // "Domyślny" is also the model field's Default
   });
 
   it("never defaults to Bypass in the client's sources", () => {

@@ -85,3 +85,34 @@ test("the + menu lists the composer's actions and Send has no options chevron", 
   await pickFromComposerMenu(page, "commands");
   await expect(page.getByLabel("Prompt", { exact: true })).toHaveValue("/");
 });
+
+// #1737: the model chip picks a listed model, marks the change, shows a refusal, and takes a typed name.
+test("the model chip changes the model, marks it, shows a refusal, and checks a typed name", async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  const chip = page.getByTestId("composer-actions").getByTestId("model-chip");
+  await expect(chip).toHaveAccessibleName("Model: Default");
+  await chip.click();
+  await page.getByTestId("model-chip-opus").click();
+  await expect(chip).toHaveAccessibleName("Model: Opus");
+  await expect(page.getByTestId("transcript-model-changed").last()).toContainText("Model: opus");
+
+  // A name the agent refuses: its reason, and the chip keeps the model.
+  await chip.click();
+  await page.getByTestId("model-chip--other").click();
+  const dialog = page.getByTestId("model-name");
+  await dialog.getByTestId("model-name-input").fill("refuse-me");
+  await dialog.getByTestId("model-name-confirm").click();
+  await expect(page.getByTestId("transcript-model-refused").last()).toContainText("Model refuse-me not used: Model 'refuse-me' not found");
+  await expect(chip).toHaveAccessibleName("Model: Opus");
+
+  // A name the rule refuses is never sent: the reason shows and Use model stays off.
+  await chip.click();
+  await page.getByTestId("model-chip--other").click();
+  await dialog.getByTestId("model-name-input").fill("my model");
+  await expect(dialog.getByTestId("model-name-problem")).toContainText("one word");
+  await expect(dialog.getByTestId("model-name-confirm")).toBeDisabled();
+  await dialog.getByTestId("model-name-input").fill("claude-sonnet-5-5");
+  await dialog.getByTestId("model-name-confirm").click();
+  await expect(chip).toHaveAccessibleName("Model: Sonnet 5.5");
+});
