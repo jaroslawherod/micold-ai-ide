@@ -9,26 +9,29 @@ model: sonnet
 supervised: false
 worktree_branch: fix/2899_answer-delivery
 started: 2026-12-24
-phase: bugfix
-next_step: Review the diff, then open the fix PR
+phase: done
+next_step: handoff
 prs: []
 milestones:
   - id: M1
     tasks: T001-T002
     tier: light
     deliverable: an answer that could not be typed is parked and retried; answer_question reports delivery
-    state: queued
+    state: done
 tasks:
   - id: B
     unit: bugfix unit
     model: sonnet
     effort: medium
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scoped-test
         status: run
         result: green at 4a0672bd4 (regression test)
+      - gate: check
+        status: run
+        result: "mise run check green; cargo fmt --check clean; full gate left to CI"
 decisions:
   - id: D1
     phase: bugfix
@@ -44,7 +47,8 @@ reviews:
     snapshot: "2cfb1b07d30a758a7be627af7bb77a3561b84e1c:4a0672bd496ae3dc684b3dfa0203dea858357eaf"
     verdict: "CHANGES: 1 MAJOR (reproduction missing), fixed, prose only"
 
-declined: []
+declined:
+  - "Review A round 2 MINOR: a parked unit's pointer is skipped so answer_question says typed; message stays in inbox and resume delivers it (#2814 FR-032). Declined, out of scope."
 handover: None.
 escalation: None.
 followups: []
