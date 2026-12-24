@@ -5,7 +5,8 @@
 #   none|edge|*                                             runs nowhere: the one exception, it needs a second cluster (#2051)
 #
 # The full set is a push to main, the nightly, a dispatch and the labels `run-e2e` and `full-ci`; it also runs on a pull
-# request whose plan is in doubt. A pull request that changes a full-set test or its script runs it too (scripts/ci/ci-e2e-map.txt).
+# request whose plan is in doubt. A pull request that changes a full-set test or its script runs it too (scripts/ci/ci-e2e-map.txt),
+# and so does one that changes a file of its twin (scripts/ci/ci-plan.sh, #2943).
 #
 # <check> of a suite is a test as `cargo test -p micold-e2e --test <suite> -- --list` names it; of a script, a step's id: what its
 # `*_fail "<id> ..."` and `row`/`run_check` calls name, and in e2e-kind.sh also a seeded breakage or a MICOLD_E2E_* switch.

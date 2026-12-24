@@ -684,7 +684,7 @@ browsers. `scripts/ci/ci-e2e-map.txt` maps path globs to targets (`crates/micold
 at most `core` (install, link, refusal, sign-in, tokens, a worker's GitHub access, restart, shutdown) and `provisioning`
 (provisioner, listener, coordinator pods). They run the checks that need the real deployment. The other shards run the rest, each
 check of it with a cluster-free twin ([declare a kind check](kube-e2e.md#declare-a-kind-check-2850)): in the full set, and on a
-pull request that changes such a test, its helpers or the script that runs it. The target `breakage` is no job: with it, `core`
+pull request that changes such a test, its helpers, the script that runs it or a file of its twin (#2943). The target `breakage` is no job: with it, `core`
 also runs the seeded chart breakages, for a change to the chart or to the suites that catch them, and in the full set.
 
 A path no line names gets a floor: a daemon-runtime path runs the `core` shard, any other kube path

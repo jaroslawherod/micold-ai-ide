@@ -84,6 +84,9 @@ un_dump() {
   pod="$(un_pod "$1")" || return 0
   cok exec "$pod" -c daemon -- ps -eo pid,ppid,stat,etime,args || true
   cok exec "$pod" -c daemon -- sh -c 'for p in $(pgrep -x claude); do echo "$p cwd=$(readlink /proc/$p/cwd)"; done' || true
+  # A daemon that restarted has the unit's session in the previous container's log, not in this one.
+  cok get pod "$pod" -o jsonpath='{range .status.containerStatuses[*]}{.name} restarts={.restartCount} last={.lastState}{"\n"}{end}' || true
+  cok logs "$pod" -c daemon --previous --tail=60 2>&1 || true
   cok logs "$pod" -c daemon --tail=400 | grep -vE "client attached|client disconnected" | tail -60 || true
   say "units: orchestrator log lines naming the unit"
   k -n "$ns" logs deployment/micold-orchestrator --tail=-1 2>&1 | grep -E "$1|unit supervision|unit_supervision|escalat" | cut -c1-300 | tail -30 || true

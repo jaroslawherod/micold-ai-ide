@@ -145,6 +145,20 @@ while IFS=$'\t' read -r suite path; do
     plan "$f runs the full-set shard of $suite" ".e2e.kube | index(\"${leg:-none}\") != null" "$f"
   done
 done < <(awk -F'|' '$1 == "full" && $2 !~ /\.sh$/ { split($3, m, "::"); print $2 "\tcrates/micold-e2e/tests/" $2 "/" m[1] ".rs" }' "$ROOT/scripts/ci/ci-kind-checks.txt" | sort -u)
+# #2943: a change to a cluster-free twin of a full-set check runs the shard of the original, too (#2883 broke
+# queue::the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees on main with a change to its twin alone).
+plan "a twin change runs the original's shard (#2943)" '.e2e.kube | index("tokens2") != null' crates/micold-daemon/tests/orchestrator/queue.rs
+while IFS=$'\t' read -r suite twin; do
+  case "$suite" in
+    *.sh)
+      key="$(sed 's/e2e-kind-//; s/\.sh$//' <<<"$suite")"
+      leg="$(jq -r --arg k "$key" '[."kube-e2e"[] | select(.[$k] == "1" and .set != "pr") | .shard][0] // "none"' "$ROOT/scripts/ci/ci-kube-shards.json")"
+      ;;
+    *) leg="$(jq -r --arg s "$suite" '.["kube-e2e"][] | select(.set == "full" and (.suites | split(",") | index($s))) | .shard' "$ROOT/scripts/ci/ci-kube-shards.json")" ;;
+  esac
+  [ -f "$ROOT/$twin" ] || { echo "FAIL  $twin does not exist"; failures=$((failures + 1)); }
+  plan "the twin $twin runs $leg, the shard of $suite (#2943)" ".e2e.kube | index(\"${leg:-none}\") != null" "$twin"
+done < <(awk -F'|' '$1 == "full" { n = split($4, twins, " "); for (i = 1; i <= n; i++) { sub(/::.*/, "", twins[i]); print $2 "\t" twins[i] } }' "$ROOT/scripts/ci/ci-kind-checks.txt" | sort -u)
 # What the sign-in releases are installed from.
 for f in deploy/e2e/fake-idp/values.yaml deploy/environments/e2e/{micold,auth,signin}.yaml crates/micold-e2e/src/{bin/micold-fake-idp,fake_github}.rs; do
   [ -f "$ROOT/$f" ] || { echo "FAIL  $f does not exist"; failures=$((failures + 1)); }
