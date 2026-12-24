@@ -21,7 +21,10 @@ Tools are written in a template as `` `tool(arg, arg?)` ``: an argument ending i
 `crates/micold-core/tests/role_prompt_contract.rs` checks each of them against the MCP catalog: the
 tool exists, every argument exists, every required argument is named, and a worker prompt names no
 coordinator-only tool (and the other way round). Changing a tool's schema without its prompt fails
-that test.
+that test. The worker prompt's `## Handoff` section (what to do before `report_done`: verify acceptance on
+`main`, close the issue, drop `in-progress`, post the Tokens line, file follow-ups, and never end a turn
+with a background job running) is also pinned by that test; a per-project `.micold/prompts/worker.md`
+override replaces it, so keep the section when overriding.
 
 ## Delivery
 
