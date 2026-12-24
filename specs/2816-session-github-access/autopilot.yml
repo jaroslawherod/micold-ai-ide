@@ -13,8 +13,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-yzoxgk
 started: 2026-12-22
-phase: milestones
-next_step: "Review A of M2, round 2 (sonnet, the fix diff only): prompt /tmp/scratch-2816/review-a-m2-r2.md; then ready, CI and merge"
+phase: done
+next_step: handoff
 prs:
   - pr: 2833
     purpose: design
@@ -26,6 +26,14 @@ prs:
     sha: d0f56d19ec6cb7da6dca1f2575daabbbbfcdfa32
   - pr: 2880
     purpose: M2
+    state: merged
+    sha: 6e84a42ea5820cea90a27af9209cf0b2572fd1e7
+  - pr: 2926
+    purpose: M3
+    state: merged
+    sha: 1ddcb307998b4844cc9a33f666630a6d581cb345
+  - pr: 2934
+    purpose: close
     state: open
 milestones:
   - id: M1
@@ -38,7 +46,14 @@ milestones:
     tasks: T030-T060
     tier: full
     deliverable: "Several repositories each with their own token, sessions separated by a peer check, token values masked in transcripts, ledger and audit log, coordinators list, search, read, file and comment on issues, writes with a confirmation"
-    state: running
+    pr: 2880
+    state: merged
+  - id: M3
+    tasks: T061-T064
+    tier: light
+    deliverable: "A user on the coordinator's page or in Settings sees and answers an agent's request there; three test gaps of the close audit closed"
+    pr: 2926
+    state: merged
 tasks:
   - id: SPEC
     unit: Spec 2816
@@ -163,7 +178,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: spec-amended
         status: run
@@ -270,6 +285,59 @@ tasks:
       - gate: full-gate
         status: excluded
         reason: "CI on the PR is the full gate; the access shard (label run-e2e) is the kind gate and gives the red runs of T031, T032 and T047"
+  - id: M3
+    unit: Milestone M3 2816
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: M3-T061
+        status: run
+        result: "issue-confirmation.spec.ts in Chromium: without the move 4 tests fail (no dialog on the coordinator's page or in Settings, on a new request and on an open one), with it 9 passed. The viewer test and the test of another open dialog pass both ways: they pin behaviour that was there"
+      - gate: M3-T063
+        status: run
+        result: "mutants F, H, I and N of tdd/verification.md, one at a time and restored: each new or changed test fails with its mutant (N after 20 s, no hang) and passes without it. secret_mask 11 passed; orchestrator issues and the hang-up test 14 passed"
+      - gate: client
+        status: run
+        result: "Jest 2530 passed, 1 failed (settings/daemons reconnect, passes alone: load); typecheck and eslint clean. Chromium e2e: all specs but screenshots, in two runs; pseudo Settings and smoke's 100 ms test failed once each under load and pass alone. Firefox and WebKit left to CI"
+      - gate: visual-pass
+        status: run
+        result: "Chromium at 1280x720: the dialog on the overview, a coordinator's page and Settings, read: centred, nothing cut off"
+      - gate: daemon-static
+        status: run
+        result: "cargo fmt --check and clippy -p micold-daemon --all-targets -D warnings clean; no daemon source changed"
+      - gate: kind
+        status: excluded
+        reason: "no new kind test row: the change is where the web client mounts a component, covered by the Playwright spec; no kind here"
+  - id: CLOSE
+    unit: Close 2816
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: tdd-verify
+        status: run
+        result: "FAIL, tdd/verification.md: the confirmation is not shown on the coordinator's page or in Settings (M3), one vacuous assertion, two untested limits; 6 of 24 test tasks written after the code. 16 mutants: 11 caught, 1 hangs the test, 4 survive, one of them equivalent"
+      - gate: converge
+        status: excluded
+        reason: "review B is CLEAN for M2; for M1 its one MAJOR was a missing drift file, fixed as prose only"
+      - gate: plan-drift
+        status: run
+        result: "no drift for M1 (3 files added to drift-M1.md) and M2"
+      - gate: quickstart
+        status: run
+        result: "by CI's kind tests, quickstart.md Results: run 51538463949 on 6e84a42ea success, 13 access tests green. Not shown: SC-006 and a real model that prints a token"
+      - gate: visual-pass
+        status: run
+        result: "Chromium only: the refused board item and the issue dialog on the overview, light and dark, English and Polish: nothing cut off. Firefox and WebKit by their browser tests only"
+      - gate: close-after-M3
+        status: run
+        result: "no second audit: M3 resolved findings 1 to 5 of tdd/verification.md, 6 is left; no behaviour left unbuilt. plan-drift M3 clean with drift-M3.md. PR 2926's CI: ci complete and the access suite green, web client e2e in Chromium only"
+      - gate: doc-set-complete
+        status: run
+        result: "scripts/checks/check-doc-set-complete.sh origin/main HEAD and check-criteria-observables.sh on spec.md"
 decisions:
   - id: D1
     phase: clarify
@@ -517,6 +585,12 @@ decisions:
     answer: "A defaulted field WorkOrder.for_another_project within the unreleased protocol 126; an older daemon ignores it"
     by: agent-resolved
     evidence: "contracts/link-and-socket.md"
+  - id: D42
+    phase: close
+    question: "The dialog of FR-007 does not show on the coordinator's page or in Settings: a follow-up or a milestone?"
+    answer: "A milestone, M3. US4 scenario 3 fails on the page where the user talks to the coordinator. The fault is older (#2284 put the dialog in the overview's shell), but this feature relies on it"
+    by: agent-resolved
+    evidence: "apps/client/src/features/shell/AppShell.tsx ConfirmationHost; a browser probe: no dialog on /coordinator and /settings, one after Back"
 reviews:
   - review: Spec review
     round: 1
@@ -596,21 +670,37 @@ reviews:
     snapshot: "30b542e23378cdd280ba16711f451156e4ec8120:77935e2e42f31b03d8cf86b1888dfee5ab72febb"
     head: f5b91f5758d783847d51e38a488d0e1e3ce1232c
     verdict: "CLEAN: 3 MINOR (held tokens of archived sessions, unaudited send for a gone session, one delete_session call off the blocking pool), carried as follow-ups"
+  - review: Review A M3
+    round: 1
+    scope: M3
+    snapshot: "b2400c4c30c45d91d56cba595f679efe2ddc7cac:3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba"
+    head: 3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba
+    verdict: "CLEAN: 2 MINOR (drawer reopened by Back sits above the confirmation in the overlay stack, carried as a follow-up; T062 wording, fixed)"
+  - review: Review B M3
+    round: 1
+    scope: M3
+    snapshot: "b2400c4c30c45d91d56cba595f679efe2ddc7cac:3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba"
+    head: 3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba
+    verdict: "CLEAN: 3 MINOR (CI half of Verify pending; T062 wording and drift-M3.md, both fixed)"
+  - review: Review close
+    round: 1
+    scope: close
+    snapshot: "f1f007d41c8a528b7515b932199cb4bfe6462690:42fc3777a7c80ba9d2c8120fa67b203acf642d96"
+    head: 42fc3777a7c80ba9d2c8120fa67b203acf642d96
+    verdict: CLEAN
 declined:
   - milestone: design
     review: Plan review
     finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
-handover: |
-  M2 is built and T030 to T060 are ticked, on claude/project-thread-yzoxgk, pushed, draft PR 2880. Review round 1 is done and recorded:
-  B clean, A had 8 MAJOR, all fixed with a test. Skip branch-start.sh.
-  NEXT:
-  1. Review A round 2 on the fix diff only (REVIEW-NEEDED: this unit has no Agent tool). Prompt: /tmp/scratch-2816/review-a-m2-r2.md.
-     Review B does not run again: it had no BLOCKER or MAJOR.
-  2. The code of the fixes is proven in CI (gate ci-review-fixes-M2). A fix of round 2 needs a new green core job.
-  3. Put the verdicts into the PR body, then ready, CI and merge (the orchestrator's).
+handover: None.
 escalation: None.
 followups:
+  - "#2816 close: tdd/verification.md finding 6, fixed sleeps before a check that nothing happened (secret_mask.rs, workspace_peers.rs): not filed"
+  - "#2816 close: M3's browser tests ran in Chromium only on PR 2926; main's run 51572257012 on 1ddcb3079, with Firefox and WebKit, was pending at the close: not filed"
+  - "Below 600 px, a modal drawer reopened by browser Back takes Tab and Escape from the confirmation above it (_layout.tsx, platform/dialogStack.ts): not filed"
+  - "#2816 close: D1 to D5, D12, D13 and D15 were never confirmed by the owner; SC-006 and masking with a real model were never shown (quickstart Results): not filed"
+  - "#2816 close: Firefox and WebKit were not looked at by eye, only their browser tests: not filed"
   - "#2816 M2 review A round 2: an old unit whose session was archived is still handed its token on a re-hold; a token sent for a gone session is not audited (directory.rs, state.rs hold_workspace): not filed"
   - "ops.rs:870 calls delete_session outside the blocking pool, and it now waits up to 2 s: not filed"
   - "gh in a session of a project on GitHub Enterprise Server is not signed in: the shim sets GH_TOKEN, which gh does not read for such a host (GH_ENTERPRISE_TOKEN); older than #2816: not filed"

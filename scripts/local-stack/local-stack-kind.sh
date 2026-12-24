@@ -5,13 +5,14 @@
 # daemon listener. Daemons are only provisioned pods (#2689): the listener makes one from a DaemonInstance
 # when a daemon or a coordinator is added through the client (#2838: no fixed daemons). Creates or reuses the kind cluster micold-local
 # (deploy/kind/local.yaml), builds micold-orchestrator:local, micold-daemon:local and micold-web:local,
-# `kind load`s them and port-forwards the API and the web client to loopback. The host data directory
+# `kind load`s them. The cluster publishes the API and the web client on loopback (BUG-2925: extraPortMappings to the
+# NodePorts 30730 and 30731), so the command returns once the stack is up. The host data directory
 # (mounted into the node at /var/micold-local) holds: dumps/ (the database, dumped at `down` and
 # restored at `up` on a new cluster), orchestrator-pvc/, instance-pvc/ (one directory per
 # claim of a coordinator or a worker pod, BUG-2829), secrets/ (CA and link
 # certificates, kept so a recreated cluster trusts the same CA) and the `layout` file (pods-v1).
-# Ctrl+C stops the forwards but keeps the cluster. A rerun with the cluster present skips `kind create`,
-# checks the node mounts this data directory, still builds, loads and upgrades, then restarts the
+# A rerun with the cluster present skips `kind create`,
+# checks the node mounts this data directory and publishes these ports (they are set when the cluster is made), still builds, loads and upgrades, then restarts the
 # workloads so the new images run. A directory that is not a local-stack data directory (the old sidecar
 # layout included) is refused. One run at a time: a flock on ${XDG_RUNTIME_DIR:-/tmp}/micold-local.lock, taken first.
 #
@@ -19,11 +20,11 @@
 #   MICOLD_LOCAL_WEB_PORT     the web client's loopback port (8731)
 #   MICOLD_LOCAL_DATA_DIR     the host data directory (${XDG_DATA_HOME:-$HOME/.local/share}/micold/local-stack)
 #   MICOLD_LOCAL_FAKES=1      a stand-in `claude` and a fake GitHub for the provisioned daemons (tests only, #2115)
-#   MICOLD_LOCAL_EPHEMERAL=1  dump the database and delete the cluster at exit (the data directory stays)
+#   MICOLD_LOCAL_EPHEMERAL=1  stay, and on Ctrl+C or TERM dump the database and delete the cluster (the data directory stays)
 #   MICOLD_LOCAL_KEEP         ignored: keeping the cluster is the default
 #
 # Subcommands (FR-006, FR-010, FR-015), under the same lock, idempotent (exit 0 with nothing there):
-#   down   dump the database into dumps/ and copy coordinators' volumes of an older cluster into instance-pvc/ (refused, nothing deleted, when either fails), delete the cluster; the data directory stays (`mise run local-stack-down`). Both go to the directory the cluster mounts, also when MICOLD_LOCAL_DATA_DIR names another
+#   down   start a stopped node, dump the database into dumps/ and copy coordinators' volumes of an older cluster into instance-pvc/ (refused, nothing deleted, when either fails), delete the cluster; the data directory stays (`mise run local-stack-down`). Both go to the directory the cluster mounts, also when MICOLD_LOCAL_DATA_DIR names another
 #   reset  delete the cluster and the data directory, without sudo (`mise run local-stack-reset`)
 #
 # Needs a container runtime (docker, else podman; MICOLD_CONTAINER_RUNTIME picks, scripts/lib/container-runtime.sh),
@@ -134,7 +135,7 @@ dump_db() {
     # No database object: either the API does not answer (a stopped node) or nothing was ever installed.
     if [ "$("$CONTAINER_RT" inspect -f '{{.State.Running}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)" = true ] \
       && kubectl --context "$CONTEXT" get --raw /readyz 9>&- >/dev/null 2>&1; then return 0; fi
-    why="the cluster does not answer (a stopped node? start it with mise run local-stack, then stop it again)"
+    why="the cluster does not answer"
   fi
   if [ -z "$why" ]; then
     pod="$(kubectl --context "$CONTEXT" -n "$NS" get pod -l "cnpg.io/cluster=$RELEASE-db,cnpg.io/instanceRole=primary" -o name 9>&- 2>/dev/null | head -1)"
@@ -249,6 +250,35 @@ pods_gone() {
   return 1
 }
 
+node_stopped() { [ "$("$CONTAINER_RT" inspect -f '{{.State.Running}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)" != true ]; }
+# start_node: a host reboot, or a runtime restart, leaves the node container stopped (FR-008): start it and wait (bounded) for
+# the API server and the node. The API server's published port can change with the restart, so the kubeconfig is refreshed,
+# and /readyz is polled, since kubectl wait fails at once on a refused connection.
+start_node() {
+  local ready=0
+  say "the node of cluster $CLUSTER is stopped; starting it"
+  if "$CONTAINER_RT" start "$CLUSTER-control-plane" 9>&- >/dev/null && kind export kubeconfig --name "$CLUSTER" 9>&-; then
+    for _ in $(seq 1 60); do
+      kubectl --context "$CONTEXT" get --raw /readyz >/dev/null 2>&1 && { ready=1; break; }
+      sleep 2
+    done
+  fi
+  [ "$ready" = 1 ] && kubectl --context "$CONTEXT" wait node --all --for=condition=Ready --timeout=120s 9>&-
+}
+primary_pod() { kubectl --context "$CONTEXT" -n "$NS" get pod -l "cnpg.io/cluster=$RELEASE-db,cnpg.io/instanceRole=primary" -o name 9>&- 2>/dev/null | head -1; }
+# db_answers: after a node start, the database's primary accepts connections (bounded). The pod's Ready condition can still be the
+# one from before the stop, so postgres itself is asked. No database release, nothing to wait for. A database that never answers
+# is for dump_db to report.
+db_answers() {
+  local pod
+  kubectl --context "$CONTEXT" -n "$NS" get "cluster.postgresql.cnpg.io/$RELEASE-db" -o name 9>&- >/dev/null 2>&1 || return 0
+  for _ in $(seq 1 60); do
+    pod="$(primary_pod)" || pod=""
+    [ -z "$pod" ] || ! kubectl --context "$CONTEXT" -n "$NS" exec "$pod" -c postgres -- pg_isready -q 9>&- >/dev/null 2>&1 || return 0
+    sleep 2
+  done
+}
+
 if [ "$CMD" != up ]; then
   if [ "$CMD" = down ] && kind get clusters 9>&- 2>/dev/null | grep -qx "$CLUSTER"; then
     use_mounted_data || exit 1
@@ -256,6 +286,12 @@ if [ "$CMD" != up ]; then
       say "the last restore failed, so the database in cluster $CLUSTER is half restored: not dumping it (the dumps in $DATA_REQ/dumps are untouched)"
       rm -f "$DATA_REQ/.restore-failed"
     else
+      # A stopped node cannot be dumped, and `up` refuses to start one without the port mappings (BUG-2925): start it here.
+      # Without kubectl, keep_state says why nothing can be dumped.
+      if command -v kubectl >/dev/null 2>&1 && node_stopped; then
+        start_node || { say "the node of cluster $CLUSTER did not become Ready; nothing was deleted (free the published ports or fix what the runtime reported above, then rerun; mise run local-stack-reset discards the cluster and the data)" >&2; exit 1; }
+        db_answers
+      fi
       keep_state "$DATA_REQ" || exit 1
     fi
   fi
@@ -300,21 +336,43 @@ if [ ! -s "$CNPG_CHART" ]; then
   fi
 fi
 
-forwards=()
+# owned: the cluster is this run's to stop. Not before a kept cluster has passed the checks: a refused one is left as it is.
+owned=0
 stop() {
-  local rc=$? pid
   trap - INT TERM EXIT
-  for pid in "${forwards[@]}"; do kill "$pid" 2>/dev/null || true; done
-  for pid in "${forwards[@]}"; do wait "$pid" 2>/dev/null || true; done
-  if [ "${MICOLD_LOCAL_EPHEMERAL:-0}" = 1 ]; then
-    if keep_state "$DATA"; then kind delete cluster --name "$CLUSTER" || true; fi
-  else
-    say "kept cluster $CLUSTER (mise run local-stack-down removes it; mise run local-stack-reset also removes $DATA)"
+  if [ "$owned" = 1 ]; then
+    if [ "${MICOLD_LOCAL_EPHEMERAL:-0}" = 1 ]; then
+      if keep_state "$DATA"; then kind delete cluster --name "$CLUSTER" || true; fi
+      say "stopped"
+    else
+      say "kept cluster $CLUSTER (mise run local-stack-down removes it; mise run local-stack-reset also removes $DATA)"
+    fi
   fi
-  say "stopped"
 }
-trap 'stop 130; exit 130' INT TERM
+trap 'stop; exit 130' INT TERM
 trap stop EXIT
+
+# in_use <port>: whether something already listens on 127.0.0.1:<port>.
+in_use() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+# check_ports: the node publishes both ports, so they must be free before it is created or started. A running node holds them.
+check_ports() {
+  local port holder bad=0
+  for port in "$API_PORT" "$WEB_PORT"; do
+    if in_use "$port"; then
+      holder="$(ss -ltnp "sport = :$port" 2>/dev/null | awk 'NR>1 {print $NF}' | head -1 || true)"
+      say "port $port is already in use${holder:+ by $holder}: is another local stack running? Stop it, or set MICOLD_LOCAL_API_PORT and MICOLD_LOCAL_WEB_PORT." >&2
+      bad=1
+    fi
+  done
+  return "$bad"
+}
+# publishes_ports: the node was created with both ports on loopback, to the NodePorts of deploy/environments/local/micold.yaml.
+# HostConfig holds them also while the node is stopped.
+publishes_ports() {
+  local bindings
+  bindings="$("$CONTAINER_RT" inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{$p}}={{.HostIp}}:{{.HostPort}}{{"\n"}}{{end}}{{end}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)"
+  printf '%s\n' "$bindings" | grep -qxF "30730/tcp=127.0.0.1:$API_PORT" && printf '%s\n' "$bindings" | grep -qxF "30731/tcp=127.0.0.1:$WEB_PORT"
+}
 
 reuse=0
 if kind get clusters | grep -qx "$CLUSTER"; then
@@ -331,28 +389,27 @@ if kind get clusters | grep -qx "$CLUSTER"; then
     say "cluster $CLUSTER has no data mount for $DATA; run mise run local-stack-down, then rerun" >&2
     exit 1
   fi
-  # A host reboot, or a runtime restart, leaves the node container stopped (FR-008): start it and
-  # wait for the API server; the data stays either way.
-  if [ "$("$CONTAINER_RT" inspect -f '{{.State.Running}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)" != true ]; then
-    say "the node of cluster $CLUSTER is stopped; starting it"
-    # The API server's published port can change with the restart: refresh the kubeconfig, then
-    # wait (bounded) until the API answers, since kubectl wait fails at once on a refused connection.
-    ready=0
-    if "$CONTAINER_RT" start "$CLUSTER-control-plane" 9>&- >/dev/null && kind export kubeconfig --name "$CLUSTER" 9>&-; then
-      for _ in $(seq 1 60); do
-        kubectl --context "$CONTEXT" get --raw /readyz >/dev/null 2>&1 && { ready=1; break; }
-        sleep 2
-      done
-    fi
-    if [ "$ready" != 1 ] || ! kubectl --context "$CONTEXT" wait node --all --for=condition=Ready --timeout=120s 9>&-; then
+  # A cluster from before BUG-2925, or one made for other ports: its ports cannot be changed.
+  if ! publishes_ports; then
+    say "cluster $CLUSTER does not publish 127.0.0.1:$API_PORT and 127.0.0.1:$WEB_PORT; run mise run local-stack-down, then rerun (your data in $DATA is kept)" >&2
+    exit 1
+  fi
+  if node_stopped; then
+    check_ports || exit 1
+    owned=1
+    if ! start_node; then
       say "the node of cluster $CLUSTER did not become Ready; run mise run local-stack-down, then rerun (your data in $DATA is kept)" >&2
       exit 1
     fi
   fi
+  owned=1
 else
+  check_ports || exit 1
+  owned=1
   rm -f "$DATA/.restore-failed"
   kind_config="$(mktemp)"
-  sed "s|__MICOLD_LOCAL_DATA_DIR__|$DATA|" "$ROOT/deploy/kind/local.yaml" >"$kind_config"
+  sed -e "s|__MICOLD_LOCAL_DATA_DIR__|$DATA|" -e "s|__MICOLD_LOCAL_API_PORT__|$API_PORT|" -e "s|__MICOLD_LOCAL_WEB_PORT__|$WEB_PORT|" \
+    "$ROOT/deploy/kind/local.yaml" >"$kind_config"
   # --retain keeps a node that failed to start, so its log can say why; it is deleted after.
   if ! kind create cluster --retain --name "$CLUSTER" --config "$kind_config" 9>&-; then
     node="$CLUSTER-control-plane"
@@ -403,6 +460,8 @@ done
 KC=(kubectl --context "$CONTEXT")
 # What the helmfile's `local` environment is told on every call (deploy/helmfile.yaml.gotmpl).
 STATE=(--state-values-set "secretsDir=$SECRETS")
+# The overlay allows the origins of port 8731; another web port has to be allowed too.
+[ "$WEB_PORT" = 8731 ] || STATE+=(--state-values-set "webPort=$WEB_PORT")
 # MICOLD_LOCAL_FAKES=1: a stand-in `claude` and a fake GitHub (#2126) for the provisioned daemons (tests only, #2115):
 # REST, GraphQL and git over HTTP as Service fake-github:8080, which deploy/environments/local/fakes.yaml points the
 # orchestrator and the daemons at. Up before the release, so the first clone finds it.
@@ -441,7 +500,6 @@ install() {
     exit 1
   fi
 }
-primary_pod() { "${KC[@]}" -n "$NS" get pod -l "cnpg.io/cluster=$RELEASE-db,cnpg.io/instanceRole=primary" -o name 9>&- 2>/dev/null | head -1; }
 # restore_dump <file>: into the new, empty database, with the orchestrator stopped.
 restore_dump() {
   local dump="$1" pod
@@ -491,12 +549,6 @@ if ! "${KC[@]}" -n "$NS" rollout status "deployment/$RELEASE-listener" --timeout
   exit 1
 fi
 
-# The API listens on the pod's loopback only (no TLS until #1733): a port-forward reaches it there.
-"${KC[@]}" -n "$NS" port-forward "deployment/$RELEASE-orchestrator" "$API_PORT:8730" 9>&- &
-forwards+=("$!")
-"${KC[@]}" -n "$NS" port-forward "service/$RELEASE-web" "$WEB_PORT:8731" 9>&- &
-forwards+=("$!")
-
 # #1733: every request needs a token. A one-time local access link (valid ten minutes, single use) made
 # in the orchestrator pod's own store signs a browser in, so the `web client` URL carries one (#2270):
 # open it once; `mise run local-stack-link` prints another. The probes make their own.
@@ -510,9 +562,11 @@ done
 say "orchestrator ws://127.0.0.1:$API_PORT/api/ws"
 say "data          $DATA"
 if [ -n "$link" ]; then
-  say "web client    http://127.0.0.1:$WEB_PORT/?link=$link  (open this to sign in: one-time, ten minutes; mise run local-stack-link prints another; Ctrl+C stops the forwards and keeps the cluster; MICOLD_LOCAL_EPHEMERAL=1 deletes it)"
+  say "web client    http://127.0.0.1:$WEB_PORT/?link=$link  (open this to sign in: one-time, ten minutes; mise run local-stack-link prints another)"
 else
-  say "web client    http://127.0.0.1:$WEB_PORT  (no sign-in link could be made; run mise run local-stack-link when the orchestrator pod is ready; Ctrl+C stops the forwards and keeps the cluster; MICOLD_LOCAL_EPHEMERAL=1 deletes it)"
+  say "web client    http://127.0.0.1:$WEB_PORT  (no sign-in link could be made; run mise run local-stack-link when the orchestrator pod is ready)"
 fi
-wait -n || true
-say "a port-forward exited; stopping"
+# The cluster publishes both ports (BUG-2925), so there is nothing to keep running.
+[ "${MICOLD_LOCAL_EPHEMERAL:-0}" = 1 ] || exit 0
+say "MICOLD_LOCAL_EPHEMERAL=1: Ctrl+C dumps the database and deletes the cluster"
+while :; do sleep 1 9>&-; done

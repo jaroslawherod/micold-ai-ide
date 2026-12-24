@@ -120,6 +120,12 @@ orchestrator:
     # true: bind every pod address instead of loopback (#1733 M2). The orchestrator then refuses
     # to start unless orchestrator.auth.config configures a sign-in provider (FR-016).
     bindAll: false
+    # Not 0: a relay container in the orchestrator pod listens on relayPort and carries it to the API on
+    # loopback, and a NodePort Service publishes it on this port of the node. For a local cluster that
+    # publishes the node port on the host's loopback (the local stack): every pod in the cluster reaches
+    # it too, with the API's token check. Not with bindAll, without enabled, or with networkPolicy.enabled.
+    nodePort: 0
+    relayPort: 8732
   auth:
     # The [auth] table of the orchestrator's daemon.toml, without its header; subtables in full,
     # `[auth.providers.github]` (#1733 M2): sign-in
@@ -375,6 +381,8 @@ web:
   containerPort: 8080
   service:
     port: 80
+    # Not 0: the Service is of type NodePort, on this port of the node. Not with networkPolicy.enabled.
+    nodePort: 0
 
 # Requests and limits for the orchestrator container.
 resources: {}

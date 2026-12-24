@@ -336,3 +336,15 @@ fails the render on the first unmet one; false is off (SC-004). An unknown backe
 {{- define "micold.provisionAdvertiseUrl" -}}
 {{- default (printf "https://%s-orchestrator-link.%s.svc:%d" (include "micold.fullname" .) .Release.Namespace (int .Values.link.port)) .Values.provisioner.advertiseUrl -}}
 {{- end }}
+
+{{/* BUG-2925: what orchestrator.api.nodePort and web.service.nodePort do not go with. */}}
+{{- define "micold.nodePortChecks" -}}
+{{- $api := .Values.orchestrator.api -}}
+{{- if $api.nodePort -}}
+{{- if not $api.enabled -}}{{- fail "orchestrator.api.nodePort needs orchestrator.api.enabled" -}}{{- end -}}
+{{- if $api.bindAll -}}{{- fail "orchestrator.api.nodePort does not go with orchestrator.api.bindAll: the API is already on every pod address" -}}{{- end -}}
+{{- end -}}
+{{- if and .Values.networkPolicy.enabled (or $api.nodePort (and .Values.web.enabled .Values.web.service.nodePort)) -}}
+{{- fail "orchestrator.api.nodePort and web.service.nodePort do not go with networkPolicy.enabled: the policies do not admit the node's traffic" -}}
+{{- end -}}
+{{- end -}}

@@ -10,7 +10,7 @@ image:
 daemons:
   image: micold-daemon:local
 web:
-  # (a), (c) the web client on 8731, reached by port-forward.
+  # (a), (c) the web client on 8731, published by the cluster through its NodePort (BUG-2925).
   enabled: true
   image:
     repository: micold-web
@@ -19,15 +19,18 @@ web:
   containerPort: 8731
   service:
     port: 8731
+    nodePort: 30731
 orchestrator:
   api:
     # (c) production's true refuses to start without a sign-in provider.
     bindAll: false
+    # (c) the API stays on the pod's loopback; a relay container carries the published port to it (BUG-2925).
+    nodePort: 30730
   # (c) no OAuth provider: the owner signs in with the one-time link.
   auth:
     secret: ""
     config: ""
-  # (c) the forwarded ports.
+  # (c) the published ports; a web port other than 8731 is added by the helmfile (webPort).
   allowOrigins:
     - http://127.0.0.1:8731
     - http://localhost:8731

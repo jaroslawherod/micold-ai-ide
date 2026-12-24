@@ -59,6 +59,7 @@ pub mod plan_usage;
 pub mod platform;
 pub mod progress;
 pub mod project_clone;
+pub mod relay;
 pub mod remote;
 pub mod repo_clone;
 pub mod resume;

@@ -263,7 +263,11 @@ Reach the ops port with `kubectl port-forward svc/micold-orchestrator 9090` and
 
 `mise run local-stack` (#1732 M5, #2657) installs the production chart on its own kind cluster `micold-local`
 (`deploy/kind/local.yaml`): `deploy/environments/prod/micold.yaml` plus the one overlay `deploy/environments/local/micold.yaml` (images, test
-fakes, access by port-forward, the data binding, the provisioner), no other values source. The database is CloudNativePG,
+fakes, access by published ports, the data binding, the provisioner), no other values source. Access has no
+`kubectl port-forward` (BUG-2925): `deploy/kind/local.yaml` maps `127.0.0.1:8730` and `:8731` (the script substitutes
+other ports) to the NodePorts 30730 and 30731; the web Service takes 30731 (`web.service.nodePort`), and
+`orchestrator.api.nodePort` adds an `api-relay` container (`micold-daemon relay`) that carries 30730 to the API on the
+pod's loopback. Mappings are fixed at cluster creation, so a kept cluster without them is refused. The database is CloudNativePG,
 the web client is `packaging/web/Dockerfile`, and there are **no fixed daemons** (#2838): every daemon is a provisioned pod
 `micold-<id>` (container `daemon`, from a `DaemonInstance` the listener makes, #2689), added through the owner's client API.
 `MICOLD_LOCAL_DAEMONS` is refused. A daemon's requests and limits come from its `DaemonTemplate`

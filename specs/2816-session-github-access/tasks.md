@@ -164,6 +164,26 @@ Changes no code, so the close unit does it in the close PR ([milestones rule 4](
 - FR-021 (the close unit owns it): say plainly whether the observed bug (a worker with no `gh` login, push or git identity) is covered by an end-to-end test, naming the test (T003 and T013).
 - Tick the tasks; record the owner's confirmation of D1 to D5 and D10 to D14 if given.
 
+Done on 2026-12-24: the audit ([verification](tdd/verification.md)) and the quickstart results. FR-021: **the observed bug is covered end to end.** `access::worker::a_worker_commits_merges_pushes_and_uses_gh_with_no_setup` starts a worker with `start_task` and checks `gh`, a commit, a merge and a push; `access::refusal::a_users_session_starts_with_no_access_and_the_checks_fail_in_it` shows that the same checks fail without a token and an author; `access::refusal::a_start_with_no_token_or_no_author_is_refused_until_both_are_saved` shows the refusal. The close after M3, on 2026-12-24: the audit's findings 1 to 5 are closed by M3 ([After M3](tdd/verification.md#after-m3)) and the spec's status is Closed. The owner approved D10, D11, D14 (2026-12-23) and chose D29; D1 to D5, D12, D13 and D15 were never confirmed. SC-006 was not shown (quickstart Results).
+
+---
+
+## Phase 7: The confirmation on every page, and three test gaps (Priority: P2) (M3)
+
+**Why**: the close audit found that the dialog of FR-007 shows on the overview only. On the coordinator's own page, where the user asks for the issue, and in Settings nothing shows, and the request ends after 11 minutes.
+
+### Tests first
+
+- [x] T061 [US4] Browser tests, seen red, in `apps/client/e2e/issue-confirmation.spec.ts`: a request that comes while the coordinator's page is open, and one while Settings is open, shows the dialog there and its answer counts; a request that is open while the user moves between the pages stays on screen, once; on the overview it shows once, as today; a viewer sees none on either page
+- [x] T063 [US5] The gaps of the audit, each seen red with its mutant (F, H, I, N of `tdd/verification.md`): a value cut between two passes over a file, in `crates/micold-daemon/tests/secret_mask.rs`; comments beyond 1 MiB, the newest kept and `comments_total` right, and an unused draft in the last assertion of `an_allow_covers_…`, in `crates/micold-daemon/tests/orchestrator/issues.rs`; a limit on the wait of `a_terminal_that_hangs_up_tells_the_cli` in `crates/micold-daemon/tests/orchestrator/workspace_peers.rs`
+
+### Implementation
+
+- [x] T062 [US4] Show `ConfirmationHost` on every signed-in page: move it from `apps/client/src/features/shell/AppShell.tsx` to `apps/client/app/(app)/_layout.tsx`, inside the `AuthGate`. Check that the drawer, the shortcuts and an open dialog of another kind behave as before (a request shows over it, and what was typed there stays). This also covers the other agent requests (#2284). T061 passes
+- [x] T064 [US4] User guide: `docs/user-guide/agent-tools.md` and `docs/user-guide/coordinators.md` say that the dialog shows on whichever page is open
+
+**Checkpoint**: a user who asks a coordinator to file an issue confirms it without leaving its page.
+
 ---
 
 ## Dependencies and order
@@ -182,7 +202,7 @@ M1 first: T003 shows the failing run, the decision and the refusal give the boar
 
 ## Milestones
 
-Each milestone merges to `main` on its own, through one PR (speckit-autopilot). Two milestones, not three: the owner asked for fewer, larger milestones (milestones.md rules 9 and 11), and one milestone is one PR and one CI run. M1 has 29 tasks and M2 has 31, both over the feature flow's cap of about 15 tasks or 800 changed lines on purpose, and no task is larger than a day (tasks 1, 12 and 27 of the first cut were split for it); the plan's Complexity Tracking records the deviation. Each PR carries the `run-e2e` label.
+Each milestone merges to `main` on its own, through one PR (speckit-autopilot). Two milestones were planned, not three (M3 was added by the close audit on 2026-12-24): the owner asked for fewer, larger milestones (milestones.md rules 9 and 11), and one milestone is one PR and one CI run. M1 has 29 tasks and M2 has 31, both over the feature flow's cap of about 15 tasks or 800 changed lines on purpose, and no task is larger than a day (tasks 1, 12 and 27 of the first cut were split for it); the plan's Complexity Tracking records the deviation. Each PR carries the `run-e2e` label.
 
 ### M1 — One-repository workers have access, or are refused with the reason 🎯 MVP
 
@@ -203,3 +223,12 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Verify**: `MICOLD_E2E_SUITES=access scripts/e2e-kind.sh` (or the PR's `core` shard, which runs that suite) passes; T031, T032, T047 and T057 were recorded red in the ledger before the code; `scripts/build-lock.sh cargo test -p micold-daemon secret_mask`; quickstart §B steps 5–8 in the close PR
 - **Depends on**: M1
 - **Tier**: full
+
+### M3 — The confirmation on every page
+
+- **Tasks**: T061–T064
+- **Deliverable**: a user on the coordinator's page or in Settings sees and answers an agent's request there
+- **Satisfies**: US4 acceptance scenarios 3, 4 and 8 on every page; FR-007
+- **Verify**: `issue-confirmation.spec.ts` in the PR's three *web client e2e* jobs; `scripts/build-lock.sh cargo test -p micold-daemon --test secret_mask`
+- **Depends on**: M2
+- **Tier**: light

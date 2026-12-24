@@ -365,6 +365,33 @@ fn an_issue_is_read_with_its_last_hundred_comments() {
 }
 
 #[test]
+fn comments_beyond_a_mebibyte_are_left_out_from_the_oldest() {
+    let w = world();
+    let text = |n: usize| format!("comment {n} {}", "x".repeat(300 * 1024));
+    w.github.says(move |method, path, body| {
+        if path.contains("/comments?") {
+            let rows: Vec<Value> = (1..=5)
+                .map(|n| json!({"user":{"login":"bob"},"body":text(n)}))
+                .collect();
+            return Some((200, json!(rows)));
+        }
+        let (status, mut issue) = willing(method, path, body)?;
+        issue["comments"] = json!(5);
+        Some((status, issue))
+    });
+    let read = w
+        .call("get_issue", &json!({"project":"app","number":5}))
+        .unwrap();
+    let comments = read["comments"].as_array().unwrap();
+    let kept: Vec<&str> = comments
+        .iter()
+        .map(|c| c["body"].as_str().unwrap().split(" x").next().unwrap())
+        .collect();
+    assert_eq!(kept, ["comment 3", "comment 4", "comment 5"]);
+    assert_eq!(read["comments_total"], 5);
+}
+
+#[test]
 fn a_read_says_what_github_did() {
     let w = world();
     let get = json!({"project":"app","number":5});
@@ -553,7 +580,8 @@ fn an_allow_covers_the_sessions_later_writes_to_the_repository_and_nothing_else(
     allowed["allowed"] = json!(true);
     assert!(!asks(&w, "session-3", &allowed));
     in_session(&w.db, &w.coordinator, SESSION);
-    assert!(asks(&w, SESSION, &filing("Another")));
+    // A draft never sent: one that was, with its answer unheard, asks for its own reason.
+    assert!(asks(&w, SESSION, &filing("Never sent")));
 }
 
 #[test]

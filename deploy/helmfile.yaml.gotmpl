@@ -25,6 +25,7 @@
 #   fakes              install the fake GitHub in `local`                 claudeSignIn  daemons get the saved Claude sign-in
 #   bootstrapCodeFile  orchestrator.auth.bootstrapCodeFile
 #   orchestratorStopped  no orchestrator pod (before a database restore)  relinkSeconds  provisioner.crd.relinkSeconds
+#   webPort            the local stack's web port when not 8731: its origins are allowed
 environments:
   local:
     values:
@@ -230,6 +231,10 @@ releases:
       {{- if eq .Environment.Name "local" }}
       {{- if $fakes }}
       - environments/local/fakes.yaml
+      {{- end }}
+      {{- with $v | get "webPort" "" }}
+      # A list replaces the overlay's: the web port's origins, and the ones of local/micold.yaml's Expo dev server.
+      - orchestrator: {allowOrigins: ["http://127.0.0.1:{{ . }}", "http://localhost:{{ . }}", "http://127.0.0.1:8081", "http://localhost:8081"]}
       {{- end }}
       {{- with $v | get "relinkSeconds" "" }}
       - provisioner: {crd: {relinkSeconds: {{ . }}}}

@@ -61,8 +61,12 @@ const ASK_TOOLS: [&str; 6] = [
 
 /// Shell commands that read; `git add` and `git commit` act inside the session's directory, the
 /// state area.
-const BASH_ALLOW: [&str; 21] = [
+const BASH_ALLOW: [&str; 25] = [
     "cat",
+    "jq",
+    "df",
+    "du",
+    "pwd",
     "ls",
     "grep",
     "head",
@@ -84,6 +88,32 @@ const BASH_ALLOW: [&str; 21] = [
     "gh run list",
     "gh repo view",
 ];
+
+/// The state files the coordinator writes itself; the runtime commits them. Paths are relative to
+/// the session's directory, the state area. `ledger.md` is runtime-owned and not among them.
+const STATE_FILES: [&str; 2] = ["memory.md", "decisions.md"];
+const STATE_DIR: &str = "notes";
+
+/// Shell writes to the state files: appends to the two files, writes under `notes/`.
+fn state_write_bash() -> Vec<String> {
+    let mut rules = Vec::new();
+    for file in STATE_FILES {
+        for cmd in ["echo", "printf"] {
+            rules.push(format!("Bash({cmd} * >> {file})"));
+        }
+        rules.push(format!("Bash(cat >> {file} <<*)"));
+    }
+    for cmd in ["echo", "printf"] {
+        for op in [">", ">>"] {
+            rules.push(format!("Bash({cmd} * {op} {STATE_DIR}/*)"));
+        }
+    }
+    for op in [">", ">>"] {
+        rules.push(format!("Bash(cat {op} {STATE_DIR}/* <<*)"));
+    }
+    rules.push(format!("Bash(mkdir -p {STATE_DIR}/*)"));
+    rules
+}
 
 /// Writes to GitHub or a request body sent by `curl` always prompt.
 const BASH_ASK: [&str; 11] = [
@@ -118,7 +148,14 @@ pub fn defaults(area: &Path) -> Rules {
         .chain(&QUEUE_TOOLS)
         .map(|tool| format!("mcp__micold__{tool}"))
         .collect();
-    allow.extend(["Read", "Edit", "Write"].map(|tool| format!("{tool}({scope})")));
+    allow.push(format!("Read({scope})"));
+    for tool in ["Edit", "Write"] {
+        for file in STATE_FILES {
+            allow.push(format!("{tool}(/{}/{file})", area.display()));
+        }
+        allow.push(format!("{tool}(/{}/{STATE_DIR}/**)", area.display()));
+    }
+    allow.extend(state_write_bash());
     allow.extend(BASH_ALLOW.map(|cmd| format!("Bash({cmd}:*)")));
     allow.push("Bash(curl -s https://api.github.com/:*)".to_owned());
     allow.extend(["WebSearch", "WebFetch"].map(str::to_owned));
@@ -128,6 +165,9 @@ pub fn defaults(area: &Path) -> Rules {
         .collect();
     ask.extend(BASH_ASK.map(|cmd| format!("Bash({cmd}:*)")));
     ask.extend(CURL_ASK.map(str::to_owned));
+    // `ledger.md` is the runtime's: a coordinator write to it always prompts, whatever allows it.
+    ask.extend(["Edit", "Write"].map(|tool| format!("{tool}(/{}/ledger.md)", area.display())));
+    ask.push("Bash(*ledger.md*)".to_owned());
     Rules { allow, ask }
 }
 
@@ -163,7 +203,10 @@ mod tests {
             "Bash(git status:*)",
             "Bash(git commit:*)",
             "WebFetch",
-            "Edit(//data/coordinator-areas/c1/.claude/worktrees/state/**)",
+            "Read(//data/coordinator-areas/c1/.claude/worktrees/state/**)",
+            "Edit(//data/coordinator-areas/c1/.claude/worktrees/state/memory.md)",
+            "Write(//data/coordinator-areas/c1/.claude/worktrees/state/notes/**)",
+            "Bash(jq:*)",
         ] {
             assert!(rules.allow.iter().any(|r| r == rule), "{rule}");
         }
@@ -176,6 +219,54 @@ mod tests {
             }
         }
         assert!(!rules.allow.iter().any(|r| r == "Read" || r == "Edit"));
+    }
+
+    #[test]
+    fn state_writes_are_allowed_narrowly_and_the_ledger_is_not() {
+        let rules = defaults(area());
+        for rule in [
+            "Bash(echo * >> memory.md)",
+            "Bash(cat >> decisions.md <<*)",
+            "Bash(cat > notes/* <<*)",
+            "Bash(echo * > notes/*)",
+            "Edit(//data/coordinator-areas/c1/.claude/worktrees/state/decisions.md)",
+            "Write(//data/coordinator-areas/c1/.claude/worktrees/state/memory.md)",
+        ] {
+            assert!(rules.allow.iter().any(|r| r == rule), "{rule}");
+        }
+        for bare in ["Bash", "Bash(*)", "Bash(*:*)", "Edit", "Write", "Read"] {
+            assert!(!rules.allow.iter().any(|r| r == bare), "{bare}");
+        }
+        assert!(!rules.allow.iter().any(|r| r.contains("ledger.md")));
+        assert!(rules.ask.iter().any(|r| r == "Bash(*ledger.md*)"));
+        assert!(rules
+            .ask
+            .iter()
+            .any(|r| r.starts_with("Edit(") && r.ends_with("/ledger.md)")));
+        assert!(rules
+            .ask
+            .iter()
+            .any(|r| r.starts_with("Write(") && r.ends_with("/ledger.md)")));
+        let prefix = "(//data/coordinator-areas/c1/.claude/worktrees/state/";
+        for rule in rules
+            .allow
+            .iter()
+            .filter(|r| r.starts_with("Edit(") || r.starts_with("Write("))
+        {
+            let path = rule.split_once(prefix).expect(rule).1;
+            assert!(
+                ["memory.md)", "decisions.md)", "notes/**)"].contains(&path),
+                "{rule}"
+            );
+        }
+        for rule in rules.allow.iter().filter(|r| r.contains(">")) {
+            assert!(
+                ["memory.md", "decisions.md", " notes/"]
+                    .iter()
+                    .any(|p| rule.contains(p)),
+                "{rule}"
+            );
+        }
     }
 
     #[test]
