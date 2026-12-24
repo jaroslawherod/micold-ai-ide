@@ -1055,7 +1055,10 @@ async fn serve_messages(
         let served = serve(&env, &who, &tool, &args);
         tokens.messages_changed();
         let (mut value, pointers) = served?;
-        deliver_pointers(&tokens, &*directory, &handle, &pointers);
+        let delivery = deliver_or_park(&tokens, &*directory, &handle, &pointers);
+        if tool == "answer_question" {
+            value["delivery"] = delivery.into();
+        }
         if let (Caller::Worker { unit, .. }, "report_done") = (&who, tool.as_str()) {
             // FR-070: a done's PRs register their monitors and link the unit; never a failure.
             let stored = micold_core::orchestrator::message::MessageStore::list(
@@ -1318,6 +1321,33 @@ async fn serve_plan_invalid(
     })
     .await
     .map_err(internal)?
+}
+
+/// How an answer reached its reader, as `answer_question` tells the coordinator.
+pub const DELIVERED: &str = "typed";
+/// The reader's session took nothing now; the runtime types it again on its next tick.
+pub const DELIVERY_QUEUED: &str = "queued";
+/// An earlier pointer to the reader is still outstanding, so none was typed for this answer.
+pub const DELIVERY_OUTSTANDING: &str = "outstanding";
+
+/// [`deliver_pointers`], then parks the pointers that were not typed so the next tick of the
+/// capacity watch types them again: a worker that was idle or not placed when its answer came
+/// still gets it (#2899). Says how it went. **Blocking.**
+pub fn deliver_or_park(
+    tokens: &super::tokens::TokenService,
+    directory: &dyn super::directory::LinkDirectory,
+    handle: &tokio::runtime::Handle,
+    pointers: &[super::messages::Pointer],
+) -> &'static str {
+    if pointers.is_empty() {
+        return DELIVERY_OUTSTANDING;
+    }
+    let left = deliver_pointers(tokens, directory, handle, pointers);
+    if left.is_empty() {
+        return DELIVERED;
+    }
+    tokens.outbox.park(tokens.now(), left);
+    DELIVERY_QUEUED
 }
 
 /// Type each pointer into its reader's session (data-model.md, *Pointer rule*): a worker's
@@ -1752,6 +1782,108 @@ mod tests {
             assert!(selects(entry, &key), "{entry}");
         }
         assert!(!selects("other", &key));
+    }
+
+    /// A directory that places no session: every pointer stays undelivered.
+    struct Empty;
+
+    impl super::super::directory::LinkDirectory for Empty {
+        fn list(
+            &self,
+        ) -> futures_util::future::BoxFuture<'_, micold_core::client_api::messages::Snapshot>
+        {
+            use futures_util::FutureExt;
+            async { micold_core::client_api::messages::Snapshot::default() }.boxed()
+        }
+        fn read_session<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a str,
+            _: &'a str,
+            _: bool,
+        ) -> futures_util::future::BoxFuture<
+            'a,
+            Result<
+                Vec<micold_core::client_api::messages::ContentEntry>,
+                super::super::directory::ApiError,
+            >,
+        > {
+            use futures_util::FutureExt;
+            async { Ok(Vec::new()) }.boxed()
+        }
+        fn changed(&self) -> futures_util::future::BoxFuture<'_, ()> {
+            use futures_util::FutureExt;
+            futures_util::future::pending().boxed()
+        }
+    }
+
+    struct Wall;
+
+    impl super::super::Clock for Wall {
+        fn now(&self) -> std::time::Instant {
+            std::time::Instant::now()
+        }
+        fn wall_secs(&self) -> u64 {
+            1_700_000_000
+        }
+    }
+
+    #[test]
+    fn an_answer_that_could_not_be_typed_is_parked_for_the_next_tick() {
+        use micold_core::orchestrator::message::MessageStore;
+        let dir = tempfile::tempdir().unwrap();
+        let db = super::super::db::StoreHandle::open_sqlite(dir.path()).unwrap();
+        let tokens =
+            super::super::tokens::TokenService::open(db, dir.path(), std::sync::Arc::new(Wall))
+                .unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let pointer = super::super::messages::Pointer {
+            coordinator: "c".into(),
+            session: Some("s1".into()),
+            text: "1 messages, call `read_inbox`".into(),
+        };
+        let message = micold_core::orchestrator::message::NewMessage {
+            coordinator: "c".into(),
+            kind: micold_core::orchestrator::message::MessageKind::Answer,
+            from_session: "coord".into(),
+            to_session: Some("s1".into()),
+            unit: None,
+            request_id: "r1".into(),
+            reply_to: None,
+            subject: String::new(),
+            body: "go".into(),
+            options: vec![],
+            outcome: None,
+            prs: vec![],
+            event_type: None,
+        };
+        let id = match tokens.messages.insert(message, 1).unwrap() {
+            micold_core::orchestrator::message::Insert::New(stored) => stored.id,
+            _ => unreachable!(),
+        };
+        let pending = micold_core::orchestrator::message::StatePatch {
+            pointer_pending: Some(true),
+            ..Default::default()
+        };
+        tokens.messages.patch(&id, &pending).unwrap();
+        let told = std::thread::scope(|s| {
+            s.spawn(|| {
+                deliver_or_park(&tokens, &Empty, rt.handle(), std::slice::from_ref(&pointer))
+            })
+            .join()
+            .unwrap()
+        });
+        assert_eq!(told, DELIVERY_QUEUED);
+        let parked = tokens.outbox.take_parked(&*tokens.messages, tokens.now());
+        assert_eq!(
+            parked.len(),
+            1,
+            "the undelivered pointer waits for the next tick"
+        );
+        assert_eq!(
+            deliver_or_park(&tokens, &Empty, rt.handle(), &[]),
+            DELIVERY_OUTSTANDING
+        );
     }
 
     #[test]
