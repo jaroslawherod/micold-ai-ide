@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# scripts/check-removed-paths.sh (#2492, R1): a reference to a removed module is found, the
+# scripts/checks/check-removed-paths.sh (#2492, R1): a reference to a removed module is found, the
 # module's own files and `--also` paths are not, and bad usage is refused.
 
 set -uo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-SCRIPT="$ROOT/scripts/check-removed-paths.sh"
+SCRIPT="$ROOT/scripts/checks/check-removed-paths.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failures=0

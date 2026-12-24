@@ -9,8 +9,8 @@ English or Polish. Use it to watch sessions and read what they said; it does not
 mise run local-stack
 ```
 
-This needs `docker` (or `podman`; set `MICOLD_CONTAINER_RUNTIME` to choose), `kind`, `kubectl` and `helm` (`scripts/install-kube-tools.sh kind kubectl helm`
-installs the last three at the versions the project uses). It creates a kind cluster named
+This needs `docker` (or `podman`; set `MICOLD_CONTAINER_RUNTIME` to choose), `kind`, `kubectl`, `helm` and `helmfile` (`scripts/dev/install-kube-tools.sh kind kubectl helm helmfile`
+installs the last four at the versions the project uses). It creates a kind cluster named
 `micold-local` and runs in it:
 
 | What | Address on this computer |
@@ -26,7 +26,7 @@ orchestrator**, then open **Settings > Daemons** and choose **Add daemon** ([Kub
 to the orchestrator. The stack runs no fixed daemons (#2838).
 
 Each daemon pod is bounded by its template: in the local stack (`daemonTemplates.default.roles` in
-`deploy/helm/micold/ci/overlays/local.yaml`) a coordinator's pod has 500m CPU and 8Gi of memory, and a worker's 1 CPU and
+`deploy/environments/local/micold.yaml`) a coordinator's pod has 500m CPU and 8Gi of memory, and a worker's 1 CPU and
 2Gi, requests equal to limits. A daemon whose sessions (a large build, say) pass the memory limit is stopped by the
 cluster and restarted, taking its running sessions with it: raise the limit for such work
 ([Daemon templates](daemon-templates.md)). The orchestrator container has no requests or limits.

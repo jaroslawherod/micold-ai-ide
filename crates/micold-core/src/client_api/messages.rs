@@ -1130,6 +1130,24 @@ pub enum ConfirmationOperation {
     CreateIssue,
     /// `comment_on_issue` (#2816).
     CommentOnIssue,
+    /// `adopt_worktree`.
+    AdoptWorktree,
+}
+
+/// The parent an adoption gives a worktree (BUG-2600). The project folder is a case of its own, so
+/// no worktree named `default` is taken for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ConfirmationParent {
+    /// The project folder.
+    ProjectRoot,
+    /// A worktree.
+    Worktree {
+        /// Its display name.
+        name: String,
+        /// Its directory name.
+        dir_name: String,
+    },
 }
 
 /// What a coordinator wants to write to GitHub issues, in full (#2816, FR-007).
@@ -1157,6 +1175,12 @@ pub struct PendingConfirmation {
     pub operation: ConfirmationOperation,
     /// The worktree's display name, the session's label, or the repository.
     pub target: String,
+    /// For an adoption: the directory name of the worktree `target` names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_dir: Option<String>,
+    /// For an adoption: the parent the worktree gets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ConfirmationParent>,
     /// The asking session's label.
     pub requester: String,
     /// Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.
@@ -4415,6 +4439,8 @@ mod tests {
             id: 4,
             operation: ConfirmationOperation::StopSession,
             target: "t".into(),
+            target_dir: None,
+            parent: None,
             requester: "r".into(),
             expires_in_ms: 599_000,
             self_targeted: false,

@@ -1,6 +1,6 @@
 [package]
 name = "micold-e2e"
-description = "End-to-end suites for the orchestrator deployed on a kind cluster (#1981); run by scripts/e2e-kind.sh."
+description = "End-to-end suites for the orchestrator deployed on a kind cluster (#1981); run by scripts/e2e/e2e-kind.sh."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -81,7 +81,7 @@ path = "tests/provisioning_restart.rs"
 name = "ui"
 path = "tests/ui/main.rs"
 
-# The NetworkPolicy suite of #1740 M5 (T046): run by scripts/e2e-kind-policy.sh on Calico, not by e2e-kind.sh.
+# The NetworkPolicy suite of #1740 M5 (T046): run by scripts/e2e/e2e-kind-policy.sh on Calico, not by e2e-kind.sh.
 [[test]]
 name = "policy"
 path = "tests/policy/main.rs"

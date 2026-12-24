@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Drives scripts/mutants-report.sh (#2568): one tracking issue for the nightly's surviving mutants.
+# Drives scripts/ci/mutants-report.sh (#2568): one tracking issue for the nightly's surviving mutants.
 # A stand-in `gh` records what is filed.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-S="$ROOT/scripts/mutants-report.sh"
+S="$ROOT/scripts/ci/mutants-report.sh"
 failures=0
 pass() { printf 'ok    %s\n' "$1"; }
 fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }

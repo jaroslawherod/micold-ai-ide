@@ -15,7 +15,11 @@ export type ConfirmationOperation =
   | "interrupt_session"
   | "send_input"
   | "create_issue"
-  | "comment_on_issue";
+  | "comment_on_issue"
+  | "adopt_worktree";
+
+/** The parent an adoption gives a worktree (BUG-2600): the project folder is no worktree's name. */
+export type ConfirmationParent = { kind: "project_root" } | { kind: "worktree"; name: string; dirName: string };
 
 /** An agent's request that waits for the user (#2284). */
 export interface PendingConfirmation {
@@ -24,6 +28,10 @@ export interface PendingConfirmation {
   operation: ConfirmationOperation;
   /** The worktree's display name, the session's label, or the repository. */
   target: string;
+  /** An adoption: the directory name of `target`; agents can change display names, and two may be equal (BUG-2600). */
+  targetDir?: string;
+  /** An adoption: the parent the worktree gets. */
+  parent?: ConfirmationParent;
   /** The asking session's label. */
   requester: string;
   /** Milliseconds left when the list was sent. */

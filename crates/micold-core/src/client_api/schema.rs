@@ -1,6 +1,6 @@
 //! The client API's JSON Schema (#1732, FR-009, research R3), derived from the wire types in
 //! [`super::messages`]. `micold-api-schema` writes it to
-//! `packages/protocol/schema/client-api.schema.json`, and `scripts/api-types.sh` turns that file into
+//! `packages/protocol/schema/client-api.schema.json`, and `scripts/dev/api-types.sh` turns that file into
 //! the web client's TypeScript types; the drift check fails when either checked-in file is stale.
 
 use schemars::generate::SchemaSettings;

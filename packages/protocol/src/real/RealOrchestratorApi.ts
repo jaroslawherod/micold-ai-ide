@@ -1412,6 +1412,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
             expiresInMs: c.expires_in_ms,
             selfTargeted: c.self_targeted,
             retained: c.retained ?? false,
+            ...(c.target_dir != null ? { targetDir: c.target_dir } : {}),
+            ...(c.parent != null
+              ? { parent: c.parent.kind === "worktree" ? { kind: "worktree" as const, name: c.parent.name, dirName: c.parent.dir_name } : { kind: "project_root" as const } }
+              : {}),
             ...(c.unsaved_files != null ? { unsavedFiles: c.unsaved_files } : {}),
             ...(c.unpushed_commits != null ? { unpushedCommits: c.unpushed_commits } : {}),
             ...(c.issue != null

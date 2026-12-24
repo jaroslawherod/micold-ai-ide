@@ -289,7 +289,7 @@ provisioner.backend=crd needs orchestrator.ca.secret or listener.caSecret: the l
 {{- else if not .Values.daemons.image -}}
 {{- range $name, $t := .Values.daemonTemplates -}}
 {{- if not $t.image -}}
-provisioner.backend=crd needs daemons.image or daemonTemplates.{{ $name }}.image: the daemon pod's enroll step and the daemon need a shell and git, which the orchestrator image does not have (Dockerfile.orchestrator --target daemon)
+provisioner.backend=crd needs daemons.image or daemonTemplates.{{ $name }}.image: the daemon pod's enroll step and the daemon need a shell and git, which the orchestrator image does not have (packaging/orchestrator/Dockerfile --target daemon)
 {{- break -}}
 {{- end -}}
 {{- end -}}

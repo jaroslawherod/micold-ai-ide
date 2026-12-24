@@ -4447,6 +4447,52 @@
           "const": "comment_on_issue",
           "description": "`comment_on_issue` (#2816).",
           "type": "string"
+        },
+        {
+          "const": "adopt_worktree",
+          "description": "`adopt_worktree`.",
+          "type": "string"
+        }
+      ]
+    },
+    "ConfirmationParent": {
+      "description": "The parent an adoption gives a worktree (BUG-2600). The project folder is a case of its own, so\nno worktree named `default` is taken for it.",
+      "oneOf": [
+        {
+          "description": "The project folder.",
+          "properties": {
+            "kind": {
+              "const": "project_root",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A worktree.",
+          "properties": {
+            "dir_name": {
+              "description": "Its directory name.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "worktree",
+              "type": "string"
+            },
+            "name": {
+              "description": "Its display name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "dir_name"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -6837,6 +6883,17 @@
           ],
           "description": "What the agent asks to do."
         },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ConfirmationParent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For an adoption: the parent the worktree gets."
+        },
         "requester": {
           "description": "The asking session's label.",
           "type": "string"
@@ -6853,6 +6910,13 @@
         "target": {
           "description": "The worktree's display name, the session's label, or the repository.",
           "type": "string"
+        },
+        "target_dir": {
+          "description": "For an adoption: the directory name of the worktree `target` names.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "unpushed_commits": {
           "description": "For a worktree delete: commits on no remote-tracking branch that would be lost.",

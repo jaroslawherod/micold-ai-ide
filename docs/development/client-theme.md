@@ -8,7 +8,7 @@ from the same Rust tokens the application and the docs site render with (`micold
 ## Regenerate
 
 ```sh
-scripts/build-lock.sh cargo run -p micold-core --bin micold-tokens-ts -- apps/client/src/theme/tokens.generated.ts
+scripts/dev/build-lock.sh cargo run -p micold-core --bin micold-tokens-ts -- apps/client/src/theme/tokens.generated.ts
 ```
 
 With no path argument the module is printed to stdout. The file is written atomically, so a failed
@@ -16,7 +16,7 @@ run leaves the committed file untouched.
 
 ## Drift check
 
-`scripts/tests/tokens-ts-drift.test.sh` runs in the gate (`scripts/gate.sh`, CI). It regenerates the
+`scripts/tests/tokens-ts-drift.test.sh` runs in the gate (`scripts/dev/gate.sh`, CI). It regenerates the
 module to a temporary file and compares it byte for byte with the committed one. On a difference,
 or if the file is missing, it fails and prints the file path and the regeneration command above.
 Commit the regenerated file with the token change.

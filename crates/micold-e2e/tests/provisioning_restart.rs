@@ -2,7 +2,7 @@
 //! the daemons it provisioned with their last known state, and does nothing to their target: a
 //! running daemon is neither started again nor stopped, and a stopped one stays stopped. The daemon
 //! links back by itself through the generic daemon reconnect loop, which needs a real daemon: the kind
-//! `provisioner` shard (scripts/e2e-kind.sh) restarts the orchestrator and checks that the pod is kept
+//! `provisioner` shard (scripts/e2e/e2e-kind.sh) restarts the orchestrator and checks that the pod is kept
 //! and re-links (SC-007). In-process over a fake target.
 
 mod provisioning_rig;

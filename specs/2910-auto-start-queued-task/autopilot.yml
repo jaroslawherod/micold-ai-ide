@@ -1,0 +1,85 @@
+# schema: ledger
+flow: feature
+issue: 2910
+slug: auto-start-queued-task
+input: "Auto-start the next queued task when the board has room (opt-in per project), #2910"
+labels:
+  - enhancement
+  - in-progress
+  - "flow:feature"
+  - "area:coordinator"
+effort: high
+model: sonnet
+supervised: false
+worktree_branch: task-5ad773fe
+started: 2026-12-24
+phase: tasks
+next_step: design PR opened; await approval/merge, then M1
+prs:
+  - pr: 2923
+    purpose: Design
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T014
+    tier: full
+    deliverable: auto-start engine (rules, selector, daemon start, event, helm, docs, generated types)
+    state: queued
+  - id: M2
+    tasks: T015-T017
+    tier: light
+    deliverable: web board settings control for auto-start and wait cap
+    state: queued
+tasks:
+  - id: spec
+    unit: Spec 2910
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: spec-review
+        status: run
+        result: clean after round 2
+decisions: []
+reviews:
+  - review: Tasks
+    round: 1
+    scope: tasks
+    snapshot: "f94ea53d78e419cf2b850db2a1bfc17df8865846:365a1ba475927aa3c432fcb9b5ad8afece750c71"
+    head: 365a1ba475927aa3c432fcb9b5ad8afece750c71
+    verdict: "CHANGES: 2 MAJOR (fixed, paths/Jest; prose only)"
+  - review: Spec
+    round: 1
+    scope: spec
+    snapshot: "c2bf12fe80e8d4c1b820fe4b7c180ec0f44b8a14:6e84a42ea5820cea90a27af9209cf0b2572fd1e7"
+    head: 4c762535263b0a9a296206f2e9e58a4f45d80347
+    verdict: "CHANGES: 2 MAJOR"
+  - review: Spec
+    round: 2
+    scope: spec
+    snapshot: "7cfa9be7d8ed5ceba11f303872ad202dcd44b140:4c762535263b0a9a296206f2e9e58a4f45d80347"
+    head: 4c762535263b0a9a296206f2e9e58a4f45d80347
+    verdict: CLEAN
+  - review: Plan
+    round: 1
+    scope: plan
+    snapshot: "4f6ddbb82a2ce4a7b66afff8955fe9b09782aca3:8672bc577102e6fffa0f3c73eca6653c99656012"
+    head: 06b79d7887ec5bd0fddbd5a2130dad0f9497ec0d
+    verdict: "CHANGES: 3 MAJOR (fixed)"
+  - review: Plan
+    round: 2
+    scope: plan
+    snapshot: "d38155efa3c3ffe590517e8d8cb76d58f48c320c:8672bc577102e6fffa0f3c73eca6653c99656012"
+    head: 06b79d7887ec5bd0fddbd5a2130dad0f9497ec0d
+    verdict: "CHANGES: 2 MAJOR (fixed)"
+  - review: Plan
+    round: 3
+    scope: plan
+    snapshot: "64e9f453f7c415c7111941e5183203d4c69ff0e0:06b79d7887ec5bd0fddbd5a2130dad0f9497ec0d"
+    head: 06b79d7887ec5bd0fddbd5a2130dad0f9497ec0d
+    verdict: CLEAN
+declined: []
+handover: None.
+escalation: None.
+followups: []

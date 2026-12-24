@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::errors::{ErrorCategory, OpError};
 use super::tools::{Operation, SessionRef, WorktreeRef};
 use crate::depth::Role;
+use crate::protocol::messages::AdoptParent;
 use crate::session::{AiCli, SessionId, SessionLocation};
 
 /// The session a call comes from, resolved per request from its credential and the catalog.
@@ -86,8 +87,14 @@ pub enum PolicyDecision {
 
 /// A destructive operation that waits for the user's confirmation (FR-014, data-model TM5). Names
 /// the operation and the options the user is asked to allow; the target travels beside it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfirmedOp {
+    /// Give the worktree in directory `dir_name` the parent named (spec 1857 FR-018). The policy
+    /// knows no display name, so `parent` carries the directory name for it.
+    AdoptWorktree {
+        dir_name: String,
+        parent: AdoptParent,
+    },
     DeleteWorktree {
         stop_sessions: bool,
         delete_branch: bool,
@@ -107,6 +114,10 @@ pub enum ConfirmedOp {
 /// The refusal both cross-session tools get while the FR-016 option is Off.
 const CROSS_SESSION_OFF: &str = "reading and typing into other sessions is turned off in Settings \
     (\"Let agents read and type into other sessions\")";
+
+/// The refusal of an adoption asked for outside `default` (spec 1857 FR-018).
+const ADOPT_FROM_DEFAULT: &str = "only a session in default may ask the user to adopt a worktree; \
+    ask your parent session (send_parent_input) to have it done";
 
 /// The refusal of an agent's `allow_additional_session: true` (spec 2415, FR-001).
 const BOUND_TO_ONE_SESSION: &str = "a worktree is bound to one session and an agent may not add \
@@ -255,6 +266,7 @@ fn writes_repo(operation: &Operation) -> bool {
         | Operation::ListResumableSessions { .. }
         | Operation::RenameWorktree { .. }
         | Operation::DeleteWorktree { .. }
+        | Operation::AdoptWorktree { .. }
         | Operation::Message { .. } => false,
     }
 }
@@ -377,6 +389,23 @@ pub fn decide(
             if access == CrossSessionAccess::ConfirmEachSend =>
         {
             PolicyDecision::Confirm(ConfirmedOp::SendInput)
+        }
+        // The user's own order (spec 1857 FR-018): no option or role rule skips the prompt, and
+        // `agent_parent` does not apply, since the user chooses the parent.
+        Operation::AdoptWorktree { .. } if caller.location != SessionLocation::Default => {
+            refused(ADOPT_FROM_DEFAULT)
+        }
+        Operation::AdoptWorktree { worktree, parent } => {
+            PolicyDecision::Confirm(ConfirmedOp::AdoptWorktree {
+                dir_name: worktree.as_str().to_owned(),
+                parent: match parent {
+                    WorktreeRef::Default => AdoptParent::ProjectRoot,
+                    WorktreeRef::Named(dir) => AdoptParent::Worktree {
+                        dir_name: dir.clone(),
+                        display_name: dir.clone(),
+                    },
+                },
+            })
         }
         Operation::DeleteWorktree {
             stop_sessions,

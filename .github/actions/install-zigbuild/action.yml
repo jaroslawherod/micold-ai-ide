@@ -1,6 +1,6 @@
 name: Install cargo-zigbuild and zig
 description: >-
-  What scripts/remote-daemon-bundle.sh needs to cross-build the static Linux daemons (feature 806,
+  What scripts/dev/remote-daemon-bundle.sh needs to cross-build the static Linux daemons (feature 806,
   FR-009). Both come from PyPI wheels, so no compile and no download host beyond pip's.
 runs:
   using: composite

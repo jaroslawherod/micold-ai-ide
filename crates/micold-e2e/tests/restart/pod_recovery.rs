@@ -1,5 +1,5 @@
 //! #2309 M1 (US5, FR-013, FR-014, SC-001 to SC-006): a dropped pod comes back intact. On the stack
-//! with provisioned daemons (`ci/tokens.yaml`: postgres, the fake GitHub), the test
+//! with provisioned daemons (`deploy/environments/e2e/tokens.yaml`: postgres, the fake GitHub), the test
 //! makes what a developer makes: a project, a Claude Code conversation recorded on the daemon's
 //! volume, a project setting, a Claude sign-in file and a task handed to the daemon. Then it
 //! deletes the orchestrator pod (and restarts the daemon), restarts the orchestrator container alone and restarts the
@@ -24,8 +24,8 @@
 //! that restart survives the next one (FR-013, FR-015). The secret scan covers both values and the database, so also the
 //! `handover_notes` table.
 //!
-//! The suite's first run (the `ci/e2e.yaml` release) has no real daemon: the test skips there and
-//! `scripts/e2e-kind.sh` runs it again on the tokens release (`MICOLD_E2E_DAEMONS=1`). Before the
+//! The suite's first run (the `deploy/environments/e2e/micold.yaml` release) has no real daemon: the test skips there and
+//! `scripts/e2e/e2e-kind.sh` runs it again on the tokens release (`MICOLD_E2E_DAEMONS=1`). Before the
 //! change, the conversation came back as a terminal session and the task was forgotten.
 
 use std::time::{Duration, Instant};
@@ -561,7 +561,7 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
         return;
     };
     if std::env::var("MICOLD_E2E_DAEMONS").as_deref() != Ok("1") {
-        eprintln!("restart::pod_recovery: skipped, it needs the release with real daemons (ci/tokens.yaml)");
+        eprintln!("restart::pod_recovery: skipped, it needs the release with real daemons (deploy/environments/e2e/tokens.yaml)");
         return;
     }
     ready(&cluster);

@@ -3,6 +3,6 @@
 # and week, with top costs, the cache-read ratio, outliers and optimization hints.
 #   scripts/autopilot/token-report.sh [--done <file|->]... [<ledger|dir>...]   (default: specs/)
 # --done reads `Tokens:` lines (a bot ledger's DONE lines, `gh issue view <n> --comments`) for runs
-# whose ledger is gone. The ledger rows are written by `scripts/autopilot-tokens.py --ledger`.
+# whose ledger is gone. The ledger rows are written by `scripts/autopilot/autopilot-tokens.py --ledger`.
 set -euo pipefail
-exec python3 -I "$(dirname "${BASH_SOURCE[0]}")/../autopilot-tokens.py" --report "$@"
+exec python3 -I "$(dirname "${BASH_SOURCE[0]}")/autopilot-tokens.py" --report "$@"
