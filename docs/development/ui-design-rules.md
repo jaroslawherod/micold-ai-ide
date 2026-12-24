@@ -198,6 +198,26 @@ about 300 KB per file). Licence: SIL Open Font License 1.1, which allows bundlin
 It is never loaded from a CDN. Code stays Fira Mono. The fallback is the system UI font
 (`system-ui`, `-apple-system`, `Segoe UI`, `sans-serif`) while the bundle loads or if it fails.
 
+## Primitives kit
+
+Screens build from the kit in `apps/client/src/ui/` (barrel `src/ui/index.ts`), not from Paper's components
+(M4 guards the import). Every primitive reads colours from `useTheme()` and sizes, radii and spacing from the
+tokens, takes no colour, radius or font override, and passes `testID` and accessibility props through. Strings come
+from the caller (i18n). `tests/ui/kit.test.tsx` renders every variant in light and dark and doubles as the gallery.
+
+| Primitive | Use | Rules |
+|---|---|---|
+| `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`) and `tone` (`default`, `muted`, `danger`, `accent`) | R-TYPE-1..4 |
+| `AppButton` | `emphasis` `primary` / `tonal` / `text` (default) / `destructive`; `compact` for the sidebar; `selected` for chip use; `loading`, `disabled` | R-BTN-1/2, R-DENS-1 |
+| `AppTextField` | the one outlined field; `error` shows as text under it, replacing `helper` | R-INPUT-1 |
+| `AppCard` | flat surface; `padding` `sm`/`md`/`lg`; `raised` only for floating things (menus) | R-CARD-1, R-ELEV-1/2 |
+| `AppListRow` | title, optional second line, `level` 0-3 for tree depth (indent and guide stay put when the title truncates), `selected` | R-LIST-1, R-DENS-2 |
+| `AppBanner` | `tone` `info`/`warning`/`error`/`success`, one message, at most one action; error is `role=alert`, others a polite live region | R-BANNER-1, R-STATE-3 |
+| `AppDialog` | centred modal, `shape.large`, `spacing.lg`, `titleLarge`; Escape and scrim close it unless `busy` | R-DIALOG-1 |
+
+Usage rules not enforced by code: one `primary` button per view or dialog; `destructive` only in a dialog action
+row or a confirmation; the primary action comes last in a row; cards do not nest.
+
 ## Changing the rules
 
 Change the Rust tokens, regenerate the TypeScript, update this page, and say so in the PR; show
