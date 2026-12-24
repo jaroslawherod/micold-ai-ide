@@ -65,6 +65,8 @@ pub struct Projects {
     pub registry: Option<BTreeSet<String>>,
     /// The units whose workspace is gone, when the daemons were looked at.
     pub lost: Option<BTreeSet<String>>,
+    /// The room of the daemons was looked at just now, for this run alone.
+    pub fresh: bool,
 }
 
 impl Projects {
@@ -97,6 +99,7 @@ impl Projects {
                 .collect(),
             registry: Some(rows.iter().map(|r| r.identity.clone()).collect()),
             lost: None,
+            fresh: false,
         }
     }
 }
@@ -116,6 +119,7 @@ pub(crate) fn change<R>(
         registry: projects.registry.as_ref(),
         removed,
         lost: projects.lost.as_ref(),
+        fresh: projects.fresh,
         now: env.now,
     };
     let (out, done) = env.queue.change(reads, f).map_err(internal)?;
@@ -141,6 +145,7 @@ pub(super) fn change_beside<R>(
         registry: projects.registry.as_ref(),
         removed,
         lost: projects.lost.as_ref(),
+        fresh: projects.fresh,
         now: env.now,
     };
     let Some((out, done, wrote)) = env
@@ -194,6 +199,7 @@ pub(crate) fn advance_seen(
         registry: projects.registry.as_ref(),
         removed: None,
         lost: projects.lost.as_ref(),
+        fresh: projects.fresh,
         now: env.now,
     };
     let done = env.queue.advance(reads).map_err(internal)?;

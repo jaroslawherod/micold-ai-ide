@@ -64,6 +64,7 @@ impl World {
             registry: None,
             removed: None,
             lost: None,
+            fresh: false,
             now,
         };
         self.queue.change(reads, f).unwrap()

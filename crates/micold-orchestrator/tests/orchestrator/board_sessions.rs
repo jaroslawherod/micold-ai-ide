@@ -6,12 +6,15 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
 use futures_util::FutureExt;
-use micold_core::coordination::board::{BlockCause, DecisionKind, PrResult, WaitCause};
+use micold_core::coordination::board::{
+    BlockCause, DecisionKind, ItemState, PrResult, Slot, WaitCause,
+};
 use micold_core::coordination::message::{
     AnsweredBy, MessageKind, MessageStore, NewMessage, StatePatch,
 };
 use micold_core::coordination::pr_monitor::{Ci, PrDetails, PrRead, PrState, Review};
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, StoredUnit, UnitId, UnitState};
+use micold_core::fleet::facts::DaemonFacts;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::UnitStore;
 use micold_core::platform::client_api::messages::{
@@ -25,6 +28,8 @@ use micold_orchestrator::coordination::board_sessions::{needed_units, run, Looks
 use micold_orchestrator::coordination::board_store::{Loaded, Reads};
 use micold_orchestrator::coordination::coordinator_calls::apply_room;
 use micold_orchestrator::coordination::decisions_store::NewDecision;
+use micold_orchestrator::coordination::holds::OrderedBy;
+use micold_orchestrator::coordination::host_room::{Look, Machine};
 use micold_orchestrator::coordination::messages::{
     answer, serve as serve_message, settle_exited, stopped_sessions, Answers, Caller, LostWatch,
     MessageEnv, Pointer,
@@ -355,6 +360,7 @@ impl World {
             registry: None,
             removed: None,
             lost: None,
+            fresh: false,
             now: self.now,
         };
         self.queue.change(reads, f).unwrap();
@@ -1250,5 +1256,227 @@ fn a_pointer_that_was_never_typed_is_typed_once_its_session_is_resumed() {
         assert!(typed[0].contains("IMPLEMENT"), "{typed:?}");
         assert!(!w.unit(&unit).is_parked());
         assert_eq!(UnitId::new(unit.clone()).as_str(), unit);
+    });
+}
+
+// Tasks on hold (#2956 research R6).
+
+impl World {
+    fn hold(&self, task: &str) {
+        let jaro = OrderedBy::User {
+            user: "u1".into(),
+            name: "jaro".into(),
+        };
+        self.change(|b| assert!(b.hold(task, &jaro, None, self.now)));
+    }
+
+    fn resume(&self, task: &str) {
+        self.change(|b| assert!(b.resume(task, self.now)));
+    }
+
+    /// The board's part of a tick, just after `d1` was seen to take so many `workers`.
+    fn tick(&self, workers: u64) {
+        let facts = DaemonFacts {
+            memory: None,
+            live_workers: 0,
+            live_coordinators: 0,
+            worker_cap: Some(workers),
+            memory_floor_mib: None,
+            load_limit: 1.0,
+            load1: None,
+            cores: 1,
+            git_author: false,
+        };
+        let machine = Machine {
+            facts: Some(facts),
+            held: 0,
+        };
+        self.queue.saw(Look {
+            machines: [("d1".to_owned(), machine)].into(),
+            ..Look::default()
+        });
+        let projects = Projects {
+            fresh: true,
+            ..Projects::default()
+        };
+        advance(&self.env(), &projects).unwrap();
+    }
+
+    fn slot(&self, task: &str) -> Slot {
+        match self.queue.get(task).unwrap().unwrap().place {
+            ItemState::Open(open) => open.slot,
+            ItemState::Ended(_) => panic!("{task} is over"),
+        }
+    }
+
+    fn stopping(&self, task: &str) -> bool {
+        let units = self.units.units().unwrap();
+        let unit = self.queue.get(task).unwrap().unwrap().unit;
+        let worker = units
+            .iter()
+            .find(|u| unit.as_deref() == Some(u.record.id.as_str()));
+        let board = self.queue.board(&units).unwrap();
+        let unparked = |u: &StoredUnit| u.record.state == UnitState::Running && !u.is_parked();
+        worker.is_some_and(unparked) || board.unstopped.contains(task)
+    }
+}
+
+#[test]
+fn a_held_worker_is_parked_and_stopped_in_the_middle_of_its_turn_and_goes_on_once_after_the_resume()
+{
+    each(|w| {
+        let (task, unit) = w.implementing();
+        let session = format!("s-{task}");
+        w.fake.state(&session, SessionState::Working);
+        w.hold(&task);
+        assert!(w.stopping(&task));
+        // An exit that is seen before the stop is answered counts as none.
+        let (store, id) = (
+            SqlUnitStore::new(w.db.clone(), TenantId::default()),
+            unit.clone(),
+        );
+        *w.fake.at_stop.lock().unwrap() = Some(Box::new(move || {
+            let units = store.units().unwrap();
+            let unit = units.iter().find(|u| u.record.id.as_str() == id).unwrap();
+            assert!(unit.is_parked(), "parked before it is stopped");
+        }));
+        w.look();
+        assert_eq!(w.fake.called(), [format!("stop {session}")]);
+        w.look();
+        assert!(!w.stopping(&task));
+        let note = w.queue.get(&task).unwrap().unwrap().hold_note.unwrap();
+        assert!(note.cut_off, "{note:?}");
+        w.tick(1);
+        w.look();
+        assert!(w.fake.called().is_empty(), "a held worker stays away");
+
+        w.resume(&task);
+        assert_eq!(w.slot(&task), Slot::AfterHold { since: 1_000 });
+        w.look();
+        assert!(w.fake.called().is_empty(), "no room was given yet");
+        w.tick(1);
+        assert_eq!(w.slot(&task), Slot::Taken);
+        w.look();
+        assert_eq!(w.fake.called(), [format!("restart {session}")]);
+        let typed = w.looks();
+        assert_eq!(typed.len(), 1, "{typed:?}");
+        assert!(!w.unit(&unit).is_parked());
+        w.look();
+        assert!(w.fake.called().is_empty(), "one session runs");
+    });
+}
+
+#[test]
+fn a_held_worker_that_is_not_stopped_is_stopped_by_a_later_look() {
+    each(|w| {
+        let (task, _) = w.implementing();
+        let session = format!("s-{task}");
+        w.hold(&task);
+        let answers = |status| w.fake.snapshot.lock().unwrap().daemons[0].status = status;
+        answers(DaemonStatus::Offline);
+        w.look();
+        assert!(w.fake.called().is_empty());
+        assert!(w.stopping(&task), "its daemon does not answer");
+        answers(DaemonStatus::Online);
+        *w.fake.stuck.lock().unwrap() = true;
+        w.look();
+        w.look();
+        assert_eq!(w.fake.called(), vec![format!("stop {session}"); 2]);
+        assert!(w.stopping(&task));
+        *w.fake.stuck.lock().unwrap() = false;
+        w.look();
+        w.look();
+        assert_eq!(w.fake.called(), [format!("stop {session}")]);
+        assert!(!w.stopping(&task));
+    });
+}
+
+/// A worker marked failed for its silence may still run, and one that was stopped may be started
+/// again: neither does while its task is on hold, and the unit keeps its state.
+#[test]
+fn a_failed_or_stopped_worker_of_a_held_task_does_not_run() {
+    for state in [UnitState::Failed, UnitState::Stopped] {
+        each(|w| {
+            let (task, unit) = w.implementing();
+            let session = format!("s-{task}");
+            let id = w.unit(&unit).record.id;
+            w.units.set_state(&id, state).unwrap();
+            advance(&w.env(), &Projects::default()).unwrap();
+            w.hold(&task);
+            w.look();
+            assert_eq!(w.fake.called(), [format!("stop {session}")]);
+            w.look();
+            assert!(!w.stopping(&task));
+            w.fake.state(&session, SessionState::Idle);
+            w.look();
+            w.look();
+            assert_eq!(w.fake.called(), [format!("stop {session}")]);
+            assert_eq!(w.unit(&unit).record.state, state);
+
+            w.resume(&task);
+            w.look();
+            assert!(w.fake.called().is_empty());
+            w.tick(1);
+            w.look();
+            assert_eq!(w.fake.called(), [format!("restart {session}")]);
+            w.looks();
+            assert_eq!(w.unit(&unit).record.state, UnitState::Running);
+            assert_eq!(w.blocks(&task), BTreeSet::new());
+        });
+    }
+}
+
+#[test]
+fn a_resumed_task_whose_place_was_taken_after_the_look_frees_its_slot_again() {
+    each(|mut w| {
+        let (task, _) = w.implementing();
+        w.hold(&task);
+        w.look();
+        w.look();
+        w.fake.called();
+        w.resume(&task);
+        w.tick(1);
+        assert_eq!(w.slot(&task), Slot::Taken);
+        w.room = false;
+        w.now += 1;
+        w.look();
+        assert!(w.fake.called().is_empty());
+        assert_eq!(w.slot(&task), Slot::AfterHold { since: 1_000 });
+        assert_eq!(
+            w.waiting(&task),
+            serde_json::to_value(WaitCause::Machine).unwrap()
+        );
+        w.tick(0);
+        assert_eq!(w.slot(&task), Slot::AfterHold { since: 1_000 });
+        w.room = true;
+        w.tick(1);
+        w.look();
+        assert_eq!(w.fake.called(), [format!("restart s-{task}")]);
+    });
+}
+
+/// SC-010, FR-013: a return whose machine was full keeps its slot, and a task that waits after a hold
+/// gets no place before it.
+#[test]
+fn a_return_without_room_goes_before_a_resumed_task() {
+    each(|mut w| {
+        let (back, _, session, monitor) = w.parked();
+        let (task, _) = w.implementing();
+        w.hold(&task);
+        w.look();
+        w.look();
+        w.fake.called();
+        w.resume(&task);
+        w.read(&monitor, "h1", Ci::Failing);
+        w.room = false;
+        w.look();
+        assert_eq!(w.slot(&back), Slot::Taken);
+        assert!(w.queue.get(&back).unwrap().unwrap().machine_wait);
+        w.room = true;
+        w.tick(1);
+        assert_eq!(w.slot(&back), Slot::Taken);
+        assert_eq!(w.slot(&task), Slot::AfterHold { since: 1_000 });
+        w.look();
+        assert_eq!(w.fake.called(), [format!("restart {session}")]);
     });
 }

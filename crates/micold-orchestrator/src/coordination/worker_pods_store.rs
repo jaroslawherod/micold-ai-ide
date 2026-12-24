@@ -192,10 +192,15 @@ impl SqlWorkerPodStore {
     ) -> Result<Book, sqlx::Error> {
         let workers = rows_in(conn, &self.tenant()).await?;
         let coordinators = runtime_rows_in(conn, &self.tenant()).await?;
-        let provisioned = SqlProvisionedStore::new(Arc::clone(&self.db), self.tenant.clone())
-            .list_in(conn)
-            .await?;
-        Ok(book_of(&workers, &coordinators, &provisioned, cluster))
+        book_from(
+            conn,
+            &self.db,
+            &self.tenant,
+            &workers,
+            &coordinators,
+            cluster,
+        )
+        .await
     }
 
     /// Until when nothing is announced (research R7).
@@ -215,6 +220,21 @@ impl super::queue_store::SqlQueueStore {
     pub fn worker_rows(&self) -> Result<Vec<WorkerRecord>, StoreError> {
         SqlWorkerPodStore::new(Arc::clone(&self.db), self.tenant.clone()).list()
     }
+}
+
+/// The places of the template, of the rows that the caller read in its transaction.
+pub(super) async fn book_from(
+    conn: &mut AnyConnection,
+    db: &Arc<StoreHandle>,
+    tenant: &TenantId,
+    workers: &[WorkerRecord],
+    coordinators: &[RuntimeRow],
+    cluster: &Cluster,
+) -> Result<Book, sqlx::Error> {
+    let provisioned = SqlProvisionedStore::new(Arc::clone(db), tenant.clone())
+        .list_in(conn)
+        .await?;
+    Ok(book_of(workers, coordinators, &provisioned, cluster))
 }
 
 /// The places as the records and the `cluster` say (data-model.md *Places*).

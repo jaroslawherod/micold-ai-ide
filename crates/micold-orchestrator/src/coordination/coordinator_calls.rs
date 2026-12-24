@@ -354,7 +354,7 @@ pub fn apply_room(
 }
 
 /// The daemons' facts that are not stale, by daemon id: what a start's room is read from.
-fn fresh_facts(
+pub(super) fn fresh_facts(
     shared: &crate::platform::runtime::Shared,
 ) -> std::collections::BTreeMap<String, micold_core::fleet::facts::DaemonFacts> {
     shared
@@ -378,24 +378,28 @@ pub(crate) fn slot_free(
     room_on(shared, tokens, None)
 }
 
+/// The daemons that answer and speak the current protocol.
+pub(super) fn online_daemons(shared: &crate::platform::runtime::Shared) -> Vec<String> {
+    use micold_core::fleet::record::Health;
+    let current = micold_core::platform::protocol::version::PROTOCOL_VERSION;
+    let daemons = shared.registry().list().into_iter();
+    daemons
+        .filter(|d| d.health == Health::Online && d.protocol_version == current)
+        .map(|d| d.id.as_str().to_owned())
+        .collect()
+}
+
 /// [`slot_free`] of the daemon `only` (#2814 FR-031), or of any with `None`. **Blocking.**
 pub(crate) fn room_on(
     shared: &crate::platform::runtime::Shared,
     tokens: &crate::trackers::tokens::TokenService,
     only: Option<&str>,
 ) -> bool {
-    use micold_core::fleet::record::Health;
-    let mut candidates: Vec<Candidate> = shared
-        .registry()
-        .list()
+    let mut candidates: Vec<Candidate> = online_daemons(shared)
         .into_iter()
-        .filter(|d| {
-            d.health == Health::Online
-                && d.protocol_version == micold_core::platform::protocol::version::PROTOCOL_VERSION
-        })
-        .filter(|d| only.is_none_or(|only| d.id.as_str() == only))
-        .map(|d| Candidate {
-            daemon: d.id.as_str().to_owned(),
+        .filter(|d| only.is_none_or(|only| d == only))
+        .map(|daemon| Candidate {
+            daemon,
             healthy: true,
             current_version: true,
             headroom: true,
@@ -710,7 +714,7 @@ fn project_arg(args: &str) -> String {
 }
 
 /// Every daemon as a candidate for work on the project `named` (its room is [`apply_room`]'s).
-fn candidates_for(
+pub(super) fn candidates_for(
     shared: &crate::platform::runtime::Shared,
     rows: &[ProjectRow],
     named: &str,
@@ -1401,7 +1405,7 @@ async fn serve_messages(
             }
         }
         if matches!(tool.as_str(), "report_done" | "answer_question") {
-            super::queue::board_changed(&tokens, &*directory, &handle);
+            super::queue::board_changed(&tokens, &*directory, &handle, false);
         }
         Ok(value.to_string())
     })

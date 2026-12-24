@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use micold_core::coordination::board::{BlockCause, Full, ItemState, Phase, Slot};
+use micold_core::coordination::board::{
+    BlockCause, Full, HostNeed, ItemState, Outside, Phase, Pool, Rooms, Slot,
+};
 use micold_core::coordination::kanban::KanbanDefaults;
 use micold_core::coordination::message::{
     AnsweredBy, Insert, MessageKind, MessageState, MessageStore, NewMessage, Outcome, PrRef,
@@ -16,6 +18,8 @@ use micold_core::coordination::pr_monitor::{
     CheckLink, Ci, CiReason, Mergeable, PrDetails, PrRead, PrState, Review, ReviewLink,
 };
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitId, UnitState};
+use micold_core::coordination::worker_pod::{Accepted, WorkerRecord, WorkerState};
+use micold_core::fleet::facts::DaemonFacts;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::{MemoryUnitStore, StoreError, UnitStore};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
@@ -27,6 +31,7 @@ use micold_orchestrator::coordination::board::{
 };
 use micold_orchestrator::coordination::board_store::{DuePlan, Loaded, Reads};
 use micold_orchestrator::coordination::holds::{self, OrderedBy};
+use micold_orchestrator::coordination::host_room::{Look, Machine};
 use micold_orchestrator::coordination::messages::{
     serve as serve_message, user_answer, Caller, MessageEnv,
 };
@@ -40,6 +45,7 @@ use micold_orchestrator::coordination::queue::{
     remove_dependency, serve, settle, task_branch, tell_auto_start, QueueEnv,
 };
 use micold_orchestrator::coordination::queue_store::{SqlQueueStore, StoredTask};
+use micold_orchestrator::coordination::worker_pods_store::{Cluster, Inserted, SqlWorkerPodStore};
 use micold_orchestrator::platform::store::StoreHandle;
 use micold_orchestrator::trackers::github_writes::labels;
 use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
@@ -567,6 +573,7 @@ fn a_move_that_was_stored_and_not_told_is_told_at_the_next_boot() {
             registry: None,
             removed: None,
             lost: None,
+            fresh: false,
             now: w.now,
         };
         w.queue.advance(reads).unwrap();
@@ -1037,6 +1044,7 @@ fn a_move_inside_another_call_leaves_its_pointer_to_type() {
                 registry: None,
                 removed: None,
                 lost: None,
+                fresh: false,
                 now: w.now,
             };
             w.queue.advance(reads).unwrap();
@@ -1673,6 +1681,7 @@ fn a_dependency_goes_together_with_the_mark_it_made() {
             registry: None,
             removed: None,
             lost: None,
+            fresh: false,
             now: w.now,
         };
         let gate = std::sync::Barrier::new(2);
@@ -1713,6 +1722,7 @@ fn two_edges_set_at_once_never_make_a_cycle() {
             registry: None,
             removed: None,
             lost: None,
+            fresh: false,
             now: w.now,
         };
         let refused = std::thread::scope(|s| {
@@ -2022,6 +2032,7 @@ fn a_question_closed_untold_is_told_at_the_next_boot() {
             registry: None,
             removed: None,
             lost: None,
+            fresh: false,
             now: w.now,
         };
         let done = w.queue.advance(reads).unwrap();
@@ -2117,6 +2128,7 @@ impl World {
             registry: None,
             removed: None,
             lost: None,
+            fresh: false,
             now: self.now,
         };
         self.queue.change(reads, f).unwrap().0
@@ -2284,5 +2296,186 @@ fn a_hold_frees_the_phase_for_the_next_and_two_at_once_are_one_order() {
         holds::resume(&w.env(), &jaro(), &a).unwrap();
         assert_eq!(slot(&w.stored(&a)), Slot::AfterHold { since: 1_000 });
         assert_eq!(slot(&w.stored(&b)), Slot::Taken);
+    });
+}
+
+// The host room of a board transaction (#2956 T016, research R5).
+
+fn facts(workers: u64, live: u64) -> DaemonFacts {
+    DaemonFacts {
+        memory: None,
+        live_workers: live,
+        live_coordinators: 0,
+        worker_cap: Some(workers),
+        memory_floor_mib: None,
+        load_limit: 1.0,
+        load1: None,
+        cores: 1,
+        git_author: false,
+    }
+}
+
+impl World {
+    /// The last look: `d1` takes `workers`, `live` run on it and `held` starts are on their way.
+    fn saw(&self, workers: u64, live: u64, held: u32) -> Look {
+        let machine = Machine {
+            facts: Some(facts(workers, live)),
+            held,
+        };
+        let look = Look {
+            machines: [("d1".to_owned(), machine)].into(),
+            takes: [("a".to_owned(), ["d1".to_owned()].into())].into(),
+            ..Look::default()
+        };
+        self.queue.saw(look.clone());
+        look
+    }
+
+    fn rooms(&self) -> Rooms {
+        let units = self.units.units().unwrap();
+        self.queue.board(&units).unwrap().board.rooms.unwrap()
+    }
+
+    fn pod(&self, unit: &str, task: Option<&str>, state: WorkerState) {
+        let start = Accepted {
+            unit: unit.to_owned(),
+            coordinator: "c1".to_owned(),
+            project: "a".to_owned(),
+            branch: format!("feat/{unit}"),
+            worktree: unit.to_owned(),
+            task: task.map(str::to_owned),
+            start_id: format!("start-{unit}"),
+            has_prompt: true,
+        };
+        let row = WorkerRecord {
+            state,
+            ..WorkerRecord::accepted(start, 200)
+        };
+        let store = SqlWorkerPodStore::new(self.db.clone(), TenantId::default());
+        let inserted = store.insert(&row, &pods_for(9)).unwrap();
+        assert_eq!(inserted, Inserted::Done);
+    }
+}
+
+fn pods_for(limit: u32) -> Cluster {
+    Cluster {
+        limit,
+        ..Cluster::default()
+    }
+}
+
+fn d1() -> Pool {
+    Pool::Machine("d1".into())
+}
+
+#[test]
+fn the_room_of_a_machine_is_read_from_the_look_and_the_units_of_the_transaction() {
+    each(|w| {
+        w.queue.set_kanban(limits(5, 5, 6, 10));
+        let units = w.units.units().unwrap();
+        assert_eq!(w.queue.board(&units).unwrap().board.rooms, None, "no look");
+        let (one, two) = (w.add("a", "one", None), w.add("a", "two", None));
+        w.start(&one);
+        w.saw(4, 0, 1);
+        let rooms = w.rooms();
+        assert!(!rooms.fresh);
+        // The daemon has not reported the worker yet, and one more start holds a reservation.
+        assert_eq!(rooms.pools[&d1()].free, 2);
+        assert_eq!(rooms.pools[&d1()].holders, [one.clone()].into());
+        assert_eq!(rooms.needs[&one], HostNeed::Has);
+        assert_eq!(rooms.needs[&two], HostNeed::OneOf([d1()].into()));
+        // A start after the look counts at once.
+        w.start(&two);
+        assert_eq!(w.rooms().pools[&d1()].free, 1);
+        // What a user started there is not on the board.
+        w.saw(4, 4, 0);
+        let room = w.rooms().pools[&d1()].clone();
+        assert_eq!(room.free, 0);
+        assert_eq!(room.outside, [Outside::UserSessions].into());
+        // The place of a held worker comes back once its session ended.
+        w.order(|b| assert!(b.hold(&one, &jaro(), None, w.now)));
+        assert_eq!(w.rooms().pools[&d1()].leaving, 1);
+        // A machine that does not answer gives nothing, and nothing is started there.
+        let three = w.add("a", "three", None);
+        w.queue.saw(Look {
+            takes: [("a".to_owned(), ["d1".to_owned()].into())].into(),
+            ..Look::default()
+        });
+        let rooms = w.rooms();
+        assert_eq!(rooms.needs[&two], HostNeed::Unreachable);
+        assert_eq!(rooms.needs[&three], HostNeed::Unreachable);
+        assert!(rooms.pools.is_empty());
+    });
+}
+
+#[test]
+fn a_resumed_task_takes_its_slot_and_its_place_together_in_the_tick_alone() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let unit = w.start(&task);
+        w.saw(1, 0, 0);
+        w.order(|b| assert!(b.hold(&task, &jaro(), None, w.now)));
+        w.units
+            .set_state(&UnitId::new(unit), UnitState::Failed)
+            .unwrap();
+        w.order(|b| assert!(b.resume(&task, 2_000)));
+        let waits = Slot::AfterHold { since: 2_000 };
+        assert_eq!(slot(&w.stored(&task)), waits);
+        advance(&w.env(), &Projects::default()).unwrap();
+        assert_eq!(slot(&w.stored(&task)), waits, "the look is not of this run");
+        let fresh = || Projects {
+            fresh: true,
+            ..Projects::default()
+        };
+        w.saw(1, 1, 0);
+        advance(&w.env(), &fresh()).unwrap();
+        assert_eq!(slot(&w.stored(&task)), waits, "the machine is full");
+        // The units of this test are not the store's: the look at the sessions is what marks it.
+        let id = &w.units.units().unwrap()[0].record.id;
+        w.units.set_state(id, UnitState::Running).unwrap();
+        w.saw(1, 0, 0);
+        advance(&w.env(), &fresh()).unwrap();
+        assert_eq!(slot(&w.stored(&task)), Slot::Taken);
+    });
+}
+
+#[test]
+fn the_places_for_pods_are_counted_from_the_rows_of_the_transaction() {
+    each(|w| {
+        w.queue.set_kanban(limits(5, 5, 6, 10));
+        w.projects.ensure("a", "d1", "/a").unwrap();
+        let [starts, runs, held, waits] = ["1", "2", "3", "4"].map(|t| w.add("a", t, None));
+        for task in [&starts, &runs, &held] {
+            w.start(task);
+        }
+        let look = |cluster| {
+            w.queue.saw(Look {
+                own_pods: true,
+                cluster,
+                ..Look::default()
+            });
+        };
+        look(None);
+        assert_eq!(
+            w.rooms().needs.get(&waits),
+            None,
+            "the cluster was not read"
+        );
+        look(Some(pods_for(6)));
+        assert_eq!(w.rooms().pools[&Pool::Pods].free, 6);
+        w.pod("p1", Some(&starts), WorkerState::Starting);
+        w.pod("p2", Some(&runs), WorkerState::Running);
+        w.pod("p3", Some(&held), WorkerState::Running);
+        w.pod("p4", None, WorkerState::Releasing);
+        w.pod("p5", None, WorkerState::Kept);
+        w.order(|b| assert!(b.hold(&held, &jaro(), None, w.now)));
+        let rooms = w.rooms();
+        assert_eq!(rooms.needs[&waits], HostNeed::OneOf([Pool::Pods].into()));
+        assert!(!rooms.coordinator_waits);
+        let pods = &rooms.pools[&Pool::Pods];
+        assert_eq!((pods.free, pods.leaving), (1, 1));
+        assert_eq!(pods.holders, [starts.clone(), runs].into());
+        assert_eq!(pods.starting, [starts].into());
+        assert_eq!(pods.outside, [Outside::KeptPods].into());
     });
 }

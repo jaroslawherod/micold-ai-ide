@@ -936,16 +936,21 @@ pub(crate) fn capacity_changed(
     }
 }
 
-/// Moves the board on and types what it told, now and what it could not before. Errors are logged:
-/// the next run retries. **Blocking.**
+/// Moves the board on and types what it told, now and what it could not before. `fresh`: the daemons
+/// were looked at just before, so room on them is given. Errors are logged: the next run retries. **Blocking.**
 pub(crate) fn board_changed(
     tokens: &crate::trackers::tokens::TokenService,
     directory: &dyn crate::fleet::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
+    fresh: bool,
 ) {
     let env = tokens.queue_env();
     let missed = super::board::tell_missed(&env);
-    match judged(&env, advance_seen(&env, &Projects::read(tokens)), missed) {
+    let projects = Projects {
+        fresh,
+        ..Projects::read(tokens)
+    };
+    match judged(&env, advance_seen(&env, &projects), missed) {
         Ok(((moved, changed), mut pointers)) => {
             pointers.extend(moved);
             if changed || !pointers.is_empty() {
@@ -1023,7 +1028,7 @@ pub(crate) fn board_tick(
     room: &dyn Fn(&str) -> bool,
     came_up: &dyn Fn(&str),
 ) -> Option<Capacity> {
-    board_changed(tokens, directory, handle);
+    board_changed(tokens, directory, handle, true);
     sessions_looked_at(tokens, directory, handle, room, came_up);
     deliver_parked(tokens, directory, handle);
     // GitHub may take minutes to answer, and the watch waits for this tick.
@@ -1150,8 +1155,11 @@ pub fn task_row(
         .as_deref()
         .and_then(|unit| sessions.get(unit).cloned())
         .unwrap_or_default();
-    // Its worker is parked before its session is stopped (#2956 FR-004).
-    let unstopped = session.is_some() && !parked;
+    // Until the first look after the hold it is as its unit says (#2956 FR-004).
+    let blocks = t.blocks();
+    let over =
+        blocks.contains(&BlockCause::WorkerFailed) || blocks.contains(&BlockCause::WorkerStopped);
+    let unstopped = session.is_some() && !parked && !over || loaded.unstopped.contains(&t.task.id);
     TaskRow {
         id: t.task.id.clone(),
         coordinator: t.task.coordinator.clone(),

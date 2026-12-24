@@ -223,15 +223,43 @@ pub struct SqlQueueStore {
     pub(crate) db: Arc<StoreHandle>,
     pub(super) tenant: TenantId,
     pub(crate) kanban: RwLock<KanbanDefaults>,
+    /// The tasks on hold whose worker was not seen stopped yet.
+    pub(super) unstopped: RwLock<BTreeSet<String>>,
+    /// What the last look saw of the daemons (#2956).
+    pub(super) look: RwLock<Option<Arc<super::host_room::Look>>>,
 }
 
 impl SqlQueueStore {
+    /// Keeps which held tasks still have a session, or one on a daemon that does not answer. Whether that
+    /// is another set than before, which the board shows.
+    pub(super) fn set_unstopped(&self, tasks: BTreeSet<String>) -> bool {
+        let mut last = self.unstopped.write().unwrap_or_else(|e| e.into_inner());
+        let changed = *last != tasks;
+        *last = tasks;
+        changed
+    }
+
+    /// Whether an open task is to run first (#2956). **Blocking.**
+    pub(crate) fn has_first(&self) -> Result<bool, StoreError> {
+        self.db.run(async {
+            let sql = "SELECT COUNT(*) FROM queue_tasks WHERE tenant_id = $1 \
+                 AND first_order IS NOT NULL";
+            let count: i64 = sqlx::query_scalar(sql)
+                .bind(self.tenant())
+                .fetch_one(self.db.pool())
+                .await?;
+            Ok(count > 0)
+        })
+    }
+
     /// The queues of `tenant` in `db`.
     pub fn new(db: Arc<StoreHandle>, tenant: TenantId) -> Self {
         Self {
             db,
             tenant,
             kanban: RwLock::default(),
+            look: RwLock::default(),
+            unstopped: RwLock::default(),
         }
     }
 

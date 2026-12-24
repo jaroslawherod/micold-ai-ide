@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, PoisonError};
 
-use micold_core::coordination::board::{BlockCause, Ending, ItemState, Phase};
+use micold_core::coordination::board::{host_order, BlockCause, Ending, ItemState, Phase};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::platform::client_api::messages::{
     DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind, ProcessState, Session,
@@ -16,7 +16,7 @@ use micold_core::platform::client_api::messages::{
 };
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 
-use super::board::{advance, Projects};
+use super::board::{advance, change, Projects};
 use super::merge_gate::carried_out;
 use super::messages::{unread_pointer, Pointer};
 use super::queue::{internal, QueueEnv};
@@ -29,7 +29,7 @@ const RESUME_SECS: i64 = 60;
 /// The failed resumes after which the session is replaced.
 const RESUME_TRIES: u32 = 3;
 /// How long a stop may take to show, in seconds: then the session is taken as running.
-const STOP_SECS: i64 = 30;
+pub(super) const STOP_SECS: i64 = 30;
 
 /// What the last look at the sessions saw: a session is parked or back, and a workspace lost, only
 /// when two looks agree. A CLI that fails a second into its start is seen up at most once.
@@ -41,6 +41,8 @@ pub struct Looks {
     /// The sessions of failed workers that were seen without a process, over all looks: one that
     /// runs after that was started again, and did not only fall silent.
     down: Mutex<BTreeSet<String>>,
+    /// The sessions of the tasks on hold that were seen without a process (#2956).
+    held: Mutex<BTreeSet<String>>,
 }
 
 /// What this look saw, for the next one.
@@ -49,6 +51,7 @@ struct Now {
     idle: BTreeSet<String>,
     up: BTreeSet<String>,
     lost: BTreeSet<String>,
+    held: BTreeSet<String>,
 }
 
 /// Whether `id` was in `last` too; `now` keeps it for the next look.
@@ -253,6 +256,11 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         let mut over = rows.iter().filter(|row| row.over.is_some());
         !over.any(|row| row.unit == unit.record.id.as_str())
     });
+    // A task on hold keeps its session stopped, whoever starts it, and one that waits to go on is brought
+    // back by its turn (#2956).
+    let (on_hold, mut ended): (Vec<_>, Vec<_>) =
+        ended.into_iter().partition(|(task, ..)| task.on_hold());
+    ended.retain(|(task, ..)| task.waits_since().is_none());
     // An item that was decided at once, or merged on GitHub, ended before its worker was parked. One
     // sent back to TODO is open, and only its decision names the unit it had. Many are in both.
     let decided = carried_out(&board, &units)
@@ -268,10 +276,24 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         .collect();
     // The daemons are asked only when a session is to change, and now and then for a workspace that
     // went, a parked session somebody started and the worker of an item that is over.
-    let due = held
-        .iter()
-        .any(|h| h.wants == h.unit.is_parked() || h.unit.parking.go_on_due);
-    let none = held.is_empty() && ended.is_empty() && closed.is_empty();
+    let running = held.iter().filter(|h| h.task.on_hold());
+    let stops: Vec<Stopping<'_>> = running
+        .map(|h| (h.task, h.unit, h.session))
+        .chain(on_hold)
+        .collect();
+    let unstopped = {
+        let down = env
+            .looks
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        stops.iter().any(|(.., session)| !down.contains(*session))
+    };
+    let due = unstopped
+        || held
+            .iter()
+            .any(|h| h.wants == h.unit.is_parked() || h.unit.parking.go_on_due);
+    let none = held.is_empty() && ended.is_empty() && closed.is_empty() && stops.is_empty();
     if none || !(due || queue.now % 10 < 2) {
         return Ok((pointers, false));
     }
@@ -279,7 +301,14 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
     let (mut now, mut lost) = (Now::default(), BTreeSet::new());
     let (back, revived) = started_again(env, &board, &ended, &snapshot, &mut now)?;
     pointers.extend(back);
-    for h in &held {
+    let mut live = BTreeSet::new();
+    for stop in stops {
+        if !stop_held(env, stop, &snapshot, &mut now)? {
+            live.insert(stop.0.task.id.clone());
+        }
+    }
+    let still = queue.queue.set_unstopped(live);
+    for h in in_order(&board, &held) {
         let session = snapshot.sessions.iter().find(|s| s.id == h.session);
         let at = seen(&snapshot, h.unit, session);
         let id = h.unit.record.id.as_str();
@@ -308,7 +337,9 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
                 send_go_on(env, h.task, h.unit, h.session)?;
             }
         }
-        if h.wants {
+        if h.task.on_hold() {
+            // Stopped above, whatever its turn does.
+        } else if h.wants {
             if h.unit.is_parked() {
                 bring_back(env, &board, h, &snapshot, session, at, &mut now)?;
             }
@@ -322,13 +353,14 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
     keep(&env.looks.idle, now.idle);
     keep(&env.looks.up, now.up);
     keep(&env.looks.lost, now.lost);
+    keep(&env.looks.held, now.held);
     let marked = |h: &&Held<'_>| h.task.blocks().contains(&BlockCause::WorkspaceLost);
     let marked: BTreeSet<String> = held
         .iter()
         .filter(marked)
         .map(|h| h.unit.record.id.as_str().to_owned())
         .collect();
-    let changed = due || revived || marked != lost;
+    let changed = due || still || revived || marked != lost;
     if revived || marked != lost {
         let projects = Projects {
             lost: Some(lost),
@@ -337,6 +369,67 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         pointers.extend(advance(queue, &projects)?);
     }
     Ok((pointers, changed))
+}
+
+/// A task on hold with its unit and session.
+type Stopping<'a> = (&'a StoredTask, &'a StoredUnit, &'a str);
+
+/// Stops the session of a task on hold, in the middle of its turn too (#2956 research R6). Whether it is
+/// seen to be over. A running unit is parked first, so the exit counts as none; one that failed or was
+/// stopped keeps its state. A stop that does not show is asked for again by the next look.
+fn stop_held(
+    env: &SessionsEnv<'_>,
+    (task, unit, session): Stopping<'_>,
+    snapshot: &Snapshot,
+    now: &mut Now,
+) -> Result<bool, CoordinatorCallError> {
+    let queue = &env.queue;
+    let row = snapshot.sessions.iter().find(|s| s.id == session);
+    let at = seen(snapshot, unit, row);
+    if at == Seen::Unknown {
+        return Ok(false);
+    }
+    let (id, runs) = (task.task.id.as_str(), at != Seen::Down);
+    if unit.record.state == UnitState::Running && !unit.is_parked() {
+        let cut_off = runs && at != Seen::Live { idle: true };
+        let parked = queue
+            .queue
+            .park_held(id, &unit.record.id, cut_off, queue.now)
+            .map_err(internal)?;
+        if !parked {
+            // It was resumed meanwhile.
+            return Ok(false);
+        }
+        tracing::info!(task = id, cut_off, "board: worker of a task on hold parked");
+    }
+    if !runs {
+        now.held.insert(session.to_owned());
+        return Ok(true);
+    }
+    let stopped = env.directory.stop_session(&unit.daemon, session);
+    if let Err(error) = env.handle.block_on(stopped) {
+        tracing::warn!(task = id, error = %error.message, "board: the session of a task on hold was not stopped");
+    }
+    Ok(false)
+}
+
+/// The workers, those that wait with their slot for room on their machine in the order in which they
+/// get it; one whose place a first task keeps is left out (#2956 FR-013).
+fn in_order<'a, 'b>(board: &Loaded, held: &'a [Held<'b>]) -> Vec<&'a Held<'b>> {
+    if board.board.rooms.is_none() {
+        return held.iter().collect();
+    }
+    let order = host_order(&board.board);
+    let place = |h: &&Held<'_>| {
+        let waits = order.iter().position(|(id, _)| *id == h.task.task.id);
+        waits.filter(|_| h.task.machine_wait)
+    };
+    let mut list: Vec<&Held<'_>> = held
+        .iter()
+        .filter(|h| place(h).is_none_or(|at| order[at].1))
+        .collect();
+    list.sort_by_key(place);
+    list
 }
 
 /// The failed and stopped workers whose session a user started again go on: their unit runs, so the
@@ -585,6 +678,14 @@ fn bring_back(
         failures += 1;
     }
     if !(env.room)(&h.unit.daemon) {
+        let resumed = h.task.hold_note.as_ref().and_then(|note| note.resumed_at);
+        if let Some(since) = resumed {
+            // It gave its slot and place back with the hold, so it holds neither without the other.
+            change(queue, &Projects::default(), None, |b| {
+                b.waits_again(task, since)
+            })?;
+            return Ok(());
+        }
         store.set_machine_wait(task, true).map_err(internal)?;
         return Ok(());
     }

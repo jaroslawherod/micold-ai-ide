@@ -1,0 +1,335 @@
+//! The host room behind the board (#2956 research R5): what the last look saw of the daemons and the
+//! cluster ([`Look`]), and the [`Rooms`] a board transaction makes of it with the rows it reads itself.
+//! The room of a machine is in no table, so only the transaction of the capacity watch's tick, with a
+//! look made just before it, gives it; every other one reads the last look to judge what is kept.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use micold_core::coordination::board::{wants_session, Item, Judged};
+use micold_core::coordination::board::{HostNeed, Outside, Pool, PoolRoom, Rooms};
+use micold_core::coordination::coordinator_pod::{Placement, PodState};
+use micold_core::coordination::placement::choose_daemon;
+use micold_core::coordination::places::Book;
+use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
+use micold_core::fleet::facts::DaemonFacts;
+use sqlx::AnyConnection;
+
+use super::board_sessions::STOP_SECS;
+use super::board_store::Reads;
+use super::coordinator_calls::{candidates_for, fresh_facts, online_daemons, placed_of};
+use super::coordinator_runtime_store::{runtime_rows_in, RuntimeRow};
+use super::queue_store::{SqlQueueStore, StoredTask};
+use super::reservations_store::SqlReservationStore;
+use super::worker_pods_store::{book_from, rows_in, Cluster};
+use crate::platform::runtime::Shared;
+use crate::trackers::tokens::TokenService;
+use crate::workspaces::projects_store::ProjectRow;
+
+/// A daemon that answers, as the last look saw it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Machine {
+    /// What it reported last; none when that is old, which reads as room, as at a start.
+    pub facts: Option<DaemonFacts>,
+    /// The starts that hold a reservation on it.
+    pub held: u32,
+}
+
+/// What the capacity watch saw.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Look {
+    /// The daemons that answer.
+    pub machines: BTreeMap<String, Machine>,
+    /// Which of them could take work on each project, room aside.
+    pub takes: BTreeMap<String, BTreeSet<String>>,
+    /// Every worker that starts gets a pod of its own.
+    pub own_pods: bool,
+    /// The places for pods and what the cluster has; none when it was not read.
+    pub cluster: Option<Cluster>,
+}
+
+impl Look {
+    /// The room of the daemons as `shared` knows them now. What cannot be read is left out, so nothing
+    /// is given on it. **Blocking.**
+    pub(crate) fn at(
+        shared: &Shared,
+        tokens: &TokenService,
+        own_pods: bool,
+        cluster: Option<Cluster>,
+    ) -> Self {
+        let facts = fresh_facts(shared);
+        let reservations =
+            SqlReservationStore::new(Arc::clone(&tokens.reservations_db), Default::default());
+        let machine = |daemon: String| {
+            let held = reservations.held(&daemon, tokens.now()).ok()?;
+            let facts = facts.get(&daemon).cloned();
+            Some((daemon, Machine { facts, held }))
+        };
+        let machines = online_daemons(shared)
+            .into_iter()
+            .filter_map(machine)
+            .collect();
+        let rows = tokens.projects.list().unwrap_or_default();
+        let takes = |row: &ProjectRow| {
+            let candidates = candidates_for(shared, &rows, &row.identity);
+            let order = choose_daemon(&candidates, &placed_of(row)).unwrap_or_default();
+            (row.identity.clone(), order.into_iter().collect())
+        };
+        Self {
+            machines,
+            takes: rows.iter().map(takes).collect(),
+            own_pods,
+            cluster,
+        }
+    }
+}
+
+/// What a transaction read of the pods.
+struct Pods {
+    rows: Vec<WorkerRecord>,
+    coordinators: Vec<RuntimeRow>,
+    book: Book,
+}
+
+/// The session of `unit` runs, or is about to: a parked worker has no process until its resume is
+/// claimed (#2814 FR-031).
+fn has_process(unit: &StoredUnit) -> bool {
+    unit.record.state == UnitState::Running
+        && (!unit.is_parked() || unit.parking.resume_started_at.is_some())
+}
+
+impl SqlQueueStore {
+    /// Keeps what the daemons were just seen to have.
+    pub fn saw(&self, look: Look) {
+        let mut last = self.look.write().unwrap_or_else(|e| e.into_inner());
+        *last = Some(Arc::new(look));
+    }
+
+    /// The host room for a transaction that read `tasks`, over the last look; none before the first.
+    pub(super) async fn rooms_in(
+        &self,
+        conn: &mut AnyConnection,
+        tasks: &[StoredTask],
+        items: &[Item],
+        reads: Reads<'_>,
+        now: i64,
+        quiet_until: Option<i64>,
+    ) -> Result<Option<Rooms>, sqlx::Error> {
+        let look = self.look.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(look) = look else {
+            return Ok(None);
+        };
+        let tenant = self.tenant();
+        let rows = rows_in(&mut *conn, &tenant).await?;
+        let coordinators = runtime_rows_in(&mut *conn, &tenant).await?;
+        let unread = Cluster::default();
+        let cluster = look.cluster.as_ref().unwrap_or(&unread);
+        let book = book_from(
+            &mut *conn,
+            &self.db,
+            &self.tenant,
+            &rows,
+            &coordinators,
+            cluster,
+        )
+        .await?;
+        let pods = Pods {
+            rows,
+            coordinators,
+            book,
+        };
+        let world = Seen {
+            look: &look,
+            tasks,
+            items,
+            units: reads.units,
+            pods: &pods,
+            now,
+        };
+        Ok(Some(world.rooms(reads.fresh, quiet_until)))
+    }
+}
+
+/// What the [`Rooms`] are made of.
+struct Seen<'a> {
+    look: &'a Look,
+    tasks: &'a [StoredTask],
+    items: &'a [Item],
+    units: &'a [StoredUnit],
+    pods: &'a Pods,
+    now: i64,
+}
+
+impl Seen<'_> {
+    fn rooms(&self, fresh: bool, quiet_until: Option<i64>) -> Rooms {
+        let mut rooms = Rooms {
+            fresh,
+            coordinator_waits: self.pods.book.hold(),
+            quiet_until,
+            running: self
+                .pods
+                .coordinators
+                .iter()
+                .filter(|r| r.state == PodState::Running)
+                .map(|r| r.coordinator.clone())
+                .collect(),
+            ..Rooms::default()
+        };
+        for (daemon, machine) in &self.look.machines {
+            let room = self.machine(daemon, machine);
+            rooms.pools.insert(Pool::Machine(daemon.clone()), room);
+        }
+        if self.look.own_pods && self.look.cluster.is_some() {
+            rooms.pools.insert(Pool::Pods, self.pods_pool());
+        }
+        for (task, item) in self.tasks.iter().zip(self.items) {
+            if let Some(need) = self.need(task, item) {
+                rooms.needs.insert(task.task.id.clone(), need);
+            }
+        }
+        rooms
+    }
+
+    fn unit(&self, task: &StoredTask) -> Option<&StoredUnit> {
+        let id = task.unit.as_deref()?;
+        self.units.iter().find(|u| u.record.id.as_str() == id)
+    }
+
+    fn pod(&self, unit: &str) -> Option<&WorkerRecord> {
+        self.pods.rows.iter().find(|row| row.unit == unit)
+    }
+
+    /// What `task` needs once its worker has something to do; none when it was not looked at.
+    fn need(&self, task: &StoredTask, item: &Item) -> Option<HostNeed> {
+        if !task.is_open() {
+            return None;
+        }
+        let Some(id) = task.unit.as_deref() else {
+            if self.look.own_pods {
+                self.look.cluster.as_ref()?;
+                return Some(HostNeed::OneOf([Pool::Pods].into()));
+            }
+            let takes = self.look.takes.get(&task.task.project)?;
+            let pools: BTreeSet<Pool> = takes
+                .iter()
+                .filter(|d| self.look.machines.contains_key(*d))
+                .map(|d| Pool::Machine(d.clone()))
+                .collect();
+            return Some(if pools.is_empty() {
+                HostNeed::Unreachable
+            } else {
+                HostNeed::OneOf(pools)
+            });
+        };
+        // A worker with a pod of its own keeps it.
+        if self.pod(id).is_some_and(|row| row.over.is_none()) {
+            return Some(HostNeed::Has);
+        }
+        // Its unit is written a moment after its start.
+        let unit = self.unit(task)?;
+        if !self.look.machines.contains_key(&unit.daemon) {
+            return Some(HostNeed::Unreachable);
+        }
+        if has_process(unit) || on_its_way(task, item, unit) {
+            return Some(HostNeed::Has);
+        }
+        let own = Pool::Machine(unit.daemon.clone());
+        Some(HostNeed::OneOf([own].into()))
+    }
+
+    fn machine(&self, daemon: &str, machine: &Machine) -> PoolRoom {
+        let mut room = PoolRoom::default();
+        let mut recorded = 0;
+        let here = |u: &&StoredUnit| u.daemon == daemon && self.pod(u.record.id.as_str()).is_none();
+        for unit in self.units.iter().filter(here) {
+            let id = unit.record.id.as_str();
+            let mut theirs = self.tasks.iter().zip(self.items);
+            let of = theirs.find(|(t, _)| t.unit.as_deref() == Some(id));
+            let open = of.filter(|(t, _)| t.is_open());
+            let runs = has_process(unit);
+            recorded += u64::from(runs || open.is_some_and(|(t, i)| on_its_way(t, i, unit)));
+            // A session that is not wanted any more: its place comes back once it ended.
+            let stopped = |at: i64| self.now - at < STOP_SECS;
+            let held = open.is_some_and(|(t, _)| t.on_hold());
+            let over = unit.record.state == UnitState::Done && unit.session_id.is_some();
+            let going = if unit.is_parked() {
+                !runs && unit.parking.at.is_some_and(stopped)
+            } else {
+                over || held && runs
+            };
+            room.leaving += u32::from(going);
+            match open {
+                Some((task, item)) if runs || on_its_way(task, item, unit) => {
+                    room.holders.insert(task.task.id.clone());
+                }
+                None if runs => {
+                    room.outside.insert(Outside::OtherWorkers);
+                }
+                _ => {}
+            }
+        }
+        let facts = machine.facts.as_ref();
+        let places = micold_core::coordination::placement::room(facts, recorded, machine.held);
+        room.free = places.places;
+        if let Some(facts) = facts {
+            if facts.live_workers > recorded + u64::from(room.leaving) {
+                room.outside.insert(Outside::UserSessions);
+            }
+            if facts.live_coordinators > 0 {
+                room.outside.insert(Outside::Coordinators);
+            }
+        }
+        room
+    }
+
+    fn pods_pool(&self) -> PoolRoom {
+        let book = &self.pods.book;
+        let mut room = PoolRoom {
+            free: book.limit.saturating_sub(book.taken()),
+            ..PoolRoom::default()
+        };
+        for row in &self.pods.rows {
+            let task = row.task.as_deref();
+            let of = task.and_then(|id| self.tasks.iter().find(|t| t.task.id == id));
+            let held = of.is_some_and(StoredTask::on_hold);
+            match (row.state, task) {
+                (WorkerState::Checking | WorkerState::Releasing, _) => room.leaving += 1,
+                (WorkerState::Kept, _) => {
+                    room.outside.insert(Outside::KeptPods);
+                }
+                (WorkerState::Starting | WorkerState::Running, None) => {
+                    room.outside.insert(Outside::OtherWorkers);
+                }
+                // A hold ends the start (FR-031).
+                (WorkerState::Starting, Some(_)) if held => room.leaving += 1,
+                (WorkerState::Running, Some(_)) if held => {
+                    room.outside.insert(Outside::KeptPods);
+                }
+                (state, Some(task)) => {
+                    room.holders.insert(task.to_owned());
+                    if state == WorkerState::Starting {
+                        room.starting.insert(task.to_owned());
+                    }
+                }
+            }
+        }
+        let own = |row: &&RuntimeRow| {
+            row.placement == Placement::Dedicated
+                && !matches!(row.state, PodState::Removing | PodState::Removed)
+        };
+        if self.pods.coordinators.iter().any(|row| own(&row)) {
+            room.outside.insert(Outside::Coordinators);
+        }
+        room
+    }
+}
+
+/// Whether the worker of `task` was given its place and no look at the sessions brought it back yet.
+/// One that found its machine full asks for room again.
+fn on_its_way(task: &StoredTask, item: &Item, unit: &StoredUnit) -> bool {
+    unit.record.state == UnitState::Running
+        && unit.is_parked()
+        && !task.machine_wait
+        && wants_session(item, Judged::default())
+}

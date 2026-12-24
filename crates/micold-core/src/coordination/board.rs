@@ -477,7 +477,8 @@ impl Item {
         }
     }
 
-    fn open_mut(&mut self) -> Option<&mut Open> {
+    /// Its state while it has not ended, to change.
+    pub fn open_mut(&mut self) -> Option<&mut Open> {
         match &mut self.state {
             ItemState::Open(open) => Some(open),
             ItemState::Ended(_) => None,

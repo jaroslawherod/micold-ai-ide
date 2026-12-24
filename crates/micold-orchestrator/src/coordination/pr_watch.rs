@@ -909,7 +909,7 @@ fn cycle(
         Err(error) => tracing::warn!(error = %error.message, "PR poller: a cycle failed"),
     }
     // A read may move an item on, also when it says what was known before its report.
-    super::queue::board_changed(tokens, directory, handle);
+    super::queue::board_changed(tokens, directory, handle, false);
     tokens.prs.open().map_or(true, |open| !open.is_empty())
 }
 

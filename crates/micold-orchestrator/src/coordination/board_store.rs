@@ -39,6 +39,8 @@ pub struct Reads<'a> {
     pub removed: Option<&'a str>,
     /// The units whose workspace is gone, when the daemons were looked at. Without it a mark stays.
     pub lost: Option<&'a BTreeSet<String>>,
+    /// The daemons were looked at just now, for this very run: only then it gives room on them.
+    pub fresh: bool,
     /// Unix seconds.
     pub now: i64,
 }
@@ -108,6 +110,8 @@ pub(crate) fn bounce_requests(task: &str) -> String {
 /// The board of one tenant with everything its readers show.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Loaded {
+    /// The tasks on hold whose worker the last look did not see stopped (#2956).
+    pub unstopped: BTreeSet<String>,
     /// The stored tasks, in queue order.
     pub tasks: Vec<StoredTask>,
     /// The items and limits the rules read.
@@ -815,15 +819,22 @@ impl SqlQueueStore {
                 .await?
                 .flatten();
         let quiet_until = quiet_until.filter(|until| *until > now);
+        let items: Vec<_> = tasks.iter().map(|t| item_of(t, quiet_until)).collect();
+        let rooms = self
+            .rooms_in(&mut *conn, &tasks, &items, reads, now, quiet_until)
+            .await?;
+        let unstopped = self.unstopped.read();
+        let unstopped = unstopped.unwrap_or_else(|e| e.into_inner()).clone();
         Ok(Loaded {
+            unstopped,
             approval_off,
             let_go,
             block_since,
             board: Board {
-                items: tasks.iter().map(|t| item_of(t, quiet_until)).collect(),
+                items,
                 limits,
                 global_cap: self.kanban().global_cap,
-                rooms: None,
+                rooms,
             },
             tasks,
             plans,
@@ -833,6 +844,29 @@ impl SqlQueueStore {
             decisions,
             ..Loaded::default()
         })
+    }
+
+    /// The worker `unit` of a task that goes on after a hold runs again, parked, whether it failed or was
+    /// stopped before (#2956 research R6): the look at the sessions brings it back as any other.
+    async fn revive(
+        &self,
+        conn: &mut AnyConnection,
+        unit: &str,
+        now: i64,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE units SET state = 'running', parked_at = $3, resume_started_at = NULL, \
+             resume_failures = 0, replace_known = NULL \
+             WHERE tenant_id = $1 AND id = $2 AND state IN ('failed', 'stopped') \
+             AND NOT EXISTS (SELECT 1 FROM units o WHERE o.tenant_id = units.tenant_id \
+             AND o.project = units.project AND o.worktree = units.worktree AND o.state = 'running')",
+        )
+        .bind(self.tenant())
+        .bind(unit.to_owned())
+        .bind(now)
+        .execute(conn)
+        .await?;
+        Ok(())
     }
 
     #[allow(clippy::type_complexity)]
@@ -1067,6 +1101,7 @@ impl SqlQueueStore {
             registry: None,
             removed: None,
             lost: None,
+            fresh: false,
             now: 0,
         };
         self.db.run(async {
@@ -1170,6 +1205,9 @@ impl SqlQueueStore {
                     continue;
                 }
                 self.store_task(&mut tx, t, old, reads.now).await?;
+                if let Some(unit) = t.unit.as_deref().filter(|_| old.on_hold() && !t.on_hold()) {
+                    self.revive(&mut tx, unit, reads.now).await?;
+                }
                 for cause in t.blocks().difference(&old.blocks()) {
                     let mark = (t.task.id.clone(), *cause);
                     loaded.block_since.insert(mark, reads.now);
@@ -1307,6 +1345,7 @@ impl SqlQueueStore {
             registry: None,
             removed: None,
             lost: None,
+            fresh: false,
             now: 0,
         };
         let mut loaded = self.load(conn, reads).await?;

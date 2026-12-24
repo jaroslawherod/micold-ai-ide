@@ -1,7 +1,7 @@
 //! Tasks on hold and tasks that run first (#2956): what is stored of an order and who gave it.
 
 use micold_core::access::audit::NewAuditEntry;
-use micold_core::coordination::board::{FirstMark, Item, StartState};
+use micold_core::coordination::board::{FirstMark, Item, Slot, StartState};
 use micold_core::platform::client_api::messages::{
     OrderedBy as OrderedByRow, TaskHold as TaskHoldRow, TaskRow,
 };
@@ -157,6 +157,19 @@ impl Loaded {
             }
         });
         true
+    }
+
+    /// The resumed task `id` found no room for its worker after all, as another session took it between
+    /// the look and the start: it waits again, since `since`, and frees its slot.
+    pub(super) fn waits_again(&mut self, id: &str, since: i64) {
+        if let Some(rooms) = &mut self.board.rooms {
+            // The place this run's look showed is gone.
+            rooms.needs.remove(id);
+        }
+        let open = self.item_mut(id).and_then(Item::open_mut);
+        if let Some(open) = open.filter(|o| o.slot == Slot::Taken) {
+            open.slot = Slot::AfterHold { since };
+        }
     }
 
     /// Makes the open task `id` the one marked first last, resumed when it was on hold and with a

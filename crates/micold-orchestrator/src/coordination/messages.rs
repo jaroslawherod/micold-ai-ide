@@ -853,8 +853,17 @@ pub(crate) fn watch_worker_exits(
                 tokio::runtime::Handle::current(),
             );
             let seen = capacity.clone();
+            // The places for pods decide only about a task that runs first.
+            let cluster = match &own_pods {
+                Some(pods) if tokens.queue.has_first().unwrap_or(false) => {
+                    pods.cluster().await.ok()
+                }
+                _ => None,
+            };
             let gate = std::sync::Arc::clone(&strong);
             capacity = tokio::task::spawn_blocking(move || {
+                let look = super::host_room::Look::at(&gate, &store, !by_daemon, cluster);
+                store.queue.saw(look);
                 let room =
                     |daemon: &str| super::coordinator_calls::room_on(&gate, &store, Some(daemon));
                 // The restart ladder forgets the failures of the run that ended.

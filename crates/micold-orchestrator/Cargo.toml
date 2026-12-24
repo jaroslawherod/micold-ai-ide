@@ -103,6 +103,11 @@ path = "tests/orchestrator_no_child.rs"
 name = "bounce_limit"
 path = "tests/bounce_limit.rs"
 
+# #2956: its stand-in CLI goes first on the `PATH` of the whole process.
+[[test]]
+name = "hold_and_first"
+path = "tests/hold_and_first.rs"
+
 # #1729: the enrollment CA's targets. Each is its own binary: the store cases share the SQL
 # backends of `orchestrator/store_support.rs`, the others bind sockets or spawn the daemon.
 [[test]]

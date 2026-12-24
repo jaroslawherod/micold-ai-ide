@@ -74,7 +74,7 @@ test (`hold_and_first.rs`), it is written first in that step.
 
 **Independent test**: quickstart A, the hold and resume part of E1.
 
-- [ ] T013 [US1] Write `crates/micold-orchestrator/tests/hold_and_first.rs` (new target with its `[[test]]` entry in `Cargo.toml` as `autotests = false`, beside `bounce_limit.rs`, with
+- [X] T013 [US1] Write `crates/micold-orchestrator/tests/hold_and_first.rs` (new target with its `[[test]]` entry in `Cargo.toml` as `autotests = false`, beside `bounce_limit.rs`, with
       `structured::fake_stream_cli` and a turn that starts a child process) with the hold and resume part of E1 of quickstart A (hold A, the count frees, its processes
       are gone, resume: same conversation), red; T025 adds the run-first part
 - [X] T014 [US1] Failing tests in `tests/orchestrator/{board,ws_board_contract}.rs` for the orders `hold` and `resume`: one transaction
@@ -85,16 +85,16 @@ test (`hold_and_first.rs`), it is written first in that step.
 - [X] T015 [US1] Implement `hold` and `resume` in orch `holds.rs` (new), with `beside_store.rs`, `announce.rs`; `hold_task`, `resume_task` and the
       `TaskRow` fields `hold` and `waits_since` in core `platform/client_api/{messages,classify}.rs` (viewer refused), orch `platform/ws.rs`,
       `packages/protocol/src/generated` and, with the same rules, `packages/protocol/src/mock`
-- [ ] T016 [US1] Failing tests in `tests/orchestrator/board.rs` with played daemons for host room (research R5): `Rooms` from the registry,
+- [X] T016 [US1] Failing tests in `tests/orchestrator/board.rs` with played daemons for host room (research R5): `Rooms` from the registry,
       reservations, units with sessions and the `Book` (`placement::Room.places`), made in the capacity watch just before `board_tick`; the
       pool `Pods`, `coordinator_waits` and `quiet` computed from rows under the board lock; a return that was never on hold keeps its slot
       and `machine_wait` and asks for host room in the common order
-- [ ] T017 [US1] Implement orch `host_room.rs` (new) and its call in the capacity watch (`messages.rs`) until T016 is green
-- [ ] T018 [US1] Failing tests in `tests/orchestrator/board_sessions.rs` for research R6: a held item's session is stopped without waiting
+- [X] T017 [US1] Implement orch `host_room.rs` (new) and its call in the capacity watch (`messages.rs`) until T016 is green
+- [X] T018 [US1] Failing tests in `tests/orchestrator/board_sessions.rs` for research R6: a held item's session is stopped without waiting
       for the turn and parked first; `failed` or `stopped` units; a daemon that does not answer (`stopping`); a session that takes the last room
       between look and tick puts the resumed item back to `AfterHold`; a worker marked failed for
       its silence whose session still runs; `started_again` skips held and waiting items; after a resume exactly one session runs
-- [ ] T019 [US1] Implement the branch for held items in orch `board_sessions.rs` (and `due`, `bring_back` going back to `AfterHold` when
+- [X] T019 [US1] Implement the branch for held items in orch `board_sessions.rs` (and `due`, `bring_back` going back to `AfterHold` when
       there is no room) until T018 is green
 - [ ] T020 [US1] Failing tests for the guard: a walk over every variant of `RequestBody` that fails on one listed neither as guarded nor
       as harmless (contracts, *Changed answers*), `waits_for_room`, a store that cannot be read refuses; `merge_gate.rs`: approve, request

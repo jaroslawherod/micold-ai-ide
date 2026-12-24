@@ -5,6 +5,7 @@ use micold_core::coordination::unit::{StoredUnit, UnitId};
 use micold_core::fleet::store::StoreError;
 use sqlx::Row;
 
+use crate::coordination::holds::HoldNote;
 use crate::coordination::queue_store::SqlQueueStore;
 
 impl SqlQueueStore {
@@ -49,6 +50,55 @@ impl SqlQueueStore {
                 .await?;
             tx.commit().await?;
             Ok(done.rows_affected() == 1)
+        })
+    }
+
+    /// Marks the running worker `unit` of the held `task` parked at `now`, and notes for its resume when
+    /// that cuts off a turn (#2956 research R6): judged under the lock of the board, so a resume stored
+    /// meanwhile is not parked. Whether its session is to be stopped.
+    pub fn park_held(
+        &self,
+        task: &str,
+        unit: &UnitId,
+        cut_off: bool,
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            self.lock_board(&mut tx).await?;
+            let held: Option<Option<String>> = sqlx::query_scalar(
+                "SELECT hold_note FROM queue_tasks \
+                 WHERE tenant_id = $1 AND id = $2 AND on_hold_at IS NOT NULL",
+            )
+            .bind(self.tenant())
+            .bind(task)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let Some(note) = held else {
+                return Ok(false);
+            };
+            sqlx::query(PARK)
+                .bind(self.tenant())
+                .bind(unit.as_str())
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+            let note = note.and_then(|text| serde_json::from_str::<HoldNote>(&text).ok());
+            if let Some(note) = note.filter(|_| cut_off) {
+                let note = HoldNote { cut_off, ..note };
+                let text =
+                    serde_json::to_string(&note).map_err(|e| sqlx::Error::Encode(e.into()))?;
+                sqlx::query(
+                    "UPDATE queue_tasks SET hold_note = $3 WHERE tenant_id = $1 AND id = $2",
+                )
+                .bind(self.tenant())
+                .bind(task)
+                .bind(text)
+                .execute(&mut *tx)
+                .await?;
+            }
+            tx.commit().await?;
+            Ok(true)
         })
     }
 
