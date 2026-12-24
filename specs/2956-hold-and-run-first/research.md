@@ -70,7 +70,7 @@ task keeps the slots it needs as if only host room were not known.
 
 Places for pods are different: the claims on them are rows, and every insert counts them under the board lock. So each board transaction
 makes the pool `Pods` from the rows it reads itself (`book_in`, with the template's limit and the pods without a row from the last look), and
-a place that a `create_worktree` or a coordinator took since the look is seen. Rows change to `resuming` only there.
+a place that a `create_worktree` or a coordinator took since the look is seen.
 
 **Rationale**: the room of a machine is not in the database, so it cannot be locked. One serialized place of admission avoids most races; what
 is left (a user starts a session between the look and the resume) is corrected: `bring_back` that finds no room puts an item that was
@@ -119,55 +119,47 @@ picked; marking it first again clears both.
 **Rationale**: one start path (access checks, branch, brief, pods). Note the name clash: the column and the code word `held` of #2910
 mean "auto-start passes over it". New names use `on_hold`, and the `held` of `Candidate` is renamed to `passed_over` in the same change.
 
-## R9. Giving a held worker's pod back
+## R9. Giving a held worker's pod back: open (M2)
 
-**Decision**: `worker_pods` rows get three states, `suspending`, `suspended` and `resuming`. The files of a unit that was closed on hold are a
-`suspended` row whose `over` is set; they need no state of their own. A `suspended` row is no claim in the `Book`.
+**Decision**: none in this plan. M1 leaves a held worker's pod where it is, as a parked worker's is today. No design was found that gives the pod
+back, meets FR-028 and FR-029 for a hold of any length, and relaxes no security check.
 
-*The orchestrator* (`fleet/provisioning/{mod,crd,supervisor}.rs`, `provisioning/state.rs` of core). `Supervisor::start` cannot bring the pod
-back as it is: for a worker, `CrdProvisioner::start_instance` deletes the instance, and the listener its claim, when the bound for room
-passes, when the bound to enrol passes and on a cancel. So `StartRun` says what giving up means, `GiveUp::Delete` (all starts of
-today) or `GiveUp::Suspend`, and the three exits call one function that does the one or the other. Two methods of the `Supervisor` use it:
+**The problem**: the pod can be given back and its volume kept with what exists (`DaemonInstance.spec.suspended`). But a daemon's certificate lives 24
+hours by default and 7 days at most (core `access/ca.rs`), its key is only on the volume, and it is renewed only over an open link, in the last
+third of its life (`EnrollmentService::renew` refuses `not_due` before and `cert_expired` after). A pod that comes back later is refused the link, so
+its files are there and nobody can reach them. An enrolled daemon gets no second certificate by any other way:
 
-- `bring_back(id)`: `start` with `GiveUp::Suspend`.
-- `suspend(id)`: cancels a start that is under way and sets `spec.suspended`, from every state but `Removing`; doing it again changes nothing.
-  `Failed` to `Stopping` becomes a legal transition, for the exits that leave the instance as it is (listener or API down).
+- `EnrollmentService::create` makes no token for its id (`DaemonEnrolled`);
+- the listener's endpoint answers `already_enrolled` (`fleet/listener_api.rs`), and the pod is built without enrolment;
+- the store takes no token for an id that exists (`redeem_enrollment_issuing`, `DaemonExists`).
 
-*The listener* (`reconcile.rs`, `spec.rs`, `listener/executor.rs`), for an instance of role `worker` only:
+That is on purpose: #1729 FR-012 has an expired daemon enrol again, and it then gets a new id (`docs/user-guide/remote-daemons.md`).
 
-- it reports `Suspended` when the pod is gone (`PodState::Absent`), not already when it scales to zero; until then the instance counts;
-- `Suspended` fills no place of the template: `DaemonInstanceStatus::counts` takes the role, as the status alone does not know it;
-- the branch `replicas == 0` compares with `maxInstances` before it scales to 1, and otherwise sets `Pending` with `TemplateFull` and does
-  not scale. The present check is only in `apply`, for an instance without a workload.
+**Options** (the user's decision; it changes the scope or a requirement of the spec):
 
-A coordinator's and an owner's daemon keep today's rules. The place counts as free when the listener reports `Suspended`.
+| | What | Security checks | Against the spec | Cost |
+|---|---|---|---|---|
+| A | A new one-time token for the same id and volume, made when the orchestrator brings the pod back | all three refusals above get an exception; who may use it has to be designed | nothing | an issue of its own with a security review; also the listener and the pod: a scale-up builds no new pod today, and the container `enroll` skips a volume that has a CA file |
+| B | A new daemon id on the old volume, by the enrolment of today | none | FR-028 (the worker keeps its identity) | the claim is named after the instance; unit, session and routes move to another id |
+| C | The pod comes back for a minute in the last third of each certificate, renews and goes | none | FR-028, FR-029: when there is no place or node in that time, the files are out of reach for good | a schedule, and places taken by held tasks |
+| D | No M2: a held worker's pod keeps its place until the unit is closed | none | FR-028 to FR-030 and SC-008 leave this feature: a hold frees slots, but no pod | none |
 
-**Rationale**: suspending exists: the listener scales to zero and keeps the claim, the identity and the secrets, `pod_ports::cluster` leaves
-suspended instances out already, and a stopped coordinator comes back this way. What is new is one choice at three exits and one rule for
-one role. Without the change of the listener the orchestrator would give the place away and the listener refuse the next pod.
+**Recommended**: D now, so that M1 ships, and A as an issue of its own; M2 follows when A is there. The rest of a design for M2 (suspending in the
+listener, the states of the row, the come-back, the files of a unit closed on hold) is in commit 7abb1df1b, `research.md` R9 to R11 and
+`data-model.md` *WorkerState*. Two review rounds left no finding open against that part; it can be taken up from there.
 
-**Rejected**: a retention policy `keep` for the claim and a new instance at the resume (a new identity and new secrets, against FR-028;
-worker templates may not use it, as nothing would delete the claims of ended workers); a second provisioner for come-backs (the same waiting
-loop twice); keeping the pod of a held worker, as M1 does (D8, FR-028: the hold would free nothing where pods are scarce); a snapshot of the
-workspace in the orchestrator (size, stashes, a second truth).
+**Rejected**: to accept the expired certificate while the orchestrator waits for the daemon (R15 of that commit). It relaxes the check of the date in
+two places, and plan review round 2 found four ways round it.
 
 ## R10. The try after a cluster without space
 
 **Decision**: the silence of #2915 (`room_backoff`) is the clock for a first task too: "the next try is due" is `!quiet`. A new column
-`worker_pods.on_node` is set when the pod was placed and cleared at each resume; the silence is ended when a row with `on_node` is
-released or becomes `suspended`, no longer by `running_since`.
+`worker_pods.on_node` is set when the row's step leaves `Pod` (its daemon linked, so the pod runs on a node: `Beside.placed`) and cleared when a further attempt makes a new pod. The silence is ended when a
+row with `on_node` is deleted, no longer by `running_since`.
 
-**Rationale**: FR-016 wants exactly these moments. `running_since` stays set for a pod that came back and found no node, whose removal
-frees nothing and would end the silence at once: a loop of tries.
-
-## R11. Work saved after a unit closed on hold
-
-**Decision**: what is unsaved is read (`check_unsaved_work`) in `suspending`, before the pod goes, and stored in the row; it is "unknown"
-when it cannot be read in 20 s. A unit that ends while `suspended` is released when nothing is unsaved;
-otherwise the row stays `suspended` with `over` set: files without a pod. `start_worker_session` on such a row notes the wish; the place is given in `settle` as an ask
-with host room only, in the class of returns; then the row is `kept` as #2915 knows it. A discard releases it with no pod.
-
-**Rejected**: starting the pod to check at the close (FR-030 forbids it; it may never get a place).
+**Rationale**: FR-016 wants the try when a pod that had a node goes. `running_since` is set only when the session runs, so a worker that is held or
+cancelled while it clones would free a node and the first task would still wait for the end of the silence. A pod on a node whose daemon never linked
+does not end it; that try waits for the clock, as today.
 
 ## R12. Client
 
@@ -183,36 +175,14 @@ Whether the picks free enough is computed in the client from numbers the server 
 **Decision**: M1 has its own target `tests/hold_and_first.rs`, beside and like `tests/bounce_limit.rs` (#2961): a real orchestrator, a
 real daemon over the link, the agents' tools over the daemon's tool server, the user over `/api/ws`, a scripted GitHub. It runs the
 CLI of `structured::fake_stream_cli` with a turn that starts a child process, so that cutting a turn off is seen on real processes.
-M2 extends `tests/orchestrator/worker_pods.rs`, where every played pod is a real daemon with a home of its own; the played listener gets
-`suspended`. One new kind check, because only a cluster shows that the pod goes and a new one comes back on the same claim (FR-032).
+What concerns workers with pods of their own (a hold while the pod starts, the tries after a cluster without space, a held worker whose pod stays) is
+tested in `tests/orchestrator/worker_pods.rs`, where every played pod is a real daemon with a home of its own.
 
-**Rejected**: a kind test of the whole flow (minutes, and it proves nothing more about the orchestrator's code, constitution I).
+**Rejected**: a kind test (minutes, and M1 has nothing that only a cluster shows: no pod is given back, FR-032).
 
 ## R14. Milestones
 
-**Decision**: two pull requests. M1 is everything without giving pods back; M2 is the pods. **Rationale**: jaro wants few, large pull
-requests; M1 alone gives hold, resume and run first on every installation, and where workers have pods a held worker's pod keeps its
-place until M2, as a parked worker's does today, and the board says so. **Rejected**: three or more (hold; run first; client;
-pods): hold without the web board or run first is not what was asked.
-
-## R15. A certificate that expired during the hold
-
-**Fact**: a daemon's certificate lives 24 hours by default and 7 days at most (`access/ca.rs`) and is renewed only over an open link. After a
-longer hold the link of the daemon that comes back is refused, in the TLS handshake (`fleet/link_listener.rs`) or at the challenge
-(`fleet/link.rs`), and it gets no token again (`already_enrolled`).
-
-**Decision**: a link with an expired certificate is accepted while, and only while, the orchestrator itself waits for that daemon: it started
-its pod and `LinkOutcomeSink` has an open `expect` for the id (new: `awaits(id)`), which ends with the link or the bound to enrol. All
-other checks stay: the chain to the CA, the proof of the key, the id, the revocation. `EnrollmentService::check_connect` gets the answer as an
-argument and gives such a link an identity that ends in 60 seconds; the daemon renews at once, since its renewal is past due, and the
-present `renew` and `expiry` do the rest: without a renewal the link is closed. In the listener the client verifier asks the same question
-when the only fault is the date. The row leaves `resuming` when the daemon is linked and `EnrolledDaemon.current_expires_at` is in the future, so a link
-that breaks before the renewal is a failed attempt and not a worker that can never link again. The same holds for the files of a closed unit.
-
-**Rationale**: the identity, the key and the volume stay (FR-028), nothing of the daemon and nothing in the pod changes. What the short life of
-a certificate protects from, a stolen key that is used later, stays: it opens a link only in the minutes in which the
-orchestrator starts that very daemon. The rule names no worker, so a coordinator's daemon that was stopped for longer than a day links again as well.
-
-**Rejected**: a new enrolment token at the resume (the listener would have to change the pod's init containers and secrets, the daemon to
-overwrite its key; the service refuses a second enrolment of an id by design); certificates without an end for workers; starting the pod
-once a day to renew (it may get no place).
+**Decision**: one pull request, M1: everything without giving pods back. M2, the pods, waits for the answer to R9. **Rationale**: jaro wants few, large
+pull requests; M1 alone gives hold, resume and run first on every installation and needs nothing of M2. Where workers have pods, a held worker's
+pod keeps its place, as a parked worker's does today, and the board says so. **Rejected**: more parts (hold; run first; client): hold without the web
+board or run first is not what was asked.

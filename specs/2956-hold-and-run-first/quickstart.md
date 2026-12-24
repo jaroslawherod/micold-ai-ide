@@ -19,18 +19,7 @@ pnpm --filter client test && pnpm --filter client exec playwright test coordinat
 | E4 two coordinators | two coordinators call `start_task` as room frees, auto-start on, C first | C gets it in 20 runs of 20; the calls are refused `kept_for_first` |
 | E5 by hand | `send_prompt`, `restart_session` on A's session; a message and an answer to A | the first two refused `on_hold`; the others read once after the resume |
 
-## B. On kind (M2)
-
-```bash
-scripts/e2e/e2e-kind-workers.sh                                          # beside: --test listener_reconcile without a cluster
-```
-
-New check of the suite `workers` (`crates/micold-e2e/tests/workers/rows.rs`), `full` in `scripts/ci/ci-kind-checks.txt` as its other rows,
-with the test of `worker_pods.rs` and one of `listener_reconcile.rs` as twins; a pull request that changes it runs it: template with one place
-for a worker; hold its task with an uncommitted file, a commit that was not pushed and a stash: the pod is gone within 60 s, the claim stays,
-a second task's worker runs; end it, resume the first: a new pod on the same claim, all three are there, the same conversation goes on.
-
-## C. Visual pass
+## B. Visual pass
 
 `pnpm --filter client start:mock`, both themes, 1280 px and 390 px, English, Polish, the long and the right-to-left test languages:
 
