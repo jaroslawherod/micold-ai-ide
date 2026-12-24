@@ -1189,7 +1189,9 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "answer_question",
         description: "Answer a worker's question (coordinators only). The first answer wins: \
-            already_answered names who answered first and what.",
+            already_answered names who answered first and what. A question marked user_only in \
+            your inbox is refused: only the user answers it, on your page in the Micold client, \
+            under Chat or Needs you.",
         properties: || {
             json!({
                 "request_id": {"type": "string", "minLength": 1},
@@ -1205,7 +1207,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "escalate_question",
         description: "Flag a worker's question for the user (coordinators only); you may still \
-            answer it.",
+            answer it, unless it is user_only: the answer says where the user does.",
         properties: || json!({"request_id": {"type": "string", "minLength": 1}}),
         required: &["request_id"],
         read_only: false,
@@ -1320,6 +1322,8 @@ const TOOLS: &[Tool] = &[
         description: "Report the pull request you opened (workers only): the runtime monitors \
             it, so do not poll GitHub: end your turn. A `returned` event in your inbox says when \
             its checks fail or changes are requested. Report it again after you pushed a fix. \
+            The answer names the phase of your task, what blocks it, what it waits for and, in \
+            next, what you do now. \
             repository is required when your project has several.",
         properties: || {
             json!({

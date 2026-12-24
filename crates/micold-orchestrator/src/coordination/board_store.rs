@@ -471,7 +471,8 @@ pub struct Advanced {
     pub moves: Vec<(i64, Change)>,
     /// The marks this run set.
     pub blocked: Vec<(String, BlockCause)>,
-    /// The items the user let go on after the failed checks they were asked about.
+    /// The items that go on after the failed checks the user was asked about: by the user's answer, or
+    /// by green checks.
     pub let_go: Vec<String>,
     /// The items whose missing checks are to be told now (FR-018).
     pub no_checks: Vec<String>,
@@ -604,6 +605,29 @@ impl SqlQueueStore {
             }
         }
         Ok(let_go)
+    }
+
+    /// Closes the question to the user about the failed checks of `task` when nobody answered it: its
+    /// mark is gone, so nothing waits for it (BUG-2936).
+    async fn dismiss_bounce_question(
+        &self,
+        conn: &mut AnyConnection,
+        task: &str,
+        now: i64,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE message_state SET dismissed_at = $3 WHERE tenant_id = $1 \
+             AND answered_by IS NULL AND dismissed_at IS NULL AND asker_gone_at IS NULL \
+             AND message_id IN (SELECT id FROM messages WHERE tenant_id = $1 \
+             AND event_type = $4 AND request_id LIKE $2)",
+        )
+        .bind(self.tenant())
+        .bind(format!("bounce_limit:{task}:%"))
+        .bind(now)
+        .bind(BOUNCE_QUESTION)
+        .execute(conn)
+        .await
+        .map(|_| ())
     }
 
     async fn load(
@@ -1009,8 +1033,12 @@ impl SqlQueueStore {
                     done.blocked.push(mark);
                 }
                 let limited = |t: &StoredTask| t.blocks().contains(&BlockCause::BounceLimit);
-                if limited(old) && !limited(t) && t.is_open() {
-                    done.let_go.push(t.task.id.clone());
+                if limited(old) && !limited(t) {
+                    self.dismiss_bounce_question(&mut tx, &t.task.id, reads.now)
+                        .await?;
+                    if t.is_open() {
+                        done.let_go.push(t.task.id.clone());
+                    }
                 }
                 if t.review_reminded_at.is_some() && old.review_reminded_at.is_none() {
                     done.overdue.push(t.task.id.clone());

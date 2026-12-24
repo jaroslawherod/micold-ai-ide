@@ -393,6 +393,70 @@ fn green_checks_reset_the_count_and_a_failure_while_implementing_is_no_bounce() 
     assert_eq!(want(Phase::Implement, &facts), None);
 }
 
+/// An item in IMPLEMENT, BLOCKED for its failed checks at `h1`, and its facts with `pr` read since a
+/// new report.
+fn at_the_limit(pr: PrFacts) -> (Board, Facts) {
+    let mut t = item("t", Phase::Implement);
+    t.bounces = 3;
+    t.open_mut().unwrap().blocks.insert(BlockCause::BounceLimit);
+    let mut facts = reported(vec![failing()]);
+    let failed = seen(&item("t", Phase::Ci), &facts).evidence;
+    facts.evidence.add(failed);
+    facts.prs = vec![pr];
+    (tight(vec![t], 8), facts)
+}
+
+fn judge_and_settle(board: &mut Board, facts: &Facts) {
+    let observed = observe(board, board.item("t").unwrap(), facts).unwrap();
+    absorb(board, "t", &observed, NOW);
+    settle(board, NOW);
+}
+
+#[test]
+fn green_checks_of_a_new_report_lift_the_bounce_limit() {
+    let h2 = |ci| PrFacts {
+        head: "h2".into(),
+        ..pr("web", 1, PrState::Open, ci)
+    };
+    let unread = PrFacts {
+        facts_at: 5,
+        ..h2(Ci::Passing)
+    };
+    for (name, pr, phase, bounces) in [
+        ("green", h2(Ci::Passing), Phase::Ci, 0),
+        ("pending", h2(Ci::Pending), Phase::Implement, 3),
+        ("red again", h2(Ci::Failing), Phase::Implement, 3),
+        ("not read since", unread, Phase::Implement, 3),
+    ] {
+        let (mut board, facts) = at_the_limit(pr);
+        judge_and_settle(&mut board, &facts);
+        let t = board.item("t").unwrap();
+        assert_eq!((t.phase(), t.bounces), (Some(phase), bounces), "{name}");
+        let blocked = !t.open().unwrap().blocks.is_empty();
+        assert_eq!(blocked, bounces > 0, "{name}");
+    }
+    let (mut board, mut facts) = at_the_limit(h2(Ci::Passing));
+    facts.reported_at = None;
+    judge_and_settle(&mut board, &facts);
+    assert_eq!(board.item("t").unwrap().bounces, 3, "not reported again");
+}
+
+#[test]
+fn a_green_item_waits_for_a_place_in_ci_without_the_mark() {
+    let (mut board, facts) = at_the_limit(passing());
+    board.items.push(item("u", Phase::Ci));
+    let mut limits = board.limits.get(&board.items[0].project).cloned().unwrap();
+    limits.ci = 1;
+    board.limits.insert(board.items[0].project.clone(), limits);
+    judge_and_settle(&mut board, &facts);
+    let t = board.item("t").unwrap();
+    let open = t.open().unwrap();
+    assert_eq!((open.phase, t.bounces), (Phase::Implement, 0));
+    assert!(open.blocks.is_empty());
+    let waits = wait_cause(&board, t, Checks::Green);
+    assert_eq!(waits, Some(WaitCause::Phase { phase: Phase::Ci }));
+}
+
 // Dependents of an item that returned (US4 scenarios 13, 15, 16).
 
 #[test]

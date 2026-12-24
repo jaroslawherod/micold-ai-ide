@@ -141,6 +141,20 @@ fn the_coordinator_prompt_matches_the_catalog() {
     );
 }
 
+/// Where the user answers a question that only the user answers (BUG-2936): an answer given to the
+/// coordinator reaches nobody.
+#[test]
+fn the_coordinator_prompt_says_where_the_user_answers_a_user_only_question() {
+    let text = include_str!("../prompts/coordinator.md");
+    let said = text
+        .lines()
+        .find(|line| line.contains("`user_only`") && line.contains("answer_question"))
+        .expect("the prompt names user_only beside answer_question");
+    for place in ["Chat", "Needs you"] {
+        assert!(said.contains(place), "{said}");
+    }
+}
+
 #[test]
 fn a_tool_written_without_arguments_is_still_a_catalogued_tool() {
     let listing = catalog();

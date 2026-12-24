@@ -1304,7 +1304,11 @@ pub enum Change {
 /// when it waits is kept while it waits for the same phase.
 pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Option<Change> {
     let item = board.items.iter_mut().find(|i| i.id == id)?;
-    if seen.checks == Checks::Green && matches!(item.phase(), Some(Phase::Ci | Phase::ReviewShip)) {
+    // In IMPLEMENT only a new report that the read made for it accepts: the item goes to CI with it.
+    let reported = seen.want == Some((Phase::Ci, MoveCause::Reported));
+    let checked = matches!(item.phase(), Some(Phase::Ci | Phase::ReviewShip)) || reported;
+    let green = checked && seen.checks == Checks::Green;
+    if green {
         item.bounces = 0;
     }
     let open = item.open_mut()?;
@@ -1319,6 +1323,10 @@ pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Opti
         });
     }
     open.blocks.clone_from(&seen.blocks);
+    if green {
+        // `seen` was read before the count was reset.
+        open.blocks.remove(&BlockCause::BounceLimit);
+    }
     open.want = seen.want.map(|(to, cause)| Want {
         to,
         cause,

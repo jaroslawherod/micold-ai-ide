@@ -13,14 +13,14 @@ supervised: true
 worktree_branch: claude/project-thread-s11lfm
 started: 2026-12-24
 phase: milestones
-next_step: dispatch the bug patch review (/tmp/review-bug-2936.md), then milestone M5 from T057
+next_step: continue milestone M5 from the handover, T057 first
 prs: []
 milestones:
   - id: M5
     tasks: T034, T057-T064
     tier: full
     deliverable: the user answers the bounce question in the chat view, green checks move the item without it, and the worker is told why its report did not move the item
-    state: queued
+    state: running
 tasks:
   - id: Bugfix 2936
     unit: Bugfix 2936
@@ -35,6 +35,22 @@ tasks:
       - gate: speckit-bugfix-verify
         status: run
         result: PASS; three minor notes on tasks.md fixed
+  - id: Milestone M5 2936
+    unit: Milestone M5 2936
+    model: opus
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: core board tables and orchestrator board tests (T058)
+        status: run
+        result: "core red as named, then green; the service tests did not compile before the code; the F1 test fails without the guard in tell_move"
+      - gate: scoped-gate.sh, web client unit tests, coordinator-ci-loop in Chromium
+        status: run
+        result: pending
+      - gate: kind and sandbox jobs
+        status: excluded
+        reason: "the fault is not in Kubernetes and nothing about sandboxes changes (D3)"
 decisions:
   - id: D1
     phase: bugfix
@@ -68,6 +84,23 @@ reviews:
     head: ca62cabdf77e56078484a0cf976904787a4b04d6
     verdict: MINOR-ONLY
 declined: []
-handover: None.
+handover: |
+  Done and committed: T034, T058, T059; the code, prompts, tool texts and coordinator skill of T060 and T061 (tick both
+  when T057 is green); the Rust field, schema and TypeScript type of T062. Review findings F1 (guard in tell_move, tested
+  at boot), F2 (blocked_next in board.rs, one text per mark) and F3 (option "Go on"; BUG record, Decision) are in.
+  Next, in order:
+  1. T057, crates/micold-orchestrator/tests/bounce_limit.rs, own [[test]] in Cargo.toml. Rig: modules by #[path] of
+     orchestrator/support.rs, orchestrator/ws_support.rs, support/linked_daemon.rs, ../../micold-daemon/tests/support/mcp.rs
+     (state_over, serve_tool_server, credential, call_ok, call_err; session ids sid(n)). Set MICOLD_GITHUB_API_URL and
+     MICOLD_PR_POLL_SECS=1 before the first Api starts, in one process-wide OnceLock (see orchestrator/workspace_access.rs).
+     Api::start_tokens_in seeds the store: project, coordinator, its runtime row (role_of) and a unit with session_id
+     (caller_of). fake_github: POST /__pr {repo, number, head, checks:[{name, status, conclusion, started, url}]}. A task is
+     enqueued, claimed, linked and planned as World does in tests/orchestrator/board.rs. Prove it red once: undo
+     the reset in absorb (core board.rs) and look at (b).
+  2. T062: the fake backend packages/protocol/src/mock/index.ts sends user_only; client_api_schema, client_api_vectors.
+  3. T063: move QuestionCard out of InboxPane.tsx. A user_only card shows its options AND free text; today options hide the
+     text field. On the Chat tab above the transcript, own region with a bounded height that scrolls.
+  4. T064, docs/user-guide/{coordinators,agent-tools}.md.
+  5. scoped-gate.sh; review A (code-review medium) on origin/main...HEAD; the visual pass; PR title and body under /tmp.
 escalation: None.
 followups: []

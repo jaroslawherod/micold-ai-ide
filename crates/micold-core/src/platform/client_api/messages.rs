@@ -2932,12 +2932,15 @@ pub struct QuestionRow {
     pub subject: String,
     /// The detail.
     pub body: String,
-    /// The answers to pick from; empty: free text.
+    /// The answers to pick from; empty: free text. A `user_only` question takes free text beside them.
     pub options: Vec<String>,
     /// Unix seconds.
     pub created_at: i64,
     /// The coordinator escalated it to the user.
     pub escalated: bool,
+    /// Only the user answers it: the runtime asked, not a worker (#2936). Left out when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub user_only: bool,
     /// Its status.
     pub status: QuestionStatus,
     /// Who answered.

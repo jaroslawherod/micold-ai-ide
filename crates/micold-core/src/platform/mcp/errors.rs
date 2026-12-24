@@ -261,7 +261,8 @@ pub const REFUSALS: &[Refusal] = &[
         "user_only",
         ErrorCategory::RefusedByPolicy,
         "only the user answers this question",
-        "tell the user that it waits; the worker goes on with the user's answer",
+        "tell the user to answer it on the coordinator's page, under Chat or Needs you; an answer in \
+         the chat or to AskUserQuestion does not reach the runtime",
     ),
     row(
         "coordinator_record_plan",

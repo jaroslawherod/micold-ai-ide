@@ -1322,7 +1322,7 @@ async fn serve_prs(
             }
             _ => None,
         };
-        let (value, registered) = serve(&env, &who, &selection, &project_of, &tool, &args)?;
+        let (mut value, registered) = serve(&env, &who, &selection, &project_of, &tool, &args)?;
         if let (Some(unit), super::messages::Caller::Coordinator { id, .. }, true) =
             (&unit, &who, registered)
         {
@@ -1342,6 +1342,15 @@ async fn serve_prs(
         if let (Some(unit), true) = (&unit, registered) {
             let pointers = super::pr_watch::reported_fresh(&tokens, &env, unit)?;
             deliver_pointers(&tokens, &*directory, &handle, &pointers);
+            if tool == "report_pr" {
+                if let Some(serde_json::Value::Object(item)) =
+                    super::board::report_answer(&queue, unit)?
+                {
+                    for (key, field) in item {
+                        value[key.as_str()] = field;
+                    }
+                }
+            }
         }
         if registered {
             tokens.prs_wake.notify_one();

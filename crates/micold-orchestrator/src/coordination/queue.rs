@@ -20,7 +20,7 @@ use micold_core::fleet::store::UnitStore;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
-use super::board::{advance, change, judged, Projects};
+use super::board::{advance, advance_seen, change, judged, Projects};
 use super::messages::{store_event, MessageEnv, Pointer};
 use crate::coordination::board_store::{Capacity, Loaded};
 use crate::coordination::decisions_store::StoredDecision;
@@ -890,10 +890,10 @@ pub(crate) fn board_changed(
 ) {
     let env = tokens.queue_env();
     let missed = super::board::tell_missed(&env);
-    match judged(&env, advance(&env, &Projects::read(tokens)), missed) {
-        Ok((moved, mut pointers)) => {
+    match judged(&env, advance_seen(&env, &Projects::read(tokens)), missed) {
+        Ok(((moved, changed), mut pointers)) => {
             pointers.extend(moved);
-            if !pointers.is_empty() {
+            if changed || !pointers.is_empty() {
                 tokens.messages_changed();
             }
             super::coordinator_calls::deliver_pointers(tokens, directory, handle, &pointers);

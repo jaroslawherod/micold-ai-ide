@@ -35,6 +35,21 @@ pub const MESSAGE_TOOLS: &[&str] = &[
 /// (#2814 FR-035): only the user answers it.
 pub const BOUNCE_QUESTION: &str = "bounce_limit";
 
+/// The answer the user picks when the worker goes on; free text is an answer too (BUG-2936).
+pub const BOUNCE_GO_ON: &str = "Go on";
+
+/// Where the user answers a question that only the user answers (BUG-2936): the runtime hears of no
+/// answer that a coordinator got in its own session.
+pub const USER_ANSWERS_AT: &str =
+    "only the user answers it, on this coordinator's page in the Micold client, under Chat or Needs \
+     you: tell the user where. Do not ask it in the chat or with AskUserQuestion, that answer does \
+     not reach the runtime";
+
+/// Whether only the user answers `question`.
+fn user_only(question: &NewMessage) -> bool {
+    question.event_type.as_deref() == Some(BOUNCE_QUESTION)
+}
+
 /// Who calls.
 #[derive(Debug, Clone)]
 pub enum Caller {
@@ -268,7 +283,7 @@ pub(crate) fn ask_bounces(
         )
         .to_owned(),
         body: clipped(body, micold_core::coordination::message::MAX_BODY_BYTES).to_owned(),
-        options: vec![],
+        options: vec![BOUNCE_GO_ON.to_owned()],
         outcome: None,
         prs: vec![],
         event_type: Some(BOUNCE_QUESTION.to_owned()),
@@ -369,6 +384,10 @@ fn inbox_value(all: &[(StoredMessage, MessageState)], listed: &Inbox, coordinato
                 .iter()
                 .any(|(m, s)| m.id == q.id && s.escalated_at.is_some());
             value["escalated"] = json!(escalated);
+            if user_only(&q.message) {
+                value["user_only"] = json!(true);
+                value["next"] = json!(USER_ANSWERS_AT);
+            }
             value
         })
         .collect();
@@ -1116,11 +1135,13 @@ pub fn serve(
                 }
             };
             let (question, _) = find_question(env, id, request_id)?;
-            if question.message.event_type.as_deref() == Some(BOUNCE_QUESTION) {
+            if user_only(&question.message) {
                 return Err(refusal(
                     "user_only",
-                    "only the user answers whether a worker goes on after its checks failed this \
-                     often: tell the user about it",
+                    format!(
+                        "whether a worker goes on after its checks failed this often is the \
+                         user's question: {USER_ANSWERS_AT}"
+                    ),
                 ));
             }
             let pointer = answer(
@@ -1150,7 +1171,12 @@ pub fn serve(
                 ..Default::default()
             };
             env.messages.patch(&question.id, &patch).map_err(internal)?;
-            Ok((json!({ "escalated": true }), vec![]))
+            let mut value = json!({ "escalated": true });
+            if user_only(&question.message) {
+                value["user_only"] = json!(true);
+                value["next"] = json!(USER_ANSWERS_AT);
+            }
+            Ok((value, vec![]))
         }
         ("close_unit", Caller::Coordinator { id, .. }) => {
             // The unit's id is all that `list_queue` and `item_blocked` name of a worker that stopped,
@@ -1193,6 +1219,7 @@ pub fn question_row(
         options: m.options.clone(),
         created_at: question.created_at,
         escalated: state.escalated_at.is_some(),
+        user_only: user_only(m),
         status: question_status(state),
         answered_by: state.answered_by.as_ref().map(|by| match by {
             AnsweredBy::Coordinator => Answerer {
