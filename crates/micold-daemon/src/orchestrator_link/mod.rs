@@ -73,6 +73,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::work_order::CAP_COORDINATOR_AREA_RESTORE,
     // It lays out a several-repository workspace root and starts a session there (#2778 M2).
     micold_core::work_order::CAP_WORKSPACE_PROVISION,
+    // It holds one token per repository for a session there, and is handed them again (#2816).
+    micold_core::work_order::CAP_WORKSPACE_ACCESS,
 ];
 
 /// The project identities a link announces: every catalog project's but a coordinator state

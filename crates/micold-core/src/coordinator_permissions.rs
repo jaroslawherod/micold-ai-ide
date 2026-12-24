@@ -16,10 +16,12 @@ pub struct Rules {
 }
 
 /// Micold tools that only read.
-const READ_TOOLS: [&str; 12] = [
+const READ_TOOLS: [&str; 14] = [
+    "get_issue",
     "get_pr",
     "get_session",
     "list_branches",
+    "list_issues",
     "list_prs",
     "list_queue",
     "list_resumable_sessions",
@@ -31,8 +33,12 @@ const READ_TOOLS: [&str; 12] = [
     "whoami",
 ];
 
-/// Micold tools that queue or message, which the coordinator does all day.
-const QUEUE_TOOLS: [&str; 8] = [
+/// Micold tools that queue or message, which the coordinator does all day. The two that write to
+/// GitHub issues ask the user themselves, once per session and repository (#2816): a rule that asked
+/// on every call would undo that.
+const QUEUE_TOOLS: [&str; 10] = [
+    "create_issue",
+    "comment_on_issue",
     "enqueue_task",
     "start_task",
     "answer_question",

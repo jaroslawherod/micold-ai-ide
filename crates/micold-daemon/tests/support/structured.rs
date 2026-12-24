@@ -18,7 +18,7 @@ use micold_core::session::AiCli;
 const STAND_IN: &str = "claude";
 
 /// The stand-in `claude`. At start it writes, in its cwd, its arguments to `argv-record` (one per
-/// line), its cwd to `cwd-record` and `TERM`, `PATH` and every `MICOLD_*` variable to
+/// line), its cwd to `cwd-record` and `TERM`, `PATH`, the git author's and every `MICOLD_*` variable to
 /// `env-record` (`NAME=value`, sorted; `NAME` alone when unset), `CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`
 /// to `forward-record` (the same form, feature 944), its pid to `pid-record`, appends
 /// one line to `starts-record` (one per start), and from then on appends every stdin line to
@@ -28,6 +28,8 @@ const STAND_IN: &str = "claude";
 ///   partial line included;
 /// - `pause <ms>` sleeps; `await-stdin` blocks until one more stdin line arrived;
 /// - `stderr <text>` writes the text and a line end to stderr; `exit <code>` exits;
+/// - `run <line>` runs the shell line below the session, as the CLI's own tool does, and writes what
+///   it printed to `run-record` once it ended;
 /// - `prompt <file>` POSTs the file (one JSON-RPC message) to the tool server its `--mcp-config`
 ///   file names, with that file's bearer, over HTTP/1.1 with `Connection: close`, and appends the
 ///   reply's `content[0].text` (or `<no reply>` when the connection closed without one) to
@@ -239,11 +241,15 @@ fn reported(piece: &[u8]) -> Vec<u8> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // The daemon's sign-in check runs in its own cwd, the crate's directory: it is no start.
+    if args.first().is_some_and(|a| a == "auth") {
+        return;
+    }
     let _ = std::fs::write("argv-record", args.join("\n") + "\n");
     let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
     let _ = std::fs::write("cwd-record", cwd + "\n");
     let mut env: Vec<String> = std::env::vars()
-        .filter(|(k, _)| k.starts_with("MICOLD_"))
+        .filter(|(k, _)| ["MICOLD_", "GIT_AUTHOR_", "GIT_COMMITTER_"].iter().any(|p| k.starts_with(p)))
         .map(|(k, v)| format!("{k}={v}"))
         .collect();
     for name in ["TERM", "PATH"] {
@@ -322,6 +328,12 @@ fn main() {
             }
             "stderr" => {
                 let _ = writeln!(std::io::stderr(), "{arg}");
+            }
+            "run" => {
+                let ran = std::process::Command::new("sh").args(["-c", arg]).output();
+                let printed = ran.map(|o| [o.stdout, o.stderr].concat()).unwrap_or_default();
+                let _ = std::fs::write("run-record.new", printed);
+                let _ = std::fs::rename("run-record.new", "run-record");
             }
             "exit" => {
                 let _ = out.flush();
@@ -706,6 +718,7 @@ pub fn clear_records(dir: &Path) {
         "stdin-record",
         "prompt-record",
         "order-record",
+        "run-record",
     ] {
         let _ = std::fs::remove_file(dir.join(name));
     }

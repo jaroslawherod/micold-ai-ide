@@ -66,13 +66,16 @@ pub fn resolve(dir: &Path, now: UnixTime) -> Option<ChosenToken> {
     if let Some(sock) =
         std::env::var_os(crate::task_tokens::TASK_SOCK_ENV).filter(|v| !v.is_empty())
     {
-        let (host, _, _) = origin_repo(dir)?;
+        let (host, owner, name) = origin_repo(dir)?;
         // The token is for the forge of the task's project, and goes to no other host (D14).
         let task_host = std::env::var(crate::task_tokens::TASK_HOST_ENV).ok()?;
         if !host.eq_ignore_ascii_case(&task_host) {
             return None;
         }
-        let token = crate::task_tokens::ask(Path::new(&sock)).ok()?;
+        let repository = format!("{host}/{owner}/{name}");
+        let token = crate::task_tokens::ask_for(Path::new(&sock), Some(&repository))
+            .map_err(|why| eprintln!("micold: no GitHub token for this task: {why}"))
+            .ok()?;
         return Some(ChosenToken {
             token: token.expose().to_owned(),
             host,

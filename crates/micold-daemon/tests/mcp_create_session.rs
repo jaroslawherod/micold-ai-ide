@@ -1624,6 +1624,7 @@ mod project_token {
                 .state
                 .shell_env_for(&location_cwd(self.project.path(), dir));
             let sock = env.into_iter().find(|(k, _)| k == TASK_SOCK_ENV)?.1;
+            micold_core::socket_peers::register(std::process::id(), Path::new(&sock));
             Some(match micold_daemon::task_tokens::ask(Path::new(&sock)) {
                 Ok(token) => token.expose().to_owned(),
                 Err(why) => format!("refused: {why}"),
