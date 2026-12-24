@@ -13,8 +13,8 @@ model: sonnet
 supervised: false
 worktree_branch: task-5ad773fe
 started: 2026-12-24
-phase: spec
-next_step: Run the clarify unit on specs/2910-auto-start-queued-task/spec.md
+phase: clarify
+next_step: Run the plan unit
 prs: []
 milestones: []
 tasks:

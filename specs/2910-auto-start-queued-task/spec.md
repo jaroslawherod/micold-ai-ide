@@ -8,6 +8,15 @@
 
 **Input**: Issue #2910 "Auto-start the next queued task when the board has room (opt-in per project)"
 
+## Clarifications
+
+### Session 2026-12-24
+
+- Q: Can the wait cap be switched off (0 or unlimited)? → A: No. The issue calls the cap "optional" with default 1, meaning the setting need not be configured; "off" is the auto-start setting. Range 1 to 100. _(agent-resolved: issue #2910 Scope)_
+- Q: Is a task auto-started with no running coordinator? → A: No; the coordinator is notified and `start_task` is its call (FR-008). _(agent-resolved: specs/2910-auto-start-queued-task/spec.md#Edge Cases)_
+- Q: Is a task whose start failed auto-started again? → A: Not until the coordinator starts or re-queues it, so a failing task cannot loop. _(agent-resolved: specs/2910-auto-start-queued-task/spec.md#Edge Cases)_
+- Q: Cross-queue order for one project? → A: Earliest queue position first, ties by enqueue time; "queue order" in the issue is the existing position order. _(agent-resolved: issue #2910 Scope)_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Work flows without a coordinator round trip (Priority: P1)
