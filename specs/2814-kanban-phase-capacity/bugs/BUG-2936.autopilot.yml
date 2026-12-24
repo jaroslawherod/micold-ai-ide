@@ -61,6 +61,12 @@ reviews:
     snapshot: "9b72d6732825759cc60262f549d7669d83202322:ca62cabdf77e56078484a0cf976904787a4b04d6"
     head: ca62cabdf77e56078484a0cf976904787a4b04d6
     verdict: pending
+  - review: Review bug patch
+    round: 1
+    scope: M5
+    snapshot: "9b72d6732825759cc60262f549d7669d83202322:ca62cabdf77e56078484a0cf976904787a4b04d6"
+    head: ca62cabdf77e56078484a0cf976904787a4b04d6
+    verdict: MINOR-ONLY
 declined: []
 handover: None.
 escalation: None.
