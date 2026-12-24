@@ -1263,6 +1263,18 @@ reviews:
     snapshot: "4c782b1e4004294b681e22dd2d749f4191e0a315:a04873089aa7a14eced871fc73bcc09f7c79105c"
     head: 0b1891f44623f26ec50f5c95fd2933c6ba9384c8
     verdict: "CLEAN: 2 MINOR, both fixed"
+  - review: Review A M2
+    round: 2
+    scope: diff
+    snapshot: "3c708ed66e0e613c34c14aa9a0e158dce5eaa5b4:0fbf8ee4a3c2d1c503170ea605a98351781fdf9d"
+    head: 0fbf8ee4a3c2d1c503170ea605a98351781fdf9d
+    verdict: pending
+  - review: Review B M2
+    round: 2
+    scope: diff
+    snapshot: "3c708ed66e0e613c34c14aa9a0e158dce5eaa5b4:0fbf8ee4a3c2d1c503170ea605a98351781fdf9d"
+    head: 0fbf8ee4a3c2d1c503170ea605a98351781fdf9d
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
