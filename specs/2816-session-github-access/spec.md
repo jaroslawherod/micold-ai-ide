@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Draft
+**Status**: Closed 2026-12-24 — shipped in PRs #2833, #2841, #2880, #2926 and the close PR
 
 **Input**: Issue #2816, "Coordinators and workers have no GitHub access or git identity (`gh` unauthenticated)". The primary bug is its *Update 2026-12-22*: a worker started by `start_task` could read its repository but could not commit, merge, push, or use `gh`, and nothing said so before it started.
 
