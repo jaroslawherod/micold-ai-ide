@@ -98,6 +98,11 @@ path = "tests/orchestrator/main.rs"
 name = "orchestrator_no_child"
 path = "tests/orchestrator_no_child.rs"
 
+# BUG-2936: its fake GitHub and its poll interval are variables of the whole process.
+[[test]]
+name = "bounce_limit"
+path = "tests/bounce_limit.rs"
+
 # #1729: the enrollment CA's targets. Each is its own binary: the store cases share the SQL
 # backends of `orchestrator/store_support.rs`, the others bind sockets or spawn the daemon.
 [[test]]

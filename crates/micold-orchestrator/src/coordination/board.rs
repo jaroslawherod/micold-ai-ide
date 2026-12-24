@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use super::beside_store::Beside;
 use super::messages::{ask_bounces, clipped, pointer_of, store_event, store_event_for, Pointer};
 use super::queue::{internal, refusal, task_value, QueueEnv};
-use crate::coordination::board_store::{bounce_request, Advanced, Loaded, Reads};
+use crate::coordination::board_store::{bounce_request, bounce_requests, Advanced, Loaded, Reads};
 use crate::coordination::queue_store::{Failure, StoredTask};
 
 /// The longest plan, in bytes (FR-021, `too_large`).
@@ -40,6 +40,8 @@ pub const REVIEW_WAITING_EVENT: &str = "review_waiting";
 pub const ITEM_DECIDED_EVENT: &str = "item_decided";
 /// The event of a coordinator whose item was merged past the approval (FR-047).
 pub const UNAPPROVED_EVENT: &str = "merged_without_approval";
+/// The event of a coordinator whose user need not answer about failed checks any more (BUG-2936).
+pub const QUESTION_CLOSED_EVENT: &str = "bounce_question_closed";
 
 /// How long what is over is told again, in seconds: the keys keep a repeat from being stored twice.
 const RETELL_SECS: i64 = 24 * 3600;
@@ -176,6 +178,15 @@ pub fn advance(
     env: &QueueEnv<'_>,
     projects: &Projects,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    advance_seen(env, projects).map(|(pointers, _)| pointers)
+}
+
+/// [`advance`], and whether anything on the board changed: also a move that tells nobody is news for
+/// the clients.
+pub(crate) fn advance_seen(
+    env: &QueueEnv<'_>,
+    projects: &Projects,
+) -> Result<(Vec<Pointer>, bool), CoordinatorCallError> {
     let units = env.units.units().map_err(internal)?;
     let reads = Reads {
         units: &units,
@@ -185,7 +196,8 @@ pub fn advance(
         lost: projects.lost.as_ref(),
         now: env.now,
     };
-    Ok(tell(env, &env.queue.advance(reads).map_err(internal)?))
+    let done = env.queue.advance(reads).map_err(internal)?;
+    Ok((tell(env, &done), done.changed))
 }
 
 /// The pointer of one event. One told before with other words, as an item changed since, is told. One that could not be stored is told by [`tell_missed`]: what it is
@@ -224,6 +236,9 @@ fn tell(env: &QueueEnv<'_>, done: &Advanced) -> Vec<Pointer> {
     for id in &done.decided {
         pointers.extend(told(env, tell_decided(env, board, id)));
     }
+    for request in &done.questions_closed {
+        pointers.extend(told(env, tell_question_closed(env, board, request)));
+    }
     for (seq, change) in &done.moves {
         if let Change::Moved { item, cause, .. } = change {
             if let Some(task) = board.task(item) {
@@ -245,7 +260,8 @@ fn tell(env: &QueueEnv<'_>, done: &Advanced) -> Vec<Pointer> {
 }
 
 /// What a move into its phase tells the worker of `task`. Nothing while the user is asked about its
-/// failed checks: the worker hears of them with the answer (FR-035).
+/// failed checks: the worker hears of them with the answer (FR-035). Nothing either once the worker
+/// reported again: what brought the item back is over, and its checks may be green (BUG-2936).
 fn tell_move(
     env: &QueueEnv<'_>,
     board: &Loaded,
@@ -258,6 +274,9 @@ fn tell_move(
     }
     let works = task.place_in(Phase::Plan) || task.place_in(Phase::Implement);
     if !cause.is_return() || !works || task.blocks().contains(&BlockCause::BounceLimit) {
+        return Ok(None);
+    }
+    if task.place_in(Phase::Implement) && task.reported_at.is_some() {
         return Ok(None);
     }
     let key = format!("{RETURNED_EVENT}:{}:{seq}", task.task.id);
@@ -615,6 +634,35 @@ fn tell_decided(
     )
 }
 
+/// The question `request` to the user about failed checks closed without an answer: the item went on
+/// by itself, or is over (BUG-2936). The coordinator told the user to answer it.
+fn tell_question_closed(
+    env: &QueueEnv<'_>,
+    board: &Loaded,
+    request: &str,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    let of = |t: &&StoredTask| request.starts_with(&bounce_requests(&t.task.id));
+    let Some(task) = board.tasks.iter().find(of) else {
+        return Ok(None);
+    };
+    let body = json!({
+        "task": task.task.id,
+        "title": task.task.title,
+        "request_id": request,
+        "next": "the question to the user about its failed checks closed without an answer, because \
+                 its checks are green now or the task is over (list_queue says which): tell the \
+                 user that nothing waits for them there",
+    });
+    store_event(
+        &env.message_env(),
+        &task.task.coordinator,
+        &format!("{QUESTION_CLOSED_EVENT}:{request}"),
+        QUESTION_CLOSED_EVENT,
+        &format!("question closed, no answer needed: {}", task.task.title),
+        &body.to_string(),
+    )
+}
+
 /// Tells the worker that its item is in IMPLEMENT. A unit without a session is not told.
 fn tell_phase_open(
     env: &QueueEnv<'_>,
@@ -670,6 +718,10 @@ pub(crate) fn tell_again(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, Coordinator
         if over.is_some_and(lately) {
             pointers.extend(told(env, tell_decided(env, &board, &d.decision.id)));
         }
+    }
+    let closed = env.queue.bounce_questions_closed(env.now - RETELL_SECS);
+    for request in closed.map_err(internal)? {
+        pointers.extend(told(env, tell_question_closed(env, &board, &request)));
     }
     pointers.extend(tell_entered(env, &board, None));
     Ok(pointers)
@@ -854,6 +906,84 @@ fn still_failed(failures: &[Failure]) -> CoordinatorCallError {
             named.join("; ")
         ),
     )
+}
+
+/// What `report_pr` answers about the item `unit` works on, read after the report was judged: where it
+/// is, what holds it and what its worker does now (BUG-2936). The read made for the report may have
+/// ended the item; then it is that end. None for a unit without an item.
+pub fn report_answer(
+    env: &QueueEnv<'_>,
+    unit: &str,
+) -> Result<Option<Value>, CoordinatorCallError> {
+    let units = env.units.units().map_err(internal)?;
+    let board = env.queue.board(&units).map_err(internal)?;
+    let of_unit = |t: &&StoredTask| t.unit.as_deref() == Some(unit);
+    let mine = board.tasks.iter().filter(of_unit);
+    // The open one first, else the one that ended last.
+    let task = mine.max_by_key(|t| (t.is_open(), t.updated_at));
+    Ok(task.map(|task| {
+        let row = task_value(task, &board);
+        json!({
+            "phase": row["phase"],
+            "blocks": row["blocks"],
+            "waiting": row["waiting"],
+            "next": report_next(task),
+        })
+    }))
+}
+
+/// The next step of the worker that reported the pull requests of `task`.
+fn report_next(task: &StoredTask) -> String {
+    if !task.is_open() {
+        return format!(
+            "the item is over ({}): push nothing more for it. Call report_done if you did not yet, \
+             then end your turn",
+            task.phase_text()
+        );
+    }
+    let blocks = task.blocks();
+    if blocks.is_empty() {
+        let now = match task.place_in(Phase::Implement) {
+            true => "the item goes to CI by itself when its pull request is read and CI has room",
+            false => "the runtime watches the pull request",
+        };
+        return format!(
+            "{now}: end your turn; a `returned` event in your inbox says when there is something \
+             to do"
+        );
+    }
+    let why: Vec<&str> = blocks.into_iter().map(blocked_next).collect();
+    format!("the item is blocked: {}", why.join("; "))
+}
+
+/// What a worker that just reported does about the mark `cause`.
+fn blocked_next(cause: BlockCause) -> &'static str {
+    match cause {
+        BlockCause::BounceLimit => {
+            "its checks failed as often as the project allows, and the user is asked whether you go \
+             on. Green checks of this report move it to CI by themselves, without an answer. End \
+             your turn; the answer comes to your inbox"
+        }
+        BlockCause::Question => {
+            "your question to the coordinator is open. End your turn; the answer comes to your inbox"
+        }
+        BlockCause::Dependency => {
+            "the task it comes after ended without being done. The coordinator is told and decides; \
+             end your turn"
+        }
+        BlockCause::PrClosed => {
+            "a pull request of it was closed unmerged. Open it again, or report the one that \
+             replaces it"
+        }
+        BlockCause::WorkerFailed | BlockCause::WorkerStopped | BlockCause::WorkspaceLost => {
+            "its worker or its workspace is recorded as lost. The coordinator is told and decides; \
+             end your turn"
+        }
+        BlockCause::ProjectUnselected | BlockCause::ProjectRemoved => {
+            "its project is not among the coordinator's projects any more. The user decides; end \
+             your turn"
+        }
+    }
 }
 
 /// The pull requests of the item `unit` works on were reported at `at` (Unix milliseconds): it goes

@@ -1,7 +1,8 @@
 // #2778 M3 (T042): a coordinator's questions in the feed, keyed by `request_id`
 // (contracts/client-api.md, *Feed*).
-import { applyChanges, changeFromWire, snapshotFromWire, type Snapshot } from "../src";
-import type { QuestionRow } from "../src/generated/client-api";
+import { applyChanges, changeFromWire, snapshotFromWire, type Change, type Snapshot } from "../src";
+import { createMockApi } from "../src/mock";
+import type { QuestionRow, TaskRow } from "../src/generated/client-api";
 
 const empty: Snapshot = { seq: 0, daemons: [], projects: [], locations: [], sessions: [] };
 
@@ -35,5 +36,23 @@ describe("the reducer over questions (#2778 M3, T042)", () => {
     const snap = snapshotFromWire({ epoch: 1, seq: 1, daemons: [], projects: [], locations: [], sessions: [], questions: [question("q1")] });
     expect(snap.questions).toHaveLength(1);
     expect(changeFromWire({ seq: 2, kind: "remove", entity: { type: "question", id: "q1" } })).toEqual({ seq: 2, kind: "remove", entity: { type: "question", id: "q1" } });
+  });
+});
+
+describe("the bounce limit's question in the fake backend (BUG-2936)", () => {
+  it("its answer sets the item's count to 0 and takes the mark, as the orchestrator does", async () => {
+    const { api, control } = createMockApi();
+    const task = { id: "t1", coordinator: "c1", title: "one", project: "p", phase: "implement", phase_since: 1, holds_slot: true, position: 0, unit: "u1", bounces: 3, blocks: [{ cause: "bounce_limit" }, { cause: "question" }] } as TaskRow;
+    control.pushBatch([
+      { kind: "upsert", entity: { type: "task", value: task } },
+      { kind: "upsert", entity: { type: "question", value: { ...question("q1"), asker_unit: "u1", options: ["Go on"], user_only: true } } },
+    ]);
+    const seen: Change[] = [];
+    api.orchestrator.subscribe(0, (batch) => seen.push(...batch));
+    const answered = await api.orchestrator.answerQuestion("q1", { text: "go on, raise the timeout" });
+    expect(answered).toMatchObject({ status: "answered", user_only: true, answer: "go on, raise the timeout" });
+    const after = seen.flatMap((c) => (c.kind === "upsert" && c.entity.type === "task" ? [c.entity.value] : [])).at(-1)!;
+    expect(after.bounces ?? 0).toBe(0);
+    expect(after.blocks).toEqual([{ cause: "question" }]);
   });
 });

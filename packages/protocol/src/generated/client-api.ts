@@ -4883,7 +4883,7 @@ export interface QuestionRow {
    */
   escalated: boolean;
   /**
-   * The answers to pick from; empty: free text.
+   * The answers to pick from; empty: free text. A `user_only` question takes free text beside them.
    */
   options: string[];
   /**
@@ -4898,6 +4898,10 @@ export interface QuestionRow {
    * One line.
    */
   subject: string;
+  /**
+   * Only the user answers it: the runtime asked, not a worker (#2936). Left out when false.
+   */
+  user_only?: boolean;
 }
 /**
  * Who answered a question (#2778 M3).

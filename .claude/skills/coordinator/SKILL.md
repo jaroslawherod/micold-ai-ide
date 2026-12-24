@@ -241,8 +241,10 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   nothing. While a task is in CI or REVIEW/SHIP its worker is parked: no process runs, and that is not a
   dead session, so do not restart or replace it. One `item_blocked` event per cause says that a task
   needs someone: `dependency` (clear it with `set_task_after {task}` when the task can go on alone),
-  `bounce_limit` (its checks failed too often: only the user answers, `answer_question` is refused
-  `user_only`; tell the user), `worker_failed` and `worker_stopped` (the user can restart
+  `bounce_limit` (its checks failed too often: only the user answers, on your page in the Micold client under **Chat**
+  or **Needs you**; tell the user where, never ask it with `AskUserQuestion`, whose answer does not reach
+  the runtime, and `answer_question` is refused `user_only`; green checks of a new report move the task on
+  without an answer), `worker_failed` and `worker_stopped` (the user can restart
   the session, which takes the mark away; otherwise `close_unit`, then queue the work again),
   `workspace_lost` (`close_unit`, then queue the work again) and `pr_closed` (the user reopens it, or
   you name another one with `watch_pr` and `task`, or `close_unit`). When a plan proves wrong, the worker, or you with `task`,
@@ -304,7 +306,7 @@ A child's `q` message (see "Message format") arrives as input to your session. F
    answers it, answer with the evidence and send it down (step 4). "May I merge this green PR?" is
    answered from "Merging and closing" with an `a` message: for a queued task `no, the runtime merges it after the owner's approval`. Do not ask the user.
 3. Otherwise escalate to the user as an `AskUserQuestion` form (owner rule, 2026-12-18; always, never
-   plain text): one question per `q`, up to 4 per call, the `options` as choices with the
+   plain text; the one exception is a question marked `user_only`, see "Returns and blocked items"): one question per `q`, up to 4 per call, the `options` as choices with the
    `Recommended` one first and labelled "(Recommended)", the evidence in each option's description.
    Plain text only when the tool is unavailable. Send one
    `PushNotification` first (`ToolSearch("select:PushNotification")`) saying which units need a

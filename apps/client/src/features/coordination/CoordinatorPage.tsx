@@ -17,6 +17,7 @@ import { useRequest } from "../../platform/api/useRequest";
 import { SessionContent } from "../sessions/SessionContent";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { BoardPane } from "./BoardPane";
+import { ChatQuestions } from "./ChatQuestions";
 import { ChildrenPane } from "./ChildrenPane";
 import { InboxPane } from "./InboxPane";
 import {
@@ -198,6 +199,7 @@ function Coordinator({
           accessibilityLabel={c.name}
           style={{ gap: spacing.sm, flex: 1, minHeight: 0 }}
         >
+          <ChatQuestions coordinator={c.id} />
           {composer.enabled && c.runtime.attempts > 0 ? (
             <Text variant="bodySmall" testID="coordinator-recovered">
               {t("coordinator.page.recovered")}
