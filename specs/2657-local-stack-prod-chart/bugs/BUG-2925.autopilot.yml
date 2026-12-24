@@ -10,7 +10,7 @@ supervised: true
 worktree_branch: claude/project-thread-w137wi
 started: 2026-12-24
 phase: bugfix
-next_step: review of the bug patch (/tmp/scratch-lsp/review-bug-2925.md), then the milestone unit
+next_step: run the review in /tmp/scratch-lsp/review-bug-2925.md (speckit-bugfix-verify done, findings fixed), record its verdict, then the milestone unit M1 (tier full)
 prs: []
 milestones:
   - id: M1
@@ -26,7 +26,13 @@ decisions:
     answer: bugfix, one PR
     by: agent-resolved
     evidence: "issue #2925, Context: flow note, bugfix-shaped flow"
-reviews: []
+reviews:
+  - review: Review bug patch
+    round: 1
+    scope: M1
+    snapshot: "5b0c52006c453e64b49fa57a3ac229aed5dd4f66:7703cf39e8d2aaab714469d4c3bb9616e7872d21"
+    head: 7703cf39e8d2aaab714469d4c3bb9616e7872d21
+    verdict: "pending"
 declined: []
 handover: None.
 escalation: None.
