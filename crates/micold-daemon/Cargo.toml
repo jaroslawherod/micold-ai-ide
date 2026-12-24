@@ -13,8 +13,8 @@ name = "micold_daemon"
 path = "src/lib.rs"
 
 # The session host alone. The shipped `micold-daemon` binary, which adds the orchestrator and its
-# listener, is built by `micold-orchestrator`; this one exists for this crate's own process tests
-# and `mise run daemon`, and has its own name so the two never overwrite each other.
+# listener, is built by `micold-orchestrator`; this one exists for this crate's own process tests,
+# and has its own name so the two never overwrite each other.
 [[bin]]
 name = "micold-daemon-host"
 path = "src/main.rs"
@@ -72,9 +72,6 @@ rustls = { workspace = true }
 tokio-rustls = { workspace = true }
 rcgen = { workspace = true }
 x509-parser = { workspace = true }
-# #1733: Ed25519 and RSA verification for the sign-in code (the token itself is in micold-core).
-ring = { workspace = true }
-time = { workspace = true }
 sha2 = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]

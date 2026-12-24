@@ -1,4 +1,4 @@
-//! The session host alone, for this crate's process tests and `mise run daemon`. The shipped
+//! The session host alone, for this crate's process tests. The shipped
 //! `micold-daemon` binary is `micold-orchestrator`'s: the same entry point behind the
 //! orchestrator's modes.
 

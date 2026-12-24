@@ -88,6 +88,7 @@ crates/micold-orchestrator/src/coordination/area_backups.rs|core,provisioning
 crates/micold-orchestrator/src/fleet/provisioned_store.rs|core,provisioning
 crates/micold-orchestrator/src/coordination/coordinator_runtime_store.rs|core,provisioning
 crates/micold-daemon/src/fleet/orchestrator_link/area_backup.rs|core,provisioning
+crates/micold-daemon/src/fleet/orchestrator_link/area_parts.rs|core,provisioning
 crates/micold-daemon/src/coordination/state_area.rs|core,provisioning
 crates/micold-orchestrator/src/access/project_access*|core
 crates/micold-daemon/src/access/gh_shim.rs|core
