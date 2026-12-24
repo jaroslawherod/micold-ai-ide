@@ -16,6 +16,7 @@ phase: milestones
 next_step: "M1: T013 to T042 (Phases 3 to 7); see handover."
 prs:
   - pr: 2969
+    purpose: design
     state: merged
     sha: 72f3aeec2
 milestones:
