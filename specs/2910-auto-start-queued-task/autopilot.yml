@@ -23,13 +23,25 @@ tasks:
     model: sonnet
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: spec-review
         status: run
-        result: pending
+        result: clean after round 2
 decisions: []
-reviews: []
+reviews:
+  - review: Spec
+    round: 1
+    scope: spec
+    snapshot: "c2bf12fe80e8d4c1b820fe4b7c180ec0f44b8a14:6e84a42ea5820cea90a27af9209cf0b2572fd1e7"
+    head: 4c762535263b0a9a296206f2e9e58a4f45d80347
+    verdict: "CHANGES: 2 MAJOR"
+  - review: Spec
+    round: 2
+    scope: spec
+    snapshot: "7cfa9be7d8ed5ceba11f303872ad202dcd44b140:4c762535263b0a9a296206f2e9e58a4f45d80347"
+    head: 4c762535263b0a9a296206f2e9e58a4f45d80347
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
