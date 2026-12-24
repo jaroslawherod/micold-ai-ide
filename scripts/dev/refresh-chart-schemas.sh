@@ -2,7 +2,7 @@
 # Refresh the schemas scripts/chart-check.sh validates the chart against (#2944).
 #
 #   refresh-chart-schemas.sh     render the chart with every ci/*.yaml, then fetch one JSON schema per
-#                                kind it renders into deploy/helm/micold/ci/schemas/ (needs helm, curl, jq)
+#                                kind it renders into deploy/chart-schemas/ (needs helm, curl, jq)
 #
 # kubeconform used to fetch these at check time from raw.githubusercontent.com, so a network blip turned
 # CI red. They are vendored now: run this, and commit the result, when the chart gains a kind, the
@@ -15,7 +15,7 @@ set -euo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 CHART="${CHART:-$ROOT/deploy/helm/micold}"
 K8S_VERSION="${KUBECONFORM_K8S_VERSION:-1.37.0}"
-OUT="${SCHEMAS_OUT:-$CHART/ci/schemas}"
+OUT="${SCHEMAS_OUT:-$ROOT/deploy/chart-schemas}"
 K8S_BASE="https://raw.githubusercontent.com/yannh/kubernetes-json-schema/master/v${K8S_VERSION}-standalone-strict"
 CRD_BASE="https://raw.githubusercontent.com/datreeio/CRDs-catalog/main"
 

@@ -8,7 +8,7 @@
 #                             scripts/e2e/e2e-images.sh built instead of building it (#2845, the e2e-images job)
 #
 # Needs `helm` and `kubeconform` on PATH (scripts/dev/install-kube-tools.sh pins both). The schemas are
-# vendored in ci/schemas (#2944; scripts/dev/refresh-chart-schemas.sh): nothing is downloaded. CHART overrides the chart directory,
+# vendored in deploy/chart-schemas (#2944; scripts/dev/refresh-chart-schemas.sh): nothing is downloaded. CHART overrides the chart directory,
 # KUBECONFORM_K8S_VERSION the Kubernetes version validated against (default the kubectl pin's
 # 1.37.0), CHART_CHECK_CONFORMANCE=0 skips the conformance test (the script's own shell test does,
 # on fixture charts). `mise run chart-check` runs this; scripts/dev/gate.sh runs it when both tools
@@ -96,12 +96,12 @@ emptydir_volumes() {
   ' "$1"
 }
 
-# #2944: every schema is vendored in the chart's ci/schemas (scripts/dev/refresh-chart-schemas.sh), so the
+# #2944: every schema is vendored in the chart's deploy/chart-schemas (scripts/dev/refresh-chart-schemas.sh), so the
 # check needs no network: a fetch from raw.githubusercontent.com that failed turned main red. The
 # kinds are <group>/<kind>_<version>.json (core kinds under an empty group).
 # A kind with no vendored schema fails (no -ignore-missing-schemas). SCHEMAS overrides the directory;
 # CRD_CATALOGUE adds a further location (a mirror), looked at last.
-SCHEMAS="${SCHEMAS:-$ROOT/deploy/helm/micold/ci/schemas}"
+SCHEMAS="${SCHEMAS:-$ROOT/deploy/chart-schemas}"
 # The core group is empty, so kubeconform gets a second location for the kinds at the top.
 crd_schemas=(
   -schema-location "$SCHEMAS/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
