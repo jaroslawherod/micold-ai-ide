@@ -41,14 +41,19 @@ fn at(step_: StartStep, attempts: u32) -> WorkerRecord {
     }
 }
 
+/// Whether the unit of a worker in `state` is not over.
+fn lives(state: WorkerState) -> bool {
+    matches!(state, WorkerState::Running | WorkerState::Unreachable)
+}
+
 fn in_state(state: WorkerState) -> WorkerRecord {
     WorkerRecord {
         state,
         step: None,
         briefed: true,
         running_since: Some(T0),
-        over: (state != WorkerState::Running).then_some(Over::Closed),
-        over_at: (state != WorkerState::Running).then_some(T0),
+        over: (!lives(state)).then_some(Over::Closed),
+        over_at: (!lives(state)).then_some(T0),
         ..at(StartStep::Session, 0)
     }
 }
@@ -664,6 +669,7 @@ fn every_stored_text_reads_back() {
         WorkerState::Starting,
         WorkerState::Running,
         WorkerState::Checking,
+        WorkerState::Unreachable,
         WorkerState::Kept,
         WorkerState::Releasing,
     ] {
@@ -681,4 +687,242 @@ fn every_stored_text_reads_back() {
         assert_eq!(Over::parse(over.as_str()), Some(over));
     }
     assert_eq!(WorkerCause::NotOnline.key(), "worker.pod.not_online");
+    assert_eq!(WorkerCause::Unreachable.key(), "worker.pod.unreachable");
+    assert_eq!(WorkerCause::Lost.key(), "worker.pod.lost");
+}
+
+fn away(now: i64) -> Seen {
+    Seen {
+        instance: Some(InstanceSeen::Running),
+        linked: Some(false),
+        ..seen(now)
+    }
+}
+
+fn linked(session: Option<SessionSeen>, now: i64) -> Seen {
+    Seen {
+        instance: Some(InstanceSeen::Running),
+        linked: Some(true),
+        session,
+        ..seen(now)
+    }
+}
+
+fn unreachable() -> WorkerRecord {
+    WorkerRecord {
+        unlinked_since: Some(T0 + 100),
+        online_at: None,
+        cause: Some(WorkerCause::Unreachable.key().into()),
+        ..in_state(WorkerState::Unreachable)
+    }
+}
+
+#[test]
+fn a_restart_within_the_relink_bound_changes_nothing_but_the_clock() {
+    let running = in_state(WorkerState::Running);
+    let down = run(&running, &away(T0 + 100));
+    assert_eq!(down.record.state, WorkerState::Running);
+    assert_eq!(down.record.unlinked_since, Some(T0 + 100));
+    assert_eq!((down.change, down.effects), (None, vec![]));
+    let still = run(&down.record, &away(T0 + 279));
+    assert_eq!((&still.record, still.change), (&down.record, None));
+
+    let back = run(&still.record, &linked(Some(SessionSeen::InTurn), T0 + 279));
+    assert_eq!(back.record.state, WorkerState::Running);
+    assert_eq!(back.record.unlinked_since, None);
+    assert_eq!(back.record.attempts, 0);
+    assert_eq!((back.change, back.effects), (None, vec![]));
+}
+
+#[test]
+fn a_worker_that_stays_away_is_unreachable_once_and_never_lost_for_it() {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0 + 100),
+        ..in_state(WorkerState::Running)
+    };
+    let away_with = |instance, now| Seen {
+        instance: Some(instance),
+        ..away(now)
+    };
+    for instance in [
+        InstanceSeen::Running,
+        InstanceSeen::Starting,
+        InstanceSeen::Waiting(WorkerCause::NoNode, None),
+        InstanceSeen::Failed(Failure::Counted(WorkerCause::Failed, None)),
+    ] {
+        let gone = run(&down, &away_with(instance.clone(), T0 + 280));
+        assert_eq!(gone.record.state, WorkerState::Unreachable);
+        assert_eq!(gone.record.unlinked_since, Some(T0 + 100));
+        assert_eq!(
+            gone.record.cause.as_deref(),
+            Some(WorkerCause::Unreachable.key())
+        );
+        assert_eq!(gone.record.over, None);
+        assert_eq!(gone.change, Some(Change::Unreachable));
+        assert_eq!(gone.effects, [], "its pod and volume stay");
+        let days = run(&gone.record, &away_with(instance, T0 + 1_000_000));
+        assert_eq!(days.record, gone.record);
+        assert_eq!((days.change, days.effects), (None, vec![]));
+    }
+}
+
+#[test]
+fn the_relink_bound_is_the_installations() {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0),
+        ..in_state(WorkerState::Running)
+    };
+    let bounds = Bounds {
+        relink: 900,
+        ..Bounds::default()
+    };
+    assert_eq!(step(&down, &away(T0 + 899), &bounds).change, None);
+    assert_eq!(
+        step(&down, &away(T0 + 900), &bounds).change,
+        Some(Change::Unreachable)
+    );
+}
+
+#[test]
+fn a_restarted_orchestrator_gives_the_whole_bound_again() {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0),
+        ..in_state(WorkerState::Running)
+    };
+    let first = run(
+        &down,
+        &Seen {
+            first_look: true,
+            ..away(T0 + 5_000)
+        },
+    );
+    assert_eq!(first.record.state, WorkerState::Running);
+    assert_eq!(first.record.unlinked_since, Some(T0 + 5_000));
+    assert_eq!(first.change, None);
+    // One that was told as unreachable keeps the time that is in the key of its message.
+    let told = run(
+        &unreachable(),
+        &Seen {
+            first_look: true,
+            ..away(T0 + 5_000)
+        },
+    );
+    assert_eq!(told.record, unreachable());
+}
+
+#[test]
+fn a_worker_is_back_when_its_session_is_there_and_not_before() {
+    let link = run(&unreachable(), &linked(Some(SessionSeen::Ended), T0 + 900));
+    assert_eq!(link.record.state, WorkerState::Unreachable);
+    assert_eq!(link.record.online_at, Some(T0 + 900));
+    assert_eq!((link.change, link.effects), (None, vec![]));
+    // The sessions could not be told: nothing is decided.
+    let unknown = run(&link.record, &linked(None, T0 + 2_000));
+    assert_eq!((&unknown.record, unknown.change), (&link.record, None));
+
+    for session in [SessionSeen::Idle, SessionSeen::InTurn] {
+        let back = run(&link.record, &linked(Some(session), T0 + 905));
+        assert_eq!(back.record.state, WorkerState::Running);
+        assert_eq!(back.record.unlinked_since, None);
+        assert_eq!(back.record.cause, None);
+        assert_eq!(back.record.attempts, 0);
+        assert_eq!(back.change, Some(Change::Back));
+        assert_eq!(back.effects, []);
+    }
+    // A unit that is parked has no session to wait for.
+    let parked = Seen {
+        at_rest: true,
+        ..linked(Some(SessionSeen::Ended), T0 + 900)
+    };
+    assert_eq!(run(&unreachable(), &parked).change, Some(Change::Back));
+    // A session that does not come back is not the pod's matter: the worker can be reached.
+    let waited = run(&link.record, &linked(Some(SessionSeen::Ended), T0 + 960));
+    assert_eq!(waited.change, Some(Change::Back));
+}
+
+#[test]
+fn a_daemon_that_links_and_drops_again_is_still_away_since_the_first_time() {
+    let down = WorkerRecord {
+        unlinked_since: Some(T0 + 100),
+        online_at: None,
+        ..in_state(WorkerState::Running)
+    };
+    let link = run(&down, &linked(Some(SessionSeen::Ended), T0 + 270));
+    assert_eq!(link.record.online_at, Some(T0 + 270));
+    let resuming = run(&link.record, &linked(Some(SessionSeen::Ended), T0 + 290));
+    assert_eq!(resuming.change, None, "it is linked: it gets its time");
+    let dropped = run(&link.record, &away(T0 + 280));
+    assert_eq!(dropped.change, Some(Change::Unreachable));
+    assert_eq!(dropped.record.unlinked_since, Some(T0 + 100));
+    assert_eq!(dropped.record.online_at, None);
+    // A daemon that is linked and never tells its sessions cannot be reached either.
+    let mute = run(&link.record, &linked(None, T0 + 270 + 180));
+    assert_eq!(mute.change, Some(Change::Unreachable));
+}
+
+#[test]
+fn a_worker_whose_instance_is_gone_is_lost_once_and_released_unchecked() {
+    for record in [
+        in_state(WorkerState::Running),
+        WorkerRecord {
+            briefed: false,
+            unlinked_since: Some(T0 + 100),
+            ..in_state(WorkerState::Running)
+        },
+        unreachable(),
+    ] {
+        let gone = Seen {
+            instance: Some(InstanceSeen::Absent),
+            ..away(T0 + 101)
+        };
+        let lost = run(&record, &gone);
+        assert_eq!(lost.record.state, WorkerState::Releasing);
+        assert_eq!(lost.record.over, None, "its unit was not closed");
+        assert_eq!(lost.record.cause.as_deref(), Some(WorkerCause::Lost.key()));
+        assert_eq!(lost.change, Some(Change::Lost));
+        assert_eq!(lost.effects, [Effect::Remove("i1".into())]);
+        assert_eq!(run(&lost.record, &gone).change, None);
+    }
+}
+
+#[test]
+fn a_pod_that_is_gone_after_its_unit_was_over_is_released_without_a_message() {
+    for state in [WorkerState::Checking, WorkerState::Kept] {
+        let gone = run(
+            &in_state(state),
+            &Seen {
+                instance: Some(InstanceSeen::Absent),
+                ..away(T0 + 9)
+            },
+        );
+        assert_eq!(gone.record.state, WorkerState::Releasing, "{state:?}");
+        assert_eq!(gone.record.cause.as_deref(), Some(WorkerCause::Lost.key()));
+        assert_eq!(gone.change, None);
+        assert_eq!(gone.effects, [Effect::Remove("i1".into())]);
+    }
+}
+
+#[test]
+fn an_unreachable_worker_that_is_closed_is_checked_and_a_discarded_one_is_lost() {
+    let closed = run(
+        &unreachable(),
+        &Seen {
+            unit_closed: true,
+            ..away(T0 + 300)
+        },
+    );
+    assert_eq!(closed.record.state, WorkerState::Checking);
+    assert_eq!(closed.record.over, Some(Over::Closed));
+    assert_eq!(closed.record.cause, None);
+
+    let deleted = unreachable().ended(Ended::Deleted, T0 + 300).unwrap();
+    assert_eq!(deleted.state, WorkerState::Checking);
+    assert_eq!(deleted.cause, None);
+    let discard = Ended::Discarded { by: "jaro".into() };
+    let discarded = unreachable().ended(discard.clone(), T0 + 300).unwrap();
+    assert_eq!(discarded.state, WorkerState::Releasing);
+    assert_eq!(discarded.over, None);
+    assert_eq!(discarded.cause.as_deref(), Some(WorkerCause::Lost.key()));
+    let kept = in_state(WorkerState::Kept).ended(discard, T0).unwrap();
+    assert_eq!(kept.cause, None, "its unit was over: it is no loss");
 }

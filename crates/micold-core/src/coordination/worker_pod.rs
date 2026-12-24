@@ -14,6 +14,8 @@ pub enum WorkerState {
     Starting,
     /// Its session runs, or ran and its unit is not over.
     Running,
+    /// Its session ran, its unit is not over, and its daemon is away longer than the bound.
+    Unreachable,
     /// Its unit is over: the session is ended and its work checked.
     Checking,
     /// Something in it is unsaved, or could not be read.
@@ -46,7 +48,7 @@ pub enum Over {
     Removed,
 }
 
-/// Why a start waits, failed or ended (contracts/agent-tools.md, *Cause keys*).
+/// Why a start waits, failed or ended, or what became of a worker that ran (contracts/agent-tools.md, *Cause keys*).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkerCause {
     /// Its daemon was not online within the bound after it was placed.
@@ -77,11 +79,16 @@ pub enum WorkerCause {
     Quota,
     /// The listener is not running: a wait.
     ListenerNotRunning,
+    /// Its session ran and its daemon is away: its pod and volume stay.
+    Unreachable,
+    /// Its session ran and its volume is gone, with all that was not pushed.
+    Lost,
 }
 
 text_enum!(WorkerState {
     Starting => "starting",
     Running => "running",
+    Unreachable => "unreachable",
     Checking => "checking",
     Kept => "kept",
     Releasing => "releasing",
@@ -108,6 +115,8 @@ text_enum!(WorkerCause {
     NoNode => "worker.pod.no_node",
     Quota => "worker.pod.quota",
     ListenerNotRunning => "worker.pod.listener_not_running",
+    Unreachable => "worker.pod.unreachable",
+    Lost => "worker.pod.lost",
 });
 
 impl WorkerCause {
@@ -177,7 +186,7 @@ pub struct WorkerRecord {
     pub cause: Option<String>,
     /// The cause in plain words; never a secret and never a daemon's name.
     pub cause_detail: Option<String>,
-    /// When the current attempt's daemon came online, Unix seconds.
+    /// When the current attempt's daemon came online, or came back, Unix seconds.
     pub online_at: Option<i64>,
     /// Whether the first prompt was sent, or there is none.
     pub briefed: bool,
@@ -252,7 +261,8 @@ impl WorkerRecord {
     }
 
     /// The row after `end`; `None` when it is being released already, which nothing changes. A
-    /// starting worker has nothing to lose and is released at once, as is a confirmed loss.
+    /// starting worker has nothing to lose and is released at once, as is a confirmed loss. A
+    /// worker that is discarded before its unit is over is lost.
     #[must_use]
     pub fn ended(&self, end: Ended, now: i64) -> Option<Self> {
         if self.state == WorkerState::Releasing {
@@ -270,6 +280,11 @@ impl WorkerRecord {
             WorkerState::Kept => WorkerState::Kept,
             _ => WorkerState::Checking,
         };
+        let row = match (self.state, over) {
+            (WorkerState::Unreachable, None) => self.with_cause(WorkerCause::Lost, None),
+            (WorkerState::Unreachable, Some(_)) => self.reached(),
+            _ => self.clone(),
+        };
         Some(Self {
             state,
             step: None,
@@ -277,7 +292,7 @@ impl WorkerRecord {
             over_at: self.over_at.or(over.map(|_| now)),
             confirmed_by,
             updated_at: now,
-            ..self.clone()
+            ..row
         })
     }
 
@@ -285,6 +300,16 @@ impl WorkerRecord {
         Self {
             cause: Some(cause.key().to_owned()),
             cause_detail: detail,
+            ..self.clone()
+        }
+    }
+
+    /// The same row without its daemon's absence.
+    fn reached(&self) -> Self {
+        let told = self.state == WorkerState::Unreachable;
+        Self {
+            unlinked_since: None,
+            cause: self.cause.clone().filter(|_| !told),
             ..self.clone()
         }
     }
@@ -332,7 +357,7 @@ pub enum InstanceSeen {
     Running,
     /// Its start failed.
     Failed(Failure),
-    /// It is not there, nor anything of it.
+    /// It is not there, nor anything of it; for a worker that ran, also one whose volume is gone.
     Absent,
 }
 
@@ -402,6 +427,8 @@ pub struct Seen {
     pub revoked: bool,
     /// Whether the worker's daemon is linked now.
     pub linked: Option<bool>,
+    /// Whether this process looks at it for the first time: every daemon links anew then.
+    pub first_look: bool,
     /// Whether its coordinator is being removed or was.
     pub coordinator_removed: bool,
     /// While `clone`.
@@ -414,6 +441,8 @@ pub struct Seen {
     pub unit_closed: bool,
     /// The worker's session.
     pub session: Option<SessionSeen>,
+    /// Whether its unit is parked or ended, so that no session is due to come back.
+    pub at_rest: bool,
     /// A turn ended since the last look.
     pub turn_ended: bool,
     /// What a check that began after `session` was observed read.
@@ -431,12 +460,14 @@ impl Seen {
             instance: None,
             revoked: false,
             linked: None,
+            first_look: false,
             coordinator_removed: false,
             clone: None,
             start: None,
             prompt_sent: false,
             unit_closed: false,
             session: None,
+            at_rest: false,
             turn_ended: false,
             unsaved: None,
         }
@@ -466,6 +497,12 @@ pub enum Change {
     NoWorker(NoWorker),
     /// `worker_kept`.
     Kept,
+    /// The item's mark and `worker_unreachable`.
+    Unreachable,
+    /// The mark away again and `worker_back`.
+    Back,
+    /// The unit `stopped`, the item's mark and `worker_lost`.
+    Lost,
     /// The row itself is deleted: nothing of the pod is left.
     Released,
 }
@@ -505,6 +542,11 @@ pub struct Bounds {
     pub last_turn: i64,
     /// How often a kept pod is checked (FR-019).
     pub recheck: i64,
+    /// How long a daemon may be away before its worker counts as unreachable (FR-034). There is no
+    /// bound after which it is lost: its volume may hold the only copy of the work.
+    pub relink: i64,
+    /// How long the session of a daemon that is back may take to come back too.
+    pub resume: i64,
 }
 
 impl Default for Bounds {
@@ -514,6 +556,8 @@ impl Default for Bounds {
             clone: 600,
             last_turn: 600,
             recheck: 30,
+            relink: 180,
+            resume: 60,
         }
     }
 }
@@ -551,7 +595,7 @@ impl Stepped {
 pub fn step(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     let mut stepped = match record.state {
         WorkerState::Starting => starting(record, seen, bounds),
-        WorkerState::Running => running(record, seen),
+        WorkerState::Running | WorkerState::Unreachable => running(record, seen, bounds),
         WorkerState::Checking => checking(record, seen, bounds),
         WorkerState::Kept => kept(record, seen, bounds),
         WorkerState::Releasing => releasing(record, seen),
@@ -790,14 +834,26 @@ fn remove(record: &WorkerRecord) -> Vec<Effect> {
         .collect()
 }
 
-fn running(record: &WorkerRecord, seen: &Seen) -> Stepped {
+fn running(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
     if seen.unit_closed {
         return Stepped::stay(&WorkerRecord {
             state: WorkerState::Checking,
             over: Some(Over::Closed),
             over_at: Some(seen.now),
-            ..record.clone()
+            ..record.reached()
         });
+    }
+    if seen.instance == Some(InstanceSeen::Absent) {
+        return Stepped {
+            change: Some(Change::Lost),
+            ..lost(record)
+        };
+    }
+    match seen.linked {
+        None => return Stepped::stay(record),
+        Some(false) => return unlinked(record, seen, bounds),
+        Some(true) if record.unlinked_since.is_some() => return relinked(record, seen, bounds),
+        Some(true) => {}
     }
     if record.briefed {
         Stepped::stay(record)
@@ -811,7 +867,74 @@ fn running(record: &WorkerRecord, seen: &Seen) -> Stepped {
     }
 }
 
+/// Its volume is gone: there is nothing to check.
+fn lost(record: &WorkerRecord) -> Stepped {
+    let record = WorkerRecord {
+        state: WorkerState::Releasing,
+        ..record.with_cause(WorkerCause::Lost, None)
+    };
+    let effects = remove(&record);
+    Stepped::new(record, effects)
+}
+
+/// Its daemon is away: a restart until the bound is over, unreachable after it, and never lost.
+fn unlinked(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    let starts_over = seen.first_look && record.state == WorkerState::Running;
+    let since = record
+        .unlinked_since
+        .filter(|_| !starts_over)
+        .unwrap_or(seen.now);
+    let away = WorkerRecord {
+        unlinked_since: Some(since),
+        online_at: None,
+        ..record.clone()
+    };
+    unreachable_after(away, since, seen, bounds)
+}
+
+/// Its daemon is linked again. The worker is back when its session is, or when none is due.
+fn relinked(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    let online = record.online_at.unwrap_or(seen.now);
+    let is_back = match seen.session {
+        Some(SessionSeen::InTurn | SessionSeen::Idle) => true,
+        Some(SessionSeen::Ended) => {
+            seen.at_rest || seen.now.saturating_sub(online) >= bounds.resume
+        }
+        None => false,
+    };
+    let linked = WorkerRecord {
+        online_at: Some(online),
+        ..record.clone()
+    };
+    if !is_back {
+        return unreachable_after(linked, online, seen, bounds);
+    }
+    Stepped {
+        change: (record.state == WorkerState::Unreachable).then_some(Change::Back),
+        ..Stepped::stay(&WorkerRecord {
+            state: WorkerState::Running,
+            ..linked.reached()
+        })
+    }
+}
+
+fn unreachable_after(record: WorkerRecord, since: i64, seen: &Seen, bounds: &Bounds) -> Stepped {
+    if record.state == WorkerState::Unreachable || seen.now.saturating_sub(since) < bounds.relink {
+        return Stepped::new(record, Vec::new());
+    }
+    Stepped {
+        change: Some(Change::Unreachable),
+        ..Stepped::stay(&WorkerRecord {
+            state: WorkerState::Unreachable,
+            ..record.with_cause(WorkerCause::Unreachable, None)
+        })
+    }
+}
+
 fn checking(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    if seen.instance == Some(InstanceSeen::Absent) {
+        return lost(record);
+    }
     let Some(linked) = seen.linked else {
         return Stepped::stay(record);
     };
@@ -848,6 +971,9 @@ fn checking(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
 }
 
 fn kept(record: &WorkerRecord, seen: &Seen, bounds: &Bounds) -> Stepped {
+    if seen.instance == Some(InstanceSeen::Absent) {
+        return lost(record);
+    }
     if seen.linked != Some(true) {
         return Stepped::stay(record);
     }

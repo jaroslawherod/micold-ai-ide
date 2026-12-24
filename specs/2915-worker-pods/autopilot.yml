@@ -10,7 +10,7 @@ labels:
 effort: default
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-ixcplc
+worktree_branch: claude/project-thread-hy29le
 started: 2026-12-23
 phase: milestones
 next_step: "Milestone M1: reviews done. Merge PR 2924 on green CI; T047 is ticked when its kind rows pass in CI and the visual pass C was run."
