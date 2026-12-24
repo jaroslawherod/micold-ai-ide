@@ -63,6 +63,13 @@ fn main() {
         let rest: Vec<std::ffi::OsString> = args.collect();
         std::process::exit(micold_daemon::remote::main(&rest));
     }
+    // `relay --listen <addr> --to <loopback addr>`: the local stack's relay to the API (BUG-2925).
+    // Same reasons as `orchestrator`: it hosts no session.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("relay")) {
+        let rest: Vec<std::ffi::OsString> = args.collect();
+        std::process::exit(micold_daemon::relay::main(&rest));
+    }
     // `git-credential <get|store|erase>`: git's credential helper inside a sandbox (feature 1002).
     // Same reasons as `status-line`: no runtime, log or singleton, and stdout is git's answer.
     let mut args = std::env::args_os().skip(1);

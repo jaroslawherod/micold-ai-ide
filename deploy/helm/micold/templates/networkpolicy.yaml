@@ -4,6 +4,7 @@ FR-006, R9: one policy for the orchestrator pod, one for the web pod. A selected
 set is deny-by-default, so only what is listed is allowed. Kubelet probes come from the node and are
 allowed by the CNIs the chart supports.
 */}}
+{{- include "micold.nodePortChecks" . }}
 {{- include "micold.networkPolicyChecks" . }}
 {{- $np := .Values.networkPolicy }}
 apiVersion: networking.k8s.io/v1

@@ -9,16 +9,35 @@ model: opus
 supervised: true
 worktree_branch: claude/project-thread-w137wi
 started: 2026-12-24
-phase: bugfix
-next_step: run the review in /tmp/scratch-lsp/review-bug-2925.md (speckit-bugfix-verify done, findings fixed), record its verdict, then the milestone unit M1 (tier full)
+phase: milestones
+next_step: review A on origin/main...HEAD, then push and open the PR (title and body in /tmp/scratch-lsp)
 prs: []
 milestones:
   - id: M1
     tasks: T038-T043
     tier: full
     deliverable: the local stack is reachable on loopback with no port forward
-    state: queued
-tasks: []
+    state: running
+tasks:
+  - id: M1
+    unit: milestone M1
+    model: sonnet
+    effort: default
+    executes: unit
+    state: running
+    gates:
+      - gate: scripts/tests (local-stack-kind, chart-*, e2e-inventory, classify-change)
+        status: run
+        result: green before commit
+      - gate: micold-daemon relay tests
+        status: run
+        result: 4 passed
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: kind e2e
+        status: excluded
+        reason: no kind cluster in the cloud container; CI kube-prod-e2e local shards
 decisions:
   - id: D1
     phase: bugfix
@@ -33,6 +52,12 @@ reviews:
     snapshot: "5b0c52006c453e64b49fa57a3ac229aed5dd4f66:7703cf39e8d2aaab714469d4c3bb9616e7872d21"
     head: 7703cf39e8d2aaab714469d4c3bb9616e7872d21
     verdict: "pending"
+  - review: Review bug patch
+    round: 1
+    scope: M1
+    snapshot: "5b0c52006c453e64b49fa57a3ac229aed5dd4f66:7703cf39e8d2aaab714469d4c3bb9616e7872d21"
+    head: 7703cf39e8d2aaab714469d4c3bb9616e7872d21
+    verdict: "CLEAN (sonnet); two minors (spec.md:14/:71, duplicated Patched line) fixed with M1"
 declined: []
 handover: None.
 escalation: None.

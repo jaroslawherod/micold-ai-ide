@@ -11,7 +11,7 @@ S4|local-a|dockerfile-web.test.sh
 L01|local-a|up on a new cluster reaches the summary within 300 s (SC-004); the fresh baseline
 L02|local-a|probe: link sign-in, list_sessions answered, web root 200 within 120 s
 L06|local-a|the session probe against a provisioned daemon pod: the real claude, the worktree-session-push flow, the client API, permission modes, a daemon restart restores the session (#2838)
-L07|local-a|state survives the orchestrator and database pod deletes and a stopped stack (the marker row)
+L07|local-a|state survives the orchestrator, web and database pod deletes (the marker row), and the ports the node publishes on 127.0.0.1 answer after them with no port forward (BUG-2925)
 L08|local-a|reuse: reusing cluster, up at most 70 percent of L01, data under the layout directories
 L09|local-a|a stopped node is started again
 L10|local-b|cluster deleted, data kept: back with the database from the dump (the marker row)

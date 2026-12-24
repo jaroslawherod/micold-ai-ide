@@ -61,25 +61,37 @@ rc=0
 note_rc() { [ "$rc" -ne 0 ] || rc="$1"; }
 kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
 
-# up [env...]: the stack in its own session until the summary line; sets up_s. Stdin is /dev/null: no manual step.
+# up [env...]: runs `mise run local-stack`'s script; sets up_s. It returns, with exit 0, once the stack is up (BUG-2925); with
+# MICOLD_LOCAL_EPHEMERAL=1 it stays, in its own session (pid in $stack). Stdin is /dev/null: no manual step.
 up() {
   : >"$LOG"
+  local stays=0
+  case " $* " in *" MICOLD_LOCAL_EPHEMERAL=1 "*) stays=1 ;; esac
   env "$@" setsid "$ROOT/scripts/local-stack/local-stack.sh" >"$LOG" 2>&1 </dev/null &
   stack=$!
-  local t=$SECONDS cap=900
+  local t=$SECONDS cap=900 r
   # A rerun on a kept cluster has less to do than a new cluster: 600 s there, 900 s on a new one.
   ! kind get clusters 2>/dev/null | grep -qx "$CLUSTER" || cap=600
-  until grep -q "local-stack: orchestrator ws://" "$LOG"; do
-    kill -0 "$stack" 2>/dev/null || { cat "$LOG"; say "the stack exited"; return 1; }
+  while kill -0 "$stack" 2>/dev/null; do
+    [ "$stays" = 0 ] || ! grep -q "Ctrl+C dumps the database" "$LOG" || break
     [ $((SECONDS - t)) -lt "$cap" ] || { cat "$LOG"; say "the stack did not reach its summary in $cap s" >&2; stop_stack; return 1; }
     sleep 2
   done
+  if [ "$stays" = 0 ]; then
+    wait "$stack"; r=$?
+    stack=""
+    [ "$r" = 0 ] || { cat "$LOG"; say "the stack exited $r"; return 1; }
+  else
+    kill -0 "$stack" 2>/dev/null || { cat "$LOG"; say "the ephemeral stack exited"; return 1; }
+  fi
+  grep -q "local-stack: orchestrator ws://" "$LOG" || { cat "$LOG"; say "no summary" >&2; return 1; }
   up_s=$((SECONDS - t))
   phase_note up "$up_s"
 }
-# stop_stack: TERM the stack if it still runs; a stack that already exited is fine.
+# stop_stack: TERM an ephemeral stack that still runs; one that already returned or exited is fine.
 stop_stack() {
   [ -z "$stack" ] || { kill -TERM "-$stack" 2>/dev/null || kill -TERM "$stack" 2>/dev/null || true; wait "$stack" 2>/dev/null || true; }
+  stack=""
 }
 trap 'exit_rc=$?; stop_stack; rm -f "$LOG" "$PHASES"; [ "$exit_rc" -eq 0 ] || exit_rc=1; finish_run "$exit_rc"' EXIT
 PHASES="$(mktemp)"
@@ -102,8 +114,21 @@ warm_cache() {
 }
 phase warm-cache warm_cache
 
+# published: BUG-2925: the node publishes the API and web ports on the host's loopback only, and no port forward runs.
+published() {
+  local ports
+  ports="$("$CONTAINER_RT" port "$CLUSTER-control-plane" | grep -E '^3073[01]/tcp' | sort)"
+  [ "$ports" = "30730/tcp -> 127.0.0.1:${MICOLD_LOCAL_API_PORT:-8730}"$'\n'"30731/tcp -> 127.0.0.1:${MICOLD_LOCAL_WEB_PORT:-8731}" ] \
+    || { say "the node publishes '$ports', not both ports on 127.0.0.1 alone" >&2; return 1; }
+  ! pgrep -af '[k]ubectl.* port-forward' >&2 || { say "a kubectl port-forward runs" >&2; return 1; }
+}
+
 # L01 and SC-004: the first up with default settings reaches the summary within 300 s.
-first_up() { up && [ "$up_s" -le 300 ] || { say "SC-004: up took ${up_s:-?} s, over 300 s" >&2; return 1; }; }
+first_up() {
+  up || return 1
+  [ "$up_s" -le 300 ] || { say "SC-004: up took ${up_s:-?} s, over 300 s" >&2; return 1; }
+  published
+}
 # Part b has no L01 of its own: its new cluster is the baseline below, which is also timed by `phase up`.
 row a L01 first_up || { cat "$LOG"; compare_registry "local-$PART" || true; exit 1; }
 [ "$PART" != a ] || fresh_s=$up_s
@@ -236,26 +261,20 @@ row a L19 db_dump_job || note_rc 1
 logs_collected() { collect_logs && [ -s "$LOG_DIR/pods.txt" ] && [ -s "$LOG_DIR/describe.txt" ] && [ -s "$LOG_DIR/logs.txt" ]; }
 row a L13 logs_collected || note_rc 1
 
-# L07: state survives the pod deletes and a stopped stack (the marker row in the database).
+# L07: state survives the pod deletes (the marker row in the database), and the published ports answer after them with no
+# process of the stack left to restart (BUG-2925).
 if [ "$PART" = a ]; then
   psql "CREATE TABLE IF NOT EXISTS local_stack_marker (v text); INSERT INTO local_stack_marker VALUES ('kept')" >/dev/null
 fi
 survive() {
   k -n "$NS" delete pod -l app.kubernetes.io/component=orchestrator --wait=true || return 1
-  stop_stack
-  kind get clusters | grep -qx "$CLUSTER" || { say "TERM did not keep the cluster" >&2; return 1; }
+  k -n "$NS" delete pod -l app.kubernetes.io/component=web --wait=true || return 1
   k -n "$NS" delete pod "$(primary | sed 's|pod/||')" --wait=true || return 1
   k -n "$NS" wait "cluster.postgresql.cnpg.io/micold-db" --for=condition=Ready --timeout=10m || return 1
   k -n "$NS" rollout status deployment/micold-orchestrator --timeout=5m || return 1
+  k -n "$NS" rollout status deployment/micold-web --timeout=5m || return 1
   marker_kept || { say "the marker row did not survive" >&2; return 1; }
-  k_bg -n "$NS" port-forward deployment/micold-orchestrator 18730:8730 >/dev/null 2>&1 &
-  local fa=$!
-  k_bg -n "$NS" port-forward service/micold-web 18731:8731 >/dev/null 2>&1 &
-  local fw=$!
-  MICOLD_LOCAL_API_PORT=18730 MICOLD_LOCAL_WEB_PORT=18731 probe "after restart"
-  local r=$?
-  kill "$fa" "$fw" 2>/dev/null || true
-  [ "$r" -eq 0 ] || return 1
+  published && probe "after restart"
 }
 row a L07 survive || note_rc 1
 
@@ -385,7 +404,7 @@ no_static_daemons() {
   ! k -n "$NS" get statefulset micold-daemon >/dev/null 2>&1 || { say "the default stack has a daemon StatefulSet" >&2; return 1; }
   ! grep -q "local-stack: sign in.*micold-daemon-" "$LOG" || { say "the default stack prints a daemon sign-in line" >&2; return 1; }
   [ "$(k -n "$NS" get deployment micold-listener -o jsonpath='{.status.readyReplicas}')" = 1 ] || { say "no listener" >&2; return 1; }
-  curl -fsS -o /dev/null "http://127.0.0.1:${MICOLD_LOCAL_WEB_PORT:-8731}/" || { say "the web client does not answer" >&2; return 1; }
+  curl -fsS --retry 10 --retry-delay 2 --retry-all-errors -o /dev/null "http://127.0.0.1:${MICOLD_LOCAL_WEB_PORT:-8731}/" || { say "the web client does not answer" >&2; return 1; }
   coordinator_runs || return 1
   stop_stack
   ! kind get clusters | grep -qx "$CLUSTER" || { say "TERM with MICOLD_LOCAL_EPHEMERAL=1 left the cluster" >&2; return 1; }

@@ -39,6 +39,8 @@ c	^Deployment/micold-orchestrator:.*containers\[orchestrator\]\.(args|env|volume
 c	^Deployment/micold-orchestrator:.*volumes\[auth-secrets\]
 c	^Service/micold-web
 c	^Service/micold-orchestrator-api$
+c	^Service/micold-orchestrator-relay$
+c	^Deployment/micold-orchestrator:.*containers\[api-relay\]$
 c	^Deployment/micold-orchestrator:.*annotations\.checksum/config$
 c	^NetworkPolicy/.*web
 d	^PersistentVolume/
@@ -169,7 +171,19 @@ web = get("Deployment", "micold-web")
 assert web["spec"]["template"]["spec"]["containers"][0]["image"] == "micold-web:local"
 assert any(p.get("containerPort") == 8731 for p in web["spec"]["template"]["spec"]["containers"][0]["ports"])
 orch = get("Deployment", "micold-orchestrator")["spec"]["template"]["spec"]["containers"]
-assert [c["name"] for c in orch] == ["orchestrator"], [c["name"] for c in orch]
+assert [c["name"] for c in orch] == ["orchestrator", "api-relay"], [c["name"] for c in orch]
+# BUG-2925: the published ports. The API stays on the pod's loopback; the relay carries the NodePort to it.
+assert "--api-addr=127.0.0.1:8730" in orch[0]["args"], orch[0]["args"]
+relay = orch[1]
+assert relay["image"] == "micold-orchestrator:local" and relay["command"] == ["/micold-daemon", "relay"], relay
+assert relay["args"] == ["--listen=0.0.0.0:8732", "--to=127.0.0.1:8730"], relay["args"]
+assert relay["ports"] == [{"name": "relay", "containerPort": 8732}], relay["ports"]
+assert relay["securityContext"] == orch[0]["securityContext"], relay["securityContext"]
+rs = get("Service", "micold-orchestrator-relay")["spec"]
+assert rs["type"] == "NodePort" and rs["ports"] == [{"name": "api", "port": 8730, "targetPort": "relay", "nodePort": 30730}], rs
+assert rs["selector"]["app.kubernetes.io/component"] == "orchestrator", rs
+ws = get("Service", "micold-web")["spec"]
+assert ws["type"] == "NodePort" and ws["ports"][0]["nodePort"] == 30731, ws
 for o in ("http://127.0.0.1:8731", "http://localhost:8731"):
     assert f"--allow-origin={o}" in orch[0]["args"], orch[0]["args"]
 assert "CronJob" in {d["kind"] for d in b}
@@ -178,6 +192,20 @@ PY
 # The exact state.mode refusal is the chart's own (kept).
 out="$(render "${PROD[@]}" "${OVERLAY[@]}" --set state.mode=bogus --set provisioner.enabled=false)"
 grep -qF "state.mode=bogus is not supported by this chart: use file or postgres" <<<"$out" && pass "state.mode=bogus refused with the exact message" || fail "state.mode=bogus: $out"
+
+# BUG-2925: what the published ports refuse, and that they are off by default.
+refused() { # <label> <message> <helm args...>
+  local label="$1" msg="$2"; shift 2
+  local out rc=0
+  out="$(render "${PROD[@]}" "${OVERLAY[@]}" "$@")" || rc=$?
+  { [ "$rc" != 0 ] && grep -qF -- "$msg" <<<"$out"; } && pass "refused: $label" || fail "not refused: $label: $(tail -c 300 <<<"$out")"
+}
+refused "api.nodePort with bindAll" "orchestrator.api.nodePort does not go with orchestrator.api.bindAll" \
+  --set orchestrator.api.bindAll=true --set 'orchestrator.auth.config=[auth]'
+refused "api.nodePort without the API" "orchestrator.api.nodePort needs orchestrator.api.enabled" --set orchestrator.api.enabled=false
+refused "api.nodePort with the NetworkPolicies" "do not go with networkPolicy.enabled" --set networkPolicy.enabled=true --set web.service.nodePort=0
+refused "web.service.nodePort with the NetworkPolicies" "do not go with networkPolicy.enabled" --set networkPolicy.enabled=true --set orchestrator.api.nodePort=0
+grep -qE 'nodePort:|api-relay|orchestrator-relay' "$tmp/A.yaml" && fail "the production render sets a node port or has a relay" || pass "production render sets no node port and has no relay"
 
 # #2824: the database server and the dump client are one pinned image. The CloudNativePG Cluster and the
 # db-dump CronJob take it from cloudnativepg.imageName, so pg_dump can never be older than the server (the operator's

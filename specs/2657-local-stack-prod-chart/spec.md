@@ -11,7 +11,7 @@ decision (jaro, 2026-12-17): production topology, local access. `mise run local-
 chart with the production values: daemons as pods (StatefulSet, PVC per pod, mTLS link, enrollment,
 CA Secrets the script generates), CloudNativePG, PVCs whose data survives cluster recreation
 through the host data directory. A local overlay changes only images (kind-loaded `:local`,
-`pullPolicy: Never`), test fakes, access (port-forward and the one-time `?link=` sign-in instead
+`pullPolicy: Never`), test fakes, access (~~port-forward~~ ports the kind cluster publishes on loopback (BUG-2925), and the one-time `?link=` sign-in instead
 of Envoy Gateway and OAuth) and the binding of the data to host directories (with the daemon count
 the developer sets). And: "then there is no need to have separate test of local stack":
 the separate `local-stack-kind` e2e job folds into the production-chart kind e2e, so one check
@@ -68,7 +68,8 @@ Non-cluster suites the job runs first:
   container and on no other; the exact `state.mode` refusal; the web image on 8731).
 - **S2** `scripts/tests/local-stack-kind.test.sh`: kind mode with stub `docker`, `kind`, `kubectl`,
   `helm` (mode selection, missing-tool refusal, create or reuse, images built and loaded, chart
-  installed, forwards, teardown on TERM, data directory, node mount and reuse check, the single-run
+  installed, ~~forwards, teardown on TERM~~ published ports and no forward, deletion on TERM only with
+  `MICOLD_LOCAL_EPHEMERAL=1` (BUG-2925), data directory, node mount and reuse check, the single-run
   lock, daemon directories and modes).
 - **S3** `scripts/tests/local-stack-probe.test.sh`; **S4** `scripts/tests/dockerfile-web.test.sh`.
 

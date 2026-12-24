@@ -72,6 +72,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `networkPolicy.apiServer` | `cidr: ""`, `port: 6443` | egress to the Kubernetes API server, rendered with `provisioner.enabled` or `orchestrator.edgeController.enabled`; an empty `cidr` allows the port to any destination |
 | `postgres.enabled` / `image` / `size` / `storageClass` | `false` / pinned `postgres:18.7-alpine3.24` / `1Gi` / `""` | a single-instance Postgres for `state.mode=postgres` |
 | `orchestrator.api.enabled` / `port` | `false` / `8730` | the client API on the pod's loopback, reached with `kubectl port-forward` |
+| `orchestrator.api.nodePort` / `relayPort` | `0` / `8732` | not `0`: an `api-relay` container listens on `relayPort` and carries it to the API on loopback, and the `NodePort` Service `<release>-orchestrator-relay` publishes it on this node port. For a local cluster that publishes node ports on the host's loopback: pods in the cluster reach it too (each request still needs a token). Refused with `bindAll`, without `enabled`, or with `networkPolicy.enabled` |
 | `orchestrator.api.bindAll` | `false` | every pod address; needs a provider in `orchestrator.auth.config` |
 | `orchestrator.auth.config` / `secret` / `bootstrapCodeFile` | `""` | the `[auth]` table without its header; a Secret mounted read-only at `/etc/micold/auth` (client secret files, a bootstrap code); the code's file. A client secret value in `config` is refused; a `bootstrapCodeFile` under `/etc/micold/auth/` needs `secret` |
 | `orchestrator.signingKey.secret` | `""` | a Secret with `signing-key.pem`, mounted read-only at `/etc/micold/signing`; `signing_key_file` points at it. Empty: the orchestrator generates a key in its data directory |
@@ -107,6 +108,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `web.enabled` | `false` | renders nothing when false |
 | `web.image.repository` / `tag` / `pullPolicy` | `ghcr.io/jaroslawherod/micold-web` / `appVersion` / `IfNotPresent` | |
 | `web.containerPort` / `web.service.port` | `8080` / `80` | |
+| `web.service.nodePort` | `0` | not `0`: the web Service is a `NodePort` on this node port; refused with `networkPolicy.enabled` |
 | `daemons.image` | `""` | the image of provisioned daemons (`packaging/orchestrator/Dockerfile --target daemon`: a shell and git); empty uses the orchestrator image, which has neither. A `daemonTemplates` entry's `image` overrides it |
 | `daemons.env` | `[]` | extra environment of each provisioned daemon's container (tests only); a template's own `env` replaces it |
 | `resources` | `{}` | the orchestrator container's requests and limits |
