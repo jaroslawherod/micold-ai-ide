@@ -19,8 +19,8 @@ pub const DEFAULT_SAMPLE_SECS: u64 = 15;
 pub const MAX_SAMPLE_SECS: u64 = 30;
 /// Default memory kept back for the daemon and the host, in MiB (`cap` and `jobs`).
 pub const DEFAULT_RESERVE_MIB: u64 = 1536;
-/// Default memory one unit needs, in MiB (`cap`).
-pub const DEFAULT_PER_UNIT_MIB: u64 = 1536;
+/// Default memory one worker needs, in MiB (`cap`); a coordinator weighs half of it (2 GiB).
+pub const DEFAULT_PER_UNIT_MIB: u64 = 4096;
 /// Default memory one build job needs, in MiB (`jobs`).
 pub const DEFAULT_PER_JOB_MIB: u64 = 1024;
 
@@ -408,11 +408,9 @@ mod tests {
                 want("threshold"),
                 "{name} threshold"
             );
-            let (reserve, per_unit, per_job) = (
-                DEFAULT_RESERVE_MIB,
-                DEFAULT_PER_UNIT_MIB,
-                DEFAULT_PER_JOB_MIB,
-            );
+            // The fixture is shared with the shell budget (`scripts/lib/memory.sh`), whose per-unit
+            // is 1536 MiB; the daemon's own default (`DEFAULT_PER_UNIT_MIB`) is 4096 MiB (#2964).
+            let (reserve, per_unit, per_job) = (DEFAULT_RESERVE_MIB, 1536, DEFAULT_PER_JOB_MIB);
             assert_eq!(
                 cap(snap.limit_mib, reserve, per_unit),
                 want("cap"),

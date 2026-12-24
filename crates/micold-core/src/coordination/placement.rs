@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use crate::fleet::facts::DaemonFacts;
-use crate::sessions::start_gate::{COORDINATOR_THIRDS, WORKER_THIRDS};
+use crate::sessions::start_gate::{COORDINATOR_HALVES, WORKER_HALVES};
 
 /// One daemon the orchestrator could place a session on, as the daemon crate observed it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,10 +67,10 @@ pub fn room(facts: Option<&DaemonFacts>, recorded: u64, held: u32) -> Room {
         };
     };
     let workers = f.live_workers.max(recorded) + u64::from(held);
-    let used = workers * WORKER_THIRDS + f.live_coordinators * COORDINATOR_THIRDS;
+    let used = workers * WORKER_HALVES + f.live_coordinators * COORDINATOR_HALVES;
     let by_cap = f
-        .capacity_thirds()
-        .is_none_or(|total| used + WORKER_THIRDS <= total);
+        .capacity_halves()
+        .is_none_or(|total| used + WORKER_HALVES <= total);
     let by_memory = match (f.memory, f.memory_floor_mib) {
         (Some(m), Some(floor)) => m.available_mib >= floor,
         _ => true,
