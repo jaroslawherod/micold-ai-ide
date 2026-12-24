@@ -264,6 +264,9 @@ tasks:
       - gate: review-fixes-M2-green
         status: run
         result: "clippy -D warnings clean on core, daemon and e2e, fmt; core lib 2665 passed; daemon lib 905, orchestrator 944, mcp_cross_session 42, secret_mask 10, git_identity 6, and the suites of what a removal touches (history_removal, attach_apply, session_records_restore, structured_*, worktree_processes, one_session_per_worktree, mcp_create_session, connection, main) green. Two fail on this machine only and pass in CI: mcp_start_capacity::with_no_setting... (the load) and sessions::worktree_delete_blocked_by_an_unremovable_path... (root); build + test green in run 51476087834 (00591b508)"
+      - gate: ci-review-fixes-M2
+        status: run
+        result: "run 51476087834 (00591b508, all fixes of review round 1) success, whole run: core job 159084227360 with the 11 access tests green on kind, build + test, shell suites, sandbox and every production path job green. The commits after it change documents only"
       - gate: full-gate
         status: excluded
         reason: "CI on the PR is the full gate; the access shard (label run-e2e) is the kind gate and gives the red runs of T031, T032 and T047"
@@ -598,7 +601,7 @@ handover: |
   NEXT:
   1. Review A round 2 on the fix diff only (REVIEW-NEEDED: this unit has no Agent tool). Prompt: /tmp/scratch-2816/review-a-m2-r2.md.
      Review B does not run again: it had no BLOCKER or MAJOR.
-  2. The CI run of the head has to be green, above all the core job (the access suite), which proves the fixes on kind.
+  2. The code of the fixes is proven in CI (gate ci-review-fixes-M2). A fix of round 2 needs a new green core job.
   3. Put the verdicts into the PR body, then ready, CI and merge (the orchestrator's).
 escalation: None.
 followups:
