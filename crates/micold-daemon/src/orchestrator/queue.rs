@@ -15,12 +15,14 @@ use micold_core::orchestrator::queue::{
     capacity_free_for, edge_check, reorder, start_phase, state_refusal, Enqueue, StartRefusal,
     Task, CAPACITY_FREE_EVENT,
 };
+use micold_core::orchestrator::worker_pod::WorkerRecord;
 use micold_core::orchestrator::worker_pod::{Ended, WorkerState};
 use micold_core::orchestrator::{UnitState, UnitStore};
 use micold_core::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
 use super::board::{advance, change, judged, Projects};
+use super::db::beside::LastStart;
 use super::db::board::{Capacity, Loaded};
 use super::db::decisions::StoredDecision;
 use super::db::queue::{SqlQueueStore, StoredTask};
@@ -988,7 +990,7 @@ pub fn task_row(
     sessions: &Sessions,
 ) -> micold_core::client_api::messages::TaskRow {
     use micold_core::client_api::messages::{
-        TaskBlock, TaskIssue, TaskPhase, TaskPlanRow, TaskRow,
+        StartEnd, TaskBlock, TaskIssue, TaskPhase, TaskPlanRow, TaskRow,
     };
     let phase = match &t.place {
         ItemState::Open(o) => match o.phase {
@@ -1047,7 +1049,28 @@ pub fn task_row(
         review_overdue: t.is_open() && t.review_reminded_at.is_some(),
         merged_without_approval: t.merged_without_approval,
         start_refusal: t.start_refusal.clone(),
+        pod: None,
+        start_cause: t
+            .last_start
+            .filter(|_| t.is_open() && t.place_in(Phase::Todo))
+            .map(|end| StartEnd {
+                no_room: end == LastStart::NoRoom,
+                cause: t.start_cause.clone(),
+            }),
     }
+}
+
+/// [`task_row`] with the pod of its worker, whether that has a unit yet or not (#2915).
+fn with_pod(
+    mut row: micold_core::client_api::messages::TaskRow,
+    pods: &[WorkerRecord],
+) -> micold_core::client_api::messages::TaskRow {
+    let its = |pod: &&WorkerRecord| match &row.unit {
+        Some(unit) => pod.unit == *unit,
+        None => pod.state == WorkerState::Starting && pod.task.as_ref() == Some(&row.id),
+    };
+    row.pod = pods.iter().find(its).map(super::worker_calls::pod_view);
+    row
 }
 
 /// A user's request names a task by id alone: `not_found` when no queue holds it.
@@ -1092,12 +1115,13 @@ impl super::tokens::TokenService {
         }
         // A removed coordinator's rows go with it (contracts/client-api.md, *Feed*).
         let (loaded, sessions) = self.board_read()?;
+        let pods = self.worker_pods.list().map_err(internal)?;
         Ok(loaded
             .tasks
             .iter()
             .filter(|t| coordinator.is_none_or(|only| t.task.coordinator == only))
             .filter(|t| known.contains(&t.task.coordinator))
-            .map(|t| task_row(t, &loaded, &sessions))
+            .map(|t| with_pod(task_row(t, &loaded, &sessions), &pods))
             .collect())
     }
 
@@ -1119,9 +1143,10 @@ impl super::tokens::TokenService {
         task: &str,
     ) -> Result<micold_core::client_api::messages::TaskRow, CoordinatorCallError> {
         let (loaded, sessions) = self.board_read()?;
+        let pods = self.worker_pods.list().map_err(internal)?;
         loaded
             .task(task)
-            .map(|t| task_row(t, &loaded, &sessions))
+            .map(|t| with_pod(task_row(t, &loaded, &sessions), &pods))
             .ok_or_else(|| refusal("not_found", "no such task"))
     }
 

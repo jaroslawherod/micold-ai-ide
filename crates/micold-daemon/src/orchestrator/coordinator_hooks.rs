@@ -31,13 +31,14 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use super::config::OnUnlinked;
 use super::coordinator_pods::{self, Answered, InsertFailure, PodPorts, SessionStart};
 use super::coordinator_runtime;
-use super::db::coordinator_runtime::BackupRow;
+use super::db::coordinator_runtime::{BackupRow, RuntimeRow};
 use super::db::provisioned::{MadeFor, ProvisionedRow};
 use super::directory::{ApiError, LinkDirectory};
 use super::pod_ports::{NewInstance, PodHands};
 use super::provisioning::crd::read_template;
 use super::provisioning::{CoordinatorOwners, ProvisioningService};
 use super::tokens::TokenService;
+use super::worker_loss::Accept;
 
 /// How often a starting coordinator is looked at.
 pub const POLL: Duration = Duration::from_secs(2);
@@ -186,7 +187,7 @@ impl DedicatedPods {
         self.runtime.spawn(async move {
             let actor = "orchestrator".to_owned();
             let finished =
-                coordinator_runtime::remove(&*directory, tokens, actor, coordinator.clone()).await;
+                coordinator_runtime::remove(&*directory, tokens, actor, coordinator.clone(), &Accept::Settled).await;
             if let Err(error) = finished {
                 tracing::warn!(coordinator, error = %error.message, "coordinator removal not finished");
             }
@@ -874,13 +875,26 @@ struct Owners {
 impl CoordinatorOwners for Owners {
     fn owner_of(&self, daemon: &str) -> Option<ProvisionedCoordinator> {
         let tokens = self.tokens.upgrade()?;
-        let row = tokens
-            .coordinator_runtime
-            .dedicated_on(daemon)
-            .unwrap_or_else(|error| {
-                tracing::warn!(%error, "the owner of a provisioned daemon was not read");
-                None
-            })?;
+        let row = tokens.coordinator_runtime.dedicated_on(daemon);
+        Self::named(&tokens, row)
+    }
+
+    fn coordinator(&self, id: &str) -> Option<ProvisionedCoordinator> {
+        let tokens = self.tokens.upgrade()?;
+        let row = tokens.coordinator_runtime.get(id);
+        Self::named(&tokens, row)
+    }
+}
+
+impl Owners {
+    fn named(
+        tokens: &TokenService,
+        row: Result<Option<RuntimeRow>, micold_core::orchestrator::StoreError>,
+    ) -> Option<ProvisionedCoordinator> {
+        let row = row.unwrap_or_else(|error| {
+            tracing::warn!(%error, "the owner of a provisioned daemon was not read");
+            None
+        })?;
         let name = tokens
             .coordinators
             .get(&CoordinatorId::new(row.coordinator.as_str()))

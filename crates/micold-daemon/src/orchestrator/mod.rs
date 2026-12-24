@@ -93,6 +93,7 @@ pub mod user_ops;
 pub mod view;
 pub mod watch;
 mod worker_calls;
+pub mod worker_loss;
 pub mod worker_pods;
 pub mod workspace_warnings;
 pub mod ws;

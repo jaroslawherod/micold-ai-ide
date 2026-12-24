@@ -1,0 +1,407 @@
+//! What a user does with the pods of workers (#2915, plan *Design* 6 and 7): remove a coordinator
+//! with its workers or discard one kept pod, each only after seeing what would be lost, and what a
+//! user may not do to a worker's daemon.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use micold_core::client_api::classify::{changes_daemon, Changes};
+use micold_core::client_api::messages::{ErrorCode, RequestBody, ServerBody, WorkerLoss};
+use micold_core::orchestrator::board::{Ending, MoveCause};
+use micold_core::orchestrator::unsaved::{ReadState, UnsavedWork, Why};
+use micold_core::orchestrator::worker_pod::{Ended, WorkerRecord, WorkerState};
+use micold_core::orchestrator::{NewAuditEntry, UnitState, UnitStore as _, MAX_DETAIL_BYTES};
+
+use super::board::{change_beside, Projects};
+use super::coordinator_runtime::{blocking, internal};
+use super::db::beside::Beside;
+use super::db::provisioned::MadeFor;
+use super::db::worker_pods::PodWrite;
+use super::directory::{ApiError, LinkDirectory};
+use super::tokens::TokenService;
+use super::worker_pods::WorkerPods;
+
+/// Audit action of the workers' pods that went with their coordinator.
+pub const WORKERS_REMOVED: &str = "coordinator.workers_removed";
+/// Audit action of a kept pod that a user discarded.
+pub const WORKER_DISCARDED: &str = "worker.discarded";
+
+/// How often a removal or a discard judges rows that change under it.
+const TRIES: usize = 10;
+
+/// What a removal knows of the user's consent.
+pub enum Accept {
+    /// The units whose loss the user confirmed; `None` from a client that cannot ask.
+    Shown(Option<Vec<String>>),
+    /// The removal was confirmed before and is finished now.
+    Settled,
+}
+
+/// What `row` would lose; its unsaved work is read now.
+async fn loss_of(pods: Option<&Arc<WorkerPods>>, row: &WorkerRecord) -> WorkerLoss {
+    let (unsaved, in_turn) = match pods {
+        Some(pods) => tokio::join!(pods.unsaved_work(row), pods.in_turn(row)),
+        // Nothing that could ask its daemon runs here.
+        None => (UnsavedWork::unknown(Why::NotSupported), false),
+    };
+    WorkerLoss {
+        unit: row.unit.clone(),
+        project: row.project.clone(),
+        branch: row.branch.clone(),
+        in_turn,
+        digest: unsaved.digest(),
+        unsaved,
+    }
+}
+
+fn loses(loss: &WorkerLoss) -> bool {
+    loss.in_turn || !loss.unsaved.is_empty()
+}
+
+/// Whether the pod of `row` may hold work: a start has none yet, and a release was decided.
+fn may_hold_work(row: &WorkerRecord) -> bool {
+    !matches!(row.state, WorkerState::Starting | WorkerState::Releasing)
+}
+
+fn rows_of(tokens: &TokenService, coordinator: &str) -> Result<Vec<WorkerRecord>, ApiError> {
+    let mut rows = tokens.worker_pods.list().map_err(internal)?;
+    rows.retain(|row| row.coordinator == coordinator);
+    Ok(rows)
+}
+
+/// `losses` for the audit log: the units, the counts and names of what was lost, cut to its bound.
+fn audit_text(rows: &[WorkerRecord], losses: &[WorkerLoss]) -> String {
+    let of = |row: &WorkerRecord| {
+        let place = format!("{} ({} {})", row.unit, row.project, row.branch);
+        let Some(loss) = losses.iter().find(|l| l.unit == row.unit) else {
+            return place;
+        };
+        if loss.unsaved.read == ReadState::Unknown {
+            return format!("{place}: what was unsaved could not be read");
+        }
+        let lost = loss.unsaved.repositories.iter().map(|r| {
+            let files = r.files.iter().map(|f| f.path.as_str());
+            let commits = r.commits.iter().map(|c| c.short_hash.as_str());
+            let names: Vec<&str> = files.chain(commits).collect();
+            format!(
+                " {}: {} files, {} commits, {} stashes [{}]",
+                r.label,
+                r.files_total,
+                r.commits_total,
+                r.stashes_total,
+                names.join(", ")
+            )
+        });
+        format!("{place}:{}", lost.collect::<String>())
+    };
+    let mut text = rows.iter().map(of).collect::<Vec<_>>().join("; ");
+    if text.len() > MAX_DETAIL_BYTES {
+        let mut end = MAX_DETAIL_BYTES - "...".len();
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+        text.push_str("...");
+    }
+    text
+}
+
+fn audited(
+    tokens: &TokenService,
+    actor: &str,
+    action: &str,
+    target: &str,
+    detail: &str,
+) -> Result<NewAuditEntry, ApiError> {
+    let at = tokens.now().max(0).unsigned_abs();
+    NewAuditEntry::new(at, actor, action, target, detail).map_err(internal)
+}
+
+/// End `rows` as `end` says with `beside` in one transaction, their starts cancelled on the board:
+/// `false`, and nothing stored, when one is in another state by now. **Blocking.**
+fn end_rows(
+    tokens: &TokenService,
+    rows: &[WorkerRecord],
+    end: &Ended,
+    mut beside: Beside,
+) -> Result<bool, ApiError> {
+    let env = tokens.queue_env();
+    beside.pods = rows
+        .iter()
+        .filter_map(|row| Some(PodWrite::put(row, row.ended(end.clone(), env.now)?)))
+        .collect();
+    let stored = change_beside(&env, &Projects::default(), None, &beside, None, |board| {
+        for row in rows.iter().filter(|r| r.state == WorkerState::Starting) {
+            let task = row.task.as_deref();
+            let open = |task: &&str| {
+                let task = board.task(task);
+                task.is_some_and(|t| t.is_open() && t.unit.is_none())
+            };
+            if let Some(task) = task.filter(open) {
+                board.end(task, Ending::Cancelled, MoveCause::StartCancelled);
+            }
+        }
+    });
+    let Some(((), pointers)) = stored.map_err(|e| ApiError::new(ErrorCode::Internal, e.message))?
+    else {
+        return Ok(false);
+    };
+    env.outbox.park(env.now, pointers);
+    tokens.messages_changed();
+    if let Some(pods) = tokens.worker_service() {
+        for row in rows {
+            let starts = row.state == WorkerState::Starting;
+            if let Some(instance) = row.instance.as_deref().filter(|_| starts) {
+                pods.cancel_start(instance);
+            }
+            pods.drive(&row.unit);
+        }
+    }
+    Ok(true)
+}
+
+/// Before `coordinator` is removed: all its workers' pods are released with it, in the transaction
+/// that marks it `removing` (FR-020). `Some`: a worker would lose what `accept` does not name, and
+/// nothing has changed.
+pub(super) async fn remove_workers(
+    tokens: &Arc<TokenService>,
+    actor: &str,
+    coordinator: &str,
+    accept: &Accept,
+) -> Result<Option<Vec<WorkerLoss>>, ApiError> {
+    let pods = tokens.worker_service().cloned();
+    let read = || {
+        let (tokens, coordinator) = (Arc::clone(tokens), coordinator.to_owned());
+        blocking(move || rows_of(&tokens, &coordinator))
+    };
+    for _ in 0..TRIES {
+        let rows = read().await?;
+        if rows.is_empty() && pods.is_none() {
+            return Ok(None);
+        }
+        let asked = rows.iter().filter(|row| may_hold_work(row));
+        let mut losses = match accept {
+            Accept::Settled => Vec::new(),
+            Accept::Shown(_) => {
+                let reads = asked.map(|row| loss_of(pods.as_ref(), row));
+                futures_util::future::join_all(reads).await
+            }
+        };
+        let checked: BTreeSet<String> = losses.iter().map(|l| l.unit.clone()).collect();
+        losses.retain(loses);
+        if let Accept::Shown(accepted) = accept {
+            let known = |loss: &WorkerLoss| {
+                let accepted = accepted.as_deref().unwrap_or_default();
+                accepted.contains(&loss.unit)
+            };
+            match accepted {
+                _ if losses.iter().all(known) => {}
+                Some(_) => return Ok(Some(losses)),
+                None => {
+                    return Err(ApiError::refused(
+                        "unsaved_work",
+                        "its workers have unsaved work: remove it with a client that shows what \
+                         would be lost",
+                    ))
+                }
+            }
+        }
+        let _place = match &pods {
+            Some(pods) => Some(pods.place_lock().await),
+            None => None,
+        };
+        let settled = matches!(accept, Accept::Settled);
+        let (tokens, actor) = (Arc::clone(tokens), actor.to_owned());
+        let coordinator = coordinator.to_owned();
+        let marked = blocking(move || {
+            // Under the lock no start takes a place, so this is every worker there will be.
+            let rows = rows_of(&tokens, &coordinator)?;
+            let unseen = |row: &WorkerRecord| may_hold_work(row) && !checked.contains(&row.unit);
+            if !settled && rows.iter().any(unseen) {
+                return Ok(false);
+            }
+            let mut beside = Beside {
+                removing: Some(coordinator.clone()),
+                ..Beside::default()
+            };
+            let left: Vec<WorkerRecord> = rows
+                .into_iter()
+                .filter(|row| row.state != WorkerState::Releasing)
+                .collect();
+            if !left.is_empty() {
+                let text = audit_text(&left, &losses);
+                let entry = audited(&tokens, &actor, WORKERS_REMOVED, &coordinator, &text)?;
+                beside.audits.push(entry);
+            }
+            end_rows(&tokens, &left, &Ended::Removed { by: actor }, beside)
+        });
+        if marked.await? {
+            return Ok(None);
+        }
+    }
+    Err(busy())
+}
+
+fn busy() -> ApiError {
+    ApiError::refused("busy", "its workers are changing: try again in a moment")
+}
+
+fn not_kept() -> ApiError {
+    ApiError::refused("not_kept", "this worker's pod is not kept for unsaved work")
+}
+
+async fn row_of(tokens: &Arc<TokenService>, unit: &str) -> Result<Option<WorkerRecord>, ApiError> {
+    let (tokens, unit) = (Arc::clone(tokens), unit.to_owned());
+    blocking(move || tokens.worker_pods.get(&unit).map_err(internal)).await
+}
+
+/// `discard_worker_pod`: release the kept pod of `unit` with what is in it, once `seen` names what
+/// is unsaved in it now (FR-019).
+pub(super) async fn discard(
+    tokens: Arc<TokenService>,
+    actor: String,
+    unit: String,
+    seen: String,
+) -> Result<ServerBody, ApiError> {
+    let pods = tokens.worker_service().cloned();
+    for _ in 0..TRIES {
+        let kept = row_of(&tokens, &unit)
+            .await?
+            .filter(|row| row.state == WorkerState::Kept);
+        let row = kept.ok_or_else(not_kept)?;
+        let loss = loss_of(pods.as_ref(), &row).await;
+        if loses(&loss) && loss.digest != seen {
+            return Ok(ServerBody::LossConfirmation {
+                workers: vec![loss],
+            });
+        }
+        let (tokens, actor) = (Arc::clone(&tokens), actor.clone());
+        let stored = blocking(move || {
+            let rows = [row];
+            let text = audit_text(&rows, &[loss]);
+            let unit = rows[0].unit.as_str();
+            let beside = Beside {
+                audits: vec![audited(&tokens, &actor, WORKER_DISCARDED, unit, &text)?],
+                ..Beside::default()
+            };
+            end_rows(&tokens, &rows, &Ended::Discarded { by: actor }, beside)
+        });
+        if stored.await? {
+            return Ok(ServerBody::Ok);
+        }
+    }
+    Err(busy())
+}
+
+/// `start_worker_session`: the session of `unit` runs again, in a kept pod too, so that its work
+/// can be saved (FR-019).
+pub(super) async fn start_session(
+    directory: &dyn LinkDirectory,
+    tokens: Arc<TokenService>,
+    unit: String,
+) -> Result<ServerBody, ApiError> {
+    let (daemon, session) = blocking({
+        let tokens = Arc::clone(&tokens);
+        move || {
+            let units = tokens.units.units();
+            let units = units.map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
+            let stored = units.into_iter().find(|u| u.record.id.as_str() == unit);
+            let stored =
+                stored.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "no such worker"))?;
+            let row = tokens.worker_pods.get(&unit).map_err(internal)?;
+            let may = match &row {
+                Some(row) => matches!(row.state, WorkerState::Running | WorkerState::Kept),
+                None => stored.record.state != UnitState::Done,
+            };
+            match stored.session_id.filter(|_| may) {
+                Some(session) => Ok((stored.daemon, session)),
+                None => Err(not_kept()),
+            }
+        }
+    })
+    .await?;
+    directory.restart_session(&daemon, &session).await?;
+    Ok(ServerBody::Ok)
+}
+
+/// `request` refused when it changes a daemon that was made for one worker (FR-028): what a user
+/// put there would go with the pod, and the pod's end is decided by its work.
+pub(super) async fn refuse_on_worker(
+    tokens: Option<Arc<TokenService>>,
+    directory: &dyn LinkDirectory,
+    request: &RequestBody,
+) -> Result<(), ApiError> {
+    let (Some(changes), Some(tokens)) = (changes_daemon(request), tokens) else {
+        return Ok(());
+    };
+    let named: Vec<String> = match changes {
+        Changes::Daemon(daemon) => vec![daemon.to_owned()],
+        Changes::Placements(project, wanted) => {
+            let (tokens, project) = (Arc::clone(&tokens), project.to_owned());
+            let wanted: BTreeSet<String> = wanted.iter().map(|p| p.daemon.clone()).collect();
+            blocking(move || {
+                let rows = tokens.projects.list().map_err(internal)?;
+                let row = rows.into_iter().find(|r| r.identity == project);
+                let placements = row.map(|r| r.placements).unwrap_or_default();
+                let now: BTreeSet<String> = placements.into_iter().map(|(d, _)| d).collect();
+                Ok(now.symmetric_difference(&wanted).cloned().collect())
+            })
+            .await?
+        }
+    };
+    if named.is_empty() {
+        return Ok(());
+    }
+    let rows = blocking(move || tokens.worker_pods.list().map_err(internal)).await?;
+    let removes = matches!(request, RequestBody::RemoveProvisionedDaemon { .. });
+    for daemon in named {
+        let mut a_workers = rows.iter().any(|r| r.instance.as_ref() == Some(&daemon));
+        if !a_workers && !removes {
+            // One that belongs to no worker may only be removed (FR-021).
+            if let Some(provisioning) = directory.provisioning() {
+                let row = provisioning.row(&daemon).await;
+                let row = row.map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
+                a_workers = row.is_some_and(|r| matches!(r.made_for, MadeFor::Worker { .. }));
+            }
+        }
+        if a_workers {
+            return Err(ApiError::refused(
+                "worker_daemon",
+                "this daemon was made for one worker of a coordinator and goes with it: close the \
+                 worker's unit, or discard its pod where its coordinator shows it",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `answer` to a `remove_provisioned_daemon` of `daemon`, which may be a worker's that belongs to
+/// no worker (FR-021): the question names what is unsaved in it, and a removed one is refused from
+/// then on.
+pub(super) async fn removed_orphan(
+    tokens: Option<Arc<TokenService>>,
+    daemon: &str,
+    answer: ServerBody,
+) -> ServerBody {
+    let pods = tokens.and_then(|tokens| tokens.worker_service().cloned());
+    let Some(pods) = pods else {
+        return answer;
+    };
+    match answer {
+        ServerBody::ConfirmationRequired {
+            sessions,
+            will_delete,
+            ..
+        } => ServerBody::ConfirmationRequired {
+            sessions,
+            will_delete,
+            unsaved: Some(pods.unsaved_on(daemon).await).filter(|work| !work.is_empty()),
+        },
+        ServerBody::Removed { .. } => {
+            let daemon = daemon.to_owned();
+            tokio::spawn(async move { pods.release_daemon(&daemon).await });
+            answer
+        }
+        _ => answer,
+    }
+}

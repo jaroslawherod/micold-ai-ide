@@ -16,6 +16,7 @@ use micold_core::orchestrator::message::{
     AnsweredBy, Inbox, Insert, MessageError, MessageKind, MessageState, MessageStore, NewMessage,
     Outcome, PrRef, StatePatch, StoredMessage,
 };
+use micold_core::orchestrator::worker_pod::WorkerState;
 use micold_core::orchestrator::{CoordinatorStore, StoredUnit, UnitState, UnitStore};
 use micold_core::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
@@ -1322,6 +1323,7 @@ pub fn child_row(
         prs,
         ready_to_close: false,
         question,
+        pod: None,
     }
 }
 
@@ -1571,6 +1573,16 @@ impl super::tokens::TokenService {
         let phases = self.unit_phases()?;
         let mut rows = child_rows(&self.message_env(0), &ids, &phases)?;
         self.mark_prs(&mut rows)?;
+        for pod in self.worker_pods.list().map_err(internal)? {
+            match rows.iter_mut().find(|row| row.unit == pod.unit) {
+                Some(row) => row.pod = Some(super::worker_calls::pod_view(&pod)),
+                // Its worker has no unit yet.
+                None if pod.state == WorkerState::Starting && ids.contains(&pod.coordinator) => {
+                    rows.push(super::worker_calls::starting_child(&pod));
+                }
+                None => {}
+            }
+        }
         let lost = self.lost();
         mark_lost(&mut rows, |s| lost.contains(s));
         Ok(rows)

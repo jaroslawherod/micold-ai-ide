@@ -81,6 +81,27 @@ fn only_work_that_was_read_can_be_empty() {
 }
 
 #[test]
+fn a_digest_names_what_was_shown() {
+    let of = |n: usize| {
+        let files = (0..n).map(|n| file(&format!("f{n}"))).collect();
+        UnsavedWork::read(vec![RepositoryUnsaved::bounded(
+            "api",
+            files,
+            vec![],
+            0,
+            vec![],
+        )])
+    };
+    assert_eq!(of(3).digest(), of(3).digest());
+    assert_ne!(of(3).digest(), of(4).digest());
+    // One more than is listed still counts.
+    assert_ne!(of(50).digest(), of(51).digest());
+    let unknown = UnsavedWork::unknown(Why::Offline).digest();
+    assert_eq!(unknown, UnsavedWork::unknown(Why::TimedOut).digest());
+    assert_ne!(unknown, UnsavedWork::read(vec![]).digest());
+}
+
+#[test]
 fn its_json_is_what_the_row_and_the_clients_read() {
     let work = UnsavedWork::read(vec![RepositoryUnsaved::bounded(
         "api",

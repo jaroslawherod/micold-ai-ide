@@ -4,8 +4,8 @@
 use std::sync::{Arc, OnceLock};
 
 use micold_core::client_api::messages::{
-    ErrorCode, ProvisionedCoordinator, ProvisionedSummary, ProvisionerKind, RequestBody,
-    ServerBody, StartStepRow,
+    ErrorCode, ProvisionedCoordinator, ProvisionedRole, ProvisionedSummary, ProvisionerKind,
+    RequestBody, ServerBody, StartStepRow,
 };
 use micold_core::orchestrator::coordinator_pod::OWNED_KEY;
 use micold_core::orchestrator::provisioning::settings;
@@ -136,6 +136,11 @@ pub fn summary_of(row: &ProvisionedRow) -> ProvisionedSummary {
         daemon_version,
         supported_versions,
         coordinator: None,
+        role: match row.made_for {
+            MadeFor::Owner => None,
+            MadeFor::Coordinator => Some(ProvisionedRole::Coordinator),
+            MadeFor::Worker { .. } => Some(ProvisionedRole::Worker),
+        },
     }
 }
 
@@ -144,6 +149,9 @@ pub fn summary_of(row: &ProvisionedRow) -> ProvisionedSummary {
 pub trait CoordinatorOwners: Send + Sync {
     /// The coordinator whose current instance is `daemon`; blocks on the store.
     fn owner_of(&self, daemon: &str) -> Option<ProvisionedCoordinator>;
+
+    /// Coordinator `id` itself, whose worker a daemon was made for (#2915); blocks on the store.
+    fn coordinator(&self, id: &str) -> Option<ProvisionedCoordinator>;
 }
 
 /// The daemon a provisioned-daemon request acts on, for the requests a coordinator's daemon
@@ -211,6 +219,15 @@ impl ProvisioningService {
         let owners = Arc::clone(self.owners.get()?);
         let daemon = daemon.to_owned();
         tokio::task::spawn_blocking(move || owners.owner_of(&daemon))
+            .await
+            .ok()
+            .flatten()
+    }
+
+    async fn coordinator(&self, id: &str) -> Option<ProvisionedCoordinator> {
+        let owners = Arc::clone(self.owners.get()?);
+        let id = id.to_owned();
+        tokio::task::spawn_blocking(move || owners.coordinator(&id))
             .await
             .ok()
             .flatten()
@@ -311,8 +328,12 @@ impl ProvisioningService {
         let rows = self.db(SqlProvisionedStore::list).await?;
         let mut summaries = Vec::with_capacity(rows.len());
         for row in &rows {
+            let coordinator = match &row.made_for {
+                MadeFor::Worker { coordinator } => self.coordinator(coordinator).await,
+                MadeFor::Coordinator | MadeFor::Owner => self.owner_of(&row.id).await,
+            };
             summaries.push(ProvisionedSummary {
-                coordinator: self.owner_of(&row.id).await,
+                coordinator,
                 ..summary_of(row)
             });
         }
@@ -486,6 +507,7 @@ impl ProvisioningService {
             return Ok(ServerBody::ConfirmationRequired {
                 sessions,
                 will_delete: Vec::new(),
+                unsaved: None,
             });
         }
         self.supervisor.stop(&daemon).await?;
@@ -509,6 +531,7 @@ impl ProvisioningService {
             return Ok(ServerBody::ConfirmationRequired {
                 sessions,
                 will_delete,
+                unsaved: None,
             });
         }
         let leftovers = self.supervisor.remove(&daemon).await?;

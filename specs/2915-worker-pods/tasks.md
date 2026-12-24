@@ -137,14 +137,14 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 - [X] T032 [US2] `delete_worktree` and `close_unit` on a worker in a pod (end at once, `released`, `kept` or `checking` within
   10 s; on a starting unit cancel), in `orch/worker_calls.rs` and `orch/coordinator_calls.rs`; the descriptions of
   `close_unit` and `delete_worktree` in `crates/micold-core/src/mcp/tools.rs` (`crates/micold-core/tests/mcp_tools_catalog.rs` first)
-- [ ] T033 [US2] The boot step for worker instances without a row (not taking work, checked, released or listed,
+- [X] T033 [US2] The boot step for worker instances without a row (not taking work, checked, released or listed,
   removable there after the confirmation of its unsaved work, with a failing test), in `orch/worker_pods.rs` and `orch/ws.rs`
 - [X] T034 [US2] Remove `check_cleanup` and `UnitSupervisor::cleanup`, keeping the `reset` part of the twin test, in
   `core/orchestrator/unit_ladder.rs` and `orch/unit_supervision.rs`
-- [ ] T035 [US2] Failing tests, then removal with workers (plan Design 6: unsaved read in parallel, 8 s each;
+- [X] T035 [US2] Failing tests, then removal with workers (plan Design 6: unsaved read in parallel, 8 s each;
   `loss_confirmation` or `unsaved_work` for a client without `accept_loss`; asked again on a new worker; one transaction
   under the place lock; audit entry), in `orch/coordinator_runtime.rs` and `core/client_api/messages.rs`
-- [ ] T036 [US2] Failing tests, then `discard_worker_pod` (digest, `not_kept`, `forbidden`, audit) and
+- [X] T036 [US2] Failing tests, then `discard_worker_pod` (digest, `not_kept`, `forbidden`, audit) and
   `start_worker_session`, in `orch/worker_calls.rs`, `orch/ws.rs` and `core/client_api/{messages.rs,classify.rs}`
 
 ## Phase 6: User Story 3 - a task waits when there is no room (P1)
@@ -169,10 +169,10 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 
 **Goal**: states, kept pods and refusals on the page. **Independent Test**: US6 in the web client.
 
-- [ ] T041 [US6] Failing tests, one per request of [contracts/client-api.md](contracts/client-api.md) and the classifier over
+- [X] T041 [US6] Failing tests, one per request of [contracts/client-api.md](contracts/client-api.md) and the classifier over
   every request, then `changes_daemon` (a `match` without a wildcard) and `refuse_on_worker` (`worker_daemon`), in
   `core/client_api/classify.rs`, `orch/worker_calls.rs` and `orch/ws.rs`
-- [ ] T042 [US6] Failing tests in `crates/micold-daemon/tests/orchestrator/worker_pods.rs` (US1.3: the item shows its worker is
+- [X] T042 [US6] Failing tests in `crates/micold-daemon/tests/orchestrator/worker_pods.rs` (US1.3: the item shows its worker is
   starting; each state pushed within 5 s), then the `pod` view of `CoordinatorChild` and the board item, `start_cause` in TODO, `role` in
   `ProvisionedSummary`, pushed within 5 s, TypeScript types generated, in `core/client_api/messages.rs`, `orch/view.rs`
   and `orch/feed.rs`

@@ -281,6 +281,20 @@ impl WorkerPods {
         Ok(inserted)
     }
 
+    /// No place is taken while the guard is held (plan *Design* 6).
+    pub(super) async fn place_lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.place.lock().await
+    }
+
+    /// Whether a session on `row`'s daemon is in a turn, as far as it shows.
+    pub(super) async fn in_turn(&self, row: &WorkerRecord) -> bool {
+        let (Some(daemon), Ok(directory)) = (row.instance.as_deref(), self.hands.directory())
+        else {
+            return false;
+        };
+        sessions_of(&directory.list().await, daemon) == Some(SessionSeen::InTurn)
+    }
+
     /// Stop the start of `instance` that may be in flight, so its release does not wait for it.
     pub(super) fn cancel_start(&self, instance: &str) {
         if let Ok(provisioning) = self.hands.provisioning() {

@@ -1,7 +1,9 @@
 //! What would be lost with a worker's pod (#2915 FR-018, research R9): what its daemon answers to
 //! `CheckUnsavedWork`, bounded. Paths and subjects are data from a repository: shown as text only.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 
 use crate::protocol::messages::LossCommit;
 use crate::worktree::loss::sanitize_entry;
@@ -16,7 +18,7 @@ pub const STASHES: usize = 20;
 pub const SAVED_IDS: usize = 200;
 
 /// Whether the work could be read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ReadState {
     /// Everything was read.
@@ -26,7 +28,7 @@ pub enum ReadState {
 }
 
 /// Why unsaved work could not be read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Why {
     /// Its daemon is not connected.
@@ -40,7 +42,7 @@ pub enum Why {
 }
 
 /// The state of an unsaved file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FileState {
     /// Tracked, and not as committed.
@@ -50,7 +52,7 @@ pub enum FileState {
 }
 
 /// One unsaved file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct UnsavedFile {
     /// Its path in its worktree.
     pub path: String,
@@ -59,7 +61,7 @@ pub struct UnsavedFile {
 }
 
 /// What is unsaved in one repository.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RepositoryUnsaved {
     /// The repository's label in the project.
     pub label: String,
@@ -122,7 +124,7 @@ impl RepositoryUnsaved {
 }
 
 /// The unsaved work of one worker.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct UnsavedWork {
     /// Whether it could be read.
     pub read: ReadState,
@@ -149,6 +151,17 @@ impl UnsavedWork {
             why: Some(why),
             repositories: Vec::new(),
         }
+    }
+
+    /// Names this content: who confirms its loss sends it back, so that nothing is lost that was
+    /// not shown. Whatever is unknown is one content, whyever it is.
+    pub fn digest(&self) -> String {
+        let shown = match self.read {
+            ReadState::Read => serde_json::to_string(&self.repositories).unwrap_or_default(),
+            ReadState::Unknown => "unknown".to_owned(),
+        };
+        let hash = Sha256::digest(shown.as_bytes());
+        hash.iter().map(|byte| format!("{byte:02x}")).collect()
     }
 
     /// Whether everything was read and nothing is unsaved.

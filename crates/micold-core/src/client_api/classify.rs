@@ -127,6 +127,8 @@ pub const KINDS: &[&str] = &[
     "start_coordinator_session",
     "start_coordinator",
     "remove_coordinator",
+    "discard_worker_pod",
+    "start_worker_session",
     "get_coordinator_runtime",
     "create_enrollment_token",
     "list_enrollment_tokens",
@@ -257,6 +259,9 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::StartCoordinatorSession { .. }
         | RequestBody::StartCoordinator { .. }
         | RequestBody::RemoveCoordinator { .. }
+        // A worker's pod (#2915, FR-019): owner and operator, never a viewer.
+        | RequestBody::DiscardWorkerPod { .. }
+        | RequestBody::StartWorkerSession { .. }
         // A user's answer to a worker's question (#2778 M3, FR-033): owner and operator.
         | RequestBody::AnswerQuestion { .. }
         | RequestBody::DismissQuestion { .. }
@@ -297,6 +302,155 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::IdentityUnlink { .. }
         // The daemon-wide default decides what every session of the daemon inherits (#2175).
         | RequestBody::SetDaemonEnvAllowlist { .. } => Access::SettingsWrite,
+    }
+}
+
+/// What a request changes about a daemon (#2915 FR-028).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Changes<'a> {
+    /// This daemon: whether it runs, its projects, its worktrees or sessions of a user's own.
+    Daemon(&'a str),
+    /// On which daemons this project is to be, all of them named.
+    Placements(&'a str, &'a [crate::project_registry::Placement]),
+}
+
+/// Which daemon `request` changes in a way that a worker's daemon does not allow
+/// (contracts/client-api.md, *Refused on a worker's daemon*). Exhaustive like [`classify`]: a new
+/// request does not compile until somebody says whether it does.
+pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
+    match request {
+        RequestBody::StopProvisionedDaemon { daemon, .. }
+        | RequestBody::RemoveProvisionedDaemon { daemon, .. }
+        | RequestBody::ReplaceProvisionedDaemon { daemon, .. }
+        | RequestBody::EditProvisionedDaemon { daemon, .. }
+        | RequestBody::StartProvisionedDaemon { daemon, .. }
+        | RequestBody::ForgetDaemon { daemon, .. }
+        | RequestBody::AddProject { daemon, .. }
+        | RequestBody::ForgetProject { daemon, .. }
+        | RequestBody::CreateWorktree { daemon, .. }
+        | RequestBody::CreateSession { daemon, .. } => Some(Changes::Daemon(daemon)),
+        RequestBody::RevokeDaemon { daemon_id, .. } => Some(Changes::Daemon(daemon_id)),
+        RequestBody::StartCoordinatorSession { daemon, .. } => {
+            daemon.as_deref().map(Changes::Daemon)
+        }
+        RequestBody::UpdateProject { project, patch } => patch
+            .placements
+            .as_deref()
+            .map(|placements| Changes::Placements(project, placements)),
+        RequestBody::Ping { .. }
+        | RequestBody::ListDaemons { .. }
+        | RequestBody::ListDaemonDetails { .. }
+        | RequestBody::ReconnectDaemon { .. }
+        | RequestBody::CreateEnrollmentToken { .. }
+        | RequestBody::ListEnrollmentTokens { .. }
+        | RequestBody::RevokeEnrollmentToken { .. }
+        | RequestBody::ListUsers { .. }
+        | RequestBody::ListProvisioners { .. }
+        | RequestBody::ListProvisionedDaemons { .. }
+        | RequestBody::AddProvisionedDaemon { .. }
+        | RequestBody::GetStartAttempt { .. }
+        | RequestBody::InviteCreate { .. }
+        | RequestBody::UserSetRole { .. }
+        | RequestBody::UserRemove { .. }
+        | RequestBody::IdentityUnlink { .. }
+        | RequestBody::ListSessions { .. }
+        | RequestBody::ReadSession { .. }
+        | RequestBody::Subscribe { .. }
+        | RequestBody::ListProviders { .. }
+        | RequestBody::EndSession { .. }
+        | RequestBody::RestartSession { .. }
+        | RequestBody::DismissLostToOom { .. }
+        | RequestBody::RenameSession { .. }
+        | RequestBody::OpenTerminal { .. }
+        | RequestBody::CloseTerminal { .. }
+        | RequestBody::TerminalInput { .. }
+        | RequestBody::TerminalResize { .. }
+        | RequestBody::OpenTranscript { .. }
+        | RequestBody::CloseTranscript { .. }
+        | RequestBody::SendPrompt { .. }
+        | RequestBody::AnswerPermission { .. }
+        | RequestBody::AnswerConfirmation { .. }
+        | RequestBody::SetPermissionMode { .. }
+        | RequestBody::SetEffort { .. }
+        | RequestBody::SetModel { .. }
+        | RequestBody::ReportView { .. }
+        | RequestBody::ListBranches { .. }
+        | RequestBody::ListIssues { .. }
+        | RequestBody::ReviewStatus { .. }
+        | RequestBody::ListChanges { .. }
+        | RequestBody::ListPrChanges { .. }
+        | RequestBody::PrFileDiff { .. }
+        | RequestBody::GetReview { .. }
+        | RequestBody::EditReview { .. }
+        | RequestBody::SetReviewed { .. }
+        | RequestBody::SendReview { .. }
+        | RequestBody::FileDiff { .. }
+        | RequestBody::ListTickets { .. }
+        | RequestBody::GetSettings { .. }
+        | RequestBody::GetPlanUsage { .. }
+        | RequestBody::RefreshClaudeState { .. }
+        | RequestBody::RenderPromptTemplate { .. }
+        | RequestBody::UpdateSettings { .. }
+        | RequestBody::GetStartup { .. }
+        | RequestBody::GetStartupScript { .. }
+        | RequestBody::SetStartupScript { .. }
+        | RequestBody::GetDaemonEnvAllowlist { .. }
+        | RequestBody::SetDaemonEnvAllowlist { .. }
+        | RequestBody::DismissEnvNotice { .. }
+        | RequestBody::GetJiraToken { .. }
+        | RequestBody::SetJiraToken { .. }
+        | RequestBody::GetGithubTokens { .. }
+        | RequestBody::GetHeldTokens { .. }
+        | RequestBody::ListInterruptedTasks { .. }
+        | RequestBody::RestartTask { .. }
+        | RequestBody::SetGithubTokens { .. }
+        | RequestBody::SetGithubToken { .. }
+        | RequestBody::ListGithubTokens { .. }
+        | RequestBody::AddGithubToken { .. }
+        | RequestBody::ReplaceGithubToken { .. }
+        | RequestBody::RemoveGithubToken { .. }
+        | RequestBody::MapProjectToken { .. }
+        | RequestBody::ListUpstreamCredentials { .. }
+        | RequestBody::AddUpstreamCredential { .. }
+        | RequestBody::ReplaceUpstreamCredential { .. }
+        | RequestBody::RemoveUpstreamCredential { .. }
+        | RequestBody::MapProjectUpstreams { .. }
+        | RequestBody::ListProjectRegistry { .. }
+        | RequestBody::ListCoordinators { .. }
+        | RequestBody::AddProjectRepository { .. }
+        | RequestBody::RemoveProjectRepository { .. }
+        | RequestBody::SetProjectHarness { .. }
+        | RequestBody::ListProjectWarnings { .. }
+        | RequestBody::ListQuestions { .. }
+        | RequestBody::ListChildren { .. }
+        | RequestBody::ListQueue { .. }
+        | RequestBody::ReorderQueueTask { .. }
+        | RequestBody::CancelQueueTask { .. }
+        | RequestBody::RemoveTaskDependency { .. }
+        | RequestBody::DecideTask { .. }
+        | RequestBody::RetryMerge { .. }
+        | RequestBody::GetTaskPlan { .. }
+        | RequestBody::ListPrs { .. }
+        | RequestBody::AnswerQuestion { .. }
+        | RequestBody::DismissQuestion { .. }
+        | RequestBody::DeleteProject { .. }
+        | RequestBody::SetProjectJiraToken { .. }
+        | RequestBody::CreateCoordinator { .. }
+        | RequestBody::SetCoordinatorProjects { .. }
+        | RequestBody::StartCoordinator { .. }
+        | RequestBody::RemoveCoordinator { .. }
+        | RequestBody::DiscardWorkerPod { .. }
+        | RequestBody::StartWorkerSession { .. }
+        | RequestBody::GetCoordinatorRuntime { .. }
+        | RequestBody::DismissTrackerNotice { .. }
+        | RequestBody::GetLabelMapping { .. }
+        | RequestBody::SetLabelMapping { .. }
+        | RequestBody::GetProjectSetup { .. }
+        | RequestBody::SetProjectSetup { .. }
+        | RequestBody::RunSetup { .. }
+        | RequestBody::StopSetup { .. }
+        | RequestBody::OpenSetup { .. }
+        | RequestBody::CloseSetup { .. } => None,
     }
 }
 
@@ -389,6 +543,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
         "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
         "start_coordinator_session" => r#","coordinator":"c","daemon":"d""#,
+        "discard_worker_pod" | "start_worker_session" => r#","unit":"u""#,
         "remove_coordinator" | "get_coordinator_runtime" | "start_coordinator" => {
             r#","coordinator":"c""#
         }
@@ -661,6 +816,44 @@ mod tests {
         let get = sample("get_coordinator_runtime");
         assert_eq!(classify(&get), Access::Read);
         assert_eq!(get.body.daemon(), None);
+    }
+
+    /// #2915 FR-028: the requests of the contract, and no other, change a daemon; discarding a pod
+    /// and starting its session are a user's writes.
+    #[test]
+    fn what_changes_a_daemon_is_the_list_of_the_contract() {
+        const CHANGE: &[&str] = &[
+            "stop_provisioned_daemon",
+            "remove_provisioned_daemon",
+            "replace_provisioned_daemon",
+            "edit_provisioned_daemon",
+            "start_provisioned_daemon",
+            "forget_daemon",
+            "revoke_daemon",
+            "add_project",
+            "forget_project",
+            "create_worktree",
+            "create_session",
+            "start_coordinator_session",
+        ];
+        for kind in KINDS {
+            let request = sample(kind);
+            let changed = changes_daemon(&request.body);
+            let daemon = matches!(changed, Some(Changes::Daemon(_)));
+            assert_eq!(daemon, CHANGE.contains(kind), "{kind}");
+        }
+        let moved = serde_json::from_str::<ClientRequest>(
+            r#"{"id":1,"type":"update_project","project":"p","patch":{"placements":[]}}"#,
+        );
+        assert_eq!(
+            changes_daemon(&moved.unwrap().body),
+            Some(Changes::Placements("p", &[]))
+        );
+        let named = sample("update_project");
+        assert_eq!(changes_daemon(&named.body), None, "the placements stay");
+        for kind in ["discard_worker_pod", "start_worker_session"] {
+            assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
+        }
     }
 
     /// #2630 T005 (contracts/client-api.md): restarting a session takes what ending it takes.

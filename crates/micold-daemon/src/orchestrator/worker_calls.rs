@@ -5,9 +5,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use micold_core::client_api::messages::{ChildRow, WorkerPodState, WorkerPodView};
 use micold_core::mcp::peer::split_project_ref;
 use micold_core::orchestrator::access::RepositoryAccess;
 use micold_core::orchestrator::board::{Ending, MoveCause, Phase, StartRefusal};
+use micold_core::orchestrator::child_state::ChildState;
 use micold_core::orchestrator::coordinator_pod::TemplateSeen;
 use micold_core::orchestrator::placement::Candidate;
 use micold_core::orchestrator::places::Refused;
@@ -512,5 +514,46 @@ pub(super) async fn outcome(
             }
             Some(_) => tokio::time::sleep(OUTCOME_LOOK).await,
         }
+    }
+}
+
+/// The pod of `row` as the client sees it.
+pub(super) fn pod_view(row: &WorkerRecord) -> WorkerPodView {
+    let state = match row.state {
+        WorkerState::Starting => WorkerPodState::Starting,
+        WorkerState::Running => WorkerPodState::Running,
+        WorkerState::Checking => WorkerPodState::Checking,
+        WorkerState::Kept => WorkerPodState::Kept,
+        WorkerState::Releasing => WorkerPodState::Releasing,
+    };
+    let starting = row.state == WorkerState::Starting;
+    let kept = row.state == WorkerState::Kept;
+    let unsaved = row.unsaved.as_deref().filter(|_| kept);
+    WorkerPodView {
+        state,
+        attempt: (starting && row.attempts > 0).then_some(row.attempts + 1),
+        cause: row.cause.clone().filter(|_| starting),
+        cause_detail: row.cause_detail.clone().filter(|_| starting),
+        unsaved: unsaved.and_then(|text| serde_json::from_str(text).ok()),
+        can_discard: kept,
+    }
+}
+
+/// The child that will be the worker of `row`, whose start is under way.
+pub(super) fn starting_child(row: &WorkerRecord) -> ChildRow {
+    ChildRow {
+        unit: row.unit.clone(),
+        coordinator: row.coordinator.clone(),
+        session: None,
+        project: row.project.clone(),
+        workspace: vec![micold_core::orchestrator::repository::identity_label(
+            &row.project,
+        )],
+        state: ChildState::Working,
+        last_activity: 0,
+        prs: Vec::new(),
+        ready_to_close: false,
+        question: None,
+        pod: Some(pod_view(row)),
     }
 }

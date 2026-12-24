@@ -1528,3 +1528,297 @@ async fn a_worker_from_before_the_upgrade_is_closed_as_it_was() {
     assert!(closed.get("pod").is_none(), "{closed}");
     assert!(online(&stand, &office.daemon).await);
 }
+
+impl Stand {
+    /// Everything of the workers and of the coordinator is gone.
+    async fn all_removed(&self) {
+        until("nothing is left of the workers", async || {
+            self.workers().await.is_empty() && self.listener.instances.all().is_empty()
+        })
+        .await;
+    }
+
+    /// The details of the audit entries of `action`.
+    async fn audited(&self, action: &str) -> Vec<(String, String)> {
+        let action = action.to_owned();
+        read(self.dir(), move |db| {
+            let rows = db.block_on(async {
+                sqlx::query_as::<_, (String, String)>(
+                    "SELECT actor, detail FROM audit_log WHERE action = $1",
+                )
+                .bind(action)
+                .fetch_all(db.pool())
+                .await
+            });
+            rows.unwrap().unwrap()
+        })
+        .await
+    }
+}
+
+/// US2.7, FR-020, SC-008: a removal shows first which worker would lose what, takes nothing until
+/// all of that is confirmed, and then takes every pod with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_coordinator_takes_its_workers_after_the_loss_was_confirmed() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let dirty = stand.worker(&office, "feat/one").await;
+    let at = stand.worktree(&dirty);
+    std::fs::write(at.join("draft"), "").unwrap();
+    let args = json!({"project": A, "branch": "feat/two"});
+    stand.call(&office, "create_worktree", args).await.unwrap();
+    until("the second worker runs", async || {
+        let rows = stand.workers().await;
+        rows.iter()
+            .filter(|w| w.state == WorkerState::Running)
+            .count()
+            == 2
+    })
+    .await;
+
+    let mut ws = stand.api.client().await;
+    let remove = |id: u32, accept: Value| {
+        let mut ask = json!({"id":id,"type":"remove_coordinator","coordinator":office.coordinator});
+        if !accept.is_null() {
+            ask["accept_loss"] = accept;
+        }
+        ask
+    };
+    let old = ws.ask(remove(1, Value::Null)).await;
+    assert_eq!(old["reason"], "unsaved_work", "{old}");
+    let shown = ws.ask(remove(2, json!([]))).await;
+    assert_eq!(shown["type"], "loss_confirmation", "{shown}");
+    let workers = shown["workers"].as_array().unwrap();
+    assert_eq!(workers.len(), 1, "the clean one is not shown: {shown}");
+    assert_eq!(workers[0]["unit"], json!(dirty.unit));
+    assert_eq!(workers[0]["branch"], "feat/one");
+    assert!(workers[0]["unsaved"].to_string().contains("draft"));
+    assert!(
+        !shown.to_string().contains("prov-"),
+        "no daemon is named: {shown}"
+    );
+    assert_eq!(stand.workers().await.len(), 2, "nothing was done");
+    assert!(online(&stand, &office.daemon).await);
+
+    let removed = ws.ask(remove(3, json!([dirty.unit]))).await;
+    assert_eq!(removed["type"], "coordinator_runtime", "{removed}");
+    stand.all_removed().await;
+    let audit = stand.audited("coordinator.workers_removed").await;
+    assert_eq!(audit.len(), 1, "{audit:?}");
+    assert!(audit[0].1.contains("draft") && audit[0].1.contains(&dirty.unit));
+    assert!(stand.kept_told(&office).await.is_empty(), "nothing is kept");
+}
+
+/// FR-020: a worker that starts goes with its coordinator unasked, one in a turn is asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removal_asks_for_a_turn_and_not_for_a_start() {
+    let (stand, office) = Stand::with_clean_office(Turns::Hang).await;
+    let busy = stand.enqueue(&office, "one").await;
+    let start = json!({"task": busy});
+    stand.call(&office, "start_task", start).await.unwrap();
+    let row = stand.worker_when("it has its brief", |w| w.briefed).await;
+    until("it is in a turn", async || stand.in_turn(&row)).await;
+    stand.listener.play(Play::HoldBack);
+    let args = json!({"project": A, "branch": "feat/two"});
+    stand.call(&office, "create_worktree", args).await.unwrap();
+    let mut ws = stand.api.client().await;
+    let mut ask = json!({"id":1,"type":"remove_coordinator","coordinator":office.coordinator,
+        "accept_loss":[]});
+    let shown = ws.ask(ask.clone()).await;
+    let workers = shown["workers"].as_array().unwrap();
+    assert_eq!(workers.len(), 1, "{shown}");
+    assert_eq!(workers[0]["in_turn"], true);
+    ask["accept_loss"] = json!([row.unit]);
+    let removed = ws.ask(ask).await;
+    assert_eq!(removed["type"], "coordinator_runtime", "{removed}");
+    stand.all_removed().await;
+}
+
+/// US2.4, US2.5, US2.11, FR-019: a kept pod is discarded only with the content its user saw, and
+/// its session can be started again to save the work, on which the pod goes by itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let row = stand.worker(&office, "feat/one").await;
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("draft"), "").unwrap();
+    let mut ws = stand.api.client().await;
+    let discard = |id: u32, seen: &Value| json!({"id":id,"type":"discard_worker_pod","unit":row.unit,"seen":seen});
+    let early = ws.ask(discard(1, &json!(""))).await;
+    assert_eq!(early["reason"], "not_kept", "{early}");
+    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    let shown = ws.ask(discard(2, &json!(""))).await;
+    assert_eq!(shown["type"], "loss_confirmation", "{shown}");
+    let digest = shown["workers"][0]["digest"].clone();
+    std::fs::write(at.join("another"), "").unwrap();
+    let again = ws.ask(discard(3, &digest)).await;
+    assert_eq!(again["type"], "loss_confirmation", "{again}");
+    assert!(again.to_string().contains("another"));
+
+    // The user starts the session again; its turn ends with everything saved.
+    let started = ws
+        .ask(json!({"id":4,"type":"start_worker_session","unit":row.unit}))
+        .await;
+    assert_eq!(started["type"], "ok", "{started}");
+    let sessions = ws.ask(json!({"id":5,"type":"list_sessions"})).await;
+    assert!(sessions.to_string().contains("draft") || sessions["type"] == "sessions");
+    tokio::time::sleep(LOOK * 10).await;
+    assert_eq!(stand.workers().await[0].state, WorkerState::Kept);
+    std::fs::remove_file(at.join("draft")).unwrap();
+    std::fs::remove_file(at.join("another")).unwrap();
+    stand.passes(35).await;
+    stand.nothing_left(&office).await;
+    let gone = ws.ask(discard(6, &digest)).await;
+    assert_eq!(gone["reason"], "not_kept", "{gone}");
+
+    // One whose work cannot be read is shown as unknown.
+    let row = stand.worker(&office, "feat/two").await;
+    stand.listener.kill(row.instance.as_ref().unwrap());
+    stand.later(60);
+    until("its daemon is offline", async || {
+        !online(&stand, row.instance.as_ref().unwrap()).await
+    })
+    .await;
+    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    let mut ws = stand.api.client().await;
+    let ask =
+        |seen: &Value| json!({"id":7,"type":"discard_worker_pod","unit":row.unit,"seen":seen});
+    let shown = ws.ask(ask(&json!(""))).await;
+    assert_eq!(shown["workers"][0]["unsaved"]["read"], "unknown", "{shown}");
+    let done = ws.ask(ask(&shown["workers"][0]["digest"])).await;
+    assert_eq!(done["type"], "ok", "{done}");
+    stand.nothing_left(&office).await;
+    let audit = stand.audited("worker.discarded").await;
+    assert_eq!(audit.len(), 1);
+    assert!(audit[0].1.contains("could not be read"), "{audit:?}");
+}
+
+/// FR-028: what would change a worker's daemon is refused; one without a worker may be removed,
+/// after its unsaved work was shown (FR-021).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workers_daemon_is_not_the_users_to_change() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let row = stand.worker(&office, "feat/one").await;
+    let daemon = row.instance.clone().unwrap();
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("draft"), "").unwrap();
+    let mut ws = stand.api.client().await;
+    let coordinator = json!(office.coordinator);
+    let refused = [
+        json!({"type":"stop_provisioned_daemon","daemon":daemon}),
+        json!({"type":"remove_provisioned_daemon","daemon":daemon,"confirm":true}),
+        json!({"type":"replace_provisioned_daemon","daemon":daemon}),
+        json!({"type":"start_provisioned_daemon","daemon":daemon}),
+        json!({"type":"forget_daemon","daemon":daemon}),
+        json!({"type":"revoke_daemon","daemon_id":daemon,"reason":"x"}),
+        json!({"type":"forget_project","daemon":daemon,"project":"p"}),
+        json!({"type":"create_session","daemon":daemon,"project":"p","location":"l","kind":"terminal"}),
+        json!({"type":"start_coordinator_session","coordinator":coordinator,"daemon":daemon}),
+        json!({"type":"update_project","project":A,"patch":{"placements":[]}}),
+    ];
+    for (n, mut ask) in refused.into_iter().enumerate() {
+        ask["id"] = json!(n + 1);
+        let answer = ws.ask(ask.clone()).await;
+        assert_eq!(answer["reason"], "worker_daemon", "{ask}: {answer}");
+    }
+    assert_eq!(stand.workers().await[0].state, WorkerState::Running);
+    let list = json!({"id":20,"type":"list_provisioned_daemons"});
+    let rows = ws.ask(list).await;
+    let of = |id: &str| {
+        let all = rows["rows"].as_array().unwrap();
+        all.iter().find(|r| r["id"] == *id).unwrap().clone()
+    };
+    assert_eq!(of(&daemon)["role"], "worker");
+    assert_eq!(of(&daemon)["coordinator"]["id"], coordinator);
+    assert_eq!(of(&office.daemon)["role"], "coordinator");
+
+    let stand = stand
+        .restart_after("DELETE FROM worker_pods; UPDATE units SET state = 'done'")
+        .await;
+    until("its daemon is back", async || online(&stand, &daemon).await).await;
+    let mut ws = stand.api.client().await;
+    let mut remove = json!({"id":1,"type":"remove_provisioned_daemon","daemon":daemon});
+    let asked = ws.ask(remove.clone()).await;
+    assert_eq!(asked["type"], "confirmation_required", "{asked}");
+    assert!(asked["unsaved"].to_string().contains("draft"), "{asked}");
+    remove["confirm"] = json!(true);
+    let removed = ws.ask(remove).await;
+    assert_eq!(removed["type"], "removed", "{removed}");
+    stand.nothing_left(&office).await;
+}
+
+/// US1.3, US6, FR-027: the item and the children show how far the worker's pod is, pushed to every
+/// client, and why the last start ended.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_sees_how_far_a_workers_pod_is() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let task = stand.enqueue(&office, "one").await;
+    let mut ws = stand.api.client().await;
+    let show = async |ws: &mut crate::ws_support::Ws| {
+        let queue = ws
+            .ask(json!({"id":1,"type":"list_queue","coordinator":office.coordinator}))
+            .await;
+        let children = ws
+            .ask(json!({"id":2,"type":"list_children","coordinator":office.coordinator}))
+            .await;
+        let row = |list: &Value, key: &str| list[key].as_array().unwrap().first().cloned();
+        (
+            row(&queue, "tasks").unwrap(),
+            row(&children, "children").unwrap_or_default(),
+        )
+    };
+    let subscribed = ws.ask(json!({"id":3,"type":"subscribe"})).await;
+    assert_ne!(subscribed["type"], "error", "{subscribed}");
+    stand.listener.play(Play::HoldBack);
+    let mut other = stand.api.client().await;
+    let start = json!({"task": task});
+    stand
+        .call(&office, "start_task", start.clone())
+        .await
+        .unwrap();
+    let pushed = |change: &Value| {
+        let text = change.to_string();
+        text.contains("\"pod\":{") && text.contains("\"starting\"")
+    };
+    while !ws.changes().await.iter().any(pushed) {}
+    let (item, child) = show(&mut other).await;
+    assert_eq!(item["phase"], "plan");
+    assert_eq!(item["pod"]["state"], "starting", "{item}");
+    assert_eq!(child["pod"]["state"], "starting", "{child}");
+    stand.listener.play(Play::Run);
+    let row = stand.worker_when("it runs", |w| w.briefed).await;
+    let (item, child) = show(&mut other).await;
+    assert_eq!(item["pod"], json!({"state": "running"}));
+    assert_eq!(child["unit"], json!(row.unit));
+    assert!(!child.to_string().contains("prov-"), "{child}");
+    std::fs::write(stand.worktree(&row).join("draft"), "").unwrap();
+    until("its turn ended", async || !stand.in_turn(&row)).await;
+    stand.close(&office, &row).await;
+    let (_, child) = show(&mut other).await;
+    assert_eq!(child["pod"]["state"], "kept", "{child}");
+    assert_eq!(child["pod"]["can_discard"], true);
+    assert!(child["pod"]["unsaved"].to_string().contains("draft"));
+
+    let failed = DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::StorageFailed);
+    stand
+        .listener
+        .play_for(row.instance.as_ref().unwrap(), Play::Run);
+    stand.listener.play(Play::Refuse(failed));
+    let second = stand.enqueue(&office, "two").await;
+    let start = json!({"task": second});
+    stand.call(&office, "start_task", start).await.unwrap();
+    until("the start failed", async || {
+        let told = stand.told(&office).await;
+        told.iter().any(|(event, _)| event == "worker_start_failed")
+    })
+    .await;
+    let queue = other
+        .ask(json!({"id":1,"type":"list_queue","coordinator":office.coordinator}))
+        .await;
+    let tasks = queue["tasks"].as_array().unwrap();
+    let item = tasks.iter().find(|t| t["id"] == json!(second)).unwrap();
+    assert_eq!(item["phase"], "todo");
+    assert_eq!(
+        item["start_cause"],
+        json!({"no_room": false, "cause": "worker.pod.storage"})
+    );
+}

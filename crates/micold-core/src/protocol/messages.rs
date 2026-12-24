@@ -2640,7 +2640,7 @@ pub struct LossSummary {
 }
 
 /// One unpushed commit in a [`LossSummary`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct LossCommit {
     /// Abbreviated hash.
     pub short_hash: String,
