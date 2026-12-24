@@ -12,10 +12,15 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-an7a1x
 started: 2026-12-24
-phase: plan
-next_step: "Plan review round 3, the last (sonnet, scoped, prompt in /tmp/scratch-2956/plan-review-prompt-r3.txt); ask the user the question in escalation (M2), which does not block M1; then tasks unit for M1. Implementation starts after PR #2961 merges."
+phase: tasks
+next_step: "Tasks review round 1 (opus, prompt in /tmp/scratch-2956/tasks-review-prompt.txt), then the design PR (title and body in /tmp/scratch-2956). Ask the user the question in escalation (M2), which does not block M1. M1 implementation starts only after PR #2961 and the design PR merge."
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T041
+    tier: full
+    deliverable: "A user puts a task on hold, resumes it and runs one task first, on the web board and through the coordinator. Starts after PR #2961 merges; code reviews check the three fixes of plan review round 3 (tasks.md, M1 Acceptance)."
+    state: queued
 tasks:
   - id: SPEC
     unit: Spec 2956
@@ -42,11 +47,21 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: local-gate
         status: excluded
         reason: documents only, no code to build or test
+  - id: TASKS
+    unit: Tasks 2956
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: doc-set-and-criteria-checks
+        status: run
+        result: complete at aa50d7872
 decisions:
   - id: D1
     phase: spec
@@ -213,9 +228,27 @@ decisions:
   - id: D28
     phase: plan
     question: "When does a worker's pod that goes end the silence after a cluster without space?"
-    answer: "When its daemon had linked, not only when its session had run: a new column on_node, in M1."
+    answer: "When the cluster had given it a node, linked or not, released or removed for a further attempt: a new column on_node, in M1."
     by: agent-resolved
     evidence: "FR-016 (a worker's pod that had a node); crates/micold-orchestrator/src/coordination/worker_pods_store.rs PodWrite::Delete reads running_since; research.md R10"
+  - id: D29
+    phase: tasks
+    question: "Plan review round 3, the last allowed, returned CHANGES without BLOCKER (F1 to F3 MAJOR, F4 to F6 MINOR). What now?"
+    answer: "All 6 fixed in the plan documents. The round limit is reached, so no further plan review runs; the orchestrator tells the user, and every code review of M1 checks F1 to F3 (tasks.md, M1 Acceptance)."
+    by: agent-resolved
+    evidence: "tasks.md#Milestones; orchestrator's direction to this unit"
+  - id: D30
+    phase: tasks
+    question: "M1 is far above the split size (41 tasks). Is it split?"
+    answer: "No: one order of admission serves hold, resume and run first, and the user asked for few, large pull requests. A split at hold/resume and run first is possible if the user prefers two."
+    by: agent-resolved
+    evidence: "plan.md#Complexity Tracking; rules tasks/milestones.md rule 3"
+  - id: D31
+    phase: tasks
+    question: "speckit-analyze findings (2 HIGH, 6 MEDIUM, 4 LOW)"
+    answer: "F1 to F11 fixed. F7: the old group order stays for returns and forward moves, invariant 6 names the one meant difference. F5: a first task's row carries the holders. F12 (T032 is large) left: it hands over through the ledger."
+    by: agent-resolved
+    evidence: "tasks.md; data-model.md#Invariants; contracts/client-api.md"
 reviews:
   - review: Spec 2956
     round: 1
@@ -252,7 +285,7 @@ reviews:
     scope: design
     snapshot: "5a94ed0d83a27978c017b7a9dd505f6d30eb75c9:399424ec50ed52458c472a76a9eac0678694aa1a"
     head: 399424ec50ed52458c472a76a9eac0678694aa1a
-    verdict: "pending: prompt in /tmp/scratch-2956/plan-review-prompt-r3.txt"
+    verdict: "CHANGES: F1 to F3 MAJOR, F4 to F6 MINOR, no BLOCKER; all 6 fixed, none declined; round limit reached, no further plan review, M1 code reviews check F1 to F3"
 declined: []
 handover: None.
 escalation: |
@@ -264,6 +297,7 @@ escalation: |
   B: the worker comes back under a new daemon id on the old volume. No check changes; the requirement to keep its identity is given up.
   C: the pod comes back for a minute now and then to renew. No check changes; without a free place in time the files are lost to the user.
   D (Recommended): ship M1 now and leave this part out; a held worker's pod keeps its place until its unit is closed. A becomes an issue of its own, and this part follows it.
+  D also leaves FR-004's second sentence unmet for workers with pods ("Its host room MUST be free as soon as its session has stopped").
   Evidence: research.md R9; crates/micold-core/src/access/enroll.rs, ca.rs; specs/1729-enrollment-ca/spec.md#FR-012; plan review round 2 F1 to F4.
 followups:
   - "To check, read in the code and not tried: a provisioned daemon (also a coordinator's) that is stopped for longer than its certificate lives and started again is refused on its link, gets no token, and its instance is deleted when the bound to enrol passes (crates/micold-orchestrator/src/fleet/provisioning/crd.rs start_instance); with retention delete its volume goes too. Same cause as the open question on M2."
