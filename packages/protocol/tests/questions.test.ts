@@ -1,6 +1,6 @@
 // #2778 M3 (T042): a coordinator's questions in the feed, keyed by `request_id`
 // (contracts/client-api.md, *Feed*).
-import { applyChanges, changeFromWire, snapshotFromWire, type Change, type Snapshot } from "../src";
+import { ApiError, applyChanges, changeFromWire, snapshotFromWire, type Change, type DaemonId, type SessionId, type Snapshot } from "../src";
 import { createMockApi } from "../src/mock";
 import type { QuestionRow, TaskRow } from "../src/generated/client-api";
 
@@ -54,5 +54,19 @@ describe("the bounce limit's question in the fake backend (BUG-2936)", () => {
     const after = seen.flatMap((c) => (c.kind === "upsert" && c.entity.type === "task" ? [c.entity.value] : [])).at(-1)!;
     expect(after.bounces ?? 0).toBe(0);
     expect(after.blocks).toEqual([{ cause: "question" }]);
+  });
+});
+
+describe("the worker of a task on hold in the fake backend (#2956)", () => {
+  it("is not started, and gets no input, until its task goes on", async () => {
+    const { api, control } = createMockApi();
+    const task = { id: "t1", coordinator: "c1", title: "one", project: "p", phase: "implement", phase_since: 1, holds_slot: false, position: 0, unit: "u1", session: "s1" } as TaskRow;
+    const put = (value: TaskRow) => control.pushBatch([{ kind: "upsert", entity: { type: "task", value } }]);
+    const ref = { daemon: "d1" as DaemonId, session: "s1" as SessionId };
+    const wakes = () => [api.orchestrator.sendPrompt(ref, "go"), api.orchestrator.restartSession(ref), api.orchestrator.startWorkerSession("u1")];
+    put({ ...task, hold: { since: 1, by: { kind: "user", name: "you" } } });
+    for (const call of wakes()) await expect(call).rejects.toEqual(new ApiError("refused", "on_hold"));
+    put({ ...task, waits_since: 2 });
+    for (const call of wakes()) await expect(call).rejects.toEqual(new ApiError("refused", "waits_for_room"));
   });
 });

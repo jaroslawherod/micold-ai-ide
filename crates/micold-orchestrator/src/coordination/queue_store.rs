@@ -239,6 +239,32 @@ impl SqlQueueStore {
         changed
     }
 
+    /// The task of the worker `named` when it is on hold (`true`) or waits for room after a hold.
+    /// **Blocking.**
+    pub(super) fn held_worker(
+        &self,
+        named: super::holds::Named<'_>,
+    ) -> Result<Option<(String, bool)>, StoreError> {
+        let (column, id) = match named {
+            super::holds::Named::Session(id) => ("session_id", id),
+            super::holds::Named::Unit(id) => ("id", id),
+        };
+        self.db.run(async {
+            let sql = format!(
+                "SELECT t.id, t.on_hold_at FROM queue_tasks t \
+                 JOIN units u ON u.tenant_id = t.tenant_id AND u.id = t.unit_id \
+                 WHERE t.tenant_id = $1 AND u.{column} = $2 \
+                 AND (t.on_hold_at IS NOT NULL OR t.resumed_at IS NOT NULL)"
+            );
+            let row: Option<(String, Option<i64>)> = sqlx::query_as(&sql)
+                .bind(self.tenant())
+                .bind(id.to_owned())
+                .fetch_optional(self.db.pool())
+                .await?;
+            Ok(row.map(|(task, held)| (task, held.is_some())))
+        })
+    }
+
     /// Whether an open task is to run first (#2956). **Blocking.**
     pub(crate) fn has_first(&self) -> Result<bool, StoreError> {
         self.db.run(async {

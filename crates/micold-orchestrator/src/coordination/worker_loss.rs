@@ -17,6 +17,7 @@ use micold_core::workspaces::unsaved::{ReadState, UnsavedWork, Why};
 use super::beside_store::Beside;
 use super::board::{change_beside, Projects};
 use super::coordinator_runtime::{blocking, internal};
+use super::holds::{guard, wakes};
 use super::worker_pods::WorkerPods;
 use super::worker_pods_store::PodWrite;
 use crate::fleet::directory::{ApiError, LinkDirectory};
@@ -324,6 +325,30 @@ pub(crate) async fn start_session(
     .await?;
     directory.restart_session(&daemon, &session).await?;
     Ok(ServerBody::Ok)
+}
+
+/// `request` refused when it starts, or puts input into, the session of a worker whose task is on hold
+/// or waits for room after it (#2956 FR-005).
+pub(crate) async fn refuse_on_hold(
+    tokens: Option<Arc<TokenService>>,
+    request: &RequestBody,
+) -> Result<(), ApiError> {
+    let (Some(_), Some(tokens)) = (wakes(request), tokens) else {
+        return Ok(());
+    };
+    let request = request.clone();
+    blocking(move || {
+        let named = wakes(&request).into_iter();
+        let mut refused = named.map(|named| guard(&tokens.queue, &*tokens.units, named));
+        let refused = refused.find_map(Result::err);
+        refused.map_or(Ok(()), |e| {
+            Err(match e.code.as_str() {
+                "on_hold" | "waits_for_room" => ApiError::refused(&e.code, e.message),
+                _ => ApiError::new(ErrorCode::Internal, e.message),
+            })
+        })
+    })
+    .await
 }
 
 /// `request` refused when it changes a daemon that was made for one worker (FR-028): what a user

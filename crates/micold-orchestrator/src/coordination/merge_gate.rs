@@ -147,6 +147,7 @@ pub fn decide(
         DecideRefusal::NotInReview => {
             refusal("not_in_review", "the item is not in REVIEW/SHIP any more")
         }
+        DecideRefusal::OnHold => on_hold(),
         DecideRefusal::HeadsChanged => refusal(
             "heads_changed",
             "the pull requests changed since they were shown: look at them again",
@@ -165,12 +166,19 @@ pub fn decide(
     Ok(pointers)
 }
 
+fn on_hold() -> CoordinatorCallError {
+    refusal("on_hold", "the task is on hold: resume it first")
+}
+
 /// `RetryMerge` (FR-044): a merge that GitHub refused is sent again, with all conditions, and what
 /// waits for its next try does not wait for it.
 pub fn retry(env: &QueueEnv<'_>, task: &str) -> Result<(), CoordinatorCallError> {
     let (found, pointers, _) = change(env, &Projects::default(), None, |board| {
         if board.task(task).is_none() {
             return Err(refusal("not_found", "no such task"));
+        }
+        if board.task(task).is_some_and(StoredTask::on_hold) {
+            return Err(on_hold());
         }
         let merges = |b: &Loaded| b.decision(task).is_some_and(|d| d.decision.kind.merges());
         if !merges(board) {

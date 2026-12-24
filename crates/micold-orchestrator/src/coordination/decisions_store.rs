@@ -5,8 +5,8 @@
 use std::collections::BTreeSet;
 
 use micold_core::coordination::board::{
-    gate, latest, DecidedPr, Decision, DecisionKind, Ending, Gate, ItemState, MoveCause, Phase,
-    PrFacts, PrResult, Ready,
+    gate, latest, DecidedPr, Decision, DecisionKind, Ending, Gate, ItemState, MoveCause, Open,
+    Phase, PrFacts, PrResult, Ready,
 };
 use micold_core::coordination::pr_monitor::PrState;
 use sqlx::any::AnyRow;
@@ -113,6 +113,8 @@ pub enum DecideRefusal {
     NotFound,
     /// It is not in REVIEW/SHIP.
     NotInReview,
+    /// It is on hold: only a rejection is taken (#2956 FR-009).
+    OnHold,
     /// Its pull requests are at other commits than the user saw.
     HeadsChanged,
     /// Another decision came first.
@@ -143,6 +145,13 @@ impl Loaded {
         let item = self.board.item(id).ok_or(DecideRefusal::NotFound)?;
         if item.phase() != Some(Phase::ReviewShip) {
             return Err(DecideRefusal::NotInReview);
+        }
+        let rejects = matches!(
+            new.kind,
+            DecisionKind::RejectClose | DecisionKind::RejectTodo
+        );
+        if item.open().is_some_and(Open::on_hold) && !rejects {
+            return Err(DecideRefusal::OnHold);
         }
         let held = self
             .decisions

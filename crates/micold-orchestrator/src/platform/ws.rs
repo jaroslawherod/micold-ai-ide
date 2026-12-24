@@ -976,6 +976,12 @@ impl Connection {
                 }
             }
         }
+        crate::coordination::worker_loss::refuse_on_hold(
+            self.directory.github_token_store(),
+            &request.body,
+        )
+        .await
+        .map_err(|e| Box::new(e.to_message(id)))?;
         crate::coordination::worker_loss::refuse_on_worker(
             self.directory.github_token_store(),
             &*self.directory,

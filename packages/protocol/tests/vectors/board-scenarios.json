@@ -2080,6 +2080,223 @@
   ]
  },
  {
+  "name": "an item on hold in REVIEW/SHIP takes only a rejection, and stays on hold in TODO",
+  "seed": {
+   "tasks": [
+    {
+     "id": "t1",
+     "coordinator": "$coordinator",
+     "title": "task t1",
+     "project": "$project",
+     "phase": "review_ship",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 0,
+     "unit": "u-t1",
+     "waiting": {
+      "cause": "decision"
+     }
+    }
+   ],
+   "prs": [
+    {
+     "task": "t1",
+     "repository": "a",
+     "number": 11,
+     "head": "h1"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "role": "owner",
+    "send": {
+     "type": "hold_task",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t1",
+      "coordinator": "$coordinator",
+      "title": "task t1",
+      "project": "$project",
+      "phase": "review_ship",
+      "phase_since": 5,
+      "holds_slot": false,
+      "position": 0,
+      "unit": "u-t1",
+      "hold": {
+       "since": "$held_at",
+       "by": {
+        "kind": "user",
+        "name": "$decided_by"
+       }
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t1",
+        "coordinator": "$coordinator",
+        "title": "task t1",
+        "project": "$project",
+        "phase": "review_ship",
+        "phase_since": 5,
+        "holds_slot": false,
+        "position": 0,
+        "unit": "u-t1",
+        "hold": {
+         "since": "$held_at",
+         "by": {
+          "kind": "user",
+          "name": "$decided_by"
+         }
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t1",
+     "decision": "approve",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 11,
+       "head": "h1"
+      }
+     ]
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "on_hold",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t1",
+     "decision": "request_changes",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 11,
+       "head": "h1"
+      }
+     ],
+     "note": "again"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "on_hold",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "retry_merge",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "on_hold",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "decide_task",
+     "task": "t1",
+     "decision": "reject_todo",
+     "heads": [
+      {
+       "repository": "a",
+       "number": 11,
+       "head": "h1"
+      }
+     ],
+     "note": "start over"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t1",
+      "coordinator": "$coordinator",
+      "title": "task t1",
+      "project": "$project",
+      "phase": "todo",
+      "phase_since": "$decided_at",
+      "holds_slot": false,
+      "position": 0,
+      "decision": {
+       "kind": "reject_todo",
+       "by": "$decided_by",
+       "at": "$decided_at",
+       "merging": false
+      },
+      "hold": {
+       "since": "$held_at",
+       "by": {
+        "kind": "user",
+        "name": "$decided_by"
+       }
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t1",
+        "coordinator": "$coordinator",
+        "title": "task t1",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": "$decided_at",
+        "holds_slot": false,
+        "position": 0,
+        "decision": {
+         "kind": "reject_todo",
+         "by": "$decided_by",
+         "at": "$decided_at",
+         "merging": false
+        },
+        "hold": {
+         "since": "$held_at",
+         "by": {
+          "kind": "user",
+          "name": "$decided_by"
+         }
+        }
+       }
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
   "name": "the runtime pushes every phase, mark and cause, and changed limits",
   "seed": {
    "tasks": []

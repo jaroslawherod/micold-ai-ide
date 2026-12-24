@@ -1078,6 +1078,7 @@ mod calls {
             projects: &projects,
             messages: None,
             lost: Default::default(),
+            queue: None,
         };
         let mine = CallerRole::Coordinator(me.id.clone());
         let runtime = tokio::runtime::Runtime::new().unwrap();

@@ -96,12 +96,12 @@ test (`hold_and_first.rs`), it is written first in that step.
       its silence whose session still runs; `started_again` skips held and waiting items; after a resume exactly one session runs
 - [X] T019 [US1] Implement the branch for held items in orch `board_sessions.rs` (and `due`, `bring_back` going back to `AfterHold` when
       there is no room) until T018 is green
-- [ ] T020 [US1] Failing tests for the guard: a walk over every variant of `RequestBody` that fails on one listed neither as guarded nor
+- [X] T020 [US1] Failing tests for the guard: a walk over every variant of `RequestBody` that fails on one listed neither as guarded nor
       as harmless (contracts, *Changed answers*), `waits_for_room`, a store that cannot be read refuses; `merge_gate.rs`: approve, request
       changes and `retry_merge` refused `on_hold`, reject as today, nothing merges; a resumed task that waits in REVIEW/SHIP takes every
       decision, keeps an approval and merges once it has the slot (FR-035); scenarios for `on_hold` and `waits_for_room` in
       `board-scenarios.json`
-- [ ] T021 [US1] Implement `guard(session or unit)` in orch `holds.rs`, called from `crates/micold-orchestrator/src/platform/ws.rs`, the
+- [X] T021 [US1] Implement `guard(session or unit)` in orch `holds.rs`, called from `crates/micold-orchestrator/src/platform/ws.rs`, the
       tools that act on a unit (`coordinator_calls.rs`, `worker_calls.rs`) and `merge_gate.rs`; the same refusals in `packages/protocol/src/mock`
 
 ## Phase 4: US3, what happens to a held task is not lost (P1)

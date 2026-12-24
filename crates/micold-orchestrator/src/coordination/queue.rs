@@ -129,7 +129,7 @@ fn required<'a>(args: &'a Value, name: &str) -> Result<&'a str, CoordinatorCallE
 }
 
 /// What the board of `loaded` says `t` waits for (FR-051).
-fn waiting(t: &StoredTask, loaded: &Loaded) -> Option<WaitCause> {
+pub(super) fn waiting(t: &StoredTask, loaded: &Loaded) -> Option<WaitCause> {
     let blocked = !t.blocks().is_empty();
     if t.machine_wait && !blocked && loaded.wants_session(&t.task.id) {
         return Some(WaitCause::Machine);

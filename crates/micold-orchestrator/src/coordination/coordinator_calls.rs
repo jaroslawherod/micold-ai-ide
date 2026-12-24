@@ -622,6 +622,7 @@ pub async fn answer(
                 projects: &projects,
                 messages: Some(&*tokens.messages),
                 lost: tokens.lost(),
+                queue: Some(&tokens.queue),
             };
             let served = serve_tool(&env, &handle, &caller, &tool, &args);
             if tool == "delete_worktree" && served.is_ok() {
@@ -1775,6 +1776,9 @@ pub struct ToolEnv<'a> {
     /// The sessions of `running` units the exit watch found lost (#2823): of a unit that reported
     /// done, which stays `running` for `close_unit`.
     pub lost: std::collections::BTreeSet<String>,
+    /// The board: nobody starts, or puts input into, the worker of a task on hold (#2956). `None` in
+    /// tests without one.
+    pub queue: Option<&'a crate::coordination::queue_store::SqlQueueStore>,
 }
 
 /// The refusal for a unit whose session is not there to call (#2823): it ended, or for now its
@@ -1790,6 +1794,15 @@ fn no_session(ended: bool) -> CoordinatorCallError {
             "unit_unreachable",
             "this worker's machine does not answer now; when it stays away the worker ends as stopped",
         )
+    }
+}
+
+/// Refused while the task of `unit` is on hold or waits for room after it.
+fn awake(env: &ToolEnv<'_>, unit: &StoredUnit) -> Result<(), CoordinatorCallError> {
+    let named = super::holds::Named::Unit(unit.record.id.as_str());
+    match env.queue {
+        Some(queue) => super::holds::guard(queue, env.units, named),
+        None => Ok(()),
     }
 }
 
@@ -1994,6 +2007,7 @@ pub fn serve_tool(
         "start_session" => {
             use micold_core::platform::client_api::messages::ErrorCode;
             let unit = running(ref_of(&args)?)?;
+            awake(env, &unit)?;
             let snapshot = handle.block_on(env.directory.list());
             let (session, _, _) = session_place(&snapshot, &unit, &env.lost)?;
             let lifecycle = handle
@@ -2006,6 +2020,7 @@ pub fn serve_tool(
         }
         "send_session_input" | "create_session" => {
             let unit = running(ref_of(&args)?)?;
+            awake(env, &unit)?;
             let text = text_arg(
                 &args,
                 if tool == "create_session" {

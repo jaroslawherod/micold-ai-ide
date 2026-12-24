@@ -1,9 +1,10 @@
 //! Tasks on hold and tasks that run first (#2956): what is stored of an order and who gave it.
 
 use micold_core::access::audit::NewAuditEntry;
-use micold_core::coordination::board::{FirstMark, Item, Slot, StartState};
+use micold_core::coordination::board::{FirstMark, Item, Slot, StartState, WaitCause};
+use micold_core::fleet::store::UnitStore;
 use micold_core::platform::client_api::messages::{
-    OrderedBy as OrderedByRow, TaskHold as TaskHoldRow, TaskRow,
+    OrderedBy as OrderedByRow, RequestBody, TaskHold as TaskHoldRow, TaskRow,
 };
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde::{Deserialize, Serialize};
@@ -13,8 +14,8 @@ use super::beside_store::{Beside, LastStart};
 use super::board::{change_beside, judged, Projects};
 use super::board_store::Loaded;
 use super::messages::{event, Pointer};
-use super::queue::{refusal, QueueEnv};
-use super::queue_store::StoredTask;
+use super::queue::{internal, refusal, waiting, QueueEnv};
+use super::queue_store::{SqlQueueStore, StoredTask};
 use crate::trackers::tokens::TokenService;
 
 /// The event of a coordinator whose task a user put on hold (FR-023).
@@ -338,4 +339,191 @@ impl TokenService {
         let by = OrderedBy::of_user(by);
         self.changed_by_user(task, resume(&self.queue_env(), &by, task))
     }
+}
+
+/// A worker as a request or a call names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Named<'a> {
+    /// By its session.
+    Session(&'a str),
+    /// By its unit.
+    Unit(&'a str),
+}
+
+/// The worker whose session `request` would start or put input into: refused while its task is on hold
+/// or waits for room after it (contracts/client-api.md *Changed answers*). There is no wildcard: a
+/// request that is added has to say here which it is.
+pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
+    match request {
+        RequestBody::SendPrompt { session, .. }
+        | RequestBody::RestartSession { session, .. }
+        | RequestBody::OpenTerminal { session, .. }
+        | RequestBody::TerminalInput { session, .. }
+        | RequestBody::AnswerPermission { session, .. } => Some(Named::Session(session)),
+        RequestBody::StartWorkerSession { unit } => Some(Named::Unit(unit)),
+        RequestBody::Ping
+        | RequestBody::ListDaemons
+        | RequestBody::ListDaemonDetails
+        | RequestBody::ForgetDaemon { .. }
+        | RequestBody::ReconnectDaemon { .. }
+        | RequestBody::CreateEnrollmentToken { .. }
+        | RequestBody::ListEnrollmentTokens
+        | RequestBody::RevokeEnrollmentToken { .. }
+        | RequestBody::RevokeDaemon { .. }
+        | RequestBody::ListUsers
+        | RequestBody::ListProvisioners
+        | RequestBody::ListProvisionedDaemons
+        | RequestBody::AddProvisionedDaemon { .. }
+        | RequestBody::EditProvisionedDaemon { .. }
+        | RequestBody::StartProvisionedDaemon { .. }
+        | RequestBody::StopProvisionedDaemon { .. }
+        | RequestBody::RemoveProvisionedDaemon { .. }
+        | RequestBody::GetStartAttempt { .. }
+        | RequestBody::ReplaceProvisionedDaemon { .. }
+        | RequestBody::InviteCreate { .. }
+        | RequestBody::UserSetRole { .. }
+        | RequestBody::UserRemove { .. }
+        | RequestBody::IdentityUnlink { .. }
+        | RequestBody::ListSessions
+        | RequestBody::ReadSession { .. }
+        | RequestBody::Subscribe { .. }
+        | RequestBody::ListProviders { .. }
+        | RequestBody::CreateSession { .. }
+        | RequestBody::EndSession { .. }
+        | RequestBody::DismissLostToOom { .. }
+        | RequestBody::RenameSession { .. }
+        | RequestBody::CloseTerminal { .. }
+        | RequestBody::TerminalResize { .. }
+        | RequestBody::OpenTranscript { .. }
+        | RequestBody::CloseTranscript { .. }
+        | RequestBody::AnswerConfirmation { .. }
+        | RequestBody::SetPermissionMode { .. }
+        | RequestBody::SetEffort { .. }
+        | RequestBody::SetModel { .. }
+        | RequestBody::ReportView { .. }
+        | RequestBody::AddProject { .. }
+        | RequestBody::ForgetProject { .. }
+        | RequestBody::ListBranches { .. }
+        | RequestBody::ListIssues { .. }
+        | RequestBody::ReviewStatus { .. }
+        | RequestBody::ListChanges { .. }
+        | RequestBody::ListPrChanges { .. }
+        | RequestBody::PrFileDiff { .. }
+        | RequestBody::GetReview { .. }
+        | RequestBody::EditReview { .. }
+        | RequestBody::SetReviewed { .. }
+        | RequestBody::SendReview { .. }
+        | RequestBody::FileDiff { .. }
+        | RequestBody::ListTickets { .. }
+        | RequestBody::GetSettings { .. }
+        | RequestBody::GetPlanUsage { .. }
+        | RequestBody::RefreshClaudeState { .. }
+        | RequestBody::RenderPromptTemplate { .. }
+        | RequestBody::UpdateSettings { .. }
+        | RequestBody::GetStartup { .. }
+        | RequestBody::GetStartupScript { .. }
+        | RequestBody::SetStartupScript { .. }
+        | RequestBody::GetDaemonEnvAllowlist { .. }
+        | RequestBody::SetDaemonEnvAllowlist { .. }
+        | RequestBody::DismissEnvNotice { .. }
+        | RequestBody::GetJiraToken { .. }
+        | RequestBody::SetJiraToken { .. }
+        | RequestBody::GetGithubTokens { .. }
+        | RequestBody::GetHeldTokens { .. }
+        | RequestBody::ListInterruptedTasks
+        | RequestBody::RestartTask { .. }
+        | RequestBody::SetGithubTokens { .. }
+        | RequestBody::SetGithubToken { .. }
+        | RequestBody::ListGithubTokens
+        | RequestBody::AddGithubToken { .. }
+        | RequestBody::ReplaceGithubToken { .. }
+        | RequestBody::RemoveGithubToken { .. }
+        | RequestBody::MapProjectToken { .. }
+        | RequestBody::ListUpstreamCredentials
+        | RequestBody::AddUpstreamCredential { .. }
+        | RequestBody::ReplaceUpstreamCredential { .. }
+        | RequestBody::RemoveUpstreamCredential { .. }
+        | RequestBody::MapProjectUpstreams { .. }
+        | RequestBody::ListProjectRegistry
+        | RequestBody::ListCoordinators
+        | RequestBody::AddProjectRepository { .. }
+        | RequestBody::RemoveProjectRepository { .. }
+        | RequestBody::SetProjectHarness { .. }
+        | RequestBody::ListProjectWarnings { .. }
+        | RequestBody::ListQuestions { .. }
+        | RequestBody::ListChildren { .. }
+        | RequestBody::ListQueue { .. }
+        | RequestBody::ReorderQueueTask { .. }
+        | RequestBody::CancelQueueTask { .. }
+        | RequestBody::HoldTask { .. }
+        | RequestBody::ResumeTask { .. }
+        | RequestBody::RemoveTaskDependency { .. }
+        | RequestBody::DecideTask { .. }
+        | RequestBody::RetryMerge { .. }
+        | RequestBody::GetTaskPlan { .. }
+        | RequestBody::ListPrs { .. }
+        | RequestBody::AnswerQuestion { .. }
+        | RequestBody::DismissQuestion { .. }
+        | RequestBody::UpdateProject { .. }
+        | RequestBody::DeleteProject { .. }
+        | RequestBody::SetProjectJiraToken { .. }
+        | RequestBody::CreateCoordinator { .. }
+        | RequestBody::SetCoordinatorProjects { .. }
+        | RequestBody::StartCoordinatorSession { .. }
+        | RequestBody::StartCoordinator { .. }
+        | RequestBody::RemoveCoordinator { .. }
+        | RequestBody::DiscardWorkerPod { .. }
+        | RequestBody::GetCoordinatorRuntime { .. }
+        | RequestBody::DismissTrackerNotice { .. }
+        | RequestBody::GetLabelMapping { .. }
+        | RequestBody::SetLabelMapping { .. }
+        | RequestBody::GetProjectSetup { .. }
+        | RequestBody::SetProjectSetup { .. }
+        | RequestBody::RunSetup { .. }
+        | RequestBody::StopSetup { .. }
+        | RequestBody::OpenSetup { .. }
+        | RequestBody::CloseSetup { .. }
+        | RequestBody::CreateWorktree { .. } => None,
+    }
+}
+
+/// The room that `cause` waits for, in words.
+fn room_words(cause: Option<&WaitCause>) -> String {
+    match cause {
+        Some(WaitCause::Phase { phase }) => format!("a place in {}", phase.label()),
+        Some(WaitCause::Machine) => "room on its machine".to_owned(),
+        _ => "the room it needs".to_owned(),
+    }
+}
+
+/// Refuses what would start the session of the worker `named`, or put input into it, while its task is
+/// on hold or waits for room after a hold (FR-005, FR-014). What cannot be read is refused. **Blocking.**
+///
+/// # Errors
+///
+/// `on_hold`, `waits_for_room` with the room, or `internal`.
+pub fn guard(
+    queue: &SqlQueueStore,
+    units: &dyn UnitStore,
+    named: Named<'_>,
+) -> Result<(), CoordinatorCallError> {
+    let Some((task, on_hold)) = queue.held_worker(named).map_err(internal)? else {
+        return Ok(());
+    };
+    if on_hold {
+        return Err(refusal(
+            "on_hold",
+            "the task of this worker is on hold: resume the task first",
+        ));
+    }
+    let units = units.units().map_err(internal)?;
+    let loaded = queue.board(&units).map_err(internal)?;
+    let cause = loaded.task(&task).and_then(|t| waiting(t, &loaded));
+    Err(refusal(
+        "waits_for_room",
+        format!(
+            "the task of this worker was resumed and waits for {}: it goes on by itself",
+            room_words(cause.as_ref())
+        ),
+    ))
 }

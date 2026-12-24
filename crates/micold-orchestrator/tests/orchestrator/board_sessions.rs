@@ -19,7 +19,7 @@ use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::UnitStore;
 use micold_core::platform::client_api::messages::{
     ContentEntry, Daemon, DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind,
-    ProcessState, Project, Session, SessionKind, SessionState, Snapshot,
+    ProcessState, Project, RequestBody, Session, SessionKind, SessionState, Snapshot,
 };
 use micold_core::platform::protocol::messages::{ActivitySignal, WireLifecycle};
 use micold_core::sessions::session::SessionId;
@@ -28,7 +28,7 @@ use micold_orchestrator::coordination::board_sessions::{needed_units, run, Looks
 use micold_orchestrator::coordination::board_store::{Loaded, Reads};
 use micold_orchestrator::coordination::coordinator_calls::apply_room;
 use micold_orchestrator::coordination::decisions_store::NewDecision;
-use micold_orchestrator::coordination::holds::OrderedBy;
+use micold_orchestrator::coordination::holds::{guard, wakes, Named, OrderedBy};
 use micold_orchestrator::coordination::host_room::{Look, Machine};
 use micold_orchestrator::coordination::messages::{
     answer, serve as serve_message, settle_exited, stopped_sessions, Answers, Caller, LostWatch,
@@ -47,7 +47,7 @@ use micold_orchestrator::fleet::directory::{ApiError, CreateOptions, LinkDirecto
 use micold_orchestrator::platform::store::StoreHandle;
 use serde_json::{json, Value};
 
-use super::store_support::dialect_handles;
+use super::store_support::{dialect_handles, text_rows};
 
 /// The coordinator whose row starting a unit makes.
 const C: &str = micold_core::coordination::unit::IMPLICIT_COORDINATOR;
@@ -1479,4 +1479,63 @@ fn a_return_without_room_goes_before_a_resumed_task() {
         w.look();
         assert_eq!(w.fake.called(), [format!("restart {session}")]);
     });
+}
+
+fn refusal(w: &World, named: Named<'_>) -> Option<(String, String)> {
+    let refused = guard(&w.queue, &w.units, named).err();
+    refused.map(|e| (e.code, e.message))
+}
+
+/// FR-005, FR-014: nobody starts the worker of a held task, or puts input into it, and the refusal of one
+/// that waits says for what.
+#[test]
+fn a_held_worker_is_not_started_by_hand() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        let session = format!("s-{task}");
+        let names = [Named::Session(&session), Named::Unit(&unit)];
+        let codes = |w: &World| names.map(|n| refusal(w, n).map(|(code, _)| code));
+        assert_eq!(codes(&w), [None, None]);
+        w.hold(&task);
+        assert_eq!(codes(&w), [Some("on_hold".into()), Some("on_hold".into())]);
+        assert_eq!(refusal(&w, Named::Session("s-other")), None);
+        w.look();
+        w.look();
+        w.resume(&task);
+        let (code, message) = refusal(&w, names[0]).unwrap();
+        assert_eq!(code, "waits_for_room");
+        assert!(message.contains("room on its machine"), "{message}");
+        w.tick(1);
+        assert_eq!(codes(&w), [None, None]);
+        // Rows that cannot be read are no permission.
+        let sql = "ALTER TABLE queue_tasks RENAME TO gone";
+        text_rows(&w.db, sql);
+        assert_eq!(refusal(&w, names[0]).unwrap().0, "internal");
+    });
+}
+
+#[test]
+fn every_request_that_wakes_a_worker_names_it() {
+    let request = |value: Value| serde_json::from_value::<RequestBody>(value).unwrap();
+    let guarded = [
+        json!({"type": "send_prompt", "daemon": "d1", "session": "s", "text": "go", "images": []}),
+        json!({"type": "restart_session", "daemon": "d1", "session": "s"}),
+        json!({"type": "open_terminal", "daemon": "d1", "session": "s"}),
+        json!({"type": "terminal_input", "session": "s", "serial": 1, "data": "eA=="}),
+        json!({"type": "answer_permission", "daemon": "d1", "session": "s", "prompt": 1,
+            "choice": {"kind": "allow"}}),
+    ];
+    for value in guarded {
+        let body = request(value.clone());
+        assert_eq!(wakes(&body), Some(Named::Session("s")), "{value}");
+    }
+    let start = request(json!({"type": "start_worker_session", "unit": "u"}));
+    assert_eq!(wakes(&start), Some(Named::Unit("u")));
+    for value in [
+        json!({"type": "end_session", "daemon": "d1", "session": "s"}),
+        json!({"type": "resume_task", "task": "t"}),
+        json!({"type": "answer_question", "request_id": "r", "text": "yes"}),
+    ] {
+        assert_eq!(wakes(&request(value.clone())), None, "{value}");
+    }
 }

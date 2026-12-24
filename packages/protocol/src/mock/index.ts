@@ -345,6 +345,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
     if (!ok) throw new ApiError("refused", "invalid_kanban");
   };
   snap = { ...snap, projectBoards: registry.map((p) => mockBoard(p.identity, {})) };
+  // #2956: nobody starts, or puts input into, the worker of a task on hold, or of one that waits for room
+  // after a hold.
+  const awake = (is: (task: TaskRow) => boolean): void => {
+    const row = (snap.tasks ?? []).find((t) => is(t) && (t.hold != null || t.waits_since != null));
+    if (row) throw new ApiError("refused", row.hold ? "on_hold" : "waits_for_room");
+  };
   // Whether IMPLEMENT of a project takes one more returned item: its limit and `return_overflow` (FR-014).
   // #2956: the row an order is about, and the dependents whose wait changes with it.
   const orderable = (task: string): TaskRow => {
@@ -639,6 +645,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       // project with upstreams mapped comes back with the relay-unavailable notice naming them, one
       // without comes back with no notice, as the daemon reports a fully bound start.
       async restartSession(ref) {
+        awake((t) => t.session === ref.session);
         const found = snap.sessions.find((x) => x.id === ref.session);
         if (!found) return;
         const project = snap.locations.find((l) => l.id === found.locationId)?.projectId;
@@ -763,6 +770,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         };
       },
       async sendPrompt(ref, text) {
+        awake((t) => t.session === ref.session);
         if (promptRefused) {
           promptRefused = false;
           throw new ApiError("refused", "mock");
@@ -892,6 +900,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         publishConfirmations();
       },
       async answerPermission(ref, id, choice) {
+        awake((t) => t.session === ref.session);
         const pending = prompts.get(ref.session) ?? [];
         if (!pending.some((p) => p.id === id)) throw new ApiError("refused", "not_pending");
         prompts.set(
@@ -1580,6 +1589,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       async startWorkerSession(unit) {
         if (!isOwner) throw new ApiError("forbidden");
+        awake((t) => t.unit === unit);
         keptChild(unit);
       },
       async removeCoordinator(coordinator, acceptLoss = []) {
@@ -1650,7 +1660,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (row.hold) return structuredClone(row);
         const { waits_since: _since, waiting, ...rest } = row;
         // What it waits for outside the board is shown still; room is no longer waited for.
-        const shown = waiting && waiting.cause !== "phase" && waiting.cause !== "machine" ? { waiting } : {};
+        const shown = waiting && row.phase !== "review_ship" && waiting.cause !== "phase" && waiting.cause !== "machine" ? { waiting } : {};
         const next: TaskRow = { ...rest, ...shown, holds_slot: false, hold: { since: Math.floor(Date.now() / 1000), by: { kind: "user", name: "you" } } };
         pushOrdered(next, "on_hold_dependency");
         return structuredClone(next);
@@ -1686,6 +1696,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const row = (snap.tasks ?? []).find((t) => t.id === task);
         if (!row) throw new ApiError("refused", "not_found");
         if (row.phase !== "review_ship") throw new ApiError("refused", "not_in_review");
+        if (row.hold && (decision === "approve" || decision === "request_changes")) throw new ApiError("refused", "on_hold");
         // Changes asked for in an earlier stay are shown still, and decide nothing.
         const held = row.decision;
         if (held?.kind === "approve" || (held?.kind === "auto" && held.merging) || (held?.kind === "changes" && held.at >= row.phase_since)) throw new ApiError("refused", "already_decided");
@@ -1713,6 +1724,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!isOwner) throw new ApiError("forbidden");
         const row = (snap.tasks ?? []).find((t) => t.id === task);
         if (!row) throw new ApiError("refused", "not_found");
+        if (row.hold) throw new ApiError("refused", "on_hold");
         if (row.phase !== "review_ship" || (row.decision?.kind !== "approve" && row.decision?.kind !== "auto")) throw new ApiError("refused", "not_approved");
         const refused = row.waiting?.cause === "merge_refused";
         if (!refused && !row.decision.error) return structuredClone(row);
