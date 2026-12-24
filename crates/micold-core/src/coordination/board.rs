@@ -983,6 +983,9 @@ pub struct Observation {
     pub blocks: BTreeSet<BlockCause>,
     /// What its checks say.
     pub checks: Checks,
+    /// They are green because each of its pull requests has a check that passed, or is merged: never
+    /// for a missing check, which may only not be there yet (BUG-2936).
+    pub passed: bool,
     /// What `want` rests on; the caller adds it to [`Facts::evidence`] when the item moves.
     pub evidence: Evidence,
     /// Its pull requests are reported again, but the read that judges them is missing or shows the
@@ -1208,6 +1211,10 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
     let built_in = Limits::default();
     let limits = board.limits.get(&item.project).unwrap_or(&built_in);
     let checks = checks(facts, limits);
+    let passed = checks == Checks::Green
+        && latest(&facts.prs)
+            .iter()
+            .all(|pr| pr.state == PrState::Merged || pr.ci == Ci::Passing);
     let mut evidence = Evidence::default();
     let mut judged = Judged::Accepted;
     let decided = facts
@@ -1221,6 +1228,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
             want: None,
             blocks: blocks(board, item, open, facts),
             checks,
+            passed,
             evidence,
             judged,
             void: None,
@@ -1260,6 +1268,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         want,
         blocks: blocks(board, item, open, facts),
         checks,
+        passed,
         evidence,
         judged,
         void: facts.approval().and(want).map(|(_, cause)| cause),
@@ -1304,10 +1313,11 @@ pub enum Change {
 /// when it waits is kept while it waits for the same phase.
 pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Option<Change> {
     let item = board.items.iter_mut().find(|i| i.id == id)?;
-    // In IMPLEMENT only a new report that the read made for it accepts: the item goes to CI with it.
+    // In IMPLEMENT only a new report that the read made for it accepts, and only checks that passed:
+    // right after a push GitHub may have made none yet. The item goes to CI with it.
     let reported = seen.want == Some((Phase::Ci, MoveCause::Reported));
-    let checked = matches!(item.phase(), Some(Phase::Ci | Phase::ReviewShip)) || reported;
-    let green = checked && seen.checks == Checks::Green;
+    let checked = matches!(item.phase(), Some(Phase::Ci | Phase::ReviewShip));
+    let green = checked && seen.checks == Checks::Green || reported && seen.passed;
     if green {
         item.bounces = 0;
     }

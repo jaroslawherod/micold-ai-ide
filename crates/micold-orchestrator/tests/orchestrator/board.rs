@@ -1993,9 +1993,59 @@ fn green_checks_of_a_new_report_lift_the_bounce_limit_and_close_its_question() {
             ("review_ship", 0, vec![])
         );
         assert!(w.bounce_question().1.dismissed_at.is_some());
+        // The coordinator hears that its user need not answer; once, also over a boot.
+        let request = w.bounce_question().0.message.request_id;
+        let closed = w.bodies("bounce_question_closed", None);
+        assert_eq!(closed.len(), 1, "{closed:?}");
+        assert_eq!(closed[0]["task"], json!(task));
+        assert_eq!(closed[0]["request_id"], json!(request));
         boot(&w.env()).unwrap();
+        assert_eq!(w.events("bounce_question_closed").len(), 1);
         assert_eq!(w.events("returned").len(), told, "nothing to fix");
         assert_eq!(w.answered(&unit)["blocks"], json!([]));
+    });
+}
+
+#[test]
+fn a_question_closed_untold_is_told_at_the_next_boot() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let (unit, monitor) = w.at_the_bounce_limit(&task);
+        reported(&w.env(), &unit, report_ms()).unwrap();
+        w.store_read(&monitor, PrDetails::default(), "h4", Ci::Passing);
+        // The process ends between the change and its events.
+        let units = w.units.units().unwrap();
+        let reads = Reads {
+            units: &units,
+            selections: &Default::default(),
+            registry: None,
+            removed: None,
+            lost: None,
+            now: w.now,
+        };
+        let done = w.queue.advance(reads).unwrap();
+        assert_eq!(done.questions_closed.len(), 1);
+        assert!(w.events("bounce_question_closed").is_empty());
+        boot(&w.env()).unwrap();
+        assert_eq!(w.events("bounce_question_closed").len(), 1);
+    });
+}
+
+#[test]
+fn the_answer_to_a_report_of_merged_work_says_that_the_item_is_over() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let (unit, monitor) = w.at_the_bounce_limit(&task);
+        // Merged on GitHub: the read made for the report ends the item.
+        w.read_at(&monitor, "h3", "t1", PrState::Merged, Ci::Failing);
+        reported(&w.env(), &unit, report_ms()).unwrap();
+        assert_eq!(w.phase(&task), "done");
+        let answer = w.answered(&unit);
+        assert_eq!(answer["phase"], "done");
+        assert_eq!(answer["blocks"], json!([]));
+        let next = answer["next"].as_str().unwrap();
+        assert!(next.contains("the item is over (done)"), "{next}");
+        assert_eq!(w.events("bounce_question_closed").len(), 1);
     });
 }
 

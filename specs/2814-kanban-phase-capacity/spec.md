@@ -477,7 +477,9 @@ keyboard and with a screen reader; no action depends on dragging.
   item BLOCKED, resumes no worker and raises one question to the user with the failure summaries. The user's answer, or
   green checks, sets the count to 0. Failed checks in REVIEW/SHIP are a bounce; requested changes and conflicts are not.
   *Clarified (BUG-2936)*: "green checks" are those of reported pull requests, read since the report, in any phase, so they
-  also lift the mark of an item in IMPLEMENT. The question closes when the mark goes without an answer. Only the user
+  also lift the mark of an item in IMPLEMENT. There each open pull request needs a check that passed: a missing one does
+  not count, not even where the project counts it as green, because GitHub may not have made it yet. The question closes
+  when the mark goes without an answer, and the coordinator is told. Only the user
   answers it, in the web client: on the coordinator page's Chat tab and under "Needs you". An agent MUST NOT answer it or
   claim the user's answer; the refusal and the coordinator's instructions MUST name both places. `report_pr` MUST
   answer the item's phase and, when the item did not move, why.

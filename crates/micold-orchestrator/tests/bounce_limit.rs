@@ -1,7 +1,7 @@
 //! BUG-2936: from the bounce limit back to CI, over the real sockets: an orchestrator, a daemon linked
 //! to it, the agents' tools over the daemon's tool server, the user over `/api/ws` and a scripted
 //! GitHub. Its own target: the variables below hold for the whole process.
-// unix-only: the link is a Unix socket and the fake GitHub's repositories need `git`.
+// unix-only: the link is a Unix socket.
 #![cfg(unix)]
 
 #[path = "support/linked_daemon.rs"]
@@ -14,6 +14,7 @@ mod support;
 mod ws_support;
 
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -50,8 +51,9 @@ const ANSWER: &str = "Go on. The test needs a longer timeout.";
 fn github() -> SocketAddr {
     static AT: OnceLock<SocketAddr> = OnceLock::new();
     *AT.get_or_init(|| {
-        let repos = Box::leak(Box::new(tempfile::tempdir().unwrap()));
-        let base = fake_github::start(repos.path(), true).base;
+        // It serves until the process ends, so nothing could remove a directory of its own. No test
+        // here reads a repository.
+        let base = fake_github::start(Path::new("/nowhere"), true).base;
         std::env::set_var(API_URL_ENV, &base);
         std::env::set_var(POLL_ENV, "1");
         base.trim_start_matches("http://").parse().unwrap()
@@ -68,7 +70,7 @@ struct Stores {
 }
 
 impl Stores {
-    fn open(data: &std::path::Path) -> Self {
+    fn open(data: &Path) -> Self {
         let (db, tenant) = (StoreHandle::open_sqlite(data).unwrap(), TenantId::default);
         Self {
             queue: SqlQueueStore::new(db.clone(), tenant()),
@@ -136,7 +138,6 @@ impl Stores {
 /// One coordinator with one worker, whose item is about pull request `number`.
 struct Rig {
     api: Api,
-    ws: Ws,
     daemon: Daemon,
     tools: SocketAddr,
     _home: tempfile::TempDir,
@@ -187,7 +188,6 @@ impl Rig {
         let task = stored(&api, move |s| s.seed(&id, coordinator, worker)).await;
         Self {
             api,
-            ws,
             daemon,
             tools,
             _home: home,
@@ -238,10 +238,16 @@ impl Rig {
         panic!("the item is {last}, not {phase} {bounces} {blocks:?}");
     }
 
+    /// The user's client, connected now: one that sends nothing for two heartbeats is released, and the
+    /// way to the limit may take longer on a busy machine.
+    async fn user(&self) -> Ws {
+        self.api.client().await
+    }
+
     /// The questions that wait for an answer, as the user's client reads them.
-    async fn waiting(&mut self) -> Vec<Value> {
+    async fn waiting(&self) -> Vec<Value> {
         let ask = json!({"id": 90, "type": "list_questions", "status": "pending"});
-        let reply = self.ws.ask(ask).await;
+        let reply = self.user().await.ask(ask).await;
         reply["questions"]
             .as_array()
             .unwrap_or_else(|| panic!("{reply}"))
@@ -249,7 +255,7 @@ impl Rig {
     }
 
     /// Three failed runs of the checks: the item is blocked, and the user's one question.
-    async fn at_the_limit(&mut self) -> Value {
+    async fn at_the_limit(&self) -> Value {
         for n in 1..=3 {
             let head = format!("h{n}");
             self.checks(&head, None).await;
@@ -259,7 +265,15 @@ impl Rig {
             let marks: &[&str] = if n == 3 { &["bounce_limit"] } else { &[] };
             self.item_is("implement", n, marks).await;
         }
+        // The item is stored first, its question right after.
         let mut questions = self.waiting().await;
+        for _ in 0..200 {
+            if !questions.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            questions = self.waiting().await;
+        }
         assert_eq!(questions.len(), 1, "{questions:?}");
         assert_eq!(questions[0]["user_only"], true, "{questions:?}");
         questions.remove(0)
@@ -279,10 +293,11 @@ async fn stored<T: Send + 'static>(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_users_answer_clears_the_mark_and_reaches_the_worker() {
-    let mut rig = Rig::start(12).await;
+    let rig = Rig::start(12).await;
     let question = rig.at_the_limit().await;
     let answered = rig
-        .ws
+        .user()
+        .await
         .ask(
             json!({"id": 5, "type": "answer_question", "request_id": question["request_id"],
             "text": ANSWER}),
@@ -298,7 +313,7 @@ async fn the_users_answer_clears_the_mark_and_reaches_the_worker() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn green_checks_of_a_new_report_lift_the_mark_without_an_answer() {
-    let mut rig = Rig::start(13).await;
+    let rig = Rig::start(13).await;
     rig.at_the_limit().await;
     rig.checks("h4", None).await;
     let answer = rig.report().await;
@@ -314,7 +329,7 @@ async fn green_checks_of_a_new_report_lift_the_mark_without_an_answer() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_coordinators_answer_is_refused_and_says_where_the_user_answers() {
-    let mut rig = Rig::start(14).await;
+    let rig = Rig::start(14).await;
     let question = rig.at_the_limit().await;
     let args = json!({"request_id": question["request_id"], "text": ANSWER});
     let coordinator = rig.bearer(rig.coordinator);

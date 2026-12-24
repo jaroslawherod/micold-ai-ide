@@ -442,6 +442,43 @@ fn green_checks_of_a_new_report_lift_the_bounce_limit() {
 }
 
 #[test]
+fn a_missing_check_that_counts_as_green_does_not_lift_the_bounce_limit() {
+    let web = |ci| PrFacts {
+        head: "h2".into(),
+        ..pr("web", 1, PrState::Open, ci)
+    };
+    let api = |state, ci| PrFacts {
+        head: "h2".into(),
+        ..pr("api", 2, state, ci)
+    };
+    for (name, prs, bounces) in [
+        ("no check yet", vec![web(Ci::None)], 3),
+        (
+            "none on one of two",
+            vec![web(Ci::Passing), api(PrState::Open, Ci::None)],
+            3,
+        ),
+        (
+            "passed, the other merged",
+            vec![web(Ci::Passing), api(PrState::Merged, Ci::None)],
+            0,
+        ),
+    ] {
+        let (mut board, mut facts) = at_the_limit(web(Ci::None));
+        board.limits.get_mut(A).unwrap().no_checks_green = true;
+        facts.prs = prs;
+        let t = board.item("t").unwrap();
+        let checks = observe(&board, t, &facts).unwrap().checks;
+        assert_eq!(checks, Checks::Green, "{name}");
+        judge_and_settle(&mut board, &facts);
+        let t = board.item("t").unwrap();
+        assert_eq!(t.bounces, bounces, "{name}");
+        let marked = t.open().unwrap().blocks.contains(&BlockCause::BounceLimit);
+        assert_eq!(marked, bounces > 0, "{name}");
+    }
+}
+
+#[test]
 fn a_green_item_waits_for_a_place_in_ci_without_the_mark() {
     let (mut board, facts) = at_the_limit(passing());
     board.items.push(item("u", Phase::Ci));

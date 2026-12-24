@@ -95,7 +95,12 @@ pub struct PrReport {
 
 /// The request id of the question that the return numbered `seq` raises (FR-035).
 pub fn bounce_request(task: &str, seq: i64) -> String {
-    format!("bounce_limit:{task}:{seq}")
+    format!("{}{seq}", bounce_requests(task))
+}
+
+/// What the request ids of all these questions of `task` start with.
+pub(crate) fn bounce_requests(task: &str) -> String {
+    format!("bounce_limit:{task}:")
 }
 
 /// The board of one tenant with everything its readers show.
@@ -482,6 +487,8 @@ pub struct Advanced {
     pub unapproved: Vec<String>,
     /// The decisions, by id, that this run ended: carried out, or void.
     pub decided: Vec<String>,
+    /// The request ids of the questions about failed checks that this run closed unanswered.
+    pub questions_closed: Vec<String>,
     /// Whether anything was stored.
     pub changed: bool,
 }
@@ -608,13 +615,27 @@ impl SqlQueueStore {
     }
 
     /// Closes the question to the user about the failed checks of `task` when nobody answered it: its
-    /// mark is gone, so nothing waits for it (BUG-2936).
+    /// mark is gone, so nothing waits for it (BUG-2936). The request ids of what it closed.
     async fn dismiss_bounce_question(
         &self,
         conn: &mut AnyConnection,
         task: &str,
         now: i64,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<Vec<String>, sqlx::Error> {
+        let open: Vec<String> = sqlx::query_scalar(
+            "SELECT m.request_id FROM messages m JOIN message_state s \
+             ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
+             WHERE m.tenant_id = $1 AND m.event_type = $3 AND m.request_id LIKE $2 \
+             AND s.answered_by IS NULL AND s.dismissed_at IS NULL AND s.asker_gone_at IS NULL",
+        )
+        .bind(self.tenant())
+        .bind(format!("{}%", bounce_requests(task)))
+        .bind(BOUNCE_QUESTION)
+        .fetch_all(&mut *conn)
+        .await?;
+        if open.is_empty() {
+            return Ok(open);
+        }
         sqlx::query(
             "UPDATE message_state SET dismissed_at = $3 WHERE tenant_id = $1 \
              AND answered_by IS NULL AND dismissed_at IS NULL AND asker_gone_at IS NULL \
@@ -622,12 +643,30 @@ impl SqlQueueStore {
              AND event_type = $4 AND request_id LIKE $2)",
         )
         .bind(self.tenant())
-        .bind(format!("bounce_limit:{task}:%"))
+        .bind(format!("{}%", bounce_requests(task)))
         .bind(now)
         .bind(BOUNCE_QUESTION)
         .execute(conn)
-        .await
-        .map(|_| ())
+        .await?;
+        Ok(open)
+    }
+
+    /// The request ids of the questions about failed checks that were closed unanswered at `since`
+    /// (Unix seconds) or later: at boot their coordinators are told again.
+    pub fn bounce_questions_closed(&self, since: i64) -> Result<Vec<String>, StoreError> {
+        self.db.run(async {
+            sqlx::query_scalar(
+                "SELECT m.request_id FROM messages m JOIN message_state s \
+                 ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
+                 WHERE m.tenant_id = $1 AND m.event_type = $2 AND s.dismissed_at >= $3 \
+                 AND s.answered_by IS NULL AND s.asker_gone_at IS NULL ORDER BY m.seq",
+            )
+            .bind(self.tenant())
+            .bind(BOUNCE_QUESTION)
+            .bind(since)
+            .fetch_all(self.db.pool())
+            .await
+        })
     }
 
     async fn load(
@@ -1034,8 +1073,10 @@ impl SqlQueueStore {
                 }
                 let limited = |t: &StoredTask| t.blocks().contains(&BlockCause::BounceLimit);
                 if limited(old) && !limited(t) {
-                    self.dismiss_bounce_question(&mut tx, &t.task.id, reads.now)
+                    let closed = self
+                        .dismiss_bounce_question(&mut tx, &t.task.id, reads.now)
                         .await?;
+                    done.questions_closed.extend(closed);
                     if t.is_open() {
                         done.let_go.push(t.task.id.clone());
                     }

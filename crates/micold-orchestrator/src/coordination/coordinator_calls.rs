@@ -1343,9 +1343,12 @@ async fn serve_prs(
             let pointers = super::pr_watch::reported_fresh(&tokens, &env, unit)?;
             deliver_pointers(&tokens, &*directory, &handle, &pointers);
             if tool == "report_pr" {
-                if let Some(serde_json::Value::Object(item)) =
-                    super::board::report_answer(&queue, unit)?
-                {
+                // The report is stored: without its board the answer is only shorter.
+                let item = super::board::report_answer(&queue, unit).unwrap_or_else(|error| {
+                    tracing::warn!(code = %error.code, "report_pr: the board was not read");
+                    None
+                });
+                if let Some(serde_json::Value::Object(item)) = item {
                     for (key, field) in item {
                         value[key.as_str()] = field;
                     }

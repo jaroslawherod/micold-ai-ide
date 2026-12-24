@@ -566,8 +566,10 @@ gives the cause, each pull request with its failing checks and their links or th
 count of failed attempts; fix it, push, and call `report_pr` again. The runtime reads the pull
 request anew for that report: with the same failed checks and nothing new it is refused
 `checks_still_failed`, naming them. After the third failure the user is asked and the task is blocked
-`bounce_limit` until the user answers, or until a new report's checks are green: then the question closes and
-the task goes to CI. Only the user answers, on the coordinator's page under **Chat** or **Needs you**: the
+`bounce_limit` until the user answers, or until a new report's checks have passed: then the question
+closes, a `bounce_question_closed` event tells the coordinator, and the task goes to CI. A pull
+request without any check does not count here, also in a project that counts it as green. Only the
+user answers, on the coordinator's page under **Chat** or **Needs you**: the
 question is marked `user_only` in `read_inbox`, and a coordinator's `answer_question` for it is refused
 `user_only`. Do not ask it in the chat, that answer does not reach the runtime. Do not merge the pull request of a
 task yourself: the runtime merges it after the owner's approval, or at once in a project that needs
@@ -598,7 +600,7 @@ changes; no agent reads GitHub for it.
 
 | Tool | Who calls it | What it does |
 |---|---|---|
-| `report_pr` | a worker | Links the worker's pull request `number` to its unit; `repository` names the repository when the project has several. Answers the task's `phase`, its `blocks`, what it is `waiting` for and what to do `next`. |
+| `report_pr` | a worker | Links the worker's pull request `number` to its unit; `repository` names the repository when the project has several. Answers the task's `phase` (or how it ended), its `blocks`, what it is `waiting` for and what to do `next`. |
 | `watch_pr` | the coordinator | Watches a pull request of a selected `project` (`number`, optional `repository`) that no unit reported; `task` links it to a started task, as its worker's report would. |
 | `list_prs` | the coordinator | Lists its watched pull requests: state, CI, the failing checks, review, page and each linked unit (by its ref) with `ready_to_close`. |
 | `get_pr` | the coordinator | The same for one `project`, `number` and optional `repository`. |

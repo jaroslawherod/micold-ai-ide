@@ -29,6 +29,7 @@ no tool takes a phase to move to (FR-007).
 | `phase_open` | worker | "your plan is recorded and IMPLEMENT has room: go on" | M1 |
 | `returned` | worker | cause; per failing PR its number, head and failing checks with links; or the note or review link; or the conflict; or the plan's reason | M2 |
 | `item_blocked` | coordinator | task and cause; replaces `task_blocked`, for every phase | M2 |
+| `bounce_question_closed` | coordinator | task and `request_id` of the bounce question, closed without an answer: green checks, or the item is over (BUG-2936) | bugfix |
 | `review_waiting` | coordinator | task and time in REVIEW/SHIP, once per stay | M3 |
 | `item_decided` | coordinator | decision (`auto` when the project needs no approval), note, outcome of the merge | M3 |
 | `merged_without_approval` | coordinator | task and PR | M3 |
