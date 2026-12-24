@@ -2819,6 +2819,12 @@ pub enum CoordinatorCause {
     Lost,
     /// Its start is waiting.
     Waiting,
+    /// It waits: every place for a daemon is taken (#2915 FR-015).
+    NoPlace,
+    /// It waits: no node of the cluster has room for its pod.
+    NoNode,
+    /// It waits: the quota of the cluster is used up.
+    Quota,
     /// It runs under another owner.
     Owned,
     /// Its session ended.
@@ -2834,12 +2840,13 @@ impl CoordinatorCause {
     pub fn of(key: &str) -> Self {
         match key {
             "coordinator.pod.not_enrolled"
-            | "coordinator.pod.unschedulable"
-            | "coordinator.pod.quota_exceeded"
             | "coordinator.pod.failed"
             | "coordinator.pod.no_template" => Self::StartFailed,
             "coordinator.pod.lost" => Self::Lost,
             "coordinator.pod.listener_not_running" => Self::Waiting,
+            "coordinator.pod.no_place" => Self::NoPlace,
+            "coordinator.pod.unschedulable" => Self::NoNode,
+            "coordinator.pod.quota_exceeded" => Self::Quota,
             "coordinator.pod.owned" => Self::Owned,
             "coordinator.pod.session_ended" => Self::SessionEnded,
             "coordinator.pod.retention_keep" => Self::Unavailable,
@@ -4419,8 +4426,9 @@ mod tests {
         let table = [
             (PodCause::Failed.key(), CoordinatorCause::StartFailed),
             (PodCause::NotEnrolled.key(), CoordinatorCause::StartFailed),
-            (PodCause::Unschedulable.key(), CoordinatorCause::StartFailed),
-            (PodCause::QuotaExceeded.key(), CoordinatorCause::StartFailed),
+            (PodCause::NoPlace.key(), CoordinatorCause::NoPlace),
+            (PodCause::Unschedulable.key(), CoordinatorCause::NoNode),
+            (PodCause::QuotaExceeded.key(), CoordinatorCause::Quota),
             (PodCause::NoTemplate.key(), CoordinatorCause::StartFailed),
             (PodCause::Lost.key(), CoordinatorCause::Lost),
             (

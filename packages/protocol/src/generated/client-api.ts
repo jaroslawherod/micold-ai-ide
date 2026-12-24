@@ -2720,7 +2720,16 @@ export type ChildState = "working" | "waiting_on_user" | "ready_for_review" | "d
  * strings*); the raw `coordinator.pod.*` key never reaches a client.
  */
 export type CoordinatorCause =
-  "start_failed" | "lost" | "waiting" | "owned" | "session_ended" | "unavailable" | "unknown";
+  | "start_failed"
+  | "lost"
+  | "waiting"
+  | "no_place"
+  | "no_node"
+  | "quota"
+  | "owned"
+  | "session_ended"
+  | "unavailable"
+  | "unknown";
 /**
  * A worktree's state on disk (#2061 M4a).
  */

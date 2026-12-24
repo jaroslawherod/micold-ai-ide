@@ -5,13 +5,14 @@
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, Text } from "react-native-paper";
-import { ApiError, type ProvisionedSummary, type ProvisionerKind } from "@micold/protocol";
+import { ApiError, type ProvisionedSummary, type ProvisionerKind, type UnsavedWork } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useCallerRole, useChangingState } from "../../api/useMayChange";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconAction } from "../../components/IconAction";
 import { OverflowMenu } from "../../components/OverflowMenu";
 import { SettingsCard } from "../../components/SettingsCard";
+import { UnsavedWorkList } from "../../components/UnsavedWorkList";
 import { StepProgress } from "../../components/StepProgress";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -24,7 +25,7 @@ import { AddDaemonDialog } from "./AddDaemonDialog";
 
 const STEPS = ["create_secrets", "create_volume", "create_pod", "await_pod", "await_link", "version_check"] as const;
 
-type Pending = { kind: "stop"; row: ProvisionedSummary; sessions: string[] } | { kind: "remove"; row: ProvisionedSummary; items: string[] };
+type Pending = { kind: "stop"; row: ProvisionedSummary; sessions: string[] } | { kind: "remove"; row: ProvisionedSummary; items: string[]; unsaved?: UnsavedWork };
 
 export function ProvisionedDaemons() {
   const t = useT();
@@ -142,7 +143,10 @@ function ProvisionedRow({ row, owner, kindOffered, onEdit, onRemoved }: { row: P
   const failed = row.state === "failed" && row.failure;
   // A coordinator's dedicated daemon is the coordinator's, not the owner's (#2460, FR-015).
   const coordinator = row.coordinator;
-  const actions = owner && !coordinator;
+  // A worker's too; one that belongs to no worker any more can be removed here, and any other is refused in words (#2915 FR-021, FR-028).
+  const worker = row.role === "worker";
+  const actions = owner && !coordinator && !worker;
+  const moreActions = <OverflowMenu label={t("provisioned.more", { name: row.name })} items={[{ id: "remove", label: t("provisioned.remove"), icon: "delete-outline", destructive: true, onPress: () => (clear(), remove(false)) }]} />;
   const stepLabel = (id: string) => t(STEP_KEYS[id] ?? "provisioned.step.createSecrets");
   const stop = (confirmed?: string[]) =>
     run(
@@ -157,7 +161,7 @@ function ProvisionedRow({ row, owner, kindOffered, onEdit, onRemoved }: { row: P
           if (result.outcome === "removed") onRemoved(result.leftovers);
           return result;
         }),
-      (result) => (result.outcome === "confirmation_required" ? setPending({ kind: "remove", row, items: result.willDelete }) : setPending(null)),
+      (result) => (result.outcome === "confirmation_required" ? setPending({ kind: "remove", row, items: result.willDelete, ...(result.unsaved ? { unsaved: result.unsaved } : {}) }) : setPending(null)),
     );
   return (
     <View testID={`provisioned-row-${row.id}`} style={{ gap: spacing.xs }}>
@@ -188,11 +192,16 @@ function ProvisionedRow({ row, owner, kindOffered, onEdit, onRemoved }: { row: P
             {row.state === "stopped" || row.state === "failed" ? (
               <IconAction icon="pencil-outline" label={t("provisioned.editNamed", { name: row.name })} disabled={busy} onPress={onEdit} testID={`provisioned-edit-${row.id}`} />
             ) : null}
-            <OverflowMenu label={t("provisioned.more", { name: row.name })} items={[{ id: "remove", label: t("provisioned.remove"), icon: "delete-outline", destructive: true, onPress: () => (clear(), remove(false)) }]} />
+            {moreActions}
           </>
         ) : null}
+        {owner && worker ? moreActions : null}
       </View>
-      {coordinator ? (
+      {worker && coordinator ? (
+        <Text variant="bodySmall" testID={`provisioned-coordinator-${row.id}`}>
+          {t("coordinator.pod.workerOf", { name: coordinator.name })}
+        </Text>
+      ) : coordinator ? (
         <Text variant="bodySmall" testID={`provisioned-coordinator-${row.id}`}>
           {t("coordinator.pod.ownedBy", { name: coordinator.name, state: coordinatorStateKey(coordinator.state) ? t(coordinatorStateKey(coordinator.state)!) : coordinator.state })}
           {coordinator.cause ? ` ${causeKey(coordinator.cause) ? t(causeKey(coordinator.cause)!) : coordinator.cause}` : ""}
@@ -239,7 +248,9 @@ function ProvisionedRow({ row, owner, kindOffered, onEdit, onRemoved }: { row: P
           failure={failure ? t(failure) : null}
           onConfirm={() => remove(true)}
           onDismiss={() => setPending(null)}
-        />
+        >
+          {pending.unsaved ? <UnsavedWorkList work={pending.unsaved} testID="provisioned-remove-unsaved" /> : null}
+        </ConfirmDialog>
       ) : null}
     </View>
   );

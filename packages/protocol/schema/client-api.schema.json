@@ -4647,6 +4647,21 @@
           "type": "string"
         },
         {
+          "const": "no_place",
+          "description": "It waits: every place for a daemon is taken (#2915 FR-015).",
+          "type": "string"
+        },
+        {
+          "const": "no_node",
+          "description": "It waits: no node of the cluster has room for its pod.",
+          "type": "string"
+        },
+        {
+          "const": "quota",
+          "description": "It waits: the quota of the cluster is used up.",
+          "type": "string"
+        },
+        {
           "const": "owned",
           "description": "It runs under another owner.",
           "type": "string"

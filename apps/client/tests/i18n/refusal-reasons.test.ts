@@ -7,6 +7,10 @@ import { errorKeyOf, jiraErrorKeyOf, JIRA_REFUSAL_REASONS, REFUSAL_REASONS, refu
 // The daemon's `ErrorKind`, snake_case (crates/micold-core/src/protocol/messages.rs), plus the
 // orchestrator's own reasons (contracts/terminal-ws.md).
 const REASONS = [
+  // Workers in pods of their own (#2915).
+  "worker_daemon",
+  "not_kept",
+  "unsaved_work",
   "not_found",
   // #2126 M6 (FR-013): a per-daemon GitHub token request for a daemon that takes work orders.
   "github_tokens_moved",

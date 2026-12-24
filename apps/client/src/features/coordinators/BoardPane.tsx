@@ -12,7 +12,8 @@ import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { boardOf, boardProjects, PHASE_KEY, reachedCap, type BoardColumnView, type ColumnId } from "./board";
-import { BoardItem, Mark } from "./BoardItem";
+import { BoardItem } from "./BoardItem";
+import { Mark } from "./Mark";
 import { projectLabel } from "./coordinatorCauseKey";
 import { DecisionDialog, type DecisionAsk } from "./DecisionDialog";
 

@@ -2,7 +2,7 @@
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
 import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
-import type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, DecidedHead, TaskPhase, AccessRefusal, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview } from "./generated/client-api";
+import type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, DecidedHead, TaskPhase, AccessRefusal, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -248,8 +248,12 @@ export interface OrchestratorApi {
   startCoordinatorSession(coordinator: string, daemon?: string): Promise<void>;
   /** Starts a `failed` coordinator again (#2460). */
   startCoordinator(coordinator: string): Promise<void>;
-  /** Removes a coordinator (#2460). */
-  removeCoordinator(coordinator: string): Promise<void>;
+  /** Removes a coordinator (#2460) with its workers' pods. Answers `loss`, and removes nothing, while a worker that would lose work is not in `acceptLoss`, the units the user was shown (#2915 FR-020). */
+  removeCoordinator(coordinator: string, acceptLoss?: string[]): Promise<CoordinatorRemoveResult>;
+  /** Releases the kept pod of a closed worker with its unsaved work (#2915 FR-019). `seen` is the digest of what the user was shown, empty to ask; answers `loss` while it is not of what is unsaved now. Refused `not_kept`; `forbidden` for a viewer. */
+  discardWorkerPod(unit: string, seen: string): Promise<WorkerDiscardResult>;
+  /** Starts the session of a worker's kept pod again, so that its work can be saved (#2915 FR-019). Refused `not_kept`. */
+  startWorkerSession(unit: string): Promise<void>;
   /** A coordinator's children, every page (#2778 M4, FR-020). Refused `not_found`. The feed keeps the snapshot's `children` current. */
   listChildren(coordinator: string): Promise<ChildRow[]>;
   /** A coordinator's queue in position order (#2778 M5, FR-064). Refused `not_found`. The feed keeps the snapshot's `tasks` current. */
@@ -398,7 +402,7 @@ export interface RepositoryEntry {
   harness: boolean;
 }
 
-export type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskDecision, TaskDecisionRow, DecidedHead, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskPhase, AccessRefusal, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview };
+export type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskDecision, TaskDecisionRow, DecidedHead, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskPhase, AccessRefusal, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView };
 
 /** The user's answer to a question: free text, or one of its options (#2778 M3, FR-033). */
 export type QuestionAnswer = { text: string } | { option: string };
@@ -823,7 +827,13 @@ export type ProvisionSaveResult =
 export type ProvisionStopResult = { outcome: "stopped" } | { outcome: "confirmation_required"; sessions: string[] };
 
 /** What a removal answers (#1957): removed (with what could not be cleaned up), or what it would delete. */
-export type ProvisionRemoveResult = { outcome: "removed"; leftovers: string[] } | { outcome: "confirmation_required"; willDelete: string[] };
+export type ProvisionRemoveResult = { outcome: "removed"; leftovers: string[] } | { outcome: "confirmation_required"; willDelete: string[]; unsaved?: UnsavedWork };
+
+/** What the removal of a coordinator answers (#2915): removed, or the workers that would lose work. */
+export type CoordinatorRemoveResult = { outcome: "removed" } | { outcome: "loss"; workers: WorkerLoss[] };
+
+/** What a discard answers (#2915): discarded, or what would be lost now. */
+export type WorkerDiscardResult = { outcome: "discarded" } | { outcome: "loss"; workers: WorkerLoss[] };
 
 export type { FieldError, KindSettings, ProvisionedSummary, ProvisionerKind };
 export type { FailureRecord };

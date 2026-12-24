@@ -178,10 +178,10 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
   and `orch/feed.rs`
 - [ ] T043 [US6] Written and seen failing before the next two tasks: Playwright `apps/client/e2e/coordinator-workers.spec.ts` on Chromium, Firefox and WebKit, phone width,
   keyboard only, axe, a viewer without *Discard*, a refused request on a worker's daemon
-- [ ] T044 [US6] Failing Vitest tests, then the states of a worker in
+- [X] T044 [US6] Failing Vitest tests, then the states of a worker in
   `apps/client/src/features/coordinators/{BoardItem,ChildrenPane,CoordinatorPage}.tsx`, with text and icon and a live
   region, keys `coordinator.worker.*` in `en` and `pl` with plurals
-- [ ] T045 [US6] Failing Vitest tests, then the shared `apps/client/src/components/UnsavedWorkList.tsx`, *Discard* and
+- [X] T045 [US6] Failing Vitest tests, then the shared `apps/client/src/components/UnsavedWorkList.tsx`, *Discard* and
   *Start session* by role, the removal dialog that asks again, the daemons list
   (`apps/client/src/features/settings/ProvisionedDaemons.tsx`) naming the coordinator and confirming the removal of a
   worker daemon without a row; focus returned

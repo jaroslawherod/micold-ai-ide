@@ -141,6 +141,31 @@ describe("provisioned daemons (#1957 M5)", () => {
     expect(screen.getByText("build box")).toBeTruthy();
   });
 
+  it("names the coordinator of a worker's daemon and refuses its removal in words (#2915, US6.4)", async () => {
+    const mock = await withDaemon();
+    const value = { id: "pv1", name: "worker a1", kind: "kubernetes" as const, desired: "running", state: "running", role: "worker" as const, coordinator: { id: "c1", name: "api", state: "running" } };
+    await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "provisioned", value } }));
+    expect(screen.getByTestId("provisioned-coordinator-pv1")).toHaveTextContent("Daemon of a worker of coordinator api. Closing the worker releases it.");
+    expect(screen.queryByLabelText("Stop worker a1")).toBeNull();
+    jest.spyOn(mock.api.orchestrator, "removeProvisionedDaemon").mockRejectedValueOnce(new ApiError("refused", "worker_daemon"));
+    await press(screen.getByLabelText("More actions for worker a1"));
+    await press(await screen.findByTestId("remove"));
+    expect(await screen.findByText("This daemon belongs to a coordinator's worker. Closing the worker releases it.")).toBeTruthy();
+  });
+
+  it("shows what is unsaved before a daemon of no worker is removed (#2915, FR-021)", async () => {
+    const mock = await withDaemon();
+    await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "provisioned", value: { id: "pv1", name: "worker a1", kind: "kubernetes", desired: "running", state: "running", role: "worker" } } }));
+    const unsaved = { read: "read" as const, repositories: [{ label: "app", files: [{ path: "draft.md", state: "untracked" as const }], files_total: 1, commits: [], commits_total: 0, stashes: [], stashes_total: 0 }] };
+    const remove = jest.spyOn(mock.api.orchestrator, "removeProvisionedDaemon").mockResolvedValue({ outcome: "confirmation_required", willDelete: ["volume"], unsaved });
+    await press(screen.getByLabelText("More actions for worker a1"));
+    await press(await screen.findByTestId("remove"));
+    expect(await screen.findByTestId("provisioned-remove-unsaved")).toHaveTextContent(/1 file.*New file draft\.md/);
+    remove.mockResolvedValue({ outcome: "removed", leftovers: [] });
+    await press(screen.getByTestId("provisioned-remove-confirm-confirm"));
+    expect(remove).toHaveBeenLastCalledWith("pv1", true);
+  });
+
   it("shows a coordinator's dedicated daemon with the coordinator's state and cause, and no owner action (#2460, FR-015)", async () => {
     const mock = await withDaemon();
     await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "provisioned", value: { id: "pv1", name: "build box", kind: "kubernetes", desired: "stopped", state: "failed", failure: { step: "await_link", cause: "link_timeout", reason: "no link", elapsed_ms: 1 }, coordinator: { id: "c1", name: "api", state: "failed", cause: "coordinator.pod.not_enrolled" } } } }));

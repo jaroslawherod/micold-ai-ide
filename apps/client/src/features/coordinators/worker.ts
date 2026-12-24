@@ -1,0 +1,39 @@
+// A worker's pod in words (#2915, contracts/agent-tools.md *Cause keys*): the server's `worker.pod.not_online`
+// is `coordinator.worker.cause.notOnline`.
+import type { WorkerPodState, WorkerPodView } from "@micold/protocol";
+import type { MessageId } from "../../i18n/catalog";
+
+const CAUSES: Readonly<Record<string, MessageId>> = {
+  "worker.pod.not_online": "coordinator.worker.cause.notOnline",
+  "worker.pod.failed": "coordinator.worker.cause.failed",
+  "worker.pod.image": "coordinator.worker.cause.image",
+  "worker.pod.storage": "coordinator.worker.cause.storage",
+  "worker.pod.clone_broken_off": "coordinator.worker.cause.cloneBrokenOff",
+  "worker.pod.clone_timeout": "coordinator.worker.cause.cloneTimeout",
+  "worker.pod.clone_refused": "coordinator.worker.cause.cloneRefused",
+  "worker.pod.repository_empty": "coordinator.worker.cause.repositoryEmpty",
+  "worker.pod.no_template": "coordinator.worker.cause.noTemplate",
+  "worker.pod.retention_keep": "coordinator.worker.cause.retentionKeep",
+  "worker.pod.no_place": "coordinator.worker.cause.noPlace",
+  "worker.pod.no_node": "coordinator.worker.cause.noNode",
+  "worker.pod.quota": "coordinator.worker.cause.quota",
+  "worker.pod.listener_not_running": "coordinator.worker.cause.listenerNotRunning",
+};
+
+/** The catalog key of a cause; one this build does not know says so. */
+export function podCauseKey(cause: string): MessageId {
+  return Object.hasOwn(CAUSES, cause) ? CAUSES[cause]! : "coordinator.worker.cause.unknown";
+}
+
+const STATES: Readonly<Record<Exclude<WorkerPodState, "running">, { icon: string; text: MessageId }>> = {
+  starting: { icon: "progress-clock", text: "coordinator.worker.starting" },
+  checking: { icon: "magnify", text: "coordinator.worker.checking" },
+  kept: { icon: "content-save-alert-outline", text: "coordinator.worker.kept" },
+  releasing: { icon: "delete-clock-outline", text: "coordinator.worker.releasing" },
+};
+
+/** What a pod's state shows; nothing while its worker runs, or in a state this build does not know. */
+export function podMark(pod: WorkerPodView): { icon: string; text: MessageId; values?: { attempt: number } } | undefined {
+  if (pod.state === "starting" && pod.attempt) return { icon: STATES.starting.icon, text: "coordinator.worker.startingAttempt", values: { attempt: pod.attempt } };
+  return Object.hasOwn(STATES, pod.state) ? STATES[pod.state as keyof typeof STATES] : undefined;
+}

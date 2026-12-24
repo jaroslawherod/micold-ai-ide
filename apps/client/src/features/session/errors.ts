@@ -150,6 +150,10 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   invalid_answer: "refusal.question.invalidAnswer",
   too_large: "refusal.question.tooLarge",
   no_capacity: "refusal.coordinator.noCapacity",
+  // Workers in pods of their own (#2915 FR-019, FR-020, FR-028).
+  worker_daemon: "refusal.coordinator.workerDaemon",
+  not_kept: "refusal.coordinator.notKept",
+  unsaved_work: "refusal.coordinator.unsavedWork",
   unknown_project: "refusal.coordinator.unknownProject",
   invalid_repository_url: "refusal.repository.invalidUrl",
   duplicate_repository: "refusal.repository.duplicate",
