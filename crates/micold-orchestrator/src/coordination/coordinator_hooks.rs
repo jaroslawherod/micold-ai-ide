@@ -763,6 +763,17 @@ impl Ports {
         if let Ok(Err(error)) = revoked {
             tracing::warn!(id, %error, "coordinator pod: the lost daemon was not revoked");
         }
+        if let Ok(tokens) = self.tokens() {
+            let lost = id.to_owned();
+            let dropped =
+                tokio::task::spawn_blocking(move || tokens.projects.drop_daemon(&lost)).await;
+            if !matches!(dropped, Ok(Ok(_))) {
+                tracing::warn!(
+                    id,
+                    "coordinator pod: the lost daemon's placements were not removed"
+                );
+            }
+        }
     }
 }
 

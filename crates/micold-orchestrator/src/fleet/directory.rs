@@ -522,6 +522,12 @@ pub trait LinkDirectory: Send + Sync {
     }
     /// Drop an offline daemon from the registry; an online one is refused `daemon_online`
     /// (#2061 M5g3a).
+    /// Remove the registry's placements on `daemon`, which is removed or revoked. A directory
+    /// without a registry has none.
+    fn unplace<'a>(&'a self, _daemon: &'a str) -> BoxFuture<'a, ()> {
+        async {}.boxed()
+    }
+
     fn forget_daemon<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
         let _ = daemon;
         async { Err(unsupported()) }.boxed()
@@ -2588,7 +2594,9 @@ impl InProcess {
             Ok((_, catalog)) => catalog
                 .projects
                 .iter()
-                .filter(|p| which(p))
+                // A coordinator's state area is no project of the registry (#2460 FR-018); under
+                // `Full`, a placement it got before goes.
+                .filter(|p| which(p) && p.area.is_none())
                 .map(|p| (p.identity.as_str().to_owned(), placement_path(p)))
                 .collect::<Vec<_>>(),
             Err(err) => {
@@ -4839,6 +4847,19 @@ impl InProcess {
             .remove(&(daemon.to_owned(), project.to_owned()));
     }
 
+    /// Remove the registry's placements on `daemon`; a failure is logged, and a revoked daemon's
+    /// are swept at the next start.
+    async fn unplace_daemon(&self, daemon: &str) {
+        let Some(store) = self.shared.token_store().cloned() else {
+            return;
+        };
+        let id = daemon.to_owned();
+        let dropped = tokio::task::spawn_blocking(move || store.projects.drop_daemon(&id)).await;
+        if !matches!(dropped, Ok(Ok(_))) {
+            tracing::warn!(daemon, "a removed daemon's placements were not removed");
+        }
+    }
+
     /// Forget the setup commands kept for a forgotten daemon's projects, each under its project's
     /// lock, and drop those locks; a failure is logged.
     async fn forget_setups(&self, daemon: &str) {
@@ -5179,6 +5200,10 @@ impl LinkDirectory for InProcess {
         .boxed()
     }
 
+    fn unplace<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, ()> {
+        self.unplace_daemon(daemon).boxed()
+    }
+
     fn forget_daemon<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
         async move {
             let id = self.known(daemon)?;
@@ -5188,6 +5213,7 @@ impl LinkDirectory for InProcess {
                     self.shared.hub().end_link(&id);
                     self.shared.facts().clear(id.as_str());
                     self.forget_setups(daemon).await;
+                    self.unplace_daemon(daemon).await;
                     if let Err(e) = self.dismiss_notice(daemon).await {
                         tracing::warn!(daemon, error = %e.message, "a forgotten daemon's environment notice was not forgotten");
                     }

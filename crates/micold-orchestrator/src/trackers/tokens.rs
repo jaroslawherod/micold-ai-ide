@@ -349,6 +349,12 @@ impl TokenService {
             .mask_values_of(service.files.clone());
         // #2277 (FR-004, data-model.md): rows no operation removes (left by a migration, a manual
         // add or a forget before the registry followed the sidebar) go before any daemon links.
+        // Placements on revoked daemons and of coordinator state areas, kept by earlier builds.
+        match service.projects.drop_stale_placements() {
+            Ok(0) => {}
+            Ok(gone) => tracing::info!(gone, "stale registry placements removed"),
+            Err(error) => tracing::warn!(error = %error, "stale registry placements not swept"),
+        }
         match service.projects.prune_empty_unplaced() {
             Ok(0) => {}
             Ok(gone) => tracing::info!(gone, "empty unplaced registry projects removed"),
