@@ -12,7 +12,9 @@ use micold_core::orchestrator::coordinator_pod::TemplateSeen;
 use micold_core::orchestrator::placement::Candidate;
 use micold_core::orchestrator::places::Refused;
 use micold_core::orchestrator::worker_pod::{Accepted, Ended, WorkerRecord, WorkerState};
+use micold_core::orchestrator::{StoredUnit, UnitState, UnitStore as _};
 use micold_core::protocol::messages::CoordinatorCallError;
+use serde_json::json;
 
 use super::board::{change_beside, Projects};
 use super::coordinator_calls::{names_project, placed_of};
@@ -30,6 +32,11 @@ use super::Shared;
 const ACCESS_LIMIT: Duration = Duration::from_secs(5);
 /// How long the template may take to be read.
 const TEMPLATE_LIMIT: Duration = Duration::from_secs(3);
+/// How long `close_unit` and `delete_worktree` wait for what becomes of the pod: the call is
+/// answered within 10 s (FR-033).
+const OUTCOME_LIMIT: Duration = Duration::from_secs(8);
+/// How often they look.
+const OUTCOME_LOOK: Duration = Duration::from_millis(100);
 /// How often a cancel judges a row that a start changes under it.
 const CANCEL_TRIES: usize = 10;
 
@@ -232,6 +239,21 @@ fn no_place(why: Refused, of_task: bool) -> CoordinatorCallError {
     refusal("no_capacity", format!("{why}: {next}"))
 }
 
+/// Whether `target` names a row: by `project / worktree` or by its unit's id.
+fn names<'a>(rows: &'a [ProjectRow], target: &'a str) -> impl Fn(&WorkerRecord) -> bool + 'a {
+    let place = split_project_ref(target).map(|(project, worktree)| {
+        let identity = rows
+            .iter()
+            .find(|r| names_project(&r.identity, &r.name, project))
+            .map_or(project, |r| r.identity.as_str());
+        (identity, worktree)
+    });
+    move |row| match place {
+        Some((project, worktree)) => row.project == project && row.worktree == worktree,
+        None => row.unit == target,
+    }
+}
+
 /// The worker of `coordinator` whose start is under way and that `target` names: by
 /// `project / worktree` or by its unit's id. **Blocking.**
 pub(super) fn starting(
@@ -240,21 +262,37 @@ pub(super) fn starting(
     coordinator: &str,
     target: &str,
 ) -> Result<Option<WorkerRecord>, CoordinatorCallError> {
-    let named = split_project_ref(target).map(|(project, worktree)| {
-        let identity = rows
-            .iter()
-            .find(|r| names_project(&r.identity, &r.name, project))
-            .map_or(project, |r| r.identity.as_str());
-        (identity, worktree)
-    });
-    let is_it = |row: &WorkerRecord| match named {
-        Some((project, worktree)) => row.project == project && row.worktree == worktree,
-        None => row.unit == target,
-    };
+    let is_it = names(rows, target);
     let all = tokens.worker_pods.list().map_err(internal)?;
     Ok(all.into_iter().find(|row| {
         row.state == WorkerState::Starting && row.coordinator == coordinator && is_it(row)
     }))
+}
+
+/// The worker in a pod that `coordinator` names in `args`, whatever its state: by
+/// `project / worktree`, by its unit's id or by its session. Of two the one that is not over.
+/// **Blocking.**
+fn named(
+    tokens: &TokenService,
+    rows: &[ProjectRow],
+    coordinator: &str,
+    args: &str,
+) -> Result<Option<WorkerRecord>, CoordinatorCallError> {
+    let args: serde_json::Value = serde_json::from_str(args).unwrap_or_default();
+    let text = |name: &str| args.get(name).and_then(serde_json::Value::as_str);
+    let Some(target) = text("ref").or_else(|| text("session")) else {
+        return Ok(None);
+    };
+    let units = tokens.units.units().map_err(internal)?;
+    let by_session = units
+        .iter()
+        .find(|u| u.session_id.as_deref() == Some(target))
+        .map(|u| u.record.id.as_str());
+    let is_it = names(rows, by_session.unwrap_or(target));
+    let mut all = tokens.worker_pods.list().map_err(internal)?;
+    all.retain(|row| row.coordinator == coordinator && is_it(row));
+    all.sort_by_key(|row| (row.over.is_some(), std::cmp::Reverse(row.created_at)));
+    Ok(all.into_iter().next())
 }
 
 /// `tool` of `coordinator` when it names a worker whose start is under way: `close_unit`,
@@ -365,4 +403,114 @@ pub(super) fn cancel(
         }
     }
     Err(start_refusal(&StartRefusal::TaskRunning))
+}
+
+/// [`named`], off the runtime.
+pub(super) async fn worker_named(
+    tokens: &Arc<TokenService>,
+    rows: &[ProjectRow],
+    coordinator: &str,
+    args: &str,
+) -> Result<Option<WorkerRecord>, CoordinatorCallError> {
+    let (tokens, rows) = (Arc::clone(tokens), rows.to_vec());
+    let (coordinator, args) = (coordinator.to_owned(), args.to_owned());
+    tokio::task::spawn_blocking(move || named(&tokens, &rows, &coordinator, &args))
+        .await
+        .map_err(internal)?
+}
+
+/// `delete_worktree` of the worker of `row` (FR-033): its session ends at once and its work is
+/// checked; the worktree goes with the pod, or stays with it.
+pub(super) async fn delete(
+    pods: &Arc<WorkerPods>,
+    tokens: &Arc<TokenService>,
+    row: WorkerRecord,
+) -> Result<serde_json::Value, CoordinatorCallError> {
+    let unit = row.unit.clone();
+    let store = Arc::clone(tokens);
+    let at = tokio::task::spawn_blocking(move || {
+        delete_row(&store, &row)?;
+        Ok::<_, CoordinatorCallError>(super::worker_pods::ref_of(&store, &row))
+    })
+    .await
+    .map_err(internal)??;
+    let mut answer = outcome(pods, tokens, &unit).await?;
+    answer["ref"] = at.into();
+    Ok(answer)
+}
+
+fn delete_row(tokens: &TokenService, row: &WorkerRecord) -> Result<(), CoordinatorCallError> {
+    let env = tokens.queue_env();
+    let mut row = Some(row.clone());
+    for _ in 0..CANCEL_TRIES {
+        // One that is released already, or gone, is as good as deleted.
+        let Some(now) = row else { return Ok(()) };
+        let Some(ended) = now.ended(Ended::Deleted, env.now) else {
+            return Ok(());
+        };
+        let beside = Beside {
+            pods: vec![PodWrite::put(&now, ended)],
+            ..Beside::default()
+        };
+        let stored = change_beside(&env, &Projects::default(), None, &beside, None, |_| ())?;
+        if stored.is_some() {
+            return stop_deleted(tokens, &now.unit);
+        }
+        row = tokens.worker_pods.get(&now.unit).map_err(internal)?;
+    }
+    Err(refusal(
+        "busy",
+        "the worker's pod is changing: try again in a moment",
+    ))
+}
+
+/// The unit of a worker whose worktree was deleted ends, as one does whose worktree is removed.
+/// **Blocking.**
+pub(super) fn stop_deleted(tokens: &TokenService, unit: &str) -> Result<(), CoordinatorCallError> {
+    let units = tokens.units.units().map_err(internal)?;
+    let live = |u: &&StoredUnit| {
+        u.record.id.as_str() == unit
+            && !matches!(u.record.state, UnitState::Done | UnitState::Stopped)
+    };
+    if let Some(unit) = units.iter().find(live) {
+        let env = tokens.queue_env();
+        super::messages::session_ended(&env.message_env(), unit, UnitState::Stopped)?;
+    }
+    Ok(())
+}
+
+/// What becomes of the pod of `unit`, which is over, as far as it shows in time: `released`, `kept`
+/// with what is unsaved, or `checking`.
+pub(super) async fn outcome(
+    pods: &Arc<WorkerPods>,
+    tokens: &Arc<TokenService>,
+    unit: &str,
+) -> Result<serde_json::Value, CoordinatorCallError> {
+    let until = tokio::time::Instant::now() + OUTCOME_LIMIT;
+    pods.drive(unit);
+    loop {
+        let (store, id) = (Arc::clone(tokens), unit.to_owned());
+        let row = tokio::task::spawn_blocking(move || store.worker_pods.get(&id))
+            .await
+            .map_err(internal)?
+            .map_err(internal)?;
+        match row {
+            None => return Ok(json!({ "state": "released" })),
+            Some(row) if row.state == WorkerState::Releasing => {
+                return Ok(json!({ "state": "released" }))
+            }
+            Some(WorkerRecord {
+                state: WorkerState::Kept,
+                unsaved: Some(left),
+                ..
+            }) => {
+                let left: serde_json::Value = serde_json::from_str(&left).unwrap_or_default();
+                return Ok(json!({ "state": "kept", "unsaved": left }));
+            }
+            Some(_) if tokio::time::Instant::now() >= until => {
+                return Ok(json!({ "state": "checking" }))
+            }
+            Some(_) => tokio::time::sleep(OUTCOME_LOOK).await,
+        }
+    }
 }

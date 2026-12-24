@@ -489,8 +489,8 @@ pub trait LinkDirectory: Send + Sync {
     ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
         async { Err(unsupported()) }.boxed()
     }
-    /// What `repositories` (label, project id) hold that is saved nowhere but on `daemon` (#2915
-    /// FR-018), within 8 seconds. `saved` are commits known to be saved. Whatever goes wrong is an
+    /// What is saved nowhere but on `daemon` (#2915 FR-018), within 8 seconds: in `repositories`
+    /// (label, project id), which must all be there, and in every other clone that it has. `saved` are commits known to be saved. Whatever goes wrong is an
     /// answer that it is unknown. A test double has no daemon to ask.
     fn check_unsaved_work<'a>(
         &'a self,
@@ -3647,13 +3647,24 @@ impl InProcess {
         }
         let asked = async {
             let (mut conversation, catalog) = self.welcome(daemon).await?;
-            let repositories = repositories.into_iter().map(|(label, project)| {
-                let there = find_project(&catalog, &project)?;
-                Ok((label, there.path.to_string_lossy().into_owned()))
+            for (_, project) in &repositories {
+                find_project(&catalog, project)?;
+            }
+            // A folder without a remote is no clone: the root of a several-repository workspace.
+            let clones = catalog
+                .projects
+                .iter()
+                .filter(|p| p.area.is_none() && !p.identity.as_str().starts_with("local:"));
+            let labelled = clones.map(|p| {
+                let id = project_id(p);
+                let label = repositories.iter().find(|(_, project)| *project == id);
+                let label =
+                    label.map_or_else(|| p.display_name.clone(), |(label, _)| label.clone());
+                (label, p.path.to_string_lossy().into_owned())
             });
             let request = ClientMsg::CheckUnsavedWork {
                 req: REQ,
-                repositories: repositories.collect::<Result<_, ApiError>>()?,
+                repositories: labelled.collect(),
                 saved,
             };
             let reason = |kind, _| refusal_reason(kind);

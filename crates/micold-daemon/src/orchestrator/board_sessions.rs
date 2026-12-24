@@ -251,8 +251,17 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         .into_iter()
         .filter_map(|over| over.unit)
         .filter(|u| u.record.state == UnitState::Done && !u.is_parked());
+    // The driver of a worker's pod ends its session, after its last turn and before its check (#2915).
+    let in_pods: BTreeSet<String> = queue
+        .queue
+        .worker_rows()
+        .map_err(internal)?
+        .into_iter()
+        .map(|row| row.unit)
+        .collect();
     let closed: BTreeMap<&str, &StoredUnit> = decided
         .chain(unclosed(&board, &units))
+        .filter(|u| !in_pods.contains(u.record.id.as_str()))
         .map(|u| (u.record.id.as_str(), u))
         .collect();
     // The daemons are asked only when a session is to change, and now and then for a workspace that

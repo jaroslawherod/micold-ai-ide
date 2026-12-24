@@ -19,7 +19,7 @@ use micold_core::orchestrator::provisioning::{
 };
 use micold_core::orchestrator::worker_pod::{StartStep, WorkerRecord, WorkerState};
 use micold_core::orchestrator::TenantId;
-use micold_core::orchestrator::{StoredUnit, UnitStore as _};
+use micold_core::orchestrator::{StoredUnit, UnitState, UnitStore as _};
 use micold_core::protocol::messages::CoordinatorCallError;
 use micold_core::settings::JsonFileSettingsStore;
 use micold_core::store::JsonFileStore;
@@ -96,6 +96,8 @@ struct PlayedListener {
     remotes: tempfile::TempDir,
     base: String,
     plays: Mutex<(Play, BTreeMap<String, Play>)>,
+    /// Its daemons are of a release that cannot be asked for unsaved work.
+    old: std::sync::atomic::AtomicBool,
     pods: Mutex<BTreeMap<String, Pod>>,
 }
 
@@ -120,6 +122,7 @@ impl PlayedListener {
             remotes,
             base,
             plays: Mutex::default(),
+            old: Default::default(),
             pods: Mutex::default(),
         });
         let weak = Arc::downgrade(&listener);
@@ -201,9 +204,16 @@ impl PlayedListener {
         state.set_pasted_data_dir(data);
         state.recover_clones(None, Some(&clones));
         state.with_clones(|clones, _| clones.set_base(self.base.clone()));
+        // It follows the turns, as a daemon that serves does.
+        micold_daemon::server::spawn_input_driver(Arc::clone(&state));
         let config = config(id, &self.socket);
-        let link = spawn_with(&config, announcement(&config), Some(Arc::clone(&state)))
-            .expect("the link is enabled");
+        let mut announced = announcement(&config);
+        if self.old.load(std::sync::atomic::Ordering::SeqCst) {
+            let new = micold_core::work_order::CAP_UNSAVED_WORK;
+            announced.capabilities.retain(|c| c != new);
+        }
+        let link =
+            spawn_with(&config, announced, Some(Arc::clone(&state))).expect("the link is enabled");
         LinkedDaemon {
             id: id.to_owned(),
             state,
@@ -1121,4 +1131,400 @@ async fn a_release_goes_on_after_a_restart() {
         .restart_after("UPDATE worker_pods SET state = 'releasing', step = NULL")
         .await;
     stand.nothing_left(&office).await;
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args(args)
+        // A clone names github.com as its origin: nothing here may reach it.
+        .env("GIT_ALLOW_PROTOCOL", "file")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "git {args:?}: {said}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+/// What the stand-in `claude` does with a message in a worktree of [`A`].
+#[derive(Clone, Copy)]
+enum Turns {
+    /// It answers, and the turn ends.
+    End,
+    /// The turn begins and does not end.
+    Hang,
+}
+
+impl Stand {
+    /// [`Self::with_office`] over a repository whose worktrees show nothing of the stand-in
+    /// `claude`, which does `turns`.
+    async fn with_clean_office(turns: Turns) -> (Self, Office) {
+        let (stand, office) = Self::with_office().await;
+        let remotes = stand.listener.remotes.path();
+        git(remotes, &["clone", "-q", "acme/a.git", "seed"]);
+        let seed = remotes.join("seed");
+        std::fs::write(seed.join(".gitignore"), "*-record\n").unwrap();
+        let script = match turns {
+            Turns::End => {
+                let turn = crate::structured::fixture("text-turn.jsonl");
+                format!("on-message {}\n", turn.display())
+            }
+            Turns::Hang => "await-stdin\n".repeat(50),
+        };
+        crate::structured::stream_script(&seed, &script);
+        git(&seed, &["add", "."]);
+        git(&seed, &["commit", "-qm", "seed"]);
+        git(&seed, &["push", "-q", "origin", "HEAD"]);
+        (stand, office)
+    }
+
+    /// A worker of `office` on `branch`, once it runs.
+    async fn worker(&self, office: &Office, branch: &str) -> WorkerRecord {
+        let args = json!({"project": A, "branch": branch});
+        self.call(office, "create_worktree", args).await.unwrap();
+        self.worker_when("the worker runs", |w| {
+            w.state == WorkerState::Running && w.briefed
+        })
+        .await
+    }
+
+    /// The worktree of `row`.
+    fn worktree(&self, row: &WorkerRecord) -> PathBuf {
+        let pods = self.listener.pods.lock().unwrap();
+        let pod = &pods[row.instance.as_ref().unwrap()];
+        let projects = pod.home.path().join("projects");
+        let state = &pod.daemon.as_ref().unwrap().state;
+        let project = state.catalog_snapshot().projects[0].path.clone();
+        assert!(project.starts_with(projects.canonicalize().unwrap()) || projects.exists());
+        let listed = git(&project, &["worktree", "list", "--porcelain"]);
+        let mut at = None;
+        for line in listed.lines() {
+            if let Some(path) = line.strip_prefix("worktree ") {
+                at = Some(PathBuf::from(path));
+            }
+            if line == format!("branch refs/heads/{}", row.branch) {
+                return at.unwrap();
+            }
+        }
+        panic!("no worktree of {}: {listed}", row.branch);
+    }
+
+    /// Whether a session on `row`'s daemon is in a turn.
+    fn in_turn(&self, row: &WorkerRecord) -> bool {
+        let pods = self.listener.pods.lock().unwrap();
+        let daemon = pods[row.instance.as_ref().unwrap()].daemon.as_ref();
+        !daemon.unwrap().state.sessions_in_turn().is_empty()
+    }
+
+    /// Push the branch of `worktree` to the played remote.
+    fn push(&self, worktree: &Path) {
+        let ours = format!("url.{}/.insteadOf=https://github.com/", self.listener.base);
+        git(worktree, &["-c", &ours, "push", "-q", "origin", "HEAD"]);
+    }
+
+    async fn close(&self, office: &Office, row: &WorkerRecord) -> Value {
+        let args = json!({"session": row.unit});
+        self.call(office, "close_unit", args).await.unwrap()
+    }
+
+    /// Move the clock past the next check of a kept pod.
+    fn later(&self, seconds: u64) {
+        let clock = &self.api.orchestrator.clock;
+        clock.advance(Duration::from_secs(seconds));
+    }
+
+    /// `seconds` go by, slowly enough that the daemons answer in time and stay online.
+    async fn passes(&self, seconds: u64) {
+        for _ in 0..seconds / 5 {
+            self.later(5);
+            tokio::time::sleep(LOOK * 5).await;
+        }
+    }
+
+    async fn kept_told(&self, office: &Office) -> Vec<Value> {
+        let told = self.told(office).await.into_iter();
+        let kept = told.filter(|(event, _)| event == "worker_kept");
+        kept.map(|(_, body)| body).collect()
+    }
+}
+
+/// US2.1, SC-004: a worker with nothing unsaved is released when its unit is closed, and its place
+/// is free. Its session is ended by the driver, not by the look of the board.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closed_worker_with_nothing_unsaved_gives_its_pod_back() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let task = stand.enqueue(&office, "one").await;
+    let start = json!({"task": task});
+    stand.call(&office, "start_task", start).await.unwrap();
+    let row = stand.worker_when("it runs", |w| w.briefed).await;
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("done"), "").unwrap();
+    git(&at, &["add", "done"]);
+    git(&at, &["commit", "-qm", "work"]);
+    stand.push(&at);
+    until("its turn ended", async || !stand.in_turn(&row)).await;
+    let closed = stand.close(&office, &row).await;
+    assert_eq!(
+        (&closed["state"], &closed["pod"]),
+        (&json!("done"), &json!("released"))
+    );
+    stand.nothing_left(&office).await;
+    assert!(stand.kept_told(&office).await.is_empty());
+}
+
+/// US2.3, US2.5, FR-018, FR-019: what is not pushed keeps the pod, the coordinator is told of it
+/// once, and the pod goes by itself once it is pushed.
+#[tokio::test(flavor = "multi_thread")]
+async fn unsaved_work_keeps_the_pod_until_it_is_pushed() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let row = stand.worker(&office, "feat/one").await;
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("mine"), "").unwrap();
+    git(&at, &["add", "mine"]);
+    git(&at, &["commit", "-qm", "not pushed"]);
+    std::fs::write(at.join("draft"), "").unwrap();
+    let closed = stand.close(&office, &row).await;
+    assert_eq!(closed["pod"], "kept", "{closed}");
+    let left = &closed["unsaved"]["repositories"][0];
+    assert!(left["files"].to_string().contains("draft"), "{left}");
+    assert_eq!(left["commits"][0]["subject"], "not pushed");
+    assert_eq!(stand.units().await[0].record.state, UnitState::Done);
+    let told = stand.kept_told(&office).await;
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0]["ref"], "a / feat/one");
+    assert_eq!(told[0]["unsaved"], closed["unsaved"]);
+
+    // Nothing changed: the next check says the same and tells nobody.
+    let first = stand.workers().await[0].checked_at;
+    stand.later(31);
+    let again = |w: &WorkerRecord| w.checked_at > first;
+    let kept = stand.worker_when("it is checked again", again).await;
+    assert_eq!(kept.state, WorkerState::Kept);
+    assert_eq!(stand.close(&office, &row).await["pod"], "kept");
+    assert_eq!(stand.kept_told(&office).await.len(), 1);
+
+    std::fs::remove_file(at.join("draft")).unwrap();
+    stand.push(&at);
+    stand.later(31);
+    stand.nothing_left(&office).await;
+}
+
+/// US2.2: a squash merge leaves commits on no remote; the head that GitHub showed covers them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_merged_pull_request_is_nothing_unsaved() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let row = stand.worker(&office, "feat/one").await;
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("mine"), "").unwrap();
+    git(&at, &["add", "mine"]);
+    git(&at, &["commit", "-qm", "squashed"]);
+    let head = git(&at, &["rev-parse", "HEAD"]);
+    let monitor = format!(
+        "INSERT INTO pr_monitors (id, tenant_id, coordinator_id, project, repository, number, state, \
+         ci, review, head_sha, version, read_at, failing_checks, created_at) VALUES ('m1', 'default', '{}', '{A}', 'a', 7, \
+         'merged', 'none', 'none', '{head}', 1, 1, '[]', 1)",
+        office.coordinator
+    );
+    stand.sql(Box::leak(monitor.into_boxed_str())).await;
+    // As the board closes it, with no call.
+    stand
+        .sql("UPDATE units SET state = 'done' WHERE id = (SELECT unit_id FROM worker_pods)")
+        .await;
+    stand.nothing_left(&office).await;
+    assert!(stand.kept_told(&office).await.is_empty());
+}
+
+/// US2.6: closed while its daemon cannot be reached, a worker is kept as unknown, and checked when
+/// the daemon is back. A daemon too old to be asked is kept too.
+#[tokio::test(flavor = "multi_thread")]
+async fn work_that_cannot_be_read_keeps_the_pod() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let row = stand.worker(&office, "feat/one").await;
+    let daemon = row.instance.clone().unwrap();
+    stand.listener.kill(&daemon);
+    stand.later(60);
+    until("its daemon is offline", async || {
+        !online(&stand, &daemon).await
+    })
+    .await;
+    let closed = stand.close(&office, &row).await;
+    assert_eq!(closed["pod"], "kept", "{closed}");
+    assert_eq!(closed["unsaved"]["read"], "unknown");
+    assert_eq!(closed["unsaved"]["why"], "offline");
+
+    let old = &stand.listener.old;
+    old.store(true, std::sync::atomic::Ordering::SeqCst);
+    stand.listener.revive(&daemon);
+    stand.later(31);
+    let asked = |w: &WorkerRecord| {
+        w.unsaved
+            .as_ref()
+            .is_some_and(|u| u.contains("not_supported"))
+    };
+    stand.worker_when("the old daemon is asked", asked).await;
+
+    old.store(false, std::sync::atomic::Ordering::SeqCst);
+    stand.listener.kill(&daemon);
+    stand.later(60);
+    until("its daemon is offline", async || {
+        !online(&stand, &daemon).await
+    })
+    .await;
+    stand.listener.revive(&daemon);
+    stand.later(31);
+    stand.nothing_left(&office).await;
+    assert_eq!(stand.kept_told(&office).await.len(), 1);
+}
+
+/// US2.8, FR-017: the last turn may end within ten minutes; then the session is stopped and the
+/// check runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_does_not_end_is_stopped_after_ten_minutes() {
+    let (stand, office) = Stand::with_clean_office(Turns::Hang).await;
+    let task = stand.enqueue(&office, "one").await;
+    let start = json!({"task": task});
+    stand.call(&office, "start_task", start).await.unwrap();
+    let row = stand.worker_when("it has its brief", |w| w.briefed).await;
+    until("it is in a turn", async || stand.in_turn(&row)).await;
+    assert_eq!(stand.close(&office, &row).await["pod"], "checking");
+    stand.passes(590).await;
+    assert_eq!(stand.workers().await[0].state, WorkerState::Checking);
+    assert!(stand.in_turn(&row), "its turn goes on");
+    stand.passes(15).await;
+    stand.nothing_left(&office).await;
+}
+
+/// US2.9, FR-033: the pod of a worker that failed stays until its unit is closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_worker_keeps_its_pod_until_it_is_closed() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let row = stand.worker(&office, "feat/one").await;
+    for state in ["failed", "stopped"] {
+        let sql = format!("UPDATE units SET state = '{state}'");
+        stand.sql(Box::leak(sql.into_boxed_str())).await;
+        tokio::time::sleep(LOOK * 10).await;
+        assert_eq!(stand.workers().await[0].state, WorkerState::Running);
+    }
+    assert_eq!(stand.close(&office, &row).await["pod"], "released");
+    stand.nothing_left(&office).await;
+}
+
+/// US2.10, FR-033: `delete_worktree` ends the session at once, and takes no unsaved work with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_worktree_goes_with_its_pod_and_stays_with_unsaved_work() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let row = stand.worker(&office, "feat/one").await;
+    let args = json!({"session": "a / feat/one"});
+    let deleted = stand
+        .call(&office, "delete_worktree", args.clone())
+        .await
+        .unwrap();
+    assert_eq!(deleted, json!({"ref": "a / feat/one", "state": "released"}));
+    assert_eq!(stand.units().await[0].record.state, UnitState::Stopped);
+    stand.nothing_left(&office).await;
+    let gone = stand.call(&office, "delete_worktree", args.clone()).await;
+    assert_eq!(gone.unwrap_err().code, "not_found");
+
+    let second = stand.worker(&office, "feat/one").await;
+    assert_ne!(second.unit, row.unit);
+    let at = stand.worktree(&second);
+    std::fs::write(at.join("draft"), "").unwrap();
+    let kept = stand.call(&office, "delete_worktree", args).await.unwrap();
+    assert_eq!(kept["state"], "kept", "{kept}");
+    assert!(kept["unsaved"].to_string().contains("draft"), "{kept}");
+    assert!(at.join("draft").exists());
+    let stopped = stand.units().await;
+    assert!(stopped.iter().all(|u| u.record.state == UnitState::Stopped));
+    assert_eq!(stand.kept_told(&office).await.len(), 1);
+}
+
+/// T030: a deletion that fails is tried again, and an orchestrator that stopped at any point of a
+/// close goes on with it; so does one that was away while the unit was closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_close_goes_on_after_a_restart_and_a_failed_deletion() {
+    let (mut stand, office) = Stand::with_clean_office(Turns::End).await;
+    let row = stand.worker(&office, "feat/one").await;
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("draft"), "").unwrap();
+    // Closed while no pods of workers are made; then cut off before and after each change.
+    for back in [
+        "UPDATE units SET state = 'done'",
+        "UPDATE worker_pods SET state = 'checking', unsaved = NULL, checked_at = NULL",
+        "UPDATE worker_pods SET state = 'kept'",
+    ] {
+        stand = stand.restart_after(back).await;
+        until("its daemon is back", async || {
+            online(&stand, row.instance.as_ref().unwrap()).await
+        })
+        .await;
+        stand.later(31);
+        let kept = |w: &WorkerRecord| {
+            w.state == WorkerState::Kept && w.unsaved.as_ref().is_some_and(|u| u.contains("draft"))
+        };
+        stand.worker_when(back, kept).await;
+        assert_eq!(stand.kept_told(&office).await.len(), 1, "{back}");
+    }
+    until("its daemon is back", async || {
+        online(&stand, row.instance.as_ref().unwrap()).await
+    })
+    .await;
+    stand.listener.instances.set_down(true);
+    std::fs::remove_file(at.join("draft")).unwrap();
+    stand.later(31);
+    let releasing = |w: &WorkerRecord| w.state == WorkerState::Releasing;
+    stand.worker_when("nothing is unsaved", releasing).await;
+    tokio::time::sleep(LOOK * 10).await;
+    assert_eq!(stand.workers().await.len(), 1, "the row stays");
+    let mut stand = stand.restart().await;
+    assert_eq!(stand.workers().await[0].state, WorkerState::Releasing);
+    stand.listener.instances.set_down(false);
+    stand.nothing_left(&office).await;
+    stand = stand.restart().await;
+    stand.nothing_left(&office).await;
+}
+
+/// FR-021, T033: a worker's daemon that belongs to no row is released when nothing in it is
+/// unsaved, and else left where its owner sees it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_daemon_without_a_worker_is_checked_and_released() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let row = stand.worker(&office, "feat/one").await;
+    let daemon = row.instance.clone().unwrap();
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("draft"), "").unwrap();
+    let stand = stand
+        .restart_after("DELETE FROM worker_pods; UPDATE units SET state = 'done'")
+        .await;
+    until("its daemon is back", async || online(&stand, &daemon).await).await;
+    tokio::time::sleep(LOOK * 40).await;
+    assert_eq!(stand.pods_of_workers(&office), [daemon.clone()]);
+    std::fs::remove_file(at.join("draft")).unwrap();
+    until("it is released", async || {
+        stand.pods_of_workers(&office).is_empty()
+    })
+    .await;
+    stand.nothing_left(&office).await;
+}
+
+/// The upgrade: a worker that runs on its coordinator's daemon has no row, and closing it says
+/// nothing of a pod.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_from_before_the_upgrade_is_closed_as_it_was() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let sql = format!(
+        "UPDATE units SET daemon_id = '{}', state = 'running'; DELETE FROM worker_pods",
+        office.daemon
+    );
+    let row = stand.worker(&office, "feat/one").await;
+    let stand = stand.restart_after(Box::leak(sql.into_boxed_str())).await;
+    until("the coordinator is back", async || {
+        online(&stand, &office.daemon).await
+    })
+    .await;
+    let closed = stand.close(&office, &row).await;
+    assert_eq!(closed["state"], "done");
+    assert!(closed.get("pod").is_none(), "{closed}");
+    assert!(online(&stand, &office.daemon).await);
 }

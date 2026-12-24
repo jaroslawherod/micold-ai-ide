@@ -319,6 +319,13 @@ impl ProvisioningService {
         Ok(summaries)
     }
 
+    /// The ids of the daemons that were made for workers.
+    pub(crate) async fn of_workers(&self) -> Result<Vec<String>, StoreError> {
+        let rows = self.db(SqlProvisionedStore::list).await?.into_iter();
+        let of_worker = |row: &ProvisionedRow| matches!(row.made_for, MadeFor::Worker { .. });
+        Ok(rows.filter(of_worker).map(|row| row.id).collect())
+    }
+
     /// The daemons whose instance is recorded as running.
     pub async fn with_an_instance(&self) -> Result<std::collections::BTreeSet<String>, StoreError> {
         let rows = self.db(SqlProvisionedStore::list).await?;

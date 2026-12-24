@@ -11,6 +11,7 @@ use micold_core::client_api::messages::{
     CloneReason, CloneState, Location, Project, SessionState, Snapshot,
 };
 use micold_core::daemon_instance::names::instance_name;
+use micold_core::daemon_instance::spec::Role as InstanceRole;
 use micold_core::github_url::RepoIdentity;
 use micold_core::orchestrator::board::{Ending, MoveCause, Phase};
 use micold_core::orchestrator::coordinator_pod::{PodState, TemplateSeen};
@@ -20,8 +21,8 @@ use micold_core::orchestrator::placement::{Candidate, PlacedRepository};
 use micold_core::orchestrator::provisioning::{ProvisionState, Room, RoomWait};
 use micold_core::orchestrator::unsaved::{UnsavedWork, Why, SAVED_IDS};
 use micold_core::orchestrator::worker_pod::{
-    step, Bounds, Change, CloneSeen, Effect, Failure, InstanceSeen, NoWorker, Seen, SessionSeen,
-    StartSeen, StartStep, UnsavedSeen, WorkerCause, WorkerRecord, WorkerState,
+    step, Bounds, Change, CloneSeen, Effect, Failure, InstanceSeen, NoWorker, Over, Seen,
+    SessionSeen, StartSeen, StartStep, UnsavedSeen, WorkerCause, WorkerRecord, WorkerState,
 };
 use micold_core::orchestrator::{
     CoordinatorId, CoordinatorStore as _, NewUnit, StoredUnit, UnitId, UnitRecord, UnitState,
@@ -63,6 +64,10 @@ pub const KEPT_EVENT: &str = "worker_kept";
 
 /// How many transitions one look may make before the next one: more than any row has.
 const STEPS: usize = 16;
+
+/// Every how many polls the daemons without a worker are looked at, and how many polls the
+/// instance of one has to go.
+const ORPHAN_LOOKS: u32 = 15;
 
 /// The key of the one message of the start `start_id`.
 pub(super) fn start_key(start_id: &str) -> String {
@@ -136,7 +141,7 @@ impl WorkerPods {
         Some(guard)
     }
 
-    /// A task for each stored row. It runs after `queue::boot`, which leaves the tasks they start.
+    /// A task for each stored row, and one for the daemons that belong to no row. It runs after `queue::boot`, which leaves the tasks they start.
     fn boot(self: &Arc<Self>) {
         let pods = Arc::clone(self);
         let boot = async move {
@@ -147,13 +152,26 @@ impl WorkerPods {
                 match read {
                     Ok(rows) => {
                         rows.iter().for_each(|row| pods.drive(&row.unit));
-                        return;
+                        break;
                     }
                     Err(error) => {
                         tracing::warn!(%error, "worker pods: the rows were not read on start");
                         tokio::time::sleep(pods.poll).await;
                     }
                 }
+            }
+            loop {
+                match pods.orphans().await {
+                    Ok(ids) => {
+                        for id in ids {
+                            pods.release_orphan(&id).await;
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "worker pods: those without a worker were not read");
+                    }
+                }
+                tokio::time::sleep(pods.poll * ORPHAN_LOOKS).await;
             }
         };
         let stopped = self.stopped.clone();
@@ -342,8 +360,13 @@ impl WorkerPods {
         let mut seen = Seen::nothing(now, &next);
         let coordinator = row.coordinator.clone();
         let unit = row.unit.clone();
+        let deleted = row.over == Some(Over::Deleted);
         let asked = self
             .db(move |tokens| {
+                if deleted {
+                    // The call that deleted it may have been cut off before its unit ended.
+                    super::worker_calls::stop_deleted(tokens, &unit).map_err(told)?;
+                }
                 let runtime = tokens.coordinator_runtime.get(&coordinator).map_err(text)?;
                 let removed = match runtime {
                     Some(row) => matches!(row.state, PodState::Removing | PodState::Removed),
@@ -578,7 +601,11 @@ impl WorkerPods {
                 seen.prompt_sent = self.brief(row, started.as_ref()).await;
                 return seen.prompt_sent;
             }
-            Effect::EndSession => self.end_sessions(row).await,
+            Effect::EndSession => {
+                if let Some(daemon) = &row.instance {
+                    self.end_sessions(daemon).await;
+                }
+            }
             Effect::Check => {
                 seen.unsaved = Some(self.unsaved(row).await);
                 return true;
@@ -810,10 +837,9 @@ impl WorkerPods {
         true
     }
 
-    /// Stop every session on the worker's daemon.
-    async fn end_sessions(&self, row: &WorkerRecord) {
-        let (Ok(directory), Some(daemon)) = (self.hands.directory(), row.instance.as_deref())
-        else {
+    /// Stop every session on the worker's `daemon`.
+    async fn end_sessions(&self, daemon: &str) {
+        let Ok(directory) = self.hands.directory() else {
             return;
         };
         let snapshot = directory.list().await;
@@ -821,8 +847,88 @@ impl WorkerPods {
             .filter(|s| !matches!(s.state, SessionState::Stopped | SessionState::Error));
         for session in live {
             if let Err(error) = directory.stop_session(daemon, &session.id).await {
-                tracing::warn!(unit = row.unit, error = %error.message, "worker pod: a session was not stopped");
+                tracing::warn!(daemon, error = %error.message, "worker pod: a session was not stopped");
             }
+        }
+    }
+
+    /// The newest heads of the pull requests seen on GitHub, of `project` when it is known.
+    async fn saved(&self, project: Option<String>) -> Vec<String> {
+        let read = self.db(move |tokens| {
+            let mut seen = tokens.prs.list(None).map_err(text)?;
+            seen.retain(|m| project.as_ref().is_none_or(|p| m.project == *p));
+            seen.sort_by_key(|m| std::cmp::Reverse(m.read_at));
+            let heads = seen.into_iter().filter_map(|m| m.record.head);
+            Ok(heads.take(SAVED_IDS).collect())
+        });
+        // Without them a merged pull request looks unsaved, which keeps the pod.
+        read.await.unwrap_or_default()
+    }
+
+    /// The daemons that were made for workers and belong to none (FR-021): the insert of the row
+    /// was cut off, or the store was restored from a backup.
+    pub(super) async fn orphans(&self) -> Result<Vec<String>, String> {
+        let provisioned = self.hands.provisioning()?.of_workers().await;
+        let mut made = BTreeSet::from_iter(provisioned.map_err(text)?);
+        for (_, view) in self.hands.template.instances.list().await? {
+            let ours = view.spec.template_ref.name == self.hands.template.name;
+            if ours && view.spec.role == InstanceRole::Worker {
+                made.insert(view.spec.daemon_id);
+            }
+        }
+        self.db(move |tokens| {
+            for row in tokens.worker_pods.list().map_err(text)? {
+                row.instance.map(|id| made.remove(&id));
+            }
+            for unit in tokens.units.units().map_err(text)? {
+                if unit.record.state != UnitState::Done {
+                    made.remove(&unit.daemon);
+                }
+            }
+            Ok(made.into_iter().collect())
+        })
+        .await
+    }
+
+    /// What the worker's daemon `id` without a row has that is saved nowhere else.
+    pub(super) async fn unsaved_on(&self, id: &str) -> UnsavedWork {
+        let Ok(directory) = self.hands.directory() else {
+            return UnsavedWork::unknown(Why::Offline);
+        };
+        let saved = self.saved(None).await;
+        directory.check_unsaved_work(id, Vec::new(), saved).await
+    }
+
+    /// Release `id`, a worker's daemon without a row, once no turn runs in it and nothing in it is
+    /// unsaved. Anything else leaves it in the owner's list of daemons, where it can be removed.
+    async fn release_orphan(&self, id: &str) {
+        let Ok(directory) = self.hands.directory() else {
+            return;
+        };
+        if self.hands.linked(id).await != Some(true) {
+            return;
+        }
+        if sessions_of(&directory.list().await, id) == Some(SessionSeen::InTurn) {
+            return;
+        }
+        self.end_sessions(id).await;
+        let work = self.unsaved_on(id).await;
+        if !work.is_empty() {
+            tracing::warn!(id, ?work.why, "a worker's daemon that belongs to no worker is kept");
+            return;
+        }
+        self.release_daemon(id).await;
+    }
+
+    /// Remove instance `id`, wait until it is gone, and refuse its daemon from then on.
+    pub(super) async fn release_daemon(&self, id: &str) {
+        for _ in 0..ORPHAN_LOOKS {
+            self.remove(id).await;
+            if self.instance(id).await == Some(InstanceSeen::Absent) {
+                self.revoke(id.to_owned()).await;
+                return;
+            }
+            tokio::time::sleep(self.poll).await;
         }
     }
 
@@ -833,16 +939,7 @@ impl WorkerPods {
         else {
             return UnsavedWork::unknown(Why::Offline);
         };
-        let project = row.project.clone();
-        let read = self.db(move |tokens| {
-            let mut seen = tokens.prs.list(None).map_err(text)?;
-            seen.retain(|m| m.project == project);
-            seen.sort_by_key(|m| std::cmp::Reverse(m.read_at));
-            let heads = seen.into_iter().filter_map(|m| m.record.head);
-            Ok(heads.take(SAVED_IDS).collect::<Vec<_>>())
-        });
-        // Without them a merged pull request looks unsaved, which keeps the pod.
-        let saved = read.await.unwrap_or_default();
+        let saved = self.saved(Some(row.project.clone())).await;
         let Ok(project) = self.project(row).await else {
             return UnsavedWork::unknown(Why::GitFailed);
         };
@@ -857,15 +954,6 @@ impl WorkerPods {
             };
             asked.push((repository.label.clone(), there.id.clone()));
         }
-        // A folder without a remote is no clone: the root of a several-repository workspace.
-        let others = snapshot.projects.iter().filter(|p| {
-            p.daemon_id == daemon
-                && p.coordinator.is_none()
-                && !p.identity.starts_with("local:")
-                && !asked.iter().any(|(_, id)| *id == p.id)
-        });
-        let others: Vec<_> = others.map(|p| (p.name.clone(), p.id.clone())).collect();
-        asked.extend(others);
         directory.check_unsaved_work(daemon, asked, saved).await
     }
 

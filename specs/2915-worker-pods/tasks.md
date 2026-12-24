@@ -127,19 +127,19 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
   `core/protocol/messages.rs`
 - [X] T028 [US2] The daemon's git reads and the keeper of `refs/micold/saved/*` (every 10 s in a turn, at its end and at each
   check), answered within 8 s or `unknown`, in `daemon/unsaved_work.rs`
-- [ ] T029 [US2] Failing end-to-end tests: US2.1 to US2.6 and US2.8 to US2.11, both checks of a kept pod, a worker instance without a row, a worker from before the upgrade (no row: close, delete, removal), in `crates/micold-daemon/tests/orchestrator/worker_pods.rs`
-- [ ] T030 [US2] Failing tests: a deletion that fails and is tried again, the orchestrator restarted in `checking`, `kept` and
+- [X] T029 [US2] Failing end-to-end tests: US2.1 to US2.6 and US2.8 to US2.11, both checks of a kept pod, a worker instance without a row, a worker from before the upgrade (no row: close, delete, removal), in `crates/micold-daemon/tests/orchestrator/worker_pods.rs`
+- [X] T030 [US2] Failing tests: a deletion that fails and is tried again, the orchestrator restarted in `checking`, `kept` and
   `releasing`, a crash around each transaction of the release, a unit closed while worker pods are switched off and released once they are on
   again, in `crates/micold-daemon/tests/orchestrator/worker_pods.rs`
-- [ ] T031 [US2] `checking` and `kept` (plan Design 5: end of turn or 10 minutes after `over_at`, `worker_kept` in the
+- [X] T031 [US2] `checking` and `kept` (plan Design 5: end of turn or 10 minutes after `over_at`, `worker_kept` in the
   transaction, re-check every 30 s and at turn end, second check before release) in `orch/worker_pods.rs`;
   `board_sessions::stop_closed` skips units with a pod row, in `orch/board_sessions.rs`
-- [ ] T032 [US2] `delete_worktree` and `close_unit` on a worker in a pod (end at once, `released`, `kept` or `checking` within
+- [X] T032 [US2] `delete_worktree` and `close_unit` on a worker in a pod (end at once, `released`, `kept` or `checking` within
   10 s; on a starting unit cancel), in `orch/worker_calls.rs` and `orch/coordinator_calls.rs`; the descriptions of
   `close_unit` and `delete_worktree` in `crates/micold-core/src/mcp/tools.rs` (`crates/micold-core/tests/mcp_tools_catalog.rs` first)
 - [ ] T033 [US2] The boot step for worker instances without a row (not taking work, checked, released or listed,
   removable there after the confirmation of its unsaved work, with a failing test), in `orch/worker_pods.rs` and `orch/ws.rs`
-- [ ] T034 [US2] Remove `check_cleanup` and `UnitSupervisor::cleanup`, keeping the `reset` part of the twin test, in
+- [X] T034 [US2] Remove `check_cleanup` and `UnitSupervisor::cleanup`, keeping the `reset` part of the twin test, in
   `core/orchestrator/unit_ladder.rs` and `orch/unit_supervision.rs`
 - [ ] T035 [US2] Failing tests, then removal with workers (plan Design 6: unsaved read in parallel, 8 s each;
   `loss_confirmation` or `unsaved_work` for a client without `accept_loss`; asked again on a new worker; one transaction

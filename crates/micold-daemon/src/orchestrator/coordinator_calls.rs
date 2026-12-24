@@ -490,6 +490,15 @@ pub async fn answer(
     {
         let now = i64::try_from(shared.wall_secs()).unwrap_or(i64::MAX);
         let closing = tool == "close_unit";
+        // Found before the call: once its unit is over, its row may be gone at any moment.
+        let in_pod = match (&caller, tokens.worker_service().cloned()) {
+            (CallerRole::Coordinator(id), Some(pods)) if closing => {
+                let id = id.as_str();
+                let row = super::worker_calls::worker_named(&tokens, &rows, id, &args).await?;
+                row.map(|row| (pods, row))
+            }
+            _ => None,
+        };
         let served = serve_messages(
             std::sync::Arc::clone(&tokens),
             std::sync::Arc::clone(&directory),
@@ -502,9 +511,18 @@ pub async fn answer(
         .await;
         if closing && served.is_ok() {
             // A closed unit frees a slot (FR-063): its task settles, `capacity_free` goes out.
-            capacity_changed_in_background(tokens, directory);
+            capacity_changed_in_background(std::sync::Arc::clone(&tokens), directory);
         }
-        return served;
+        let (Ok(answer), Some((pods, row))) = (&served, in_pod) else {
+            return served;
+        };
+        let pod = super::worker_calls::outcome(&pods, &tokens, &row.unit).await?;
+        let mut answer: serde_json::Value = serde_json::from_str(answer).map_err(internal)?;
+        answer["pod"] = pod["state"].clone();
+        if let Some(left) = pod.get("unsaved") {
+            answer["unsaved"] = left.clone();
+        }
+        return Ok(answer.to_string());
     }
     if super::pr_watch::PR_TOOLS.contains(&tool.as_str()) {
         let now = i64::try_from(shared.wall_secs()).unwrap_or(i64::MAX);
@@ -527,6 +545,17 @@ pub async fn answer(
         })
         .await
         .map_err(internal)?;
+    }
+    if tool == "delete_worktree" {
+        if let (CallerRole::Coordinator(id), Some(pods)) = (&caller, tokens.worker_service()) {
+            let id = id.as_str();
+            let row = super::worker_calls::worker_named(&tokens, &rows, id, &args).await?;
+            if let Some(row) = row {
+                let answer = super::worker_calls::delete(pods, &tokens, row).await?;
+                capacity_changed_in_background(std::sync::Arc::clone(&tokens), directory);
+                return Ok(answer.to_string());
+            }
+        }
     }
     if tool != "create_worktree" {
         let projects: Vec<ProjectFacts> = rows
