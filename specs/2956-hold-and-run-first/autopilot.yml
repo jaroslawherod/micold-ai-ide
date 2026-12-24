@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-an7a1x
 started: 2026-12-24
 phase: plan
-next_step: "Plan review round 1 (opus, prompt written), then tasks unit. Implementation starts after PR #2961 merges."
+next_step: "Plan review round 2 (sonnet, scoped, prompt in /tmp/scratch-2956/plan-review-prompt-r2.txt), then tasks unit. Implementation starts after PR #2961 merges."
 prs: []
 milestones: []
 tasks:
@@ -174,6 +174,30 @@ decisions:
     answer: "DaemonInstance.spec.suspended, which exists: no pod, no place, the claim and the identity stay."
     by: agent-resolved
     evidence: "crates/micold-core/src/fleet/daemon_instance/reconcile.rs spec.suspended; pod_ports.rs cluster(); research.md R9"
+  - id: D22
+    phase: plan
+    question: "How does a pod that comes back and finds no space keep its files, when a start deletes the instance in that case?"
+    answer: "A start says what giving up means, delete (today) or suspend; a come-back always suspends. Files of a unit closed on hold are a suspended row, no state of their own."
+    by: agent-resolved
+    evidence: "plan review round 1 F1; crates/micold-orchestrator/src/fleet/provisioning/crd.rs start_instance; research.md R9"
+  - id: D23
+    phase: plan
+    question: "How does a daemon link again whose certificate expired during a long hold?"
+    answer: "Its expired certificate is accepted only while the orchestrator waits for that very daemon after starting its pod, and has to be renewed within 60 seconds; all other checks stay."
+    by: agent-resolved
+    evidence: "plan review round 1 F2; crates/micold-core/src/access/ca.rs; FR-028 (identity and access are kept); research.md R15"
+  - id: D24
+    phase: plan
+    question: "Until when does a first task keep room?"
+    answer: "Until its ask is carried out, also when all the room is free; a start refused for anything but room is a failed start and keeps nothing."
+    by: agent-resolved
+    evidence: "plan review round 1 F3; FR-017 (until it has them all), FR-018; data-model.md Keeping room"
+  - id: D25
+    phase: plan
+    question: "Does a return that was never on hold wait for host room in the common order?"
+    answer: "Yes. It keeps its slot as today and asks for host room as a return or a first task."
+    by: agent-resolved
+    evidence: "plan review round 1 F4; FR-013, FR-017; data-model.md Asks"
 reviews:
   - review: Spec 2956
     round: 1
@@ -197,8 +221,14 @@ reviews:
     round: 1
     scope: design
     snapshot: "337199901c15392a47ec5944b38935e6d9bdc271:39fedd2357e3e2544a9d933d7f293a4e77feb602"
-    head: 39fedd2357e3e2544a9d933d7f293a4e77feb602
-    verdict: "pending: prompt in /tmp/scratch-2956/plan-review-prompt.txt"
+    head: 7abb1df1b23bb37925c9a4d6f20dd0f644eaa890
+    verdict: "CHANGES: F1 to F3 BLOCKER, F4 to F8 MAJOR; all 8 fixed, none declined"
+  - review: Plan 2956
+    round: 2
+    scope: design
+    snapshot: "395ea1910e92697755eeec9e967d9d61d7f9910f:7abb1df1b23bb37925c9a4d6f20dd0f644eaa890"
+    head: 7abb1df1b23bb37925c9a4d6f20dd0f644eaa890
+    verdict: "pending: prompt in /tmp/scratch-2956/plan-review-prompt-r2.txt"
 declined: []
 handover: None.
 escalation: None.
