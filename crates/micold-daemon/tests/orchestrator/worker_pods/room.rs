@@ -23,18 +23,67 @@ impl Stand {
     async fn lose(&self, office: &Office, play: Play) {
         self.listener.play(play);
         self.listener.kill(&office.daemon);
-        self.later(10);
+        // What it sent before it died may be read only after the clock went on.
+        self.goes_offline(&office.daemon).await;
         until("the loss is seen", async || {
             let row = self.runtime(&office.coordinator).await;
             row.unlinked_since.is_some()
         })
         .await;
-        self.later(181);
+        self.settle().await;
+        self.leaps(181).await;
         until("it is being replaced", async || {
             let row = self.runtime(&office.coordinator).await;
             row.state == PodState::Recovering && row.unlinked_since.is_none()
         })
         .await;
+    }
+
+    /// `seconds` go by at once, and the pods that are up are linked again after it: no coordinator
+    /// but one whose pod is dead is unlinked for longer than one leap.
+    async fn leaps(&self, seconds: u64) {
+        self.later(seconds);
+        self.settle().await;
+    }
+
+    /// Wait until every pod that is up is linked. A leap makes its daemon silent, and it is asked
+    /// again only once the clock goes on.
+    async fn settle(&self) {
+        until("the pods that are up are linked", async || {
+            // The link is looked at every second.
+            for _ in 0..100 {
+                if self.settled().await {
+                    return true;
+                }
+                tokio::time::sleep(LOOK).await;
+            }
+            self.later(3);
+            false
+        })
+        .await;
+    }
+
+    /// Whether every pod that is up answered just now, and its coordinator is not seen unlinked.
+    async fn settled(&self) -> bool {
+        let up = self.listener.up();
+        let daemons = self.api.orchestrator.daemons().await;
+        let heard = |id: &String| {
+            daemons.iter().any(|d| {
+                d["id"] == *id
+                    && d["health"] == "online"
+                    && d["last_seen"].as_i64().unwrap() >= self.now() - 2
+            })
+        };
+        if !up.iter().all(heard) {
+            return false;
+        }
+        let rows = read(self.dir(), |db| {
+            let store = SqlCoordinatorRuntimeStore::new(db, TenantId::default());
+            store.dedicated_live().unwrap()
+        })
+        .await;
+        let mut unlinked = rows.iter().filter(|row| row.unlinked_since.is_some());
+        !unlinked.any(|row| row.instance.as_ref().is_some_and(|id| up.contains(id)))
     }
 }
 
@@ -97,15 +146,13 @@ async fn a_replaced_coordinator_without_a_node_waits_and_holds_the_workers_back(
     .await;
     assert_eq!(told["state"], "recovering", "{told}");
     assert!(told["cause_detail"].as_str().unwrap().contains("cpu"));
-    stand.passes(600).await;
+    for _ in 0..4 {
+        stand.leaps(150).await;
+    }
     let waiting = stand.runtime(&second).await;
     assert_eq!(waiting.state, PodState::Recovering);
     assert_eq!(waiting.attempts, 1, "the loss alone");
 
-    until("the first is online", async || {
-        online(&stand, &office.daemon).await
-    })
-    .await;
     let task = stand.enqueue(&office, "one").await;
     let start = json!({"task": task});
     let held = stand
