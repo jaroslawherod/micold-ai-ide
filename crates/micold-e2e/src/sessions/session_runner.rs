@@ -28,8 +28,24 @@ pub fn install(cluster: &Cluster, daemon: &str) {
     );
 }
 
-/// What `line` printed in the session, and whether it succeeded.
+/// What `line` printed in the session, and whether it succeeded. Panics, naming the caller, when the
+/// line did not run.
+#[track_caller]
 pub fn run(cluster: &Cluster, daemon: &str, session: In<'_>, line: &str) -> (bool, String) {
+    match try_run(cluster, daemon, session, line) {
+        Ok(ran) => ran,
+        Err(printed) => panic!("`{line}` did not run in {daemon}: {printed}"),
+    }
+}
+
+/// [`run`] for a caller that is still looking for its session: `Err` says why the line did not run,
+/// which is no failure for a session that ended or never got a runner.
+pub fn try_run(
+    cluster: &Cluster,
+    daemon: &str,
+    session: In<'_>,
+    line: &str,
+) -> Result<(bool, String), String> {
     let quoted = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
     let (kind, which) = match session {
         In::Binding(file) => ("binding", file),
@@ -44,6 +60,6 @@ pub fn run(cluster: &Cluster, daemon: &str, session: In<'_>, line: &str) -> (boo
     let printed = printed.trim_end();
     let (text, code) = printed
         .rsplit_once("\nrc=")
-        .unwrap_or_else(|| panic!("`{line}` did not run in {daemon}: {printed}"));
-    (code == "0", text.trim().to_owned())
+        .ok_or_else(|| printed.to_owned())?;
+    Ok((code == "0", text.trim().to_owned()))
 }

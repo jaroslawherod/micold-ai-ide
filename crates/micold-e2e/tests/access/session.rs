@@ -53,6 +53,7 @@ pub(crate) fn enqueue(coordinator: &Running<'_>, title: &str) -> String {
 }
 
 /// What `line` printed in `worker`'s session, and whether it succeeded.
+#[track_caller]
 pub(crate) fn run_in(cluster: &Cluster, worker: &Worker, line: &str) -> (bool, String) {
     session_runner::run(cluster, &worker.daemon, In::Binding(&worker.binding), line)
 }

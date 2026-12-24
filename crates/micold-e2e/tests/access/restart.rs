@@ -10,6 +10,7 @@ use micold_e2e::fleet::cluster::Cluster;
 use micold_e2e::fleet::daemons;
 use micold_e2e::platform::env::cluster_or_skip;
 use micold_e2e::platform::mcp_tools::on_daemon;
+use micold_e2e::sessions::session_runner::{self, In};
 use serde_json::json;
 
 use crate::gh;
@@ -116,7 +117,11 @@ pub(crate) fn resumed(api: &Api, worker: &Worker, at: &str) -> Worker {
                     daemon,
                     binding,
                 };
-                (run_in(cluster, &found, "pwd -P").1 == at).then_some(found)
+                // Every AI CLI of the daemons is a candidate, also one that ends before it can run a
+                // line (#2960): a resume that fails is started again. It is not the worker; look on.
+                let binding = In::Binding(&found.binding);
+                let ran = session_runner::try_run(cluster, &found.daemon, binding, "pwd -P");
+                ran.is_ok_and(|(_, dir)| dir == at).then_some(found)
             })
         },
     )
