@@ -267,6 +267,7 @@
   "model.marker.refused": "Model {model} not used: {reason}",
   "model.label": "Model",
   "refusal.invalidModel": "That model name is not valid.",
+  "refusal.daemonOutdated": "This daemon is too old for that. Update it, or start the session without it.",
   "usage.tokens": "{input, number} input tokens, {output, number} output tokens",
   "usage.cost": "{cost, number, ::currency/USD}",
   "usage.toolCalls": "{count, plural, one {# tool call} other {# tool calls}}",
