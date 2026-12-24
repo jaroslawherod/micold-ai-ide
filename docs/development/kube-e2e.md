@@ -94,16 +94,16 @@ files) and a `[[test]]` entry with the same name in `crates/micold-e2e/Cargo.tom
 `KNOWN_SUITES` in `scripts/e2e/e2e-kind.sh`. Every test starts with the gate:
 
 ```rust
-let Some(cluster) = micold_e2e::env::cluster_or_skip("<suite>::<test>") else { return };
+let Some(cluster) = micold_e2e::platform::env::cluster_or_skip("<suite>::<test>") else { return };
 ```
 
 Use `cluster.exec(...)`, `cluster.port_forward(...)` and `cluster.kubectl(...)` from
-`micold_e2e::cluster`. Do not call `kubectl` directly.
+`micold_e2e::fleet::cluster`. Do not call `kubectl` directly.
 
 ### Which test a fix needs
 
 Every fix ships with an end-to-end test (constitution, Principle I). A real orchestrator with a real daemon over
-real sockets counts, and needs no cluster: `crates/micold-daemon/tests/orchestrator`. Write a kind test only when the
+real sockets counts, and needs no cluster: `crates/micold-orchestrator/tests/orchestrator`. Write a kind test only when the
 fault is in Kubernetes behaviour (a restart, a probe, a mount, RBAC, the network), in an image or in the chart.
 
 ### Declare a kind check (#2850)
@@ -375,13 +375,13 @@ logs every request's `Authorization` header; `GET /__requests` returns that log.
 token value to its own log. A git push (`git-receive-pack`) needs a `fake-good*` token even for a
 public repository and is served with `REMOTE_USER` set; `GET /__pushes` lists the pushes it served
 (`repo`, `ref`, `commit`, `token`). It also serves the fake upstream MCP server under `/mcp/<name>`
-(`micold_e2e::fake_upstream`, #2175 M17): `401` without an `X-Api-Key` starting with
+(`micold_e2e::trackers::fake_upstream`, #2175 M17): `401` without an `X-Api-Key` starting with
 `fake-upstream-good`, `400` when the agent's own `Authorization` arrives, `initialize` answers an
 `Mcp-Session-Id` and any other call needs it. The log lists the credential each call carried (the
 pod's own log says only that one was present).
 
 **Why the existing tests missed the missing `gh`.** The daemon reads GitHub by running `gh`
-(`micold-core/src/github.rs`, `Command::new(&self.gh)`), so on any host with `gh` every unit and
+(`micold-core/src/trackers/github.rs`, `Command::new(&self.gh)`), so on any host with `gh` every unit and
 integration test passed; `deploy/environments/local/fakes.yaml` faked `claude` and rewrote clones to local files but
 faked no `gh`; the #2120 kind e2e never called the issue list; and the daemon image was never
 checked for the programs the daemon starts. Three things close it: `gh` is installed in the daemon
@@ -408,7 +408,7 @@ orchestrator meets a daemon of an older release. The suite never starts a fake `
 sessions are terminals, started through `create_session`, so only GitHub is faked. The fake takes
 `--seed owner/repo` (public) and `--seed-private owner/repo` (git answers only a `fake-good*` token;
 `deploy/e2e/fake-github/` seeds `acme/lib`, `globex/app`, `initech/core`, `octo/recovery`; `octo/repo` is public, git serves it without asking the credential helper, so a test that counts tokens needs a private one), and the suite reads
-which token each git request carried from `GET /__requests` (`micold_e2e::fake_github::git_token`).
+which token each git request carried from `GET /__requests` (`micold_e2e::trackers::fake_github::git_token`).
 
 - `tests/tokens/flow.rs` (A, M3): tokens, mapping, reads through the orchestrator, on the first daemon.
 - `tests/tokens/b_flow.rs` (T058): `acme-token` and `globex-token` by owner; clone, fetch (a terminal

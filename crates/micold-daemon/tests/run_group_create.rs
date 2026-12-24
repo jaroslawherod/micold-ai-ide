@@ -15,10 +15,10 @@ mod runs_support_log;
 
 use std::time::Duration;
 
-use micold_core::naming::WorktreeNaming;
-use micold_core::protocol::messages::{ClientMsg, ErrorKind};
-use micold_core::runs::{RunStatus, RunStep};
-use micold_core::session::AiCli;
+use micold_core::coordination::runs::{RunStatus, RunStep};
+use micold_core::platform::protocol::messages::{ClientMsg, ErrorKind};
+use micold_core::sessions::session::AiCli;
+use micold_core::workspaces::naming::WorktreeNaming;
 use runs_support::{
     branch_exists, create_msg, created, git, next_runs_push, request, settled, submitted, window,
     Sandbox, ENV, PROMPT, QUIET,
@@ -36,7 +36,7 @@ async fn w1_each_refusal_creates_nothing_and_pushes_nothing() {
     let elsewhere = tempfile::tempdir().unwrap();
 
     let blank = |name: &str, ticket: Option<&str>, typed: bool| WorktreeNaming {
-        type_: typed.then_some(micold_core::naming::ConventionalType::Feat),
+        type_: typed.then_some(micold_core::workspaces::naming::ConventionalType::Feat),
         ticket: ticket.map(str::to_owned),
         name: name.into(),
     };

@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::mcp_tools::binding_files_in;
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::mcp_tools::binding_files_in;
 use serde_json::{json, Value};
 
 use crate::crew::{kubectl, Crew, TOKEN};

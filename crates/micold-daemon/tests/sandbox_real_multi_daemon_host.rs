@@ -14,7 +14,7 @@ use sandbox_real_support::{
     fake_ai_cli, open_session, start_host_daemon, Terminal, FAKE_ECHO, FAKE_READY,
 };
 
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
 #[tokio::test]
 async fn sandbox_real_multi_daemon_host_session_produces_output_and_accepts_input() {

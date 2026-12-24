@@ -5,17 +5,17 @@
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
-use micold_core::mcp::errors::{ConfirmOutcomeKind, ErrorCategory, OpError};
-use micold_core::mcp::peer::{PeerError, PeerOp, PeerReply};
-use micold_core::project_identity::ProjectIdentity;
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
+use micold_core::platform::mcp::errors::{ConfirmOutcomeKind, ErrorCategory, OpError};
+use micold_core::platform::mcp::peer::{PeerError, PeerOp, PeerReply};
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
     ConfirmOperation, CoordinatorCallError, DaemonMsg, IssueDraft,
 };
-use micold_core::protocol::routing::WireDaemonId;
-use micold_core::session::{AiCli, TerminalMode};
-use micold_daemon::mcp::peer::PeerGateway;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::routing::WireDaemonId;
+use micold_core::sessions::session::{AiCli, TerminalMode};
+use micold_core::workspaces::project_identity::ProjectIdentity;
+use micold_daemon::platform::mcp::peer::PeerGateway;
+use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
@@ -93,9 +93,15 @@ impl World {
     async fn call(&self, tool: &str, args: &Value) -> Result<Value, OpError> {
         let hangup = CancellationToken::new();
         let state = Arc::clone(&self.state);
-        micold_daemon::mcp::tools::call(state, sid(1), tool.to_owned(), args.clone(), hangup)
-            .await
-            .0
+        micold_daemon::platform::mcp::tools::call(
+            state,
+            sid(1),
+            tool.to_owned(),
+            args.clone(),
+            hangup,
+        )
+        .await
+        .0
     }
 
     /// The call with a window that answers its first prompt: the result, and what it was shown.

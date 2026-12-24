@@ -6,10 +6,10 @@
 
 use std::time::Duration;
 
-use micold_e2e::cluster::Cluster;
-use micold_e2e::daemons;
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::mcp_tools::on_daemon;
+use micold_e2e::fleet::cluster::Cluster;
+use micold_e2e::fleet::daemons;
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::mcp_tools::on_daemon;
 use serde_json::{json, Value};
 
 use crate::gh;
@@ -92,7 +92,7 @@ fn session_id(api: &Api, worker: &Worker) -> String {
     let script = format!(
         "{each}tr '\\0' '\\n' <$p/cmdline | grep -qxF -- '{binding}' && \
          tr '\\0' '\\n' <$p/cmdline | grep -x -A1 -e '--session-id' | tail -n1; fi; done; true",
-        each = micold_e2e::mcp_tools::EACH_SESSION_CLI,
+        each = micold_e2e::platform::mcp_tools::EACH_SESSION_CLI,
         binding = worker.binding
     );
     let conversation = on_daemon(&api.cluster, &worker.daemon, &script);

@@ -20,7 +20,7 @@ mod mcp_support;
 use std::time::{Duration, Instant};
 
 use mcp_support::*;
-use micold_core::session::{AiCli, SessionId, TerminalMode};
+use micold_core::sessions::session::{AiCli, SessionId, TerminalMode};
 use serde_json::{json, Value};
 
 const WORKTREES: usize = 50;
@@ -119,7 +119,7 @@ impl StandInCli {
 /// Start session `READ` and wait until everything it prints is on its terminal.
 #[cfg(unix)]
 async fn start_the_read_session(
-    state: &std::sync::Arc<micold_daemon::state::DaemonState>,
+    state: &std::sync::Arc<micold_daemon::platform::state::DaemonState>,
     addr: std::net::SocketAddr,
     bearer: &str,
 ) {
@@ -150,7 +150,7 @@ async fn start_the_read_session(
 
 /// Kills the PTYs of session `READ` when dropped, so a panic still cleans up.
 #[cfg(unix)]
-struct Reaper(std::sync::Arc<micold_daemon::state::DaemonState>);
+struct Reaper(std::sync::Arc<micold_daemon::platform::state::DaemonState>);
 
 #[cfg(unix)]
 impl Drop for Reaper {

@@ -6,9 +6,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use micold_core::daemon_config::Kind;
-use micold_daemon::settings::{install, DaemonSettings};
-use micold_daemon::supervisor::apply_env_hygiene;
+use micold_core::platform::daemon_config::Kind;
+use micold_daemon::platform::settings::{install, DaemonSettings};
+use micold_daemon::sessions::supervisor::apply_env_hygiene;
 
 fn put(dir: &Path, name: &str, text: &str) -> std::path::PathBuf {
     let file = dir.join(name);

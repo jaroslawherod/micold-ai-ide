@@ -6,10 +6,10 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use micold_core::daemon_config::parse;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::settings::DaemonSettings;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::daemon_config::parse;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::settings::DaemonSettings;
+use micold_daemon::platform::state::DaemonState;
 
 fn git(dir: &Path, args: &[&str]) {
     let ok = Command::new("git")

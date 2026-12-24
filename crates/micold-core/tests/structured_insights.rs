@@ -1,11 +1,11 @@
 //! Feature 944 — the session insights model over the recorded stream-json fixtures and synthetic
 //! events (contracts/insights-model.md: guarantees I1–I6).
 
-use micold_core::structured::insights::{
+use micold_core::sessions::structured::insights::{
     ContextReading, ContextState, Owner, SessionInsights, SubagentState, Task, TaskKind, TaskState,
 };
-use micold_core::structured::transcript::{ToolStatus, Transcript};
-use micold_core::structured::{
+use micold_core::sessions::structured::transcript::{ToolStatus, Transcript};
+use micold_core::sessions::structured::{
     parse_line, ContentBlock, SequencedEvent, StructuredEvent, MAX_EVENTS,
 };
 use serde_json::{json, Value};

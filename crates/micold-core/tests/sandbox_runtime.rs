@@ -10,11 +10,13 @@
 
 use std::ffi::{OsStr, OsString};
 
-use micold_core::sandbox::cli::CliRuntime;
-use micold_core::sandbox::exec::{
+use micold_core::fleet::sandbox::cli::CliRuntime;
+use micold_core::fleet::sandbox::exec::{
     CommandOutput, CommandRunner, RecordingRunner, StreamEvent, QUIET_TICK,
 };
-use micold_core::sandbox::runtime::{ContainerId, ContainerRuntime, RuntimeError, RuntimeKind};
+use micold_core::fleet::sandbox::runtime::{
+    ContainerId, ContainerRuntime, RuntimeError, RuntimeKind,
+};
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(
@@ -184,7 +186,7 @@ fn the_storage_capability_follows_the_reported_driver() {
         let caps = unsupported.probe().unwrap();
         assert!(!caps.storage.is_supported(), "{driver}");
         match caps.storage {
-            micold_core::sandbox::runtime::LimitSupport::Unsupported { reason } => {
+            micold_core::fleet::sandbox::runtime::LimitSupport::Unsupported { reason } => {
                 // SC-009 needs the reason, because the view renders it beside the disabled field.
                 assert!(reason.contains("quota"), "{driver}: reason was {reason:?}");
             }
@@ -321,7 +323,7 @@ fn idempotence_does_not_swallow_a_real_failure() {
 /// K-10: acquisition reports progress more than once for multi-layer output (obligation C-8).
 #[test]
 fn acquiring_an_image_emits_progress_while_it_runs() {
-    use micold_core::sandbox::image::{ImageChoice, OwnImage};
+    use micold_core::fleet::sandbox::image::{ImageChoice, OwnImage};
 
     // Both runtimes report a layered pull line by line, and both print image inspect in the same
     // shape, so one fixture serves both — the thing under test is that the adapter forwards each
@@ -389,7 +391,7 @@ impl CommandRunner for SilentThenCanned {
 /// past SC-004's ten seconds. Every quiet tick of the runner must reach the indicator.
 #[test]
 fn a_silent_import_still_reports_progress_on_every_quiet_tick() {
-    use micold_core::sandbox::image::{ImageChoice, OwnImage};
+    use micold_core::fleet::sandbox::image::{ImageChoice, OwnImage};
 
     for kind in RuntimeKind::ALL {
         let inner = RecordingRunner::new();
@@ -421,7 +423,7 @@ fn a_silent_import_still_reports_progress_on_every_quiet_tick() {
 /// machine with the image and no network must not be made to reach for one.
 #[test]
 fn an_image_already_present_is_not_fetched() {
-    use micold_core::sandbox::image::ImageChoice;
+    use micold_core::fleet::sandbox::image::ImageChoice;
 
     let runner = RecordingRunner::new();
     runner.push_ok(fixture("docker_inspect_image.json"));
@@ -471,12 +473,12 @@ fn both_runtimes_are_driven_by_the_same_adapter() {
 /// U58 (BUG-1285, FR-017a): a sandbox on a setup that cannot block outbound connections, from
 /// Podman 4.9.3 rootful on netavark 1.4.0's own `info`.
 fn create_on_rootful_netavark_1_4(
-    network: micold_core::sandbox::NetworkPosture,
+    network: micold_core::fleet::sandbox::NetworkPosture,
 ) -> (
     Result<ContainerId, RuntimeError>,
-    Vec<micold_core::sandbox::exec::Invocation>,
+    Vec<micold_core::fleet::sandbox::exec::Invocation>,
 ) {
-    use micold_core::sandbox::{
+    use micold_core::fleet::sandbox::{
         CredentialLayout, MountSet, SandboxProfile, SandboxSpec, SecretMount,
     };
     use std::path::{Path, PathBuf};
@@ -516,7 +518,7 @@ fn create_on_rootful_netavark_1_4(
     (result, runner.calls())
 }
 
-fn subcommand(call: &micold_core::sandbox::exec::Invocation) -> String {
+fn subcommand(call: &micold_core::fleet::sandbox::exec::Invocation) -> String {
     call.args_lossy()
         .into_iter()
         .take(2)
@@ -527,7 +529,7 @@ fn subcommand(call: &micold_core::sandbox::exec::Invocation) -> String {
 #[test]
 fn no_outbound_on_a_setup_that_cannot_block_egress_is_refused_before_any_network() {
     let (result, calls) =
-        create_on_rootful_netavark_1_4(micold_core::sandbox::NetworkPosture::NoOutbound);
+        create_on_rootful_netavark_1_4(micold_core::fleet::sandbox::NetworkPosture::NoOutbound);
     let error = result.expect_err("refused");
     assert!(
         matches!(
@@ -562,7 +564,7 @@ fn no_outbound_on_a_setup_that_cannot_block_egress_is_refused_before_any_network
 #[test]
 fn outbound_on_the_same_setup_creates_a_plain_network_and_the_container() {
     let (result, calls) =
-        create_on_rootful_netavark_1_4(micold_core::sandbox::NetworkPosture::Outbound);
+        create_on_rootful_netavark_1_4(micold_core::fleet::sandbox::NetworkPosture::Outbound);
     result.expect("an open network is what the setting asks for");
     let network = calls
         .iter()

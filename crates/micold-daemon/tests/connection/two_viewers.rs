@@ -4,11 +4,11 @@
 #[allow(dead_code)] // shared helpers; this test uses only some
 use crate::support;
 
-use micold_core::session::SessionId;
-use micold_daemon::framer::{Framer, Viewer};
+use micold_core::sessions::session::SessionId;
+use micold_daemon::sessions::framer::{Framer, Viewer};
 use support::DrivenTerm;
 
-fn text(frame: &micold_core::protocol::grid::GridFrame) -> String {
+fn text(frame: &micold_core::platform::protocol::grid::GridFrame) -> String {
     frame
         .lines
         .iter()

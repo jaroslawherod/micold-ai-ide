@@ -21,12 +21,12 @@ use history::{
     ai_session, fake_cli, history_file, history_showing, script, separators, service_saving,
     snapshot, texts, wait_exited, wait_file,
 };
-use micold_core::session::SessionId;
-use micold_core::terminal::LaunchMode;
-use micold_core::terminal_history::schedule::SAVE_SPACING;
-use micold_core::terminal_history::text::notice_line;
-use micold_daemon::logging::Logging;
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::session::SessionId;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::sessions::terminal_history::schedule::SAVE_SPACING;
+use micold_core::sessions::terminal_history::text::notice_line;
+use micold_daemon::platform::logging::Logging;
+use micold_daemon::platform::state::DaemonState;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
 
@@ -87,7 +87,7 @@ fn run_and_stop(state: &DaemonState, project: &Path, id: SessionId, text: &str) 
         .start_session_gated(
             id,
             LaunchMode::Fresh,
-            micold_core::occupancy::Additional::Yes,
+            micold_core::sessions::occupancy::Additional::Yes,
         )
         .expect("starts");
     wait_file(&printed);
@@ -112,7 +112,7 @@ fn garbage() -> Vec<u8> {
 fn assert_skipped(
     project: &Path,
     saved: &Path,
-    session: &micold_core::session::Session,
+    session: &micold_core::sessions::session::Session,
     reason: &str,
 ) -> Arc<DaemonState> {
     let id = session.id;
@@ -246,7 +246,7 @@ fn a23_a_second_session_with_an_intact_file_shows_its_full_history() {
             .start_session_gated(
                 intact.id,
                 LaunchMode::Fresh,
-                micold_core::occupancy::Additional::Yes,
+                micold_core::sessions::occupancy::Additional::Yes,
             )
             .unwrap();
     });

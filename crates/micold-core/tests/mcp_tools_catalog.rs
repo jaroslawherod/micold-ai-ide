@@ -2,18 +2,18 @@
 //! read-only tools of milestone M1, U90–U94 for the create tools of milestone M3, U85/U95/U96 and
 //! the lifecycle tools for milestone M4).
 
-use micold_core::mcp::errors::ErrorCategory;
-use micold_core::mcp::jsonrpc::{parse, route, Route};
-use micold_core::mcp::tools::{
+use micold_core::platform::mcp::errors::ErrorCategory;
+use micold_core::platform::mcp::jsonrpc::{parse, route, Route};
+use micold_core::platform::mcp::tools::{
     catalog, is_mutating_tool, parse_call, parse_operation, CreateWorktreeRequest, LineCount,
     NonEmptyText, Operation, SessionRef, WorktreeRef,
 };
-use micold_core::naming::ConventionalType;
-use micold_core::occupancy::Additional;
 use micold_core::review::comment::{CommentRef, Outcome};
 use micold_core::review::prompt::REPORT_TOOL;
-use micold_core::session::AiCli;
-use micold_core::worktree::CreateMode;
+use micold_core::sessions::occupancy::Additional;
+use micold_core::sessions::session::AiCli;
+use micold_core::workspaces::naming::ConventionalType;
+use micold_core::workspaces::worktree::CreateMode;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -92,9 +92,11 @@ const DESTRUCTIVE: [&str; 4] = [
 
 fn tools_list() -> Vec<Value> {
     let message = parse(br#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#).unwrap();
-    let Route::Reply(response) =
-        route(message, "0", micold_core::mcp::jsonrpc::ListScope::Terminal)
-    else {
+    let Route::Reply(response) = route(
+        message,
+        "0",
+        micold_core::platform::mcp::jsonrpc::ListScope::Terminal,
+    ) else {
         panic!("tools/list is answered directly");
     };
     response["result"]["tools"].as_array().unwrap().clone()
@@ -314,7 +316,7 @@ fn derived(type_: Option<ConventionalType>, ticket: Option<&str>, name: Option<&
 
 #[test]
 fn create_worktree_schema_lists_the_derived_inputs() {
-    let listing = micold_core::mcp::tools::list_result();
+    let listing = micold_core::platform::mcp::tools::list_result();
     let tool = listing["tools"]
         .as_array()
         .unwrap()
@@ -342,7 +344,7 @@ fn create_worktree_schema_lists_the_derived_inputs() {
 /// and the inputs that carry it, so a session passes the ticket as its own input.
 #[test]
 fn create_worktree_guidance_states_the_issue_reference_convention() {
-    let listing = micold_core::mcp::tools::list_result();
+    let listing = micold_core::platform::mcp::tools::list_result();
     let tool = listing["tools"]
         .as_array()
         .unwrap()
@@ -383,7 +385,7 @@ fn create_worktree_guidance_states_the_issue_reference_convention() {
 /// (contracts/tool-result.md, "Published text").
 #[test]
 fn create_worktree_publishes_the_issue_object() {
-    let listing = micold_core::mcp::tools::list_result();
+    let listing = micold_core::platform::mcp::tools::list_result();
     let tool = listing["tools"]
         .as_array()
         .unwrap()
@@ -1121,7 +1123,7 @@ fn the_session_tools_name_the_origin_row_fields() {
 /// enum of every CLI's tool name, `prompt` a string, and neither is required.
 #[test]
 fn create_worktree_schema_offers_the_session_definition() {
-    let listing = micold_core::mcp::tools::list_result();
+    let listing = micold_core::platform::mcp::tools::list_result();
     let tool = listing["tools"]
         .as_array()
         .unwrap()
@@ -1147,7 +1149,7 @@ fn create_worktree_schema_offers_the_session_definition() {
 
 #[test]
 fn create_worktree_parses_the_definition_with_either_form() {
-    use micold_core::mcp::tools::StartSession;
+    use micold_core::platform::mcp::tools::StartSession;
     let literal = parse_call(
         "create_worktree",
         &json!({"branch": "feat-x", "ai_cli": "claude_code", "prompt": "go"}),
@@ -1387,10 +1389,10 @@ fn create_worktree_and_list_worktrees_accept_an_optional_parent() {
 /// #2226: `create_session` and `create_worktree` parse the session parameters (FR-001..005).
 mod session_parameters {
     use super::*;
-    use micold_core::mcp::tools::SessionParameters;
-    use micold_core::session::PermissionMode;
-    use micold_core::structured::effort::{EffortChoice, EffortLevel};
-    use micold_core::structured::model::{ModelChoice, ModelName};
+    use micold_core::platform::mcp::tools::SessionParameters;
+    use micold_core::sessions::session::PermissionMode;
+    use micold_core::sessions::structured::effort::{EffortChoice, EffortLevel};
+    use micold_core::sessions::structured::model::{ModelChoice, ModelName};
 
     pub(super) fn parameters(extra: Value) -> SessionParameters {
         let mut args = json!({"worktree": "feat-x"});
@@ -1558,7 +1560,7 @@ mod session_parameters {
 mod structured_flag {
     use super::session_parameters::parameters as session_parameters;
     use super::*;
-    use micold_core::mcp::tools::CreateWorktreeRequest;
+    use micold_core::platform::mcp::tools::CreateWorktreeRequest;
 
     #[test]
     fn both_schemas_list_an_optional_boolean_structured() {

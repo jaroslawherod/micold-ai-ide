@@ -17,20 +17,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::SinkExt;
-use micold_core::attention::NotificationKind;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, DaemonSettings};
-use micold_core::session::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, DaemonSettings};
+use micold_core::platform::settings::{JsonFileSettingsStore, SettingsStore};
+use micold_core::sessions::attention::NotificationKind;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::{JsonFileSettingsStore, SettingsStore};
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::activity::{ActivityEvent, HookKind};
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
-use micold_daemon::supervisor::PtySession;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::activity::{ActivityEvent, HookKind};
+use micold_daemon::sessions::supervisor::PtySession;
 
 /// The test override of the long-task threshold.
 const OVERRIDE: Duration = Duration::from_secs(30);

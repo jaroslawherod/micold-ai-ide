@@ -4,8 +4,8 @@
 use std::fs;
 use std::path::Path;
 
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, ListRows};
-use micold_core::protocol::routing::{
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, ListRows};
+use micold_core::platform::protocol::routing::{
     decode_routed_payload, encode_json_payload, encode_opaque_payload, ConnectionId, JsonRouted,
     ListKind, MissingReason, RoutedBody, RoutedHeader, Sequence, StreamEndReason,
 };

@@ -19,19 +19,19 @@ stacks:
     contract: null
     test_glob: "crates/*/tests/*.rs" # plus `#[cfg(test)] mod` blocks inside crates/*/src/**.rs
     exemplar: # one per test kind, each opened and confirmed
-      unit_src: crates/micold-core/src/git.rs # `#[cfg(test)] mod failure_message_tests`, line 409
+      unit_src: crates/micold-core/src/workspaces/git.rs # `#[cfg(test)] mod failure_message_tests`, line 409
       unit: crates/micold-core/tests/workspace_lookup.rs
       acceptance: crates/micold-daemon/tests/sandbox_real_session_start.rs
     helpers: # reuse these instead of hand-rolling doubles or scaffolding
       - crates/micold-core/tests/support/mod.rs
       - crates/micold-daemon/tests/support/mod.rs
-      - crates/micold-core/src/fs_scan.rs # FakeFolderScanner
-      - crates/micold-core/src/git.rs # FakeGit*
-      - crates/micold-core/src/store.rs # Fake store
-      - crates/micold-core/src/terminal.rs # Fake terminal
-      - crates/micold-core/src/provider.rs
-      - crates/micold-core/src/settings.rs
-      - crates/micold-core/src/env_include.rs
+      - crates/micold-core/src/workspaces/fs_scan.rs # FakeFolderScanner
+      - crates/micold-core/src/workspaces/git.rs # FakeGit*
+      - crates/micold-core/src/workspaces/store.rs # Fake store
+      - crates/micold-core/src/sessions/terminal.rs # Fake terminal
+      - crates/micold-core/src/sessions/provider.rs
+      - crates/micold-core/src/platform/settings.rs
+      - crates/micold-core/src/workspaces/env_include.rs
 verified: [single, file, suite, fast_subset, acceptance]
 suite_baseline: green # 5071 passed, 0 failed, 9 ignored, 429 binaries
 suite_seconds: 343
@@ -48,7 +48,7 @@ all — see "Missing capabilities" below for what that costs.
 
 - **Two test kinds, two places.** Pure-logic unit tests live in a
   `#[cfg(test)] mod …` block at the bottom of the source file they cover (76 source
-  files carry one; `crates/micold-core/src/git.rs:409` is the exemplar).
+  files carry one; `crates/micold-core/src/workspaces/git.rs:409` is the exemplar).
   Cross-module and behavioural tests are integration tests, one file per concern
   under `crates/<crate>/tests/` (81 in core, 122 in client, 55 in daemon);
   `crates/micold-core/tests/workspace_lookup.rs` is the exemplar.
@@ -56,7 +56,7 @@ all — see "Missing capabilities" below for what that costs.
   hand. There is no `expect`-style library and no custom matcher registry. Every
   assertion carries a message explaining the *rule*, not the values.
 - **Doubles are hand-written `Fake*` types that ship in `micold-core/src`**, not
-  behind `#[cfg(test)]` — deliberately, so all three crates' tests can depend on
+  behind `#[cfg(test)]` — deliberately, so all the crates' tests can depend on
   them. Use `FakeFolderScanner`, the fake git/store/terminal/provider/settings/
   os-theme/env-include types listed under `helpers`. Never hand-roll a new fake
   when one of these exists; feature 021 T048 already collapsed a set of duplicates
@@ -133,7 +133,7 @@ all — see "Missing capabilities" below for what that costs.
   outside the repo is Docker containers, and only under the
   `sandbox-real-runtime` feature. The acceptance run observed here created and
   cleaned up its containers (41 before, 41 after).
-- **No area is without a runner.** All three crates have tests.
+- **No area is without a runner.** Every crate has tests.
 
 ## Missing capabilities
 

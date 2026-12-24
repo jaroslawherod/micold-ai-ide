@@ -14,7 +14,9 @@ Both are Linux-only, pull-request-only, and skipped on a documentation-only chan
 `scripts/ci/guardrails-scope.conf` is the one place that says which files count: a path-glob list per
 language (`**` crosses directories, `*` does not), plus the coverage threshold (80%).
 
-- `[rust]` today: `crates/micold-daemon/src/**` and `crates/micold-core/src/orchestrator/**`.
+- `[rust]` today: `crates/micold-daemon/src/**`, `crates/micold-orchestrator/src/**`, and the `access`,
+  `coordination` and `fleet` domains of `crates/micold-core/src` with the orchestrator's few rules in its other domains.
+- A moved file is compared with the file it was, so only the lines the move edited count (#2914).
 - `micold-client` and `micold-material` (the desktop app) were removed in #1959.
 - `[web]` is empty. When the web client exists, list its sources there and point
   `scripts/ci/diff-coverage.py --lang web --lcov <file>` at its lcov file (any tool that writes lcov).
@@ -37,7 +39,9 @@ lines to the autopilot reviewers (`review-facts.py --lcov`).
 ## Mutants on the diff
 
 `scripts/ci/mutants-diff.sh` runs `cargo mutants --in-diff` on the diff, limited to the `[rust]` globs,
-testing each mutant with its own crate's tests under nextest. CI splits the mutants over 4 shards
+testing each mutant with its own crate's tests under nextest, so a mutant in `micold-daemon` is not
+tried against any `micold-orchestrator` test, including those that run a real daemon linked to an
+orchestrator, and can survive though they would catch it. CI splits the mutants over 4 shards
 (`MUTANTS_SHARD=k/n`, 0-indexed, cargo-mutants `--shard`), each job capped at 45 minutes. A
 mutant the tests do not catch is listed in the job summary and in `missed.txt`.
 

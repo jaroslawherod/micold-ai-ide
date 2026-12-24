@@ -3,7 +3,7 @@
 //! pass's fake site, so this runs in a release build only
 //! (`cargo test --release -p micold-core --test jira_site_release`, a CI step of its own).
 
-use micold_core::jira::SiteOrigin;
+use micold_core::trackers::jira::SiteOrigin;
 
 #[cfg_attr(debug_assertions, ignore = "release-only: run with --release")]
 #[test]

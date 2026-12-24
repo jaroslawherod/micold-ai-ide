@@ -89,7 +89,7 @@ fn every_literal_command_in_the_daemon_and_core_sources_is_in_the_image_list() {
     let list = fs::read_to_string(root.join("scripts/checks/image-binaries.list"))
         .expect("scripts/checks/image-binaries.list");
     let mut files = Vec::new();
-    for krate in ["micold-daemon", "micold-core"] {
+    for krate in ["micold-daemon", "micold-orchestrator", "micold-core"] {
         rust_files(&root.join("crates").join(krate).join("src"), &mut files);
     }
     let sources: Vec<(PathBuf, String)> = files

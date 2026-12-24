@@ -2,8 +2,8 @@
 //! value becomes query text, always as one quoted, escaped string sent whole (FR-010, SC-002,
 //! SC-003).
 
-use micold_core::jira::{list_jql, search_jql, ProjectKey};
-use micold_core::jira_filter::{
+use micold_core::trackers::jira::{list_jql, search_jql, ProjectKey};
+use micold_core::trackers::jira_filter::{
     jql_string, narrowed, AccountId, FilterKind, JiraFilters, JiraUser,
 };
 

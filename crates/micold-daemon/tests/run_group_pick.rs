@@ -11,9 +11,9 @@ mod runs_support;
 use std::fs;
 use std::path::Path;
 
-use micold_core::protocol::messages::{ClientMsg, ErrorKind, OperationResult};
-use micold_core::runs::{GroupId, Integration, RunGroup, RunStatus};
-use micold_core::session::AiCli;
+use micold_core::coordination::runs::{GroupId, Integration, RunGroup, RunStatus};
+use micold_core::platform::protocol::messages::{ClientMsg, ErrorKind, OperationResult};
+use micold_core::sessions::session::AiCli;
 use runs_support::{
     attach, connect, create_msg, created, git, request, settled, window, Sandbox, ENV,
 };

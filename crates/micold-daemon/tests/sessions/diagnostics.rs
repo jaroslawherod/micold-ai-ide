@@ -7,11 +7,13 @@
 use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, LogEntry, LogSink};
-use micold_daemon::catalog::Catalog;
-use micold_daemon::logging::Logging;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
+    ClientMsg, DaemonMsg, ErrorKind, LogEntry, LogSink,
+};
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::logging::Logging;
+use micold_daemon::platform::state::DaemonState;
 
 use crate::conn;
 use conn::{connect, Client};
@@ -146,7 +148,8 @@ async fn the_config_section_is_served_and_a_rejected_file_is_pushed() {
         other => panic!("expected Config, got {other:?}"),
     }
 
-    let runtime = Arc::new(micold_daemon::config_watch::ConfigRuntime::open(&file).unwrap());
+    let runtime =
+        Arc::new(micold_daemon::platform::config_watch::ConfigRuntime::open(&file).unwrap());
     let pushing = Arc::clone(&state);
     runtime.on_change(Box::new(move |status| {
         pushing.broadcast(DaemonMsg::ConfigChanged {

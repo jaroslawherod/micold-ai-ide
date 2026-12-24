@@ -259,7 +259,7 @@ dr_case "daemon source"                  true  crates/micold-daemon/src/a.rs
 dr_case "daemon test"                    true  crates/micold-daemon/tests/sandbox_real_x.rs
 dr_case "daemon Cargo.toml"              true  crates/micold-daemon/Cargo.toml
 dr_case "core source"                    true  crates/micold-core/src/a.rs
-dr_case "core sandbox source"            true  crates/micold-core/src/sandbox/mod.rs
+dr_case "core sandbox source"            true  crates/micold-core/src/fleet/sandbox/mod.rs
 dr_case "core test"                      true  crates/micold-core/tests/sandbox_real_x.rs
 dr_case "workspace Cargo.toml"           true  Cargo.toml
 dr_case "Cargo.lock"                     true  Cargo.lock

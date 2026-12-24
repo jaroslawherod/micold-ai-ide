@@ -8,15 +8,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use micold_core::connect::{connect, Connected};
-use micold_core::daemon_config::{OnFailure, RunPolicy};
-use micold_core::protocol::messages::{StartupOutcome, StartupReason};
-use micold_core::session::SessionId;
-use micold_daemon::startup_script::{self, RunContext, StartupPlan};
-use micold_daemon::supervisor::PtySession;
-use micold_daemon::terminal::TerminalColors;
+use micold_core::fleet::connect::{connect, Connected};
+use micold_core::platform::daemon_config::{OnFailure, RunPolicy};
+use micold_core::platform::protocol::messages::{StartupOutcome, StartupReason};
+use micold_core::sessions::session::SessionId;
+use micold_daemon::platform::startup_script::{self, RunContext, StartupPlan};
+use micold_daemon::sessions::supervisor::PtySession;
+use micold_daemon::sessions::terminal::TerminalColors;
 
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 /// The endpoint is resolved from this process's environment, so the daemon tests take turns.
 static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -111,7 +111,7 @@ impl Fixture {
     async fn wait_connected(&self) {
         std::env::set_var("XDG_RUNTIME_DIR", self.path("run"));
         std::env::set_var("HOME", self.dir.path());
-        let endpoint = micold_core::endpoint::resolve().unwrap();
+        let endpoint = micold_core::fleet::endpoint::resolve().unwrap();
         let started = Instant::now();
         loop {
             if let Ok(Some(Connected::Ready(..))) = connect(&endpoint, "startup-test").await {
@@ -245,7 +245,7 @@ async fn once_per_container_runs_once_until_the_script_changes() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reload_never_reruns_and_reports_restart_needed() {
-    use micold_daemon::config_watch::ConfigRuntime;
+    use micold_daemon::platform::config_watch::ConfigRuntime;
     let f = Fixture::new("echo x >> count\n", Some("run = \"every_start\""));
     let runtime = ConfigRuntime::open(&f.path("daemon.toml")).unwrap();
     assert!(!runtime.status().restart_needed);
@@ -275,9 +275,10 @@ async fn a_reload_never_reruns_and_reports_restart_needed() {
 
 #[test]
 fn the_status_carries_the_report_of_this_start() {
-    use micold_core::protocol::messages::StartupReport;
+    use micold_core::platform::protocol::messages::StartupReport;
     let f = Fixture::new("", Some(""));
-    let runtime = micold_daemon::config_watch::ConfigRuntime::open(&f.path("daemon.toml")).unwrap();
+    let runtime =
+        micold_daemon::platform::config_watch::ConfigRuntime::open(&f.path("daemon.toml")).unwrap();
     let report = StartupReport {
         outcome: StartupOutcome::Warned,
         reason: Some(StartupReason::Timeout),

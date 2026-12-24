@@ -1,7 +1,7 @@
 // #2816 FR-018: every text of a start refused for the project's access is in both catalogs, and each
 // reason a token is unusable has its own.
 import type { TokenReason } from "@micold/protocol";
-import { TOKEN_REASON_KEY } from "../../src/features/coordinators/board";
+import { TOKEN_REASON_KEY } from "../../src/features/coordination/board";
 import en from "../../src/i18n/en.json";
 import pl from "../../src/i18n/pl.json";
 

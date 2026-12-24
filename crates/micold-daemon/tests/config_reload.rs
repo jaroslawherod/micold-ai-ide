@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use micold_daemon::config_watch::{ConfigRuntime, Outcome, WatchMode};
+use micold_daemon::platform::config_watch::{ConfigRuntime, Outcome, WatchMode};
 
 fn host(env_value: &str, log: &str, extra: &str) -> String {
     format!(
@@ -432,7 +432,7 @@ fn the_hash_is_the_sha256_of_the_config_and_what_it_names() {
     let bare = std::fs::read(&file).unwrap();
     let mut framed = (bare.len() as u64).to_be_bytes().to_vec();
     framed.extend_from_slice(&bare);
-    let expected = micold_core::protocol::hashing::sha256(&framed);
+    let expected = micold_core::platform::protocol::hashing::sha256(&framed);
     let hex: String = expected.iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(runtime.status().applied_hash, hex);
 }
@@ -577,11 +577,13 @@ fn a_reload_never_writes_the_config_or_a_secret() {
         );
     }
     let _ = runtime.status();
-    let _ = micold_core::daemon_config::resolved_view(&runtime.current());
+    let _ = micold_core::platform::daemon_config::resolved_view(&runtime.current());
     // The credential helper's root decision does not touch them either.
-    let settings =
-        micold_daemon::settings::DaemonSettings::resolve(Some(&runtime.current()), &|_| None);
-    let _ = micold_daemon::git_credential::credential_root_of(&settings);
+    let settings = micold_daemon::platform::settings::DaemonSettings::resolve(
+        Some(&runtime.current()),
+        &|_| None,
+    );
+    let _ = micold_daemon::access::git_credential::credential_root_of(&settings);
 
     assert_eq!(
         before,
@@ -662,7 +664,7 @@ async fn a_busy_directory_does_not_postpone_a_reload_past_5_seconds() {
 
 #[test]
 fn the_status_carries_the_start_scripts_last_run() {
-    use micold_core::protocol::messages::{StartupOutcome, StartupReport};
+    use micold_core::platform::protocol::messages::{StartupOutcome, StartupReport};
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("daemon.toml");
     std::fs::write(&file, host("1", "info", "")).unwrap();
@@ -673,7 +675,7 @@ fn the_status_carries_the_start_scripts_last_run() {
         tail: vec![],
         finished_at_secs: 7,
     };
-    micold_daemon::startup_script::record_report(report.clone());
+    micold_daemon::platform::startup_script::record_report(report.clone());
     assert_eq!(runtime.status().startup, Some(report));
 }
 

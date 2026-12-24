@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use micold_core::orchestrator::unsaved::{FileState, ReadState, UnsavedWork, Why};
-use micold_daemon::unsaved_work::{check, keep_saved};
+use micold_core::workspaces::unsaved::{FileState, ReadState, UnsavedWork, Why};
+use micold_daemon::workspaces::unsaved_work::{check, keep_saved};
 
 /// A clone of a bare remote with one pushed commit on `main`.
 struct Repo {
@@ -72,7 +72,7 @@ fn commit(dir: &Path, file: &str, subject: &str) -> String {
 }
 
 fn subjects(work: &UnsavedWork) -> Vec<String> {
-    let of = |r: &micold_core::orchestrator::unsaved::RepositoryUnsaved| {
+    let of = |r: &micold_core::workspaces::unsaved::RepositoryUnsaved| {
         r.commits
             .iter()
             .map(|c| c.subject.clone())

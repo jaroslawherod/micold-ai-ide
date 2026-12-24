@@ -13,12 +13,12 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use history::{ai_session, at, fake_cli, script, separators, service_saving, snapshot, texts};
-use micold_core::session::SessionId;
-use micold_core::terminal::LaunchMode;
-use micold_core::terminal_history::{
+use micold_core::sessions::session::SessionId;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::sessions::terminal_history::{
     HistorySnapshot, HistoryStore, HistoryStyle, LogicalLine, SaveOutcome, StyleRun,
 };
-use micold_daemon::state::DaemonState;
+use micold_daemon::platform::state::DaemonState;
 
 const LINES: usize = 10_000;
 const COLUMNS: usize = 100;
@@ -54,7 +54,7 @@ fn time_to_running(state: &DaemonState, project: &Path, id: SessionId, marker: &
         .start_session_gated(
             id,
             LaunchMode::Fresh,
-            micold_core::occupancy::Additional::Yes,
+            micold_core::sessions::occupancy::Additional::Yes,
         )
         .expect("starts");
     let deadline = started + Duration::from_secs(30);
@@ -123,7 +123,7 @@ fn u131_saving_ten_busy_sessions_delays_a_keystroke_echo_by_at_most_20_ms_at_p95
 
     use alacritty_terminal::grid::Dimensions;
     use alacritty_terminal::index::{Column, Line, Point};
-    use micold_core::terminal_history::schedule::SAVE_SPACING;
+    use micold_core::sessions::terminal_history::schedule::SAVE_SPACING;
 
     const SAMPLES: usize = 200;
     const ALLOWED_ECHO: Duration = Duration::from_millis(20);
@@ -210,7 +210,7 @@ fn u131_saving_ten_busy_sessions_delays_a_keystroke_echo_by_at_most_20_ms_at_p95
             .start_session_gated(
                 *id,
                 LaunchMode::Fresh,
-                micold_core::occupancy::Additional::Yes,
+                micold_core::sessions::occupancy::Additional::Yes,
             )
             .expect("starts");
     }

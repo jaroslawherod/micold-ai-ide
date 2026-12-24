@@ -8,8 +8,8 @@
 
 use std::path::PathBuf;
 
-use micold_core::process::RunOutcome;
-use micold_core::pull_request::{
+use micold_core::platform::process::RunOutcome;
+use micold_core::review::pull_request::{
     rate_limit_pause, reading_failure, split_response, ReadingFailure,
 };
 

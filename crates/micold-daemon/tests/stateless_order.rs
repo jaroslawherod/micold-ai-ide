@@ -10,13 +10,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::project_identity::ProjectIdentity;
-use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, OperationResult};
-use micold_core::work_order::{build_work_order, OrderRequest, TaskId};
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::coordination::work_order::{build_work_order, OrderRequest, TaskId};
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, OperationResult};
+use micold_core::workspaces::project_identity::ProjectIdentity;
+use micold_core::workspaces::project_registry::{ProjectEntry, ProjectTokenChoice};
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -67,7 +67,7 @@ async fn order_worktree(state: &Arc<DaemonState>, project: &Path) -> DaemonMsg {
         OrderRequest {
             task_id: TaskId::generate(),
             branch: "9-restart".into(),
-            mode: micold_core::worktree::CreateMode::NewBranch,
+            mode: micold_core::workspaces::worktree::CreateMode::NewBranch,
             issue: None,
             session: None,
         },
@@ -132,9 +132,9 @@ async fn an_order_for_a_folder_that_is_no_repository_adopts_nothing() {
 /// project an order names; the user adds projects there.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn local_mode_keeps_its_catalog_and_adopts_nothing_from_an_order() {
-    use micold_core::settings::JsonFileSettingsStore;
-    use micold_core::store::FakeProjectStore;
-    use micold_core::workspace::Workspace;
+    use micold_core::platform::settings::JsonFileSettingsStore;
+    use micold_core::workspaces::store::FakeProjectStore;
+    use micold_core::workspaces::workspace::Workspace;
     let project = repo();
     let store = tempfile::tempdir().unwrap();
     let state = Arc::new(DaemonState::new(Catalog::load(

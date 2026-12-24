@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use micold_core::daemons::{DaemonId, DaemonRuntime};
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::fleet::daemons::{DaemonId, DaemonRuntime};
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
 use tempfile::TempDir;
 
 const HOST: &str = include_str!("fixtures/daemons/settings_host.json");
@@ -122,8 +122,8 @@ fn an_unknown_runtime_kind_is_unsupported_and_survives_a_save_verbatim() {
 /// credential store, and a Kubernetes daemon whose `allowed` names git credentials and an SSH key
 /// (#1002 removed all four), each beside an item that is kept.
 fn document_naming_removed_git_credentials() -> String {
-    use micold_core::daemons::{ContainerSettings, DaemonEntry, DaemonName, DaemonRegistry};
-    use micold_core::kube_settings::KubeSettings;
+    use micold_core::fleet::daemons::{ContainerSettings, DaemonEntry, DaemonName, DaemonRegistry};
+    use micold_core::fleet::kube_settings::KubeSettings;
     let entry = |id, name: &str, runtime| DaemonEntry {
         id: DaemonId(id),
         name: DaemonName::new(name).unwrap(),
@@ -157,7 +157,7 @@ fn document_naming_removed_git_credentials() -> String {
 
 #[test]
 fn a_daemon_whose_settings_named_a_removed_git_credential_item_stores_the_notice_once() {
-    use micold_core::daemons::MigrationNotice;
+    use micold_core::fleet::daemons::MigrationNotice;
     let (dir, store, mut s) = load(&document_naming_removed_git_credentials());
     for entry in &s.daemons {
         assert_eq!(
@@ -211,7 +211,7 @@ fn a_daemon_whose_settings_named_a_removed_git_credential_item_stores_the_notice
 
 #[test]
 fn the_removed_git_credentials_notice_says_what_went_why_and_what_replaces_it() {
-    use micold_core::daemons::{MigrationNotice, SCOPED_CREDENTIAL};
+    use micold_core::fleet::daemons::{MigrationNotice, SCOPED_CREDENTIAL};
     let text = MigrationNotice::RemovedGitCredentials.message();
     for item in ["SSH agent", "SSH key", "git credentials"] {
         assert!(text.contains(item), "names {item}: {text}");

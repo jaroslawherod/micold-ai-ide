@@ -10,7 +10,7 @@ mod sandbox_real_support;
 
 use std::time::Duration;
 
-use micold_core::provision::{FailureCause, Step, StepBounds};
+use micold_core::fleet::provision::{FailureCause, Step, StepBounds};
 
 use sandbox_real_support::{
     failed, open_session, start_container_daemons, ProvisionRun, Terminal, FAKE_ECHO, FAKE_READY,

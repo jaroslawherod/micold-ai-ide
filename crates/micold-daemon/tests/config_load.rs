@@ -9,13 +9,13 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use micold_core::daemon_config::Kind;
-use micold_daemon::config_load::{
+use micold_core::platform::daemon_config::Kind;
+use micold_daemon::platform::config_load::{
     load_startup, parse_args, DefaultLocations, LoadError, StartupArgs,
 };
-use micold_daemon::settings::DaemonSettings;
+use micold_daemon::platform::settings::DaemonSettings;
 
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
 fn config_text(name: &str, kind: &str, extra_daemon: &str, rest: &str) -> String {
     format!("schema = 1\n[daemon]\nname = \"{name}\"\nkind = \"{kind}\"\n{extra_daemon}\n{rest}\n")
@@ -64,7 +64,7 @@ fn args(list: &[&str]) -> StartupArgs {
     parse_args(&list).expect("valid arguments")
 }
 
-fn name_of(startup: &micold_daemon::config_load::Startup) -> String {
+fn name_of(startup: &micold_daemon::platform::config_load::Startup) -> String {
     startup.file.as_ref().unwrap().config.daemon.name.clone()
 }
 
@@ -367,8 +367,8 @@ const ENV_SETS_EVERYTHING: &[(&str, &str)] = &[
     ("MICOLD_REPOS_ROOT", "/env/repos"),
 ];
 
-fn parsed(text: &str) -> micold_core::daemon_config::DaemonConfig {
-    micold_core::daemon_config::diagnose(text, "t.toml")
+fn parsed(text: &str) -> micold_core::platform::daemon_config::DaemonConfig {
+    micold_core::platform::daemon_config::diagnose(text, "t.toml")
         .0
         .unwrap_or_else(|| panic!("the fixture must be valid"))
 }
@@ -455,7 +455,7 @@ fn the_idle_stop_words_map_to_the_notation_the_idle_rule_reads() {
 
 #[test]
 fn the_credential_root_follows_the_kind_whatever_the_sandbox_inference_says() {
-    use micold_daemon::git_credential::credential_root_of;
+    use micold_daemon::access::git_credential::credential_root_of;
     let with = |kind: &str, extra: &str| {
         let rest = if matches!(kind, "container" | "kubernetes") {
             SANDBOX_LISTEN
@@ -481,7 +481,7 @@ fn the_credential_root_follows_the_kind_whatever_the_sandbox_inference_says() {
 
 #[test]
 fn without_a_file_the_old_inference_still_decides() {
-    use micold_daemon::git_credential::credential_root_of;
+    use micold_daemon::access::git_credential::credential_root_of;
     let image = DaemonSettings::resolve(None, &env_of(&[("MICOLD_IMAGE_REFERENCE", "x/y:1")]));
     assert!(credential_root_of(&image).is_some());
     assert_eq!(

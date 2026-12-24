@@ -1,6 +1,8 @@
 //! T016 — worktree discovery: porcelain parse + classify + reconcile (FR-018/018a).
 
-use micold_core::worktree::{classify, parse_worktrees, reconcile, WorktreeRecord, WorktreeStatus};
+use micold_core::workspaces::worktree::{
+    classify, parse_worktrees, reconcile, WorktreeRecord, WorktreeStatus,
+};
 use std::path::{Path, PathBuf};
 
 const PORCELAIN: &str = "\
@@ -270,8 +272,10 @@ branch refs/heads/fix/olx
 /// `Invalid`. Real git and a real symlink, because the defect is the disagreement between the two.
 #[cfg(unix)]
 mod through_a_symlink {
-    use micold_core::git::GitCli;
-    use micold_core::worktree::{branch_candidates, discover, BlockReason, WorktreeStatus};
+    use micold_core::workspaces::git::GitCli;
+    use micold_core::workspaces::worktree::{
+        branch_candidates, discover, BlockReason, WorktreeStatus,
+    };
     use std::path::{Path, PathBuf};
     use std::process::Command;
 

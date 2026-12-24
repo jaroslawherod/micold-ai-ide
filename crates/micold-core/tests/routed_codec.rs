@@ -1,10 +1,14 @@
 //! #1723 M2 — the routed envelope through the frame codec (FR-004 to FR-006, SC-001, SC-002).
 
 use bytes::BytesMut;
-use micold_core::protocol::codec::{ClientCodec, CodecError, DaemonCodec, Frame, Routing};
-use micold_core::protocol::envelope::Kind;
-use micold_core::protocol::messages::ClientMsg;
-use micold_core::protocol::routing::{ConnectionId, RoutedEnvelope, RoutingError, Sequence};
+use micold_core::platform::protocol::codec::{
+    ClientCodec, CodecError, DaemonCodec, Frame, Routing,
+};
+use micold_core::platform::protocol::envelope::Kind;
+use micold_core::platform::protocol::messages::ClientMsg;
+use micold_core::platform::protocol::routing::{
+    ConnectionId, RoutedEnvelope, RoutingError, Sequence,
+};
 use tokio_util::codec::{Decoder, Encoder};
 
 use crate::protocol_roundtrip::{sample_client_msgs, sample_grid_frame};

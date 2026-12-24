@@ -25,8 +25,8 @@
 
 use std::path::Path;
 
-use micold_core::first_turn::{claude_first_turn, copilot_first_turn, read_prefix};
-use micold_core::provider::{AiCliProvider, ClaudeProvider, CopilotProvider};
+use micold_core::sessions::first_turn::{claude_first_turn, copilot_first_turn, read_prefix};
+use micold_core::sessions::provider::{AiCliProvider, ClaudeProvider, CopilotProvider};
 
 /// Whether `transcript` has an `ai-title` record with a non-empty title.
 fn has_title(transcript: &Path) -> bool {

@@ -16,18 +16,20 @@ use std::sync::{Arc, Once};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::project::{Availability, Project};
-use micold_core::project_identity::ProjectIdentity;
-use micold_core::project_registry::{GitIdentity, ProjectEntry, ProjectTokenChoice};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, OperationResult, SessionDefinition};
-use micold_core::session::AiCli;
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::FakeProjectStore;
-use micold_core::work_order::{build_work_order, OrderRequest, TaskId};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::coordination::work_order::{build_work_order, OrderRequest, TaskId};
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
+    ClientMsg, DaemonMsg, OperationResult, SessionDefinition,
+};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::AiCli;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::project_identity::ProjectIdentity;
+use micold_core::workspaces::project_registry::{GitIdentity, ProjectEntry, ProjectTokenChoice};
+use micold_core::workspaces::store::FakeProjectStore;
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -134,7 +136,7 @@ async fn commit_in_order_session(identity: Option<GitIdentity>, shared_copy: Opt
         OrderRequest {
             task_id: TaskId::generate(),
             branch: "7-identity".into(),
-            mode: micold_core::worktree::CreateMode::NewBranch,
+            mode: micold_core::workspaces::worktree::CreateMode::NewBranch,
             issue: None,
             session: Some(SessionDefinition::new(AiCli::ClaudeCode, None)),
         },
@@ -327,7 +329,7 @@ async fn send_order_for(fx: &Fixture, identity: Option<GitIdentity>, another: bo
     let mut entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
     entry.git_identity = identity;
     let task = TaskId::generate();
-    let mut built = micold_core::work_order::build_location_order(
+    let mut built = micold_core::coordination::work_order::build_location_order(
         &entry,
         &ProjectTokenChoice::None,
         task.clone(),

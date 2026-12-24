@@ -8,8 +8,8 @@
 
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::session_runner::{self, In};
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::sessions::session_runner::{self, In};
 use serde_json::json;
 
 use crate::relay::{
@@ -24,7 +24,7 @@ pub(crate) const OWN: &str = "fake-good-initech-0123456789";
 pub(crate) const IDENTITY: &str = "remote:github.com/initech/core";
 pub(crate) const URL: &str = "https://github.com/initech/core";
 pub(crate) static DATA: std::sync::LazyLock<String> =
-    std::sync::LazyLock::new(|| micold_e2e::daemons::data_dir(DAEMONS[0]));
+    std::sync::LazyLock::new(|| micold_e2e::fleet::daemons::data_dir(DAEMONS[0]));
 pub(crate) const TASK_SOCK: &str = "MICOLD_TASK_SOCK=";
 
 /// Leaves the conversation the CLI would have recorded for the newest session record, in the
@@ -141,14 +141,17 @@ pub(crate) fn seed_script(cwd: &str, record: &str) -> String {
 }
 
 /// [`git_token_of_session_in`] for the session in the project root.
-pub(crate) fn git_token_of_session(api: &Api, cluster: &micold_e2e::cluster::Cluster) -> String {
+pub(crate) fn git_token_of_session(
+    api: &Api,
+    cluster: &micold_e2e::fleet::cluster::Cluster,
+) -> String {
     git_token_of_session_in(api, cluster, CORE)
 }
 
 /// Runs `git ls-remote` of `initech/core` in the running session whose cwd matches `cwd`, and returns the token the fake GitHub saw on that request.
 pub(crate) fn git_token_of_session_in(
     api: &Api,
-    cluster: &micold_e2e::cluster::Cluster,
+    cluster: &micold_e2e::fleet::cluster::Cluster,
     cwd: &str,
 ) -> String {
     let before = api.git_tokens("initech/core").len();

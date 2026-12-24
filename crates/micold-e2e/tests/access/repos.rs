@@ -3,8 +3,8 @@
 //! both, and still does after its daemon restarted. The fake accepts each token on its own
 //! repository only, so a wrong one is refused as GitHub would.
 
-use micold_e2e::cluster::Cluster;
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::fleet::cluster::Cluster;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::json;
 
 use crate::gh;

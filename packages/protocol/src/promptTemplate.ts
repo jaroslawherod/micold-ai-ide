@@ -1,4 +1,4 @@
-// The default prompt template's syntax (feature 1161, `micold_core::prompt_template`): `{name}`
+// The default prompt template's syntax (feature 1161, `micold_core::sessions::prompt_template`): `{name}`
 // names one of PROMPT_PLACEHOLDERS, `{{` and `}}` are literal braces, any other brace is an error.
 // The orchestrator decides whether a template is saved; this scan lets the client name what it
 // refused, and lets the mock answer as the daemon does.

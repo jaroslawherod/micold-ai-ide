@@ -5,12 +5,12 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use micold_core::github::GithubRepo;
-use micold_core::process::RunOutcome;
-use micold_core::pull_request::{
+use micold_core::platform::process::RunOutcome;
+use micold_core::review::pull_request::{
     read_in_chunks, read_outcome, CheckStatus, FakePullRequestSource, PrState, PullRequestSource,
     PullRequestStatus, ReadingFailure, ReviewState, StatusReading, BRANCHES_PER_REQUEST,
 };
+use micold_core::trackers::github::GithubRepo;
 
 const NOW: u64 = 1_790_000_000;
 

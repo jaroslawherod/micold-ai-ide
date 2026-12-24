@@ -48,7 +48,7 @@ out="${out:-$target_dir/remote-daemon}"
 if [ "$dry_run" -eq 1 ]; then
 	for entry in "${TARGETS[@]}"; do
 		read -r triple name <<<"$entry"
-		echo "cargo zigbuild --release -p micold-daemon --target $triple -> $out/$name"
+		echo "cargo zigbuild --release -p micold-orchestrator --bin micold-daemon --target $triple -> $out/$name"
 	done
 	exit 0
 fi
@@ -72,7 +72,7 @@ fi
 mkdir -p "$out"
 for entry in "${TARGETS[@]}"; do
 	read -r triple name <<<"$entry"
-	"$root/scripts/dev/build-lock.sh" cargo zigbuild --release --locked -p micold-daemon --bin micold-daemon --target "$triple"
+	"$root/scripts/dev/build-lock.sh" cargo zigbuild --release --locked -p micold-orchestrator --bin micold-daemon --target "$triple"
 	install -m 0755 "$target_dir/$triple/release/micold-daemon" "$out/$name"
 done
 echo "Built: $out"

@@ -1,0 +1,1484 @@
+//! The board over the SQL store (#2814, FR-001 to FR-019, migration 0026): the only writer of
+//! phases. A write takes the tenant's `board_versions` row first, so two orchestrator processes
+//! never judge the same free slot (research R2); then it reads the items, their facts and limits,
+//! runs the pure rules (`micold_core::coordination::board`) and stores what changed with one
+//! `board_moves` row per move.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use micold_core::coordination::board::{
+    absorb, merged_without_approval, observe, settle, wants_session, BlockCause, Board, Change,
+    Checks, Ending, Evidence, Facts, Item, ItemState, Judged, MoveCause, Open, Phase, PrFacts,
+    ReviewClock, Want, Worker,
+};
+use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
+use micold_core::coordination::message::Outcome;
+use micold_core::coordination::pr_monitor::{Ci, CiReason, Mergeable, PrState, ReviewLink};
+use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::fleet::store::StoreError;
+use sqlx::any::AnyRow;
+use sqlx::{AnyConnection, Row};
+
+use super::beside_store::{Beside, Wrote};
+use super::decisions_store::StoredDecision;
+use super::messages::BOUNCE_QUESTION;
+use super::queue_store::{Failure, SqlQueueStore, StoredTask, COLUMNS};
+
+/// What a board run knows from outside the queue's tables.
+#[derive(Clone, Copy)]
+pub struct Reads<'a> {
+    /// Every unit.
+    pub units: &'a [StoredUnit],
+    /// The selections (project identities) that were read, by coordinator. The project marks of a
+    /// coordinator that is not here stay as they are.
+    pub selections: &'a BTreeMap<String, Vec<String>>,
+    /// The registry's project identities, when they were read.
+    pub registry: Option<&'a BTreeSet<String>>,
+    /// The coordinator that is being removed.
+    pub removed: Option<&'a str>,
+    /// The units whose workspace is gone, when the daemons were looked at. Without it a mark stays.
+    pub lost: Option<&'a BTreeSet<String>>,
+    /// Unix seconds.
+    pub now: i64,
+}
+
+/// The recorded plan of an item and the state of its comment, without its text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanInfo {
+    /// Unix seconds.
+    pub recorded_at: i64,
+    /// Whether the latest version is on the issue.
+    pub posted: bool,
+    /// The class of the last failed post.
+    pub post_error: Option<String>,
+}
+
+/// How long a run holds a plan it posts, in seconds; after that another takes over.
+const CLAIM_SECS: i64 = 60;
+
+/// A plan to post on its issue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuePlan {
+    /// The task.
+    pub task: String,
+    /// Its title.
+    pub title: String,
+    /// Its project's identity.
+    pub project: String,
+    /// The label of the issue's repository.
+    pub repository: String,
+    /// The issue's number.
+    pub issue: u64,
+    /// The plan.
+    pub body: String,
+    /// The version of the plan that `body` is.
+    pub version: i64,
+    /// Unix seconds.
+    pub recorded_at: i64,
+    /// The comment that holds an earlier version.
+    pub comment: Option<String>,
+}
+
+/// What the worker of an item reads about one of its latest pull requests (FR-033).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrReport {
+    /// What of it failed; its checks are empty when nothing did.
+    pub failure: Failure,
+    /// It is open and its checks fail.
+    pub failing: bool,
+    /// The review that asks for changes.
+    pub review: Option<ReviewLink>,
+    /// It conflicts with its base.
+    pub conflict: bool,
+    /// It is behind a base it has to be up to date with.
+    pub behind: bool,
+}
+
+/// The request id of the question that the return numbered `seq` raises (FR-035).
+pub fn bounce_request(task: &str, seq: i64) -> String {
+    format!("bounce_limit:{task}:{seq}")
+}
+
+/// The board of one tenant with everything its readers show.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Loaded {
+    /// The stored tasks, in queue order.
+    pub tasks: Vec<StoredTask>,
+    /// The items and limits the rules read.
+    pub board: Board,
+    /// What the checks of each started item say.
+    pub checks: BTreeMap<String, Checks>,
+    /// The plans, by task.
+    pub plans: BTreeMap<String, PlanInfo>,
+    /// The projects with a limit or rule of their own.
+    pub overrides: BTreeMap<String, KanbanOverride>,
+    pub(crate) facts: BTreeMap<String, Facts>,
+    /// The projects that merge without an approval of the owner (FR-049).
+    pub approval_off: BTreeSet<String>,
+    /// What was decided, void and finished ones too.
+    pub(crate) decisions: Vec<StoredDecision>,
+    moves: Vec<Change>,
+    plan_write: Option<(String, String)>,
+    /// How the last report of each item stands.
+    judged: BTreeMap<String, Judged>,
+    /// The latest pull requests of each item.
+    reports: BTreeMap<String, Vec<PrReport>>,
+    /// Since when each mark holds, Unix seconds.
+    block_since: BTreeMap<(String, BlockCause), i64>,
+    /// The items whose user answered the question about their failed checks.
+    let_go: BTreeSet<String>,
+    /// The items whose plan does not hold any more.
+    plan_dropped: Vec<String>,
+}
+
+impl Loaded {
+    /// The stored task `id`.
+    pub fn task(&self, id: &str) -> Option<&StoredTask> {
+        self.tasks.iter().find(|t| t.task.id == id)
+    }
+
+    /// Whether the item `id` needs a live session of its worker (FR-030).
+    pub fn wants_session(&self, id: &str) -> bool {
+        self.board
+            .item(id)
+            .is_some_and(|i| wants_session(i, self.judged(id)))
+    }
+
+    /// [`Self::wants_session`] once its worker, which failed or was stopped, runs again: then its
+    /// workspace is there too, and every mark of the worker goes.
+    pub fn wants_session_again(&self, id: &str) -> bool {
+        self.board.item(id).cloned().is_some_and(|mut item| {
+            if let ItemState::Open(open) = &mut item.state {
+                open.blocks.remove(&BlockCause::WorkerFailed);
+                open.blocks.remove(&BlockCause::WorkerStopped);
+                open.blocks.remove(&BlockCause::WorkspaceLost);
+            }
+            wants_session(&item, self.judged(id))
+        })
+    }
+
+    /// How the last report of the item `id` stands.
+    pub fn judged(&self, id: &str) -> Judged {
+        self.judged.get(id).copied().unwrap_or_default()
+    }
+
+    /// The latest pull requests of the item `id`.
+    pub fn reports(&self, id: &str) -> &[PrReport] {
+        self.reports.get(id).map_or(&[], Vec::as_slice)
+    }
+
+    /// Since when `cause` blocks the item `id`, Unix seconds.
+    pub fn blocked_since(&self, id: &str, cause: BlockCause) -> i64 {
+        let key = (id.to_owned(), cause);
+        self.block_since.get(&key).copied().unwrap_or(0)
+    }
+
+    /// The limits and rules of the project of `t`.
+    pub fn limits_of(&self, t: &StoredTask) -> micold_core::coordination::board::Limits {
+        let limits = self.board.limits.get(&t.task.project);
+        limits.cloned().unwrap_or_default()
+    }
+
+    fn item_mut(&mut self, id: &str) -> Option<&mut Item> {
+        self.board.items.iter_mut().find(|i| i.id == id)
+    }
+
+    /// Puts the open item `id` into `phase` because of `cause`.
+    pub fn enter(&mut self, id: &str, phase: Phase, cause: MoveCause, now: i64) {
+        let Some(item) = self.item_mut(id) else {
+            return;
+        };
+        let Some(from) = item.phase() else {
+            return;
+        };
+        item.enter(phase, now);
+        self.moves.push(Change::Moved {
+            item: id.to_owned(),
+            from,
+            to: phase,
+            cause,
+        });
+    }
+
+    /// Takes the project mark from `id` when `selection` holds its project again: the start that asks
+    /// judges the selection it read.
+    pub fn reselected(&mut self, id: &str, selection: &[String]) {
+        if let Some(item) = self.item_mut(id) {
+            if selection.contains(&item.project) {
+                if let ItemState::Open(open) = &mut item.state {
+                    open.blocks.remove(&BlockCause::ProjectUnselected);
+                }
+            }
+        }
+    }
+
+    /// Ends the open item `id` because of `cause`.
+    pub fn end(&mut self, id: &str, ending: Ending, cause: MoveCause) {
+        let Some(item) = self.item_mut(id) else {
+            return;
+        };
+        let Some(from) = item.phase() else {
+            return;
+        };
+        item.state = ItemState::Ended(ending);
+        self.moves.push(Change::Ended {
+            item: id.to_owned(),
+            from,
+            ending,
+            cause,
+        });
+    }
+
+    /// Makes the item `id` come after `after`, or after none (FR-017).
+    pub fn set_after(&mut self, id: &str, after: Option<&str>) {
+        let after = after.map(str::to_owned);
+        if let Some(item) = self.item_mut(id) {
+            item.after.clone_from(&after);
+        }
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
+            t.task.after = after;
+        }
+    }
+
+    /// Records the plan of the item `id` (FR-021).
+    pub fn record_plan(&mut self, id: &str, body: &str) {
+        let facts = self.facts.entry(id.to_owned()).or_default();
+        (facts.plan, facts.plan_invalid) = (true, false);
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
+            t.plan_invalid = None;
+        }
+        self.plan_write = Some((id.to_owned(), body.to_owned()));
+    }
+
+    /// Records that the pull requests of the item `id` were reported at `at` (Unix milliseconds).
+    /// Refused with the failures when the reads made since show only what already returned it
+    /// (FR-018); the item keeps the report it had.
+    pub fn report(&mut self, id: &str, at: i64) -> Result<(), Vec<Failure>> {
+        let held = self.facts.get(id).and_then(|f| f.reported_at);
+        self.set_reported(id, Some(at));
+        let facts = self.facts.get(id).cloned().unwrap_or_default();
+        let seen = self
+            .board
+            .item(id)
+            .and_then(|item| observe(&self.board, item, &facts));
+        if seen.is_some_and(|s| s.judged == Judged::StillFailed) {
+            self.set_reported(id, held);
+            let failing = self.reports(id).iter().filter(|r| r.failing);
+            return Err(failing.map(|r| r.failure.clone()).collect());
+        }
+        Ok(())
+    }
+
+    fn set_reported(&mut self, id: &str, at: Option<i64>) {
+        self.facts.entry(id.to_owned()).or_default().reported_at = at;
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
+            t.reported_at = at;
+        }
+    }
+
+    /// Records why the plan of the item `id` does not hold: it goes back to PLAN.
+    pub fn drop_plan(&mut self, id: &str, reason: &str) {
+        self.facts.entry(id.to_owned()).or_default().plan_invalid = true;
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
+            t.plan_invalid = Some(reason.to_owned());
+        }
+    }
+
+    /// Marks the item `id` as one that skips PLAN.
+    pub fn set_fast_path(&mut self, id: &str, fast: bool) {
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
+            t.fast_path = fast;
+        }
+    }
+
+    /// Observes every item, then settles the board. The changes, those of the caller first.
+    fn step(&mut self, reads: Reads<'_>) -> Vec<Change> {
+        let mut changes = std::mem::take(&mut self.moves);
+        self.end_auto(reads.now);
+        for id in std::mem::take(&mut self.let_go) {
+            // Its mark holds while it has bounces (FR-035).
+            if let Some(item) = self.item_mut(&id) {
+                item.bounces = 0;
+            }
+        }
+        let ids: Vec<String> = self.board.items.iter().map(|i| i.id.clone()).collect();
+        let mut evidence = BTreeMap::new();
+        // Endings first: the marks of a dependent read them.
+        for only_endings in [true, false] {
+            for id in &ids {
+                let facts = self.facts.get(id).cloned().unwrap_or_default();
+                let Some(item) = self.board.item(id) else {
+                    continue;
+                };
+                let Some(mut seen) = observe(&self.board, item, &facts) else {
+                    continue;
+                };
+                if only_endings && seen.ending.is_none() {
+                    continue;
+                }
+                let held = item.open().map(|o| (o.phase, o.blocks.clone()));
+                if let Some((Phase::Todo, blocks)) = held {
+                    let mut keep = |cause| {
+                        if blocks.contains(&cause) {
+                            seen.blocks.insert(cause);
+                        }
+                    };
+                    if !reads.selections.contains_key(&item.coordinator) {
+                        keep(BlockCause::ProjectUnselected);
+                    }
+                    if reads.registry.is_none() {
+                        keep(BlockCause::ProjectRemoved);
+                    }
+                }
+                if let Some(cause) = seen.void {
+                    self.void(id, cause, reads.now);
+                }
+                self.checks.insert(id.clone(), seen.checks);
+                self.judged.insert(id.clone(), seen.judged);
+                evidence.insert(id.clone(), seen.evidence.clone());
+                changes.extend(absorb(&mut self.board, id, &seen, reads.now));
+            }
+        }
+        let settled = settle(&mut self.board, reads.now);
+        for change in &settled {
+            if let Change::Moved {
+                item, to, cause, ..
+            } = change
+            {
+                self.moved(item, *to, *cause, evidence.remove(item).unwrap_or_default());
+            }
+        }
+        changes.extend(settled);
+        for change in &changes {
+            if let Change::Moved { item, cause, .. } | Change::Ended { item, cause, .. } = change {
+                self.left_review(item, *cause, reads.now);
+            }
+        }
+        changes
+    }
+
+    /// Keeps what a move of the rules rests on: the evidence, so that it returns the item once, and
+    /// what failed. Work that goes back is reported, and a plan that does not hold recorded, again.
+    fn moved(&mut self, id: &str, to: Phase, cause: MoveCause, evidence: Evidence) {
+        let failing = self.reports(id).iter().filter(|r| r.failing);
+        let failing: Vec<Failure> = failing.map(|r| r.failure.clone()).collect();
+        let max = self
+            .board
+            .item(id)
+            .and_then(|i| self.board.limits.get(&i.project))
+            .map_or(0, |l| usize::try_from(l.max_ci_bounces).unwrap_or(0));
+        let note = self.decision(id).and_then(|d| d.note.clone());
+        let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) else {
+            return;
+        };
+        if cause == MoveCause::RejectedToTodo {
+            // The next start has a branch, a unit and pull requests of its own (research R8).
+            t.evidence = Evidence::default();
+            (t.reported_at, t.unit) = (None, None);
+            t.attempt += 1;
+            t.reject_note = note;
+            return;
+        }
+        t.evidence.add(evidence);
+        if cause == MoveCause::ChecksFailed {
+            t.failure_log.extend(failing);
+            let over = t.failure_log.len().saturating_sub(max);
+            t.failure_log.drain(..over);
+        }
+        if matches!(to, Phase::Plan | Phase::Implement) && cause.is_return() {
+            t.reported_at = None;
+        }
+        if to == Phase::Plan {
+            self.plan_dropped.push(id.to_owned());
+        }
+    }
+
+    /// Takes the board's items back into the stored tasks; the ids that changed against `before`.
+    fn write_back(&mut self, before: &[StoredTask], now: i64) -> Vec<String> {
+        let mut changed = Vec::new();
+        for (t, old) in self.tasks.iter_mut().zip(before) {
+            let id = t.task.id.clone();
+            if let Some(item) = self.board.item(&id) {
+                if item.state != t.place {
+                    t.since = item.open().map_or(now, |o| o.since);
+                    t.place = item.state.clone();
+                }
+                t.bounces = item.bounces;
+                t.review = t.review.tick(item, now);
+                if t.review == ReviewClock::default() {
+                    t.review_reminded_at = None;
+                }
+                if t.bounces == 0 {
+                    t.failure_log.clear();
+                }
+            }
+            let limits = self.board.limits.get(&t.task.project);
+            let reminded = t.review_reminded_at.is_some();
+            if limits.is_some_and(|l| t.review.is_due(reminded, l, now)) {
+                t.review_reminded_at = Some(now);
+            }
+            if old.is_open() && self.facts.get(&id).is_some_and(merged_without_approval) {
+                t.merged_without_approval = true;
+            }
+            let checked = t.place_in(Phase::Ci) || t.place_in(Phase::ReviewShip);
+            if checked && self.checks.get(&id) == Some(&Checks::NoChecks) {
+                let since = *t.no_checks_since.get_or_insert(now);
+                if now - since >= NO_CHECKS_AFTER_SECS {
+                    t.no_checks_told.get_or_insert(now);
+                }
+            } else {
+                (t.no_checks_since, t.no_checks_told) = (None, None);
+            }
+            let started = !matches!(&t.place, ItemState::Open(o) if o.phase == Phase::Todo);
+            if !started {
+                t.started_at = None;
+            } else if old.place_in(Phase::Todo) && t.is_open() {
+                t.started_at = Some(now);
+                (t.last_start, t.start_cause, t.told_at) = (None, None, None);
+            }
+            if t.shown() != old.shown() {
+                t.task.version += 1;
+                t.updated_at = now;
+            }
+            t.derive_state();
+            if t != old {
+                changed.push(id);
+            }
+        }
+        changed
+    }
+}
+
+/// The tenant's capacity version, and how much of it each coordinator's own failed starts raised.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Capacity {
+    version: i64,
+    own_failures: BTreeMap<String, i64>,
+}
+
+impl Capacity {
+    /// The version as `coordinator` counts it: a place that its own failed start gave back is no
+    /// news to it, or it would start, fail and be told again without end.
+    pub fn of(&self, coordinator: &str) -> i64 {
+        self.version - self.own_failures.get(coordinator).copied().unwrap_or(0)
+    }
+}
+
+/// What a board run did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Advanced {
+    /// The board after it.
+    pub after: Loaded,
+    /// The moves and endings, each with the number of its `board_moves` row.
+    pub moves: Vec<(i64, Change)>,
+    /// The marks this run set.
+    pub blocked: Vec<(String, BlockCause)>,
+    /// The items the user let go on after the failed checks they were asked about.
+    pub let_go: Vec<String>,
+    /// The items whose missing checks are to be told now (FR-018).
+    pub no_checks: Vec<String>,
+    /// The items that wait in REVIEW/SHIP longer than their project allows (FR-046).
+    pub overdue: Vec<String>,
+    /// The items a pull request of which was merged past the approval (FR-047).
+    pub unapproved: Vec<String>,
+    /// The decisions, by id, that this run ended: carried out, or void.
+    pub decided: Vec<String>,
+    /// Whether anything was stored.
+    pub changed: bool,
+}
+
+fn bad(reason: String) -> sqlx::Error {
+    sqlx::Error::Decode(reason.into())
+}
+
+fn json_text<T: serde::Serialize>(value: &T, empty: bool) -> Result<Option<String>, sqlx::Error> {
+    (!empty)
+        .then(|| serde_json::to_string(value))
+        .transpose()
+        .map_err(|e| bad(e.to_string()))
+}
+
+fn known<T>(value: Option<T>, what: &str) -> Result<T, sqlx::Error> {
+    value.ok_or_else(|| bad(format!("an unknown {what}")))
+}
+
+/// A task's place as its row and its marks store it.
+pub(crate) fn place(row: &AnyRow, blocks: BTreeSet<BlockCause>) -> Result<ItemState, sqlx::Error> {
+    let phase: String = row.try_get("phase")?;
+    if let Some(ending) = Ending::parse(&phase) {
+        return Ok(ItemState::Ended(ending));
+    }
+    let want: Option<String> = row.try_get("want")?;
+    let cause: Option<String> = row.try_get("want_cause")?;
+    let since: Option<i64> = row.try_get("want_since")?;
+    let want = match (want, cause) {
+        (Some(to), Some(cause)) => Some(Want {
+            to: known(Phase::parse(&to), "phase")?,
+            cause: known(MoveCause::parse(&cause), "move cause")?,
+            since: since.unwrap_or(0),
+        }),
+        _ => None,
+    };
+    Ok(ItemState::Open(Open {
+        phase: known(Phase::parse(&phase), "phase")?,
+        since: row.try_get("phase_since")?,
+        holds_slot: row.try_get::<i64, _>("holds_slot")? != 0,
+        want,
+        blocks,
+    }))
+}
+
+/// Takes the lock of the board of `tenant`, in the caller's transaction.
+pub(crate) async fn lock_board_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO board_versions (tenant_id, version) VALUES ($1, 1) \
+         ON CONFLICT (tenant_id) DO UPDATE SET version = board_versions.version + 1",
+    )
+    .bind(tenant.to_owned())
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
+impl SqlQueueStore {
+    /// The defaults of the install (`[kanban]`), for every project without its own.
+    pub fn set_kanban(&self, defaults: KanbanDefaults) {
+        *self
+            .kanban
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = defaults;
+    }
+
+    /// The defaults of the install.
+    pub fn kanban(&self) -> KanbanDefaults {
+        self.kanban
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Every item's marks.
+    pub(crate) async fn blocks_in(
+        &self,
+        conn: &mut AnyConnection,
+    ) -> Result<BTreeMap<String, BTreeSet<BlockCause>>, sqlx::Error> {
+        let mut blocks: BTreeMap<String, BTreeSet<BlockCause>> = BTreeMap::new();
+        for (task, cause) in self.block_since_in(conn).await?.into_keys() {
+            blocks.entry(task).or_default().insert(cause);
+        }
+        Ok(blocks)
+    }
+
+    async fn block_since_in(
+        &self,
+        conn: &mut AnyConnection,
+    ) -> Result<BTreeMap<(String, BlockCause), i64>, sqlx::Error> {
+        sqlx::query("SELECT task_id, cause, since FROM task_blocks WHERE tenant_id = $1")
+            .bind(self.tenant())
+            .fetch_all(conn)
+            .await?
+            .iter()
+            .map(|row| {
+                let cause: String = row.try_get("cause")?;
+                let cause = known(BlockCause::parse(&cause), "block cause")?;
+                Ok(((row.try_get("task_id")?, cause), row.try_get("since")?))
+            })
+            .collect()
+    }
+
+    /// The items marked for their failed checks whose question the user answered.
+    async fn let_go_in(
+        &self,
+        conn: &mut AnyConnection,
+        marked: Vec<String>,
+    ) -> Result<BTreeSet<String>, sqlx::Error> {
+        let mut let_go = BTreeSet::new();
+        for task in marked {
+            let seq: Option<i64> = sqlx::query_scalar(
+                "SELECT MAX(seq) FROM board_moves WHERE tenant_id = $1 AND task_id = $2 \
+                 AND to_phase = 'implement'",
+            )
+            .bind(self.tenant())
+            .bind(task.clone())
+            .fetch_one(&mut *conn)
+            .await?;
+            let answered: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM messages m JOIN message_state s \
+                 ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
+                 WHERE m.tenant_id = $1 AND m.request_id = $2 AND m.event_type = $3 \
+                 AND s.answered_by IS NOT NULL",
+            )
+            .bind(self.tenant())
+            .bind(bounce_request(&task, seq.unwrap_or(0)))
+            .bind(BOUNCE_QUESTION)
+            .fetch_one(&mut *conn)
+            .await?;
+            if answered > 0 {
+                let_go.insert(task);
+            }
+        }
+        Ok(let_go)
+    }
+
+    async fn load(
+        &self,
+        conn: &mut AnyConnection,
+        reads: Reads<'_>,
+    ) -> Result<Loaded, sqlx::Error> {
+        let block_since = self.block_since_in(&mut *conn).await?;
+        let mut blocks: BTreeMap<String, BTreeSet<BlockCause>> = BTreeMap::new();
+        for (task, cause) in block_since.keys() {
+            blocks.entry(task.clone()).or_default().insert(*cause);
+        }
+        let sql = format!(
+            "SELECT {COLUMNS} FROM queue_tasks WHERE tenant_id = $1 \
+             ORDER BY coordinator_id, position, created_at, id"
+        );
+        let mut tasks = Vec::new();
+        for row in &sqlx::query(&sql)
+            .bind(self.tenant())
+            .fetch_all(&mut *conn)
+            .await?
+        {
+            let id: String = row.try_get("id")?;
+            let marks = blocks.remove(&id).unwrap_or_default();
+            tasks.push(Self::decode(row, marks)?);
+        }
+        let (limits, overrides) = self.limits_in(&mut *conn).await?;
+        let mut plans = BTreeMap::new();
+        for row in &sqlx::query(
+            "SELECT task_id, plan_version, recorded_at, posted_version, post_error \
+             FROM task_plans WHERE tenant_id = $1",
+        )
+        .bind(self.tenant())
+        .fetch_all(&mut *conn)
+        .await?
+        {
+            let (version, posted): (i64, i64) =
+                (row.try_get("plan_version")?, row.try_get("posted_version")?);
+            plans.insert(
+                row.try_get("task_id")?,
+                PlanInfo {
+                    recorded_at: row.try_get("recorded_at")?,
+                    posted: posted >= version,
+                    post_error: row.try_get("post_error")?,
+                },
+            );
+        }
+        let approval_off = self.approval_off_in(&mut *conn).await?;
+        let (mut facts, reports) = self
+            .facts_in(&mut *conn, &tasks, &plans, &approval_off, reads)
+            .await?;
+        let decisions = self.decisions_in(&mut *conn).await?;
+        for d in &decisions {
+            if let Some(f) = facts.get_mut(&d.task) {
+                f.decisions.push(d.decision.clone());
+            }
+        }
+        let marked = |(task, cause): &(String, BlockCause)| {
+            (*cause == BlockCause::BounceLimit).then(|| task.clone())
+        };
+        let marked = block_since.keys().filter_map(marked).collect();
+        let let_go = self.let_go_in(&mut *conn, marked).await?;
+        Ok(Loaded {
+            approval_off,
+            let_go,
+            block_since,
+            board: Board {
+                items: tasks
+                    .iter()
+                    .map(|t| Item {
+                        id: t.task.id.clone(),
+                        coordinator: t.task.coordinator.clone(),
+                        project: t.task.project.clone(),
+                        after: t.task.after.clone(),
+                        bounces: t.bounces,
+                        position: t.task.position,
+                        state: t.place.clone(),
+                    })
+                    .collect(),
+                limits,
+                global_cap: self.kanban().global_cap,
+            },
+            tasks,
+            plans,
+            overrides,
+            facts,
+            reports,
+            decisions,
+            ..Loaded::default()
+        })
+    }
+
+    #[allow(clippy::type_complexity)]
+    async fn limits_in(
+        &self,
+        conn: &mut AnyConnection,
+    ) -> Result<
+        (
+            BTreeMap<String, micold_core::coordination::board::Limits>,
+            BTreeMap<String, KanbanOverride>,
+        ),
+        sqlx::Error,
+    > {
+        let defaults = self.kanban().limits;
+        let (mut limits, mut overrides) = (BTreeMap::new(), BTreeMap::new());
+        let mut projects = Vec::new();
+        for row in
+            &sqlx::query("SELECT identity, kanban FROM project_registry WHERE tenant_id = $1")
+                .bind(self.tenant())
+                .fetch_all(&mut *conn)
+                .await?
+        {
+            projects.push((
+                row.try_get::<String, _>("identity")?,
+                row.try_get::<Option<String>, _>("kanban")?,
+            ));
+        }
+        // A task may outlive its project's row: its board has the defaults.
+        for row in &sqlx::query("SELECT DISTINCT project FROM queue_tasks WHERE tenant_id = $1")
+            .bind(self.tenant())
+            .fetch_all(&mut *conn)
+            .await?
+        {
+            projects.push((row.try_get("project")?, None));
+        }
+        for (identity, stored) in projects {
+            let own = stored
+                .and_then(|text| serde_json::from_str::<KanbanOverride>(&text).ok())
+                .and_then(|own| Some((own.resolve(&defaults).ok()?, own)));
+            match own {
+                Some((resolved, own)) => {
+                    limits.insert(identity.clone(), resolved);
+                    overrides.insert(identity, own);
+                }
+                None => {
+                    limits.entry(identity).or_insert_with(|| defaults.clone());
+                }
+            }
+        }
+        Ok((limits, overrides))
+    }
+
+    /// The facts of every open item.
+    async fn facts_in(
+        &self,
+        conn: &mut AnyConnection,
+        tasks: &[StoredTask],
+        plans: &BTreeMap<String, PlanInfo>,
+        approval_off: &BTreeSet<String>,
+        reads: Reads<'_>,
+    ) -> Result<(BTreeMap<String, Facts>, BTreeMap<String, Vec<PrReport>>), sqlx::Error> {
+        let questions: BTreeSet<String> = sqlx::query(
+            "SELECT DISTINCT m.unit_id FROM messages m LEFT JOIN message_state s \
+             ON s.tenant_id = m.tenant_id AND s.message_id = m.id \
+             WHERE m.tenant_id = $1 AND m.kind = 'question' AND m.unit_id IS NOT NULL \
+             AND m.event_type IS NULL \
+             AND s.answered_by IS NULL AND s.dismissed_at IS NULL AND s.asker_gone_at IS NULL",
+        )
+        .bind(self.tenant())
+        .fetch_all(&mut *conn)
+        .await?
+        .iter()
+        .map(|r| r.try_get("unit_id"))
+        .collect::<Result<_, _>>()?;
+        // The latest `done` of each unit, whether it named a pull request, and when it was stored.
+        let mut done: BTreeMap<String, (Option<Outcome>, bool, i64)> = BTreeMap::new();
+        for row in &sqlx::query(
+            "SELECT unit_id, outcome, prs, created_at FROM messages WHERE tenant_id = $1 \
+             AND kind = 'done' AND unit_id IS NOT NULL ORDER BY seq",
+        )
+        .bind(self.tenant())
+        .fetch_all(&mut *conn)
+        .await?
+        {
+            let outcome: Option<String> = row.try_get("outcome")?;
+            let prs: Option<String> = row.try_get("prs")?;
+            done.insert(
+                row.try_get("unit_id")?,
+                (
+                    outcome.as_deref().and_then(Outcome::parse),
+                    prs.is_some_and(|p| p.trim_start().starts_with("[{")),
+                    row.try_get("created_at")?,
+                ),
+            );
+        }
+        // Oldest monitor first: a pull request watched again has its newest record.
+        let mut prs: BTreeMap<String, BTreeMap<(String, u64), PrFacts>> = BTreeMap::new();
+        // By unit and repository, the one with the highest number.
+        let mut reports: BTreeMap<String, BTreeMap<String, (u64, PrReport)>> = BTreeMap::new();
+        for row in &sqlx::query(
+            "SELECT u.unit_id, m.repository, m.number, m.state, m.ci, m.ci_reason, m.facts_at, \
+             m.head_sha, m.check_details, m.checks_at, m.changes_review, m.mergeable, \
+             m.merge_state, m.draft, m.review_required \
+             FROM pr_monitor_units u JOIN pr_monitors m \
+             ON m.tenant_id = u.tenant_id AND m.id = u.monitor_id \
+             WHERE u.tenant_id = $1 ORDER BY m.created_at, m.version",
+        )
+        .bind(self.tenant())
+        .fetch_all(&mut *conn)
+        .await?
+        {
+            let (state, ci): (String, String) = (row.try_get("state")?, row.try_get("ci")?);
+            let reason: Option<String> = row.try_get("ci_reason")?;
+            let details = crate::coordination::pr_monitors_store::details_of(row)?;
+            let unit: String = row.try_get("unit_id")?;
+            let pr = PrFacts {
+                repository: row.try_get("repository")?,
+                number: u64::try_from(row.try_get::<i64, _>("number")?).unwrap_or(0),
+                state: known(PrState::parse(&state), "pull request state")?,
+                ci: known(Ci::parse(&ci), "check state")?,
+                reason: reason.as_deref().and_then(CiReason::parse),
+                facts_at: row.try_get("facts_at")?,
+                head: row
+                    .try_get::<Option<String>, _>("head_sha")?
+                    .unwrap_or_default(),
+                checks_key: details.checks_key,
+                changes_review: details.changes_review.as_ref().map(|r| r.id.clone()),
+                conflict: details.mergeable == Mergeable::Conflicting,
+                behind: details.merge_state == "behind",
+                draft: details.draft,
+                review_required: details.review_required,
+                rule_blocks: details.merge_state == "blocked",
+                // Only what is known to allow or to forbid a merge counts. `dirty` is a conflict.
+                rules_unknown: match details.merge_state.as_str() {
+                    "clean" | "unstable" | "has_hooks" | "blocked" | "behind" => false,
+                    "draft" => !details.draft,
+                    _ => true,
+                },
+                merged_head: None,
+            };
+            let open = pr.state == PrState::Open;
+            let report = PrReport {
+                failing: open && pr.ci == Ci::Failing,
+                review: details.changes_review.filter(|_| open),
+                conflict: open && pr.conflict,
+                behind: open && pr.behind,
+                failure: Failure {
+                    pr: pr.key(),
+                    head: pr.head.clone(),
+                    checks: details.checks,
+                },
+            };
+            let read = reports.entry(unit.clone()).or_default();
+            if read
+                .get(&pr.repository)
+                .is_none_or(|(n, _)| *n <= pr.number)
+            {
+                read.insert(pr.repository.clone(), (pr.number, report));
+            }
+            prs.entry(unit)
+                .or_default()
+                .insert((pr.repository.clone(), pr.number), pr);
+        }
+        let (mut facts, mut of_task) = (BTreeMap::new(), BTreeMap::new());
+        for t in tasks.iter().filter(|t| t.is_open()) {
+            let selection = reads.selections.get(&t.task.coordinator);
+            let mut f = Facts {
+                // A plan of an earlier start is kept for the worker of the next one, who records its own.
+                plan: plans.get(&t.task.id).is_some_and(|p| {
+                    t.attempt == 1 || t.started_at.is_some_and(|at| p.recorded_at >= at)
+                }),
+                approval_off: approval_off.contains(&t.task.project),
+                reported_at: t.reported_at,
+                evidence: t.evidence.clone(),
+                plan_invalid: t.plan_invalid.is_some(),
+                no_unit: t.unit.is_none(),
+                coordinator_removed: reads.removed == Some(t.task.coordinator.as_str()),
+                project_unselected: selection.is_some_and(|s| !s.contains(&t.task.project)),
+                project_removed: reads
+                    .registry
+                    .is_some_and(|known| !known.contains(&t.task.project)),
+                ..Facts::default()
+            };
+            if let Some(unit) = &t.unit {
+                f.open_question = questions.contains(unit);
+                if let Some(read) = reports.remove(unit) {
+                    let read = read.into_values().map(|(_, r)| r).collect();
+                    of_task.insert(t.task.id.clone(), read);
+                }
+                f.prs = prs
+                    .get(unit)
+                    .map(|p| p.values().cloned().collect())
+                    .unwrap_or_default();
+                f.worker = match reads
+                    .units
+                    .iter()
+                    .find(|u| u.record.id.as_str() == unit)
+                    .map(|u| u.record.state)
+                {
+                    None | Some(UnitState::Running) => Worker::Running,
+                    Some(UnitState::Done) => Worker::Closed,
+                    Some(UnitState::Stopped) => Worker::Stopped,
+                    Some(UnitState::Failed) => Worker::Failed,
+                };
+                let lost = reads.lost.map_or_else(
+                    || t.blocks().contains(&BlockCause::WorkspaceLost),
+                    |lost| lost.contains(unit),
+                );
+                if lost && f.worker != Worker::Closed {
+                    f.worker = Worker::WorkspaceLost;
+                }
+                if let Some((outcome, named, at)) = done.get(unit) {
+                    // A `done` with pull requests whose links are not stored yet is not one
+                    // without: the item would end before they are. Linking stores `reported_at`
+                    // (milliseconds) when it is over, linked or not.
+                    let linked = t.reported_at.is_some_and(|r| r >= at.saturating_mul(1000));
+                    let linking =
+                        *named && f.prs.is_empty() && f.worker == Worker::Running && !linked;
+                    f.done = outcome.filter(|_| !linking);
+                }
+            }
+            facts.insert(t.task.id.clone(), f);
+        }
+        Ok((facts, of_task))
+    }
+
+    /// The board as stored, for readers.
+    pub fn board(&self, units: &[StoredUnit]) -> Result<Loaded, StoreError> {
+        let reads = Reads {
+            units,
+            selections: &BTreeMap::new(),
+            registry: None,
+            removed: None,
+            lost: None,
+            now: 0,
+        };
+        self.db.run(async {
+            // One moment for every table: an item is never read before a move and its decision after.
+            let mut conn = self.db.pool().begin().await?;
+            if self.db.is_postgres() {
+                sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                    .execute(&mut *conn)
+                    .await?;
+            }
+            let mut loaded = self.load(&mut conn, reads).await?;
+            for item in &loaded.board.items {
+                let facts = loaded.facts.get(&item.id).cloned().unwrap_or_default();
+                if let Some(seen) = observe(&loaded.board, item, &facts) {
+                    loaded.checks.insert(item.id.clone(), seen.checks);
+                    loaded.judged.insert(item.id.clone(), seen.judged);
+                }
+            }
+            Ok(loaded)
+        })
+    }
+
+    /// Moves every item its facts and the limits let move (FR-005). It writes nothing, and takes
+    /// no lock, when nothing changes.
+    pub fn advance(&self, reads: Reads<'_>) -> Result<Advanced, StoreError> {
+        let still = self.db.run(async {
+            let mut conn = self.db.pool().acquire().await?;
+            let mut loaded = self.load(&mut conn, reads).await?;
+            let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
+            loaded.step(reads);
+            let still = loaded.write_back(&before, reads.now).is_empty();
+            Ok((still && loaded.decisions == decided).then_some(loaded))
+        })?;
+        match still {
+            Some(after) => Ok(Advanced {
+                after,
+                ..Advanced::default()
+            }),
+            None => Ok(self.change(reads, |_| ())?.1),
+        }
+    }
+
+    /// One board transaction: `f` changes the items it read under the lock, then every item its
+    /// facts and the limits let move moves, and all of it is stored together.
+    pub fn change<R>(
+        &self,
+        reads: Reads<'_>,
+        f: impl FnOnce(&mut Loaded) -> R,
+    ) -> Result<(R, Advanced), StoreError> {
+        let (out, done, _) = self
+            .change_beside(reads, &Beside::default(), f)?
+            .ok_or_else(|| {
+                self.db
+                    .corrupt("a board change that writes no pod was refused")
+            })?;
+        Ok((out, done))
+    }
+
+    /// [`Self::change`] that stores `beside` in the same transaction, before `f` reads the board;
+    /// it is stored also when no item changes. `None`, and nothing stored, when a row of `beside`
+    /// is in another state than it expects.
+    #[allow(clippy::type_complexity)]
+    pub fn change_beside<R>(
+        &self,
+        reads: Reads<'_>,
+        beside: &Beside,
+        f: impl FnOnce(&mut Loaded) -> R,
+    ) -> Result<Option<(R, Advanced, Wrote)>, StoreError> {
+        let mask = self.db.token_mask();
+        self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            self.lock_board(&mut tx).await?;
+            let tenant = self.tenant();
+            let wrote = beside.write(&mut tx, &tenant, reads.now, &mask).await?;
+            let Some(wrote) = wrote else {
+                return Ok(None);
+            };
+            let mut loaded = self.load(&mut tx, reads).await?;
+            let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
+            let out = f(&mut loaded);
+            let changes = loaded.step(reads);
+            let ids = loaded.write_back(&before, reads.now);
+            let plan = loaded.plan_write.take();
+            if ids.is_empty() && plan.is_none() && loaded.decisions == decided {
+                if !beside.is_empty() {
+                    tx.commit().await?;
+                }
+                let still = Advanced {
+                    after: loaded,
+                    ..Advanced::default()
+                };
+                return Ok(Some((out, still, wrote)));
+            }
+            let mut done = Advanced {
+                changed: true,
+                ..Advanced::default()
+            };
+            for (t, old) in loaded.tasks.iter().zip(&before) {
+                if !ids.contains(&t.task.id) {
+                    continue;
+                }
+                self.store_task(&mut tx, t, old, reads.now).await?;
+                for cause in t.blocks().difference(&old.blocks()) {
+                    let mark = (t.task.id.clone(), *cause);
+                    loaded.block_since.insert(mark.clone(), reads.now);
+                    done.blocked.push(mark);
+                }
+                let limited = |t: &StoredTask| t.blocks().contains(&BlockCause::BounceLimit);
+                if limited(old) && !limited(t) && t.is_open() {
+                    done.let_go.push(t.task.id.clone());
+                }
+                if t.review_reminded_at.is_some() && old.review_reminded_at.is_none() {
+                    done.overdue.push(t.task.id.clone());
+                }
+                if t.merged_without_approval && !old.merged_without_approval {
+                    done.unapproved.push(t.task.id.clone());
+                }
+                if t.no_checks_told.is_some() && old.no_checks_told.is_none() {
+                    done.no_checks.push(t.task.id.clone());
+                }
+            }
+            self.store_decisions(&mut tx, &decided, &loaded.decisions)
+                .await?;
+            let was_over = |id: &str| {
+                decided
+                    .iter()
+                    .any(|d| d.decision.id == id && !d.decision.open)
+            };
+            done.decided = loaded
+                .decisions
+                .iter()
+                .filter(|d| !d.decision.open && !was_over(&d.decision.id))
+                .map(|d| d.decision.id.clone())
+                .collect();
+            for task in loaded.plan_dropped.drain(..) {
+                // The comment stays on the issue: the next plan finds it by its marker.
+                sqlx::query("DELETE FROM task_plans WHERE tenant_id = $1 AND task_id = $2")
+                    .bind(self.tenant())
+                    .bind(task)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            if let Some((task, body)) = plan {
+                sqlx::query(
+                    "INSERT INTO task_plans (tenant_id, task_id, body, plan_version, recorded_at, \
+                     posted_version) VALUES ($1, $2, $3, 1, $4, 0) \
+                     ON CONFLICT (tenant_id, task_id) DO UPDATE SET body = excluded.body, \
+                     plan_version = task_plans.plan_version + 1, \
+                     recorded_at = excluded.recorded_at, next_try_at = NULL, post_error = NULL",
+                )
+                .bind(self.tenant())
+                .bind(task)
+                .bind(body)
+                .bind(reads.now)
+                .execute(&mut *tx)
+                .await?;
+            }
+            done.moves = self.store_moves(&mut tx, changes, reads.now).await?;
+            // A place in a phase opened, or a dependency got far enough (FR-016). A start that
+            // failed gives back a place another coordinator may have been refused meanwhile; one
+            // version for each, as [`Capacity::of`] takes them off.
+            let failed_starts = done
+                .moves
+                .iter()
+                .filter(|(_, c)| {
+                    matches!(c, Change::Moved { cause, .. } if *cause == MoveCause::StartFailed)
+                })
+                .count();
+            let opened = done.moves.iter().any(|(_, c)| match c {
+                Change::Moved {
+                    cause: MoveCause::StartFailed,
+                    ..
+                } => false,
+                Change::Moved { from, to, .. } => *from > Phase::Plan || *to > Phase::Plan,
+                Change::Ended { from, .. } => *from != Phase::Todo,
+                Change::Slot { .. } => false,
+            });
+            let raise = i64::from(opened) + i64::try_from(failed_starts).unwrap_or(0);
+            if raise > 0 {
+                sqlx::query(
+                    "INSERT INTO capacity_versions (tenant_id, version) VALUES ($1, $2) \
+                     ON CONFLICT (tenant_id) DO UPDATE \
+                     SET version = capacity_versions.version + excluded.version",
+                )
+                .bind(self.tenant())
+                .bind(raise)
+                .execute(&mut *tx)
+                .await?;
+            }
+            tx.commit().await?;
+            done.after = loaded;
+            Ok(Some((out, done, wrote)))
+        })
+    }
+
+    /// Takes the lock of the tenant's board (research R2).
+    pub(crate) async fn lock_board(&self, conn: &mut AnyConnection) -> Result<(), sqlx::Error> {
+        lock_board_in(conn, &self.tenant()).await
+    }
+
+    /// Whether `task` needs a live session, read under the board's lock.
+    pub(crate) async fn wants_session_in(
+        &self,
+        conn: &mut AnyConnection,
+        units: &[StoredUnit],
+        task: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let reads = Reads {
+            units,
+            selections: &BTreeMap::new(),
+            registry: None,
+            removed: None,
+            lost: None,
+            now: 0,
+        };
+        let mut loaded = self.load(conn, reads).await?;
+        if let Some(item) = loaded.board.item(task) {
+            let facts = loaded.facts.get(task).cloned().unwrap_or_default();
+            if let Some(seen) = observe(&loaded.board, item, &facts) {
+                loaded.judged.insert(task.to_owned(), seen.judged);
+            }
+        }
+        Ok(loaded.wants_session(task))
+    }
+
+    async fn store_moves(
+        &self,
+        conn: &mut AnyConnection,
+        changes: Vec<Change>,
+        now: i64,
+    ) -> Result<Vec<(i64, Change)>, sqlx::Error> {
+        let mut seq: i64 =
+            sqlx::query("SELECT COALESCE(MAX(seq), 0) AS s FROM board_moves WHERE tenant_id = $1")
+                .bind(self.tenant())
+                .fetch_one(&mut *conn)
+                .await?
+                .try_get("s")?;
+        let mut stored = Vec::new();
+        for change in changes {
+            let (item, from, to, cause) = match &change {
+                Change::Moved {
+                    item,
+                    from,
+                    to,
+                    cause,
+                } => (item, from, to.as_str(), cause),
+                Change::Ended {
+                    item,
+                    from,
+                    ending,
+                    cause,
+                } => (item, from, ending.as_str(), cause),
+                Change::Slot { .. } => continue,
+            };
+            seq += 1;
+            sqlx::query(
+                "INSERT INTO board_moves (tenant_id, seq, task_id, from_phase, to_phase, cause, at) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            )
+            .bind(self.tenant())
+            .bind(seq)
+            .bind(item.clone())
+            .bind(from.as_str())
+            .bind(to)
+            .bind(cause.as_str())
+            .bind(now)
+            .execute(&mut *conn)
+            .await?;
+            stored.push((seq, change));
+        }
+        Ok(stored)
+    }
+
+    async fn store_task(
+        &self,
+        conn: &mut AnyConnection,
+        t: &StoredTask,
+        old: &StoredTask,
+        now: i64,
+    ) -> Result<(), sqlx::Error> {
+        let (phase, holds, want) = match &t.place {
+            ItemState::Open(o) => (o.phase.as_str(), o.holds_slot, o.want),
+            ItemState::Ended(e) => (e.as_str(), true, None),
+        };
+        sqlx::query(
+            "UPDATE queue_tasks SET phase = $3, phase_since = $4, want = $5, want_cause = $6, \
+             want_since = $7, holds_slot = $8, fast_path = $9, reported_at = $10, \
+             no_checks_since = $11, no_checks_told = $12, state = $13, cause = $14, \
+             version = $15, updated_at = $16, started_at = $17, bounces = $18, failure_log = $19, \
+             return_evidence = $20, plan_invalid = $21, attempt = $22, reject_note = $23, \
+             review_reminded_at = $24, review_since = $25, review_waited = $26, \
+             merged_without_approval = $27, \
+             unit_id = CASE WHEN $28 = 1 THEN NULL ELSE unit_id END, after_task = $29, \
+             start_refusal = CASE WHEN $30 = 1 THEN start_refusal ELSE NULL END, \
+             last_start = CASE WHEN $31 = 1 THEN NULL ELSE last_start END, \
+             start_cause = CASE WHEN $31 = 1 THEN NULL ELSE start_cause END, \
+             told_at = CASE WHEN $31 = 1 THEN NULL ELSE told_at END \
+             WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(self.tenant())
+        .bind(t.task.id.clone())
+        .bind(phase)
+        .bind(t.since)
+        .bind(want.map(|w| w.to.as_str().to_owned()))
+        .bind(want.map(|w| w.cause.as_str().to_owned()))
+        .bind(want.map(|w| w.since))
+        .bind(i64::from(holds))
+        .bind(i64::from(t.fast_path))
+        .bind(t.reported_at)
+        .bind(t.no_checks_since)
+        .bind(t.no_checks_told)
+        .bind(t.task.state.as_str())
+        .bind(t.task.cause.map(|c| c.as_str().to_owned()))
+        .bind(i64::try_from(t.task.version).unwrap_or(i64::MAX))
+        .bind(t.updated_at)
+        .bind(t.started_at)
+        .bind(i64::from(t.bounces))
+        .bind(json_text(&t.failure_log, t.failure_log.is_empty())?)
+        .bind(json_text(&t.evidence, t.evidence.0.is_empty())?)
+        .bind(t.plan_invalid.clone())
+        .bind(i64::from(t.attempt))
+        .bind(t.reject_note.clone())
+        .bind(t.review_reminded_at)
+        .bind(t.review.since)
+        .bind(t.review.waited)
+        .bind(i64::from(t.merged_without_approval))
+        .bind(i64::from(t.attempt != old.attempt))
+        .bind(t.task.after.clone())
+        .bind(i64::from(t.place_in(Phase::Todo)))
+        // A claim: what the task was told and how its last start ended are over.
+        .bind(i64::from(
+            old.place_in(Phase::Todo) && !t.place_in(Phase::Todo),
+        ))
+        .execute(&mut *conn)
+        .await?;
+        for gone in old.blocks().difference(&t.blocks()) {
+            sqlx::query(
+                "DELETE FROM task_blocks WHERE tenant_id = $1 AND task_id = $2 AND cause = $3",
+            )
+            .bind(self.tenant())
+            .bind(t.task.id.clone())
+            .bind(gone.as_str())
+            .execute(&mut *conn)
+            .await?;
+        }
+        for new in t.blocks().difference(&old.blocks()) {
+            sqlx::query(
+                "INSERT INTO task_blocks (tenant_id, task_id, cause, detail, since) \
+                 VALUES ($1, $2, $3, NULL, $4)",
+            )
+            .bind(self.tenant())
+            .bind(t.task.id.clone())
+            .bind(new.as_str())
+            .bind(now)
+            .execute(&mut *conn)
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// The capacity version as each coordinator counts it (FR-016).
+    pub fn capacity(&self) -> Result<Capacity, StoreError> {
+        self.db.run(async {
+            // One snapshot: a failed start raises the version and adds its move together.
+            let rows = sqlx::query(
+                "SELECT v.version, f.coordinator_id, f.failures FROM capacity_versions v \
+                 LEFT JOIN (SELECT t.tenant_id, t.coordinator_id, COUNT(*) AS failures \
+                 FROM board_moves b JOIN queue_tasks t \
+                 ON t.tenant_id = b.tenant_id AND t.id = b.task_id \
+                 WHERE b.cause = $2 GROUP BY t.tenant_id, t.coordinator_id) f \
+                 ON f.tenant_id = v.tenant_id WHERE v.tenant_id = $1",
+            )
+            .bind(self.tenant())
+            .bind(MoveCause::StartFailed.as_str())
+            .fetch_all(self.db.pool())
+            .await?;
+            let mut capacity = Capacity::default();
+            for row in &rows {
+                capacity.version = row.try_get("version")?;
+                let coordinator: Option<String> = row.try_get("coordinator_id")?;
+                if let Some(coordinator) = coordinator {
+                    let failures = row.try_get("failures")?;
+                    capacity.own_failures.insert(coordinator, failures);
+                }
+            }
+            Ok(capacity)
+        })
+    }
+
+    /// The text of the plan of `task` and when it was recorded.
+    pub fn plan(&self, task: &str) -> Result<Option<(String, i64)>, StoreError> {
+        self.db.run(async {
+            sqlx::query_as(
+                "SELECT body, recorded_at FROM task_plans WHERE tenant_id = $1 AND task_id = $2",
+            )
+            .bind(self.tenant())
+            .bind(task.to_owned())
+            .fetch_optional(self.db.pool())
+            .await
+        })
+    }
+
+    /// The plans to post now: not on the issue in their latest version, not held by a run that
+    /// started in the last minute, and not waiting for a retry.
+    pub fn due_plans(&self, now: i64) -> Result<Vec<DuePlan>, StoreError> {
+        let rows = self.db.run(async {
+            sqlx::query(
+                "SELECT p.task_id, p.body, p.plan_version, p.recorded_at, p.comment_id, t.title, \
+                 t.project, t.issue_repository, t.issue_number FROM task_plans p \
+                 JOIN queue_tasks t ON t.tenant_id = p.tenant_id AND t.id = p.task_id \
+                 WHERE p.tenant_id = $1 AND p.posted_version < p.plan_version \
+                 AND t.issue_number IS NOT NULL AND t.issue_repository IS NOT NULL \
+                 AND (p.next_try_at IS NULL OR p.next_try_at <= $2) \
+                 AND (p.posting_at IS NULL OR p.posting_at <= $3) ORDER BY p.recorded_at",
+            )
+            .bind(self.tenant())
+            .bind(now)
+            .bind(now - CLAIM_SECS)
+            .fetch_all(self.db.pool())
+            .await
+        })?;
+        rows.iter()
+            .map(|r| {
+                Ok(DuePlan {
+                    task: r.try_get("task_id")?,
+                    title: r.try_get("title")?,
+                    project: r.try_get("project")?,
+                    repository: r.try_get("issue_repository")?,
+                    issue: u64::try_from(r.try_get::<i64, _>("issue_number")?).unwrap_or(0),
+                    body: r.try_get("body")?,
+                    version: r.try_get("plan_version")?,
+                    recorded_at: r.try_get("recorded_at")?,
+                    comment: r.try_get("comment_id")?,
+                })
+            })
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(|e| self.db.corrupt(format!("a plan: {e}")))
+    }
+
+    /// Claims `due` for one minute. Whether this run holds it; false too when its text changed.
+    pub fn claim_plan(&self, due: &DuePlan, now: i64) -> Result<bool, StoreError> {
+        let changed = self.db.run(async {
+            sqlx::query(
+                "UPDATE task_plans SET posting_at = $3 WHERE tenant_id = $1 AND task_id = $2 \
+                 AND (posting_at IS NULL OR posting_at <= $4) AND plan_version = $5 \
+                 AND posted_version < plan_version",
+            )
+            .bind(self.tenant())
+            .bind(due.task.clone())
+            .bind(now)
+            .bind(now - CLAIM_SECS)
+            .bind(due.version)
+            .execute(self.db.pool())
+            .await
+        })?;
+        Ok(changed.rows_affected() == 1)
+    }
+
+    /// `due` is on the issue as `comment`; a plan recorded meanwhile stays due. Nothing changes when
+    /// the claim of `claimed_at` was taken over.
+    pub fn plan_posted(
+        &self,
+        due: &DuePlan,
+        comment: &str,
+        claimed_at: i64,
+    ) -> Result<(), StoreError> {
+        self.db
+            .run(async {
+                sqlx::query(
+                    "UPDATE task_plans SET comment_id = $3, posted_version = $4, posting_at = NULL, \
+                     post_error = NULL, next_try_at = NULL WHERE tenant_id = $1 AND task_id = $2 \
+                     AND posting_at = $5",
+                )
+                .bind(self.tenant())
+                .bind(due.task.clone())
+                .bind(comment.to_owned())
+                .bind(due.version)
+                .bind(claimed_at)
+                .execute(self.db.pool())
+                .await
+            })
+            .map(|_| ())
+    }
+
+    /// `due` was not posted for `reason`; it is tried again at `next`. Nothing changes when the claim
+    /// of `claimed_at` was taken over.
+    pub fn plan_failed(
+        &self,
+        due: &DuePlan,
+        reason: &str,
+        next: i64,
+        claimed_at: i64,
+    ) -> Result<(), StoreError> {
+        self.db
+            .run(async {
+                sqlx::query(
+                    "UPDATE task_plans SET posting_at = NULL, post_error = $3, next_try_at = $4 \
+                     WHERE tenant_id = $1 AND task_id = $2 AND posting_at = $5",
+                )
+                .bind(self.tenant())
+                .bind(due.task.clone())
+                .bind(reason.to_owned())
+                .bind(next)
+                .bind(claimed_at)
+                .execute(self.db.pool())
+                .await
+            })
+            .map(|_| ())
+    }
+
+    /// The number of the last move of every item that is in `phase`, with its cause: what a boot
+    /// needs to tell again what a crash left untold.
+    pub fn entered(&self, phase: Phase) -> Result<Vec<(i64, String, MoveCause)>, StoreError> {
+        let rows = self.db.run(async {
+            sqlx::query(
+                "SELECT b.seq, b.task_id, b.cause FROM board_moves b JOIN queue_tasks t \
+                 ON t.tenant_id = b.tenant_id AND t.id = b.task_id AND t.phase = b.to_phase \
+                 WHERE b.tenant_id = $1 AND b.to_phase = $2 ORDER BY b.seq",
+            )
+            .bind(self.tenant())
+            .bind(phase.as_str())
+            .fetch_all(self.db.pool())
+            .await
+        })?;
+        rows.iter()
+            .map(|r| {
+                let cause: String = r.try_get("cause")?;
+                Ok((
+                    r.try_get("seq")?,
+                    r.try_get("task_id")?,
+                    known(MoveCause::parse(&cause), "move cause")?,
+                ))
+            })
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(|e| self.db.corrupt(format!("a board move: {e}")))
+    }
+}

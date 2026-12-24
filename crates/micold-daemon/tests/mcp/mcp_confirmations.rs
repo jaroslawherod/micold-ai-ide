@@ -24,17 +24,17 @@ use std::time::Duration;
 use conn::{connect, Client};
 use futures_util::{SinkExt, StreamExt};
 use mcp_support::{sid, state_over};
-use micold_core::mcp::errors::{ConfirmOutcomeKind, ConfirmationFailure, ErrorCategory};
-use micold_core::mcp::tools::{Operation, SessionRef};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
+use micold_core::platform::mcp::errors::{ConfirmOutcomeKind, ConfirmationFailure, ErrorCategory};
+use micold_core::platform::mcp::tools::{Operation, SessionRef};
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
     ClientIdentity, ClientInstance, ClientMsg, ConfirmOperation, DaemonMsg,
 };
-use micold_core::session::SessionId;
-use micold_daemon::mcp::confirm::{
+use micold_core::sessions::session::SessionId;
+use micold_daemon::platform::mcp::confirm::{
     Binding, CallKey, ConfirmOutcome, ConfirmRequest, ConfirmTarget, CONFIRM_TIMEOUT, RETAIN_PERIOD,
 };
-use micold_daemon::state::DaemonState;
+use micold_daemon::platform::state::DaemonState;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 const CALLER: u128 = 1;
@@ -509,7 +509,7 @@ async fn a_window_that_connects_while_a_prompt_is_pending_receives_it_with_the_t
 pub(crate) mod through_the_tool_server {
     use super::*;
     use mcp_support::{add_worktree, credential, git, init_repo, serve_tool_server, session};
-    use micold_core::session::{AiCli, TerminalMode};
+    use micold_core::sessions::session::{AiCli, TerminalMode};
     use serde_json::{json, Value};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

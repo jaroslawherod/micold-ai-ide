@@ -6,8 +6,8 @@ How to see that the feature works. Contracts: [contracts/](contracts/). States: 
 
 ```bash
 mise run test-core                                   # worker_pod, places, unsaved, board, reconcile
-scripts/dev/build-lock.sh cargo test -p micold-daemon --test orchestrator worker_pods    # real orchestrator, real daemons
-scripts/dev/build-lock.sh cargo test -p micold-daemon --test listener_reconcile --test crd_provisioner
+scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator worker_pods    # real orchestrator, real daemons
+scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test listener_reconcile --test crd_provisioner
 pnpm --filter client test && pnpm --filter client exec playwright test coordinator-workers
 ```
 

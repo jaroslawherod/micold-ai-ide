@@ -1,8 +1,8 @@
 //! #2915 T003: every transition of a worker pod's start and release (data-model *States*, FR-008
 //! to FR-013, FR-017 to FR-019, FR-021).
 
-use micold_core::orchestrator::coordinator_pod::TemplateSeen;
-use micold_core::orchestrator::worker_pod::{
+use micold_core::coordination::coordinator_pod::TemplateSeen;
+use micold_core::coordination::worker_pod::{
     step, Accepted, Bounds, Change, CloneSeen, Effect, Ended, Failure, InstanceSeen, NoWorker,
     Over, Seen, SessionSeen, StartSeen, StartStep, UnsavedSeen, WorkerCause, WorkerRecord,
     WorkerState,
@@ -53,7 +53,7 @@ fn in_state(state: WorkerState) -> WorkerRecord {
     }
 }
 
-fn run(record: &WorkerRecord, seen: &Seen) -> micold_core::orchestrator::worker_pod::Stepped {
+fn run(record: &WorkerRecord, seen: &Seen) -> micold_core::coordination::worker_pod::Stepped {
     step(record, seen, &Bounds::default())
 }
 

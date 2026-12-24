@@ -5,7 +5,7 @@
 //! Uses a Regular (shell) session so the test spawns the platform shell — no `claude` binary needed.
 //! The AI-CLI spawn path is compile-covered by the same `start_session` code.
 
-use micold_core::depth::{Depth, Standing};
+use micold_core::workspaces::depth::{Depth, Standing};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
@@ -13,19 +13,19 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
-use micold_core::cli_reason::{self, AttemptDir, Place, SpawnEnv};
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::messages::WireLifecycle;
-use micold_core::session::{
+use micold_core::platform::protocol::messages::WireLifecycle;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::sessions::cli_reason::{self, AttemptDir, Place, SpawnEnv};
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode, MAX_RESTART_ATTEMPTS,
 };
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::terminal::LaunchMode;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
-use micold_daemon::supervisor::PtySession;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::supervisor::PtySession;
 use uuid::Uuid;
 
 /// The visible screen as one string, for content assertions (mirrors `drive_loop.rs`'s helper).
@@ -106,7 +106,7 @@ fn session_start_spawns_and_registers_a_durable_session() {
     );
 
     state
-        .start_session(id, micold_core::terminal::LaunchMode::Resume)
+        .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start must spawn the shell session");
 
     let live = state
@@ -119,7 +119,7 @@ fn session_start_spawns_and_registers_a_durable_session() {
 
     // Idempotent: a second Start is a no-op, not a double-spawn.
     state
-        .start_session(id, micold_core::terminal::LaunchMode::Resume)
+        .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("a redundant start is a no-op");
     assert!(state.live_session(id).is_some());
 
@@ -161,7 +161,7 @@ fn the_snapshot_publishes_a_live_sessions_expected_input_serial() {
     );
 
     state
-        .start_session(id, micold_core::terminal::LaunchMode::Resume)
+        .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start must spawn the shell session");
     let live = state.live_session(id).expect("registered");
 
@@ -188,7 +188,7 @@ fn the_snapshot_publishes_a_live_sessions_expected_input_serial() {
 /// environment-include script (feature 011) — the same as a `micold-client`-spawned session would.
 /// Before the fix, all three of the daemon's spawn sites (`start_session`, `respawn_primary`,
 /// `open_shell`) hardcoded `env = vec![("TERM", ...)]` and never called
-/// `micold_core::env_include::resolve`, so no such variable could ever reach the spawned process
+/// `micold_core::workspaces::env_include::resolve`, so no such variable could ever reach the spawned process
 /// regardless of what the configured script exported.
 #[test]
 fn a_daemon_spawned_session_sees_env_include_resolved_variables() {
@@ -221,7 +221,7 @@ fn a_daemon_spawned_session_sees_env_include_resolved_variables() {
     let state = DaemonState::new(catalog_with_shell_session(project.path(), store.path()));
 
     state
-        .start_session(id, micold_core::terminal::LaunchMode::Resume)
+        .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start must spawn the shell session");
     let live = state.live_session(id).expect("session is now live");
     assert!(
@@ -255,16 +255,19 @@ fn starting_an_unknown_session_is_an_error_not_a_panic() {
         )),
     ));
     let err = state
-        .start_session(SessionId::new(), micold_core::terminal::LaunchMode::Resume)
+        .start_session(
+            SessionId::new(),
+            micold_core::sessions::terminal::LaunchMode::Resume,
+        )
         .expect_err("an unknown session cannot be started");
     assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
 }
 
 #[test]
 fn create_session_adds_a_daemon_owned_session_to_the_catalog() {
-    use micold_core::project::{Availability, Project};
-    use micold_core::store::ProjectStore;
-    use micold_core::workspace::Workspace;
+    use micold_core::workspaces::project::{Availability, Project};
+    use micold_core::workspaces::store::ProjectStore;
+    use micold_core::workspaces::workspace::Workspace;
 
     let project = std::path::PathBuf::from("/repo/alpha");
     let store = tempfile::tempdir().unwrap();
@@ -294,7 +297,7 @@ fn create_session_adds_a_daemon_owned_session_to_the_catalog() {
             "",
             AiCli::ClaudeCode,
             Some(false),
-            micold_core::occupancy::Additional::No,
+            micold_core::sessions::occupancy::Additional::No,
             Standing::worker(Depth(0)),
         )
         .expect("create must succeed");
@@ -332,7 +335,7 @@ fn a_session_spawns_at_the_size_last_requested_for_it() {
     state.resize_session(id, 220, 60);
 
     state
-        .start_session(id, micold_core::terminal::LaunchMode::Resume)
+        .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start must spawn the shell session");
     let live = state.live_session(id).expect("registered");
 
@@ -348,7 +351,7 @@ fn a_session_spawns_at_the_size_last_requested_for_it() {
 
     // A second terminal instance is displayed in the same pane, so it starts at the same size —
     // `open_shell` is the third spawn site and had the same hardcoded `None`.
-    let instance = micold_core::session::ShellInstanceId(0);
+    let instance = micold_core::sessions::session::ShellInstanceId(0);
     state
         .open_shell(id, instance)
         .expect("open a shell instance");
@@ -405,7 +408,7 @@ fn the_snapshot_reports_a_started_session_as_running() {
     );
 
     state
-        .start_session(id, micold_core::terminal::LaunchMode::Resume)
+        .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start must spawn the shell session");
     let live = state.live_session(id).expect("registered");
     assert!(wait_until(Duration::from_secs(5), || live.is_alive()));
@@ -423,23 +426,25 @@ fn the_snapshot_reports_a_started_session_as_running() {
 
 #[test]
 fn starting_a_session_announces_the_new_lifecycle_to_connected_clients() {
-    use micold_core::protocol::codec::Frame;
-    use micold_core::protocol::messages::DaemonMsg;
+    use micold_core::platform::protocol::codec::Frame;
+    use micold_core::platform::protocol::messages::DaemonMsg;
 
     let project = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
     let id = SessionId::from_uuid(Uuid::from_u128(0x5E55));
     let state = DaemonState::new(catalog_with_shell_session(project.path(), store.path()));
-    let (_client, mut rx) = state.register(micold_core::protocol::messages::ClientIdentity::new(
-        "test",
-        micold_core::protocol::messages::ClientInstance {
-            pid: 0,
-            nonce: "test".into(),
-        },
-    ));
+    let (_client, mut rx) = state.register(
+        micold_core::platform::protocol::messages::ClientIdentity::new(
+            "test",
+            micold_core::platform::protocol::messages::ClientInstance {
+                pid: 0,
+                nonce: "test".into(),
+            },
+        ),
+    );
 
     state
-        .start_session(id, micold_core::terminal::LaunchMode::Resume)
+        .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start must spawn the shell session");
     let live = state.live_session(id).expect("registered");
     assert!(wait_until(Duration::from_secs(5), || live.is_alive()));
@@ -475,7 +480,7 @@ fn starting_a_session_announces_the_new_lifecycle_to_connected_clients() {
 /// it leaves, which is the gap BUG-011 sits in.
 #[test]
 fn a_resumed_session_leaves_the_interrupted_resumable_state() {
-    use micold_core::session::SessionLifecycle;
+    use micold_core::sessions::session::SessionLifecycle;
 
     let project = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
@@ -485,7 +490,7 @@ fn a_resumed_session_leaves_the_interrupted_resumable_state() {
         SessionLocation::Default,
         SessionLabel::Named("Agent".into()),
         TerminalMode::AiCli,
-        micold_core::session::AiCli::ClaudeCode,
+        micold_core::sessions::session::AiCli::ClaudeCode,
     );
     let mut sessions = BTreeMap::new();
     sessions.insert(project.path().to_path_buf(), vec![session]);
@@ -589,7 +594,7 @@ fn a_created_session_records_the_cli_the_client_chose() {
             "",
             AiCli::ClaudeCode,
             Some(false),
-            micold_core::occupancy::Additional::No,
+            micold_core::sessions::occupancy::Additional::No,
             Standing::worker(Depth(0)),
         )
         .expect("create must succeed");
@@ -599,7 +604,7 @@ fn a_created_session_records_the_cli_the_client_chose() {
             "feat-x",
             AiCli::Copilot,
             Some(false),
-            micold_core::occupancy::Additional::No,
+            micold_core::sessions::occupancy::Additional::No,
             Standing::worker(Depth(0)),
         )
         .expect("create must succeed");
@@ -621,12 +626,12 @@ fn a_created_session_records_the_cli_the_client_chose() {
 
     // And the argv each record implies is that CLI's, through the same function the spawn uses.
     let argv = |id: SessionId, provider: AiCli| {
-        micold_core::terminal::launch_args(&micold_core::terminal::LaunchSpec {
+        micold_core::sessions::terminal::launch_args(&micold_core::sessions::terminal::LaunchSpec {
             cwd: project.clone(),
             session_id: id.0,
             resume_handle: id.0,
             provider,
-            mode: micold_core::terminal::LaunchMode::Fresh,
+            mode: micold_core::sessions::terminal::LaunchMode::Fresh,
             env: Vec::new(),
             model: Default::default(),
             effort: Default::default(),
@@ -808,7 +813,7 @@ fn resuming_a_conversation_the_cli_no_longer_has_reports_it_and_starts_nothing()
     // Copilot home. Nothing tells the application; the row still reads "Refactor the parser".
     std::fs::remove_dir_all(&session_dir).unwrap();
 
-    let result = state.start_session(id, micold_core::terminal::LaunchMode::Resume);
+    let result = state.start_session(id, micold_core::sessions::terminal::LaunchMode::Resume);
 
     assert!(
         result.is_err(),
@@ -915,7 +920,7 @@ fn a_session_that_never_recorded_a_conversation_is_not_told_its_conversation_is_
         "there is no conversation to offer"
     );
 
-    let result = state.start_session(id, micold_core::terminal::LaunchMode::Resume);
+    let result = state.start_session(id, micold_core::sessions::terminal::LaunchMode::Resume);
 
     assert!(
         result.is_ok(),
@@ -1040,7 +1045,7 @@ fn resuming_a_conversation_another_terminal_may_hold_is_attempted_like_any_other
 
     let before = tree(home.path());
     state
-        .start_session(id, micold_core::terminal::LaunchMode::Resume)
+        .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("the resume is attempted — whether the conversation is free is the CLI's answer");
     assert!(
         state.live_session(id).is_some(),
@@ -1089,7 +1094,7 @@ fn a_cli_that_refuses_the_resume_is_reported_and_leaves_nothing_running() {
     let state = offered_copilot_session(home.path(), &project, store.path(), id);
 
     state
-        .start_session(id, micold_core::terminal::LaunchMode::Resume)
+        .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect(
             "the attempt is made: the refusal is the CLI's to give, and it gives it by exiting",
         );
@@ -1162,7 +1167,7 @@ impl NoCliOnPath {
         for cli in AiCli::ALL {
             assert!(
                 !cli.provider()
-                    .is_available(&micold_core::provider::process_path()),
+                    .is_available(&micold_core::sessions::provider::process_path()),
                 "the guard has to actually hide {}, or the tests holding it prove nothing",
                 cli.provider().command()
             );
@@ -1274,7 +1279,7 @@ fn starting_a_session_whose_cli_is_absent_reports_it_and_spends_no_restart_budge
             id,
         ));
 
-        let result = state.start_session(id, micold_core::terminal::LaunchMode::Fresh);
+        let result = state.start_session(id, micold_core::sessions::terminal::LaunchMode::Fresh);
 
         assert!(
             result.is_err(),
@@ -1791,7 +1796,7 @@ fn a_shell_session_starts_with_no_ai_cli_installed_at_all() {
     let state = DaemonState::new(catalog_with_shell_session(project.path(), store.path()));
 
     state
-        .start_session(id, micold_core::terminal::LaunchMode::Resume)
+        .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("a Regular session runs the platform shell — no AI CLI is involved");
     let live = state.live_session(id).expect("registered");
     assert!(
@@ -1825,7 +1830,7 @@ fn starting_a_session_whose_directory_is_gone_reports_failed_with_the_directory(
     let moved = parent.path().join("r10-moved");
     std::fs::rename(&project, &moved).unwrap();
 
-    let result = state.start_session(id, micold_core::terminal::LaunchMode::Fresh);
+    let result = state.start_session(id, micold_core::sessions::terminal::LaunchMode::Fresh);
 
     assert!(result.is_err(), "there is no directory to start in");
     assert!(
@@ -1852,7 +1857,7 @@ fn starting_a_session_whose_directory_is_gone_reports_failed_with_the_directory(
     // Put it back: the next start succeeds, and the failure no longer describes the session.
     std::fs::rename(&moved, &project).unwrap();
     state
-        .start_session(id, micold_core::terminal::LaunchMode::Resume)
+        .start_session(id, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("the directory is back");
     let live = state.live_session(id).expect("registered");
     assert_eq!(
@@ -1916,7 +1921,7 @@ fn a_cli_only_on_the_env_include_path_starts_rather_than_being_reported_missing(
         id,
     ));
 
-    let result = state.start_session(id, micold_core::terminal::LaunchMode::Fresh);
+    let result = state.start_session(id, micold_core::sessions::terminal::LaunchMode::Fresh);
     let ran = wait_until(Duration::from_secs(5), || {
         std::fs::read_to_string(&launches).is_ok_and(|log| !log.is_empty())
     });

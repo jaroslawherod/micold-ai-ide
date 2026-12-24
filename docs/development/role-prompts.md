@@ -13,7 +13,7 @@ The prompts are versioned templates in `crates/micold-core/prompts/`:
 | `coordinator.md` | the session the runtime starts in a coordinator's state area |
 | `worker.md` | a session the runtime started for a queue task |
 
-`micold_core::orchestrator::role_prompt` renders them. Placeholders: `{{project}}` (the project,
+`micold_core::coordination::role_prompt` renders them. Placeholders: `{{project}}` (the project,
 or for a coordinator its state area) and `{{task}}` (the task id, workers only). A fact the runtime
 does not have renders as "(not known to the runtime)". An unknown placeholder is an error.
 

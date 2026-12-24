@@ -7,7 +7,7 @@ import React, { useState } from "react";
 import { View } from "react-native";
 import { Button, Text, TextInput, useTheme } from "react-native-paper";
 import type { ReviewComment } from "@micold/protocol";
-import { STATUS, commentAt } from "../../components/LineComments";
+import { STATUS, commentAt } from "./LineComments";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import type { Review } from "./useReview";

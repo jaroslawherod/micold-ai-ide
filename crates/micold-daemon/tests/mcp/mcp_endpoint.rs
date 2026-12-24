@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mcp_support::*;
-use micold_core::session::{AiCli, TerminalMode};
+use micold_core::sessions::session::{AiCli, TerminalMode};
 use serde_json::{json, Value};
 
 const INITIALIZED: &str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
@@ -18,7 +18,7 @@ const PING: &str = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
 
 /// A served tool server over a project root with sessions S1 (root) and S2 (worktree `a`).
 struct Served {
-    state: Arc<micold_daemon::state::DaemonState>,
+    state: Arc<micold_daemon::platform::state::DaemonState>,
     addr: std::net::SocketAddr,
     project: tempfile::TempDir,
     store: tempfile::TempDir,
@@ -49,7 +49,7 @@ async fn served() -> Served {
     }
 }
 
-fn binding_file(store: &Path, id: micold_core::session::SessionId) -> std::path::PathBuf {
+fn binding_file(store: &Path, id: micold_core::sessions::session::SessionId) -> std::path::PathBuf {
     store.join("mcp").join(format!("{}.json", id.0))
 }
 

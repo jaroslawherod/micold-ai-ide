@@ -1,7 +1,9 @@
 //! T003 — `ShellInstanceId` allocation and the `Session` instance mutators (feature 011,
 //! FR-001–FR-004, FR-007–FR-013, FR-017; contracts/shell-instance-lifecycle.md).
 
-use micold_core::session::{AiCli, Session, SessionLocation, ShellLifecycle, TerminalMode};
+use micold_core::sessions::session::{
+    AiCli, Session, SessionLocation, ShellLifecycle, TerminalMode,
+};
 
 fn worktree(name: &str) -> SessionLocation {
     SessionLocation::Worktree(name.to_string())
@@ -17,7 +19,7 @@ fn session_start_new_has_no_shell_instances() {
 
 #[test]
 fn session_restored_has_no_shell_instances_even_in_regular_mode() {
-    use micold_core::session::{SessionId, SessionLabel};
+    use micold_core::sessions::session::{SessionId, SessionLabel};
     let s = Session::restored(
         SessionId::new(),
         worktree("feature-x"),
@@ -212,7 +214,7 @@ fn active_shell_lifecycle_is_none_when_there_are_no_instances() {
 
 #[test]
 fn shell_instance_mutators_never_touch_ai_cli_lifecycle() {
-    use micold_core::session::SessionLifecycle;
+    use micold_core::sessions::session::SessionLifecycle;
 
     let mut s = Session::start_new(worktree("feature-x"), AiCli::ClaudeCode);
     s.mark_running();

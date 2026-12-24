@@ -13,11 +13,13 @@
 
 use std::path::{Path, PathBuf};
 
-use micold_core::sandbox::cli::CliRuntime;
-use micold_core::sandbox::exec::{CommandOutput, RecordingRunner};
-use micold_core::sandbox::lifecycle::bring_up;
-use micold_core::sandbox::runtime::{RuntimeError, RuntimeKind};
-use micold_core::sandbox::{CredentialLayout, MountSet, SandboxProfile, SandboxSpec, SecretMount};
+use micold_core::fleet::sandbox::cli::CliRuntime;
+use micold_core::fleet::sandbox::exec::{CommandOutput, RecordingRunner};
+use micold_core::fleet::sandbox::lifecycle::bring_up;
+use micold_core::fleet::sandbox::runtime::{RuntimeError, RuntimeKind};
+use micold_core::fleet::sandbox::{
+    CredentialLayout, MountSet, SandboxProfile, SandboxSpec, SecretMount,
+};
 
 /// The project that lives somewhere the runtime will not go.
 const SHARED: &str = "/mnt/team-share/webapp";

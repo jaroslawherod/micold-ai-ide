@@ -103,7 +103,9 @@ def check(args):
     os.chdir(top)
     lcov = read_lcov(args.lcov, top)
     mb = git("merge-base", args.base, args.head).strip()
-    changed = changed_ranges(git("diff", "-U0", "--no-renames", "--no-color", mb, args.head),
+    # -M: a moved file is compared with the file it was, so its untouched lines are not new (#2914).
+    # -l0: no limit on the files compared, or a large move would silently count as new again.
+    changed = changed_ranges(git("diff", "-U0", "-M", "-l0", "--no-color", mb, args.head),
                              pin_deletions=False)
 
     rows, covered, total, missing = [], 0, 0, []

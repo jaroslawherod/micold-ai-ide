@@ -20,13 +20,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mcp_support::*;
-use micold_core::github::{
+use micold_core::sessions::prompt_template::shared_fixture;
+use micold_core::sessions::session::{AiCli, TerminalMode};
+use micold_core::trackers::github::{
     FakeIssueSource, GithubRepo, IssueLoadError, IssueLookup, IssueLookupError, IssueSnapshot,
 };
-use micold_core::issue_details::{IssueDetails, IssueDetailsSource};
-use micold_core::prompt_template::shared_fixture;
-use micold_core::session::{AiCli, TerminalMode};
-use micold_daemon::state::DaemonState;
+use micold_core::trackers::issue_details::{IssueDetails, IssueDetailsSource};
+use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
 use stand_in_cli::{install_cli, trust_project, Env};
 
@@ -365,8 +365,8 @@ async fn a_bad_template_is_no_prompt() {
 /// A wire client's `SessionCreate` in `dir` with `first_prompt`; answered `OperationOk`.
 async fn wire_create(s: &Sandbox, dir: &str, first_prompt: Option<&str>) {
     use futures_util::SinkExt;
-    use micold_core::protocol::codec::Frame;
-    use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
+    use micold_core::platform::protocol::codec::Frame;
+    use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
     let mut client = conn::connect(&s.state).await;
     let create = ClientMsg::SessionCreate {
         req: 7,

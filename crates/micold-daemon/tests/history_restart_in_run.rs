@@ -17,13 +17,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::grid::GridFrame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
-use micold_core::session::{SessionId, TerminalMode};
-use micold_core::terminal::LaunchMode;
-use micold_core::terminal_history::HistoryColor;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::grid::GridFrame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::sessions::session::{SessionId, TerminalMode};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::sessions::terminal_history::HistoryColor;
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/history.rs"]
 mod history;
@@ -89,7 +89,7 @@ fn a9_stop_then_start_shows_the_earlier_lines_one_separator_and_the_new_output()
         .start_session_gated(
             id,
             LaunchMode::Fresh,
-            micold_core::occupancy::Additional::Yes,
+            micold_core::sessions::occupancy::Additional::Yes,
         )
         .expect("starts again");
     let lines = history_showing(&state, id, "new output");
@@ -225,7 +225,7 @@ fn u32_two_sessions_each_show_only_their_own_lines_after_stop_and_start() {
             .start_session_gated(
                 id,
                 LaunchMode::Fresh,
-                micold_core::occupancy::Additional::Yes,
+                micold_core::sessions::occupancy::Additional::Yes,
             )
             .expect("starts");
         history_once(&state, id, "its args line", |lines| {
@@ -241,7 +241,7 @@ fn u32_two_sessions_each_show_only_their_own_lines_after_stop_and_start() {
             .start_session_gated(
                 id,
                 LaunchMode::Fresh,
-                micold_core::occupancy::Additional::Yes,
+                micold_core::sessions::occupancy::Additional::Yes,
             )
             .expect("starts again");
     }

@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use micold_daemon::relay::{parse_args, serve};
+use micold_daemon::fleet::relay::{parse_args, serve};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
@@ -84,7 +84,7 @@ fn the_binary_exits_on_sigterm() {
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_micold-daemon"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_micold-daemon-host"))
         .args(["relay", "--listen=127.0.0.1:0", "--to=127.0.0.1:9"])
         .stderr(Stdio::piped())
         .spawn()

@@ -11,19 +11,19 @@
 
 use std::path::PathBuf;
 
-use micold_core::depth::Role;
-use micold_core::mcp::errors::ErrorCategory;
-use micold_core::mcp::policy::{
+use micold_core::platform::mcp::errors::ErrorCategory;
+use micold_core::platform::mcp::policy::{
     decide, is_self_targeted, role_rows, role_warnings, Caller, ConfirmedOp, CrossSessionAccess,
     PolicyDecision, RoleRow, RoleRules, RuleMode, TargetFacts,
 };
-use micold_core::mcp::tools::{
+use micold_core::platform::mcp::tools::{
     CreateWorktreeRequest, LineCount, NonEmptyText, Operation, SessionRef, WorktreeRef,
 };
-use micold_core::occupancy::Additional;
-use micold_core::protocol::messages::AdoptParent;
-use micold_core::session::{AiCli, SessionId, SessionLocation};
-use micold_core::worktree::CreateMode;
+use micold_core::platform::protocol::messages::AdoptParent;
+use micold_core::sessions::occupancy::Additional;
+use micold_core::sessions::session::{AiCli, SessionId, SessionLocation};
+use micold_core::workspaces::depth::Role;
+use micold_core::workspaces::worktree::CreateMode;
 use uuid::Uuid;
 
 /// The caller's own session id.
@@ -174,9 +174,13 @@ fn start_capacity_is_open_to_any_role_and_falls_under_no_role_row() {
     for role in [Role::Worker, Role::Coordinator] {
         let mut who = caller(in_worktree("b"));
         who.role = role;
-        assert!(micold_core::mcp::policy::role_rows(&who, &Operation::StartCapacity).is_empty());
         assert!(
-            micold_core::mcp::policy::role_warnings(&who, &Operation::StartCapacity).is_empty()
+            micold_core::platform::mcp::policy::role_rows(&who, &Operation::StartCapacity)
+                .is_empty()
+        );
+        assert!(
+            micold_core::platform::mcp::policy::role_warnings(&who, &Operation::StartCapacity)
+                .is_empty()
         );
         assert_eq!(
             decide(
@@ -214,7 +218,7 @@ fn delete_worktree(worktree: &str) -> Operation {
     }
 }
 
-fn refusal(decision: PolicyDecision) -> micold_core::mcp::errors::OpError {
+fn refusal(decision: PolicyDecision) -> micold_core::platform::mcp::errors::OpError {
     match decision {
         PolicyDecision::Refuse(error) => error,
         other => panic!("expected a refusal, got {other:?}"),
@@ -330,7 +334,7 @@ fn deleting_the_callers_own_worktree_waits_for_confirmation_and_is_self_targeted
 
 #[test]
 fn the_delete_worktree_description_allows_self_delete_with_confirmation() {
-    let catalog = micold_core::mcp::tools::catalog();
+    let catalog = micold_core::platform::mcp::tools::catalog();
     let tool = catalog["tools"]
         .as_array()
         .unwrap()
@@ -931,7 +935,8 @@ fn every_row_has_a_distinct_code_that_names_its_setting() {
 #[test]
 fn every_role_row_has_a_refusal_code_row() {
     for row in RoleRow::ALL {
-        let entry = micold_core::mcp::errors::refusal(row.code()).expect("a refusal-code row");
+        let entry =
+            micold_core::platform::mcp::errors::refusal(row.code()).expect("a refusal-code row");
         assert_eq!(
             entry.category,
             ErrorCategory::RefusedByPolicy,

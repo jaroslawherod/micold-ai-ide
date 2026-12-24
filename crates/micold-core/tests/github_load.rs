@@ -1,6 +1,6 @@
 //! Paging open issues up to the load cap (feature 034, FR-004, contracts/github-issue-source.md §4).
 
-use micold_core::github::{
+use micold_core::trackers::github::{
     load_listing, FakeIssueSource, GithubRepo, Issue, IssueLoadError, IssuePage, ISSUE_LOAD_CAP,
 };
 

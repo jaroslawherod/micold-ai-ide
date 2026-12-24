@@ -3,8 +3,8 @@
 import React from "react";
 import { act } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
-import { SettingsSections } from "../../src/features/settings/SettingsPage";
-import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
+import { SettingsSections } from "../../src/features/platform/settings/SettingsPage";
+import { SnapshotProvider } from "../../src/features/platform/sidebar/SnapshotProvider";
 import { renderWithApi } from "./renderWithApi";
 
 // Account's Sign out routes; the sections need a router even where a test does not use it.

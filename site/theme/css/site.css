@@ -2,7 +2,7 @@
  * The documentation site's own stylesheet.
  *
  * Every colour, type size, corner radius, shadow, duration and state opacity here comes from
- * `tokens.css`, which is generated from `crates/micold-core/src/tokens/` on every build. There is
+ * `tokens.css`, which is generated from `crates/micold-core/src/platform/tokens/` on every build. There is
  * no literal of any of those kinds in this file, and the build greps for one (SC-014): the fix for
  * a missing value is a new variable in the emitter, never a number written here. What is left --
  * layout geometry and the font stacks -- is not a design token, and is written in relative units so

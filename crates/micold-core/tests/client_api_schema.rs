@@ -1,7 +1,7 @@
 //! The checked-in client API schema is the one the Rust wire types generate (#1732, FR-009, FR-010,
 //! SC-004). Regenerate it, and the TypeScript types made from it, with `scripts/dev/api-types.sh`.
 
-use micold_core::client_api::schema;
+use micold_core::platform::client_api::schema;
 
 const CHECKED_IN: &str = "../../packages/protocol/schema/client-api.schema.json";
 

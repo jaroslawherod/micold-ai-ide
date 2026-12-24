@@ -3,8 +3,8 @@
 
 use std::collections::BTreeSet;
 
-use micold_core::orchestrator::board::{start_check, Board, Item, ItemState, Limits, Open, Phase};
-use micold_core::orchestrator::queue::{look, Announced, Looked, Task, TaskState};
+use micold_core::coordination::board::{start_check, Board, Item, ItemState, Limits, Open, Phase};
+use micold_core::coordination::queue::{look, Announced, Looked, Task, TaskState};
 
 /// A task as it is stored, with what a start left on it.
 #[derive(Clone)]

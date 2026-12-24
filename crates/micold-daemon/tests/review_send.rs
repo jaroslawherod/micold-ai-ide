@@ -21,17 +21,17 @@ use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use mcp_support::{add_worktree, init_repo, session, sid, state_over};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
     ClientMsg, DaemonMsg, ErrorKind, OperationResult, ReviewEditOp,
 };
 use micold_core::review::comment::{CommentState, ReviewComment};
 use micold_core::review::prompt::{self, EntryKind};
 use micold_core::review::Side;
-use micold_core::session::{AiCli, SessionId, SessionLocation, TerminalMode};
-use micold_core::terminal::LaunchMode;
-use micold_daemon::activity::{ActivityEvent, HookKind};
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::session::{AiCli, SessionId, SessionLocation, TerminalMode};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::activity::{ActivityEvent, HookKind};
 use runs_support::{install_claude, submitted, window, Client, Env, BOUND, ENV, QUIET};
 
 /// S1 and S2 in `wt`, S3 in `other`, all `claude`.
@@ -106,12 +106,12 @@ impl Sandbox {
             std::fs::write(self.bin.path().join(format!("nopaste.{}", id.0)), "").unwrap();
         }
         self.state.begin_start(id);
-        let started = micold_daemon::ops::start_session(
+        let started = micold_daemon::workspaces::ops::start_session(
             &self.state,
             id,
             LaunchMode::Fresh,
             // The helper is used to run several sessions of one entry side by side on purpose.
-            micold_core::occupancy::Additional::Yes,
+            micold_core::sessions::occupancy::Additional::Yes,
         )
         .await
         .unwrap();
@@ -747,7 +747,7 @@ async fn r10_an_ended_session_is_started_again_and_no_second_one_is_created() {
     // Attached while S1 is live, so the attach's pruning of conversation-less sessions spares it.
     let mut client = window(&s.state, &project).await;
     assert!(
-        micold_daemon::ops::stop_session(&s.state, sid(1))
+        micold_daemon::workspaces::ops::stop_session(&s.state, sid(1))
             .await
             .unwrap(),
         "S1 ends"
@@ -1084,12 +1084,12 @@ fn pr_send(
     number: u64,
     head_branch: &str,
     current_head: &str,
-) -> micold_core::protocol::messages::PrSend {
-    micold_core::protocol::messages::PrSend {
+) -> micold_core::platform::protocol::messages::PrSend {
+    micold_core::platform::protocol::messages::PrSend {
         number,
         title: "Add retry".into(),
         head_branch: head_branch.into(),
-        state: micold_core::pull_request::BranchPrState::Open,
+        state: micold_core::review::pull_request::BranchPrState::Open,
         current_head: current_head.into(),
     }
 }
@@ -1140,7 +1140,7 @@ async fn send_pr(
     req: u64,
     project: &Path,
     dir: &str,
-    pr: Option<micold_core::protocol::messages::PrSend>,
+    pr: Option<micold_core::platform::protocol::messages::PrSend>,
 ) -> (Result<OperationResult, (ErrorKind, String)>, Vec<Pushed>) {
     let msg = ClientMsg::ReviewSend {
         req,
@@ -1153,7 +1153,7 @@ async fn send_pr(
 }
 
 fn context(
-    pr: &micold_core::protocol::messages::PrSend,
+    pr: &micold_core::platform::protocol::messages::PrSend,
     checked_out: Option<&str>,
     unreadable: Vec<String>,
 ) -> prompt::PrContext {

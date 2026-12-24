@@ -18,7 +18,7 @@ const CONFIG_PATH: &str =
 /// Runs the shell line `change` with `$f` naming `daemon`'s config file.
 pub(crate) fn edit_config(api: &Api, daemon: &str, change: &str) {
     let script = format!("{CONFIG_PATH} && {change}");
-    let out = micold_e2e::daemons::exec(&api.cluster, daemon, &["sh", "-c", &script])
+    let out = micold_e2e::fleet::daemons::exec(&api.cluster, daemon, &["sh", "-c", &script])
         .expect("kubectl exec into the daemon");
     assert!(
         out.status.success(),

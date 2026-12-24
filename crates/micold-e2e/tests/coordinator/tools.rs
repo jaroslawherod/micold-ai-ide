@@ -3,12 +3,12 @@
 //! daemons that hold a clone, and is refused `project_not_assigned` for any other; the selection is
 //! read at each call (US5 s3, US7 s1); another coordinator's unit is not found; no result names a
 //! daemon. The retry, `no_capacity` and three-repository cases are in
-//! `crates/micold-daemon/tests/orchestrator/start_flow.rs`, where the daemons can be made to fail.
+//! `crates/micold-orchestrator/tests/orchestrator/start_flow.rs`, where the daemons can be made to fail.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::json;
 
 use crate::rig::{

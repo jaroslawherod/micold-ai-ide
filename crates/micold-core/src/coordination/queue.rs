@@ -1,0 +1,828 @@
+//! A coordinator's task queue (#2778 M5, FR-060..FR-069): the pure rules the queue service runs.
+//! No function here picks a task to start: the coordinator decides with `start_task` (FR-062); the
+//! position is a priority hint it reads (data-model.md, `queue_tasks`).
+
+use std::collections::BTreeSet;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+pub use super::board::StartRefusal;
+use super::board::{start_check, Board, Item, Phase};
+
+/// The most unfinished tasks a queue holds (FR-060); the next enqueue is `queue_full`.
+pub const MAX_UNFINISHED_TASKS: usize = 200;
+/// The longest brief, in bytes (FR-067, `too_large`).
+pub const MAX_BRIEF_BYTES: usize = 16 * 1024;
+/// The longest title, in bytes.
+pub const MAX_TITLE_BYTES: usize = 200;
+/// The event type of a free-capacity notice (FR-062).
+pub const CAPACITY_FREE_EVENT: &str = "capacity_free";
+/// The event type of a task that became blocked (FR-061).
+pub const TASK_BLOCKED_EVENT: &str = "item_blocked";
+
+/// A task's state (FR-060).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskState {
+    /// Waiting for the coordinator's `start_task`.
+    Queued,
+    /// Its unit runs.
+    Running,
+    /// Its unit closed with a succeeded `done`.
+    Done,
+    /// Its unit failed, or closed without a succeeded `done`.
+    Failed,
+    /// Cancelled by the user or the coordinator, or by the coordinator's removal.
+    Cancelled,
+    /// Cannot start until its cause is gone ([`BlockedCause`]).
+    Blocked,
+}
+
+impl TaskState {
+    /// The stored text.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Running => "running",
+            Self::Done => "done",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+            Self::Blocked => "blocked",
+        }
+    }
+
+    /// The state `text` names.
+    pub fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "queued" => Self::Queued,
+            "running" => Self::Running,
+            "done" => Self::Done,
+            "failed" => Self::Failed,
+            "cancelled" => Self::Cancelled,
+            "blocked" => Self::Blocked,
+            _ => return None,
+        })
+    }
+
+    /// `done`, `failed` or `cancelled`: the task never changes again.
+    pub fn is_finished(self) -> bool {
+        matches!(self, Self::Done | Self::Failed | Self::Cancelled)
+    }
+}
+
+/// Why a task is `blocked` (FR-061, FR-062).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BlockedCause {
+    /// The task it waits for ended `failed` or `cancelled`.
+    Dependency,
+    /// Its project left the coordinator's selection.
+    ProjectUnselected,
+    /// Its project left the registry.
+    ProjectRemoved,
+}
+
+impl BlockedCause {
+    /// The stored text.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Dependency => "dependency",
+            Self::ProjectUnselected => "project_unselected",
+            Self::ProjectRemoved => "project_removed",
+        }
+    }
+
+    /// The cause `text` names.
+    pub fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "dependency" => Self::Dependency,
+            "project_unselected" => Self::ProjectUnselected,
+            "project_removed" => Self::ProjectRemoved,
+            _ => return None,
+        })
+    }
+}
+
+/// One task as the rules read it (no brief: no rule reads it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Task {
+    /// Its id.
+    pub id: String,
+    /// The coordinator whose queue it is in.
+    pub coordinator: String,
+    /// The project's registry identity.
+    pub project: String,
+    /// Its title.
+    pub title: String,
+    /// Its state.
+    pub state: TaskState,
+    /// Why it is `blocked`.
+    pub cause: Option<BlockedCause>,
+    /// The task it waits for.
+    pub after: Option<String>,
+    /// Its place in the queue (the priority hint).
+    pub position: u32,
+    /// +1 at every state or cause change.
+    pub version: u64,
+}
+
+/// The refusal of a task in a state an edit does not apply to (`set_task_after`, cancel).
+pub fn state_refusal(state: TaskState) -> Option<StartRefusal> {
+    match state {
+        TaskState::Running => Some(StartRefusal::TaskRunning),
+        s if s.is_finished() => Some(StartRefusal::TaskFinished),
+        _ => None,
+    }
+}
+
+/// Why an `after` edge is refused (FR-061).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EdgeRefusal {
+    /// The task it names is missing or in another queue.
+    UnknownTask,
+    /// The edge would close a cycle.
+    DependencyCycle,
+}
+
+impl EdgeRefusal {
+    /// The typed refusal code.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::UnknownTask => "unknown_task",
+            Self::DependencyCycle => "dependency_cycle",
+        }
+    }
+}
+
+/// Whether `task` (in `tasks`, one queue; absent for a task not yet enqueued) may wait for `after`.
+pub fn edge_check(tasks: &[Task], task: Option<&str>, after: &str) -> Result<(), EdgeRefusal> {
+    if !tasks.iter().any(|t| t.id == after) {
+        return Err(EdgeRefusal::UnknownTask);
+    }
+    let Some(task) = task else {
+        return Ok(());
+    };
+    let mut cursor = Some(after);
+    let mut steps = 0;
+    while let Some(id) = cursor {
+        if id == task || steps > tasks.len() {
+            return Err(EdgeRefusal::DependencyCycle);
+        }
+        steps += 1;
+        cursor = tasks
+            .iter()
+            .find(|t| t.id == id)
+            .and_then(|t| t.after.as_deref());
+    }
+    Ok(())
+}
+
+/// Why an enqueue is refused (FR-067).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EnqueueRefusal {
+    /// The project is outside the selection.
+    ProjectNotAssigned(String),
+    /// The brief is blank.
+    EmptyBrief,
+    /// The brief or title is too long.
+    TooLarge,
+    /// The queue holds [`MAX_UNFINISHED_TASKS`] unfinished tasks.
+    QueueFull,
+    /// The `after` edge is refused.
+    Edge(EdgeRefusal),
+}
+
+impl EnqueueRefusal {
+    /// The typed refusal code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::ProjectNotAssigned(_) => "project_not_assigned",
+            Self::EmptyBrief => "empty_brief",
+            Self::TooLarge => "too_large",
+            Self::QueueFull => "queue_full",
+            Self::Edge(e) => e.code(),
+        }
+    }
+}
+
+/// What an enqueue carries.
+#[derive(Debug, Clone, Copy)]
+pub struct Enqueue<'a> {
+    /// The project's registry identity.
+    pub project: &'a str,
+    /// The title.
+    pub title: &'a str,
+    /// The worker's first prompt.
+    pub brief: &'a str,
+    /// The task it waits for.
+    pub after: Option<&'a str>,
+}
+
+/// Whether `new` may join `tasks` (the queue) under `selection` (FR-060, FR-061, FR-067).
+pub fn enqueue_check(
+    new: Enqueue<'_>,
+    tasks: &[Task],
+    selection: &[String],
+) -> Result<(), EnqueueRefusal> {
+    if !selection.iter().any(|p| p == new.project) {
+        return Err(EnqueueRefusal::ProjectNotAssigned(new.project.to_owned()));
+    }
+    if new.brief.trim().is_empty() {
+        return Err(EnqueueRefusal::EmptyBrief);
+    }
+    if new.brief.len() > MAX_BRIEF_BYTES || new.title.len() > MAX_TITLE_BYTES {
+        return Err(EnqueueRefusal::TooLarge);
+    }
+    if tasks.iter().filter(|t| !t.state.is_finished()).count() >= MAX_UNFINISHED_TASKS {
+        return Err(EnqueueRefusal::QueueFull);
+    }
+    if let Some(after) = new.after {
+        edge_check(tasks, None, after).map_err(EnqueueRefusal::Edge)?;
+    }
+    Ok(())
+}
+
+/// A startable task as a `capacity_free` event and `list_queue` name it (no daemon, no brief).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskSummary {
+    /// Its id.
+    pub id: String,
+    /// Its title.
+    pub title: String,
+    /// The project's registry identity.
+    pub project: String,
+    /// The phase it would enter.
+    pub target: Phase,
+}
+
+/// The tasks of each `running` coordinator it could start now (#2814 FR-016), in queue order, each
+/// with the phase it would enter: those [`start_check`] admits on `board`. The board does not know
+/// a selection that was not read yet; such a task is refused at its start. Coordinators with none
+/// are left out.
+pub fn capacity_free_for(
+    running_coordinators: &[String],
+    board: &Board,
+    tasks: &[(&Task, bool)],
+) -> Vec<(String, Vec<TaskSummary>)> {
+    running_coordinators
+        .iter()
+        .filter_map(|c| {
+            let mut startable: Vec<(u32, TaskSummary)> = tasks
+                .iter()
+                .filter(|(t, _)| &t.coordinator == c)
+                .filter_map(|(t, fast_path)| {
+                    let target = start_phase(*fast_path);
+                    let selection = std::slice::from_ref(&t.project);
+                    let target = start_check(board, c, &t.id, selection, target).ok()?;
+                    let summary = TaskSummary {
+                        id: t.id.clone(),
+                        title: t.title.clone(),
+                        project: t.project.clone(),
+                        target,
+                    };
+                    Some((t.position, summary))
+                })
+                .collect();
+            startable.sort_by_key(|(position, _)| *position);
+            let list: Vec<TaskSummary> = startable.into_iter().map(|(_, t)| t).collect();
+            (!list.is_empty()).then(|| (c.clone(), list))
+        })
+        .collect()
+}
+
+/// A task as the [`look`] at what can be started reads it (#2915 research R7).
+#[derive(Debug, Clone, Copy)]
+pub struct Looked<'a> {
+    /// The task.
+    pub task: &'a Task,
+    /// Whether it skips PLAN.
+    pub fast_path: bool,
+    /// Whether its last start failed: only its coordinator starts it again.
+    pub failed: bool,
+    /// Whether [`auto_start_target`] says that it starts by itself (#2910): nobody has to be told.
+    pub auto: bool,
+    /// Whether its coordinator was told that it can be started, and it could be since.
+    pub told: bool,
+}
+
+/// What a [`look`] came to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Announced {
+    /// Told tasks that cannot be started now: they are told again once they can.
+    pub forgotten: Vec<String>,
+    /// The coordinators to tell, each with every task that it can start now.
+    pub told: Vec<(String, Vec<TaskSummary>)>,
+}
+
+/// The look at what can be started where every worker gets a pod of its own (#2915 research R7,
+/// FR-014): it compares states, so nothing that made room has to say so. `room` is whether a worker
+/// gets a place now, `quiet` whether nothing is announced yet, and `unread` the coordinators with a
+/// [`CAPACITY_FREE_EVENT`] that they did not acknowledge.
+pub fn look(
+    running_coordinators: &[String],
+    board: &Board,
+    tasks: &[Looked<'_>],
+    room: bool,
+    quiet: bool,
+    unread: &BTreeSet<String>,
+) -> Announced {
+    let could: Vec<(&Task, bool)> = tasks
+        .iter()
+        .filter(|t| room && !t.failed && !t.auto)
+        .map(|t| (t.task, t.fast_path))
+        .collect();
+    let mut startable = capacity_free_for(running_coordinators, board, &could);
+    let named: BTreeSet<&str> = startable
+        .iter()
+        .flat_map(|(_, list)| list.iter().map(|t| t.id.as_str()))
+        .collect();
+    let told: BTreeSet<&str> = tasks
+        .iter()
+        .filter(|t| t.told)
+        .map(|t| t.task.id.as_str())
+        .collect();
+    let forgotten = told.difference(&named).map(|id| (*id).to_owned()).collect();
+    startable.retain(|(coordinator, list)| {
+        !quiet
+            && !unread.contains(coordinator)
+            && list.iter().any(|t| !told.contains(t.id.as_str()))
+    });
+    Announced {
+        forgotten,
+        told: startable,
+    }
+}
+
+/// A queued task the auto-start selector may pick (#2910), with what only the daemon knows.
+#[derive(Debug, Clone, Copy)]
+pub struct Candidate<'a> {
+    /// The task.
+    pub task: &'a Task,
+    /// Whether it skips PLAN (the fast-path label).
+    pub fast_path: bool,
+    /// When it was enqueued, Unix seconds: breaks ties of position.
+    pub created_at: i64,
+    /// Whether an earlier auto-start failed and the coordinator has not acted since.
+    pub held: bool,
+}
+
+/// The task auto-start picks (#2910).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoStart {
+    /// The coordinator whose queue holds it.
+    pub coordinator: String,
+    /// The task.
+    pub task: String,
+    /// Its project.
+    pub project: String,
+    /// The phase it enters.
+    pub target: Phase,
+}
+
+/// Open items of `project` in PLAN that are ready for IMPLEMENT and wait for a place there.
+pub fn waiting_in_plan(board: &Board, project: &str) -> u32 {
+    let waiting = board
+        .items
+        .iter()
+        .filter(|i| i.project == project)
+        .filter_map(Item::open)
+        .filter(|o| o.phase == Phase::Plan && o.want.is_some_and(|w| w.to == Phase::Implement))
+        .count();
+    u32::try_from(waiting).unwrap_or(u32::MAX)
+}
+
+/// The phase that `c` enters when auto-start starts it, or `None` when it does not: its project has
+/// `auto_start`, its coordinator is one of `running_coordinators`, it is not held, [`start_check`]
+/// admits it, and fewer than `max_waiting_in_plan` items of the project wait in PLAN for IMPLEMENT
+/// (a fast-path task skips that count).
+pub fn auto_start_target(
+    running_coordinators: &[String],
+    board: &Board,
+    c: &Candidate<'_>,
+) -> Option<Phase> {
+    let t = c.task;
+    let rules = board.limits.get(&t.project).cloned().unwrap_or_default();
+    if c.held || !rules.auto_start || !running_coordinators.contains(&t.coordinator) {
+        return None;
+    }
+    if !c.fast_path && waiting_in_plan(board, &t.project) >= rules.max_waiting_in_plan {
+        return None;
+    }
+    let selection = std::slice::from_ref(&t.project);
+    start_check(
+        board,
+        &t.coordinator,
+        &t.id,
+        selection,
+        start_phase(c.fast_path),
+    )
+    .ok()
+}
+
+/// The one task auto-start starts next: the first by `(position, created_at)` among the queued
+/// tasks that have an [`auto_start_target`]. `None` when nothing may start.
+pub fn auto_start_pick(
+    running_coordinators: &[String],
+    board: &Board,
+    candidates: &[Candidate<'_>],
+) -> Option<AutoStart> {
+    candidates
+        .iter()
+        .filter_map(|c| {
+            let target = auto_start_target(running_coordinators, board, c)?;
+            Some(((c.task.position, c.created_at), c.task, target))
+        })
+        .min_by_key(|(key, _, _)| *key)
+        .map(|(_, t, target)| AutoStart {
+            coordinator: t.coordinator.clone(),
+            task: t.id.clone(),
+            project: t.project.clone(),
+            target,
+        })
+}
+
+/// The phase a task starts in: a fast-path one skips PLAN (FR-024).
+pub fn start_phase(fast_path: bool) -> Phase {
+    if fast_path {
+        Phase::Implement
+    } else {
+        Phase::Plan
+    }
+}
+
+/// The new positions after moving `task` to `position` (0-based; past the end means last) among
+/// the unfinished tasks of one queue (FR-065): `(id, position)` for each task whose place changed.
+pub fn reorder(tasks: &[Task], task: &str, position: usize) -> Option<Vec<(String, u32)>> {
+    let mut order: Vec<&Task> = tasks.iter().filter(|t| !t.state.is_finished()).collect();
+    order.sort_by_key(|t| t.position);
+    let from = order.iter().position(|t| t.id == task)?;
+    let moved = order.remove(from);
+    let to = position.min(order.len());
+    order.insert(to, moved);
+    Some(
+        order
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, t)| {
+                let i = u32::try_from(i).unwrap_or(u32::MAX);
+                (t.position != i).then(|| (t.id.clone(), i))
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::coordination::board::{BlockCause, ItemState, Limits, MoveCause, Open, Want};
+
+    fn task(id: &str, state: TaskState) -> Task {
+        Task {
+            id: id.to_owned(),
+            coordinator: "c1".to_owned(),
+            project: "a".to_owned(),
+            title: format!("title {id}"),
+            state,
+            cause: None,
+            after: None,
+            position: 0,
+            version: 1,
+        }
+    }
+
+    fn after(mut t: Task, a: &str) -> Task {
+        t.after = Some(a.to_owned());
+        t
+    }
+
+    fn at(mut t: Task, position: u32) -> Task {
+        t.position = position;
+        t
+    }
+
+    fn sel(projects: &[&str]) -> Vec<String> {
+        projects.iter().map(|p| (*p).to_owned()).collect()
+    }
+
+    #[test]
+    fn capacity_free_for_only_running_coordinators_tasks_with_room_in_queue_order() {
+        let mut other = at(task("o", TaskState::Queued), 0);
+        other.coordinator = "c2".to_owned();
+        let tasks = [
+            at(task("third", TaskState::Queued), 2),
+            at(task("first", TaskState::Queued), 0),
+            at(after(task("waits", TaskState::Queued), "first"), 1),
+            at(task("run", TaskState::Running), 3),
+            other,
+        ];
+        let item = |t: &Task| Item {
+            bounces: 0,
+            id: t.id.clone(),
+            coordinator: t.coordinator.clone(),
+            project: t.project.clone(),
+            after: t.after.clone(),
+            position: t.position,
+            state: ItemState::Open(Open {
+                phase: match t.state {
+                    TaskState::Running => Phase::Plan,
+                    _ => Phase::Todo,
+                },
+                since: 0,
+                holds_slot: true,
+                want: None,
+                blocks: Default::default(),
+            }),
+        };
+        let mut board = Board {
+            items: tasks.iter().map(item).collect(),
+            limits: Default::default(),
+            global_cap: 8,
+        };
+        let named = |fast: bool| tasks.iter().map(move |t| (t, fast)).collect::<Vec<_>>();
+        let got = capacity_free_for(&sel(&["c1"]), &board, &named(false));
+        assert_eq!(got.len(), 1, "c2 is not running");
+        let ids: Vec<_> = got[0].1.iter().map(|t| (t.id.as_str(), t.target)).collect();
+        assert_eq!(ids, [("first", Phase::Plan), ("third", Phase::Plan)]);
+        assert!(capacity_free_for(&[], &board, &named(false)).is_empty());
+        let full = Limits {
+            plan: 1,
+            ..Limits::default()
+        };
+        board.limits.insert("a".to_owned(), full);
+        assert!(
+            capacity_free_for(&sel(&["c1"]), &board, &named(false)).is_empty(),
+            "PLAN is full: no event"
+        );
+        let fast = capacity_free_for(&sel(&["c1"]), &board, &named(true));
+        assert_eq!(fast[0].1[0].target, Phase::Implement, "it skips PLAN");
+    }
+
+    fn auto_board(tasks: &[Task], plan_waiting: usize, rules: Limits) -> Board {
+        let mut board = Board {
+            items: tasks.iter().map(todo_item).collect(),
+            limits: Default::default(),
+            global_cap: 8,
+        };
+        for n in 0..plan_waiting {
+            let mut waiting = todo_item(&at(
+                task(&format!("w{n}"), TaskState::Running),
+                50 + n as u32,
+            ));
+            if let ItemState::Open(o) = &mut waiting.state {
+                o.phase = Phase::Plan;
+                o.want = Some(Want {
+                    to: Phase::Implement,
+                    cause: MoveCause::Planned,
+                    since: 0,
+                });
+            }
+            board.items.push(waiting);
+        }
+        board.limits.insert("a".to_owned(), rules);
+        board
+    }
+
+    fn todo_item(t: &Task) -> Item {
+        Item {
+            bounces: 0,
+            id: t.id.clone(),
+            coordinator: t.coordinator.clone(),
+            project: t.project.clone(),
+            after: t.after.clone(),
+            position: t.position,
+            state: ItemState::Open(Open {
+                phase: Phase::Todo,
+                since: 0,
+                holds_slot: true,
+                want: None,
+                blocks: Default::default(),
+            }),
+        }
+    }
+
+    fn on_rules() -> Limits {
+        Limits {
+            auto_start: true,
+            ..Limits::default()
+        }
+    }
+
+    fn pick(board: &Board, tasks: &[Task], held: &[&str]) -> Option<String> {
+        let c: Vec<Candidate<'_>> = tasks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| Candidate {
+                task: t,
+                fast_path: false,
+                created_at: i64::try_from(i).unwrap(),
+                held: held.contains(&t.id.as_str()),
+            })
+            .collect();
+        auto_start_pick(&sel(&["c1"]), board, &c).map(|p| p.task)
+    }
+
+    #[test]
+    fn auto_start_picks_by_position_then_enqueue_time() {
+        let tasks = [
+            at(task("late", TaskState::Queued), 1),
+            at(task("first", TaskState::Queued), 0),
+        ];
+        let board = auto_board(&tasks, 0, on_rules());
+        assert_eq!(pick(&board, &tasks, &[]).as_deref(), Some("first"));
+        let tie = [
+            at(task("b", TaskState::Queued), 0),
+            at(task("a", TaskState::Queued), 0),
+        ];
+        let board = auto_board(&tie, 0, on_rules());
+        assert_eq!(
+            pick(&board, &tie, &[]).as_deref(),
+            Some("b"),
+            "enqueued first"
+        );
+    }
+
+    #[test]
+    fn auto_start_is_off_by_default_and_skips_other_coordinators() {
+        let tasks = [task("t", TaskState::Queued)];
+        let board = auto_board(&tasks, 0, Limits::default());
+        assert_eq!(pick(&board, &tasks, &[]), None);
+        let board = auto_board(&tasks, 0, on_rules());
+        let c = [Candidate {
+            task: &tasks[0],
+            fast_path: false,
+            created_at: 0,
+            held: false,
+        }];
+        assert_eq!(auto_start_pick(&sel(&["c2"]), &board, &c), None);
+        assert_eq!(auto_start_pick(&[], &board, &c), None);
+    }
+
+    #[test]
+    fn auto_start_skips_held_waiting_and_blocked_tasks() {
+        let tasks = [
+            at(task("held", TaskState::Queued), 0),
+            at(after(task("waits", TaskState::Queued), "held"), 1),
+            at(task("ok", TaskState::Queued), 2),
+        ];
+        let board = auto_board(&tasks, 0, on_rules());
+        assert_eq!(pick(&board, &tasks, &["held"]).as_deref(), Some("ok"));
+        let mut blocked = auto_board(&tasks, 0, on_rules());
+        if let ItemState::Open(o) = &mut blocked.items[0].state {
+            o.blocks.insert(BlockCause::Dependency);
+        }
+        assert_eq!(pick(&blocked, &tasks, &[]).as_deref(), Some("ok"));
+    }
+
+    #[test]
+    fn auto_start_respects_the_phase_limit_and_the_global_cap() {
+        let tasks = [task("t", TaskState::Queued)];
+        let full = Limits {
+            plan: 1,
+            ..on_rules()
+        };
+        let board = auto_board(
+            &tasks,
+            1,
+            Limits {
+                max_waiting_in_plan: 5,
+                ..full
+            },
+        );
+        assert_eq!(pick(&board, &tasks, &[]), None, "PLAN is full");
+        let mut capped = auto_board(&tasks, 0, on_rules());
+        capped.global_cap = 0;
+        assert_eq!(pick(&capped, &tasks, &[]), None, "global cap");
+    }
+
+    #[test]
+    fn auto_start_waits_while_the_plan_wait_cap_is_reached() {
+        let tasks = [task("t", TaskState::Queued)];
+        let rules = |n| Limits {
+            max_waiting_in_plan: n,
+            ..on_rules()
+        };
+        assert_eq!(waiting_in_plan(&auto_board(&tasks, 1, rules(1)), "a"), 1);
+        assert_eq!(pick(&auto_board(&tasks, 1, rules(1)), &tasks, &[]), None);
+        assert_eq!(
+            pick(&auto_board(&tasks, 1, rules(3)), &tasks, &[]).as_deref(),
+            Some("t")
+        );
+        assert_eq!(pick(&auto_board(&tasks, 3, rules(3)), &tasks, &[]), None);
+    }
+
+    #[test]
+    fn auto_start_of_a_fast_path_task_skips_the_wait_cap_and_enters_implement() {
+        let tasks = [task("t", TaskState::Queued)];
+        let board = auto_board(
+            &tasks,
+            1,
+            Limits {
+                max_waiting_in_plan: 1,
+                ..on_rules()
+            },
+        );
+        let c = [Candidate {
+            task: &tasks[0],
+            fast_path: true,
+            created_at: 0,
+            held: false,
+        }];
+        let got = auto_start_pick(&sel(&["c1"]), &board, &c).expect("a pick");
+        assert_eq!((got.task.as_str(), got.target), ("t", Phase::Implement));
+    }
+
+    #[test]
+    fn edge_check_refuses_unknown_and_cycles() {
+        let tasks = vec![
+            task("a", TaskState::Queued),
+            after(task("b", TaskState::Queued), "a"),
+            after(task("c", TaskState::Queued), "b"),
+        ];
+        assert_eq!(edge_check(&tasks, None, "a"), Ok(()));
+        assert_eq!(
+            edge_check(&tasks, None, "zz"),
+            Err(EdgeRefusal::UnknownTask)
+        );
+        assert_eq!(
+            edge_check(&tasks, Some("a"), "c"),
+            Err(EdgeRefusal::DependencyCycle)
+        );
+        assert_eq!(
+            edge_check(&tasks, Some("a"), "a"),
+            Err(EdgeRefusal::DependencyCycle)
+        );
+        assert_eq!(edge_check(&tasks, Some("c"), "a"), Ok(()));
+    }
+
+    #[test]
+    fn enqueue_check_refuses_each_code() {
+        let ok = Enqueue {
+            project: "a",
+            title: "t",
+            brief: "do it",
+            after: None,
+        };
+        let a = sel(&["a"]);
+        assert_eq!(enqueue_check(ok, &[], &a), Ok(()));
+        let code =
+            |e: Enqueue<'_>, tasks: &[Task]| enqueue_check(e, tasks, &a).map_err(|r| r.code());
+        assert_eq!(
+            code(Enqueue { project: "b", ..ok }, &[]),
+            Err("project_not_assigned")
+        );
+        assert_eq!(code(Enqueue { brief: "  ", ..ok }, &[]), Err("empty_brief"));
+        let big = "x".repeat(MAX_BRIEF_BYTES + 1);
+        assert_eq!(code(Enqueue { brief: &big, ..ok }, &[]), Err("too_large"));
+        assert_eq!(
+            code(
+                Enqueue {
+                    after: Some("nope"),
+                    ..ok
+                },
+                &[]
+            ),
+            Err("unknown_task")
+        );
+        let full: Vec<Task> = (0..MAX_UNFINISHED_TASKS)
+            .map(|i| task(&i.to_string(), TaskState::Queued))
+            .collect();
+        assert_eq!(code(ok, &full), Err("queue_full"));
+        let finished: Vec<Task> = (0..MAX_UNFINISHED_TASKS)
+            .map(|i| task(&i.to_string(), TaskState::Done))
+            .collect();
+        assert_eq!(code(ok, &finished), Ok(()));
+    }
+
+    #[test]
+    fn reorder_moves_one_task_and_past_the_end_is_last() {
+        let tasks = vec![
+            at(task("a", TaskState::Queued), 0),
+            at(task("b", TaskState::Queued), 1),
+            at(task("c", TaskState::Running), 2),
+            at(task("d", TaskState::Done), 9),
+        ];
+        assert_eq!(
+            reorder(&tasks, "c", 0),
+            Some(vec![
+                ("c".to_owned(), 0),
+                ("a".to_owned(), 1),
+                ("b".to_owned(), 2)
+            ])
+        );
+        assert_eq!(
+            reorder(&tasks, "a", 99),
+            Some(vec![
+                ("b".to_owned(), 0),
+                ("c".to_owned(), 1),
+                ("a".to_owned(), 2)
+            ])
+        );
+        assert_eq!(reorder(&tasks, "a", 0), Some(vec![]));
+        assert_eq!(
+            reorder(&tasks, "d", 0),
+            None,
+            "a finished task has no place"
+        );
+    }
+}

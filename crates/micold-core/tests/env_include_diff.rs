@@ -2,7 +2,7 @@
 //! R3/R6, contracts/env-include-resolution.md). No subprocess — runs under `cargo test
 //! --no-default-features`.
 
-use micold_core::env_include::{diff_env, merge_with_term, parse_env_dump};
+use micold_core::workspaces::env_include::{diff_env, merge_with_term, parse_env_dump};
 use std::collections::HashMap;
 
 #[test]

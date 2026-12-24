@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 
 #[test]
 fn a_fresh_volume_lists_nothing_and_a_registered_daemon_survives_a_pod_restart() {

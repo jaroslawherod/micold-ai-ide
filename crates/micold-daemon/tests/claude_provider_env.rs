@@ -13,18 +13,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::terminal::LaunchMode;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::config_load::LoadedFile;
-use micold_daemon::config_watch::ConfigRuntime;
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::config_load::LoadedFile;
+use micold_daemon::platform::config_watch::ConfigRuntime;
+use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
 
 #[path = "support/stand_in_script.rs"]
@@ -149,7 +149,8 @@ fn state_with_cli(
     let text = format!(
         "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[[ai.cli]]\nid = \"claude_code\"\n{entry}"
     );
-    let config = micold_core::daemon_config::parse(&text, "test.toml").expect("a valid config");
+    let config =
+        micold_core::platform::daemon_config::parse(&text, "test.toml").expect("a valid config");
     state.set_config(Arc::new(ConfigRuntime::new(LoadedFile {
         path: PathBuf::from("test.toml"),
         config,
@@ -373,12 +374,12 @@ fn the_claude_check_runs_with_the_provider_launch_env() {
     });
     assert_eq!(
         report.method,
-        Some(micold_core::claude_state::ClaudeMethod::Foundry),
+        Some(micold_core::sessions::claude_state::ClaudeMethod::Foundry),
         "{report:?}"
     );
     assert_eq!(
         report.state,
-        micold_core::claude_state::ClaudeSignIn::SignedIn
+        micold_core::sessions::claude_state::ClaudeSignIn::SignedIn
     );
 }
 
@@ -394,9 +395,9 @@ fn the_claude_check_names_the_configured_provider_route_when_it_cannot_verify_it
     assert_eq!(
         (report.state, report.method, report.reason),
         (
-            micold_core::claude_state::ClaudeSignIn::Unknown,
-            Some(micold_core::claude_state::ClaudeMethod::Bedrock),
-            Some(micold_core::claude_state::ClaudeUnknownReason::ProviderRouteNotVerifiable)
+            micold_core::sessions::claude_state::ClaudeSignIn::Unknown,
+            Some(micold_core::sessions::claude_state::ClaudeMethod::Bedrock),
+            Some(micold_core::sessions::claude_state::ClaudeUnknownReason::ProviderRouteNotVerifiable)
         )
     );
 }
@@ -423,7 +424,9 @@ fn the_start_time_check_loop_runs_a_check_at_start_and_one_per_ring() {
                 panic!("{want} checks never ended; {} ran", lines());
             }
         };
-        let looped = tokio::spawn(micold_daemon::claude_state::run(Arc::clone(&state)));
+        let looped = tokio::spawn(micold_daemon::sessions::claude_state::run(Arc::clone(
+            &state,
+        )));
         waiting(1).await;
         assert_eq!(lines(), 1, "one check at start, nothing rang yet");
         // Let the loop reach its wait before ringing: a ring is kept either way.

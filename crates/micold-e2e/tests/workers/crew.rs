@@ -3,9 +3,9 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use micold_e2e::cluster::{Cluster, PortForward};
-use micold_e2e::daemons::sessions;
-use micold_e2e::mcp_tools::{binding_files_in, on_daemon, Tools, EACH_SESSION_CLI};
+use micold_e2e::fleet::cluster::{Cluster, PortForward};
+use micold_e2e::fleet::daemons::sessions;
+use micold_e2e::platform::mcp_tools::{binding_files_in, on_daemon, Tools, EACH_SESSION_CLI};
 use serde_json::{json, Value};
 
 use crate::rig::{refusal, set_author, set_token, AUTHOR};

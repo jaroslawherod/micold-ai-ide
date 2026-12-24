@@ -7,11 +7,11 @@
 
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::support::{cloned_project, forget_tokens_of, ready, Api, DAEMONS};
-use micold_e2e::daemons::{data_dir, volume_dir};
+use micold_e2e::fleet::daemons::{data_dir, volume_dir};
 
 const URL: &str = "https://github.com/initech/core";
 const IDENTITY: &str = "remote:github.com/initech/core";
@@ -73,7 +73,7 @@ fn keep_project(api: &Api, index: usize) {
 }
 
 fn restart(api: &Api, index: usize) {
-    micold_e2e::daemons::terminate(&api.cluster, DAEMONS[index]);
+    micold_e2e::fleet::daemons::terminate(&api.cluster, DAEMONS[index]);
 }
 
 /// Restarts the daemon and waits until it has migrated: its token file is gone.

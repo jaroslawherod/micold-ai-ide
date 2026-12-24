@@ -135,7 +135,7 @@ expect_attr micold-user-facing crates/micold-client/src/ui/cdk/picker.rs        
 
 # Everything else is code until declared otherwise -- the same default the documentation set uses.
 expect_attr micold-user-facing crates/micold-core/src/lib.rs                    unspecified
-expect_attr micold-user-facing crates/micold-daemon/src/server.rs               unspecified
+expect_attr micold-user-facing crates/micold-daemon/src/platform/server.rs               unspecified
 expect_attr micold-user-facing crates/micold-client/src/shell/persist.rs        unspecified
 
 # The other half of the rule: what counts as having documented it.

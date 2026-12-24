@@ -1,9 +1,9 @@
 //! The bounds of what a worker's daemon says is unsaved (#2915 FR-018, data-model `UnsavedWork`).
 
-use micold_core::orchestrator::unsaved::{
+use micold_core::platform::protocol::messages::LossCommit;
+use micold_core::workspaces::unsaved::{
     FileState, ReadState, RepositoryUnsaved, UnsavedFile, UnsavedWork, Why,
 };
-use micold_core::protocol::messages::LossCommit;
 
 fn file(path: &str) -> UnsavedFile {
     UnsavedFile {

@@ -1,6 +1,6 @@
 //! #2915 T005: who gets a place of a template (data-model *Places*, FR-012, FR-015, FR-016).
 
-use micold_core::orchestrator::places::{Asks, Book, Claim, Refused, Waiting};
+use micold_core::coordination::places::{Asks, Book, Claim, Refused, Waiting};
 
 fn book(limit: u32) -> Book {
     Book {

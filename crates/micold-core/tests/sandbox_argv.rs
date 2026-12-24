@@ -10,18 +10,18 @@
 //! this reason, and this file drives them both ways. Where a claim holds on both platforms it is
 //! asserted on both, so a change that quietly makes one of them special fails here.
 
-use micold_core::sandbox::argv;
-use micold_core::sandbox::image::{ImageChoice, OwnImage};
-use micold_core::sandbox::pathmap::{self, WINDOWS_MOUNT_ROOT};
-use micold_core::sandbox::placement::{GitRouting, Placement};
-use micold_core::sandbox::runtime::{
+use micold_core::fleet::sandbox::argv;
+use micold_core::fleet::sandbox::image::{ImageChoice, OwnImage};
+use micold_core::fleet::sandbox::pathmap::{self, WINDOWS_MOUNT_ROOT};
+use micold_core::fleet::sandbox::placement::{GitRouting, Placement};
+use micold_core::fleet::sandbox::runtime::{
     IdentityMapping, LimitSupport, NoOutboundSupport, RuntimeCapabilities, RuntimeKind,
 };
-use micold_core::sandbox::{
+use micold_core::fleet::sandbox::{
     CredentialLayout, CredentialShare, MountSet, SandboxProfile, SandboxSpec, SecretMount,
     CONTAINER_SECRETS_DIR,
 };
-use micold_core::session::AiCli;
+use micold_core::sessions::session::AiCli;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -528,8 +528,9 @@ fn git_in_the_container_resets_every_credential_helper() {
         .filter(|w| w[0] == "-e")
         .map(|w| &w[1])
         .collect();
-    let block =
-        micold_core::scoped_credential::git_env(micold_core::scoped_credential::GITHUB_BASE);
+    let block = micold_core::access::scoped_credential::git_env(
+        micold_core::access::scoped_credential::GITHUB_BASE,
+    );
     assert!(block.contains_key("GIT_CONFIG_COUNT"));
     for (name, value) in block {
         assert!(

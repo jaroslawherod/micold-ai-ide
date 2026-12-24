@@ -5,11 +5,11 @@
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
-use micold_core::mcp::peer::{PeerError, PeerOp, PeerReply};
-use micold_core::project_identity::ProjectIdentity;
-use micold_core::protocol::messages::CoordinatorCallError;
-use micold_core::protocol::routing::WireDaemonId;
-use micold_daemon::mcp::peer::PeerGateway;
+use micold_core::platform::mcp::peer::{PeerError, PeerOp, PeerReply};
+use micold_core::platform::protocol::messages::CoordinatorCallError;
+use micold_core::platform::protocol::routing::WireDaemonId;
+use micold_core::workspaces::project_identity::ProjectIdentity;
+use micold_daemon::platform::mcp::peer::PeerGateway;
 use serde_json::json;
 
 use super::mcp_depth_limit::{set_session_config, Fixture, DEFAULT, IN_A};

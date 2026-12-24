@@ -125,7 +125,7 @@ scripts/dev/build-lock.sh                 micold-packaging
 # `micold-daemon-runtime` marks paths that can change what the real-runtime jobs of ci.yml build
 # or test: `sandbox against a real runtime` (the `sandbox_real_*` targets of micold-core and
 # micold-daemon, against the :dev sandbox and basic images), and `remote daemon over a real sshd`
-# (the `ssh_real_*` targets of micold-daemon). One attribute serves all three: their code paths are
+# (the `ssh_real_*` targets of micold-orchestrator, whose binary they run). One attribute serves all three: their code paths are
 # the same crates, the sandbox jobs only add the image directories, and the sshd job (about five
 # minutes) is never the critical path, so a second attribute would buy a minute-scale saving at
 # the price of a second output to keep in step. Pull requests run the jobs only when a change
@@ -134,6 +134,7 @@ scripts/dev/build-lock.sh                 micold-packaging
 # scripts/tests/classify-change.test.sh.
 crates/micold-core/**                 micold-daemon-runtime
 crates/micold-daemon/**               micold-daemon-runtime
+crates/micold-orchestrator/**         micold-daemon-runtime
 /Cargo.toml                           micold-daemon-runtime
 /Cargo.lock                           micold-daemon-runtime
 /rust-toolchain.toml                  micold-daemon-runtime
@@ -201,6 +202,7 @@ scripts/tests/local-stack-docs.test.sh micold-kube
 # runs the image smoke before it reaches main.
 crates/micold-core/**                 micold-kube
 crates/micold-daemon/**               micold-kube
+crates/micold-orchestrator/**         micold-kube
 /Cargo.toml                           micold-kube
 /Cargo.lock                           micold-kube
 /.cargo/config.toml                   micold-kube

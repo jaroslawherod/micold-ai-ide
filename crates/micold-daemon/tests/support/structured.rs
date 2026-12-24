@@ -13,7 +13,7 @@ pub mod stand_in_build;
 #[allow(unused_imports)]
 pub use stand_in_build::scratch_home;
 
-use micold_core::session::AiCli;
+use micold_core::sessions::session::AiCli;
 
 const STAND_IN: &str = "claude";
 
@@ -625,7 +625,7 @@ pub fn fake_stream_cli() {
         std::env::set_var("SHELL", "/bin/sh");
         assert!(AiCli::ClaudeCode
             .provider()
-            .is_available(&micold_core::provider::process_path()));
+            .is_available(&micold_core::sessions::provider::process_path()));
         dir
     });
 }
@@ -694,7 +694,7 @@ pub fn record(dir: &Path, name: &str) -> String {
 /// The fixture's lines as the parser sees them: every complete line, then a trailing partial one.
 pub fn fixture_lines(name: &str) -> Vec<String> {
     let bytes = std::fs::read(fixture(name)).expect("read the fixture");
-    let mut splitter = micold_core::structured::LineSplitter::default();
+    let mut splitter = micold_core::sessions::structured::LineSplitter::default();
     let mut lines = splitter.push(&bytes);
     lines.extend(splitter.finish());
     lines
@@ -727,7 +727,7 @@ pub fn clear_records(dir: &Path) {
 /// One event as a viewing client received it.
 #[derive(Debug, Clone)]
 pub struct Received {
-    pub event: micold_core::structured::SequencedEvent,
+    pub event: micold_core::sessions::structured::SequencedEvent,
     /// The `live` flag of the message that carried it.
     pub live: bool,
     /// The `omitted` count of that message.
@@ -737,11 +737,11 @@ pub struct Received {
 
 /// A client of `state` viewing `id`'s `Primary`, as a window does with `SetViewedTerminals`.
 pub async fn viewer(
-    state: &std::sync::Arc<micold_daemon::state::DaemonState>,
+    state: &std::sync::Arc<micold_daemon::platform::state::DaemonState>,
     project: &Path,
-    id: micold_core::session::SessionId,
+    id: micold_core::sessions::session::SessionId,
 ) -> crate::conn::Client {
-    use micold_core::protocol::messages::{ClientMsg, SessionProcess, TerminalRef};
+    use micold_core::platform::protocol::messages::{ClientMsg, SessionProcess, TerminalRef};
     viewing_with(
         state,
         ClientMsg::SetViewedTerminals {
@@ -757,11 +757,11 @@ pub async fn viewer(
 
 /// A client of `state` viewing `id` as a single-pane window does, with `SetViewedSession`.
 pub async fn single_viewer(
-    state: &std::sync::Arc<micold_daemon::state::DaemonState>,
+    state: &std::sync::Arc<micold_daemon::platform::state::DaemonState>,
     project: &Path,
-    id: micold_core::session::SessionId,
+    id: micold_core::sessions::session::SessionId,
 ) -> crate::conn::Client {
-    use micold_core::protocol::messages::ClientMsg;
+    use micold_core::platform::protocol::messages::ClientMsg;
     viewing_with(
         state,
         ClientMsg::SetViewedSession {
@@ -774,11 +774,11 @@ pub async fn single_viewer(
 
 /// A client of `state` that has sent `view`.
 async fn viewing_with(
-    state: &std::sync::Arc<micold_daemon::state::DaemonState>,
-    view: micold_core::protocol::messages::ClientMsg,
+    state: &std::sync::Arc<micold_daemon::platform::state::DaemonState>,
+    view: micold_core::platform::protocol::messages::ClientMsg,
 ) -> crate::conn::Client {
     use futures_util::SinkExt;
-    use micold_core::protocol::codec::Frame;
+    use micold_core::platform::protocol::codec::Frame;
     let mut client = crate::conn::connect_as(state, "test-client").await;
     client
         .send(Frame::Control(view))
@@ -791,7 +791,7 @@ async fn viewing_with(
 #[derive(Debug, Clone)]
 pub struct Message {
     pub omitted: u64,
-    pub events: Vec<micold_core::structured::SequencedEvent>,
+    pub events: Vec<micold_core::sessions::structured::SequencedEvent>,
     pub live: bool,
     pub at: Instant,
 }
@@ -800,12 +800,12 @@ pub struct Message {
 /// within 15 s.
 pub async fn messages_until(
     client: &mut crate::conn::Client,
-    id: micold_core::session::SessionId,
+    id: micold_core::sessions::session::SessionId,
     done: impl Fn(&[Message]) -> bool,
 ) -> Vec<Message> {
     use futures_util::StreamExt;
-    use micold_core::protocol::codec::Frame;
-    use micold_core::protocol::messages::DaemonMsg;
+    use micold_core::platform::protocol::codec::Frame;
+    use micold_core::platform::protocol::messages::DaemonMsg;
     let mut got = Vec::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     while !done(&got) {
@@ -852,22 +852,22 @@ pub fn received(messages: &[Message]) -> Vec<Received> {
 /// The `StructuredEvents` of `id` that `client` receives until `done` holds for them, within 15 s.
 pub async fn events_until(
     client: &mut crate::conn::Client,
-    id: micold_core::session::SessionId,
+    id: micold_core::sessions::session::SessionId,
     done: impl Fn(&[Received]) -> bool,
 ) -> Vec<Received> {
     received(&messages_until(client, id, |messages| done(&received(messages))).await)
 }
 
 /// The events the parser makes of the fixture `name`, in order.
-pub fn fixture_events(name: &str) -> Vec<micold_core::structured::StructuredEvent> {
+pub fn fixture_events(name: &str) -> Vec<micold_core::sessions::structured::StructuredEvent> {
     fixture_lines(name)
         .iter()
-        .map(|line| micold_core::structured::parse_line(line))
+        .map(|line| micold_core::sessions::structured::parse_line(line))
         .collect()
 }
 
 /// The events of `got`, without their seq.
-pub fn events_of(got: &[Received]) -> Vec<micold_core::structured::StructuredEvent> {
+pub fn events_of(got: &[Received]) -> Vec<micold_core::sessions::structured::StructuredEvent> {
     got.iter().map(|r| r.event.event.clone()).collect()
 }
 
@@ -878,14 +878,14 @@ pub fn seqs_increase(got: &[Received]) -> bool {
 
 /// A structured Claude Code session record at `location`.
 pub fn structured_session(
-    location: micold_core::session::SessionLocation,
-) -> micold_core::session::Session {
-    let mut session = micold_core::session::Session::start_new_of_kind(
+    location: micold_core::sessions::session::SessionLocation,
+) -> micold_core::sessions::session::Session {
+    let mut session = micold_core::sessions::session::Session::start_new_of_kind(
         location,
         AiCli::ClaudeCode,
-        micold_core::session::SessionKind::Structured,
+        micold_core::sessions::session::SessionKind::Structured,
     );
-    session.set_mode(micold_core::session::TerminalMode::AiCli);
+    session.set_mode(micold_core::sessions::session::TerminalMode::AiCli);
     session
 }
 

@@ -15,7 +15,7 @@ which `rustup` installs for you) and `git`.
 ```console
 $ git clone --branch {{MICOLD_TAG}} https://github.com/jaroslawherod/micold-ai-ide.git
 $ cd micold-ai-ide
-$ cargo build --release -p micold-daemon
+$ cargo build --release -p micold-orchestrator --bin micold-daemon
 ```
 
 The daemon binary lands in `target-shared/release/` (the workspace redirects cargo's output there).

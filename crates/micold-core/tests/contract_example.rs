@@ -8,9 +8,9 @@ use std::fs;
 use std::path::Path;
 
 use bytes::BytesMut;
-use micold_core::protocol::codec::{ClientCodec, DaemonCodec, Frame, Routing};
-use micold_core::protocol::messages::ClientMsg;
-use micold_core::protocol::routing::{ConnectionId, RoutedEnvelope, Sequence};
+use micold_core::platform::protocol::codec::{ClientCodec, DaemonCodec, Frame, Routing};
+use micold_core::platform::protocol::messages::ClientMsg;
+use micold_core::platform::protocol::routing::{ConnectionId, RoutedEnvelope, Sequence};
 use tokio_util::codec::{Decoder, Encoder};
 
 fn read(relative: &str) -> String {
@@ -73,7 +73,7 @@ fn every_envelope_field_and_error_variant_is_listed() {
         .nth(1)
         .and_then(|rest| rest.split("\n\n").next())
         .expect("the contract has an Errors (`RoutingError`) paragraph");
-    let source = read("crates/micold-core/src/protocol/routing.rs");
+    let source = read("crates/micold-core/src/platform/protocol/routing.rs");
     let body = source
         .split("pub enum RoutingError {")
         .nth(1)
