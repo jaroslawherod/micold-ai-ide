@@ -339,22 +339,7 @@ reviews:
     head: f6d2c5c98040a0af6aa4a414ee802a1b206898eb
     verdict: "CLEAN: F1 and F2 MINOR, both fixed (PoolRoom.starting; the resumed assertion moved to T022)"
 declined: []
-handover: >-
-  Done: T001 to T012 (core rules, StoredTask and migration 0035, tests on both databases). Next: T013.
-  Where things are: core board/room.rs (asks, admit, keepers, kept_pools, host_order, first_room, lacks, obstacle),
-  board/holds.rs and board/room/tests.rs (tests), Item::hold and Item::resume; queue.rs first_start_pick;
-  orch holds.rs has the stored types and Loaded::{hold, resume, run_first, clear_first} (they change the board and the
-  row, bump orders and keep hold_note), with no transaction, event, audit or request around them yet.
-  Not wired: Board.rooms is always None in the orchestrator (T016/T017: set it in SqlQueueStore::load, fresh only in the tick;
-  settle puts the places it gave into board.rooms, so store that as the last look after the tick; compute the pool Pods from
-  the rows under the lock). Until then a resumed task that needs its worker waits for ever, and nothing calls
-  first_start_pick, host_order or kept_pools. bring_back has to use host_order (T019), the claims kept_pools (T029).
-  MoveCause::HeldAtStart and HoldNote.cut_off have no writer yet (T032, T019).
-  Known red until T014/T020 add a scenario with on_hold_dependency: micold-core client_api_vectors
-  the_board_scenarios_hold_every_phase_and_cause.
-  Polish for "on hold" is "odlozone" (with the Polish letters), since "Wstrzymane" is the paused mark.
-  Core tests run in seconds in a small scratch crate that symlinks crates/micold-core/src/coordination (the whole lib test
-  takes minutes to build). PostgreSQL 16 is in the image: start it by hand and set MICOLD_TEST_POSTGRES_URL.
+handover: "Done: T001 to T012 (core rules, StoredTask and migration 0035, tests on both databases). Next: T013. Where things are: core board/room.rs (asks, admit, keepers, kept_pools, host_order, first_room, lacks, obstacle), board/holds.rs and board/room/tests.rs (tests), Item::hold and Item::resume; queue.rs first_start_pick; orch holds.rs has the stored types and Loaded::{hold, resume, run_first, clear_first} (they change the board and the row, bump orders and keep hold_note), with no transaction, event, audit or request around them yet. Not wired: Board.rooms is always None in the orchestrator (T016/T017: set it in SqlQueueStore::load, fresh only in the tick; settle puts the places it gave into board.rooms, so store that as the last look after the tick; compute the pool Pods from the rows under the lock). Until then a resumed task that needs its worker waits for ever, and nothing calls first_start_pick, host_order or kept_pools. bring_back has to use host_order (T019), the claims kept_pools (T029). MoveCause::HeldAtStart and HoldNote.cut_off have no writer yet (T032, T019). Known red until T014/T020 add a scenario with on_hold_dependency: micold-core client_api_vectors the_board_scenarios_hold_every_phase_and_cause. Polish for 'on hold' is 'odlozone' (with the Polish letters), since 'Wstrzymane' is the paused mark. Core tests run in seconds in a small scratch crate that symlinks crates/micold-core/src/coordination (the whole lib test takes minutes to build). PostgreSQL 16 is in the image: start it by hand and set MICOLD_TEST_POSTGRES_URL."
 escalation: None.
 followups:
   - "#2968: free a held worker's pod and bring it back after its certificate expired (FR-028 to FR-030, FR-004 second sentence)"
