@@ -247,7 +247,7 @@ behaviour they show first, red before it.
 
 ### M2: open
 
-A pod that was given back can come back on the same volume with what exists today, but its daemon's certificate lives 24 hours by default (7 days at
+Giving the pod back and bringing it back on the same volume can be built on what exists (design in commit 7abb1df1b), but the daemon's certificate lives 24 hours by default (7 days at
 most) and is renewed only over an open link. After a longer hold the link is refused, and an enrolled daemon gets no second certificate: its files are kept
 and out of reach, against FR-028 and FR-029. The options, with evidence and cost in [research.md](research.md) R9:
 

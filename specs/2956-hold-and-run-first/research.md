@@ -124,7 +124,7 @@ mean "auto-start passes over it". New names use `on_hold`, and the `held` of `Ca
 **Decision**: none in this plan. M1 leaves a held worker's pod where it is, as a parked worker's is today. No design was found that gives the pod
 back, meets FR-028 and FR-029 for a hold of any length, and relaxes no security check.
 
-**The problem**: the pod can be given back and its volume kept with what exists (`DaemonInstance.spec.suspended`). But a daemon's certificate lives 24
+**The problem**: the pod can be given back and its volume kept, built on `DaemonInstance.spec.suspended`. But a daemon's certificate lives 24
 hours by default and 7 days at most (core `access/ca.rs`), its key is only on the volume, and it is renewed only over an open link, in the last
 third of its life (`EnrollmentService::renew` refuses `not_due` before and `cert_expired` after). A pod that comes back later is refused the link, so
 its files are there and nobody can reach them. An enrolled daemon gets no second certificate by any other way:
