@@ -1,6 +1,6 @@
 //! The dialing side of the link (#1725), as pure rules: the status a daemon reports and the delay
 //! before its next attempt. No clock, no randomness (the jitter unit is passed in) and no socket,
-//! so every rule is tested exactly; `micold-daemon::orchestrator_link` runs them.
+//! so every rule is tested exactly; `micold_daemon::fleet::orchestrator_link` runs them.
 
 use std::time::Duration;
 

@@ -941,7 +941,7 @@ impl MountSet {
     /// including it here would do. [`Self::denied_host_paths`] closes the other route to it.
     ///
     /// `mounted` is what the *running* container really mounts, from
-    /// [`ContainerFacts::mount_destinations`](crate::parse::ContainerFacts::mount_destinations).
+    /// [`ContainerFacts::mount_destinations`](crate::fleet::sandbox::parse::ContainerFacts::mount_destinations).
     /// `None` means this bring-up created the container from this very set, so all of it is shared.
     /// `Some` means it attached to one that already existed, which may have been created with other
     /// projects — and a location that container lacks is not shared, because on Linux and macOS a

@@ -22,9 +22,10 @@ const SCANNED: [&str; 10] = [
     "crates/micold-core/src/workspaces/repository.rs",
 ];
 
-/// Parts of the core `fleet` domain that belong to a client or a daemon, not to the orchestrator:
-/// they start a daemon and dial it. Everything else there is scanned, a new file too.
-const NOT_THE_ORCHESTRATOR: [&str; 7] = [
+/// Parts of the scanned directories that are not the orchestrator: what a client or a daemon uses in
+/// the core `fleet` domain (they start a daemon and dial it), and the stand-in daemon of the e2e
+/// suites, which dials the orchestrator. Everything else is scanned, a new file too.
+const NOT_THE_ORCHESTRATOR: [&str; 8] = [
     "crates/micold-core/src/fleet/connect.rs",
     "crates/micold-core/src/fleet/kube",
     "crates/micold-core/src/fleet/link_status.rs",
@@ -32,6 +33,7 @@ const NOT_THE_ORCHESTRATOR: [&str; 7] = [
     "crates/micold-core/src/fleet/sandbox",
     "crates/micold-core/src/fleet/spawn.rs",
     "crates/micold-core/src/fleet/ssh",
+    "crates/micold-orchestrator/src/fleet/e2e_link.rs",
 ];
 
 /// Calls that open a connection. Matched as whole words, so `Stream::connect` is caught by `connect`

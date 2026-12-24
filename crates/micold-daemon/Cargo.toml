@@ -67,12 +67,11 @@ portable-pty = { workspace = true }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 # #1729: the enrollment endpoint (rustls server), the `enroll` subcommand (rustls client, CSR) and
-# the CA files (`orchestrator::ca_files`).
+# the CA files (`access::ca_files` in micold-orchestrator).
 rustls = { workspace = true }
 tokio-rustls = { workspace = true }
 rcgen = { workspace = true }
 x509-parser = { workspace = true }
-getrandom = { workspace = true }
 # #1733: Ed25519 and RSA verification for the sign-in code (the token itself is in micold-core).
 ring = { workspace = true }
 time = { workspace = true }

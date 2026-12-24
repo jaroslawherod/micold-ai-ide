@@ -244,7 +244,7 @@ export type ClientRequest1 =
        * The structured session's permission mode (#2206, FR-001); absent creates it in Default
        * (from M2 of #2206, in Auto for a structured Claude session). Present with a terminal
        * or non-Claude create is refused `not_structured` with the sentence of
-       * [`ModeRefusal::NotStructured`](crate::session::ModeRefusal); `auto` for a daemon
+       * [`ModeRefusal::NotStructured`](crate::sessions::session::ModeRefusal); `auto` for a daemon
        * without `permission-auto/1` is refused `daemon_needs_upgrade`.
        */
       permission_mode?: ClientPermissionMode | null;
@@ -1494,7 +1494,7 @@ export type NewSessionKind =
     };
 /**
  * How a structured session asks before Claude uses a tool (#2206): the wire's
- * [`PermissionMode`](crate::session::PermissionMode) as the client API names it.
+ * [`PermissionMode`](crate::sessions::session::PermissionMode) as the client API names it.
  */
 export type ClientPermissionMode = "auto" | "default" | "accept_edits" | "plan" | "bypass";
 /**
@@ -3413,7 +3413,7 @@ export interface ProjectJira {
 }
 /**
  * A project's Jira connection as the registry and the wire carry it (#2126 M8): the three parts of
- * a [`JiraConnection`](crate::jira::JiraConnection), never a token.
+ * a [`JiraConnection`](crate::trackers::jira::JiraConnection), never a token.
  */
 export interface JiraLink {
   /**

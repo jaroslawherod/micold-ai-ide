@@ -636,7 +636,7 @@ fn the_coordinator_area_messages_are_in_the_hashed_source() {
         "CoordinatorAreaRemove {",
         "CoordinatorSessionStarted {",
         "area_created: bool,",
-        "area: Option<crate::project::CoordinatorAreaTag>,",
+        "area: Option<crate::workspaces::project::CoordinatorAreaTag>,",
     ] {
         assert!(
             messages.contains(anchor),

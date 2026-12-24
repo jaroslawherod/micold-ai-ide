@@ -139,7 +139,7 @@ fn the_cards_list_derives_no_serialisation_and_a_row_holds_no_address() {
         ("BranchPrList", &["Serialize", "Deserialize"][..]),
         ("PrRow", &["Serialize", "Deserialize"][..]),
     ] {
-        let declaration = declaration_in("pr_list.rs", name);
+        let declaration = declaration_in("review/pr_list.rs", name);
         assert!(declaration.contains("#[derive("), "{name}: {declaration}");
         for word in forbidden {
             assert!(

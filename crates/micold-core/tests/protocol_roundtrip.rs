@@ -1599,7 +1599,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             entries: vec![LogEntry {
                 timestamp_secs: 1_700_000_000,
                 level: "ERROR".into(),
-                target: "micold_daemon::supervisor".into(),
+                target: "micold_daemon::sessions::supervisor".into(),
                 message: "session gave up after 3 attempts".into(),
             }],
         },

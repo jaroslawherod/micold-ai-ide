@@ -708,7 +708,7 @@ fn start_sandbox_on(
             micold_core::fleet::sandbox::image::OwnImage::Reference(image.to_string()),
         ),
         survive_logout: spec.survive_logout,
-        ..micold_core::sandbox::SandboxProfile::default()
+        ..micold_core::fleet::sandbox::SandboxProfile::default()
     };
     let delivery = micold_core::fleet::sandbox::DeliveryMount::beside(&state);
     daemon_config_delivery::deliver_container(
