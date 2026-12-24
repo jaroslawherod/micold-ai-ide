@@ -13,8 +13,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-yzoxgk
 started: 2026-12-22
-phase: milestones
-next_step: "PR 2926 (M3): run reviews A and B (prompts in /tmp/scratch-2816, snapshot 3b7d7aed4), then merge; then a new close unit"
+phase: done
+next_step: handoff
 prs:
   - pr: 2833
     purpose: design
@@ -30,6 +30,10 @@ prs:
     sha: 6e84a42ea5820cea90a27af9209cf0b2572fd1e7
   - pr: 2926
     purpose: M3
+    state: merged
+    sha: 1ddcb307998b4844cc9a33f666630a6d581cb345
+  - pr: 2934
+    purpose: close
     state: open
 milestones:
   - id: M1
@@ -49,7 +53,7 @@ milestones:
     tier: light
     deliverable: "A user on the coordinator's page or in Settings sees and answers an agent's request there; three test gaps of the close audit closed"
     pr: 2926
-    state: open
+    state: merged
 tasks:
   - id: SPEC
     unit: Spec 2816
@@ -311,7 +315,7 @@ tasks:
     model: opus
     effort: medium
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: tdd-verify
         status: run
@@ -328,6 +332,12 @@ tasks:
       - gate: visual-pass
         status: run
         result: "Chromium only: the refused board item and the issue dialog on the overview, light and dark, English and Polish: nothing cut off. Firefox and WebKit by their browser tests only"
+      - gate: close-after-M3
+        status: run
+        result: "no second audit: M3 resolved findings 1 to 5 of tdd/verification.md, 6 is left; no behaviour left unbuilt. plan-drift M3 clean with drift-M3.md. PR 2926's CI: ci complete and the access suite green, web client e2e in Chromium only"
+      - gate: doc-set-complete
+        status: run
+        result: "scripts/checks/check-doc-set-complete.sh origin/main HEAD and check-criteria-observables.sh on spec.md"
 decisions:
   - id: D1
     phase: clarify
@@ -672,14 +682,22 @@ reviews:
     snapshot: "b2400c4c30c45d91d56cba595f679efe2ddc7cac:3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba"
     head: 3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba
     verdict: "CLEAN: 3 MINOR (CI half of Verify pending; T062 wording and drift-M3.md, both fixed)"
+  - review: Review close
+    round: 1
+    scope: close
+    snapshot: "f1f007d41c8a528b7515b932199cb4bfe6462690:42fc3777a7c80ba9d2c8120fa67b203acf642d96"
+    head: 42fc3777a7c80ba9d2c8120fa67b203acf642d96
+    verdict: CLEAN
 declined:
   - milestone: design
     review: Plan review
     finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
-handover: "M3 is done and PR 2926 is open, ready. Reviews A and B are due: snapshot b2400c4c30c45d91d56cba595f679efe2ddc7cac:3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba. After them: record the verdicts, fill the Agent review lines of the PR body."
+handover: None.
 escalation: None.
 followups:
+  - "#2816 close: tdd/verification.md finding 6, fixed sleeps before a check that nothing happened (secret_mask.rs, workspace_peers.rs): not filed"
+  - "#2816 close: M3's browser tests ran in Chromium only on PR 2926; main's run 51572257012 on 1ddcb3079, with Firefox and WebKit, was pending at the close: not filed"
   - "Below 600 px, a modal drawer reopened by browser Back takes Tab and Escape from the confirmation above it (_layout.tsx, platform/dialogStack.ts): not filed"
   - "#2816 close: D1 to D5, D12, D13 and D15 were never confirmed by the owner; SC-006 and masking with a real model were never shown (quickstart Results): not filed"
   - "#2816 close: Firefox and WebKit were not looked at by eye, only their browser tests: not filed"

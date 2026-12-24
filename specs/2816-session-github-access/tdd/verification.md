@@ -18,7 +18,7 @@ suite: "at 6e84a42ea: the feature's tests of core 90/0, daemon mcp 300/0, orches
 
 # TDD verification: GitHub access and git identity for workers and coordinators
 
-**Verdict: FAIL.** The confirmation of a coordinator's issue write is not shown on the coordinator's own page, and no test looks there.
+**Verdict: FAIL**, at 6e84a42ea; M3 closed findings 1 to 5 afterwards ([After M3](#after-m3)). The confirmation of a coordinator's issue write is not shown on the coordinator's own page, and no test looks there.
 Three gaps in otherwise strong tests and six groups of tests written after their code come on top.
 
 The auditor is the close unit. It did not write the code or the tests, but no second reader checked this report.
@@ -110,3 +110,18 @@ Kind tests are those of the suite `access`. All 13 passed on the merge commit 6e
 - Mutants cover 16 rules. The client, `hooks.rs` and the event mask had none.
 - Coverage, `cargo mutants` and performance.
 - Nobody ran a coordinator with a signed-in Claude.
+
+## After M3
+
+Recorded by the close unit on 2026-12-24 from the ledger's gates and M3's reviews. The audit was not run again, so the frontmatter and the tables above describe 6e84a42ea. M3 merged as 1ddcb3079 (#2926).
+
+| Finding | State | Evidence |
+|---|---|---|
+| 1, the dialog on the overview only | resolved | `ConfirmationHost` is mounted in `apps/client/app/(app)/_layout.tsx`; `issue-confirmation.spec.ts`, seen red (`M3-T061`), green in the PR's Chromium job. US4.3 and FR-007 hold on every signed-in page |
+| 2, vacuous assertion | resolved | mutant I fails the test (`M3-T063`) |
+| 3, a token cut between two masking passes | resolved | mutant F fails the new test (`M3-T063`) |
+| 4, the comments' size limit | resolved | mutant H fails the new test (`M3-T063`) |
+| 5, a test that hangs | resolved | mutant N fails after 20 s (`M3-T063`) |
+| 6, fixed sleeps | left | follow-up in the ledger |
+
+The six TEST_AFTER test tasks stay as classified: history cannot be changed, and the mutants show what their tests catch. Finding 1 was the only behaviour found unbuilt.
