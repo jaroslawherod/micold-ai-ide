@@ -1268,13 +1268,13 @@ reviews:
     scope: diff
     snapshot: "3c708ed66e0e613c34c14aa9a0e158dce5eaa5b4:0fbf8ee4a3c2d1c503170ea605a98351781fdf9d"
     head: 0fbf8ee4a3c2d1c503170ea605a98351781fdf9d
-    verdict: pending
+    verdict: "CLEAN: 1 MINOR (a relink bound above 600 s can drop a pointer), not fixed"
   - review: Review B M2
     round: 2
     scope: diff
     snapshot: "3c708ed66e0e613c34c14aa9a0e158dce5eaa5b4:0fbf8ee4a3c2d1c503170ea605a98351781fdf9d"
     head: 0fbf8ee4a3c2d1c503170ea605a98351781fdf9d
-    verdict: pending
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
