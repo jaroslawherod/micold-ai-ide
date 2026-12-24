@@ -59,9 +59,23 @@ pub enum PodWrite {
         row: Box<WorkerRecord>,
         /// The state the stored row has to be in.
         expected: WorkerState,
+        /// The instance the stored row has to name: one that it was given meanwhile would be
+        /// forgotten.
+        instance: Option<String>,
     },
     /// Delete the row of this unit, which has to be `releasing`.
     Delete(String),
+}
+
+impl PodWrite {
+    /// Store `new` over `old` as it was read.
+    pub fn put(old: &WorkerRecord, new: WorkerRecord) -> Self {
+        Self::Put {
+            row: Box::new(new),
+            expected: old.state,
+            instance: old.instance.clone(),
+        }
+    }
 }
 
 /// The worker pods of one tenant.
@@ -195,6 +209,13 @@ impl SqlWorkerPodStore {
     }
 }
 
+impl super::queue::SqlQueueStore {
+    /// The rows of workers' pods: a task that one of them starts has no unit yet.
+    pub fn worker_rows(&self) -> Result<Vec<WorkerRecord>, StoreError> {
+        SqlWorkerPodStore::new(Arc::clone(&self.db), self.tenant.clone()).list()
+    }
+}
+
 /// The places as the records and the `cluster` say (data-model.md *Places*).
 fn book_of(
     workers: &[WorkerRecord],
@@ -284,7 +305,11 @@ pub(super) async fn write_in(
     write: &PodWrite,
 ) -> Result<bool, sqlx::Error> {
     match write {
-        PodWrite::Put { row, expected } => {
+        PodWrite::Put {
+            row,
+            expected,
+            instance,
+        } => {
             let sets: Vec<String> = COLUMNS
                 .split(", ")
                 .skip(1)
@@ -294,12 +319,14 @@ pub(super) async fn write_in(
                 .collect();
             let sql = format!(
                 "UPDATE worker_pods SET {}, updated_at = $24 \
-                 WHERE tenant_id = $1 AND unit_id = $2 AND state = $25",
+                 WHERE tenant_id = $1 AND unit_id = $2 AND state = $25 \
+                 AND COALESCE(instance, '') = $26",
                 sets.join(", ")
             );
             let done = bound(sqlx::query(&sql), tenant, row)
                 .bind(row.updated_at)
                 .bind(expected.as_str())
+                .bind(instance.clone().unwrap_or_default())
                 .execute(conn)
                 .await?;
             Ok(done.rows_affected() == 1)

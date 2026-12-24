@@ -181,6 +181,7 @@ impl Rig {
                     ..row.clone()
                 }),
                 expected: WorkerState::Starting,
+                instance: None,
             }],
             unit: Some((row.unit.clone(), unit)),
             link: Some((task.to_owned(), row.unit.clone())),
@@ -241,6 +242,7 @@ fn a_row_reads_back_as_it_was_written() {
             pods: vec![PodWrite::Put {
                 row: Box::new(full.clone()),
                 expected: WorkerState::Starting,
+                instance: None,
             }],
             ..Beside::default()
         };
@@ -320,6 +322,7 @@ fn a_project_with_a_worker_pod_is_not_deleted() {
         let releasing = put(vec![PodWrite::Put {
             row: Box::new(released),
             expected: WorkerState::Starting,
+            instance: None,
         }]);
         assert!(rig
             .queue
@@ -377,6 +380,31 @@ fn what_is_written_beside_the_items_is_stored_though_no_item_changes() {
 }
 
 #[test]
+fn a_row_that_names_another_instance_is_not_overwritten() {
+    each(|rig| {
+        let row = rig.row("u1", None);
+        rig.pods.insert(&row, &places(9)).unwrap();
+        let named = WorkerRecord {
+            instance: Some("prov-1".into()),
+            ..row.clone()
+        };
+        let put = |write| Beside {
+            pods: vec![write],
+            ..Beside::default()
+        };
+        let made = put(PodWrite::put(&row, named));
+        let done = rig.queue.change_beside(reads(250), &made, |_| ()).unwrap();
+        assert!(done.is_some());
+        let cancelled = row.ended(Ended::Closed, 250).unwrap();
+        let stale = put(PodWrite::put(&row, cancelled));
+        let done = rig.queue.change_beside(reads(251), &stale, |_| ()).unwrap();
+        assert!(done.is_none(), "the instance would be left behind");
+        let stored = rig.pods.get("u1").unwrap().unwrap();
+        assert_eq!(stored.instance.as_deref(), Some("prov-1"));
+    });
+}
+
+#[test]
 fn a_row_in_another_state_takes_everything_back() {
     each(|rig| {
         let task = rig.started_task();
@@ -387,6 +415,7 @@ fn a_row_in_another_state_takes_everything_back() {
             pods: vec![PodWrite::Put {
                 row: Box::new(cancelled.clone()),
                 expected: WorkerState::Starting,
+                instance: None,
             }],
             ..Beside::default()
         };
@@ -509,6 +538,7 @@ fn the_quiet_time_doubles_and_ends_with_the_place_of_a_worker_that_ran() {
                 PodWrite::Put {
                     row: Box::new(row),
                     expected: WorkerState::Starting,
+                    instance: None,
                 },
                 PodWrite::Delete(unit.to_owned()),
             ];

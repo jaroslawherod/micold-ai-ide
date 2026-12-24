@@ -1618,3 +1618,44 @@ fn no_tool_takes_a_phase_or_a_limit_of_the_board() {
         }
     }
 }
+
+/// #2915, contracts/agent-tools.md: what a coordinator reads of the tools that a worker in a pod
+/// of its own answers differently.
+#[test]
+fn the_coordinators_tools_say_how_a_worker_in_a_pod_answers() {
+    let tools = tools_list();
+    for (tool, phrases) in [
+        (
+            "start_task",
+            &[
+                "starting",
+                "worker_started",
+                "worker_start_failed",
+                "worker_no_room",
+            ][..],
+        ),
+        (
+            "create_worktree",
+            &["starting", "worker_started", "worker_start_failed"],
+        ),
+        ("cancel_task", &["still starting"]),
+        (
+            "close_unit",
+            &["checking", "released", "kept", "still starting"],
+        ),
+        (
+            "delete_worktree",
+            &["released", "kept", "checking", "still starting"],
+        ),
+        ("start_capacity", &["places", "taken"]),
+    ] {
+        let row = tools.iter().find(|t| t["name"] == tool);
+        let description = row.unwrap()["description"].as_str().unwrap();
+        for phrase in phrases {
+            assert!(
+                description.contains(phrase),
+                "{tool} must say {phrase:?}: {description}"
+            );
+        }
+    }
+}

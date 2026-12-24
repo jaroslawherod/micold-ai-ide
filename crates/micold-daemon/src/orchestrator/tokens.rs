@@ -227,6 +227,10 @@ pub struct TokenService {
     pub(super) coordinator_runtime: super::db::coordinator_runtime::SqlCoordinatorRuntimeStore,
     /// The coordinators' messages (#2778 M3, migration 0023), on the same store.
     pub(super) messages: Arc<super::db::messages::SqlMessageStore>,
+    /// The rows of workers' pods (#2915, migration 0031), on the same store.
+    pub(super) worker_pods: super::db::worker_pods::SqlWorkerPodStore,
+    /// What makes them, where the backend does.
+    worker_service: std::sync::OnceLock<Arc<super::worker_pods::WorkerPods>>,
     /// The coordinators' task queues (#2778 M5, migration 0024), on the same store.
     pub(super) queue: Arc<super::db::queue::SqlQueueStore>,
     /// What a board change still has to tell (#2814).
@@ -289,6 +293,11 @@ impl TokenService {
                 Arc::clone(&db),
                 tenant.clone(),
             )),
+            worker_pods: super::db::worker_pods::SqlWorkerPodStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
+            worker_service: std::sync::OnceLock::new(),
             queue: Arc::new(super::db::queue::SqlQueueStore::new(
                 Arc::clone(&db),
                 tenant.clone(),
@@ -597,6 +606,17 @@ impl TokenService {
         hooks: Arc<dyn super::coordinator_hooks::CoordinatorHooks>,
     ) {
         let _ = self.coordinator_hooks.set(hooks);
+    }
+
+    /// Install what makes workers' pods (#2915); set once, at wiring.
+    pub(super) fn set_worker_service(&self, pods: Arc<super::worker_pods::WorkerPods>) {
+        let _ = self.worker_service.set(pods);
+    }
+
+    /// What makes a pod for each worker; `None` where workers go to the daemons there are
+    /// (plan *Design* 1: the one switch, FR-006).
+    pub(super) fn worker_service(&self) -> Option<&Arc<super::worker_pods::WorkerPods>> {
+        self.worker_service.get()
     }
 
     /// What a created coordinator starts, when provisioning makes dedicated pods.

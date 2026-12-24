@@ -155,6 +155,16 @@ fn store(
             ))
         }
     };
+    let pointer = pointer_of(env, &stored)?;
+    Ok((stored, pointer))
+}
+
+/// The pointer that tells the reader of the new message `stored`, marked outstanding; none while
+/// the reader has another one outstanding.
+pub(super) fn pointer_of(
+    env: &MessageEnv<'_>,
+    stored: &StoredMessage,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
     let coordinator = stored.message.coordinator.clone();
     let reader = stored.message.to_session.clone();
     let all = env.messages.list(&coordinator).map_err(internal)?;
@@ -164,7 +174,7 @@ fn store(
         .map(|(_, s)| s)
         .collect();
     if !needs_pointer(others) {
-        return Ok((stored, None));
+        return Ok(None);
     }
     let patch = StatePatch {
         pointer_pending: Some(true),
@@ -172,14 +182,11 @@ fn store(
     };
     env.messages.patch(&stored.id, &patch).map_err(internal)?;
     let count = inbox(&all, reader.as_deref()).len().max(1);
-    Ok((
-        stored,
-        Some(Pointer {
-            coordinator,
-            session: reader,
-            text: pointer_text(count),
-        }),
-    ))
+    Ok(Some(Pointer {
+        coordinator,
+        session: reader,
+        text: pointer_text(count),
+    }))
 }
 
 /// Store a runtime `event` of `event_type` for `coordinator`'s own session under `request_id` (its
@@ -219,7 +226,29 @@ pub fn store_event_for(
     subject: &str,
     body: &str,
 ) -> Result<(StoredMessage, Option<Pointer>), CoordinatorCallError> {
-    let event = NewMessage {
+    let event = event(
+        coordinator,
+        to_session,
+        unit,
+        request_id,
+        event_type,
+        subject,
+        body,
+    );
+    store(env, event)
+}
+
+/// A runtime event, as [`store_event_for`] stores it.
+pub(super) fn event(
+    coordinator: &str,
+    to_session: Option<&str>,
+    unit: Option<&str>,
+    request_id: &str,
+    event_type: &str,
+    subject: &str,
+    body: &str,
+) -> NewMessage {
+    NewMessage {
         coordinator: coordinator.to_owned(),
         kind: MessageKind::Event,
         from_session: micold_core::orchestrator::message::RUNTIME_SENDER.to_owned(),
@@ -237,8 +266,7 @@ pub fn store_event_for(
         outcome: None,
         prs: vec![],
         event_type: Some(event_type.to_owned()),
-    };
-    store(env, event)
+    }
 }
 
 /// Stores the runtime's question to the user about the failed checks of `unit`'s item (#2814 FR-035)

@@ -462,6 +462,29 @@ pub async fn answer(
             .await
             .map_err(internal)?;
     let rows = rows.map_err(store_error)?;
+    if let CallerRole::Coordinator(id) = &caller {
+        // A worker whose start is under way has no session and no unit yet (#2915).
+        let store = std::sync::Arc::clone(&tokens);
+        let (named, id) = (rows.clone(), id.as_str().to_owned());
+        let (asked, given) = (tool.clone(), args.clone());
+        let dir = std::sync::Arc::clone(&directory);
+        let handle = tokio::runtime::Handle::current();
+        let served = tokio::task::spawn_blocking(move || {
+            let served = super::worker_calls::serve_starting(&store, &named, &id, &asked, &given);
+            served.map(|served| {
+                served.map(|(answer, pointers)| {
+                    store.messages_changed();
+                    deliver_pointers(&store, &*dir, &handle, &pointers);
+                    answer
+                })
+            })
+        })
+        .await
+        .map_err(internal)??;
+        if let Some(answer) = served {
+            return Ok(answer);
+        }
+    }
     if super::messages::MESSAGE_TOOLS.contains(&tool.as_str())
         || tool == super::messages::PARENT_INPUT
     {
@@ -537,9 +560,64 @@ pub async fn answer(
         .await
         .map_err(internal)?;
     }
+    if let Some(pods) = tokens.worker_service().cloned() {
+        return start_own_worktree(shared, &pods, tokens, rows, caller, args).await;
+    }
     start_worktree(shared, tokens, directory, rows, caller, args, None)
         .await
         .map(|(answer, _)| answer)
+}
+
+/// `create_worktree` where every worker gets a pod of its own (#2915): judged and accepted, and
+/// answered before anything of it runs.
+async fn start_own_worktree(
+    shared: &std::sync::Arc<super::Shared>,
+    pods: &std::sync::Arc<super::worker_pods::WorkerPods>,
+    tokens: std::sync::Arc<super::tokens::TokenService>,
+    rows: Vec<ProjectRow>,
+    caller: CallerRole,
+    args: String,
+) -> Result<String, CoordinatorCallError> {
+    use super::worker_calls::{accept, judge, template, Start};
+    let template = template(pods).await;
+    let (shared, store) = (
+        std::sync::Arc::clone(shared),
+        std::sync::Arc::clone(&tokens),
+    );
+    let (start, name) = tokio::task::spawn_blocking(move || {
+        let args = args_of(&args)?;
+        let (called, branch) = (text_arg(&args, "project")?, text_arg(&args, "branch")?);
+        if !micold_core::naming::is_valid_branch(branch) {
+            return Err(refusal("invalid_argument", "branch is not a branch name"));
+        }
+        let row = row_of(&rows, called);
+        let key = row.map_or_else(
+            || ProjectKey {
+                identity: called.to_owned(),
+                name: called.to_owned(),
+            },
+            |r| ProjectKey {
+                identity: r.identity.clone(),
+                name: display_name(&r.identity, &r.name),
+            },
+        );
+        let record = authorize_create(&*store.coordinators, &caller, &key)?;
+        let row = row.ok_or(CallRefusal::NotFound)?;
+        let coordinator = record.id.as_str().to_owned();
+        judge(&shared, &store, &rows, row, &coordinator, template)?;
+        let start = Start {
+            coordinator,
+            project: key.identity,
+            branch: branch.to_owned(),
+            task: None,
+        };
+        Ok::<_, CoordinatorCallError>((start, key.name))
+    })
+    .await
+    .map_err(internal)??;
+    let at = format!("{name} / {}", start.branch);
+    accept(pods, &tokens, start).await?;
+    Ok(serde_json::json!({ "ref": at, "state": "starting" }).to_string())
 }
 
 /// Run [`super::queue::capacity_changed`] off the caller's path (no bump: a settled task bumps).
@@ -607,7 +685,7 @@ fn candidates_for(shared: &super::Shared, rows: &[ProjectRow], named: &str) -> V
 }
 
 /// The repositories of `row` as placement needs them.
-fn placed_of(row: &ProjectRow) -> Vec<PlacedRepository> {
+pub(super) fn placed_of(row: &ProjectRow) -> Vec<PlacedRepository> {
     row.repositories
         .iter()
         .map(|repo| PlacedRepository {
@@ -868,6 +946,11 @@ async fn serve_queue(
     let (tool_name, call_args) = (tool.clone(), args.clone());
     let repository_rows = rows.clone();
     let queue_shared = std::sync::Arc::clone(shared);
+    let pods = tokens.worker_service().cloned();
+    let template = match (&pods, tool.as_str()) {
+        (Some(pods), "start_task") => Some(super::worker_calls::template(pods).await),
+        _ => None,
+    };
     // The rules and the claim; `Some(task)` when a start must follow.
     let first = tokio::task::spawn_blocking(move || {
         let tokens = blocking_tokens;
@@ -897,6 +980,16 @@ async fn serve_queue(
             let mut checked = Vec::new();
             let mut judge = |project: &str| {
                 let row = row_of(&repository_rows, project).ok_or(CallRefusal::NotFound)?;
+                if let Some(template) = template {
+                    return super::worker_calls::judge(
+                        &queue_shared,
+                        &tokens,
+                        &repository_rows,
+                        row,
+                        coordinator,
+                        template,
+                    );
+                }
                 checked = project_access::repositories(&tokens, &repository_rows, row)?;
                 let candidates = candidates_for(&queue_shared, &repository_rows, project);
                 let placed = placed_of(row);
@@ -908,6 +1001,9 @@ async fn serve_queue(
                 ))
             };
             let claimed = admit(&env, coordinator, &selection, &task, fast_path, &mut judge);
+            if template.is_some() && claimed.as_ref().is_err_and(|r| r.code == "no_capacity") {
+                super::worker_calls::untold(&tokens, &task)?;
+            }
             tokens.messages_changed();
             return claimed.map(|t| (None, Some((t, checked))));
         }
@@ -936,6 +1032,22 @@ async fn serve_queue(
         (None, None) => return Err(internal("start_task claimed nothing")),
     };
     let branch = super::queue::attempt_branch(&task.task.id, task.attempt);
+    if let Some(pods) = pods {
+        let name = row_of(&rows, &task.task.project).map_or_else(
+            || task.task.project.clone(),
+            |r| display_name(&r.identity, &r.name),
+        );
+        let at = format!("{name} / {branch}");
+        let (id, project) = (task.task.id, task.task.project);
+        let start = super::worker_calls::Start {
+            coordinator: task.task.coordinator,
+            project,
+            branch,
+            task: Some(id.clone()),
+        };
+        super::worker_calls::accept(&pods, &tokens, start).await?;
+        return Ok(serde_json::json!({ "task": id, "unit": at, "state": "starting" }).to_string());
+    }
     let start_args =
         serde_json::json!({ "project": task.task.project, "branch": branch }).to_string();
     let started = start_worktree(
@@ -1004,7 +1116,7 @@ async fn serve_queue(
 
 /// The first prompt of a task's worker: the brief, and what its phase asks of it (#2814).
 /// A later start hears why the last one was sent back, and its plan (FR-045).
-fn first_prompt(task: &super::db::queue::StoredTask, plan: Option<String>) -> String {
+pub(super) fn first_prompt(task: &super::db::queue::StoredTask, plan: Option<String>) -> String {
     let mut brief = task.brief.clone();
     if task.attempt > 1 {
         if let Some(note) = &task.reject_note {

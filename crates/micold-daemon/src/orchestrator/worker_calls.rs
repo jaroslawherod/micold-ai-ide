@@ -1,0 +1,368 @@
+//! A coordinator's calls about workers in pods of their own (#2915, plan *Design* 2 and 3): a start
+//! is judged, takes its place and is answered at once; the driver ([`super::worker_pods`]) does the
+//! rest. A start that is under way is cancelled here.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use micold_core::mcp::peer::split_project_ref;
+use micold_core::orchestrator::access::RepositoryAccess;
+use micold_core::orchestrator::board::{Ending, MoveCause, Phase, StartRefusal};
+use micold_core::orchestrator::coordinator_pod::TemplateSeen;
+use micold_core::orchestrator::placement::Candidate;
+use micold_core::orchestrator::places::Refused;
+use micold_core::orchestrator::worker_pod::{Accepted, Ended, WorkerRecord, WorkerState};
+use micold_core::protocol::messages::CoordinatorCallError;
+
+use super::board::{change_beside, Projects};
+use super::coordinator_calls::{names_project, placed_of};
+use super::db::beside::Beside;
+use super::db::projects::ProjectRow;
+use super::db::worker_pods::{Inserted, PodWrite};
+use super::messages::Pointer;
+use super::project_access;
+use super::queue::{internal, refusal, start_refusal};
+use super::tokens::TokenService;
+use super::worker_pods::{clone_source, give_back, start_failed, WorkerPods};
+use super::Shared;
+
+/// How long GitHub may take to answer for a start, which is answered within 10 s (FR-012).
+const ACCESS_LIMIT: Duration = Duration::from_secs(5);
+/// How long the template may take to be read.
+const TEMPLATE_LIMIT: Duration = Duration::from_secs(3);
+/// How often a cancel judges a row that a start changes under it.
+const CANCEL_TRIES: usize = 10;
+
+/// The tools that need the session of the worker they name.
+const SESSION_TOOLS: &[&str] = &[
+    "create_session",
+    "start_session",
+    "get_session",
+    "read_session_output",
+    "send_session_input",
+];
+
+/// Neither the template nor the cluster says how much room there is.
+pub(super) fn unreadable() -> CoordinatorCallError {
+    refusal(
+        "no_capacity",
+        "how much room there is for workers could not be read: try again later",
+    )
+}
+
+/// The template as a start reads it, in time for its answer.
+pub(super) async fn template(pods: &WorkerPods) -> TemplateSeen {
+    tokio::time::timeout(TEMPLATE_LIMIT, pods.template())
+        .await
+        .unwrap_or(TemplateSeen::NotRead)
+}
+
+/// Whether work on `row` may start in a pod of its own for `coordinator` (plan *Design* 2, 1 and
+/// 2). **Blocking**, as long as GitHub takes.
+pub(super) fn judge(
+    shared: &Shared,
+    tokens: &TokenService,
+    rows: &[ProjectRow],
+    row: &ProjectRow,
+    coordinator: &str,
+    template: TemplateSeen,
+) -> Result<(), CoordinatorCallError> {
+    let repositories: Vec<RepositoryAccess> =
+        project_access::repositories_within(tokens, rows, row, ACCESS_LIMIT)?;
+    let placed = placed_of(row);
+    // Its daemon is made from the same template as the coordinator's, so it has the same author.
+    let like = Candidate {
+        daemon: String::new(),
+        healthy: true,
+        current_version: true,
+        headroom: true,
+        load: 0,
+        placements: placed.iter().map(|r| r.id.clone()).collect(),
+        clonable: Default::default(),
+        git_author: author_beside(shared, tokens, coordinator),
+    };
+    project_access::admit(&project_access::project(
+        row,
+        repositories,
+        &[like],
+        &placed,
+    ))?;
+    if let Some(without) = placed.iter().find(|r| clone_source(row, r).is_none()) {
+        return Err(refusal(
+            "no_repository_url",
+            format!(
+                "repository {} has no URL that a new worker can clone: the project needs a \
+                 github.com URL for it",
+                without.label
+            ),
+        ));
+    }
+    match template {
+        TemplateSeen::Ready => Ok(()),
+        TemplateSeen::NotRead => Err(unreadable()),
+        TemplateSeen::Missing => Err(refusal(
+            "no_template",
+            "the template that workers' pods are made from is missing or not usable: the owner \
+             of the installation has to repair it",
+        )),
+        TemplateSeen::Keep => Err(refusal(
+            "retention_keep",
+            "the template keeps the volumes of removed pods, which workers' pods cannot have: the \
+             owner of the installation has to change it",
+        )),
+    }
+}
+
+/// Whether the daemon that `coordinator` runs on has a git author; `None` when it is not known.
+fn author_beside(shared: &Shared, tokens: &TokenService, coordinator: &str) -> Option<bool> {
+    let row = tokens.coordinator_runtime.get(coordinator).ok()??;
+    let daemon = row.instance?;
+    let views = shared.facts().views(&shared.registry(), shared.now());
+    let view = views.into_iter().find(|v| v.daemon.as_str() == daemon)?;
+    Some(view.facts?.git_author)
+}
+
+/// A start that was judged.
+pub(super) struct Start {
+    /// The coordinator.
+    pub(super) coordinator: String,
+    /// The project's identity.
+    pub(super) project: String,
+    /// The branch, which names the worktree too.
+    pub(super) branch: String,
+    /// The claimed task, for `start_task`.
+    pub(super) task: Option<String>,
+}
+
+/// Take a place for `start` and answer; what it claimed is given back when there is none (plan
+/// *Design* 2, 4 and 5).
+pub(super) async fn accept(
+    pods: &Arc<WorkerPods>,
+    tokens: &Arc<TokenService>,
+    start: Start,
+) -> Result<(), CoordinatorCallError> {
+    let task = start.task.clone();
+    let row = WorkerRecord::accepted(
+        Accepted {
+            unit: uuid::Uuid::new_v4().to_string(),
+            coordinator: start.coordinator,
+            project: start.project,
+            worktree: start.branch.clone(),
+            branch: start.branch,
+            has_prompt: start.task.is_some(),
+            task: start.task,
+            start_id: uuid::Uuid::new_v4().to_string(),
+        },
+        tokens.now(),
+    );
+    let (refused, back) = match pods.place(row).await {
+        Ok(Inserted::Done) => return Ok(()),
+        Ok(Inserted::NoPlace(why)) => (no_place(why, task.is_some()), Back::NoRoom),
+        Ok(Inserted::UnknownProject) => (
+            refusal("not_found", "the project is not registered any more"),
+            Back::Failed,
+        ),
+        Ok(Inserted::CoordinatorRemoved) => (
+            refusal(
+                "removed",
+                "this coordinator is being removed: it starts no work, and none stays queued",
+            ),
+            Back::Cancelled,
+        ),
+        Err(error) if error.code == "no_capacity" => (error, Back::NoRoom),
+        Err(error) => (error, Back::Failed),
+    };
+    if let Some(task) = task {
+        let store = Arc::clone(tokens);
+        tokio::task::spawn_blocking(move || undo(&store, &task, back))
+            .await
+            .map_err(internal)??;
+        tokens.messages_changed();
+    }
+    Err(refused)
+}
+
+/// Where the task of a start without a place goes.
+#[derive(Clone, Copy)]
+enum Back {
+    NoRoom,
+    Failed,
+    Cancelled,
+}
+
+fn undo(tokens: &TokenService, task: &str, back: Back) -> Result<(), CoordinatorCallError> {
+    let env = tokens.queue_env();
+    let now = env.now;
+    give_back(&env, task, |board| {
+        let started = board
+            .task(task)
+            .is_some_and(|t| t.is_open() && t.unit.is_none());
+        let queued = board.task(task).is_some_and(|t| t.place_in(Phase::Todo));
+        match back {
+            Back::Cancelled if started => {
+                board.end(task, Ending::Cancelled, MoveCause::CoordinatorRemoved);
+            }
+            Back::NoRoom if started && !queued => {
+                board.enter(task, Phase::Todo, MoveCause::NoRoom, now);
+            }
+            Back::Failed if started && !queued => {
+                board.enter(task, Phase::Todo, MoveCause::StartFailed, now);
+            }
+            _ => {}
+        }
+    })
+}
+
+/// A start of `task` was refused for want of room before it was claimed: its coordinator is told
+/// when there is some. **Blocking.**
+pub(super) fn untold(tokens: &TokenService, task: &str) -> Result<(), CoordinatorCallError> {
+    give_back(&tokens.queue_env(), task, |_| ())
+}
+
+fn no_place(why: Refused, of_task: bool) -> CoordinatorCallError {
+    let why = match why {
+        Refused::Full { limit } => format!("all {limit} places for daemons are taken"),
+        Refused::Hold => "a coordinator is waiting for room".to_owned(),
+    };
+    let next = if of_task {
+        "you are told when to try again"
+    } else {
+        "try again later"
+    };
+    refusal("no_capacity", format!("{why}: {next}"))
+}
+
+/// The worker of `coordinator` whose start is under way and that `target` names: by
+/// `project / worktree` or by its unit's id. **Blocking.**
+pub(super) fn starting(
+    tokens: &TokenService,
+    rows: &[ProjectRow],
+    coordinator: &str,
+    target: &str,
+) -> Result<Option<WorkerRecord>, CoordinatorCallError> {
+    let named = split_project_ref(target).map(|(project, worktree)| {
+        let identity = rows
+            .iter()
+            .find(|r| names_project(&r.identity, &r.name, project))
+            .map_or(project, |r| r.identity.as_str());
+        (identity, worktree)
+    });
+    let is_it = |row: &WorkerRecord| match named {
+        Some((project, worktree)) => row.project == project && row.worktree == worktree,
+        None => row.unit == target,
+    };
+    let all = tokens.worker_pods.list().map_err(internal)?;
+    Ok(all.into_iter().find(|row| {
+        row.state == WorkerState::Starting && row.coordinator == coordinator && is_it(row)
+    }))
+}
+
+/// `tool` of `coordinator` when it names a worker whose start is under way: `close_unit`,
+/// `delete_worktree` and `cancel_task` end the start, and what needs its session is refused.
+/// `None` when it is about something else. **Blocking.**
+pub(super) fn serve_starting(
+    tokens: &TokenService,
+    rows: &[ProjectRow],
+    coordinator: &str,
+    tool: &str,
+    args: &str,
+) -> Result<Option<(String, Vec<Pointer>)>, CoordinatorCallError> {
+    let ends = matches!(tool, "close_unit" | "delete_worktree" | "cancel_task");
+    if !ends && !SESSION_TOOLS.contains(&tool) {
+        return Ok(None);
+    }
+    let args: serde_json::Value = serde_json::from_str(args).unwrap_or_default();
+    let text = |name: &str| args.get(name).and_then(serde_json::Value::as_str);
+    let found = if tool == "cancel_task" {
+        let of_task = |task| tokens.worker_pods.starting(task).map_err(internal);
+        text("task")
+            .map(of_task)
+            .transpose()?
+            .flatten()
+            .filter(|row| row.coordinator == coordinator)
+    } else {
+        let target = text("ref").or_else(|| text("session"));
+        target
+            .map(|target| starting(tokens, rows, coordinator, target))
+            .transpose()?
+            .flatten()
+    };
+    let Some(row) = found else {
+        return Ok(None);
+    };
+    let at = super::worker_pods::ref_of(tokens, &row);
+    if !ends {
+        return Err(refusal(
+            "starting",
+            format!(
+                "the worker of {at} is starting: a worker_started event tells you when it runs"
+            ),
+        ));
+    }
+    let end = if tool == "delete_worktree" {
+        Ended::Deleted
+    } else {
+        Ended::Closed
+    };
+    let task = row.task.clone();
+    let pointers = cancel(tokens, row, end, false)?;
+    let answer = if tool == "cancel_task" {
+        serde_json::json!({ "task": task, "state": "cancelled" })
+    } else {
+        serde_json::json!({ "ref": at, "state": "cancelled" })
+    };
+    Ok(Some((answer.to_string(), pointers)))
+}
+
+/// End the start of `row` (FR-011): its row, its item and, when a user asked, its message change
+/// together; the driver takes its pod away. The pointers to type. **Blocking.**
+pub(super) fn cancel(
+    tokens: &TokenService,
+    mut row: WorkerRecord,
+    end: Ended,
+    by_user: bool,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    let env = tokens.queue_env();
+    for _ in 0..CANCEL_TRIES {
+        let ended = Some(&row)
+            .filter(|row| row.state == WorkerState::Starting)
+            .and_then(|row| row.ended(end.clone(), env.now));
+        let Some(ended) = ended else {
+            break;
+        };
+        let mut beside = Beside {
+            pods: vec![PodWrite::put(&row, ended.clone())],
+            ..Beside::default()
+        };
+        if by_user {
+            let message = start_failed(tokens, &ended, "cancelled by the user");
+            beside.messages.push(message);
+        }
+        let task = row.task.clone();
+        let stored = change_beside(&env, &Projects::default(), None, &beside, None, |board| {
+            let open = |task: &str| {
+                board
+                    .task(task)
+                    .is_some_and(|t| t.is_open() && t.unit.is_none())
+            };
+            if let Some(task) = task.as_deref().filter(|task| open(task)) {
+                board.end(task, Ending::Cancelled, MoveCause::StartCancelled);
+            }
+        })?;
+        if let Some(((), pointers)) = stored {
+            if let Some(pods) = tokens.worker_service() {
+                if let Some(instance) = &ended.instance {
+                    pods.cancel_start(instance);
+                }
+                pods.drive(&ended.unit);
+            }
+            return Ok(pointers);
+        }
+        // The start went on meanwhile: judge the row as it is now.
+        match tokens.worker_pods.get(&row.unit).map_err(internal)? {
+            Some(now) => row = now,
+            None => break,
+        }
+    }
+    Err(start_refusal(&StartRefusal::TaskRunning))
+}

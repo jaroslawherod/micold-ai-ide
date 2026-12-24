@@ -67,14 +67,14 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
   daemon), the `crates/micold-e2e/` support it needs, shard `workers` in `scripts/ci-kube-shards.json`, rows in
   `scripts/ci-kind-checks.txt` and `scripts/ci-e2e-map.txt`; W1 samples that each worker pod holds one worker and no
   coordinator's pod holds one (SC-002), and replaces the kind assertion that a worker adds no pod
-- [ ] T015 [US1] Failing end-to-end tests in `crates/micold-daemon/tests/orchestrator/worker_pods.rs`: US1.1 to US1.3 (what the page shows
+- [X] T015 [US1] Failing end-to-end tests in `crates/micold-daemon/tests/orchestrator/worker_pods.rs`: US1.1 to US1.3 (what the page shows
   is T042's) and US1.5 to US1.7, the call answered within 10 s while the pod is held back, `starting` for tools that need the session, the two
   refusals `no_repository_url` and a template that is missing, invalid, without a worker entry or with retention `keep`,
   two starts of one task, a worker of a coordinator that has no pod of its own, no access to the coordinator's state area
   (FR-005), and a coordinator removed between claim and insert (no row, item `cancelled` whether the removal ends before or
   after the undone claim; refused `removed` while it is `removing`, and also once it is `removed` for a call already past
   the role check)
-- [ ] T016 [US1] `worker_pods::enabled()` and `worker_calls::accept` for `start_task` and `create_worktree` (plan Design 1, 2:
+- [X] T016 [US1] `worker_pods::enabled()` and `worker_calls::accept` for `start_task` and `create_worktree` (plan Design 1, 2:
   access check with 5 s for GitHub, template, claim, insert under the place lock, undo the claim and cancel the item of a
   removed coordinator, `told_at` and `last_start` cleared), with one branch each in `orch/coordinator_calls.rs` and
   `orch/queue.rs`, in `orch/worker_calls.rs`; `enabled()` is false under `MICOLD_E2E_SHARED_COORDINATORS` (plan Design 1,
@@ -83,11 +83,11 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 - [ ] T017 [US1] Additive clone failure `reason` (`refused`, `empty`, `broken_off`; missing means `broken_off`) in
   `core/protocol/messages.rs` and the daemon's clone code, with failing tests in `crates/micold-daemon/tests/clone_restart.rs`
   or beside the existing clone tests
-- [ ] T018 [US1] The driver for `pod` and `clone`: `WorkerPorts`, `tick`, `run`, in `orch/worker_pods.rs`, woken by `accept`
-- [ ] T019 [US1] The driver for `workspace` and `session`: `start_unit` with this daemon as the only candidate, adopting a
+- [X] T018 [US1] The driver for `pod` and `clone`: `WorkerPorts`, `tick`, `run`, in `orch/worker_pods.rs`, woken by `accept`
+- [X] T019 [US1] The driver for `workspace` and `session`: `start_unit` with this daemon as the only candidate, adopting a
   listed session; one transaction for unit row, task link, `running` and `worker_started`; then the first prompt, sent at
   least once, and `briefed`, in `orch/worker_pods.rs`
-- [ ] T020 [US1] `boot`: failing restart tests (restarted at each start step and before the instance is made, also with the
+- [X] T020 [US1] `boot`: failing restart tests (restarted at each start step and before the instance is made, also with the
   switch off: one row, one instance, item in its phase; a crash after claim and before the row: TODO, or cancelled when the
   coordinator is gone), then `queue::boot` leaving a task of a `starting` row alone, `worker_pods::boot` after it, and
   `untyped` taking coordinators of `worker_pods` rows too, in `orch/queue.rs` and `orch/worker_pods.rs`

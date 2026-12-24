@@ -124,6 +124,17 @@ pub fn repositories(
     rows: &[ProjectRow],
     row: &ProjectRow,
 ) -> Result<Vec<RepositoryAccess>, CoordinatorCallError> {
+    repositories_within(tokens, rows, row, TIMEOUT)
+}
+
+/// [`repositories`] with `limit` for GitHub (#2915): one not answered by then is not verified.
+/// **Blocking**, up to `limit`.
+pub fn repositories_within(
+    tokens: &TokenService,
+    rows: &[ProjectRow],
+    row: &ProjectRow,
+    limit: Duration,
+) -> Result<Vec<RepositoryAccess>, CoordinatorCallError> {
     one_of_its_own(row)?;
     let base = super::github_api::base_url();
     let (mut known, mut asks) = (Vec::new(), Vec::new());
@@ -146,7 +157,7 @@ pub fn repositories(
             Err(missing) => known.push(missing),
         }
     }
-    known.extend(ask_all(asks, TIMEOUT));
+    known.extend(ask_all(asks, limit));
     Ok(known)
 }
 

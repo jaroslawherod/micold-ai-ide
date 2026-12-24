@@ -185,7 +185,7 @@ pub(super) async fn link_unit_in(
 /// The queues of one tenant.
 pub struct SqlQueueStore {
     pub(super) db: Arc<StoreHandle>,
-    tenant: TenantId,
+    pub(super) tenant: TenantId,
     pub(super) kanban: RwLock<KanbanDefaults>,
 }
 

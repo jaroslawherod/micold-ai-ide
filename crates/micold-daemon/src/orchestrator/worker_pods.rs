@@ -1,0 +1,1270 @@
+//! The driver of workers' pods (#2915, plan *Design* 1, 3 and 5): one task per `worker_pods` row
+//! observes what there is of the worker, asks [`worker_pod::step`] what follows, stores the row with
+//! everything that belongs to the same change in one transaction, and then acts. A task that is cut
+//! off anywhere goes on from the row.
+
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
+
+use micold_core::client_api::messages::{
+    CloneReason, CloneState, Location, Project, SessionState, Snapshot,
+};
+use micold_core::daemon_instance::names::instance_name;
+use micold_core::github_url::RepoIdentity;
+use micold_core::orchestrator::board::{Ending, MoveCause, Phase};
+use micold_core::orchestrator::coordinator_pod::{PodState, TemplateSeen};
+use micold_core::orchestrator::enroll::EnrollmentService;
+use micold_core::orchestrator::message::NewMessage;
+use micold_core::orchestrator::placement::{Candidate, PlacedRepository};
+use micold_core::orchestrator::provisioning::{ProvisionState, Room, RoomWait};
+use micold_core::orchestrator::worker_pod::{
+    step, Bounds, Change, CloneSeen, Effect, Failure, InstanceSeen, NoWorker, Seen, SessionSeen,
+    StartSeen, StartStep, UnsavedSeen, WorkerCause, WorkerRecord, WorkerState,
+};
+use micold_core::orchestrator::{
+    CoordinatorId, CoordinatorStore as _, NewUnit, StoredUnit, UnitId, UnitRecord, UnitState,
+    UnitStore as _,
+};
+use micold_core::project_identity::ProjectIdentity;
+use micold_core::protocol::messages::CoordinatorCallError;
+use serde_json::{json, Value};
+use tokio::sync::Notify;
+use tokio_util::sync::{CancellationToken, DropGuard};
+
+use super::board::{change_beside, Projects};
+use super::board_sessions;
+use super::db::beside::{Beside, LastStart};
+use super::db::board::Loaded;
+use super::db::projects::{ProjectRow, Reconcile};
+use super::db::provisioned::{MadeFor, ProvisionedRow};
+use super::db::reservations::SqlReservationStore;
+use super::db::worker_pods::{Cluster, Inserted, PodWrite};
+use super::directory::{InProcess, LinkDirectory};
+use super::link_start::{project_holding, LinkStartOps};
+use super::messages::event;
+use super::pod_ports::{NewInstance, PodHands};
+use super::provisioning::crd::read_template;
+use super::provisioning::ProvisioningService;
+use super::queue::QueueEnv;
+use super::start_flow::{start_unit, StartRefusal};
+use super::tokens::TokenService;
+use super::Shared;
+
+/// The event of a start whose worker runs.
+pub const STARTED_EVENT: &str = "worker_started";
+/// The event of a start that ended without a worker.
+pub const START_FAILED_EVENT: &str = "worker_start_failed";
+/// The event of a start that found no room in the cluster.
+pub const NO_ROOM_EVENT: &str = "worker_no_room";
+/// The event of a closed worker whose pod is kept for its unsaved work.
+pub const KEPT_EVENT: &str = "worker_kept";
+
+/// How many transitions one look may make before the next one: more than any row has.
+const STEPS: usize = 16;
+
+/// The key of the one message of the start `start_id`.
+pub(super) fn start_key(start_id: &str) -> String {
+    format!("worker_start:{start_id}")
+}
+
+/// The pods of workers, where the backend makes them. Not installed anywhere else (FR-006).
+pub struct WorkerPods {
+    hands: Arc<PodHands>,
+    shared: Weak<Shared>,
+    runtime: tokio::runtime::Handle,
+    bounds: Bounds,
+    poll: Duration,
+    /// Held while places are counted and taken (plan *Design* 2 and 6).
+    place: tokio::sync::Mutex<()>,
+    /// The rows that have a task, each with what wakes it.
+    driven: Mutex<HashMap<String, Arc<Notify>>>,
+    /// Cancelled when the orchestrator stops serving.
+    stopped: CancellationToken,
+}
+
+/// A session that runs on the worker's daemon, for the row that waited for it.
+#[derive(Debug, Clone)]
+struct StartedAs {
+    daemon: String,
+    session: String,
+}
+
+/// What one look came to.
+enum Looked {
+    /// The row is gone.
+    Over,
+    /// Look again after the poll or when woken.
+    Wait,
+    /// The row changed under this look: look again now.
+    Again,
+}
+
+/// What a look carries to the next one.
+#[derive(Default)]
+struct Memory {
+    in_turn: bool,
+}
+
+impl WorkerPods {
+    /// The worker pods of `tokens`, made from the template of `provisioning`, and a task for every
+    /// row that is stored. `None`, and nothing installed, where the backend makes no pods. The
+    /// tasks end when the guard returned is dropped. Call it inside the runtime.
+    pub fn install(
+        shared: &Arc<Shared>,
+        tokens: &Arc<TokenService>,
+        directory: Weak<dyn LinkDirectory>,
+        provisioning: &Arc<ProvisioningService>,
+        enrollment: Option<&Arc<EnrollmentService>>,
+        poll: Duration,
+    ) -> Option<DropGuard> {
+        let template = provisioning.coordinator_template()?;
+        let pods = Arc::new(Self {
+            hands: PodHands::new(tokens, directory, provisioning, enrollment, template),
+            shared: Arc::downgrade(shared),
+            runtime: tokio::runtime::Handle::current(),
+            bounds: Bounds::default(),
+            poll,
+            place: tokio::sync::Mutex::new(()),
+            driven: Mutex::default(),
+            stopped: CancellationToken::new(),
+        });
+        let guard = pods.stopped.clone().drop_guard();
+        tokens.set_worker_service(Arc::clone(&pods));
+        pods.boot();
+        Some(guard)
+    }
+
+    /// A task for each stored row. It runs after `queue::boot`, which leaves the tasks they start.
+    fn boot(self: &Arc<Self>) {
+        let pods = Arc::clone(self);
+        let boot = async move {
+            loop {
+                let read = pods
+                    .db(|tokens| tokens.worker_pods.list().map_err(text))
+                    .await;
+                match read {
+                    Ok(rows) => {
+                        rows.iter().for_each(|row| pods.drive(&row.unit));
+                        return;
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "worker pods: the rows were not read on start");
+                        tokio::time::sleep(pods.poll).await;
+                    }
+                }
+            }
+        };
+        let stopped = self.stopped.clone();
+        self.runtime
+            .spawn(async move { stopped.run_until_cancelled_owned(boot).await });
+    }
+
+    /// Give `unit`'s row its task, or wake the one it has.
+    pub(super) fn drive(self: &Arc<Self>, unit: &str) {
+        let wake = {
+            let mut driven = self.driven.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(running) = driven.get(unit) {
+                running.notify_one();
+                return;
+            }
+            let wake = Arc::new(Notify::new());
+            driven.insert(unit.to_owned(), Arc::clone(&wake));
+            wake
+        };
+        let (pods, unit) = (Arc::clone(self), unit.to_owned());
+        let driving = async move {
+            let mut memory = Memory::default();
+            loop {
+                match pods.look(&unit, &mut memory).await {
+                    Looked::Over => break,
+                    Looked::Again => {}
+                    Looked::Wait => {
+                        let _ = tokio::time::timeout(pods.poll, wake.notified()).await;
+                    }
+                }
+            }
+            let mut driven = pods.driven.lock().unwrap_or_else(PoisonError::into_inner);
+            driven.remove(&unit);
+        };
+        let stopped = self.stopped.clone();
+        self.runtime
+            .spawn(async move { stopped.run_until_cancelled_owned(driving).await });
+    }
+
+    /// Run `work` on the stores, off the runtime.
+    async fn db<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Arc<TokenService>) -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        let tokens = self.hands.tokens()?;
+        tokio::task::spawn_blocking(move || work(&tokens))
+            .await
+            .map_err(text)?
+    }
+
+    /// The template as a start reads it.
+    pub(super) async fn template(&self) -> TemplateSeen {
+        read_template(&*self.hands.template.api, &self.hands.template.name).await
+    }
+
+    /// The places of the template and its instances in the cluster now; the error is the log's.
+    pub(super) async fn cluster(&self) -> Result<Cluster, String> {
+        let template = &self.hands.template;
+        let spec = template.api.get(&template.name).await?;
+        let limit = spec
+            .ok_or_else(|| format!("the template {} is gone", template.name))?
+            .max_instances;
+        let all = template.instances.list().await?;
+        let of_template = |view: &super::provisioning::crd::InstanceView| {
+            view.spec.template_ref.name == template.name && !view.spec.suspended
+        };
+        Ok(Cluster {
+            limit,
+            instances: all
+                .into_iter()
+                .filter(|(_, view)| of_template(view))
+                .map(|(name, _)| name)
+                .collect(),
+        })
+    }
+
+    /// Take a place for the accepted `row` and start its task.
+    pub(super) async fn place(
+        self: &Arc<Self>,
+        row: WorkerRecord,
+    ) -> Result<Inserted, CoordinatorCallError> {
+        let _one_at_a_time = self.place.lock().await;
+        let cluster = self.cluster().await.map_err(|error| {
+            tracing::warn!(%error, "worker pods: the places could not be read");
+            super::worker_calls::unreadable()
+        })?;
+        let unit = row.unit.clone();
+        let inserted = self
+            .db(move |tokens| {
+                if there_is_one(tokens, &row)? {
+                    return Ok(None);
+                }
+                let inserted = tokens.worker_pods.insert(&row, &cluster);
+                inserted.map(Some).map_err(text)
+            })
+            .await
+            .map_err(super::queue::internal)?
+            .ok_or_else(|| {
+                super::queue::refusal(
+                    "worktree_exists",
+                    "a worker on this branch of the project is there already",
+                )
+            })?;
+        if inserted == Inserted::Done {
+            self.drive(&unit);
+        }
+        Ok(inserted)
+    }
+
+    /// Stop the start of `instance` that may be in flight, so its release does not wait for it.
+    pub(super) fn cancel_start(&self, instance: &str) {
+        if let Ok(provisioning) = self.hands.provisioning() {
+            provisioning.supervisor().cancel(instance);
+        }
+    }
+
+    /// The daemon link, acting for `coordinator`: what a worker is handed is handed in its name.
+    fn directory_for(&self, coordinator: &str) -> Result<Arc<InProcess>, String> {
+        let shared = self
+            .shared
+            .upgrade()
+            .ok_or("the orchestrator is stopping")?;
+        let tokens = self.hands.tokens()?;
+        Ok(Arc::new(
+            InProcess::new(shared)
+                .with_tokens(Some(tokens))
+                .acting_as(format!("coordinator:{coordinator}")),
+        ))
+    }
+
+    async fn look(self: &Arc<Self>, unit: &str, memory: &mut Memory) -> Looked {
+        let id = unit.to_owned();
+        let row = self
+            .db(move |tokens| tokens.worker_pods.get(&id).map_err(text))
+            .await;
+        let mut row = match row {
+            Ok(Some(row)) => row,
+            Ok(None) => return Looked::Over,
+            Err(error) => {
+                tracing::warn!(unit, %error, "worker pod: the row was not read");
+                return Looked::Wait;
+            }
+        };
+        let mut started = None;
+        let mut seen = self.observe(&row, memory, &mut started).await;
+        for _ in 0..STEPS {
+            let stepped = step(&row, &seen, &self.bounds);
+            if stepped.record != row || stepped.change.is_some() {
+                let change = stepped.change;
+                match self
+                    .store(&row, &stepped.record, change, started.clone())
+                    .await
+                {
+                    Ok(true) if change == Some(Change::Released) => return Looked::Over,
+                    Ok(true) => {}
+                    Ok(false) => return Looked::Again,
+                    Err(error) => {
+                        tracing::warn!(unit, %error, "worker pod: a change was not stored");
+                        return Looked::Wait;
+                    }
+                }
+                row = stepped.record;
+            }
+            (seen.start, seen.prompt_sent, seen.unsaved) = (None, false, None);
+            seen.turn_ended = false;
+            let mut fed = false;
+            for effect in stepped.effects {
+                fed |= self.perform(&row, effect, &mut seen, &mut started).await;
+            }
+            if !fed {
+                break;
+            }
+        }
+        Looked::Wait
+    }
+
+    /// What there is of `row`'s worker, as far as its state asks for it.
+    async fn observe(
+        &self,
+        row: &WorkerRecord,
+        memory: &mut Memory,
+        started: &mut Option<StartedAs>,
+    ) -> Seen {
+        let now = self.hands.tokens().map_or(row.updated_at, |t| t.now());
+        let next = format!("prov-{}", uuid::Uuid::new_v4().simple());
+        let mut seen = Seen::nothing(now, &next);
+        let coordinator = row.coordinator.clone();
+        let unit = row.unit.clone();
+        let asked = self
+            .db(move |tokens| {
+                let runtime = tokens.coordinator_runtime.get(&coordinator).map_err(text)?;
+                let removed = match runtime {
+                    Some(row) => matches!(row.state, PodState::Removing | PodState::Removed),
+                    None => tokens
+                        .coordinators
+                        .get(&CoordinatorId::new(coordinator))
+                        .map_err(text)?
+                        .is_none(),
+                };
+                let units = tokens.units.units().map_err(text)?;
+                let closed = units
+                    .iter()
+                    .any(|u| u.record.id.as_str() == unit && u.record.state == UnitState::Done);
+                Ok((removed, closed))
+            })
+            .await;
+        match asked {
+            Ok((removed, closed)) => {
+                seen.coordinator_removed = removed;
+                seen.unit_closed = closed;
+            }
+            Err(error) => {
+                tracing::warn!(unit = row.unit, %error, "worker pod: its coordinator was not read");
+            }
+        }
+        if let Some(id) = &row.instance {
+            seen.instance = self.instance(id).await;
+            seen.linked = self.hands.linked(id).await;
+        }
+        if row.state == WorkerState::Starting && (row.instance.is_none() || row.step.is_none()) {
+            seen.template = self.template().await;
+            if row.attempts > 0 {
+                match self.hold().await {
+                    Ok(hold) => seen.hold = hold,
+                    // Without the places nothing is made.
+                    Err(error) => {
+                        tracing::warn!(unit = row.unit, %error, "worker pod: the places were not read");
+                        seen.template = TemplateSeen::NotRead;
+                    }
+                }
+            }
+        }
+        let Some(daemon) = row
+            .instance
+            .as_deref()
+            .filter(|_| seen.linked == Some(true))
+        else {
+            return seen;
+        };
+        match (row.state, row.step) {
+            (WorkerState::Starting, Some(StartStep::Clone)) => {
+                seen.clone = self.cloned(row, daemon).await;
+            }
+            (WorkerState::Starting, Some(at @ (StartStep::Workspace | StartStep::Session))) => {
+                seen.start = self.session_there(row, daemon, at, started).await;
+            }
+            (WorkerState::Checking | WorkerState::Kept, _) => {
+                let session = match self.hands.directory() {
+                    Ok(directory) => sessions_of(&directory.list().await, daemon),
+                    Err(_) => None,
+                };
+                let in_turn = session == Some(SessionSeen::InTurn);
+                seen.turn_ended = memory.in_turn && !in_turn;
+                memory.in_turn = in_turn;
+                seen.session = session;
+            }
+            _ => {}
+        }
+        seen
+    }
+
+    /// Whether a coordinator that needs a pod goes before the next attempt of a worker.
+    async fn hold(&self) -> Result<bool, String> {
+        let cluster = self.cluster().await?;
+        self.db(move |tokens| {
+            let book = tokens.worker_pods.book(&cluster).map_err(text)?;
+            Ok(book.hold())
+        })
+        .await
+    }
+
+    /// Instance `id` as its row and the cluster say. It is absent once neither has it.
+    async fn instance(&self, id: &str) -> Option<InstanceSeen> {
+        let row = self.hands.provisioning().ok()?.row(id).await.ok()?;
+        if let Some(row) = row {
+            return Some(instance_seen(&row));
+        }
+        let left = self.hands.template.instances.get(&instance_name(id)).await;
+        match left {
+            Ok(None) => Some(InstanceSeen::Absent),
+            // Nothing in it is anybody's work before its session ran; it is removed like a failed one.
+            Ok(Some(_)) => Some(InstanceSeen::Failed(Failure::Counted(
+                WorkerCause::Failed,
+                None,
+            ))),
+            Err(error) => {
+                tracing::warn!(id, %error, "worker pod: its instance was not read");
+                None
+            }
+        }
+    }
+
+    /// The registry's row of `row`'s project.
+    async fn project(&self, row: &WorkerRecord) -> Result<ProjectRow, String> {
+        let identity = row.project.clone();
+        self.db(move |tokens| {
+            let rows = tokens.projects.list().map_err(text)?;
+            rows.into_iter()
+                .find(|r| r.identity == identity)
+                .ok_or_else(|| "the project left the registry".to_owned())
+        })
+        .await
+    }
+
+    /// The repositories of `row`'s project on `daemon`.
+    async fn cloned(&self, row: &WorkerRecord, daemon: &str) -> Option<CloneSeen> {
+        let project = self.project(row).await.ok()?;
+        let directory = self.directory_for(&row.coordinator).ok()?;
+        let snapshot = directory.list().await;
+        let mut all = CloneSeen::Listed;
+        for repository in super::coordinator_calls::placed_of(&project) {
+            let Some(there) = project_holding(&snapshot.projects, daemon, &repository) else {
+                all = CloneSeen::Absent;
+                continue;
+            };
+            match clone_of(there, &repository.label) {
+                Some(CloneSeen::UnderWay) if all == CloneSeen::Listed => all = CloneSeen::UnderWay,
+                Some(CloneSeen::UnderWay) => {}
+                Some(failed) => return Some(failed),
+                None => match directory.list_branches(daemon, &there.id).await {
+                    // A clone of a repository without a commit succeeds, and has no branch to
+                    // start from.
+                    Ok(branches) if branches.is_empty() => {
+                        return Some(CloneSeen::Empty(format!(
+                            "repository {} has no commit yet",
+                            repository.label
+                        )))
+                    }
+                    Ok(_) => {}
+                    Err(_) if all == CloneSeen::Listed => all = CloneSeen::UnderWay,
+                    Err(_) => {}
+                },
+            }
+        }
+        Some(all)
+    }
+
+    /// The session that an earlier look started for `row`, or its worktree without one.
+    async fn session_there(
+        &self,
+        row: &WorkerRecord,
+        daemon: &str,
+        at: StartStep,
+        started: &mut Option<StartedAs>,
+    ) -> Option<StartSeen> {
+        let project = self.project(row).await.ok()?;
+        let snapshot = self.hands.directory().ok()?.list().await;
+        let (location, session) = work_of(row, daemon, &project, &snapshot);
+        if let Some(session) = session {
+            *started = Some(StartedAs {
+                daemon: daemon.to_owned(),
+                session,
+            });
+            return Some(StartSeen::Runs);
+        }
+        (location.is_some() && at == StartStep::Workspace).then_some(StartSeen::WorktreeMade)
+    }
+
+    /// Store the change from `old` to `new` with all that belongs to it: `false` when the row is
+    /// in another state by now.
+    async fn store(
+        &self,
+        old: &WorkerRecord,
+        new: &WorkerRecord,
+        change: Option<Change>,
+        started: Option<StartedAs>,
+    ) -> Result<bool, String> {
+        let (old, new) = (old.clone(), new.clone());
+        let stored = self
+            .db(move |tokens| store_change(tokens, &old, new, change, started).map_err(told))
+            .await?;
+        self.tell(stored.1).await;
+        Ok(stored.0)
+    }
+
+    /// Type what a change told, and show it.
+    pub(super) async fn tell(&self, pointers: Vec<super::messages::Pointer>) {
+        let (Ok(tokens), Ok(directory)) = (self.hands.tokens(), self.hands.directory()) else {
+            return;
+        };
+        tokens.messages_changed();
+        if pointers.is_empty() {
+            return;
+        }
+        let handle = self.runtime.clone();
+        let typed = tokio::task::spawn_blocking(move || {
+            let left = super::coordinator_calls::deliver_pointers(
+                &tokens,
+                &*directory,
+                &handle,
+                &pointers,
+            );
+            tokens.outbox.park(tokens.now(), left);
+        });
+        if let Err(error) = typed.await {
+            tracing::warn!(%error, "worker pod: a pointer was not typed");
+        }
+    }
+
+    /// Carry out `effect`: whether it told something that the next step reads from `seen`.
+    async fn perform(
+        &self,
+        row: &WorkerRecord,
+        effect: Effect,
+        seen: &mut Seen,
+        started: &mut Option<StartedAs>,
+    ) -> bool {
+        match effect {
+            Effect::MakeInstance(id) => self.make(row, id).await,
+            Effect::ResumeInstance(id) => self.hands.start_instance(&id).await,
+            Effect::Remove(id) => self.remove(&id).await,
+            Effect::Revoke(id) => {
+                seen.revoked = self.revoke(id).await;
+                return seen.revoked;
+            }
+            Effect::Clone => self.clone_missing(row).await,
+            Effect::StartSession => {
+                seen.start = self.start_session(row, started).await;
+                return seen.start.is_some();
+            }
+            Effect::SendPrompt => {
+                seen.prompt_sent = self.brief(row, started.as_ref()).await;
+                return seen.prompt_sent;
+            }
+            Effect::EndSession => self.end_sessions(row).await,
+            Effect::Check => {
+                seen.unsaved = Some(self.unsaved(row, seen.linked == Some(true)).await);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Insert the provisioned row of instance `id` and start it. One that is there is started.
+    async fn make(&self, row: &WorkerRecord, id: String) {
+        let coordinator = row.coordinator.clone();
+        let creator = self
+            .db(move |tokens| {
+                let record = tokens.coordinators.get(&CoordinatorId::new(coordinator));
+                Ok(record.map_err(text)?.and_then(|c| c.creator))
+            })
+            .await;
+        let creator = match creator {
+            Ok(creator) => creator.unwrap_or_else(|| "coordinator".to_owned()),
+            Err(error) => {
+                tracing::warn!(unit = row.unit, %error, "worker pod: not made yet");
+                return;
+            }
+        };
+        let new = NewInstance {
+            name: daemon_name(row, &id),
+            id: id.clone(),
+            made_for: MadeFor::Worker {
+                coordinator: row.coordinator.clone(),
+            },
+            created_by: creator,
+        };
+        if let Err(error) = self.hands.insert_row(new).await {
+            tracing::warn!(unit = row.unit, ?error, "worker pod: not made yet");
+            return;
+        }
+        self.hands.start_instance(&id).await;
+    }
+
+    /// Take back what the worker's session was handed, and delete the instance with its volume.
+    async fn remove(&self, id: &str) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.handovers().forget_daemon(id);
+        }
+        if !self.hands.release_row(id).await {
+            return;
+        }
+        // The row may be gone while the instance is not: its deletion failed, or was cut off.
+        let (instances, name) = (&self.hands.template.instances, instance_name(id));
+        if let Ok(Some(_)) = instances.get(&name).await {
+            if let Err(error) = instances.delete(&name).await {
+                tracing::warn!(id, ?error, "worker pod: its instance was not deleted");
+            }
+        }
+    }
+
+    /// Refuse the daemon of the gone instance `id` for good, and drop its projects.
+    async fn revoke(&self, id: String) -> bool {
+        if !self
+            .hands
+            .revoke_daemon(&id, "the worker's pod was removed")
+            .await
+        {
+            return false;
+        }
+        let dropped = self
+            .db(move |tokens| {
+                tokens
+                    .projects
+                    .reconcile(&id, &[], Reconcile::Full)
+                    .map_err(text)
+            })
+            .await;
+        if let Err(error) = &dropped {
+            tracing::warn!(%error, "worker pod: its projects were not dropped");
+        }
+        dropped.is_ok()
+    }
+
+    /// Ask the worker's daemon for each repository that it does not have.
+    async fn clone_missing(&self, row: &WorkerRecord) {
+        let (Ok(project), Ok(directory), Some(daemon)) = (
+            self.project(row).await,
+            self.directory_for(&row.coordinator),
+            row.instance.as_deref(),
+        ) else {
+            return;
+        };
+        let snapshot = directory.list().await;
+        for repository in super::coordinator_calls::placed_of(&project) {
+            if project_holding(&snapshot.projects, daemon, &repository).is_some() {
+                continue;
+            }
+            let Some(repo) = clone_source(&project, &repository) else {
+                continue;
+            };
+            if let Err(error) = directory.add_project_url(daemon, &repo).await {
+                tracing::warn!(unit = row.unit, error = %error.message, "worker pod: a clone was not begun");
+            }
+        }
+    }
+
+    /// Make the worktree and the session with the start path every worker takes, this daemon its
+    /// only candidate. `None`: another start of the unit is still under way.
+    async fn start_session(
+        &self,
+        row: &WorkerRecord,
+        started: &mut Option<StartedAs>,
+    ) -> Option<StartSeen> {
+        let daemon = row.instance.clone()?;
+        let project = self.project(row).await.ok()?;
+        let directory = self.directory_for(&row.coordinator).ok()?;
+        let snapshot = directory.list().await;
+        if !listed(&daemon, &project, &snapshot) {
+            // A daemon that linked again tells what it has a moment later. One that never does is
+            // given up when its clone would be.
+            let since = row.online_at.unwrap_or(row.updated_at);
+            let waited = self.hands.tokens().ok()?.now().saturating_sub(since);
+            return (waited >= self.bounds.clone)
+                .then(|| StartSeen::Failed("its daemon does not list the repository".to_owned()));
+        }
+        let (location, session) = work_of(row, &daemon, &project, &snapshot);
+        if let Some(session) = session {
+            // Started by a look that was cut off before it was stored.
+            *started = Some(StartedAs { daemon, session });
+            return Some(StartSeen::Runs);
+        }
+        if let Some(location) = location {
+            // A start that was cut off left it: nobody worked in it.
+            let (at, of) = (location.id.clone(), location.project_id.clone());
+            if let Err(error) = directory.remove_worktree(&daemon, &of, &at).await {
+                return Some(StartSeen::Failed(scrubbed(&error.message, &daemon)));
+            }
+        }
+        let placed = super::coordinator_calls::placed_of(&project);
+        let handle = self.runtime.clone();
+        let (branch, key) = (
+            row.branch.clone(),
+            format!("{} / {}", row.project, row.worktree),
+        );
+        let asked = daemon.clone();
+        let made = self
+            .db(move |tokens| {
+                let reservations = SqlReservationStore::new(
+                    Arc::clone(&tokens.reservations_db),
+                    Default::default(),
+                );
+                let ops = LinkStartOps::new(
+                    directory,
+                    handle,
+                    snapshot.projects,
+                    super::directory::provider_id(micold_core::session::AiCli::ClaudeCode),
+                    None,
+                );
+                let only = [alone(asked, &placed)];
+                Ok(start_unit(
+                    &reservations,
+                    &ops,
+                    &only,
+                    &placed,
+                    &key,
+                    &branch,
+                    tokens.now(),
+                ))
+            })
+            .await;
+        match made {
+            Ok(Ok(made)) => {
+                *started = Some(StartedAs {
+                    daemon: made.daemon,
+                    session: made.session,
+                });
+                Some(StartSeen::Runs)
+            }
+            Ok(Err(StartRefusal::InFlight)) => None,
+            Ok(Err(StartRefusal::NoCapacity { .. })) => Some(StartSeen::Failed(
+                "its worktree or its session could not be made".to_owned(),
+            )),
+            Ok(Err(StartRefusal::Store(error))) | Err(error) => {
+                tracing::warn!(unit = row.unit, %error, "worker pod: its session was not started");
+                None
+            }
+        }
+    }
+
+    /// Hand the worker its first prompt: whether it has it. A task that is gone has none.
+    async fn brief(&self, row: &WorkerRecord, started: Option<&StartedAs>) -> bool {
+        let (task, unit) = (row.task.clone(), row.unit.clone());
+        let read = self
+            .db(move |tokens| {
+                let session = tokens
+                    .units
+                    .units()
+                    .map_err(text)?
+                    .into_iter()
+                    .find(|u| u.record.id.as_str() == unit)
+                    .and_then(|u| u.session_id);
+                let Some(id) = task else {
+                    return Ok((None, session));
+                };
+                let Some(task) = tokens.queue.get(&id).map_err(text)? else {
+                    return Ok((None, session));
+                };
+                let plan = tokens.queue.plan(&id).map_err(text)?.map(|(plan, _)| plan);
+                let prompt = super::coordinator_calls::first_prompt(&task, plan);
+                Ok((Some(prompt), session))
+            })
+            .await;
+        let (prompt, session) = match read {
+            Ok((Some(prompt), session)) => (prompt, session),
+            Ok((None, _)) => return true,
+            Err(error) => {
+                tracing::warn!(unit = row.unit, %error, "worker pod: its brief was not read");
+                return false;
+            }
+        };
+        let session = session.or_else(|| started.map(|s| s.session.clone()));
+        let (Some(session), Some(daemon)) = (session, row.instance.as_deref()) else {
+            return false;
+        };
+        let Ok(directory) = self.hands.directory() else {
+            return false;
+        };
+        let sent = directory.send_prompt(daemon, &session, &prompt, Vec::new());
+        if let Err(error) = sent.await {
+            tracing::warn!(unit = row.unit, error = %error.message, "worker pod: the brief was not typed");
+            return false;
+        }
+        true
+    }
+
+    /// Stop every session on the worker's daemon.
+    async fn end_sessions(&self, row: &WorkerRecord) {
+        let (Ok(directory), Some(daemon)) = (self.hands.directory(), row.instance.as_deref())
+        else {
+            return;
+        };
+        let snapshot = directory.list().await;
+        let live = on_daemon(&snapshot, daemon)
+            .filter(|s| !matches!(s.state, SessionState::Stopped | SessionState::Error));
+        for session in live {
+            if let Err(error) = directory.stop_session(daemon, &session.id).await {
+                tracing::warn!(unit = row.unit, error = %error.message, "worker pod: a session was not stopped");
+            }
+        }
+    }
+
+    /// What is unsaved on the worker's daemon.
+    async fn unsaved(&self, _row: &WorkerRecord, linked: bool) -> UnsavedSeen {
+        let why = if linked { "not_supported" } else { "offline" };
+        UnsavedSeen::Left(json!({ "read": "unknown", "why": why }).to_string())
+    }
+}
+
+/// Whether a worker works, or starts to, under the ref of `row`.
+fn there_is_one(tokens: &TokenService, row: &WorkerRecord) -> Result<bool, String> {
+    let live = tokens.units.live_unit(&row.project, &row.worktree);
+    if live.map_err(text)?.is_some() {
+        return Ok(true);
+    }
+    let rows = tokens.worker_pods.list().map_err(text)?;
+    Ok(rows.iter().any(|r| {
+        r.state == WorkerState::Starting && r.project == row.project && r.worktree == row.worktree
+    }))
+}
+
+fn text(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
+
+fn told(error: CoordinatorCallError) -> String {
+    format!("{}: {}", error.code, error.message)
+}
+
+/// `detail` without the daemon's id: a coordinator reads it (#2778 FR-013).
+fn scrubbed(detail: &str, daemon: &str) -> String {
+    detail
+        .replace(&instance_name(daemon), "the worker's pod")
+        .replace(daemon, "the worker's daemon")
+}
+
+/// Where a new daemon clones `repository` of `project` from: its URL, or, when none was entered,
+/// the remote that the project is named by.
+pub(super) fn clone_source(
+    project: &ProjectRow,
+    repository: &PlacedRepository,
+) -> Option<RepoIdentity> {
+    let row = std::slice::from_ref(project);
+    let url = super::pr_watch::repository_url_of(&project.identity, &repository.label, row)?;
+    RepoIdentity::from_project_identity(&ProjectIdentity::from_remote_url(&url)?)
+}
+
+/// The worker's own daemon as a start sees it: it has every repository, and room.
+fn alone(daemon: String, placed: &[PlacedRepository]) -> Candidate {
+    Candidate {
+        daemon,
+        healthy: true,
+        current_version: true,
+        headroom: true,
+        load: 0,
+        placements: placed.iter().map(|r| r.id.clone()).collect(),
+        clonable: Default::default(),
+        git_author: Some(true),
+    }
+}
+
+/// The name of the daemon `id` of `row` in the owner's list: unique by the end of its id.
+fn daemon_name(row: &WorkerRecord, id: &str) -> String {
+    let project = micold_core::orchestrator::repository::identity_label(&row.project);
+    let clean: String = format!("worker {project} {}", row.worktree)
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(70)
+        .collect();
+    let end = id.strip_prefix("prov-").unwrap_or(id);
+    format!("{clean} {}", end.get(..8).unwrap_or(end))
+}
+
+/// The instance of `row` as its provisioning goes.
+fn instance_seen(row: &ProvisionedRow) -> InstanceSeen {
+    if row.state == ProvisionState::Stopped && row.attempt == 0 {
+        // Inserted and never started: the orchestrator stopped in between.
+        return InstanceSeen::Failed(Failure::Interrupted);
+    }
+    let clean = |detail: &str| Some(scrubbed(detail, &row.id));
+    match &row.state {
+        ProvisionState::Starting {
+            waiting: Some(RoomWait { room, detail }),
+            ..
+        } => InstanceSeen::Waiting(room_cause(*room), detail.as_deref().and_then(clean)),
+        ProvisionState::Starting { .. } => InstanceSeen::Starting,
+        ProvisionState::Running => InstanceSeen::Running,
+        ProvisionState::Failed { failure } => {
+            let detail = clean(&failure.reason);
+            InstanceSeen::Failed(match failure.cause.as_str() {
+                "listener_not_running" => Failure::ListenerNotRunning,
+                "interrupted" => Failure::Interrupted,
+                "no_room_place" => Failure::NoRoom(WorkerCause::NoPlace, detail),
+                "no_room_node" => Failure::NoRoom(WorkerCause::NoNode, detail),
+                "no_room_quota" => Failure::NoRoom(WorkerCause::Quota, detail),
+                "link_timeout" => Failure::Counted(WorkerCause::NotOnline, detail),
+                "image_pull" => Failure::Counted(WorkerCause::Image, detail),
+                "storage_failed" => Failure::Counted(WorkerCause::Storage, detail),
+                _ => Failure::Counted(WorkerCause::Failed, detail),
+            })
+        }
+        ProvisionState::VersionMismatch { .. }
+        | ProvisionState::Stopped
+        | ProvisionState::Stopping
+        | ProvisionState::Removing => InstanceSeen::Failed(Failure::Counted(
+            WorkerCause::Failed,
+            Some("its daemon does not start".to_owned()),
+        )),
+    }
+}
+
+fn room_cause(room: Room) -> WorkerCause {
+    match room {
+        Room::Place => WorkerCause::NoPlace,
+        Room::Node => WorkerCause::NoNode,
+        Room::Quota => WorkerCause::Quota,
+    }
+}
+
+/// How the clone of `project`, the repository `label`, goes; `None` when it is there.
+fn clone_of(project: &Project, label: &str) -> Option<CloneSeen> {
+    Some(match project.clone.as_ref()? {
+        CloneState::Cloning { .. } => CloneSeen::UnderWay,
+        CloneState::Failed {
+            reason: CloneReason::NotFoundOrNoAccess,
+            ..
+        } => CloneSeen::Refused(format!(
+            "repository {label} does not exist, or its token gives no access to it"
+        )),
+        CloneState::Failed { reason, .. } => CloneSeen::BrokenOff(match reason {
+            CloneReason::Unreachable => format!("the host of repository {label} did not answer"),
+            CloneReason::DiskFull => {
+                format!("the volume is too small for repository {label}")
+            }
+            _ => format!("the clone of repository {label} broke off"),
+        }),
+    })
+}
+
+/// Whether `snapshot` has every repository of `project` on `daemon`, with its checkouts.
+fn listed(daemon: &str, project: &ProjectRow, snapshot: &Snapshot) -> bool {
+    let has = |r: &PlacedRepository| {
+        let there = project_holding(&snapshot.projects, daemon, r);
+        there.is_some_and(|p| snapshot.locations.iter().any(|l| l.project_id == p.id))
+    };
+    super::coordinator_calls::placed_of(project).iter().all(has)
+}
+
+/// The location of `row`'s branch on `daemon`, and the session in it.
+fn work_of<'s>(
+    row: &WorkerRecord,
+    daemon: &str,
+    project: &ProjectRow,
+    snapshot: &'s Snapshot,
+) -> (Option<&'s Location>, Option<String>) {
+    let mine: BTreeSet<&str> = super::coordinator_calls::placed_of(project)
+        .iter()
+        .filter_map(|r| project_holding(&snapshot.projects, daemon, r))
+        .map(|p| p.id.as_str())
+        .collect();
+    let location = snapshot
+        .locations
+        .iter()
+        .find(|l| mine.contains(l.project_id.as_str()) && !l.is_default && l.branch == row.branch);
+    let session = location.and_then(|l| {
+        let mut sessions = snapshot.sessions.iter();
+        sessions
+            .find(|s| s.location_id == l.id)
+            .map(|s| s.id.clone())
+    });
+    (location, session)
+}
+
+/// The sessions that `snapshot` places on `daemon`.
+fn on_daemon<'s>(
+    snapshot: &'s Snapshot,
+    daemon: &str,
+) -> impl Iterator<Item = &'s micold_core::client_api::messages::Session> {
+    let projects: BTreeSet<&str> = snapshot
+        .projects
+        .iter()
+        .filter(|p| p.daemon_id == daemon)
+        .map(|p| p.id.as_str())
+        .collect();
+    let locations: BTreeSet<&str> = snapshot
+        .locations
+        .iter()
+        .filter(|l| projects.contains(l.project_id.as_str()))
+        .map(|l| l.id.as_str())
+        .collect();
+    snapshot
+        .sessions
+        .iter()
+        .filter(move |s| locations.contains(s.location_id.as_str()))
+}
+
+/// The sessions of a worker's daemon as one: a turn in any of them is a turn. `None` when one
+/// cannot be told, or the daemon has listed nothing yet.
+fn sessions_of(snapshot: &Snapshot, daemon: &str) -> Option<SessionSeen> {
+    if !snapshot.projects.iter().any(|p| p.daemon_id == daemon) {
+        return None;
+    }
+    let mut all = SessionSeen::Ended;
+    for session in on_daemon(snapshot, daemon) {
+        match board_sessions::state_of(session) {
+            board_sessions::Seen::Unknown => return None,
+            board_sessions::Seen::Live { idle: false } | board_sessions::Seen::Starting => {
+                all = SessionSeen::InTurn;
+            }
+            board_sessions::Seen::Live { idle: true } if all == SessionSeen::Ended => {
+                all = SessionSeen::Idle;
+            }
+            board_sessions::Seen::Live { idle: true } | board_sessions::Seen::Down => {}
+        }
+    }
+    Some(all)
+}
+
+/// `project / worktree` of `row`, as its coordinator names it.
+pub(super) fn ref_of(tokens: &TokenService, row: &WorkerRecord) -> String {
+    let name = tokens
+        .projects
+        .list()
+        .ok()
+        .and_then(|rows| rows.into_iter().find(|r| r.identity == row.project))
+        .map_or_else(
+            || super::coordinator_calls::display_name(&row.project, ""),
+            |r| super::coordinator_calls::display_name(&r.identity, &r.name),
+        );
+    format!("{name} / {}", row.worktree)
+}
+
+/// The message of `row`'s start that ended without a worker, for `cause` in plain words.
+pub(super) fn start_failed(tokens: &TokenService, row: &WorkerRecord, cause: &str) -> NewMessage {
+    let body = json!({
+        "task": row.task,
+        "ref": ref_of(tokens, row),
+        "cause": cause,
+        "attempts": row.attempts,
+        "next": "it is not announced again: start it again when the cause is cured",
+    });
+    event(
+        &row.coordinator,
+        None,
+        None,
+        &start_key(&row.start_id),
+        START_FAILED_EVENT,
+        "a worker did not start",
+        &body.to_string(),
+    )
+}
+
+/// What `row` says of its last failure, for a coordinator.
+fn cause_text(row: &WorkerRecord) -> String {
+    let cause = row.cause.as_deref().and_then(WorkerCause::parse);
+    let words = match cause {
+        Some(WorkerCause::NotOnline) => "its pod was not ready in time",
+        Some(WorkerCause::Image) => "the image of its pod could not be pulled",
+        Some(WorkerCause::Storage) => "its pod got no volume",
+        Some(WorkerCause::CloneBrokenOff) => "the clone broke off",
+        Some(WorkerCause::CloneTimeout) => "the clone took too long",
+        Some(WorkerCause::CloneRefused) => "the repository refused the clone",
+        Some(WorkerCause::RepositoryEmpty) => "the repository is empty",
+        Some(WorkerCause::NoTemplate) => "the template makes no pods for workers",
+        Some(WorkerCause::RetentionKeep) => "the template keeps the volumes of workers",
+        Some(WorkerCause::NoPlace) => "a coordinator is waiting for room",
+        Some(WorkerCause::NoNode) => "no node of the cluster has room for its pod",
+        Some(WorkerCause::Quota) => "the quota of the cluster is used up",
+        Some(WorkerCause::ListenerNotRunning) => "the service that makes pods is not running",
+        Some(WorkerCause::Failed) | None => "its pod failed",
+    };
+    match &row.cause_detail {
+        Some(detail) => format!("{words}: {detail}"),
+        None => words.to_owned(),
+    }
+}
+
+/// The change from `old` to `new` with the unit, the item and the message that belong to it, in
+/// one transaction: whether it was stored, and the pointers to type. **Blocking.**
+fn store_change(
+    tokens: &TokenService,
+    old: &WorkerRecord,
+    new: WorkerRecord,
+    change: Option<Change>,
+    started: Option<StartedAs>,
+) -> Result<(bool, Vec<super::messages::Pointer>), CoordinatorCallError> {
+    let env = tokens.queue_env();
+    let task = new.task.clone();
+    let mut beside = Beside {
+        placed: old.step == Some(StartStep::Pod) && new.step == Some(StartStep::Clone),
+        ..Beside::default()
+    };
+    let mut unit = None;
+    let mut end: Option<NoWorker> = None;
+    match change {
+        Some(Change::Released) => beside.pods = vec![PodWrite::Delete(new.unit.clone())],
+        _ => {
+            beside.pods = vec![PodWrite::put(old, new.clone())];
+        }
+    }
+    match change {
+        None | Some(Change::Released) => {}
+        Some(Change::Started) => {
+            let at = started.ok_or_else(|| super::queue::internal("a worker without a session"))?;
+            let made = NewUnit::new(&new.project, &new.worktree, at.daemon.clone())
+                .map_err(super::queue::internal)?
+                .for_coordinator(CoordinatorId::new(new.coordinator.clone()))
+                .with_session(at.session.clone());
+            unit = Some(running_unit(&new, &at));
+            beside.unit = Some((new.unit.clone(), made));
+            beside.link = task.clone().map(|task| (task, new.unit.clone()));
+            let body = json!({ "task": task, "ref": ref_of(tokens, &new) });
+            beside.messages.push(event(
+                &new.coordinator,
+                None,
+                Some(&new.unit),
+                &start_key(&new.start_id),
+                STARTED_EVENT,
+                "a worker started",
+                &body.to_string(),
+            ));
+        }
+        Some(Change::NoWorker(kind)) => {
+            end = Some(kind);
+            let ended = |how| task.clone().map(|task| (task, how, new.cause.clone()));
+            match kind {
+                NoWorker::Failed => {
+                    beside.ended_start = ended(LastStart::Failed);
+                    let message = start_failed(tokens, &new, &cause_text(&new));
+                    beside.messages.push(message);
+                }
+                NoWorker::NoRoom { quiet } => {
+                    beside.ended_start = ended(LastStart::NoRoom);
+                    beside.quiet = quiet;
+                    beside.messages.push(no_room(tokens, &new));
+                }
+                // Its coordinator is gone: nobody reads.
+                NoWorker::Cancelled => {}
+            }
+        }
+        Some(Change::Kept) => {
+            let left: Value = new
+                .unsaved
+                .as_deref()
+                .and_then(|text| serde_json::from_str(text).ok())
+                .unwrap_or(Value::Null);
+            let body = json!({ "ref": ref_of(tokens, &new), "unsaved": left });
+            beside.messages.push(event(
+                &new.coordinator,
+                None,
+                Some(&new.unit),
+                &format!("{KEPT_EVENT}:{}", new.unit),
+                KEPT_EVENT,
+                "a closed worker is kept: it has unsaved work",
+                &body.to_string(),
+            ));
+        }
+    }
+    let now = env.now;
+    let stored = change_beside(&env, &Projects::default(), None, &beside, unit, |board| {
+        if let (Some(end), Some(task)) = (end, task.as_deref()) {
+            end_start(board, task, end, now);
+        }
+    })?;
+    Ok(match stored {
+        Some(((), pointers)) => (true, pointers),
+        None => (false, Vec::new()),
+    })
+}
+
+/// The item of `task`, whose start ended without a worker.
+fn end_start(board: &mut Loaded, task: &str, end: NoWorker, now: i64) {
+    let started = board
+        .task(task)
+        .is_some_and(|t| t.is_open() && t.unit.is_none() && !t.place_in(Phase::Todo));
+    if !started {
+        return;
+    }
+    match end {
+        NoWorker::Failed => board.enter(task, Phase::Todo, MoveCause::StartFailed, now),
+        NoWorker::NoRoom { .. } => board.enter(task, Phase::Todo, MoveCause::NoRoom, now),
+        NoWorker::Cancelled => {
+            board.end(task, Ending::Cancelled, MoveCause::CoordinatorRemoved);
+        }
+    }
+}
+
+fn no_room(tokens: &TokenService, row: &WorkerRecord) -> NewMessage {
+    let body = json!({
+        "task": row.task,
+        "ref": ref_of(tokens, row),
+        "cause": cause_text(row),
+        "next": if row.task.is_some() {
+            "you are told when to try again"
+        } else {
+            "try again later"
+        },
+    });
+    event(
+        &row.coordinator,
+        None,
+        None,
+        &start_key(&row.start_id),
+        NO_ROOM_EVENT,
+        "there is no room for a worker",
+        &body.to_string(),
+    )
+}
+
+/// The unit that the transaction inserts, as the board reads it in the same transaction.
+fn running_unit(row: &WorkerRecord, at: &StartedAs) -> StoredUnit {
+    StoredUnit {
+        record: UnitRecord {
+            id: UnitId::new(row.unit.clone()),
+            project: row.project.clone(),
+            worktree: row.worktree.clone(),
+            coordinator: CoordinatorId::new(row.coordinator.clone()),
+            attempt: 1,
+            state: UnitState::Running,
+            pr: None,
+        },
+        daemon: at.daemon.clone(),
+        session_id: Some(at.session.clone()),
+        workspace: None,
+        parking: Default::default(),
+    }
+}
+
+/// The task of a start that did not get its place goes back into TODO, to be told again; `f` moves
+/// it. **Blocking.**
+pub(super) fn give_back(
+    env: &QueueEnv<'_>,
+    task: &str,
+    f: impl FnOnce(&mut Loaded),
+) -> Result<(), CoordinatorCallError> {
+    let beside = Beside {
+        untold: vec![task.to_owned()],
+        ..Beside::default()
+    };
+    if let Some(((), pointers)) = change_beside(env, &Projects::default(), None, &beside, None, f)?
+    {
+        env.outbox.park(env.now, pointers);
+    }
+    Ok(())
+}

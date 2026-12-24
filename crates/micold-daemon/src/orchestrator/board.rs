@@ -11,13 +11,14 @@ use micold_core::orchestrator::board::{
 };
 use micold_core::orchestrator::message::MAX_BODY_BYTES;
 use micold_core::orchestrator::pr_monitor::PrState;
-use micold_core::orchestrator::CoordinatorStore;
+use micold_core::orchestrator::{CoordinatorStore, StoredUnit};
 use micold_core::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
+use super::db::beside::Beside;
 use super::db::board::{bounce_request, Advanced, Loaded, Reads};
 use super::db::queue::{Failure, StoredTask};
-use super::messages::{ask_bounces, clipped, store_event, store_event_for, Pointer};
+use super::messages::{ask_bounces, clipped, pointer_of, store_event, store_event_for, Pointer};
 use super::queue::{internal, refusal, task_value, QueueEnv};
 
 /// The longest plan, in bytes (FR-021, `too_large`).
@@ -117,6 +118,40 @@ pub(super) fn change<R>(
     let (out, done) = env.queue.change(reads, f).map_err(internal)?;
     let pointers = tell(env, &done);
     Ok((out, pointers, done))
+}
+
+/// [`change`] that stores `beside` in the same transaction (#2915, plan *Design* 3); `unit` is the
+/// one it inserts. `None`, and nothing stored or told, when a row is in another state by now.
+pub(super) fn change_beside<R>(
+    env: &QueueEnv<'_>,
+    projects: &Projects,
+    removed: Option<&str>,
+    beside: &Beside,
+    unit: Option<StoredUnit>,
+    f: impl FnOnce(&mut Loaded) -> R,
+) -> Result<Option<(R, Vec<Pointer>)>, CoordinatorCallError> {
+    let mut units = env.units.units().map_err(internal)?;
+    units.extend(unit);
+    let reads = Reads {
+        units: &units,
+        selections: &projects.selections,
+        registry: projects.registry.as_ref(),
+        removed,
+        lost: projects.lost.as_ref(),
+        now: env.now,
+    };
+    let Some((out, done, wrote)) = env
+        .queue
+        .change_beside(reads, beside, f)
+        .map_err(internal)?
+    else {
+        return Ok(None);
+    };
+    let mut pointers = tell(env, &done);
+    for message in &wrote.messages {
+        pointers.extend(told(env, pointer_of(&env.message_env(), message)));
+    }
+    Ok(Some((out, pointers)))
 }
 
 /// The result of a [`change`] whose rules may refuse. A refusal carries no pointers, and the same

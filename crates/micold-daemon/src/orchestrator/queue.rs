@@ -15,6 +15,7 @@ use micold_core::orchestrator::queue::{
     capacity_free_for, edge_check, reorder, start_phase, state_refusal, Enqueue, StartRefusal,
     Task, CAPACITY_FREE_EVENT,
 };
+use micold_core::orchestrator::worker_pod::{Ended, WorkerState};
 use micold_core::orchestrator::{UnitState, UnitStore};
 use micold_core::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
@@ -666,7 +667,19 @@ pub fn emit_capacity_free(
 /// Boot (data-model.md, *Boot*): each started task with no unit is linked to the live unit of its
 /// key or put back into TODO, and what a crash left untold is told. Starts nothing.
 pub fn boot(env: &QueueEnv<'_>) -> Result<(), CoordinatorCallError> {
+    // A worker that is starting has no unit yet either (#2915): its driver goes on with it.
+    let starting: BTreeSet<String> = env
+        .queue
+        .worker_rows()
+        .map_err(internal)?
+        .into_iter()
+        .filter(|row| row.state == WorkerState::Starting)
+        .filter_map(|row| row.task)
+        .collect();
     for t in env.queue.list(None).map_err(internal)? {
+        if starting.contains(&t.task.id) {
+            continue;
+        }
         if !t.is_open() || t.place_in(Phase::Todo) || t.unit.is_some() {
             continue;
         }
@@ -695,10 +708,13 @@ pub fn boot(env: &QueueEnv<'_>) -> Result<(), CoordinatorCallError> {
 fn untyped(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> {
     let units = env.units.units().map_err(internal)?;
     let tasks = env.queue.list(None).map_err(internal)?;
+    // A direct `create_worktree` that failed has neither a unit nor a task.
+    let workers = env.queue.worker_rows().map_err(internal)?;
     let coordinators: BTreeSet<&str> = units
         .iter()
         .map(|u| u.record.coordinator.as_str())
         .chain(tasks.iter().map(|t| t.task.coordinator.as_str()))
+        .chain(workers.iter().map(|w| w.coordinator.as_str()))
         .collect();
     let mut pointers = Vec::new();
     for coordinator in coordinators {
@@ -1200,7 +1216,10 @@ impl super::tokens::TokenService {
     ) -> Result<(micold_core::client_api::messages::TaskRow, Option<Pointer>), CoordinatorCallError>
     {
         let t = users_task(self, task)?;
-        let cancelled = cancel(&self.queue_env(), &t.task.coordinator, task);
+        let cancelled = match self.worker_pods.starting(task).map_err(internal)? {
+            Some(worker) => super::worker_calls::cancel(self, worker, Ended::Closed, true),
+            None => cancel(&self.queue_env(), &t.task.coordinator, task),
+        };
         self.changed_by_user(task, cancelled)
     }
 

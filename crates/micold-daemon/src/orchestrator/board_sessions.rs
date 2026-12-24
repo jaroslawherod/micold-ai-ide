@@ -152,7 +152,7 @@ fn unclosed<'a>(
 
 /// Where the snapshot shows a session.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Seen {
+pub(super) enum Seen {
     /// Its process runs; `idle` when it is in no turn.
     Live { idle: bool },
     /// Its process is not up yet, or starts again after it died.
@@ -172,18 +172,22 @@ fn seen(snapshot: &Snapshot, unit: &StoredUnit, session: Option<&Session>) -> Se
     if !snapshot.daemons.iter().any(online) || !snapshot.projects.iter().any(listed) {
         return Seen::Unknown;
     }
-    match session {
-        None => Seen::Down,
-        Some(s) if !s.reachable => Seen::Unknown,
-        Some(s) => match s.state {
-            SessionState::Stopped | SessionState::Error => Seen::Down,
-            _ if s.process == ProcessState::Starting => Seen::Starting,
-            _ if s.process == ProcessState::Down => Seen::Down,
-            // A session that waits is at its prompt: the item needs no answer of it any more.
-            SessionState::Working => Seen::Live { idle: false },
-            SessionState::Waiting | SessionState::Idle => Seen::Live {
-                idle: !s.agents.iter().any(|a| a.running),
-            },
+    session.map_or(Seen::Down, state_of)
+}
+
+/// How `session`, of a daemon that answers, is.
+pub(super) fn state_of(session: &Session) -> Seen {
+    if !session.reachable {
+        return Seen::Unknown;
+    }
+    match session.state {
+        SessionState::Stopped | SessionState::Error => Seen::Down,
+        _ if session.process == ProcessState::Starting => Seen::Starting,
+        _ if session.process == ProcessState::Down => Seen::Down,
+        // A session that waits is at its prompt: the item needs no answer of it any more.
+        SessionState::Working => Seen::Live { idle: false },
+        SessionState::Waiting | SessionState::Idle => Seen::Live {
+            idle: !session.agents.iter().any(|a| a.running),
         },
     }
 }

@@ -376,6 +376,13 @@ impl Supervisor {
                 TransitionError::AlreadyStarting => Refusal::Busy,
                 other => Refusal::NotAllowed(other),
             })?;
+        let interrupted = matches!(
+            &row.state,
+            ProvisionState::Failed { failure } if failure.cause == "interrupted"
+        );
+        if !interrupted {
+            inner.links.forget(id);
+        }
         let now = inner.now();
         let (owned, expected) = (id.to_owned(), row.attempt);
         let attempt = inner

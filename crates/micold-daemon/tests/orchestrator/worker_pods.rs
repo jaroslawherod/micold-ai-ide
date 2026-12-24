@@ -12,20 +12,32 @@ use std::time::Duration;
 use micold_core::daemon_instance::names::instance_name;
 use micold_core::daemon_instance::spec::{settings_for, Role as InstanceRole};
 use micold_core::daemon_instance::{DaemonInstanceStatus, DaemonTemplateSpec, Phase, Reason};
+use micold_core::orchestrator::coordinator_pod::PodState;
+use micold_core::orchestrator::message::MessageStore as _;
 use micold_core::orchestrator::provisioning::{
     KindSettings, ProvisionKind, ProvisionState, StateKind,
 };
+use micold_core::orchestrator::worker_pod::{StartStep, WorkerRecord, WorkerState};
 use micold_core::orchestrator::TenantId;
+use micold_core::orchestrator::{StoredUnit, UnitStore as _};
+use micold_core::protocol::messages::CoordinatorCallError;
 use micold_core::settings::JsonFileSettingsStore;
 use micold_core::store::JsonFileStore;
 use micold_daemon::catalog::Catalog;
 use micold_daemon::listener::lease::{LeaseApi, LeaseRecord, MemoryLease};
 use micold_daemon::orchestrator::config::OnUnlinked;
+use micold_daemon::orchestrator::db::coordinator_runtime::{
+    RuntimeRow, SqlCoordinatorRuntimeStore,
+};
+use micold_daemon::orchestrator::db::messages::SqlMessageStore;
+use micold_daemon::orchestrator::db::projects::SqlProjectStore;
 use micold_daemon::orchestrator::db::provisioned::{
     Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
 };
+use micold_daemon::orchestrator::db::units::SqlUnitStore;
+use micold_daemon::orchestrator::db::worker_pods::SqlWorkerPodStore;
 use micold_daemon::orchestrator::db::SqlAuditStore;
-use micold_daemon::orchestrator::provisioning::crd::{CrdBounds, CrdProvisioner};
+use micold_daemon::orchestrator::provisioning::crd::{CrdBounds, CrdProvisioner, InstanceApi as _};
 use micold_daemon::orchestrator::provisioning::fake_instances::{FakeInstances, FakeTemplates};
 use micold_daemon::orchestrator::provisioning::{
     CoordinatorTemplate, FakeMinter, LinkOutcomeSink, ProvisioningService,
@@ -33,14 +45,18 @@ use micold_daemon::orchestrator::provisioning::{
 use micold_daemon::orchestrator::ws::ApiOptions;
 use micold_daemon::orchestrator_link::{announcement, spawn_with};
 use micold_daemon::state::DaemonState;
-use serde_json::json;
+use serde_json::{json, Value};
 
+use crate::coordinator_pods::{create, read, runtime_when};
 use crate::linked_daemon::{config, Daemon as LinkedDaemon};
 use crate::mcp::github_bare;
 use crate::support::within;
+use crate::ws_coordinators::register;
 use crate::ws_support::{fast, Api};
 
 const TEMPLATE: &str = "default";
+/// The project that workers work on; the played remotes have it.
+const A: &str = "remote:github.com/acme/a";
 
 /// How often the played listener and the provisioner look.
 const LOOK: Duration = Duration::from_millis(20);
@@ -144,7 +160,13 @@ impl PlayedListener {
             let status = match play {
                 Play::Refuse(status) => status,
                 Play::HoldBack => DaemonInstanceStatus::new(Phase::Starting),
-                Play::Run if pods.contains_key(&daemon) => continue,
+                // An instance that was made again over a pod that is up has no status yet.
+                Play::Run if pods.contains_key(&daemon) => {
+                    if view.status.is_some_and(|s| s.phase == Phase::Ready) {
+                        continue;
+                    }
+                    DaemonInstanceStatus::new(Phase::Ready)
+                }
                 Play::Run => {
                     let home = tempfile::tempdir().unwrap();
                     let linked = self.boot(&daemon, home.path());
@@ -274,6 +296,7 @@ impl Stand {
             Arc::new(|| 1_700_000_000),
         ));
         let api_templates = Arc::clone(&templates);
+        let instances = Arc::clone(&listener.instances);
         let options = ApiOptions {
             pod_poll: LOOK,
             ..fast()
@@ -290,6 +313,7 @@ impl Stand {
             ));
             service.set_coordinator_template(CoordinatorTemplate {
                 api: api_templates,
+                instances,
                 name: TEMPLATE.to_owned(),
                 relink_secs: 180,
                 on_unlinked: OnUnlinked::Replace,
@@ -305,6 +329,13 @@ impl Stand {
             listener,
             templates,
         }
+    }
+
+    /// [`Self::restart`] with `sql` run on the store in between.
+    async fn restart_after(self, sql: &'static str) -> Self {
+        let dir = self.api.stop().await;
+        run_sql(dir.path(), sql).await;
+        Self::on(dir, self.listener, self.templates).await
     }
 
     /// The orchestrator stopped and started again on its data; the pods live on.
@@ -377,7 +408,11 @@ async fn the_played_listener_runs_a_real_daemon_for_every_instance() {
     let home = stand.listener.home("p1").unwrap();
     assert!(!home.join("projects/work").exists(), "its volume was lost");
 
-    stand.service.supervisor().remove("p1").await.unwrap();
+    // What its links began a moment ago may still be on its way out.
+    until("p1 is removed", async || {
+        stand.service.supervisor().remove("p1").await.is_ok()
+    })
+    .await;
     until("p1's pod goes with its instance", async || {
         stand.listener.home("p1").is_none()
     })
@@ -398,4 +433,479 @@ async fn the_played_listener_runs_a_real_daemon_for_every_instance() {
         Some(Reason::Unschedulable)
     );
     assert!(stand.listener.remotes.path().join("acme/a.git").exists());
+}
+
+/// GitHub that nobody answers for: what a token may do is not verified, and nothing leaves the test.
+fn no_github() {
+    static CLOSED: OnceLock<()> = OnceLock::new();
+    CLOSED.get_or_init(|| std::env::set_var("MICOLD_GITHUB_API_URL", "http://127.0.0.1:9"));
+}
+
+/// A coordinator that runs in its own pod, over project [`A`], which has a token and an author.
+struct Office {
+    coordinator: String,
+    session: String,
+    daemon: String,
+}
+
+impl Stand {
+    /// An orchestrator with an [`Office`].
+    async fn with_office() -> (Self, Office) {
+        crate::structured::fake_stream_cli();
+        no_github();
+        let stand = Self::start().await;
+        let mut ws = stand.api.client().await;
+        register(&mut ws, &[A]).await;
+        let token = ws
+            .ask(json!({"id":2,"type":"add_github_token","name":"acme","value":"ghp_x","owner":"acme"}))
+            .await["tokens"][0]["id"]
+            .clone();
+        let saved = ws
+            .ask(json!({"id":3,"type":"update_project","project":A,"patch":{
+                "token":token,"git_identity":{"name":"Ada","email":"ada@example.com"}}}))
+            .await;
+        assert_eq!(saved["type"], "project_registry", "{saved}");
+        let coordinator = create(&mut ws, 4, "release", &[A]).await;
+        runtime_when(&mut ws, &coordinator, |v| v["state"] == "running").await;
+        let office = stand.office(&coordinator).await;
+        stand.listener.play_for(&office.daemon, Play::Run);
+        (stand, office)
+    }
+
+    /// The running coordinator as it is stored.
+    async fn office(&self, coordinator: &str) -> Office {
+        let id = coordinator.to_owned();
+        let row = read(self.dir(), move |db| {
+            let store = SqlCoordinatorRuntimeStore::new(db, TenantId::default());
+            store.get(&id).unwrap().unwrap()
+        })
+        .await;
+        Office {
+            coordinator: coordinator.to_owned(),
+            session: row.session.unwrap(),
+            daemon: row.instance.unwrap(),
+        }
+    }
+
+    fn dir(&self) -> &Path {
+        self.api.orchestrator.dir.path()
+    }
+
+    /// A tool call of the coordinator's session.
+    async fn call(
+        &self,
+        office: &Office,
+        tool: &str,
+        args: Value,
+    ) -> Result<Value, CoordinatorCallError> {
+        let state = {
+            let pods = self.listener.pods.lock().unwrap();
+            let pod = pods.get(&office.daemon).unwrap().daemon.as_ref();
+            Arc::clone(&pod.unwrap().state)
+        };
+        let gateway = state.peer_gateway().expect("a linked daemon");
+        let asked =
+            gateway.coordinator_call(office.session.clone(), tool.to_owned(), args.to_string());
+        asked.await.map(|text| serde_json::from_str(&text).unwrap())
+    }
+
+    /// A task of the coordinator's queue on project [`A`].
+    async fn enqueue(&self, office: &Office, title: &str) -> String {
+        let args = json!({"project": A, "title": title, "brief": format!("do {title}")});
+        let made = self.call(office, "enqueue_task", args).await.unwrap();
+        made["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn task(&self, office: &Office, task: &str) -> Value {
+        let listed = self.call(office, "list_queue", json!({})).await.unwrap();
+        let tasks = listed["tasks"].as_array().unwrap();
+        tasks.iter().find(|t| t["id"] == task).unwrap().clone()
+    }
+
+    /// The rows of workers' pods.
+    async fn workers(&self) -> Vec<WorkerRecord> {
+        read(self.dir(), |db| {
+            SqlWorkerPodStore::new(db, TenantId::default())
+                .list()
+                .unwrap()
+        })
+        .await
+    }
+
+    /// The one worker once `holds` holds of it.
+    async fn worker_when(&self, what: &str, holds: impl Fn(&WorkerRecord) -> bool) -> WorkerRecord {
+        until(what, async || self.workers().await.iter().any(&holds)).await;
+        let rows = self.workers().await;
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        rows.into_iter().next().unwrap()
+    }
+
+    async fn units(&self) -> Vec<StoredUnit> {
+        read(self.dir(), |db| {
+            SqlUnitStore::new(db, TenantId::default()).units().unwrap()
+        })
+        .await
+    }
+
+    /// The worker events of the coordinator: each one's type and body.
+    async fn told(&self, office: &Office) -> Vec<(String, Value)> {
+        let id = office.coordinator.clone();
+        let all = read(self.dir(), move |db| {
+            SqlMessageStore::new(db, TenantId::default())
+                .list(&id)
+                .unwrap()
+        })
+        .await;
+        all.into_iter()
+            .filter_map(|(m, _)| Some((m.message.event_type?, m.message.body)))
+            .filter(|(event, _)| event.starts_with("worker_"))
+            .map(|(event, body)| (event, serde_json::from_str(&body).unwrap()))
+            .collect()
+    }
+
+    /// Run `sql` on the store.
+    async fn sql(&self, sql: &'static str) {
+        run_sql(self.dir(), sql).await;
+    }
+
+    /// The state of the coordinator's runtime row becomes `state`.
+    async fn coordinator_is(&self, state: PodState) {
+        read(self.dir(), move |db| {
+            let store = SqlCoordinatorRuntimeStore::new(db, TenantId::default());
+            let row = store.live().unwrap().into_iter().next().unwrap();
+            store.put(&RuntimeRow { state, ..row }).unwrap();
+        })
+        .await;
+    }
+
+    /// Everything of the workers is gone: rows, instances, provisioned rows and placements.
+    async fn nothing_left(&self, office: &Office) {
+        until("nothing is left of the worker", async || {
+            self.workers().await.is_empty()
+        })
+        .await;
+        assert_eq!(self.pods_of_workers(office), Vec::<String>::new());
+        let rows = self.service.rows().await.unwrap();
+        assert_eq!(rows.len(), 1, "only the coordinator's daemon: {rows:?}");
+        let placed = read(self.dir(), |db| {
+            let rows = SqlProjectStore::new(db, TenantId::default())
+                .list()
+                .unwrap();
+            rows.into_iter()
+                .flat_map(|r| r.placements)
+                .collect::<Vec<_>>()
+        })
+        .await;
+        assert!(
+            placed.iter().all(|(d, _)| *d == office.daemon),
+            "{placed:?}"
+        );
+    }
+
+    /// The instances in the cluster that are not the coordinator's.
+    fn pods_of_workers(&self, office: &Office) -> Vec<String> {
+        let all = self.listener.instances.all().into_iter();
+        all.map(|(_, view)| view.spec.daemon_id)
+            .filter(|id| *id != office.daemon)
+            .collect()
+    }
+}
+
+/// US1.1, US1.2, FR-001, FR-005, FR-012: a start is answered while its pod is held back, the tools
+/// that need the session say `starting`, and the worker then runs alone on a daemon of its own,
+/// of which its coordinator is told once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_runs_in_a_pod_of_its_own_and_its_start_is_answered_at_once() {
+    let (stand, office) = Stand::with_office().await;
+    stand.listener.play(Play::HoldBack);
+    let asked = std::time::Instant::now();
+    let args = json!({"project": A, "branch": "feat/one"});
+    let answer = stand.call(&office, "create_worktree", args.clone()).await;
+    assert!(asked.elapsed() < Duration::from_secs(10));
+    assert_eq!(
+        answer.unwrap(),
+        json!({"ref": "a / feat/one", "state": "starting"})
+    );
+    let again = stand
+        .call(&office, "create_worktree", args)
+        .await
+        .unwrap_err();
+    assert_eq!(again.code, "worktree_exists");
+    for tool in [
+        "get_session",
+        "read_session_output",
+        "send_session_input",
+        "start_session",
+    ] {
+        let args = json!({"session": "a / feat/one", "text": "go"});
+        let refused = stand.call(&office, tool, args).await.unwrap_err();
+        assert_eq!(refused.code, "starting", "{tool}");
+    }
+    let held = stand
+        .worker_when("the pod is held back", |w| w.instance.is_some())
+        .await;
+    assert_eq!(held.step, Some(StartStep::Pod));
+    assert!(stand.units().await.is_empty(), "no unit before it runs");
+    assert!(stand.told(&office).await.is_empty());
+
+    stand.listener.play(Play::Run);
+    let running = stand
+        .worker_when("the worker runs", |w| w.state == WorkerState::Running)
+        .await;
+    let units = stand.units().await;
+    assert_eq!(units.len(), 1);
+    assert_eq!(units[0].record.id.as_str(), running.unit);
+    assert_eq!(Some(&units[0].daemon), running.instance.as_ref());
+    assert_ne!(units[0].daemon, office.daemon);
+    let made = stand.pods_of_workers(&office);
+    assert_eq!(made, [units[0].daemon.clone()], "one pod, for it alone");
+    let started = json!({"ref": "a / feat/one", "task": null});
+    let want = [("worker_started".to_owned(), started)];
+    assert_eq!(stand.told(&office).await, want);
+    let home = stand.listener.home(&units[0].daemon).unwrap();
+    let area = |home: &Path| home.join("data/coordinator-areas").exists();
+    assert!(area(&stand.listener.home(&office.daemon).unwrap()));
+    assert!(
+        !area(&home),
+        "a worker has no part of the coordinator's area"
+    );
+    let read = json!({"session": "a / feat/one"});
+    stand.call(&office, "get_session", read).await.unwrap();
+}
+
+/// US1.3, FR-007: `start_task` moves the item into its phase at once; a second start of it is
+/// refused; the worker gets the brief.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_started_task_is_taken_at_once_and_its_worker_gets_the_brief() {
+    let (stand, office) = Stand::with_office().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand.listener.play(Play::HoldBack);
+    let start = json!({"task": task});
+    let answer = stand
+        .call(&office, "start_task", start.clone())
+        .await
+        .unwrap();
+    assert_eq!(answer["state"], "starting");
+    assert_eq!(answer["task"], json!(task));
+    assert_eq!(stand.task(&office, &task).await["phase"], "plan");
+    let again = stand.call(&office, "start_task", start).await.unwrap_err();
+    assert_eq!(again.code, "task_running");
+    assert_eq!(stand.workers().await.len(), 1);
+
+    stand.listener.play(Play::Run);
+    let row = stand
+        .worker_when("the worker has its brief", |w| w.briefed)
+        .await;
+    assert_eq!(row.state, WorkerState::Running);
+    assert_eq!(stand.task(&office, &task).await["unit"], json!(row.unit));
+    let read = json!({"session": answer["unit"]});
+    until("the brief is in its session", async || {
+        let output = stand
+            .call(&office, "read_session_output", read.clone())
+            .await;
+        output.is_ok_and(|o| o.to_string().contains("do one"))
+    })
+    .await;
+    assert_eq!(stand.told(&office).await.len(), 1);
+}
+
+async fn run_sql(dir: &Path, sql: &'static str) {
+    read(dir, move |db| {
+        let done = db.block_on(async { sqlx::query(sql).execute(db.pool()).await });
+        done.unwrap().unwrap();
+    })
+    .await;
+}
+
+/// `git init --bare` over the played remote of [`A`]: a repository without a commit.
+fn empty_remote(stand: &Stand) {
+    let bare = stand.listener.remotes.path().join("acme/a.git");
+    std::fs::remove_dir_all(&bare).unwrap();
+    let made = std::process::Command::new("git")
+        .args(["init", "-q", "--bare"])
+        .arg(&bare)
+        .status();
+    assert!(made.unwrap().success());
+}
+
+/// US1.6, US1.7, FR-032: what a start is refused for, without a claim, a row or an instance.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_is_refused_for_a_template_that_makes_no_workers_and_a_project_without_a_url() {
+    let (stand, office) = Stand::with_office().await;
+    let task = stand.enqueue(&office, "one").await;
+    let mut invalid = template(4);
+    invalid.image = String::new();
+    let mut keep = template(4);
+    keep.storage.retention = micold_core::daemon_instance::spec::Retention::Keep;
+    let refused = async |code: &str| {
+        let start = stand
+            .call(&office, "start_task", json!({"task": task}))
+            .await;
+        assert_eq!(start.unwrap_err().code, code);
+        let direct = json!({"project": A, "branch": "x"});
+        let direct = stand.call(&office, "create_worktree", direct).await;
+        assert_eq!(direct.unwrap_err().code, code);
+        assert_eq!(stand.task(&office, &task).await["phase"], "todo");
+        assert!(stand.workers().await.is_empty());
+    };
+    stand.templates.put(TEMPLATE, invalid);
+    refused("no_template").await;
+    stand.templates.put(TEMPLATE, keep);
+    refused("retention_keep").await;
+    stand.templates.set_down(true);
+    refused("no_capacity").await;
+    stand.templates.set_down(false);
+    stand.templates.put(TEMPLATE, template(1));
+    refused("no_capacity").await;
+    stand.templates.put(TEMPLATE, template(4));
+    stand
+        .sql("UPDATE project_repositories SET url = 'https://gitlab.com/acme/a.git'")
+        .await;
+    let start = stand
+        .call(&office, "start_task", json!({"task": task}))
+        .await;
+    let start = start.unwrap_err().code;
+    assert!(
+        ["no_repository_url", "several_repositories"].contains(&start.as_str()),
+        "{start}"
+    );
+}
+
+/// US1.7: a project that is not on github.com has no URL that a new daemon can clone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_without_a_github_url_starts_no_worker() {
+    let (stand, office) = Stand::with_office().await;
+    let b = "remote:gitlab.com/acme/b";
+    let mut ws = stand.api.client().await;
+    register(&mut ws, &[b]).await;
+    let saved = ws
+        .ask(json!({"id":7,"type":"update_project","project":b,"patch":{
+            "git_identity":{"name":"Ada","email":"ada@example.com"}}}))
+        .await;
+    assert_eq!(saved["type"], "project_registry", "{saved}");
+    let set = ws
+        .ask(json!({"id":8,"type":"set_coordinator_projects",
+            "coordinator":office.coordinator,"projects":[A, b]}))
+        .await;
+    assert_ne!(set["type"], "error", "{set}");
+    let args = json!({"project": b, "branch": "x"});
+    let refused = stand
+        .call(&office, "create_worktree", args)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, "no_repository_url");
+    assert!(refused.message.contains("repository b"), "{refused:?}");
+    assert!(stand.workers().await.is_empty());
+}
+
+/// Plan *Design* 2: a coordinator that is being removed, or was while its call was on its way,
+/// starts nothing, and its item ends cancelled.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_coordinator_starts_nothing_and_its_item_is_cancelled() {
+    let (stand, office) = Stand::with_office().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand.coordinator_is(PodState::Removing).await;
+    let start = stand
+        .call(&office, "start_task", json!({"task": task}))
+        .await;
+    assert_eq!(start.unwrap_err().code, "removed");
+    assert_eq!(stand.task(&office, &task).await["phase"], "cancelled");
+    let args = json!({"project": A, "branch": "x"});
+    let direct = stand.call(&office, "create_worktree", args).await;
+    assert_eq!(direct.unwrap_err().code, "removed");
+    assert!(stand.workers().await.is_empty());
+}
+
+/// Edge case of the spec: a coordinator without a pod of its own still gets one for its worker.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_coordinator_without_a_pod_gets_one_for_its_worker() {
+    let (stand, office) = Stand::with_office().await;
+    stand
+        .sql("UPDATE coordinator_runtime SET placement = 'none', instance = NULL")
+        .await;
+    let args = json!({"project": A, "branch": "x"});
+    stand.call(&office, "create_worktree", args).await.unwrap();
+    let row = stand
+        .worker_when("the worker runs", |w| w.state == WorkerState::Running)
+        .await;
+    assert_ne!(row.instance.as_ref(), Some(&office.daemon));
+}
+
+/// T020, invariant 6: an orchestrator that stopped at any step of a start goes on with it: one
+/// row, one instance, the item in its phase, the message once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_goes_on_after_a_restart_at_every_step() {
+    let (mut stand, office) = Stand::with_office().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand.listener.play(Play::HoldBack);
+    let start = json!({"task": task});
+    stand.call(&office, "start_task", start).await.unwrap();
+    let first = stand
+        .worker_when("the instance is asked for", |w| w.instance.is_some())
+        .await;
+    // While it waits for its pod, and with the instance not made yet.
+    for sql in [
+        "UPDATE worker_pods SET cause = NULL",
+        "DELETE FROM provision_attempts; DELETE FROM provisioned_daemons \
+         WHERE id = (SELECT instance FROM worker_pods)",
+    ] {
+        let listener = Arc::clone(&stand.listener);
+        let dir = stand.api.stop().await;
+        if sql.starts_with("DELETE") {
+            let name = instance_name(first.instance.as_ref().unwrap());
+            listener.instances.delete(&name).await.unwrap();
+        }
+        run_sql(dir.path(), sql).await;
+        stand = Stand::on(dir, listener, stand.templates).await;
+        assert_eq!(stand.workers().await[0].instance, first.instance);
+    }
+    stand.listener.play(Play::Run);
+    let runs = |w: &WorkerRecord| w.briefed;
+    let row = stand.worker_when("the worker runs", runs).await;
+    assert_eq!(row.instance, first.instance, "made under the stored id");
+    // The world is ahead of the row: each step finds what is there and takes it over.
+    let session = stand.units().await[0].session_id.clone();
+    for step in ["clone", "workspace", "session"] {
+        let back = Box::leak(
+            format!(
+                "UPDATE worker_pods SET state = 'starting', step = '{step}', briefed = 0, \
+                 running_since = NULL, online_at = 1700000000; \
+                 UPDATE queue_tasks SET unit_id = NULL; \
+                 DELETE FROM message_state; DELETE FROM messages; DELETE FROM units"
+            )
+            .into_boxed_str(),
+        );
+        stand = stand.restart_after(back).await;
+        let row = stand.worker_when(step, runs).await;
+        assert_eq!(row.instance, first.instance, "{step}: {row:?}");
+        let units = stand.units().await;
+        assert_eq!(units.len(), 1, "{step}");
+        assert_eq!(
+            units[0].session_id, session,
+            "{step}: the session is taken over"
+        );
+        assert_eq!(stand.told(&office).await.len(), 1, "{step}");
+        until("its daemons are back", async || {
+            online(&stand, &office.daemon).await
+        })
+        .await;
+        assert_eq!(stand.task(&office, &task).await["phase"], "plan", "{step}");
+    }
+    assert_eq!(stand.pods_of_workers(&office).len(), 1);
+}
+
+/// Plan *Design* 2: a crash between the claim and the row leaves a task that the boot puts back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claim_without_a_row_is_undone_at_boot() {
+    let (stand, office) = Stand::with_office().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand.listener.play(Play::HoldBack);
+    let start = json!({"task": task});
+    stand.call(&office, "start_task", start).await.unwrap();
+    let stand = stand.restart_after("DELETE FROM worker_pods").await;
+    until("the coordinator is back", async || {
+        online(&stand, &office.daemon).await
+    })
+    .await;
+    assert_eq!(stand.task(&office, &task).await["phase"], "todo");
 }
