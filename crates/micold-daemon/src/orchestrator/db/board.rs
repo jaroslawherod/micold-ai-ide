@@ -1012,10 +1012,13 @@ impl SqlQueueStore {
         beside: &Beside,
         f: impl FnOnce(&mut Loaded) -> R,
     ) -> Result<Option<(R, Advanced, Wrote)>, StoreError> {
+        let mask = self.db.token_mask();
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
             self.lock_board(&mut tx).await?;
-            let Some(wrote) = beside.write(&mut tx, &self.tenant(), reads.now).await? else {
+            let tenant = self.tenant();
+            let wrote = beside.write(&mut tx, &tenant, reads.now, &mask).await?;
+            let Some(wrote) = wrote else {
                 return Ok(None);
             };
             let mut loaded = self.load(&mut tx, reads).await?;

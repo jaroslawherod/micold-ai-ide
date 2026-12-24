@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use micold_core::orchestrator::{AuditEntry, AuditStore, NewAuditEntry, StoreError, TenantId};
+use micold_core::secret_mask::SecretMask;
 use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row as _};
 
@@ -46,11 +47,12 @@ impl SqlAuditStore {
     }
 }
 
-/// Append `entry` in the caller's transaction.
+/// Append `entry` in the caller's transaction, without the token values `mask` knows (#2816).
 pub(super) async fn append_in(
     conn: &mut AnyConnection,
     tenant: &str,
     entry: &NewAuditEntry,
+    mask: &SecretMask,
 ) -> Result<AuditEntry, sqlx::Error> {
     let row = sqlx::query(&format!(
         "INSERT INTO audit_log (tenant_id, at, actor, action, target, detail) \
@@ -60,8 +62,8 @@ pub(super) async fn append_in(
     .bind(to_i64(entry.at()))
     .bind(entry.actor().to_owned())
     .bind(entry.action().to_owned())
-    .bind(entry.target().to_owned())
-    .bind(entry.detail().to_owned())
+    .bind(mask.apply(entry.target()).into_owned())
+    .bind(mask.apply(entry.detail()).into_owned())
     .fetch_one(conn)
     .await?;
     SqlAuditStore::entry_of(&row)
@@ -69,9 +71,10 @@ pub(super) async fn append_in(
 
 impl AuditStore for SqlAuditStore {
     fn append(&self, entry: &NewAuditEntry) -> Result<AuditEntry, StoreError> {
+        let mask = self.db.token_mask();
         self.db.run(async {
             let mut conn = self.db.pool().acquire().await?;
-            append_in(&mut conn, self.tenant.as_str(), entry).await
+            append_in(&mut conn, self.tenant.as_str(), entry, &mask).await
         })
     }
 

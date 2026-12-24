@@ -594,6 +594,30 @@ repository), `not_in_unit` (a repository of the project that the worker's unit d
 watched), `wrong_phase` (the task is in PLAN: `record_plan` comes first), `coordinator_report_pr`
 and `worker_pr` (the other role's tool).
 
+### GitHub issues
+
+A coordinator reads and writes the issues of its selected projects without a token of its own: the
+orchestrator asks GitHub with the project's.
+[Reading and writing GitHub issues](coordinators.md#reading-and-writing-github-issues) says when you
+are asked and what the limits are.
+
+| Tool | Arguments | Answer |
+|---|---|---|
+| `list_issues` | `project`, `repository`, `search` | the open issues, newest update first, `total_open` and `complete` |
+| `get_issue` | `project`, `number`, `repository` | title, text, state, labels, page, `comments` and `comments_total` |
+| `create_issue` | `project`, `title`, `body`, `repository`, `confirmation_id` | `repository`, `number` and `url` |
+| `comment_on_issue` | `project`, `number`, `body`, `repository`, `confirmation_id` | `repository`, `number` (the issue's) and `url` (the comment's) |
+
+`repository` is needed when the project has several. `confirmation_id` is for repeating a call whose
+request is still open, as for the other tools that ask you.
+
+Refusals: `project_not_assigned`, `invalid_argument` (no repository named and the project has several,
+a repository that is not on github.com, or a title over 256 or a text over 65,536 characters),
+`unknown_repository`, `access_missing` (the project has no usable token for the repository),
+`not_found` (no such issue, or a pull request), `github_refused` (GitHub's reason follows),
+`github_unavailable` (no answer to a read, or the request limit), `issue_unknown` (no answer to a
+write: it may have been made) and `worker_issues` (a worker called; it has `gh`).
+
 ### Being told a message is waiting
 
 When a message arrives, the orchestrator types one line into the reader's session, telling it to
@@ -828,7 +852,7 @@ category and the only code for it). The more specific codes are the role rules a
 | `no_capacity` | `service_error` | the start gate, in `block` mode, found no capacity to start another session: workers at the daemon's cap, or memory or load short |
 | `project_not_assigned` | `refused_by_policy` | a coordinator's `create_worktree` names a project that is not in its selection; nothing was created. Ask the user to add the project to the coordinator |
 | `access_missing` | `refused_by_policy` | the project has no usable GitHub token or no Git author for a worker; nothing was created. `access` lists every missing item ([What a worker needs](coordinators.md#what-a-worker-needs)) |
-| `several_repositories` | `refused_by_policy` | the project has several repositories, or only one that is another project's, which a worker cannot be given access to yet; nothing was created |
+| `several_repositories` | `refused_by_policy` | workers run in pods of their own, and the project has several repositories, or only one that is another project's, which such a worker cannot work on yet; nothing was created |
 | `no_repository_url` | `refused_by_policy` | a repository of the project has no github.com URL that a new pod can clone; nothing was created. Ask the user to set it in the project's settings |
 | `no_template`, `retention_keep` | `refused_by_policy` | the [daemon template](daemon-templates.md) cannot make a pod for a worker; nothing was created. The administrator of the installation has to change it |
 | `starting` | `conflict` | the worker is starting and its session does not run yet; wait for its `worker_started` message |

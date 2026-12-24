@@ -385,9 +385,16 @@
 /// of its own; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
 /// And 124 → 125 for #2891's compaction count: `SessionSummary.compactions` (a defaulted field; an
 /// older peer reads it as `0`, so `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-/// And to 128 for #2915's check of a worker's pod: `ClientMsg::CheckUnsavedWork` (sent only to a
+/// And 125 → 126 for #2816's access over several repositories: `WorkspaceProvision.access` (a
+/// defaulted field: an older daemon drops it and gives the session no token),
+/// `WorkOrder.for_another_project` (a defaulted field) and `ClientMsg::WorkspaceHold` (sent only to a daemon announcing `workspace-access/1`;
+/// `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+/// And 126 → 127 for #2816's issue writes: `DaemonMsg::ConfirmationRequested.issue` (a defaulted
+/// field) and the operations `CreateIssue` and `CommentOnIssue`, which a daemon asks the user about
+/// only when its orchestrator says so (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+/// And 127 → 128 for #2915's check of a worker's pod: `ClientMsg::CheckUnsavedWork` (sent only to a
 /// daemon announcing `unsaved-work/1`) and `OperationResult::UnsavedWork`
-/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97; 126 and 127 are #2880's).
+/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
 pub const PROTOCOL_VERSION: u32 = 128;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an

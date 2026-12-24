@@ -91,8 +91,11 @@ pub async fn accept(
         refuse(state, id, req, format!("{}: {refusal}", refusal.code()));
         return None;
     }
-    // The project's author, for the sessions it starts with no order of their own (#2248).
-    state.remember_project_identity(project, order.git_identity.as_ref());
+    // The project's author, for the sessions it starts with no order of their own (#2248). The
+    // author of another project's work here is none for them (#2816).
+    if !order.for_another_project {
+        state.remember_project_identity(project, order.git_identity.as_ref());
+    }
     if order.kind == WorkOrderKind::Location {
         hold_location(state, id, req, project, &order, listed, arrived).await;
         return None;
@@ -163,7 +166,8 @@ fn hold_tracker(state: &Arc<DaemonState>, project: &Path, order: &WorkOrder) {
 /// and shells get the task's git environment, and the task lives until the location has no session
 /// left (`DaemonState::begin_location_task`). A location this daemon does not have is refused,
 /// holding nothing; a plain folder that is no git repository is acknowledged and holds nothing
-/// either, as a worktree order there does (review A F3).
+/// either, as a worktree order there does (review A F3). So is an order with nothing to hold, unless
+/// a task is there to take what it had from (#2816).
 async fn hold_location(
     state: &Arc<DaemonState>,
     id: ClientId,
@@ -194,7 +198,11 @@ async fn hold_location(
             format!("work order refused: no location {}", cwd.display()),
         );
     }
-    if !git {
+    let nothing = order.token.is_none()
+        && order.upstreams.is_empty()
+        && order.git_identity.is_none()
+        && order.tracker.is_none();
+    if !git || (nothing && !state.has_task_in(&cwd)) {
         return match apply_jira(state, project, order, listed).await {
             Ok(()) => ack(state, id, req),
             Err(message) => refuse(state, id, req, message),

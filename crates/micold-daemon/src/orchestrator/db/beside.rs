@@ -4,6 +4,7 @@
 
 use micold_core::orchestrator::message::{NewMessage, StoredMessage};
 use micold_core::orchestrator::{AuditEntry, NewAuditEntry, NewUnit};
+use micold_core::secret_mask::SecretMask;
 use sqlx::AnyConnection;
 
 use super::worker_pods::PodWrite;
@@ -93,12 +94,13 @@ impl Beside {
     }
 
     /// Write all of it in the caller's transaction, which holds the board's lock; `None` when a row
-    /// is in another state than expected, on which the caller rolls back.
+    /// is in another state than expected, on which the caller rolls back. `mask` is for the audit.
     pub(super) async fn write(
         &self,
         conn: &mut AnyConnection,
         tenant: &str,
         now: i64,
+        mask: &SecretMask,
     ) -> Result<Option<Wrote>, sqlx::Error> {
         for pod in &self.pods {
             if !super::worker_pods::write_in(&mut *conn, tenant, pod).await? {
@@ -187,7 +189,7 @@ impl Beside {
             wrote.messages.extend(stored);
         }
         for entry in &self.audits {
-            let stored = super::audit::append_in(&mut *conn, tenant, entry).await?;
+            let stored = super::audit::append_in(&mut *conn, tenant, entry, mask).await?;
             wrote.audits.push(stored);
         }
         Ok(Some(wrote))

@@ -98,6 +98,10 @@ pub enum ConfirmedOp {
     /// Type into another session while the FR-016 option is "Confirm each send". The prompt names
     /// the target only, never the text.
     SendInput,
+    /// File a GitHub issue (#2816): the orchestrator says when it asks, not this policy.
+    CreateIssue,
+    /// Comment on a GitHub issue, as above.
+    CommentOnIssue,
 }
 
 /// The refusal both cross-session tools get while the FR-016 option is Off.

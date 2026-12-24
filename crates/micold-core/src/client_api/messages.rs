@@ -1141,6 +1141,24 @@ pub enum ConfirmationOperation {
     InterruptSession,
     /// `send_session_input`.
     SendInput,
+    /// `create_issue` (#2816).
+    CreateIssue,
+    /// `comment_on_issue` (#2816).
+    CommentOnIssue,
+}
+
+/// What a coordinator wants to write to GitHub issues, in full (#2816, FR-007).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct IssuePrompt {
+    /// `owner/name`.
+    pub repository: String,
+    /// The issue a comment is for; absent for a new issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<u64>,
+    /// The issue's title.
+    pub title: String,
+    /// The issue's or the comment's text.
+    pub body: String,
 }
 
 /// An agent's request waiting for the user's answer (#2284).
@@ -1152,7 +1170,7 @@ pub struct PendingConfirmation {
     pub id: u64,
     /// What the agent asks to do.
     pub operation: ConfirmationOperation,
-    /// The worktree's display name, or the session's label.
+    /// The worktree's display name, the session's label, or the repository.
     pub target: String,
     /// The asking session's label.
     pub requester: String,
@@ -1170,6 +1188,10 @@ pub struct PendingConfirmation {
     /// `expires_in_ms` is the time left of the retained period (#2349).
     #[serde(default)]
     pub retained: bool,
+    /// What is written to GitHub, for `create_issue` and `comment_on_issue` (#2816). An allow also
+    /// covers what the same session later writes to this repository's issues.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<IssuePrompt>,
 }
 
 /// A location's latest setup run as the client sees it (#2061 M6a2).
@@ -4508,6 +4530,7 @@ mod tests {
             unsaved_files: None,
             unpushed_commits: None,
             retained,
+            issue: None,
         };
         let json = serde_json::to_value(pending(true)).unwrap();
         assert_eq!(json["retained"], true);

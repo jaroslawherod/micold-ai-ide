@@ -3164,7 +3164,13 @@ export type SetupRunState = "running" | "succeeded" | "failed" | "stopped" | "in
  * The destructive operation an agent asked the user to confirm (#2284).
  */
 export type ConfirmationOperation =
-  "delete_worktree" | "delete_session" | "stop_session" | "interrupt_session" | "send_input";
+  | "delete_worktree"
+  | "delete_session"
+  | "stop_session"
+  | "interrupt_session"
+  | "send_input"
+  | "create_issue"
+  | "comment_on_issue";
 /**
  * A typed error (data-model.md *ErrorCode*).
  */
@@ -5968,6 +5974,11 @@ export interface PendingConfirmation {
    */
   id: number;
   /**
+   * What is written to GitHub, for `create_issue` and `comment_on_issue` (#2816). An allow also
+   * covers what the same session later writes to this repository's issues.
+   */
+  issue?: IssuePrompt | null;
+  /**
    * What the agent asks to do.
    */
   operation: ConfirmationOperation;
@@ -5985,7 +5996,7 @@ export interface PendingConfirmation {
    */
   self_targeted: boolean;
   /**
-   * The worktree's display name, or the session's label.
+   * The worktree's display name, the session's label, or the repository.
    */
   target: string;
   /**
@@ -5996,4 +6007,25 @@ export interface PendingConfirmation {
    * For a worktree delete: changed and untracked files that would be lost.
    */
   unsaved_files?: number | null;
+}
+/**
+ * What a coordinator wants to write to GitHub issues, in full (#2816, FR-007).
+ */
+export interface IssuePrompt {
+  /**
+   * The issue's or the comment's text.
+   */
+  body: string;
+  /**
+   * The issue a comment is for; absent for a new issue.
+   */
+  number?: number | null;
+  /**
+   * `owner/name`.
+   */
+  repository: string;
+  /**
+   * The issue's title.
+   */
+  title: string;
 }

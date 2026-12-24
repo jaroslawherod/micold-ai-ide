@@ -6,11 +6,13 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use micold_core::github::GithubRepo;
+use micold_core::naming::dir_name_from_branch;
 use micold_core::orchestrator::access::{
     decide, AccessRefusal, AuthorAccess, ProjectAccess, RepositoryAccess, TokenReason,
 };
 use micold_core::orchestrator::placement::{self, Candidate, PlacedRepository};
 use micold_core::orchestrator::pr_monitor::CiReason;
+use micold_core::orchestrator::{StoredUnit, UnitError, UnitState, UnitStore};
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::project_registry::GitIdentity;
 use micold_core::protocol::messages::CoordinatorCallError;
@@ -18,10 +20,6 @@ use micold_core::protocol::messages::CoordinatorCallError;
 use super::db::projects::ProjectRow;
 use super::github_writes::{repository, GhRest, TIMEOUT};
 use super::tokens::{ChosenToken, TokenService};
-
-/// The code of a start on a project with several repositories, or whose one repository is another
-/// project's, until their workers get access too.
-pub const SEVERAL_REPOSITORIES: &str = "several_repositories";
 
 /// One question to GitHub: may `token` push to `repo`?
 pub struct Ask {
@@ -89,36 +87,66 @@ pub fn chosen(
     }
 }
 
-/// Refuses `row` unless its one repository is the project's own: a worker is handed the token and
-/// the author of the project its repository's URL names, not those of the project it works for.
-pub fn one_of_its_own(row: &ProjectRow) -> Result<(), CoordinatorCallError> {
-    let project = super::coordinator_calls::display_name(&row.identity, &row.name);
-    let why = match &row.repositories[..] {
-        [_, _, ..] => format!(
-            "project {project} has several repositories; workers over several repositories cannot \
-             get GitHub access yet"
-        ),
-        [one]
-            if one
-                .url
-                .as_deref()
-                .and_then(ProjectIdentity::from_remote_url)
-                .is_some_and(|of_url| of_url.as_str() != row.identity) =>
-        {
-            format!(
-                "repository {} is not the one project {project} was made for; workers over it \
-                 cannot get the project's GitHub access yet",
-                one.label
-            )
+/// The project the work at `location`, the directory `dir` of `repository`'s project on `daemon`,
+/// belongs to (research R5): that of the unit there, whose repository may be another project's; with
+/// no unit, `repository` itself. Units of several projects may have worked there one after the
+/// other: the one that runs counts, else the last one started. **Blocking.**
+pub fn project_of_location(
+    tokens: &TokenService,
+    daemon: &str,
+    repository: &ProjectIdentity,
+    location: &str,
+    dir: &str,
+) -> Result<String, UnitError> {
+    let own = || repository.as_str().to_owned();
+    let mut units = tokens.units.units()?;
+    units.retain(|unit| unit.daemon == daemon);
+    if units.is_empty() {
+        return Ok(own());
+    }
+    let rows = tokens.projects.list()?;
+    let there = |unit: &StoredUnit| match &unit.workspace {
+        Some(workspace) => workspace.sources.iter().any(|(_, at)| at == location),
+        None => {
+            dir_name_from_branch(&unit.record.worktree) == dir
+                && works_on(&rows, &unit.record.project, repository)
         }
-        _ => return Ok(()),
     };
-    Err(CoordinatorCallError::new(SEVERAL_REPOSITORIES, why))
+    // A worktree has at most one live unit; an ended one still names what its session worked for.
+    // The oldest comes first, and of equals the last is taken.
+    let found = units.into_iter().filter(there);
+    let found = found.max_by_key(|unit| unit.record.state == UnitState::Running);
+    Ok(found.map_or_else(own, |unit| unit.record.project))
+}
+
+/// Whether `repository` is one of project `identity`'s repositories. A project's own needs no
+/// address, and one with none listed has it.
+fn works_on(rows: &[ProjectRow], identity: &str, repository: &ProjectIdentity) -> bool {
+    if identity != repository.as_str() {
+        return foreign_repositories(rows, identity).contains(repository);
+    }
+    let row = rows.iter().find(|row| row.identity == identity);
+    row.is_none_or(|row| {
+        let own = |url: Option<ProjectIdentity>| url.is_none_or(|url| url == *repository);
+        let mut listed = row.repositories.iter().map(|one| one.url.as_deref());
+        row.repositories.is_empty()
+            || listed.any(|url| own(url.and_then(ProjectIdentity::from_remote_url)))
+    })
+}
+
+/// The repositories of project `identity` that are other projects' own, by their identity.
+pub fn foreign_repositories(rows: &[ProjectRow], identity: &str) -> Vec<ProjectIdentity> {
+    let row = rows.iter().find(|row| row.identity == identity);
+    let repositories = row.map_or(&[][..], |row| &row.repositories);
+    let named = repositories.iter().filter_map(|one| one.url.as_deref());
+    named
+        .filter_map(ProjectIdentity::from_remote_url)
+        .filter(|of_url| of_url.as_str() != identity)
+        .collect()
 }
 
 /// The GitHub access of the repositories of `row`, one of `rows`; nothing is remembered, so a saved
-/// setting counts at once (SC-003). A project that is not [`one_of_its_own`] is refused.
-/// **Blocking**, up to [`TIMEOUT`].
+/// setting counts at once (SC-003). **Blocking**, up to [`TIMEOUT`].
 pub fn repositories(
     tokens: &TokenService,
     rows: &[ProjectRow],
@@ -135,7 +163,6 @@ pub fn repositories_within(
     row: &ProjectRow,
     limit: Duration,
 ) -> Result<Vec<RepositoryAccess>, CoordinatorCallError> {
-    one_of_its_own(row)?;
     let base = super::github_api::base_url();
     let (mut known, mut asks) = (Vec::new(), Vec::new());
     for one in &row.repositories {

@@ -15,11 +15,12 @@ use micold_core::orchestrator::placement::Candidate;
 use micold_core::orchestrator::places::{Asks, Book, Refused};
 use micold_core::orchestrator::worker_pod::{Accepted, Ended, WorkerRecord, WorkerState};
 use micold_core::orchestrator::{StoredUnit, UnitState, UnitStore as _};
+use micold_core::project_identity::ProjectIdentity;
 use micold_core::protocol::messages::CoordinatorCallError;
 use serde_json::json;
 
 use super::board::{change_beside, Projects};
-use super::coordinator_calls::{names_project, placed_of};
+use super::coordinator_calls::{display_name, names_project, placed_of};
 use super::db::beside::Beside;
 use super::db::projects::ProjectRow;
 use super::db::worker_pods::{Inserted, PodWrite};
@@ -76,6 +77,7 @@ pub(super) fn judge(
     coordinator: &str,
     template: TemplateSeen,
 ) -> Result<(), CoordinatorCallError> {
+    one_of_its_own(row)?;
     let repositories: Vec<RepositoryAccess> =
         project_access::repositories_within(tokens, rows, row, ACCESS_LIMIT)?;
     startable(
@@ -83,6 +85,34 @@ pub(super) fn judge(
         &access(shared, tokens, row, coordinator, repositories),
         template,
     )
+}
+
+/// Refuses `row` unless its one repository is the project's own: a pod is made for work on one
+/// repository, not for a workspace over several (#2816) yet.
+fn one_of_its_own(row: &ProjectRow) -> Result<(), CoordinatorCallError> {
+    let project = display_name(&row.identity, &row.name);
+    let of_url = |url: &String| ProjectIdentity::from_remote_url(url);
+    let why = match &row.repositories[..] {
+        [_, _, ..] => format!(
+            "project {project} has several repositories; a worker in a pod of its own cannot work \
+             over several repositories yet"
+        ),
+        [one]
+            if one
+                .url
+                .as_ref()
+                .and_then(of_url)
+                .is_some_and(|of_url| of_url.as_str() != row.identity) =>
+        {
+            format!(
+                "repository {} is not the one project {project} was made for; a worker in a pod of \
+                 its own cannot work on it yet",
+                one.label
+            )
+        }
+        _ => return Ok(()),
+    };
+    Err(refusal("several_repositories", why))
 }
 
 /// What `row` has for work in a pod of its own for `coordinator`: its `repositories`, and an author.
@@ -294,7 +324,8 @@ impl Room {
         full: impl FnOnce() -> Result<(), CoordinatorCallError>,
     ) -> (ProjectAccess, Result<(), CoordinatorCallError>) {
         let access = access(shared, tokens, row, coordinator, repositories);
-        let judged = startable(row, &access, self.template)
+        let judged = one_of_its_own(row)
+            .and_then(|()| startable(row, &access, self.template))
             .and_then(|()| full())
             .and_then(|()| {
                 let book = self.book.as_ref().ok_or_else(unreadable)?;

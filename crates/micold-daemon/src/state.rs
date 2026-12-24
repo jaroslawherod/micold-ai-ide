@@ -140,6 +140,10 @@ pub struct DaemonState {
     /// The session environment of each worktree a work order started a session in, by working
     /// directory: the task's git environment ([`crate::credential_config::task_env`]).
     task_session_env: Mutex<HashMap<PathBuf, TaskSessionEnv>>,
+    /// The issue writes whose answer was lost with the orchestrator's link (#2816).
+    unanswered_writes: Mutex<HashSet<(SessionId, crate::mcp::confirm::CallKey)>>,
+    /// The tokens handed to the sessions here, which nothing kept of them may hold (#2816).
+    secrets: Arc<crate::secrets::Secrets>,
     /// The git author the last work order for each project root carried (#2248): the sessions
     /// started with no order of their own (MCP `create_session`, a sidebar create) commit as it.
     project_identities: Mutex<HashMap<PathBuf, micold_core::project_registry::GitIdentity>>,
@@ -865,6 +869,29 @@ fn materialise_pi_activity_component() -> io::Result<PathBuf> {
     Ok(path)
 }
 
+/// Whether `unit`, a workspace's name on this daemon, can name a directory.
+fn valid_unit(unit: &str) -> bool {
+    !unit.is_empty()
+        && unit.len() <= 64
+        && unit
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// The deny rules every workspace session's plan starts from.
+fn managed_deny() -> Vec<String> {
+    let rules = micold_core::worktree_guard::DENY_RULES.iter();
+    rules.map(|r| (*r).to_owned()).collect()
+}
+
+/// The tag of unit `unit`'s workspace root, which keeps it out of the projects a link announces.
+fn workspace_tag(unit: &str, name: &str) -> micold_core::project::CoordinatorAreaTag {
+    micold_core::project::CoordinatorAreaTag {
+        coordinator: format!("workspace-{unit}"),
+        name: name.to_owned(),
+    }
+}
+
 /// `env`, a session's resolved environment, with `provider`'s own
 /// [`AiCliProvider::launch_env`] merged in where `env` does not already name the variable
 /// ([`DaemonState::ai_cli_env_for`] says why the session's own wins).
@@ -1118,6 +1145,9 @@ const CLAUDE_CONFIG_DIR_VAR: &str = "CLAUDE_CONFIG_DIR";
 const COPILOT_HOME_VAR: &str = "COPILOT_HOME";
 /// Relocates the Codex home, `config.toml` (its trust record) included.
 const CODEX_HOME_VAR: &str = "CODEX_HOME";
+
+/// How long after a turn's end its files are searched for tokens once more (#2816).
+const FILES_SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Home and `CLAUDE_CONFIG_DIR` as a session launched with `spec` sees them.
 fn claude_locations(spec: &LaunchSpec) -> ConfigLocations {
@@ -1452,6 +1482,14 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
     }
 }
 
+/// Sessions about to be removed for good ([`DaemonState::leaving`]).
+struct LeavingSessions {
+    /// The directory of each one's CLI, and its files in it.
+    files: Vec<(PathBuf, PathBuf)>,
+    /// Their tokens are kept until the files are masked.
+    _held: crate::secrets::Leaving,
+}
+
 impl DaemonState {
     /// Make a crashed session wait the unit ladder's backoff (10 s, then 30 s) before its respawn.
     pub fn enable_respawn_backoff(&self) {
@@ -1523,6 +1561,8 @@ impl DaemonState {
                 &crate::task_tokens::TaskTokens::base_dir(),
             ),
             task_session_env: Mutex::default(),
+            unanswered_writes: Mutex::default(),
+            secrets: Arc::default(),
             project_identities: Mutex::default(),
             location_waits: Mutex::default(),
             task_allowlist: Mutex::default(),
@@ -1986,6 +2026,7 @@ impl DaemonState {
         provider: AiCli,
         worktrees: &[(String, PathBuf)],
         harness: &str,
+        access: Option<&micold_core::work_order::WorkspaceAccess>,
     ) -> Result<
         (
             SessionId,
@@ -1993,12 +2034,7 @@ impl DaemonState {
         ),
         crate::workspace_root::WorkspaceRefusal,
     > {
-        let valid = !unit.is_empty()
-            && unit.len() <= 64
-            && unit
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-        if !valid {
+        if !valid_unit(unit) {
             return Err(crate::workspace_root::WorkspaceRefusal::InvalidUnit);
         }
         if !worktrees.iter().any(|(label, _)| label == harness) {
@@ -2008,21 +2044,20 @@ impl DaemonState {
             .data_dir()
             .ok_or(crate::workspace_root::WorkspaceRefusal::NoDataDir)?;
         let root = data.join("workspaces").join(unit);
-        let managed: Vec<String> = micold_core::worktree_guard::DENY_RULES
-            .iter()
-            .map(|r| (*r).to_owned())
-            .collect();
-        let plan = crate::workspace_root::provision_workspace(&root, worktrees, harness, &managed)
-            .map_err(crate::workspace_root::WorkspaceRefusal::Io)?;
-        let tag = micold_core::project::CoordinatorAreaTag {
-            coordinator: format!("workspace-{unit}"),
-            name: name.to_owned(),
-        };
+        let plan =
+            crate::workspace_root::provision_workspace(&root, worktrees, harness, &managed_deny())
+                .map_err(crate::workspace_root::WorkspaceRefusal::Io)?;
+        let tag = workspace_tag(unit, name);
         self.lock()
             .catalog
             .register_area_project(&root, tag, &micold_core::fs_scan::StdFolderScanner::new())
             .map_err(crate::workspace_root::WorkspaceRefusal::Io)?;
         let root = micold_core::project::canonicalize_best_effort(&root);
+        // Held before the session is made, so its first process has it (#2816, FR-002).
+        if let Some(access) = access {
+            self.begin_workspace_task(access, &root)
+                .map_err(crate::workspace_root::WorkspaceRefusal::Io)?;
+        }
         let session = self
             .create_session_in_mode(
                 &root,
@@ -2034,8 +2069,20 @@ impl DaemonState {
                 micold_core::depth::Standing::worker(micold_core::depth::Depth(0)),
             )
             .map_err(crate::workspace_root::WorkspaceRefusal::Create)?;
+        self.note_workspace(session, worktrees, plan.deny.clone());
+        Ok((session, plan))
+    }
+
+    /// What a workspace session is started with besides its root: one directory per repository and
+    /// the plan's deny rules. The guard is off for it ([`Self::start_workspace_session`]).
+    fn note_workspace(
+        &self,
+        session: SessionId,
+        worktrees: &[(String, PathBuf)],
+        deny: Vec<String>,
+    ) {
         if let Some(hooks) = self.hooks.get() {
-            hooks.set_workspace_deny(session, plan.deny.clone());
+            hooks.set_workspace_deny(session, deny);
         }
         self.set_session_guard(session, crate::hooks::GuardState::Off);
         self.workspace_sessions
@@ -2045,7 +2092,54 @@ impl DaemonState {
                 session,
                 worktrees.iter().map(|(_, path)| path.clone()).collect(),
             );
-        Ok((session, plan))
+    }
+
+    /// Hold the access of unit `unit`'s workspace session again (`WorkspaceHold`, #2816, FR-013,
+    /// FR-014). After a restart the root is listed again with its recorded sessions, which the
+    /// caller resumes: `Ok(true)` then. A unit whose session this daemon does not have is
+    /// `NotFound`, and holds nothing. **Blocking**.
+    pub fn hold_workspace(
+        &self,
+        unit: &str,
+        session: SessionId,
+        worktrees: &[(String, PathBuf)],
+        harness: &str,
+        access: &micold_core::work_order::WorkspaceAccess,
+    ) -> io::Result<bool> {
+        let missing = || {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("no workspace session of unit {unit}"),
+            )
+        };
+        let root = self
+            .data_dir()
+            .filter(|_| valid_unit(unit))
+            .map(|data| data.join("workspaces").join(unit))
+            .filter(|root| root.is_dir())
+            .ok_or_else(missing)?;
+        let root = micold_core::project::canonicalize_best_effort(&root);
+        let (plan, _) = crate::workspace_root::workspace_plan(worktrees, harness, &managed_deny())?;
+        // Before its session is listed: from then on a resume sweep may start it.
+        self.begin_workspace_task(access, &root)?;
+        self.note_workspace(session, worktrees, plan.deny);
+        let restored = self.area_of(&root).is_none()
+            && self.restore_tagged_project(&root, workspace_tag(unit, unit)) > 0;
+        let there = self
+            .lock()
+            .catalog
+            .workspace()
+            .find_session(session)
+            .is_some_and(|(project, _)| project == root);
+        if !there {
+            self.workspace_sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&session);
+            self.end_vacant_locations();
+            return Err(missing());
+        }
+        Ok(restored)
     }
 
     /// Whether `coordinator`'s area is on this daemon, its lost worktree aside (#2460 M5).
@@ -2165,6 +2259,48 @@ impl DaemonState {
                 _ => {}
             }
         }
+    }
+
+    /// List the areas of this daemon's disk that its catalog does not hold, with their recorded
+    /// sessions (#2816, US3 s3), for the resume sweep. A stateless daemon starts with no project,
+    /// and an area is no project the orchestrator could list again. Returns how many sessions came
+    /// back. **Blocking**.
+    pub fn restore_existing_areas(&self) -> usize {
+        let Some(data) = self.data_dir() else {
+            return 0;
+        };
+        let mut restored = 0;
+        for id in crate::state_area::existing(data) {
+            let area = match crate::state_area::StateArea::at(data, &id) {
+                Ok(area) if area.exists() && self.area_of(area.repo()).is_none() => area,
+                _ => continue,
+            };
+            let tag = micold_core::project::CoordinatorAreaTag {
+                name: area.name().unwrap_or_else(|| id.clone()),
+                coordinator: id,
+            };
+            restored += self.restore_tagged_project(area.repo(), tag);
+        }
+        restored
+    }
+
+    /// Register `root` with `tag` and add the sessions recorded for it.
+    fn restore_tagged_project(
+        &self,
+        root: &Path,
+        tag: micold_core::project::CoordinatorAreaTag,
+    ) -> usize {
+        let scanner = micold_core::fs_scan::StdFolderScanner::new();
+        let registered = self
+            .lock()
+            .catalog
+            .register_area_project(root, tag, &scanner);
+        if let Err(error) = registered {
+            tracing::warn!(root = %root.display(), %error, "could not list it again");
+            return 0;
+        }
+        self.refresh_worktrees(root);
+        self.restore_session_records(root)
     }
 
     /// The coordinator `project` is the state area of, when it is one (#2460 FR-018).
@@ -3528,6 +3664,41 @@ impl DaemonState {
         env
     }
 
+    /// Keep, or forget, that the orchestrator's answer to `caller`'s issue write `key` was lost
+    /// (#2816, FR-023).
+    pub(crate) fn issue_write_unanswered(
+        &self,
+        caller: SessionId,
+        key: crate::mcp::confirm::CallKey,
+        lost: bool,
+    ) {
+        let mut writes = self
+            .unanswered_writes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if lost {
+            writes.insert((caller, key));
+        } else {
+            writes.remove(&(caller, key));
+        }
+    }
+
+    /// Whether `caller`'s issue write `key` asks whatever was allowed since: its answer was lost, or
+    /// the user declined it.
+    pub(crate) fn issue_write_asks(
+        &self,
+        caller: SessionId,
+        key: crate::mcp::confirm::CallKey,
+    ) -> bool {
+        let declined = self.lock().confirmations.declined_last(caller, &key);
+        declined
+            || self
+                .unanswered_writes
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .contains(&(caller, key))
+    }
+
     /// The gateway to the other daemons of a project, while one exists (#1727).
     pub fn peer_gateway(&self) -> Option<Arc<dyn crate::mcp::peer::PeerGateway>> {
         self.peer_gateway
@@ -3551,8 +3722,15 @@ impl DaemonState {
 
     /// The git environment of the task whose session runs in `cwd`. With no task there, the author
     /// of the last order for the project it is under, if one carried it (#2248); else empty. The
-    /// names come from [`crate::credential_config::task_env`].
+    /// names come from [`crate::credential_config::task_env`]. A coordinator's state area has the
+    /// runtime's author and no task (#2816, FR-005).
     fn task_env_for(&self, cwd: &Path) -> Vec<(String, String)> {
+        let in_area = |data: &Path| crate::state_area::holds(data, cwd);
+        if self.data_dir().is_some_and(in_area) {
+            let mut env = crate::state_area::author_env();
+            env.push((crate::git_identity::MISSING_ENV.to_owned(), String::new()));
+            return env;
+        }
         let held = self
             .task_session_env
             .lock()
@@ -3560,6 +3738,14 @@ impl DaemonState {
             .get(cwd)
             .map(|(_, env, _)| env.clone());
         held.unwrap_or_else(|| self.remembered_identity_env(cwd))
+    }
+
+    /// Whether a task is held for the sessions in `cwd`.
+    pub fn has_task_in(&self, cwd: &Path) -> bool {
+        self.task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains_key(cwd)
     }
 
     /// Remember the author `order` carried for `project` (none clears it), for the sessions that
@@ -3707,6 +3893,221 @@ impl DaemonState {
         self.task_tokens
             .upstreams()
             .hold(task, project, upstreams, lease);
+        let (env, rewrites) = self.task_env_with(
+            &held,
+            token.is_some(),
+            git_identity,
+            identity_missing,
+            git_env,
+        );
+        sessions.insert(cwd.to_path_buf(), (task.clone(), env, rewrites));
+        if let Some(token) = token {
+            self.secrets.remember(cwd, &token.value);
+        }
+        self.task_allowlist
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(cwd.to_path_buf(), (task.clone(), env_allowlist.to_vec()));
+        Ok(())
+    }
+
+    /// Hold the tokens and the author of a session over several repositories, whose root is `root`
+    /// (#2816, FR-002). It is a location's task, so it ends with the last session there. **Blocking**:
+    /// the identity probe runs git.
+    fn begin_workspace_task(
+        &self,
+        access: &micold_core::work_order::WorkspaceAccess,
+        root: &Path,
+    ) -> io::Result<()> {
+        let author = access.git_identity.as_ref();
+        let missing =
+            crate::git_identity::missing_for(&crate::settings::current(), author, Some(root));
+        let base = self.with_clones(|clones, _| clones.base_or_github());
+        let mut sessions = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let held = self.task_tokens.hold_repositories(
+            &access.task_id,
+            &root.display().to_string(),
+            &access.grants,
+            &crate::credential_config::bare_host(&base),
+        )?;
+        let any = access.grants.iter().any(|grant| grant.token.is_some());
+        let (env, rewrites) = self.task_env_with(&held, any, author, missing, true);
+        sessions.insert(root.to_path_buf(), (access.task_id.clone(), env, rewrites));
+        for token in access
+            .grants
+            .iter()
+            .filter_map(|grant| grant.token.as_ref())
+        {
+            self.secrets.remember(root, &token.value);
+        }
+        Ok(())
+    }
+
+    /// The orchestrator replaced token `name` with `value` for each of `tasks` (#2126, FR-010).
+    pub fn update_token(
+        &self,
+        name: &str,
+        value: &micold_core::scoped_credential::SecretToken,
+        tasks: &[micold_core::work_order::TaskId],
+    ) {
+        let sessions = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (cwd, (task, _, _)) in sessions.iter() {
+            if tasks.contains(task) {
+                self.secrets.remember(cwd, value);
+            }
+        }
+        drop(sessions);
+        self.task_tokens.update(name, value, tasks);
+    }
+
+    /// The mask of the tokens handed to the sessions here (#2816).
+    pub(crate) fn secret_mask(&self) -> Arc<micold_core::secret_mask::SecretMask> {
+        self.secrets.mask()
+    }
+
+    /// Whether no token is known here that would have to be masked.
+    pub fn masks_nothing(&self) -> bool {
+        self.secrets.mask().is_empty()
+    }
+
+    /// Forget the tokens of directories with no session on the list and no task held (#2816).
+    fn forget_unlisted_secrets(&self) {
+        let listed: std::collections::HashSet<PathBuf> = {
+            let inner = self.lock();
+            let sessions = &inner.catalog.workspace().sessions;
+            let of = |(project, sessions): (&PathBuf, &Vec<Session>)| {
+                let cwd = |s: &Session| (!s.archived).then(|| s.location.cwd(project));
+                sessions.iter().filter_map(cwd).collect::<Vec<_>>()
+            };
+            sessions.iter().flat_map(of).collect()
+        };
+        // Held meanwhile: a start remembers its token under this lock before its session is listed.
+        let tasks = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.secrets
+            .keep(|cwd| listed.contains(cwd) || tasks.contains_key(cwd));
+    }
+
+    /// Claude Code's directory and, in it, the files of the sessions in `session`'s own directory;
+    /// `None` when there is nothing to mask in them.
+    fn files_to_mask(&self, session: SessionId) -> Option<(PathBuf, PathBuf)> {
+        if self.secrets.mask().is_empty() {
+            return None;
+        }
+        let (cli, cwd) = {
+            let inner = self.lock();
+            let (project, found) = inner.catalog.workspace().find_session(session)?;
+            (found.provider, found.location.cwd(project))
+        };
+        self.files_of(cli, &cwd)
+    }
+
+    /// `cli`'s directory and, in it, the files of the sessions in `cwd`, for a CLI whose files are
+    /// masked.
+    fn files_of(&self, cli: AiCli, cwd: &Path) -> Option<(PathBuf, PathBuf)> {
+        let provider = cli.provider();
+        let env = self.ai_cli_env_for(cwd, cli);
+        let config =
+            session_dir_var(&env, CLAUDE_CONFIG_DIR_VAR).or_else(|| provider.config_dir())?;
+        let store = provider.conversation_store(&config, cwd)?;
+        Some((config, store))
+    }
+
+    /// The listed sessions that `which` names, by their project, are about to be removed for good
+    /// (#2816, FR-017): what [`Self::end_leaving`] needs of them, read while they and their
+    /// environment are there.
+    fn leaving(&self, which: impl Fn(&Path, &Session) -> bool) -> LeavingSessions {
+        let (sessions, held) = {
+            let inner = self.lock();
+            let mut found: Vec<(AiCli, PathBuf)> = Vec::new();
+            for (project, listed) in &inner.catalog.workspace().sessions {
+                let named = listed.iter().filter(|s| !s.archived && which(project, s));
+                found.extend(named.map(|s| (s.provider, s.location.cwd(project))));
+            }
+            let cwds = found.iter().map(|(_, cwd)| cwd.clone()).collect();
+            // Under the lock, so nothing forgets them once they are off the list.
+            (found, crate::secrets::Leaving::of(&self.secrets, cwds))
+        };
+        let files = if self.secrets.mask().is_empty() {
+            Vec::new()
+        } else {
+            let files = |(cli, cwd): &(AiCli, PathBuf)| self.files_of(*cli, cwd);
+            sessions.iter().filter_map(files).collect()
+        };
+        LeavingSessions { files, _held: held }
+    }
+
+    /// The sessions of `leaving` are off the list and `removed` are their processes: end these and
+    /// wait for it, mask what their CLIs wrote, and only then forget the tokens that no session is
+    /// left for. The terminals are returned, ended, for a caller that counts them. **Blocking**, as a
+    /// stop is, and off the state lock.
+    fn end_leaving(&self, leaving: LeavingSessions, removed: Vec<Proc>) -> Vec<Arc<PtySession>> {
+        for proc in &removed {
+            let _ = proc.kill();
+        }
+        for proc in &removed {
+            match proc {
+                Proc::Pty { pty, .. } => pty.teardown(TEARDOWN_WAIT),
+                Proc::Structured(child) => child.teardown(TEARDOWN_WAIT),
+            }
+        }
+        for (config, store) in &leaving.files {
+            self.secrets.mask_below(config, store);
+        }
+        drop(leaving);
+        self.forget_unlisted_secrets();
+        let terminals = removed.into_iter().filter_map(|proc| match proc {
+            Proc::Pty { pty, .. } => Some(pty),
+            Proc::Structured(_) => None,
+        });
+        terminals.collect()
+    }
+
+    /// Mask the tokens in the files `session`'s CLI keeps (#2816, FR-017): before the CLI reads them
+    /// again, and once it ended. **Blocking**.
+    fn mask_session_files(&self, session: SessionId) {
+        if let Some((config, store)) = self.files_to_mask(session) {
+            self.secrets.mask_below(&config, &store);
+        }
+    }
+
+    /// [`Self::mask_session_files`] on a thread of its own, at once and again a moment later: the CLI
+    /// writes a turn's last lines about when it says that the turn ended. `reported` is a file it
+    /// named, which may be anywhere in its directory.
+    pub(crate) fn mask_session_files_soon(&self, session: SessionId, reported: Option<PathBuf>) {
+        let Some((config, store)) = self.files_to_mask(session) else {
+            return;
+        };
+        let secrets = Arc::clone(&self.secrets);
+        std::thread::spawn(move || {
+            for wait in [std::time::Duration::ZERO, FILES_SETTLE] {
+                std::thread::sleep(wait);
+                match &reported {
+                    Some(file) => secrets.mask_file(&config, file),
+                    None => secrets.mask_below(&config, &store),
+                }
+            }
+        });
+    }
+
+    /// The environment of a held task's sessions and the ssh rewrites of its git; `any_token` false
+    /// rewrites nothing, `git_env` false leaves git alone but for the author.
+    fn task_env_with(
+        &self,
+        held: &crate::task_tokens::TaskEnv,
+        any_token: bool,
+        git_identity: Option<&micold_core::project_registry::GitIdentity>,
+        identity_missing: bool,
+        git_env: bool,
+    ) -> (Vec<(String, String)>, Vec<String>) {
         let helper = crate::project_clone::Job::helper_of(self);
         let base = self.with_clones(|clones, _| clones.base_or_github());
         // A token in hand lets a GitHub submodule named by an SSH URL be fetched over HTTPS with it
@@ -3719,8 +4120,8 @@ impl DaemonState {
             crate::credential_config::task_env(
                 &base,
                 &helper,
-                &held,
-                token.is_some() && ssh_to_https,
+                held,
+                any_token && ssh_to_https,
                 git_identity,
             )
         } else if let Some(identity) = git_identity {
@@ -3743,17 +4144,12 @@ impl DaemonState {
         } else if !env.is_empty() {
             env.push((crate::git_identity::MISSING_ENV.to_owned(), String::new()));
         }
-        let rewrites = if token.is_some() {
+        let rewrites = if any_token {
             crate::credential_config::ssh_rewrites(&base, ssh_to_https)
         } else {
             Vec::new()
         };
-        sessions.insert(cwd.to_path_buf(), (task.clone(), env, rewrites));
-        self.task_allowlist
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(cwd.to_path_buf(), (task.clone(), env_allowlist.to_vec()));
-        Ok(())
+        (env, rewrites)
     }
 
     /// Hold a `location` order's token for the sessions in `cwd` (#2126 M6, FR-008):
@@ -6508,6 +6904,7 @@ impl DaemonState {
             }
         }
         drop(live);
+        self.mask_session_files(session);
     }
 
     /// The tools `caller` is offered (#942 FR-001): the prompt tool too when it is a structured
@@ -8140,6 +8537,8 @@ impl DaemonState {
         use micold_core::attach::{AttachOutcome, RefuseReason};
         use micold_core::occupancy::Occupancy;
         let io_failed = || AttachOutcome::Refused(RefuseReason::IoFailed);
+        let leaving =
+            self.leaving(|at, s| replace && at == project && s.location == session.location);
         let mut inner = self.lock();
         let old = match (replace, inner.catalog.occupancy(project, &session.location)) {
             (true, Occupancy::Taken(old)) => old,
@@ -8164,9 +8563,7 @@ impl DaemonState {
             Vec::new()
         };
         drop(inner);
-        for pty in Self::end_removed(ptys) {
-            let _ = pty.kill();
-        }
+        self.end_leaving(leaving, ptys);
         if outcome == AttachOutcome::Attached {
             self.revoke_tool_credentials(&[old.id]);
             self.remove_pasted_images(old.id, worktree.as_deref());
@@ -8695,6 +9092,7 @@ impl DaemonState {
         project: &Path,
         dir_name: &str,
     ) -> io::Result<Vec<Arc<PtySession>>> {
+        let leaving = self.leaving(|at, s| at == project && s.location.is_worktree(dir_name));
         let (ids, ptys) = {
             let mut inner = self.lock();
             let ids = inner.catalog.archive_worktree_sessions(project, dir_name)?;
@@ -8704,7 +9102,7 @@ impl DaemonState {
         self.broadcast_origin_events();
         self.revoke_tool_credentials(&ids);
         self.end_vacant_locations();
-        Ok(Self::end_removed(ptys))
+        Ok(self.end_leaving(leaving, ptys))
     }
 
     /// Withdraw the tool-server credentials and binding files of sessions that have left the
@@ -8765,8 +9163,8 @@ impl DaemonState {
     /// than dependent on when some other task happens to let go — the primary always got one, and
     /// shell instances silently did not.
     ///
-    /// Hand what this returns to [`Self::end_removed`] once the lock is released: a structured
-    /// process blocks in its teardown, which must not happen under the lock (feature 938).
+    /// Hand what this returns to [`Self::end_leaving`] once the lock is released: a process blocks in
+    /// its teardown, which must not happen under the lock (feature 938).
     fn remove_live_by_ids(inner: &mut Inner, ids: Vec<SessionId>) -> Vec<Proc> {
         let mut removed = Vec::new();
         for id in ids {
@@ -8789,22 +9187,6 @@ impl DaemonState {
             inner.queue_saved.remove(&id);
         }
         removed
-    }
-
-    /// End the structured processes of [`Self::remove_live_by_ids`] and return its PTYs for the
-    /// caller to `kill()`. Called **off** the lock: a structured process is killed and torn down
-    /// here (feature 938).
-    fn end_removed(removed: Vec<Proc>) -> Vec<Arc<PtySession>> {
-        removed
-            .into_iter()
-            .filter_map(|proc| match proc {
-                Proc::Pty { pty, .. } => Some(pty),
-                Proc::Structured(child) => {
-                    let _ = child.kill();
-                    None
-                }
-            })
-            .collect()
     }
 
     /// Add (open) a project by path, discovering its git/availability facts, persisting (T053). The
@@ -8854,6 +9236,7 @@ impl DaemonState {
         // Feature 1289 (T038): its setup runs end and are forgotten before the catalog removes
         // their files, so a late line finds no run to write for. Lock order: `setup`, then `inner`.
         self.setup(|runs, out| runs.forget_project(path, out));
+        let leaving = self.leaving(|at, _| at == path);
         let (ids, ptys) = {
             let mut inner = self.lock();
             let ids = inner.catalog.forget_project(path)?;
@@ -8867,7 +9250,7 @@ impl DaemonState {
         };
         self.revoke_tool_credentials(&ids);
         self.end_vacant_locations();
-        Ok(Self::end_removed(ptys))
+        Ok(self.end_leaving(leaving, ptys))
     }
 
     /// Rename a project's display name (validated by the caller), persisting (T053).
@@ -8882,6 +9265,7 @@ impl DaemonState {
         &self,
         session: SessionId,
     ) -> io::Result<(Option<PathBuf>, Vec<Arc<PtySession>>)> {
+        let leaving = self.leaving(|_, s| s.id == session);
         let (owner, ptys, worktree) = {
             let mut inner = self.lock();
             let worktree = inner.catalog.session_worktree_dir(session);
@@ -8895,7 +9279,7 @@ impl DaemonState {
             self.remove_pasted_images(session, worktree.as_deref());
         }
         self.end_vacant_locations();
-        Ok((owner, Self::end_removed(ptys)))
+        Ok((owner, self.end_leaving(leaving, ptys)))
     }
 
     /// Remove a session whose recorded conversation no longer exists (FR-008a, BUG-1795): the
@@ -9592,6 +9976,8 @@ impl DaemonState {
                 // mode: it is `claude`'s mechanism, and `copilot` has no `--settings` flag to hand
                 // it to (feature 026, T016a).
                 let extra = self.ai_cli_extra(id, &mut spec, false, plan.kind);
+                // What a stop in the middle of a turn left there (#2816, FR-017).
+                self.mask_session_files(id);
                 match plan.kind {
                     SessionKind::Terminal => {
                         let (seed, from) = self.start_seed(id);
@@ -9727,6 +10113,8 @@ impl DaemonState {
         // loop of `claude_state::run` runs it, and nothing here waits (#1952, FR-005).
         let claude_check = self.claude_state.trigger();
         let context_tokens = Arc::clone(&self.lock().context_tokens);
+        let secrets = Arc::clone(&self.secrets);
+        let mut masking = micold_core::secret_mask::EventMask::default();
         let compactions = Arc::clone(&self.lock().compactions);
         let on_event = move |event: micold_core::structured::StructuredEvent| {
             use micold_core::structured::StructuredEvent;
@@ -9801,7 +10189,8 @@ impl DaemonState {
                 event,
                 StructuredEvent::Result { .. } | StructuredEvent::TurnEndedWithoutResult
             );
-            stream.push(event);
+            // No token is streamed or saved (#2816, FR-017).
+            stream.push(masking.apply(&secrets.mask(), event));
             if turn_ended {
                 turn_ends.end(
                     id,
@@ -9859,6 +10248,7 @@ impl DaemonState {
             .recorded_events(&config, &cwd, handle)
             .iter()
             .map(|line| micold_core::structured::parse_line(line))
+            .map(|event| self.secrets.mask().apply_to(event))
             .collect()
     }
 
@@ -11079,6 +11469,7 @@ impl DaemonState {
     /// (the teardown above waits), which is where the write belongs.
     fn carry_history(&self, id: SessionId, pty: &PtySession) {
         pty.teardown(TEARDOWN_WAIT);
+        self.mask_session_files(id);
         let snapshot = Arc::new(history::capture(&pty.term().lock()));
         let kept = {
             let mut inner = self.lock();
@@ -11104,7 +11495,16 @@ impl DaemonState {
         id: SessionId,
         snapshot: &micold_core::terminal_history::HistorySnapshot,
     ) -> std::io::Result<micold_core::terminal_history::SaveOutcome> {
-        let outcome = store.save(id, snapshot);
+        let mask = self.secrets.mask();
+        let outcome = if mask.is_empty() {
+            store.save(id, snapshot)
+        } else {
+            let mut masked = snapshot.clone();
+            for line in &mut masked.lines {
+                line.text = mask.apply(&line.text).into_owned();
+            }
+            store.save(id, &masked)
+        };
         self.note_missing_directory(&outcome);
         outcome
     }
@@ -11404,6 +11804,7 @@ impl DaemonState {
                     Proc::Structured(_) => SessionKind::Structured,
                 };
                 let extra = self.ai_cli_extra(id, &mut spec, true, kind);
+                self.mask_session_files(id);
                 match dead {
                     Proc::Pty { pty, .. } => {
                         // The dead process's history first, whole, then the seed from it (R4).
@@ -11892,6 +12293,7 @@ impl DaemonState {
     /// queue's head goes out when the turn is idle and the queue not on hold, the activity
     /// follows, and every window is told. **Blocking**: it writes the delivery.
     pub fn turn_closed(&self, closed: crate::structured::TurnClosed) {
+        self.mask_session_files_soon(closed.session, None);
         let delivery = {
             let mut guard = self.lock();
             let inner = &mut *guard;

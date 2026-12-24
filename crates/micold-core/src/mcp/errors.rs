@@ -146,7 +146,7 @@ pub const REFUSALS: &[Refusal] = &[
     row(
         "several_repositories",
         ErrorCategory::RefusedByPolicy,
-        "a worker over several repositories, or over one that is another project's, cannot get GitHub access yet (#2816); nothing was created and the task stays queued",
+        "a worker in a pod of its own cannot work over several repositories, or over one that is another project's, yet (#2915); nothing was created and the task stays queued",
         "ask the user; work on a project with one repository meanwhile",
     ),
     row(
@@ -328,6 +328,30 @@ pub const REFUSALS: &[Refusal] = &[
         ErrorCategory::RefusedByPolicy,
         "only a coordinator watches or lists pull requests",
         "report your pull request with report_pr",
+    ),
+    row(
+        "worker_issues",
+        ErrorCategory::RefusedByPolicy,
+        "only a coordinator reads and writes issues through these tools",
+        "use gh, which is signed in to your repositories",
+    ),
+    row(
+        "github_unavailable",
+        ErrorCategory::ServiceError,
+        "GitHub gave no answer to a read, or limited the rate of requests; nothing was written",
+        "call again in a few minutes",
+    ),
+    row(
+        "github_refused",
+        ErrorCategory::RefusedByPolicy,
+        "GitHub refused the request, for example issues turned off or a token that may not read or write them; nothing was written",
+        "do not repeat the call; tell the user what the message says",
+    ),
+    row(
+        "issue_unknown",
+        ErrorCategory::ServiceError,
+        "GitHub, or the orchestrator, did not answer a write: the issue or comment may exist or not",
+        "look for it with list_issues or get_issue; the same call asks the user again",
     ),
     row(
         "coordinator_report_pr",
@@ -795,9 +819,7 @@ mod tests {
             ],
         };
         let message = access.message();
-        for code in [AccessRefusal::CODE, "several_repositories"] {
-            assert!(refusal(code).is_some(), "{code}");
-        }
+        assert!(refusal(AccessRefusal::CODE).is_some());
         let error = OpError::new(ErrorCategory::RefusedByPolicy, message.clone())
             .with_code(AccessRefusal::CODE)
             .with_access(Some(access.clone()));

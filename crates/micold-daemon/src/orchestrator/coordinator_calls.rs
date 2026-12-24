@@ -81,19 +81,32 @@ fn coordinator_of<'a>(
         CallerRole::Worker => Err(match tool {
             "create_worktree" => CallRefusal::Role("worker_create_worktree"),
             "create_session" => CallRefusal::Role("worker_create_session"),
+            tool if micold_core::mcp::tools::ISSUE_TOOLS.contains(&tool) => {
+                CallRefusal::Role("worker_issues")
+            }
             _ => CallRefusal::NotFound,
         }),
     }
 }
 
-/// Authorize a `create_worktree` naming `project`: the caller's coordinator record. The one
-/// selection rule is [`selects`], also `neighbourhood`'s.
+/// Authorize a `create_worktree` naming `project`: the caller's coordinator record.
 pub fn authorize_create(
     coordinators: &dyn CoordinatorStore,
     caller: &CallerRole,
     project: &ProjectKey,
 ) -> Result<CoordinatorRecord, CallRefusal> {
-    let id = coordinator_of(caller, "create_worktree")?;
+    authorize(coordinators, caller, "create_worktree", project)
+}
+
+/// Authorize a call of `tool` naming `project`: the caller's coordinator record. The one selection
+/// rule is [`selects`], also `neighbourhood`'s.
+pub(super) fn authorize(
+    coordinators: &dyn CoordinatorStore,
+    caller: &CallerRole,
+    tool: &str,
+    project: &ProjectKey,
+) -> Result<CoordinatorRecord, CallRefusal> {
+    let id = coordinator_of(caller, tool)?;
     let record = coordinators
         .get(id)
         .map_err(store_error)?
@@ -237,7 +250,7 @@ fn create_worktree_unit(
     let candidates = project_access::offered(env.candidates, access.author);
     let mut labels: Vec<_> = repositories.iter().map(|r| r.label.clone()).collect();
     labels.sort();
-    let unit_key = format!("{} / {branch}", key.identity);
+    let unit_key = super::link_start::unit_key(&key.identity, branch);
     // FR-097: the harness is read once; the workspace is laid out and recorded with this one.
     let harness = (env.harness)(called);
     if labels.len() > 1 {
@@ -422,7 +435,7 @@ pub(crate) fn names_project(identity: &str, name: &str, project: &str) -> bool {
 }
 
 /// The coordinator whose runtime row holds `session`, or a worker.
-fn role_of(tokens: &super::tokens::TokenService, session: &str) -> CallerRole {
+pub(super) fn role_of(tokens: &super::tokens::TokenService, session: &str) -> CallerRole {
     let row = tokens.coordinator_runtime.live().ok().and_then(|rows| {
         rows.into_iter()
             .find(|r| r.session.as_deref() == Some(session))
@@ -457,10 +470,13 @@ pub async fn answer(
     // The store blocks: never on the async runtime.
     let store = std::sync::Arc::clone(&tokens);
     let who = session.clone();
-    let (caller, rows) =
-        tokio::task::spawn_blocking(move || (role_of(&store, &who), store.projects.list()))
-            .await
-            .map_err(internal)?;
+    // A token an agent puts in a message, a plan or a brief is kept nowhere (#2816, FR-017).
+    let (caller, rows, args) = tokio::task::spawn_blocking(move || {
+        let args = store.files.mask().apply(&args).into_owned();
+        (role_of(&store, &who), store.projects.list(), args)
+    })
+    .await
+    .map_err(internal)?;
     let rows = rows.map_err(store_error)?;
     if let CallerRole::Coordinator(id) = &caller {
         // A worker whose start is under way has no session and no unit yet (#2915).
@@ -530,6 +546,14 @@ pub async fn answer(
     }
     if super::queue::QUEUE_TOOLS.contains(&tool.as_str()) {
         return serve_queue(shared, tokens, directory, caller, rows, tool, args).await;
+    }
+    if micold_core::mcp::tools::ISSUE_TOOLS.contains(&tool.as_str()) {
+        let base = super::github_api::base_url();
+        return tokio::task::spawn_blocking(move || {
+            super::issues::serve(&tokens, &base, &session, &tool, &args)
+        })
+        .await
+        .map_err(internal)?;
     }
     if tool == "report_plan_invalid" {
         return serve_plan_invalid(tokens, directory, caller, session, args).await;
@@ -767,7 +791,7 @@ fn project_capacity(
     );
     authorize_create(&*tokens.coordinators, caller, &key)?;
     let row = row.ok_or(CallRefusal::NotFound)?;
-    let answer = |refused: Option<&CoordinatorCallError>, access: Option<&ProjectAccess>| {
+    let answer = |refused: Option<&CoordinatorCallError>, access: &ProjectAccess| {
         let mut answer = serde_json::json!({
             "admit": refused.is_none(),
             "reason": refused.map(|r| r.code.clone()),
@@ -775,20 +799,13 @@ fn project_capacity(
         if let Some(refused) = refused {
             answer["message"] = refused.message.clone().into();
         }
-        if let Some(access) = access {
-            answer["access"] = access_value(access);
-        }
+        answer["access"] = access_value(access);
         if let Some((_, room)) = own {
             room.shown(&mut answer);
         }
         Ok(answer.to_string())
     };
-    let repositories = match project_access::repositories(tokens, rows, row) {
-        Err(refused) if refused.code == project_access::SEVERAL_REPOSITORIES => {
-            return answer(Some(&refused), None)
-        }
-        other => other?,
-    };
+    let repositories = project_access::repositories(tokens, rows, row)?;
     // A task that skips PLAN needs a place in IMPLEMENT instead; which one it is, is the task's.
     let full = || {
         let board = tokens
@@ -803,7 +820,7 @@ fn project_capacity(
     if let Some((shared, room)) = own {
         let id = coordinator.as_str();
         let (access, judged) = room.judge(shared, tokens, row, id, repositories, full);
-        return answer(judged.as_ref().err(), Some(&access));
+        return answer(judged.as_ref().err(), &access);
     }
     let now = tokens.now();
     let reservations = SqlReservationStore::new(
@@ -822,7 +839,7 @@ fn project_capacity(
                 refusal(none.code(), none.cause())
             })
         });
-    answer(judged.as_ref().err(), Some(&access))
+    answer(judged.as_ref().err(), &access)
 }
 
 /// What a coordinator reads of a project's access: states, reasons and token names.
@@ -913,6 +930,9 @@ async fn start_worktree(
             InProcess::new(shared).with_tokens(Some(std::sync::Arc::clone(&tokens)));
         if let CallerRole::Coordinator(id) = &caller {
             directory = directory.acting_as(format!("coordinator:{}", id.as_str()));
+        }
+        if let Some(row) = row_of(&rows, &project_arg(&args)) {
+            directory = directory.working_for(row.identity.clone());
         }
         let ops = super::link_start::LinkStartOps::new(
             std::sync::Arc::new(directory),

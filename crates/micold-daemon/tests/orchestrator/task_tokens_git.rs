@@ -44,7 +44,9 @@ impl Stand {
     fn hold(&self, task: &str, project: &str, token: Option<(&str, &str)>) -> TaskId {
         let id = TaskId::new(task);
         let handed = token.map(|(name, value)| HandedToken::new(name, SecretToken::new(value)));
-        self.tokens.hold(&id, project, handed.as_ref()).unwrap();
+        let env = self.tokens.hold(&id, project, handed.as_ref()).unwrap();
+        // The gits below are the task's own, started by this process (#2816, FR-003).
+        micold_core::socket_peers::register(std::process::id(), &env.sock);
         id
     }
 

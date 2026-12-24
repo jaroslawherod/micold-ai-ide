@@ -41,8 +41,8 @@ use micold_core::naming::{self, DerivedNames, NamingError};
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::prompt_template::PromptTemplate;
 use micold_core::protocol::messages::{
-    ActivitySignal, ConfirmOperation, DaemonMsg, LossSummary, ProjectSnapshot, SessionSummary,
-    WireLifecycle, WorktreeStatus,
+    ActivitySignal, ConfirmOperation, CoordinatorCallError, DaemonMsg, IssueDraft, LossSummary,
+    ProjectSnapshot, SessionSummary, WireLifecycle, WorktreeStatus,
 };
 use micold_core::protocol::routing::{ListKind, WireDaemonId};
 use micold_core::review::comment::{CommentRef, Outcome, Reporter, Status};
@@ -186,6 +186,13 @@ pub async fn call(
             }
             sent
         }
+        Ok((
+            Operation::Message {
+                tool: tool @ ("create_issue" | "comment_on_issue"),
+                arguments,
+            },
+            asking,
+        )) => issue_write(&state, caller, tool, arguments, &asking).await,
         Ok((operation, asking)) => {
             dispatch(Arc::clone(&state), caller, operation, asked, &asking).await
         }
@@ -364,6 +371,9 @@ const MESSAGE_TOOLS: &[&str] = &[
     "watch_pr",
     "list_prs",
     "get_pr",
+    // The issue tools that only read (#2816); the two that write ask the user (`issue_write`).
+    "list_issues",
+    "get_issue",
 ];
 
 /// A coordinator session's project-qualified tool call goes to the orchestrator as a
@@ -416,16 +426,120 @@ async fn coordinator_route(
     Some(match done {
         Ok(text) => serde_json::from_str(&text)
             .map_err(|e| OpError::service_error(format!("unreadable answer: {e}"))),
-        Err(error) => {
-            // The full phase of a `no_capacity` (#2814); a machine without room names none.
-            let full = micold_core::orchestrator::board::Full::read(&error.message)
-                .filter(|_| error.code == "no_capacity")
-                .map(|full| full.value());
-            Err(coordinator_failure(&error.code, error.message)
-                .with_full(full)
-                .with_access(error.access))
-        }
+        Err(error) => Err(refused_call(error)),
     })
+}
+
+/// The MCP error of a call the orchestrator refused.
+fn refused_call(error: CoordinatorCallError) -> OpError {
+    // The full phase of a `no_capacity` (#2814); a machine without room names none.
+    let full = micold_core::orchestrator::board::Full::read(&error.message)
+        .filter(|_| error.code == "no_capacity")
+        .map(|full| full.value());
+    coordinator_failure(&error.code, error.message)
+        .with_full(full)
+        .with_access(error.access)
+}
+
+/// How long a write waits until the orchestrator knows that its answer arrived.
+const HEARD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// `create_issue` and `comment_on_issue` (#2816, contracts/mcp-tools.md *When a write asks the
+/// user*): the orchestrator writes it, or answers with the draft to ask the user about. What an
+/// allow sends is that draft, in which the orchestrator masked tokens, and not the call's text.
+async fn issue_write(
+    state: &Arc<DaemonState>,
+    caller: SessionId,
+    tool: &'static str,
+    arguments: Value,
+    asking: &Asking,
+) -> Result<Value, OpError> {
+    let Some(gateway) = state.peer_gateway() else {
+        return Err(OpError::service_error(format!(
+            "{tool} needs this daemon linked to an orchestrator"
+        )));
+    };
+    let session = caller.0.to_string();
+    let send = |arguments: Value| {
+        let call =
+            gateway.coordinator_call(session.clone(), tool.to_owned(), arguments.to_string());
+        async move {
+            let answer = match call.await {
+                Ok(text) => serde_json::from_str::<Value>(&text)
+                    .map_err(|e| OpError::service_error(format!("unreadable answer: {e}"))),
+                Err(error) if error.code == super::peer::NO_ANSWER => {
+                    state.issue_write_unanswered(caller, asking.key, true);
+                    let why = format!(
+                        "{}: it may be on GitHub or not. Look before you repeat the call; the user \
+                         is asked again",
+                        error.message
+                    );
+                    return Err(coordinator_failure("issue_unknown", why));
+                }
+                Err(error) => return Err(refused_call(error)),
+            };
+            // The orchestrator knows by now that an earlier answer was lost.
+            state.issue_write_unanswered(caller, asking.key, false);
+            answer
+        }
+    };
+    // The orchestrator keeps a write as unknown until this daemon has the answer to it.
+    let heard = |mut written: Value| {
+        for word in ["allowed", "unanswered"] {
+            written.as_object_mut().map(|args| args.remove(word));
+        }
+        written["heard"] = json!(true);
+        let call = gateway.coordinator_call(session.clone(), tool.to_owned(), written.to_string());
+        async move {
+            // With no answer the draft only asks once more.
+            if !matches!(tokio::time::timeout(HEARD_WAIT, call).await, Ok(Ok(_))) {
+                tracing::warn!(
+                    tool,
+                    "the orchestrator does not know that its answer arrived"
+                );
+            }
+        }
+    };
+    let mut first = arguments.clone();
+    // A draft that was shown to the user is sent on the answer to that prompt only.
+    if asking.follow_up.is_some() || state.issue_write_asks(caller, asking.key) {
+        first["unanswered"] = json!(true);
+    }
+    let answer = send(first.clone()).await?;
+    if answer["confirm"].is_null() {
+        heard(first).await;
+        return Ok(answer);
+    }
+    let draft: IssueDraft = serde_json::from_value(answer["confirm"].clone())
+        .map_err(|e| OpError::service_error(format!("unreadable draft: {e}")))?;
+    let op = match draft.number {
+        Some(_) => ConfirmedOp::CommentOnIssue,
+        None => ConfirmedOp::CreateIssue,
+    };
+    let mut allowed = arguments;
+    allowed["allowed"] = json!(true);
+    allowed["body"] = json!(draft.body);
+    if draft.number.is_none() {
+        allowed["title"] = json!(draft.title);
+    }
+    let st = Arc::clone(state);
+    let (who, project) = blocking(move || resolve_caller(&st, caller)).await?;
+    let repository = draft.repository.clone();
+    ask_user(
+        state,
+        asking,
+        &who,
+        &project,
+        Some(op),
+        draft.into(),
+        repository,
+        Binding::None,
+        false,
+    )
+    .await?;
+    let written = send(allowed.clone()).await?;
+    heard(allowed).await;
+    Ok(written)
 }
 
 /// Whether the session `arguments` name is one of `caller`'s own project on this daemon.
@@ -1308,6 +1422,8 @@ fn wire_operation(op: ConfirmedOp) -> ConfirmOperation {
         ConfirmedOp::StopSession => ConfirmOperation::StopSession,
         ConfirmedOp::InterruptSession => ConfirmOperation::InterruptSession,
         ConfirmedOp::SendInput => ConfirmOperation::SendInput,
+        ConfirmedOp::CreateIssue => ConfirmOperation::CreateIssue,
+        ConfirmedOp::CommentOnIssue => ConfirmOperation::CommentOnIssue,
     }
 }
 
@@ -1657,14 +1773,11 @@ async fn perform_delete_session(
     session: SessionId,
 ) -> Result<Value, OpError> {
     let st = Arc::clone(state);
-    let (owner, ptys) = blocking(move || {
+    let (owner, _) = blocking(move || {
         st.delete_session(session)
             .map_err(|e| OpError::service_error(format!("could not delete the session: {e}")))
     })
     .await?;
-    for pty in ptys {
-        let _ = pty.kill();
-    }
     if owner.is_none() {
         return Err(OpError::not_found(format!(
             "session {} was deleted while waiting for confirmation",
@@ -2706,10 +2819,18 @@ pub(crate) fn read_output(
     if !pty.is_alive() {
         return Err(not_running(session));
     }
-    let (text, truncated) = framer
+    let mask = state.secret_mask();
+    let asked = usize::from(lines.get());
+    // So many rows more that a token the first one ends with is seen from its start.
+    let (mut text, mut truncated) = framer
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .plain_tail(pty.term(), usize::from(lines.get()));
+        .plain_tail(pty.term(), asked + mask.longest());
+    text = mask.apply_rows(text);
+    if text.len() > asked {
+        text.drain(..text.len() - asked);
+        truncated = true;
+    }
     Ok(json!({ "lines": text, "truncated": truncated }))
 }
 

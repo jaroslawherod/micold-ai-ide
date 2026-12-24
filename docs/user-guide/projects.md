@@ -80,6 +80,17 @@ repository instead of what the token allows, so a token with read-only *Contents
 check and fail at the first push. Give the token *Contents: Read and write*, and *Pull requests:
 Read and write* for a worker that opens one.
 
+What each setting is needed for:
+
+| To | GitHub token | Git author |
+|---|---|---|
+| start a worker (`start_task`, a coordinator's `create_worktree`) | yes, one that can push | yes |
+| let a coordinator list and read issues | yes: *Issues: Read-only* | no |
+| let a coordinator file and comment on issues | yes: *Issues: Read and write* | no |
+
+A coordinator never holds the token
+([Reading and writing GitHub issues](coordinators.md#reading-and-writing-github-issues)).
+
 ## The limits of a project's board
 
 **Board limits** in a project's settings card sets how many tasks each phase of its

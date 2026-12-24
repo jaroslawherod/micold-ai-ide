@@ -19,6 +19,8 @@
 
 #[cfg(unix)]
 mod unix;
+#[cfg(target_os = "linux")]
+pub use unix::prefer_self_over_parent;
 #[cfg(all(test, target_os = "linux"))]
 pub use unix::read_oom_score_adj;
 #[cfg(unix)]
