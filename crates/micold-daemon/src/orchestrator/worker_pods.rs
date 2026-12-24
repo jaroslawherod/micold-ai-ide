@@ -236,29 +236,36 @@ impl WorkerPods {
     /// The places of the template and its instances in the cluster now, read in time for an answer;
     /// the error is the log's.
     pub(super) async fn cluster(&self) -> Result<super::db::worker_pods::Cluster, String> {
-        tokio::time::timeout(READ_LIMIT, self.hands.cluster())
+        self.cluster_within(READ_LIMIT).await
+    }
+
+    async fn cluster_within(
+        &self,
+        limit: Duration,
+    ) -> Result<super::db::worker_pods::Cluster, String> {
+        tokio::time::timeout(limit, self.hands.cluster())
             .await
             .unwrap_or_else(|_| Err("the cluster did not answer in time".to_owned()))
     }
 
-    /// Take a place for the accepted `row` and start its task.
+    /// Take a place for the accepted `row` and start its task, waiting no longer than `until`.
     pub(super) async fn place(
         self: &Arc<Self>,
         row: WorkerRecord,
+        until: super::worker_calls::Until,
     ) -> Result<Inserted, CoordinatorCallError> {
-        // One bound for both: the start before this one may be waiting for the same cluster.
-        let read = async {
-            let guard = self.place.lock().await;
-            (guard, self.hands.cluster().await)
-        };
         let unread = |error: String| {
             tracing::warn!(%error, "worker pods: the places could not be read");
             super::worker_calls::unreadable()
         };
-        let (_one_at_a_time, cluster) = tokio::time::timeout(READ_LIMIT, read)
+        // Each has its own bound: the start before this one may have waited for the same cluster,
+        // which may answer now.
+        let place = tokio::time::timeout(until.at_most(READ_LIMIT), self.place.lock());
+        let _one_at_a_time = place
             .await
-            .map_err(|_| unread("no answer in time".to_owned()))?;
-        let cluster = cluster.map_err(unread)?;
+            .map_err(|_| unread("another start holds them".to_owned()))?;
+        let read = self.cluster_within(until.at_most(READ_LIMIT));
+        let cluster = read.await.map_err(unread)?;
         let unit = row.unit.clone();
         let inserted = self
             .db(move |tokens| {

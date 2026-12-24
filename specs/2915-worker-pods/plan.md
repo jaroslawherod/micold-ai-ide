@@ -132,6 +132,9 @@ coordinator's pod) keep today's paths until their units end.
    the claim itself is refused for a full phase, so the task is told when there is room (R7).
 5. The driver is woken. The answer says `starting`.
 
+The template, the place lock and the read of the cluster have 3 s each, GitHub 5 s, and all of them together 8 s, so that the
+undo of a claim still fits in the 10 s of the answer. A start that runs out of them is refused `no_capacity`.
+
 A crash between 3 and 4 leaves a started item with no unit and no row: the boot step that exists, `queue::boot`, puts it back into
 TODO. It must not do that to a worker that is starting, which has no unit either: `queue::boot` reads the `worker_pods` rows first
 and leaves a task alone that a row in `starting` names, whatever the switch of 1 says. It unclaims only a task with no unit and no

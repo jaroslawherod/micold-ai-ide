@@ -612,3 +612,60 @@ async fn a_claim_that_could_not_be_undone_is_undone_later() {
     stand.listener.instances.set_down(false);
     stand.start_task(&office, &task).await.unwrap();
 }
+
+/// Review A round 2, FR-012: the row of an earlier attempt, whose pod is not gone yet, does not
+/// keep a task claimed whose next start got no place.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_without_a_place_goes_back_while_the_old_pod_is_still_there() {
+    let (stand, office) = Stand::start_with(ENROL).await.furnished().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand
+        .sql(
+            "CREATE TRIGGER stays BEFORE DELETE ON worker_pods \
+             BEGIN SELECT RAISE(ABORT, 'the store is away'); END",
+        )
+        .await;
+    stand.listener.play(no_node());
+    stand.start_task(&office, &task).await.unwrap();
+    let releasing = |w: &WorkerRecord| w.state == WorkerState::Releasing;
+    stand.worker_when("the start ended", releasing).await;
+    assert_eq!(stand.task(&office, &task).await["phase"], "todo");
+
+    stand.places(1);
+    let refused = stand.start_task(&office, &task).await.unwrap_err();
+    assert!(refused.message.contains("all 1 places"), "{refused:?}");
+    assert_eq!(stand.workers().await.len(), 1, "the old row");
+    assert_eq!(stand.task(&office, &task).await["phase"], "todo");
+    stand.sql("DROP TRIGGER stays").await;
+    stand.nothing_left(&office).await;
+}
+
+/// Review A round 2, FR-012: the wait for another start's place takes nothing from the time that
+/// the cluster has to answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_waited_for_another_still_has_time_to_read_the_places() {
+    let (stand, office) = Stand::with_office().await;
+    let other = stand.second_office().await;
+    let (one, two) = (
+        stand.enqueue(&office, "one").await,
+        stand.enqueue(&other, "two").await,
+    );
+    stand.listener.instances.set_silent(true);
+    let after = |ms| tokio::time::sleep(Duration::from_millis(ms));
+    // The first gives up after 3 s; the second waits for that, and the cluster answers it later
+    // than 3 s after it was asked.
+    let second = async {
+        after(1_500).await;
+        let asked = std::time::Instant::now();
+        let answer = stand.start_task(&other, &two).await;
+        (answer, asked.elapsed())
+    };
+    let (first, (second, took), ()) =
+        tokio::join!(stand.start_task(&office, &one), second, async {
+            after(5_000).await;
+            stand.listener.instances.set_silent(false);
+        });
+    assert_eq!(first.unwrap_err().code, "no_capacity");
+    second.unwrap();
+    assert!(took < Duration::from_secs(10), "{took:?}");
+}

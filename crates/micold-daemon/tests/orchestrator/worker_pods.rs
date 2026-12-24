@@ -340,6 +340,8 @@ impl Stand {
         let instances = Arc::clone(&listener.instances);
         let options = ApiOptions {
             pod_poll: LOOK,
+            // A client that waits for the clock to go on reads nothing meanwhile.
+            idle: Duration::from_secs(600),
             ..fast()
         };
         let api = Api::start_provisioning_in(dir, options, move |handle| {
@@ -572,6 +574,11 @@ impl Stand {
         tool: &str,
         args: Value,
     ) -> Result<Value, CoordinatorCallError> {
+        // The orchestrator shows a daemon online a moment before the daemon knows that it is linked.
+        until("the daemon is linked", async || {
+            self.state_of(daemon).peer_gateway().is_some()
+        })
+        .await;
         let gateway = self.state_of(daemon).peer_gateway();
         let gateway = gateway.expect("a linked daemon");
         let asked = gateway.coordinator_call(session.to_owned(), tool.to_owned(), args.to_string());
@@ -1407,25 +1414,33 @@ impl Stand {
 
     /// `seconds` go by, slowly enough that the daemons answer in time and stay online.
     async fn passes(&self, seconds: u64) {
-        for _ in 0..seconds / 5 {
-            self.later(5);
-            tokio::time::sleep(LOOK * 5).await;
-            // On a busy machine an answer takes longer; one that does not link never answers.
-            let answered = async {
-                while !self.heard(10).await {
-                    tokio::time::sleep(LOOK).await;
-                }
-            };
-            let _ = tokio::time::timeout(Duration::from_secs(5), answered).await;
+        // A daemon is offline after 9 s without an answer, and is asked after 3 s: with one that is
+        // at most 2 s old 6 s may go by, and 8 s after each new one.
+        let (mut left, mut step) = (seconds, 6);
+        let answer = async || until("the daemons answer", async || self.heard(2).await).await;
+        answer().await;
+        while left > 0 {
+            let by = step.min(left);
+            self.later(by);
+            answer().await;
+            (left, step) = (left - by, 8);
         }
+        tokio::time::sleep(LOOK * 5).await;
     }
 
-    /// Wait until the killed `daemon` is offline. A ping that was still answered needs another minute.
+    /// Wait until the killed `daemon` is offline. A ping that was still answered needs another round.
     async fn goes_offline(&self, daemon: &str) {
         until("the daemon is offline", async || {
-            self.later(60);
-            tokio::time::sleep(LOOK * 10).await;
-            !online(self, daemon).await
+            // Little enough that its coordinator is not replaced meanwhile.
+            self.later(10);
+            // The link is looked at every second.
+            for _ in 0..100 {
+                if !online(self, daemon).await {
+                    return true;
+                }
+                tokio::time::sleep(LOOK).await;
+            }
+            false
         })
         .await;
     }

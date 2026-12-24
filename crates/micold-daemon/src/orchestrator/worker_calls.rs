@@ -3,7 +3,7 @@
 //! rest. A start that is under way is cancelled here.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use micold_core::client_api::messages::{ChildRow, WorkerPodState, WorkerPodView};
 use micold_core::mcp::peer::split_project_ref;
@@ -31,8 +31,11 @@ use super::tokens::TokenService;
 use super::worker_pods::{clone_source, give_back, start_failed, WorkerPods};
 use super::Shared;
 
-/// How long GitHub may take to answer for a start, which is answered within 10 s (FR-012).
+/// How long GitHub may take to answer for a start.
 const ACCESS_LIMIT: Duration = Duration::from_secs(5);
+/// How long all that a start waits for may take together. The rest of the 10 s in which it is
+/// answered (FR-007, FR-012) is for the store, and for giving back what it claimed.
+const START_LIMIT: Duration = Duration::from_secs(8);
 /// How long `close_unit` and `delete_worktree` wait for what becomes of the pod: the call is
 /// answered within 10 s (FR-033).
 const OUTCOME_LIMIT: Duration = Duration::from_secs(8);
@@ -50,6 +53,23 @@ const SESSION_TOOLS: &[&str] = &[
     "send_session_input",
 ];
 
+/// Until when a start may wait: one bound over the template, GitHub, the place and the cluster, each
+/// of which has its own too.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Until(Instant);
+
+impl Until {
+    /// The bound of a call that begins now.
+    pub(super) fn of_start() -> Self {
+        Self(Instant::now() + START_LIMIT)
+    }
+
+    /// `limit`, or what is left when that is less.
+    pub(super) fn at_most(self, limit: Duration) -> Duration {
+        limit.min(self.0.saturating_duration_since(Instant::now()))
+    }
+}
+
 /// Neither the template nor the cluster says how much room there is.
 pub(super) fn unreadable() -> CoordinatorCallError {
     refusal(
@@ -59,7 +79,7 @@ pub(super) fn unreadable() -> CoordinatorCallError {
 }
 
 /// Whether work on `row` may start in a pod of its own for `coordinator` (plan *Design* 2, 1 and
-/// 2). **Blocking**, as long as GitHub takes.
+/// 2). **Blocking**, as long as GitHub takes, but not past `until`.
 pub(super) fn judge(
     shared: &Shared,
     tokens: &TokenService,
@@ -67,10 +87,11 @@ pub(super) fn judge(
     row: &ProjectRow,
     coordinator: &str,
     template: TemplateSeen,
+    until: Until,
 ) -> Result<(), CoordinatorCallError> {
     one_of_its_own(row)?;
     let repositories: Vec<RepositoryAccess> =
-        project_access::repositories_within(tokens, rows, row, ACCESS_LIMIT)?;
+        project_access::repositories_within(tokens, rows, row, until.at_most(ACCESS_LIMIT))?;
     startable(
         row,
         &access(shared, tokens, row, coordinator, repositories),
@@ -182,6 +203,8 @@ pub(super) struct Start {
     pub(super) branch: String,
     /// The claimed task, for `start_task`.
     pub(super) task: Option<String>,
+    /// Until when its call may wait.
+    pub(super) until: Until,
 }
 
 /// Take a place for `start` and answer; what it claimed is given back when there is none (plan
@@ -191,7 +214,7 @@ pub(super) async fn accept(
     tokens: &Arc<TokenService>,
     start: Start,
 ) -> Result<(), CoordinatorCallError> {
-    let task = start.task.clone();
+    let (task, until) = (start.task.clone(), start.until);
     let row = WorkerRecord::accepted(
         Accepted {
             unit: uuid::Uuid::new_v4().to_string(),
@@ -205,7 +228,7 @@ pub(super) async fn accept(
         },
         tokens.now(),
     );
-    let (refused, back) = match pods.place(row).await {
+    let (refused, back) = match pods.place(row, until).await {
         Ok(Inserted::Done) => return Ok(()),
         Ok(Inserted::NoPlace(why)) => (no_place(why, task.is_some()), Back::NoRoom),
         Ok(Inserted::UnknownProject) => (
@@ -239,9 +262,14 @@ enum Back {
 }
 
 fn undo(tokens: &TokenService, task: &str, back: Back) -> Result<(), CoordinatorCallError> {
-    let rows = tokens.worker_pods.list().map_err(internal)?;
-    if rows.iter().any(|r| r.task.as_deref() == Some(task)) {
-        // Moved back and started again before this was stored.
+    if tokens
+        .worker_pods
+        .starting(task)
+        .map_err(internal)?
+        .is_some()
+    {
+        // Moved back and started again before this was stored. The row of an earlier attempt, whose
+        // pod is not gone yet, says nothing of this one.
         return Ok(());
     }
     let env = tokens.queue_env();
@@ -670,5 +698,20 @@ pub(super) fn starting_child(row: &WorkerRecord) -> ChildRow {
         ready_to_close: false,
         question: None,
         pod: Some(pod_view(row)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Review A round 2, FR-012: a wait has its own limit while there is time, and none of them
+    /// goes past the bound of the call.
+    #[test]
+    fn the_waits_of_a_start_end_within_its_bound() {
+        let second = Duration::from_secs(1);
+        assert_eq!(Until::of_start().at_most(second), second);
+        assert!(Until::of_start().at_most(second * 60) <= START_LIMIT);
+        assert_eq!(Until(Instant::now()).at_most(second), Duration::ZERO);
     }
 }

@@ -642,7 +642,8 @@ async fn start_own_worktree(
     caller: CallerRole,
     args: String,
 ) -> Result<String, CoordinatorCallError> {
-    use super::worker_calls::{accept, judge, Start};
+    use super::worker_calls::{accept, judge, Start, Until};
+    let until = Until::of_start();
     let template = pods.template().await;
     let (shared, store) = (
         std::sync::Arc::clone(shared),
@@ -668,12 +669,13 @@ async fn start_own_worktree(
         let record = authorize_create(&*store.coordinators, &caller, &key)?;
         let row = row.ok_or(CallRefusal::NotFound)?;
         let coordinator = record.id.as_str().to_owned();
-        judge(&shared, &store, &rows, row, &coordinator, template)?;
+        judge(&shared, &store, &rows, row, &coordinator, template, until)?;
         let start = Start {
             coordinator,
             project: key.identity,
             branch: branch.to_owned(),
             task: None,
+            until,
         };
         Ok::<_, CoordinatorCallError>((start, key.name))
     })
@@ -1022,6 +1024,7 @@ async fn serve_queue(
     let repository_rows = rows.clone();
     let queue_shared = std::sync::Arc::clone(shared);
     let pods = tokens.worker_service().cloned();
+    let until = super::worker_calls::Until::of_start();
     let template = match (&pods, tool.as_str()) {
         (Some(pods), "start_task") => Some(pods.template().await),
         _ => None,
@@ -1063,6 +1066,7 @@ async fn serve_queue(
                         row,
                         coordinator,
                         template,
+                        until,
                     );
                 }
                 checked = project_access::repositories(&tokens, &repository_rows, row)?;
@@ -1119,6 +1123,7 @@ async fn serve_queue(
             project,
             branch,
             task: Some(id.clone()),
+            until,
         };
         super::worker_calls::accept(&pods, &tokens, start).await?;
         return Ok(serde_json::json!({ "task": id, "unit": at, "state": "starting" }).to_string());

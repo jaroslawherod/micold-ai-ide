@@ -49,12 +49,23 @@ These tests were written before the fix, and run on the code as it was reviewed.
 | A-F2 | `room_announced_before_the_daemon_links_is_typed_when_it_does` | nothing was typed within 20 s. The first form of the test looked in the wrong folder and was red for that too; the final form was run again with the fix taken out, and failed | yes |
 | A-F3 | `a_cluster_that_does_not_answer_holds_up_no_start` | the call was not answered within 9 s | yes |
 | A-F4 | `the_worker_of_a_deleted_worktree_is_not_revived_by_its_session` | the worker was revived 3 times. The first form passed without the fix and was replaced | yes |
-| A-F5 | `a_link_after_a_listener_not_running_failure_is_the_next_starts` | the link was forgotten | yes |
+| A-F5 | `a_link_after_a_listener_not_running_failure_is_the_next_starts` | run again in round 2 with the change of `begin_start` taken out: `assertion left == right failed: ListenerNotRunning, left: false, right: true` (`provisioning_supervisor.rs:294`). The run of round 1 left no record | yes |
 | A-F6 | `a_claim_that_could_not_be_undone_is_undone_later` | the call answered `internal`, and nothing tried again | yes |
 | B-F1 | `a_worker_in_its_own_pod_pushes_asks_and_reports_with_its_own_projects_access_only` | not red: it covers what was built | yes |
 
 Not tested alone: the parked pointers of `coordinator_calls.rs` (A-F2), which take the same way as those of the look; an orphan
 whose sessions cannot be told while it lists a project (A-F7); the refusal when a start waits too long for another's place (A-F3).
+
+## Review round 2
+
+| Finding | Test | Seen red | Green |
+|---|---|---|---|
+| undo beside an old row | `a_restart_without_a_place_goes_back_while_the_old_pod_is_still_there` | the task stayed in `plan` | yes |
+| bounds of a start | `a_start_that_waited_for_another_still_has_time_to_read_the_places` | the second start was refused `no_capacity`, "could not be read" | yes |
+| bounds of a start | `the_waits_of_a_start_end_within_its_bound` (unit) | not red: written with the type it tests | yes |
+| `passes` carries on without an answer | `a_turn_that_does_not_end_is_stopped_after_ten_minutes` | on the reviewed code in a run of all of `worker_pods`: the pod was `Kept`, not `Checking` | yes |
+
+Not tested alone: a whole call whose template, GitHub, place and cluster are all slow.
 
 ## Red CI, first run on kind (run 51555160601)
 

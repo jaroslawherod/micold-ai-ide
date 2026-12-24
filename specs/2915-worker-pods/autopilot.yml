@@ -1008,6 +1008,18 @@ reviews:
     snapshot: "ba3dba0534902a102ddb9e80e676624c14afe5dd:0607f6549e6e36145634c79bdd5da58fccd22a62"
     head: 0607f6549e6e36145634c79bdd5da58fccd22a62
     verdict: pending
+  - review: Review A M1
+    round: 2
+    scope: diff
+    snapshot: "ba3dba0534902a102ddb9e80e676624c14afe5dd:0607f6549e6e36145634c79bdd5da58fccd22a62"
+    head: 884672ba5ad261d4ac271ea1bb4b5978ae75f957
+    verdict: "CHANGES, all fixed"
+  - review: Review B M1
+    round: 2
+    scope: diff
+    snapshot: "ba3dba0534902a102ddb9e80e676624c14afe5dd:0607f6549e6e36145634c79bdd5da58fccd22a62"
+    head: 884672ba5ad261d4ac271ea1bb4b5978ae75f957
+    verdict: "CHANGES, all fixed"
 declined: []
 handover: None.
 escalation: None.
