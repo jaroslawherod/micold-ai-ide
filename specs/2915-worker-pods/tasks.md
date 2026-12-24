@@ -54,7 +54,7 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
   `orch/coordinator_hooks.rs` into `orch/pod_ports.rs`; existing tests unchanged; `orch/provisioning/crd.rs` takes role and
   parent `coordinator-<coordinator id>` from the row (research R3), with a failing test in
   `crates/micold-daemon/tests/crd_provisioner.rs`
-- [ ] T013 Board: failing tests, then `MoveCause::NoRoom` and `StartCancelled` (no bounce), PLAN or IMPLEMENT back to TODO at
+- [X] T013 Board: failing tests, then `MoveCause::NoRoom` and `StartCancelled` (no bounce), PLAN or IMPLEMENT back to TODO at
   the old position or to cancelled while the worker starts, a starting item holds its slot, in
   `core/orchestrator/board.rs` and `queue.rs`; then, failing test first, a started item with no unit whose coordinator is
   removed ends `Cancelled`, not `failed` (`Facts::no_unit`, set in `orch/db/board.rs` `facts_in`)

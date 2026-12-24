@@ -425,6 +425,8 @@ fn a_row_in_another_state_takes_everything_back() {
 fn the_end_of_a_start_is_kept_until_the_task_is_claimed_again() {
     each(|rig| {
         let task = rig.started_task();
+        let second = rig.started_task();
+        assert_eq!(rig.queue.get(&second).unwrap().unwrap().task.position, 1);
         let ended = Beside {
             ended_start: Some((
                 task.clone(),
@@ -443,11 +445,7 @@ fn the_end_of_a_start_is_kept_until_the_task_is_claimed_again() {
         };
         use micold_core::orchestrator::board::MoveCause;
         rig.queue
-            .change_beside(
-                reads(300),
-                &ended,
-                enter(Phase::Todo, MoveCause::StartFailed),
-            )
+            .change_beside(reads(300), &ended, enter(Phase::Todo, MoveCause::NoRoom))
             .unwrap()
             .unwrap();
         let of = |t: micold_daemon::orchestrator::db::queue::StoredTask| {
@@ -455,6 +453,8 @@ fn the_end_of_a_start_is_kept_until_the_task_is_claimed_again() {
         };
         let cause = Some("worker.pod.no_node".to_owned());
         let stored = rig.queue.get(&task).unwrap().unwrap();
+        assert_eq!(stored.task.position, 0, "before the one that came later");
+        assert!(stored.place_in(Phase::Todo) && stored.bounces == 0);
         assert_eq!(of(stored), (Some(LastStart::NoRoom), cause, Some(300)));
         assert_eq!(rig.pods.quiet_until().unwrap(), Some(300 + 300));
         rig.queue

@@ -885,6 +885,7 @@ impl SqlQueueStore {
                 reported_at: t.reported_at,
                 evidence: t.evidence.clone(),
                 plan_invalid: t.plan_invalid.is_some(),
+                no_unit: t.unit.is_none(),
                 coordinator_removed: reads.removed == Some(t.task.coordinator.as_str()),
                 project_unselected: selection.is_some_and(|s| !s.contains(&t.task.project)),
                 project_removed: reads
