@@ -32,7 +32,7 @@ A session reaches only its parent, siblings and direct children.
 |---|---|---|---|
 | unit to coordinator (`send_parent_input`) | `q`, `blocked`, `status`, `clear`, `done`, `plan-done` | see the signals below | the coordinator answers with `a` or `esc`; no reply: the unit writes the question in its ledger and stops, the coordinator's next wake re-sends it |
 | coordinator to unit (`send_session_input`, to that session only) | `a`, `orchestrator`, `ask-done`, `reset-resume` | after a `q`, at start, when `DONE` is missing, after `/clear` | none expected; a send that fails with `not_found` marks the unit lost, reported once, never retried in a loop |
-| coordinator to user | `esc` as plain text, one `PushNotification` | a question the coordinator may not answer | the user answers; nothing is guessed |
+| coordinator to user | `esc` as an `AskUserQuestion` form, one `PushNotification` | a question the coordinator may not answer | the user answers; nothing is guessed |
 
 A unit never messages the user. A dead peer: the coordinator restarts a dead unit once
 (`/speckit-autopilot resume`, same worktree), then escalates; a unit whose parent is gone stops and

@@ -272,8 +272,8 @@ Create the messages the bot sends with `schema.sh new <kind>`.
 - `clear` (child -> bot): `reason` and `state_path`, where the child recorded its state.
 - `status` (child -> bot): `state`, `summary`, `pr`, `next`. `blocked` (child -> bot): `blocker`,
   `tried`, `needs`, `pr`. `esc` (bot -> owner): `category`, `why`, `options`, `recommended`,
-  `blocks`; it is plain text in the bot's session, never through `AskUserQuestion` while #2487
-  is open.
+  `blocks`; the bot shows it to the owner as an `AskUserQuestion` form (see "Questions up, answers
+  down").
 
 The bot's report to the owner is the status of "Heartbeat" below, never freehand.
 
@@ -286,8 +286,10 @@ A child's `q` message (see "Message format") arrives as input to your session. F
    or anything the user must own, and never guess without evidence. If the repo, a spec or a ledger
    answers it, answer with the evidence and send it down (step 4). "May I merge this green PR?" is
    answered from "Merging and closing" with an `a` message: for a queued task `no, the runtime merges it after the owner's approval`. Do not ask the user.
-3. Otherwise escalate to the user with an `ESC` message as plain text in this session (never
-   `AskUserQuestion` while #2487 is open), one per question, with its `Recommended`. Send one
+3. Otherwise escalate to the user as an `AskUserQuestion` form (owner rule, 2026-12-18; always, never
+   plain text): one question per `q`, up to 4 per call, the `options` as choices with the
+   `Recommended` one first and labelled "(Recommended)", the evidence in each option's description.
+   Plain text only when the tool is unavailable. Send one
    `PushNotification` first (`ToolSearch("select:PushNotification")`) saying which units need a
    decision. A child that is itself an orchestrator for deeper levels forwards its children's
    questions to you the same way; keep the `q` text and prepend its own unit id.
@@ -444,13 +446,13 @@ close or delete while work is left, and treat a `DONE` that lists "not done" ite
   gets `create_session` only when a slot is free. Keep the owner's current focus (for example
   "Kubernetes only") in the ledger's `focus` and order by it; defer, never drop, what falls outside it.
 - **Monitor every running session, not only `awaiting_input`.** `activity: working` can hide a
-  session that waits on an in-app dialog (those render as raw JSON until #2487 is fixed) or has
+  session that waits on an in-app dialog or has
   stalled. On each tick `read_session_output` (~12 lines) of every running session, and report in
   two lines each: a question or decision (`Decision needed`, numbered options, `Reply`, `resume <n>`),
   a request for `/clear` or a context over the cap, a blocked or finished session, and a session
   whose last lines equal the previous tick's (record the last line in a ledger `notes` entry: not
-  progressing). Questions go to the owner as plain text here, never through `AskUserQuestion` while
-  that dialog is unreliable; answers go down as `a` messages to that session only.
+  progressing). Questions go to the owner as an `AskUserQuestion` form (owner rule, 2026-12-18);
+  answers go down as `a` messages to that session only.
 - **Blocked units do not hold a slot.** A session whose remaining work waits on something it cannot do itself (another issue or PR not merged, a red `main`, a host without a needed capability, an owner decision) is not progressing, so never wait on it. Record it in the ledger as `blocked` with the blocker (issue or PR number) in `news`, ask the owner once to stop it (`stop_session` needs their OK), and start the next unit in Priority order with the freed slot. If the blocker is itself a queued unit (for example #1740 waits on #1742), start that one first. Each tick check the blockers (`gh issue view`, `gh pr view`): when one clears, resume the blocked unit in Priority order. Do not repeat a blocked unit's question every tick: report it again only when it changes.
 - **A session that only waits for CI does not hold a slot** (owner rule, 2026-12-15). A child whose
   last output is a CI or merge wait (a background `wait-merge.sh`, or a CI wait for its own PR) does
