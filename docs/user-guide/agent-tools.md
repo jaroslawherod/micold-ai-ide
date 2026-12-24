@@ -566,7 +566,10 @@ gives the cause, each pull request with its failing checks and their links or th
 count of failed attempts; fix it, push, and call `report_pr` again. The runtime reads the pull
 request anew for that report: with the same failed checks and nothing new it is refused
 `checks_still_failed`, naming them. After the third failure the user is asked and the task is blocked
-until the user answers; a coordinator's `answer_question` for it is refused `user_only`. Do not merge the pull request of a
+`bounce_limit` until the user answers, or until a new report's checks are green: then the question closes and
+the task goes to CI. Only the user answers, on the coordinator's page under **Chat** or **Needs you**: the
+question is marked `user_only` in `read_inbox`, and a coordinator's `answer_question` for it is refused
+`user_only`. Do not ask it in the chat, that answer does not reach the runtime. Do not merge the pull request of a
 task yourself: the runtime merges it after the owner's approval, or at once in a project that needs
 none ([Approval and merge](coordinators.md#approval-and-merge)). `list_queue` says which with
 `require_approval`, and shows what a task waits for. The coordinator gets `item_decided` with the
@@ -595,7 +598,7 @@ changes; no agent reads GitHub for it.
 
 | Tool | Who calls it | What it does |
 |---|---|---|
-| `report_pr` | a worker | Links the worker's pull request `number` to its unit; `repository` names the repository when the project has several. |
+| `report_pr` | a worker | Links the worker's pull request `number` to its unit; `repository` names the repository when the project has several. Answers the task's `phase`, its `blocks`, what it is `waiting` for and what to do `next`. |
 | `watch_pr` | the coordinator | Watches a pull request of a selected `project` (`number`, optional `repository`) that no unit reported; `task` links it to a started task, as its worker's report would. |
 | `list_prs` | the coordinator | Lists its watched pull requests: state, CI, the failing checks, review, page and each linked unit (by its ref) with `ready_to_close`. |
 | `get_pr` | the coordinator | The same for one `project`, `number` and optional `repository`. |
@@ -702,7 +705,7 @@ refused `worker_queue`.
 | `task_running`, `task_finished` | the task already started, or is done, failed or cancelled |
 | `task_blocked`, `task_waiting` | the task is blocked, or comes after a task that is not in CI yet |
 | `checks_still_failed` | the reported pull request still has the failed checks it came back for; push a fix first |
-| `user_only` | only the user answers whether a worker goes on after its checks failed too often |
+| `user_only` | only the user answers whether a worker goes on after its checks failed too often, on the coordinator's page under **Chat** or **Needs you** |
 | `empty_plan`, `wrong_phase` | a blank plan; the task is not in the phase this call belongs to |
 | `dependency_cycle` | `after` would make the task wait for itself |
 | `empty_brief`, `queue_full` | a blank brief; the queue already holds 200 unfinished tasks |

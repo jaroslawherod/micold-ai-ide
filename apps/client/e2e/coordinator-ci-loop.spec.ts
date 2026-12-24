@@ -83,3 +83,65 @@ test("the user frees a task that its dependency blocks, with the keyboard; a vie
   await expect(page.getByTestId("task-dependency-c")).toHaveCount(0);
   await expect(page.getByTestId("task-block-c-dependency")).toBeVisible();
 });
+
+const limitQuestion = (request_id: string, over: Record<string, unknown> = {}) => ({
+  kind: "upsert",
+  entity: {
+    type: "question",
+    value: {
+      request_id, coordinator: "coord-1", asker_session: "u1-s", asker_unit: "u1", subject: "task a: its checks failed 3 times", body: "Failed: build",
+      options: ["Go on"], escalated: true, user_only: true, status: "pending", created_at: 1_700_000_000, ...over,
+    },
+  },
+});
+const blockedAtTheLimit = boardTask("a", "implement", 0, { unit: "u1", bounces: 3, blocks: [{ cause: "bounce_limit" }] });
+
+// BUG-2936: the user answers where the coordinator talks to them.
+test("the user answers the bounce limit's question on the chat, in their own words, and the item goes on", async ({ page }) => {
+  await pushChange(page, blockedAtTheLimit);
+  await pushChange(page, limitQuestion("rq-limit"));
+  await pushChange(page, limitQuestion("rq-other", { user_only: undefined, subject: "Which base?", options: [] }));
+  await page.getByTestId("coordinator-tab-chat").click();
+  const card = page.getByTestId("chat-questions").getByTestId("question-rq-limit");
+  await expect(card).toContainText("task a: its checks failed 3 times");
+  await expect(card.getByRole("button", { name: "Answer Go on" })).toBeVisible();
+  await expect(page.getByTestId("question-rq-other")).toHaveCount(0);
+  await card.getByRole("textbox", { name: "Your answer" }).fill("Go on, but raise the timeout");
+  await card.getByRole("button", { name: "Send answer" }).click();
+  await expect(page.getByTestId("chat-questions")).toHaveCount(0);
+  await page.getByTestId("coordinator-tab-inbox").click();
+  await expect(page.getByTestId("question-answered-rq-limit")).toContainText("Go on, but raise the timeout");
+  await expect(page.getByTestId("question-rq-other")).toBeVisible();
+  await page.getByTestId("coordinator-tab-kanban").click();
+  await expect(item(page, "implement", "a")).toBeVisible();
+  await expect(page.getByTestId("task-block-a-bounce_limit")).toHaveCount(0);
+  await expect(page.getByTestId("task-bounces-a")).toHaveCount(0);
+});
+
+test("Needs you offers Go on and free text for it too; green checks take the question away", async ({ page }) => {
+  await pushChange(page, limitQuestion("rq-limit"));
+  await page.getByTestId("coordinator-tab-inbox").click();
+  const card = page.getByTestId("question-rq-limit");
+  await expect(card.getByRole("button", { name: "Answer Go on" })).toBeVisible();
+  await expect(card.getByRole("textbox", { name: "Your answer" })).toBeVisible();
+  await pushChange(page, limitQuestion("rq-limit", { status: "dismissed" }));
+  await expect(card).toHaveCount(0);
+  await page.getByTestId("coordinator-tab-chat").click();
+  await expect(page.getByTestId("chat-questions")).toHaveCount(0);
+});
+
+for (const [width, height] of [[1280, 900], [390, 700]] as const) {
+  test(`a long failure summary scrolls in its own part of the chat at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await pushChange(page, limitQuestion("rq-limit", { body: Array.from({ length: 80 }, (_, n) => `line ${n} of the failure`).join("\n") }));
+    await page.getByTestId("coordinator-tab-chat").click();
+    const region = page.getByTestId("chat-questions");
+    await expect(region).toBeVisible();
+    const box = await region.evaluate((e) => ({ shown: e.clientHeight, all: e.scrollHeight, page: document.documentElement.scrollHeight }));
+    expect(box.shown).toBeLessThanOrEqual(height * 0.4);
+    expect(box.all).toBeGreaterThan(box.shown);
+    expect(box.page).toBeLessThanOrEqual(height);
+    await region.getByRole("button", { name: "Answer Go on" }).click();
+    await expect(region).toHaveCount(0);
+  });
+}

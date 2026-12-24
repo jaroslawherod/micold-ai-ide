@@ -1664,7 +1664,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const text = "text" in answer ? answer.text.trim() : answer.option;
         if (text === "" || ("option" in answer && !question.options.includes(answer.option))) throw new ApiError("refused", "invalid_answer");
         const next: QuestionRow = { ...question, status: "answered", answered_by: { kind: "user", name: "you" }, answer: text };
-        pushBatch([{ kind: "upsert", entity: { type: "question", value: next } }]);
+        // As the orchestrator: the answer to the bounce limit's question sets the item's count to 0 (#2814 FR-035).
+        const limited = question.user_only ? (snap.tasks ?? []).filter((t) => t.unit === question.asker_unit && t.blocks?.some((b) => b.cause === "bounce_limit")) : [];
+        const freed = limited.map(({ bounces: _bounces, blocks, ...rest }): TaskRow => {
+          const left = blocks!.filter((b) => b.cause !== "bounce_limit");
+          return { ...rest, ...(left.length > 0 ? { blocks: left } : {}) };
+        });
+        pushBatch([{ kind: "upsert", entity: { type: "question", value: next } }, ...freed.map((value) => ({ kind: "upsert" as const, entity: { type: "task" as const, value } }))]);
         return structuredClone(next);
       },
       async dismissQuestion(requestId) {
