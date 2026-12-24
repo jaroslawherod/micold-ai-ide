@@ -48,6 +48,11 @@ be real drift.
 | `crates/micold-orchestrator/tests/orchestrator/ws_stateless_restart.rs` | T052 | shares the conversation it leaves on a volume |
 | `deploy/environments/e2e/workers.yaml` | T048 | a comment: why nothing is told as unreachable there |
 | `docs/user-guide/agent-tools.md` | T057 | the new messages |
+| `crates/micold-core/src/platform/mcp/tools.rs` | T054 | review round 1, A F4: what `lost` in the answer of `close_unit` says |
+| `crates/micold-orchestrator/src/coordination/coordinator_calls.rs` | T054 | review round 1, A F4: `close_unit` passes `lost` on |
+| `crates/micold-orchestrator/tests/orchestrator/board_sessions.rs` | T059 | a test that said that the unit of a merged item stays open |
+| `crates/micold-orchestrator/tests/orchestrator/merge_gate.rs` | T059 | planned: the script does not expand the braces of tasks.md |
+| `crates/micold-orchestrator/tests/orchestrator/worker_pods/done.rs` | T059 | planned: the script does not expand the braces of tasks.md |
 | `docs/user-guide/coordinators.md` | T057 | planned: the script does not expand the braces of tasks.md |
 | `docs/user-guide/daemon-templates.md` | T057 | what the relink bound means for a worker |
 | `docs/user-guide/provisioned-daemons.md` | T057 | planned: the script does not expand the braces of tasks.md |

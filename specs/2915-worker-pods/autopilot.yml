@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-hy29le
 started: 2026-12-23
 phase: milestones
-next_step: "Milestone M2: dispatch reviews A, B and the UI review, fix what they find, then open its PR. T058 is ticked when W1 to W8 passed in CI; T047 still waits for the visual pass C by a person."
+next_step: "Milestone M2: round 2 of reviews A and B on the fixes and T059, then open its PR (title and body in /tmp/s). T058 is ticked when W1 to W8 passed in CI; T047 still waits for the visual pass C by a person."
 prs:
   - pr: 2918
     purpose: Design
@@ -30,9 +30,9 @@ milestones:
     deliverable: A coordinator's worker runs in a pod of its own, waits when there is no room, and its pod is released when nothing in it is unsaved, else kept and shown.
     state: done
   - id: M2
-    tasks: T048-T058
+    tasks: T048-T059
     tier: full
-    deliverable: A restarted worker pod goes on with its files and conversation; an unreachable or lost worker is marked and told once.
+    deliverable: A restarted worker pod goes on with its files and conversation; an unreachable or lost worker is marked and told once; the pod of a task that is done goes, whoever merged it.
     state: running
 tasks:
   - id: SPEC
@@ -798,6 +798,25 @@ tasks:
       - gate: kind-rows
         status: excluded
         reason: "no kind, helm or container runtime in this container: the kind rows run in CI on the pull request; the unit that gates it reads them and ticks T058"
+  - id: T059
+    unit: Milestone M2 2915 part 2
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: orchestrator merge_gate, worker_pods, board_sessions
+        status: run
+        result: "135 pass; the 4 tests of T059 and 3 of the review's fixes were seen red before the code"
+      - gate: related suites
+        status: run
+        result: "merge_gate, worker_pods, board, queue, coordinator, messages, pr_monitors, restart: 381 pass and 1 failed, room_announced_before_the_daemon_links_is_typed_when_it_does (nothing typed within 20 s); it passes alone (3 of 3) and in the later run of worker_pods. Orchestrator lib 322, listener_reconcile 35, clippy of the three crates clean"
+      - gate: kind-rows
+        status: excluded
+        reason: "no kind, helm or container runtime in this container: the end of W2 runs in CI on the pull request"
+      - gate: workspace-suite
+        status: excluded
+        reason: "CI runs it on the pull request"
 decisions:
   - id: D1
     phase: spec
@@ -1081,6 +1100,36 @@ decisions:
     answer: "The coordinator first, with its claim, so that its briefing is the one after a loss; then the image, with another name of the same image"
     by: agent-resolved
     evidence: "an image change ends the coordinator's session too, and two failures in ten minutes are still below three"
+  - id: D48
+    phase: milestones
+    question: "Constitution I and review B F1: most tests of T050 to T055 were not written before their code. What now?"
+    answer: "The deviation is recorded and named in the pull request; the history is not rewritten to look otherwise. Each of these tests was seen red with a seeded fault, and the tests of T056, of T059 and of the review's fixes in behaviour were seen red before the code, but for the two unit tests that the cycle log names."
+    by: agent-resolved
+    evidence: "tdd/cycle-log.md, M2; the orchestrator's instruction for this unit: record it, no owner question"
+  - id: D49
+    phase: milestones
+    question: "When should a worker's pod be removed?"
+    answer: "When the task is Done, also after a merge on GitHub. A worker waiting for checks or review keeps its pod and its conversation."
+    by: user
+    evidence: "decision card, jaro, 2026-12-24; FR-035, T059"
+  - id: D50
+    phase: milestones
+    question: "Which items that are done does FR-035 cover?"
+    answer: "Every one, also one that is done without a pull request, and where workers have no pods of their own. A failed or cancelled item stays as it was."
+    by: agent-resolved
+    evidence: "the owner's words name the task's end, not its route; the spec's term Closing already named the report without a pull request"
+  - id: D51
+    phase: milestones
+    question: "Is there a kind row for T059?"
+    answer: "The end of W2, on the worker it already has: about 90 s and no pod more. Its twin is worker_pods/done.rs."
+    by: agent-resolved
+    evidence: "D45: the shard is estimated at 16 of its 20 minutes"
+  - id: D52
+    phase: milestones
+    question: "Review B F3: does W7 send the second worker a message?"
+    answer: "No: the CLI is signed out on kind, so nothing answers. The criteria table says what is measured instead."
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/workers/rows.rs W7"
 reviews:
   - review: Review spec
     round: 1
@@ -1196,6 +1245,24 @@ reviews:
     snapshot: "4c782b1e4004294b681e22dd2d749f4191e0a315:a04873089aa7a14eced871fc73bcc09f7c79105c"
     head: a04873089aa7a14eced871fc73bcc09f7c79105c
     verdict: pending
+  - review: Review A M2
+    round: 1
+    scope: diff
+    snapshot: "4c782b1e4004294b681e22dd2d749f4191e0a315:a04873089aa7a14eced871fc73bcc09f7c79105c"
+    head: 0b1891f44623f26ec50f5c95fd2933c6ba9384c8
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR, all fixed"
+  - review: Review B M2
+    round: 1
+    scope: diff
+    snapshot: "4c782b1e4004294b681e22dd2d749f4191e0a315:a04873089aa7a14eced871fc73bcc09f7c79105c"
+    head: 0b1891f44623f26ec50f5c95fd2933c6ba9384c8
+    verdict: "CHANGES: 1 MAJOR (test order, recorded as D48), 3 MINOR, 2 fixed, F3 by a note (D52)"
+  - review: UI review M2
+    round: 1
+    scope: diff
+    snapshot: "4c782b1e4004294b681e22dd2d749f4191e0a315:a04873089aa7a14eced871fc73bcc09f7c79105c"
+    head: 0b1891f44623f26ec50f5c95fd2933c6ba9384c8
+    verdict: "CLEAN: 2 MINOR, both fixed"
 declined: []
 handover: None.
 escalation: None.

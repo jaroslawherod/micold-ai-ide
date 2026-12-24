@@ -103,7 +103,23 @@ client's tests (T056) were written and seen red before the code.
 | T048, T049 (kind) | the twins of each row, with the faults `scripts/ci/ci-kind-checks.txt` names: W5 E and F, W6 the rule off and C, W7 the coordinator's limits used for a worker (`listener_reconcile`), W8 A and D | seeded fault; no row was run on kind here | CI |
 
 The fault that tasks.md names for W5, the claim deleted with the pod, has no twin that can fail: the played listener has no pod
-without a claim. The row on kind would show it, since it reads a file in no commit.
+without a claim. The row on kind would show it, since it reads a file in no commit. The fault that tasks.md names for W8,
+`onUnlinked: replace` applied to workers, has a twin and no row that can fail: `relinkSeconds` of the kind release is 900, and no
+worker is away that long there. That fault, and unreachable and back as a whole, are covered by `worker_pods/away.rs` only.
+
+## Review round 1 and T059
+
+| Tests | What was seen red | Kind | Green |
+|---|---|---|---|
+| T059 `the_unit_of_every_item_that_is_done_is_closed`, `worker_pods/done.rs` (3) | the unit stayed `running`; the pod was still there after 20 s | before the code | yes |
+| A F1 `a_worker_that_is_back_is_told_of_the_answer_it_waits_for` | nothing was typed in 20 s | before the code | yes |
+| A F2 `a_worker_that_was_away_before_or_after_the_sessions_were_listed_is_left_alone` (unit) | the rows read before the list left out | seeded fault | yes |
+| A F3 `a_workers_claim_that_is_gone_or_going_fails_the_instance_for_good` | no second `DeleteWorkload` | before the code | yes |
+| A F4 `a_release_after_a_loss_says_that_the_work_is_lost` (unit) | not red: written with the function it tests | — | yes |
+| A F5 `a_worker_back_without_its_session_is_told_so` | the message said that its conversation goes on | before the code | yes |
+
+The twin of the end of W2 is `worker_pods/done.rs`: the played stand has no GitHub, so its test writes what the poller would have
+read. The row on kind reads it from the fake GitHub. It uses the pod that W2 has at its end, about 90 s more and no pod more.
 
 ## Success criteria (T058)
 
@@ -111,7 +127,7 @@ without a claim. The row on kind would show it, since it reads a file in no comm
 |---|---|
 | SC-001 | W1: both workers run within 180 s |
 | SC-002 | W1: one session on each worker's daemon and on the coordinator's |
-| SC-003 | W7 |
+| SC-003 | W7, by a stand-in: `list_sessions` and `read_session_output` of the second worker are answered within 30 s. No message is sent, since the CLI is signed out on kind and answers none |
 | SC-004 | W2 (close), W3 (discard), W4 (failed start), W6 (loss), each within 60 s; the removal of a coordinator after every row, with a bound of 120 s that includes the coordinator's own pod, and `worker_pods.rs` on its workers alone |
 | SC-005 | `worker_pods.rs` and the daemon's `unsaved_work` tests; W2, W3 |
 | SC-006 | W4 |

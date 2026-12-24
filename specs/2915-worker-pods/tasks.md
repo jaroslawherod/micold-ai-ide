@@ -219,6 +219,10 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
   `apps/client/src/features/coordinators/`
 - [X] T057 [US5] User guide for M2: what a restart keeps, what a loss loses, unreachable workers, in
   `docs/user-guide/{coordinators,provisioned-daemons}.md`
+- [X] T059 [US2] Failing tests, then the unit of every item that is done is closed (FR-035, US2.12), in
+  `crates/micold-orchestrator/src/coordination/merge_gate.rs`,
+  `crates/micold-orchestrator/tests/orchestrator/{merge_gate,worker_pods/done}.rs`, the end of kind row W2 and
+  `docs/user-guide/coordinators.md`
 - [ ] T058 [US5] Run quickstart B whole (W1 to W8) and check each success criterion SC-001 to SC-009 against its test
 
 ## Dependencies
@@ -253,11 +257,11 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M2 — A worker survives a restart, and a loss is told
 
-- **Tasks**: T048–T058
+- **Tasks**: T048–T059
 - **Deliverable**: a restarted worker pod goes on with its files and conversation; a worker that cannot be reached or is
-  lost is marked and told once.
-- **Satisfies**: US5, US1 scenario 4; FR-022–FR-025, FR-034, the rest of FR-027, FR-030 and FR-031; SC-003, SC-008
-- **Verify**: `scripts/e2e/e2e-kind-workers.sh` rows W5 to W8 and `worker_pods` tests
+  lost is marked and told once; the pod of a task that is done goes, whoever merged it.
+- **Satisfies**: US5, US1 scenario 4, US2 scenario 12; FR-022–FR-025, FR-034, FR-035, the rest of FR-027, FR-030 and FR-031; SC-003, SC-008
+- **Verify**: `scripts/e2e/e2e-kind-workers.sh` rows W2 and W5 to W8, and `worker_pods` tests
 - **Depends on**: M1
 - **Tier**: full
 
