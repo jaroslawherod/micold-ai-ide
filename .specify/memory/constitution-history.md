@@ -446,3 +446,18 @@ Dependent files checked:
   - ✅ docs/development/kube-e2e.md, docs/development/ci-pipeline.md, CONTRIBUTING.md — state the rule
        and how a kind check is declared.
   - ✅ .specify/templates/ — no restatement of the end-to-end rule; no edit required.
+
+## 4.2.0 (2026-12-23)
+
+Version change: 4.1.0 -> 4.2.0 (MINOR: a principle is added; #2913). Approved by jaro, 2026-12-23:
+"update also constitution", on the restructure they approved the same day.
+
+- Added: Principle IX, Standard, Domain-Named Layout: the standard top-level layout, code grouped by
+  product domain (screaming architecture), cluster installs declared in one helmfile, and real
+  environment values kept out of a chart's `ci/` folder.
+- Why: modules were listed flat or grouped by technical layer, and each kind setup installed charts
+  with its own script commands.
+
+Dependent files checked:
+  - ✅ .specify/templates/ — no restatement of the repository layout; no edit required.
+  - ⚠ crates/, apps/client/src — not yet grouped by domain; moved by #2914.

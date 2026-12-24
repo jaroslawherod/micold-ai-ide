@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/autopilot/token-report.sh over two fixture ledgers (golden file), a DONE-line run, and
-# scripts/autopilot-tokens.py --ledger: append-only rows, no double count, --done-line.
+# scripts/autopilot/autopilot-tokens.py --ledger: append-only rows, no double count, --done-line.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -8,7 +8,7 @@ fail=0
 ok() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: want [$3] got [$2]"; fail=1; fi; }
 FX="$ROOT/scripts/tests/fixtures/token-report"
 R="$ROOT/scripts/autopilot/token-report.sh"
-T="$ROOT/scripts/autopilot-tokens.py"
+T="$ROOT/scripts/autopilot/autopilot-tokens.py"
 
 "$R" "$FX" >"$tmp/out.md"
 if diff -u "$FX/report.golden.md" "$tmp/out.md"; then echo "ok   golden report"; else echo "FAIL golden report"; fail=1; fi

@@ -11,13 +11,13 @@ Both are Linux-only, pull-request-only, and skipped on a documentation-only chan
 
 ## Scope
 
-`scripts/guardrails-scope.conf` is the one place that says which files count: a path-glob list per
+`scripts/ci/guardrails-scope.conf` is the one place that says which files count: a path-glob list per
 language (`**` crosses directories, `*` does not), plus the coverage threshold (80%).
 
 - `[rust]` today: `crates/micold-daemon/src/**` and `crates/micold-core/src/orchestrator/**`.
 - `micold-client` and `micold-material` (the desktop app) were removed in #1959.
 - `[web]` is empty. When the web client exists, list its sources there and point
-  `scripts/diff-coverage.py --lang web --lcov <file>` at its lcov file (any tool that writes lcov).
+  `scripts/ci/diff-coverage.py --lang web --lcov <file>` at its lcov file (any tool that writes lcov).
   Nothing else in the scripts changes.
 
 ## Diff coverage
@@ -27,7 +27,7 @@ The `test` job runs the workspace suite once, through `cargo llvm-cov nextest`, 
 `NEXTEST_TIMED` in `ci.yml` stay outside the instrumented run, because instrumentation slows them past
 their bounds; `test-extras` runs them uninstrumented. In-scope changed files with no lcov
 record (no test binary built them) are listed as not instrumented rather than passed silently. On a
-pull request the job's last step (#2845; a job of its own before) runs `scripts/diff-coverage.py` on that file, which takes the lines
+pull request the job's last step (#2845; a job of its own before) runs `scripts/ci/diff-coverage.py` on that file, which takes the lines
 added or changed against the merge base, keeps the in-scope files, and compares the executable ones
 (those with a line record in the lcov file) with their hit counts. It passes at the threshold or
 above, and when no executable line in scope changed. The parsing lives in
@@ -36,7 +36,7 @@ lines to the autopilot reviewers (`review-facts.py --lcov`).
 
 ## Mutants on the diff
 
-`scripts/mutants-diff.sh` runs `cargo mutants --in-diff` on the diff, limited to the `[rust]` globs,
+`scripts/ci/mutants-diff.sh` runs `cargo mutants --in-diff` on the diff, limited to the `[rust]` globs,
 testing each mutant with its own crate's tests under nextest. CI splits the mutants over 4 shards
 (`MUTANTS_SHARD=k/n`, 0-indexed, cargo-mutants `--shard`), each job capped at 45 minutes. A
 mutant the tests do not catch is listed in the job summary and in `missed.txt`.
@@ -48,7 +48,7 @@ rest of that run's mutants are not tested later. A shard that tested none stays 
 
 The job is on demand (#2568): a pull request labeled `run-mutants` (or `full-ci`), a dispatch, and the nightly on
 main, which mutates what changed since the previous nightly and opens or updates one `mutants-survivor` issue
-when a mutant survives (`scripts/mutants-report.sh`). A pull request without the label starts no shard.
+when a mutant survives (`scripts/ci/mutants-report.sh`). A pull request without the label starts no shard.
 
 ## Output
 

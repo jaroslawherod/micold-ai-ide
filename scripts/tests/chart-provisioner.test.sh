@@ -23,7 +23,7 @@ refute "default: no provisioner ServiceAccount" "$d" 'name: micold-provisioner'
 refute "default: no provisioning env" "$d" 'MICOLD_PROVISION_'
 check "default: no service account token" "$d" '^ +automountServiceAccountToken: false$'
 
-if render on -f "$CHART/ci/provisioner.yaml"; then
+if render on -f "$ROOT/deploy/environments/e2e/provisioner.yaml"; then
   e="$work/on.yaml"
   check "a ServiceAccount micold-provisioner" "$e" '^  name: micold-provisioner$'
   check "one Role" "$e" '^kind: Role$'

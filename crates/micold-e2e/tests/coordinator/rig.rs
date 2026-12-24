@@ -14,7 +14,7 @@ use crate::support::{
 };
 
 const REPOSITORY: &str = "https://github.com/octo/repo";
-/// A second project both daemons can clone (`deploy/e2e/fake-github.yaml`), added to a selection
+/// A second project both daemons can clone (`deploy/e2e/fake-github/`), added to a selection
 /// after the first (US7 s1).
 const SECOND_REPOSITORY: &str = "https://github.com/octo/second";
 pub(crate) const SECOND_IDENTITY: &str = "remote:github.com/octo/second";
@@ -221,7 +221,7 @@ pub(crate) fn assert_no_daemon_names(what: &str, result: &Value) {
     for daemon in *DAEMONS {
         assert!(!text.contains(daemon), "{what} names {daemon}: {text}");
     }
-    // The display names scripts/e2e-kind-daemons.sh gives them.
+    // The display names scripts/e2e/e2e-kind-daemons.sh gives them.
     assert!(
         !text.contains("e2e-daemon-"),
         "{what} names a daemon: {text}"

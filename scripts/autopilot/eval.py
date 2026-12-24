@@ -11,7 +11,7 @@ Per run (deterministic graders; `null` when the source is missing):
   review_rounds    items of the ledger's `reviews` list
   first_pass       1 when every review's round 1 is not CHANGES, else 0 (ledger needed)
   ci_red           failed GitHub workflow runs on the PR's head branch (gh)
-  tokens           cost_eq the case recorded from scripts/autopilot-tokens.py --json (optional)
+  tokens           cost_eq the case recorded from scripts/autopilot/autopilot-tokens.py --json (optional)
 Ledgers are gitignored, so a case keeps a snapshot under evals/autopilot/ledgers/.
 Set GH to use another gh binary. Exit 1 when a metric got worse than the baseline.
 """
