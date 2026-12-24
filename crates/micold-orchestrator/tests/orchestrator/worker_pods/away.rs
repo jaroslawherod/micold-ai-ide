@@ -12,14 +12,19 @@ fn blocks(item: &Value) -> Vec<&str> {
 }
 
 impl Stand {
-    /// A worker of `office` on a task of its own, with its conversation on its volume and its first
-    /// turn over, and the task.
-    async fn at_work(&self, office: &Office) -> (WorkerRecord, String) {
+    /// A worker of `office` on a task of its own with its first turn over, and the task.
+    async fn briefed(&self, office: &Office) -> (WorkerRecord, String) {
         let task = self.enqueue(office, "one").await;
         let start = json!({"task": task});
         self.call(office, "start_task", start).await.unwrap();
         let row = self.worker_when("it has its brief", |w| w.briefed).await;
         until("its turn ended", async || !self.in_turn(&row)).await;
+        (row, task)
+    }
+
+    /// [`Self::briefed`], with its conversation on its volume.
+    async fn at_work(&self, office: &Office) -> (WorkerRecord, String) {
+        let (row, task) = self.briefed(office).await;
         let session = self.session(&row).await;
         crate::ws_stateless_restart::leave_conversation(
             &self.worktree(&row),
@@ -139,24 +144,35 @@ async fn a_restarted_pod_goes_on_with_its_files_and_its_conversation() {
     .await;
 }
 
-/// FR-022, FR-023: a daemon that is back before its session runs again has not lost it: the watch
-/// for ended sessions, which looks every 10 s of the real time, leaves its unit alone.
+/// FR-022, FR-026: a worker whose session does not come back with its pod, since it had no
+/// conversation yet, is given a minute before that is its end. The watch for ended sessions, which
+/// looks every 10 s of the real time and wants to miss a session twice, leaves its unit alone.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_session_that_is_late_after_a_restart_is_no_end() {
+async fn a_session_that_does_not_come_back_with_its_pod_ends_after_a_minute() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
-    let (row, task) = stand.at_work(&office).await;
+    let (row, task) = stand.briefed(&office).await;
     let before = stand.unit(&row).await;
     stand.goes_away(&row).await;
-    let daemon = row.instance.as_ref().unwrap();
-    let late = Duration::from_secs(25);
-    stand.listener.revive_late(daemon, late).await;
+    stand.listener.revive(row.instance.as_ref().unwrap()).await;
     stand
-        .worker_when("it is back", |w| w.unlinked_since.is_none())
+        .worker_when("it is linked again", |w| w.online_at.is_some())
         .await;
+    tokio::time::sleep(Duration::from_secs(25)).await;
     assert_eq!(stand.unit(&row).await, before);
-    assert_eq!(crate::structured::starts(&stand.worktree(&row)), 2);
+
+    stand.leaps(60).await;
+    until("its unit is stopped", async || {
+        stand.unit(&row).await.record.state == UnitState::Stopped
+    })
+    .await;
+    let [now] = &stand.workers().await[..] else {
+        panic!("its pod stays")
+    };
+    assert_eq!(now.state, WorkerState::Running);
+    assert_eq!(stand.pods_of_workers(&office).len(), 1);
     assert_eq!(stand.events_since(&office).await, Vec::<String>::new());
-    assert!(blocks(&stand.task(&office, &task).await).is_empty());
+    let item = stand.task(&office, &task).await;
+    assert_eq!(blocks(&item), ["worker_stopped"], "{item}");
 }
 
 /// FR-034, SC-008: a pod that is held back is told as unreachable once and as back once, however
