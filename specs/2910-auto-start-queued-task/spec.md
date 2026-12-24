@@ -22,7 +22,7 @@ A project owner opts in to auto-start. When PLAN has room, the next startable TO
 
 1. **Given** auto-start is on, PLAN has room and the project has startable queued tasks, **When** capacity frees or the board is re-evaluated, **Then** the first startable task in queue order starts and enters the phase `start_task` would put it in.
 2. **Given** auto-start is off (the default), **When** capacity frees, **Then** no task starts without `start_task`, and the coordinator gets `capacity_free` as today.
-3. **Given** auto-start is on and several tasks are queued, **When** each start frees no further room, **Then** tasks start one at a time in queue order and never out of order.
+3. **Given** auto-start is on and several tasks are queued, **When** PLAN has room for several, **Then** they start in queue order, never out of order.
 
 ---
 
