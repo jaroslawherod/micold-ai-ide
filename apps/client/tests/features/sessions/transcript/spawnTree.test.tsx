@@ -10,6 +10,7 @@ import { spawnTree } from "../../../../src/features/sessions/transcript/spawnTre
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { renderWithApi } from "../../../support/renderWithApi";
 import { call, exited, failedResult, outcome, result, said, status } from "../../../support/entries";
+import { spacing } from "../../../../src/theme/tokens.generated";
 
 const ref = { daemon: daemonId("d1"), project: projectId("p1"), session: sessionId("s9") };
 
@@ -154,7 +155,7 @@ describe("spawn tree in the transcript", () => {
     await send({ type: "opened", entries: ENTRIES });
     const rows = screen.getAllByTestId("spawn-run");
     expect(rows.map((r) => r.props.accessibilityLabel)).toEqual(["Explore, finished: Find the tests", "Agent, running: Check CI"]);
-    expect(rows.map((r) => StyleSheet.flatten(r.props.style).marginStart)).toEqual([0, 16]);
+    expect(rows.map((r) => StyleSheet.flatten(r.props.style).marginStart)).toEqual([0, spacing.md]);
     expect(screen.queryAllByTestId("agent-row")).toHaveLength(0);
     await act(async () => localeStore.getState().setLocale("pl"));
     expect(screen.getAllByTestId("spawn-run").map((r) => r.props.accessibilityLabel)).toEqual(["Explore, zakończony: Find the tests", "Agent, w toku: Check CI"]);

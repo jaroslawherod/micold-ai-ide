@@ -20,7 +20,7 @@ fails closed (counts as a review round: `review-rounds.md`).
 - `tasks/verify.md` step 2: for a visual change, run `ui-review` in place of the plain visual pass; open findings block the PR.
 - `tasks/pr.md`: PR body holds before/after screenshots for a visual change; apply label `visual-update` when the look changes on purpose.
 - `scripts/autopilot/visual-change.sh`: exit 0 when `git diff --name-only origin/main...HEAD` touches `apps/client/src/`,
-  `crates/micold-core/src/tokens/` or `docs/development/ui-design-rules.md`, else exit 1.
+  `crates/micold-core/src/platform/tokens/` or `docs/development/ui-design-rules.md`, else exit 1.
 - `CLAUDE.md`: pin list names `ui-design` and `ui-review` (forked, sonnet); a "UI changes" line links the rules doc.
 - `scripts/autopilot/ui-capture.sh <out-dir>` (M2): exports the mock build and captures the screen list at the four variants into `<out-dir>` outside the worktree; no baseline compare, nothing committed. In M2 it reads the screen list of `specs/2381-ui-design-rules/audit/capture.mjs`; M4 repoints it to `apps/client/e2e/visual/screens.ts` and `ui-skills.test.sh` then asserts that path.
 - `scripts/tests/ui-skills.test.sh`: frontmatter fields, exact tool lists, no write tools, wiring greps, `visual-change.sh` on sample diffs (SC-008).
