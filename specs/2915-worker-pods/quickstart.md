@@ -29,7 +29,7 @@ scripts/e2e/e2e-kind-workers.sh            # rows W1 to W8; W1 to W4 with M1, W5
 | W5 | delete a worker's pod, keep its claim | the uncommitted file is there and the same conversation goes on within 240 s |
 | W6 | delete a pod and its claim | unit `stopped`, item BLOCKED, one message within 300 s, nothing left |
 | W7 | one worker fills its memory | only it is interrupted; the coordinator and the other worker answer within 30 s |
-| W8 | change the template's image; delete the coordinator's pod | workers resume in their pods; the new briefing lists them as running |
+| W8 | delete the coordinator's pod and claim; then change the template's image | the new briefing lists the worker as running and its pod is the same; then the worker resumes in its own pod |
 
 ## C. By hand on the local stack (visual pass)
 

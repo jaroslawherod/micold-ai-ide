@@ -195,29 +195,29 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 
 **Goal**: restarts keep work, losses are told once. **Independent Test**: quickstart W5 to W8.
 
-- [ ] T048 [US5] Kind rows W5 (seeded fault: claim deleted with the pod) and W6 (workload made again on an empty claim) in
+- [X] T048 [US5] Kind rows W5 (seeded fault: claim deleted with the pod) and W6 (workload made again on an empty claim) in
   `scripts/e2e/e2e-kind-workers.sh` and `scripts/ci/ci-kind-checks.txt`
-- [ ] T049 [US5] Kind rows W7 (coordinator limits used) and W8 (`onUnlinked: replace` applied to workers), in the same files
-- [ ] T050 [US5] Failing tests for unreachable, back and lost, then those transitions of `step` with `Bounds.keep_unlinked`,
+- [X] T049 [US5] Kind rows W7 (coordinator limits used) and W8 (`onUnlinked: replace` applied to workers), in the same files
+- [X] T050 [US5] Failing tests for unreachable, back and lost, then those transitions of `step` with `Bounds.keep_unlinked`,
   in `core/orchestrator/worker_pod.rs` and `crates/micold-core/tests/worker_pod.rs`
-- [ ] T051 [US5] Failing tests, then the listener's rule for a worker's gone or deleting claim (`DeleteWorkload`, `Failed`
+- [X] T051 [US5] Failing tests, then the listener's rule for a worker's gone or deleting claim (`DeleteWorkload`, `Failed`
   `IdentityMissing`, "the volume is gone"), in `core/daemon_instance/reconcile.rs` and
   `crates/micold-daemon/tests/listener_reconcile.rs`
-- [ ] T052 [US5] Failing end-to-end tests: resume on the claim with the same conversation and no attempt spent
+- [X] T052 [US5] Failing end-to-end tests: resume on the claim with the same conversation and no attempt spent
   (`LadderCause::Rollout`), pod held back 10 minutes, loss, a unit that is over, discard of an unreachable worker against
   its return, a crash around each transaction with exactly one message, in
   `crates/micold-daemon/tests/orchestrator/worker_pods.rs`
-- [ ] T053 [US5] Unreachable and back in the driver: `BlockCause::Unreachable`, `worker_unreachable` and `worker_back` in the
+- [X] T053 [US5] Unreachable and back in the driver: `BlockCause::Unreachable`, `worker_unreachable` and `worker_back` in the
   row's transaction, resume, `board::tell_mark` silent for them, in `orch/worker_pods.rs`, `orch/board.rs` and
   `core/orchestrator/board.rs`
-- [ ] T054 [US5] Lost: unit `stopped`, `BlockCause::WorkspaceLost`, `worker_lost`, `releasing` without a check, the mark kept
+- [X] T054 [US5] Lost: unit `stopped`, `BlockCause::WorkspaceLost`, `worker_lost`, `releasing` without a check, the mark kept
   by `board_sessions`, discard of an unreachable worker, in `orch/worker_pods.rs`, `orch/worker_calls.rs` and
   `orch/board_sessions.rs`
-- [ ] T055 [US5] Failing test, then the briefing after a coordinator's loss lists workers in pods as running (US5.3), in
+- [X] T055 [US5] Failing test, then the briefing after a coordinator's loss lists workers in pods as running (US5.3), in
   `core/orchestrator/briefing.rs`
-- [ ] T056 [US5] Failing Vitest and Playwright tests first, then the `unreachable` state on the page (`en` and `pl`), in
+- [X] T056 [US5] Failing Vitest and Playwright tests first, then the `unreachable` state on the page (`en` and `pl`), in
   `apps/client/src/features/coordinators/`
-- [ ] T057 [US5] User guide for M2: what a restart keeps, what a loss loses, unreachable workers, in
+- [X] T057 [US5] User guide for M2: what a restart keeps, what a loss loses, unreachable workers, in
   `docs/user-guide/{coordinators,provisioned-daemons}.md`
 - [ ] T058 [US5] Run quickstart B whole (W1 to W8) and check each success criterion SC-001 to SC-009 against its test
 

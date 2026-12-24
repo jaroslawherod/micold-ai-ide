@@ -34,8 +34,8 @@ or a pod.
 | `worker_start_failed` | `worker_start:<start_id>` | task, cause, attempts; that the task is not announced again: start it again when the cause is cured |
 | `worker_no_room` | `worker_start:<start_id>` | task, the cluster's reason, that it is told when to try again |
 | `worker_kept` | `worker_kept:<unit>` | ref, `UnsavedWork` or that it could not be read |
-| `worker_unreachable`, `worker_back` (M2) | `worker_unreachable:<unit>:<unlinked_since>` and the same with `:back` | ref, cause |
-| `worker_lost` (M2) | `worker_lost:<unit>` | ref, that work that was not pushed is gone |
+| `worker_unreachable`, `worker_back` (M2) | `worker_unreachable:<unit>:<unlinked_since>` and the same with `:back` | task, ref, cause, what to do next |
+| `worker_lost` (M2) | `worker_lost:<unit>` | task, ref, branch, that work that was not pushed is gone, what to do next |
 | `capacity_free` | `capacity_free:<coordinator>:t<told_at>` | as today: every task of that coordinator that can be started now; when it is sent: research R7 |
 
 A message is stored in the transaction of the change it tells. The three ends of a start share one key, so a start has exactly one. A cancelled start sends none to the coordinator that cancelled

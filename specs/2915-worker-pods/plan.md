@@ -251,7 +251,7 @@ A project that a `worker_pods` row names cannot be deleted from the registry, fr
 - *Restart*: the pod is made again by its Deployment on its claim. The daemon links, and the session is resumed by the path that
   exists for a restarted daemon. The exit is `LadderCause::Rollout`, so no attempt is spent.
 - *Unreachable*: `unlinked_since` older than the relink bound: `BlockCause::Unreachable` and one message; linked again: resumed, mark
-  cleared, one message. `Bounds.keep_unlinked` is true for every worker.
+  cleared, one message. There is no way from an absence to a loss, for any worker (ledger D38).
 - *Lost*: the instance is gone or its status is `Failed` with `IdentityMissing`: the unit is `stopped`, `BlockCause::WorkspaceLost`, one
   message, `releasing` without a check. A unit that is over: only the rest is released. `board_sessions` keeps the mark of a unit it skips.
 - Each of these three changes stores its message in the transaction that writes the row, the unit and the mark. It is the only one:
