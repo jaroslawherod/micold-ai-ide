@@ -842,7 +842,7 @@ decisions:
   - id: D25
     phase: milestones
     question: "How does the provisioner know for whom an instance is made (room policy, role, parent)?"
-    answer: "Two columns on provisioned_daemons, role and parent (MadeFor::Owner, Coordinator, Worker), in migration 0031; the room policy follows from them."
+    answer: "Two columns on provisioned_daemons, role and parent (MadeFor::Owner, Coordinator, Worker), in migration 0032; the room policy follows from them."
     by: agent-resolved
     evidence: "data-model.md table of changed tables; provisioning/mod.rs RoomPolicy::of"
   - id: D26

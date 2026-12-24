@@ -227,7 +227,7 @@ pub struct TokenService {
     pub(super) coordinator_runtime: super::db::coordinator_runtime::SqlCoordinatorRuntimeStore,
     /// The coordinators' messages (#2778 M3, migration 0023), on the same store.
     pub(super) messages: Arc<super::db::messages::SqlMessageStore>,
-    /// The rows of workers' pods (#2915, migration 0031), on the same store.
+    /// The rows of workers' pods (#2915, migration 0032), on the same store.
     pub(super) worker_pods: super::db::worker_pods::SqlWorkerPodStore,
     /// What makes them, where the backend does.
     worker_service: std::sync::OnceLock<Arc<super::worker_pods::WorkerPods>>,

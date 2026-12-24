@@ -47,6 +47,16 @@ fn context_window_of(model: Option<&str>) -> u64 {
     }
 }
 
+/// The `context_full` detail: the tokens against the window, saying so when the context truly
+/// exceeds it.
+fn context_full_body(tokens: u64, window: u64) -> String {
+    if tokens > window {
+        format!("{tokens} of {window} tokens (over the window)")
+    } else {
+        format!("{tokens} of {window} tokens")
+    }
+}
+
 /// What to do after an exit or a report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnitAction {
@@ -233,10 +243,9 @@ impl UnitSupervisor {
                         row.generation, row.compactions_told
                     ),
                     subject: format!("{unit} context is nearly full"),
-                    body: format!(
-                        "{} of {} tokens",
+                    body: context_full_body(
                         report.context_tokens.unwrap_or(0),
-                        report.context_window
+                        report.context_window,
                     ),
                 })
             }
@@ -409,6 +418,18 @@ mod tests {
         assert_eq!(context_window_of(None), 200_000);
         assert_eq!(context_window_of(Some("sonnet")), 200_000);
         assert_eq!(context_window_of(Some("opus[1m]")), 1_000_000);
+    }
+
+    #[test]
+    fn context_full_says_so_only_when_the_context_exceeds_the_window() {
+        assert_eq!(
+            context_full_body(190_000, 200_000),
+            "190000 of 200000 tokens"
+        );
+        assert_eq!(
+            context_full_body(287_978, 200_000),
+            "287978 of 200000 tokens (over the window)"
+        );
     }
 
     fn report(last: i64) -> ActivityReport {

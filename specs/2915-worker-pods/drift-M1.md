@@ -47,8 +47,8 @@ that covers the file; `planned` means that tasks.md names it by a short path; `n
 | `crates/micold-core/tests/capacity_look.rs` | T040 | new, the tests of the tellable rule |
 | `crates/micold-core/tests/main.rs` | T003, T010, T026, T040 | exports or wires a new module |
 | `crates/micold-core/tests/schema_hash.rs` | T027 | protocol 130 and the routing of the new request |
-| `crates/micold-daemon/migrations/postgres/0031_worker_pods.sql` | T001 | the script does not match this kind of path |
-| `crates/micold-daemon/migrations/sqlite/0031_worker_pods.sql` | T001 | the script does not match this kind of path |
+| `crates/micold-daemon/migrations/postgres/0032_worker_pods.sql` | T001 | the script does not match this kind of path |
+| `crates/micold-daemon/migrations/sqlite/0032_worker_pods.sql` | T001 | the script does not match this kind of path |
 | `crates/micold-daemon/src/lib.rs` | T028 | declares and holds the keeper of what was not pushed |
 | `crates/micold-daemon/src/listener/executor.rs` | planned | tasks.md writes the short prefix `orch/`, `daemon/` or `core/` |
 | `crates/micold-daemon/src/orchestrator/announce.rs` | T040 | new, the look of research R7, split from `messages.rs` |
@@ -84,8 +84,8 @@ that covers the file; `planned` means that tasks.md names it by a short path; `n
 | `crates/micold-daemon/src/server.rs` | T027 | protocol 130 and the routing of the new request |
 | `crates/micold-daemon/src/state.rs` | T028 | declares and holds the keeper of what was not pushed |
 | `crates/micold-daemon/src/unsaved_work.rs` | planned | tasks.md writes the short prefix `orch/`, `daemon/` or `core/` |
-| `crates/micold-daemon/tests/fixtures/orchestrator/postgres/v0031.sql` | T001 | the store fixture every migration adds |
-| `crates/micold-daemon/tests/fixtures/orchestrator/sqlite/v0031.sql` | T001 | the store fixture every migration adds |
+| `crates/micold-daemon/tests/fixtures/orchestrator/postgres/v0032.sql` | T001 | the store fixture every migration adds |
+| `crates/micold-daemon/tests/fixtures/orchestrator/sqlite/v0032.sql` | T001 | the store fixture every migration adds |
 | `crates/micold-daemon/tests/kube_adapters.rs` | T006 | the existing tests of the supervisor with the room policy |
 | `crates/micold-daemon/tests/main.rs` | T003, T010, T026, T040 | exports or wires a new module |
 | `crates/micold-daemon/tests/one_session_per_worktree.rs` | T028 | a test: only the orchestrator's link may ask what is unsaved |

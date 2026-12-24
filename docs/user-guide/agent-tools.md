@@ -586,7 +586,8 @@ task becomes blocked until the project is selected again) or `no_capacity` (the 
 A `no_capacity` for a full phase says which one in `full`: `phase`, `count` and `limit`, or
 `global_cap` for the limit over all projects; without `full`, no machine has room. After a
 `no_capacity`, wait: when a place frees, a `capacity_free` event arrives in `read_inbox` naming the
-tasks that could start and the phase each would enter. A task that comes after one that fails or is
+tasks that could start and the phase each would enter. Only a coordinator refused for capacity
+is told; one whose start failed for another cause is not. A task that comes after one that fails or is
 cancelled becomes blocked. One `item_blocked` event per cause tells the coordinator: `dependency`,
 `bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost` or `pr_closed`. When a pull request still has no check
 after 10 minutes, one `no_checks` event says so.

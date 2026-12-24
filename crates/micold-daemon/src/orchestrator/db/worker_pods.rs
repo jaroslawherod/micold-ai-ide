@@ -1,4 +1,4 @@
-//! The `worker_pods` rows over the SQL store (#2915, migration 0031, data-model.md): one row per
+//! The `worker_pods` rows over the SQL store (#2915, migration 0032, data-model.md): one row per
 //! worker pod, from the accepted start until everything of the pod is gone.
 //!
 //! An insert counts the places in its own transaction, and every later write names the state it
