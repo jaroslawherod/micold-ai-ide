@@ -13,6 +13,7 @@ use micold_core::orchestrator::provisioning::{KindSettings, ProvisionKind, Provi
 
 use super::coordinator_pods::InsertFailure;
 use super::db::provisioned::{Desired, Insert, MadeFor, ProvisionedRow};
+use super::db::worker_pods::Cluster;
 use super::directory::LinkDirectory;
 use super::provisioning::{
     CoordinatorTemplate as Template, ProvisioningService, Refusal, TargetState,
@@ -107,6 +108,27 @@ impl PodHands {
 
     pub(super) fn directory(&self) -> Result<Arc<dyn LinkDirectory>, String> {
         self.directory.upgrade().ok_or_else(|| GONE.to_owned())
+    }
+
+    /// The places of the template and its instances in the cluster now; the error is the log's.
+    pub(super) async fn cluster(&self) -> Result<Cluster, String> {
+        let template = &self.template;
+        let spec = template.api.get(&template.name).await?;
+        let limit = spec
+            .ok_or_else(|| format!("the template {} is gone", template.name))?
+            .max_instances;
+        let all = template.instances.list().await?;
+        let of_template = |view: &super::provisioning::crd::InstanceView| {
+            view.spec.template_ref.name == template.name && !view.spec.suspended
+        };
+        Ok(Cluster {
+            limit,
+            instances: all
+                .into_iter()
+                .filter(|(_, view)| of_template(view))
+                .map(|(name, _)| name)
+                .collect(),
+        })
     }
 
     /// The row of a new instance, with the resources its role has in the template now. What cannot

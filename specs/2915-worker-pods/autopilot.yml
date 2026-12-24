@@ -529,6 +529,19 @@ tasks:
       - gate: workspace-suite
         status: excluded
         reason: CI runs it on the pull request
+  - id: T038
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: worker-pods suites
+        status: run
+        result: "core coordinator_pod 37, daemon coordinator_pods 19, orchestrator worker_pods waits 3 passed; red with every place granted (2 failed)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
 decisions:
   - id: D1
     phase: spec

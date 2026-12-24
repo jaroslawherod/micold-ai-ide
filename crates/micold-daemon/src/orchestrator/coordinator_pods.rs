@@ -34,6 +34,9 @@ pub trait PodPorts: Send + Sync {
     ) -> BoxFuture<'a, Result<bool, String>>;
     /// The template the instances are made from.
     fn template(&self) -> BoxFuture<'_, TemplateSeen>;
+    /// Whether the coordinator may take a place of the template now (#2915 FR-015); `None` when
+    /// that cannot be told.
+    fn place<'a>(&'a self, coordinator: &'a str) -> BoxFuture<'a, Option<bool>>;
     /// Insert a provisioned row for the coordinator, not started yet: its id.
     fn insert_instance<'a>(
         &'a self,
@@ -332,6 +335,7 @@ async fn retire_then_store(
 async fn observe(ports: &dyn PodPorts, record: &PodRecord, bounds: &Bounds) -> Observation {
     let mut seen = Observation {
         template: TemplateSeen::NotRead,
+        place: None,
         instance: None,
         linked: None,
         session_listed: None,
@@ -342,7 +346,12 @@ async fn observe(ports: &dyn PodPorts, record: &PodRecord, bounds: &Bounds) -> O
         return seen;
     }
     match &record.instance {
-        None => seen.template = ports.template().await,
+        None => {
+            seen.template = ports.template().await;
+            if seen.template == TemplateSeen::Ready {
+                seen.place = ports.place(&record.coordinator).await;
+            }
+        }
         Some(id) => {
             seen.instance = ports.instance(id).await;
             if seen.instance == Some(InstanceSeen::Running) {
@@ -476,6 +485,8 @@ mod tests {
     struct Fake {
         record: Mutex<Option<PodRecord>>,
         template: Mutex<TemplateSeen>,
+        /// Whether there is a place.
+        place: Mutex<Option<bool>>,
         rows: Mutex<BTreeMap<String, InstanceSeen>>,
         linked: Mutex<bool>,
         inserted: Mutex<u32>,
@@ -508,6 +519,7 @@ mod tests {
             Self {
                 record: Mutex::new(Some(PodRecord::dedicated(C, 100))),
                 template: Mutex::new(template),
+                place: Mutex::new(Some(true)),
                 rows: Mutex::default(),
                 linked: Mutex::new(false),
                 inserted: Mutex::new(0),
@@ -592,6 +604,10 @@ mod tests {
         fn template(&self) -> BoxFuture<'_, TemplateSeen> {
             let template = *self.template.lock().unwrap();
             Box::pin(async move { template })
+        }
+        fn place<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Option<bool>> {
+            let place = *self.place.lock().unwrap();
+            Box::pin(async move { place })
         }
         fn insert_instance<'a>(
             &'a self,
@@ -714,6 +730,28 @@ mod tests {
             *fake.inserted.lock().unwrap(),
             1,
             "a running coordinator is left alone"
+        );
+    }
+
+    /// #2915 FR-015: no row is made without a place, and one is made once there is one.
+    #[tokio::test]
+    async fn a_coordinator_makes_no_instance_before_it_has_a_place() {
+        let fake = Fake::new(TemplateSeen::Ready);
+        *fake.place.lock().unwrap() = Some(false);
+        for _ in 0..5 {
+            tick_once(&fake).await;
+        }
+        let waiting = fake.record();
+        assert_eq!((waiting.attempts, waiting.instance), (0, None));
+        assert_eq!(waiting.cause.as_deref(), Some("coordinator.pod.no_place"));
+        *fake.place.lock().unwrap() = None;
+        tick_once(&fake).await;
+        assert_eq!(*fake.inserted.lock().unwrap(), 0);
+        *fake.place.lock().unwrap() = Some(true);
+        let record = tick_once(&fake).await;
+        assert_eq!(
+            (record.instance.as_deref(), record.cause),
+            (Some("inst-1"), None)
         );
     }
 

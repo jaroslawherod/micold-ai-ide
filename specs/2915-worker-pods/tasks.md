@@ -154,7 +154,7 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 - [ ] T037 [US3] Kind row W4 (seeded fault: `Stuck` read as `Pending`): a size no node has, then a full quota, then an image
   that never enrols (3 instances, then the start fails, nothing left: SC-006), in
   `scripts/e2e-kind-workers.sh` and `scripts/ci-kind-checks.txt`
-- [ ] T038 [US3] Failing tests, then coordinators take places and wait: `no_place` and room waits with no attempt spent, the
+- [X] T038 [US3] Failing tests, then coordinators take places and wait: `no_place` and room waits with no attempt spent, the
   enrol clock from placement, `remove_coordinator` in both waits (US3.5 to US3.7), in `core/orchestrator/coordinator_pod.rs`
   and `orch/{coordinator_pods.rs,coordinator_hooks.rs,coordinator_runtime.rs}`
 - [ ] T039 [US3] Failing tests, then a worker start without room: `no_capacity` with its three causes, `NoRoom` after the enrol

@@ -41,7 +41,7 @@ use super::db::board::Loaded;
 use super::db::projects::{ProjectRow, Reconcile};
 use super::db::provisioned::{MadeFor, ProvisionedRow};
 use super::db::reservations::SqlReservationStore;
-use super::db::worker_pods::{Cluster, Inserted, PodWrite};
+use super::db::worker_pods::{Inserted, PodWrite};
 use super::directory::{InProcess, LinkDirectory};
 use super::link_start::{project_holding, LinkStartOps};
 use super::messages::event;
@@ -227,34 +227,13 @@ impl WorkerPods {
         read_template(&*self.hands.template.api, &self.hands.template.name).await
     }
 
-    /// The places of the template and its instances in the cluster now; the error is the log's.
-    pub(super) async fn cluster(&self) -> Result<Cluster, String> {
-        let template = &self.hands.template;
-        let spec = template.api.get(&template.name).await?;
-        let limit = spec
-            .ok_or_else(|| format!("the template {} is gone", template.name))?
-            .max_instances;
-        let all = template.instances.list().await?;
-        let of_template = |view: &super::provisioning::crd::InstanceView| {
-            view.spec.template_ref.name == template.name && !view.spec.suspended
-        };
-        Ok(Cluster {
-            limit,
-            instances: all
-                .into_iter()
-                .filter(|(_, view)| of_template(view))
-                .map(|(name, _)| name)
-                .collect(),
-        })
-    }
-
     /// Take a place for the accepted `row` and start its task.
     pub(super) async fn place(
         self: &Arc<Self>,
         row: WorkerRecord,
     ) -> Result<Inserted, CoordinatorCallError> {
         let _one_at_a_time = self.place.lock().await;
-        let cluster = self.cluster().await.map_err(|error| {
+        let cluster = self.hands.cluster().await.map_err(|error| {
             tracing::warn!(%error, "worker pods: the places could not be read");
             super::worker_calls::unreadable()
         })?;
@@ -454,7 +433,7 @@ impl WorkerPods {
 
     /// Whether a coordinator that needs a pod goes before the next attempt of a worker.
     async fn hold(&self) -> Result<bool, String> {
-        let cluster = self.cluster().await?;
+        let cluster = self.hands.cluster().await?;
         self.db(move |tokens| {
             let book = tokens.worker_pods.book(&cluster).map_err(text)?;
             Ok(book.hold())
@@ -751,7 +730,11 @@ impl WorkerPods {
             // A start that was cut off left it: nobody worked in it.
             let (at, of) = (location.id.clone(), location.project_id.clone());
             if let Err(error) = directory.remove_worktree(&daemon, &of, &at).await {
-                return Some(StartSeen::Failed(scrubbed(&error.message, &daemon)));
+                return Some(StartSeen::Failed(scrubbed(
+                    &error.message,
+                    &daemon,
+                    "worker",
+                )));
             }
         }
         let placed = super::coordinator_calls::placed_of(&project);
@@ -1002,10 +985,10 @@ fn told(error: CoordinatorCallError) -> String {
 }
 
 /// `detail` without the daemon's id: a coordinator reads it (#2778 FR-013).
-fn scrubbed(detail: &str, daemon: &str) -> String {
+pub(super) fn scrubbed(detail: &str, daemon: &str, of: &str) -> String {
     detail
-        .replace(&instance_name(daemon), "the worker's pod")
-        .replace(daemon, "the worker's daemon")
+        .replace(&instance_name(daemon), &format!("the {of}'s pod"))
+        .replace(daemon, &format!("the {of}'s daemon"))
 }
 
 /// Where a new daemon clones `repository` of `project` from: its URL, or, when none was entered,
@@ -1051,7 +1034,7 @@ fn instance_seen(row: &ProvisionedRow) -> InstanceSeen {
         // Inserted and never started: the orchestrator stopped in between.
         return InstanceSeen::Failed(Failure::Interrupted);
     }
-    let clean = |detail: &str| Some(scrubbed(detail, &row.id));
+    let clean = |detail: &str| Some(scrubbed(detail, &row.id, "worker"));
     match &row.state {
         ProvisionState::Starting {
             waiting: Some(RoomWait { room, detail }),
@@ -1463,7 +1446,7 @@ mod tests {
     #[test]
     fn what_a_coordinator_reads_names_no_daemon_and_no_pod() {
         let said = format!("daemon prov-1 of {} failed", instance_name("prov-1"));
-        let clean = scrubbed(&said, "prov-1");
+        let clean = scrubbed(&said, "prov-1", "worker");
         assert_eq!(
             clean,
             "daemon the worker's daemon of the worker's pod failed"

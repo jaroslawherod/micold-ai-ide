@@ -19,11 +19,14 @@ use micold_core::orchestrator::coordinator_pod::{
     TemplateSeen,
 };
 use micold_core::orchestrator::enroll::EnrollmentService;
-use micold_core::orchestrator::provisioning::ProvisionState;
+use micold_core::orchestrator::places::Asks;
+use micold_core::orchestrator::provisioning::{ProvisionState, Room, RoomWait};
 use micold_core::orchestrator::{
     AreaFate, Briefing, StoredUnit, UnitRecord, UnitState, UnitStore as _,
 };
-use micold_core::orchestrator::{CoordinatorId, CoordinatorRecord, CoordinatorStore as _};
+use micold_core::orchestrator::{
+    CoordinatorId, CoordinatorRecord, CoordinatorStore as _, StoreError,
+};
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::protocol::messages::{ClientMsg, OperationResult};
 use tokio_util::sync::{CancellationToken, DropGuard};
@@ -39,6 +42,7 @@ use super::provisioning::crd::read_template;
 use super::provisioning::{CoordinatorOwners, ProvisioningService};
 use super::tokens::TokenService;
 use super::worker_loss::Accept;
+use super::worker_pods::scrubbed;
 
 /// How often a starting coordinator is looked at.
 pub const POLL: Duration = Duration::from_secs(2);
@@ -427,6 +431,22 @@ impl Ports {
             .ok_or_else(|| "no such coordinator".to_owned())
     }
 
+    /// Whether `coordinator`, which has no instance, may take a place now (#2915 FR-015). A place
+    /// that is free is not taken by a worker while a coordinator waits, and by no other
+    /// coordinator before the first, so nothing is locked between this and the instance.
+    async fn may_take(&self, coordinator: &str) -> Result<bool, String> {
+        let cluster = self.cluster().await?;
+        let tokens = self.tokens()?;
+        let coordinator = coordinator.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let book = tokens.worker_pods.book(&cluster)?;
+            Ok(book.judge(Asks::Coordinator(&coordinator)).is_ok())
+        })
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error: StoreError| error.to_string())
+    }
+
     /// A provisioned row for `coordinator`. What it is made from that cannot be read now (the
     /// template, which the next look reads again, or the coordinator) is transient.
     async fn insert(&self, coordinator: &str) -> Result<String, InsertFailure> {
@@ -745,6 +765,22 @@ fn seen(row: &ProvisionedRow) -> InstanceSeen {
         return InstanceSeen::Failed(StartFailure::Interrupted);
     }
     match &row.state {
+        ProvisionState::Starting {
+            waiting: Some(RoomWait { room, detail }),
+            ..
+        } => {
+            let cause = match room {
+                Room::Place => PodCause::NoPlace,
+                Room::Node => PodCause::Unschedulable,
+                Room::Quota => PodCause::QuotaExceeded,
+            };
+            InstanceSeen::Waiting(
+                cause,
+                detail
+                    .as_deref()
+                    .map(|d| scrubbed(d, &row.id, "coordinator")),
+            )
+        }
         ProvisionState::Starting { .. } => InstanceSeen::Starting,
         ProvisionState::Running | ProvisionState::VersionMismatch { .. } => InstanceSeen::Running,
         ProvisionState::Failed { failure } => InstanceSeen::Failed(StartFailure::from_cause(
@@ -801,6 +837,16 @@ impl PodPorts for Ports {
 
     fn template(&self) -> BoxFuture<'_, TemplateSeen> {
         Box::pin(read_template(&*self.template.api, &self.template.name))
+    }
+
+    fn place<'a>(&'a self, coordinator: &'a str) -> BoxFuture<'a, Option<bool>> {
+        Box::pin(async move {
+            let told = self.may_take(coordinator).await;
+            if let Err(error) = &told {
+                tracing::warn!(coordinator, %error, "coordinator pod: the places were not read");
+            }
+            told.ok()
+        })
     }
 
     fn insert_instance<'a>(

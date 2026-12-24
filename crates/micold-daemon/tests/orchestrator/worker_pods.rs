@@ -1822,3 +1822,149 @@ async fn a_client_sees_how_far_a_workers_pod_is() {
         json!({"no_room": false, "cause": "worker.pod.storage"})
     );
 }
+
+impl Stand {
+    /// The runtime row of `coordinator`.
+    async fn runtime(&self, coordinator: &str) -> RuntimeRow {
+        let id = coordinator.to_owned();
+        read(self.dir(), move |db| {
+            let store = SqlCoordinatorRuntimeStore::new(db, TenantId::default());
+            store.get(&id).unwrap().unwrap()
+        })
+        .await
+    }
+
+    /// The template gets places for `max` pods.
+    fn places(&self, max: u32) {
+        self.templates.put(TEMPLATE, template(max));
+    }
+
+    /// The pod of `coordinator` is lost while the cluster plays `play` with a new one, and the one
+    /// that replaces it is made.
+    async fn lose(&self, office: &Office, play: Play) {
+        self.listener.play(play);
+        self.listener.kill(&office.daemon);
+        self.later(10);
+        until("the loss is seen", async || {
+            let row = self.runtime(&office.coordinator).await;
+            row.unlinked_since.is_some()
+        })
+        .await;
+        self.later(181);
+        until("it is being replaced", async || {
+            let row = self.runtime(&office.coordinator).await;
+            row.state == PodState::Recovering && row.unlinked_since.is_none()
+        })
+        .await;
+    }
+}
+
+/// US3.5, US3.6: a coordinator that is created while every place is taken waits, however long, with
+/// that cause and no attempt; the next place is its, before any worker's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_coordinator_waits_for_a_place_and_goes_before_the_workers() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    stand.places(2);
+    let row = stand.worker(&office, "feat/one").await;
+    let mut ws = stand.api.client().await;
+    let second = create(&mut ws, 1, "second", &[A]).await;
+    let waits = runtime_when(&mut ws, &second, |v| !v["cause"].is_null()).await;
+    assert_eq!(waits["state"], "starting", "{waits}");
+    assert_eq!(waits["cause"], "coordinator.pod.no_place");
+    stand.passes(600).await;
+    let waiting = stand.runtime(&second).await;
+    assert_eq!(waiting.state, PodState::Starting);
+    assert_eq!((waiting.attempts, waiting.instance), (0, None));
+
+    until("the coordinator is online", async || {
+        online(&stand, &office.daemon).await
+    })
+    .await;
+    stand.places(1);
+    let task = stand.enqueue(&office, "two").await;
+    let start = json!({"task": task});
+    let full = stand
+        .call(&office, "start_task", start.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(full.code, "no_capacity");
+    assert!(full.message.contains("all 1 places"), "{full:?}");
+    stand.places(2);
+    stand.close(&office, &row).await;
+    runtime_when(&mut ws, &second, |v| v["state"] == "running").await;
+    let full = stand.call(&office, "start_task", start).await.unwrap_err();
+    assert!(full.message.contains("all 2 places"), "{full:?}");
+    assert_eq!(stand.listener.instances.all().len(), 2);
+}
+
+/// US3.7, FR-015: a coordinator whose pod has to be replaced while no node has room stays
+/// `recovering` with the cluster's words, and no worker is started meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replaced_coordinator_without_a_node_waits_and_holds_the_workers_back() {
+    let (stand, office) = Stand::with_office().await;
+    let mut ws = stand.api.client().await;
+    let second = create(&mut ws, 1, "second", &[A]).await;
+    runtime_when(&mut ws, &second, |v| v["state"] == "running").await;
+    let lost = stand.office(&second).await;
+    let no_node = DaemonInstanceStatus {
+        message: Some("0/3 nodes: insufficient cpu".into()),
+        ..waits(Reason::Unschedulable)
+    };
+    stand.lose(&lost, Play::Refuse(no_node)).await;
+    let told = runtime_when(&mut ws, &second, |v| {
+        v["cause"] == "coordinator.pod.unschedulable"
+    })
+    .await;
+    assert_eq!(told["state"], "recovering", "{told}");
+    assert!(told["cause_detail"].as_str().unwrap().contains("cpu"));
+    stand.passes(600).await;
+    let waiting = stand.runtime(&second).await;
+    assert_eq!(waiting.state, PodState::Recovering);
+    assert_eq!(waiting.attempts, 1, "the loss alone");
+
+    until("the first is online", async || {
+        online(&stand, &office.daemon).await
+    })
+    .await;
+    let task = stand.enqueue(&office, "one").await;
+    let start = json!({"task": task});
+    let held = stand
+        .call(&office, "start_task", start.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(held.code, "no_capacity");
+    assert!(
+        held.message.contains("a coordinator is waiting"),
+        "{held:?}"
+    );
+    assert!(!held.message.contains("second") && !held.message.contains(&second));
+    assert!(stand.workers().await.is_empty());
+
+    stand.listener.play(Play::Run);
+    runtime_when(&mut ws, &second, |v| v["state"] == "running").await;
+    stand.call(&office, "start_task", start).await.unwrap();
+}
+
+/// FR-015: the user removes a coordinator that waits, for a place or for the cluster's room.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_coordinator_can_be_removed() {
+    let (stand, _office) = Stand::with_office().await;
+    let mut ws = stand.api.client().await;
+    let quota = waits(Reason::QuotaExceeded);
+    stand.listener.play(Play::Refuse(quota));
+    for (id, places, cause) in [(1, 1, "no_place"), (2, 4, "quota_exceeded")] {
+        stand.places(places);
+        let waiting = create(&mut ws, id, cause, &[A]).await;
+        let key = format!("coordinator.pod.{cause}");
+        runtime_when(&mut ws, &waiting, |v| v["cause"] == json!(key)).await;
+        let ask = json!({"id":9,"type":"remove_coordinator","coordinator":waiting,
+                         "accept_loss":[]});
+        let removed = ws.ask(ask).await;
+        assert_eq!(removed["type"], "coordinator_runtime", "{removed}");
+        until("its pod is gone", async || {
+            stand.listener.instances.all().len() == 1
+        })
+        .await;
+        assert_eq!(stand.runtime(&waiting).await.state, PodState::Removed);
+    }
+}
