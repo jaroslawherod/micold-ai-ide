@@ -607,6 +607,33 @@ fn capacity_free_names_the_phase_and_comes_once_per_free_place() {
     });
 }
 
+/// The kind case `queue::the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees` in
+/// process: a closed unit's place is told only after a start was refused for it (#2883).
+#[test]
+fn a_closed_unit_is_told_only_to_a_coordinator_refused_for_its_place() {
+    each(|w| {
+        w.queue.set_kanban(limits(2, 2, 6, 10));
+        let (first, second) = (w.add("a", "one", None), w.add("a", "two", None));
+        let zeta = w.add("a", "zeta", None);
+        let running = ["c1".to_owned()];
+        let close = |unit: String| {
+            w.units
+                .set_state(&UnitId::new(unit), UnitState::Done)
+                .unwrap();
+            settle(&w.env()).unwrap();
+            emit_capacity_free(&w.env(), &running, true).unwrap();
+        };
+        let (one, two) = (w.start(&first), w.start(&second));
+        close(one);
+        assert!(w.events("capacity_free").is_empty(), "never refused");
+        w.queue.set_kanban(limits(1, 2, 6, 10));
+        let refused = claim(&w.env(), "c1", &["a".to_owned()], &zeta, false).unwrap_err();
+        assert_eq!(refused.code, "no_capacity");
+        close(two);
+        assert_eq!(w.events("capacity_free").len(), 1);
+    });
+}
+
 #[test]
 fn a_plan_is_checked_and_an_issue_needs_a_known_repository() {
     each(|w| {

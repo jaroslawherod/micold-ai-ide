@@ -2,8 +2,8 @@
 //! kind. It enqueues in order with an edge; `start_task` starts a worker at most once, also for two
 //! calls at once, and refuses by the queue's rules; the order is only a hint (a reorder starts
 //! nothing); a task whose worker is stopped is BLOCKED where it is, and ends when its unit is closed:
-//! the coordinator gets one `capacity_free` (not doubled while unacknowledged) naming the startable
-//! tasks and no daemon; a cancelled task blocks its dependent with an `item_blocked` event. The
+//! the coordinator, refused for capacity before, gets one `capacity_free` (not doubled while
+//! unacknowledged) naming the startable tasks and no daemon; a cancelled task blocks its dependent with an `item_blocked` event. The
 //! gate-N and restart cases run on the SQL store in
 //! `crates/micold-orchestrator/tests/orchestrator/queue.rs` and in the stack spec
 //! `apps/client/e2e/stack/coordinator-queue.spec.ts` (gate of one worker). The cases below the first
@@ -14,6 +14,7 @@ use std::time::Duration;
 use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::{json, Value};
 
+use crate::board::{board, full, occupancy, set_limits, DefaultLimits};
 use crate::harness::{restart_orchestrator, GateOfOne};
 use crate::rig::{assert_no_daemon_names, end_workers, ready_on_both, refusal, Running};
 use crate::support::{claude_sessions_lock, Api, IDENTITY};
@@ -150,10 +151,20 @@ fn the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees() {
     assert_eq!(stopped["blocks"], json!(["worker_stopped"]), "{stopped}");
     assert_eq!(row(&coordinator, &b)["blocks"], json!([]));
 
+    // #2883: only a coordinator refused for capacity is told. PLAN's limit is what it holds now (`a`
+    // keeps its place), so the start of `zeta` is refused until `a` ends.
+    let (held, _) = occupancy(&board(&coordinator, &a).1, "plan");
+    let held = held.expect("a count of PLAN");
+    let _defaults = DefaultLimits(&api);
+    set_limits(&api, u32::try_from(held).expect("a small count"), 2);
+    let refused = coordinator.tools.result("start_task", json!({"task":zeta}));
+    assert_eq!(full(&refused), ("plan".to_owned(), held, held), "{refused}");
+
     // FR-063, FR-066: the unit of `a` is closed; `a` ends and one capacity_free arrives, naming the
     // startable tasks and no daemon; nothing more while it is unacknowledged. `a` ends failed, so `b`
     // is blocked and `c` runs: `zeta` is the task left to start, since an event goes out only to a
-    // coordinator with a startable task (FR-062). What was told before the close is acknowledged.
+    // coordinator refused for capacity with a startable task (FR-062). What was told before the close
+    // is acknowledged.
     let inbox = coordinator.tools.call("read_inbox", json!({}));
     let seen: Vec<Value> = events(&inbox, "capacity_free");
     if !seen.is_empty() {

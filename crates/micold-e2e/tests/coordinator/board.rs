@@ -49,7 +49,7 @@ fn new_worker(
 }
 
 /// Sets the project's limits through the client API.
-fn set_limits(api: &Api, plan: u32, implement: u32) {
+pub(crate) fn set_limits(api: &Api, plan: u32, implement: u32) {
     let patched = ok(
         api.connect()
             .ask(json!({"type":"update_project","project":IDENTITY,
@@ -61,7 +61,7 @@ fn set_limits(api: &Api, plan: u32, implement: u32) {
 }
 
 /// Puts the project's limits back to the defaults when the test ends, passed or not.
-struct DefaultLimits<'a>(&'a Api);
+pub(crate) struct DefaultLimits<'a>(pub(crate) &'a Api);
 
 impl Drop for DefaultLimits<'_> {
     fn drop(&mut self) {
@@ -85,7 +85,7 @@ fn enqueue(coordinator: &Running<'_>, title: &str, issue: u64) -> String {
 }
 
 /// `task`'s row and the board of its project, as `list_queue` answers them.
-fn board(coordinator: &Running<'_>, task: &str) -> (Value, Value) {
+pub(crate) fn board(coordinator: &Running<'_>, task: &str) -> (Value, Value) {
     let listed = coordinator.tools.call("list_queue", json!({}));
     assert_no_daemon_names("list_queue", &listed);
     let row = listed["tasks"]
@@ -97,13 +97,13 @@ fn board(coordinator: &Running<'_>, task: &str) -> (Value, Value) {
 }
 
 /// The `n` and `limit` of `phase` on a board of `list_queue`.
-fn occupancy(board: &Value, phase: &str) -> (Option<u64>, Option<u64>) {
+pub(crate) fn occupancy(board: &Value, phase: &str) -> (Option<u64>, Option<u64>) {
     let phase = &board["phases"][phase];
     (phase["n"].as_u64(), phase["limit"].as_u64())
 }
 
 /// What `start_task` refused: `(phase, count, limit)` of the full phase.
-fn full(refused: &Value) -> (String, u64, u64) {
+pub(crate) fn full(refused: &Value) -> (String, u64, u64) {
     let (code, message) = refusal(refused);
     assert_eq!(code, "no_capacity", "{refused}");
     assert_no_daemon_names("start_task", refused);
