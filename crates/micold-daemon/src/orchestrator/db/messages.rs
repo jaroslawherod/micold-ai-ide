@@ -11,7 +11,7 @@ use micold_core::orchestrator::message::{
 };
 use micold_core::orchestrator::{StoreError, TenantId};
 use sqlx::any::AnyRow;
-use sqlx::Row;
+use sqlx::{AnyConnection, Row};
 
 use super::StoreHandle;
 
@@ -167,65 +167,94 @@ impl SqlMessageStore {
         message: &NewMessage,
         now: i64,
     ) -> Result<Option<StoredMessage>, StoreError> {
-        let id = uuid::Uuid::new_v4().to_string();
-        let options = (!message.options.is_empty())
-            .then(|| serde_json::to_string(&message.options).unwrap_or_default());
-        let prs = (!message.prs.is_empty())
-            .then(|| serde_json::to_string(&message.prs).unwrap_or_default());
-        let result = self.db.run(async {
+        self.db.run(async {
             let mut tx = self.db.begin_write().await?;
-            let (seq,): (i64,) = sqlx::query_as(
-                "SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE tenant_id = $1",
-            )
-            .bind(self.tenant())
-            .fetch_one(&mut *tx)
-            .await?;
-            let inserted = sqlx::query(
-                "INSERT INTO messages (tenant_id, id, kind, seq, created_at, coordinator_id, \
-                 from_session, to_session, unit_id, request_id, reply_to, subject, body, options, \
-                 outcome, prs, event_type) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, \
-                 $12, $13, $14, $15, $16, $17) ON CONFLICT DO NOTHING",
-            )
-            .bind(self.tenant())
-            .bind(id.clone())
-            .bind(message.kind.as_str())
-            .bind(seq)
-            .bind(now)
-            .bind(message.coordinator.clone())
-            .bind(message.from_session.clone())
-            .bind(message.to_session.clone())
-            .bind(message.unit.clone())
-            .bind(message.request_id.clone())
-            .bind(message.reply_to.clone())
-            .bind(message.subject.clone())
-            .bind(message.body.clone())
-            .bind(options)
-            .bind(message.outcome.map(|o| o.as_str().to_owned()))
-            .bind(prs)
-            .bind(message.event_type.clone())
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-            if inserted == 1 {
-                sqlx::query(
-                    "INSERT INTO message_state (tenant_id, message_id, pointer_pending) \
-                     VALUES ($1, $2, 0)",
-                )
-                .bind(self.tenant())
-                .bind(id.clone())
-                .execute(&mut *tx)
-                .await?;
-            }
+            let stored = insert_in(&mut tx, self.tenant.as_str(), message, now).await?;
             tx.commit().await?;
-            Ok((inserted, seq))
-        })?;
-        Ok((result.0 == 1).then(|| StoredMessage {
-            id,
-            seq: result.1,
-            created_at: now,
-            message: message.clone(),
-        }))
+            Ok(stored)
+        })
     }
+}
+
+/// Store `message` in the caller's transaction; `None` when a message of the same request is
+/// there. On PostgreSQL another writer can take the number meanwhile: the next one is tried.
+pub(super) async fn insert_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    message: &NewMessage,
+    now: i64,
+) -> Result<Option<StoredMessage>, sqlx::Error> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let options = (!message.options.is_empty())
+        .then(|| serde_json::to_string(&message.options).unwrap_or_default());
+    let prs =
+        (!message.prs.is_empty()).then(|| serde_json::to_string(&message.prs).unwrap_or_default());
+    for _ in 0..20 {
+        let (seq,): (i64,) =
+            sqlx::query_as("SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE tenant_id = $1")
+                .bind(tenant.to_owned())
+                .fetch_one(&mut *conn)
+                .await?;
+        let inserted = sqlx::query(
+            "INSERT INTO messages (tenant_id, id, kind, seq, created_at, coordinator_id, \
+             from_session, to_session, unit_id, request_id, reply_to, subject, body, options, \
+             outcome, prs, event_type) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, \
+             $12, $13, $14, $15, $16, $17) ON CONFLICT DO NOTHING",
+        )
+        .bind(tenant.to_owned())
+        .bind(id.clone())
+        .bind(message.kind.as_str())
+        .bind(seq)
+        .bind(now)
+        .bind(message.coordinator.clone())
+        .bind(message.from_session.clone())
+        .bind(message.to_session.clone())
+        .bind(message.unit.clone())
+        .bind(message.request_id.clone())
+        .bind(message.reply_to.clone())
+        .bind(message.subject.clone())
+        .bind(message.body.clone())
+        .bind(options.clone())
+        .bind(message.outcome.map(|o| o.as_str().to_owned()))
+        .bind(prs.clone())
+        .bind(message.event_type.clone())
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+        if inserted == 1 {
+            sqlx::query(
+                "INSERT INTO message_state (tenant_id, message_id, pointer_pending) \
+                 VALUES ($1, $2, 0)",
+            )
+            .bind(tenant.to_owned())
+            .bind(id.clone())
+            .execute(&mut *conn)
+            .await?;
+            return Ok(Some(StoredMessage {
+                id,
+                seq,
+                created_at: now,
+                message: message.clone(),
+            }));
+        }
+        let same: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM messages WHERE tenant_id = $1 AND coordinator_id = $2 \
+             AND from_session = $3 AND request_id = $4 AND kind = $5",
+        )
+        .bind(tenant.to_owned())
+        .bind(message.coordinator.clone())
+        .bind(message.from_session.clone())
+        .bind(message.request_id.clone())
+        .bind(message.kind.as_str())
+        .fetch_one(&mut *conn)
+        .await?;
+        if same > 0 {
+            return Ok(None);
+        }
+    }
+    Err(sqlx::Error::Protocol(
+        "a message lost its number to others twenty times".to_owned(),
+    ))
 }
 
 impl MessageStore for SqlMessageStore {

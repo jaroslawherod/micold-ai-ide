@@ -18,8 +18,9 @@ use micold_core::orchestrator::{StoreError, TenantId};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sqlx::any::AnyRow;
-use sqlx::Row;
+use sqlx::{AnyConnection, Row};
 
+use super::beside::LastStart;
 use super::StoreHandle;
 
 pub(super) const COLUMNS: &str =
@@ -28,7 +29,7 @@ pub(super) const COLUMNS: &str =
      want_since, holds_slot, issue_repository, issue_number, fast_path, reported_at, \
      no_checks_since, no_checks_told, bounces, failure_log, return_evidence, plan_invalid, \
      machine_wait, attempt, reject_note, review_reminded_at, review_since, review_waited, \
-     merged_without_approval, start_refusal";
+     merged_without_approval, start_refusal, last_start, start_cause, told_at";
 
 /// One pull request whose failed checks brought its item back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +93,12 @@ pub struct StoredTask {
     pub merged_without_approval: bool,
     /// What the project missed when the task's last start was refused (#2816).
     pub start_refusal: Option<AccessRefusal>,
+    /// How its last start ended without a worker, and the cause's key (#2915).
+    pub last_start: Option<LastStart>,
+    /// See `last_start`.
+    pub start_cause: Option<String>,
+    /// When its coordinator was told that it can be started, Unix seconds.
+    pub told_at: Option<i64>,
 }
 
 impl StoredTask {
@@ -154,6 +161,25 @@ fn json_of<T: Default + DeserializeOwned>(row: &AnyRow, name: &str) -> Result<T,
         || Ok(T::default()),
         |t| serde_json::from_str(&t).map_err(|e| sqlx::Error::Decode(Box::new(e))),
     )
+}
+
+/// Link `unit` to the started task `id`, in the caller's transaction; whether it is one.
+pub(super) async fn link_unit_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    id: &str,
+    unit: &str,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE queue_tasks SET unit_id = $3 WHERE tenant_id = $1 AND id = $2 \
+         AND phase IN ('plan', 'implement', 'ci', 'review_ship')",
+    )
+    .bind(tenant.to_owned())
+    .bind(id.to_owned())
+    .bind(unit.to_owned())
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 /// The queues of one tenant.
@@ -226,6 +252,11 @@ impl SqlQueueStore {
             start_refusal: row
                 .try_get::<Option<String>, _>("start_refusal")?
                 .and_then(|text| serde_json::from_str(&text).ok()),
+            last_start: row
+                .try_get::<Option<String>, _>("last_start")?
+                .and_then(|text| LastStart::parse(&text)),
+            start_cause: row.try_get("start_cause")?,
+            told_at: row.try_get("told_at")?,
         };
         stored.derive_state();
         Ok(stored)
@@ -368,13 +399,10 @@ impl SqlQueueStore {
 
     /// Link the unit a start created.
     pub fn link_unit(&self, id: &str, unit: &str) -> Result<bool, StoreError> {
-        self.update(
-            "UPDATE queue_tasks SET unit_id = $3 \
-             WHERE tenant_id = $1 AND id = $2 \
-             AND phase IN ('plan', 'implement', 'ci', 'review_ship')",
-            vec![Some(unit.to_owned())],
-            id,
-        )
+        self.db.run(async {
+            let mut conn = self.db.pool().acquire().await?;
+            link_unit_in(&mut conn, &self.tenant(), id, unit).await
+        })
     }
 
     /// Record what the project missed when a start of `id` was refused, or that the last start was

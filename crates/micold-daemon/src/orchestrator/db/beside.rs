@@ -1,0 +1,167 @@
+//! What a board transaction writes beside the items (#2915, plan *Design* 3): the row of a worker
+//! pod with the unit, the link of its task, the messages and the audit entries that belong to the
+//! same change. All of it is stored with the items, or nothing.
+
+use micold_core::orchestrator::message::{NewMessage, StoredMessage};
+use micold_core::orchestrator::{AuditEntry, NewAuditEntry, NewUnit};
+use sqlx::AnyConnection;
+
+use super::worker_pods::PodWrite;
+
+/// How the last start of a task ended without a worker (data-model.md, `queue_tasks`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LastStart {
+    /// It failed: the task is not told until its coordinator starts it again.
+    Failed,
+    /// It found no room.
+    NoRoom,
+}
+
+impl LastStart {
+    /// The stored text.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Failed => "failed",
+            Self::NoRoom => "no_room",
+        }
+    }
+
+    /// The end stored as `text`.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "failed" => Some(Self::Failed),
+            "no_room" => Some(Self::NoRoom),
+            _ => None,
+        }
+    }
+}
+
+/// The writes. The default writes nothing.
+#[derive(Default)]
+pub struct Beside {
+    /// The rows: one that is in another state than it expects takes everything back.
+    pub pods: Vec<PodWrite>,
+    /// The coordinator whose runtime row goes to `removing`.
+    pub removing: Option<String>,
+    /// A unit under the id that was chosen when its start was accepted.
+    pub unit: Option<(String, NewUnit)>,
+    /// A task and the unit that works on it.
+    pub link: Option<(String, String)>,
+    /// A task, how its start ended, and the cause.
+    pub ended_start: Option<(String, LastStart, Option<String>)>,
+    /// Tasks that a refusal for want of room leaves to be told again.
+    pub untold: Vec<String>,
+    /// Tasks whose coordinator is told that it can start them.
+    pub told: Vec<String>,
+    /// The cluster had no room: a quiet time begins.
+    pub quiet: bool,
+    /// A worker pod was placed.
+    pub placed: bool,
+    /// The messages. One that is stored already is not stored again.
+    pub messages: Vec<NewMessage>,
+    /// The audit entries.
+    pub audits: Vec<NewAuditEntry>,
+}
+
+/// What [`Beside`] stored.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Wrote {
+    /// The messages that were not stored before.
+    pub messages: Vec<StoredMessage>,
+    /// The audit entries.
+    pub audits: Vec<AuditEntry>,
+}
+
+impl Beside {
+    /// Whether there is nothing to write.
+    pub fn is_empty(&self) -> bool {
+        self.pods.is_empty()
+            && self.removing.is_none()
+            && self.unit.is_none()
+            && self.link.is_none()
+            && self.ended_start.is_none()
+            && self.untold.is_empty()
+            && self.told.is_empty()
+            && !self.quiet
+            && !self.placed
+            && self.messages.is_empty()
+            && self.audits.is_empty()
+    }
+
+    /// Write all of it in the caller's transaction, which holds the board's lock; `None` when a row
+    /// is in another state than expected, on which the caller rolls back.
+    pub(super) async fn write(
+        &self,
+        conn: &mut AnyConnection,
+        tenant: &str,
+        now: i64,
+    ) -> Result<Option<Wrote>, sqlx::Error> {
+        for pod in &self.pods {
+            if !super::worker_pods::write_in(&mut *conn, tenant, pod).await? {
+                return Ok(None);
+            }
+        }
+        if let Some(coordinator) = &self.removing {
+            super::coordinator_runtime::mark_removing_in(&mut *conn, tenant, coordinator, now)
+                .await?;
+        }
+        if let Some((id, unit)) = &self.unit {
+            super::units::insert_in(&mut *conn, tenant, id, unit, now).await?;
+        }
+        if let Some((task, unit)) = &self.link {
+            if !super::queue::link_unit_in(&mut *conn, tenant, task, unit).await? {
+                return Ok(None);
+            }
+        }
+        let start = |sql: &'static str, task: &str| {
+            sqlx::query(sql)
+                .bind(tenant.to_owned())
+                .bind(task.to_owned())
+        };
+        if let Some((task, end, cause)) = &self.ended_start {
+            start(
+                "UPDATE queue_tasks SET last_start = $3, start_cause = $4 \
+                 WHERE tenant_id = $1 AND id = $2",
+                task,
+            )
+            .bind(end.as_str())
+            .bind(cause.clone())
+            .execute(&mut *conn)
+            .await?;
+        }
+        for task in &self.untold {
+            start(
+                "UPDATE queue_tasks SET last_start = NULL, start_cause = NULL, told_at = NULL \
+                 WHERE tenant_id = $1 AND id = $2",
+                task,
+            )
+            .execute(&mut *conn)
+            .await?;
+        }
+        for task in &self.told {
+            start(
+                "UPDATE queue_tasks SET told_at = $3 WHERE tenant_id = $1 AND id = $2",
+                task,
+            )
+            .bind(now)
+            .execute(&mut *conn)
+            .await?;
+        }
+        if self.quiet {
+            super::worker_pods::quiet_in(&mut *conn, tenant, now).await?;
+        }
+        if self.placed {
+            super::worker_pods::placed_in(&mut *conn, tenant).await?;
+        }
+        let mut wrote = Wrote::default();
+        for message in &self.messages {
+            let stored = super::messages::insert_in(&mut *conn, tenant, message, now).await?;
+            wrote.messages.extend(stored);
+        }
+        for entry in &self.audits {
+            let stored = super::audit::append_in(&mut *conn, tenant, entry).await?;
+            wrote.audits.push(stored);
+        }
+        Ok(Some(wrote))
+    }
+}

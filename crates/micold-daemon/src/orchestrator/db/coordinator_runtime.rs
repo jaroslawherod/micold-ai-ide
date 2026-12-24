@@ -10,7 +10,7 @@ use micold_core::orchestrator::coordinator_pod::{Placement, PodState};
 use micold_core::orchestrator::{StoreError, TenantId};
 
 use sqlx::any::AnyRow;
-use sqlx::Row as _;
+use sqlx::{AnyConnection, Row as _};
 
 use super::StoreHandle;
 
@@ -121,16 +121,8 @@ impl SqlCoordinatorRuntimeStore {
     /// it): `false` when it has no row or is already `removed`.
     pub fn mark_removing(&self, coordinator: &str, now: i64) -> Result<bool, StoreError> {
         self.woke(self.db.run(async {
-            sqlx::query(
-                "UPDATE coordinator_runtime SET state = 'removing', updated_at = $3 \
-                 WHERE tenant_id = $1 AND coordinator_id = $2 AND state <> 'removed'",
-            )
-            .bind(self.tenant())
-            .bind(coordinator.to_owned())
-            .bind(now)
-            .execute(self.db.pool())
-            .await
-            .map(|done| done.rows_affected() > 0)
+            let mut conn = self.db.pool().acquire().await?;
+            mark_removing_in(&mut conn, self.tenant.as_str(), coordinator, now).await
         }))
     }
 
@@ -192,7 +184,7 @@ impl SqlCoordinatorRuntimeStore {
             .fetch_optional(self.db.pool())
             .await
         })?;
-        row.map(|row| self.runtime_row(&row)).transpose()
+        row.map(|row| self.decode(&row)).transpose()
     }
 
     /// The row of the dedicated coordinator whose current instance is `daemon` (#2460 R8,
@@ -210,7 +202,7 @@ impl SqlCoordinatorRuntimeStore {
             .fetch_optional(self.db.pool())
             .await
         })?;
-        row.map(|row| self.runtime_row(&row)).transpose()
+        row.map(|row| self.decode(&row)).transpose()
     }
 
     /// Every dedicated coordinator not yet removed, for the reconcile on start (FR-014).
@@ -235,31 +227,11 @@ impl SqlCoordinatorRuntimeStore {
             .fetch_all(self.db.pool())
             .await
         })?;
-        rows.iter().map(|row| self.runtime_row(row)).collect()
+        rows.iter().map(|row| self.decode(row)).collect()
     }
 
-    fn runtime_row(&self, row: &AnyRow) -> Result<RuntimeRow, StoreError> {
-        let corrupt = |_| self.db.corrupt("a coordinator runtime row");
-        let placement: String = row.try_get("placement").map_err(corrupt)?;
-        let state: String = row.try_get("state").map_err(corrupt)?;
-        let attempts: i64 = row.try_get("attempts").map_err(corrupt)?;
-        Ok(RuntimeRow {
-            coordinator: row.try_get("coordinator_id").map_err(corrupt)?,
-            placement: Placement::parse(&placement)
-                .ok_or_else(|| self.db.corrupt("a coordinator runtime placement"))?,
-            state: PodState::parse(&state)
-                .ok_or_else(|| self.db.corrupt("a coordinator runtime state"))?,
-            cause: row.try_get("cause").map_err(corrupt)?,
-            cause_detail: row.try_get("cause_detail").map_err(corrupt)?,
-            instance: row.try_get("instance").map_err(corrupt)?,
-            attempts: u32::try_from(attempts).unwrap_or(u32::MAX),
-            series_started_at: row.try_get("series_started_at").map_err(corrupt)?,
-            running_since: row.try_get("running_since").map_err(corrupt)?,
-            session: row.try_get("session_id").map_err(corrupt)?,
-            last_briefing: row.try_get("last_briefing").map_err(corrupt)?,
-            unlinked_since: row.try_get("unlinked_since").map_err(corrupt)?,
-            updated_at: row.try_get("updated_at").map_err(corrupt)?,
-        })
+    fn decode(&self, row: &AnyRow) -> Result<RuntimeRow, StoreError> {
+        runtime_row(row).map_err(|_| self.db.corrupt("a coordinator runtime row"))
     }
 
     /// Insert `area`, or replace the state of the same coordinator and daemon.
@@ -527,6 +499,64 @@ impl SqlCoordinatorRuntimeStore {
             .map(|_| ())
         })
     }
+}
+
+fn runtime_row(row: &AnyRow) -> Result<RuntimeRow, sqlx::Error> {
+    let bad = |what: &str| sqlx::Error::Decode(format!("a coordinator runtime {what}").into());
+    let placement: String = row.try_get("placement")?;
+    let state: String = row.try_get("state")?;
+    let attempts: i64 = row.try_get("attempts")?;
+    Ok(RuntimeRow {
+        coordinator: row.try_get("coordinator_id")?,
+        placement: Placement::parse(&placement).ok_or_else(|| bad("placement"))?,
+        state: PodState::parse(&state).ok_or_else(|| bad("state"))?,
+        cause: row.try_get("cause")?,
+        cause_detail: row.try_get("cause_detail")?,
+        instance: row.try_get("instance")?,
+        attempts: u32::try_from(attempts).unwrap_or(u32::MAX),
+        series_started_at: row.try_get("series_started_at")?,
+        running_since: row.try_get("running_since")?,
+        session: row.try_get("session_id")?,
+        last_briefing: row.try_get("last_briefing")?,
+        unlinked_since: row.try_get("unlinked_since")?,
+        updated_at: row.try_get("updated_at")?,
+    })
+}
+
+/// Every row of `tenant`, in the caller's transaction.
+pub(super) async fn runtime_rows_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+) -> Result<Vec<RuntimeRow>, sqlx::Error> {
+    sqlx::query(&format!(
+        "SELECT {RUNTIME_COLUMNS} FROM coordinator_runtime WHERE tenant_id = $1 \
+         ORDER BY coordinator_id"
+    ))
+    .bind(tenant.to_owned())
+    .fetch_all(conn)
+    .await?
+    .iter()
+    .map(runtime_row)
+    .collect()
+}
+
+/// [`SqlCoordinatorRuntimeStore::mark_removing`] in the caller's transaction.
+pub(super) async fn mark_removing_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    coordinator: &str,
+    now: i64,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query(
+        "UPDATE coordinator_runtime SET state = 'removing', updated_at = $3 \
+         WHERE tenant_id = $1 AND coordinator_id = $2 AND state <> 'removed'",
+    )
+    .bind(tenant.to_owned())
+    .bind(coordinator.to_owned())
+    .bind(now)
+    .execute(conn)
+    .await
+    .map(|done| done.rows_affected() > 0)
 }
 
 const RUNTIME_COLUMNS: &str = "coordinator_id, placement, state, cause, cause_detail, instance, \

@@ -69,6 +69,7 @@ pub mod ops;
 pub mod outbox;
 pub mod peer;
 pub mod plan_comment;
+mod pod_ports;
 pub mod pr_watch;
 pub mod project_access;
 pub mod projects;

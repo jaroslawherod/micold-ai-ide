@@ -1,0 +1,522 @@
+//! #2915 T010 and T011: the `worker_pods` rows and the writes that one board transaction stores
+//! beside the items, on SQLite and on PostgreSQL.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use micold_core::orchestrator::board::Phase;
+use micold_core::orchestrator::coordinator_pod::{PodRecord, PodState};
+use micold_core::orchestrator::message::{MessageKind, MessageStore as _, NewMessage};
+use micold_core::orchestrator::places::Refused;
+use micold_core::orchestrator::queue::Enqueue;
+use micold_core::orchestrator::worker_pod::{
+    Accepted, Ended, Over, StartStep, WorkerRecord, WorkerState,
+};
+use micold_core::orchestrator::{
+    AuditStore as _, CoordinatorId, CoordinatorStore as _, NewAuditEntry, NewCoordinator, NewUnit,
+    TenantId, UnitStore as _,
+};
+use micold_daemon::orchestrator::db::beside::{Beside, LastStart};
+use micold_daemon::orchestrator::db::board::Reads;
+use micold_daemon::orchestrator::db::coordinator_runtime::SqlCoordinatorRuntimeStore;
+use micold_daemon::orchestrator::db::coordinators::SqlCoordinatorStore;
+use micold_daemon::orchestrator::db::messages::SqlMessageStore;
+use micold_daemon::orchestrator::db::projects::{RowDelete, SqlProjectStore};
+use micold_daemon::orchestrator::db::queue::SqlQueueStore;
+use micold_daemon::orchestrator::db::units::SqlUnitStore;
+use micold_daemon::orchestrator::db::worker_pods::{
+    Cluster, Inserted, PodWrite, SqlWorkerPodStore,
+};
+use micold_daemon::orchestrator::db::SqlAuditStore;
+use micold_daemon::orchestrator::db::StoreHandle;
+
+use crate::store_support::dialect_handles;
+
+const PROJECT: &str = "github.com/acme/web";
+
+/// The stores of one database, with a coordinator that runs and a registered project.
+struct Rig {
+    db: Arc<StoreHandle>,
+    coordinator: String,
+    pods: SqlWorkerPodStore,
+    queue: SqlQueueStore,
+    runtime: SqlCoordinatorRuntimeStore,
+    projects: SqlProjectStore,
+}
+
+fn each(check: impl Fn(&Rig)) {
+    for (dialect, db, _keep) in dialect_handles() {
+        println!("on {dialect}");
+        let tenant = TenantId::default;
+        let coordinator = SqlCoordinatorStore::new(Arc::clone(&db), tenant())
+            .create(NewCoordinator::new("api", vec![]).unwrap(), "client:owner")
+            .unwrap()
+            .id
+            .to_string();
+        let rig = Rig {
+            pods: SqlWorkerPodStore::new(Arc::clone(&db), tenant()),
+            queue: SqlQueueStore::new(Arc::clone(&db), tenant()),
+            runtime: SqlCoordinatorRuntimeStore::new(Arc::clone(&db), tenant()),
+            projects: SqlProjectStore::new(Arc::clone(&db), tenant()),
+            coordinator,
+            db,
+        };
+        rig.coordinator_is(PodState::Running, Some("prov-c"));
+        rig.projects.ensure(PROJECT, "d1", "/web").unwrap();
+        check(&rig);
+    }
+}
+
+impl Rig {
+    fn coordinator_is(&self, state: PodState, instance: Option<&str>) {
+        let row = PodRecord {
+            state,
+            instance: instance.map(str::to_owned),
+            ..PodRecord::dedicated(&self.coordinator, 100)
+        };
+        self.runtime.put(&row).unwrap();
+    }
+
+    fn row(&self, unit: &str, task: Option<&str>) -> WorkerRecord {
+        let start = Accepted {
+            unit: unit.to_owned(),
+            coordinator: self.coordinator.clone(),
+            project: PROJECT.to_owned(),
+            branch: format!("feat/{unit}"),
+            worktree: unit.to_owned(),
+            task: task.map(str::to_owned),
+            start_id: format!("start-{unit}"),
+            has_prompt: true,
+        };
+        WorkerRecord::accepted(start, 200)
+    }
+
+    fn insert(&self, unit: &str, limit: u32) -> Inserted {
+        self.pods
+            .insert(&self.row(unit, None), &places(limit))
+            .unwrap()
+    }
+
+    /// A task in IMPLEMENT, as a claim leaves it.
+    fn started_task(&self) -> String {
+        let new = Enqueue {
+            project: PROJECT,
+            title: "one",
+            brief: "do it",
+            after: None,
+        };
+        let selection = [PROJECT.to_owned()];
+        let task = self
+            .queue
+            .enqueue(&self.coordinator, new, &selection, 200)
+            .unwrap()
+            .unwrap()
+            .task
+            .id;
+        self.queue
+            .change(reads(200), |board| {
+                board.enter(
+                    &task,
+                    Phase::Implement,
+                    micold_core::orchestrator::board::MoveCause::Started,
+                    200,
+                );
+            })
+            .unwrap();
+        task
+    }
+
+    fn messages(&self) -> Vec<String> {
+        SqlMessageStore::new(Arc::clone(&self.db), TenantId::default())
+            .list(&self.coordinator)
+            .unwrap()
+            .into_iter()
+            .map(|(m, _)| m.message.request_id)
+            .collect()
+    }
+
+    fn audits(&self) -> usize {
+        SqlAuditStore::new(Arc::clone(&self.db), TenantId::default())
+            .recent(50, None)
+            .unwrap()
+            .len()
+    }
+
+    fn units(&self) -> usize {
+        SqlUnitStore::new(Arc::clone(&self.db), TenantId::default())
+            .units()
+            .unwrap()
+            .len()
+    }
+
+    fn message(&self, request: &str) -> NewMessage {
+        NewMessage {
+            coordinator: self.coordinator.clone(),
+            kind: MessageKind::Event,
+            from_session: "orchestrator".into(),
+            to_session: None,
+            unit: None,
+            request_id: request.to_owned(),
+            reply_to: None,
+            subject: "the worker started".into(),
+            body: "{}".into(),
+            options: Vec::new(),
+            outcome: None,
+            prs: Vec::new(),
+            event_type: Some("worker_started".into()),
+        }
+    }
+
+    /// Everything a started worker writes beside its item.
+    fn started(&self, row: &WorkerRecord, task: &str) -> Beside {
+        let unit = NewUnit::new(PROJECT, &row.worktree, "prov-1")
+            .unwrap()
+            .for_coordinator(CoordinatorId::new(&self.coordinator));
+        Beside {
+            pods: vec![PodWrite::Put {
+                row: Box::new(WorkerRecord {
+                    state: WorkerState::Running,
+                    step: None,
+                    running_since: Some(300),
+                    ..row.clone()
+                }),
+                expected: WorkerState::Starting,
+            }],
+            unit: Some((row.unit.clone(), unit)),
+            link: Some((task.to_owned(), row.unit.clone())),
+            messages: vec![self.message(&row.start_id)],
+            audits: vec![
+                NewAuditEntry::new(300, "client:owner", "worker.start", "u1", "").unwrap(),
+            ],
+            ..Beside::default()
+        }
+    }
+}
+
+fn places(limit: u32) -> Cluster {
+    Cluster {
+        limit,
+        instances: BTreeSet::from(["micold-prov-c".to_owned()]),
+    }
+}
+
+fn reads(now: i64) -> Reads<'static> {
+    static NONE: std::sync::OnceLock<std::collections::BTreeMap<String, Vec<String>>> =
+        std::sync::OnceLock::new();
+    Reads {
+        units: &[],
+        selections: NONE.get_or_init(Default::default),
+        registry: None,
+        removed: None,
+        lost: None,
+        now,
+    }
+}
+
+#[test]
+fn a_row_reads_back_as_it_was_written() {
+    each(|rig| {
+        assert_eq!(rig.insert("u1", 4), Inserted::Done);
+        assert_eq!(rig.pods.get("u1").unwrap(), Some(rig.row("u1", None)));
+        let full = WorkerRecord {
+            state: WorkerState::Starting,
+            step: Some(StartStep::Clone),
+            instance: Some("prov-1".into()),
+            attempts: 2,
+            cause: Some("worker.pod.clone_broken_off".into()),
+            cause_detail: Some("it broke off".into()),
+            online_at: Some(210),
+            briefed: true,
+            running_since: Some(211),
+            unlinked_since: Some(212),
+            over: Some(Over::Deleted),
+            over_at: Some(213),
+            confirmed_by: Some("ada".into()),
+            unsaved: Some("{}".into()),
+            checked_at: Some(214),
+            updated_at: 215,
+            ..rig.row("u1", None)
+        };
+        let put = Beside {
+            pods: vec![PodWrite::Put {
+                row: Box::new(full.clone()),
+                expected: WorkerState::Starting,
+            }],
+            ..Beside::default()
+        };
+        assert!(rig
+            .queue
+            .change_beside(reads(215), &put, |_| ())
+            .unwrap()
+            .is_some());
+        assert_eq!(rig.pods.list().unwrap(), vec![full]);
+    });
+}
+
+#[test]
+fn two_starts_at_the_same_time_take_the_last_place_once() {
+    each(|rig| {
+        // One of three places is the coordinator's, whom the cluster and its record both name.
+        assert_eq!(rig.insert("u1", 3), Inserted::Done);
+        let got: Vec<Inserted> = std::thread::scope(|scope| {
+            let tasks: Vec<_> = ["u2", "u3"]
+                .map(|unit| scope.spawn(move || rig.insert(unit, 3)))
+                .into_iter()
+                .collect();
+            tasks.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        let done = got.iter().filter(|i| **i == Inserted::Done).count();
+        let full = Inserted::NoPlace(Refused::Full { limit: 3 });
+        assert_eq!((done, got.contains(&full)), (1, true), "{got:?}");
+        assert_eq!(rig.pods.list().unwrap().len(), 2);
+    });
+}
+
+#[test]
+fn a_waiting_coordinator_holds_the_free_places() {
+    each(|rig| {
+        rig.coordinator_is(PodState::Starting, None);
+        assert_eq!(rig.insert("u1", 9), Inserted::NoPlace(Refused::Hold));
+        // One that is replaced and not on a node yet does too.
+        rig.coordinator_is(PodState::Recovering, Some("prov-c"));
+        assert_eq!(rig.insert("u1", 9), Inserted::NoPlace(Refused::Hold));
+        rig.coordinator_is(PodState::Running, Some("prov-c"));
+        assert_eq!(rig.insert("u1", 9), Inserted::Done);
+    });
+}
+
+#[test]
+fn a_start_is_refused_for_a_project_or_a_coordinator_that_is_gone() {
+    each(|rig| {
+        for state in [PodState::Removing, PodState::Removed] {
+            rig.coordinator_is(state, None);
+            assert_eq!(rig.insert("u1", 9), Inserted::CoordinatorRemoved);
+        }
+        rig.coordinator_is(PodState::Running, None);
+        rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap();
+        rig.projects.delete(PROJECT).unwrap();
+        assert_eq!(rig.insert("u1", 9), Inserted::UnknownProject);
+        assert_eq!(rig.pods.list().unwrap(), Vec::new());
+    });
+}
+
+#[test]
+fn a_project_with_a_worker_pod_is_not_deleted() {
+    each(|rig| {
+        // Its last placement goes while the worker starts: the row stays.
+        assert_eq!(rig.insert("u1", 9), Inserted::Done);
+        assert!(!rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
+        assert_eq!(rig.projects.prune_empty_unplaced().unwrap(), 0);
+        assert_eq!(
+            rig.projects.delete(PROJECT).unwrap(),
+            RowDelete::StillPlaced
+        );
+        let row = rig.pods.get("u1").unwrap().unwrap();
+        let released = row.ended(Ended::Closed, 300).unwrap();
+        let put = |pods| Beside {
+            pods,
+            ..Beside::default()
+        };
+        let releasing = put(vec![PodWrite::Put {
+            row: Box::new(released),
+            expected: WorkerState::Starting,
+        }]);
+        assert!(rig
+            .queue
+            .change_beside(reads(300), &releasing, |_| ())
+            .unwrap()
+            .is_some());
+        assert_eq!(
+            rig.projects.delete(PROJECT).unwrap(),
+            RowDelete::StillPlaced
+        );
+        let gone = put(vec![PodWrite::Delete("u1".into())]);
+        assert!(rig
+            .queue
+            .change_beside(reads(301), &gone, |_| ())
+            .unwrap()
+            .is_some());
+        assert_eq!(rig.projects.delete(PROJECT).unwrap(), RowDelete::Done);
+    });
+}
+
+#[test]
+fn what_is_written_beside_the_items_is_stored_though_no_item_changes() {
+    each(|rig| {
+        let task = rig.started_task();
+        let row = rig.row("u1", Some(&task));
+        assert_eq!(rig.pods.insert(&row, &places(9)).unwrap(), Inserted::Done);
+        assert_eq!(rig.pods.starting(&task).unwrap(), Some(row.clone()));
+        let audits = rig.audits();
+        let done = rig
+            .queue
+            .change_beside(reads(300), &rig.started(&row, &task), |_| ())
+            .unwrap();
+        let (_, advanced, wrote) = done.expect("the row was starting");
+        assert!(!advanced.changed);
+        assert_eq!((wrote.messages.len(), wrote.audits.len()), (1, 1));
+        assert_eq!(
+            rig.pods.get("u1").unwrap().unwrap().state,
+            WorkerState::Running
+        );
+        assert_eq!(rig.queue.of_unit("u1").unwrap().unwrap().task.id, task);
+        assert_eq!((rig.units(), rig.audits() - audits), (1, 1));
+        assert_eq!(rig.messages(), vec!["start-u1"]);
+        // The same message again is not stored twice.
+        let again = Beside {
+            messages: vec![rig.message("start-u1")],
+            ..Beside::default()
+        };
+        let (_, _, wrote) = rig
+            .queue
+            .change_beside(reads(301), &again, |_| ())
+            .unwrap()
+            .unwrap();
+        assert_eq!((wrote.messages.len(), rig.messages().len()), (0, 1));
+    });
+}
+
+#[test]
+fn a_row_in_another_state_takes_everything_back() {
+    each(|rig| {
+        let task = rig.started_task();
+        let row = rig.row("u1", Some(&task));
+        rig.pods.insert(&row, &places(9)).unwrap();
+        let cancelled = row.ended(Ended::Closed, 250).unwrap();
+        let cancel = Beside {
+            pods: vec![PodWrite::Put {
+                row: Box::new(cancelled.clone()),
+                expected: WorkerState::Starting,
+            }],
+            ..Beside::default()
+        };
+        assert!(rig
+            .queue
+            .change_beside(reads(250), &cancel, |_| ())
+            .unwrap()
+            .is_some());
+        let audits = rig.audits();
+        let beside = Beside {
+            ended_start: Some((task.clone(), LastStart::Failed, None)),
+            ..rig.started(&row, &task)
+        };
+        let lost = rig
+            .queue
+            .change_beside(reads(300), &beside, |board| {
+                board.enter(
+                    &task,
+                    Phase::Todo,
+                    micold_core::orchestrator::board::MoveCause::StartFailed,
+                    300,
+                );
+            })
+            .unwrap();
+        assert!(lost.is_none());
+        assert_eq!(rig.pods.get("u1").unwrap(), Some(cancelled));
+        let stored = rig.queue.get(&task).unwrap().unwrap();
+        assert!(stored.place_in(Phase::Implement), "{stored:?}");
+        assert_eq!((stored.unit, stored.last_start), (None, None));
+        assert_eq!((rig.units(), rig.audits() - audits), (0, 0));
+        assert_eq!(rig.messages(), Vec::<String>::new());
+    });
+}
+
+#[test]
+fn the_end_of_a_start_is_kept_until_the_task_is_claimed_again() {
+    each(|rig| {
+        let task = rig.started_task();
+        let ended = Beside {
+            ended_start: Some((
+                task.clone(),
+                LastStart::NoRoom,
+                Some("worker.pod.no_node".into()),
+            )),
+            told: vec![task.clone()],
+            quiet: true,
+            ..Beside::default()
+        };
+        let enter = |phase, cause| {
+            let task = task.clone();
+            move |board: &mut micold_daemon::orchestrator::db::board::Loaded| {
+                board.enter(&task, phase, cause, 300);
+            }
+        };
+        use micold_core::orchestrator::board::MoveCause;
+        rig.queue
+            .change_beside(
+                reads(300),
+                &ended,
+                enter(Phase::Todo, MoveCause::StartFailed),
+            )
+            .unwrap()
+            .unwrap();
+        let of = |t: micold_daemon::orchestrator::db::queue::StoredTask| {
+            (t.last_start, t.start_cause, t.told_at)
+        };
+        let cause = Some("worker.pod.no_node".to_owned());
+        let stored = rig.queue.get(&task).unwrap().unwrap();
+        assert_eq!(of(stored), (Some(LastStart::NoRoom), cause, Some(300)));
+        assert_eq!(rig.pods.quiet_until().unwrap(), Some(300 + 300));
+        rig.queue
+            .change(reads(301), enter(Phase::Implement, MoveCause::Started))
+            .unwrap();
+        assert_eq!(
+            of(rig.queue.get(&task).unwrap().unwrap()),
+            (None, None, None)
+        );
+    });
+}
+
+#[test]
+fn the_quiet_time_doubles_and_ends_with_the_place_of_a_worker_that_ran() {
+    each(|rig| {
+        let with = |now: i64, beside: Beside| {
+            rig.queue
+                .change_beside(reads(now), &beside, |_| ())
+                .unwrap()
+                .unwrap();
+            rig.pods.quiet_until().unwrap()
+        };
+        let quiet = |now| {
+            let beside = Beside {
+                quiet: true,
+                ..Beside::default()
+            };
+            with(now, beside)
+        };
+        assert_eq!(rig.pods.quiet_until().unwrap(), None);
+        let mut now = 1000;
+        for minutes in [5, 10, 20, 40, 60, 60] {
+            let until = now + minutes * 60;
+            assert_eq!(quiet(now), Some(until));
+            assert_eq!(quiet(until - 1), Some(until), "one that runs is not longer");
+            now = until;
+        }
+        let placed = Beside {
+            placed: true,
+            ..Beside::default()
+        };
+        assert_eq!(with(now - 1, placed), Some(now), "it goes on");
+        assert_eq!(quiet(now), Some(now + 300), "and the next one is short");
+        for (unit, ran, until) in [("u1", None, Some(now + 300)), ("u2", Some(now), None)] {
+            rig.insert(unit, 9);
+            let row = WorkerRecord {
+                running_since: ran,
+                state: WorkerState::Releasing,
+                ..rig.row(unit, None)
+            };
+            let pods = vec![
+                PodWrite::Put {
+                    row: Box::new(row),
+                    expected: WorkerState::Starting,
+                },
+                PodWrite::Delete(unit.to_owned()),
+            ];
+            let gone = Beside {
+                pods,
+                ..Beside::default()
+            };
+            assert_eq!(with(now + 1, gone), until);
+        }
+    });
+}

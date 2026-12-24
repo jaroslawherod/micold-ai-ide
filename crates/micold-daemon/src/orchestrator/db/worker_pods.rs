@@ -1,0 +1,440 @@
+//! The `worker_pods` rows over the SQL store (#2915, migration 0031, data-model.md): one row per
+//! worker pod, from the accepted start until everything of the pod is gone.
+//!
+//! An insert counts the places in its own transaction, and every later write names the state it
+//! expects. Both take the tenant's board lock, as the removal of a coordinator and the deletion of
+//! a project do, so none of them judges what another is changing.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use micold_core::daemon_instance::names::instance_name;
+use micold_core::orchestrator::coordinator_pod::{Placement, PodState};
+use micold_core::orchestrator::places::{Asks, Book, Claim, Refused, Waiting};
+use micold_core::orchestrator::provisioning::{ProvisionKind, ProvisionState, Step};
+use micold_core::orchestrator::worker_pod::{Over, StartStep, WorkerRecord, WorkerState};
+use micold_core::orchestrator::{StoreError, TenantId};
+use sqlx::any::AnyRow;
+use sqlx::{AnyConnection, Row as _};
+
+use super::coordinator_runtime::{runtime_rows_in, RuntimeRow};
+use super::provisioned::{Desired, ProvisionedRow, SqlProvisionedStore};
+use super::StoreHandle;
+
+const COLUMNS: &str = "unit_id, coordinator, project, branch, worktree, task_id, start_id, state, \
+     step, instance, attempts, cause, cause_detail, online_at, briefed, running_since, \
+     unlinked_since, over, over_at, confirmed_by, unsaved, checked_at, created_at, updated_at";
+
+/// The minutes without an announcement after a start that found no room, by step (research R7).
+const QUIET_MINUTES: [i64; 5] = [5, 10, 20, 40, 60];
+
+/// The template's places as the cluster has them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Cluster {
+    /// The template's `maxInstances`.
+    pub limit: u32,
+    /// The names of the template's instances, those being deleted included.
+    pub instances: BTreeSet<String>,
+}
+
+/// What [`SqlWorkerPodStore::insert`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Inserted {
+    /// The row holds its place.
+    Done,
+    /// There is no place.
+    NoPlace(Refused),
+    /// The project left the registry.
+    UnknownProject,
+    /// Its coordinator is being removed, or was.
+    CoordinatorRemoved,
+}
+
+/// A write of one row, in the transaction of [`super::beside::Beside`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PodWrite {
+    /// Store `row` while the stored one is in `expected`.
+    Put {
+        /// The row.
+        row: Box<WorkerRecord>,
+        /// The state the stored row has to be in.
+        expected: WorkerState,
+    },
+    /// Delete the row of this unit, which has to be `releasing`.
+    Delete(String),
+}
+
+/// The worker pods of one tenant.
+pub struct SqlWorkerPodStore {
+    db: Arc<StoreHandle>,
+    tenant: TenantId,
+}
+
+impl SqlWorkerPodStore {
+    /// The rows of `tenant` in `db`.
+    pub fn new(db: Arc<StoreHandle>, tenant: TenantId) -> Self {
+        Self { db, tenant }
+    }
+
+    fn tenant(&self) -> String {
+        self.tenant.as_str().to_owned()
+    }
+
+    /// Every row, oldest first.
+    pub fn list(&self) -> Result<Vec<WorkerRecord>, StoreError> {
+        self.db.run(async {
+            let mut conn = self.db.pool().acquire().await?;
+            rows_in(&mut conn, &self.tenant()).await
+        })
+    }
+
+    /// The row of `unit`.
+    pub fn get(&self, unit: &str) -> Result<Option<WorkerRecord>, StoreError> {
+        self.db.run(async {
+            sqlx::query(&format!(
+                "SELECT {COLUMNS} FROM worker_pods WHERE tenant_id = $1 AND unit_id = $2"
+            ))
+            .bind(self.tenant())
+            .bind(unit.to_owned())
+            .fetch_optional(self.db.pool())
+            .await?
+            .as_ref()
+            .map(decode)
+            .transpose()
+        })
+    }
+
+    /// The row that starts `task`.
+    pub fn starting(&self, task: &str) -> Result<Option<WorkerRecord>, StoreError> {
+        let of_task = |row: &WorkerRecord| {
+            row.state == WorkerState::Starting && row.task.as_deref() == Some(task)
+        };
+        Ok(self.list()?.into_iter().find(of_task))
+    }
+
+    /// Take a place for `row` in `cluster` and store it, in one transaction.
+    pub fn insert(&self, row: &WorkerRecord, cluster: &Cluster) -> Result<Inserted, StoreError> {
+        self.db.run(async {
+            let tenant = self.tenant();
+            let mut tx = self.db.begin_write().await?;
+            super::board::lock_board_in(&mut tx, &tenant).await?;
+            let known: Option<i64> = sqlx::query_scalar(
+                "SELECT CAST(1 AS BIGINT) FROM project_registry \
+                 WHERE tenant_id = $1 AND identity = $2",
+            )
+            .bind(tenant.clone())
+            .bind(row.project.clone())
+            .fetch_optional(&mut *tx)
+            .await?;
+            let state: Option<String> = sqlx::query_scalar(
+                "SELECT state FROM coordinator_runtime \
+                 WHERE tenant_id = $1 AND coordinator_id = $2",
+            )
+            .bind(tenant.clone())
+            .bind(row.coordinator.clone())
+            .fetch_optional(&mut *tx)
+            .await?;
+            if matches!(
+                state.as_deref().and_then(PodState::parse),
+                Some(PodState::Removing | PodState::Removed)
+            ) {
+                return Ok(Inserted::CoordinatorRemoved);
+            }
+            if known.is_none() {
+                return Ok(Inserted::UnknownProject);
+            }
+            let book = self.book_in(&mut tx, cluster).await?;
+            if let Err(refused) = book.judge(Asks::Worker) {
+                return Ok(Inserted::NoPlace(refused));
+            }
+            let places: Vec<String> = (1..=25).map(|n| format!("${n}")).collect();
+            let sql = format!(
+                "INSERT INTO worker_pods (tenant_id, {COLUMNS}) VALUES ({})",
+                places.join(", ")
+            );
+            bound(sqlx::query(&sql), &tenant, row)
+                .bind(row.created_at)
+                .bind(row.updated_at)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            Ok(Inserted::Done)
+        })
+    }
+
+    /// The places of the template now.
+    pub fn book(&self, cluster: &Cluster) -> Result<Book, StoreError> {
+        self.db.run(async {
+            let mut conn = self.db.pool().begin().await?;
+            self.book_in(&mut conn, cluster).await
+        })
+    }
+
+    async fn book_in(
+        &self,
+        conn: &mut AnyConnection,
+        cluster: &Cluster,
+    ) -> Result<Book, sqlx::Error> {
+        let workers = rows_in(conn, &self.tenant()).await?;
+        let coordinators = runtime_rows_in(conn, &self.tenant()).await?;
+        let provisioned = SqlProvisionedStore::new(Arc::clone(&self.db), self.tenant.clone())
+            .list_in(conn)
+            .await?;
+        Ok(book_of(&workers, &coordinators, &provisioned, cluster))
+    }
+
+    /// Until when nothing is announced (research R7).
+    pub fn quiet_until(&self) -> Result<Option<i64>, StoreError> {
+        let until: Option<Option<i64>> = self.db.run(async {
+            sqlx::query_scalar("SELECT quiet_until FROM room_backoff WHERE tenant_id = $1")
+                .bind(self.tenant())
+                .fetch_optional(self.db.pool())
+                .await
+        })?;
+        Ok(until.flatten())
+    }
+}
+
+/// The places as the records and the `cluster` say (data-model.md *Places*).
+fn book_of(
+    workers: &[WorkerRecord],
+    coordinators: &[RuntimeRow],
+    provisioned: &[ProvisionedRow],
+    cluster: &Cluster,
+) -> Book {
+    let named = |id: &str| Claim::Named(instance_name(id));
+    let live = |row: &&RuntimeRow| {
+        row.placement == Placement::Dedicated
+            && !matches!(row.state, PodState::Removing | PodState::Removed)
+    };
+    let mut claims: Vec<Claim> = workers
+        .iter()
+        .map(|row| row.instance.as_deref().map_or(Claim::Unnamed, named))
+        .collect();
+    let mut waiting = Vec::new();
+    let mut recovering_unplaced = false;
+    for row in coordinators.iter().filter(live) {
+        let recovering = row.state == PodState::Recovering;
+        match &row.instance {
+            Some(id) => {
+                claims.push(named(id));
+                recovering_unplaced |= recovering && {
+                    let made = provisioned.iter().find(|p| p.id == *id);
+                    made.is_none_or(|p| !placed(&p.state))
+                };
+            }
+            None if recovering || row.state == PodState::Starting => waiting.push(Waiting {
+                coordinator: row.coordinator.clone(),
+                since: if recovering {
+                    row.updated_at
+                } else {
+                    row.series_started_at
+                },
+            }),
+            None => {}
+        }
+    }
+    let wanted = |row: &&ProvisionedRow| {
+        row.kind == ProvisionKind::Kubernetes
+            && row.desired == Desired::Running
+            && !matches!(row.state, ProvisionState::Failed { .. })
+    };
+    claims.extend(provisioned.iter().filter(wanted).map(|row| named(&row.id)));
+    Book {
+        limit: cluster.limit,
+        in_cluster: cluster.instances.clone(),
+        claims,
+        waiting,
+        recovering_unplaced,
+    }
+}
+
+/// Whether the cluster gave an instance in `state` its node.
+fn placed(state: &ProvisionState) -> bool {
+    match state {
+        ProvisionState::Starting { step, waiting, .. } => {
+            waiting.is_none() && *step == Step::AwaitLink
+        }
+        ProvisionState::Running { .. } => true,
+        _ => false,
+    }
+}
+
+/// Every row of `tenant`, oldest first, in the caller's transaction.
+pub(super) async fn rows_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+) -> Result<Vec<WorkerRecord>, sqlx::Error> {
+    sqlx::query(&format!(
+        "SELECT {COLUMNS} FROM worker_pods WHERE tenant_id = $1 ORDER BY created_at, unit_id"
+    ))
+    .bind(tenant.to_owned())
+    .fetch_all(conn)
+    .await?
+    .iter()
+    .map(decode)
+    .collect()
+}
+
+/// Carry out `write` in the caller's transaction: `false` when the stored row is in another state
+/// or gone.
+pub(super) async fn write_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    write: &PodWrite,
+) -> Result<bool, sqlx::Error> {
+    match write {
+        PodWrite::Put { row, expected } => {
+            let sets: Vec<String> = COLUMNS
+                .split(", ")
+                .skip(1)
+                .take(21)
+                .zip(3..)
+                .map(|(column, n)| format!("{} = ${n}", column.trim()))
+                .collect();
+            let sql = format!(
+                "UPDATE worker_pods SET {}, updated_at = $24 \
+                 WHERE tenant_id = $1 AND unit_id = $2 AND state = $25",
+                sets.join(", ")
+            );
+            let done = bound(sqlx::query(&sql), tenant, row)
+                .bind(row.updated_at)
+                .bind(expected.as_str())
+                .execute(conn)
+                .await?;
+            Ok(done.rows_affected() == 1)
+        }
+        PodWrite::Delete(unit) => {
+            // The place of a worker that has run is news (research R7).
+            sqlx::query(
+                "UPDATE room_backoff SET quiet_until = NULL WHERE tenant_id = $1 \
+                 AND EXISTS (SELECT 1 FROM worker_pods p WHERE p.tenant_id = $1 \
+                 AND p.unit_id = $2 AND p.running_since IS NOT NULL)",
+            )
+            .bind(tenant.to_owned())
+            .bind(unit.clone())
+            .execute(&mut *conn)
+            .await?;
+            let done = sqlx::query(
+                "DELETE FROM worker_pods \
+                 WHERE tenant_id = $1 AND unit_id = $2 AND state = 'releasing'",
+            )
+            .bind(tenant.to_owned())
+            .bind(unit.clone())
+            .execute(&mut *conn)
+            .await?;
+            Ok(done.rows_affected() == 1)
+        }
+    }
+}
+
+/// Begin the next quiet time at `now`, unless one is running.
+pub(super) async fn quiet_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    let stored: Option<(i64, Option<i64>)> =
+        sqlx::query_as("SELECT step, quiet_until FROM room_backoff WHERE tenant_id = $1")
+            .bind(tenant.to_owned())
+            .fetch_optional(&mut *conn)
+            .await?;
+    let (step, until) = stored.unwrap_or((0, None));
+    if until.is_some_and(|until| now < until) {
+        return Ok(());
+    }
+    let last = QUIET_MINUTES.len() - 1;
+    let at = usize::try_from(step).unwrap_or(0).min(last);
+    sqlx::query(
+        "INSERT INTO room_backoff (tenant_id, step, quiet_until) VALUES ($1, $2, $3) \
+         ON CONFLICT (tenant_id) DO UPDATE \
+         SET step = excluded.step, quiet_until = excluded.quiet_until",
+    )
+    .bind(tenant.to_owned())
+    .bind(i64::try_from((at + 1).min(last)).unwrap_or(0))
+    .bind(now.saturating_add(QUIET_MINUTES[at] * 60))
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
+/// The next quiet time is the shortest again: a worker pod was placed.
+pub(super) async fn placed_in(conn: &mut AnyConnection, tenant: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE room_backoff SET step = 0 WHERE tenant_id = $1")
+        .bind(tenant.to_owned())
+        .execute(conn)
+        .await
+        .map(|_| ())
+}
+
+/// `query` with the tenant and the fields of `row` as `$1` to `$23`: [`COLUMNS`] without the two
+/// times of the row itself.
+fn bound<'q>(
+    query: sqlx::query::Query<'q, sqlx::Any, sqlx::any::AnyArguments<'q>>,
+    tenant: &str,
+    row: &WorkerRecord,
+) -> sqlx::query::Query<'q, sqlx::Any, sqlx::any::AnyArguments<'q>> {
+    query
+        .bind(tenant.to_owned())
+        .bind(row.unit.clone())
+        .bind(row.coordinator.clone())
+        .bind(row.project.clone())
+        .bind(row.branch.clone())
+        .bind(row.worktree.clone())
+        .bind(row.task.clone())
+        .bind(row.start_id.clone())
+        .bind(row.state.as_str())
+        .bind(row.step.map(|step| step.as_str().to_owned()))
+        .bind(row.instance.clone())
+        .bind(i64::from(row.attempts))
+        .bind(row.cause.clone())
+        .bind(row.cause_detail.clone())
+        .bind(row.online_at)
+        .bind(i64::from(row.briefed))
+        .bind(row.running_since)
+        .bind(row.unlinked_since)
+        .bind(row.over.map(|over| over.as_str().to_owned()))
+        .bind(row.over_at)
+        .bind(row.confirmed_by.clone())
+        .bind(row.unsaved.clone())
+        .bind(row.checked_at)
+}
+
+fn decode(row: &AnyRow) -> Result<WorkerRecord, sqlx::Error> {
+    fn known<T>(
+        text: Option<String>,
+        parse: impl Fn(&str) -> Option<T>,
+    ) -> Result<Option<T>, sqlx::Error> {
+        text.map(|text| {
+            parse(&text)
+                .ok_or_else(|| sqlx::Error::Decode("an unknown word in a worker pod's row".into()))
+        })
+        .transpose()
+    }
+    Ok(WorkerRecord {
+        unit: row.try_get("unit_id")?,
+        coordinator: row.try_get("coordinator")?,
+        project: row.try_get("project")?,
+        branch: row.try_get("branch")?,
+        worktree: row.try_get("worktree")?,
+        task: row.try_get("task_id")?,
+        start_id: row.try_get("start_id")?,
+        state: known(Some(row.try_get("state")?), WorkerState::parse)?.unwrap_or(WorkerState::Kept),
+        step: known(row.try_get("step")?, StartStep::parse)?,
+        instance: row.try_get("instance")?,
+        attempts: u32::try_from(row.try_get::<i64, _>("attempts")?).unwrap_or(u32::MAX),
+        cause: row.try_get("cause")?,
+        cause_detail: row.try_get("cause_detail")?,
+        online_at: row.try_get("online_at")?,
+        briefed: row.try_get::<i64, _>("briefed")? != 0,
+        running_since: row.try_get("running_since")?,
+        unlinked_since: row.try_get("unlinked_since")?,
+        over: known(row.try_get("over")?, Over::parse)?,
+        over_at: row.try_get("over_at")?,
+        confirmed_by: row.try_get("confirmed_by")?,
+        unsaved: row.try_get("unsaved")?,
+        checked_at: row.try_get("checked_at")?,
+        created_at: row.try_get("created_at")?,
+        updated_at: row.try_get("updated_at")?,
+    })
+}

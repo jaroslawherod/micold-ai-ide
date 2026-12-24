@@ -28,7 +28,7 @@ INSERT INTO task_book_rows VALUES ('default','d1','t1','p1','remote:github.com/a
 INSERT INTO daemon_boots VALUES ('default','d1','boot-1');
 INSERT INTO handover_notes VALUES ('default','d1','t1','8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f','acme','["metrics"]');
 INSERT INTO tracker_reports VALUES ('default','d1','remote:github.com/acme-org/tool',true,false);
-INSERT INTO provisioned_daemons VALUES ('default','pd1','build box','kubernetes','{"kind":"kubernetes","image":"registry.example.org/daemon:1","storage_size":"10Gi","cpu_milli":2000,"memory_bytes":4294967296}','stopped','{"state":"stopped"}',1,NULL,NULL,'u1',117,118);
+INSERT INTO provisioned_daemons VALUES ('default','pd1','build box','kubernetes','{"kind":"kubernetes","image":"registry.example.org/daemon:1","storage_size":"10Gi","cpu_milli":2000,"memory_bytes":4294967296}','stopped','{"state":"stopped"}',1,NULL,NULL,'u1',117,118,NULL,NULL);
 INSERT INTO provision_attempts VALUES ('default','pd1',1,119,120,'[]','last line','{}','ok');
 INSERT INTO coordinators (tenant_id, id, name, creator, created_at) VALUES ('default','implicit','implicit',NULL,0);
 INSERT INTO coordinators (tenant_id, id, name, creator, created_at) VALUES ('default','c1','api','client:owner',122);

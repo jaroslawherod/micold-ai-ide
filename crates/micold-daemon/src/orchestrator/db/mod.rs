@@ -24,6 +24,7 @@ use tokio::runtime::{Builder, Handle, Runtime};
 
 mod audit;
 mod auth;
+pub mod beside;
 pub mod board;
 pub mod board_sessions;
 pub mod coordinator_runtime;
@@ -46,6 +47,7 @@ pub mod task_book;
 pub mod tokens;
 pub mod units;
 pub mod upstreams;
+pub mod worker_pods;
 
 /// The reasons `AuthStore` refusals carry (`StoreError::Refused`), so a test pins one by name and a
 /// rewording changes it in one place.

@@ -42,15 +42,15 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 - [X] T009 A worker entry of `deploy/helm/micold/ci/listener.yaml` with values of its own, and A5 of `scripts/e2e-kind-listener.sh` rewritten: a
   worker instance gets exactly one pod with the worker entry's limits, and nothing is left after its deletion, which the
   step waits for; `scripts/ci-kind-checks.txt` row A5
-- [ ] T010 Failing store tests on PostgreSQL and SQLite (insert at the limit from two tasks; `put_if`; insert refused for a
+- [X] T010 Failing store tests on PostgreSQL and SQLite (insert at the limit from two tasks; `put_if`; insert refused for a
   project gone from the registry and for a coordinator `removing` or `removed`, read in the insert's transaction;
   `delete_project` `StillPlaced`), then the store `orch/db/worker_pods.rs` and `orch/db/projects.rs`
   (`crates/micold-daemon/tests/orchestrator/store_suite.rs`)
-- [ ] T011 Failing tests (a step that wrote commits although no item changed; a lost `put_if` rolls back row, unit, item,
+- [X] T011 Failing tests (a step that wrote commits although no item changed; a lost `put_if` rolls back row, unit, item,
   message and audit entry), then the step inside `SqlQueueStore::change` that forces the commit when it wrote, and the forms
   that take a transaction: message and audit inserts, unit insert with a chosen id, `link_unit`, `mark_removing`, in
   `orch/db/{board,messages,audit,units,queue,coordinator_runtime}.rs`
-- [ ] T012 Move what both drivers need (insert, start, remove, read a provisioned row, is its daemon linked) from
+- [X] T012 Move what both drivers need (insert, start, remove, read a provisioned row, is its daemon linked) from
   `orch/coordinator_hooks.rs` into `orch/pod_ports.rs`; existing tests unchanged; `orch/provisioning/crd.rs` takes role and
   parent `coordinator-<coordinator id>` from the row (research R3), with a failing test in
   `crates/micold-daemon/tests/crd_provisioner.rs`

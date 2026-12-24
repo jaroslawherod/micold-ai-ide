@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use micold_core::orchestrator::{AuditEntry, AuditStore, NewAuditEntry, StoreError, TenantId};
 use sqlx::any::AnyRow;
-use sqlx::Row as _;
+use sqlx::{AnyConnection, Row as _};
 
 use super::{to_i64, to_u64, StoreHandle};
 
@@ -46,22 +46,32 @@ impl SqlAuditStore {
     }
 }
 
+/// Append `entry` in the caller's transaction.
+pub(super) async fn append_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    entry: &NewAuditEntry,
+) -> Result<AuditEntry, sqlx::Error> {
+    let row = sqlx::query(&format!(
+        "INSERT INTO audit_log (tenant_id, at, actor, action, target, detail) \
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING {COLUMNS}"
+    ))
+    .bind(tenant.to_owned())
+    .bind(to_i64(entry.at()))
+    .bind(entry.actor().to_owned())
+    .bind(entry.action().to_owned())
+    .bind(entry.target().to_owned())
+    .bind(entry.detail().to_owned())
+    .fetch_one(conn)
+    .await?;
+    SqlAuditStore::entry_of(&row)
+}
+
 impl AuditStore for SqlAuditStore {
     fn append(&self, entry: &NewAuditEntry) -> Result<AuditEntry, StoreError> {
         self.db.run(async {
-            let row = sqlx::query(&format!(
-                "INSERT INTO audit_log (tenant_id, at, actor, action, target, detail) \
-                 VALUES ($1, $2, $3, $4, $5, $6) RETURNING {COLUMNS}"
-            ))
-            .bind(self.tenant.as_str().to_owned())
-            .bind(to_i64(entry.at()))
-            .bind(entry.actor().to_owned())
-            .bind(entry.action().to_owned())
-            .bind(entry.target().to_owned())
-            .bind(entry.detail().to_owned())
-            .fetch_one(self.db.pool())
-            .await?;
-            Self::entry_of(&row)
+            let mut conn = self.db.pool().acquire().await?;
+            append_in(&mut conn, self.tenant.as_str(), entry).await
         })
     }
 

@@ -9,7 +9,7 @@ use micold_core::orchestrator::provisioning::{
 };
 use micold_core::orchestrator::{StoreError, TenantId};
 use sqlx::any::AnyRow;
-use sqlx::Row as _;
+use sqlx::{AnyConnection, Row as _};
 
 use super::{to_i64, to_u64, StoreHandle};
 
@@ -192,14 +192,29 @@ impl SqlProvisionedStore {
 
     /// Every daemon, in name order.
     pub fn list(&self) -> Result<Vec<ProvisionedRow>, StoreError> {
-        let rows = self.db.run(
-            sqlx::query(&format!(
-                "SELECT {COLUMNS} FROM provisioned_daemons WHERE tenant_id = $1 ORDER BY name, id"
-            ))
-            .bind(self.tenant())
-            .fetch_all(self.db.pool()),
-        )?;
-        rows.iter().map(|row| self.decode(row)).collect()
+        self.db.run(async {
+            let mut conn = self.db.pool().acquire().await?;
+            self.list_in(&mut conn).await
+        })
+    }
+
+    /// [`Self::list`] in the caller's transaction.
+    pub(super) async fn list_in(
+        &self,
+        conn: &mut AnyConnection,
+    ) -> Result<Vec<ProvisionedRow>, sqlx::Error> {
+        sqlx::query(&format!(
+            "SELECT {COLUMNS} FROM provisioned_daemons WHERE tenant_id = $1 ORDER BY name, id"
+        ))
+        .bind(self.tenant())
+        .fetch_all(conn)
+        .await?
+        .iter()
+        .map(|row| {
+            self.decode(row)
+                .map_err(|e| sqlx::Error::Decode(Box::new(e)))
+        })
+        .collect()
     }
 
     /// Daemon `id`, or `None`.

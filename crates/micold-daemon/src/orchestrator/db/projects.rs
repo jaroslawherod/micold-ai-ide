@@ -428,9 +428,11 @@ const EMPTY: &str = "(r.repository_url IS NULL OR r.repository_url = '') \
      AND NOT EXISTS (SELECT 1 FROM project_repositories x \
        WHERE x.tenant_id = r.tenant_id AND x.project = r.identity AND x.url IS NOT NULL)";
 
-/// No placement of the row.
+/// No placement of the row, and no worker's pod that is to have one (#2915).
 const UNPLACED: &str = "NOT EXISTS (SELECT 1 FROM project_placements p \
-     WHERE p.tenant_id = r.tenant_id AND p.identity = r.identity)";
+     WHERE p.tenant_id = r.tenant_id AND p.identity = r.identity) \
+     AND NOT EXISTS (SELECT 1 FROM worker_pods w \
+     WHERE w.tenant_id = r.tenant_id AND w.project = r.identity)";
 
 impl SqlProjectStore {
     /// Project `identity` placed at `path` on `daemon`, its row added when absent (#2277,
@@ -537,6 +539,8 @@ impl SqlProjectStore {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
             let (tenant, identity) = (self.tenant(), identity.to_owned());
+            // The start of a worker reads the project under the same lock.
+            super::board::lock_board_in(&mut tx, &tenant).await?;
             let found: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM project_registry WHERE tenant_id = $1 AND identity = $2",
             )
@@ -548,7 +552,9 @@ impl SqlProjectStore {
                 return Ok(RowDelete::Unknown);
             }
             let placed: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM project_placements WHERE tenant_id = $1 AND identity = $2",
+                "SELECT (SELECT count(*) FROM project_placements \
+                 WHERE tenant_id = $1 AND identity = $2) \
+                 + (SELECT count(*) FROM worker_pods WHERE tenant_id = $1 AND project = $2)",
             )
             .bind(tenant.clone())
             .bind(identity.clone())
