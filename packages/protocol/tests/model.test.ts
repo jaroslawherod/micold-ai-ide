@@ -79,9 +79,9 @@ describe("the model at create", () => {
     const id = await api.orchestrator.createSession(at, { provider: "claude_code" });
     const ref = { daemon: project.daemonId, session: id };
     await expect(api.orchestrator.setModel(ref, "refuse-me")).rejects.toBeInstanceOf(ApiError);
-    const entries = await api.orchestrator.readSession(ref);
+    const entries = await api.orchestrator.readSession({ ...ref, project: project.id });
     expect(entries.at(-1)).toMatchObject({ kind: "model_refused", model: "refuse-me" });
     await api.orchestrator.setModel(ref, "opus");
-    expect((await api.orchestrator.readSession(ref)).at(-1)).toMatchObject({ kind: "model_changed", text: "opus" });
+    expect((await api.orchestrator.readSession({ ...ref, project: project.id })).at(-1)).toMatchObject({ kind: "model_changed", text: "opus" });
   });
 });
