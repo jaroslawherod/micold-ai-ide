@@ -1,0 +1,318 @@
+flow: feature
+issue: 2956
+slug: hold-and-run-first
+input: "Issue #2956: Put tasks on hold and run one task first. jaro 2026-12-24: \"add ability to pause the work on task with will pause the session\", \"put some work on hold and select CI fix as top prio\", \"it should not be limited to only CI tasks but all\"."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "effort:default"
+  - "area:coordinator"
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-an7a1x
+started: 2026-12-24
+phase: tasks
+next_step: "Merge the design PR. M1 implementation starts after PR #2961 and the design PR merge."
+prs: []
+milestones:
+  - id: M1
+    tasks: T001-T042
+    tier: full
+    deliverable: "A user puts a task on hold, resumes it and runs one task first, on the web board and through the coordinator. Starts after PR #2961 merges; code reviews check the three fixes of plan review round 3 (tasks.md, M1 Acceptance)."
+    state: queued
+tasks:
+  - id: SPEC
+    unit: Spec 2956
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: CLARIFY
+    unit: Clarify 2956
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: PLAN
+    unit: Plan 2956
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: TASKS
+    unit: Tasks 2956
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: doc-set-and-criteria-checks
+        status: run
+        result: complete at aa50d7872
+decisions:
+  - id: D1
+    phase: spec
+    question: "Does a held task keep its slot, as a BLOCKED one does?"
+    answer: "No, it frees its slot."
+    by: user
+    evidence: "told to jaro in the project thread, 2026-12-24; issue #2956#Acceptance"
+  - id: D2
+    phase: spec
+    question: "Who chooses what goes on hold to make room for a task that runs first?"
+    answer: "The user picks the tasks; picking none is allowed."
+    by: user
+    evidence: "told to jaro in the project thread, 2026-12-24; issue #2956#Scope"
+  - id: D3
+    phase: spec
+    question: "Do tasks that were held to make room go on by themselves when the first task is over?"
+    answer: "No, a person resumes each; the coordinator is told once that they are still on hold."
+    by: agent-resolved
+    evidence: "issue #2956#Acceptance (is not restarted automatically)"
+  - id: D4
+    phase: spec
+    question: "Does run first start a task in TODO by itself, also without auto-start?"
+    answer: "Yes, the user's order is the start."
+    by: agent-resolved
+    evidence: "issue #2956#Acceptance (starts it ahead of every other waiting task once room exists)"
+  - id: D5
+    phase: spec
+    question: "Does run first apply to started tasks too?"
+    answer: "Yes, to every unfinished task, until it ends, is put on hold (D9) or the mark is taken away."
+    by: agent-resolved
+    evidence: "jaro, 2026-12-24: a task that failed its checks must get back to implementation before the others"
+  - id: D6
+    phase: spec
+    question: "Ahead of which tasks does a first task go?"
+    answer: "Of all that compete for the same room, of every coordinator and project."
+    by: agent-resolved
+    evidence: "issue #2956#Acceptance; specs/2814-kanban-phase-capacity/spec.md#FR-015"
+  - id: D7
+    phase: spec
+    question: "Which decisions can a user make on a held task in REVIEW/SHIP?"
+    answer: "Only reject it; resume it first for an approval or a request for changes."
+    by: agent-resolved
+    evidence: "issue #2956#Acceptance (not moved by the runtime)"
+  - id: D8
+    phase: spec
+    question: "Does a held worker's own pod stay, as a parked worker's does?"
+    answer: "No, the pod is given back and its files are kept; the resume brings it back on them."
+    by: agent-resolved
+    evidence: "issue #2956#Acceptance (no host room); docs/user-guide/provisioned-daemons.md: Stop deletes the pod, keeping the volume"
+  - id: D9
+    phase: spec
+    question: "What happens to a first mark when its task is put on hold?"
+    answer: "The hold takes it away; a plain resume does not bring it back, run first on the held task does."
+    by: agent-resolved
+    evidence: "spec review round 1 F2; FR-015"
+  - id: D10
+    phase: spec
+    question: "From whom does a waiting first task keep free room?"
+    answer: "From every task but those it waits for itself: the ones that hold the room it lacks, or that such a one waits for."
+    by: agent-resolved
+    evidence: "spec review round 1 F1; specs/2814-kanban-phase-capacity/spec.md#SC-008"
+  - id: D11
+    phase: spec
+    question: "What if the cluster has no space for the pod of a first task?"
+    answer: "No failed start, and the same for a pod brought back after a hold. It keeps no room, in any phase, and is tried again first when a worker's pod that had a node goes, or when the silence of #2915 FR-014 ends."
+    by: agent-resolved
+    evidence: "spec review round 1 F3, round 2 F1; specs/2915-worker-pods/spec.md#FR-013, FR-014, FR-015 (a new coordinator does not hold up workers either)"
+  - id: D12
+    phase: spec
+    question: "Does a resumed task wait with its slot for room on its machine?"
+    answer: "No, it takes slot and host room together; with the slot alone it could block the workers that hold the pods."
+    by: agent-resolved
+    evidence: "spec review round 1 F1, F4; FR-011, FR-029"
+  - id: D13
+    phase: spec
+    question: "How is unsaved work of a unit closed on hold saved?"
+    answer: "The user starts its session again: the pod comes back in the order of a return, without a slot, and is then a kept pod of #2915 FR-019. A discard needs no pod."
+    by: agent-resolved
+    evidence: "spec review round 1 F6; specs/2915-worker-pods/spec.md#FR-019"
+  - id: D14
+    phase: spec
+    question: "Does the wait cap of auto-start hold back a first task?"
+    answer: No.
+    by: agent-resolved
+    evidence: "spec review round 1 F8; D4: the user's order is the start"
+  - id: D15
+    phase: spec
+    question: "When does a waiting first task keep room from others at all?"
+    answer: "Only while it lacks nothing but room, its last start did not fail, no try is pending after a full cluster, no waiting coordinator stops the making of its pod, and a task of the board has, or is giving back, the room it lacks."
+    by: agent-resolved
+    evidence: "spec review round 2 F1; walk over every state in which a first task waits: FR-018 now lists what must be true instead of the exceptions"
+  - id: D16
+    phase: spec
+    question: "Which of two first tasks keeps room from the other?"
+    answer: "Only the one marked last; else each could keep what the other lacks."
+    by: agent-resolved
+    evidence: "FR-013 (the one marked last before the others); found in the walk after spec review round 2"
+  - id: D17
+    phase: clarify
+    question: "May a hold cut off a running turn, or must it wait for the end of the turn?"
+    answer: "It cuts the turn off with everything the session runs; the worker is told so at the resume (FR-002, FR-012)."
+    by: agent-resolved
+    evidence: "jaro, 2026-12-24: the hold 'will pause the session'; issue #2956#Acceptance (worker session stops working); docs/user-guide/agent-tools.md stop_session"
+  - id: D18
+    phase: plan
+    question: "How many pull requests, and what is in them?"
+    answer: "One, M1: hold, resume and run first everywhere. M2, the pod of a held worker is given back, is open (D26)."
+    by: agent-resolved
+    evidence: "jaro wants few, large pull requests; research.md R14"
+  - id: D19
+    phase: plan
+    question: "Where is a hold on the board?"
+    answer: "A state of the slot (Taken, Paused, OnHold, AfterHold), not a block cause and not a phase."
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/board.rs Occupancy, gate, ReviewClock read holds_slot; research.md R1"
+  - id: D20
+    phase: plan
+    question: "Who gives host room, which is not in the database?"
+    answer: "Only the board transaction of the capacity watch's tick, from a look made just before it; all others use the last look to judge what is kept."
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/coordination/messages.rs watch; research.md R5"
+  - id: D21
+    phase: plan
+    question: "How is a held worker's pod given back with its files kept?"
+    answer: "Not in this plan (D26). Kept for M2: DaemonInstance.spec.suspended, no pod, no place, the claim and the identity stay."
+    by: agent-resolved
+    evidence: "crates/micold-core/src/fleet/daemon_instance/reconcile.rs spec.suspended; pod_ports.rs cluster(); research.md R9"
+  - id: D22
+    phase: plan
+    question: "How does a pod that comes back and finds no space keep its files, when a start deletes the instance in that case?"
+    answer: "Not in this plan (D26). Kept for M2: a start says what giving up means, delete (today) or suspend; a come-back always suspends. Files of a unit closed on hold are a suspended row, no state of their own."
+    by: agent-resolved
+    evidence: "plan review round 1 F1; crates/micold-orchestrator/src/fleet/provisioning/crd.rs start_instance; research.md R9"
+  - id: D23
+    phase: plan
+    question: "How does a daemon link again whose certificate expired during a long hold?"
+    answer: "Withdrawn by D26: no check is relaxed, so it does not link again and M2 is open."
+    by: agent-resolved
+    evidence: "plan review round 1 F2; crates/micold-core/src/access/ca.rs; FR-028 (identity and access are kept); research.md R15 of commit 7abb1df1b"
+  - id: D24
+    phase: plan
+    question: "Until when does a first task keep room?"
+    answer: "Until its ask is carried out, also when all the room is free; a start refused for anything but room is a failed start and keeps nothing."
+    by: agent-resolved
+    evidence: "plan review round 1 F3; FR-017 (until it has them all), FR-018; data-model.md Keeping room"
+  - id: D25
+    phase: plan
+    question: "Does a return that was never on hold wait for host room in the common order?"
+    answer: "Yes. It keeps its slot as today and asks for host room as a return or a first task."
+    by: agent-resolved
+    evidence: "plan review round 1 F4; FR-013, FR-017; data-model.md Asks"
+  - id: D26
+    phase: plan
+    question: "Can M2 give a held worker's pod back without relaxing a security check?"
+    answer: "Not with a design that exists: after the certificate ends the daemon is refused, and an enrolled id gets no second certificate. The plan covers M1 only and names the options for M2; the user decides."
+    by: agent-resolved
+    evidence: "plan review round 2 F1 to F4; crates/micold-core/src/access/enroll.rs create (DaemonEnrolled), crates/micold-orchestrator/src/fleet/listener_api.rs (already_enrolled), access/auth_store.rs redeem_enrollment_issuing (DaemonExists); specs/1729-enrollment-ca/spec.md#FR-012; research.md R9"
+  - id: D27
+    phase: plan
+    question: "Does a first task in TODO whose project was taken from its coordinator keep room?"
+    answer: "No. The board marks it BLOCKED project_unselected at its next look, and every refusal of start_check but those about room is an obstacle, matched without a wildcard."
+    by: agent-resolved
+    evidence: "plan review round 2 F5; crates/micold-core/src/coordination/board.rs Facts.project_unselected; data-model.md Keeping room"
+  - id: D28
+    phase: plan
+    question: "When does a worker's pod that goes end the silence after a cluster without space?"
+    answer: "When the cluster had given it a node, linked or not, released or removed for a further attempt: a new column on_node, in M1."
+    by: agent-resolved
+    evidence: "FR-016 (a worker's pod that had a node); crates/micold-orchestrator/src/coordination/worker_pods_store.rs PodWrite::Delete reads running_since; research.md R10"
+  - id: D29
+    phase: tasks
+    question: "Plan review round 3, the last allowed, returned CHANGES without BLOCKER (F1 to F3 MAJOR, F4 to F6 MINOR). What now?"
+    answer: "All 6 fixed in the plan documents. The round limit is reached, so no further plan review runs; the orchestrator tells the user, and every code review of M1 checks F1 to F3 (tasks.md, M1 Acceptance)."
+    by: agent-resolved
+    evidence: "tasks.md#Milestones; orchestrator's direction to this unit"
+  - id: D30
+    phase: tasks
+    question: "M1 is far above the split size (41 tasks). Is it split?"
+    answer: "No: one order of admission serves hold, resume and run first, and the user asked for few, large pull requests. A split at hold/resume and run first is possible if the user prefers two."
+    by: agent-resolved
+    evidence: "plan.md#Complexity Tracking; rules tasks/milestones.md rule 3"
+  - id: D31
+    phase: tasks
+    question: "speckit-analyze findings (2 HIGH, 6 MEDIUM, 4 LOW)"
+    answer: "F1 to F11 fixed. F7: the old group order stays for returns and forward moves, invariant 6 names the one meant difference. F5: a first task's row carries the holders. F12 (T033, then T032, is large) left: it hands over through the ledger."
+    by: agent-resolved
+    evidence: "tasks.md; data-model.md#Invariants; contracts/client-api.md"
+  - id: D32
+    phase: tasks
+    question: "Tasks review round 1: F1 to F5 MAJOR, F6 to F8 MINOR"
+    answer: "All 8 fixed, none declined. on_node goes back to 0 on a wait for room (F1); a starting worker's taker frees a Pods place (F2); wire types, scenarios and fake-backend rules move to Phases 3 and 5, not only the orchestrator side, since the fake backend runs every scenario (F3); host room is T016 and T017, before the sessions branch, and the tasks after are renumbered to T042 (F4)."
+    by: agent-resolved
+    evidence: "tasks.md; data-model.md#worker_pods, #first_room; research.md R10"
+  - id: D33
+    phase: tasks
+    question: "A held worker's pod cannot be brought back after its certificate ends. What happens with FR-028 to FR-030?"
+    answer: "Ship hold first; a held worker's pod keeps its place until its unit is closed. Freeing it is its own security issue, #2968."
+    by: user
+    evidence: "jaro's tap on the decision card in the project thread, 2026-12-24"
+reviews:
+  - review: Spec 2956
+    round: 1
+    scope: design
+    snapshot: "3e0ce47ff5983f1549ba17a02df73ecd9d2c70d1:c49216b27eb0c9c3230ffeb2aabab861885d354d"
+    head: 816c98c3c49a3046cb261eb6a61e8f740b428648
+    verdict: "CHANGES: F1 BLOCKER, F2 to F6 MAJOR, F7 and F8 MINOR; all 8 fixed, none declined"
+  - review: Spec 2956
+    round: 2
+    scope: design
+    snapshot: "9d7dd8715829939e33b4c195b49efc3d06d79740:816c98c3c49a3046cb261eb6a61e8f740b428648"
+    head: 36a8257d3e8c820c25708b94fec548b21d335841
+    verdict: "CHANGES: F1 BLOCKER, F2 and F3 MAJOR, F4 to F6 MINOR; all 6 fixed, none declined"
+  - review: Spec 2956
+    round: 3
+    scope: design
+    snapshot: "ca3c4ef15c3f2bf8e3e10bb2c3216a6a11c3aa68:36a8257d3e8c820c25708b94fec548b21d335841"
+    head: 36a8257d3e8c820c25708b94fec548b21d335841
+    verdict: "CLEAN: F1 to F3 MINOR, all 3 fixed in the clarify unit"
+  - review: Plan 2956
+    round: 1
+    scope: design
+    snapshot: "337199901c15392a47ec5944b38935e6d9bdc271:39fedd2357e3e2544a9d933d7f293a4e77feb602"
+    head: 7abb1df1b23bb37925c9a4d6f20dd0f644eaa890
+    verdict: "CHANGES: F1 to F3 BLOCKER, F4 to F8 MAJOR; all 8 fixed, none declined"
+  - review: Plan 2956
+    round: 2
+    scope: design
+    snapshot: "395ea1910e92697755eeec9e967d9d61d7f9910f:7abb1df1b23bb37925c9a4d6f20dd0f644eaa890"
+    head: 399424ec50ed52458c472a76a9eac0678694aa1a
+    verdict: "CHANGES: F1 and F2 BLOCKER, F3 to F5 MAJOR, F6 and F7 MINOR; F1 to F4 and F7 removed with their cause (research R15, D26), F5 and F6 fixed, none declined; F5 was true only until the next look of the board"
+  - review: Plan 2956
+    round: 3
+    scope: design
+    snapshot: "5a94ed0d83a27978c017b7a9dd505f6d30eb75c9:399424ec50ed52458c472a76a9eac0678694aa1a"
+    head: 399424ec50ed52458c472a76a9eac0678694aa1a
+    verdict: "CHANGES: F1 to F3 MAJOR, F4 to F6 MINOR, no BLOCKER; all 6 fixed, none declined; round limit reached, no further plan review, M1 code reviews check F1 to F3"
+  - review: Tasks 2956
+    round: 1
+    scope: design
+    snapshot: "c2c0157d57f6e204baaad537b4c7cc0d547278c8:8509c6fae9b45724d7142f8af4681349d7565755"
+    head: b5129347b1fdd0344abc20c366919ef08e70db96
+    verdict: "CHANGES: F1 to F5 MAJOR, F6 to F8 MINOR, no BLOCKER; all 8 fixed, none declined"
+  - review: Tasks 2956
+    round: 2
+    scope: design
+    snapshot: "c5c8b3cd9b11bcf1550e99293c7015fa2999ce65:f6d2c5c98040a0af6aa4a414ee802a1b206898eb"
+    head: f6d2c5c98040a0af6aa4a414ee802a1b206898eb
+    verdict: "CLEAN: F1 and F2 MINOR, both fixed (PoolRoom.starting; the resumed assertion moved to T022)"
+declined: []
+handover: None.
+escalation: None.
+followups:
+  - "#2968: free a held worker's pod and bring it back after its certificate expired (FR-028 to FR-030, FR-004 second sentence)"
+  - "To check, read in the code and not tried: a provisioned daemon (also a coordinator's) that is stopped for longer than its certificate lives and started again is refused on its link, gets no token, and its instance is deleted when the bound to enrol passes (crates/micold-orchestrator/src/fleet/provisioning/crd.rs start_instance); with retention delete its volume goes too. Same cause as the open question on M2."
