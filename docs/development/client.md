@@ -83,3 +83,6 @@ production export.
 
 Every screen follows the [UI design rules](ui-design-rules.md) (layout L1 Focus, theme A): spacing, type roles,
 radii, colour roles and per-component rules. Read them before changing anything visual.
+
+The primitives kit (`AppText`, `AppButton`, `AppTextField`, `AppCard`, `AppListRow`, `AppBanner`, `AppDialog`) lives in
+`apps/client/src/ui/` and is imported from `src/ui`; see [Primitives kit](ui-design-rules.md#primitives-kit).
