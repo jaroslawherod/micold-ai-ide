@@ -84,6 +84,17 @@ impl SqlQueueStore {
         self.on_unit(unit, sql, None)
     }
 
+    /// Notes that the session of `unit` was seen without a process (`down`), or takes the note back
+    /// once the unit runs again (#2885).
+    pub fn set_seen_down(&self, unit: &UnitId, down: bool) -> Result<bool, StoreError> {
+        let sql = if down {
+            "UPDATE units SET seen_down = 1 WHERE tenant_id = $1 AND id = $2 AND seen_down = 0"
+        } else {
+            "UPDATE units SET seen_down = 0 WHERE tenant_id = $1 AND id = $2 AND seen_down = 1"
+        };
+        self.on_unit(unit, sql, None)
+    }
+
     /// Claims the resume of the parked `unit` at `now`. Whether this run holds it.
     pub fn claim_resume(&self, unit: &UnitId, now: i64) -> Result<bool, StoreError> {
         self.on_unit(
