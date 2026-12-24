@@ -372,6 +372,13 @@ fn failing_call(tool: &str, caller: SessionId) -> Vec<(Value, ErrorCategory)> {
             ErrorCategory::NotFound,
         )],
         "delete_worktree" => vec![(json!({"worktree": "nope"}), ErrorCategory::NotFound)],
+        "adopt_worktree" => vec![
+            (json!({"worktree": "c"}), ErrorCategory::InvalidInput),
+            (
+                json!({"worktree": "c", "parent": "default"}),
+                ErrorCategory::RefusedByPolicy,
+            ),
+        ],
         "stop_session" | "delete_session" => vec![(
             json!({"session": sid(99).0.to_string()}),
             ErrorCategory::NotFound,
@@ -431,10 +438,11 @@ async fn every_successful_mutating_call_writes_one_info_line() {
     let tools = f.mutating_tools(caller).await;
     assert!(!tools.is_empty(), "M3 ships mutating tools");
     // The messaging tools succeed only against an orchestrator, which this daemon has none of;
-    // their failures are counted below.
+    // their failures are counted below. An adoption succeeds only from `default`:
+    // `a_default_callers_adopt_worktree_is_audited_once_allowed_or_declined`.
     for tool in tools
         .iter()
-        .filter(|t| !MESSAGE_TOOLS.contains(&t.as_str()))
+        .filter(|t| !MESSAGE_TOOLS.contains(&t.as_str()) && *t != "adopt_worktree")
     {
         let prepared = f.prepare(tool, caller).await;
         let before = audit_lines(caller).len();
@@ -733,6 +741,24 @@ async fn a_default_callers_rename_worktree_is_audited_once() {
     let args = json!({"worktree": "c", "display_name": "Audited"});
     let line = the_one_audit_line(&f, sibling(caller, ROOT), "rename_worktree", args, "c").await;
     assert_eq!(field(&line, "outcome"), Some("ok"), "{line}");
+}
+
+/// BUG-2600 (spec 1857 FR-018): an adoption writes one line naming the caller, the worktree and what
+/// the user answered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_default_callers_adopt_worktree_is_audited_once_allowed_or_declined() {
+    // An allow given while the call waits is its `ok`; only a follow-up's names the answer.
+    for (caller, allow, outcome, answer) in [
+        (sid(86), true, "ok", None),
+        (sid(87), false, "refused_by_policy", Some("declined")),
+    ] {
+        let f = fixture_answering(caller, allow).await;
+        let root = sibling(caller, ROOT);
+        let args = json!({"worktree": "c", "parent": "default"});
+        let line = the_one_audit_line(&f, root, "adopt_worktree", args, "c").await;
+        assert_eq!(field(&line, "outcome"), Some(outcome), "{line}");
+        assert_eq!(field(&line, "confirmation_outcome"), answer, "{line}");
+    }
 }
 
 /// The request id in a failed call's structured error.

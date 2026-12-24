@@ -3107,7 +3107,27 @@ export type ConfirmationOperation =
   | "interrupt_session"
   | "send_input"
   | "create_issue"
-  | "comment_on_issue";
+  | "comment_on_issue"
+  | "adopt_worktree";
+/**
+ * The parent an adoption gives a worktree (BUG-2600). The project folder is a case of its own, so
+ * no worktree named `default` is taken for it.
+ */
+export type ConfirmationParent =
+  | {
+      kind: "project_root";
+    }
+  | {
+      /**
+       * Its directory name.
+       */
+      dir_name: string;
+      kind: "worktree";
+      /**
+       * Its display name.
+       */
+      name: string;
+    };
 /**
  * A typed error (data-model.md *ErrorCode*).
  */
@@ -5756,6 +5776,10 @@ export interface PendingConfirmation {
    */
   operation: ConfirmationOperation;
   /**
+   * For an adoption: the parent the worktree gets.
+   */
+  parent?: ConfirmationParent | null;
+  /**
    * The asking session's label.
    */
   requester: string;
@@ -5772,6 +5796,10 @@ export interface PendingConfirmation {
    * The worktree's display name, the session's label, or the repository.
    */
   target: string;
+  /**
+   * For an adoption: the directory name of the worktree `target` names.
+   */
+  target_dir?: string | null;
   /**
    * For a worktree delete: commits on no remote-tracking branch that would be lost.
    */

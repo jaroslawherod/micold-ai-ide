@@ -392,7 +392,10 @@
 /// And 126 → 127 for #2816's issue writes: `DaemonMsg::ConfirmationRequested.issue` (a defaulted
 /// field) and the operations `CreateIssue` and `CommentOnIssue`, which a daemon asks the user about
 /// only when its orchestrator says so (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 127;
+/// And 127 → 128 for #2600's adoption: `ConfirmOperation::AdoptWorktree` (an orchestrator that does
+/// not know it drops the prompt, so the request expires unanswered; `MIN_COMPATIBLE_PROTOCOL_VERSION`
+/// stays at 97).
+pub const PROTOCOL_VERSION: u32 = 128;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside

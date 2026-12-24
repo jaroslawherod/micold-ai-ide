@@ -9,7 +9,7 @@
 | Field | Meaning |
 |---|---|
 | `role: Role` | fixed at creation |
-| `depth: Depth` | fixed at creation (M1a rules) |
+| `depth: Depth` | fixed at creation (M1a rules). Changes only on an adoption the user confirms (spec 1857 FR-018, BUG-2600). |
 
 Private fields. `Standing::worker(Depth)` is the only constructor this milestone. Serialised as `{"role":..,"depth":..}` where stored on its own.
 

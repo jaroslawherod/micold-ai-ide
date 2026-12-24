@@ -42,6 +42,58 @@ describe("ConfirmationHost", () => {
     expect(mock.control.confirmationAnswers()).toEqual([{ id: 1, allow: false }]);
   });
 
+  // BUG-2600: a user who confirms gives both sides rights over each other, so the prompt names both and says so.
+  const adopt = { ...stop, operation: "adopt_worktree" as const, target: "fix-1", targetDir: "fix-1" };
+  const supervisor = { kind: "worktree" as const, name: "supervisor", dirName: "supervisor" };
+
+  it.each([
+    [
+      "en",
+      "main wants to make “supervisor” the parent of the worktree “fix-1”.",
+      "The sessions of “supervisor” can then read and act on “fix-1”. The sessions of “fix-1” can then read and act on “supervisor” and on the other worktrees that have it as their parent.",
+      "Confirm",
+      true,
+    ],
+    [
+      "pl",
+      "main chce ustawić „supervisor” jako rodzica worktree „fix-1”.",
+      "Sesje „supervisor” będą mogły wtedy odczytywać worktree „fix-1” i na nim działać. Sesje „fix-1” będą mogły wtedy odczytywać „supervisor” oraz inne worktree, których jest rodzicem, i na nich działać.",
+      "Odrzuć",
+      false,
+    ],
+  ] as const)("names the worktree, its new parent and what that allows (%s)", async (locale, prompt, effect, button, allow) => {
+    localeStore.getState().setLocale(locale);
+    const mock = await open();
+    await act(async () => void mock.control.requestConfirmation({ ...adopt, parent: supervisor }));
+    expect(screen.getByText(prompt)).toBeTruthy();
+    expect(screen.getByText(effect)).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: button })));
+    expect(mock.control.confirmationAnswers()).toEqual([{ id: 1, allow }]);
+  });
+
+  it("names no folder of an adoption whose names are the folders'", async () => {
+    const mock = await open();
+    await act(async () => void mock.control.requestConfirmation({ ...adopt, parent: supervisor }));
+    expect(screen.queryByText(/^Folder of/)).toBeNull();
+  });
+
+  // Any agent can rename a worktree to “default” or to another worktree's name.
+  it("shows the folders behind names an agent may have set", async () => {
+    const mock = await open();
+    await act(async () => void mock.control.requestConfirmation({ ...adopt, target: "supervisor", parent: { kind: "worktree", name: "default", dirName: "w" } }));
+    expect(screen.getByText("main wants to make “default” the parent of the worktree “supervisor”.")).toBeTruthy();
+    expect(screen.getByText("Folder of the worktree: fix-1")).toBeTruthy();
+    expect(screen.getByText("Folder of the parent: w")).toBeTruthy();
+  });
+
+  it("says the project folder, and not a name, for the project root", async () => {
+    const mock = await open();
+    await act(async () => void mock.control.requestConfirmation({ ...adopt, parent: { kind: "project_root" } }));
+    expect(screen.getByText("main wants to make the project folder the parent of the worktree “fix-1”.")).toBeTruthy();
+    expect(screen.getByText("The sessions of “fix-1” can then read and act on the project folder and on the other worktrees that have it as their parent.")).toBeTruthy();
+    expect(screen.queryByText(/default|^Folder of/)).toBeNull();
+  });
+
   it("asks no viewer (#1736 FR-004)", async () => {
     const mock = createMockApi();
     mock.control.setRole("viewer");

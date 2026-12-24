@@ -8117,16 +8117,58 @@ impl DaemonState {
         }
     }
 
-    /// [`Self::record_worktree_parent`], with the failure returned for the caller to report.
+    /// [`Self::record_worktree_parent`], with the failure returned for the caller to report. The
+    /// link is stored at the depth the worktree has now; the inner refusal says that this is past
+    /// the maximum, because an adoption moved the parent since the placement (spec 1857 FR-018).
     pub fn try_record_worktree_parent(
         &self,
         project: &Path,
         dir_name: &str,
         parent: Option<&micold_core::worktree_parent::Placement>,
-    ) -> std::io::Result<()> {
+    ) -> std::io::Result<Result<(), micold_core::depth::DepthRefusal>> {
+        let max = self.max_depth();
+        let depth = self
+            .lock()
+            .catalog
+            .record_worktree_parent(project, dir_name, parent)?;
+        if depth.0 <= max.get() {
+            return Ok(Ok(()));
+        }
+        Ok(Err(micold_core::depth::DepthRefusal {
+            attempted: depth,
+            max,
+            target: micold_core::depth::RefusalTarget::Created(dir_name.to_owned()),
+        }))
+    }
+
+    /// Whether the worktree `dir_name` may be adopted under `choice` now, and the identities the
+    /// user is asked about (spec 1857 FR-018).
+    pub fn check_adoption(
+        &self,
+        project: &Path,
+        dir_name: &str,
+        choice: &micold_core::worktree_parent::ParentChoice,
+    ) -> Result<micold_core::worktree_parent::AdoptionIds, micold_core::worktree_parent::AdoptRefusal>
+    {
+        let max = self.max_depth();
         self.lock()
             .catalog
-            .record_worktree_parent(project, dir_name, parent)
+            .check_adoption(project, dir_name, choice, max)
+    }
+
+    /// Record the adoption the user allowed for the identities `asked` (spec 1857 FR-018): the
+    /// checks run again and the write is one step under the state's lock.
+    pub fn adopt_worktree(
+        &self,
+        project: &Path,
+        dir_name: &str,
+        asked: micold_core::worktree_parent::AdoptionIds,
+        choice: &micold_core::worktree_parent::ParentChoice,
+    ) -> std::io::Result<Result<(), micold_core::worktree_parent::AdoptRefusal>> {
+        let max = self.max_depth();
+        self.lock()
+            .catalog
+            .adopt_worktree(project, dir_name, asked, choice, max)
     }
 
     /// Where a new worktree of `project` under `choice` goes, at the depth the maximum in force

@@ -8,6 +8,7 @@ mod env_include_cache_coherence;
 mod env_include_failure_report;
 mod env_include_restart_refresh;
 mod label_mapping;
+mod mcp_adopt_worktree;
 mod mcp_binding_file_mode;
 mod mcp_confirmations;
 mod mcp_create_worktree;

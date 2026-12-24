@@ -5,7 +5,7 @@
 //! go, and every link that pointed at it is marked removed (a tombstone). A later worktree with the
 //! same directory name gets a fresh id, so it adopts nothing (FR-007).
 
-use crate::depth::{Depth, DepthRefusal, MaxDepth, Role, Standing};
+use crate::depth::{Depth, DepthRefusal, MaxDepth, RefusalTarget, Role, Standing};
 use crate::worktree::{ParentLink, ParentRef, ParentState, WorktreeId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -176,7 +176,7 @@ pub fn reconcile(
 }
 
 /// Where a new worktree goes and the depth the limit admitted it at. Built only by [`place`], so
-/// what is recorded is what was checked.
+/// what is recorded was checked; [`record`] stores the depth the parent gives it by then.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placement {
     parent: ParentChoice,
@@ -225,7 +225,7 @@ pub fn place(
         return Err(DepthRefusal {
             attempted: depth,
             max,
-            target: crate::depth::RefusalTarget::NewWorktree(None),
+            target: RefusalTarget::NewWorktree(None),
         });
     }
     Ok(Some(Placement {
@@ -235,49 +235,216 @@ pub fn place(
 }
 
 /// Record a newly created worktree `dir`: always a fresh id (retiring a stale one of the same
-/// name), and a link when `parent` is given. A parent without an id yet is minted one.
+/// name), and a link when `parent` is given. A parent without an id yet is minted one. Returns the
+/// depth stored: one below the parent as it is now, which an adoption may have moved since the
+/// placement (FR-018), so the caller checks it against the limit again.
 pub fn record(
     ids: &mut Ids,
     links: &mut Links,
     roles: &mut Roles,
     dir: &str,
     placement: Option<&Placement>,
-) {
-    let parent = placement.map(Placement::parent);
-    let depth = placement.map(|p| p.depth().0);
-    let role = placement.map(|p| p.standing.role());
+) -> Depth {
     retire(ids, links, roles, dir);
     let child = WorktreeId::mint();
     ids.insert(dir.to_string(), child);
-    let link = match parent {
-        None => return unlinked(roles, child),
-        Some(ParentChoice::Default) => ParentLink {
-            parent: ParentRef::Default,
-            removed: false,
-            last_name: DEFAULT_NAME.into(),
-            depth,
-            role,
-        },
-        Some(ParentChoice::Worktree(name)) if name == dir => return unlinked(roles, child),
-        Some(ParentChoice::Worktree(name)) => {
-            let id = *ids.entry(name.clone()).or_insert_with(WorktreeId::mint);
-            ParentLink {
-                parent: ParentRef::Worktree(id),
-                removed: false,
-                last_name: name.clone(),
-                depth,
-                role,
-            }
-        }
+    let Some(placement) = placement else {
+        return unlinked(roles, child);
     };
-    links.insert(child, link);
+    let (parent, last_name, depth) = match placement.parent() {
+        ParentChoice::Default => (ParentRef::Default, DEFAULT_NAME, placement.depth()),
+        ParentChoice::Worktree(name) if name == dir => return unlinked(roles, child),
+        ParentChoice::Worktree(name) => match ids.get(name).copied() {
+            Some(id) => {
+                let depth = Depth(depth_by_id(ids, links, id).saturating_add(1));
+                (ParentRef::Worktree(id), name.as_str(), depth)
+            }
+            None => {
+                let id = WorktreeId::mint();
+                ids.insert(name.clone(), id);
+                (ParentRef::Worktree(id), name.as_str(), placement.depth())
+            }
+        },
+    };
+    links.insert(
+        child,
+        ParentLink {
+            parent,
+            removed: false,
+            last_name: last_name.to_owned(),
+            depth: Some(depth.0),
+            role: Some(placement.standing.role()),
+        },
+    );
+    depth
 }
 
 /// A worktree with no link (the user's, or one an agent made with no known parent) keeps its role
 /// and depth in `roles`: a worker at depth 1. A link to `default` is not an option, it would make
 /// the worktree `recorded` rather than the implicit child it is (spec 2414 D3).
-fn unlinked(roles: &mut Roles, child: WorktreeId) {
-    roles.insert(child, Standing::worker(Depth(1)));
+fn unlinked(roles: &mut Roles, child: WorktreeId) -> Depth {
+    let depth = Depth(1);
+    roles.insert(child, Standing::worker(depth));
+    depth
+}
+
+/// The worktree and the parent an adoption is about, by identity: a name deleted and recreated is
+/// another worktree (FR-007, FR-018).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AdoptionIds {
+    pub worktree: WorktreeId,
+    pub parent: ParentRef,
+}
+
+/// Why an adoption is refused (FR-018). Nothing is changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AdoptRefusal {
+    UnknownWorktree,
+    /// It has a live parent, of this name.
+    HasParent(String),
+    UnknownParent,
+    /// The parent named is the worktree itself.
+    Itself,
+    /// The parent named is below the worktree.
+    Below,
+    TooDeep(DepthRefusal),
+    /// The worktree or the parent is not the one the user was asked about.
+    Changed,
+}
+
+/// The parent of `child` while it is live.
+fn live_parent(ids: &Ids, links: &Links, child: WorktreeId) -> Option<ParentRef> {
+    let link = links.get(&child).filter(|link| !link.removed)?;
+    match link.parent {
+        ParentRef::Worktree(parent) if !ids.values().any(|id| *id == parent) => None,
+        parent => Some(parent),
+    }
+}
+
+/// How many live links lead from `from` up to `top`: 0 for `top` itself, `None` when it is not
+/// below it. Bounded by the number of links, so it never loops.
+fn steps_below(ids: &Ids, links: &Links, from: WorktreeId, top: WorktreeId) -> Option<u8> {
+    let mut current = from;
+    for steps in 0..=links.len() {
+        if current == top {
+            return Some(u8::try_from(steps).unwrap_or(u8::MAX));
+        }
+        match live_parent(ids, links, current) {
+            Some(ParentRef::Worktree(parent)) => current = parent,
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// An adoption that passed its checks: the identities, and the depth each moved worktree gets (the
+/// adopted one and every live one below it), by directory name.
+struct Adoption {
+    ids: AdoptionIds,
+    last_name: String,
+    moved: BTreeMap<String, Depth>,
+}
+
+fn plan_adoption(
+    ids: &Ids,
+    links: &Links,
+    dir: &str,
+    choice: &ParentChoice,
+    max: MaxDepth,
+) -> Result<Adoption, AdoptRefusal> {
+    let child = *ids.get(dir).ok_or(AdoptRefusal::UnknownWorktree)?;
+    if live_parent(ids, links, child).is_some() {
+        let name = views(ids, links).remove(dir).map(|view| view.name);
+        return Err(AdoptRefusal::HasParent(name.unwrap_or_default()));
+    }
+    let (parent, last_name, above) = match choice {
+        ParentChoice::Default => (ParentRef::Default, DEFAULT_NAME, 0),
+        ParentChoice::Worktree(name) => {
+            let id = *ids.get(name).ok_or(AdoptRefusal::UnknownParent)?;
+            match steps_below(ids, links, id, child) {
+                Some(0) => return Err(AdoptRefusal::Itself),
+                Some(_) => return Err(AdoptRefusal::Below),
+                None => {}
+            }
+            let above = depth_by_id(ids, links, id);
+            (ParentRef::Worktree(id), name.as_str(), above)
+        }
+    };
+    let moved: BTreeMap<String, Depth> = ids
+        .iter()
+        .filter_map(|(name, id)| {
+            let steps = steps_below(ids, links, *id, child)?;
+            let depth = above.saturating_add(1).saturating_add(steps);
+            Some((name.clone(), Depth(depth)))
+        })
+        .collect();
+    if let Some((name, depth)) = moved.iter().max_by_key(|(_, depth)| depth.0) {
+        if depth.0 > max.get() {
+            return Err(AdoptRefusal::TooDeep(DepthRefusal {
+                attempted: *depth,
+                max,
+                target: RefusalTarget::Adopted(name.clone()),
+            }));
+        }
+    }
+    Ok(Adoption {
+        ids: AdoptionIds {
+            worktree: child,
+            parent,
+        },
+        last_name: last_name.to_owned(),
+        moved,
+    })
+}
+
+/// Whether `dir` may be adopted under `choice` now, and the identities the user is asked about.
+pub fn check_adoption(
+    ids: &Ids,
+    links: &Links,
+    dir: &str,
+    choice: &ParentChoice,
+    max: MaxDepth,
+) -> Result<AdoptionIds, AdoptRefusal> {
+    plan_adoption(ids, links, dir, choice, max).map(|adoption| adoption.ids)
+}
+
+/// Give the worktree `dir`, which has no live parent, the parent the user allowed (FR-018):
+/// `asked` is what the prompt was about. It keeps its id, so its own children stay its children,
+/// and its role; it and every live worktree below it get the depth of their new place, returned by
+/// directory name.
+pub fn adopt(
+    ids: &Ids,
+    links: &mut Links,
+    roles: &mut Roles,
+    dir: &str,
+    asked: AdoptionIds,
+    choice: &ParentChoice,
+    max: MaxDepth,
+) -> Result<BTreeMap<String, Depth>, AdoptRefusal> {
+    let adoption = plan_adoption(ids, links, dir, choice, max)?;
+    if adoption.ids != asked {
+        return Err(AdoptRefusal::Changed);
+    }
+    let child = asked.worktree;
+    let role = standing_of(ids, links, roles, dir).role();
+    backfill(ids, links);
+    roles.remove(&child);
+    links.insert(
+        child,
+        ParentLink {
+            parent: asked.parent,
+            removed: false,
+            last_name: adoption.last_name,
+            depth: None,
+            role: Some(role),
+        },
+    );
+    for (name, depth) in &adoption.moved {
+        if let Some(link) = ids.get(name).and_then(|id| links.get_mut(id)) {
+            link.depth = Some(depth.0);
+        }
+    }
+    Ok(adoption.moved)
 }
 
 /// The worktree `dir` was deleted: its children become removed, its own entries go.
@@ -1126,5 +1293,140 @@ mod tests {
                 implicit: true
             }]
         );
+    }
+
+    // Spec 1857 FR-018 (BUG-2600): adoption.
+
+    fn adopt_now(
+        (ids, links, roles): &mut (Ids, Links, Roles),
+        dir: &str,
+        choice: ParentChoice,
+        limit: i64,
+    ) -> Result<BTreeMap<String, Depth>, AdoptRefusal> {
+        let asked = check_adoption(ids, links, dir, &choice, max(limit))?;
+        adopt(ids, links, roles, dir, asked, &choice, max(limit))
+    }
+
+    /// `default` → a → b → c with `a` gone, so `b` is an orphan with a child; `top` has no parent.
+    fn orphaned() -> (Ids, Links, Roles) {
+        let (mut ids, mut links, mut roles) = chain();
+        record(&mut ids, &mut links, &mut roles, "top", None);
+        forget(&mut ids, &mut links, &mut roles, "a");
+        (ids, links, roles)
+    }
+
+    #[test]
+    fn an_adopted_worktree_keeps_its_id_role_and_children_and_moves_their_depths() {
+        let mut maps = orphaned();
+        let id = maps.0["b"];
+        maps.1.get_mut(&id).unwrap().role = Some(Role::Coordinator);
+        assert_eq!(depths(&maps.0, &maps.1, &["b", "c"]), [2, 3]);
+
+        let moved = adopt_now(&mut maps, "b", ParentChoice::Default, 3).unwrap();
+
+        assert_eq!(
+            moved,
+            BTreeMap::from([("b".into(), Depth(1)), ("c".into(), Depth(2))])
+        );
+        let (ids, links, roles) = &maps;
+        assert_eq!(ids["b"], id);
+        let views = views(ids, links);
+        assert_eq!(name_of(&views, "b"), ("default".into(), ParentState::Known));
+        assert_eq!(name_of(&views, "c"), ("b".into(), ParentState::Known));
+        assert_eq!(depths(ids, links, &["b", "c"]), [1, 2]);
+        assert_eq!(
+            standing_of(ids, links, roles, "b").role(),
+            Role::Coordinator
+        );
+    }
+
+    #[test]
+    fn a_worktree_that_never_had_a_parent_is_adopted_and_survives_a_reconcile() {
+        let mut maps = orphaned();
+        adopt_now(&mut maps, "top", worktree("b"), 3).unwrap();
+        let (ids, links, roles) = &mut maps;
+        assert!(
+            roles.is_empty(),
+            "the standing moved to the link: {roles:?}"
+        );
+        reconcile(ids, links, roles, &live(&["b", "c", "top"]));
+        assert_eq!(
+            name_of(&views(ids, links), "top"),
+            ("b".into(), ParentState::Known)
+        );
+        assert_eq!(depths(ids, links, &["top"]), [3]);
+    }
+
+    /// Git creates the worktree between the placement and the record, and an adoption can move the
+    /// parent meanwhile.
+    #[test]
+    fn a_worktree_placed_before_its_parent_was_adopted_is_recorded_at_the_depth_it_has_now() {
+        let mut maps = orphaned();
+        let placed = place(Some(worktree("c")), &views(&maps.0, &maps.1), max(4)).unwrap();
+        assert_eq!(placed.as_ref().unwrap().depth(), Depth(4));
+
+        adopt_now(&mut maps, "b", ParentChoice::Default, 4).unwrap();
+        let (ids, links, roles) = &mut maps;
+        let recorded = record(ids, links, roles, "d", placed.as_ref());
+
+        assert_eq!(recorded, Depth(3));
+        assert_eq!(depths(ids, links, &["d"]), [3]);
+    }
+
+    #[test]
+    fn every_refused_adoption_leaves_the_maps_unchanged() {
+        let too_deep = |dir: &str, depth: u8, limit: i64| {
+            AdoptRefusal::TooDeep(DepthRefusal {
+                attempted: Depth(depth),
+                max: max(limit),
+                target: RefusalTarget::Adopted(dir.into()),
+            })
+        };
+        for (dir, choice, limit, want) in [
+            (
+                "gone",
+                ParentChoice::Default,
+                3,
+                AdoptRefusal::UnknownWorktree,
+            ),
+            (
+                "c",
+                ParentChoice::Default,
+                3,
+                AdoptRefusal::HasParent("b".into()),
+            ),
+            ("b", worktree("a"), 3, AdoptRefusal::UnknownParent),
+            ("b", worktree("b"), 3, AdoptRefusal::Itself),
+            ("b", worktree("c"), 3, AdoptRefusal::Below),
+            ("top", worktree("c"), 3, too_deep("top", 4, 3)),
+            // Only the descendant is too deep: `b` itself would be at 2.
+            ("b", worktree("top"), 2, too_deep("c", 3, 2)),
+        ] {
+            let mut maps = orphaned();
+            let before = maps.clone();
+            assert_eq!(
+                adopt_now(&mut maps, dir, choice.clone(), limit),
+                Err(want),
+                "{dir} under {choice:?}"
+            );
+            assert_eq!(maps, before, "{dir} under {choice:?}");
+        }
+    }
+
+    #[test]
+    fn an_adoption_of_a_recreated_worktree_or_parent_is_refused_as_changed() {
+        for recreated in ["b", "top"] {
+            let mut maps = orphaned();
+            let (ids, links, roles) = &mut maps;
+            let asked = check_adoption(ids, links, "b", &worktree("top"), max(3)).unwrap();
+            record(ids, links, roles, recreated, None);
+            let before = links.clone();
+            assert_eq!(
+                adopt(ids, links, roles, "b", asked, &worktree("top"), max(3)),
+                Err(AdoptRefusal::Changed),
+                "{recreated}"
+            );
+            assert_eq!(*links, before);
+        }
     }
 }

@@ -260,6 +260,7 @@ async fn a_claude_session_is_bound_and_answers_whoami_with_its_own_credential() 
         "create_worktree",
         "rename_worktree",
         "delete_worktree",
+        "adopt_worktree",
         "create_session",
         "start_session",
         "stop_session",
