@@ -586,9 +586,11 @@ fn missing_checks_are_told_once_after_ten_minutes() {
 fn capacity_free_names_the_phase_and_comes_once_per_free_place() {
     each(|w| {
         w.queue.set_kanban(limits(1, 2, 6, 10));
-        let (first, _) = (w.add("a", "one", None), w.add("a", "two", None));
+        let (first, second) = (w.add("a", "one", None), w.add("a", "two", None));
         let unit = w.start(&first);
         let running = ["c1".to_owned()];
+        // Refused for capacity: only then is it told (#2883).
+        claim(&w.env(), "c1", &["a".to_owned()], &second, false).unwrap_err();
         emit_capacity_free(&w.env(), &running, true).unwrap();
         assert!(w.events("capacity_free").is_empty(), "PLAN is full");
         record_plan(&w.env(), &unit, "plan").unwrap();

@@ -271,6 +271,7 @@ mod service {
         let first = enqueue(&w, "one", None);
         enqueue(&w, "two", None);
         let running = vec!["c1".to_owned()];
+        w.queue.mark_capacity_refused("c1", 1).unwrap();
         assert!(
             events(&w, CAPACITY_FREE_EVENT).is_empty(),
             "an enqueue is not a capacity transition"
@@ -307,12 +308,37 @@ mod service {
             };
             w.messages.patch(&m.id, &patch).unwrap();
         }
+        w.queue.mark_capacity_refused("c1", 1).unwrap();
         emit_capacity_free(&env(&w), &running, true).unwrap();
         emit_capacity_free(&env(&w), &running, true).unwrap();
         assert_eq!(
             events(&w, CAPACITY_FREE_EVENT),
             ["capacity_free:c1:v0", "capacity_free:c1:v1"],
             "the same version is replayed, not stored twice"
+        );
+    }
+
+    #[test]
+    fn only_a_coordinator_refused_for_capacity_is_told_and_also_after_a_restart() {
+        let w = world();
+        enqueue(&w, "one", None);
+        let running = vec!["c1".to_owned()];
+        emit_capacity_free(&env(&w), &running, true).unwrap();
+        assert!(
+            events(&w, CAPACITY_FREE_EVENT).is_empty(),
+            "never refused for capacity: not woken"
+        );
+        w.queue.mark_capacity_refused("c1", 1).unwrap();
+        // A restart: a new store handle on the same database.
+        let handle =
+            micold_orchestrator::platform::store::StoreHandle::open_sqlite(w._dir.path()).unwrap();
+        let reopened = SqlQueueStore::new(handle, TenantId::default());
+        assert_eq!(reopened.capacity_refused().unwrap(), ["c1"]);
+        emit_capacity_free(&env(&w), &running, true).unwrap();
+        assert_eq!(events(&w, CAPACITY_FREE_EVENT).len(), 1);
+        assert!(
+            w.queue.capacity_refused().unwrap().is_empty(),
+            "told once: forgotten"
         );
     }
 
@@ -411,6 +437,7 @@ mod service {
         let w = world();
         enqueue(&w, "one", None);
         let running = vec!["c1".to_owned()];
+        w.queue.mark_capacity_refused("c1", 1).unwrap();
         assert!(
             emit_capacity_free(&env(&w), &running, false)
                 .unwrap()

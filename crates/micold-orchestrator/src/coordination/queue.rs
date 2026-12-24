@@ -509,6 +509,19 @@ pub fn claim(
         Ok(())
     })?;
     env.outbox.park(env.now, pointers);
+    // Only a refusal for capacity is remembered (#2883): a start that fails for another cause
+    // must not be woken by `capacity_free`, or two coordinators wake each other without end.
+    match &claimed {
+        Err(StartRefusal::NoCapacity { .. }) => env
+            .queue
+            .mark_capacity_refused(coordinator, env.now)
+            .map_err(internal)?,
+        Ok(()) => env
+            .queue
+            .clear_capacity_refused(coordinator)
+            .map_err(internal)?,
+        Err(_) => {}
+    }
     claimed.map_err(|refused| start_refusal(&refused))?;
     done.after
         .task(task)
@@ -623,7 +636,7 @@ pub fn settle(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> 
 /// Send `capacity_free` to each of `running` (the coordinators whose runtime is `running`, FR-068)
 /// with a startable task (FR-062), only while `slot_free` (some daemon passes the start gate
 /// `start_task` meets): keyed by the capacity version as that coordinator counts it, and not while an
-/// earlier one of it is unacknowledged. Names no daemon.
+/// earlier one of it is unacknowledged, and only to one refused for capacity (#2883). Names no daemon.
 pub fn emit_capacity_free(
     env: &QueueEnv<'_>,
     running: &[String],
@@ -639,8 +652,15 @@ pub fn emit_capacity_free(
         .map(|t| (&t.task, t.fast_path))
         .collect();
     let capacity = env.queue.capacity().map_err(internal)?;
+    // Only a coordinator refused for capacity is woken (#2883).
+    let refused = env.queue.capacity_refused().map_err(internal)?;
+    let waiting: Vec<String> = running
+        .iter()
+        .filter(|c| refused.contains(c))
+        .cloned()
+        .collect();
     let mut pointers = Vec::new();
-    for (coordinator, list) in capacity_free_for(running, &loaded.board, &tasks) {
+    for (coordinator, list) in capacity_free_for(&waiting, &loaded.board, &tasks) {
         let undelivered = env
             .messages
             .list(&coordinator)
@@ -662,6 +682,9 @@ pub fn emit_capacity_free(
             "capacity free: you can start a queued task",
             &body,
         )?);
+        env.queue
+            .clear_capacity_refused(&coordinator)
+            .map_err(internal)?;
     }
     Ok(pointers)
 }
