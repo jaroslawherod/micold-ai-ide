@@ -575,9 +575,10 @@ fn the_worker_of_an_item_that_was_decided_before_it_was_parked_is_stopped_once()
     }
 }
 
-/// FR-030: a merge on GitHub ends the item too, and its unit stays open until the coordinator closes it.
+/// FR-030: a merge on GitHub ends the item too. The merge gate closes its unit (#2915 FR-035); its
+/// session is stopped also before that.
 #[test]
-fn the_worker_of_an_item_that_was_merged_on_github_is_parked_and_its_unit_stays_open() {
+fn the_worker_of_an_item_that_was_merged_on_github_is_parked_before_its_unit_is_closed() {
     each(|w| {
         let (task, unit) = w.implementing();
         let session = format!("s-{task}");

@@ -11,7 +11,7 @@ use micold_e2e::platform::mcp_tools::{binding_files_in, on_daemon};
 use serde_json::{json, Value};
 
 use crate::crew::{delete, kubectl, Crew, TOKEN};
-use crate::support::{claude_sessions_lock, ok, Api, IDENTITY};
+use crate::support::{claude_sessions_lock, ok, tools_in, Api, IDENTITY};
 
 /// How long a worker may take from its start until its session runs (US1.2).
 const STARTS: Duration = Duration::from_secs(180);
@@ -25,6 +25,9 @@ const LOST: Duration = Duration::from_secs(300);
 const SETTLED: Duration = Duration::from_secs(75);
 /// How long the others may take to answer while one worker is out of memory (US5.4).
 const ANSWERED: Duration = Duration::from_secs(30);
+
+/// The pull request that W2 has merged by a person.
+const MERGED_PR: u64 = 2915;
 
 /// Leaves a file in the worktree that is in no commit.
 const DRAFT: &str = "echo kept-words >draft.txt && echo made";
@@ -117,7 +120,41 @@ fn w2_a_closed_worker_whose_work_is_pushed_gives_its_place_to_the_next_task() {
     assert_eq!(crew.events(&tasks[2]), 1, "it is announced once");
     let before = BTreeSet::from([other]);
     crew.start_task(&tasks[2]);
-    crew.runs(&before, Duration::from_secs(240));
+    let third = crew.runs(&before, Duration::from_secs(240));
+    merged_on_github(&crew, &tasks[2], &third);
+}
+
+/// The worker of `task` on `daemon` reports a pull request: its pod stays while that waits for its review, and goes once
+/// somebody merged it on GitHub, with no call of the coordinator.
+fn merged_on_github(crew: &Crew<'_>, task: &str, daemon: &str) {
+    let api = crew.api;
+    let is = |state: &str| {
+        let script = json!({"repo":"octo/repo","number":MERGED_PR,"state":state,"head":"h1",
+            "checks":[{"name":"build","conclusion":"SUCCESS"}]});
+        api.fake_control("/__pr", Some(&script));
+    };
+    let reached = |phase: &str| {
+        api.until(phase, Duration::from_secs(90), || {
+            (crew.task(task)?["phase"] == phase).then_some(())
+        });
+    };
+    let pod = crew.pod(daemon);
+    is("OPEN");
+    let binding = binding_files_in(&api.cluster, daemon).remove(0);
+    let (worker, forward) = tools_in(&api.cluster, api, daemon, &binding);
+    worker.call("record_plan", json!({"plan":"say hello"}));
+    worker.call("report_pr", json!({"number":MERGED_PR}));
+    drop((worker, forward));
+    reached("review_ship");
+    // More than one look of the driver.
+    std::thread::sleep(Duration::from_secs(15));
+    assert!(
+        pod.is_some() && crew.pod(daemon) == pod,
+        "it waits in {pod:?}"
+    );
+    is("MERGED");
+    reached("done");
+    crew.gone(daemon, RELEASED);
 }
 
 #[test]

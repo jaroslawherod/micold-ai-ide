@@ -7,6 +7,7 @@
 #   W1  three places, one coordinator, three tasks: two pods with the worker limits, each with the project cloned and one session;
 #       the third start is refused `no_capacity` naming 3, and no coordinator's pod holds a worker.
 #   W2  a closed unit whose commits are pushed: pod, claim and Secrets gone, and the third task is announced once and runs.
+#       Its pull request waits for a review: its pod stays; then somebody merges it on GitHub: its pod goes, with no close_unit.
 #   W3  a closed unit with an uncommitted file: the pod stays and the file is named, until the owner discards it.
 #   W4  a size no node has, then a full quota, then an image that never enrols (three instances): the task is in TODO each time
 #       with the cause, and nothing is left.

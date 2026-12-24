@@ -15,8 +15,8 @@ use micold_orchestrator::coordination::decisions_store::{
     DecideRefusal, NewDecision, StoredDecision,
 };
 
-use micold_core::coordination::message::MessageStore;
-use micold_core::coordination::unit::UnitState;
+use micold_core::coordination::message::{MessageKind, MessageStore, Outcome};
+use micold_core::coordination::unit::{UnitId, UnitState};
 use micold_core::fleet::store::UnitStore;
 use micold_daemon::trackers::github_http::{GhRest, NoAnswer};
 use micold_orchestrator::coordination::board::reported;
@@ -559,6 +559,51 @@ fn an_approved_item_merges_once_at_the_approved_head_and_its_unit_is_closed() {
         assert!(!t.merged_without_approval);
         assert_eq!(w.events("item_decided").len(), 1);
         assert_eq!(w.events("merged_without_approval").len(), 0);
+    });
+}
+
+/// #2915 FR-035: an item that is done is over for its worker, whoever merged it, and also when there
+/// was nothing to merge; one that is open keeps its worker's unit.
+#[test]
+fn the_unit_of_every_item_that_is_done_is_closed() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let (task, monitor) = w.in_review();
+        let unit = w.queue.get(&task).unwrap().unwrap().unit.unwrap();
+        w.gate(&hub);
+        assert_eq!(w.unit_state(&unit), UnitState::Running, "it waits");
+        w.read_at(&monitor, "h1", "", PrState::Merged, Ci::Passing);
+        w.advance();
+        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.gate(&hub), [""; 0], "it merged nothing");
+        assert_eq!(w.unit_state(&unit), UnitState::Done);
+        assert_eq!(hub.writes(), [""; 0]);
+    });
+    each(|w| {
+        let hub = Hub::with(&[]);
+        let task = w.add("a", "one", None);
+        w.planned(&task);
+        let unit = w.queue.get(&task).unwrap().unwrap().unit.unwrap();
+        w.message(MessageKind::Done, &unit, Some(Outcome::Succeeded), vec![]);
+        w.advance();
+        assert_eq!(w.phase(&task), "done");
+        w.gate(&hub);
+        assert_eq!(w.unit_state(&unit), UnitState::Done);
+    });
+    // A worker that failed after its pull request was merged is over too.
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let (task, monitor) = w.in_review();
+        let unit = w.queue.get(&task).unwrap().unwrap().unit.unwrap();
+        w.units
+            .set_state(&UnitId::new(&unit), UnitState::Failed)
+            .unwrap();
+        w.gate(&hub);
+        assert_eq!(w.unit_state(&unit), UnitState::Failed, "its item is open");
+        w.read_at(&monitor, "h1", "", PrState::Merged, Ci::Passing);
+        w.advance();
+        w.gate(&hub);
+        assert_eq!(w.unit_state(&unit), UnitState::Done);
     });
 }
 

@@ -131,8 +131,11 @@ the coordinator is told when to try again: after 5 minutes at first, up to an ho
 no room. How much memory a number of workers needs:
 [Room for coordinators and workers](kubernetes-install.md#room-for-coordinators-and-workers).
 
-**Closing.** When a worker is over (its pull request merged, or the coordinator closed it), its pod is
-removed only once nothing in it is unsaved: no changed or new file, no commit that is on no remote branch
+**Closing.** A worker is over when its task is **Done** or when the coordinator closed it. Done counts however it
+came about: the runtime merged the pull request, somebody merged it on GitHub, or the worker reported success
+without one. Nobody has to ask for the removal. While the task waits for its checks or a review, the worker
+keeps its pod and its conversation. A worker that is over ends its turn first, for at most ten minutes. Then its pod is
+removed, but only once nothing in it is unsaved: no changed or new file, no commit that is on no remote branch
 and was not merged, no stash. Files that git ignores do not count. Else the pod is **kept**, the
 coordinator is told, and **Children** lists the worker first, with the names of the files, commits and
 stashes. A kept pod holds its place. You have two ways on:
@@ -189,8 +192,8 @@ Beside the chat, **Children** lists the workers the coordinator started, one row
 (one chip with its repository count), the state, the last activity and its pull requests, each as
 `project/repository #number`. The states are *working*, *waiting on you* (a question escalated to
 you, or a permission prompt), *ready for review* (it reported done with a pull request), *done*
-(the coordinator closed it), *failed* and *stopped*. A worker with a pod of its own also says when that pod
-is starting, cannot be reached, is checked for unsaved work, kept or being removed. Kept ones come first, then rows that need you, then the most
+(its task is done, or the coordinator closed it), *failed* and *stopped*. A worker with a pod of its own also says when that pod
+is starting, cannot be reached, is checked for unsaved work, kept or being removed. Kept and unreachable ones come first, then rows that need you, then the most
 recently active; finished rows are greyed and collapsed under **Show finished**. A row opens the
 child's own transcript, with **Back to** the coordinator. With no children yet, the list tells you
 to give the coordinator a goal. On a phone the chat, the children, **Needs you** and the board are tabs.
@@ -343,9 +346,10 @@ and keeps the chip current. When GitHub cannot be read, CI shows *unknown* and *
 under the children says why (for example, the project has no GitHub token for the repository).
 When a chip has the pull request's GitHub page, it opens it in a new tab; nothing on the page
 changes the pull request. **Pull requests** lists every pull request the coordinator watches, with
-its failing checks and whether a reviewer asked for changes. A child whose latest pull request in
-each repository merged shows **Ready to close**; it becomes *done* when the coordinator closes it. The runtime closes the
-child of a task that it merged itself, and stops its session once its turn is over.
+its failing checks and whether a reviewer asked for changes. The runtime closes the child of a
+task that is **Done**, also when somebody merged the pull request on GitHub, and stops its session once its turn is
+over. A child without a task on the board shows **Ready to close** once its latest pull request in each repository
+merged; it becomes *done* when the coordinator closes it.
 
 ### Needs you
 
