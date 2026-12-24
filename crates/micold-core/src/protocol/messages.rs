@@ -1699,6 +1699,18 @@ pub enum ClientMsg {
         /// The harness repository's label, one of `worktrees`.
         harness: String,
     },
+    /// The orchestrator asks what in these repositories is saved nowhere but on this daemon (#2915
+    /// FR-018, contracts/daemon-and-cluster.md). Sent only to a daemon announcing
+    /// `unsaved-work/1`. It changes nothing in a worktree or index. Always answered
+    /// [`OperationResult::UnsavedWork`], within 8 seconds.
+    CheckUnsavedWork {
+        /// Correlation id.
+        req: u64,
+        /// The label and the project root of each repository.
+        repositories: Vec<(String, String)>,
+        /// Up to 200 commit ids that are known to be saved: heads of pull requests.
+        saved: Vec<String>,
+    },
     /// The orchestrator replaces the state area's `ledger.md` and commits it (#2460 M1). Answered
     /// `OperationOk { Ack }`, or `NotFound` when the area is absent.
     CoordinatorLedgerWrite {
@@ -3647,6 +3659,8 @@ pub enum OperationResult {
         /// The workspace's plan.
         plan: crate::orchestrator::workspace::WorkspacePlan,
     },
+    /// The answer to [`ClientMsg::CheckUnsavedWork`] (#2915).
+    UnsavedWork(crate::orchestrator::unsaved::UnsavedWork),
     /// The answer to the last part of [`ClientMsg::CoordinatorAreaRestore`] (#2460 M5).
     CoordinatorAreaRestored {
         /// The area was made from the bundle; `false` when one was there and left as it is.
@@ -4718,6 +4732,36 @@ mod coordinator_area_tests {
                 }],
             },
         });
+    }
+
+    #[test]
+    fn the_unsaved_work_messages_survive_both_wires() {
+        use crate::orchestrator::unsaved::{
+            FileState, RepositoryUnsaved, UnsavedFile, UnsavedWork, Why,
+        };
+        both_wires(&ClientMsg::CheckUnsavedWork {
+            req: 4,
+            repositories: vec![("api".into(), "/data/api".into())],
+            saved: vec!["a".repeat(40)],
+        });
+        for work in [
+            UnsavedWork::unknown(Why::TimedOut),
+            UnsavedWork::read(vec![RepositoryUnsaved::bounded(
+                "api",
+                vec![UnsavedFile {
+                    path: "a.rs".into(),
+                    state: FileState::Changed,
+                }],
+                vec![LossCommit {
+                    short_hash: "abc1234".into(),
+                    subject: "fix".into(),
+                }],
+                1,
+                vec!["WIP on main".into()],
+            )]),
+        ] {
+            both_wires(&OperationResult::UnsavedWork(work));
+        }
     }
 
     #[test]

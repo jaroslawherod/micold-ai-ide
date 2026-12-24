@@ -103,6 +103,11 @@ pub const CAP_COORDINATOR_CALL: &str = "coordinator-call/1";
 /// Daemon-announced only: not in [`ORCHESTRATOR_CAPABILITIES`].
 pub const CAP_WORKSPACE_PROVISION: &str = "workspace-provision/1";
 
+/// A daemon that tells what in a repository is saved nowhere else (#2915): the orchestrator sends
+/// `CheckUnsavedWork` only to one that announced it, and keeps the pod of one that did not.
+/// Daemon-announced only: not in [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_UNSAVED_WORK: &str = "unsaved-work/1";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
 pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
     CAP_COORDINATOR_CALL,
@@ -868,6 +873,8 @@ mod tests {
         assert_eq!(CAP_COORDINATOR_CALL, "coordinator-call/1");
         assert_eq!(CAP_WORKSPACE_PROVISION, "workspace-provision/1");
         assert!(!ORCHESTRATOR_CAPABILITIES.contains(&CAP_WORKSPACE_PROVISION));
+        assert_eq!(CAP_UNSAVED_WORK, "unsaved-work/1");
+        assert!(!ORCHESTRATOR_CAPABILITIES.contains(&CAP_UNSAVED_WORK));
         assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_COORDINATOR_CALL));
         assert_eq!(CAP_COORDINATOR_AREA_BACKUP, "coordinator-area-backup/1");
         assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_COORDINATOR_AREA_BACKUP));

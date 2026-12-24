@@ -188,6 +188,7 @@ mod tokens_move;
 mod tokens_scales;
 mod tokens_ts_bin;
 mod toolchain_path;
+mod unsaved;
 mod worker_pod;
 mod workspace;
 mod workspace_lookup;

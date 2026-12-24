@@ -23,6 +23,7 @@ use micold_core::client_api::messages::{
 use micold_core::client_api::models::ModelTracker;
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::issue_types::LabelTypeEntry;
+use micold_core::orchestrator::unsaved::{UnsavedWork, Why};
 use micold_core::orchestrator::{DaemonRecord, Forgotten, Health};
 use micold_core::plan_usage::UsageReading;
 use micold_core::project_identity::ProjectIdentity;
@@ -488,6 +489,17 @@ pub trait LinkDirectory: Send + Sync {
     ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
         async { Err(unsupported()) }.boxed()
     }
+    /// What `repositories` (label, project id) hold that is saved nowhere but on `daemon` (#2915
+    /// FR-018), within 8 seconds. `saved` are commits known to be saved. Whatever goes wrong is an
+    /// answer that it is unknown. A test double has no daemon to ask.
+    fn check_unsaved_work<'a>(
+        &'a self,
+        _daemon: &'a str,
+        _repositories: Vec<(String, String)>,
+        _saved: Vec<String>,
+    ) -> BoxFuture<'a, UnsavedWork> {
+        async { UnsavedWork::unknown(Why::NotSupported) }.boxed()
+    }
     /// Restore a coordinator's state area on `daemon` from its backup (#2460 M5, FR-024): the
     /// bundle in parts on one conversation, the last part's answer handed back. Refused
     /// `daemon_too_old` for a daemon that did not announce `coordinator-area-restore/1`, and
@@ -927,6 +939,8 @@ pub struct PrFileRequest {
 
 /// How long a daemon has for a GitHub or Jira read; it is awaited on the socket loop, as a create is.
 const GITHUB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long a daemon has to say what is unsaved on it (#2915 research R9).
+const UNSAVED_DEADLINE: std::time::Duration = std::time::Duration::from_secs(8);
 /// How long a state-area request may take: a first start creates a repository and a session.
 const COORDINATOR_AREA_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -3618,6 +3632,46 @@ impl InProcess {
         .await
     }
 
+    /// [`LinkDirectory::check_unsaved_work`], without its bound.
+    async fn check_unsaved_work_of(
+        &self,
+        daemon: &str,
+        repositories: Vec<(String, String)>,
+        saved: Vec<String>,
+    ) -> UnsavedWork {
+        if self.online(daemon).is_err() {
+            return UnsavedWork::unknown(Why::Offline);
+        }
+        if !self.announced(daemon, micold_core::work_order::CAP_UNSAVED_WORK) {
+            return UnsavedWork::unknown(Why::NotSupported);
+        }
+        let asked = async {
+            let (mut conversation, catalog) = self.welcome(daemon).await?;
+            let repositories = repositories.into_iter().map(|(label, project)| {
+                let there = find_project(&catalog, &project)?;
+                Ok((label, there.path.to_string_lossy().into_owned()))
+            });
+            let request = ClientMsg::CheckUnsavedWork {
+                req: REQ,
+                repositories: repositories.collect::<Result<_, ApiError>>()?,
+                saved,
+            };
+            let reason = |kind, _| refusal_reason(kind);
+            Self::operation_with(&mut conversation, &request, UNSAVED_DEADLINE, reason).await
+        };
+        match asked.await {
+            Ok(OperationResult::UnsavedWork(work)) => work,
+            Ok(_) => UnsavedWork::unknown(Why::GitFailed),
+            Err(error) => {
+                tracing::warn!(daemon, ?error, "the unsaved work was not read");
+                UnsavedWork::unknown(match self.online(daemon) {
+                    Ok(_) => Why::GitFailed,
+                    Err(_) => Why::Offline,
+                })
+            }
+        }
+    }
+
     /// [`LinkDirectory::restore_coordinator_area`]: each part is a request of its own on one
     /// conversation, so no frame holds the link past its deadline (review A M4 F1); an answer other
     /// than the part's acknowledgement ends it.
@@ -4852,6 +4906,20 @@ impl LinkDirectory for InProcess {
         ask: super::link_start::WorkspaceAsk,
     ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
         self.provision_workspace_of(daemon, ask).boxed()
+    }
+
+    fn check_unsaved_work<'a>(
+        &'a self,
+        daemon: &'a str,
+        repositories: Vec<(String, String)>,
+        saved: Vec<String>,
+    ) -> BoxFuture<'a, UnsavedWork> {
+        let asked = self.check_unsaved_work_of(daemon, repositories, saved);
+        async move {
+            let answer = tokio::time::timeout(UNSAVED_DEADLINE, asked).await;
+            answer.unwrap_or_else(|_| UnsavedWork::unknown(Why::TimedOut))
+        }
+        .boxed()
     }
 
     fn restore_coordinator_area<'a>(

@@ -117,15 +117,15 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 - [ ] T025 [US2] Kind rows W2 (seeded fault: claim kept) and W3 (no check before the release) in
   `scripts/e2e-kind-workers.sh` and `scripts/ci-kind-checks.txt`; remove step C of `scripts/e2e-kind-units.sh`, its call in
   `scripts/e2e-kind-coordinator.sh` and its row
-- [ ] T026 [US2] Failing tests on real repositories: each kind of unsaved work, ignored files, a squash merge, a pruned branch,
+- [X] T026 [US2] Failing tests on real repositories: each kind of unsaved work, ignored files, a squash merge, a pruned branch,
   a detached HEAD, a second worktree, a broken repository, nothing changed in index or worktree, in
   `crates/micold-daemon/tests/unsaved_work.rs` (new)
-- [ ] T027 [US2] Failing tests in `crates/micold-core/tests/unsaved.rs` (new) for the bounds and in
+- [X] T027 [US2] Failing tests in `crates/micold-core/tests/unsaved.rs` (new) for the bounds and in
   `crates/micold-core/tests/protocol_roundtrip.rs` for the request and version, then `UnsavedWork` with its bounds (50 files, 50 commits, 20 stashes, each with the full count; strings up to 200
   characters, control characters replaced; `is_empty` only for `read`) and `CheckUnsavedWork` with capability
   `unsaved-work/1`, `saved` up to 200 ids, protocol version up by one, in `core/orchestrator/unsaved.rs` and
   `core/protocol/messages.rs`
-- [ ] T028 [US2] The daemon's git reads and the keeper of `refs/micold/saved/*` (every 10 s in a turn, at its end and at each
+- [X] T028 [US2] The daemon's git reads and the keeper of `refs/micold/saved/*` (every 10 s in a turn, at its end and at each
   check), answered within 8 s or `unknown`, in `daemon/unsaved_work.rs`
 - [ ] T029 [US2] Failing end-to-end tests: US2.1 to US2.6 and US2.8 to US2.11, both checks of a kept pod, a worker instance without a row, a worker from before the upgrade (no row: close, delete, removal), in `crates/micold-daemon/tests/orchestrator/worker_pods.rs`
 - [ ] T030 [US2] Failing tests: a deletion that fails and is tried again, the orchestrator restarted in `checking`, `kept` and

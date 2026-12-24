@@ -18,6 +18,7 @@ use micold_core::orchestrator::enroll::EnrollmentService;
 use micold_core::orchestrator::message::NewMessage;
 use micold_core::orchestrator::placement::{Candidate, PlacedRepository};
 use micold_core::orchestrator::provisioning::{ProvisionState, Room, RoomWait};
+use micold_core::orchestrator::unsaved::{UnsavedWork, Why, SAVED_IDS};
 use micold_core::orchestrator::worker_pod::{
     step, Bounds, Change, CloneSeen, Effect, Failure, InstanceSeen, NoWorker, Seen, SessionSeen,
     StartSeen, StartStep, UnsavedSeen, WorkerCause, WorkerRecord, WorkerState,
@@ -579,7 +580,7 @@ impl WorkerPods {
             }
             Effect::EndSession => self.end_sessions(row).await,
             Effect::Check => {
-                seen.unsaved = Some(self.unsaved(row, seen.linked == Some(true)).await);
+                seen.unsaved = Some(self.unsaved(row).await);
                 return true;
             }
         }
@@ -825,10 +826,56 @@ impl WorkerPods {
         }
     }
 
-    /// What is unsaved on the worker's daemon.
-    async fn unsaved(&self, _row: &WorkerRecord, linked: bool) -> UnsavedSeen {
-        let why = if linked { "not_supported" } else { "offline" };
-        UnsavedSeen::Left(json!({ "read": "unknown", "why": why }).to_string())
+    /// What `row`'s daemon has that is saved nowhere else: of the project's repositories, and of
+    /// every other one that was added there.
+    pub(super) async fn unsaved_work(&self, row: &WorkerRecord) -> UnsavedWork {
+        let (Some(daemon), Ok(directory)) = (row.instance.as_deref(), self.hands.directory())
+        else {
+            return UnsavedWork::unknown(Why::Offline);
+        };
+        let project = row.project.clone();
+        let read = self.db(move |tokens| {
+            let mut seen = tokens.prs.list(None).map_err(text)?;
+            seen.retain(|m| m.project == project);
+            seen.sort_by_key(|m| std::cmp::Reverse(m.read_at));
+            let heads = seen.into_iter().filter_map(|m| m.record.head);
+            Ok(heads.take(SAVED_IDS).collect::<Vec<_>>())
+        });
+        // Without them a merged pull request looks unsaved, which keeps the pod.
+        let saved = read.await.unwrap_or_default();
+        let Ok(project) = self.project(row).await else {
+            return UnsavedWork::unknown(Why::GitFailed);
+        };
+        let snapshot = directory.list().await;
+        let mut asked: Vec<(String, String)> = Vec::new();
+        for repository in super::coordinator_calls::placed_of(&project) {
+            let Some(there) = project_holding(&snapshot.projects, daemon, &repository) else {
+                return UnsavedWork::unknown(match self.hands.linked(daemon).await {
+                    Some(true) => Why::GitFailed,
+                    _ => Why::Offline,
+                });
+            };
+            asked.push((repository.label.clone(), there.id.clone()));
+        }
+        // A folder without a remote is no clone: the root of a several-repository workspace.
+        let others = snapshot.projects.iter().filter(|p| {
+            p.daemon_id == daemon
+                && p.coordinator.is_none()
+                && !p.identity.starts_with("local:")
+                && !asked.iter().any(|(_, id)| *id == p.id)
+        });
+        let others: Vec<_> = others.map(|p| (p.name.clone(), p.id.clone())).collect();
+        asked.extend(others);
+        directory.check_unsaved_work(daemon, asked, saved).await
+    }
+
+    /// [`Self::unsaved_work`] as a step reads it.
+    async fn unsaved(&self, row: &WorkerRecord) -> UnsavedSeen {
+        let work = self.unsaved_work(row).await;
+        if work.is_empty() {
+            return UnsavedSeen::Nothing;
+        }
+        UnsavedSeen::Left(json!(work).to_string())
     }
 }
 

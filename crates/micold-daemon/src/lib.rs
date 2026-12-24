@@ -82,6 +82,7 @@ pub mod supervision;
 pub mod supervisor;
 pub mod task_tokens;
 pub mod terminal;
+pub mod unsaved_work;
 pub mod work_orders;
 pub mod workspace_root;
 pub mod worktree_procs;
