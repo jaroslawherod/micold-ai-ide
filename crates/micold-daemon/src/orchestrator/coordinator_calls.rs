@@ -1076,9 +1076,7 @@ async fn serve_messages(
         tokens.messages_changed();
         let (mut value, pointers) = served?;
         let delivery = deliver_or_park(&tokens, &*directory, &handle, &pointers);
-        if tool == "answer_question" {
-            value["delivery"] = delivery.into();
-        }
+        mark_delivery(&mut value, &tool, delivery);
         if let (Caller::Worker { unit, .. }, "report_done") = (&who, tool.as_str()) {
             // FR-070: a done's PRs register their monitors and link the unit; never a failure.
             let stored = micold_core::orchestrator::message::MessageStore::list(
@@ -1349,6 +1347,13 @@ pub const DELIVERED: &str = "typed";
 pub const DELIVERY_QUEUED: &str = "queued";
 /// An earlier pointer to the reader is still outstanding, so none was typed for this answer.
 pub const DELIVERY_OUTSTANDING: &str = "outstanding";
+
+/// Adds how the answer reached its reader to the result of `answer_question`.
+pub fn mark_delivery(value: &mut serde_json::Value, tool: &str, delivery: &str) {
+    if tool == "answer_question" {
+        value["delivery"] = delivery.into();
+    }
+}
 
 /// [`deliver_pointers`], then parks the pointers that were not typed so the next tick of the
 /// capacity watch types them again: a worker that was idle or not placed when its answer came
@@ -1804,58 +1809,11 @@ mod tests {
         assert!(!selects("other", &key));
     }
 
-    /// A directory that places no session: every pointer stays undelivered.
-    struct Empty;
-
-    impl super::super::directory::LinkDirectory for Empty {
-        fn list(
-            &self,
-        ) -> futures_util::future::BoxFuture<'_, micold_core::client_api::messages::Snapshot>
-        {
-            use futures_util::FutureExt;
-            async { micold_core::client_api::messages::Snapshot::default() }.boxed()
-        }
-        fn read_session<'a>(
-            &'a self,
-            _: &'a str,
-            _: &'a str,
-            _: &'a str,
-            _: bool,
-        ) -> futures_util::future::BoxFuture<
-            'a,
-            Result<
-                Vec<micold_core::client_api::messages::ContentEntry>,
-                super::super::directory::ApiError,
-            >,
-        > {
-            use futures_util::FutureExt;
-            async { Ok(Vec::new()) }.boxed()
-        }
-        fn changed(&self) -> futures_util::future::BoxFuture<'_, ()> {
-            use futures_util::FutureExt;
-            futures_util::future::pending().boxed()
-        }
-    }
-
-    struct Wall;
-
-    impl super::super::Clock for Wall {
-        fn now(&self) -> std::time::Instant {
-            std::time::Instant::now()
-        }
-        fn wall_secs(&self) -> u64 {
-            1_700_000_000
-        }
-    }
-
     #[test]
     fn an_answer_that_could_not_be_typed_is_parked_for_the_next_tick() {
         use micold_core::orchestrator::message::MessageStore;
         let dir = tempfile::tempdir().unwrap();
-        let db = super::super::db::StoreHandle::open_sqlite(dir.path()).unwrap();
-        let tokens =
-            super::super::tokens::TokenService::open(db, dir.path(), std::sync::Arc::new(Wall))
-                .unwrap();
+        let tokens = service(dir.path());
         let rt = tokio::runtime::Runtime::new().unwrap();
         let pointer = super::super::messages::Pointer {
             coordinator: "c".into(),
@@ -1888,7 +1846,12 @@ mod tests {
         tokens.messages.patch(&id, &pending).unwrap();
         let told = std::thread::scope(|s| {
             s.spawn(|| {
-                deliver_or_park(&tokens, &Empty, rt.handle(), std::slice::from_ref(&pointer))
+                deliver_or_park(
+                    &tokens,
+                    &ListOnly,
+                    rt.handle(),
+                    std::slice::from_ref(&pointer),
+                )
             })
             .join()
             .unwrap()
@@ -1901,9 +1864,14 @@ mod tests {
             "the undelivered pointer waits for the next tick"
         );
         assert_eq!(
-            deliver_or_park(&tokens, &Empty, rt.handle(), &[]),
+            deliver_or_park(&tokens, &ListOnly, rt.handle(), &[]),
             DELIVERY_OUTSTANDING
         );
+        let mut value = serde_json::json!({});
+        mark_delivery(&mut value, "report_done", told);
+        assert!(value.get("delivery").is_none());
+        mark_delivery(&mut value, "answer_question", told);
+        assert_eq!(value["delivery"], DELIVERY_QUEUED);
     }
 
     #[test]
