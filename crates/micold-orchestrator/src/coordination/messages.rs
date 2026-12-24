@@ -809,6 +809,10 @@ pub(crate) fn watch_worker_exits(
             })
             .await
             .unwrap_or(capacity);
+            // Auto-start (#2910): every tick, so a changed setting is seen; only while a daemon has room.
+            if free {
+                super::coordinator_calls::auto_start_tick(&strong, &tokens, &directory).await;
+            }
             if !any || !tick.is_multiple_of(EXIT_EVERY) {
                 continue;
             }

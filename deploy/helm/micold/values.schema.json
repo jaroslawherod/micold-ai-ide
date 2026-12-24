@@ -516,7 +516,9 @@
                 "returnOverflow",
                 "reviewReminderHours",
                 "fastPathLabel",
-                "noChecksGreen"
+                "noChecksGreen",
+                "autoStart",
+                "maxWaitingInPlan"
               ],
               "properties": {
                 "maxCiBounces": {
@@ -542,6 +544,14 @@
                 },
                 "noChecksGreen": {
                   "type": "boolean"
+                },
+                "autoStart": {
+                  "type": "boolean"
+                },
+                "maxWaitingInPlan": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
                 }
               }
             }

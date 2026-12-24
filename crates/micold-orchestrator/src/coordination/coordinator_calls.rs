@@ -1031,6 +1031,108 @@ async fn serve_queue(
     .map_err(internal)?
 }
 
+/// The most starts one auto-start pass makes.
+const AUTO_START_PASS: usize = 50;
+
+/// Refusals that leave a task in TODO for the next tick; any other one is a failed start (#2910).
+const NO_ROOM: &[&str] = &[
+    "no_capacity",
+    "task_waiting",
+    "task_blocked",
+    "task_running",
+    "task_finished",
+    "unknown_task",
+    "project_not_assigned",
+];
+
+/// Auto-start (#2910): start the next startable queued task of a running coordinator while the
+/// board has room, one at a time (the board is read again after each start), by calling
+/// `start_task` itself, so the rules, the project's access and the start are those of the
+/// coordinator's own call. Stops at the first pick that cannot start. A start that fails for a
+/// cause other than no room is told once and held until the coordinator acts. Only called while a
+/// daemon has room.
+pub(super) async fn auto_start_tick(
+    shared: &std::sync::Arc<crate::platform::runtime::Shared>,
+    tokens: &std::sync::Arc<crate::trackers::tokens::TokenService>,
+    directory: &std::sync::Arc<dyn crate::fleet::directory::LinkDirectory>,
+) {
+    for _ in 0..AUTO_START_PASS {
+        let store = std::sync::Arc::clone(tokens);
+        let picked = tokio::task::spawn_blocking(move || {
+            let env = super::queue::QueueEnv {
+                now: store.now(),
+                ..store.queue_env()
+            };
+            let running = super::queue::running_coordinators(&store)?;
+            let pick = super::queue::auto_start_next(&env, &running)?;
+            Ok::<_, CoordinatorCallError>((pick, store.projects.list().map_err(store_error)?))
+        })
+        .await;
+        let (pick, rows) = match picked {
+            Ok(Ok((Some(pick), rows))) => (pick, rows),
+            Ok(Ok((None, _))) => return,
+            Ok(Err(refused)) => {
+                tracing::debug!(code = %refused.code, "auto-start: nothing picked");
+                return;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "auto-start: the pick panicked");
+                return;
+            }
+        };
+        let started = serve_queue(
+            shared,
+            std::sync::Arc::clone(tokens),
+            std::sync::Arc::clone(directory),
+            CallerRole::Coordinator(CoordinatorId::new(pick.coordinator.as_str())),
+            rows,
+            "start_task".to_owned(),
+            serde_json::json!({ "task": pick.task }).to_string(),
+        )
+        .await;
+        let no_room = started
+            .as_ref()
+            .is_err_and(|e| NO_ROOM.contains(&e.code.as_str()));
+        if no_room {
+            return;
+        }
+        let failed = started.is_err();
+        let (store, dir, handle) = (
+            std::sync::Arc::clone(tokens),
+            std::sync::Arc::clone(directory),
+            tokio::runtime::Handle::current(),
+        );
+        let _ = tokio::task::spawn_blocking(move || {
+            let env = super::queue::QueueEnv {
+                now: store.now(),
+                ..store.queue_env()
+            };
+            let Some(task) = store.queue.get(&pick.task).ok().flatten() else {
+                return;
+            };
+            let unit = started
+                .as_ref()
+                .ok()
+                .and_then(|a| serde_json::from_str::<serde_json::Value>(a).ok())
+                .map_or_else(String::new, |v| v["unit"].to_string());
+            let told =
+                super::queue::tell_auto_start(&env, &task, started.as_ref().map(|_| unit.as_str()));
+            store.messages_changed();
+            match told {
+                Ok(pointers) => {
+                    let left = deliver_pointers(&store, &*dir, &handle, &pointers);
+                    store.outbox.park(store.now(), left);
+                }
+                Err(error) => tracing::warn!(code = %error.code, "auto-start: not told"),
+            }
+        })
+        .await;
+        if failed {
+            return;
+        }
+    }
+}
+
 /// The first prompt of a task's worker: the brief, and what its phase asks of it (#2814).
 /// A later start hears why the last one was sent back, and its plan (FR-045).
 fn first_prompt(

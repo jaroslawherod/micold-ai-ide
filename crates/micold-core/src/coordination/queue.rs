@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub use super::board::StartRefusal;
-use super::board::{start_check, Board, Phase};
+use super::board::{start_check, Board, Item, Phase};
 
 /// The most unfinished tasks a queue holds (FR-060); the next enqueue is `queue_full`.
 pub const MAX_UNFINISHED_TASKS: usize = 200;
@@ -289,6 +289,85 @@ pub fn capacity_free_for(
         .collect()
 }
 
+/// A queued task the auto-start selector may pick (#2910), with what only the daemon knows.
+#[derive(Debug, Clone, Copy)]
+pub struct Candidate<'a> {
+    /// The task.
+    pub task: &'a Task,
+    /// Whether it skips PLAN (the fast-path label).
+    pub fast_path: bool,
+    /// When it was enqueued, Unix seconds: breaks ties of position.
+    pub created_at: i64,
+    /// Whether an earlier auto-start failed and the coordinator has not acted since.
+    pub held: bool,
+}
+
+/// The task auto-start picks (#2910).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoStart {
+    /// The coordinator whose queue holds it.
+    pub coordinator: String,
+    /// The task.
+    pub task: String,
+    /// Its project.
+    pub project: String,
+    /// The phase it enters.
+    pub target: Phase,
+}
+
+/// Open items of `project` in PLAN that are ready for IMPLEMENT and wait for a place there.
+pub fn waiting_in_plan(board: &Board, project: &str) -> u32 {
+    let waiting = board
+        .items
+        .iter()
+        .filter(|i| i.project == project)
+        .filter_map(Item::open)
+        .filter(|o| o.phase == Phase::Plan && o.want.is_some_and(|w| w.to == Phase::Implement))
+        .count();
+    u32::try_from(waiting).unwrap_or(u32::MAX)
+}
+
+/// The one task auto-start starts next: the first by `(position, created_at)` among the queued
+/// tasks of `running_coordinators` whose project has `auto_start`, that [`start_check`] admits and
+/// that are not held, while fewer than `max_waiting_in_plan` items of the project wait in PLAN for
+/// IMPLEMENT (a fast-path task skips that count). `None` when nothing may start.
+pub fn auto_start_pick(
+    running_coordinators: &[String],
+    board: &Board,
+    candidates: &[Candidate<'_>],
+) -> Option<AutoStart> {
+    candidates
+        .iter()
+        .filter(|c| !c.held && running_coordinators.contains(&c.task.coordinator))
+        .filter_map(|c| {
+            let t = c.task;
+            let rules = board.limits.get(&t.project).cloned().unwrap_or_default();
+            if !rules.auto_start {
+                return None;
+            }
+            if !c.fast_path && waiting_in_plan(board, &t.project) >= rules.max_waiting_in_plan {
+                return None;
+            }
+            let selection = std::slice::from_ref(&t.project);
+            let target = start_check(
+                board,
+                &t.coordinator,
+                &t.id,
+                selection,
+                start_phase(c.fast_path),
+            )
+            .ok()?;
+            Some(((t.position, c.created_at), t, target))
+        })
+        .min_by_key(|(key, _, _)| *key)
+        .map(|(_, t, target)| AutoStart {
+            coordinator: t.coordinator.clone(),
+            task: t.id.clone(),
+            project: t.project.clone(),
+            target,
+        })
+}
+
 /// The phase a task starts in: a fast-path one skips PLAN (FR-024).
 pub fn start_phase(fast_path: bool) -> Phase {
     if fast_path {
@@ -322,6 +401,7 @@ pub fn reorder(tasks: &[Task], task: &str, position: usize) -> Option<Vec<(Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::coordination::board::{BlockCause, ItemState, Limits, MoveCause, Open, Want};
 
     fn task(id: &str, state: TaskState) -> Task {
         Task {
@@ -353,7 +433,6 @@ mod tests {
 
     #[test]
     fn capacity_free_for_only_running_coordinators_tasks_with_room_in_queue_order() {
-        use crate::coordination::board::{Item, ItemState, Limits, Open};
         let mut other = at(task("o", TaskState::Queued), 0);
         other.coordinator = "c2".to_owned();
         let tasks = [
@@ -403,6 +482,180 @@ mod tests {
         );
         let fast = capacity_free_for(&sel(&["c1"]), &board, &named(true));
         assert_eq!(fast[0].1[0].target, Phase::Implement, "it skips PLAN");
+    }
+
+    fn auto_board(tasks: &[Task], plan_waiting: usize, rules: Limits) -> Board {
+        let mut board = Board {
+            items: tasks.iter().map(todo_item).collect(),
+            limits: Default::default(),
+            global_cap: 8,
+        };
+        for n in 0..plan_waiting {
+            let mut waiting = todo_item(&at(
+                task(&format!("w{n}"), TaskState::Running),
+                50 + n as u32,
+            ));
+            if let ItemState::Open(o) = &mut waiting.state {
+                o.phase = Phase::Plan;
+                o.want = Some(Want {
+                    to: Phase::Implement,
+                    cause: MoveCause::Planned,
+                    since: 0,
+                });
+            }
+            board.items.push(waiting);
+        }
+        board.limits.insert("a".to_owned(), rules);
+        board
+    }
+
+    fn todo_item(t: &Task) -> Item {
+        Item {
+            bounces: 0,
+            id: t.id.clone(),
+            coordinator: t.coordinator.clone(),
+            project: t.project.clone(),
+            after: t.after.clone(),
+            position: t.position,
+            state: ItemState::Open(Open {
+                phase: Phase::Todo,
+                since: 0,
+                holds_slot: true,
+                want: None,
+                blocks: Default::default(),
+            }),
+        }
+    }
+
+    fn on_rules() -> Limits {
+        Limits {
+            auto_start: true,
+            ..Limits::default()
+        }
+    }
+
+    fn pick(board: &Board, tasks: &[Task], held: &[&str]) -> Option<String> {
+        let c: Vec<Candidate<'_>> = tasks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| Candidate {
+                task: t,
+                fast_path: false,
+                created_at: i64::try_from(i).unwrap(),
+                held: held.contains(&t.id.as_str()),
+            })
+            .collect();
+        auto_start_pick(&sel(&["c1"]), board, &c).map(|p| p.task)
+    }
+
+    #[test]
+    fn auto_start_picks_by_position_then_enqueue_time() {
+        let tasks = [
+            at(task("late", TaskState::Queued), 1),
+            at(task("first", TaskState::Queued), 0),
+        ];
+        let board = auto_board(&tasks, 0, on_rules());
+        assert_eq!(pick(&board, &tasks, &[]).as_deref(), Some("first"));
+        let tie = [
+            at(task("b", TaskState::Queued), 0),
+            at(task("a", TaskState::Queued), 0),
+        ];
+        let board = auto_board(&tie, 0, on_rules());
+        assert_eq!(
+            pick(&board, &tie, &[]).as_deref(),
+            Some("b"),
+            "enqueued first"
+        );
+    }
+
+    #[test]
+    fn auto_start_is_off_by_default_and_skips_other_coordinators() {
+        let tasks = [task("t", TaskState::Queued)];
+        let board = auto_board(&tasks, 0, Limits::default());
+        assert_eq!(pick(&board, &tasks, &[]), None);
+        let board = auto_board(&tasks, 0, on_rules());
+        let c = [Candidate {
+            task: &tasks[0],
+            fast_path: false,
+            created_at: 0,
+            held: false,
+        }];
+        assert_eq!(auto_start_pick(&sel(&["c2"]), &board, &c), None);
+        assert_eq!(auto_start_pick(&[], &board, &c), None);
+    }
+
+    #[test]
+    fn auto_start_skips_held_waiting_and_blocked_tasks() {
+        let tasks = [
+            at(task("held", TaskState::Queued), 0),
+            at(after(task("waits", TaskState::Queued), "held"), 1),
+            at(task("ok", TaskState::Queued), 2),
+        ];
+        let board = auto_board(&tasks, 0, on_rules());
+        assert_eq!(pick(&board, &tasks, &["held"]).as_deref(), Some("ok"));
+        let mut blocked = auto_board(&tasks, 0, on_rules());
+        if let ItemState::Open(o) = &mut blocked.items[0].state {
+            o.blocks.insert(BlockCause::Dependency);
+        }
+        assert_eq!(pick(&blocked, &tasks, &[]).as_deref(), Some("ok"));
+    }
+
+    #[test]
+    fn auto_start_respects_the_phase_limit_and_the_global_cap() {
+        let tasks = [task("t", TaskState::Queued)];
+        let full = Limits {
+            plan: 1,
+            ..on_rules()
+        };
+        let board = auto_board(
+            &tasks,
+            1,
+            Limits {
+                max_waiting_in_plan: 5,
+                ..full
+            },
+        );
+        assert_eq!(pick(&board, &tasks, &[]), None, "PLAN is full");
+        let mut capped = auto_board(&tasks, 0, on_rules());
+        capped.global_cap = 0;
+        assert_eq!(pick(&capped, &tasks, &[]), None, "global cap");
+    }
+
+    #[test]
+    fn auto_start_waits_while_the_plan_wait_cap_is_reached() {
+        let tasks = [task("t", TaskState::Queued)];
+        let rules = |n| Limits {
+            max_waiting_in_plan: n,
+            ..on_rules()
+        };
+        assert_eq!(waiting_in_plan(&auto_board(&tasks, 1, rules(1)), "a"), 1);
+        assert_eq!(pick(&auto_board(&tasks, 1, rules(1)), &tasks, &[]), None);
+        assert_eq!(
+            pick(&auto_board(&tasks, 1, rules(3)), &tasks, &[]).as_deref(),
+            Some("t")
+        );
+        assert_eq!(pick(&auto_board(&tasks, 3, rules(3)), &tasks, &[]), None);
+    }
+
+    #[test]
+    fn auto_start_of_a_fast_path_task_skips_the_wait_cap_and_enters_implement() {
+        let tasks = [task("t", TaskState::Queued)];
+        let board = auto_board(
+            &tasks,
+            1,
+            Limits {
+                max_waiting_in_plan: 1,
+                ..on_rules()
+            },
+        );
+        let c = [Candidate {
+            task: &tasks[0],
+            fast_path: true,
+            created_at: 0,
+            held: false,
+        }];
+        let got = auto_start_pick(&sel(&["c1"]), &board, &c).expect("a pick");
+        assert_eq!((got.task.as_str(), got.target), ("t", Phase::Implement));
     }
 
     #[test]
