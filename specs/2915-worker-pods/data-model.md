@@ -16,8 +16,8 @@ names a daemon (#2778 FR-013).
 | `task_id` | text, null | the queue task; null for a direct `create_worktree` |
 | `start_id` | text | one per start; the key of its one message (FR-007) |
 | `state` | text | see *States* |
-| `step` | text, null | while `starting`: `pod`, `clone`, `workspace`, `session` |
-| `instance` | text, null | the provisioned daemon's row id of the current attempt, stored before that instance is made; null between attempts |
+| `step` | text, null | while `starting`: `pod`, `clone`, `workspace`, `session`; null between two attempts, while the last one's instance is removed |
+| `instance` | text, null | the provisioned daemon's row id of the current attempt, stored before that instance is made; between attempts it stays until that instance is seen gone, then null |
 | `attempts` | int | failed attempts of this start, 0 to 3 |
 | `cause`, `cause_detail` | text, null | last cause key (`worker.pod.*`) and its plain words; never a secret, never a daemon's name |
 | `online_at` | int, null | when the current attempt's daemon came online: the 10-minute clone bound runs from it |

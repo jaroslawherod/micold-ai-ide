@@ -13,7 +13,7 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 
 ## Phase 1: Setup
 
-- [ ] T001 Migration `worker_pods` with the columns of [data-model.md](data-model.md) (`worker_pods`, `queue_tasks.last_start`,
+- [X] T001 Migration `worker_pods` with the columns of [data-model.md](data-model.md) (`worker_pods`, `queue_tasks.last_start`,
   `start_cause`, `told_at`, table `room_backoff`), M2's included, under the next free number (0030 is PR #2880's), in
   `crates/micold-daemon/migrations/{postgres,sqlite}/`; extend `crates/micold-daemon/tests/orchestrator/store_migrations.rs`
   first
@@ -22,11 +22,11 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 
 ## Phase 2: Foundational (blocks every story)
 
-- [ ] T003 Failing tests for every transition of `step(record, seen, bounds)` of a start and a release (not unreachable or
+- [X] T003 Failing tests for every transition of `step(record, seen, bounds)` of a start and a release (not unreachable or
   lost), attempts 0 to 3, one instance id stored before the instance is made, in `crates/micold-core/tests/worker_pod.rs` (new)
-- [ ] T004 `worker_pod.rs`: the pure state machine with the states of data-model *States* and the cause keys of
+- [X] T004 `worker_pod.rs`: the pure state machine with the states of data-model *States* and the cause keys of
   [contracts/agent-tools.md](contracts/agent-tools.md), in `core/orchestrator/worker_pod.rs`
-- [ ] T005 Failing tests for `places` under generated sequences (never above the limit, coordinators first, the hold), then
+- [X] T005 Failing tests for `places` under generated sequences (never above the limit, coordinators first, the hold), then
   `places.rs` as data-model *Places* has it, in `core/orchestrator/places.rs` and `crates/micold-core/tests/places.rs` (new)
 - [ ] T006 Failing tests on status objects recorded from the kind stack's Kubernetes version, then the exact room reasons of
   research R4 (1 to 4) and `RoomPolicy` (`Bounded`, `Forever`, `WithinEnrol`; the enrol clock held while a room reason

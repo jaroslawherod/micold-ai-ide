@@ -25,6 +25,7 @@ pub mod liveness;
 pub mod message;
 pub mod metrics;
 pub mod placement;
+pub mod places;
 pub mod pr_monitor;
 pub mod provisioning;
 pub mod queue;
@@ -43,6 +44,7 @@ pub mod token;
 pub mod unit;
 pub mod unit_ladder;
 pub mod users;
+pub mod worker_pod;
 pub mod workspace;
 
 pub use announce::{

@@ -46,6 +46,7 @@ macro_rules! text_enum {
         }
     };
 }
+pub(crate) use text_enum;
 
 text_enum!(Placement { Dedicated => "dedicated", None => "none" });
 text_enum!(PodState {
