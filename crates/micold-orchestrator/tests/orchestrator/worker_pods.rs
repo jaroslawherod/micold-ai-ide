@@ -287,6 +287,12 @@ impl PlayedListener {
     /// The Deployment makes the pod of `daemon` again, on its volume: its daemon resumes what ran
     /// there and links, in the order of `server.rs`.
     async fn revive(&self, daemon: &str) {
+        self.revive_late(daemon, Duration::ZERO).await;
+    }
+
+    /// [`Self::revive`], whose sessions run only `late` after the daemon has linked, as after a
+    /// resume that failed at first.
+    async fn revive_late(&self, daemon: &str, late: Duration) {
         use micold_daemon::sessions::resume::{launch_resume, startup, ResumeConfig};
         let home = self.home(daemon).expect("the daemon has a pod");
         let state = self.state_on(daemon, &home);
@@ -296,13 +302,22 @@ impl PlayedListener {
             started.remove_gone_sessions_at_startup();
         };
         tokio::task::spawn_blocking(present).await.unwrap();
+        let link = |state| {
+            let linked = self.link(daemon, state);
+            let mut pods = self.pods.lock().unwrap();
+            pods.get_mut(daemon).expect("the daemon has a pod").daemon = Some(linked);
+        };
+        if !late.is_zero() {
+            link(Arc::clone(&state));
+            tokio::time::sleep(late).await;
+        }
         let memory = micold_core::platform::memory::NoSource;
         let launch = launch_resume(&state);
         startup(&state, ResumeConfig::default(), &memory, None, &launch).await;
         drop(launch);
-        let linked = self.link(daemon, state);
-        let mut pods = self.pods.lock().unwrap();
-        pods.get_mut(daemon).expect("the daemon has a pod").daemon = Some(linked);
+        if late.is_zero() {
+            link(state);
+        }
     }
 }
 

@@ -139,6 +139,26 @@ async fn a_restarted_pod_goes_on_with_its_files_and_its_conversation() {
     .await;
 }
 
+/// FR-022, FR-023: a daemon that is back before its session runs again has not lost it: the watch
+/// for ended sessions, which looks every 10 s of the real time, leaves its unit alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_that_is_late_after_a_restart_is_no_end() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.at_work(&office).await;
+    let before = stand.unit(&row).await;
+    stand.goes_away(&row).await;
+    let daemon = row.instance.as_ref().unwrap();
+    let late = Duration::from_secs(25);
+    stand.listener.revive_late(daemon, late).await;
+    stand
+        .worker_when("it is back", |w| w.unlinked_since.is_none())
+        .await;
+    assert_eq!(stand.unit(&row).await, before);
+    assert_eq!(crate::structured::starts(&stand.worktree(&row)), 2);
+    assert_eq!(stand.events_since(&office).await, Vec::<String>::new());
+    assert!(blocks(&stand.task(&office, &task).await).is_empty());
+}
+
 /// FR-034, SC-008: a pod that is held back is told as unreachable once and as back once, however
 /// long it takes. Nothing of it is released or stopped, and the same conversation goes on.
 #[tokio::test(flavor = "multi_thread")]
