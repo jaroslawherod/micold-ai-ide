@@ -106,16 +106,17 @@ pub(super) fn repository_of(
     labels: &[String],
     named: Option<&str>,
 ) -> Result<String, CoordinatorCallError> {
+    let has = || labels.join(", ");
     match named.filter(|n| !n.is_empty()) {
         Some(n) if labels.iter().any(|l| l == n) => Ok(n.to_owned()),
         Some(n) => Err(refusal(
             "unknown_repository",
-            format!("the project has no repository {n}"),
+            format!("the project has no repository {n}; it has {}", has()),
         )),
         None if labels.len() == 1 => Ok(labels[0].clone()),
         None => Err(refusal(
             "invalid_argument",
-            "repository is required: the project has several",
+            format!("repository is required: the project has {}", has()),
         )),
     }
 }

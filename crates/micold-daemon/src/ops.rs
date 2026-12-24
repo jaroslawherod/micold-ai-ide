@@ -300,14 +300,13 @@ pub async fn delete_worktree(
         Ok(Ok((branch_delete_failed, mut leftovers))) => {
             // Gated on the git delete having succeeded (main `d88c7a1`): only now archive the
             // worktree's sessions durably and kill their live processes (outside the lock).
-            let killed_any = match state.archive_and_remove_worktree_sessions(&project, &dir_name) {
-                Ok(ptys) => {
-                    let killed_any = stopped_any || !ptys.is_empty();
-                    for pty in ptys {
-                        let _ = pty.kill();
-                    }
-                    killed_any
-                }
+            let (archiving, at, dir) = (Arc::clone(state), project.clone(), dir_name.clone());
+            let archived = tokio::task::spawn_blocking(move || {
+                archiving.archive_and_remove_worktree_sessions(&at, &dir)
+            });
+            let archived = archived.await.unwrap_or_else(|e| Err(io::Error::other(e)));
+            let killed_any = match archived {
+                Ok(ptys) => stopped_any || !ptys.is_empty(),
                 Err(e) => {
                     tracing::warn!(%e, "archiving deleted worktree's sessions failed");
                     false

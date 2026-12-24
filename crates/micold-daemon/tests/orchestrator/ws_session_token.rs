@@ -359,7 +359,7 @@ async fn a_locations_task_ends_when_its_last_session_leaves_the_daemon_by_any_ro
 }
 
 /// Review A F1, F3, F4: a create refused before any session exists holds no task; a project with
-/// no token mapped gets no location order (its git keeps the user's own credentials); a plain
+/// no token mapped holds no task either (its git keeps the user's own credentials); a plain
 /// folder that is no git repository starts its session with no task.
 #[tokio::test(flavor = "multi_thread")]
 async fn no_task_is_held_for_a_refused_create_an_unmapped_project_or_a_plain_folder() {
@@ -397,7 +397,7 @@ async fn no_task_is_held_for_a_refused_create_an_unmapped_project_or_a_plain_fol
     assert!(!holds(&d, &one), "a refused create holds no task");
 
     let _unmapped = session(&mut ws, 21, &nobody).await;
-    assert!(!holds(&d, &nobody), "no token: no location order");
+    assert!(!holds(&d, &nobody), "no token: no location task");
 
     let _plain = session(&mut ws, 22, &folder).await;
     assert!(!holds(&d, &folder), "a plain folder holds no task");

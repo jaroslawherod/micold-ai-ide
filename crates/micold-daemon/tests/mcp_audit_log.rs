@@ -310,6 +310,10 @@ const MESSAGE_TOOLS: &[&str] = &[
     "watch_pr",
     "list_prs",
     "get_pr",
+    "list_issues",
+    "get_issue",
+    "create_issue",
+    "comment_on_issue",
 ];
 
 /// Arguments with which `tool` succeeds for `caller`, a session in worktree `b`.

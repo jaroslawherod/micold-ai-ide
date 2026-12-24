@@ -687,10 +687,11 @@ where
             if restarted {
                 // #2614: the location tokens first, so a session the daemon resumes once its
                 // project is listed starts with its project's token.
-                let reheld = super::directory::InProcess::new(Arc::clone(&shared))
-                    .with_tokens(shared.token_store().cloned())
-                    .rehold_locations(&daemon)
-                    .await;
+                let directory = super::directory::InProcess::new(Arc::clone(&shared))
+                    .with_tokens(shared.token_store().cloned());
+                let reheld = directory.rehold_locations(&daemon).await;
+                // Then the sessions over several repositories, which no project's list brings back.
+                directory.hold_workspaces(Some(&daemon), None).await;
                 relist_placed(Arc::clone(&shared), daemon.clone(), reheld.ordered.clone()).await;
                 drop(reheld);
             }

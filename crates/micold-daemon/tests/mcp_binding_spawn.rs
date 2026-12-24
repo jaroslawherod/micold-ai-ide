@@ -287,6 +287,10 @@ async fn a_claude_session_is_bound_and_answers_whoami_with_its_own_credential() 
         "watch_pr",
         "list_prs",
         "get_pr",
+        "list_issues",
+        "get_issue",
+        "create_issue",
+        "comment_on_issue",
     ];
     expected.sort_unstable();
     assert_eq!(names, expected, "tools/list names the full catalog");

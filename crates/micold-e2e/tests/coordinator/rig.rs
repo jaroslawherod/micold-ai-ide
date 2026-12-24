@@ -89,6 +89,14 @@ impl<'a> Running<'a> {
         }
     }
 
+    /// `self` with the tool server of its session as its daemon resumed it.
+    #[allow(dead_code)] // the access suite's; the coordinator suite shares this file
+    pub(crate) fn with_tools(mut self, tools: Tools, forward: PortForward) -> Self {
+        self.tools = tools;
+        self._forward = forward;
+        self
+    }
+
     /// Replaces the selection by the user's request, as the client's coordinator page does.
     pub(crate) fn select(&self, projects: &[&str]) {
         let set = ok(
