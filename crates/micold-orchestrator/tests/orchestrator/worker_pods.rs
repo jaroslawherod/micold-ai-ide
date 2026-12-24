@@ -55,6 +55,7 @@ use crate::support::within;
 use crate::ws_coordinators::register;
 use crate::ws_support::{fast, Api};
 
+mod away;
 mod room;
 
 const TEMPLATE: &str = "default";
@@ -212,6 +213,11 @@ impl PlayedListener {
 
     /// The daemon `id` on the volume `home`, linking.
     fn boot(&self, id: &str, home: &Path) -> LinkedDaemon {
+        self.link(id, self.state_on(id, home))
+    }
+
+    /// What the daemon `id` is on the volume `home`, before it links.
+    fn state_on(&self, id: &str, home: &Path) -> Arc<DaemonState> {
         let (data, clones) = (home.join("data"), home.join("projects"));
         std::fs::create_dir_all(&data).unwrap();
         std::fs::create_dir_all(&clones).unwrap();
@@ -229,6 +235,10 @@ impl PlayedListener {
         });
         // It follows the turns, as a daemon that serves does.
         micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
+        state
+    }
+
+    fn link(&self, id: &str, state: Arc<DaemonState>) -> LinkedDaemon {
         let config = config(id, &self.socket);
         let mut announced = announcement(&config);
         if self.old.load(std::sync::atomic::Ordering::SeqCst) {
@@ -274,11 +284,25 @@ impl PlayedListener {
         pod.home = tempfile::tempdir().unwrap();
     }
 
-    /// The Deployment makes the pod of `daemon` again, on its volume.
-    fn revive(&self, daemon: &str) {
+    /// The Deployment makes the pod of `daemon` again, on its volume: its daemon resumes what ran
+    /// there and links, in the order of `server.rs`.
+    async fn revive(&self, daemon: &str) {
+        use micold_daemon::sessions::resume::{launch_resume, startup, ResumeConfig};
+        let home = self.home(daemon).expect("the daemon has a pod");
+        let state = self.state_on(daemon, &home);
+        let started = Arc::clone(&state);
+        let present = move || {
+            started.present_interrupted_resumable_at_startup();
+            started.remove_gone_sessions_at_startup();
+        };
+        tokio::task::spawn_blocking(present).await.unwrap();
+        let memory = micold_core::platform::memory::NoSource;
+        let launch = launch_resume(&state);
+        startup(&state, ResumeConfig::default(), &memory, None, &launch).await;
+        drop(launch);
+        let linked = self.link(daemon, state);
         let mut pods = self.pods.lock().unwrap();
-        let pod = pods.get_mut(daemon).expect("the daemon has a pod");
-        pod.daemon = Some(self.boot(daemon, pod.home.path()));
+        pods.get_mut(daemon).expect("the daemon has a pod").daemon = Some(linked);
     }
 }
 
@@ -447,12 +471,12 @@ async fn the_played_listener_runs_a_real_daemon_for_every_instance() {
     std::fs::write(home.join("projects/work"), "work").unwrap();
     stand.listener.kill("p1");
     assert_eq!(stand.listener.up().len(), 0);
-    stand.listener.revive("p1");
+    stand.listener.revive("p1").await;
     until("p1 is back", async || online(&stand, "p1").await).await;
     assert!(home.join("projects/work").exists(), "its volume stays");
     stand.listener.kill("p1");
     stand.listener.empty("p1");
-    stand.listener.revive("p1");
+    stand.listener.revive("p1").await;
     let home = stand.listener.home("p1").unwrap();
     assert!(!home.join("projects/work").exists(), "its volume was lost");
 
@@ -1565,7 +1589,7 @@ async fn work_that_cannot_be_read_keeps_the_pod() {
 
     let old = &stand.listener.old;
     old.store(true, std::sync::atomic::Ordering::SeqCst);
-    stand.listener.revive(&daemon);
+    stand.listener.revive(&daemon).await;
     stand.later(31);
     let asked = |w: &WorkerRecord| {
         w.unsaved
@@ -1577,7 +1601,7 @@ async fn work_that_cannot_be_read_keeps_the_pod() {
     old.store(false, std::sync::atomic::Ordering::SeqCst);
     stand.listener.kill(&daemon);
     stand.goes_offline(&daemon).await;
-    stand.listener.revive(&daemon);
+    stand.listener.revive(&daemon).await;
     stand.later(31);
     stand.nothing_left(&office).await;
     assert_eq!(stand.kept_told(&office).await.len(), 1);
@@ -1730,7 +1754,7 @@ async fn work_in_a_repository_without_a_remote_keeps_a_worker_daemon_without_a_w
     let stand = stand
         .restart_after("DELETE FROM worker_pods; UPDATE units SET state = 'done'")
         .await;
-    stand.listener.revive(&daemon);
+    stand.listener.revive(&daemon).await;
     until("its daemon is back", async || online(&stand, &daemon).await).await;
     let state = stand.state_of(&daemon);
     let identity = state.catalog_snapshot().projects[0].identity.clone();
