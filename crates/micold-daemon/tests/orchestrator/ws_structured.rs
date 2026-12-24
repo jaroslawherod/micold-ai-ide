@@ -488,6 +488,58 @@ async fn a_sessions_model_is_set_and_carried_on_its_row() {
     );
 }
 
+/// #1737 M2 (T015): `create_session.model` is stored on the new row (with its `provider`); a bad
+/// name is `invalid_model`; a terminal or another provider's create is `not_structured`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_on_create_is_stored_and_a_wrong_one_is_refused() {
+    fake_stream_cli();
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+
+    let created = ws
+        .ask(create_structured(
+            2,
+            &project,
+            &root,
+            json!({"model":"opus"}),
+        ))
+        .await;
+    assert_eq!(created["type"], "session_created", "{created}");
+    let session = created["session"].as_str().unwrap().to_owned();
+    let row = change_where(&mut ws, |c| {
+        c["kind"] == "upsert"
+            && c["entity"]["value"]["id"] == session.as_str()
+            && c["entity"]["value"]["model"] == "opus"
+    })
+    .await;
+    assert_eq!(row["entity"]["value"]["provider"], "claude_code", "{row}");
+
+    let bad = ws
+        .ask(create_structured(
+            3,
+            &project,
+            &root,
+            json!({"model":"two words"}),
+        ))
+        .await;
+    assert_eq!(bad["reason"], "invalid_model", "{bad}");
+    for (n, request) in [
+        json!({"id":4,"type":"create_session","daemon":"d1","project":project,"location":root,
+            "kind":"terminal","model":"opus"}),
+        json!({"id":5,"type":"create_session","daemon":"d1","project":project,"location":root,
+            "kind":{"provider":"codex"},"model":"opus"}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let refused = ws.ask(request).await;
+        assert_eq!(refused["reason"], "not_structured", "{n}: {refused}");
+    }
+}
+
 /// The texts of `entries` of kind `raw`.
 fn raw_lines(entries: &Value) -> Vec<String> {
     entries

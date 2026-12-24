@@ -70,8 +70,9 @@ export interface OrchestratorApi {
   /** Starts a session; resolves with its id once the daemon started it (the feed upserts it).
    * `structured`: run the provider's CLI as a structured session (#2061 M3b); absent lets the daemon decide,
    *   structured for Claude Code, and `false` asks for a terminal one (#2225 FR-003).
+   * `model`: a structured Claude Code session's model, stored before its first launch (#1737); absent is the CLI's default.
    * `prompt`: the session's first input, typed once its CLI is ready; a blank one, or one for a plain terminal, types nothing (#2061 M6c3). */
-  createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode }): Promise<SessionId>;
+  createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode; model?: string }): Promise<SessionId>;
   /** Stops a session on its daemon; an ended or unknown one resolves too. */
   endSession(ref: TerminalRef): Promise<void>;
   /** Restarts a session so it re-reads its configuration, mapped MCP upstreams included (#2630); resolves once the daemon did. */

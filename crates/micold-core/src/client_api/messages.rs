@@ -219,6 +219,13 @@ pub enum RequestBody {
         /// without `permission-auto/1` is refused `daemon_needs_upgrade`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         permission_mode: Option<ClientPermissionMode>,
+        /// The structured Claude Code session's model, stored before its first launch so the first
+        /// prompt runs on it (#1737 M2); absent is the CLI's default. A name `ModelName::parse`
+        /// refuses is `invalid_model`; present with a terminal or non-Claude create is
+        /// `not_structured`, and for a daemon older than `MODEL_AT_CREATE_PROTOCOL_VERSION`
+        /// `daemon_outdated`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
     },
     /// Stop a session and delete it; answered `ok`, also for an ended or unknown one (#2061).
     EndSession {
@@ -3918,6 +3925,10 @@ pub struct Session {
     /// without it read as the default (#2344, FR-006).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// The AI CLI a structured session runs, by the id `list_providers` uses (`claude_code`);
+    /// absent for a terminal session and for rows without it (#1737 M2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
     /// The permission mode of a structured session (#2206); absent for a terminal session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<ClientPermissionMode>,
@@ -4258,6 +4269,11 @@ pub enum EntryKind {
     Thinking,
     /// A line the CLI wrote that no other entry shows, as written; only with `raw` (#2061 T266).
     Raw,
+    /// The model answering from here on; `text` is the model Claude Code resolved (#1737 M2).
+    ModelChanged,
+    /// A model change Claude Code refused; `text` is its reason, `model` the name refused
+    /// (#1737 M2).
+    ModelRefused,
 }
 
 /// One entry of a structured session's content. No terminal bytes (FR-006).
@@ -4301,6 +4317,9 @@ pub struct ContentEntry {
     /// call's subagent run as failed (#2232 FR-002).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_error: bool,
+    /// The name Claude Code refused, on a `model_refused` entry (#1737 M2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 impl ContentEntry {
@@ -4327,6 +4346,7 @@ impl ContentEntry {
             sign_in_needed: false,
             cli_exited: false,
             is_error: false,
+            model: None,
         }
     }
 }
@@ -4617,8 +4637,33 @@ mod tests {
                 structured: None,
                 prompt: None,
                 permission_mode: None,
+                model: None,
             }
         );
+    }
+
+    /// #1737 M2 (contracts/model-ws.md): `create_session` names a model; the row names its provider.
+    #[test]
+    fn the_model_at_create_and_the_row_provider_round_trip() {
+        for value in [
+            json!({"id":1,"type":"create_session","daemon":"d1","project":"p1","location":"l1",
+                "kind":{"provider":"claude_code"},"model":"opus","prompt":"fix the login test"}),
+            json!({"id":2,"type":"create_session","daemon":"d1","project":"p1","location":"l1",
+                "kind":{"provider":"claude_code"}}),
+        ] {
+            let request: ClientRequest =
+                serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+        }
+        let row = json!({"id":"s9","location_id":"l1","name":"claude","kind":"structured",
+            "provider":"claude_code","model":"opus","state":"idle","reachable":true});
+        let session: Session =
+            serde_json::from_value(row.clone()).unwrap_or_else(|e| panic!("{row}: {e}"));
+        assert_eq!(session.provider.as_deref(), Some("claude_code"));
+        assert_eq!(serde_json::to_value(&session).unwrap(), row);
+        let old = json!({"id":"s9","location_id":"l1","name":"t","kind":"terminal","state":"idle","reachable":true});
+        let session: Session = serde_json::from_value(old).unwrap();
+        assert_eq!(session.provider, None);
     }
 
     /// #2206 contracts/client-api.md: the create with a mode, and the switch.

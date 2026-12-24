@@ -70,6 +70,8 @@ export interface Session {
   effort?: string;
   /** Its model choice (#2344); absent for the CLI's default. */
   model?: string;
+  /** The AI CLI a structured session runs, by the id `listProviders` uses (#1737); absent for a terminal session. */
+  provider?: string;
   /** Its permission mode (#2206); absent for a terminal session. */
   permissionMode?: PermissionMode;
   /** The CLI fell back from Auto to Default when it launched (#2206 FR-009); absent means not. */
