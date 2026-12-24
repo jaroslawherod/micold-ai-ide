@@ -682,6 +682,12 @@ reviews:
     snapshot: "b2400c4c30c45d91d56cba595f679efe2ddc7cac:3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba"
     head: 3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba
     verdict: "CLEAN: 3 MINOR (CI half of Verify pending; T062 wording and drift-M3.md, both fixed)"
+  - review: Review close
+    round: 1
+    scope: close
+    snapshot: "f1f007d41c8a528b7515b932199cb4bfe6462690:42fc3777a7c80ba9d2c8120fa67b203acf642d96"
+    head: 42fc3777a7c80ba9d2c8120fa67b203acf642d96
+    verdict: CLEAN
 declined:
   - milestone: design
     review: Plan review
