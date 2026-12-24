@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-an7a1x
 started: 2026-12-24
-phase: spec
-next_step: "Spec review, round 3 (scoped re-review, sonnet, the last allowed): the prompt is /tmp/scratch-2956/spec-review-prompt-r3.txt, the snapshot ca3c4ef15c3f2bf8e3e10bb2c3216a6a11c3aa68:36a8257d3e8c820c25708b94fec548b21d335841. CHANGES again is an escalation (category 5), no round 4. Then clarify: one marker is open in FR-002."
+phase: plan
+next_step: "Plan unit: speckit-plan on the clarified spec (no marker open)."
 prs: []
 milestones: []
 tasks:
@@ -22,7 +22,17 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: CLARIFY
+    unit: Clarify 2956
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
     gates:
       - gate: local-gate
         status: excluded
@@ -124,6 +134,12 @@ decisions:
     answer: "Only the one marked last; else each could keep what the other lacks."
     by: agent-resolved
     evidence: "FR-013 (the one marked last before the others); found in the walk after spec review round 2"
+  - id: D17
+    phase: clarify
+    question: "May a hold cut off a running turn, or must it wait for the end of the turn?"
+    answer: "It cuts the turn off with everything the session runs; the worker is told so at the resume (FR-002, FR-012)."
+    by: agent-resolved
+    evidence: "jaro, 2026-12-24: the hold 'will pause the session'; issue #2956#Acceptance (worker session stops working); docs/user-guide/agent-tools.md stop_session"
 reviews:
   - review: Spec 2956
     round: 1
@@ -137,6 +153,12 @@ reviews:
     snapshot: "9d7dd8715829939e33b4c195b49efc3d06d79740:816c98c3c49a3046cb261eb6a61e8f740b428648"
     head: 36a8257d3e8c820c25708b94fec548b21d335841
     verdict: "CHANGES: F1 BLOCKER, F2 and F3 MAJOR, F4 to F6 MINOR; all 6 fixed, none declined"
+  - review: Spec 2956
+    round: 3
+    scope: design
+    snapshot: "ca3c4ef15c3f2bf8e3e10bb2c3216a6a11c3aa68:36a8257d3e8c820c25708b94fec548b21d335841"
+    head: 36a8257d3e8c820c25708b94fec548b21d335841
+    verdict: "CLEAN: F1 to F3 MINOR, all 3 fixed in the clarify unit"
 declined: []
 handover: None.
 escalation: None.

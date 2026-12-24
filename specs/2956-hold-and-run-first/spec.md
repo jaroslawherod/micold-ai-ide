@@ -44,8 +44,18 @@ to start with prioerity some activity and put other things on hold".
 | D7 | Can a user decide on a held task in REVIEW/SHIP? | **Only reject it.** For an approval or a request for changes, resume it first. | An approval that then merges nothing would mislead. Ending a held task must be possible. |
 | D8 | Does a held worker's own pod stay, as a parked worker's does? | **No.** The pod is given back and its files are kept. | Issue, *Acceptance*: a held task takes "no host room". |
 | D9 | What does a hold do to a first mark? | **It takes the mark away.** A plain resume does not bring it back; "run first" on the held task resumes and marks it. | "Rest" and "go before all others" are opposite orders; the later one counts. |
-| D10 | From whom does a waiting first task keep room? | **From every task it does not itself wait for** (FR-017). | Keeping room also from those that hold the room it lacks would stop the board for ever. |
+| D10 | From whom does a waiting first task keep room? | **From every task it does not itself wait for** (FR-017). Of two first tasks, only the one marked last keeps room from the other. | Keeping room also from those that hold the room it lacks would stop the board for ever. |
 | D11 | For how long does it keep room? | **Only while tasks of the board have the room it lacks** (FR-018). | Nobody knows when a full cluster, the user's own sessions or a kept pod make room; the others go on until then. |
+
+## Clarifications
+
+### Session 2026-12-24
+
+- Q: May a hold cut off a running turn, so that a build or test run in progress is lost and done again after the resume, or must
+  it wait for the end of the turn? → A: It cuts the turn off, and the worker is told so at the resume. jaro, 2026-12-24: the hold
+  "will pause the session", to put work on hold while something urgent goes first; a turn can last long, and until its end no
+  room would be free. Effect: FR-002, FR-012. _(agent-resolved: issue #2956#Acceptance "worker session stops working";
+  docs/user-guide/agent-tools.md `stop_session`: "its processes end", and the conversation can be resumed)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -108,8 +118,8 @@ first and pick the running one to hold: the last one starts, the other waiting o
    the room of A is free, and none of the freed room goes to another task.
 4. **Given** the user picked nothing, **When** they confirm, **Then** C is marked "first", shows what it waits for, and starts before
    every other task when room frees by itself.
-5. **Given** C waits for room as a first task, **When** the coordinator or auto-start tries to start another task that needs that
-   room, **Then** that start does not happen; the coordinator's call is refused, naming the first task as the reason.
+5. **Given** C keeps room as a first task (FR-018), **When** the coordinator or auto-start tries to start another task that needs
+   that room, **Then** that start does not happen; the coordinator's call is refused, naming the first task as the reason.
 6. **Given** a first task in CI whose checks fail while IMPLEMENT is full, and other tasks wait to enter IMPLEMENT, **Then** the first
    task gets the next slot in IMPLEMENT.
 7. **Given** a held task, **When** the user runs it first, **Then** it is resumed and marked "first" in one action.
@@ -306,9 +316,8 @@ phone width, by keyboard and with a screen reader.
   and REVIEW/SHIP, also when it is BLOCKED or waits for room. An ended task cannot be held. The user can add no condition or end
   date to a hold.
 - **FR-002**: When a started task is held, its worker's session MUST stop working within 30 seconds while its machine can be
-  reached, also in the middle of a turn, and otherwise as soon as the machine is back. [NEEDS CLARIFICATION: may a hold cut off a
-  running turn (a build or test run in progress is lost and done again after the resume), or must it wait for the end of the
-  turn and free the room only then? Written here as: it cuts the turn off, because the room is wanted now.]
+  reached, also in the middle of a turn, and otherwise as soon as the machine is back. The hold does not wait for the end
+  of the turn: it cuts the turn off with everything the session runs (commands, builds, subagents).
 - **FR-003**: A hold MUST keep the task's phase, branch, workspace with its uncommitted work, pull requests, plan, conversation,
   history, position in the queue, count of failed checks, approval and open question.
 - **FR-004**: From the moment it is held, a task MUST count in no limit of a phase, not in the limit over all projects, and not
@@ -351,8 +360,9 @@ phone width, by keyboard and with a screen reader.
     message to its worker is kept and read as in FR-009.
 - **FR-012**: When the resumed task needs its worker and has room, the same conversation MUST go on in the same workspace; when that
   conversation cannot be resumed, a new session MUST start in that workspace with the brief, the plan and what is pending. The
-  worker MUST read in one message that the task was on hold and everything that has to be done because of what happened
-  meanwhile: failing checks, requested changes, a conflict. A result that a newer one replaced is left out.
+  worker MUST read in one message that the task was on hold, whether the hold cut off a turn (what ran then did not finish and may
+  have to be done again), and everything that has to be done because of what happened meanwhile: failing checks, requested
+  changes, a conflict. A result that a newer one replaced is left out.
 - **FR-013**: When several tasks wait for the same room, it MUST go to them in this order: first tasks, the one marked last
   before the others; tasks that return; started tasks without a slot, resumed ones among them, the longest waiting first; then
   the order of #2814 FR-008. Host room MUST be given in the same order. A task that lacks another kind of room as well does not
@@ -399,8 +409,11 @@ phone width, by keyboard and with a screen reader.
 
   While one of these is not true, the others go on as if the task had no mark. It keeps the mark, and it is again before all others
   as soon as all are true or the room is there. The task MUST show what it lacks: the condition that is not true, or the full
-  kinds of room and the tasks that hold them, with those that wait for a person marked as such. The user can then act on
-  those, or hold them (FR-019). Running first MUST NOT override a dependency, a limit, a block, an approval or a check.
+  kinds of room and the tasks that hold them, with those that wait for a person marked as such. Where
+  something outside the board holds a full kind of room, the task MUST say what: sessions a user started, coordinators, workers
+  without a queued task, kept pods, or what a held or ended task still has on a machine that cannot be reached. The user can then
+  act on those, or hold the tasks that are in the list of FR-019. Running first MUST NOT override a dependency, a limit, a block,
+  an approval or a check.
 - **FR-019**: Before "run first" is confirmed, also when it is chosen again on a first task that waits, the user MUST see
   whether there is room and, if not, what is full and every task that takes room the chosen one needs: its title, phase,
   coordinator, project, whether a worker is busy on it and whether it is itself marked first (a hold takes that mark away). The

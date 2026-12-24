@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,6 +31,6 @@
 
 ## Notes
 
-- One marker is open, in FR-002 (may a hold cut off a running turn). The clarify unit asks it.
+- The marker in FR-002 (may a hold cut off a running turn) was settled in clarify: it may.
 - Phases, limits, pods, the orchestrator, the daemon and `start_task` are what the operator and the coordinator see of the
   product and what the specifications this one changes name. They are no choices of this spec.
