@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Drives scripts/e2e-kind.sh (#1981/#1984, FR-008, FR-013, FR-014) with stub docker, kind, kubectl,
-# helm and cargo on PATH: no cluster, no network. Each stub appends its arguments to calls.log;
+# Drives scripts/e2e/e2e-kind.sh (#1981/#1984, FR-008, FR-013, FR-014) with stub docker, kind, kubectl,
+# helm, helmfile and cargo on PATH: no cluster, no network. Each stub appends its arguments to calls.log;
 # STUB_HELM_RC, STUB_CARGO_RC and STUB_PODS steer them. The live run is CI's kube-e2e job.
 
 set -uo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-SCRIPT="$ROOT/scripts/e2e-kind.sh"
+SCRIPT="$ROOT/scripts/e2e/e2e-kind.sh"
 
 failures=0
 cases=0
@@ -31,11 +31,11 @@ EOF
 stub docker 'case "$1" in run) exit "${STUB_RUN_RC:-0}" ;; image) [ -z "${STUB_IMAGE_MISSING:-}" ] || exit 1 ;; esac
 exit 0'
 stub kind 'exit 0'
-# The helm stub records the seeded breakage in force (the state file) and fails an install the way
+# The helmfile stub records the seeded breakage in force (the state file) and fails an install the way
 # STUB_HELM_RC says; the cargo stub fails while a breakage is in force with STUB_BREAK_CARGO_RC
 # (default 1: the suites catch it), else with STUB_CARGO_RC.
-stub helm 'case "$*" in
-  uninstall*) : >"'"$work"'/breakage" ;;
+stub helm 'case "$*" in uninstall*) : >"'"$work"'/breakage" ;; esac'
+stub helmfile 'case "$*" in
   *"testing.breakage="*) sed -E "s/.*testing.breakage=([A-Za-z]+).*/\1/" <<<"$*" >"'"$work"'/breakage" ;;
 esac
 exit "${STUB_HELM_RC:-0}"'
@@ -80,8 +80,9 @@ run
 check "a passing run exits 0" '[ "$rc" -eq 0 ]'
 check "cluster deleted before create (default name)" \
   '[ "$(grep -n "^kind delete cluster --name micold-e2e" "$calls" | head -1 | cut -d: -f1)" -lt "$(grep -n "^kind create cluster --name micold-e2e" "$calls" | cut -d: -f1)" ]'
-check "image built and loaded" 'grep -q "^docker build -f .*Dockerfile.orchestrator" "$calls" && grep -q "^docker save -o .* ghcr.io/.*micold-orchestrator:e2e" "$calls" && grep -q "^kind load image-archive --name micold-e2e " "$calls"'
-check "chart installed with ci/e2e.yaml and --wait" 'grep -q "^helm upgrade --install micold .*deploy/helm/micold .*-f .*ci/e2e.yaml.*--wait" "$calls"'
+check "image built and loaded" 'grep -q "^docker build -f .*packaging/orchestrator/Dockerfile" "$calls" && grep -q "^docker save -o .* ghcr.io/.*micold-orchestrator:e2e" "$calls" && grep -q "^kind load image-archive --name micold-e2e " "$calls"'
+check "chart installed by the helmfile's e2e environment into this cluster and namespace" 'grep -q "^helmfile .*deploy/helmfile.yaml.gotmpl -e e2e --state-values-set context=kind-micold-e2e,namespace=micold-e2e sync --state-values-set imageTag=e2e" "$calls"'
+check "nothing is installed but through the helmfile (#2913)" '! grep -q "^helm upgrade\|^helm install\|^kubectl .*apply .*-f [^-]" "$calls"'
 check "suites run with MICOLD_E2E=1 and REQUIRED=1" 'grep -q "^cargo test -p micold-e2e --test ops" "$calls" && grep -q "MICOLD_E2E=1 REQUIRED=1 NS=micold-e2e" "$calls"'
 
 # line_of <pattern>: the number of the first line of calls.log matching it.
@@ -89,31 +90,28 @@ line_of() { grep -n -- "$1" "$calls" | head -1 | cut -d: -f1; }
 
 check "each suite runs on its own cargo test, restart before link" \
   '[ "$(line_of "^cargo test -p micold-e2e --test ops ")" -lt "$(line_of "^cargo test -p micold-e2e --test restart ")" ] && [ "$(line_of "^cargo test -p micold-e2e --test restart ")" -lt "$(line_of "^cargo test -p micold-e2e --test link ")" ]'
-check "refusal runs after the other suites, after a reinstall with ci/corrupt-registry.yaml" \
-  '[ "$(line_of "^cargo test -p micold-e2e --test link ")" -lt "$(line_of "^helm upgrade .*ci/corrupt-registry.yaml")" ] && [ "$(line_of "^helm upgrade .*ci/corrupt-registry.yaml")" -lt "$(line_of "^cargo test -p micold-e2e --test refusal")" ]'
-check "the corrupt-registry install does not wait for Ready" '! grep "^helm upgrade .*ci/corrupt-registry.yaml" "$calls" | grep -q -- "--wait"'
+check "refusal runs after the other suites, after a reinstall with the corrupt registry" \
+  '[ "$(line_of "^cargo test -p micold-e2e --test link ")" -lt "$(line_of "^helmfile .*-e e2e-refusal ")" ] && [ "$(line_of "^helmfile .*-e e2e-refusal ")" -lt "$(line_of "^cargo test -p micold-e2e --test refusal")" ]'
 check "the matrix installs each of the five breakages" \
-  '[ "$(grep -c "^helm upgrade .*--set testing.breakage=" "$calls")" -eq 5 ] && for b in command user volume dataDir opsPort; do grep -q "^helm upgrade .*--set testing.breakage=$b " "$calls" || exit 1; done'
-check "tokens (#2126) runs after link and before refusal, after an upgrade with ci/tokens.yaml" \
-  '[ "$(line_of "^cargo test -p micold-e2e --test link ")" -lt "$(line_of "^helm upgrade .*ci/tokens.yaml")" ] && [ "$(line_of "^helm upgrade .*ci/tokens.yaml")" -lt "$(line_of "^cargo test -p micold-e2e --test tokens")" ] && [ "$(line_of "^cargo test -p micold-e2e --test tokens")" -lt "$(line_of "^helm upgrade .*ci/corrupt-registry.yaml")" ]'
-check "the tokens release has the listener and its daemons run in the sessions namespace (#2838)" \
-  'grep "^helm upgrade .*ci/tokens.yaml" "$calls" | grep -q "ci/listener.yaml.*provisioner.namespace=micold-e2e-sessions.*daemonTemplates.default.image=micold-daemon:e2e" && grep -q "^kubectl .*create service externalname fake-github" "$calls" && grep -q "^DAEMON_IDS=a,b,c" "$calls"'
-check "the tokens install waits for Ready" 'grep "^helm upgrade .*ci/tokens.yaml" "$calls" | grep -q -- "--wait"'
+  '[ "$(grep -c "^helmfile .*--set testing.breakage=" "$calls")" -eq 5 ] && for b in command user volume dataDir opsPort; do grep -q "^helmfile .*--set testing.breakage=$b$" "$calls" || exit 1; done'
+check "tokens (#2126) runs after link and before refusal, after an upgrade to the tokens environment" \
+  '[ "$(line_of "^cargo test -p micold-e2e --test link ")" -lt "$(line_of "^helmfile .*-e e2e-tokens ")" ] && [ "$(line_of "^helmfile .*-e e2e-tokens ")" -lt "$(line_of "^cargo test -p micold-e2e --test tokens")" ] && [ "$(line_of "^cargo test -p micold-e2e --test tokens")" -lt "$(line_of "^helmfile .*-e e2e-refusal ")" ]'
+check "the tokens release runs this run's daemon image in the sessions namespace (#2838)" \
+  'grep "^helmfile .*-e e2e-tokens " "$calls" | grep -q "daemonImage=micold-daemon:e2e --state-values-set sessionsNamespace=micold-e2e-sessions" && grep -q "^DAEMON_IDS=a,b,c" "$calls"'
 check "the daemon and fake GitHub images are built, smoke-tested (gh among them) and loaded for tokens" \
-  'grep -q "^docker build -f .*Dockerfile.orchestrator --target daemon -t micold-daemon:e2e" "$calls" && grep -q "^docker build -f .*Dockerfile.orchestrator --target fake-github -t micold-fake-github:e2e" "$calls" && grep -q "^docker run --rm --entrypoint gh micold-daemon:e2e --version" "$calls" && [ "$(grep -c "^kind load image-archive" "$calls")" -eq 4 ]'
+  'grep -q "^docker build -f .*packaging/orchestrator/Dockerfile --target daemon -t micold-daemon:e2e" "$calls" && grep -q "^docker build -f .*packaging/orchestrator/Dockerfile --target fake-github -t micold-fake-github:e2e" "$calls" && grep -q "^docker run --rm --entrypoint gh micold-daemon:e2e --version" "$calls" && [ "$(grep -c "^kind load image-archive" "$calls")" -eq 4 ]'
 check "the fake identity provider image is built for the auth suite's sign-in release (#1733 M2)" \
-  'grep -q "^docker build -f .*Dockerfile.orchestrator --target fake-idp -t micold-fake-idp:e2e" "$calls" && grep -q "MICOLD_E2E_SIGNIN_NAMESPACE=\"\$ns-signin\"" "$ROOT/scripts/e2e-kind.sh"'
+  'grep -q "^docker build -f .*packaging/orchestrator/Dockerfile --target fake-idp -t micold-fake-idp:e2e" "$calls" && grep -q "MICOLD_E2E_SIGNIN_NAMESPACE=\"\$ns-signin\"" "$ROOT/scripts/e2e/e2e-kind.sh"'
 check "the bind-rule release of the auth suite (#1733 M4) is wired" \
-  'grep -q "MICOLD_E2E_BINDRULE_NAMESPACE=\"\$ns-bindrule\"" "$ROOT/scripts/e2e-kind.sh" && [ -x "$ROOT/scripts/e2e-bindrule-release.sh" ]'
-check "the fake GitHub manifest is applied with the e2e image" 'grep -q "^kubectl .*apply -f -" "$calls" && grep -q "^kubectl .*wait pod/fake-github --for=condition=Ready" "$calls"'
-check "the matrix runs after refusal" '[ "$(line_of "^cargo test -p micold-e2e --test refusal")" -lt "$(line_of "^helm upgrade .*--set testing.breakage=")" ]'
+  'grep -q "MICOLD_E2E_BINDRULE_NAMESPACE=\"\$ns-bindrule\"" "$ROOT/scripts/e2e/e2e-kind.sh" && [ -x "$ROOT/scripts/e2e/e2e-bindrule-release.sh" ]'
+check "the matrix runs after refusal" '[ "$(line_of "^cargo test -p micold-e2e --test refusal")" -lt "$(line_of "^helmfile .*--set testing.breakage=")" ]'
 check "the PVC is deleted before every breakage" \
-  'awk "/^helm uninstall micold/ {u = 1} u && /^kubectl .*delete pvc --all/ {u = 0; clean = 1} /^helm upgrade/ {if (/testing.breakage=/) {n++; if (!clean) bad = 1} clean = 0} END {exit !(n == 5 && !bad)}" "$calls"'
+  'awk "/^helm uninstall micold/ {u = 1} u && /^kubectl .*delete pvc --all/ {u = 0; clean = 1} /^helmfile/ {if (/testing.breakage=/) {n++; if (!clean) bad = 1} clean = 0} END {exit !(n == 5 && !bad)}" "$calls"'
 # #2852: one job runs what ran on a cluster each: the tokens release and the refusal start from no release and no claim.
 check "the tokens release and the refusal are installed on nothing the suites before them left" \
-  'awk "/^kubectl .*delete pvc --all/ {clean = 1} /^helm upgrade/ {if (/ci.tokens.yaml|ci.corrupt-registry.yaml/) {n++; if (!clean) bad = 1} clean = 0} END {exit !(n == 2 && !bad)}" "$calls" && [ "$(line_of "delete namespace micold-e2e-fresh micold-e2e-signin micold-e2e-bindrule")" -lt "$(line_of "ci/tokens.yaml")" ]'
+  'awk "/^kubectl .*delete pvc --all/ {clean = 1} /^helmfile/ {if (/-e e2e-(tokens|refusal) /) {n++; if (!clean) bad = 1} clean = 0} END {exit !(n == 2 && !bad)}" "$calls" && [ "$(line_of "delete namespace micold-e2e-fresh micold-e2e-signin micold-e2e-bindrule")" -lt "$(line_of "^helmfile .*-e e2e-tokens ")" ]'
 check "a breakage whose pod has to come up gets the whole wait, the others half" \
-  '[ "$(grep -cE "testing.breakage=(user|volume) .*--timeout 60s" "$calls")" -eq 2 ] && [ "$(grep -cE "testing.breakage=(command|dataDir|opsPort) .*--timeout 30s" "$calls")" -eq 3 ]'
+  '[ "$(grep -cE "timeout=60 .*testing.breakage=(user|volume)$" "$calls")" -eq 2 ] && [ "$(grep -cE "timeout=30 .*testing.breakage=(command|dataDir|opsPort)$" "$calls")" -eq 3 ]'
 check "a breakage the suites catch passes the run" '[ "$rc" -eq 0 ] && grep -q "breakage opsPort: caught by suite ops" <<<"$out"'
 check "cluster deleted at exit" '[ "$(grep -c "^kind delete cluster --name micold-e2e" "$calls")" -ge 2 ]'
 
@@ -141,11 +139,11 @@ check "a failed install runs no suite" '! grep -q "^cargo test" "$calls"'
 run MICOLD_E2E_SUITES=link,ops
 check "MICOLD_E2E_SUITES selects the suites, run in the harness's order" \
   '[ "$(grep -c "^cargo test" "$calls")" -eq 2 ] && [ "$(line_of "^cargo test -p micold-e2e --test ops ")" -lt "$(line_of "^cargo test -p micold-e2e --test link ")" ]'
-check "a chosen selection runs neither refusal nor the matrix" '! grep -q "corrupt-registry\|testing.breakage\|--test refusal" "$calls"'
+check "a chosen selection runs neither refusal nor the matrix" '! grep -q "e2e-refusal\|testing.breakage\|--test refusal" "$calls"'
 
 run MICOLD_E2E_SUITES=refusal
 check "selecting refusal reinstalls with the corrupt registry and runs only it" \
-  '[ "$rc" -eq 0 ] && grep -q "^helm upgrade .*ci/corrupt-registry.yaml" "$calls" && [ "$(grep -c "^cargo test" "$calls")" -eq 1 ] && grep -q "^cargo test -p micold-e2e --test refusal" "$calls"'
+  '[ "$rc" -eq 0 ] && grep -q "^helmfile .*-e e2e-refusal " "$calls" && [ "$(grep -c "^cargo test" "$calls")" -eq 1 ] && grep -q "^cargo test -p micold-e2e --test refusal" "$calls"'
 
 run MICOLD_E2E_SUITES=ops MICOLD_E2E_MATRIX=1
 check "MICOLD_E2E_MATRIX=1 runs the matrix for a chosen selection" '[ "$(grep -c "testing.breakage=" "$calls")" -eq 5 ]'
@@ -180,15 +178,13 @@ run MICOLD_E2E_SUITES=nosuch
 check "an unknown suite is refused before cluster work" '[ "$rc" -eq 2 ] && grep -q nosuch <<<"$out" && ! grep -q "^kind create" "$calls"'
 
 run MICOLD_E2E_SUITES=ops
-check "without tokens selected no extra image is built and ci/tokens.yaml is not installed" '! grep -q "ci/tokens.yaml\|--target daemon\|--target fake-github\|^docker run" "$calls"'
+check "without tokens selected no extra image is built and the tokens environment is not installed" '! grep -q "e2e-tokens\|--target daemon\|--target fake-github\|^docker run" "$calls"'
 
 run MICOLD_E2E_SUITES=ops
 check "the provisioner block is skipped visibly without MICOLD_E2E_PROVISIONER (#1957 T040)" \
-  'grep -q "provisioner e2e skipped (MICOLD_E2E_PROVISIONER not set)" <<<"$out" && ! grep -q "ci/provisioner.yaml" "$calls"'
-check "the provisioner mode makes the CA and link Secrets ci/provisioner.yaml names (static)" \
-  'grep -q "make_ca_and_link_secrets \"\$provwork\"" "$SCRIPT" && grep -q "secret: micold-ca" "$ROOT/deploy/helm/micold/ci/provisioner.yaml" && grep -q "secret: micold-link-tls" "$ROOT/deploy/helm/micold/ci/provisioner.yaml"'
-check "the provisioner mode installs ci/provisioner.yaml and builds the daemon image (static)" \
-  'grep -q "ci/provisioner.yaml" "$SCRIPT" && grep -q "want_prov\" = 1" "$SCRIPT"'
+  'grep -q "provisioner e2e skipped (MICOLD_E2E_PROVISIONER not set)" <<<"$out" && ! grep -q "e2e-provisioner" "$calls"'
+check "the provisioner mode installs its environment and builds the daemon image (static)" \
+  'grep -q "install_chart e2e-provisioner" "$SCRIPT" && grep -q "want_prov\" = 1" "$SCRIPT"'
 
 # #2473: CI's `e2e-images` job builds every image once; the shards load them and set MICOLD_E2E_PREBUILT=1.
 # #2845: the suites come prebuilt too; stand-ins for their test binaries.
@@ -208,12 +204,12 @@ check "MICOLD_E2E_PREBUILT=1 runs the prebuilt suite and no cargo (#2845)" 'grep
 check "MICOLD_E2E_PREBUILT=1 tags only the image the selection needs" '[ "$rc" -eq 0 ] && [ "$(grep -c "^docker tag" "$calls")" -eq 1 ]'
 run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=ops STUB_IMAGE_MISSING=1
 check "MICOLD_E2E_PREBUILT=1 with the image not loaded fails before any install, naming the image" \
-  '[ "$rc" -ne 0 ] && grep -q "micold-prebuilt/orchestrator-auth-test-control:ci" <<<"$out" && ! grep -q "^docker build\|^helm upgrade" "$calls"'
+  '[ "$rc" -ne 0 ] && grep -q "micold-prebuilt/orchestrator-auth-test-control:ci" <<<"$out" && ! grep -q "^docker build\|^helmfile" "$calls"'
 run MICOLD_E2E_SUITES=ops
 check "the switch unset keeps the local run unchanged: the image is built and nothing is tagged" 'grep -q "^docker build" "$calls" && ! grep -q "^docker tag" "$calls"'
 
-# #2850: a shard's set picks the tests scripts/ci-kind-checks.txt declares; no set runs the whole suite.
-pr_auth="$(awk -F'|' '$1 == "pr" && $2 == "auth" { printf " %s", $3 }' "$ROOT/scripts/ci-kind-checks.txt")"
+# #2850: a shard's set picks the tests scripts/ci/ci-kind-checks.txt declares; no set runs the whole suite.
+pr_auth="$(awk -F'|' '$1 == "pr" && $2 == "auth" { printf " %s", $3 }' "$ROOT/scripts/ci/ci-kind-checks.txt")"
 run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=auth MICOLD_E2E_SET=pr
 check "MICOLD_E2E_SET=pr runs only the tests declared for pull requests" '[ "$rc" -eq 0 ] && [ -n "$pr_auth" ] && grep -qx "prebuilt auth --test-threads=1$pr_auth" "$calls"'
 run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=auth MICOLD_E2E_SET=full
@@ -234,7 +230,7 @@ check "a suite's extra libtest arguments (MICOLD_E2E_ARGS_<suite>, #2473) reach 
   'grep -q "^cargo test -p micold-e2e --test tokens -- --test-threads=1 --skip stateless::" "$calls" && ! grep "^cargo test -p micold-e2e --test restart" "$calls" | grep -q "stateless"'
 
 run STUB_RUN_RC=1 MICOLD_E2E_SUITES=tokens
-check "an image that fails the smoke test fails the run before any install" '[ "$rc" -ne 0 ] && grep -q "MISSING: git" <<<"$out" && ! grep -q "^helm upgrade" "$calls"'
+check "an image that fails the smoke test fails the run before any install" '[ "$rc" -ne 0 ] && grep -q "MISSING: git" <<<"$out" && ! grep -q "^helmfile" "$calls"'
 
 # #2838: the tokens release's daemons, added through stubbed client calls.
 tok_log="$work/tok.log"
@@ -249,8 +245,8 @@ tok_out="$(
     echo "$*" >>"$tok_log"
     case "$*" in *"get pods"*) printf 1:true ;; esac
   }
-  # shellcheck source=../e2e-kind-daemons.sh
-  . "$ROOT/scripts/e2e-kind-daemons.sh"
+  # shellcheck source=../e2e/e2e-kind-daemons.sh
+  . "$ROOT/scripts/e2e/e2e-kind-daemons.sh"
   tok_daemons && echo "ids=$MICOLD_E2E_DAEMON_IDS"
 )"
 rc=$? out="$tok_out" calls="$tok_log"

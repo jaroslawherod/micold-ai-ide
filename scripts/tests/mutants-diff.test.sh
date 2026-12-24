@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regression checks for scripts/mutants-diff.sh.
+# Regression checks for scripts/ci/mutants-diff.sh.
 #
 # The baseline: cargo-mutants' scratch copy must keep .git, or micold-core's tests that run
 # `git check-attr` fail the unmutated baseline (exit 4).
@@ -8,7 +8,7 @@
 # and the script reports what was tested. cargo is stubbed.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-SCRIPT="$ROOT/scripts/mutants-diff.sh"
+SCRIPT="$ROOT/scripts/ci/mutants-diff.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 fails=0

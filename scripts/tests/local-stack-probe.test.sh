@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/local-stack-probe.sh (#1732 M5, SC-008, US5.1) against stub servers: a tiny WebSocket
+# scripts/local-stack/local-stack-probe.sh (#1732 M5, SC-008, US5.1) against stub servers: a tiny WebSocket
 # server answering list_sessions, and a static web root. The probe passes when list_sessions is answered
 # (the list may be empty) and the web root answers 200, fails naming what is missing, and gives up at its timeout.
 # #1733: the probe signs in first: it mints a link (MICOLD_LOCAL_LINK_CMD), redeems it at POST
@@ -7,7 +7,7 @@
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-PROBE="$ROOT/scripts/local-stack-probe.sh"
+PROBE="$ROOT/scripts/local-stack/local-stack-probe.sh"
 command -v node >/dev/null || { echo "skip  node is not installed"; exit 0; }
 failures=0
 fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }

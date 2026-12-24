@@ -15,9 +15,9 @@ fail() { printf 'FAIL  %s\n      %s\n' "$1" "$2"; failures=$((failures + 1)); }
 
 # `cargo build -p` (no dev-dependencies) leaves `test-env` off: the daemon's self dev-dependency
 # that turns it on applies to its tests only.
-(cd "$ROOT" && scripts/build-lock.sh cargo build -q -p micold-daemon) \
+(cd "$ROOT" && scripts/dev/build-lock.sh cargo build -q -p micold-daemon) \
   || { echo "FAIL  build micold-daemon"; exit 1; }
-target="$(cd "$ROOT" && scripts/build-lock.sh --print-target-dir)"
+target="$(cd "$ROOT" && scripts/dev/build-lock.sh --print-target-dir)"
 bin="$target/debug/micold-daemon"
 [ -x "$bin" ] || { echo "FAIL  $bin is not built"; exit 1; }
 

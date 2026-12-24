@@ -6,8 +6,8 @@ How to see that the feature works. Contracts: [contracts/](contracts/). States: 
 
 ```bash
 mise run test-core                                   # worker_pod, places, unsaved, board, reconcile
-scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator worker_pods    # real orchestrator, real daemons
-scripts/build-lock.sh cargo test -p micold-daemon --test listener_reconcile --test crd_provisioner
+scripts/dev/build-lock.sh cargo test -p micold-daemon --test orchestrator worker_pods    # real orchestrator, real daemons
+scripts/dev/build-lock.sh cargo test -p micold-daemon --test listener_reconcile --test crd_provisioner
 pnpm --filter client test && pnpm --filter client exec playwright test coordinator-workers
 ```
 
@@ -17,7 +17,7 @@ Expected: green. The `worker_pods` tests need no container runtime; each played 
 
 ```bash
 mise run image
-scripts/e2e-kind-workers.sh            # rows W1 to W8; W1 to W4 with M1, W5 to W8 with M2
+scripts/e2e/e2e-kind-workers.sh            # rows W1 to W8; W1 to W4 with M1, W5 to W8 with M2
 ```
 
 | Row | What is done | What must be seen |
@@ -33,7 +33,7 @@ scripts/e2e-kind-workers.sh            # rows W1 to W8; W1 to W4 with M1, W5 to 
 
 ## C. By hand on the local stack (visual pass)
 
-1. `scripts/local-stack-kind.sh up`, sign in, create a coordinator, start two tasks. The board shows "starting", then the running
+1. `scripts/local-stack/local-stack-kind.sh up`, sign in, create a coordinator, start two tasks. The board shows "starting", then the running
    workers.
 2. Leave a file uncommitted and close the unit. The worker's row shows the kept pod, the file and *Discard*.
 3. Remove the coordinator. The dialog lists the file. Cancel: nothing changed. Confirm: no worker pod is left after a minute

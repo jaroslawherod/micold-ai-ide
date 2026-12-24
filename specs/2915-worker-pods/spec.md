@@ -49,7 +49,7 @@ coordinator), #2778 (coordinators, workers, queue), #2814 (board, phases, parked
 - **Losing or removing a coordinator's pod loses its workers**, because they run in it (`coordinator_hooks.rs`,
   `stop_units_on`; `coordinator_runtime.rs`, `remove`). A removal asks nothing about unsaved work.
 - **Default sizes** (`deploy/helm/micold/values.yaml`): coordinator 1 CPU and 2 GiB, worker 4 CPU and 6 GiB, a 5 GiB
-  volume, 4 places for all roles together. The local stack (`ci/overlays/local.yaml`): coordinator 8 GiB, because its
+  volume, 4 places for all roles together. The local stack (`deploy/environments/local/micold.yaml`): coordinator 8 GiB, because its
   workers run in it, worker 1 CPU and 2 GiB, 2 places.
 - **Waiting for room counts as a failure today.** An instance held back by a full template, or whose pod no node can run, is
   shown as waiting by the listener (`reconcile.rs`: `TemplateFull`, `Unschedulable`), but the orchestrator's 120-second enrol

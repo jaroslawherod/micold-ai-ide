@@ -106,7 +106,7 @@ that covers the file; `planned` means that tasks.md names it by a short path; `n
 | `crates/micold-e2e/tests/workers/crew.rs` | T014 | the Rust suite behind the script's rows |
 | `crates/micold-e2e/tests/workers/main.rs` | T014 | the Rust suite behind the script's rows |
 | `crates/micold-e2e/tests/workers/rows.rs` | T014 | the Rust suite behind the script's rows |
-| `deploy/helm/micold/ci/workers.yaml` | T014 | the release of the shard, and the shard in the harness |
+| `deploy/environments/e2e/workers.yaml` | T014 | the release of the shard, and the shard in the harness |
 | `docs/user-guide/agent-tools.md` | T046 | the script does not match this kind of path |
 | `docs/user-guide/coordinators.md` | T046 | the script does not match this kind of path |
 | `docs/user-guide/daemon-templates.md` | T046 | the script does not match this kind of path |
@@ -119,7 +119,7 @@ that covers the file; `planned` means that tasks.md names it by a short path; `n
 | `packages/protocol/src/real/RealOrchestratorApi.ts` | T042 | the wire types and their generated and mocked forms |
 | `packages/protocol/tests/api.test.ts` | T042 | the wire types and their generated and mocked forms |
 | `packages/protocol/tests/real/coordinators.test.ts` | T042 | the wire types and their generated and mocked forms |
-| `scripts/e2e-kind.sh` | T014 | the release of the shard, and the shard in the harness |
+| `scripts/e2e/e2e-kind.sh` | T014 | the release of the shard, and the shard in the harness |
 | `scripts/tests/ci-plan.test.sh` | T014 | the release of the shard, and the shard in the harness |
 
 One row for each path in tasks.md that the script does not match to a changed file.

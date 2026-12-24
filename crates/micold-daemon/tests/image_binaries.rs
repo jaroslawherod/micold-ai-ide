@@ -1,5 +1,5 @@
 //! #2126 T022 (FR-020): every executable the daemon and core start by a literal name is listed in
-//! `scripts/image-binaries.list`, so `scripts/image-smoke.sh` checks it in the daemon image. A new
+//! `scripts/checks/image-binaries.list`, so `scripts/checks/image-smoke.sh` checks it in the daemon image. A new
 //! `Command::new("tool")` without a line there fails here, naming the tool and the file.
 // unix-only: the sources are read by their repository paths.
 #![cfg(unix)]
@@ -86,8 +86,8 @@ fn a_three_field_row_names_its_first_field_only() {
 #[test]
 fn every_literal_command_in_the_daemon_and_core_sources_is_in_the_image_list() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let list = fs::read_to_string(root.join("scripts/image-binaries.list"))
-        .expect("scripts/image-binaries.list");
+    let list = fs::read_to_string(root.join("scripts/checks/image-binaries.list"))
+        .expect("scripts/checks/image-binaries.list");
     let mut files = Vec::new();
     for krate in ["micold-daemon", "micold-core"] {
         rust_files(&root.join("crates").join(krate).join("src"), &mut files);
@@ -103,7 +103,7 @@ fn every_literal_command_in_the_daemon_and_core_sources_is_in_the_image_list() {
     let missing = unlisted(&sources, &list);
     assert!(
         missing.is_empty(),
-        "executables started by name but absent from scripts/image-binaries.list (add a line `<binary> daemon`, or `<binary> host # why`): {missing:?}"
+        "executables started by name but absent from scripts/checks/image-binaries.list (add a line `<binary> daemon`, or `<binary> host # why`): {missing:?}"
     );
     assert!(
         listed(&list).contains("gh"),

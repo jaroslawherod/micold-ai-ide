@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Drives scripts/ci-plan-select.sh (#2382): what the CI jobs take from the build plan, and that every
+# Drives scripts/ci/ci-plan-select.sh (#2382): what the CI jobs take from the build plan, and that every
 # doubt (no plan, a malformed one, `*`, a failed `cargo metadata`) selects everything.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-S="$ROOT/scripts/ci-plan-select.sh"
+S="$ROOT/scripts/ci/ci-plan-select.sh"
 failures=0
 cases=0
 
@@ -110,9 +110,9 @@ expect "e2e-shard kube-e2e provisioning: no plan" "" 0 "" "$stub" e2e-shard kube
 expect "e2e-shard kube-prod-e2e prod: not selected" "" 1 "$p_some" "$stub" e2e-shard kube-prod-e2e prod
 expect "e2e-shard kube-prod-e2e local-a: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-a
 expect "e2e-shard kube-prod-e2e local-b: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-b
-# #2845: the kind matrices are the selected legs of scripts/ci-kube-shards.json, every leg on a doubt.
+# #2845: the kind matrices are the selected legs of scripts/ci/ci-kube-shards.json, every leg on a doubt.
 # legs <job> [breakage]: what the select prints for every leg, `"matrix": "chart"` being 1 with the seeded breakages, else 0 (#2852).
-legs() { jq -c --arg j "$1" --arg b "${2:-1}" '[.[$j][] | del(.about) | if .matrix == "chart" then .matrix = $b else . end]' "$ROOT/scripts/ci-kube-shards.json"; }
+legs() { jq -c --arg j "$1" --arg b "${2:-1}" '[.[$j][] | del(.about) | if .matrix == "chart" then .matrix = $b else . end]' "$ROOT/scripts/ci/ci-kube-shards.json"; }
 for job in kube-e2e kube-prod-e2e; do
   expect "e2e-matrix $job: a full e2e plan is every leg" "$(legs "$job")" 0 "$p_full" "$stub" e2e-matrix "$job"
   expect "e2e-matrix $job: no plan is every leg" "$(legs "$job")" 0 "" "$stub" e2e-matrix "$job"

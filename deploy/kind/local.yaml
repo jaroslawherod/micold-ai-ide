@@ -1,12 +1,12 @@
 # The kind cluster of `mise run local-stack` (#1732 M5, FR-019): one control-plane node. The node
-# image is the one kind v0.33.0 (scripts/install-kube-tools.sh) ships for, pinned by digest; bump
-# both together. Nothing is published on the host: scripts/local-stack-kind.sh port-forwards.
+# image is the one kind v0.33.0 (scripts/dev/install-kube-tools.sh) ships for, pinned by digest; bump
+# both together. Nothing is published on the host: scripts/local-stack/local-stack-kind.sh port-forwards.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 nodes:
   - role: control-plane
     image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
-    # The host data directory (#2071): scripts/local-stack-kind.sh replaces the placeholder with
+    # The host data directory (#2071): scripts/local-stack/local-stack-kind.sh replaces the placeholder with
     # MICOLD_LOCAL_DATA_DIR, resolved. The chart's hostData.path keeps all state under it, so it
     # outlives the cluster. selinuxRelabel: SELinux hosts (Fedora) deny the node access otherwise.
     extraMounts:

@@ -94,8 +94,8 @@ crates/micold-daemon/src/
     └── ws.rs                                  requests and the guard
 
 crates/micold-daemon/tests/orchestrator/worker_pods.rs     NEW  end to end, played listener
-crates/micold-e2e/, scripts/e2e-kind-workers.sh            NEW  rows W1 to W8, shard `workers`
-scripts/e2e-kind-listener.sh (A5), e2e-kind-units.sh (C), ci-kind-checks.txt, ci-kube-shards.json, ci-e2e-map.txt
+crates/micold-e2e/, scripts/e2e/e2e-kind-workers.sh            NEW  rows W1 to W8, shard `workers`
+scripts/e2e/e2e-kind-listener.sh (A5), e2e-kind-units.sh (C), ci-kind-checks.txt, ci-kube-shards.json, ci-e2e-map.txt
 apps/client/src/features/coordinators/, src/components/UnsavedWorkList.tsx (NEW), e2e/coordinator-workers.spec.ts (NEW)
 deploy/helm/micold/values.yaml, ci/overlays/local.yaml, crds/daemontemplates.yaml (generated default)
 docs/user-guide/coordinators.md, provisioned-daemons.md, daemon-templates.md, kubernetes-install.md, agent-tools.md
@@ -310,7 +310,7 @@ loss loses, unreachable workers.
 | Removal against a start, in `worker_pods.rs` | a coordinator removed between a start's claim and its insert, and a start called while the coordinator is `removing`: refused `removed`, no row, no pod, the item `cancelled`, also when the removal ended before the undone claim |
 | Restart and crash, in `worker_pods.rs` | the orchestrator restarted at each start step, between two attempts, before the instance is made, and with the switch off: one row, one instance, the item still in its phase, no `capacity_free`, no failed attempt; a crash after the claim and before the row: TODO. A crash injected before and after each transaction of Design 3, 5, 6 and 8: item, unit, row and message all changed or none, and after the boot exactly one message |
 | Guard and project | one case per request of the contract, and the classifier over every request; a project deleted at each step of a start |
-| Kind | `scripts/e2e-kind-workers.sh`, shard `workers`: rows W1 to W8 of [quickstart.md](quickstart.md). Each has its row in `scripts/ci-kind-checks.txt`: W1, W2 and W4 to W7
+| Kind | `scripts/e2e/e2e-kind-workers.sh`, shard `workers`: rows W1 to W8 of [quickstart.md](quickstart.md). Each has its row in `scripts/ci/ci-kind-checks.txt`: W1, W2 and W4 to W7
 `pr`, because their fault is in Kubernetes behaviour, an image or the chart; W3 and W8 `full`, with the in-process keep, discard, restart and recovery tests as
 their twins |
 | Client | Vitest for the states and dialogs; Playwright on three engines, phone width, keyboard; axe |

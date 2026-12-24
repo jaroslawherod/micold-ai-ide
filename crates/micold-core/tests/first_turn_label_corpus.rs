@@ -7,7 +7,7 @@
 //! that no CI run and no plain `cargo test -- --ignored` ever reads a real home directory:
 //!
 //! ```sh
-//! MICOLD_LABEL_CORPUS=1 scripts/build-lock.sh cargo test -p micold-core \
+//! MICOLD_LABEL_CORPUS=1 scripts/dev/build-lock.sh cargo test -p micold-core \
 //!   --test first_turn_label_corpus -- --ignored --nocapture
 //! ```
 //!

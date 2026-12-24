@@ -36,12 +36,12 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
   Deployment, release; an old `Pending/Unsupported` worker is made like any other, in
   `core/daemon_instance/reconcile.rs` and `crates/micold-daemon/tests/listener_reconcile.rs`
 - [X] T008 Default places 10 (local 4): `DEFAULT_MAX_INSTANCES`, `deploy/helm/micold/values.yaml`,
-  `deploy/helm/micold/ci/overlays/local.yaml`, the generated default in `deploy/helm/micold/crds/daemontemplates.yaml`,
+  `deploy/environments/local/micold.yaml`, the generated default in `deploy/helm/micold/crds/daemontemplates.yaml`,
   `deploy/helm/micold/README.md`; the tests that
   expect 4 change first (`crates/micold-core/tests/daemon_instance_crd.rs`, chart tests)
-- [X] T009 A worker entry of `deploy/helm/micold/ci/listener.yaml` with values of its own, and A5 of `scripts/e2e-kind-listener.sh` rewritten: a
+- [X] T009 A worker entry of `deploy/environments/e2e/listener.yaml` with values of its own, and A5 of `scripts/e2e/e2e-kind-listener.sh` rewritten: a
   worker instance gets exactly one pod with the worker entry's limits, and nothing is left after its deletion, which the
-  step waits for; `scripts/ci-kind-checks.txt` row A5
+  step waits for; `scripts/ci/ci-kind-checks.txt` row A5
 - [X] T010 Failing store tests on PostgreSQL and SQLite (insert at the limit from two tasks; `put_if`; insert refused for a
   project gone from the registry and for a coordinator `removing` or `removed`, read in the insert's transaction;
   `delete_project` `StillPlaced`), then the store `orch/db/worker_pods.rs` and `orch/db/projects.rs`
@@ -63,9 +63,9 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 
 **Goal**: a start is answered at once, and the worker runs in a new pod. **Independent Test**: quickstart W1.
 
-- [X] T014 [US1] Kind script `scripts/e2e-kind-workers.sh` with row W1 (seeded fault: the worker on the coordinator's
-  daemon), the `crates/micold-e2e/` support it needs, shard `workers` in `scripts/ci-kube-shards.json`, rows in
-  `scripts/ci-kind-checks.txt` and `scripts/ci-e2e-map.txt`; W1 samples that each worker pod holds one worker and no
+- [X] T014 [US1] Kind script `scripts/e2e/e2e-kind-workers.sh` with row W1 (seeded fault: the worker on the coordinator's
+  daemon), the `crates/micold-e2e/` support it needs, shard `workers` in `scripts/ci/ci-kube-shards.json`, rows in
+  `scripts/ci/ci-kind-checks.txt` and `scripts/ci/ci-e2e-map.txt`; W1 samples that each worker pod holds one worker and no
   coordinator's pod holds one (SC-002), and replaces the kind assertion that a worker adds no pod
 - [X] T015 [US1] Failing end-to-end tests in `crates/micold-daemon/tests/orchestrator/worker_pods.rs`: US1.1 to US1.3 (what the page shows
   is T042's) and US1.5 to US1.7, the call answered within 10 s while the pod is held back, `starting` for tools that need the session, the two
@@ -115,8 +115,8 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 **Goal**: released when everything is saved, else kept. **Independent Test**: quickstart W2 and W3.
 
 - [X] T025 [US2] Kind rows W2 (seeded fault: claim kept) and W3 (no check before the release) in
-  `scripts/e2e-kind-workers.sh` and `scripts/ci-kind-checks.txt`; remove step C of `scripts/e2e-kind-units.sh`, its call in
-  `scripts/e2e-kind-coordinator.sh` and its row
+  `scripts/e2e/e2e-kind-workers.sh` and `scripts/ci/ci-kind-checks.txt`; remove step C of `scripts/e2e/e2e-kind-units.sh`, its call in
+  `scripts/e2e/e2e-kind-coordinator.sh` and its row
 - [X] T026 [US2] Failing tests on real repositories: each kind of unsaved work, ignored files, a squash merge, a pruned branch,
   a detached HEAD, a second worktree, a broken repository, nothing changed in index or worktree, in
   `crates/micold-daemon/tests/unsaved_work.rs` (new)
@@ -153,7 +153,7 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 
 - [X] T037 [US3] Kind row W4 (seeded fault: `Stuck` read as `Pending`): a size no node has, then a full quota, then an image
   that never enrols (3 instances, then the start fails, nothing left: SC-006), in
-  `scripts/e2e-kind-workers.sh` and `scripts/ci-kind-checks.txt`
+  `scripts/e2e/e2e-kind-workers.sh` and `scripts/ci/ci-kind-checks.txt`
 - [X] T038 [US3] Failing tests, then coordinators take places and wait: `no_place` and room waits with no attempt spent, the
   enrol clock from placement, `remove_coordinator` in both waits (US3.5 to US3.7), in `core/orchestrator/coordinator_pod.rs`
   and `orch/{coordinator_pods.rs,coordinator_hooks.rs,coordinator_runtime.rs}`
@@ -196,7 +196,7 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 **Goal**: restarts keep work, losses are told once. **Independent Test**: quickstart W5 to W8.
 
 - [ ] T048 [US5] Kind rows W5 (seeded fault: claim deleted with the pod) and W6 (workload made again on an empty claim) in
-  `scripts/e2e-kind-workers.sh` and `scripts/ci-kind-checks.txt`
+  `scripts/e2e/e2e-kind-workers.sh` and `scripts/ci/ci-kind-checks.txt`
 - [ ] T049 [US5] Kind rows W7 (coordinator limits used) and W8 (`onUnlinked: replace` applied to workers), in the same files
 - [ ] T050 [US5] Failing tests for unreachable, back and lost, then those transitions of `step` with `Bounds.keep_unlinked`,
   in `core/orchestrator/worker_pod.rs` and `crates/micold-core/tests/worker_pod.rs`
@@ -247,7 +247,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Satisfies**: US1 (scenario 4's test is M2), US2, US3, US4, US5.4, US6; FR-001–FR-021, FR-026 (starts, releases,
   running), FR-027 (without unreachable), FR-028–FR-030, FR-031 (without restart and loss), FR-032, FR-033; SC-001, SC-002,
   SC-004 (without loss), SC-005–SC-007, SC-009
-- **Verify**: quickstart A, and `scripts/e2e-kind-workers.sh` rows W1 to W4
+- **Verify**: quickstart A, and `scripts/e2e/e2e-kind-workers.sh` rows W1 to W4
 - **Depends on**: —
 - **Tier**: full
 
@@ -257,7 +257,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Deliverable**: a restarted worker pod goes on with its files and conversation; a worker that cannot be reached or is
   lost is marked and told once.
 - **Satisfies**: US5, US1 scenario 4; FR-022–FR-025, FR-034, the rest of FR-027, FR-030 and FR-031; SC-003, SC-008
-- **Verify**: `scripts/e2e-kind-workers.sh` rows W5 to W8 and `worker_pods` tests
+- **Verify**: `scripts/e2e/e2e-kind-workers.sh` rows W5 to W8 and `worker_pods` tests
 - **Depends on**: M1
 - **Tier**: full
 

@@ -241,7 +241,7 @@ unreachable after the relink bound and keeps its pod and volume.
 ## R13. Ten places by default
 
 **Decision**: `maxInstances` 4 to 10 in `deploy/helm/micold/values.yaml` and `DEFAULT_MAX_INSTANCES`, 2 to 4 in
-`ci/overlays/local.yaml`. The default in the CRD schema is generated from the constant and only matters for templates written by
+`deploy/environments/local/micold.yaml`. The default in the CRD schema is generated from the constant and only matters for templates written by
 hand. An operator's own number is untouched (Helm keeps set values).
 
 ## R14. How the tests stand
