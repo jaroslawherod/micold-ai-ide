@@ -136,7 +136,7 @@ An ended item has no `want` and no blocks by construction. `WaitCause` is derive
 | a claim is taken by an update that requires it to be null or older than 60 s | `db/board.rs` |
 | a move clears `want`, sets `phase_since`, adds a `board_moves` row | `db/board.rs` |
 | a return needs evidence that `return_evidence` does not hold | `observe` |
-| `bounces` + 1 on `ChecksFailed` from CI or REVIEW/SHIP; 0 on the user's answer or on green | `observe` |
+| `bounces` + 1 on `ChecksFailed` from CI or REVIEW/SHIP; 0 on the user's answer or on green, in IMPLEMENT too when the item is reported again (BUG-2936) | `observe` |
 | an approval is void on a new head and on every move out of REVIEW/SHIP; its results stay | `db/board.rs` |
 | a merged PR is "without approval" when no decision, void or not, has `merged` for that PR and head, no claim is open, and the project requires an approval | `observe` |
 | `review_reminded_at` is cleared on entering REVIEW/SHIP | `db/board.rs` |

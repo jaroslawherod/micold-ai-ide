@@ -297,6 +297,11 @@ bounce limit. `board_sessions.rs` compares it with the snapshot:
 A bounce that reaches `max_ci_bounces` stores one question of the item, already escalated, that only a user can answer.
 The answer resets the count, clears the mark and is what the worker reads.
 
+BUG-2936: green checks of a report, read since it, do the same in IMPLEMENT, and the item goes on to CI; the question is
+dismissed in the same transaction. The question is marked `user_only` in the coordinator's inbox and in the client's
+`QuestionRow`; the client shows it on the Chat tab as well as under "Needs you". `report_pr` answers from the board after
+the move. Design and files: [bugs/BUG-2936.md](bugs/BUG-2936.md).
+
 ### The approval gate (M3, R7)
 
 - `DecideTask` carries the decision, a note, and the head of each PR the user saw. In the board transaction it is
@@ -486,3 +491,5 @@ dependents can already keep their dependency out.
 | Kind end-to-end tests without the web client (Principle I names it as part of the path) | jaro, 2026-12-21: no UI tests in the end-to-end run, because they take long; the UI is tested in parallel against a fake backend | The browser on kind, planned before: a new shard with a browser for each milestone. Without the contract check: the fake could differ from the real API unseen, so FR-062 makes the check part of every milestone |
 | A tenant-wide board lock | The global cap and `after` edges cross projects, so a lock per project cannot hold them | A lock per project (the cap could be passed); a serializable transaction with retries (SQLite and PostgreSQL behave differently) |
 | `queue_tasks.state` stays, written from the phase and read by nothing | The column is `NOT NULL` and an index uses it; removing it in SQLite rebuilds the table in the same release that changes its meaning | Dropping it in 0026 |
+
+**Bugfix**: 2026-12-24 — BUG-2936 Updated from bugfix patch (*Parking and resuming*).

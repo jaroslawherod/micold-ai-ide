@@ -70,7 +70,7 @@ the client tasks of a milestone go on side by side. "The three contract readers"
 
 ### Implementation
 
-- [x] T034 [US3] Returns, bound, chain, evidence, bounces, `wants_session` and the M2 causes in `crates/micold-core/src/orchestrator/board.rs`. Verify: T027 and T028 green.
+- [ ] T034 [US3] ⚠️ Reopened (reopened — BUG-2936: green checks do not reset the count in IMPLEMENT; closed by T059; the file is now `crates/micold-core/src/coordination/board.rs`) Returns, bound, chain, evidence, bounces, `wants_session` and the M2 causes in `crates/micold-core/src/orchestrator/board.rs`. Verify: T027 and T028 green.
 - [x] T035 [US3] Migration `0027_kanban_returns.sql` in `crates/micold-daemon/migrations/{sqlite,postgres}/` (`parked_at`, `resume_started_at`, `resume_failures`, `bounces`, `failure_log`, `return_evidence`, `machine_wait`, the PR columns); the query additions in `crates/micold-core/src/orchestrator/pr_monitor.rs`; storing them in `crates/micold-daemon/src/orchestrator/{pr_watch.rs,db/pr_monitors.rs}`; check links, reviews and mergeability in `crates/micold-e2e/src/fake_github.rs`. Verify: T029 and the migration cases of T030 green.
 - [x] T036 [US3] New `crates/micold-daemon/src/orchestrator/board_sessions.rs` (park, resume, replace) with `stop_session` in `directory.rs`, the update that moves a unit and its messages to a new session in `db/{units,messages}.rs`, and the parked check in `settle_exited`, `gone_sessions`, `apply_room` and the place T025 found. Verify: T030 green.
 - [x] T037 [US3] Reports on a fresh read, `returned` and `item_blocked` in `crates/micold-daemon/src/orchestrator/{pr_watch.rs,messages.rs,board.rs}`; `report_plan_invalid`, `set_task_after` on a started item, `user_only` and the bounce question in `crates/micold-core/src/mcp/{tools.rs,errors.rs}` and `crates/micold-daemon/src/mcp/tools.rs`. Verify: T031 green, and T032 without its `RemoveTaskDependency` cases and scenarios.
@@ -114,7 +114,24 @@ approval unless a project switches it off, and both are reachable over the clien
 - [x] T053 [US4] `apps/client/src/features/coordinators/DecisionDialog.tsx`, actions and states in `BoardItem.tsx`, "merges without approval" in the header of `BoardPane.tsx`, the setting in `apps/client/src/features/settings/ProjectKanbanGroup.tsx`, the overdue item in "Needs you", and keys in `apps/client/src/i18n/{en,pl}.json`. Verify: T047 green in three engines.
 - [x] T056 [P] [US4] `docs/user-guide/{web-client,coordinators}.md` (the dialog and the setting in the web client, in place of the note that there are no buttons yet) and `.claude/skills/coordinator/SKILL.md`, which no longer tells a worker to merge its own PR: only once an owner can approve on the board. Verify: links resolve; `grep -n merge .claude/skills/coordinator/SKILL.md` shows no self-merge.
 
+## Phase 5: BUG-2936 (an item blocked at the bounce limit cannot get back to CI)
+
+Root cause, decision and files: [bugs/BUG-2936.md](bugs/BUG-2936.md). Tests first.
+
+- [ ] T057 [US3] (BUG-2936) Regression journey, red on main, in new `crates/micold-orchestrator/tests/bounce_limit.rs` (own target in `Cargo.toml`): real orchestrator and linked daemon over sockets, agent tools over the daemon's tool server, the user over `/api/ws`, fake GitHub. Three red runs block an item with one question. Three tests: (a) the user's `answer_question` clears the mark and reaches the worker's inbox. (b) `report_pr` with pending checks answers `implement` and why; green checks then move it to CI and on, set the count to 0 and close the question; (c) `answer_question` of the coordinator is refused and names Chat and Needs you. Verify: red at the named assertions
+- [ ] T058 [P] [US3] (BUG-2936) Failing tables and service tests: `crates/micold-core/src/coordination/board/returns.rs` (green lifts the mark in IMPLEMENT only when reported and read since; pending and red do not; with CI full it waits unblocked), `crates/micold-orchestrator/tests/orchestrator/{board,messages}.rs` in both dialects (the question is dismissed with the mark, an answered one is kept, no `returned` event for green checks, the inbox row's `user_only`, the refusal's text). Verify: red
+- [ ] T059 [US3] (BUG-2936) `absorb` in `crates/micold-core/src/coordination/board.rs` and `change` in `crates/micold-orchestrator/src/coordination/board_store.rs` as the BUG record says; tick T034. Verify: their cases of T058 green
+- [ ] T060 [US3] (BUG-2936) `report_pr` answers `phase`, `blocks`, `waiting`, `next` (`pr_watch.rs`, `board.rs`, `coordinator_calls.rs`; description in `mcp/tools.rs`; `crates/micold-core/prompts/worker.md`). Verify: T057 (a) and (b) green
+- [ ] T061 [US3] (BUG-2936) Where the user answers: `messages.rs`, `mcp/{errors,tools}.rs`, `crates/micold-core/prompts/coordinator.md`, `.claude/skills/coordinator/SKILL.md` and its reference to `AskUserQuestion`; a case in `crates/micold-core/tests/role_prompt_contract.rs` that the prompt names `user_only` and both places. Verify: T057 and T058 green
+- [ ] T062 [US3] (BUG-2936) `QuestionRow.user_only` in `crates/micold-core/src/platform/client_api/messages.rs`, regenerated schema and types (`scripts/dev/api-types.sh`), the fake backend. Verify: `client_api_schema`, `client_api_vectors`, protocol tests
+- [ ] T063 [US3] (BUG-2936) Failing client tests, then the code: `apps/client/tests/features/coordination/` and `apps/client/e2e/coordinator-ci-loop.spec.ts` (a `user_only` question is on the Chat tab with its text; the answer sends the request and the card goes; other questions stay under Needs you; a viewer cannot answer; long text scrolls inside the card's region), then the shared card, `CoordinatorPage.tsx` and `apps/client/src/i18n/{en,pl}.json`. Verify: `pnpm --filter @micold/client test`, the spec in Chromium
+- [ ] T064 [P] [US3] (BUG-2936) `docs/user-guide/{coordinators,agent-tools}.md`: where to answer, what green checks do, what `report_pr` answers. Verify: `scripts/checks/check-user-guide-updated.sh`
+
+**Bugfix**: 2026-12-24 — BUG-2936 Updated from bugfix patch
+
 ## Dependencies & Execution Order
+
+- BUG-2936: T057 and T058 before T059 → T060 → T061; T062 → T063; T064 last.
 
 - M1 → M2 → M3 → M4. M2 also needs PR #2812 on main (T025).
 - In M1: T001 → T002; T003 to T010 before their code; T011 and T012 → T013, then two lanes: backend T014 → T015 → T016 → T017 →
@@ -172,4 +189,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Satisfies**: what US4 and US6 scenario 6 show in the web client; FR-041, FR-044, FR-046, FR-047, FR-049 (their display), FR-060; SC-007, SC-009
 - **Verify**: `mise run client-e2e` (`coordinator-approval.spec.ts`); quickstart section A, row M3
 - **Depends on**: M3
+- **Tier**: full
+
+### M5 — BUG-2936: back to CI from the bounce limit
+
+- **Tasks**: T034 (reopened), T057–T064
+- **Deliverable**: the user answers the bounce question in the chat view, green checks move the item without it, and the worker is told why its report did not move the item
+- **Satisfies**: US3 scenarios 4 to 6; FR-035, FR-036
+- **Verify**: `cargo test -p micold-orchestrator --test bounce_limit`; `cargo test -p micold-orchestrator --test orchestrator board`; `pnpm --filter @micold/client e2e coordinator-ci-loop`
+- **Depends on**: M2
 - **Tier**: full

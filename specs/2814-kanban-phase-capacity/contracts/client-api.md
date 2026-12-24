@@ -47,6 +47,9 @@ of an item in REVIEW/SHIP needs.
 them are the project's own, `global_cap`, and from M3 `require_approval`. Upserted when a value changes. Counts are not in
 it: the client counts the `Task` rows, all of which are in the snapshot.
 
+`QuestionRow` gains `user_only` (bool, left out when false): no agent can answer it; the client shows it on the Chat tab too
+(BUG-2936).
+
 `PrRow` gains `checks: [{ name, url? }]` for the failing checks and `head_full`, the commit `DecideTask` needs (M2, M3).
 `ChildRow.state` follows the phase: `working` in CI, `ready_for_review` in REVIEW/SHIP, never `stopped` while parked.
 

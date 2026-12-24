@@ -1,0 +1,61 @@
+flow: bugfix
+issue: 2936
+slug: bounce-limit-answer
+input: "#2936 The user's answer to a bounce_limit question given in the coordinator chat is not forwarded; a report with green checks does not leave the bounce limit"
+labels:
+  - "bug"
+  - "flow:bugfix"
+  - "area:coordinator"
+  - "in-progress"
+effort: high
+model: opus
+supervised: true
+worktree_branch: claude/project-thread-s11lfm
+started: 2026-12-24
+phase: milestones
+next_step: dispatch the bug patch review (/tmp/review-bug-2936.md), then milestone M5 from T057
+prs: []
+milestones:
+  - id: M5
+    tasks: T034, T057-T064
+    tier: full
+    deliverable: the user answers the bounce question in the chat view, green checks move the item without it, and the worker is told why its report did not move the item
+    state: queued
+tasks:
+  - id: Bugfix 2936
+    unit: Bugfix 2936
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: reproduction on e43191834 (cargo test -p micold-orchestrator --test orchestrator repro_2936)
+        status: run
+        result: "red as reported: left (implement, 3, [bounce_limit]), right (review_ship, 0, [])"
+      - gate: speckit-bugfix-verify
+        status: run
+        result: PASS; three minor notes on tasks.md fixed
+decisions:
+  - id: D1
+    phase: bugfix
+    question: May the coordinator relay the user's chat answer to the runtime (user_confirmed)?
+    answer: No. The user answers over the client API only; the question is shown and answerable on the Chat tab and under Needs you, and every text for the coordinator says so
+    by: supervisor
+    evidence: "issue #2936 options 2 and 3; the orchestrator's prompt, Chosen direction; FR-035"
+  - id: D2
+    phase: bugfix
+    question: Does a green report lift the mark without the user's answer?
+    answer: Yes, once the reported pull requests were read green since the report; the open question is dismissed with the mark
+    by: agent-resolved
+    evidence: "spec.md FR-035 (the user's answer, or green checks) and FR-036 (the mark clears when the cause is gone)"
+  - id: D3
+    phase: bugfix
+    question: Where does the end-to-end test run?
+    answer: cargo test with a real orchestrator and a linked daemon over sockets, and Playwright against the fake backend for the web client; no kind test
+    by: agent-resolved
+    evidence: "the fault is not in Kubernetes; spec.md change B and FR-062 split the backend and the browser tests over one contract"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
