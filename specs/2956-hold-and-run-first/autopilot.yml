@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-avo4h7
 started: 2026-12-24
 phase: milestones
-next_step: "M1: T022 to T042 (Phases 4 to 7); see handover."
+next_step: "M1: T025 to T042 (Phases 5 to 7); see handover."
 prs:
   - pr: 2969
     purpose: design
@@ -302,6 +302,12 @@ decisions:
     answer: "They are refused on_hold or waits_for_room with start_session. T024 replaces that for send_session_input by the contract's answer: stored, and read when the task goes on."
     by: agent-resolved
     evidence: "contracts/agent-tools.md Changed; coordinator_calls.rs awake"
+  - id: D37
+    phase: milestones
+    question: "When is the message resumed stored, and what keeps a boot from telling the same moves again?"
+    answer: "Just before the words go into the live session, so that a resume without room goes back untold. hold_note stays, with told: the last move and the report it covered."
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/coordination/board.rs tell_resumed, tell_move, tell_again; research.md R7"
 reviews:
   - review: Spec 2956
     round: 1

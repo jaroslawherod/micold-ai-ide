@@ -16,7 +16,8 @@ use micold_core::platform::client_api::messages::{
 };
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 
-use super::board::{advance, change, Projects};
+use super::board::{advance, change, tell_resumed, Projects};
+use super::holds::HoldNote;
 use super::merge_gate::carried_out;
 use super::messages::{unread_pointer, Pointer};
 use super::queue::{internal, QueueEnv};
@@ -342,6 +343,9 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         } else if h.wants {
             if h.unit.is_parked() {
                 bring_back(env, &board, h, &snapshot, session, at, &mut now)?;
+            } else if matches!(at, Seen::Live { .. }) {
+                // It went on before it was stopped.
+                pointers.extend(tell_resumed(queue, &board, h.task, h.session)?);
             }
         } else {
             leave(env, &units, h, session, at, &mut now)?;
@@ -648,6 +652,7 @@ fn bring_back(
         if !twice(&env.looks.up, &mut now.up, h.session) {
             return Ok(());
         }
+        tell_resumed(queue, board, h.task, h.session)?;
         let text = if parking.brief_due {
             let plan = store.plan(task).map_err(internal)?;
             first_words(h.task, plan.map(|(body, _)| body).as_deref(), board)
@@ -678,7 +683,7 @@ fn bring_back(
         failures += 1;
     }
     if !(env.room)(&h.unit.daemon) {
-        let resumed = h.task.hold_note.as_ref().and_then(|note| note.resumed_at);
+        let resumed = h.task.hold_note.as_ref().and_then(HoldNote::untold);
         if let Some(since) = resumed {
             // It gave its slot and place back with the hold, so it holds neither without the other.
             change(queue, &Projects::default(), None, |b| {

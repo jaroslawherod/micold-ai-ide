@@ -139,7 +139,7 @@ enough; with one worker still starting, picking it is enough.
 | `on_hold_by` | TEXT NULL | JSON `{"user": id, "name": name}` or `{"coordinator": id}` |
 | `on_hold_for` | TEXT NULL | the first task it made room for |
 | `resumed_at` | BIGINT NULL | set: `Slot::AfterHold`. Never set together with `on_hold_at` |
-| `hold_note` | TEXT NULL | JSON `{held_at, by, resumed_at, cut_off}`; from the hold until the worker was told (R7) |
+| `hold_note` | TEXT NULL | JSON `{held_at, by, resumed_at, cut_off, told}`; `told`: once the worker was told (R7), the last move and report that this covered, so that no boot tells them again |
 | `first_order` | BIGINT NULL | the order of the mark: the tenant's highest + 1, under the board's lock |
 | `first_by`, `first_at` | TEXT, BIGINT NULL | who marked it, and when |
 | `orders` | BIGINT NOT NULL DEFAULT 0 | +1 at each hold, resume, mark and removal: part of the event keys |

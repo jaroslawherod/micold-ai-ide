@@ -110,13 +110,13 @@ test (`hold_and_first.rs`), it is written first in that step.
 
 **Independent test**: quickstart A, E2 and E5.
 
-- [ ] T022 [US3] Add E2 and E5 to `tests/hold_and_first.rs`, and the assertion of one `resumed` after E1's resume, red
-- [ ] T023 [US3] Failing tests in `tests/orchestrator/{board,messages,pr_monitors}.rs`: `board::tell` leaves held items out;
+- [X] T022 [US3] Add E2 and E5 to `tests/hold_and_first.rs`, and the assertion of one `resumed` after E1's resume, red
+- [X] T023 [US3] Failing tests in `tests/orchestrator/{board,messages,pr_monitors}.rs`: `board::tell` leaves held items out;
       `pr_watch::apply_read_since` stores no coordinator event for a pull request whose only open item is held but saves the monitor's row;
       `deliver_pointers` types nothing to a held worker; answers and messages are kept and read once, the sender told `on_hold` /
       `waits_for_room`; worker tools refused `on_hold`; `resumed` once per hold (`resumed:<task>:<held_at>`) with `cause`, `held`, `cut_off`
       and what has to be done; a new session when the conversation cannot be resumed (US1.8); a newer green run replaces a failure; an end without a resume (FR-010) is told as today
-- [ ] T024 [US3] Implement them in orch `board.rs`, `pr_watch.rs`, `messages.rs`, `worker_calls.rs`, `board_sessions.rs` (the `resumed`
+- [X] T024 [US3] Implement them in orch `board.rs`, `pr_watch.rs`, `messages.rs`, `worker_calls.rs`, `board_sessions.rs` (the `resumed`
       words; `brief_due` keeps the way of the brief, with a new session when the conversation cannot be resumed) and core `briefing.rs`,
       `crates/micold-core/prompts/worker.md`
 

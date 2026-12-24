@@ -481,7 +481,17 @@ pub(crate) fn apply_read_since(
         let links = env.prs.links().map_err(internal)?;
         let units = env.units.units().map_err(internal)?;
         let menv = env.message_env();
-        for event in &events {
+        // Its item is on hold: the board shows what was read, and nobody is told until it goes on. An
+        // end is told as ever (#2956 FR-007, FR-010).
+        let open = env.prs.open_item_units().map_err(internal)?;
+        let on_hold = env.prs.held_item_units().map_err(internal)?;
+        let mut of_items = links
+            .iter()
+            .filter(|l| l.monitor == m.id && open.contains(&l.unit))
+            .peekable();
+        let quiet = of_items.peek().is_some() && of_items.all(|l| on_hold.contains(&l.unit));
+        let told = |e: &&PrEvent| !quiet || **e == PrEvent::PrMerged;
+        for event in events.iter().filter(told) {
             let body = event_body(*event, m, &next);
             let subject = event_subject(*event, m);
             let key = event_key(

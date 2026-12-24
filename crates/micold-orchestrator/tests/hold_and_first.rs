@@ -40,7 +40,7 @@ use serde_json::{json, Value};
 
 use linked_daemon::Daemon;
 use structured::fake_stream_cli;
-use ws_support::{fast, Api};
+use ws_support::{fast, http_post, Api};
 
 const PROJECT: &str = "remote:github.com/octo/repo";
 /// The coordinator's session: no process stands behind it, the tests call its tools.
@@ -166,10 +166,16 @@ impl Rig {
             .unwrap()
     }
 
+    /// The coordinator calls `tool`.
     async fn call(&self, tool: &str, args: Value) -> Result<Value, String> {
+        self.call_as(SESSION, tool, args).await
+    }
+
+    /// The agent of `session` calls `tool`.
+    async fn call_as(&self, session: &str, tool: &str, args: Value) -> Result<Value, String> {
         let gateway = self.daemon.state.peer_gateway().expect("a linked daemon");
         let answer = gateway
-            .coordinator_call(SESSION.to_owned(), tool.to_owned(), args.to_string())
+            .coordinator_call(session.to_owned(), tool.to_owned(), args.to_string())
             .await;
         match answer {
             Ok(text) => Ok(serde_json::from_str(&text).unwrap()),
@@ -238,6 +244,67 @@ impl Rig {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         panic!("the session of {task} is not listed");
+    }
+
+    /// The messages of the worker of `task`, which it reads now: the event, none for an
+    /// answer, and the body.
+    async fn reads(&self, task: &str) -> Vec<(String, String)> {
+        let session = self.session(task).await;
+        let read = self.call_as(&session, "read_inbox", json!({})).await;
+        let read = read.unwrap();
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+        let of = |m: &Value| (text(&m["type"]), text(&m["body"]));
+        let lists = ["answers", "events"].map(|list| read[list].as_array().unwrap());
+        lists.into_iter().flatten().map(of).collect()
+    }
+
+    /// The bodies of the `resumed` messages that the worker of `task` has to read.
+    async fn resumed(&self, task: &str) -> Vec<Value> {
+        let read = self.reads(task).await.into_iter();
+        read.filter(|(kind, _)| kind == "resumed")
+            .map(|(_, body)| serde_json::from_str(&body).unwrap())
+            .collect()
+    }
+
+    /// Waits until the worker of `task` is told once that its task goes on.
+    async fn told_once(&self, task: &str) -> Value {
+        until("the worker is told of the resume", 30, async || {
+            !self.resumed(task).await.is_empty()
+        })
+        .await;
+        let mut told = self.resumed(task).await;
+        assert_eq!(told.len(), 1, "{told:?}");
+        told.remove(0)
+    }
+
+    /// Scripts pull request `number` with `more` beside its head and its one check, which ends as
+    /// `conclusion` (still runs for none).
+    async fn checks(&self, number: u64, head: &str, conclusion: Option<&str>, more: Value) {
+        let status = conclusion.map_or("IN_PROGRESS", |_| "COMPLETED");
+        let mut script = json!({"repo": "octo/repo", "number": number, "head": head, "checks": [
+            {"name": "build", "status": status, "conclusion": conclusion, "started": head,
+             "url": "https://ci/1"}]});
+        for (key, value) in more.as_object().into_iter().flatten() {
+            script[key] = value.clone();
+        }
+        let (status, _, body) = http_post(github(), "/__pr", None, &script.to_string()).await;
+        assert_eq!(status, 200, "{body}");
+    }
+
+    /// The worker of `task` plans, implements and reports pull request `number`: the item is in CI.
+    async fn to_ci(&self, task: &str, number: u64) {
+        let session = self.session(task).await;
+        if self.item(task).await.phase_text() == "plan" {
+            let plan = json!({"plan": "first this"});
+            self.call_as(&session, "record_plan", plan).await.unwrap();
+        }
+        self.checks(number, "h1", None, Value::Null).await;
+        let report = json!({"number": number});
+        self.call_as(&session, "report_pr", report).await.unwrap();
+        until("the item is in CI", 20, async || {
+            self.item(task).await.phase_text() == "ci"
+        })
+        .await;
     }
 
     /// The order `kind` of the user about `task`.
@@ -342,4 +409,109 @@ async fn a_held_worker_stops_and_the_same_conversation_goes_on_after_the_resume(
     assert_eq!(draft, "half a thought");
     let item = rig.item(&task).await;
     assert!(item.hold.is_none() && holds_slot(&item));
+    let told = rig.told_once(&task).await;
+    assert_eq!(told["cause"], "goes_on");
+    assert_eq!(told["cut_off"], true);
+}
+
+/// US3, E2: checks that fail and a review that asks for changes during the hold start nobody and count
+/// nothing; the resume brings the task back once, and one message says both.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failure_during_a_hold_brings_the_task_back_once_after_the_resume() {
+    let rig = Rig::start().await;
+    let task = rig.enqueue("Fix the login").await;
+    let dir = rig.start_worker(&task).await;
+    let before = at_work(&dir).await;
+    rig.to_ci(&task, 71).await;
+    rig.order("hold_task", &task).await;
+    until("the held worker's processes are gone", 30, async || {
+        !before.alive()
+    })
+    .await;
+
+    let review = json!({"review": "CHANGES_REQUESTED", "reviews": [
+        {"id": "r1", "state": "CHANGES_REQUESTED", "url": "https://github.com/octo/repo/pull/71#r1",
+         "submittedAt": "2026-01-01T00:00:00Z", "commit": {"oid": "h1"},
+         "author": {"login": "ada"}}]});
+    rig.checks(71, "h1", Some("FAILURE"), review).await;
+    until("the board shows what was read", 20, async || {
+        let ItemState::Open(open) = rig.item(&task).await.place else {
+            panic!("the task is over");
+        };
+        open.want.is_some()
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    let item = rig.item(&task).await;
+    assert_eq!((item.phase_text(), item.bounces), ("ci", 0));
+    assert_eq!(structured::starts(&dir), 1);
+    let read = rig.reads(&task).await;
+    let back = |(kind, _): &(String, String)| ["returned", "resumed"].contains(&&**kind);
+    assert!(!read.iter().any(back), "{read:?}");
+    let inbox = rig.call("read_inbox", json!({})).await.unwrap();
+    assert!(!inbox.to_string().contains("ci_failed"), "{inbox}");
+
+    std::fs::remove_file(dir.join("child-record")).unwrap();
+    rig.order("resume_task", &task).await;
+    at_work(&dir).await;
+    let item = rig.item(&task).await;
+    assert_eq!((item.phase_text(), item.bounces), ("implement", 1));
+    let told = rig.told_once(&task).await;
+    assert_eq!(told["bounces"], 1);
+    assert_eq!(told["prs"][0]["checks"][0]["name"], "build", "{told}");
+    let url = "https://github.com/octo/repo/pull/71#r1";
+    assert_eq!(told["prs"][0]["review"], url, "{told}");
+}
+
+/// US3, E5: nobody drives a held worker by hand, and what is said to it is read once it goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_worker_is_driven_by_nobody_and_reads_later_what_was_said() {
+    let rig = Rig::start().await;
+    let task = rig.enqueue("Fix the login").await;
+    let dir = rig.start_worker(&task).await;
+    let before = at_work(&dir).await;
+    let session = rig.session(&task).await;
+    let question = json!({"subject": "which way", "request_id": "q-e5"});
+    rig.call_as(&session, "ask_coordinator", question)
+        .await
+        .unwrap();
+    rig.order("hold_task", &task).await;
+    // Its last turn may not be over yet: what it says does not count.
+    let done = json!({"outcome": "succeeded"});
+    let refused = rig.call_as(&session, "report_done", done).await;
+    assert!(refused.unwrap_err().starts_with("on_hold"));
+    until("the held worker's processes are gone", 30, async || {
+        !before.alive()
+    })
+    .await;
+
+    let mut ws = rig.api.client().await;
+    for ask in [
+        json!({"id": 6, "type": "send_prompt", "daemon": "d1", "session": session,
+            "text": "go", "images": []}),
+        json!({"id": 7, "type": "restart_session", "daemon": "d1", "session": session}),
+    ] {
+        let answer = ws.ask(ask.clone()).await;
+        assert_eq!(answer["type"], "error", "{ask}: {answer}");
+        assert_eq!(answer["reason"], "on_hold", "{ask}: {answer}");
+    }
+    let worker = json!({"session": session, "text": "mind the tests"});
+    let sent = rig.call("send_session_input", worker).await.unwrap();
+    assert_eq!(sent["on_hold"], true, "{sent}");
+    let answer = json!({"request_id": "q-e5", "text": "left"});
+    let answered = rig.call("answer_question", answer).await.unwrap();
+    assert_eq!(answered["on_hold"], true, "{answered}");
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    assert_eq!(structured::starts(&dir), 1);
+
+    std::fs::remove_file(dir.join("child-record")).unwrap();
+    rig.order("resume_task", &task).await;
+    at_work(&dir).await;
+    rig.told_once(&task).await;
+    assert_eq!(structured::starts(&dir), 2);
+    let read = rig.reads(&task).await;
+    let bodies: Vec<&str> = read.iter().map(|(_, body)| body.as_str()).collect();
+    for said in ["mind the tests", "left"] {
+        assert_eq!(bodies.iter().filter(|b| **b == said).count(), 1, "{read:?}");
+    }
 }

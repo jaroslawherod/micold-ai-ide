@@ -63,6 +63,14 @@ impl OrderedBy {
         }
     }
 
+    /// Whether it was the user or the coordinator, as a worker reads it.
+    pub(super) fn role(&self) -> &'static str {
+        match self {
+            Self::User { .. } => "user",
+            Self::Coordinator { .. } => "coordinator",
+        }
+    }
+
     fn row(&self) -> OrderedByRow {
         match self {
             Self::User { name, .. } => OrderedByRow::User { name: name.clone() },
@@ -116,6 +124,36 @@ pub struct HoldNote {
     pub resumed_at: Option<i64>,
     /// Whether the hold cut off a turn.
     pub cut_off: bool,
+    /// Set once the worker was told: what that covered.
+    #[serde(default)]
+    pub told: Option<Told>,
+}
+
+/// What the one message after a resume told, so that nothing tells it again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Told {
+    /// The last move into PLAN or IMPLEMENT.
+    pub seq: i64,
+    /// The report whose checks failed again, Unix milliseconds.
+    pub report: Option<i64>,
+}
+
+impl HoldNote {
+    /// The resume, while the worker was not told of it.
+    pub fn untold(&self) -> Option<i64> {
+        self.resumed_at.filter(|_| self.told.is_none())
+    }
+
+    /// Whether the message after the resume tells, or told, the move `seq`.
+    pub(super) fn covers_move(&self, seq: i64) -> bool {
+        self.told.is_none_or(|told| seq <= told.seq)
+    }
+
+    /// The same for the report made at `at`.
+    pub(super) fn covers_report(&self, at: i64) -> bool {
+        self.told
+            .is_none_or(|told| told.report.is_some_and(|told| at <= told))
+    }
 }
 
 impl Loaded {
@@ -134,12 +172,14 @@ impl Loaded {
             });
             if t.unit.is_some() {
                 // One that was held again before its worker was told of the first hold.
-                let cut_off = t.hold_note.as_ref().is_some_and(|n| n.cut_off);
+                let cut_off = t.hold_note.as_ref();
+                let cut_off = cut_off.is_some_and(|n| n.cut_off && n.told.is_none());
                 t.hold_note = Some(HoldNote {
                     held_at: now,
                     by: by.clone(),
                     resumed_at: None,
                     cut_off,
+                    told: None,
                 });
             }
         });
@@ -153,7 +193,7 @@ impl Loaded {
         }
         self.ordered(id, |t| {
             t.hold = None;
-            if let Some(note) = &mut t.hold_note {
+            if let Some(note) = t.hold_note.as_mut().filter(|n| n.told.is_none()) {
                 note.resumed_at = Some(now);
             }
         });
@@ -526,4 +566,32 @@ pub fn guard(
             room_words(cause.as_ref())
         ),
     ))
+}
+
+/// Refuses what the worker `unit` reports, asks or records while its task is on hold: what was accepted
+/// before counts (FR-006). **Blocking.**
+///
+/// # Errors
+///
+/// `on_hold`, or `internal`.
+pub fn worker_may_act(queue: &SqlQueueStore, unit: &str) -> Result<(), CoordinatorCallError> {
+    match queue.held_worker(Named::Unit(unit)).map_err(internal)? {
+        Some((_, true)) => Err(refusal(
+            "on_hold",
+            "your task was put on hold: stop now, you are told when it goes on",
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The code of `refused` when [`guard`] refused for a hold.
+pub(super) fn waits_code(refused: &CoordinatorCallError) -> Option<&'static str> {
+    let codes = ["on_hold", "waits_for_room"];
+    codes.into_iter().find(|code| *code == refused.code)
+}
+
+/// `value`, with the mark `code` of a worker that reads it later.
+pub(super) fn read_later(value: &mut serde_json::Value, code: &str) {
+    value[code] = json!(true);
+    value["next"] = json!("the worker reads it when the task goes on");
 }

@@ -5,7 +5,7 @@ use micold_core::coordination::unit::{StoredUnit, UnitId};
 use micold_core::fleet::store::StoreError;
 use sqlx::Row;
 
-use crate::coordination::holds::HoldNote;
+use crate::coordination::holds::{HoldNote, Told};
 use crate::coordination::queue_store::SqlQueueStore;
 
 impl SqlQueueStore {
@@ -86,16 +86,7 @@ impl SqlQueueStore {
             let note = note.and_then(|text| serde_json::from_str::<HoldNote>(&text).ok());
             if let Some(note) = note.filter(|_| cut_off) {
                 let note = HoldNote { cut_off, ..note };
-                let text =
-                    serde_json::to_string(&note).map_err(|e| sqlx::Error::Encode(e.into()))?;
-                sqlx::query(
-                    "UPDATE queue_tasks SET hold_note = $3 WHERE tenant_id = $1 AND id = $2",
-                )
-                .bind(self.tenant())
-                .bind(task)
-                .bind(text)
-                .execute(&mut *tx)
-                .await?;
+                self.set_hold_note(&mut tx, task, &note).await?;
             }
             tx.commit().await?;
             Ok(true)
@@ -132,6 +123,50 @@ impl SqlQueueStore {
             "UPDATE units SET go_on_due = 0 WHERE tenant_id = $1 AND id = $2 AND go_on_due = 1"
         };
         self.on_unit(unit, sql, None)
+    }
+
+    /// The worker of `task` was told of the hold since `held_at`, and of `told` with it.
+    pub(super) fn resume_told(
+        &self,
+        task: &str,
+        held_at: i64,
+        told: Told,
+    ) -> Result<(), StoreError> {
+        self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            self.lock_board(&mut tx).await?;
+            let sql = "SELECT hold_note FROM queue_tasks WHERE tenant_id = $1 AND id = $2 \
+                       AND hold_note IS NOT NULL";
+            let note: Option<String> = sqlx::query_scalar(sql)
+                .bind(self.tenant())
+                .bind(task)
+                .fetch_optional(&mut *tx)
+                .await?;
+            let note = note.and_then(|text| serde_json::from_str::<HoldNote>(&text).ok());
+            // One that was put on hold again meanwhile is told of that hold.
+            if let Some(note) = note.filter(|n| n.held_at == held_at && n.untold().is_some()) {
+                let told = Some(told);
+                self.set_hold_note(&mut tx, task, &HoldNote { told, ..note })
+                    .await?;
+            }
+            tx.commit().await
+        })
+    }
+
+    async fn set_hold_note(
+        &self,
+        tx: &mut sqlx::AnyConnection,
+        task: &str,
+        note: &HoldNote,
+    ) -> Result<(), sqlx::Error> {
+        let text = serde_json::to_string(note).map_err(|e| sqlx::Error::Encode(e.into()))?;
+        sqlx::query("UPDATE queue_tasks SET hold_note = $3 WHERE tenant_id = $1 AND id = $2")
+            .bind(self.tenant())
+            .bind(task)
+            .bind(text)
+            .execute(tx)
+            .await?;
+        Ok(())
     }
 
     /// Claims the resume of the parked `unit` at `now`. Whether this run holds it.

@@ -1363,6 +1363,15 @@ async fn serve_messages(
             units: &*tokens.units,
             now,
         };
+        if matches!(tool.as_str(), "report_done" | "ask_coordinator") {
+            worker_may_act(&tokens, &who)?;
+        }
+        // Before the answer: a worker on hold reads it when its task goes on (#2956).
+        let later = if tool == "answer_question" {
+            asker_waits(&tokens, &env, &who, &args)?
+        } else {
+            None
+        };
         if let (Caller::Worker { unit, .. }, "report_done") = (&who, tool.as_str()) {
             let names_pr = args_of(&args)
                 .is_ok_and(|a| a["prs"].as_array().is_some_and(|prs| !prs.is_empty()));
@@ -1375,6 +1384,9 @@ async fn serve_messages(
         let (mut value, pointers) = served?;
         let delivery = deliver_or_park(&tokens, &*directory, &handle, &pointers);
         mark_delivery(&mut value, &tool, delivery);
+        if let Some(code) = later {
+            super::holds::read_later(&mut value, code);
+        }
         if let (Caller::Worker { unit, .. }, "report_done") = (&who, tool.as_str()) {
             // FR-070: a done's PRs register their monitors and link the unit; never a failure.
             let stored = micold_core::coordination::message::MessageStore::list(
@@ -1412,6 +1424,43 @@ async fn serve_messages(
     })
     .await
     .map_err(internal)?
+}
+
+/// Refuses the call of a worker whose task is on hold (#2956).
+fn worker_may_act(
+    tokens: &crate::trackers::tokens::TokenService,
+    who: &super::messages::Caller,
+) -> Result<(), CoordinatorCallError> {
+    match who {
+        super::messages::Caller::Worker { unit, .. } => {
+            super::holds::worker_may_act(&tokens.queue, unit.record.id.as_str())
+        }
+        super::messages::Caller::Coordinator { .. } => Ok(()),
+    }
+}
+
+/// How the task of the worker whose question `args` answers waits, when it does.
+fn asker_waits(
+    tokens: &crate::trackers::tokens::TokenService,
+    env: &super::messages::MessageEnv<'_>,
+    who: &super::messages::Caller,
+    args: &str,
+) -> Result<Option<&'static str>, CoordinatorCallError> {
+    let super::messages::Caller::Coordinator { id, .. } = who else {
+        return Ok(None);
+    };
+    let args = args_of(args)?;
+    let Some(request) = args.get("request_id").and_then(serde_json::Value::as_str) else {
+        return Ok(None);
+    };
+    let (question, _) = super::messages::find_question(env, id, request)?;
+    let Some(unit) = question.message.unit.as_deref() else {
+        return Ok(None);
+    };
+    match super::holds::guard(&tokens.queue, env.units, super::holds::Named::Unit(unit)) {
+        Ok(()) => Ok(None),
+        Err(refused) => super::holds::waits_code(&refused).map(Some).ok_or(refused),
+    }
 }
 
 /// The messaging caller `caller`'s `session` is: a coordinator, or a worker by its unit.
@@ -1489,6 +1538,7 @@ async fn serve_prs(
         // The item the pull request belongs to: the worker's own, or the one `watch_pr` names.
         let unit = match (&who, tool.as_str()) {
             (super::messages::Caller::Worker { unit, .. }, "report_pr") => {
+                worker_may_act(&tokens, &who)?;
                 super::board::check_report(&queue, unit.record.id.as_str())?;
                 Some(unit.record.id.as_str().to_owned())
             }
@@ -1603,6 +1653,7 @@ async fn serve_plan(
                 "a coordinator has no plan to record; its workers do",
             ));
         };
+        super::holds::worker_may_act(&tokens.queue, unit.record.id.as_str())?;
         let args = args_of(&args)?;
         let plan = args
             .get("plan")
@@ -1633,6 +1684,7 @@ async fn serve_plan_invalid(
     let handle = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
         let who = caller_of(&tokens, caller, session)?;
+        worker_may_act(&tokens, &who)?;
         let args = args_of(&args)?;
         let item = match &who {
             super::messages::Caller::Worker { unit, .. } => PlanOf::Unit(unit.record.id.as_str()),
@@ -1713,6 +1765,21 @@ pub(crate) fn deliver_pointers(
         // Typing would start a parked session; its resume types what is unread (#2814 FR-032).
         if pointer.session.as_ref().is_some_and(|s| parked.contains(s)) {
             continue;
+        }
+        // One on hold that was not stopped yet is told by its resume too (#2956).
+        if let Some(session) = pointer.session.as_deref() {
+            match tokens
+                .queue
+                .held_worker(super::holds::Named::Session(session))
+            {
+                Ok(None) => {}
+                Ok(Some(_)) => continue,
+                Err(error) => {
+                    tracing::warn!(%error, "a pointer waits: its task was not read");
+                    left.push(pointer.clone());
+                    continue;
+                }
+            }
         }
         let session = pointer.session.clone().or_else(|| {
             live.iter()
@@ -1795,6 +1862,48 @@ fn no_session(ended: bool) -> CoordinatorCallError {
             "this worker's machine does not answer now; when it stays away the worker ends as stopped",
         )
     }
+}
+
+/// The event of a worker with what its coordinator typed while its task was on hold (#2956).
+const SESSION_INPUT_EVENT: &str = "session_input";
+
+/// Keeps `text`, which the coordinator typed for `unit`, whose task waits as `code` says: it reads it
+/// when the task goes on.
+fn keep_input(
+    env: &ToolEnv<'_>,
+    messages: &dyn micold_core::coordination::message::MessageStore,
+    unit: &StoredUnit,
+    text: &str,
+    code: &str,
+) -> Result<String, CoordinatorCallError> {
+    let Some(session) = unit.session_id.as_deref() else {
+        return Err(no_session(false));
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    let menv = super::messages::MessageEnv {
+        messages,
+        units: env.units,
+        now,
+    };
+    // Its pointer is typed by the resume.
+    super::messages::store_event_for(
+        &menv,
+        unit.record.coordinator.as_str(),
+        Some(session),
+        Some(unit.record.id.as_str()),
+        &uuid::Uuid::new_v4().to_string(),
+        SESSION_INPUT_EVENT,
+        "your coordinator wrote while your task was on hold",
+        text,
+    )?;
+    let mut value = serde_json::json!({
+        "ref": unit_ref(env.projects, unit),
+        "session": session,
+    });
+    super::holds::read_later(&mut value, code);
+    Ok(value.to_string())
 }
 
 /// Refused while the task of `unit` is on hold or waits for room after it.
@@ -2020,7 +2129,7 @@ pub fn serve_tool(
         }
         "send_session_input" | "create_session" => {
             let unit = running(ref_of(&args)?)?;
-            awake(env, &unit)?;
+            let waits = awake(env, &unit);
             let text = text_arg(
                 &args,
                 if tool == "create_session" {
@@ -2029,6 +2138,15 @@ pub fn serve_tool(
                     "text"
                 },
             )?;
+            if let Err(refused) = waits {
+                let code = super::holds::waits_code(&refused);
+                return match (code, env.messages) {
+                    (Some(code), Some(messages)) if tool == "send_session_input" => {
+                        keep_input(env, messages, &unit, text, code)
+                    }
+                    _ => Err(refused),
+                };
+            }
             let snapshot = handle.block_on(env.directory.list());
             let (session, _, _) = session_place(&snapshot, &unit, &env.lost)?;
             if let Some(model) = args

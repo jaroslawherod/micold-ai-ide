@@ -23,12 +23,14 @@ use micold_core::platform::client_api::messages::{
 };
 use micold_core::platform::protocol::messages::{ActivitySignal, WireLifecycle};
 use micold_core::sessions::session::SessionId;
-use micold_orchestrator::coordination::board::{advance, record_plan, reported, wall_ms, Projects};
+use micold_orchestrator::coordination::board::{
+    advance, record_plan, reported, tell_missed, wall_ms, Projects,
+};
 use micold_orchestrator::coordination::board_sessions::{needed_units, run, Looks, SessionsEnv};
 use micold_orchestrator::coordination::board_store::{Loaded, Reads};
 use micold_orchestrator::coordination::coordinator_calls::apply_room;
 use micold_orchestrator::coordination::decisions_store::NewDecision;
-use micold_orchestrator::coordination::holds::{guard, wakes, Named, OrderedBy};
+use micold_orchestrator::coordination::holds::{guard, wakes, worker_may_act, Named, OrderedBy};
 use micold_orchestrator::coordination::host_room::{Look, Machine};
 use micold_orchestrator::coordination::messages::{
     answer, serve as serve_message, settle_exited, stopped_sessions, Answers, Caller, LostWatch,
@@ -1538,4 +1540,210 @@ fn every_request_that_wakes_a_worker_names_it() {
     ] {
         assert_eq!(wakes(&request(value.clone())), None, "{value}");
     }
+}
+
+// What a worker is told once its task goes on (#2956 research R7).
+
+impl World {
+    /// The events of `kind` as (reader, body), oldest first.
+    fn events(&self, kind: &str) -> Vec<(Option<String>, Value)> {
+        let all = self.messages.list(C).unwrap().into_iter();
+        all.filter(|(m, _)| m.message.event_type.as_deref() == Some(kind))
+            .map(|(m, _)| {
+                let body = serde_json::from_str(&m.message.body).unwrap();
+                (m.message.to_session, body)
+            })
+            .collect()
+    }
+
+    /// Holds `task` and lets its worker stop.
+    fn hold_and_stop(&self, task: &str) {
+        self.hold(task);
+        self.look();
+        self.look();
+        self.fake.called();
+    }
+
+    /// Resumes `task`, gives it room and lets its session come back; what was typed.
+    fn go_on(&self, task: &str) -> Vec<String> {
+        self.resume(task);
+        self.tick(1);
+        self.look();
+        let session = self.unit(&self.queue.get(task).unwrap().unwrap().unit.unwrap());
+        let session = session.session_id.unwrap();
+        assert_eq!(self.fake.called(), [format!("restart {session}")]);
+        self.looks()
+    }
+
+    /// As at the next boot: what may be untold is told again.
+    fn tell_again(&self) {
+        self.outbox.missed();
+        tell_missed(&self.env());
+    }
+}
+
+/// FR-007, FR-012: what happens to a held task is told to nobody while it is on hold, and its worker
+/// reads it once, in one message.
+#[test]
+fn a_failure_during_a_hold_is_told_once_and_to_the_worker_after_the_resume() {
+    each(|mut w| {
+        let (task, _, session, monitor) = w.parked();
+        w.hold(&task);
+        w.now += 10;
+        w.read(&monitor, "h1", Ci::Failing);
+        w.tell_again();
+        for kind in ["ci_failed", "returned", "item_blocked", "resumed"] {
+            assert_eq!(w.events(kind), [], "{kind}");
+        }
+        // The board has the news all the same.
+        let seen = w.prs.get(&monitor).unwrap().unwrap().record;
+        assert_eq!(seen.ci, Ci::Failing);
+        let item = w.queue.get(&task).unwrap().unwrap();
+        assert_eq!((item.phase_text(), item.bounces), ("ci", 0));
+
+        w.look();
+        w.look();
+        w.fake.called();
+        w.now += 10;
+        let typed = w.go_on(&task);
+        assert_eq!(typed.len(), 1, "{typed:?}");
+        assert!(typed[0].contains("read_inbox"), "{typed:?}");
+        let told = w.events("resumed");
+        assert_eq!(told.len(), 1);
+        let (reader, body) = &told[0];
+        assert_eq!(reader.as_deref(), Some(&*session));
+        assert_eq!(body["cause"], "checks_failed");
+        assert_eq!(body["phase"], "implement");
+        assert_eq!(body["bounces"], 1);
+        assert_eq!(body["cut_off"], false);
+        let held = json!({"since": 1_000, "until": 1_020, "by": "user"});
+        assert_eq!(body["held"], held);
+        assert_eq!(body["prs"][0]["head"], "h1");
+        w.tell_again();
+        w.look();
+        assert_eq!(w.events("returned"), [], "it was told with the resume");
+        assert_eq!(w.events("resumed").len(), 1);
+
+        // A later return is one as any other, also when its machine is full.
+        let unit = w.queue.get(&task).unwrap().unwrap().unit.unwrap();
+        w.report(&unit);
+        w.fake.state(&session, SessionState::Idle);
+        w.look();
+        w.look();
+        w.fake.called();
+        w.read(&monitor, "h2", Ci::Failing);
+        // CI first, and back with the next look.
+        advance(&w.env(), &Projects::default()).unwrap();
+        assert_eq!(w.events("returned").len(), 1);
+        w.room = false;
+        w.look();
+        assert_eq!(w.slot(&task), Slot::Taken);
+        assert!(w.queue.get(&task).unwrap().unwrap().machine_wait);
+    });
+}
+
+#[test]
+fn a_worker_that_was_cut_off_is_told_so_once_per_hold() {
+    each(|mut w| {
+        let (task, _) = w.implementing();
+        let session = format!("s-{task}");
+        w.fake.state(&session, SessionState::Working);
+        w.now += 5;
+        w.hold_and_stop(&task);
+        w.go_on(&task);
+        let told = w.events("resumed");
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].1["cause"], "goes_on");
+        assert_eq!(told[0].1["cut_off"], true);
+        let next = told[0].1["next"].as_str().unwrap();
+        assert!(next.contains("cut off"), "{next}");
+    });
+    each(|mut w| {
+        let (task, _) = w.implementing();
+        w.hold_and_stop(&task);
+        w.go_on(&task);
+        w.now += 5;
+        w.hold_and_stop(&task);
+        w.go_on(&task);
+        let told = w.events("resumed");
+        assert_eq!(told.len(), 2);
+        let next = told[1].1["next"].as_str().unwrap();
+        assert!(!next.contains("cut off"), "{next}");
+    });
+}
+
+/// A hold that is taken away before its worker was stopped leaves the session as it is.
+#[test]
+fn a_worker_that_was_never_stopped_is_told_of_the_hold_too() {
+    each(|w| {
+        let (task, _) = w.implementing();
+        w.hold(&task);
+        w.resume(&task);
+        w.tick(1);
+        assert_eq!(w.slot(&task), Slot::Taken);
+        let pointers = w.look();
+        assert_eq!(w.fake.called(), Vec::<String>::new());
+        assert_eq!(pointers.len(), 1, "{pointers:?}");
+        assert_eq!(w.events("resumed").len(), 1);
+        assert_eq!(w.look(), []);
+        assert_eq!(w.events("resumed").len(), 1);
+    });
+}
+
+/// FR-007: a newer green run takes the failure back, and the worker is not needed.
+#[test]
+fn green_checks_during_the_hold_replace_the_failure() {
+    each(|mut w| {
+        let (task, _, _, monitor) = w.parked();
+        w.hold(&task);
+        w.read(&monitor, "h1", Ci::Failing);
+        w.now += 10;
+        w.read(&monitor, "h1", Ci::Passing);
+        w.resume(&task);
+        w.tick(1);
+        w.look();
+        w.look();
+        let item = w.queue.get(&task).unwrap().unwrap();
+        assert_eq!((item.phase_text(), item.bounces), ("review_ship", 0));
+        assert_eq!(w.events("resumed"), []);
+        assert_eq!(w.fake.called(), Vec::<String>::new());
+    });
+}
+
+/// US1.8: a conversation that cannot be resumed goes on in a new session, with the brief and the message.
+#[test]
+fn a_new_session_reads_what_the_held_one_was_to_be_told() {
+    each(|mut w| {
+        let (task, unit) = w.implementing();
+        w.hold_and_stop(&task);
+        w.resume(&task);
+        w.tick(1);
+        w.give_up();
+        *w.fake.dead.lock().unwrap() = false;
+        let mut typed = Vec::new();
+        for _ in 0..6 {
+            w.look();
+            typed.extend(w.fake.called());
+        }
+        let session = w.unit(&unit).session_id.unwrap();
+        assert_ne!(session, format!("s-{task}"));
+        let brief = typed.iter().filter(|t| t.contains("do the thing"));
+        assert_eq!(brief.count(), 1, "{typed:?}");
+        let told = w.events("resumed");
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].0.as_deref(), Some(&*session));
+    });
+}
+
+/// contracts/agent-tools.md *Changed*: a worker that still runs changes nothing of its held task.
+#[test]
+fn a_held_worker_reports_nothing() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        assert!(worker_may_act(&w.queue, &unit).is_ok());
+        w.hold(&task);
+        assert_eq!(worker_may_act(&w.queue, &unit).unwrap_err().code, "on_hold");
+        w.resume(&task);
+        assert!(worker_may_act(&w.queue, &unit).is_ok());
+    });
 }
