@@ -25,4 +25,11 @@ For M2 (task `M2`, `gates`):
 | T049 | `issue-confirmation-client` | `issue-confirmation-client` |
 | Review A's fixes | `review-fixes-M2-red` | `review-fixes-M2-green`, `ci-review-fixes-M2` |
 
+For M3 (task `M3`, `gates`):
+
+| Tests | Red | Green |
+|---|---|---|
+| T061 | `M3-T061` | `M3-T061` |
+| T063 | `M3-T063`: with its mutant | `M3-T063` |
+
 The audit of both milestones is in [verification.md](verification.md).

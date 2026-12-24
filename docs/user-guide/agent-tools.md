@@ -201,11 +201,12 @@ These tools stop or remove something, so each request waits until you allow it:
 | `delete_worktree` | Deletes a worktree and, unless the assistant asks to keep it, its branch. A worktree with running sessions is refused, naming them, unless the assistant asks to stop them (`stop_sessions`); nobody is asked then |
 
 When the assistant asks, **every open window** shows a dialog naming the session that asks, what it
-wants to do, and to what. **Allow** does it; **Deny** refuses it, and the assistant is told you
-declined. Escape, a click outside the dialog, or opening another dialog over it counts as Deny. The
+wants to do, and to what, on whichever page the window has open: the overview, a coordinator's page
+or Settings. It stays there while you move between them. **Confirm** does it; **Deny** refuses it,
+and the assistant is told you declined. Escape or a click outside the dialog counts as Deny. The
 first answer from any window counts, and the dialog closes in every other window. If you are in
-another dialog at that moment (say, halfway through a new-worktree form), the request waits until
-you close it, so nothing you typed is lost.
+another dialog at that moment (say, halfway through a new-worktree form), the request shows over it,
+and what you typed there is still there after you answer.
 
 Nothing changes until you allow it. The request fails with *needs confirmation* if no window is open
 to ask. It fails with *not found* if the session or worktree, or the session that asked, goes away

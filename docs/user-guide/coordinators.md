@@ -443,6 +443,7 @@ say so to it.
 
 The first time a coordinator's session writes to a repository, a dialog shows what it is about to
 send: the repository, the title and the whole text, and for a comment the number of its issue.
+It shows on whichever page you have open, the coordinator's own, the overview or Settings.
 Nothing is on GitHub before you press **Confirm**.
 
 **Confirm also covers every issue and comment that this session later writes to that repository**;

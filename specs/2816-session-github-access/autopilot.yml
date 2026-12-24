@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-yzoxgk
 started: 2026-12-22
 phase: milestones
-next_step: "M3 (T061 to T064), found by the close audit, on this branch (its commit is not pushed yet); then a new close unit"
+next_step: "M3 committed on this branch: open its PR, review it, merge; then a new close unit"
 prs:
   - pr: 2833
     purpose: design
@@ -45,7 +45,7 @@ milestones:
     tasks: T061-T064
     tier: light
     deliverable: "A user on the coordinator's page or in Settings sees and answers an agent's request there; three test gaps of the close audit closed"
-    state: queued
+    state: open
 tasks:
   - id: SPEC
     unit: Spec 2816
@@ -277,6 +277,31 @@ tasks:
       - gate: full-gate
         status: excluded
         reason: "CI on the PR is the full gate; the access shard (label run-e2e) is the kind gate and gives the red runs of T031, T032 and T047"
+  - id: M3
+    unit: Milestone M3 2816
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: M3-T061
+        status: run
+        result: "issue-confirmation.spec.ts in Chromium: without the move 4 tests fail (no dialog on the coordinator's page or in Settings, on a new request and on an open one), with it 9 passed. The viewer test and the test of another open dialog pass both ways: they pin behaviour that was there"
+      - gate: M3-T063
+        status: run
+        result: "mutants F, H, I and N of tdd/verification.md, one at a time and restored: each new or changed test fails with its mutant (N after 20 s, no hang) and passes without it. secret_mask 11 passed; orchestrator issues and the hang-up test 14 passed"
+      - gate: client
+        status: run
+        result: "Jest 2530 passed, 1 failed (settings/daemons reconnect, passes alone: load); typecheck and eslint clean. Chromium e2e: all specs but screenshots, in two runs; pseudo Settings and smoke's 100 ms test failed once each under load and pass alone. Firefox and WebKit left to CI"
+      - gate: visual-pass
+        status: run
+        result: "Chromium at 1280x720: the dialog on the overview, a coordinator's page and Settings, read: centred, nothing cut off"
+      - gate: daemon-static
+        status: run
+        result: "cargo fmt --check and clippy -p micold-daemon --all-targets -D warnings clean; no daemon source changed"
+      - gate: kind
+        status: excluded
+        reason: "no new kind test row: the change is where the web client mounts a component, covered by the Playwright spec; no kind here"
   - id: CLOSE
     unit: Close 2816
     model: opus

@@ -174,13 +174,13 @@ Done on 2026-12-24: the audit ([verification](tdd/verification.md)) and the quic
 
 ### Tests first
 
-- [ ] T061 [US4] Browser tests, seen red, in `apps/client/e2e/issue-confirmation.spec.ts`: a request that comes while the coordinator's page is open, and one while Settings is open, shows the dialog there and its answer counts; a request that is open while the user moves between the pages stays on screen, once; on the overview it shows once, as today; a viewer sees none on either page
-- [ ] T063 [US5] The gaps of the audit, each seen red with its mutant (F, H, I, N of `tdd/verification.md`): a value cut between two passes over a file, in `crates/micold-daemon/tests/secret_mask.rs`; comments beyond 1 MiB, the newest kept and `comments_total` right, and an unused draft in the last assertion of `an_allow_covers_…`, in `crates/micold-daemon/tests/orchestrator/issues.rs`; a limit on the wait of `a_terminal_that_hangs_up_tells_the_cli` in `crates/micold-daemon/tests/orchestrator/workspace_peers.rs`
+- [x] T061 [US4] Browser tests, seen red, in `apps/client/e2e/issue-confirmation.spec.ts`: a request that comes while the coordinator's page is open, and one while Settings is open, shows the dialog there and its answer counts; a request that is open while the user moves between the pages stays on screen, once; on the overview it shows once, as today; a viewer sees none on either page
+- [x] T063 [US5] The gaps of the audit, each seen red with its mutant (F, H, I, N of `tdd/verification.md`): a value cut between two passes over a file, in `crates/micold-daemon/tests/secret_mask.rs`; comments beyond 1 MiB, the newest kept and `comments_total` right, and an unused draft in the last assertion of `an_allow_covers_…`, in `crates/micold-daemon/tests/orchestrator/issues.rs`; a limit on the wait of `a_terminal_that_hangs_up_tells_the_cli` in `crates/micold-daemon/tests/orchestrator/workspace_peers.rs`
 
 ### Implementation
 
-- [ ] T062 [US4] Show `ConfirmationHost` on every signed-in page: move it from `apps/client/src/features/shell/AppShell.tsx` to `apps/client/app/(app)/_layout.tsx`, inside the `AuthGate`. Check that the drawer, the shortcuts and an open dialog of another kind behave as before (a request waits until that dialog closes). This also covers the other agent requests (#2284). T061 passes
-- [ ] T064 [US4] User guide: `docs/user-guide/agent-tools.md` and `docs/user-guide/coordinators.md` say that the dialog shows on whichever page is open
+- [x] T062 [US4] Show `ConfirmationHost` on every signed-in page: move it from `apps/client/src/features/shell/AppShell.tsx` to `apps/client/app/(app)/_layout.tsx`, inside the `AuthGate`. Check that the drawer, the shortcuts and an open dialog of another kind behave as before (a request waits until that dialog closes). This also covers the other agent requests (#2284). T061 passes
+- [x] T064 [US4] User guide: `docs/user-guide/agent-tools.md` and `docs/user-guide/coordinators.md` say that the dialog shows on whichever page is open
 
 **Checkpoint**: a user who asks a coordinator to file an issue confirms it without leaving its page.
 
