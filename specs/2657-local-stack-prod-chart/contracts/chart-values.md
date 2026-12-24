@@ -42,7 +42,7 @@ The proof failed, so no database claim is bound or annotated (plan D7).
 |---|---|
 | (a) images and pull policy | `image.repository`, `image.tag`, `image.pullPolicy`, `daemons.image`, `web.image.repository`, `web.image.tag`, `web.image.pullPolicy`; the fake GitHub image is applied from `deploy/e2e/fake-github.yaml`, not the chart |
 | (b) test fakes | `-f ci/local-fakes.yaml` keys (`orchestrator.env`, `daemons.env`), `daemons.demo` |
-| (c) access | `orchestrator.auth.secret`, `orchestrator.auth.config`, `orchestrator.api.bindAll` (false), `orchestrator.allowOrigins`, `gateway.enabled`, `gateway.backendTrafficPolicy.enabled`, `web.enabled`, `web.containerPort`, `web.service.port`, and (BUG-2925) `web.service.nodePort`, `orchestrator.api.nodePort`, `orchestrator.api.relayPort` (the `api-relay` container and the `orchestrator-api` NodePort Service) |
+| (c) access | `orchestrator.auth.secret`, `orchestrator.auth.config`, `orchestrator.api.bindAll` (false), `orchestrator.allowOrigins`, `gateway.enabled`, `gateway.backendTrafficPolicy.enabled`, `web.enabled`, `web.containerPort`, `web.service.port`, and (BUG-2925) `web.service.nodePort`, `orchestrator.api.nodePort`, `orchestrator.api.relayPort` (the `api-relay` container and the `<fullname>-orchestrator-relay` NodePort Service) |
 | (d) data binding | `hostData.path`, `hostData.bindClaims`, `state.persistence.storageClass`, `daemons.storage.storageClass`, `hostData.dump.enabled`, and the sizes that go with them (`state.persistence.size`, `daemons.storage.size`) |
 | (e) daemon count | `daemons.count` |
 | install-time, not a difference | `daemons.enroll.caSha256` (set in both renders of the test), `capabilityChecks` |

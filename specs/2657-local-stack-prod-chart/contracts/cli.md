@@ -19,7 +19,7 @@ Tests only (M2): `MICOLD_LOCAL_MIGRATE_STOP_AFTER=<phase>` exits 75 right after 
 | cluster `micold-local` created from `deploy/kind/local.yaml` with the data mount, kept on exit unless `MICOLD_LOCAL_EPHEMERAL=1` | S2, L01, L12 |
 | reuse: `reusing cluster micold-local`; refuses a cluster without the data mount naming `local-stack-down` (exit 1, no change); starts a stopped node | S2, L08, L09, B3 |
 | images built or prebuilt, `kind load`ed as `:local`, checked on the node, `pullPolicy: Never` | S2 |
-| `down`: write a database dump into `<data>/dumps/`, delete the cluster, keep the data directory, exit 0 with no cluster; `reset`: also remove the data directory without `sudo`, exit 0 with nothing there | S2, L11 |
+| `down`: start a stopped node (BUG-2925), write a database dump into `<data>/dumps/`, delete the cluster, keep the data directory, exit 0 with no cluster; `reset`: also remove the data directory without `sudo`, exit 0 with nothing there | S2, L11 |
 | a reuse restarts `deployment` and `statefulset` so new images run | S2, L08 |
 
 ## `up` order

@@ -24,7 +24,7 @@
 #   MICOLD_LOCAL_KEEP         ignored: keeping the cluster is the default
 #
 # Subcommands (FR-006, FR-010, FR-015), under the same lock, idempotent (exit 0 with nothing there):
-#   down   dump the database into dumps/ and copy coordinators' volumes of an older cluster into instance-pvc/ (refused, nothing deleted, when either fails), delete the cluster; the data directory stays (`mise run local-stack-down`). Both go to the directory the cluster mounts, also when MICOLD_LOCAL_DATA_DIR names another
+#   down   start a stopped node, dump the database into dumps/ and copy coordinators' volumes of an older cluster into instance-pvc/ (refused, nothing deleted, when either fails), delete the cluster; the data directory stays (`mise run local-stack-down`). Both go to the directory the cluster mounts, also when MICOLD_LOCAL_DATA_DIR names another
 #   reset  delete the cluster and the data directory, without sudo (`mise run local-stack-reset`)
 #
 # Needs a container runtime (docker, else podman; MICOLD_CONTAINER_RUNTIME picks, scripts/lib/container-runtime.sh),
@@ -135,7 +135,7 @@ dump_db() {
     # No database object: either the API does not answer (a stopped node) or nothing was ever installed.
     if [ "$("$CONTAINER_RT" inspect -f '{{.State.Running}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)" = true ] \
       && kubectl --context "$CONTEXT" get --raw /readyz 9>&- >/dev/null 2>&1; then return 0; fi
-    why="the cluster does not answer (a stopped node? start it with mise run local-stack, then stop it again)"
+    why="the cluster does not answer"
   fi
   if [ -z "$why" ]; then
     pod="$(kubectl --context "$CONTEXT" -n "$NS" get pod -l "cnpg.io/cluster=$RELEASE-db,cnpg.io/instanceRole=primary" -o name 9>&- 2>/dev/null | head -1)"
@@ -250,6 +250,35 @@ pods_gone() {
   return 1
 }
 
+node_stopped() { [ "$("$CONTAINER_RT" inspect -f '{{.State.Running}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)" != true ]; }
+# start_node: a host reboot, or a runtime restart, leaves the node container stopped (FR-008): start it and wait (bounded) for
+# the API server and the node. The API server's published port can change with the restart, so the kubeconfig is refreshed,
+# and /readyz is polled, since kubectl wait fails at once on a refused connection.
+start_node() {
+  local ready=0
+  say "the node of cluster $CLUSTER is stopped; starting it"
+  if "$CONTAINER_RT" start "$CLUSTER-control-plane" 9>&- >/dev/null && kind export kubeconfig --name "$CLUSTER" 9>&-; then
+    for _ in $(seq 1 60); do
+      kubectl --context "$CONTEXT" get --raw /readyz >/dev/null 2>&1 && { ready=1; break; }
+      sleep 2
+    done
+  fi
+  [ "$ready" = 1 ] && kubectl --context "$CONTEXT" wait node --all --for=condition=Ready --timeout=120s 9>&-
+}
+primary_pod() { kubectl --context "$CONTEXT" -n "$NS" get pod -l "cnpg.io/cluster=$RELEASE-db,cnpg.io/instanceRole=primary" -o name 9>&- 2>/dev/null | head -1; }
+# db_answers: after a node start, the database's primary accepts connections (bounded). The pod's Ready condition can still be the
+# one from before the stop, so postgres itself is asked. No database release, nothing to wait for. A database that never answers
+# is for dump_db to report.
+db_answers() {
+  local pod
+  kubectl --context "$CONTEXT" -n "$NS" get "cluster.postgresql.cnpg.io/$RELEASE-db" -o name 9>&- >/dev/null 2>&1 || return 0
+  for _ in $(seq 1 60); do
+    pod="$(primary_pod)"
+    [ -z "$pod" ] || ! kubectl --context "$CONTEXT" -n "$NS" exec "$pod" -c postgres -- pg_isready -q 9>&- >/dev/null 2>&1 || return 0
+    sleep 2
+  done
+}
+
 if [ "$CMD" != up ]; then
   if [ "$CMD" = down ] && kind get clusters 9>&- 2>/dev/null | grep -qx "$CLUSTER"; then
     use_mounted_data || exit 1
@@ -257,6 +286,12 @@ if [ "$CMD" != up ]; then
       say "the last restore failed, so the database in cluster $CLUSTER is half restored: not dumping it (the dumps in $DATA_REQ/dumps are untouched)"
       rm -f "$DATA_REQ/.restore-failed"
     else
+      # A stopped node cannot be dumped, and `up` refuses to start one without the port mappings (BUG-2925): start it here.
+      # Without kubectl, keep_state says why nothing can be dumped.
+      if command -v kubectl >/dev/null 2>&1 && node_stopped; then
+        start_node || { say "the node of cluster $CLUSTER did not become Ready; nothing was deleted (mise run local-stack-reset discards the cluster and the data)" >&2; exit 1; }
+        db_answers
+      fi
       keep_state "$DATA_REQ" || exit 1
     fi
   fi
@@ -359,22 +394,10 @@ if kind get clusters | grep -qx "$CLUSTER"; then
     say "cluster $CLUSTER does not publish 127.0.0.1:$API_PORT and 127.0.0.1:$WEB_PORT; run mise run local-stack-down, then rerun (your data in $DATA is kept)" >&2
     exit 1
   fi
-  # A host reboot, or a runtime restart, leaves the node container stopped (FR-008): start it and
-  # wait for the API server; the data stays either way.
-  if [ "$("$CONTAINER_RT" inspect -f '{{.State.Running}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)" != true ]; then
+  if node_stopped; then
     check_ports || exit 1
     owned=1
-    say "the node of cluster $CLUSTER is stopped; starting it"
-    # The API server's published port can change with the restart: refresh the kubeconfig, then
-    # wait (bounded) until the API answers, since kubectl wait fails at once on a refused connection.
-    ready=0
-    if "$CONTAINER_RT" start "$CLUSTER-control-plane" 9>&- >/dev/null && kind export kubeconfig --name "$CLUSTER" 9>&-; then
-      for _ in $(seq 1 60); do
-        kubectl --context "$CONTEXT" get --raw /readyz >/dev/null 2>&1 && { ready=1; break; }
-        sleep 2
-      done
-    fi
-    if [ "$ready" != 1 ] || ! kubectl --context "$CONTEXT" wait node --all --for=condition=Ready --timeout=120s 9>&-; then
+    if ! start_node; then
       say "the node of cluster $CLUSTER did not become Ready; run mise run local-stack-down, then rerun (your data in $DATA is kept)" >&2
       exit 1
     fi
@@ -477,7 +500,6 @@ install() {
     exit 1
   fi
 }
-primary_pod() { "${KC[@]}" -n "$NS" get pod -l "cnpg.io/cluster=$RELEASE-db,cnpg.io/instanceRole=primary" -o name 9>&- 2>/dev/null | head -1; }
 # restore_dump <file>: into the new, empty database, with the orchestrator stopped.
 restore_dump() {
   local dump="$1" pod

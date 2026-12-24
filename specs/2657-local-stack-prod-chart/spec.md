@@ -476,7 +476,7 @@ projects and sessions, run the new `up`, and compare.
   failed, CloudNativePG renames a kept `pgdata` aside and initialises a new one, and does not
   re-adopt a claim; Clarifications, Q1; plan D7)_
 - **FR-007**: The script's current behaviour MUST stay: the cluster is kept by default;
-  `MICOLD_LOCAL_EPHEMERAL=1` deletes it at exit; `down` keeps the data directory; `reset` removes it
+  `MICOLD_LOCAL_EPHEMERAL=1` deletes it at exit; `down` keeps the data directory, and starts a stopped node first so it can dump it _(BUG-2925)_; `reset` removes it
   without `sudo` and never at another time; a rerun reuses the cluster, refuses one without the data
   mount, starts a stopped node, and restarts the workloads so the newly loaded images run; one run at
   a time (flock); tool and runtime checks; `MICOLD_LOCAL_API_PORT`, `_WEB_PORT`, `_DATA_DIR`,

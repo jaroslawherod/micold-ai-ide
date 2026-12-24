@@ -38,6 +38,7 @@ case "$tool \$*" in
   kubectl*"exec deployment/micold-orchestrator -c orchestrator -- /micold-daemon orchestrator auth local-link"*) echo stub-link-token ;;
   "helmfile "*tier=app*) [ -z "\${STUB_HELM_FAIL:-}" ] || exit 1 ;;
   "docker inspect -f {{.State.Running}}"*) printf '%s\n' "\${STUB_RUNNING:-true}" ;;
+  "docker start "*) [ -z "\${STUB_START_FAIL:-}" ] || exit 1 ;;
   "kubectl"*" wait "*) [ -z "\${STUB_WAIT_FAIL:-}" ] || exit 1 ;;
   "docker inspect"*PortBindings*) printf '%b' "\${STUB_PORTS-30730/tcp=127.0.0.1:\$MICOLD_LOCAL_API_PORT\\n30731/tcp=127.0.0.1:\$MICOLD_LOCAL_WEB_PORT\\n}" ;;
   "docker inspect"*) printf '%s\n' "\${STUB_MOUNTS:-}" ;;
@@ -313,11 +314,24 @@ run_stack "$tmp/restore-periodic"
 all "restoring a periodic snapshot warns with its age" 'grep -qE "WARNING: .*app-.*\.dump is a periodic snapshot, not a dump taken at down: 1[12][0-9] minutes old" "$tmp/restore-periodic.out"'
 rm -f "$data"/dumps/app-*.dump "$data/dumps/LAST_DOWN"
 # F1: a cluster that holds a database nobody could dump is never deleted (the node stopped, no primary pod, no kubectl).
-for case in "STUB_RUNNING=false STUB_NO_DB=1 STUB_NO_API=1" "STUB_NO_PRIMARY=1"; do
+for case in "STUB_NO_DB=1 STUB_NO_API=1" "STUB_RUNNING=false STUB_START_FAIL=1" "STUB_RUNNING=false STUB_WAIT_FAIL=1" "STUB_NO_PRIMARY=1"; do
   sub down-nodump down STUB_CLUSTERS=micold-local $case
   rc=$?
   all "down with nothing it can dump ($case) exits 1 and deletes nothing" '[ "$rc" = 1 ]' '! has "$tmp/down-nodump" "kind delete"' 'grep -qF "nothing was deleted" "$tmp/down-nodump.out"' '[ -z "$(ls "$data"/dumps/app-*.dump 2>/dev/null)" ]'
 done
+# A stopped node (a host reboot): `down` starts it, waits for the API and the database, then dumps and deletes. Also a cluster
+# from before BUG-2925, which `up` refuses without starting: `down` is the way out, so it must not need the port mappings.
+sub down-stopped down STUB_CLUSTERS=micold-local STUB_RUNNING=false STUB_PORTS='6443/tcp=127.0.0.1:40000\n'
+rc=$?
+l="$tmp/down-stopped"
+all "down starts a stopped node of a cluster without the port mappings, dumps, then deletes it" '[ "$rc" = 0 ]' \
+  'has "$l" "docker start micold-local-control-plane"' 'has "$l" "kind export kubeconfig --name micold-local"' 'has "$l" "get --raw /readyz"' \
+  'has "$l" "wait node --all --for=condition=Ready"' 'has "$l" "kind delete cluster --name micold-local"' \
+  '[ "$(grep -n "docker start" "$l" | cut -d: -f1)" -lt "$(grep -n "pg_isready" "$l" | cut -d: -f1)" ]' \
+  '[ "$(grep -n "pg_isready" "$l" | cut -d: -f1)" -lt "$(grep -n "pg_dump" "$l" | cut -d: -f1)" ]' \
+  '[ "$(grep -n "pg_dump" "$l" | cut -d: -f1)" -lt "$(grep -n "kind delete" "$l" | cut -d: -f1)" ]'
+all "down does not start a running node" '! has "$tmp/down" "docker start"'
+rm -f "$data"/dumps/app-*.dump "$data/dumps/LAST_DOWN"
 sub down-nodump down STUB_CLUSTERS=micold-local STUB_NO_DB=1
 all "down on a running cluster that has no database release yet deletes it" '[ $? = 0 ]' 'has "$tmp/down-nodump" "kind delete cluster --name micold-local"'
 run_stack "$tmp/eph-nodump" MICOLD_LOCAL_EPHEMERAL=1 STUB_NO_PRIMARY=1

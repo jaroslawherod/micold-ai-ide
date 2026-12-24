@@ -8,7 +8,7 @@
 #   part a (shard local-a): S1..S4, then on one cluster
 #   1. up on a new cluster (L01, SC-004 within 300 s), probe (L02), the provisioner and a coordinator (L16, L17), the db dump (L19),
 #      the log collection (L13)
-#   2. a marker row, the orchestrator pod and the stack stopped, the database pod deleted (L07)
+#   2. a marker row, the orchestrator, web and database pods deleted, then a probe on the published ports (L07)
 #   3. a rerun reuses the cluster (L08), a stopped node (L09)
 #   4. a cluster without the data mount (B3), down and reset (L11), the default ephemeral stack with a coordinator (L18), the
 #      phase durations (L14)
