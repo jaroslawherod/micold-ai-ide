@@ -225,7 +225,7 @@ impl StartFailure {
         match cause {
             "listener_not_running" => Self::ListenerNotRunning,
             "interrupted" => Self::Interrupted,
-            "link_timeout" => counted(PodCause::NotEnrolled),
+            "link_timeout" | "image_pull" | "storage_failed" => counted(PodCause::NotEnrolled),
             "quota_exceeded" => counted(PodCause::QuotaExceeded),
             "pod_unschedulable" => counted(PodCause::Unschedulable),
             "unsupported" => counted(PodCause::NoTemplate),

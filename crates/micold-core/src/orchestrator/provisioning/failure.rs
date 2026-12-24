@@ -107,6 +107,34 @@ pub enum FailureCause {
     Internal,
     /// The `crd` backend's listener wrote no status in time, or its lease is stale (#2689).
     ListenerNotRunning,
+    /// The image could not be pulled within the bound.
+    ImagePull,
+    /// The volume could not be made or bound within the bound.
+    StorageFailed,
+    /// The cluster had no room for the pod within the bound (#2915): no failed attempt.
+    NoRoom(Room),
+}
+
+/// What a pod waits for (#2915 research R4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Room {
+    /// A place of the template.
+    Place,
+    /// A node that can take it.
+    Node,
+    /// The namespace's quota.
+    Quota,
+}
+
+/// A start that waits for room, with the cluster's own words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RoomWait {
+    /// What it waits for.
+    pub room: Room,
+    /// Why, in plain words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 impl FailureCause {
@@ -148,6 +176,11 @@ impl FailureCause {
             FailureCause::ListenerNotRunning => {
                 "the daemon listener is not running; no daemon instance was acted on".into()
             }
+            FailureCause::ImagePull => "the daemon image could not be pulled".into(),
+            FailureCause::StorageFailed => "the daemon volume could not be made or bound".into(),
+            FailureCause::NoRoom(Room::Place) => "the template's instance limit is reached".into(),
+            FailureCause::NoRoom(Room::Node) => "no node has room for the pod".into(),
+            FailureCause::NoRoom(Room::Quota) => "the namespace's quota is used up".into(),
         }
     }
 
@@ -223,6 +256,8 @@ impl ProvisionFailure {
 pub enum ProvisionEvent {
     /// A step began.
     Entered(Step),
+    /// The pod waits for room; the next [`ProvisionEvent::Entered`] ends the wait.
+    Waiting(RoomWait),
 }
 
 /// Receives a start's events.

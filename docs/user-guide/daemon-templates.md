@@ -106,6 +106,7 @@ Deployment, and `status.templateGeneration` and `status.templateHash` the templa
 instance that lags its template shows there. Stopping a daemon scales the Deployment to 0 replicas; a pod that crashes or cannot
 pull its image is retried by Kubernetes, and the instance stays `Starting` with the reason
 (`CrashLoop`, `ImagePull`) until it runs. `TemplateFull` means the template's
-`maxInstances` is reached; `Unsupported` is a worker instance (workers run inside a coordinator's
-pod). A start while no listener runs fails with the cause `ListenerNotRunning` and uses up no
+`maxInstances` is reached, `Unschedulable` that no node has room for the pod, and `QuotaExceeded`
+that the namespace's quota refuses it: the instance waits, with the cluster's own words in
+`status.message`. A start while no listener runs fails with the cause `ListenerNotRunning` and uses up no
 attempt.

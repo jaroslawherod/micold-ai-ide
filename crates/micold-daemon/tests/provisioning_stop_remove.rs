@@ -15,7 +15,9 @@ use micold_core::orchestrator::provisioning::{
     KindSettings, KubernetesSettings, ProvisionKind, ProvisionState,
 };
 use micold_core::orchestrator::{AuditStore, Role, TenantId};
-use micold_daemon::orchestrator::db::provisioned::{Desired, ProvisionedRow, SqlProvisionedStore};
+use micold_daemon::orchestrator::db::provisioned::{
+    Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
+};
 use micold_daemon::orchestrator::directory::ApiError;
 use micold_daemon::orchestrator::provisioning::cluster::ObjectKind;
 use micold_daemon::orchestrator::provisioning::fake_cluster::FakeCluster;
@@ -84,6 +86,7 @@ fn rig() -> Rig {
 
 fn row(id: &str) -> ProvisionedRow {
     ProvisionedRow {
+        made_for: MadeFor::Owner,
         id: id.to_owned(),
         name: format!("daemon {id}"),
         kind: ProvisionKind::Kubernetes,

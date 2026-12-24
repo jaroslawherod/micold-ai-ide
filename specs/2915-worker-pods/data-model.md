@@ -88,6 +88,7 @@ control characters replaced, shown as text only.
 
 | Record | Change |
 |---|---|
+| `provisioned_daemons` | `role` and `parent`, both null for a daemon that an owner added: for whom the daemon was made (`coordinator`, or `worker` with its coordinator). They choose how long a start may wait for room (R4) and fill the instance's `role` and `parent` |
 | `queue_tasks` | `last_start` (null, `failed`, `no_room`) and `start_cause`; `told_at` (null: its coordinator was not told that it can start it). All three are cleared by a claim and by a refusal `no_capacity`; the quiet time clears none (R7) |
 | `capacity_versions` | unchanged, and not read where worker pods are made (R7) |
 | `room_backoff` (new) | one row per tenant: `step` (0 to 4: 5, 10, 20, 40, 60 minutes) and `quiet_until`, null when nothing is silenced (R7) |

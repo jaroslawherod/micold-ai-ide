@@ -3,21 +3,23 @@
 //! the 120 s enrol clock from the first status, listener failure causes, suspend and resume,
 //! remove, an orchestrator restart takes over the instance without a duplicate.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use micold_core::cancel::CancelToken;
 use micold_core::daemon_instance::names::instance_name;
 use micold_core::daemon_instance::{DaemonInstanceStatus, Phase, Reason, Role};
 use micold_core::orchestrator::provisioning::{
-    FailureCause, KindSettings, KubernetesSettings, ProvisionFailure, ProvisionKind, ProvisionState,
+    FailureCause, KindSettings, KubernetesSettings, ProvisionEvent, ProvisionFailure,
+    ProvisionKind, ProvisionState, Room, RoomWait,
 };
 use micold_daemon::listener::lease::{LeaseApi, LeaseRecord, MemoryLease};
-use micold_daemon::orchestrator::db::provisioned::{Desired, ProvisionedRow};
+use micold_daemon::orchestrator::db::provisioned::{Desired, MadeFor, ProvisionedRow};
 use micold_daemon::orchestrator::provisioning::crd::{CrdBounds, CrdProvisioner};
 use micold_daemon::orchestrator::provisioning::fake_instances::FakeInstances;
 use micold_daemon::orchestrator::provisioning::{
-    FakeMinter, Ledger, LinkOutcome, LinkOutcomeSink, Provisioner, StartRun, Started, TargetState,
+    FakeMinter, Ledger, LinkOutcome, LinkOutcomeSink, Provisioner, RoomPolicy, StartRun, Started,
+    TargetState,
 };
 
 const ID: &str = "d1";
@@ -28,6 +30,7 @@ fn name() -> String {
 
 fn row() -> ProvisionedRow {
     ProvisionedRow {
+        made_for: MadeFor::Owner,
         id: ID.to_owned(),
         name: "my daemon".to_owned(),
         kind: ProvisionKind::Kubernetes,
@@ -56,6 +59,7 @@ struct Rig {
     lease: Arc<MemoryLease>,
     links: Arc<LinkOutcomeSink>,
     provisioner: Arc<CrdProvisioner>,
+    waits: Arc<Mutex<Vec<RoomWait>>>,
 }
 
 /// A rig whose listener lease is fresh (`renewed` far in the future) or stale (`0`).
@@ -83,15 +87,30 @@ async fn rig(lease_fresh: bool) -> Rig {
         lease,
         links: Arc::new(LinkOutcomeSink::new()),
         provisioner,
+        waits: Arc::default(),
     }
 }
 
 impl Rig {
     fn start(&self) -> tokio::task::JoinHandle<Result<Started, ProvisionFailure>> {
+        self.start_for(MadeFor::Owner)
+    }
+
+    /// A start of the row made for `made_for`; what it waits for is kept in `waits`.
+    fn start_for(
+        &self,
+        made_for: MadeFor,
+    ) -> tokio::task::JoinHandle<Result<Started, ProvisionFailure>> {
+        let waits = Arc::clone(&self.waits);
         let run = StartRun {
-            daemon: row(),
+            room: RoomPolicy::of(&made_for),
+            daemon: ProvisionedRow { made_for, ..row() },
             cancel: CancelToken::new(),
-            events: Arc::new(|_| {}),
+            events: Arc::new(move |event| {
+                if let ProvisionEvent::Waiting(wait) = event {
+                    waits.lock().unwrap().push(wait);
+                }
+            }),
             minter: FakeMinter::new(),
             links: self.links.clone(),
             ledger: Ledger::detached(),
@@ -206,6 +225,7 @@ async fn stop_suspends_and_a_restart_resumes_the_same_instance_without_a_duplica
         lease: rig.lease.clone(),
         links: Arc::new(LinkOutcomeSink::new()),
         provisioner: rig.provisioner.clone(),
+        waits: Arc::default(),
     };
     let again = restarted.start();
     advance(3).await;
@@ -281,6 +301,7 @@ async fn a_failed_status_from_an_earlier_generation_is_ignored_on_takeover() {
         lease: rig.lease.clone(),
         links: links.clone(),
         provisioner: rig.provisioner.clone(),
+        waits: Arc::default(),
     };
     let again = restarted.start();
     advance(3).await;
@@ -296,6 +317,100 @@ async fn an_api_that_stays_down_while_waiting_is_internal_not_listener_not_runni
     advance(3).await;
     rig.instances.set_down(true);
     assert_eq!(cause(start.await.unwrap()), FailureCause::Internal);
+}
+
+const ROOM: [(Reason, Room); 3] = [
+    (Reason::TemplateFull, Room::Place),
+    (Reason::Unschedulable, Room::Node),
+    (Reason::QuotaExceeded, Room::Quota),
+];
+
+fn worker() -> MadeFor {
+    MadeFor::Worker {
+        coordinator: "c1".to_owned(),
+    }
+}
+
+/// #2915 R3: a worker's row makes an instance of role `worker` whose parent is its coordinator's
+/// stable name.
+#[tokio::test(start_paused = true)]
+async fn a_workers_instance_has_its_role_and_its_coordinators_stable_name() {
+    let rig = rig(true).await;
+    let _start = rig.start_for(worker());
+    advance(3).await;
+    let spec = rig.instances.instance(&name()).unwrap().spec;
+    assert_eq!(spec.role, Role::Worker);
+    assert_eq!(spec.parent.as_ref().unwrap().name, "coordinator-c1");
+    assert_eq!(spec.refusal(), None);
+}
+
+/// #2915 R5: a worker's start waits for room as long as a daemon may take to enrol; then it ends
+/// with what the cluster said, and its instance is gone.
+#[tokio::test(start_paused = true)]
+async fn a_worker_waits_for_room_within_the_bound_and_ends_without_a_failed_attempt() {
+    for (reason, room) in ROOM {
+        let rig = rig(true).await;
+        let start = rig.start_for(worker());
+        advance(3).await;
+        rig.status(Phase::Pending, Some(reason));
+        let since = tokio::time::Instant::now();
+        let failure = start.await.unwrap().unwrap_err();
+        assert!(since.elapsed() >= Duration::from_secs(118), "{reason:?}");
+        assert_eq!(failure.cause, FailureCause::NoRoom(room));
+        assert_eq!(failure.output, reason.message());
+        assert!(rig.instances.instance(&name()).is_none());
+        let waits = rig.waits.lock().unwrap();
+        assert_eq!(waits.len(), 1, "told once: {waits:?}");
+        assert_eq!(waits[0].room, room);
+    }
+}
+
+/// #2915 R4: the enrol clock runs from the first status that waits for no room.
+#[tokio::test(start_paused = true)]
+async fn the_enrol_clock_is_held_while_a_worker_or_a_coordinator_waits_for_room() {
+    for (made_for, waited) in [(worker(), 100), (MadeFor::Coordinator, 3600)] {
+        let rig = rig(true).await;
+        let start = rig.start_for(made_for);
+        advance(3).await;
+        rig.status(Phase::Starting, Some(Reason::Unschedulable));
+        advance(waited).await;
+        assert!(!start.is_finished());
+        rig.status(Phase::Starting, None);
+        let placed = tokio::time::Instant::now();
+        advance(100).await;
+        assert!(!start.is_finished(), "its own 120 s");
+        assert_eq!(cause(start.await.unwrap()), FailureCause::LinkTimeout);
+        assert!(placed.elapsed() >= Duration::from_secs(118));
+    }
+}
+
+/// #2915 R5: a daemon an owner adds has one clock over all, as before.
+#[tokio::test(start_paused = true)]
+async fn an_owners_daemon_waits_for_room_within_the_enrol_bound() {
+    let rig = rig(true).await;
+    let start = rig.start();
+    advance(3).await;
+    rig.status(Phase::Pending, Some(Reason::TemplateFull));
+    let since = tokio::time::Instant::now();
+    assert_eq!(cause(start.await.unwrap()), FailureCause::LinkTimeout);
+    assert!(since.elapsed() <= Duration::from_secs(125));
+    assert!(rig.waits.lock().unwrap().is_empty());
+}
+
+/// #2915: an image that is not pulled and a volume that is not bound are told as such.
+#[tokio::test(start_paused = true)]
+async fn what_keeps_a_placed_pod_down_is_the_cause_of_the_timeout() {
+    for (reason, want) in [
+        (Reason::ImagePull, FailureCause::ImagePull),
+        (Reason::StorageFailed, FailureCause::StorageFailed),
+        (Reason::CrashLoop, FailureCause::LinkTimeout),
+    ] {
+        let rig = rig(true).await;
+        let start = rig.start_for(worker());
+        advance(3).await;
+        rig.status(Phase::Starting, Some(reason));
+        assert_eq!(cause(start.await.unwrap()), want);
+    }
 }
 
 /// The coordinator template as the chart installs it, with storage `retention`.

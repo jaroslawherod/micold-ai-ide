@@ -37,6 +37,15 @@ impl FakeInstances {
         self.objects.lock().unwrap().get(name).cloned()
     }
 
+    /// Every instance, by name.
+    pub fn all(&self) -> Vec<(String, InstanceView)> {
+        let objects = self.objects.lock().unwrap();
+        objects
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
+    }
+
     /// How many creates succeeded.
     pub fn creates(&self) -> u32 {
         *self.creates.lock().unwrap()
@@ -121,13 +130,7 @@ impl InstanceApi for FakeInstances {
     fn list(&self) -> BoxFuture<'_, Result<Vec<(String, InstanceView)>, String>> {
         Box::pin(async move {
             self.check()?;
-            Ok(self
-                .objects
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect())
+            Ok(self.all())
         })
     }
 }

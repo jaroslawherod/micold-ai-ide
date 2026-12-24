@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use super::spec::{
     settings_for, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, Phase, Reason,
-    Retention, Role,
+    Retention,
 };
 use super::workload::template_hash;
 pub use super::workload::Workload;
@@ -28,7 +28,7 @@ pub enum PodState {
     Pending,
     /// Running, init containers done.
     Running,
-    /// Failed or stuck for `Reason` (image pull, unschedulable, crash loop, storage).
+    /// Failed or stuck for `Reason` (image pull, no node, crash loop, storage).
     Failing(Reason),
 }
 
@@ -56,6 +56,8 @@ pub struct Observed<'a> {
     pub claim: Option<Claim<'a>>,
     /// The Deployment's pod, only for failure reasons.
     pub pod: PodState,
+    /// Why that pod is not up, in the cluster's own words, when it said so.
+    pub pod_detail: Option<&'a str>,
     /// That pod's name.
     pub pod_name: Option<&'a str>,
     /// A bare pod #2689 made (M7), which the Deployment replaces; a terminating one counts.
@@ -169,13 +171,6 @@ pub fn plan(
     if prev.phase == Phase::Failed {
         return out;
     }
-    if spec.role == Role::Worker {
-        set(
-            &mut out,
-            DaemonInstanceStatus::new(Phase::Pending).with_reason(Reason::Unsupported),
-        );
-        return out;
-    }
     // Migration (M7 to M1): the bare pod goes first and nothing else is done while it exists,
     // terminating included, so two pods of one daemon never share its identity or its
     // `ReadWriteOnce` claim; once it is gone the Deployment follows on the same claim and Secrets.
@@ -250,7 +245,7 @@ pub fn plan(
         // looks again soon so a recovery is seen before the resync.
         let reason = match observed.pod {
             PodState::Failing(reason) => Some(reason),
-            _ if workload.stalled => Some(Reason::Unschedulable),
+            _ if workload.quota_refused => Some(Reason::QuotaExceeded),
             _ => None,
         };
         let phase = if prev.phase == Phase::Updating {
@@ -258,7 +253,11 @@ pub fn plan(
         } else {
             Phase::Starting
         };
-        carry(&prev, phase, reason)
+        let mut next = carry(&prev, phase, reason);
+        if let (Some(_), Some(detail)) = (reason, observed.pod_detail) {
+            next.message = Some(detail.to_owned());
+        }
+        next
     };
     if let Some((t, generation, _, hash)) = &usable {
         next.template_generation = Some(*generation);
@@ -385,7 +384,7 @@ fn carry(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::daemon_instance::spec::{ParentRef, TemplateRef};
+    use crate::daemon_instance::spec::{ParentRef, Role, TemplateRef};
     use serde_json::json;
 
     fn template() -> DaemonTemplateSpec {
@@ -426,6 +425,7 @@ mod tests {
             workload_hash: Some(hash(t)),
             claim: None,
             pod: PodState::Absent,
+            pod_detail: None,
             pod_name: None,
             bare_pod: false,
             bare_pod_deleting: false,
@@ -446,7 +446,7 @@ mod tests {
         Some(Workload {
             replicas,
             ready,
-            stalled: false,
+            quota_refused: false,
         })
     }
 
@@ -683,19 +683,29 @@ mod tests {
     }
 
     #[test]
-    fn a_worker_is_unsupported_and_creates_nothing() {
+    fn a_worker_is_made_with_the_worker_settings_also_after_an_older_refusal() {
         let t = template();
         let mut s = spec();
         s.role = Role::Worker;
         s.parent = Some(ParentRef {
-            name: "micold-c".into(),
+            name: "coordinator-c1".into(),
         });
-        let a = plan(&s, None, &observed(&t));
-        assert!(applies(&a).is_none());
-        assert_eq!(
-            phase_set(&a),
-            Some((Phase::Pending, Some(Reason::Unsupported)))
-        );
+        let mut o = observed(&t);
+        o.pvc = false;
+        let older = DaemonInstanceStatus::new(Phase::Pending).with_reason(Reason::Unsupported);
+        for last in [None, Some(&older)] {
+            let a = plan(&s, last, &o);
+            assert_eq!(applies(&a), Some((true, 1)));
+            let worker = a.iter().any(|a| {
+                matches!(a, Action::ApplyWorkload { settings, .. }
+                    if *settings == settings_for(&t, Role::Worker))
+            });
+            assert!(worker, "{a:?}");
+        }
+        o.others_counted = 2;
+        let a = plan(&s, Some(&older), &o);
+        let full = (Phase::Pending, Some(Reason::TemplateFull));
+        assert_eq!(phase_set(&a), Some(full), "it held no place");
     }
 
     #[test]
@@ -966,17 +976,34 @@ mod tests {
             panic!("{a:?}")
         };
         assert_eq!(s.attempts, 4, "attempts count apply errors only");
-        o.pod = PodState::Pending;
+        // #2915 R4: the quota's and the scheduler's own words are on the status.
+        let said = |a: &[Action]| match a.first() {
+            Some(Action::SetStatus(s)) => (s.reason, s.message.clone()),
+            _ => panic!("{a:?}"),
+        };
+        o.pod = PodState::Absent;
+        o.pod_detail = Some("exceeded quota: sessions");
         o.workload = Some(Workload {
             replicas: 1,
             ready: false,
-            stalled: true,
+            quota_refused: true,
         });
         let a = plan(&spec(), Some(&status(Phase::Starting)), &o);
-        assert_eq!(
-            phase_set(&a),
-            Some((Phase::Starting, Some(Reason::Unschedulable)))
+        let quota = (
+            Some(Reason::QuotaExceeded),
+            Some("exceeded quota: sessions".to_owned()),
         );
+        assert_eq!(said(&a), quota);
+        o.workload = workload(1, false);
+        o.pod = PodState::Failing(Reason::Unschedulable);
+        o.pod_detail = Some("0/1 nodes are available");
+        let a = plan(&spec(), Some(&status(Phase::Starting)), &o);
+        let no_node = (
+            Some(Reason::Unschedulable),
+            Some("0/1 nodes are available".to_owned()),
+        );
+        assert_eq!(said(&a), no_node);
+        o.pod_detail = None;
         o.workload = workload(1, true);
         o.pod = PodState::Running;
         let a = plan(&spec(), Some(&status(Phase::Starting)), &o);

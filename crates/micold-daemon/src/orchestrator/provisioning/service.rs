@@ -22,7 +22,9 @@ use super::{
 };
 use crate::orchestrator::authz::NOT_PERMITTED;
 use crate::orchestrator::config::OnUnlinked;
-use crate::orchestrator::db::provisioned::{Desired, Insert, ProvisionedRow, SqlProvisionedStore};
+use crate::orchestrator::db::provisioned::{
+    Desired, Insert, MadeFor, ProvisionedRow, SqlProvisionedStore,
+};
 use crate::orchestrator::directory::ApiError;
 
 /// The stand-in session name for a daemon that could not be asked.
@@ -562,6 +564,7 @@ impl ProvisioningService {
         }
         let now = (self.clock)();
         let row = ProvisionedRow {
+            made_for: MadeFor::Owner,
             id: id.clone(),
             name,
             kind: settings.kind(),

@@ -54,3 +54,8 @@ CREATE TABLE room_backoff (
     step BIGINT NOT NULL DEFAULT 0,
     quiet_until BIGINT
 );
+
+-- Whom a daemon was made for: 'coordinator', 'worker' or null for one an owner added; and the
+-- coordinator of a worker's.
+ALTER TABLE provisioned_daemons ADD COLUMN role TEXT;
+ALTER TABLE provisioned_daemons ADD COLUMN parent TEXT;

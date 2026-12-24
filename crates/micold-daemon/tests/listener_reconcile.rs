@@ -472,6 +472,45 @@ async fn a_failing_pod_is_reported_and_left_to_kubernetes() {
     assert_eq!(w.store.get(&name).unwrap().status.unwrap().attempts, 0);
 }
 
+/// #2915 R4: a pod that no node takes, one whose claim is not bound and one the quota refuses say
+/// so at once, in the cluster's words, and a pod that is placed says nothing.
+#[tokio::test]
+async fn the_status_says_at_once_why_the_pod_has_no_node() {
+    let said = |w: &World, name: &str| {
+        let status = w.store.get(name).unwrap().status.unwrap();
+        (status.reason, status.message)
+    };
+    for (message, reason) in [
+        (
+            "0/1 nodes are available: 1 Insufficient memory.",
+            Reason::Unschedulable,
+        ),
+        (
+            "0/1 nodes are available: pod has unbound immediate PersistentVolumeClaims.",
+            Reason::StorageFailed,
+        ),
+    ] {
+        let w = world(Retention::Delete);
+        w.cluster
+            .set_pod_status(json!({"phase": "Pending", "conditions": [{
+            "type": "PodScheduled", "status": "False", "reason": "Unschedulable",
+            "message": message}]}));
+        let name = w.store.create(coordinator("d1"));
+        w.passes(2).await;
+        assert_eq!(said(&w, &name), (Some(reason), Some(message.to_owned())));
+    }
+    let w = world(Retention::Delete);
+    let quota = "pods \"micold-d1-1\" is forbidden: exceeded quota: sessions, requested: pods=1";
+    w.cluster.refuse_pods(Some(quota));
+    let name = w.store.create(coordinator("d1"));
+    w.passes(2).await;
+    let want = (Some(Reason::QuotaExceeded), Some(quota.to_owned()));
+    assert_eq!(said(&w, &name), want);
+    w.cluster.refuse_pods(None);
+    w.passes(2).await;
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+}
+
 #[tokio::test]
 async fn a_bare_pod_of_2689_migrates_to_a_deployment_on_its_claim() {
     let w = world(Retention::Delete);
@@ -508,22 +547,42 @@ async fn a_bare_pod_of_2689_migrates_to_a_deployment_on_its_claim() {
     assert_eq!(w.count("create deployments"), 1);
 }
 
+/// #2915 FR-001, FR-003: a worker instance is made like a coordinator's, with the template's worker
+/// limits, also one an older listener left as not supported, and released with all it has.
 #[tokio::test]
-async fn a_worker_is_left_alone() {
+async fn a_worker_gets_a_pod_with_the_worker_limits_and_leaves_nothing() {
     let w = world(Retention::Delete);
     let mut spec = coordinator("w1");
     spec.role = Role::Worker;
     spec.parent = Some(ParentRef {
-        name: "micold-d1".into(),
+        name: "coordinator-c1".into(),
     });
     let name = w.store.create(spec);
-    w.passes(2).await;
-    assert!(w.cluster.names(ObjectKind::Pod).is_empty());
-    assert!(w.cluster.names(ObjectKind::Deployment).is_empty());
-    assert_eq!(
-        w.phase(&name),
-        Some((Phase::Pending, Some(Reason::Unsupported)))
+    let older = DaemonInstanceStatus::new(Phase::Pending).with_reason(Reason::Unsupported);
+    w.store.set_status(&name, &older).await.unwrap();
+    w.passes(3).await;
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    assert_eq!(w.pods_of("micold-w1").len(), 1);
+    let spec = &pod_template(&w, "micold-w1")["spec"];
+    let limits = &spec["containers"][0]["resources"]["limits"];
+    let bytes = limits["memory"].to_string();
+    assert!(
+        bytes.contains("134217728") || bytes.contains("128Mi"),
+        "{limits}"
     );
+    assert!(w.has(ObjectKind::Pvc, "micold-w1-data"));
+
+    w.store.delete(&name);
+    w.passes(3).await;
+    assert!(w.store.get(&name).is_none());
+    for kind in [
+        ObjectKind::Deployment,
+        ObjectKind::Pod,
+        ObjectKind::Pvc,
+        ObjectKind::Secret,
+    ] {
+        assert!(w.cluster.names(kind).is_empty(), "{kind:?} left");
+    }
 }
 
 #[tokio::test]

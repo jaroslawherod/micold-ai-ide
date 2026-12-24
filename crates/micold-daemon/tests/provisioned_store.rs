@@ -12,7 +12,7 @@ use micold_core::orchestrator::provisioning::{
 };
 use micold_core::orchestrator::TenantId;
 use micold_daemon::orchestrator::db::provisioned::{
-    AttemptRow, Desired, Insert, ProvisionedRow, SqlProvisionedStore, ATTEMPTS_KEPT,
+    AttemptRow, Desired, Insert, MadeFor, ProvisionedRow, SqlProvisionedStore, ATTEMPTS_KEPT,
 };
 use micold_daemon::orchestrator::db::StoreHandle;
 use store_support::{PostgresDatabase, SqliteBackend};
@@ -31,6 +31,7 @@ fn settings() -> KindSettings {
 
 fn row(id: &str, name: &str) -> ProvisionedRow {
     ProvisionedRow {
+        made_for: MadeFor::Owner,
         id: id.to_owned(),
         name: name.to_owned(),
         kind: ProvisionKind::Kubernetes,
@@ -196,6 +197,7 @@ fn the_listener_lookup_reads_the_provisioned_rows() {
     starting.state = ProvisionState::Starting {
         step: Step::CreatePod,
         since: 100,
+        waiting: None,
     };
     rows.insert(&starting).unwrap();
     rows.insert(&row("d2", "two")).unwrap();

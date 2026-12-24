@@ -18,6 +18,7 @@ struct Inner {
     refuse: BTreeMap<ObjectKind, ClusterError>,
     refuse_delete: Vec<String>,
     pod_status: Option<Value>,
+    pod_refused: Option<String>,
     calls: Vec<String>,
     next_uid: u64,
     down: bool,
@@ -53,6 +54,11 @@ impl FakeCluster {
     /// The `status` a created pod reports (default: running).
     pub fn set_pod_status(&self, status: Value) {
         self.inner.lock().unwrap().pod_status = Some(status);
+    }
+
+    /// No pod is made from now on: the ReplicaSet is refused with `message` (`None`: made again).
+    pub fn refuse_pods(&self, message: Option<&str>) {
+        self.inner.lock().unwrap().pod_refused = message.map(str::to_owned);
     }
 
     /// An object that exists before the orchestrator acts, with `labels`.
@@ -225,7 +231,7 @@ impl FakeCluster {
                 let gone = pods.pop().unwrap_or_default();
                 inner.objects.remove(&(ObjectKind::Pod, gone));
             }
-            while pods.len() < want {
+            while pods.len() < want && inner.pod_refused.is_none() {
                 let pod_name = format!("{name}-rs-{}", inner.next_uid + 1);
                 let pod_body = json!({
                     "apiVersion": "v1", "kind": "Pod",
@@ -254,9 +260,14 @@ impl FakeCluster {
                         .is_some_and(|(v, _)| v.status["phase"] == "Running")
                 })
                 .count();
+            let refused = inner.pod_refused.clone().filter(|_| pods.len() < want);
             if let Some((view, _)) = inner.objects.get_mut(&(ObjectKind::Deployment, name)) {
                 view.status = json!({"observedGeneration": view.generation, "replicas": pods.len(),
                     "updatedReplicas": pods.len(), "readyReplicas": ready});
+                if let Some(message) = refused {
+                    view.status["conditions"] = json!([{"type": "ReplicaFailure",
+                        "status": "True", "reason": "FailedCreate", "message": message}]);
+                }
             }
         }
         // A deleted claim goes once no pod uses it.

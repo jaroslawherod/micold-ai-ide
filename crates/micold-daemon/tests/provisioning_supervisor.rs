@@ -15,7 +15,7 @@ use micold_core::orchestrator::provisioning::{
 use micold_core::orchestrator::TenantId;
 use micold_daemon::listener::lease::MemoryLease;
 use micold_daemon::orchestrator::db::provisioned::{
-    AttemptRow, Desired, ProvisionedRow, SqlProvisionedStore,
+    AttemptRow, Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
 };
 use micold_daemon::orchestrator::provisioning::crd::{CrdBounds, CrdProvisioner};
 use micold_daemon::orchestrator::provisioning::fake_instances::FakeInstances;
@@ -86,6 +86,7 @@ fn rig_with(provisioner: Arc<dyn Provisioner>) -> Rig {
 
 fn row(id: &str, state: ProvisionState, attempt: u64) -> ProvisionedRow {
     ProvisionedRow {
+        made_for: MadeFor::Owner,
         id: id.to_owned(),
         name: format!("daemon {id}"),
         kind: ProvisionKind::Kubernetes,
@@ -312,6 +313,7 @@ fn restore_fails_a_start_under_way_and_leaves_a_running_daemon_alone() {
         ProvisionState::Starting {
             step: Step::AwaitPod,
             since: 900,
+            waiting: None,
         },
         1,
     );

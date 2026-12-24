@@ -17,7 +17,7 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
   `start_cause`, `told_at`, table `room_backoff`), M2's included, under the next free number (0030 is PR #2880's), in
   `crates/micold-daemon/migrations/{postgres,sqlite}/`; extend `crates/micold-daemon/tests/orchestrator/store_migrations.rs`
   first
-- [ ] T002 The played listener: `PlayedListener` over `FakeInstances`, a real daemon with a fresh home per instance, which can
+- [X] T002 The played listener: `PlayedListener` over `FakeInstances`, a real daemon with a fresh home per instance, which can
   refuse, hold back, kill and empty a home (research R14), in `crates/micold-daemon/tests/orchestrator/worker_pods.rs`
 
 ## Phase 2: Foundational (blocks every story)
@@ -28,18 +28,18 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
   [contracts/agent-tools.md](contracts/agent-tools.md), in `core/orchestrator/worker_pod.rs`
 - [X] T005 Failing tests for `places` under generated sequences (never above the limit, coordinators first, the hold), then
   `places.rs` as data-model *Places* has it, in `core/orchestrator/places.rs` and `crates/micold-core/tests/places.rs` (new)
-- [ ] T006 Failing tests on status objects recorded from the kind stack's Kubernetes version, then the exact room reasons of
+- [X] T006 Failing tests on status objects recorded from the kind stack's Kubernetes version, then the exact room reasons of
   research R4 (1 to 4) and `RoomPolicy` (`Bounded`, `Forever`, `WithinEnrol`; the enrol clock held while a room reason
   stands), in `core/daemon_instance/{reconcile.rs,spec.rs}`, `daemon/listener/executor.rs` and `orch/provisioning/mod.rs`
   (`crates/micold-daemon/tests/listener_reconcile.rs`, `crd_provisioner.rs`)
-- [ ] T007 Failing tests, then role `worker` runs: `settings_for(template, Role::Worker)`, finalizer, claim, secrets,
+- [X] T007 Failing tests, then role `worker` runs: `settings_for(template, Role::Worker)`, finalizer, claim, secrets,
   Deployment, release; an old `Pending/Unsupported` worker is made like any other, in
   `core/daemon_instance/reconcile.rs` and `crates/micold-daemon/tests/listener_reconcile.rs`
-- [ ] T008 Default places 10 (local 4): `DEFAULT_MAX_INSTANCES`, `deploy/helm/micold/values.yaml`,
+- [X] T008 Default places 10 (local 4): `DEFAULT_MAX_INSTANCES`, `deploy/helm/micold/values.yaml`,
   `deploy/helm/micold/ci/overlays/local.yaml`, the generated default in `deploy/helm/micold/crds/daemontemplates.yaml`,
   `deploy/helm/micold/README.md`; the tests that
   expect 4 change first (`crates/micold-core/tests/daemon_instance_crd.rs`, chart tests)
-- [ ] T009 A worker entry of `deploy/helm/micold/ci/listener.yaml` with values of its own, and A5 of `scripts/e2e-kind-listener.sh` rewritten: a
+- [X] T009 A worker entry of `deploy/helm/micold/ci/listener.yaml` with values of its own, and A5 of `scripts/e2e-kind-listener.sh` rewritten: a
   worker instance gets exactly one pod with the worker entry's limits, and nothing is left after its deletion, which the
   step waits for; `scripts/ci-kind-checks.txt` row A5
 - [ ] T010 Failing store tests on PostgreSQL and SQLite (insert at the limit from two tasks; `put_if`; insert refused for a

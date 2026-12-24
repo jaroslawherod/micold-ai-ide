@@ -13,7 +13,9 @@ use micold_core::orchestrator::provisioning::{
     ProvisionState, Step,
 };
 use micold_core::orchestrator::{AuditStore as _, MemoryAuditStore, Role, TenantId};
-use micold_daemon::orchestrator::db::provisioned::{Desired, ProvisionedRow, SqlProvisionedStore};
+use micold_daemon::orchestrator::db::provisioned::{
+    Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
+};
 use micold_daemon::orchestrator::provisioning::audit::{authorize_request, ProvisionAction};
 use micold_daemon::orchestrator::provisioning::{
     Behavior, FakeMinter, FakeProvisioner, LinkOutcomeSink, Supervisor,
@@ -94,6 +96,7 @@ fn nothing_the_orchestrator_keeps_or_says_holds_a_secret() {
 
     store
         .insert(&ProvisionedRow {
+            made_for: MadeFor::Owner,
             id: "d1".into(),
             name: "box".into(),
             kind: ProvisionKind::Kubernetes,

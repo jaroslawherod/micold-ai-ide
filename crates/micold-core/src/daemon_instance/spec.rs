@@ -15,7 +15,7 @@ pub const CPU_MILLI_MAX: u32 = 64_000;
 /// Smallest memory request, bytes (64 MiB).
 pub const MEMORY_BYTES_MIN: u64 = 64 * 1024 * 1024;
 /// Instances a template allows when it does not say.
-pub const DEFAULT_MAX_INSTANCES: u32 = 4;
+pub const DEFAULT_MAX_INSTANCES: u32 = 10;
 
 /// The role a daemon plays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -436,6 +436,14 @@ impl DaemonInstanceStatus {
 }
 
 impl Reason {
+    /// Whether the instance waits for room: a place in its template, a node, the quota (#2915 R4).
+    pub fn is_room(self) -> bool {
+        matches!(
+            self,
+            Reason::TemplateFull | Reason::Unschedulable | Reason::QuotaExceeded
+        )
+    }
+
     /// Every reason.
     pub const ALL: [Reason; 15] = [
         Reason::TemplateMissing,
@@ -461,7 +469,7 @@ impl Reason {
             Reason::TemplateMissing => "the daemon template does not exist",
             Reason::TemplateInvalid => "the daemon template is not valid",
             Reason::TemplateFull => "the daemon template's instance limit is reached",
-            Reason::Unsupported => "worker daemons run in a coordinator's pod; none is created",
+            Reason::Unsupported => "this listener does not make a daemon of the role",
             Reason::ImagePull => "the daemon image could not be pulled",
             Reason::Unschedulable => "no node can run the daemon pod",
             Reason::QuotaExceeded => "the namespace quota refused the daemon's objects",
@@ -568,7 +576,7 @@ mod tests {
     fn a_template_defaults_retention_and_max_instances() {
         let t = template();
         assert_eq!(t.storage.retention, Retention::Delete);
-        assert_eq!(t.max_instances, 4);
+        assert_eq!(t.max_instances, 10);
         assert_eq!(t.refusal(), None);
     }
 

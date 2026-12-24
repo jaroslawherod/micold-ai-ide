@@ -33,7 +33,7 @@ use super::config::OnUnlinked;
 use super::coordinator_pods::{self, Answered, InsertFailure, PodPorts, SessionStart};
 use super::coordinator_runtime;
 use super::db::coordinator_runtime::BackupRow;
-use super::db::provisioned::{Desired, Insert, ProvisionedRow};
+use super::db::provisioned::{Desired, Insert, MadeFor, ProvisionedRow};
 use super::directory::{ApiError, LinkDirectory};
 use super::provisioning::crd::read_template;
 use super::provisioning::{
@@ -506,6 +506,7 @@ impl Ports {
             .max(0)
             .unsigned_abs();
         let row = ProvisionedRow {
+            made_for: MadeFor::Coordinator,
             id: id.clone(),
             name: format!("coordinator {} {}", record.name, &suffix[..8]),
             kind: ProvisionKind::Kubernetes,

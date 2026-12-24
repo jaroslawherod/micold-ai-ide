@@ -12,7 +12,7 @@ use micold_core::orchestrator::provisioning::{
 };
 use micold_daemon::listener::lease::{try_lead, KubeLease, LeaseApi, LeaseRecord, MemoryLease};
 use micold_daemon::listener::store::{InstanceStore, KubeStore};
-use micold_daemon::orchestrator::db::provisioned::{Desired, ProvisionedRow};
+use micold_daemon::orchestrator::db::provisioned::{Desired, MadeFor, ProvisionedRow};
 use micold_daemon::orchestrator::provisioning::crd::{
     CrdBounds, CrdProvisioner, InstanceApi, InstanceError, KubeInstances,
 };
@@ -405,6 +405,7 @@ async fn kube_instances_get_list_suspend_and_delete() {
 
 fn row(id: &str) -> ProvisionedRow {
     ProvisionedRow {
+        made_for: MadeFor::Owner,
         id: id.to_owned(),
         name: "my daemon".to_owned(),
         kind: ProvisionKind::Kubernetes,

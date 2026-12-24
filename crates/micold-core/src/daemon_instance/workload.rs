@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::names::INSTANCE_LABEL;
+use super::room::quota_refusal;
 use super::spec::TemplateEnv;
 use crate::orchestrator::provisioning::KubernetesSettings;
 
@@ -27,8 +28,8 @@ pub struct Workload {
     pub replicas: u32,
     /// The controller saw the current spec and every replica is updated and ready.
     pub ready: bool,
-    /// `Progressing` is `False` with `ProgressDeadlineExceeded`.
-    pub stalled: bool,
+    /// Its pod could not be made: the namespace's quota is used up.
+    pub quota_refused: bool,
 }
 
 /// The hash of what a template gives an instance's pod: the settings `settings_for` makes (image,
@@ -122,19 +123,10 @@ pub fn observe(generation: Option<i64>, replicas: Option<i64>, status: &Value) -
         && count("updatedReplicas") >= replicas
         && count("readyReplicas") >= replicas
         && count("replicas") <= replicas;
-    let stalled = status["conditions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|c| {
-            c["type"] == "Progressing"
-                && c["status"] == "False"
-                && c["reason"] == "ProgressDeadlineExceeded"
-        });
     Workload {
         replicas: u32::try_from(replicas).unwrap_or(u32::MAX),
         ready,
-        stalled,
+        quota_refused: quota_refusal(status).is_some(),
     }
 }
 
@@ -263,14 +255,17 @@ mod tests {
         assert_eq!(merge_patch(&Value::Null, &json!({"a": 1})), json!({"a": 1}));
     }
 
+    /// #2915 R4: a used up quota is told from any other reason a Deployment has no ready pod.
     #[test]
-    fn progress_deadline_exceeded_is_stalled() {
-        let status = json!({"conditions": [
-            {"type": "Available", "status": "False"},
+    fn a_refused_pod_is_told_from_a_slow_one() {
+        let refused = json!({"conditions": [
+            {"type": "ReplicaFailure", "status": "True", "reason": "FailedCreate",
+             "message": "pods \"a\" is forbidden: exceeded quota: sessions"}
+        ]});
+        assert!(observe(Some(1), Some(1), &refused).quota_refused);
+        let slow = json!({"conditions": [
             {"type": "Progressing", "status": "False", "reason": "ProgressDeadlineExceeded"}
         ]});
-        assert!(observe(Some(1), Some(1), &status).stalled);
-        let progressing = json!({"conditions": [{"type": "Progressing", "status": "True", "reason": "ReplicaSetUpdated"}]});
-        assert!(!observe(Some(1), Some(1), &progressing).stalled);
+        assert!(!observe(Some(1), Some(1), &slow).quota_refused);
     }
 }
