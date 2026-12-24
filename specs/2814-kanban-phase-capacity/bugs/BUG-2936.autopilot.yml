@@ -13,7 +13,7 @@ supervised: true
 worktree_branch: claude/project-thread-s11lfm
 started: 2026-12-24
 phase: milestones
-next_step: continue milestone M5 from the handover, T057 first
+next_step: review A of milestone M5 (code-review medium), then the pull request
 prs: []
 milestones:
   - id: M5
@@ -45,9 +45,18 @@ tasks:
       - gate: core board tables and orchestrator board tests (T058)
         status: run
         result: "core red as named, then green; the service tests did not compile before the code; the F1 test fails without the guard in tell_move"
-      - gate: scoped-gate.sh, web client unit tests, coordinator-ci-loop in Chromium
+      - gate: cargo test --test bounce_limit (T057)
         status: run
-        result: pending
+        result: "3 passed; with the reset in absorb undone (b) is red: the item is implement 3 [bounce_limit], not review_ship 0 []"
+      - gate: fmt, clippy --workspace -D warnings; tests of micold-core and micold-orchestrator (orchestrator, main, bounce_limit), micold-daemon mcp
+        status: run
+        result: "green but for two micold-core tests that need a file the user cannot read; this machine runs as root. scoped-gate.sh itself runs the whole workspace here, which is left to CI"
+      - gate: web client and protocol unit tests, typecheck, lint
+        status: run
+        result: "352 passed; the new cases red (4) without the code"
+      - gate: Playwright coordinator and screenshots specs in Chromium
+        status: run
+        result: "52 passed; Firefox and WebKit are left to CI"
       - gate: kind and sandbox jobs
         status: excluded
         reason: "the fault is not in Kubernetes and nothing about sandboxes changes (D3)"
@@ -83,24 +92,17 @@ reviews:
     snapshot: "9b72d6732825759cc60262f549d7669d83202322:ca62cabdf77e56078484a0cf976904787a4b04d6"
     head: ca62cabdf77e56078484a0cf976904787a4b04d6
     verdict: MINOR-ONLY
+  - review: Review A
+    round: 1
+    scope: M5
+    snapshot: "03bdd09f2de6e8e536bc1dc17b7fd317f464bdca:ab29b7539352485e1f19babae0ec4aaed4ac755e"
+    head: ab29b7539352485e1f19babae0ec4aaed4ac755e
+    verdict: pending
 declined: []
 handover: |
-  Done and committed: T034, T058, T059; the code, prompts, tool texts and coordinator skill of T060 and T061 (tick both
-  when T057 is green); the Rust field, schema and TypeScript type of T062. Review findings F1 (guard in tell_move, tested
-  at boot), F2 (blocked_next in board.rs, one text per mark) and F3 (option "Go on"; BUG record, Decision) are in.
-  Next, in order:
-  1. T057, crates/micold-orchestrator/tests/bounce_limit.rs, own [[test]] in Cargo.toml. Rig: modules by #[path] of
-     orchestrator/support.rs, orchestrator/ws_support.rs, support/linked_daemon.rs, ../../micold-daemon/tests/support/mcp.rs
-     (state_over, serve_tool_server, credential, call_ok, call_err; session ids sid(n)). Set MICOLD_GITHUB_API_URL and
-     MICOLD_PR_POLL_SECS=1 before the first Api starts, in one process-wide OnceLock (see orchestrator/workspace_access.rs).
-     Api::start_tokens_in seeds the store: project, coordinator, its runtime row (role_of) and a unit with session_id
-     (caller_of). fake_github: POST /__pr {repo, number, head, checks:[{name, status, conclusion, started, url}]}. A task is
-     enqueued, claimed, linked and planned as World does in tests/orchestrator/board.rs. Prove it red once: undo
-     the reset in absorb (core board.rs) and look at (b).
-  2. T062: the fake backend packages/protocol/src/mock/index.ts sends user_only; client_api_schema, client_api_vectors.
-  3. T063: move QuestionCard out of InboxPane.tsx. A user_only card shows its options AND free text; today options hide the
-     text field. On the Chat tab above the transcript, own region with a bounded height that scrolls.
-  4. T064, docs/user-guide/{coordinators,agent-tools}.md.
-  5. scoped-gate.sh; review A (code-review medium) on origin/main...HEAD; the visual pass; PR title and body under /tmp.
+  Done and committed: T034, T057-T064, all checks of the gate list. The PR title and body are under /tmp of the unit's machine.
+  Next: review A (code-review medium) on origin/main...HEAD in a fresh context, and the visual pass; the prompts are
+  /tmp/m5-2936-review-a.md and /tmp/m5-2936-visual.md. Fix a BLOCKER or MAJOR, record the verdict, then the PR as a draft
+  with "Refs #2936"; the ledger ends in it (phase done, next_step handoff).
 escalation: None.
 followups: []
