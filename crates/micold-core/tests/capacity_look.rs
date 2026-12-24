@@ -12,6 +12,7 @@ struct Stored {
     task: Task,
     phase: Phase,
     failed: bool,
+    auto: bool,
     told: bool,
 }
 
@@ -30,6 +31,7 @@ fn stored(n: usize) -> Stored {
         },
         phase: Phase::Todo,
         failed: false,
+        auto: false,
         told: false,
     }
 }
@@ -75,6 +77,7 @@ fn at(
             task: &t.task,
             fast_path: false,
             failed: t.failed,
+            auto: t.auto,
             told: t.told,
         })
         .collect();
@@ -223,4 +226,16 @@ fn no_sequence_tells_what_would_be_refused_or_forgets_what_would_not() {
             );
         }
     }
+}
+
+/// #2910 with #2915: what starts by itself is told of by its start, not by the look.
+#[test]
+fn a_task_that_starts_by_itself_is_not_announced() {
+    let mut tasks = vec![stored(0), stored(2)];
+    tasks[0].auto = true;
+    let none = BTreeSet::new();
+    let seen = at(&tasks, 3, true, false, &none);
+    assert_eq!(ids(&seen), [("c0", vec!["t2"])]);
+    tasks[1].auto = true;
+    assert_eq!(at(&tasks, 3, true, false, &none), Announced::default());
 }

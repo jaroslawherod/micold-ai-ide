@@ -59,6 +59,8 @@ data:
     review_reminder_hours = {{ int .rules.reviewReminderHours }}
     fast_path_label = {{ .rules.fastPathLabel | quote }}
     no_checks_green = {{ .rules.noChecksGreen }}
+    auto_start = {{ .rules.autoStart }}
+    max_waiting_in_plan = {{ int .rules.maxWaitingInPlan }}
     {{- end }}
     {{- if .Values.link.enabled }}
 

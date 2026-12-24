@@ -126,12 +126,15 @@ impl Beside {
         };
         if let Some((task, end, cause)) = &self.ended_start {
             start(
-                "UPDATE queue_tasks SET last_start = $3, start_cause = $4 \
+                // A failed one waits for its coordinator, so auto-start leaves it alone (#2910).
+                "UPDATE queue_tasks SET last_start = $3, start_cause = $4, \
+                 auto_start_held = CASE WHEN $5 = 1 THEN 1 ELSE auto_start_held END \
                  WHERE tenant_id = $1 AND id = $2",
                 task,
             )
             .bind(end.as_str())
             .bind(cause.clone())
+            .bind(i64::from(*end == LastStart::Failed))
             .execute(&mut *conn)
             .await?;
         }

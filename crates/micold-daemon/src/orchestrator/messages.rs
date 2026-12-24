@@ -841,6 +841,12 @@ pub(crate) fn watch_worker_exits(
             })
             .await
             .unwrap_or(capacity);
+            // Auto-start (#2910): every tick, so a changed setting is seen; only while a daemon has
+            // room. Where workers get pods of their own it goes before each look, which tells only
+            // of what it leaves.
+            if free || (own_pods.is_some() && announced.due(tokens.now())) {
+                super::coordinator_calls::auto_start_tick(&strong, &tokens, &directory).await;
+            }
             if let Some(pods) = own_pods {
                 announced.look(&pods, &tokens, &directory).await;
             }

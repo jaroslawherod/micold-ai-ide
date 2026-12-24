@@ -520,6 +520,8 @@ review_ship = 10
 [kanban.rules]
 fast_path_label = "fast-path"
 no_checks_green = false
+auto_start = false
+max_waiting_in_plan = 1
 ```
 
 | Key | Default | Meaning |
@@ -528,11 +530,27 @@ no_checks_green = false
 | `kanban.limits.plan`, `implement`, `ci`, `review_ship` | `3`, `2`, `6`, `10` | The most tasks in each phase of one project, of all its coordinators. 1 to 100. |
 | `kanban.rules.fast_path_label` | `fast-path` | The label of a GitHub issue whose task skips PLAN. 1 to 50 characters. |
 | `kanban.rules.no_checks_green` | `false` | Whether a pull request without any check counts as green. |
+| `kanban.rules.auto_start` | `false` | Whether the orchestrator starts the next queued task of a running coordinator by itself when the board has room. See below. |
+| `kanban.rules.max_waiting_in_plan` | `1` | The most tasks of one project that wait in PLAN for a place in IMPLEMENT before auto-start stops. 1 to 100. |
 | `kanban.rules.return_overflow` | `1` | Tasks that may come back to IMPLEMENT over its limit. 0 to 10. Not used yet. |
 | `kanban.rules.max_ci_bounces` | `3` | Failed checks before a user is asked. 1 to 20. Not used yet. |
 | `kanban.rules.review_reminder_hours` | `24` | Hours in REVIEW/SHIP before a reminder. 1 to 720. |
 
 A value outside its range stops the start and names its key.
+
+**Auto-start.** With `auto_start = true`, each time the board has room the orchestrator starts the
+first startable queued task of the project in queue order (position, then enqueue time), as
+`start_task` would: it respects the phase limits, `global_cap`, `after` dependencies, blocked tasks
+and the project's access to GitHub, and it never starts more than `max_waiting_in_plan` tasks that
+wait in PLAN. Only the queues of running coordinators count. The coordinator gets one
+`auto_started` notice for each task started this way. A start that fails is told once as
+`auto_start_failed` and is not tried again until the coordinator starts or moves the task. Off by
+default; `capacity_free` is sent as before. `list_queue` shows both rules.
+
+Where each worker gets a pod of its own, auto-start also waits for a free place, and for the end of
+the pause after a start that found no room in the cluster. A pod that could not be made is told as
+`worker_start_failed`, and the task then waits for its coordinator in the same way. `capacity_free`
+does not name a task that auto-start is about to start.
 
 ### `[orchestrator_link]`
 

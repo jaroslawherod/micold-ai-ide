@@ -200,8 +200,8 @@ async fn a_waiting_coordinator_can_be_removed() {
 const FREE: &str = "capacity_free";
 
 impl Stand {
-    /// The tasks that each `capacity_free` of `office`'s coordinator names, oldest first.
-    async fn announced(&self, office: &Office) -> Vec<Vec<String>> {
+    /// The bodies of the events of type `kind` of `office`'s coordinator, oldest first.
+    async fn events(&self, office: &Office, kind: &'static str) -> Vec<Value> {
         let id = office.coordinator.clone();
         let all = read(self.dir(), move |db| {
             let store = SqlMessageStore::new(db, TenantId::default());
@@ -209,9 +209,32 @@ impl Stand {
         })
         .await;
         all.into_iter()
-            .filter(|(m, _)| m.message.event_type.as_deref() == Some(FREE))
-            .map(|(m, _)| {
-                let body: Value = serde_json::from_str(&m.message.body).unwrap();
+            .filter(|(m, _)| m.message.event_type.as_deref() == Some(kind))
+            .map(|(m, _)| serde_json::from_str(&m.message.body).unwrap())
+            .collect()
+    }
+
+    /// Project [`A`] starts its queued tasks by itself (#2910).
+    async fn starts_by_itself(&self) {
+        let mut ws = self.api.client().await;
+        let rules = json!({"rules": {"auto_start": true}});
+        let saved = ws
+            .ask(json!({"id":1,"type":"update_project","project":A,"patch":{"kanban":rules}}))
+            .await;
+        assert_eq!(saved["type"], "project_registry", "{saved}");
+    }
+
+    /// The tasks that auto-start started, oldest first.
+    async fn auto_started(&self, office: &Office) -> Vec<Value> {
+        let all = self.events(office, "auto_started").await;
+        all.into_iter().map(|body| body["task"].clone()).collect()
+    }
+
+    /// The tasks that each `capacity_free` of `office`'s coordinator names, oldest first.
+    async fn announced(&self, office: &Office) -> Vec<Vec<String>> {
+        let all = self.events(office, FREE).await;
+        all.into_iter()
+            .map(|body| {
                 let tasks = body["tasks"].as_array().unwrap().clone();
                 tasks
                     .iter()
@@ -715,4 +738,75 @@ async fn a_start_that_waited_for_another_still_has_time_to_read_the_places() {
     assert_eq!(first.unwrap_err().code, "no_capacity");
     second.unwrap();
     assert!(took < Duration::from_secs(10), "{took:?}");
+}
+
+/// #2910 with #2915: auto-start makes a worker in a pod of its own, only when there is a place for it,
+/// and no `capacity_free` names a task that it starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn auto_start_takes_a_place_for_a_pod_and_nothing_else_is_announced() {
+    let (stand, office) = Stand::with_office().await;
+    stand.places(1);
+    stand.starts_by_itself().await;
+    let one = stand.enqueue(&office, "one").await;
+    let two = stand.enqueue(&office, "two").await;
+    let creates = stand.listener.instances.creates();
+    for _ in 0..2 {
+        stand.rests(&[&office], 1).await;
+    }
+    assert!(stand.workers().await.is_empty(), "no place");
+    assert_eq!(stand.task(&office, &one).await["phase"], "todo");
+    assert!(stand.auto_started(&office).await.is_empty());
+
+    for (places, tasks) in [(2, vec![&one]), (3, vec![&one, &two])] {
+        stand.places(places);
+        stand.passes(10).await;
+        until("the workers run", async || {
+            let told = stand.events(&office, "worker_started").await;
+            told.len() == tasks.len()
+        })
+        .await;
+        stand.rests(&[&office], 1).await;
+        assert_eq!(stand.workers().await.len(), tasks.len());
+        assert_eq!(
+            stand.auto_started(&office).await,
+            json!(tasks).as_array().unwrap()[..]
+        );
+    }
+    assert_eq!(stand.listener.instances.creates() - creates, 2);
+    assert!(stand.announced(&office).await.is_empty());
+}
+
+/// #2910 with #2915: a start by auto-start that finds no node is made again only after the quiet
+/// time, and one that fails is not made again until its coordinator moves the task.
+#[tokio::test(flavor = "multi_thread")]
+async fn auto_start_waits_out_the_quiet_time_and_leaves_a_failed_start_alone() {
+    let (stand, office) = Stand::start_with(ENROL).await.furnished().await;
+    stand.listener.play(no_node());
+    stand.starts_by_itself().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand.passes(10).await;
+    assert_eq!(stand.ended(&office, 1).await.0, "worker_no_room");
+    let creates = stand.listener.instances.creates();
+    stand.rests(&[&office], 4).await;
+    assert_eq!(stand.listener.instances.creates(), creates, "quiet");
+
+    let failed = DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::StorageFailed);
+    stand.listener.play(Play::Refuse(failed));
+    stand.rests(&[&office], 2).await;
+    stand.passes(10).await;
+    assert_eq!(stand.ended(&office, 2).await.0, "worker_start_failed");
+    let creates = stand.listener.instances.creates();
+    for _ in 0..2 {
+        stand.rests(&[&office], 1).await;
+    }
+    assert_eq!(stand.listener.instances.creates(), creates, "it failed");
+    assert_eq!(stand.task(&office, &task).await["phase"], "todo");
+    assert!(stand.events(&office, "auto_start_failed").await.is_empty());
+    assert!(stand.announced(&office).await.is_empty());
+
+    stand.listener.play(Play::Run);
+    let moved = json!({"task": task, "position": 0});
+    stand.call(&office, "reorder_task", moved).await.unwrap();
+    stand.passes(10).await;
+    stand.worker_when("it starts again", |w| w.briefed).await;
 }

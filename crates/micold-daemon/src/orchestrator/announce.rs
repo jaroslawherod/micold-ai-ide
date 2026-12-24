@@ -8,15 +8,16 @@ use std::sync::Arc;
 
 use micold_core::orchestrator::coordinator_pod::TemplateSeen;
 use micold_core::orchestrator::places::Asks;
-use micold_core::orchestrator::queue::{look, Looked, CAPACITY_FREE_EVENT};
+use micold_core::orchestrator::queue::{auto_start_target, look, Looked, CAPACITY_FREE_EVENT};
 use micold_core::protocol::messages::CoordinatorCallError;
 use serde_json::json;
 
 use super::board::{change_beside, Projects};
 use super::db::beside::{Beside, LastStart};
+use super::db::worker_pods::Cluster;
 use super::directory::LinkDirectory;
 use super::messages::{event, Pointer};
-use super::queue::{internal, loaded, running_coordinators};
+use super::queue::{candidate, internal, loaded, running_coordinators};
 use super::tokens::TokenService;
 use super::worker_pods::WorkerPods;
 
@@ -30,6 +31,12 @@ pub(super) struct Looks {
 }
 
 impl Looks {
+    /// Whether it is time to look, at `now`.
+    pub(super) fn due(&self, now: i64) -> bool {
+        self.last
+            .is_none_or(|last| !(last..last + EVERY).contains(&now))
+    }
+
     /// Look when it is time to. What could not be read is logged and looked at again.
     pub(super) async fn look(
         &mut self,
@@ -38,10 +45,7 @@ impl Looks {
         directory: &Arc<dyn LinkDirectory>,
     ) {
         let now = tokens.now();
-        if self
-            .last
-            .is_some_and(|last| (last..last + EVERY).contains(&now))
-        {
+        if !self.due(now) {
             return;
         }
         // Without the template or the cluster nothing is known, so nothing is told or forgotten.
@@ -65,8 +69,7 @@ impl Looks {
                 let Some(cluster) = &cluster else {
                     return Ok(false);
                 };
-                let book = store.worker_pods.book(cluster).map_err(internal)?;
-                Ok(book.judge(Asks::Worker).is_ok())
+                place_free(&store, cluster)
             };
             let pointers = room().and_then(|room| announce(&store, room))?;
             if !pointers.is_empty() {
@@ -89,16 +92,39 @@ impl Looks {
     }
 }
 
+/// Whether a worker gets a place now. **Blocking.**
+fn place_free(tokens: &TokenService, cluster: &Cluster) -> Result<bool, CoordinatorCallError> {
+    let book = tokens.worker_pods.book(cluster).map_err(internal)?;
+    Ok(book.judge(Asks::Worker).is_ok())
+}
+
+/// Whether nothing is started or announced yet, after a start without room. **Blocking.**
+fn quiet(tokens: &TokenService) -> Result<bool, CoordinatorCallError> {
+    let until = tokens.worker_pods.quiet_until().map_err(internal)?;
+    Ok(until.is_some_and(|until| tokens.now() < until))
+}
+
+/// Whether auto-start (#2910) may start a worker in a pod of its own now: exactly when a coordinator
+/// would be told of room. What cannot be read is no room.
+pub(super) async fn room_to_start(pods: &WorkerPods, tokens: &Arc<TokenService>) -> bool {
+    if pods.template().await != TemplateSeen::Ready {
+        return false;
+    }
+    let Ok(cluster) = pods.cluster().await else {
+        return false;
+    };
+    let store = Arc::clone(tokens);
+    tokio::task::spawn_blocking(move || Ok(!quiet(&store)? && place_free(&store, &cluster)?))
+        .await
+        .is_ok_and(|room: Result<bool, CoordinatorCallError>| room.unwrap_or(false))
+}
+
 /// Tells each coordinator what it can start and was not told of, each in one transaction with the
 /// memory of it. `room`: a worker gets a place now. The pointers to type. **Blocking.**
 fn announce(tokens: &TokenService, room: bool) -> Result<Vec<Pointer>, CoordinatorCallError> {
     let env = tokens.queue_env();
     let running = running_coordinators(tokens)?;
-    let quiet = tokens
-        .worker_pods
-        .quiet_until()
-        .map_err(internal)?
-        .is_some_and(|until| env.now < until);
+    let quiet = quiet(tokens)?;
     let mut unread = BTreeSet::new();
     for coordinator in &running {
         let all = env.messages.list(coordinator).map_err(internal)?;
@@ -116,7 +142,8 @@ fn announce(tokens: &TokenService, room: bool) -> Result<Vec<Pointer>, Coordinat
         .map(|t| Looked {
             task: &t.task,
             fast_path: t.fast_path,
-            failed: t.last_start == Some(LastStart::Failed),
+            failed: t.held || t.last_start == Some(LastStart::Failed),
+            auto: auto_start_target(&running, &loaded.board, &candidate(t)).is_some(),
             told: t.told_at.is_some(),
         })
         .collect();

@@ -29,7 +29,7 @@ pub(super) const COLUMNS: &str =
      want_since, holds_slot, issue_repository, issue_number, fast_path, reported_at, \
      no_checks_since, no_checks_told, bounces, failure_log, return_evidence, plan_invalid, \
      machine_wait, attempt, reject_note, review_reminded_at, review_since, review_waited, \
-     merged_without_approval, start_refusal, last_start, start_cause, told_at";
+     merged_without_approval, start_refusal, auto_start_held, last_start, start_cause, told_at";
 
 /// One pull request whose failed checks brought its item back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +99,8 @@ pub struct StoredTask {
     pub start_cause: Option<String>,
     /// When its coordinator was told that it can be started, Unix seconds.
     pub told_at: Option<i64>,
+    /// Its start failed, and auto-start does not try again until the coordinator acts (#2910).
+    pub held: bool,
 }
 
 impl StoredTask {
@@ -257,6 +259,7 @@ impl SqlQueueStore {
                 .and_then(|text| LastStart::parse(&text)),
             start_cause: row.try_get("start_cause")?,
             told_at: row.try_get("told_at")?,
+            held: row.try_get::<i64, _>("auto_start_held")? != 0,
         };
         stored.derive_state();
         Ok(stored)
@@ -462,6 +465,21 @@ impl SqlQueueStore {
             )
             .bind(self.tenant())
             .bind(coordinator.to_owned())
+            .execute(self.db.pool())
+            .await
+            .map(|_| ())
+        })
+    }
+
+    /// Hold `id` out of auto-start (its start failed), or release it (#2910).
+    pub fn set_held(&self, id: &str, held: bool) -> Result<(), StoreError> {
+        self.db.run(async {
+            sqlx::query(
+                "UPDATE queue_tasks SET auto_start_held = $3 WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(self.tenant())
+            .bind(id.to_owned())
+            .bind(i64::from(held))
             .execute(self.db.pool())
             .await
             .map(|_| ())

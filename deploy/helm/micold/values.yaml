@@ -201,6 +201,11 @@ orchestrator:
       fastPathLabel: fast-path
       # Whether a pull request without any check counts as green.
       noChecksGreen: false
+      # Whether the daemon starts the next queued task by itself when its project's board has room
+      # (#2910).
+      autoStart: false
+      # The most tasks of one project waiting in PLAN for IMPLEMENT before auto-start stops. 1 to 100.
+      maxWaitingInPlan: 1
 
 link:
   # true: the daemon-link listener `[link_listener]` on `port` (mTLS, terminated by the
