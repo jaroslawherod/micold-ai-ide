@@ -90,6 +90,32 @@ on every template. The values `daemons.mode`, `count`, `storage`, `enroll`, `dem
 `seedImage`, `startGateMode`, `startGateMaxLoad` and `envByIndex` are gone; an upgrade that still
 sets one fails the values check.
 
+### Room for coordinators and workers
+
+A coordinator has one pod, and each of its workers one more
+([A pod for each worker](coordinators.md#a-pod-for-each-worker)). The chart's template gives them these limits, which are
+also what they request:
+
+| Pod | CPU | Memory | Volume |
+|---|---|---|---|
+| a coordinator | 1 | 2 GiB | 5 GiB |
+| a worker | 4 | 6 GiB | 5 GiB |
+
+| Workers at once, one coordinator | CPU | Memory |
+|---|---|---|
+| 1 | 5 | 8 GiB |
+| 3 | 13 | 20 GiB |
+| 6 | 25 | 38 GiB |
+| 9 (the default 10 places) | 37 | 56 GiB |
+
+The room must be there per node: a worker needs one node with 4 CPU and 6 GiB free. When there is less, starts wait and
+the board says so; nothing fails. For a smaller cluster lower `daemonTemplates.default.roles.worker`, or
+`daemonTemplates.default.maxInstances` to the number of pods that fit. A worker that builds large projects may need more
+memory: raise the limit, not the number. A `ResourceQuota` of the sessions namespace must cover the same sum, and the volumes.
+
+The Kanban limits of a project ([Board](coordinators.md#board)) say how many tasks may run at once; keep them at or below the
+workers that fit.
+
 ### Daemons you run yourself
 
 `deploy/examples/daemon-statefulset.yaml` is a StatefulSet of daemons you manage apart from the

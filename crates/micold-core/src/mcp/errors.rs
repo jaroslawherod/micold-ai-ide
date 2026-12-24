@@ -150,6 +150,36 @@ pub const REFUSALS: &[Refusal] = &[
         "ask the user; work on a project with one repository meanwhile",
     ),
     row(
+        "no_repository_url",
+        ErrorCategory::RefusedByPolicy,
+        "a repository of the project has no URL that a new worker can clone (#2915); nothing was created and the task stays queued",
+        "ask the user to set the repository URL the message names, then call again",
+    ),
+    row(
+        "no_template",
+        ErrorCategory::RefusedByPolicy,
+        "the installation cannot make a worker: its template is missing or not usable (#2915); nothing was created and the task stays queued",
+        "tell the user that the owner of the installation has to repair it; do not call again before that",
+    ),
+    row(
+        "retention_keep",
+        ErrorCategory::RefusedByPolicy,
+        "the installation cannot make a worker: its template keeps volumes (#2915); nothing was created and the task stays queued",
+        "tell the user that the owner of the installation has to change it; do not call again before that",
+    ),
+    row(
+        "removed",
+        ErrorCategory::RefusedByPolicy,
+        "the calling coordinator is being removed (#2915); nothing was created",
+        "do not call again; end your turn",
+    ),
+    row(
+        "starting",
+        ErrorCategory::Conflict,
+        "the worker is still starting, so its session cannot be reached yet (#2915)",
+        "end your turn and wait for its worker_started message, then call again",
+    ),
+    row(
         "invalid_argument",
         ErrorCategory::InvalidInput,
         "a coordinator call's argument is missing or not one non-empty string",
@@ -681,6 +711,11 @@ mod tests {
             "already_answered",
             "question_closed",
             "too_large",
+            "no_repository_url",
+            "no_template",
+            "retention_keep",
+            "removed",
+            "starting",
         ] {
             assert!(refusal(code).is_some(), "{code}");
         }

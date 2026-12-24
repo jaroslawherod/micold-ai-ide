@@ -185,7 +185,7 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
   *Start session* by role, the removal dialog that asks again, the daemons list
   (`apps/client/src/features/settings/ProvisionedDaemons.tsx`) naming the coordinator and confirming the removal of a
   worker daemon without a row; focus returned
-- [ ] T046 [US6] User guide and skill for M1: `docs/user-guide/{coordinators,provisioned-daemons,daemon-templates,kubernetes-install,agent-tools}.md`
+- [X] T046 [US6] User guide and skill for M1: `docs/user-guide/{coordinators,provisioned-daemons,daemon-templates,kubernetes-install,agent-tools}.md`
   and `.claude/skills/coordinator/SKILL.md` (plan *Documentation*: a pod per worker, places and memory, the sign-in, kept
   pods, removal, a start answered at once)
 - [ ] T047 [US6] Run quickstart A and W1 to W4, and the visual pass C on the local stack; CI's runs without the

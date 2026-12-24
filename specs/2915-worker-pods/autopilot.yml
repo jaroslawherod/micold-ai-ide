@@ -607,6 +607,19 @@ tasks:
       - gate: workspace-suite
         status: excluded
         reason: CI runs it on the pull request
+  - id: T046
+    unit: Milestone M1 2915 part 2
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: docs
+        status: run
+        result: "links of the five pages resolve; five refusal codes of the new calls got their rows in the table that the guide lists (red seen: no_repository_url had none)"
+      - gate: workspace-suite
+        status: excluded
+        reason: CI runs it on the pull request
 decisions:
   - id: D1
     phase: spec
