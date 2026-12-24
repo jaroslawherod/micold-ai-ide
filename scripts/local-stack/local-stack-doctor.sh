@@ -120,7 +120,7 @@ async function connect() {
     const waiting = new Map();
     const conn = { frames: [], close: () => ws.close() };
     let next = 1;
-    ws.onerror = () => reject(new Error(`cannot connect to ws://127.0.0.1:${api}/api/ws: is the port forward of 'mise run local-stack' still running?`));
+    ws.onerror = () => reject(new Error(`cannot connect to ws://127.0.0.1:${api}/api/ws: is the local stack of 'mise run local-stack' up?`));
     ws.onmessage = (m) => {
       const msg = JSON.parse(m.data);
       const done = msg.id !== undefined ? waiting.get(msg.id) : undefined;

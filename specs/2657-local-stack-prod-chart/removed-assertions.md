@@ -22,3 +22,12 @@ sidecar render checks of `chart-local.test.sh` live on, unchanged, in `scripts/t
 | `local-stack-doctor.test.sh` | stub answers and expectations for `deployment/micold-orchestrator -c daemon-<i>` | sidecar-only | `pod/micold-daemon-<i> -c daemon`, same checks and summary |
 | `local-stack-session-probe.test.sh` | restart `daemon-0` through `kill 1` in the orchestrator pod's container | sidecar-only | `kill 1` in the daemon pod's container (L06) |
 | `deploy/helm/micold/README.md` | `daemons.count` row describing sidecars of the orchestrator pod | sidecar-only | the production StatefulSet rows; the sidecar mode is the M2 fixture only |
+
+## BUG-2925 (published ports instead of port forwards)
+
+| File | Removed assertion | Reason | Successor |
+|---|---|---|---|
+| `local-stack-kind.test.sh` | "API and web forwarded" (the two `kubectl port-forward` calls); "port overrides reach ... the forwards" | the script starts no forward | no `port-forward` call; the kind config's two loopback mappings; the ports in the config and `webPort` |
+| `local-stack-kind.test.sh` | "TERM keeps the cluster" on a default run | the default run returns, so there is nothing to TERM | "up returns after the summary", "the cluster is kept"; TERM is checked on the ephemeral run |
+| `local-stack-kind.test.sh` | "an exited port-forward stops the stack" (`STUB_FWD_EXIT`) | no forward can exit | L07 (e2e): the ports answer after the pods are deleted |
+| `e2e-kind-local.sh` | L07: TERM keeps the cluster, then probe through fresh forwards on 18730/18731 | the command has returned; nothing to TERM | L07: web and orchestrator pods deleted, probe on the published ports |
