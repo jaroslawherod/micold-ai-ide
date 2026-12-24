@@ -8,12 +8,13 @@ lives beside the Rust workspace as a pnpm workspace (`package.json`, `pnpm-works
 | Path | What it holds |
 |---|---|
 | `apps/client/app/` | expo-router routes: `sign-in`, the signed-in group `(app)/` (sidebar and Overview), the dev `spike` |
-| `apps/client/src/api/` | `ApiProvider` and `select.ts`, the one place that picks the mock or the real client |
-| `apps/client/src/auth/` | the in-memory session store and the route guard; no token reaches web storage |
-| `apps/client/src/features/` | the sidebar (snapshot store, change feed) and the Overview |
+| `apps/client/src/features/<domain>/` | the screens and components of one product domain: `sessions`, `workspaces`, `coordination`, `review`, `trackers`, `fleet`, `access`; `platform` holds the shell around them (sidebar, navigation, Overview, settings page) |
+| `apps/client/src/features/access/` | also the in-memory session store and the route guard; no token reaches web storage |
+| `apps/client/src/ui/` | the shared building blocks: only components that more than one domain uses. A component one domain uses lives in that domain |
+| `apps/client/src/platform/` | browser wrappers, and `api/`: `ApiProvider` and `select.ts`, the one place that picks the mock or the real client |
 | `apps/client/src/i18n/` | the catalogs (`en.json`, `pl.json`), the locale store and the computed pseudo-locale |
 | `apps/client/src/theme/` | the Material 3 theme built from the generated tokens ([client theme](client-theme.md)) |
-| `apps/client/tests/` | Jest (component and unit tests) |
+| `apps/client/tests/` | Jest (component and unit tests), in the same folders as `src/` |
 | `apps/client/e2e/` | Playwright: smoke, pseudo-locale and screenshot specs, and the static server they use |
 | `packages/protocol/` | `@micold/protocol`: the API types and interface, and the mock under `@micold/protocol/mock` |
 | `scripts/checks/bundle-check.mjs` | fails on the mock, or a terminal emulator other than the reviewed xterm.js pins (#2061), in the export or `pnpm-lock.yaml` |
