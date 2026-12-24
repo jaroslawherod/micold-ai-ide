@@ -23,7 +23,7 @@ done
 grep -q "development/ui-design-rules.md" docs/SUMMARY.md || bad "docs/SUMMARY.md has no entry for the rules doc"
 
 # Values: the doc table rows must match the token source.
-tok=crates/micold-core/src/tokens
+tok=crates/micold-core/src/platform/tokens
 row() { grep -E "^\| \`$1\` \|" "$doc" | head -1; }
 # spacing: `spacing.xs` | 5 ...
 for pair in "xs:XS" "sm:SM" "md:MD" "lg:LG" "xl:XL"; do

@@ -9,7 +9,7 @@ if [ "${VISUAL_CHANGE_FILES:-}" != "" ]; then
 else
   files="$(git diff --name-only "$base"...HEAD)"
 fi
-if printf '%s\n' "$files" | grep -Eq '^(apps/client/src/|crates/micold-core/src/tokens/|docs/development/ui-design-rules\.md$)'; then
+if printf '%s\n' "$files" | grep -Eq '^(apps/client/src/|crates/micold-core/src/platform/tokens/|docs/development/ui-design-rules\.md$)'; then
   exit 0
 fi
 exit 1

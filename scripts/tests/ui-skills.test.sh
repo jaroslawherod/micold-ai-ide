@@ -37,7 +37,7 @@ grep -q 'ui-design-rules' CLAUDE.md || bad "CLAUDE.md does not link the rules do
 # visual-change.sh on sample diffs.
 vc() { VISUAL_CHANGE_FILES="$1" scripts/autopilot/visual-change.sh >/dev/null 2>&1 && echo yes || echo no; }
 [ "$(vc $'apps/client/src/components/X.tsx')" = yes ] || bad "visual-change: apps/client/src is visual"
-[ "$(vc $'crates/micold-core/src/tokens/shape.rs')" = yes ] || bad "visual-change: tokens are visual"
+[ "$(vc $'crates/micold-core/src/platform/tokens/shape.rs')" = yes ] || bad "visual-change: tokens are visual"
 [ "$(vc $'docs/development/ui-design-rules.md')" = yes ] || bad "visual-change: the rules doc is visual"
 [ "$(vc $'README.md\ncrates/micold-daemon/src/main.rs')" = no ] || bad "visual-change: unrelated files are not visual"
 

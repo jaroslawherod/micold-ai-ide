@@ -6,7 +6,7 @@ bundled UI font). The mockups in `specs/2381-ui-design-rules/mockups/` (`layout-
 reference; where this page and a mockup disagree, the mockup wins and this page is the bug. A change
 to the look itself needs the user's approval.
 
-Values live in the Rust token source (`crates/micold-core/src/tokens/`) and reach the client as
+Values live in the Rust token source (`crates/micold-core/src/platform/tokens/`) and reach the client as
 `apps/client/src/theme/tokens.generated.ts` (see [client theme tokens](client-theme.md)). A screen
 never states a number or a colour: it names a token. Each rule has an id (`R-SPACE-1`) so a review
 can cite it.
