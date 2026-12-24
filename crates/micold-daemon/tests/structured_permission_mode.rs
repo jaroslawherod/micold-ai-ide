@@ -122,6 +122,7 @@ fn create(req: u64, project: &Path, kind: SessionKind, mode: PermissionMode) -> 
         kind,
         permission_mode: mode,
         first_prompt: None,
+        model: Default::default(),
     }
 }
 
@@ -865,4 +866,43 @@ async fn a_default_session_resumes_without_a_mode_or_a_flag() {
     assert_eq!(launched_mode(&launch), None, "{launch:#?}");
     assert_eq!(saved.listed(), PermissionMode::Default);
     assert!(!saved.flagged());
+}
+
+/// #1737 M2 (T014): a model on `SessionCreate` is stored before the first launch, so the first
+/// argv names it with `--model`; a create without one names none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_on_create_is_stored_and_the_first_launch_names_it() {
+    use micold_core::sessions::structured::model::{ModelChoice, ModelName};
+    setup();
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let state = service(dir, vec![]);
+    stream_script(dir, "");
+    let mut client = connect(&state).await;
+    let model_arg = |launch: &[String]| {
+        launch
+            .windows(2)
+            .find(|w| w[0] == "--model")
+            .map(|w| w[1].clone())
+    };
+    for (req, choice) in [
+        (1, ModelChoice::Named(ModelName::parse("opus").unwrap())),
+        (2, ModelChoice::Default),
+    ] {
+        clear_records(dir);
+        let mut msg = create(req, dir, SessionKind::Structured, PermissionMode::Default);
+        if let ClientMsg::SessionCreate { model, .. } = &mut msg {
+            *model = choice.clone();
+        }
+        send(&mut client, msg).await;
+        let id = created(&mut client, req).await;
+        assert_eq!(summary(&state, dir, id).model, choice, "listed");
+        let launch = argv(dir);
+        let want = match &choice {
+            ModelChoice::Named(name) => Some(name.as_str().to_owned()),
+            ModelChoice::Default => None,
+        };
+        assert_eq!(model_arg(&launch), want, "{launch:#?}");
+        state.stop_session(id);
+    }
 }

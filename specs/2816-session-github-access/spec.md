@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Draft
+**Status**: Closed 2026-12-24 — shipped in PRs #2833, #2841, #2880, #2926 and the close PR
 
 **Input**: Issue #2816, "Coordinators and workers have no GitHub access or git identity (`gh` unauthenticated)". The primary bug is its *Update 2026-12-22*: a worker started by `start_task` could read its repository but could not commit, merge, push, or use `gh`, and nothing said so before it started.
 
@@ -260,7 +260,7 @@ The owner accepted the wording of FR-003, FR-017, FR-020 and SC-005 with these l
 
 - New ways to obtain a token: GitHub App or OAuth sign-in, token creation or rotation.
 - Changing how a token is chosen for a project, or the web forms for tokens and authors.
-- Commenting on, editing, labelling or closing issues, and rerunning CI, as coordinator tools. A worker can do these with `gh`.
+- Editing, labelling or closing issues, and rerunning CI, as coordinator tools. A worker can do these with `gh`.
 - Forges other than GitHub; commit signing; per-user tokens or authors.
 - Moving tasks between board phases on CI results (#2814).
 - Sessions a user starts from the web client on an unconfigured project: they still start.

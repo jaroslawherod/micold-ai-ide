@@ -1987,6 +1987,7 @@ where
                 kind,
                 permission_mode,
                 first_prompt,
+                model,
             } => {
                 let location =
                     crate::coordination::work_orders::location_cwd(&project, &worktree_dir);
@@ -2009,6 +2010,13 @@ where
                     state.location_standing(&project, &worktree_dir),
                 ) {
                     Ok(session) => {
+                        // #1737 M2: the chosen model is stored before the launch, so the first
+                        // prompt runs on it.
+                        if !model.is_default() {
+                            if let Err(why) = state.keep_model(session, &model) {
+                                tracing::warn!(%why, "could not store the model of a new session");
+                            }
+                        }
                         // A brand-new session starts fresh (`claude --session-id`), never `--resume`
                         // against a conversation that does not exist yet.
                         //

@@ -20,7 +20,7 @@ Read at the branch's merge of `origin/main` on 2026-12-22. "Verified" means read
 
 ## R3. How the orchestrator learns that a daemon has an author
 
-**Decision**: `DaemonFacts` (`crates/micold-core/src/orchestrator/facts.rs`) gains `git_author: bool`, `#[serde(default)]`, also in `StructuralKey` so a change is sent at once. The daemon computes it from `[git] config_file` alone (`git config --file`, both keys, non-empty). Only the boolean is sent. The orchestrator uses the last value of the current link, stale or not; a link that has not reported counts as no author.
+**Decision**: `DaemonFacts` (`crates/micold-core/src/orchestrator/facts.rs`) gains `git_author: bool`, `#[serde(default)]`, also in `StructuralKey` so a change is sent at once. The daemon computes it from `[git] config_file` alone (`git config --file`, both keys, non-empty). Only the boolean is sent. The orchestrator uses the last value of the current link, stale or not; a link that has not reported leaves the author *not verified*, and the start finds no room until the report (changed in M1, review A F2).
 
 **Rationale**: the configuration can change while a daemon runs (`config_watch.rs`), so a value fixed at connect would go out of date. `git_identity::missing_for` cannot be reused as it is: it also accepts the machine user's configuration.
 
@@ -121,6 +121,6 @@ No (ledger D19). The start flow of a coordinator used a directory with no token 
 ## Unverified
 
 - Settled in M2: a session at a workspace root did not resume by itself after a daemon restart, because nothing listed its root again. `WorkspaceHold` lists it and starts the resume sweep (T040).
-- That `gh auth status` succeeds with only `GH_TOKEN` against the fake: the endpoints it calls were not listed.
+- Settled in M1: `gh auth status` succeeds with only `GH_TOKEN` against the fake (kind test `access::worker`).
 - Which files Claude Code puts under `<conversation>/`: all of them are masked, so the list does not matter.
 - Settled in M2: Claude Code (2.1.357) does not collect the detached children it adopts as a subreaper (R7); one stayed a zombie until the CLI ended. The wrapper therefore stays as the parent and collects them. Other AI CLIs were not checked and do not need to be.

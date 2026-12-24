@@ -394,7 +394,8 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 125 → 126 for #2816's access over several repositories (`WorkspaceProvision.access`, `WorkspaceHold`);
 /// 126 → 127 for #2816's issue writes (`DaemonMsg::ConfirmationRequested.issue`);
 /// 127 → 128 for #2600's adoption (`ConfirmOperation::AdoptWorktree`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 128;
+/// 128 → 129 for #1737 M2's model at create (`SessionCreate.model`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 129;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

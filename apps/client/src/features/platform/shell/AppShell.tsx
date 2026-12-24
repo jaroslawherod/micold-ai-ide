@@ -17,7 +17,6 @@ import { NavigationRail, type RailDestination } from "./NavigationRail";
 import { OverflowMenu } from "../../../ui/OverflowMenu";
 import { ShortcutSheet } from "./ShortcutSheet";
 import { TopAppBar } from "./TopAppBar";
-import { ConfirmationHost } from "../../sessions/ConfirmationHost";
 import { useMayChange } from "../../../platform/api/useMayChange";
 import { useShortcuts } from "../../../platform/shortcuts";
 import { useT } from "../../../i18n/IntlProvider";
@@ -157,7 +156,6 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
         </ModalDrawer>
       ) : null}
       <ShortcutSheet visible={sheet} onDismiss={() => setSheet(false)} />
-      <ConfirmationHost />
     </View>
   );
 }

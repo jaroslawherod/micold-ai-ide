@@ -14,6 +14,8 @@ import { useApi } from "../../platform/api/ApiProvider";
 import { BypassConfirmDialog } from "./BypassConfirmDialog";
 import { DEFAULT_PERMISSION_MODE, modeChoice } from "./permissionModes";
 import { NewSessionDetails, TERMINAL } from "./NewSessionDetails";
+import { ModelNameDialog } from "./ModelNameDialog";
+import { DEFAULT_MODEL, newSessionModels, OTHER_MODEL } from "./newSessionModels";
 import { NewSessionPicker } from "./NewSessionPicker";
 import { newWorktreeProject, preselection, worktreeChoices } from "./worktreeChoices";
 import { useT } from "../../i18n/IntlProvider";
@@ -88,6 +90,9 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
   const [mode, setMode] = useState<PermissionMode>(DEFAULT_PERMISSION_MODE);
   const [confirmingBypass, setConfirmingBypass] = useState(false);
   const offersMode = offersStructured;
+  // The model of a structured Claude Code session: Default until the user picks one, or types a name (#1737).
+  const [model, setModel] = useState<string>(DEFAULT_MODEL);
+  const [typingModel, setTypingModel] = useState(false);
   const { busy, failure, run, clear } = useRequest();
   // The first prompt: the template rendered for `locationId` until the user types in the field, then theirs
   // (1161 FR-007). The template is shown only while that worktree is the pick, so a render that lands
@@ -118,6 +123,7 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
     setKind(undefined);
     setDefaultKind(undefined);
     setMode(DEFAULT_PERMISSION_MODE);
+    setModel(DEFAULT_MODEL);
     setConfirmingBypass(false);
     setKindKnown(false);
     if (!visible || !daemon) return;
@@ -146,7 +152,7 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
     const chosen: NewSessionKind = kind === TERMINAL ? "terminal" : { provider: kind };
     const where = { daemon: choice.daemonId, project: choice.project.id, location: choice.location.id };
     // Exactly what the field holds; a blank one is no prompt (1161 FR-006, FR-007).
-    const options = { ...(offersMode ? { permissionMode: mode } : {}), ...(offersPrompt && prompt.trim() ? { prompt } : {}) };
+    const options = { ...(offersMode ? { permissionMode: mode } : {}), ...(offersStructured && model !== DEFAULT_MODEL ? { model } : {}), ...(offersPrompt && prompt.trim() ? { prompt } : {}) };
     run(() => (Object.keys(options).length ? orchestrator.createSession(where, chosen, options) : orchestrator.createSession(where, chosen)), onCreated);
   };
 
@@ -188,12 +194,15 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
             kind={kind}
             mode={mode}
             offersMode={offersMode}
+            models={offersStructured ? newSessionModels(kind, model, t) : undefined}
+            model={model}
             offersPrompt={offersPrompt}
             prompt={prompt}
             busy={busy}
             failure={failure ? t(failure) : undefined}
             onChange={change}
             onKind={setKind}
+            onModel={(next) => (next === OTHER_MODEL ? setTypingModel(true) : setModel(next))}
             onMode={(next) => (modeChoice(next).bypass ? next !== mode && setConfirmingBypass(true) : setMode(next))}
             onPrompt={setTyped}
           />
@@ -213,6 +222,15 @@ export function NewSessionDialog({ visible, locationId, preferredLocationId, ope
           )}
         </Dialog.Actions>
       </AppDialog>
+      {typingModel ? (
+        <ModelNameDialog
+          onConfirm={(name) => {
+            setModel(name);
+            setTypingModel(false);
+          }}
+          onDismiss={() => setTypingModel(false)}
+        />
+      ) : null}
       {confirmingBypass ? (
         <BypassConfirmDialog
           onConfirm={() => {

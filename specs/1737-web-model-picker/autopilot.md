@@ -23,11 +23,15 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | revised, see *M1 as built* | full | `transcript_opened.models`/`resolved_model`, `transcript_models` push, chip lists the agent's models and shows family + version | #2889 | open |
-| M2 | T013–T020 | full | `create_session.model` stored before first launch (wire N) | — | pending |
-| M3 | T021–T033 | full | composer model chip with listed models, refusals, markers, two clients | — | pending |
-| M4 | T034–T041 | full | **Other model…** typed name with client validation | — | pending |
-| M5 | T042–T045 | light | New session dialog model choice | — | pending |
+| M1 | revised, see *M1 as built* | full | `transcript_opened.models`/`resolved_model`, `transcript_models` push, chip lists the agent's models and shows family + version | #2889 | merged (bfb98e50f) |
+| M2 | T013–T020 | full | `create_session.model` stored before first launch (wire N) | this PR (one PR for M2–M5, asked by the coordinator) | built; Playwright not run locally (no browser libs), CI runs it |
+| M3 | T021–T033 | full | composer model chip with listed models, refusals, markers, two clients | this PR (one PR for M2–M5, asked by the coordinator) | built; Playwright not run locally (no browser libs), CI runs it |
+| M4 | T034–T041 | full | **Other model…** typed name with client validation | this PR (one PR for M2–M5, asked by the coordinator) | built; Playwright not run locally (no browser libs), CI runs it |
+| M5 | T042–T045 | light | New session dialog model choice | this PR (one PR for M2–M5, asked by the coordinator) | built; Playwright not run locally (no browser libs), CI runs it |
+
+## M2–M5 as built (one PR)
+
+Done together: `provider` on the session row; client-API entries `model_changed`/`model_refused` (+ `model` on the refused one); `create_session.model` with `SessionCreate.model` and protocol 124 → 125 (`MODEL_AT_CREATE_PROTOCOL_VERSION`; refused `invalid_model`, `not_structured`, `daemon_outdated`); `modelValues`/`validateModelName`/`shortcutModels` in `@micold/protocol`; the composer chip's list (agent's list, else the provider's shortcuts) with **Other model…** (`TextEntryDialog`, `ModelNameDialog`); markers in the transcript; the New session dialog's Model field; mock `refuse-me`. ACP is out (#2740). Not done: the stack fake CLI's `--model` report and the `e2e/stack` cases (T032, the stack parts of T040/T044), and the option `description` second line of `ChoiceChip` (T023, Paper's `Menu.Item` has none). Verified: core/daemon Rust tests, protocol and client Jest; the Playwright cases in `composer.spec.ts` and `new-session-picker.spec.ts` are unrun here (the browser lacks `libglib`).
 
 ## Decisions
 

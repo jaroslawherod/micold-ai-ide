@@ -89,6 +89,7 @@ fn create_with(req: u64, project: &Path, dir: &str, allow_additional_session: bo
         permission_mode: Default::default(),
         first_prompt: None,
         allow_additional_session,
+        model: Default::default(),
     }
 }
 

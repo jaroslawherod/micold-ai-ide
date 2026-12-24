@@ -264,6 +264,32 @@ async fn the_clis_files_are_masked_in_place_at_a_turns_end_while_it_appends() {
     assert_eq!(read(&files[1]), masked_line());
 }
 
+/// The CLI had written half of a value when a turn ended, and the rest by the next one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_cut_between_two_passes_over_a_file_is_masked_by_the_second() {
+    let case = Case::structured("");
+    let state = case.daemon();
+    let [file, _] = case.recorded();
+    let (first, rest) = OLD.split_at(OLD.len() / 2);
+    let append = |text: &str| {
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap();
+        write!(file, "{text}").unwrap();
+    };
+    append(&format!("then {first}"));
+    let (addr, token, session) = hooks_of(&case, &state).await;
+    post(addr, &token, session, r#"{"hook_event_name":"Stop"}"#).await;
+    // The whole values of the line before are masked: the first pass has read the file.
+    eventually("the first pass", || read(&file).starts_with(&masked_line()));
+    append(&format!("{rest}\n"));
+    post(addr, &token, session, r#"{"hook_event_name":"Stop"}"#).await;
+    eventually("the value that was cut", || holds_none(&read(&file)));
+    let expected = format!("{}then {}\n", masked_line(), "*".repeat(OLD.len()));
+    assert_eq!(read(&file), expected);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subagents_file_is_masked_when_it_stops_and_no_file_outside_the_clis_directory() {
     let case = Case::structured("");

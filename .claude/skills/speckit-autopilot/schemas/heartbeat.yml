@@ -45,6 +45,7 @@ fields:
     type: map
     fields:
       deleted: {type: list, of: string, min: 0, example: []}
+      pending: {type: list, of: string, min: 0, required: false, about: "units whose delete_worktree awaits the owner (left_reason delete-unconfirmed)"}
       left:
         type: list
         min: 0

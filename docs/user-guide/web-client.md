@@ -31,10 +31,20 @@ Each daemon pod is bounded by its template: in the local stack (`daemonTemplates
 cluster and restarted, taking its running sessions with it: raise the limit for such work
 ([Daemon templates](daemon-templates.md)). The orchestrator container has no requests or limits.
 
-Press `Ctrl+C` to stop: the cluster is kept. Running the command again reuses it, rebuilds the
-images and restarts the pods on them, and the web client lists the same projects, worktrees and
-sessions as before. Only one copy runs at a time; a second one says
-`another local-stack is running; stop it first` and changes nothing.
+The command returns once the stack is up, and the stack keeps running in the cluster. Both
+addresses are published by the cluster itself, on `127.0.0.1` only, so nothing has to stay open in
+a terminal, and they answer again after a pod is restarted. Running the command again reuses the
+cluster, rebuilds the images and restarts the pods on them, and the web client lists the same
+projects, worktrees and sessions as before. Only one copy of the command runs at a time; a second
+one says `another local-stack is running; stop it first` and changes nothing. To stop the stack,
+run `mise run local-stack-down`.
+
+The ports are set when the cluster is created. A cluster that does not publish them (one made
+before this version, or with other ports) is refused: run `mise run local-stack-down`, which keeps
+your data, then the command again.
+
+Programs in other pods of this local cluster can also reach the API. Every request still needs a
+sign-in token.
 
 All state (Postgres, the orchestrator's data and each daemon's worktrees and sessions) lives in a
 directory on this computer, mounted into the cluster:
@@ -45,7 +55,8 @@ a message to delete it first.
 - `MICOLD_LOCAL_DAEMONS` is no longer supported: the stack runs no fixed daemons, so any value is refused before the
   cluster is touched. Coordinators and daemons you add in the web client get their own pods. Old `daemon-pvc-<i>`
   data directories are left alone.
-- `MICOLD_LOCAL_EPHEMERAL=1` deletes the cluster when the command stops (the data directory stays).
+- `MICOLD_LOCAL_EPHEMERAL=1` makes the command stay, and delete the cluster when you press
+  `Ctrl+C` (the data directory stays).
 - `MICOLD_LOCAL_KEEP` is ignored: keeping the cluster is now the default.
 - After a reboot the cluster's node is stopped: run the command again and it starts the node and
   waits for it to be ready. If the node does not become ready, the command says so and keeps your
@@ -57,8 +68,9 @@ a message to delete it first.
   (and an ephemeral stop) writes a dump first and notes it in `dumps/LAST_DOWN`; if that dump is
   not the newest, the command warns that it is restoring a periodic snapshot and how old it is. A
   snapshot is taken every 10 minutes, so after a cluster that was deleted without `local-stack-down`
-  you lose at most the last 10 minutes of changes. `local-stack-down` refuses, and deletes nothing,
-  when the cluster holds a database it cannot dump (a stopped node, no database pod). If restoring
+  you lose at most the last 10 minutes of changes. If the node is stopped (after a reboot),
+  `local-stack-down` starts it first. It refuses, and deletes nothing, when the node does not become
+  ready or the cluster holds a database it cannot dump (no database pod). If restoring
   the dump fails, the orchestrator is left stopped; run `mise run local-stack-down` (it does not dump
   the half-restored database) and then the command again.
 - [Coordinators](coordinators.md) keep their pods' volumes too, each in `instance-pvc/<claim>/volume` in the data directory: the Claude
@@ -75,7 +87,7 @@ mise run local-stack-down    # deletes the cluster; the data directory stays, an
 mise run local-stack-reset   # deletes the cluster and the data directory: the next run starts empty
 ```
 
-Both take the same one-at-a-time lock (stop a running stack first) and exit 0 when there is
+Both take the same one-at-a-time lock (not while the command is still running) and exit 0 when there is
 nothing to remove; `local-stack-reset` prints `removed <dir>` or `nothing to remove at <dir>`. It
 needs no `sudo`: files the pods wrote belong to their users, so it removes them inside a container
 run by your container runtime. With podman (or docker absent), set
@@ -85,9 +97,10 @@ it exits 1 and names the path.
 
 To use other ports on this computer, set `MICOLD_LOCAL_API_PORT` and `MICOLD_LOCAL_WEB_PORT`.
 
-Before anything starts, both ports are checked. If one is already in use, for example by a stack
-that is still running, the command names the port and, where it can tell, the process holding it,
-and exits without starting a second copy. Stop the other stack or choose other ports:
+Before the cluster is created, or its stopped node started, both ports are checked. If one is
+already in use, the command names the port and, where it can tell, the process holding it, and
+exits without creating or starting anything. Stop the program or choose other ports (for a kept
+cluster, after `mise run local-stack-down`):
 
 ```sh
 MICOLD_LOCAL_API_PORT=9730 MICOLD_LOCAL_WEB_PORT=9731 mise run local-stack
@@ -274,7 +287,11 @@ already had keep the kind they were created with.
   applies from the next turn: a turn already running finishes on the model it started with. Every
   window shows the change. If the change is refused, the chip says the model was not changed and why,
   and keeps naming the session's model. A choice made while a turn runs is accepted at once; if Claude
-  Code refuses it when the turn ends, the chip goes back to the previous model without a message. With the client in Polish the chip reads **Model: ...** and the
+  Code refuses it when the turn ends, the chip goes back to the previous model without a message.
+  The last choice, **Other model…**, opens a dialog for any model name: one word, not starting with
+  `-`, at most 128 bytes; a name that breaks the rule shows why and cannot be confirmed, and
+  nothing is sent. The transcript marks each change (**Model: Sonnet 5.5**) and each refusal
+  (**Model gpt-9 not used: …**). With the client in Polish the chip reads **Model: ...** and the
   default is **Domyślny**.
 - **Permission mode and Auto**: a structured Claude session runs in one permission mode: **Auto**,
   **Default** (asks as your rules say), **Accept edits**, **Plan** or **Bypass** (never asks). **A new
@@ -302,6 +319,9 @@ already had keep the kind they were created with.
   - **Polish**: with the client in Polish the mode names are **Auto**, **Domyślny**, **Akceptuj
     edycje**, **Plan** and **Bypass**, the list is **Tryb uprawnień**, the chip reads **Tryb: ...**, and the
     confirmation and the notice are in Polish too.
+  - **Choosing the model at the start**: for a Claude Code session the dialog also has a **Model**
+    dropdown, **Default** preselected, with **Sonnet**, **Opus**, **Haiku** and **Other model…**. The
+    session's first prompt runs on the model you picked.
   - **Web API**: a client of the API picks the mode with `permission_mode` on `create_session`
     (`auto`, `default`, `accept_edits`, `plan` or `bypass`) and changes a running session's with
     `set_permission_mode`; a `create_session` of a Claude session (structured unless it sends
@@ -309,7 +329,7 @@ already had keep the kind they were created with.
     on a daemon that supports it, in Default on one that does not. The session's row carries
     `auto_unavailable` after a fallback, and choosing a mode clears it. A client sets a session's
     model with `set_model`: a name such as `sonnet`, `opus` or `haiku`, or none for Claude Code's
-    default. The session's row carries `model`, absent for the default. `transcript_opened` carries
+    default. The session's row carries `model`, absent for the default, and `provider`, the id `list_providers` uses, for a structured session. `create_session` takes `model` too, stored before the first launch (refused `invalid_model`, `not_structured` for a terminal or another provider's session, and `daemon_outdated` for an older daemon). Transcript entries `model_changed` and `model_refused` mark each change. `transcript_opened` carries
     `models` (the list Claude Code reported: `value`, `display_name`, `description`) and
     `resolved_model` (the full id the session runs, from `system/init` or an accepted change);
     `transcript_models` pushes both again when either changes.

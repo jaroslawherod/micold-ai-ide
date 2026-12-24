@@ -41,6 +41,7 @@ const session = (s: Wire.Session): Session => ({
   ...(s.display_name ? { displayName: s.display_name } : {}),
   ...(s.effort ? { effort: s.effort } : {}),
   ...(s.model ? { model: s.model } : {}),
+  ...(s.provider ? { provider: s.provider } : {}),
   ...(s.permission_mode ? { permissionMode: s.permission_mode } : {}),
   ...(s.auto_unavailable ? { autoUnavailable: true } : {}),
   ...(s.lost_to_oom ? { lostToOom: true } : {}),

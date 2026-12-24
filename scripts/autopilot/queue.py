@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bot_ledger import Refused, ledger_path, locked_update  # noqa: E402
+from bot_ledger import Refused, ledger_path, locked_update, now_utc  # noqa: E402
 
 LIVE = ("starting", "running", "asking")
 
@@ -192,16 +192,36 @@ def cmd_pop(doc, args):
     return out, True
 
 
+BREACH = []  # set by resume-check when it refuses: the refusal is logged in the ledger, then exits 1
+
+
+def cmd_resume_check(doc, args):
+    """A resume (start_session of an existing unit) passes when the live rows other than the
+    unit's own are below the cap. Reads the ledger only: no supervisor.sh, no gate() (#2727)."""
+    if len(args) != 1:
+        raise Usage("usage: queue.sh resume-check <bot> <unit>")
+    running = sum(1 for u in doc.get("units", []) if u["state"] in LIVE and u["unit"] != args[0])
+    if running < doc["cap"]:
+        return "ok", False
+    msg = "cap-breach: %d running, cap %d" % (running, doc["cap"])
+    doc.setdefault("notes", []).append({"date": now_utc()[:10], "text": "%s (resume of %s refused)" % (msg, args[0])})
+    BREACH.append(msg)
+    return "", True
+
+
 CMDS = {"add": cmd_add, "push": cmd_push, "move": cmd_move, "drop": cmd_drop, "list": cmd_list,
-        "next": cmd_next, "pop": cmd_pop}
+        "next": cmd_next, "pop": cmd_pop, "resume-check": cmd_resume_check}
 
 
 def main(argv):
     if len(argv) < 2 or argv[0] not in CMDS:
-        print(__doc__.strip() + "\nusage: queue.sh add|push|move|drop|list|next|pop <bot> ...", file=sys.stderr)
+        print(__doc__.strip() + "\nusage: queue.sh add|push|move|drop|list|next|pop|resume-check <bot> ...", file=sys.stderr)
         return 2
     try:
         out = locked_update(ledger_path(argv[1]), lambda doc: CMDS[argv[0]](doc, argv[2:]))
+        if BREACH:
+            print("refused: %s" % BREACH[0], file=sys.stderr)
+            return 1
         if out:
             print(out)
         return 0

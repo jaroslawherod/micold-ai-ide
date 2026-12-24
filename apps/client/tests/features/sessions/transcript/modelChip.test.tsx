@@ -58,7 +58,7 @@ describe("model chip", () => {
 
   it("shows a name set elsewhere as is, listed as the selected fifth option (US1-5)", async () => {
     await show("claude-opus-4-1");
-    expect(screen.getByRole("button", { name: "Model: claude-opus-4-1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Model: Opus 4.1" })).toBeTruthy();
     await act(async () => fireEvent.press(screen.getByTestId("model-chip")));
     expect(screen.getByTestId("model-chip-claude-opus-4-1")).toBeSelected();
     expect(screen.getByTestId("model-chip-haiku")).not.toBeSelected();
@@ -131,5 +131,52 @@ describe("model chip", () => {
     const { emit } = await show();
     await emit({ type: "closed" });
     expect(screen.getByTestId("model-chip")).toBeDisabled();
+  });
+
+  it("ends the options with Other model…, which opens the name dialog; nothing is sent for a bad name (#1737)", async () => {
+    const { models } = await show();
+    await act(async () => fireEvent.press(screen.getByTestId("model-chip")));
+    await act(async () => fireEvent.press(screen.getByTestId("model-chip--other")));
+    const input = screen.getByTestId("model-name-input");
+    await act(async () => fireEvent.changeText(input, "my model"));
+    expect(screen.getByTestId("model-name-problem")).toHaveTextContent("A model name is one word, with no spaces.");
+    expect(screen.getByTestId("model-name-confirm")).toBeDisabled();
+    await act(async () => fireEvent.changeText(input, "-x"));
+    expect(screen.getByTestId("model-name-problem")).toHaveTextContent(/cannot start with/);
+    await act(async () => fireEvent.changeText(input, "a".repeat(129)));
+    expect(screen.getByTestId("model-name-problem")).toHaveTextContent(/at most 128 bytes/);
+    expect(models).toEqual([]);
+  });
+
+  it("sends a valid typed name and closes the dialog (#1737)", async () => {
+    const { models } = await show();
+    await act(async () => fireEvent.press(screen.getByTestId("model-chip")));
+    await act(async () => fireEvent.press(screen.getByTestId("model-chip--other")));
+    await act(async () => fireEvent.changeText(screen.getByTestId("model-name-input"), "claude-opus-4-7"));
+    await act(async () => fireEvent.press(screen.getByTestId("model-name-confirm")));
+    expect(models).toEqual(["claude-opus-4-7"]);
+    expect(screen.queryByTestId("model-name")).toBeNull();
+  });
+
+  it("cancelling the name dialog sends nothing (#1737)", async () => {
+    const { models } = await show();
+    await act(async () => fireEvent.press(screen.getByTestId("model-chip")));
+    await act(async () => fireEvent.press(screen.getByTestId("model-chip--other")));
+    await act(async () => fireEvent.press(screen.getByTestId("model-name-cancel")));
+    expect(models).toEqual([]);
+    expect(screen.queryByTestId("model-name")).toBeNull();
+  });
+
+  it("marks a model change and a refusal in the transcript (#1737)", async () => {
+    const { emit } = await show();
+    await emit({
+      type: "entries",
+      entries: [
+        { seq: 2, role: "system", kind: "model_changed", text: "claude-sonnet-5-5" },
+        { seq: 3, role: "system", kind: "model_refused", text: "Model 'gpt-9' not found", model: "gpt-9" },
+      ],
+    });
+    expect(screen.getByTestId("transcript-model-changed")).toHaveTextContent("Model: Sonnet 5.5");
+    expect(screen.getByTestId("transcript-model-refused")).toHaveTextContent("Model gpt-9 not used: Model 'gpt-9' not found");
   });
 });
