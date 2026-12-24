@@ -40,8 +40,8 @@ lines to the autopilot reviewers (`review-facts.py --lcov`).
 
 `scripts/ci/mutants-diff.sh` runs `cargo mutants --in-diff` on the diff, limited to the `[rust]` globs,
 testing each mutant with its own crate's tests under nextest, so a mutant in `micold-daemon` is not
-tried against the targets of `micold-orchestrator` that dial a daemon (`orchestrator_dial`,
-`orchestrator_tls`, `orchestrator_resume`) and can survive though they would catch it. CI splits the mutants over 4 shards
+tried against any `micold-orchestrator` test, including those that run a real daemon linked to an
+orchestrator, and can survive though they would catch it. CI splits the mutants over 4 shards
 (`MUTANTS_SHARD=k/n`, 0-indexed, cargo-mutants `--shard`), each job capped at 45 minutes. A
 mutant the tests do not catch is listed in the job summary and in `missed.txt`.
 
