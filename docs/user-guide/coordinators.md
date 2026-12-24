@@ -399,6 +399,7 @@ value is replaced with as many `*` before it is kept:
 
 - in the session's saved events and its saved terminal history;
 - in the output of a tool, before Claude Code stores it or the model reads it;
+- in what another session reads of its terminal;
 - in messages, reports, plans and task briefs to the coordinator, and in the audit log;
 - in the files Claude Code writes itself, those of its subagents included, when the turn or the
   subagent ends, when the session ends and before it resumes.

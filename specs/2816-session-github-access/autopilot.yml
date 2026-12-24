@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-yzoxgk
 started: 2026-12-22
 phase: milestones
-next_step: "Reviews A and B of M2, round 1, then T056: the core job (access suite) green in CI"
+next_step: "Review A of M2, round 2 (sonnet, the fix diff only): prompt /tmp/scratch-2816/review-a-m2-r2.md; then ready, CI and merge"
 prs:
   - pr: 2833
     purpose: design
@@ -252,6 +252,18 @@ tasks:
       - gate: ci-kind-issues-first
         status: run
         result: "CI run 51460753301 (6341b8363). core job 159033191399 (main moved the access suite there): of its 11 access tests 8 green, the three issues tests red at the first write: no_window. TEST FAULT, fixed: the test's open client was connected but not subscribed, and the orchestrator holds a daemon's prompts for subscribers only, as the web client is; listing, searching and reading had passed. tokens2 green. build + test: only the tool list and the protocol pin of core, both fixed"
+      - gate: review-fixes-M2-red
+        status: run
+        result: "the tests of review A round 1 seen red by assertion before the fixes: F1 a_location_belongs_to_the_running_unit..., F2 the restart test with its unit done (the replaced token never arrives), F3 a_draft_the_user_was_asked_about... and the daemon's a_draft_shown_to_the_user..., F4 a_write_whose_answer_the_daemon_never_had... and the_daemon_says_that_it_has..., F5 a_token_on_the_terminal... (mcp_cross_session) and the rows of a terminal (core), F6 the_files_of_a_removed_session..., F7 a_line_whose_piece_is_masked_reads_back..., F8 an_order_for_another_projects_work.... Not seen red: the retry of F2 (past_a_cut_link, a new function with a unit test; no test cuts the link in the middle of a WorkspaceHold), the replaced session of F6 (written after the fix)"
+      - gate: ci-T056
+        status: run
+        result: "run 51467433987 (77935e2e4) success, whole run. Core job 159055470448: its 11 access tests green, among them the three issues tests for the first time, repos and the three secrecy tests; tokens2, auth2, coordinator and every production path job green. The kind run of the review fixes is that of the PR head"
+      - gate: T046-T055-T060-docs
+        status: run
+        result: "user guide only, no test: scripts/check-doc-set-complete.sh origin/main HEAD complete; CI's docs check and shell suites (links, page set) green in run 51467433987. Review B read the pages against FR-019"
+      - gate: review-fixes-M2-green
+        status: run
+        result: "clippy -D warnings clean on core, daemon and e2e, fmt; core lib 2665 passed; daemon lib 905, orchestrator 944, mcp_cross_session 42, secret_mask 10, git_identity 6, and the suites of what a removal touches (history_removal, attach_apply, session_records_restore, structured_*, worktree_processes, one_session_per_worktree, mcp_create_session, connection, main) green. Two fail on this machine only and pass in CI: mcp_start_capacity::with_no_setting... (the load) and sessions::worktree_delete_blocked_by_an_unremovable_path... (root); build + test green in run 51476087834 (00591b508)"
       - gate: full-gate
         status: excluded
         reason: "CI on the PR is the full gate; the access shard (label run-e2e) is the kind gate and gives the red runs of T031, T032 and T047"
@@ -484,6 +496,24 @@ decisions:
     answer: "125 is main's, this milestone's two changes are 126 (access over several repositories) and 127 (issue writes)"
     by: agent-resolved
     evidence: "crates/micold-core/src/protocol/version.rs"
+  - id: D39
+    phase: milestones
+    question: "May a call that comes back with its confirmation_id be sent on an allow given to another draft meanwhile (review A F3)?"
+    answer: "No. A draft that was shown to the user is sent on the answer to its own prompt only; the prompt that was withdrawn as no longer needed stays now. An allow still covers every draft that was never shown. The orchestrator keeps the hash of each draft it asked about, also over a restart, until it is allowed"
+    by: agent-resolved
+    evidence: "contracts/mcp-tools.md When a write asks the user; spec FR-007; it narrows D29 for a draft already on the screen"
+  - id: D40
+    phase: milestones
+    question: "What tells the orchestrator that the daemon has the answer to a write (review A F4)?"
+    answer: "The daemon repeats the call with the argument heard, which writes nothing and removes the mark; no coordinator can give it. No new message and no new protocol version. When it is lost the draft asks once more. Supersedes the marking on a failed send of D35"
+    by: agent-resolved
+    evidence: "contracts/mcp-tools.md; crates/micold-daemon/src/orchestrator/issues.rs write"
+  - id: D41
+    phase: milestones
+    question: "How does a daemon know that an order is for another project than the repository's own (review A F8)?"
+    answer: "A defaulted field WorkOrder.for_another_project within the unreleased protocol 126; an older daemon ignores it"
+    by: agent-resolved
+    evidence: "contracts/link-and-socket.md"
 reviews:
   - review: Spec review
     round: 1
@@ -545,22 +575,31 @@ reviews:
     snapshot: "17fb76d63c09b57053b384b4ad858806c8be5d64:06b261dd46f48075dc6d93ea062bd9d224670ed9"
     head: 06b261dd46f48075dc6d93ea062bd9d224670ed9
     verdict: "CLEAN: merge of main 54d8c1b6c and hang fix 06b261dd4, 2 MINOR carried as follow-ups"
+  - review: "Review A M2"
+    round: 1
+    scope: M2
+    snapshot: "30b542e23378cdd280ba16711f451156e4ec8120:77935e2e42f31b03d8cf86b1888dfee5ab72febb"
+    head: 77935e2e42f31b03d8cf86b1888dfee5ab72febb
+    verdict: "CHANGES: 8 MAJOR (F1 a location's project, F2 holds of ended units and their retry, F3 a declined draft sent, F4 a second write after a lost answer, F5 a terminal read unmasked, F6 the files of a removed session, F7 a delta's raw line, F8 another project's author remembered); all fixed, none declined"
+  - review: "Review B M2"
+    round: 1
+    scope: M2
+    snapshot: "30b542e23378cdd280ba16711f451156e4ec8120:77935e2e42f31b03d8cf86b1888dfee5ab72febb"
+    head: 77935e2e42f31b03d8cf86b1888dfee5ab72febb
+    verdict: "CLEAN: 2 MINOR (T056 waits for the kind run, no gates line for T046, T055 and T060); both done, no new round"
 declined:
   - milestone: design
     review: Plan review
     finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
 handover: |
-  M2 is built: T030 to T055 and T057 to T060 are done, on claude/project-thread-yzoxgk, pushed, draft PR 2880. Main is merged at baccf52c6.
-  Open is T056 only. Skip branch-start.sh.
-  READ FIRST: the job "orchestrator end to end on kind (linux, core)" of the CI run for this head. Main moved the access suite there from its
-  own shard (#2852); it runs the 11 tests of it that scripts/ci-kind-checks.txt declares pr, tokens2 the other 2. The three issues tests have
-  not been green yet: they failed at the first write in run 51460753301 for a fault of the test (gate ci-kind-issues-first), fixed since.
-  A failure there is to be fixed before the reviews' verdicts are recorded.
+  M2 is built and T030 to T060 are ticked, on claude/project-thread-yzoxgk, pushed, draft PR 2880. Review round 1 is done and recorded:
+  B clean, A had 8 MAJOR, all fixed with a test. Skip branch-start.sh.
   NEXT:
-  1. Reviews A and B, round 1 (REVIEW-NEEDED: this unit has no Agent tool). Range baccf52c6..HEAD, which is M2 alone, as M1 and main are
-     in baccf52c6. The prompts were written to /tmp/scratch-2816/review-a-m2.md and review-b-m2.md.
-  2. Tick T056, record the green run, put the verdicts into the PR body, then ready, CI and merge (the orchestrator's).
+  1. Review A round 2 on the fix diff only (REVIEW-NEEDED: this unit has no Agent tool). Prompt: /tmp/scratch-2816/review-a-m2-r2.md.
+     Review B does not run again: it had no BLOCKER or MAJOR.
+  2. The CI run of the head has to be green, above all the core job (the access suite), which proves the fixes on kind.
+  3. Put the verdicts into the PR body, then ready, CI and merge (the orchestrator's).
 escalation: None.
 followups:
   - "gh in a session of a project on GitHub Enterprise Server is not signed in: the shim sets GH_TOKEN, which gh does not read for such a host (GH_ENTERPRISE_TOKEN); older than #2816: not filed"

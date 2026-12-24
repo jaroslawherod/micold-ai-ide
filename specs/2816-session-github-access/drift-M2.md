@@ -27,6 +27,7 @@ the file; `none` is real drift, with its reason.
 | `crates/micold-daemon/src/github_reads.rs` | T059 | the read behind the web client's list, shared with the tool |
 | `crates/micold-daemon/src/lib.rs` | T042, T044 | declares the new modules |
 | `crates/micold-daemon/src/mcp/peer.rs` | T053 | an issue tool waits for GitHub's answer, which may take longer than the 20 s of other calls |
+| `crates/micold-daemon/src/ops.rs` | none | review A F6: a removed worktree's sessions end off the async threads |
 | `crates/micold-daemon/src/orchestrator/db/audit.rs` | T045 | the audit writer masks each detail |
 | `crates/micold-daemon/src/orchestrator/db/issue_writes.rs` | T052 | the new store; the task names the file it stands beside |
 | `crates/micold-daemon/src/orchestrator/db/mod.rs` | T045, T052 | declares the store; holds the mask of the stored values |
@@ -47,11 +48,13 @@ the file; `none` is real drift, with its reason.
 | `crates/micold-daemon/tests/fixtures/orchestrator/postgres/v0030.sql` | T052 | the store fixture every migration adds |
 | `crates/micold-daemon/tests/fixtures/orchestrator/sqlite/v0030.sql` | T052 | the store fixture every migration adds |
 | `crates/micold-daemon/tests/gh_shim.rs` | T041 | the shim sends the repository |
+| `crates/micold-daemon/tests/git_identity.rs` | none | review A F8: another project's author is not remembered |
 | `crates/micold-daemon/tests/mcp/main.rs` | T053 | declares the new test module |
 | `crates/micold-daemon/tests/mcp/mcp_issue_writes.rs` | T053 | new, the daemon's side of the confirmation |
 | `crates/micold-daemon/tests/mcp_audit_log.rs` | T051, T059 | a case for each tool |
 | `crates/micold-daemon/tests/mcp_binding_spawn.rs` | T051, T059 | the list of the tools |
 | `crates/micold-daemon/tests/mcp_create_session.rs` | T043 | sessions start below the wrapper |
+| `crates/micold-daemon/tests/mcp_cross_session.rs` | none | review A F5: what another session reads of a terminal is masked |
 | `crates/micold-daemon/tests/mcp_read_latency.rs` | T051, T059 | the list of the tools |
 | `crates/micold-daemon/tests/one_session_per_worktree.rs` | T038, T042, T043 | literals with the new fields; sessions start below the wrapper |
 | `crates/micold-daemon/tests/orchestrator/access_gate.rs` | T039 | several repositories are no longer refused |
