@@ -449,7 +449,22 @@ Dependent files checked:
 
 ## 4.2.0 (2026-12-23)
 
-Version change: 4.1.0 -> 4.2.0 (MINOR: one more named operation permitted, as in 1.7.0; #2600).
+Version change: 4.1.0 -> 4.2.0 (MINOR: a principle is added; #2913). Approved by jaro, 2026-12-23:
+"update also constitution", on the restructure they approved the same day.
+
+- Added: Principle IX, Standard, Domain-Named Layout: the standard top-level layout, code grouped by
+  product domain (screaming architecture), cluster installs declared in one helmfile, and real
+  environment values kept out of a chart's `ci/` folder.
+- Why: modules were listed flat or grouped by technical layer, and each kind setup installed charts
+  with its own script commands.
+
+Dependent files checked:
+  - ✅ .specify/templates/ — no restatement of the repository layout; no edit required.
+  - ⚠ crates/, apps/client/src — not yet grouped by domain; moved by #2914.
+
+## 4.3.0 (2026-12-23)
+
+Version change: 4.2.0 -> 4.3.0 (MINOR: one more named operation permitted, as in 1.7.0; #2600).
 Approval: the owner chose "Amend it in this PR" on the decision card "Amend the constitution so a
 Default session may call adopt_worktree?", 2026-12-23T14:41Z, as relayed by the orchestrator. It takes
 effect when the pull request that carries it merges.

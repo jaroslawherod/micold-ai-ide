@@ -1,6 +1,6 @@
 //! Where the kind suites' real daemons run, so a test names a daemon by its listing id and nothing
 //! else (#2838): commands, logs, restarts, files and relay ports all go through here. Each is a
-//! provisioned pod: the Deployment `micold-<id>` in the sessions namespace (`scripts/e2e-kind-daemons.sh`).
+//! provisioned pod: the Deployment `micold-<id>` in the sessions namespace (`scripts/e2e/e2e-kind-daemons.sh`).
 
 use std::process::Output;
 use std::sync::LazyLock;
@@ -16,8 +16,9 @@ const VOLUME: &str = "/var/lib/micold-daemon";
 /// Every daemon of the release, the older-capability one last: `MICOLD_E2E_DAEMON_IDS`
 /// (comma-separated), set by the harness script that added them.
 static IDS: LazyLock<[&'static str; 3]> = LazyLock::new(|| {
-    let listed = std::env::var("MICOLD_E2E_DAEMON_IDS")
-        .expect("MICOLD_E2E_DAEMON_IDS names the release's three daemons (scripts/e2e-kind.sh)");
+    let listed = std::env::var("MICOLD_E2E_DAEMON_IDS").expect(
+        "MICOLD_E2E_DAEMON_IDS names the release's three daemons (scripts/e2e/e2e-kind.sh)",
+    );
     let ids: Vec<&'static str> = listed
         .split(',')
         .map(|id| &*Box::leak(id.trim().to_owned().into_boxed_str()))

@@ -511,6 +511,7 @@ mod tests {
             lost_to_oom: false,
             context_tokens: None,
             last_activity_at: None,
+            compactions: 0,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: seq,

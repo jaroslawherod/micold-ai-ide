@@ -664,6 +664,11 @@ async fn max_instances_holds_the_third() {
         Some((Phase::Pending, Some(Reason::TemplateFull)))
     );
     assert_eq!(w.cluster.names(ObjectKind::Deployment).len(), 2);
+    // Its place is free once another instance is gone.
+    w.store.delete("micold-d2");
+    w.passes(4).await;
+    assert_eq!(w.phase("micold-d3"), Some((Phase::Ready, None)));
+    assert_eq!(w.pods_of("micold-d3").len(), 1);
 }
 
 fn replica(w: &World, lease: &Arc<MemoryLease>, who: &str) -> Listener {
@@ -1118,4 +1123,10 @@ async fn a_storage_change_is_reported_and_not_rolled_out() {
     assert!(status.message.unwrap().contains("2Gi"));
     let claim = w.cluster.body(ObjectKind::Pvc, "micold-d1-data").unwrap();
     assert_eq!(claim["spec"]["resources"]["requests"]["storage"], "1Gi");
+    // The template back at the claim's size: nothing to report.
+    w.store
+        .put_template("default", 3, template(Retention::Delete));
+    w.passes(2).await;
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    assert_eq!(w.pods_of("micold-d1"), pods);
 }

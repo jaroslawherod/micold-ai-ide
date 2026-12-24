@@ -1168,6 +1168,48 @@ mod tests {
         );
     }
 
+    /// #2816 FR-003: a setup command's git and `gh` ask the task's socket as a session's do.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_setup_run_may_ask_the_tasks_socket() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = DaemonState::new(crate::catalog::Catalog::ephemeral());
+        let task = micold_core::work_order::TaskId::new("t-setup");
+        let app = "remote:github.com/a/b";
+        state
+            .begin_session_task(&task, app, None, &[], &[], None, dir.path())
+            .unwrap();
+        let sock = state.task_tokens().env_of(&task).unwrap().sock;
+        let command = SetupCommand::parse(
+            "echo $$ >pid.new; mv pid.new pid; for _ in $(seq 100); do [ -e go ] && break; sleep 0.1; done",
+        )
+        .expect("a command");
+        let (project, location) = key("setup-peer");
+        let begun = state
+            .setup(|runs, out| {
+                runs.set_command(&project, Some(command.clone()));
+                runs.start(&project, &location, 0, out)
+            })
+            .expect("the run is recorded");
+        let asked = std::thread::scope(|scope| {
+            let asked = scope.spawn(|| {
+                for _ in 0..100 {
+                    let pid = std::fs::read_to_string(dir.path().join("pid"));
+                    if let Some(pid) = pid.ok().and_then(|p| p.trim().parse().ok()) {
+                        let may = micold_core::socket_peers::may_ask(pid, &sock);
+                        std::fs::write(dir.path().join("go"), "").unwrap();
+                        return Some(may);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                None
+            });
+            run_blocking(&state, &key("setup-peer"), begun.id, dir.path(), &command);
+            asked.join().unwrap()
+        });
+        assert_eq!(asked, Some(true));
+    }
+
     #[test]
     fn a_start_without_a_command_is_not_configured_and_sends_nothing() {
         let mut runs = SetupRuns::default();

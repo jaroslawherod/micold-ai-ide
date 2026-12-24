@@ -336,6 +336,9 @@ impl AiCliProvider for MinimalProvider {
     fn is_archived(&self, _config_dir: &Path, _cwd: &Path, id: Uuid) -> bool {
         self.archived.borrow().contains(&id)
     }
+    fn role_prompt_args(&self, _prompt: &str) -> Option<Vec<String>> {
+        None
+    }
     fn tool_server_support(&self) -> ToolServerSupport {
         self.tool_server
     }

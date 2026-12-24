@@ -1,12 +1,12 @@
 # Autopilot token usage
 
-`scripts/autopilot-tokens.py` reads Claude Code session transcripts and reports token use per
+`scripts/autopilot/autopilot-tokens.py` reads Claude Code session transcripts and reports token use per
 unit: the orchestrator, each subagent, and each subagent's own reviewers and forked skills.
 
 ```bash
 mise run autopilot-tokens                           # every session of the current worktree
-scripts/autopilot-tokens.py <session-id|path.jsonl> # one session
-scripts/autopilot-tokens.py --json …                # machine-readable
+scripts/autopilot/autopilot-tokens.py <session-id|path.jsonl> # one session
+scripts/autopilot/autopilot-tokens.py --json …                # machine-readable
 ```
 
 Read `cost_eq` first. It weights every token by its API price ratio (input 1, cache write 1.25 or 2,

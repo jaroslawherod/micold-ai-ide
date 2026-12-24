@@ -15,6 +15,7 @@ mod mcp_create_worktree;
 mod mcp_create_worktree_setup;
 mod mcp_depth_limit;
 mod mcp_endpoint;
+mod mcp_issue_writes;
 mod mcp_lifecycle_tools;
 mod mcp_read_tools;
 mod mcp_role_rules;

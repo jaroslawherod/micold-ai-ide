@@ -6,14 +6,14 @@ stacks:
   rust:
     cwd: . # workspace root; every command below is run from here
     runner: cargo test (libtest)
-    single: 'scripts/build-lock.sh cargo test --test {file} {name} -- --exact'
-    file: scripts/build-lock.sh cargo test --test {file}
-    suite: scripts/build-lock.sh cargo test --workspace # `mise run test`, matches CI
-    fast_subset: scripts/build-lock.sh cargo test -p micold-core --all-targets # `mise run test-core`
+    single: 'scripts/dev/build-lock.sh cargo test --test {file} {name} -- --exact'
+    file: scripts/dev/build-lock.sh cargo test --test {file}
+    suite: scripts/dev/build-lock.sh cargo test --workspace # `mise run test`, matches CI
+    fast_subset: scripts/dev/build-lock.sh cargo test -p micold-core --all-targets # `mise run test-core`
     watch: null # no cargo-watch, no bacon
-    coverage: 'mise run coverage-diff' # cargo-llvm-cov nextest on core + daemon, then scripts/diff-coverage.py on the changed lines (#1931); `BASE=<ref>` overrides origin/main
-    mutation: 'mise run mutants-diff' # cargo mutants --in-diff on the branch diff, scoped by scripts/guardrails-scope.conf (#1931); minutes, opt-in
-    acceptance: 'scripts/build-lock.sh cargo test -p micold-core --features sandbox-real-runtime sandbox_real_ -- --test-threads=1'
+    coverage: 'mise run coverage-diff' # cargo-llvm-cov nextest on core + daemon, then scripts/ci/diff-coverage.py on the changed lines (#1931); `BASE=<ref>` overrides origin/main
+    mutation: 'mise run mutants-diff' # cargo mutants --in-diff on the branch diff, scoped by scripts/ci/guardrails-scope.conf (#1931); minutes, opt-in
+    acceptance: 'scripts/dev/build-lock.sh cargo test -p micold-core --features sandbox-real-runtime sandbox_real_ -- --test-threads=1'
     property: null # no proptest, no quickcheck in Cargo.lock
     approval: homegrown env-gated snapshots (UPDATE_LAYOUT_SNAPSHOT, UPDATE_STYLE_SNAPSHOT)
     contract: null
@@ -82,7 +82,7 @@ all — see "Missing capabilities" below for what that costs.
 ## Notes and constraints
 
 - **Most integration test files are modules of one `main` target per crate (#1631).** Run one with
-  `scripts/build-lock.sh cargo test -p <crate> --test main <file>::<name> -- --exact`, a whole file with
+  `scripts/dev/build-lock.sh cargo test -p <crate> --test main <file>::<name> -- --exact`, a whole file with
   `… --test main <file>::`. The files listed as `[[test]]` in the crate's `Cargo.toml` (process-global
   state, budgets, real runtimes) keep their own target, so `--test {file}` below still applies to them.
 - **The single-test command silently false-greens without the `{name}` guard.**
@@ -99,7 +99,7 @@ all — see "Missing capabilities" below for what that costs.
   (884 tests, 83 binaries) and is the right inner-loop command; run the full suite
   at the end of a cycle, not inside it. Both counts were observed at `cdc473ab`.
 - **One build at a time, shared across worktrees.** All commands above go through
-  `scripts/build-lock.sh`, which exports a single `CARGO_TARGET_DIR` shared by
+  `scripts/dev/build-lock.sh`, which exports a single `CARGO_TARGET_DIR` shared by
   every worktree and serialises builds. Expect to block behind another checkout's
   build; do not repoint `CARGO_TARGET_DIR` to skip the wait. A bare `cargo`
   bypasses the sharing and grows a second target dir.
@@ -152,7 +152,7 @@ unchecked. None of these were installed — adding one is a separate decision.
 ## Additions from feature 030 (Windows installer)
 
 - **Unit tests in `src/`** run with `--lib` instead of `--test`:
-  `scripts/build-lock.sh cargo test -p {crate} --lib {module}::tests::{name} -- --exact`, for example
+  `scripts/dev/build-lock.sh cargo test -p {crate} --lib {module}::tests::{name} -- --exact`, for example
   `-p micold-core --lib spawn::tests::daemon_binary_resolution`. Verified to print `running 1 test`.
 - **Guard tests** are text scans of repo files (workflows, packaging manifests, docs, sources) in
   `crates/micold-core/tests/<rule_as_sentence>.rs`, located from `env!("CARGO_MANIFEST_DIR")`, with

@@ -2,7 +2,7 @@
 
 When: [merge.md](merge.md), before `wait-merge.sh` is armed on a PR of this run.
 
-Never arm `wait-merge.sh` on a failing check. Run `scripts/premerge-check.sh <ledger> <n>` (read
+Never arm `wait-merge.sh` on a failing check. Run `scripts/autopilot/premerge-check.sh <ledger> <n>` (read
 only; its last line is `reason=<slug>`, slugs and exit codes in its header). On `ok`, `carried` or
 `unguarded`, arm the wait of [merge.md](merge.md). Otherwise act on the slug, commit and push the ledger (a
 fast-forward), and run the check again:

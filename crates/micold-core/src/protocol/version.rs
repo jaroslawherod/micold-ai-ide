@@ -383,10 +383,19 @@
 /// And 123 → 124 for #2816's access of a worker: `DaemonFacts.git_author` and
 /// `CoordinatorCallError.access` (defaulted fields: an older peer's daemon reads as having no author
 /// of its own; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-/// And 124 → 125 for #2600's adoption: `ConfirmOperation::AdoptWorktree` (an orchestrator that does
+/// And 124 → 125 for #2891's compaction count: `SessionSummary.compactions` (a defaulted field; an
+/// older peer reads it as `0`, so `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+/// And 125 → 126 for #2816's access over several repositories: `WorkspaceProvision.access` (a
+/// defaulted field: an older daemon drops it and gives the session no token),
+/// `WorkOrder.for_another_project` (a defaulted field) and `ClientMsg::WorkspaceHold` (sent only to a daemon announcing `workspace-access/1`;
+/// `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+/// And 126 → 127 for #2816's issue writes: `DaemonMsg::ConfirmationRequested.issue` (a defaulted
+/// field) and the operations `CreateIssue` and `CommentOnIssue`, which a daemon asks the user about
+/// only when its orchestrator says so (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+/// And 127 → 128 for #2600's adoption: `ConfirmOperation::AdoptWorktree` (an orchestrator that does
 /// not know it drops the prompt, so the request expires unanswered; `MIN_COMPATIBLE_PROTOCOL_VERSION`
 /// stays at 97).
-pub const PROTOCOL_VERSION: u32 = 125;
+pub const PROTOCOL_VERSION: u32 = 128;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside

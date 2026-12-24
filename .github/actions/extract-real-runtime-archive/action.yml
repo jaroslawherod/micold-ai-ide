@@ -2,7 +2,7 @@ name: Fetch the real-runtime test archive
 description: >-
   #2623: what `sandbox-runtime` and `ssh-remote` need to run their tests from
   `real-runtime-build`'s nextest archive instead of compiling them: cargo-nextest (pinned in
-  install-test-tools) and the archive, downloaded into the workspace. scripts/ci-real-runtime-tests.sh
+  install-test-tools) and the archive, downloaded into the workspace. scripts/ci/ci-real-runtime-tests.sh
   then runs a filter of it.
 runs:
   using: composite

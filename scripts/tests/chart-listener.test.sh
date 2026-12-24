@@ -10,7 +10,7 @@ ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 # shellcheck source=lib/chart-render.sh
 . "$ROOT/scripts/tests/lib/chart-render.sh"
 
-ON=(-f "$CHART/ci/provisioner.yaml")
+ON=(-f "$ROOT/deploy/environments/e2e/provisioner.yaml")
 # The crd backend's templates need the daemon image (the orchestrator image has no shell).
 DIMG=(--set daemonTemplates.default.image=micold-daemon:ci)
 
@@ -89,6 +89,20 @@ else
   fail "daemons.image renders ($(cat "$work/dimage.err"))"
 fi
 
+# #2852: the three values A6, A8b and C6 install kind with: the template the orchestrator places on, its enrolment bound
+# and a template's cap.
+if render crdvals "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set provisioner.crd.template=keep \
+  --set provisioner.crd.enrolSeconds=30 --set daemonTemplates.default.maxInstances=2; then
+  v="$work/crdvals.yaml"
+  grep -q 'value: "keep"$' <<<"$(grep -A1 'name: MICOLD_PROVISION_CRD_TEMPLATE$' "$v")" &&
+    ok "the orchestrator gets provisioner.crd.template" || fail "the orchestrator gets provisioner.crd.template"
+  grep -q 'value: "30"$' <<<"$(grep -A1 'name: MICOLD_PROVISION_CRD_ENROL_SECS$' "$v")" &&
+    ok "the orchestrator gets provisioner.crd.enrolSeconds" || fail "the orchestrator gets provisioner.crd.enrolSeconds"
+  check "the template's maxInstances" "$v" '^  maxInstances: 2$'
+else
+  fail "crd values render ($(cat "$work/crdvals.err"))"
+fi
+
 rejects "an inherited reserved env name is refused" reservedenv 'must not set HOME' \
   "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set 'daemons.env[0].name=HOME' --set 'daemons.env[0].value=/x'
 
@@ -126,11 +140,11 @@ rejects "explicit enable on file state is refused" filestate 'needs state\.mode=
   "${ON[@]}" --set state.mode=file
 
 # T025: the listener shard's values: two templates, the keep one with retention keep.
-if render lisci -f "$CHART/ci/listener.yaml"; then
-  [ "$(grep -c '^kind: DaemonTemplate$' "$work/lisci.yaml")" = 2 ] && ok "ci/listener.yaml: two DaemonTemplates" || fail "ci/listener.yaml: two DaemonTemplates"
-  check "ci/listener.yaml: retention keep" "$work/lisci.yaml" 'retention: "keep"'
+if render lisci -f "$ROOT/deploy/environments/e2e/listener.yaml"; then
+  [ "$(grep -c '^kind: DaemonTemplate$' "$work/lisci.yaml")" = 2 ] && ok "deploy/environments/e2e/listener.yaml: two DaemonTemplates" || fail "deploy/environments/e2e/listener.yaml: two DaemonTemplates"
+  check "deploy/environments/e2e/listener.yaml: retention keep" "$work/lisci.yaml" 'retention: "keep"'
 else
-  fail "ci/listener.yaml renders ($(cat "$work/lisci.err"))"
+  fail "deploy/environments/e2e/listener.yaml renders ($(cat "$work/lisci.err"))"
 fi
 
 finish chart-listener

@@ -716,6 +716,7 @@ fn sample_summary() -> SessionSummary {
         lost_to_oom: true,
         context_tokens: None,
         last_activity_at: None,
+        compactions: 0,
         title: SessionLabel::Named("Fix login".into()),
         lifecycle: WireLifecycle::Failed {
             reason: "crash loop".into(),
@@ -1412,6 +1413,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
         // Feature 034 M5 (FR-014): the prompt every window shows, once per operation kind, and
         // its withdrawal.
         DaemonMsg::ConfirmationRequested {
+            issue: None,
             id: 1,
             project: PathBuf::from("/a"),
             caller: sid(),
@@ -1437,6 +1439,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             retained: false,
         },
         DaemonMsg::ConfirmationRequested {
+            issue: None,
             id: 2,
             project: PathBuf::from("/a"),
             caller: sid(),
@@ -1450,6 +1453,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             retained: false,
         },
         DaemonMsg::ConfirmationRequested {
+            issue: None,
             id: 3,
             project: PathBuf::from("/a"),
             caller: sid(),
@@ -1463,6 +1467,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             retained: false,
         },
         DaemonMsg::ConfirmationRequested {
+            issue: None,
             id: 4,
             project: PathBuf::from("/a"),
             caller: sid(),
@@ -1476,6 +1481,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             retained: false,
         },
         DaemonMsg::ConfirmationRequested {
+            issue: None,
             id: 5,
             project: PathBuf::from("/a"),
             caller: sid(),
@@ -1489,7 +1495,8 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             retained: false,
         },
         DaemonMsg::ConfirmationRequested {
-            id: 6,
+            issue: None,
+            id: 8,
             project: PathBuf::from("/a"),
             caller: sid(),
             caller_label: "planner".into(),
@@ -1501,6 +1508,46 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                 },
             },
             target_label: "feat-x".into(),
+            expires_in_ms: 30_000,
+            loss: None,
+            self_targeted: false,
+            target_daemon: None,
+            retained: false,
+        },
+        // #2816: an issue write names all of what is sent.
+        DaemonMsg::ConfirmationRequested {
+            issue: Some(micold_core::protocol::messages::IssueDraft {
+                repository: "octo/app".into(),
+                number: None,
+                title: "Broken door".into(),
+                body: "It sticks".into(),
+            }),
+            id: 6,
+            project: PathBuf::from("/a"),
+            caller: sid(),
+            caller_label: "planner".into(),
+            operation: ConfirmOperation::CreateIssue,
+            target_label: "octo/app".into(),
+            expires_in_ms: 30_000,
+            loss: None,
+            self_targeted: false,
+            target_daemon: None,
+            retained: false,
+        },
+        // #2816: an issue write names all of what is sent.
+        DaemonMsg::ConfirmationRequested {
+            issue: Some(micold_core::protocol::messages::IssueDraft {
+                repository: "octo/app".into(),
+                number: Some(41),
+                title: "Broken door".into(),
+                body: "It sticks".into(),
+            }),
+            id: 7,
+            project: PathBuf::from("/a"),
+            caller: sid(),
+            caller_label: "planner".into(),
+            operation: ConfirmOperation::CommentOnIssue,
+            target_label: "octo/app".into(),
             expires_in_ms: 30_000,
             loss: None,
             self_targeted: false,
@@ -1678,6 +1725,7 @@ fn peer_messages_round_trip_on_the_postcard_wire_and_find_their_req() {
 #[test]
 fn a_confirmation_without_target_daemon_reads_back_none() {
     let mut value = serde_json::to_value(DaemonMsg::ConfirmationRequested {
+        issue: None,
         id: 1,
         project: PathBuf::from("/a"),
         caller: sid(),
@@ -1713,7 +1761,7 @@ fn the_minimum_compatible_version_stays_97() {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 125);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 128);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a
@@ -3163,6 +3211,7 @@ fn the_main_marker_and_set_main_round_trip() {
         lost_to_oom: false,
         context_tokens: None,
         last_activity_at: None,
+        compactions: 0,
         input_serial: 0,
         live_shells: Vec::new(),
         attention_seq: 0,

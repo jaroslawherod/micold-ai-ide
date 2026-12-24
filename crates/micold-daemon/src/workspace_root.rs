@@ -40,30 +40,44 @@ pub fn provision_workspace(
     managed: &[String],
 ) -> io::Result<WorkspacePlan> {
     fs::create_dir_all(root)?;
-    let mut files = Vec::new();
-    let mut harness_files = None;
-    let mut harness_path = None;
     for (label, path) in worktrees {
         let link = root.join(label);
         if link.symlink_metadata().is_err() {
             #[cfg(unix)]
             std::os::unix::fs::symlink(path, &link)?;
         }
+    }
+    let (plan, harness_path) = workspace_plan(worktrees, harness, managed)?;
+    provision_root(root, &harness_path)?;
+    Ok(plan)
+}
+
+/// What [`provision_workspace`] plans, read from the worktrees with nothing written, and the
+/// harness worktree.
+pub fn workspace_plan(
+    worktrees: &[(String, std::path::PathBuf)],
+    harness: &str,
+    managed: &[String],
+) -> io::Result<(WorkspacePlan, std::path::PathBuf)> {
+    let mut files = Vec::new();
+    let mut harness_files = None;
+    for (label, path) in worktrees {
         let read = read_repo_files(label, path);
         if label == harness {
-            harness_files = Some(read);
-            harness_path = Some(path.clone());
+            harness_files = Some((read, path.clone()));
         } else {
             files.push(read);
         }
     }
-    let (Some(harness_files), Some(harness_path)) = (harness_files, harness_path) else {
+    let Some((harness_files, harness_path)) = harness_files else {
         return Err(io::Error::other(
             "the harness repository is not in the workspace",
         ));
     };
-    provision_root(root, &harness_path)?;
-    Ok(workspace_layers(&harness_files, &files, managed))
+    Ok((
+        workspace_layers(&harness_files, &files, managed),
+        harness_path,
+    ))
 }
 
 /// What `worktree` holds of the harness files, as `workspace_layers` reads them.

@@ -74,6 +74,8 @@ struct Row {
     ladder: Ladder,
     stuck_sent_at: Option<i64>,
     context_full_sent: bool,
+    /// The CLI's compactions already told to the coordinator (#2891).
+    compactions_told: u32,
     generation: u64,
     /// Idle on purpose (waiting on CI): not laddered, not stuck.
     parked: bool,
@@ -225,7 +227,12 @@ impl UnitSupervisor {
                 }
                 UnitAction::Emit(UnitEvent {
                     event_type: "context_full",
-                    request_id: format!("{unit}:context_full:{}", row.generation),
+                    // The compactions told so far are part of the id: a fill after a compaction is news,
+                    // and an id already stored would drop it.
+                    request_id: format!(
+                        "{unit}:context_full:{}:{}",
+                        row.generation, row.compactions_told
+                    ),
                     subject: format!("{unit} context is nearly full"),
                     body: format!(
                         "{} of {} tokens",
@@ -235,6 +242,24 @@ impl UnitSupervisor {
                 })
             }
         }
+    }
+
+    /// The session's compaction count rose (#2891): one `compacted` event per rise, and
+    /// `context_full` is armed again, as the context is small now.
+    fn on_compactions(&self, unit: &str, count: u32) -> Option<UnitEvent> {
+        let mut rows = self.rows();
+        let row = rows.entry(unit.to_owned()).or_default();
+        if count <= row.compactions_told {
+            return None;
+        }
+        row.compactions_told = count;
+        row.context_full_sent = false;
+        Some(UnitEvent {
+            event_type: "compacted",
+            request_id: format!("{unit}:compacted:{}:{count}", row.generation),
+            subject: format!("{unit} compacted its context and went on"),
+            body: format!("the worker's CLI compacted its context ({count} so far this run)"),
+        })
     }
 
     /// The live path (#2286 M9): one session summary the watch read from `daemon`. A summary of a
@@ -285,18 +310,22 @@ impl UnitSupervisor {
             WireLifecycle::Failed { .. } => self.catch_up(&key, u8::MAX, env.now),
             WireLifecycle::Running => match summary.last_activity_at {
                 Some(last_activity_at) => {
-                    let report = ActivityReport {
-                        context_tokens: summary.context_tokens,
-                        context_window: context_window_of(match &summary.model {
-                            ModelChoice::Named(name) => Some(name.as_str()),
-                            ModelChoice::Default => None,
-                        }),
-                        last_activity_at,
-                        open_question: summary.paused_on_user
-                            || summary.activity == ActivitySignal::AwaitingInput,
-                        parked: false,
-                    };
-                    self.on_report(&key, &report, env.now)
+                    if let Some(event) = self.on_compactions(&key, summary.compactions) {
+                        UnitAction::Emit(event)
+                    } else {
+                        let report = ActivityReport {
+                            context_tokens: summary.context_tokens,
+                            context_window: context_window_of(match &summary.model {
+                                ModelChoice::Named(name) => Some(name.as_str()),
+                                ModelChoice::Default => None,
+                            }),
+                            last_activity_at,
+                            open_question: summary.paused_on_user
+                                || summary.activity == ActivitySignal::AwaitingInput,
+                            parked: false,
+                        };
+                        self.on_report(&key, &report, env.now)
+                    }
                 }
                 None => UnitAction::None,
             },
@@ -351,6 +380,7 @@ impl UnitSupervisor {
         row.ladder = Ladder::default();
         row.stuck_sent_at = None;
         row.context_full_sent = false;
+        row.compactions_told = 0;
         Ok(row.generation)
     }
 
@@ -590,6 +620,24 @@ mod tests {
                 s.context_tokens = tokens;
                 self.sup.observe(&env, "d1", &s)
             }
+            fn observe_compactions(
+                &self,
+                tokens: Option<u64>,
+                compactions: u32,
+                now: i64,
+            ) -> UnitAction {
+                let env = MessageEnv {
+                    messages: &self.messages,
+                    units: &self.units,
+                    now,
+                };
+                let mut s = summary(self.id, SessionLabel::Pending);
+                s.lifecycle = WireLifecycle::Running;
+                s.last_activity_at = Some(now);
+                s.context_tokens = tokens;
+                s.compactions = compactions;
+                self.sup.observe(&env, "d1", &s)
+            }
             fn state(&self) -> UnitState {
                 self.units.units().unwrap()[0].record.state
             }
@@ -632,6 +680,36 @@ mod tests {
             assert_eq!(r.events(), 1);
             assert_eq!(r.observe_context(Some(190_000), 13), UnitAction::None);
             assert_eq!(r.events(), 1);
+        }
+
+        /// #2891: a compaction is told to the coordinator once, and re-arms `context_full` so a
+        /// later fill raises it again.
+        #[test]
+        fn a_compaction_is_reported_once_and_rearms_context_full() {
+            let r = rig();
+            assert!(matches!(
+                r.observe_compactions(Some(185_000), 0, 10),
+                UnitAction::Emit(_)
+            ));
+            assert_eq!(
+                r.observe_compactions(Some(185_000), 0, 11),
+                UnitAction::None
+            );
+            let UnitAction::Emit(event) = r.observe_compactions(Some(30_000), 1, 12) else {
+                panic!("a compaction must be reported");
+            };
+            assert_eq!(event.event_type, "compacted");
+            assert!(event.subject.contains("compacted"), "{}", event.subject);
+            assert_eq!(r.observe_compactions(Some(31_000), 1, 13), UnitAction::None);
+            assert!(matches!(
+                r.observe_compactions(Some(185_000), 1, 14),
+                UnitAction::Emit(e) if e.event_type == "context_full"
+            ));
+            assert!(matches!(
+                r.observe_compactions(Some(40_000), 2, 15),
+                UnitAction::Emit(e) if e.event_type == "compacted"
+            ));
+            assert_eq!(r.events(), 4);
         }
 
         #[test]

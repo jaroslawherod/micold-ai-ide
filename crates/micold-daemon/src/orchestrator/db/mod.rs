@@ -33,6 +33,7 @@ pub mod decisions;
 pub mod env_notices;
 pub mod handovers;
 pub mod import;
+pub mod issue_writes;
 pub mod messages;
 pub mod migrate;
 pub mod pr_monitors;
@@ -107,9 +108,25 @@ pub struct StoreHandle {
     target: String,
     /// PostgreSQL rather than the SQLite file.
     postgres: bool,
+    /// Where the GitHub tokens' values are, which no audit entry may hold (#2816, FR-017); set by
+    /// the token store opened over this database.
+    token_values: std::sync::OnceLock<micold_core::github_token_store::ValueFiles>,
 }
 
 impl StoreHandle {
+    /// No audit entry of this database holds a value in `files`.
+    pub(crate) fn mask_values_of(&self, files: micold_core::github_token_store::ValueFiles) {
+        let _ = self.token_values.set(files);
+    }
+
+    /// The mask of the stored tokens' values; it masks nothing without a token store.
+    pub(crate) fn token_mask(&self) -> micold_core::secret_mask::SecretMask {
+        self.token_values
+            .get()
+            .map(|f| f.mask())
+            .unwrap_or_default()
+    }
+
     /// Open (creating when absent) `<data_dir>/orchestrator/orchestrator.db`, owner-only, in WAL
     /// mode with foreign keys on, and bring it to this build's schema.
     pub fn open_sqlite(data_dir: &Path) -> Result<Arc<Self>, StoreError> {
@@ -226,6 +243,7 @@ impl StoreHandle {
             pool,
             target,
             postgres: postgres_check,
+            token_values: std::sync::OnceLock::new(),
         });
         handle.block_on(async {
             if postgres_check {

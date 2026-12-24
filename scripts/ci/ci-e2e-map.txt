@@ -1,0 +1,142 @@
+# Which e2e jobs a changed path selects on a pull request (#2826), read by scripts/ci/ci-plan.sh.
+#
+# One rule per line: `<glob>|<target>[,<target>...]`. The glob is a bash pattern matched against the repo-relative path, and
+# `*` also matches `/`. A path takes the union of every line it matches. Targets:
+#   kube-e2e shards  core provisioning, the two a pull request needs (#2852), and of the full set auth2 tokens2 listener
+#                    listener2 coordinator
+#                    (the matrix of the `kube-e2e` job; scripts/tests/e2e-images.test.sh checks the names)
+#   other jobs       prod policy compose local sandbox
+#   breakage         no job: the `core` shard also runs the seeded chart breakages (#2852), for the chart, what breaks it and what
+#                    catches it
+# A path no line matches gets a floor from its attributes: a daemon-runtime path selects `core`; a kube path (chart, image,
+# harness) selects every kind job (`core provisioning breakage prod policy compose local`). The browsers are chromium on a pull request and all three
+# on main, the nightly and a dispatch. Main, the nightly, a dispatch and the `full-ci` and `run-e2e` labels run every target.
+#
+# `core` and `provisioning` run the tests and steps scripts/ci/ci-kind-checks.txt declares for pull requests; the other shards run what
+# it declares for the full set, each with a cluster-free twin. A pull request runs one of those only for a line that is such a
+# test, a helper of it, or the script or values that run it (#2850, #2851, #2852): the product's own code selects the first two
+# alone, so a pull request that changes no full-set test starts at most two kind jobs for the orchestrator.
+#
+# The e2e suites, by directory. The breakages are caught by the ops and restart suites, with link behind them.
+crates/micold-e2e/tests/ops/*|core,breakage
+crates/micold-e2e/tests/restart/*|core,breakage
+crates/micold-e2e/tests/link/*|core,breakage
+crates/micold-e2e/tests/refusal/*|core
+crates/micold-e2e/tests/network/*|core
+crates/micold-e2e/tests/ui/*|core
+crates/micold-e2e/tests/edge/*|core
+crates/micold-e2e/tests/auth/*|core,auth2
+crates/micold-e2e/tests/tokens/*|core,tokens2
+crates/micold-e2e/tests/access/*|core,tokens2
+crates/micold-e2e/tests/coordinator/*|core,tokens2
+# Not on kind: the provisioning client API with a fake cluster.
+crates/micold-e2e/tests/provisioning*|provisioning
+crates/micold-e2e/tests/policy/*|policy
+crates/micold-e2e/src/*|core
+# What the auth, tokens, coordinator and access tests are made of.
+crates/micold-e2e/src/daemons.rs|core,tokens2
+crates/micold-e2e/src/mcp_tools.rs|core,tokens2
+crates/micold-e2e/src/ws.rs|core,auth2,tokens2
+crates/micold-e2e/src/cluster.rs|core,auth2,tokens2
+crates/micold-e2e/src/env.rs|core,auth2,tokens2
+crates/micold-e2e/src/secret_scan.rs|core,auth2,tokens2
+crates/micold-e2e/src/bin/micold-fake-github.rs|core,tokens2
+# The fake IdP parses its requests with the fake GitHub's reader.
+crates/micold-e2e/src/fake_github.rs|core,auth2,tokens2
+crates/micold-e2e/src/fake_jira.rs|core,tokens2
+crates/micold-e2e/src/fake_upstream.rs|core,tokens2
+crates/micold-e2e/src/signin.rs|core,auth2
+crates/micold-e2e/src/fake_idp.rs|core,auth2
+crates/micold-e2e/src/bin/micold-fake-idp.rs|core,auth2
+deploy/e2e/fake-github/*|core,tokens2,local
+deploy/e2e/fake-idp/*|core,auth2,prod
+# The values the kind releases are installed with.
+deploy/environments/e2e/micold.yaml|core,auth2
+deploy/environments/e2e/auth.yaml|core,auth2
+deploy/environments/e2e/signin.yaml|core,auth2
+deploy/environments/e2e/tokens.yaml|core,tokens2
+deploy/environments/e2e/listener.yaml|core,tokens2,provisioning,listener,listener2,coordinator
+deploy/environments/e2e/coordinator.yaml|provisioning,coordinator
+deploy/environments/e2e/provisioner.yaml|provisioning
+deploy/environments/e2e/corrupt-registry.yaml|core
+# The local stack is installed with the production values and its own over them.
+deploy/environments/prod/*|prod,local
+deploy/environments/local/*|local
+deploy/environments/policy/*|policy
+# The source each suite exercises.
+crates/micold-core/src/orchestrator/auth*|core
+crates/micold-core/src/orchestrator/enroll*|core
+crates/micold-core/src/orchestrator/cert_identity*|core
+crates/micold-core/src/orchestrator/coordinator*|core,provisioning
+crates/micold-core/src/orchestrator/board*|core
+crates/micold-core/src/orchestrator/kanban*|core
+crates/micold-core/src/orchestrator/access*|core
+crates/micold-core/src/github*|core
+crates/micold-core/src/tokens/*|core
+crates/micold-core/src/daemon_instance/*|provisioning
+crates/micold-core/src/provision/*|provisioning
+crates/micold-core/src/kube/*|provisioning
+crates/micold-daemon/src/listener/*|provisioning
+crates/micold-daemon/src/orchestrator/provisioning/*|provisioning
+crates/micold-daemon/src/orchestrator/coordinator_pods.rs|provisioning
+crates/micold-daemon/src/orchestrator/coordinator_hooks.rs|provisioning
+crates/micold-daemon/src/orchestrator/coordinator_calls*|core,provisioning
+crates/micold-core/src/orchestrator/provisioning/*|core,provisioning
+crates/micold-core/src/orchestrator/briefing.rs|core,provisioning
+crates/micold-daemon/src/orchestrator/coordinator_runtime.rs|core,provisioning
+crates/micold-daemon/src/orchestrator/area_backups.rs|core,provisioning
+crates/micold-daemon/src/orchestrator/db/provisioned.rs|core,provisioning
+crates/micold-daemon/src/orchestrator/db/coordinator_runtime.rs|core,provisioning
+crates/micold-daemon/src/orchestrator_link/area_backup.rs|core,provisioning
+crates/micold-daemon/src/state_area.rs|core,provisioning
+crates/micold-daemon/src/orchestrator/project_access*|core
+crates/micold-daemon/src/gh_shim.rs|core
+crates/micold-daemon/src/git_*|core
+crates/micold-daemon/src/task_tokens.rs|core
+crates/micold-daemon/src/stateless.rs|core
+crates/micold-daemon/src/session_records.rs|core
+crates/micold-core/src/sandbox/*|sandbox
+crates/micold-core/tests/sandbox_real*|sandbox
+crates/micold-daemon/tests/sandbox_real*|sandbox
+packaging/sandbox/*|sandbox
+packaging/basic/*|sandbox
+scripts/basic-image-hash.sh|sandbox
+# The chart, the images and the kind harness.
+deploy/helm/*|core,breakage,provisioning,prod,policy,local
+deploy/examples/*|compose
+deploy/e2e/gateway/*|prod
+# What installs all of it into kind (#2913), and its hooks: each hook has its own users.
+deploy/helmfile.yaml.gotmpl|core,breakage,provisioning,auth2,tokens2,listener,listener2,coordinator,prod,policy,local
+scripts/lib/helmfile.sh|core,breakage,provisioning,auth2,tokens2,listener,listener2,coordinator,prod,policy,local
+deploy/hooks/namespaces.sh|core,provisioning
+deploy/hooks/secrets.sh|core,provisioning,auth2,prod,policy,local
+deploy/hooks/crds.sh|core,provisioning,prod,policy,local
+deploy/hooks/cloudnative-pg-*|prod,local
+deploy/hooks/calico-*|policy
+packaging/orchestrator/Dockerfile|core,provisioning,prod,local
+scripts/e2e/e2e-kind.sh|core,breakage,provisioning,auth2,tokens2,listener,listener2,coordinator
+scripts/lib/kind-checks.sh|core,provisioning,auth2,tokens2,listener,listener2,coordinator
+scripts/e2e/e2e-kind-common.sh|core,provisioning,auth2,tokens2,listener,listener2,coordinator,prod,policy,compose,local
+scripts/e2e/e2e-signin-release.sh|core,auth2
+scripts/e2e/e2e-fresh-release.sh|core,auth2
+scripts/e2e/e2e-bindrule-release.sh|core
+scripts/e2e/e2e-kind-daemons.sh|core,tokens2
+scripts/e2e/e2e-kind-prod.sh|prod
+scripts/e2e/e2e-kind-policy.sh|policy
+scripts/e2e/e2e-kind-listener.sh|provisioning,listener,listener2
+scripts/e2e/e2e-kind-coordinator.sh|provisioning,coordinator
+scripts/e2e/e2e-kind-coordinator-area.sh|provisioning
+scripts/e2e/e2e-kind-units.sh|coordinator
+scripts/e2e/e2e-kind-local.sh|local
+scripts/e2e/e2e-compose.sh|compose
+scripts/local-stack/*|local
+scripts/lib/local-stack*|local
+# One line per kind config: a path takes every line it matches, and each config has its own reader. A new one gets the floor.
+deploy/kind/local.yaml|local,prod
+deploy/kind/prod.yaml|local,prod
+deploy/kind/e2e.yaml|core,provisioning,auth2,tokens2,listener,listener2,coordinator
+deploy/kind/policy.yaml|policy
+packaging/web/Dockerfile|local
+scripts/e2e/e2e-images.sh|core,prod,policy,compose,local
+scripts/lib/e2e-prebuilt.sh|core,breakage,auth2,tokens2,prod,policy,compose,local
+.github/actions/load-e2e-images/*|core,prod,policy,compose,local

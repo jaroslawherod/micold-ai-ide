@@ -3035,6 +3035,7 @@ fn session_summary(
         lost_to_oom: session.lost_to_oom,
         context_tokens: None,
         last_activity_at: None,
+        compactions: 0,
         env_received: Vec::new(),
         binding_notice: None,
         lifecycle: wire_lifecycle(session.lifecycle.clone()),

@@ -318,17 +318,23 @@ fn commit_author(state: &DaemonState, cwd: &Path) -> Option<String> {
 
 /// Send a location order (no token, no upstreams) for the project's checkout and wait for its ack.
 async fn send_location_order(fx: &Fixture, identity: Option<GitIdentity>) -> TaskId {
+    send_order_for(fx, identity, false).await
+}
+
+/// [`send_location_order`]; with `another`, for work of another project on this repository.
+async fn send_order_for(fx: &Fixture, identity: Option<GitIdentity>, another: bool) -> TaskId {
     let mut client = connect(&fx.state).await;
     let mut entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
     entry.git_identity = identity;
     let task = TaskId::generate();
-    let built = micold_core::work_order::build_location_order(
+    let mut built = micold_core::work_order::build_location_order(
         &entry,
         &ProjectTokenChoice::None,
         task.clone(),
         "",
     )
     .unwrap();
+    built.order.for_another_project = another;
     client
         .send(Frame::Control(ClientMsg::WorkOrder {
             req: 1,
@@ -383,4 +389,28 @@ async fn a_session_with_no_order_commits_as_the_projects_last_identity() {
         commit_author(&fx.state, &cwd).as_deref(),
         Some("Ada L,ada@example.org")
     );
+}
+
+/// #2816: work of another project on this repository has that project's author, which is not the
+/// author of the sessions that start here with no order.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_order_for_another_projects_work_does_not_set_the_repositorys_author() {
+    let fx = fixture();
+    let cwd = fx.project.path().to_path_buf();
+    let grace = GitIdentity {
+        name: "Grace H".into(),
+        email: "grace@example.org".into(),
+    };
+    for (own, seen) in [(None, None), (Some(ada()), Some("Ada L,ada@example.org"))] {
+        let task = send_location_order(&fx, own).await;
+        fx.state.end_task(&task);
+        let task = send_order_for(&fx, Some(grace.clone()), true).await;
+        assert_eq!(
+            commit_author(&fx.state, &cwd).as_deref(),
+            Some("Grace H,grace@example.org"),
+            "the work itself"
+        );
+        fx.state.end_task(&task);
+        assert_eq!(commit_author(&fx.state, &cwd).as_deref(), seen);
+    }
 }

@@ -1,8 +1,9 @@
 // An agent's destructive MCP tool (delete_worktree, delete_session, stop_session, …) waits for the
-// user (#2284): the oldest pending request shows here, on every page, naming the tool, the target and
+// user (#2284), and so does a coordinator's first write to a repository's issues (#2816): the oldest pending request shows here, on every page, naming the tool, the target and
 // the requester, with Confirm and Deny. The orchestrator drops it from the list once any window
 // answers or it expires, which closes the dialog.
 import React, { useEffect, useState } from "react";
+import { ScrollView } from "react-native";
 import { Button, Dialog, Text } from "react-native-paper";
 import type { PendingConfirmation } from "@micold/protocol";
 import { AppDialog } from "../../components/AppDialog";
@@ -18,6 +19,8 @@ const OPERATION_KEY = {
   stop_session: "confirmation.stopSession",
   interrupt_session: "confirmation.interruptSession",
   send_input: "confirmation.sendInput",
+  create_issue: "confirmation.createIssue",
+  comment_on_issue: "confirmation.commentOnIssue",
 } as const;
 
 /** `m:ss` of the time left, never below zero. */
@@ -103,7 +106,14 @@ function ConfirmationDialog() {
         {current.operation === "adopt_worktree" ? (
           <AdoptionText item={current} t={t} />
         ) : (
-          <Text variant="bodyMedium">{t(OPERATION_KEY[current.operation], { requester: current.requester, target: current.target })}</Text>
+          <Text variant="bodyMedium">
+            {t(OPERATION_KEY[current.operation], {
+              requester: current.requester,
+              target: current.target,
+              repository: current.issue?.repository ?? current.target,
+              number: String(current.issue?.number ?? ""),
+            })}
+          </Text>
         )}
         <Text variant="bodySmall">{t("confirmation.tool", { tool: current.operation })}</Text>
         {current.unsavedFiles !== undefined || current.unpushedCommits !== undefined ? (
@@ -116,12 +126,26 @@ function ConfirmationDialog() {
           </>
         ) : null}
         {current.selfTargeted ? <Text variant="bodySmall">{t("confirmation.self")}</Text> : null}
+        {current.issue ? <Text variant="bodySmall">{t("confirmation.issueCovers", { repository: current.issue.repository })}</Text> : null}
         {failed ? (
           <Text accessibilityRole="alert" variant="bodySmall">
             {t("confirmation.failed")}
           </Text>
         ) : null}
       </Dialog.Content>
+      {current.issue ? (
+        // All of what is sent, as plain text: nothing in it is rendered or shortened (#2816).
+        <Dialog.ScrollArea style={{ maxHeight: 320 }}>
+          <ScrollView tabIndex={0}>
+            <Text variant="titleSmall" selectable>
+              {current.issue.title}
+            </Text>
+            <Text variant="bodyMedium" selectable testID="confirmation-issue-body">
+              {current.issue.body || t("confirmation.issueNoText")}
+            </Text>
+          </ScrollView>
+        </Dialog.ScrollArea>
+      ) : null}
       <Dialog.Actions>
         <Button onPress={() => answer(false)} disabled={busy} accessibilityLabel={t("confirmation.deny")}>
           {t("confirmation.deny")}

@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use micold_core::mcp::errors::{ErrorCategory, OpError};
 use micold_core::mcp::tools::Operation;
-use micold_core::protocol::messages::{ConfirmOperation, DaemonMsg, LossSummary};
+use micold_core::protocol::messages::{ConfirmOperation, DaemonMsg, IssueDraft, LossSummary};
 use micold_core::session::SessionId;
 use micold_core::structured::TurnId;
 use micold_core::worktree_parent::AdoptionIds;
@@ -53,6 +53,69 @@ pub enum ConfirmTarget {
     Worktree { dir_name: String },
     /// A session.
     Session(SessionId),
+    /// A GitHub issue to file (#2816).
+    Issue {
+        repository: String,
+        title: String,
+        body: String,
+    },
+    /// A comment on a GitHub issue (#2816).
+    IssueComment {
+        repository: String,
+        number: u64,
+        title: String,
+        body: String,
+    },
+}
+
+impl From<IssueDraft> for ConfirmTarget {
+    fn from(draft: IssueDraft) -> Self {
+        let IssueDraft {
+            repository,
+            number,
+            title,
+            body,
+        } = draft;
+        match number {
+            None => Self::Issue {
+                repository,
+                title,
+                body,
+            },
+            Some(number) => Self::IssueComment {
+                repository,
+                number,
+                title,
+                body,
+            },
+        }
+    }
+}
+
+impl ConfirmTarget {
+    /// What is written to GitHub, for a prompt about an issue.
+    fn issue(&self) -> Option<IssueDraft> {
+        let (repository, number, title, body) = match self {
+            Self::Worktree { .. } | Self::Session(_) => return None,
+            Self::Issue {
+                repository,
+                title,
+                body,
+            } => (repository, None, title, body),
+            Self::IssueComment {
+                repository,
+                number,
+                title,
+                body,
+            } => (repository, Some(*number), title, body),
+        };
+        Some(IssueDraft {
+            repository: repository.clone(),
+            number,
+            title: title.clone(),
+            body: body.clone(),
+        })
+    }
 }
 
 /// One request for the user's confirmation.
@@ -433,6 +496,14 @@ impl Registry {
             .expect_err("an ended request is never allowed"))
     }
 
+    /// Whether the last prompt for `caller`'s call `key` that ended was declined.
+    pub fn declined_last(&self, caller: SessionId, key: &CallKey) -> bool {
+        let of_call = |e: &&Ended| e.caller == caller && e.key == *key;
+        let ended = self.ended.iter().map(|(id, ended)| (*id, ended));
+        let last = ended.filter(|(_, e)| of_call(e)).max_by_key(|(id, _)| *id);
+        last.is_some_and(|(_, e)| e.outcome == EndedOutcome::Declined)
+    }
+
     /// The follow-up `follow_up` reached the confirmation step at `now`.
     pub fn follow(&mut self, follow_up: FollowUp, now: Instant) -> Follow {
         let id = follow_up.id;
@@ -616,6 +687,7 @@ fn prompt(
         self_targeted: request.self_targeted,
         target_daemon: None,
         retained,
+        issue: request.target.issue(),
     }
 }
 

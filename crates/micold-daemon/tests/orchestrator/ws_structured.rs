@@ -1033,6 +1033,56 @@ async fn an_open_carries_the_sessions_init_names_or_no_list() {
     daemon.state.stop_session(silent_id);
 }
 
+/// #1737 (FR-002, FR-015): an open carries the model `system/init` reported as the resolved id and
+/// no list before the CLI reported one; a relaunch whose `initialize` reports the models pushes
+/// `transcript_models` with the list and the same resolved id.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_carries_the_resolved_model_and_a_relaunch_pushes_the_list() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_stream_cli();
+    let structured = structured_session(SessionLocation::Default);
+    let sid = structured.id;
+    let id = sid.to_string();
+    let api = Api::start().await;
+    let daemon = api
+        .daemon("d1", catalog(dir.path(), vec![structured]))
+        .await;
+    stream_script(
+        dir.path(),
+        &format!(
+            "replay {}\nawait-stdin\n",
+            crate::structured::fixture("command-skill.jsonl").display()
+        ),
+    );
+    daemon
+        .state
+        .start_session(sid, LaunchMode::Fresh)
+        .expect("starts");
+    history_holds(&daemon.state, sid, 1, is_init).await;
+
+    let mut ws = api.client().await;
+    let (project, _) = project_and_root(&mut ws).await;
+    let opened = ws
+        .ask(json!({"id":1,"type":"open_transcript","daemon":"d1","project":project,"session":id}))
+        .await;
+    assert_eq!(opened["resolved_model"], "claude-sonnet-5-5", "{opened}");
+    assert!(opened.get("models").is_none(), "no report yet: {opened}");
+
+    relaunch(&daemon.state, dir.path(), sid, "initialize\nawait-stdin\n").await;
+    let push = pushed_of(&mut ws, "transcript_models").await;
+    assert_eq!(push["session"], id.as_str(), "{push}");
+    assert_eq!(push["resolved_model"], "claude-sonnet-5-5", "{push}");
+    let values: Vec<_> = push["models"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|m| m["value"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(values.iter().any(|v| v == "default"), "{values:?}");
+    assert!(push["models"][0].get("effort").is_none(), "{push}");
+    daemon.state.stop_session(sid);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_relaunch_that_reports_another_list_pushes_it_once() {
     relaunch_pushes(false).await;

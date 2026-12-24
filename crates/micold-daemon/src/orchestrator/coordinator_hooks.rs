@@ -493,6 +493,10 @@ impl Ports {
             .await
             .map_err(InsertFailure::Transient)?;
         let provisioning = self.provisioning().map_err(InsertFailure::Transient)?;
+        // An instance a stopped orchestrator inserted and did not record is the one to start (#2869).
+        if let Some(id) = unrecorded_instance(&provisioning, &record.name).await {
+            return Ok(id);
+        }
         let suffix = uuid::Uuid::new_v4().simple().to_string();
         let id = format!("prov-{suffix}");
         let now = self
@@ -834,8 +838,32 @@ pub(super) async fn stop_units_on(
 }
 
 /// What a start sees of a provisioned row's state.
-fn seen(state: &ProvisionState) -> InstanceSeen {
-    match state {
+/// The id of a row made for a coordinator named `name` that no coordinator records and nothing
+/// started: what an orchestrator stopped between inserting and recording an instance left.
+async fn unrecorded_instance(provisioning: &ProvisioningService, name: &str) -> Option<String> {
+    let prefix = format!("coordinator {name} ");
+    let rows = provisioning.rows().await.ok()?;
+    for summary in rows {
+        let suffix = summary.name.strip_prefix(&prefix);
+        let made_here = suffix.is_some_and(|s| s.len() == 8 && !s.contains(' '));
+        if !made_here || summary.coordinator.is_some() || summary.state != "stopped" {
+            continue;
+        }
+        let row = provisioning.row(&summary.id).await.ok()??;
+        if row.attempt == 0 && row.state == ProvisionState::Stopped {
+            return Some(summary.id);
+        }
+    }
+    None
+}
+
+fn seen(row: &ProvisionedRow) -> InstanceSeen {
+    // Inserted and never started (no attempt claimed): the orchestrator stopped before starting it
+    // (#2869), so it is started, not counted as a failed attempt.
+    if row.state == ProvisionState::Stopped && row.attempt == 0 {
+        return InstanceSeen::Failed(StartFailure::Interrupted);
+    }
+    match &row.state {
         ProvisionState::Starting { .. } => InstanceSeen::Starting,
         ProvisionState::Running | ProvisionState::VersionMismatch { .. } => InstanceSeen::Running,
         ProvisionState::Failed { failure } => InstanceSeen::Failed(StartFailure::from_cause(
@@ -928,7 +956,7 @@ impl PodPorts for Ports {
     fn instance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<InstanceSeen>> {
         Box::pin(async move {
             let row = self.provisioning().ok()?.row(id).await.ok()?;
-            Some(row.map_or(InstanceSeen::Absent, |row| seen(&row.state)))
+            Some(row.map_or(InstanceSeen::Absent, |row| seen(&row)))
         })
     }
 

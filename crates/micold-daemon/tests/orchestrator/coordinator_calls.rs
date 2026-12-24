@@ -628,7 +628,7 @@ fn a_workspace_ask_is_the_provision_message_with_its_request_id() {
         worktrees,
         harness,
         ..
-    } = ask.into_message(7)
+    } = ask.into_message(7, None)
     else {
         panic!("not a WorkspaceProvision")
     };

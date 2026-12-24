@@ -28,7 +28,7 @@ shapes:
 | `build the real-runtime test archive` | runs whenever `sandbox against a real runtime` does (#2623) | **skipped** |
 | `sandbox against a real runtime (linux)` | [planned by path](#e2e-by-changed-path) on a pull request (#2527: ~19 min); main pushes, nightly and dispatch always | **skipped** |
 | `web client` | runs on the nightly; on a pull request or main push only with [web client paths](#path-gated-jobs) or when the plan needs it | **skipped** |
-| `e2e images, built once`, `orchestrator end to end on kind` (9 shards), `production path` and `local stack on kind` (3 legs), `network policy` and `compose example` (they load its images) | [planned by path](#e2e-by-changed-path): a pull request runs the ones its changed paths map to; main pushes, nightly and dispatch always | **skipped** |
+| `e2e images, built once`, `orchestrator end to end on kind` (7 shards, 2 of them on a pull request), `production path` and `local stack on kind` (3 legs), `network policy` and `compose example` (they load its images) | [planned by path](#e2e-by-changed-path): a pull request runs the ones its changed paths map to; main pushes, nightly and dispatch always | **skipped** |
 | `docs check` | runs | **runs** |
 | `ci complete` | runs | runs |
 
@@ -104,7 +104,7 @@ specs/**      micold-docs
 That file is the single source of truth. Two consumers read it, both through the same matcher
 (`git check-attr micold-docs`), so they cannot drift apart:
 
-- `scripts/classify-change.sh` — which paths did this change touch?
+- `scripts/ci/classify-change.sh` — which paths did this change touch?
 - `crates/micold-core/tests/documentation_is_not_read.rs` — which paths may no test read?
 
 **Anything not listed is code.** Source, manifests, `Cargo.lock`, toolchain and tool
@@ -134,7 +134,7 @@ git check-attr micold-docs -- path/to/file
 
 ## How the classification is made
 
-`scripts/classify-change.sh` diffs against the **merge base** (`base...head`, three dots), so the
+`scripts/ci/classify-change.sh` diffs against the **merge base** (`base...head`, three dots), so the
 verdict comes from everything the pull request changes, not from whichever commit happened to be
 last. A pull request that changes a Rust file in its first commit and only prose afterwards is
 still code-affecting.
@@ -160,7 +160,7 @@ The other, `daemon_runtime`, is true when **any** touched path is declared `mico
 `Cargo.lock`, the toolchain pins (`rust-toolchain.toml`, `.cargo/config.toml`),
 `packaging/sandbox/**` and `packaging/basic/**` (the two images the sandbox job builds),
 `scripts/basic-image-hash.sh`, and **`ci.yml` itself**.
-It selects the daemon-runtime floor of the [e2e plan](#e2e-by-changed-path) (the `base` kind shard) on a pull request and, with the sandbox map lines, `sandbox against a real runtime` (15–20 minutes); `main` pushes and the nightly run both always. Every failure path lands
+It selects the daemon-runtime floor of the [e2e plan](#e2e-by-changed-path) (the `core` kind shard) on a pull request and, with the sandbox map lines, `sandbox against a real runtime` (15–20 minutes); `main` pushes and the nightly run both always. Every failure path lands
 on `daemon_runtime=true`.
 
 A third, `client` (#1735), is true when **any** touched path is declared `micold-client`:
@@ -193,7 +193,7 @@ break no pull request's paths exposed is still caught within a day. The sandbox 
 stack` builds the daemon itself under that client gate, so none of them depends on the Rust jobs
 having run.
 
-`ci complete` checks the skip itself (`scripts/ci-complete-verdict.sh`, driven by
+`ci complete` checks the skip itself (`scripts/ci/ci-complete-verdict.sh`, driven by
 `scripts/tests/ci-complete-verdict.test.sh`). A skipped `fmt + clippy`, `build + test` or
 `static Linux daemons (musl)` is success only when the change is documentation-only, or the push was
 proven by its pull request (`fmt + clippy` only), or it is a pull request that `full-ci` does not
@@ -203,13 +203,13 @@ only for a documentation-only change, a proven main push, or a plan that lists n
 skip was or was not expected.
 
 To gate another job the same way: declare an attribute in `.gitattributes`, emit one more boolean
-from `scripts/classify-change.sh` (the `packaging` block is the pattern), pin it in
+from `scripts/ci/classify-change.sh` (the `packaging` block is the pattern), pin it in
 `scripts/tests/classify-change.test.sh`, expose it as a `classify` output, and put it in the
 job's `if:`.
 
 ## The build plan (`ci-plan.sh`)
 
-`scripts/ci-plan.sh [<base> [<head>]]` (`mise run ci-plan`, defaults `origin/main` and `HEAD`) prints
+`scripts/ci/ci-plan.sh [<base> [<head>]]` (`mise run ci-plan`, defaults `origin/main` and `HEAD`) prints
 what a change needs as one JSON document, and the reason on stderr (#2382). `classify` runs it and the
 jobs below read it ([How the jobs use the plan](#how-the-jobs-use-the-plan)).
 
@@ -233,7 +233,7 @@ jobs below read it ([How the jobs use the plan](#how-the-jobs-use-the-plan)).
 - **kube**, **sshd**, **sandbox**: the `micold-kube` and `micold-daemon-runtime` attributes.
 - **docs_only**: every path is documentation; everything else is then off.
 
-It places paths with the `.gitattributes` declarations and `scripts/classify-change.sh`, so a new
+It places paths with the `.gitattributes` declarations and `scripts/ci/classify-change.sh`, so a new
 crate or suite needs no edit here. Every doubt selects everything (`full: true`, crates `["*"]` when
 `cargo metadata` itself failed): an error, an empty or unreadable diff, a path no rule places, a
 `.github/workflows` or `.github/actions` change, a change to a script that makes the plan
@@ -245,7 +245,7 @@ client-only, workflow change, unreadable diff, unknown path), stubbing `cargo me
 
 ## Triage of a red PR (`ci-triage.sh`)
 
-`scripts/ci-triage.sh <pr>` (#2716) classifies the failed jobs of the PR's latest `ci.yml` run and prints
+`scripts/ci/ci-triage.sh <pr>` (#2716) classifies the failed jobs of the PR's latest `ci.yml` run and prints
 one JSON document under 4 KB:
 
 ```json
@@ -276,7 +276,7 @@ stand-in `gh` and the logs under `scripts/tests/fixtures/ci-triage/`.
 A push to `main` (#2578) uses the same plan as a pull request: the crates and their dependents, the
 client jobs, the shell suites, and `docs_only`. The range is not the push's own diff. #2577 skips the
 commits superseded while waiting, so `classify` plans from **the newest earlier commit of main that
-has a CI run** (`scripts/ci-main-base.sh`, cases in `scripts/tests/ci-main-base.test.sh`) to the pushed
+has a CI run** (`scripts/ci/ci-main-base.sh`, cases in `scripts/tests/ci-main-base.test.sh`) to the pushed
 commit, and the skipped commits are inside it. A run counts when it has finished
 and was not cancelled or skipped, and only on an ancestor of the pushed commit. None found (the API
 failed, no run, a force push) is the all-zero SHA: the plan and the classifier read it as "base
@@ -300,7 +300,7 @@ unavailable" and select everything.
 ## Red on main is reported
 
 **Notification.** When `ci complete` fails on a push to `main` or on the nightly run, its last step
-(`scripts/ci-notify-failure.sh`, cases in `scripts/tests/ci-notify-failure.test.sh`) says so:
+(`scripts/ci/ci-notify-failure.sh`, cases in `scripts/tests/ci-notify-failure.test.sh`) says so:
 
 - push: a comment on the merged pull request that carries the commit, mentioning its author (a bot
   author is named, not mentioned);
@@ -327,7 +327,7 @@ keeps what pull requests may skip:
 | sandbox, sshd | run |
 | `docs check` | runs (cheap, and deliberately unconditional) |
 
-**Detecting it.** `classify change` runs `scripts/pr-proven.sh` on a push (cases in
+**Detecting it.** `classify change` runs `scripts/ci/pr-proven.sh` on a push (cases in
 `scripts/tests/pr-proven.test.sh`) and exposes `pr_proven`. It is `true` only when exactly one
 **merged** pull request into `main` carries the pushed commit (`GET commits/{sha}/pulls`) **and**
 that pull request's head commit has the same git tree as the pushed commit. Everything else is
@@ -356,7 +356,7 @@ as a direct push's does.
 `classify` runs `ci-plan.sh` after the change classifier and exposes the JSON as its `plan` output, with
 `plan_rust` and `plan_client` (does the plan need the Rust jobs, the client jobs). The run summary prints
 what it selected and the reason for each skip, and the plan script's own reasons. The jobs read the plan
-through `scripts/ci-plan-select.sh` (tested by `scripts/tests/ci-plan-select.test.sh`), never with their
+through `scripts/ci/ci-plan-select.sh` (tested by `scripts/tests/ci-plan-select.test.sh`), never with their
 own jq:
 
 | Job step | Takes from the plan |
@@ -369,7 +369,7 @@ own jq:
 
 A client job also runs when the plan needs it (`plan_client`), on top of the existing `client`
 output. The Rust jobs and `mutants` (when asked for, #2568) run when the plan needs them (`plan_rust`, #2463), and an
-unusable plan needs them. `shell suites` runs `scripts/ci-shell-suites.sh`, one suite per CPU at a time (#2845), over the list of `scripts/ci-plan-select.sh shell-suites`: the suite of
+unusable plan needs them. `shell suites` runs `scripts/ci/ci-shell-suites.sh`, one suite per CPU at a time (#2845), over the list of `scripts/ci/ci-plan-select.sh shell-suites`: the suite of
 a changed script, the suites that name a selected crate (its name or directory), or every suite for
 a shared helper, a whole-workspace change, a full plan or an unusable one. Not touched here: the
 e2e jobs, which the plan's `e2e` object selects ([E2E by changed path](#e2e-by-changed-path)). Caching: [Caches and superseded runs](#caches-and-superseded-runs).
@@ -441,14 +441,16 @@ on tests, the rest on setting up, unpacking and reporting. The core's tests also
 A test can disappear while every check stays green: the `listener2` shard was in the workflow's matrix
 but not in the plan's list, so its leg stopped early and passed (#2830). What guards against it (#2845):
 
-- The kind shards are listed once, in `scripts/ci-kube-shards.json`. The plan and both matrices come from it.
+- The kind shards are listed once, in `scripts/ci/ci-kube-shards.json`. The plan and both matrices come from it.
 - A leg runs all its steps or never starts. An unreadable list fails the job; a target of
-  `scripts/ci-e2e-map.txt` that no job has makes the plan full.
+  `scripts/ci/ci-e2e-map.txt` that no job has makes the plan full.
 - `scripts/tests/e2e-images.test.sh` checks that every suite under `crates/micold-e2e/tests` runs in
-  exactly one shard or by its own script (`edge`, which needs a second cluster, is the one named
+  exactly one shard of its set or by its own script (`edge`, which needs a second cluster, is the one named
   exception), and that every timed test the coverage run leaves out is run by `test-extras`.
 - A kind suite whose binary is missing, or whose filter matches no test, fails its job.
-- `scripts/ci-shell-suites.sh` fails when a suite left no result.
+- A path pattern in a workflow, `.gitattributes` or `scripts/ci/ci-e2e-map.txt` that matches no tracked file (a moved
+  file left behind) fails `scripts/checks/check-ci-paths.py`, whose test runs before it.
+- `scripts/ci/ci-shell-suites.sh` fails when a suite left no result.
 
 ## The merge gate
 
@@ -497,7 +499,7 @@ Constitution Principle VII says a user-facing feature is not done until its docu
 and the Documentation gate requires the guide to be updated in the same pull request. Half of that
 was already mechanical — the docs build runs in CI — and half was not: whether the guide had in
 fact been updated was left to review, which is the half a reviewer skips when the diff is long and
-the feature works. `scripts/check-user-guide-updated.sh` is the other half.
+the feature works. `scripts/checks/check-user-guide-updated.sh` is the other half.
 
 It blocks a pull request when **all** of these hold:
 
@@ -593,7 +595,7 @@ with one `mod <former file name>;` per file:
 Since #2623 `sandbox against a real runtime (linux)` compiles nothing of the workspace. `build the real-runtime test archive`
 (`real-runtime-build`) builds the `sandbox_real_*` targets of both crates once, with `sandbox-real-runtime` on, into a nextest
 archive; the job downloads it and runs its name filter from it with
-`scripts/ci-real-runtime-tests.sh` (one test at a time, no fail-fast, as `--test-threads=1` and
+`scripts/ci/ci-real-runtime-tests.sh` (one test at a time, no fail-fast, as `--test-threads=1` and
 `--no-fail-fast` did). Before, each job compiled the workspace crates itself, which rust-cache never
 caches: on main run 49654359833, 1m45 (core, debug) and 10m15 (daemon, release) of the sandbox job's
 19 minutes, and 5m43 of the sshd job's 14.
@@ -638,7 +640,7 @@ place to look when a change you expected to be cheap ran the full build.
 
 ### Job timings, critical path and peak memory (#2382)
 
-Below the verdict, `ci complete` writes *Job timings* (`scripts/ci-run-report.sh`, information
+Below the verdict, `ci complete` writes *Job timings* (`scripts/ci/ci-run-report.sh`, information
 only, never blocks): the wall time from the run's first job to `ci complete`, the critical path, and
 one row per job that ran with its result, minutes queued, minutes run, the minute it finished and
 its peak memory.
@@ -648,14 +650,14 @@ its peak memory.
 - **Peak memory**: the heavy jobs (lint, client, e2e, test,
   mutants, sandbox, kube) start `.github/actions/peak-memory` right after checkout. It samples
   the VM's used memory (MemTotal minus MemAvailable, containers included) every 2 s with
-  `scripts/ci-peak-memory.sh`, and its post step, which runs even when the job fails, posts the peak
+  `scripts/ci/ci-peak-memory.sh`, and its post step, which runs even when the job fails, posts the peak
   as a `peak memory` annotation. A job without the action shows `-`. These figures size the daemon's
   memory budget (#2383).
 
 ### The nightly plan-miss check (#2382)
 
-The nightly run selects everything. Its `ci complete` then runs `scripts/ci-plan-miss.sh`: it builds
-the plan (`scripts/ci-plan.sh`, as for a pull request) for the range from the previous nightly's
+The nightly run selects everything. Its `ci complete` then runs `scripts/ci/ci-plan-miss.sh`: it builds
+the plan (`scripts/ci/ci-plan.sh`, as for a pull request) for the range from the previous nightly's
 commit to this one, and when a job failed or timed out that this plan would have skipped, it opens
 an issue labeled `ci-plan-miss` (or comments on the open one). A miss means one of two things: a
 path is missing from `.gitattributes` or `ci-plan.sh`, so a pull request with that change would
@@ -673,24 +675,29 @@ A pull request runs the cheap checks and the e2e that its changed paths need, in
 the nightly, a dispatch and the release run all of it (#2826; it was every e2e job on every code pull
 request from #2633, about 210 runner-minutes).
 
-The plan (`scripts/ci-plan.sh`) carries an `e2e` object: which kind shards (`base`, `auth`, `auth2`,
-`tokens`, `pod`, `provisioner`, `listener`, `listener2`, `coordinator`), `prod`, `policy`, `compose`, `local` and
+The plan (`scripts/ci/ci-plan.sh`) carries an `e2e` object: which kind shards (`core`, `provisioning`, `auth2`,
+`tokens2`, `listener`, `listener2`, `coordinator`), `prod`, `policy`, `compose`, `local` and
 `sandbox` to run, whether `e2e images, built once` is needed (any kind job), and the web client
-browsers. `scripts/ci-e2e-map.txt` maps path globs to targets (`crates/micold-e2e/tests/auth/*|auth,auth2`).
-Sign-in code selects `auth` alone, the sign-in tests that need the real deployment; `auth2`, the rest of the suite, runs
-in the full set and for a change to those tests or their harness (#2850,
-[declare a kind check](kube-e2e.md#declare-a-kind-check-2850)).
-A path no line names gets a floor: a daemon-runtime path runs the `base` shard, any other kube path
-runs `base`, `prod`, `policy`, `compose` and `local`. A doubt, a full plan, a push to main and the
+browsers. `scripts/ci/ci-e2e-map.txt` maps path globs to targets (`crates/micold-e2e/tests/auth/*|core,auth2`).
+
+**Two kind jobs for the orchestrator (#2852).** Whatever a pull request changes in the product, the chart or the images, it starts
+at most `core` (install, link, refusal, sign-in, tokens, a worker's GitHub access, restart, shutdown) and `provisioning`
+(provisioner, listener, coordinator pods). They run the checks that need the real deployment. The other shards run the rest, each
+check of it with a cluster-free twin ([declare a kind check](kube-e2e.md#declare-a-kind-check-2850)): in the full set, and on a
+pull request that changes such a test, its helpers or the script that runs it. The target `breakage` is no job: with it, `core`
+also runs the seeded chart breakages, for a change to the chart or to the suites that catch them, and in the full set.
+
+A path no line names gets a floor: a daemon-runtime path runs the `core` shard, any other kube path
+runs `core` with the breakages, `provisioning`, `prod`, `policy`, `compose` and `local`. A doubt, a full plan, a push to main and the
 `run-e2e` label select everything, in all three browsers.
 
 - **How a job skips.** A job whose family the plan does not select is skipped at job level. The matrices of
-  `kube-e2e` and `kube-prod-e2e` are the selected entries of `scripts/ci-kube-shards.json`
+  `kube-e2e` and `kube-prod-e2e` are the selected entries of `scripts/ci/ci-kube-shards.json`
   (`ci-plan-select.sh e2e-matrix <job>`), so a leg the plan does not select never starts (#2845).
 - **Adding an e2e.** A fix needs a kind test only for a fault in Kubernetes behaviour, an image or the chart
-  ([which test a fix needs](kube-e2e.md#which-test-a-fix-needs)). Declare it in `scripts/ci-kind-checks.txt`; an undeclared
-  test or script step fails CI. Put its path in `scripts/ci-e2e-map.txt` with the shard that runs it. A new shard is an
-  entry of `scripts/ci-kube-shards.json`; a name in the map that no job has makes the plan full.
+  ([which test a fix needs](kube-e2e.md#which-test-a-fix-needs)). Declare it in `scripts/ci/ci-kind-checks.txt`; an undeclared
+  test or script step fails CI. Put its path in `scripts/ci/ci-e2e-map.txt` with the shard that runs it. A new shard is an
+  entry of `scripts/ci/ci-kube-shards.json`; a name in the map that no job has makes the plan full.
 - **`ci complete`** counts a skipped e2e job the plan did not select as passing and lists it in its
   summary; a skip of a job the plan selects, or of any job when the plan is missing, is **blocked**.
 - **Not run any more (#2826):** the web client against the real stack (the UI tests run against the
@@ -699,10 +706,10 @@ runs `base`, `prod`, `policy`, `compose` and `local`. A doubt, a full plan, a pu
   jobs cover the real stack.
 - **After the merge** every push to main and the nightly run everything, and a red run reports through
   [the failure notice](#red-on-main-is-reported) (an issue, or a comment on the merged PR).
-- **Release**: `publish` in `release.yml` runs `scripts/release-e2e-gate.sh` first. It reuses a
+- **Release**: `publish` in `release.yml` runs `scripts/ci/release-e2e-gate.sh` first. It reuses a
   green run of the release commit (the push to main, the nightly or a dispatch); without one it
-  dispatches `ci.yml` on the tag and waits. It requires every shard of `scripts/ci-kube-shards.json`, network policy, compose
-  and the web client in each browser (`scripts/release-e2e-gate.sh jobs` lists them). A red or missing e2e run keeps the release a draft.
+  dispatches `ci.yml` on the tag and waits. It requires every shard of `scripts/ci/ci-kube-shards.json`, network policy, compose
+  and the web client in each browser (`scripts/ci/release-e2e-gate.sh jobs` lists them). A red or missing e2e run keeps the release a draft.
 - `gh workflow run ci.yml --ref <branch>` runs everything on a branch.
 
 ## Draft pull requests run the cheap checks
@@ -780,9 +787,9 @@ gating is unchanged. The documentation-only and no-Rust-path skips still apply o
 - **Nightly**: the scheduled run on main mutates the Rust changed since the previous scheduled run
   (its head commit; a day back when there is none). A survivor (missed or timed-out mutant) opens one
   issue labeled `mutants-survivor`, titled "Surviving mutants on main (nightly)", or comments on it while
-  it is open (`mutants tracking issue`, `scripts/mutants-report.sh`). Never blocks.
+  it is open (`mutants tracking issue`, `scripts/ci/mutants-report.sh`). Never blocks.
 - **On a pull request**: label it **`run-mutants`** (`full-ci` and `ci:full` also run it). Applying the
   label starts a fresh run.
 - **Dispatch**: `gh workflow run ci.yml --ref <branch>` mutates the lines the branch changed against `main`.
-- The autopilot's own mutation step (`speckit-tdd-verify`) runs `scripts/mutants-diff.sh` locally and
+- The autopilot's own mutation step (`speckit-tdd-verify`) runs `scripts/ci/mutants-diff.sh` locally and
   does not depend on this job.

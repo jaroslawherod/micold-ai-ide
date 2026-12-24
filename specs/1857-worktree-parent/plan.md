@@ -116,18 +116,18 @@ Milestone **M4**, tier full (wire protocol, stored state). Design, against the c
   parent: ParentRef }` holds the identities, so a recreated name does not pass a follow-up.
 - **Wire**: `ConfirmOperation` and `ConfirmedOp` stop being `Copy` (the variant holds the directory names
   and the parent's display name, and tells the project root from a worktree: `AdoptParent`).
-  `PROTOCOL_VERSION` 124 -> 125, `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97: an orchestrator that does
+  `PROTOCOL_VERSION` 127 -> 128, `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97: an orchestrator that does
   not know the variant drops the push, no window shows it, and the request expires unanswered.
-  `PendingConfirmation.parent` is optional in the client API; `scripts/api-types.sh` regenerates the
+  `PendingConfirmation.parent` is optional in the client API; `scripts/dev/api-types.sh` regenerates the
   schema, types and vectors.
 - **Rejected**: automatic adoption at a restart (the user's order is required), a `parent` argument on
   `rename_worktree` (it does not confirm), and a sidebar action (no user asked for one).
 
-**Constitution re-check** (against 4.2.0): PASS, given the amendment T051 carries.
+**Constitution re-check** (against 4.3.0): PASS, given the amendment T051 carries.
 
 - **I**: T042 and T043 fail before the code. **II**: the write is one step under the state's lock.
 - **III**: Principle III listed the worktree tools a Default session may call and did not name this one.
-  4.2.0 adds `adopt_worktree`, always after the user's confirmation. The owner approved the
+  4.3.0 adds `adopt_worktree`, always after the user's confirmation. The owner approved the
   amendment on 2026-12-23 (`constitution-history.md`).
 - **IV**: only the project's stored state changes. **V**: the operation, the binding and the refusals are
   enums. **VII**: T049. **VIII**: the prompt is the existing `ConfirmationHost`.

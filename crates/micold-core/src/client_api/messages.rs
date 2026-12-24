@@ -1119,6 +1119,10 @@ pub enum ConfirmationOperation {
     InterruptSession,
     /// `send_session_input`.
     SendInput,
+    /// `create_issue` (#2816).
+    CreateIssue,
+    /// `comment_on_issue` (#2816).
+    CommentOnIssue,
     /// `adopt_worktree`.
     AdoptWorktree,
 }
@@ -1139,6 +1143,20 @@ pub enum ConfirmationParent {
     },
 }
 
+/// What a coordinator wants to write to GitHub issues, in full (#2816, FR-007).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct IssuePrompt {
+    /// `owner/name`.
+    pub repository: String,
+    /// The issue a comment is for; absent for a new issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<u64>,
+    /// The issue's title.
+    pub title: String,
+    /// The issue's or the comment's text.
+    pub body: String,
+}
+
 /// An agent's request waiting for the user's answer (#2284).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PendingConfirmation {
@@ -1148,7 +1166,7 @@ pub struct PendingConfirmation {
     pub id: u64,
     /// What the agent asks to do.
     pub operation: ConfirmationOperation,
-    /// The worktree's display name, or the session's label.
+    /// The worktree's display name, the session's label, or the repository.
     pub target: String,
     /// For an adoption: the directory name of the worktree `target` names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1172,6 +1190,10 @@ pub struct PendingConfirmation {
     /// `expires_in_ms` is the time left of the retained period (#2349).
     #[serde(default)]
     pub retained: bool,
+    /// What is written to GitHub, for `create_issue` and `comment_on_issue` (#2816). An allow also
+    /// covers what the same session later writes to this repository's issues.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<IssuePrompt>,
 }
 
 /// A location's latest setup run as the client sees it (#2061 M6a2).
@@ -2264,6 +2286,14 @@ pub enum ServerBody {
         /// `transcript_commands` (#2351).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         commands_seq: Option<u64>,
+        /// The models the agent reported it accepts, when it has (#1737 FR-002); absent means
+        /// the client offers its fixed shortcuts.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        models: Vec<super::models::ReportedModelRow>,
+        /// The full id of the model the session runs now, as the agent reported it (#1737
+        /// FR-015); absent before it has.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resolved_model: Option<String>,
     },
     /// New transcript entries, unsolicited, in `seq` order (#2061).
     TranscriptEntries {
@@ -2285,6 +2315,21 @@ pub enum ServerBody {
         seq: u64,
         /// The list.
         commands: Vec<super::commands::SessionCommand>,
+        /// The `raw` of the open whose relay sent it, as on `transcript_entries`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        raw: bool,
+    },
+    /// The session's model list or resolved model changed, unsolicited: the whole new state
+    /// (#1737).
+    TranscriptModels {
+        /// The session.
+        session: String,
+        /// The models the agent reported it accepts.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        models: Vec<super::models::ReportedModelRow>,
+        /// The full id of the model the session runs now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resolved_model: Option<String>,
         /// The `raw` of the open whose relay sent it, as on `transcript_entries`.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         raw: bool,
@@ -4382,6 +4427,7 @@ mod tests {
             unsaved_files: None,
             unpushed_commits: None,
             retained,
+            issue: None,
         };
         let json = serde_json::to_value(pending(true)).unwrap();
         assert_eq!(json["retained"], true);
@@ -5221,6 +5267,23 @@ mod tests {
         let value = serde_json::to_value(&msg).unwrap();
         assert!(value.get("commands").is_none(), "{value}");
         assert!(value.get("commands_seq").is_none(), "{value}");
+        assert!(value.get("models").is_none(), "{value}");
+        assert!(value.get("resolved_model").is_none(), "{value}");
+    }
+
+    #[test]
+    fn the_model_list_and_resolved_model_contract_round_trips() {
+        let opened = json!({"id":4,"type":"transcript_opened","session":"s9","entries":[],
+            "resolved_model":"claude-sonnet-5-5","models":[
+            {"value":"default","display_name":"Default (recommended)","description":"Sonnet 5.5"},
+            {"value":"opus"}]});
+        round_trips_server(opened);
+        let push = json!({"type":"transcript_models","session":"s9",
+            "models":[{"value":"haiku"}],"resolved_model":"claude-haiku-5-5"});
+        round_trips_server(push.clone());
+        let mut raw = push;
+        raw["raw"] = json!(true);
+        round_trips_server(raw);
     }
 }
 

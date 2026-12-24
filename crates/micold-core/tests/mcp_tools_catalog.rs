@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 /// The read-only tools, shipped in milestone M1.
-const READ_TOOLS: [&str; 12] = [
+const READ_TOOLS: [&str; 14] = [
     "whoami",
     "list_worktrees",
     "list_branches",
@@ -31,10 +31,12 @@ const READ_TOOLS: [&str; 12] = [
     "list_queue",
     "list_prs",
     "get_pr",
+    "list_issues",
+    "get_issue",
 ];
 
 /// The tools whose handlers ship by milestone M6, in catalog order.
-const SHIPPED: [&str; 39] = [
+const SHIPPED: [&str; 43] = [
     "whoami",
     "list_worktrees",
     "list_branches",
@@ -74,6 +76,10 @@ const SHIPPED: [&str; 39] = [
     "watch_pr",
     "list_prs",
     "get_pr",
+    "list_issues",
+    "get_issue",
+    "create_issue",
+    "comment_on_issue",
 ];
 
 /// The tools FR-014 classifies as destructive (U85).

@@ -76,7 +76,7 @@ decisions:
     evidence: "specs/1857-worktree-parent/bugs/BUG-2600.md#Decision"
   - id: D4
     phase: bugfix
-    question: amend the constitution (4.2.0) so a Default session may call adopt_worktree
+    question: amend the constitution (4.3.0) so a Default session may call adopt_worktree
     answer: "Amend it in this PR"
     by: user
     evidence: "relayed by the orchestrator from the decision card, 2026-12-23T14:41Z; .specify/memory/constitution-history.md"
