@@ -1,0 +1,50 @@
+flow: bugfix
+issue: 2899
+slug: answer-delivery
+input: "A coordinator's answer reaches an idle worker, and the coordinator can see whether it did"
+labels:
+  - "flow:bugfix"
+effort: medium
+model: sonnet
+supervised: false
+worktree_branch: fix/2899_answer-delivery
+started: 2026-12-24
+phase: bugfix
+next_step: Review the diff, then open the fix PR
+prs: []
+milestones:
+  - id: M1
+    tasks: T001-T002
+    tier: light
+    deliverable: an answer that could not be typed is parked and retried; answer_question reports delivery
+    state: queued
+tasks:
+  - id: B
+    unit: bugfix unit
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-test
+        status: run
+        result: green at 4a0672bd4 (regression test)
+decisions:
+  - id: D1
+    phase: bugfix
+    question: Which spec owns the defect?
+    answer: "2286-coordinator (M6 delivery by pointer); the epic has no Closed status, so the record sits in its bugs/ dir at the coordinator's instruction"
+    by: agent-resolved
+    evidence: "specs/2286-coordinator/plan.md#M6"
+reviews:
+  - review: Review bug 2899
+    round: 1
+    scope: M1
+    head: 4a0672bd496ae3dc684b3dfa0203dea858357eaf
+    snapshot: "2cfb1b07d30a758a7be627af7bb77a3561b84e1c:4a0672bd496ae3dc684b3dfa0203dea858357eaf"
+    verdict: "CHANGES: 1 MAJOR (reproduction missing), fixed, prose only"
+
+declined: []
+handover: None.
+escalation: None.
+followups: []
