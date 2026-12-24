@@ -13,11 +13,11 @@ supervised: false
 worktree_branch: claude/project-thread-an7a1x
 started: 2026-12-24
 phase: tasks
-next_step: "Tasks review round 1 (opus, prompt in /tmp/scratch-2956/tasks-review-prompt.txt), then the design PR (title and body in /tmp/scratch-2956). Ask the user the question in escalation (M2), which does not block M1. M1 implementation starts only after PR #2961 and the design PR merge."
+next_step: "Tasks review round 2 (sonnet, scoped, prompt in /tmp/scratch-2956/tasks-review-prompt-r2.txt), then the design PR (title and body in /tmp/scratch-2956). Ask the user the question in escalation (M2), which does not block M1. M1 implementation starts only after PR #2961 and the design PR merge."
 prs: []
 milestones:
   - id: M1
-    tasks: T001-T041
+    tasks: T001-T042
     tier: full
     deliverable: "A user puts a task on hold, resumes it and runs one task first, on the web board and through the coordinator. Starts after PR #2961 merges; code reviews check the three fixes of plan review round 3 (tasks.md, M1 Acceptance)."
     state: queued
@@ -246,9 +246,15 @@ decisions:
   - id: D31
     phase: tasks
     question: "speckit-analyze findings (2 HIGH, 6 MEDIUM, 4 LOW)"
-    answer: "F1 to F11 fixed. F7: the old group order stays for returns and forward moves, invariant 6 names the one meant difference. F5: a first task's row carries the holders. F12 (T032 is large) left: it hands over through the ledger."
+    answer: "F1 to F11 fixed. F7: the old group order stays for returns and forward moves, invariant 6 names the one meant difference. F5: a first task's row carries the holders. F12 (T033, then T032, is large) left: it hands over through the ledger."
     by: agent-resolved
     evidence: "tasks.md; data-model.md#Invariants; contracts/client-api.md"
+  - id: D32
+    phase: tasks
+    question: "Tasks review round 1: F1 to F5 MAJOR, F6 to F8 MINOR"
+    answer: "All 8 fixed, none declined. on_node goes back to 0 on a wait for room (F1); a starting worker's taker frees a Pods place (F2); wire types, scenarios and fake-backend rules move to Phases 3 and 5, not only the orchestrator side, since the fake backend runs every scenario (F3); host room is T016 and T017, before the sessions branch, and the tasks after are renumbered to T042 (F4)."
+    by: agent-resolved
+    evidence: "tasks.md; data-model.md#worker_pods, #first_room; research.md R10"
 reviews:
   - review: Spec 2956
     round: 1

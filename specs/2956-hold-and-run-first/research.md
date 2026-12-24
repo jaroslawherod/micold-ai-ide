@@ -155,7 +155,10 @@ two places, and plan review round 2 found four ways round it.
 **Decision**: the silence of #2915 (`room_backoff`) is the clock for a first task too: "the next try is due" is `!quiet`. A new column
 `worker_pods.on_node` is set when the cluster gives the pod its node (the instance's state is `AwaitLink` with no `waiting`, or `Running`: `placed()` of
 `worker_pods_store.rs`), whether its daemon ever links or not. The silence is ended when a pod with `on_node` goes, no longer by `running_since`: its
-row is deleted, or it is removed for a further attempt, which starts at `on_node` = 0.
+row is deleted, or it is removed for a further attempt, which starts at `on_node` = 0. `AwaitLink` with no `waiting` is also the state before
+the scheduler looked at the pod, so `on_node` is set back to 0 whenever the instance is seen waiting for room, and when the start ends
+`Failure::NoRoom`: else the delete of that row would end the silence that the same start began, against FR-016. A pod that is removed in
+that first moment, before the scheduler looked, ends a silence early; that costs one try.
 
 **Rationale**: FR-016 wants the try when a pod that had a node goes. `running_since` is set only when the session runs, so a pod released while
 it pulls its image, waits to be online, clones or is held while it starts would free a node, and the first task would still wait up to 60 minutes.

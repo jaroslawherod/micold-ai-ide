@@ -174,7 +174,7 @@ At the resume the marks that still stand are told once, and the worker gets `res
 
 A hold stops the session; the pod runs on and keeps its place, as a parked worker's does. So its link stays open, its certificate is renewed and a
 resume needs no host room. `first_room` counts such a pod as kept and never names
-it as freed by a hold (`Taker.frees` has no `Pods` room), and no first task keeps room for its place (`Outside::KeptPods`). The user frees
+it as freed by a hold (`Taker.frees` has a `Pods` room only for a worker that is still starting), and no first task keeps room for its place (`Outside::KeptPods`). The user frees
 the place by closing the unit, under the rules of #2915 FR-019. A hold while the pod starts: Design 2. Tries after a cluster without space:
 [research.md](research.md) R10.
 
@@ -226,7 +226,7 @@ Seeded faults, each seen red: E1 the hold waits for the end of the turn; E1 the 
 hold counts as a bounce; E3 the hold is kept in memory; E4 `claim` does not ask the keepers; E5 the guard is missing; a first task in
 TODO keeps room only while it lacks some; a first task that is BLOCKED `project_unselected` goes on keeping room; the place is judged by the look alone;
 the silence ends with a pod that had no node, or not with one that had a node and never linked; a first task with an obstacle
-takes a place in the reckoning; a taker with a pod is said to free a place for a pod.
+takes a place in the reckoning; a taker whose worker has run is said to free a place for a pod; `on_node` stays set after the instance was seen waiting for room.
 
 ## Documentation
 

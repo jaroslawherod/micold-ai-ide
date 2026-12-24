@@ -102,9 +102,11 @@ start then refuses is a failed start (`StartFailed`), or, for room, tried at the
 
 ### `first_room`
 
-`Taker.frees` holds the index of each full kind that holding the taker gives a place of. It never holds the index of a `Pods` room: a held
-worker keeps its pod in M1 (plan, Design 7), so a taker with a pod frees no place for a pod. Such a taker is listed all the same, with the other full kinds
-it frees, also when that is none. Test: all places for pods are taken, the chosen task lacks only a pod; no taker frees it, and no picks are enough.
+`Taker.frees` holds the index of each full kind that holding the taker gives a place of. It holds the index of a `Pods` room exactly for a taker whose `worker_pods` row is
+`starting` and has a place: holding it ends the start and releases its pod (FR-031). A worker that has run keeps its pod on hold in M1
+(plan, Design 7), so such a taker frees no place for a pod. Such a taker is listed all the same, with the other full kinds
+it frees, also when that is none. Tests: all places for pods are held by running workers and the chosen task lacks only a pod: no taker frees it, and no picks are
+enough; with one worker still starting, picking it is enough.
 
 ### Invariants (each a generated test over `World`)
 
@@ -150,7 +152,7 @@ No new column: `parked_at` and `brief_due` say what is needed. A worker held bef
 
 | Column | Meaning |
 |---|---|
-| `on_node` INTEGER NOT NULL DEFAULT 0 | its present pod was given a node by the cluster: the instance's state is `AwaitLink` with no `waiting`, or `Running`, as `placed()` of `worker_pods_store.rs` reads it, linked or not ([research R10](research.md)); the migration sets 1 where `running_since` is set |
+| `on_node` INTEGER NOT NULL DEFAULT 0 | its present pod was given a node by the cluster: the instance's state is `AwaitLink` with no `waiting`, or `Running`, as `placed()` of `worker_pods_store.rs` reads it, linked or not ([research R10](research.md)); 0 again when the instance is seen waiting for room or the start ends `Failure::NoRoom`; the migration sets 1 where `running_since` is set |
 
 The delete of a row with `on_node`, and the removal of its pod for a further attempt, clear `room_backoff.quiet_until`; a further attempt starts at `on_node` = 0. The states of the row stay as they are. A hold while it is `starting` ends the start
 as `cancel_task` does, with the item `OnHold` in TODO (FR-031). A held worker whose pod runs stays `running`, as a parked one, and #2915 FR-019 holds

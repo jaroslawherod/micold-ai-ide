@@ -7,8 +7,9 @@ Contracts: [contracts/](contracts/). States: [data-model.md](data-model.md).
 ```bash
 scripts/dev/build-lock.sh cargo test -p micold-core board               # hold, order, keeping, generated boards
 scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test hold_and_first        # real orchestrator, real daemon (M1)
-scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator -- board queue worker_pods ws_board_contract
-pnpm --filter client test && pnpm --filter client exec playwright test coordinator-hold
+scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator -- board queue worker_pods ws_board_contract messages pr_monitors merge_gate store_migrations
+scripts/dev/build-lock.sh cargo test -p micold-core                     # also worker_pod and role_prompt_contract
+pnpm --filter protocol test && pnpm --filter client test && pnpm --filter client exec playwright test coordinator-hold
 ```
 
 | Test of `hold_and_first.rs` | What is done | What must be seen |

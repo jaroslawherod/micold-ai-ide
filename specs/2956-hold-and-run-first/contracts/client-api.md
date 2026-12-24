@@ -72,14 +72,15 @@ pub struct FullRoom {
 pub struct Taker {
     task: String, title: String, project: String, coordinator: String, phase: TaskPhase,
     busy: bool, first: bool, needs_person: bool,
-    frees: Vec<usize>,              // indices into `full`; never one of a `Pods` room (M1 gives no pod back)
+    frees: Vec<usize>,              // indices into `full`; a `Pods` room only while its worker is still starting
     pickable: bool,                 // false for the task the chosen one comes after
 }
 ```
 
 The picks free enough when for every `full[i]` at least `short` picked takers have `i` in `frees`. No daemon and no pod is named.
-No taker frees a `Pods` room, so with one in `full` the picks are never enough and the dialog says so; "Run first" can still be confirmed.
-Scenario `all_pods_taken` of `board-scenarios.json`: all places for pods are taken, takers are ticked, the line stays not enough.
+A taker frees a `Pods` room only while its worker is still starting (M1 gives back no pod of a worker that has run); when too few do, the
+picks are not enough and the dialog says so; "Run first" can still be confirmed.
+Scenario `all_pods_taken` of `board-scenarios.json`: all places for pods are held by running workers, takers are ticked, the line stays not enough.
 
 ## User interface
 
