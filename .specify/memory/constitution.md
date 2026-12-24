@@ -64,14 +64,16 @@ as "Default". No session may run in any other unmanaged or arbitrary directory.
 - The project root MAY host session(s) under the "Default" label, alongside its
   worktrees. A Default session MUST NOT create, modify, or remove any git worktree, except
   as the next bullet allows, and MUST NOT be presented or styled as one.
-- **Exception — creating, renaming and deleting a worktree through the application's tool
-  server.** A Default session MAY create, rename and delete a worktree by calling the
-  application's own agent tool server (the MCP `create_worktree`, `rename_worktree` and
-  `delete_worktree` tools), because each call is the application performing the operation on
-  the session's behalf after its own checks — and, for deletion, after the user confirms it —
-  exactly as the corresponding dialog would. A Default session MUST NOT create, rename or
-  remove a worktree by any other means (a `git worktree` command, a script, a file
-  operation), and MUST NOT modify a worktree in any other way.
+- **Exception — creating, renaming, adopting and deleting a worktree through the application's
+  tool server.** A Default session MAY create, rename and delete a worktree, and give a parent to
+  one that has none, by calling the application's own agent tool server (the MCP
+  `create_worktree`, `rename_worktree`, `delete_worktree` and `adopt_worktree` tools), because
+  each call is the application performing the operation on the session's behalf after its own
+  checks — and, for deletion and adoption, after the user confirms it in the application. An
+  adoption MUST always wait for that confirmation; no setting, role rule or earlier answer
+  replaces it. A Default session MUST NOT create, rename, adopt or remove a worktree by any other
+  means (a `git worktree` command, a script, a file operation), and MUST NOT modify a worktree in
+  any other way.
 - This exception is scoped narrowly to the project's own root: it exists solely to let
   a session run directly against the project's current checkout when branch isolation
   is unnecessary or undesired. It does not extend to any other non-worktree directory.
@@ -321,4 +323,4 @@ convention, or habit conflicts with it, this constitution prevails.
   principles. Complexity that violates a principle MUST be either removed or explicitly
   justified and recorded.
 
-**Version**: 4.2.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-23
+**Version**: 4.3.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-23

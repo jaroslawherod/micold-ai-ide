@@ -461,3 +461,25 @@ Version change: 4.1.0 -> 4.2.0 (MINOR: a principle is added; #2913). Approved by
 Dependent files checked:
   - ✅ .specify/templates/ — no restatement of the repository layout; no edit required.
   - ⚠ crates/, apps/client/src — not yet grouped by domain; moved by #2914.
+
+## 4.3.0 (2026-12-23)
+
+Version change: 4.2.0 -> 4.3.0 (MINOR: one more named operation permitted, as in 1.7.0; #2600).
+Approval: the owner chose "Amend it in this PR" on the decision card "Amend the constitution so a
+Default session may call adopt_worktree?", 2026-12-23T14:41Z, as relayed by the orchestrator. It takes
+effect when the pull request that carries it merges.
+
+- Changed: Principle III's exception for a Default session also names the MCP `adopt_worktree` tool,
+  which gives a parent to a worktree that has none, always after the user confirms it in the
+  application.
+- Why: a worktree whose parent link is lost cannot be messaged, resumed or cleaned up by its owner,
+  and nothing could record the link again. Ownership is per worktree, so its repair belongs to the
+  application, on the user's order. A prompt that no setting skips keeps the decision with the user:
+  a session can ask, only the user can order.
+- Kept: a session outside `default` may not adopt, and a worktree with a live parent keeps it.
+
+Dependent files checked:
+  - ✅ .specify/templates/ — no restatement of the Default exception's verbs; no edit required.
+  - ✅ specs/1857-worktree-parent/ — FR-004, FR-018, plan.md *BUG-2600* (constitution re-check).
+  - ✅ specs/2414-stored-role-and-depth/, specs/2286-coordinator-m1-depth/ — depth moves on adoption.
+  - ✅ docs/user-guide/agent-tools.md, .claude/skills/coordinator/ — updated in the same change.

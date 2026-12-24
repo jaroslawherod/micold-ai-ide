@@ -265,7 +265,7 @@ function ChildTranscript({
       testID="child-transcript"
       role="region"
       accessibilityLabel={t("child.transcript", { project: label })}
-      style={{ gap: spacing.sm, minHeight: 320 }}
+      style={{ gap: spacing.sm, flex: 1, minHeight: 0 }}
     >
       <View
         style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}

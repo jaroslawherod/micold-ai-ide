@@ -21,13 +21,13 @@ use micold_core::protocol::grid::{
     CellExtras, GridFrame, LineId, StyleRun, WireColor, WireCursor, WireCursorShape, WireLine,
     WireStyle,
 };
-use micold_core::protocol::messages::SessionDefinition;
 use micold_core::protocol::messages::{
     ActivitySignal, BranchContainment, CatalogSnapshot, ClientIdentity, ClientInstance, ClientMsg,
     ConfirmOperation, DaemonMsg, DaemonSettings, ErrorKind, ExitStatus, LogEntry, LogSink,
     MergedBranchQuery, OperationResult, ProjectSnapshot, RefusalReason, SessionProcess,
     SessionSummary, ShellOpenFailure, TerminalRef, WireLifecycle, WorktreeSnapshot, WorktreeStatus,
 };
+use micold_core::protocol::messages::{AdoptParent, SessionDefinition};
 use micold_core::protocol::messages::{
     ChangeBase, ChangeBaseUnknown, ChangeFileDiff, ChangeHunk, ChangeLine, ChangeLineKind,
     ChangeStatus, ChangedFile, PrSend,
@@ -1494,6 +1494,26 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             target_daemon: None,
             retained: false,
         },
+        DaemonMsg::ConfirmationRequested {
+            issue: None,
+            id: 8,
+            project: PathBuf::from("/a"),
+            caller: sid(),
+            caller_label: "planner".into(),
+            operation: ConfirmOperation::AdoptWorktree {
+                dir_name: "feat-x".into(),
+                parent: AdoptParent::Worktree {
+                    dir_name: "w".into(),
+                    display_name: "default".into(),
+                },
+            },
+            target_label: "feat-x".into(),
+            expires_in_ms: 30_000,
+            loss: None,
+            self_targeted: false,
+            target_daemon: None,
+            retained: false,
+        },
         // #2816: an issue write names all of what is sent.
         DaemonMsg::ConfirmationRequested {
             issue: Some(micold_core::protocol::messages::IssueDraft {
@@ -1741,7 +1761,7 @@ fn the_minimum_compatible_version_stays_97() {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 127);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 128);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

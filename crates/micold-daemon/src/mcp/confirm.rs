@@ -23,6 +23,7 @@ use micold_core::mcp::tools::Operation;
 use micold_core::protocol::messages::{ConfirmOperation, DaemonMsg, IssueDraft, LossSummary};
 use micold_core::session::SessionId;
 use micold_core::structured::TurnId;
+use micold_core::worktree_parent::AdoptionIds;
 use sha2::{Digest, Sha256};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -171,6 +172,9 @@ pub enum Binding {
     Turn((u64, TurnId)),
     /// What the worktree delete would lose, as the prompt listed it.
     Loss(LossSummary),
+    /// The worktree and the parent of an adoption, by identity: a name deleted and recreated is
+    /// another worktree (spec 1857 FR-018).
+    Adoption(AdoptionIds),
     /// Nothing beyond the target.
     None,
 }
@@ -182,6 +186,7 @@ impl Binding {
             (Self::Process(asked), Self::Process(now)) => Weak::ptr_eq(asked, now),
             (Self::Turn(asked), Self::Turn(now)) => asked == now,
             (Self::Loss(asked), Self::Loss(now)) => same_loss(asked, now),
+            (Self::Adoption(asked), Self::Adoption(now)) => asked == now,
             (Self::None, Self::None) => true,
             _ => false,
         }
@@ -675,7 +680,7 @@ fn prompt(
         project: request.project.clone(),
         caller: request.caller,
         caller_label: request.caller_label.clone(),
-        operation: request.operation,
+        operation: request.operation.clone(),
         target_label: request.target_label.clone(),
         expires_in_ms: u32::try_from(left.as_millis()).unwrap_or(u32::MAX),
         loss: request.loss.clone(),
