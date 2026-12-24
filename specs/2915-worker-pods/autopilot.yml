@@ -984,6 +984,30 @@ reviews:
     snapshot: "4bcd3dde5065943e188d9637f97fa1a9363d6203:f0804462faddae1de1ce37de03da41c648c501a7"
     head: f0804462faddae1de1ce37de03da41c648c501a7
     verdict: pending
+  - review: Review A M1
+    round: 1
+    scope: diff
+    snapshot: "4bcd3dde5065943e188d9637f97fa1a9363d6203:f0804462faddae1de1ce37de03da41c648c501a7"
+    head: 0607f6549e6e36145634c79bdd5da58fccd22a62
+    verdict: "CHANGES: A-F1 to A-F7, all fixed"
+  - review: Review B M1
+    round: 1
+    scope: diff
+    snapshot: "4bcd3dde5065943e188d9637f97fa1a9363d6203:f0804462faddae1de1ce37de03da41c648c501a7"
+    head: 0607f6549e6e36145634c79bdd5da58fccd22a62
+    verdict: "CHANGES: 1 BLOCKER and B-F2 to B-F4, all fixed"
+  - review: Review A M1
+    round: 2
+    scope: diff
+    snapshot: "ba3dba0534902a102ddb9e80e676624c14afe5dd:0607f6549e6e36145634c79bdd5da58fccd22a62"
+    head: 0607f6549e6e36145634c79bdd5da58fccd22a62
+    verdict: pending
+  - review: Review B M1
+    round: 2
+    scope: diff
+    snapshot: "ba3dba0534902a102ddb9e80e676624c14afe5dd:0607f6549e6e36145634c79bdd5da58fccd22a62"
+    head: 0607f6549e6e36145634c79bdd5da58fccd22a62
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
