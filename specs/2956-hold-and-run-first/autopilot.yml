@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-an7a1x
 started: 2026-12-24
 phase: spec
-next_step: "Spec review, round 2 (scoped re-review, sonnet): the prompt is /tmp/scratch-2956/spec-review-prompt-r2.txt, the snapshot 9d7dd8715829939e33b4c195b49efc3d06d79740:816c98c3c49a3046cb261eb6a61e8f740b428648. Then clarify: one marker is open in FR-002."
+next_step: "Spec review, round 3 (scoped re-review, sonnet, the last allowed): the prompt is /tmp/scratch-2956/spec-review-prompt-r3.txt, the snapshot ca3c4ef15c3f2bf8e3e10bb2c3216a6a11c3aa68:36a8257d3e8c820c25708b94fec548b21d335841. CHANGES again is an escalation (category 5), no round 4. Then clarify: one marker is open in FR-002."
 prs: []
 milestones: []
 tasks:
@@ -55,7 +55,7 @@ decisions:
   - id: D5
     phase: spec
     question: "Does run first apply to started tasks too?"
-    answer: "Yes, to every unfinished task, until it ends or the mark is taken away."
+    answer: "Yes, to every unfinished task, until it ends, is put on hold (D9) or the mark is taken away."
     by: agent-resolved
     evidence: "jaro, 2026-12-24: a task that failed its checks must get back to implementation before the others"
   - id: D6
@@ -91,9 +91,9 @@ decisions:
   - id: D11
     phase: spec
     question: "What if the cluster has no space for the pod of a first task?"
-    answer: "No failed start. It keeps no room and is tried again first when a worker's pod goes, or when the silence of #2915 FR-014 ends."
+    answer: "No failed start, and the same for a pod brought back after a hold. It keeps no room, in any phase, and is tried again first when a worker's pod that had a node goes, or when the silence of #2915 FR-014 ends."
     by: agent-resolved
-    evidence: "spec review round 1 F3; specs/2915-worker-pods/spec.md#FR-013, FR-014, FR-015 (a new coordinator does not hold up workers either)"
+    evidence: "spec review round 1 F3, round 2 F1; specs/2915-worker-pods/spec.md#FR-013, FR-014, FR-015 (a new coordinator does not hold up workers either)"
   - id: D12
     phase: spec
     question: "Does a resumed task wait with its slot for room on its machine?"
@@ -112,6 +112,18 @@ decisions:
     answer: No.
     by: agent-resolved
     evidence: "spec review round 1 F8; D4: the user's order is the start"
+  - id: D15
+    phase: spec
+    question: "When does a waiting first task keep room from others at all?"
+    answer: "Only while it lacks nothing but room, its last start did not fail, no try is pending after a full cluster, no waiting coordinator stops the making of its pod, and a task of the board has, or is giving back, the room it lacks."
+    by: agent-resolved
+    evidence: "spec review round 2 F1; walk over every state in which a first task waits: FR-018 now lists what must be true instead of the exceptions"
+  - id: D16
+    phase: spec
+    question: "Which of two first tasks keeps room from the other?"
+    answer: "Only the one marked last; else each could keep what the other lacks."
+    by: agent-resolved
+    evidence: "FR-013 (the one marked last before the others); found in the walk after spec review round 2"
 reviews:
   - review: Spec 2956
     round: 1
@@ -119,6 +131,12 @@ reviews:
     snapshot: "3e0ce47ff5983f1549ba17a02df73ecd9d2c70d1:c49216b27eb0c9c3230ffeb2aabab861885d354d"
     head: 816c98c3c49a3046cb261eb6a61e8f740b428648
     verdict: "CHANGES: F1 BLOCKER, F2 to F6 MAJOR, F7 and F8 MINOR; all 8 fixed, none declined"
+  - review: Spec 2956
+    round: 2
+    scope: design
+    snapshot: "9d7dd8715829939e33b4c195b49efc3d06d79740:816c98c3c49a3046cb261eb6a61e8f740b428648"
+    head: 36a8257d3e8c820c25708b94fec548b21d335841
+    verdict: "CHANGES: F1 BLOCKER, F2 and F3 MAJOR, F4 to F6 MINOR; all 6 fixed, none declined"
 declined: []
 handover: None.
 escalation: None.
