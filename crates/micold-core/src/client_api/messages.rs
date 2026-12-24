@@ -3199,6 +3199,10 @@ pub struct BoardRules {
     pub fast_path_label: String,
     /// Whether a pull request without checks counts as green.
     pub no_checks_green: bool,
+    /// Whether the daemon starts the next queued task by itself when the board has room (#2910).
+    pub auto_start: bool,
+    /// Items of the project waiting in PLAN for IMPLEMENT before auto-start stops.
+    pub max_waiting_in_plan: u32,
 }
 
 /// The board of a registry project (#2814 FR-012, FR-054): what holds in it now. Keyed by

@@ -327,7 +327,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     return {
       project: identity,
       limits: { plan: value(l.plan, 3), implement: value(l.implement, 2), ci: value(l.ci, 6), review_ship: value(l.review_ship, 10) },
-      rules: { max_ci_bounces: value(r.max_ci_bounces, 3), return_overflow: value(r.return_overflow, 1), review_reminder_hours: value(r.review_reminder_hours, 24), fast_path_label: value(r.fast_path_label, "fast-path"), no_checks_green: value(r.no_checks_green, false) },
+      rules: { max_ci_bounces: value(r.max_ci_bounces, 3), return_overflow: value(r.return_overflow, 1), review_reminder_hours: value(r.review_reminder_hours, 24), fast_path_label: value(r.fast_path_label, "fast-path"), no_checks_green: value(r.no_checks_green, false), auto_start: value(r.auto_start, false), max_waiting_in_plan: value(r.max_waiting_in_plan, 1) },
       own: { ...own },
       global_cap: 8,
       require_approval: requireApproval,

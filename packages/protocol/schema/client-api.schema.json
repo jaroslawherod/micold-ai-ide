@@ -205,12 +205,22 @@
     "BoardRules": {
       "description": "The rules of a project's board (#2814 FR-011).",
       "properties": {
+        "auto_start": {
+          "description": "Whether the daemon starts the next queued task by itself when the board has room (#2910).",
+          "type": "boolean"
+        },
         "fast_path_label": {
           "description": "The issue label that skips PLAN.",
           "type": "string"
         },
         "max_ci_bounces": {
           "description": "Failed checks before the user is asked.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_waiting_in_plan": {
+          "description": "Items of the project waiting in PLAN for IMPLEMENT before auto-start stops.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -237,7 +247,9 @@
         "return_overflow",
         "review_reminder_hours",
         "fast_path_label",
-        "no_checks_green"
+        "no_checks_green",
+        "auto_start",
+        "max_waiting_in_plan"
       ],
       "type": "object"
     },
@@ -6425,6 +6437,13 @@
       "additionalProperties": false,
       "description": "Rules as written: each optional, unchecked.",
       "properties": {
+        "auto_start": {
+          "description": "Whether queued tasks start by themselves when the board has room.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "fast_path_label": {
           "description": "The fast-path label, 1 to 50 characters.",
           "type": [
@@ -6434,6 +6453,14 @@
         },
         "max_ci_bounces": {
           "description": "Failed checks before a user is asked, 1 to 20.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_waiting_in_plan": {
+          "description": "Items waiting in PLAN for IMPLEMENT before auto-start stops, 1 to 100.",
           "format": "int64",
           "type": [
             "integer",

@@ -866,7 +866,7 @@ async fn serve_queue(
     tool: String,
     args: String,
 ) -> Result<String, CoordinatorCallError> {
-    use super::queue::{admit, link_start, serve, QueueEnv};
+    use super::queue::{admit, serve, QueueEnv};
     let CallerRole::Coordinator(id) = caller.clone() else {
         return Err(CallRefusal::Role("worker_queue").into());
     };
@@ -955,6 +955,23 @@ async fn serve_queue(
         (None, Some(started)) => started,
         (None, None) => return Err(internal("start_task claimed nothing")),
     };
+    start_claimed(shared, tokens, directory, rows, caller, task, checked).await
+}
+
+/// `start_task`'s second half, shared with auto-start (#2910): start the worktree of the claimed
+/// `task` on its project and branch, link the unit and type the brief as its first prompt. A
+/// refused start puts the task back to TODO; the answer names the task and its unit.
+async fn start_claimed(
+    shared: &std::sync::Arc<super::Shared>,
+    tokens: std::sync::Arc<super::tokens::TokenService>,
+    directory: std::sync::Arc<dyn super::directory::LinkDirectory>,
+    rows: Vec<super::db::projects::ProjectRow>,
+    caller: CallerRole,
+    task: super::db::queue::StoredTask,
+    checked: Vec<RepositoryAccess>,
+) -> Result<String, CoordinatorCallError> {
+    use super::queue::{link_start, QueueEnv};
+    let now = tokens.now();
     let branch = super::queue::attempt_branch(&task.task.id, task.attempt);
     let start_args =
         serde_json::json!({ "project": task.task.project, "branch": branch }).to_string();
@@ -1020,6 +1037,165 @@ async fn serve_queue(
     })
     .await
     .map_err(internal)?
+}
+
+/// The most starts one auto-start pass makes.
+const AUTO_START_PASS: usize = 50;
+
+/// Auto-start (#2910): start the next startable queued task of each running coordinator while the
+/// board has room, one at a time (the board is read again after each start), through the same
+/// claim and start as `start_task`. Stops at the first pick that cannot start. A start that fails
+/// for a real cause is told to the coordinator once and held until it acts. Only called while a
+/// daemon has room.
+pub(super) async fn auto_start_tick(
+    shared: &std::sync::Arc<super::Shared>,
+    tokens: &std::sync::Arc<super::tokens::TokenService>,
+    directory: &std::sync::Arc<dyn super::directory::LinkDirectory>,
+) {
+    for _ in 0..AUTO_START_PASS {
+        let (blocking, dir) = (std::sync::Arc::clone(tokens), std::sync::Arc::clone(shared));
+        let claimed = tokio::task::spawn_blocking(move || claim_next(&dir, &blocking)).await;
+        let (task, checked, rows, caller) = match claimed {
+            Ok(Ok(Some(next))) => next,
+            Ok(Ok(None)) => return,
+            Ok(Err(refused)) => {
+                tracing::debug!(code = %refused.code, "auto-start: not started");
+                return;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "auto-start: the claim panicked");
+                return;
+            }
+        };
+        let started = start_claimed(
+            shared,
+            std::sync::Arc::clone(tokens),
+            std::sync::Arc::clone(directory),
+            rows,
+            caller,
+            task.clone(),
+            checked,
+        )
+        .await;
+        let (store, dir, handle) = (
+            std::sync::Arc::clone(tokens),
+            std::sync::Arc::clone(directory),
+            tokio::runtime::Handle::current(),
+        );
+        let ok = started.is_ok();
+        let _ = tokio::task::spawn_blocking(move || {
+            let env = super::queue::QueueEnv {
+                now: store.now(),
+                ..store.queue_env()
+            };
+            let unit = started
+                .as_ref()
+                .ok()
+                .and_then(|a| serde_json::from_str::<serde_json::Value>(a).ok())
+                .and_then(|v| v.get("unit")?.get("id").or(v.get("unit")).cloned())
+                .map(|u| u.as_str().map_or_else(|| u.to_string(), str::to_owned))
+                .unwrap_or_default();
+            let told =
+                super::queue::tell_auto_start(&env, &task, started.as_ref().map(|_| unit.as_str()));
+            store.messages_changed();
+            match told {
+                Ok(pointers) => {
+                    let left = deliver_pointers(&store, &*dir, &handle, &pointers);
+                    store.outbox.park(store.now(), left);
+                }
+                Err(error) => tracing::warn!(code = %error.code, "auto-start: not told"),
+            }
+        })
+        .await;
+        if !ok {
+            return;
+        }
+    }
+}
+
+/// The pick of [`auto_start_tick`] and its claim: the task now in PLAN or IMPLEMENT without a unit,
+/// what its project gives its worker, the project rows and the coordinator as a caller. `None`
+/// when nothing may start. A refusal that names what a project misses holds the task and tells its
+/// coordinator. **Blocking.**
+#[allow(clippy::type_complexity)]
+fn claim_next(
+    shared: &std::sync::Arc<super::Shared>,
+    tokens: &std::sync::Arc<super::tokens::TokenService>,
+) -> Result<
+    Option<(
+        super::db::queue::StoredTask,
+        Vec<RepositoryAccess>,
+        Vec<ProjectRow>,
+        CallerRole,
+    )>,
+    CoordinatorCallError,
+> {
+    let now = tokens.now();
+    let env = super::queue::QueueEnv {
+        now,
+        ..tokens.queue_env()
+    };
+    let running = super::queue::running_coordinators(tokens)?;
+    let Some(pick) = super::queue::auto_start_next(&env, &running)? else {
+        return Ok(None);
+    };
+    let rows = tokens.projects.list().map_err(store_error)?;
+    let record = tokens
+        .coordinators
+        .get(&CoordinatorId::new(pick.coordinator.as_str()))
+        .map_err(store_error)?
+        .ok_or(CallRefusal::NotFound)?;
+    let selection: Vec<String> = record
+        .projects
+        .iter()
+        .map(|entry| {
+            rows.iter()
+                .find(|r| names_project(&r.identity, &r.name, entry))
+                .map_or_else(|| entry.clone(), |r| r.identity.clone())
+        })
+        .collect();
+    let fast_path = super::queue::reads_fast_path(tokens, &pick.task);
+    let mut checked = Vec::new();
+    let mut judge = |project: &str| {
+        let row = row_of(&rows, project).ok_or(CallRefusal::NotFound)?;
+        checked = project_access::repositories(tokens, &rows, row)?;
+        let candidates = candidates_for(shared, &rows, project);
+        project_access::admit(&project_access::project(
+            row,
+            checked.clone(),
+            &candidates,
+            &placed_of(row),
+        ))
+    };
+    let claimed = super::queue::admit(
+        &env,
+        &pick.coordinator,
+        &selection,
+        &pick.task,
+        fast_path,
+        &mut judge,
+    );
+    tokens.messages_changed();
+    match claimed {
+        Ok(task) => Ok(Some((
+            task,
+            checked,
+            rows,
+            CallerRole::Coordinator(CoordinatorId::new(pick.coordinator.as_str())),
+        ))),
+        Err(refused) => {
+            // No room is no failure: the task stays in TODO and the next tick looks again. What a
+            // project misses is told once and held until the coordinator acts.
+            if refused.access.is_some() {
+                if let Some(task) = tokens.queue.get(&pick.task).map_err(store_error)? {
+                    let pointers = super::queue::tell_auto_start(&env, &task, Err(&refused))?;
+                    tokens.messages_changed();
+                    tokens.outbox.park(now, pointers);
+                }
+            }
+            Err(refused)
+        }
+    }
 }
 
 /// The first prompt of a task's worker: the brief, and what its phase asks of it (#2814).

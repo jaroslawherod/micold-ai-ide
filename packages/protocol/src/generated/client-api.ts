@@ -3477,6 +3477,10 @@ export interface PhaseLimitsOverride {
  */
 export interface KanbanRulesOverride {
   /**
+   * Whether queued tasks start by themselves when the board has room.
+   */
+  auto_start?: boolean | null;
+  /**
    * The fast-path label, 1 to 50 characters.
    */
   fast_path_label?: string | null;
@@ -3484,6 +3488,10 @@ export interface KanbanRulesOverride {
    * Failed checks before a user is asked, 1 to 20.
    */
   max_ci_bounces?: number | null;
+  /**
+   * Items waiting in PLAN for IMPLEMENT before auto-start stops, 1 to 100.
+   */
+  max_waiting_in_plan?: number | null;
   /**
    * Whether no checks count as green.
    */
@@ -4449,6 +4457,10 @@ export interface BoardLimits {
  */
 export interface BoardRules {
   /**
+   * Whether the daemon starts the next queued task by itself when the board has room (#2910).
+   */
+  auto_start: boolean;
+  /**
    * The issue label that skips PLAN.
    */
   fast_path_label: string;
@@ -4456,6 +4468,10 @@ export interface BoardRules {
    * Failed checks before the user is asked.
    */
   max_ci_bounces: number;
+  /**
+   * Items of the project waiting in PLAN for IMPLEMENT before auto-start stops.
+   */
+  max_waiting_in_plan: number;
   /**
    * Whether a pull request without checks counts as green.
    */
