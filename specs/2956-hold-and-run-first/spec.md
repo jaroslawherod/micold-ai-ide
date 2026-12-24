@@ -12,7 +12,7 @@ some work on hold and select CI fix as top prio" and "it should not be limited t
 to start with prioerity some activity and put other things on hold".
 
 **Builds on**: #2814 (board, phases, limits, parked workers), #2910 (auto-start), #2915 (a pod per worker).
-**Depends on**: PR #2961 and PR #2924, both open; see [Dependencies](#dependencies).
+**Depends on**: PR #2961, open; see [Dependencies](#dependencies).
 
 ## Terms
 
@@ -27,7 +27,8 @@ to start with prioerity some activity and put other things on hold".
 - **Room**: everything a task needs to go on: a slot of the phase it goes to, a place under the limit over all projects where
   that limit applies to it, and host room.
 - **Host room**: what a live worker session takes on its machine: a place among the sessions the machine admits and, where each
-  worker has a pod of its own, one of the pods the installation allows.
+  worker has a pod of its own, one of the pods the installation allows and space for it in the cluster. A pod takes that room for
+  as long as it exists, also while its worker is parked.
 - **User**: a person with the role owner or operator. A viewer changes nothing.
 
 ## Decisions
@@ -41,6 +42,9 @@ to start with prioerity some activity and put other things on hold".
 | D5 | Is "run first" for tasks in TODO only? | **No, for every unfinished task,** and the mark stays until the task ends or a person takes it away. | jaro's case is a task that failed its checks and has to get back into IMPLEMENT before the others. |
 | D6 | Ahead of which tasks? | **All tasks that compete for the same room**, of every coordinator and project. | Host room and the limit over all projects are shared by all of them. |
 | D7 | Can a user decide on a held task in REVIEW/SHIP? | **Only reject it.** For an approval or a request for changes, resume it first. | An approval that then merges nothing would mislead. Ending a held task must be possible. |
+| D8 | Does a held worker's own pod stay, as a parked worker's does? | **No.** The pod is given back and its files are kept. | Issue, *Acceptance*: a held task takes "no host room". |
+| D9 | What does a hold do to a first mark? | **It takes the mark away.** A plain resume does not bring it back; "run first" on the held task resumes and marks it. | "Rest" and "go before all others" are opposite orders; the later one counts. |
+| D10 | From whom does a waiting first task keep room? | **From every task it does not itself wait for** (FR-017). | Keeping room also from those that hold the room it lacks would stop the board for ever. |
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -75,8 +79,10 @@ the same conversation goes on and the file is unchanged.
    hold, in the same phase, and no session of them runs.
 8. **Given** a held task whose conversation cannot be resumed any more while its workspace exists, **When** the user resumes it,
    **Then** a new session starts in that workspace with the brief, the plan and what happened meanwhile.
-9. **Given** the coordinator, **When** the user asks it in chat to hold or to resume one of its tasks, **Then** it can do so, the
-   effect is the same as on the board, and the board shows that the coordinator did it.
+9. **Given** a resumed task that waits for a place in IMPLEMENT because its checks failed, **When** a newer run passes before it
+   gets one, **Then** it goes on as a task with green checks, and its count of failed checks is 0 as after any green run.
+10. **Given** the coordinator, **When** the user asks it in chat to hold or to resume one of its tasks, **Then** it can do so, the
+    effect is the same as on the board, and the board shows that the coordinator did it.
 
 ---
 
@@ -112,6 +118,13 @@ first and pick the running one to hold: the last one starts, the other waiting o
 10. **Given** a first task, **When** the user takes the mark away or the task ends, **Then** the order of the others is as without it.
 11. **Given** A was held to make room for C, **When** C ends, **Then** A stays on hold and the coordinator gets one message that
     names A as still on hold.
+12. **Given** a first task that waits for room, **When** the user holds it, **Then** its mark is gone and the room it waited for
+    goes to the others; **When** the user resumes it, **Then** it waits like any other resumed task, without the mark.
+13. **Given** a first task whose start failed, **Then** it is in TODO with the cause, still marked, and other tasks take the free
+    room; **When** the user runs it first again, **Then** it is started once more, before the others.
+14. **Given** a first task whose start ended because the cluster had no space for its pod, **Then** it shows the cluster's reason
+    and other tasks go on; **When** the pod of another worker is released or given back, **Then** the first task is tried again
+    before any other start.
 
 ---
 
@@ -129,8 +142,9 @@ both. Resume it: it enters IMPLEMENT and its worker reads one message with the f
 
 1. **Given** a held task in CI, **When** its checks fail, **Then** it stays in its column on hold, the board shows that its checks
    failed, its count of failed checks does not change and no session starts.
-2. **Given** that task, **When** the user resumes it, **Then** it goes to IMPLEMENT as a task that comes back does today, the count
-   of failed checks goes up by one, and its worker reads one message with the pull request, the commit and the failing checks.
+2. **Given** that task, **When** the user resumes it, **Then** it goes to IMPLEMENT as a task that comes back does today, the
+   count of failed checks goes up by one as it enters, and its worker reads one message with the pull request, the commit and the
+   failing checks.
 3. **Given** a held task in CI or REVIEW/SHIP, **When** a reviewer asks for changes on GitHub and it is resumed, **Then** its worker
    reads that review.
 4. **Given** a held task whose checks failed and then passed on a newer run, **When** it is resumed, **Then** it goes on as a task
@@ -176,7 +190,7 @@ Where each worker has a pod of its own, pods are the scarce thing. Holding a tas
 gets one, and keeps everything the worker had.
 
 **Why this priority**: without it, a hold makes no room on an installation whose pods are all taken. It comes after US1 because
-installations without worker pods do not need it, and because worker pods are still being built (#2924).
+installations without worker pods do not need it.
 
 **Independent Test**: with room for one worker pod, hold the running worker, which has an uncommitted file, a commit that was not
 pushed and a stash; run a second task to its end; resume the first: the file, the commit and the stash are there and the same
@@ -184,8 +198,8 @@ conversation goes on.
 
 **Acceptance Scenarios**:
 
-1. **Given** every place for a pod is taken, **When** the user holds a task, **Then** within 60 seconds its pod is gone, its files
-   are kept, and a waiting task gets the place.
+1. **Given** every place for a pod is taken, **When** the user holds a task, **Then** within 60 seconds after its session stopped
+   its pod is gone, its files are kept, and a waiting task gets the place.
 2. **Given** a held task whose pod was given back, **When** it is resumed and there is a place and a node for it, **Then** the
    pod comes back on the same files and the same conversation goes on.
 3. **Given** a held task whose pod was given back and no free place, **When** it is resumed, **Then** it shows that it waits for room
@@ -193,7 +207,13 @@ conversation goes on.
 4. **Given** a task whose worker is still starting, **When** the user holds it, **Then** the start stops, nothing of it is left within
    60 seconds, and the task is in TODO at its old position, on hold.
 5. **Given** a held task with unsaved work, **When** its unit is closed, its worktree is deleted by the coordinator or the coordinator
-   is removed, **Then** the unsaved work is reported and kept, or confirmed as lost, exactly as for a task that is not on hold.
+   is removed, **Then** the unsaved work is reported and kept, or confirmed as lost, as for a task that is not on hold.
+6. **Given** the kept files of such a closed unit, which have no pod, **When** an owner or operator starts its session to save the
+   work, **Then** the pod comes back on the files when there is a place, the row shows that it waits until then, and pod and files
+   are gone within 60 seconds after the work is saved and the turn ended; **When** they discard it instead, **Then** no pod is
+   needed.
+7. **Given** a resumed task and a coordinator that both wait for a place for their pod, **When** one frees, **Then** the
+   coordinator gets it.
 
 ---
 
@@ -213,7 +233,13 @@ conversation goes on.
 - The machine that holds the workspace of a held task is lost: the task is marked BLOCKED with that cause as today, and stays on
   hold. Resuming it does not clear that mark.
 - The worker had failed or was stopped before the hold: resuming starts it again when there is room.
-- A resumed task finds a slot but no room on its machine: it waits for the machine with its slot, as a returning task does today.
+- A resumed task finds a slot but no host room: it waits and takes neither, so that it does not block others with a slot it cannot
+  use, and shows that it waits for room on a machine (FR-011).
+- A pod that comes back after a resume finds no space in the cluster: the task gives its slot and its place back and waits, its
+  files are kept, and it is tried again as a first task is (FR-016, FR-029).
+- A task that was resumed in CI without a pod has to return while every place for a pod is taken, one of them by a worker that waits
+  for a slot in CI: the task gives up its slot in CI, so that the other one goes on and its place can free (FR-029).
+- No machine will ever have space for the pod of a first task: it shows the cluster's reason and holds up nobody (FR-018).
 - A user tries to start the session of a held task by hand, or to type into it: it is refused with a message that says to resume
   the task. Nothing typed is lost without that message.
 - The check of a pull request cannot be read while the task is on hold: as today, and no message is sent about it.
@@ -238,11 +264,16 @@ conversation goes on.
   REVIEW/SHIP has no slot, so a task that comes after it does not enter REVIEW/SHIP (#2814 FR-019).
 - The user runs a task first that comes after a running one: the task it waits for is in the list, marked as such, and cannot be
   picked. When that one is already on hold, the board says so.
+- A first task in TODO needs a slot in IMPLEMENT (fast path), which is free, and a place for a pod, but every place belongs to
+  parked workers whose checks failed and who wait for that slot: they get it, one after the other. The first place that frees is
+  kept for the first task.
+- A first task needs a slot in IMPLEMENT and a place under the limit over all projects, and that limit is used up by planned tasks
+  that wait for that slot: they get it, and the first place under the limit that frees is kept for the first task.
 - A first task waits for a phase from which tasks can only leave by changing places with returning ones (#2814 FR-009): the change
   of places still happens, since it takes no room from the first task.
 - A limit is lowered or raised while tasks are on hold: held tasks do not count, so nothing changes for them.
-- A resumed task is over the limit of failed checks on its return: it is BLOCKED and the user is asked, as today.
-- A held task is over the review reminder time: no reminder while it is on hold, and time on hold does not count.
+- A resumed task reaches the limit of failed checks as it enters IMPLEMENT: it is BLOCKED and the user is asked, as today.
+- A task that is on hold in REVIEW/SHIP longer than the review reminder time: no reminder (FR-005).
 
 **Coordinator and project life cycle**
 
@@ -274,7 +305,8 @@ phone width, by keyboard and with a screen reader.
   among the tasks that wait in PLAN for auto-start (#2910). Its host room MUST be free as soon as its session has stopped.
 - **FR-005**: While a task is on hold the runtime MUST NOT start it, move it, merge it, make its draft pull request ready for
   review, or start or restart its session, and MUST NOT report it as stuck, stopped, failed or lost because its session does not
-  run. The only changes are its end (FR-010), new marks and facts about it, and what a person orders.
+  run. The only changes are its end (FR-010), new marks and facts about it, and what a person orders. Time on hold, and time in
+  which it then waits for a slot (FR-035), MUST NOT count for the review reminder, and none is sent during it.
 - **FR-006**: Every attempt to start or continue a held task or its session in another way than resuming it (the coordinator's start,
   auto-start, a session started by hand, a text typed into the session) MUST be refused with a cause that says that it is on hold.
   No message about free room MUST name it.
@@ -292,39 +324,63 @@ phone width, by keyboard and with a screen reader.
 
 **Resuming**
 
-- **FR-011**: On a resume the runtime MUST decide from the facts of that moment which phase the task needs: IMPLEMENT when its checks
-  failed, changes were requested or a conflict came up; the next phase when it is ready for it; otherwise the phase it is in. The
-  task MUST take a slot there when it is free and otherwise wait without a slot, showing what it waits for. A return due at the
-  resume follows the rules for returns (overflow, count of failed checks, #2814 FR-014 and FR-035). Otherwise it is admitted
-  only below the limit of the phase and, into PLAN or IMPLEMENT, below the limit over all projects.
+- **FR-011**: On a resume the runtime MUST decide from the facts of that moment which phase the task needs: IMPLEMENT when its
+  checks failed, changes were requested or a conflict came up; the next phase when it is ready for it; otherwise the phase it is
+  in. The task MUST go on there when all the room it needs is free, taking it together, and otherwise wait without a slot and
+  without host room, showing what it waits for. It needs host room only where its worker has something to do. A return due at the
+  resume follows the rules for returns (overflow, count of failed checks, #2814 FR-014 and FR-035). Otherwise it is admitted only
+  below the limit of the phase and, into PLAN or IMPLEMENT, below the limit over all projects.
+- **FR-035**: While a resumed task waits for room, it is not on hold: it stays in its column and
+  - the phase it needs MUST be decided again with every new check result, review, conflict, plan or answer;
+  - its count of failed checks MUST go up only when it enters IMPLEMENT for them, and a green run before that sets it to 0 (as in
+    #2814 FR-035);
+  - it MUST NOT merge, also when it is approved, until it has a slot in REVIEW/SHIP;
+  - in REVIEW/SHIP it MUST offer every decision that a task with a slot offers. An approval given there is kept by the existing
+    rules and merges once it has the slot; requested changes make it wait for IMPLEMENT;
+  - starting its session by hand, or typing into it, MUST be refused with the cause that it waits for room, and for which. A
+    message to its worker is kept and read as in FR-009.
 - **FR-012**: When the resumed task needs its worker and has room, the same conversation MUST go on in the same workspace; when that
   conversation cannot be resumed, a new session MUST start in that workspace with the brief, the plan and what is pending. The
   worker MUST read in one message that the task was on hold and everything that has to be done because of what happened
   meanwhile: failing checks, requested changes, a conflict. A result that a newer one replaced is left out.
-- **FR-013**: When several tasks wait for the same room, it MUST go to them in this order: first tasks, the one marked last before the
-  others; tasks that return; started tasks without a slot, resumed ones among them, the longest waiting first; then the order
-  of #2814 FR-008. Host room MUST be given in the same order.
-- **FR-014**: A resumed task that is BLOCKED MUST take no room until the mark clears, except that a worker that had failed or was
-  stopped is started again by the resume, which clears that mark. A task that waits for room after a resume can be held again.
+- **FR-013**: When several tasks wait for the same room, it MUST go to them in this order: first tasks, the one marked last before
+  the others; tasks that return; started tasks without a slot, resumed ones among them, the longest waiting first; then the order
+  of #2814 FR-008. Host room MUST be given in the same order. A task that lacks another kind of room as well does not hold up
+  those after it, unless it is a first task (FR-017).
+- **FR-014**: A resumed task that is BLOCKED MUST take no room until the mark clears, also not for a return, except that a worker
+  that had failed or was stopped is started again by the resume, which clears that mark. A task that waits for room after a resume
+  can be held again.
 
 **Running first**
 
-- **FR-015**: A user MUST be able to mark any unfinished task as first and to take the mark away. On a held task the mark also resumes
-  it. The mark MUST stay through all phases until the task ends or a person takes it away. It changes no position in the queue.
-- **FR-016**: A first task in TODO MUST be started by the runtime as soon as it can start and there is room, with auto-start on or off,
-  with the same effects as a start by its coordinator, and its coordinator MUST be told once. It is started only while its
-  coordinator runs, and at most once per mark: a failed start is reported with its cause and is tried again only when a person
-  or the coordinator asks for it.
+- **FR-015**: A user MUST be able to mark any unfinished task as first and to take the mark away. On a held task the mark also
+  resumes it. The mark MUST stay through all phases until the task ends, is put on hold, or a person takes it away. A hold takes
+  the mark away, and a plain resume does not bring it back. It changes no position in the queue. Marking a first task again makes
+  it the one marked last.
+- **FR-016**: A first task in TODO MUST be started by the runtime as soon as it can start and there is room, with auto-start on or
+  off, with the same effects as a start by its coordinator, and its coordinator MUST be told once. It is started only while its
+  coordinator runs. The cap on tasks that wait in PLAN (#2910 FR-006) does not hold it back. A start that fails is reported with
+  its cause and is tried again only when a person or the coordinator starts the task or marks it as first again. A start that ends
+  because the cluster has no space (#2915 FR-013) is no failed start: the runtime MUST try it again, before any other start, as
+  soon as the pod of a worker that has run is released or given back, and otherwise when the silence of #2915 FR-014 ends (after 5
+  minutes, later after up to 60).
 - **FR-017**: While a first task lacks nothing but room, no other task MUST be given room that it needs: no start, no return, no
-  move forward and no resume into the phase it waits for, and no last place of the limit over all projects or of its host. A
-  start refused for this reason MUST name the first task. The exchange of #2814 FR-009 and the machine of a coordinator
-  itself (#2915 FR-015) are not held up.
-- **FR-018**: A first task that lacks something else (a dependency, an answer, a running coordinator, a missing setting) MUST show it
-  and MUST keep no room from others. Running first MUST NOT override a dependency, a limit, a block, an approval or a check.
-- **FR-019**: Before "run first" is confirmed the user MUST see whether there is room and, if not, what is full and every task that
-  takes room the chosen one needs: its title, phase, coordinator, project, and whether a worker is busy on it. The user picks
-  any number of them, and MUST see whether the picked ones free enough. The task that the chosen one comes after is shown and
-  cannot be picked.
+  move forward and no resume into the phase it waits for, and no last place of the limit over all projects or of its host. The
+  same holds for host room that a worker without a queued task would take. A start refused for this reason MUST name the first
+  task. These are not held up:
+  - a task that the first task itself waits for: one that holds a place of a kind of room the first task still lacks (a slot, a
+    place under the limit over all projects, a pod), or one that such a task waits for in turn, also by way of another first task;
+  - the exchange of #2814 FR-009, a coordinator's own pod (#2915 FR-015) and sessions a user starts by hand.
+
+  So the first task gets each place that frees, and the tasks whose going on frees one are never stopped for it.
+- **FR-018**: A first task keeps room from others only while it waits as in FR-017. It MUST keep none while it lacks something
+  else (a dependency, an answer, a running coordinator, a missing setting, a machine that can be reached), is BLOCKED, or stays in
+  TODO after its last start failed or after the cluster had no space for it, until it is tried again. It MUST show which of these
+  it is. Running first MUST NOT override a dependency, a limit, a block, an approval or a check.
+- **FR-019**: Before "run first" is confirmed the user MUST see whether there is room and, if not, what is full and every task
+  that takes room the chosen one needs: its title, phase, coordinator, project, whether a worker is busy on it and whether it is
+  itself marked first (a hold takes that mark away). The user picks any number of them, and MUST see whether the picked ones free
+  enough. The task that the chosen one comes after is shown and cannot be picked.
 - **FR-020**: Holding the picked tasks and marking the chosen one MUST be one action: no other task gets the freed room in between,
   and it is never left half done, also across a restart.
 
@@ -337,8 +393,8 @@ phone width, by keyboard and with a screen reader.
 - **FR-022**: The coordinator's list of its tasks and its briefing MUST show which are on hold, since when and by whom, and which
   run first. Its instructions MUST say that a held task is not dead: do not restart, replace or close it.
 - **FR-023**: When a user holds, resumes or marks a task on the board, its coordinator MUST get one durable message. When a first
-  task ends, its coordinator MUST get one message naming the tasks that were held to make room for it and are still on hold;
-  tasks of another coordinator are named to that one.
+  task ends or loses its mark, its coordinator MUST get one message naming the tasks that were held to make room for it and are
+  still on hold; tasks of another coordinator are named to that one.
 - **FR-024**: Every hold, resume, mark and removal of a mark MUST be in the audit log with the user or coordinator, the task and the
   time, and a hold given to make room with the task it was given for.
 
@@ -359,10 +415,20 @@ phone width, by keyboard and with a screen reader.
   stopped, so that it takes none of the pods the installation allows, and MUST keep its files, its identity and the access it
   had. The files stay as long as they would without the hold.
 - **FR-029**: Resuming such a task MUST bring the pod back on the same files once a place and a node are free, in the order of
-  FR-013. Waiting for it is no failed attempt, and no message calls the worker lost, stopped or unreachable meanwhile.
+  FR-013. Waiting for it is no failed attempt, and no message calls the worker lost, stopped or unreachable meanwhile. A task that
+  needs no worker at the resume (its checks run, or it waits for a decision) goes on without a pod. When it needs its worker
+  later, also for a return, it takes the slot and the place for the pod together; while there is no place, it gives up the slot it
+  has and waits as after a resume (FR-011, FR-035). When the cluster has no space for the pod within the bound of #2915 FR-013,
+  the slot and the place are given back, the files are kept, and it is tried again at the times of FR-016, for which this counts
+  like a start that found no space. While a coordinator waits for a place or for space as in #2915 FR-015, no worker pod is
+  brought back.
 - **FR-030**: The rules for unsaved work of #2915 MUST hold for a held task without starting its pod: what is unsaved is read
   before the pod is given back and reported when the unit is closed, its worktree is deleted or its coordinator is removed. When
   it could not be read, the files are kept and shown as unknown. Files with unsaved work never go without a user's confirmation.
+  After the unit is over, an owner or operator MUST be able to
+  - start the worker's session to save the work: the pod comes back on the files, waiting for its place like a task that returns
+    (FR-013) and taking no slot. From then on it is a kept pod, checked and released as #2915 FR-019 says;
+  - discard the files, without a pod, after the confirmation of #2915 FR-019 that lists what is lost or says that it is unknown.
 - **FR-031**: Holding a task whose worker is still starting MUST stop the start as cancelling it does (#2915 FR-011), with the
   task back in TODO at its old position and on hold.
 
@@ -386,12 +452,24 @@ phone width, by keyboard and with a screen reader.
 | #2814 FR-008: returns first, then tasks that gave up their slot, then the queue | First tasks go before all; resumed tasks are among those that gave up their slot (FR-013). |
 | #2814 FR-010, FR-015: a limit counts every item in the phase except those paused for their dependency | Nor those on hold, nor resumed ones that still wait for a slot (FR-004, FR-011). |
 | #2814 FR-013, FR-014: a start or a return is admitted when there is room | Not into room that a first task waits for (FR-017). |
+| #2814 FR-014: a returning item takes its slot also when its machine has no room yet | A task whose pod was given back takes the slot only together with the place for the pod, and gives up the slot it has while there is no place (FR-029). |
+| #2814 FR-015: the limit over all projects never stops a return or a planned item | The limit itself still does not. A first task that waits can hold up both (FR-017), and a resumed task that does not return is admitted only below that limit (FR-011). |
+| #2814 FR-016, #2915 FR-014: a coordinator is told of every task that could start | Not of a held one (FR-006), nor of room that is kept for a first task (FR-017). A first task is started by the runtime. |
 | #2814 FR-030 to FR-032: a worker is parked when its item needs none | A held task's worker is stopped in every phase, also in a turn (FR-002). |
 | #2814 FR-036: a BLOCKED item keeps its slot | Not while it is on hold, nor after a resume until the mark clears (FR-014). |
 | #2814 FR-041: decisions in REVIEW/SHIP | On a held task only a rejection (FR-010). |
+| #2814 FR-046: a reminder after a time in REVIEW/SHIP; only the pause for a dependency does not count | Time on hold, and time without a slot after the resume, does not count either (FR-005). |
+| #2910 FR-004: auto-start takes the first startable task in queue order | First tasks go before the queue order, and auto-start takes no room that one waits for (FR-016, FR-017). |
+| #2910 FR-006: auto-start starts nothing while too many planned tasks wait | The runtime starts a first task all the same (FR-016). |
 | #2910 *Assumptions*: "held" means a task that the board will not start for a reason of its own; no hold state | "On hold" is this feature's state. A task that auto-start passes over after a failed start is not on hold. |
 | #2915 FR-012 and *Out of scope*: a parked worker's pod takes a place and is not released | Unchanged for parked workers. A held task's pod is given back (FR-028). |
-| #2915 FR-019, FR-028: the worker's session can be started again by hand | Not while its task is on hold (FR-006). |
+| #2915 FR-013: a task that found no space in the cluster is started again only by its coordinator | A first task is tried again by the runtime (FR-016). |
+| #2915 FR-015: while a coordinator waits, no worker pod is made for a start | Nor brought back after a resume or to save work (FR-029). |
+| #2915 FR-019, FR-028: the worker's session can be started again by hand | Not while its task is on hold (FR-006) or waits for room after it (FR-035). |
+| #2915 FR-018, FR-019: a closed unit's unsaved work stays in a kept pod that takes a place | When the unit was closed on hold, only the files stay; the pod comes back when a user asks for it (FR-030). |
+| #2915 FR-022: a worker's volume goes with the release of its pod | Giving a held task's pod back is no release: the files stay (FR-028). |
+| #2915 FR-033: the pod of a unit that is failed or stopped but not over stays and takes a place | Not while its task is on hold, nor after the resume until it needs its worker (FR-028, FR-029). |
+| #2915 FR-034: a worker whose daemon stays unlinked is reported as unreachable and BLOCKED | Not when its pod was given back by a hold. The bound begins anew when the pod is placed again (FR-005, FR-029). |
 
 ### Key Entities
 
@@ -409,13 +487,15 @@ phone width, by keyboard and with a screen reader.
 - **SC-002**: Over all tests with held tasks, 0 of them are started, moved, merged or reported as stuck or lost while on hold,
   across restarts of the orchestrator, the coordinator and the worker's machine.
 - **SC-003**: With several tasks waiting for the same room, the first task gets it in 100% of the runs, also with two coordinators
-  starting tasks at the same moment and with auto-start on.
+  starting tasks at the same moment and with auto-start on (but for the tasks that FR-017 lets go on and the causes of FR-018).
 - **SC-004**: With free host room and all slots taken, an urgent task's worker runs within 60 seconds after the user confirmed
   "run first" with a task to hold; the user needs at most 3 steps from the board: choose the action, pick, confirm.
 - **SC-005**: Every failed check, requested change, conflict, answer and message that reached a held task and still stands is read by
   its worker exactly once after the resume.
-- **SC-006**: Over generated boards with holds and first marks at any point, no phase is above its limit except by the overflow for
-  returns, and every board that waits moves on when something it waits for arrives; a task that waits for a person's resume says so.
+- **SC-006**: Over generated boards with holds and first marks at any point, no phase is above its limit except by the overflow
+  for returns, and every board that waits moves on when something it waits for arrives; a task that waits for a person's resume
+  says so. The boards include limits of 1, fast-path first tasks, several first tasks, a full limit over all projects held by
+  planned tasks, and all places for pods held by parked workers whose checks failed.
 - **SC-007**: A hold, a resume or a mark shows in every open window within 5 seconds.
 - **SC-008**: Where workers have pods of their own and all places are taken, a held task's place is free within 60 seconds after its
   session stopped, and after the resume 100% of its uncommitted files, unpushed commits and stashes are there.
@@ -428,9 +508,8 @@ phone width, by keyboard and with a screen reader.
 
 - **PR #2961 (#2936, open)** changes how a task that failed its checks too often goes on, in the same board, queue and message
   code and in the question card. This feature is built on it after its merge and does not specify that path again.
-- **PR #2924 (#2915 M1, open)** adds worker pods, kept pods and places. US5 (FR-028 to FR-031) needs it; US1 to US4 do not and can
-  ship before it. #2915 M2 (a lost or unreachable worker) comes later; whichever is second makes sure that a held worker counts as
-  neither.
+- **#2915 M1 (PR #2924, merged)** is on main: worker pods, kept pods and places. US5 (FR-028 to FR-031) builds on it. #2915 M2 (a
+  lost or unreachable worker) comes later; whichever is second makes sure that a held worker counts as neither.
 - **#2910 (auto-start)** is on main; FR-016 uses the same way to start a task without the coordinator.
 
 ## Assumptions
