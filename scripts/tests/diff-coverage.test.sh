@@ -131,5 +131,17 @@ out="$(cd "$repo" && python3 "$SCRIPT" --config "$work/scope.conf" --base change
 [ "$rc" -eq 0 ] && pass "a pure deletion does not count the line before it" \
   || fail "a pure deletion does not count the line before it" "rc=$rc $out"
 
+# a moved file is compared with the file it was (#2914): only the lines the move edited are changed
+git -C "$repo" tag deleted
+mkdir -p "$repo/crates/micold-daemon/src/sessions"
+git -C "$repo" mv crates/micold-daemon/src/a.rs crates/micold-daemon/src/sessions/a.rs
+sed -i '2s/$/ edited/' "$repo/crates/micold-daemon/src/sessions/a.rs"
+git -C "$repo" commit -qam move
+{ echo "SF:$repo/crates/micold-daemon/src/sessions/a.rs"; printf 'DA:%s,0\n' 1 3 4 5; echo DA:2,1; echo end_of_record; } >"$work/move.lcov"
+out="$(cd "$repo" && python3 "$SCRIPT" --config "$work/scope.conf" --base deleted --lcov "$work/move.lcov" 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q '1/1 changed executable lines' \
+  && pass "a moved file counts only the lines the move edited" \
+  || fail "a moved file counts only the lines the move edited" "rc=$rc $out"
+
 [ "$failures" -eq 0 ] || { echo "$failures failure(s)"; exit 1; }
 echo "all passed"
