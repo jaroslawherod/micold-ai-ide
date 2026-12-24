@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-yzoxgk
 started: 2026-12-22
 phase: milestones
-next_step: "Review A of M2, round 2 (sonnet, the fix diff only): prompt /tmp/scratch-2816/review-a-m2-r2.md; then ready, CI and merge"
+next_step: "M3 (T061 to T064), found by the close audit, on this branch (its commit is not pushed yet); then a new close unit"
 prs:
   - pr: 2833
     purpose: design
@@ -26,7 +26,8 @@ prs:
     sha: d0f56d19ec6cb7da6dca1f2575daabbbbfcdfa32
   - pr: 2880
     purpose: M2
-    state: open
+    state: merged
+    sha: 6e84a42ea5820cea90a27af9209cf0b2572fd1e7
 milestones:
   - id: M1
     tasks: T001-T029
@@ -38,7 +39,13 @@ milestones:
     tasks: T030-T060
     tier: full
     deliverable: "Several repositories each with their own token, sessions separated by a peer check, token values masked in transcripts, ledger and audit log, coordinators list, search, read, file and comment on issues, writes with a confirmation"
-    state: running
+    pr: 2880
+    state: merged
+  - id: M3
+    tasks: T061-T064
+    tier: light
+    deliverable: "A user on the coordinator's page or in Settings sees and answers an agent's request there; three test gaps of the close audit closed"
+    state: queued
 tasks:
   - id: SPEC
     unit: Spec 2816
@@ -163,7 +170,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: spec-amended
         status: run
@@ -270,6 +277,28 @@ tasks:
       - gate: full-gate
         status: excluded
         reason: "CI on the PR is the full gate; the access shard (label run-e2e) is the kind gate and gives the red runs of T031, T032 and T047"
+  - id: CLOSE
+    unit: Close 2816
+    model: opus
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: tdd-verify
+        status: run
+        result: "FAIL, tdd/verification.md: the confirmation is not shown on the coordinator's page or in Settings (M3), one vacuous assertion, two untested limits; 6 of 24 test tasks written after the code. 16 mutants: 11 caught, 1 hangs the test, 4 survive, one of them equivalent"
+      - gate: converge
+        status: excluded
+        reason: "review B is CLEAN for M2; for M1 its one MAJOR was a missing drift file, fixed as prose only"
+      - gate: plan-drift
+        status: run
+        result: "no drift for M1 (3 files added to drift-M1.md) and M2"
+      - gate: quickstart
+        status: run
+        result: "by CI's kind tests, quickstart.md Results: run 51538463949 on 6e84a42ea success, 13 access tests green. Not shown: SC-006 and a real model that prints a token"
+      - gate: visual-pass
+        status: run
+        result: "Chromium only: the refused board item and the issue dialog on the overview, light and dark, English and Polish: nothing cut off. Firefox and WebKit by their browser tests only"
 decisions:
   - id: D1
     phase: clarify
@@ -517,6 +546,12 @@ decisions:
     answer: "A defaulted field WorkOrder.for_another_project within the unreleased protocol 126; an older daemon ignores it"
     by: agent-resolved
     evidence: "contracts/link-and-socket.md"
+  - id: D42
+    phase: close
+    question: "The dialog of FR-007 does not show on the coordinator's page or in Settings: a follow-up or a milestone?"
+    answer: "A milestone, M3. US4 scenario 3 fails on the page where the user talks to the coordinator. The fault is older (#2284 put the dialog in the overview's shell), but this feature relies on it"
+    by: agent-resolved
+    evidence: "apps/client/src/features/shell/AppShell.tsx ConfirmationHost; a browser probe: no dialog on /coordinator and /settings, one after Back"
 reviews:
   - review: Spec review
     round: 1
@@ -601,16 +636,11 @@ declined:
     review: Plan review
     finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
-handover: |
-  M2 is built and T030 to T060 are ticked, on claude/project-thread-yzoxgk, pushed, draft PR 2880. Review round 1 is done and recorded:
-  B clean, A had 8 MAJOR, all fixed with a test. Skip branch-start.sh.
-  NEXT:
-  1. Review A round 2 on the fix diff only (REVIEW-NEEDED: this unit has no Agent tool). Prompt: /tmp/scratch-2816/review-a-m2-r2.md.
-     Review B does not run again: it had no BLOCKER or MAJOR.
-  2. The code of the fixes is proven in CI (gate ci-review-fixes-M2). A fix of round 2 needs a new green core job.
-  3. Put the verdicts into the PR body, then ready, CI and merge (the orchestrator's).
+handover: None.
 escalation: None.
 followups:
+  - "#2816 close: D1 to D5, D12, D13 and D15 were never confirmed by the owner; SC-006 and masking with a real model were never shown (quickstart Results): not filed"
+  - "#2816 close: Firefox and WebKit were not looked at by eye, only their browser tests: not filed"
   - "#2816 M2 review A round 2: an old unit whose session was archived is still handed its token on a re-hold; a token sent for a gone session is not audited (directory.rs, state.rs hold_workspace): not filed"
   - "ops.rs:870 calls delete_session outside the blocking pool, and it now waits up to 2 s: not filed"
   - "gh in a session of a project on GitHub Enterprise Server is not signed in: the shim sets GH_TOKEN, which gh does not read for such a host (GH_ENTERPRISE_TOKEN); older than #2816: not filed"

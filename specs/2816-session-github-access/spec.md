@@ -260,7 +260,7 @@ The owner accepted the wording of FR-003, FR-017, FR-020 and SC-005 with these l
 
 - New ways to obtain a token: GitHub App or OAuth sign-in, token creation or rotation.
 - Changing how a token is chosen for a project, or the web forms for tokens and authors.
-- Commenting on, editing, labelling or closing issues, and rerunning CI, as coordinator tools. A worker can do these with `gh`.
+- Editing, labelling or closing issues, and rerunning CI, as coordinator tools. A worker can do these with `gh`.
 - Forges other than GitHub; commit signing; per-user tokens or authors.
 - Moving tasks between board phases on CI results (#2814).
 - Sessions a user starts from the web client on an unconfigured project: they still start.
