@@ -186,7 +186,7 @@ Decisions and rejected alternatives are in [research.md](research.md); the exact
    30731; chart values `web.service.nodePort` and `orchestrator.api.nodePort`/`relayPort` (off by default) render the
    NodePort Services and the relay container (`micold-daemon relay`); the script starts no forward and returns. Edge
    cases: the kept cluster holds the ports, so the in-use check runs only before `kind create` and before a stopped
-   node is started; a cluster without the mappings is refused. See [BUG-2925](bugs/BUG-2925.md).
+   node is started; a cluster without the mappings is refused. SC-012: `local-stack-kind.test.sh` and L07. See [BUG-2925](bugs/BUG-2925.md).
 7. **Images (FR-008)**: unchanged builds and `kind load` of `micold-orchestrator`, `micold-daemon`, `micold-web`
    (+ `micold-fake-github` with fakes) as `:local`; the node check stays; the daemon image runs in the pods' `daemon`
    and `enroll` containers (`daemons.image`, `image.pullPolicy: Never`). A reuse restarts `deployment` and

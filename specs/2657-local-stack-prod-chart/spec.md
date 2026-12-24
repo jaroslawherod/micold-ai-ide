@@ -110,9 +110,10 @@ The live run, `scripts/local-stack-kind-live.sh`, with `MICOLD_LOCAL_DEMO=1` and
     `file_diff`, the review comments and marks, a refused location, the permission modes (Auto,
     unnamed, Default, Plan, `set_permission_mode`, a terminal refuses one) (#2206, #2225).
 - **L07** state survives the pod deletes: a marker row is written to Postgres, the orchestrator pod
-  is deleted, the stack is stopped (the cluster must be kept), the Postgres pod is deleted and
-  rolled; the marker and at least as many registered daemons are still there; a probe through fresh
-  forwards on 18730/18731 and `list_daemons` pass (SC-008, #2071 US5.5).
+  is deleted, ~~the stack is stopped (the cluster must be kept)~~ (the command has returned;
+  BUG-2925), the Postgres pod is deleted and
+  rolled; the marker and at least as many registered daemons are still there; a probe ~~through fresh
+  forwards on 18730/18731~~ on the published ports, with no forward (BUG-2925), and `list_daemons` pass (SC-008, #2071 US5.5).
 - **L08** reuse: a rerun says `reusing cluster micold-local`; its `up` takes at most 70 percent of
   L01's (#2071 SC-003); probe, both daemons, the marker and the daemon rows pass; Postgres, `daemon-0`
   and `daemon-1` hold files in the host data directory; the orchestrator's data volume is its
@@ -494,9 +495,12 @@ projects and sessions, run the new `up`, and compare.
   - The kind cluster MUST publish both ports on `127.0.0.1` only, to NodePort Services; the ports are set when the
     cluster is created, and custom ones MUST work (the web port is an allowed origin). No `kubectl port-forward`
     process MUST run for a local stack.
-  - The API MUST stay bound to the orchestrator pod's loopback (FR-016 unchanged); a relay container in that pod
+  - The API MUST stay bound to the orchestrator pod's loopback (the chart still renders no API Service
+    without a sign-in provider); a relay container in that pod
     forwards the published port to it. Pods of the local cluster can reach the relay; every request still needs a token.
   - After the orchestrator or web pod restarts, both addresses MUST work again with no action by the user.
+  - A port in use by something else MUST end the command, naming the port, before a cluster is created or
+    a stopped node is started.
   - The command MUST print the summary and return. With `MICOLD_LOCAL_EPHEMERAL=1` it MUST wait for Ctrl+C and then
     delete the cluster.
   - The chart values that publish the ports MUST be off by default: the production render does not change.
