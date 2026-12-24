@@ -1051,7 +1051,8 @@ async fn a_start_goes_on_after_a_restart_at_every_step() {
         let dir = stand.api.stop().await;
         if sql.starts_with("DELETE") {
             let name = instance_name(first.instance.as_ref().unwrap());
-            listener.instances.delete(&name).await.unwrap();
+            // The row can be stored before its instance is made: then there is nothing to delete.
+            let _ = listener.instances.delete(&name).await;
         }
         run_sql(dir.path(), sql).await;
         stand = Stand::on(dir, listener, stand.templates).await;
