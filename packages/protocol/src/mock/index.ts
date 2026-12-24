@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type QuestionRow, type TaskRow, type TaskPlan, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type QuestionRow, type TaskRow, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -346,6 +346,23 @@ export function createMockApi(): { api: Api; control: MockControl } {
   };
   snap = { ...snap, projectBoards: registry.map((p) => mockBoard(p.identity, {})) };
   // Whether IMPLEMENT of a project takes one more returned item: its limit and `return_overflow` (FR-014).
+  // #2956: the row an order is about, and the dependents whose wait changes with it.
+  const orderable = (task: string): TaskRow => {
+    if (!isOwner) throw new ApiError("forbidden");
+    const row = (snap.tasks ?? []).find((t) => t.id === task);
+    if (!row) throw new ApiError("refused", "not_found");
+    if (ended(row)) throw new ApiError("refused", "task_finished");
+    return row;
+  };
+  const pushOrdered = (row: TaskRow, cause: "dependency" | "on_hold_dependency") => {
+    const waits = (t: TaskRow) => t.after === row.id && (t.waiting?.cause === "dependency" || t.waiting?.cause === "on_hold_dependency");
+    const dependents = (snap.tasks ?? []).filter(waits).map((t): TaskRow => ({ ...t, waiting: { cause } }));
+    pushBatch([row, ...dependents].map((value) => ({ kind: "upsert" as const, entity: { type: "task" as const, value } })));
+  };
+  const phaseLimit = (row: TaskRow): number => {
+    const board = snap.projectBoards?.find((b) => b.project === row.project) ?? mockBoard(row.project, {});
+    return row.phase === "todo" || ended(row) ? Infinity : board.limits[row.phase as Exclude<Phase, "todo">];
+  };
   const returnHasRoom = (project: string) => {
     const board = snap.projectBoards?.find((b) => b.project === project) ?? mockBoard(project, {});
     return (snap.tasks ?? []).filter((t) => t.project === project && t.phase === "implement" && t.holds_slot).length < board.limits.implement + board.rules.return_overflow;
@@ -1626,6 +1643,28 @@ export function createMockApi(): { api: Api; control: MockControl } {
           .filter((t) => t.after === task && !ended(t))
           .map(({ waiting: _was, ...t }) => ({ ...t, blocks: [...(t.blocks ?? []).filter((b) => b.cause !== "dependency"), { cause: "dependency" }] }));
         pushBatch([next, ...dependents].map((t) => ({ kind: "upsert" as const, entity: { type: "task" as const, value: t } })));
+        return structuredClone(next);
+      },
+      async holdTask(task) {
+        const row = orderable(task);
+        if (row.hold) return structuredClone(row);
+        const { waits_since: _since, waiting, ...rest } = row;
+        // What it waits for outside the board is shown still; room is no longer waited for.
+        const shown = waiting && waiting.cause !== "phase" && waiting.cause !== "machine" ? { waiting } : {};
+        const next: TaskRow = { ...rest, ...shown, holds_slot: false, hold: { since: Math.floor(Date.now() / 1000), by: { kind: "user", name: "you" } } };
+        pushOrdered(next, "on_hold_dependency");
+        return structuredClone(next);
+      },
+      async resumeTask(task) {
+        const row = orderable(task);
+        if (!row.hold) return structuredClone(row);
+        const { hold: _hold, ...rest } = row;
+        const full = (snap.tasks ?? []).filter((t) => t.project === row.project && t.phase === row.phase && t.holds_slot).length >= phaseLimit(row);
+        // No rule here gives room: a test pushes what the runtime does next.
+        const next: TaskRow =
+          row.phase === "todo" ? { ...rest, holds_slot: true }
+          : { ...rest, waits_since: Math.floor(Date.now() / 1000), waiting: full ? { cause: "phase", phase: row.phase as Phase } : { cause: "machine" } };
+        pushOrdered(next, "dependency");
         return structuredClone(next);
       },
       async removeTaskDependency(task) {

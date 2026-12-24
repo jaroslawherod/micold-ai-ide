@@ -26,7 +26,7 @@ use micold_orchestrator::coordination::board::{
     tell_missed, wall_ms, PlanOf, Projects,
 };
 use micold_orchestrator::coordination::board_store::{DuePlan, Loaded, Reads};
-use micold_orchestrator::coordination::holds::OrderedBy;
+use micold_orchestrator::coordination::holds::{self, OrderedBy};
 use micold_orchestrator::coordination::messages::{
     serve as serve_message, user_answer, Caller, MessageEnv,
 };
@@ -2203,5 +2203,86 @@ fn a_mark_that_a_held_task_gets_is_told_once_it_goes_on() {
         w.now = 1_020;
         w.order(|board| board.resume(&a, 1_020));
         assert_eq!(slot(&w.stored(&a)), Slot::AfterHold { since: 1_020 });
+    });
+}
+
+// The orders of a user and of a coordinator (#2956 FR-001, FR-011, FR-023, FR-024).
+
+fn crew() -> OrderedBy {
+    OrderedBy::Coordinator {
+        coordinator: "c1".into(),
+    }
+}
+
+impl World {
+    /// The audit log: who did what to which task.
+    fn audited(&self) -> Vec<Vec<String>> {
+        let sql = "SELECT actor, action, target FROM audit_log ORDER BY seq";
+        text_rows(&self.db, sql)
+    }
+}
+
+#[test]
+fn an_order_is_stored_with_its_event_and_its_audit_entry() {
+    each(|w| {
+        let a = w.add("a", "A", None);
+        w.start(&a);
+        assert_eq!(holds::hold(&w.env(), &jaro(), &a).unwrap().len(), 1);
+        let told = format!("task_on_hold:{a}:1");
+        assert_eq!(w.events("task_on_hold"), [(None, told)]);
+        // A hold of a held task and a resume of one that is not held say and store nothing.
+        assert_eq!(holds::hold(&w.env(), &jaro(), &a).unwrap(), []);
+        holds::resume(&w.env(), &jaro(), &a).unwrap();
+        holds::resume(&w.env(), &jaro(), &a).unwrap();
+        assert_eq!(w.events("task_on_hold").len(), 1);
+        let told = format!("task_resumed:{a}:2");
+        assert_eq!(w.events("task_resumed"), [(None, told)]);
+        // What the coordinator ordered itself is audited and not told.
+        holds::hold(&w.env(), &crew(), &a).unwrap();
+        assert_eq!(w.events("task_on_hold").len(), 1);
+        let entry = |who: &str, what: &str| vec![who.to_owned(), what.to_owned(), a.clone()];
+        let all = [
+            entry("u1", "task.hold"),
+            entry("u1", "task.resume"),
+            entry("coordinator:c1", "task.hold"),
+        ];
+        assert_eq!(w.audited(), all);
+    });
+}
+
+#[test]
+fn an_order_for_a_task_that_is_over_or_unknown_is_refused() {
+    each(|w| {
+        let a = w.add("a", "A", None);
+        cancel(&w.env(), "c1", &a).unwrap();
+        for order in [holds::hold, holds::resume] {
+            let refused = |task: &str| order(&w.env(), &jaro(), task).unwrap_err().code;
+            assert_eq!(refused(&a), "task_finished");
+            assert_eq!(refused("nope"), "not_found");
+        }
+        assert_eq!(w.audited(), Vec::<Vec<String>>::new());
+    });
+}
+
+#[test]
+fn a_hold_frees_the_phase_for_the_next_and_two_at_once_are_one_order() {
+    each(|w| {
+        w.queue.set_kanban(limits(1, 1, 1, 1));
+        let (a, b) = (w.add("a", "A", None), w.add("a", "B", None));
+        w.start(&a);
+        let refused = claim(&w.env(), "c1", &["a".to_owned()], &b, false).unwrap_err();
+        assert_eq!(refused.code, "no_capacity");
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| holds::hold(&w.env(), &jaro(), &a).unwrap());
+            }
+        });
+        assert_eq!(w.stored(&a).orders, 1);
+        assert_eq!(w.events("task_on_hold").len(), 1);
+        w.start(&b);
+        // Its place is taken: the resumed task waits, with the time it asked.
+        holds::resume(&w.env(), &jaro(), &a).unwrap();
+        assert_eq!(slot(&w.stored(&a)), Slot::AfterHold { since: 1_000 });
+        assert_eq!(slot(&w.stored(&b)), Slot::Taken);
     });
 }

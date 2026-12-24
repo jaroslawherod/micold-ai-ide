@@ -118,6 +118,8 @@ function stubApi(): Api {
     listPrs: async () => [],
     reorderQueueTask: async () => { throw new Error("unused"); },
     getTaskPlan: () => Promise.resolve({ body: "", recordedAt: 0 }),
+    holdTask: () => Promise.reject(new ApiError("refused", "not_found")),
+    resumeTask: () => Promise.reject(new ApiError("refused", "not_found")),
     removeTaskDependency: () => Promise.reject(new ApiError("refused", "not_found")),
     decideTask: () => Promise.reject(new ApiError("refused", "not_found")),
     retryMerge: () => Promise.reject(new ApiError("refused", "not_found")),

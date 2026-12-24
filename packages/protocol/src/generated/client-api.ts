@@ -1186,6 +1186,20 @@ export type ClientRequest1 =
        * The task's id.
        */
       task: string;
+      type: "hold_task";
+    }
+  | {
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "resume_task";
+    }
+  | {
+      /**
+       * The task's id.
+       */
+      task: string;
       type: "remove_task_dependency";
     }
   | {
@@ -2802,6 +2816,20 @@ export type BlockCause =
  * What was decided about an item in REVIEW/SHIP.
  */
 export type DecisionKind = "approve" | "auto" | "changes" | "reject_close" | "reject_todo";
+/**
+ * Who put a task on hold.
+ */
+export type OrderedBy =
+  | {
+      kind: "user";
+      /**
+       * The name shown.
+       */
+      name: string;
+    }
+  | {
+      kind: "coordinator";
+    };
 /**
  * Where a task is on its project's board (#2814 FR-001): a phase, or how it ended.
  */
@@ -4949,6 +4977,10 @@ export interface TaskRow {
    */
   fast_path?: boolean;
   /**
+   * It is on hold until a user resumes it (#2956).
+   */
+  hold?: TaskHold | null;
+  /**
    * Whether it is counted in its phase; false while it is paused for the task it comes after.
    */
   holds_slot: boolean;
@@ -5025,6 +5057,10 @@ export interface TaskRow {
    * What it waits for; absent when nothing outside its worker holds it.
    */
   waiting?: WaitCause | null;
+  /**
+   * It was resumed and waits for room since then, Unix seconds (#2956); `waiting` says for which.
+   */
+  waits_since?: number | null;
 }
 /**
  * Why a task is BLOCKED (#2814 FR-036).
@@ -5063,6 +5099,27 @@ export interface TaskDecisionRow {
    * A merge request is under way.
    */
   merging: boolean;
+}
+/**
+ * The hold of a [`TaskRow`] (#2956 FR-006).
+ */
+export interface TaskHold {
+  /**
+   * Who gave it.
+   */
+  by: OrderedBy;
+  /**
+   * The task that was run first with it.
+   */
+  for_task?: string | null;
+  /**
+   * Since when, Unix seconds.
+   */
+  since: number;
+  /**
+   * Its worker could not be stopped yet.
+   */
+  stopping?: boolean;
 }
 /**
  * The GitHub issue a task works on (#2814 FR-020).

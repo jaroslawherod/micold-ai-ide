@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-avo4h7
 started: 2026-12-24
 phase: milestones
-next_step: "M1: T013 to T042 (Phases 3 to 7); see handover."
+next_step: "M1: T013, then T016 to T042 (Phases 3 to 7); see handover."
 prs:
   - pr: 2969
     purpose: design
@@ -75,10 +75,10 @@ tasks:
     gates:
       - gate: core-and-orchestrator-tests
         status: run
-        result: "Phase 2: core coordination tests, orchestrator board, queue, store_migrations and worker_pods green on SQLite and PostgreSQL; clippy of both crates clean"
+        result: "Phase 2: core coordination tests, orchestrator board, queue, store_migrations and worker_pods green on SQLite and PostgreSQL; clippy of both crates clean. T014, T015: orchestrator board, ws, queue, store_migrations, worker_pods, core client_api, clippy green"
       - gate: client-tests
         status: run
-        result: pending (Phase 6)
+        result: "T015: protocol and coordination tests and typecheck green; the rest pending (Phase 6)"
       - gate: workspace-tests
         status: excluded
         reason: CI runs them
@@ -340,7 +340,7 @@ reviews:
     head: f6d2c5c98040a0af6aa4a414ee802a1b206898eb
     verdict: "CLEAN: F1 and F2 MINOR, both fixed (PoolRoom.starting; the resumed assertion moved to T022)"
 declined: []
-handover: "Done: T001 to T012 (core rules, StoredTask and migration 0035, tests on both databases). Next: T013. Where things are: core board/room.rs (asks, admit, keepers, kept_pools, host_order, first_room, lacks, obstacle), board/holds.rs and board/room/tests.rs (tests), Item::hold and Item::resume; queue.rs first_start_pick; orch holds.rs has the stored types and Loaded::{hold, resume, run_first, clear_first} (they change the board and the row, bump orders and keep hold_note), with no transaction, event, audit or request around them yet. Not wired: Board.rooms is always None in the orchestrator (T016/T017: set it in SqlQueueStore::load, fresh only in the tick; settle puts the places it gave into board.rooms, so store that as the last look after the tick; compute the pool Pods from the rows under the lock). Until then a resumed task that needs its worker waits for ever, and nothing calls first_start_pick, host_order or kept_pools. bring_back has to use host_order (T019), the claims kept_pools (T029). MoveCause::HeldAtStart and HoldNote.cut_off have no writer yet (T032, T019). Known red until T014/T020 add a scenario with on_hold_dependency: micold-core client_api_vectors the_board_scenarios_hold_every_phase_and_cause. Polish for 'on hold' is 'odlozone' (with the Polish letters), since 'Wstrzymane' is the paused mark. Core tests run in seconds in a small scratch crate that symlinks crates/micold-core/src/coordination (the whole lib test takes minutes to build). PostgreSQL 16 is in the image: start it by hand and set MICOLD_TEST_POSTGRES_URL."
+handover: "Done: T001 to T012, T014, T015 (the orders hold and resume over the socket, their events and audit entries, the fake backend, scenarios; the tests of both ran green on SQLite and PostgreSQL). Next: T013, which was passed over and has to be written before T016: tests/hold_and_first.rs, built like tests/bounce_limit.rs (Rig, Stores), but its worker is a real session of structured::fake_stream_cli (crates/micold-daemon/tests/support/structured.rs; see tests/orchestrator/access_start.rs for a daemon that starts workers) with a child process; it stays red until T017 and T019. Then T016 on. Where things are: core board/room.rs (asks, admit, keepers, kept_pools, host_order, first_room, lacks, obstacle), board/holds.rs and board/room/tests.rs (tests), Item::hold and Item::resume; queue.rs first_start_pick. Orch holds.rs: Loaded::{hold, resume, run_first, clear_first} change the board and the row; ordered(env, by, task, order, give) is one order in one transaction, and tell_order fills Loaded.told and Loaded.audited, which board_store change_beside stores with the board (use the same for run_first, clear_first, still_on_hold; the body's `held` is [] until then); TokenService::{hold_as_user, resume_as_user}. An audit entry's actor is the user's id or coordinator:<id>. TaskRow.hold is a Box (clippy large_enum_variant): box `first` too. TaskHold.stopping is now 'has a session and is not parked' (queue.rs task_row): research R6 parks before it stops, so T019 has to say it from what the last look saw. Not wired: Board.rooms is always None in the orchestrator (T016/T017: set it in SqlQueueStore::load, fresh only in the tick; settle puts the places it gave into board.rooms, so store that as the last look after the tick; compute the pool Pods from the rows under the lock). Until then a resumed task that needs its worker waits for ever (waiting: machine, as the scenario 'the user puts tasks on hold and resumes them' lists it: its unit has no row, so T017 must leave it waiting), and nothing calls first_start_pick, host_order or kept_pools. bring_back has to use host_order (T019), the claims kept_pools (T029). MoveCause::HeldAtStart and HoldNote.cut_off have no writer yet (T032, T019). No test injects a crash into an order yet (T026). The client texts board.wait.onHoldDependency exist in both languages; Polish for 'on hold' is 'odlozone' (with the Polish letters), since 'Wstrzymane' is the paused mark. After a change of the wire types run scripts/dev/api-types.sh. The client's tests run with pnpm --filter @micold/client test (projects client and protocol). Core tests run in seconds in a small scratch crate that symlinks crates/micold-core/src/coordination. PostgreSQL 16 is in the image: start it by hand and set MICOLD_TEST_POSTGRES_URL."
 escalation: None.
 followups:
   - "#2968: free a held worker's pod and bring it back after its certificate expired (FR-028 to FR-030, FR-004 second sentence)"

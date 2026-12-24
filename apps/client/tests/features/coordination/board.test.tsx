@@ -389,6 +389,7 @@ describe("every phase, cause and wait has words in both languages (#2814 SC-007)
     checks_failed: { cause: "checks_failed" },
     github_unreadable: { cause: "github_unreadable", reason: "rate_limited" },
     dependency: { cause: "dependency" },
+    on_hold_dependency: { cause: "on_hold_dependency" },
     machine: { cause: "machine" },
     decision: { cause: "decision" },
     github_review: { cause: "github_review" },

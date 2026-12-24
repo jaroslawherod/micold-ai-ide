@@ -77,12 +77,12 @@ test (`hold_and_first.rs`), it is written first in that step.
 - [ ] T013 [US1] Write `crates/micold-orchestrator/tests/hold_and_first.rs` (new target with its `[[test]]` entry in `Cargo.toml` as `autotests = false`, beside `bounce_limit.rs`, with
       `structured::fake_stream_cli` and a turn that starts a child process) with the hold and resume part of E1 of quickstart A (hold A, the count frees, its processes
       are gone, resume: same conversation), red; T025 adds the run-first part
-- [ ] T014 [US1] Failing tests in `tests/orchestrator/{board,ws_board_contract}.rs` for the orders `hold` and `resume`: one transaction
+- [X] T014 [US1] Failing tests in `tests/orchestrator/{board,ws_board_contract}.rs` for the orders `hold` and `resume`: one transaction
       with board edit, `settle`, coordinator events (`<event>:<task>:<orders>`, none for its own call) and audit (`task.hold`,
       `task.resume`); two orders on one item at once; holding a held task and resuming one that is not held change nothing and store no event;
       scenarios for `hold_task` and `resume_task`, their refusals and the marks `hold` and `waits_since` in
       `packages/protocol/tests/vectors/board-scenarios.json`, which the fake backend runs too
-- [ ] T015 [US1] Implement `hold` and `resume` in orch `holds.rs` (new), with `beside_store.rs`, `announce.rs`; `hold_task`, `resume_task` and the
+- [X] T015 [US1] Implement `hold` and `resume` in orch `holds.rs` (new), with `beside_store.rs`, `announce.rs`; `hold_task`, `resume_task` and the
       `TaskRow` fields `hold` and `waits_since` in core `platform/client_api/{messages,classify}.rs` (viewer refused), orch `platform/ws.rs`,
       `packages/protocol/src/generated` and, with the same rules, `packages/protocol/src/mock`
 - [ ] T016 [US1] Failing tests in `tests/orchestrator/board.rs` with played daemons for host room (research R5): `Rooms` from the registry,

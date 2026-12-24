@@ -1,11 +1,26 @@
 //! Tasks on hold and tasks that run first (#2956): what is stored of an order and who gave it.
 
+use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{FirstMark, Item, StartState};
+use micold_core::platform::client_api::messages::{
+    OrderedBy as OrderedByRow, TaskHold as TaskHoldRow, TaskRow,
+};
+use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
-use super::beside_store::LastStart;
+use super::beside_store::{Beside, LastStart};
+use super::board::{change_beside, judged, Projects};
 use super::board_store::Loaded;
+use super::messages::{event, Pointer};
+use super::queue::{refusal, QueueEnv};
 use super::queue_store::StoredTask;
+use crate::trackers::tokens::TokenService;
+
+/// The event of a coordinator whose task a user put on hold (FR-023).
+pub const TASK_ON_HOLD_EVENT: &str = "task_on_hold";
+/// The event of a coordinator whose task a user resumed.
+pub const TASK_RESUMED_EVENT: &str = "task_resumed";
 
 /// Who put a task on hold, resumed it or marked it first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +40,36 @@ pub enum OrderedBy {
     },
 }
 
+impl OrderedBy {
+    /// The user of an id and a name.
+    fn of_user((user, name): (String, String)) -> Self {
+        Self::User { user, name }
+    }
+
+    /// Who an audit entry names.
+    fn actor(&self) -> String {
+        match self {
+            Self::User { user, .. } => user.clone(),
+            Self::Coordinator { coordinator } => format!("coordinator:{coordinator}"),
+        }
+    }
+
+    /// The name an event gives.
+    fn name(&self) -> &str {
+        match self {
+            Self::User { name, .. } => name,
+            Self::Coordinator { .. } => "you",
+        }
+    }
+
+    fn row(&self) -> OrderedByRow {
+        match self {
+            Self::User { name, .. } => OrderedByRow::User { name: name.clone() },
+            Self::Coordinator { .. } => OrderedByRow::Coordinator,
+        }
+    }
+}
+
 /// The hold of a task.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hold {
@@ -34,6 +79,18 @@ pub struct Hold {
     pub by: OrderedBy,
     /// The task that was run first with it.
     pub for_task: Option<String>,
+}
+
+impl Hold {
+    /// What the board shows of it; `stopping`: its worker still runs.
+    pub(super) fn row(&self, stopping: bool) -> TaskHoldRow {
+        TaskHoldRow {
+            since: self.at,
+            by: self.by.row(),
+            for_task: self.for_task.clone(),
+            stopping,
+        }
+    }
 }
 
 /// The mark of a task that runs first.
@@ -143,5 +200,129 @@ impl Loaded {
             t.orders += 1;
             change(t);
         }
+    }
+    /// Keeps the event and the audit entry of the order just given to `id`: both are stored with it.
+    /// Its own coordinator is told nothing of what it ordered itself.
+    fn tell_order(&mut self, id: &str, by: &OrderedBy, order: &Order, now: i64) {
+        let Some(t) = self.task(id) else {
+            return;
+        };
+        let said = matches!(by, OrderedBy::User { .. }).then(|| {
+            let body = json!({
+                "task": id,
+                "title": t.task.title,
+                "by": by.name(),
+                "held": [],
+                "next": order.next,
+            });
+            event(
+                &t.task.coordinator,
+                None,
+                None,
+                &format!("{}:{id}:{}", order.event, t.orders),
+                order.event,
+                &format!("{}: {}", order.event.replace('_', " "), t.task.title),
+                &body.to_string(),
+            )
+        });
+        let detail = t.hold.as_ref().and_then(|h| h.for_task.as_ref());
+        let detail = detail.map(|first| format!("for={first}"));
+        let at = u64::try_from(now).unwrap_or(0);
+        let detail = detail.unwrap_or_default();
+        let audited = NewAuditEntry::new(at, &by.actor(), order.action, id, &detail);
+        self.told.extend(said);
+        match audited {
+            Ok(entry) => self.audited.push(entry),
+            Err(error) => tracing::warn!(%error, task = id, "an order was not audited"),
+        }
+    }
+}
+
+/// What an order is called where it is told and audited.
+struct Order {
+    event: &'static str,
+    action: &'static str,
+    next: &'static str,
+}
+
+const HOLD: Order = Order {
+    event: TASK_ON_HOLD_EVENT,
+    action: "task.hold",
+    next:
+        "it is not dead: do not restart, replace or close it, and do not start its work elsewhere. \
+           Only the user's word takes the hold away",
+};
+const RESUME: Order = Order {
+    event: TASK_RESUMED_EVENT,
+    action: "task.resume",
+    next: "its worker goes on by itself once the room it needs is free",
+};
+
+/// One order about the unfinished task `task`, in one board transaction with all it leads to.
+/// `give` says whether it changed anything.
+fn ordered(
+    env: &QueueEnv<'_>,
+    by: &OrderedBy,
+    task: &str,
+    order: &Order,
+    give: impl FnOnce(&mut Loaded) -> bool,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    let edit = |b: &mut Loaded| {
+        let t = b.task(task);
+        let t = t.ok_or_else(|| refusal("not_found", "no such task"))?;
+        if !t.is_open() {
+            return Err(refusal("task_finished", "the task has ended"));
+        }
+        if give(b) {
+            b.tell_order(task, by, order, env.now);
+        }
+        Ok(())
+    };
+    let none = Beside::default();
+    let done = change_beside(env, &Projects::default(), None, &none, None, edit)?;
+    let Some((out, pointers)) = done else {
+        return Ok(Vec::new());
+    };
+    judged(env, out, pointers).map(|((), pointers)| pointers)
+}
+
+/// Puts `task` on hold (FR-001). A held one stays as it is. **Blocking.**
+pub fn hold(
+    env: &QueueEnv<'_>,
+    by: &OrderedBy,
+    task: &str,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    ordered(env, by, task, &HOLD, |b| b.hold(task, by, None, env.now))
+}
+
+/// Takes the hold of `task` away (FR-011). One without a hold stays as it is. **Blocking.**
+pub fn resume(
+    env: &QueueEnv<'_>,
+    by: &OrderedBy,
+    task: &str,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    ordered(env, by, task, &RESUME, |b| b.resume(task, env.now))
+}
+
+impl TokenService {
+    /// A user puts `task` on hold (`hold_task`); `by` is the user's id and name. Wakes the feed.
+    /// **Blocking.**
+    pub fn hold_as_user(
+        &self,
+        by: (String, String),
+        task: &str,
+    ) -> Result<(TaskRow, Option<Pointer>), CoordinatorCallError> {
+        let by = OrderedBy::of_user(by);
+        self.changed_by_user(task, hold(&self.queue_env(), &by, task))
+    }
+
+    /// A user resumes `task` (`resume_task`). Wakes the feed. **Blocking.**
+    pub fn resume_as_user(
+        &self,
+        by: (String, String),
+        task: &str,
+    ) -> Result<(TaskRow, Option<Pointer>), CoordinatorCallError> {
+        let by = OrderedBy::of_user(by);
+        self.changed_by_user(task, resume(&self.queue_env(), &by, task))
     }
 }

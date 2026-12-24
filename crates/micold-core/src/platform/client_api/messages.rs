@@ -870,6 +870,20 @@ pub enum RequestBody {
         /// The task's id.
         task: String,
     },
+    /// Put a task on hold (#2956 FR-001): its worker is stopped and its slot is free until a user
+    /// resumes it; answered `task`. A held task stays as it is. Refused `not_found` or
+    /// `task_finished`.
+    HoldTask {
+        /// The task's id.
+        task: String,
+    },
+    /// Take the hold of a task away (#2956 FR-011): it goes on once the room it needs is free;
+    /// answered `task`. One that is not on hold stays as it is. Refused `not_found` or
+    /// `task_finished`.
+    ResumeTask {
+        /// The task's id.
+        task: String,
+    },
     /// Take away the task that a task BLOCKED by it comes after (#2814, FR-053); answered `task`.
     /// Refused `not_found` or `not_blocked`.
     RemoveTaskDependency {
@@ -1955,6 +1969,8 @@ impl RequestBody {
             | Self::ListQueue { .. }
             | Self::ReorderQueueTask { .. }
             | Self::CancelQueueTask { .. }
+            | Self::HoldTask { .. }
+            | Self::ResumeTask { .. }
             | Self::RemoveTaskDependency { .. }
             | Self::DecideTask { .. }
             | Self::RetryMerge { .. }
@@ -3228,6 +3244,40 @@ pub struct TaskRow {
     /// How its last start ended, while it waits in TODO after one without a worker (#2915).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_cause: Option<StartEnd>,
+    /// It is on hold until a user resumes it (#2956).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold: Option<Box<TaskHold>>,
+    /// It was resumed and waits for room since then, Unix seconds (#2956); `waiting` says for which.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_since: Option<i64>,
+}
+
+/// The hold of a [`TaskRow`] (#2956 FR-006).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskHold {
+    /// Since when, Unix seconds.
+    pub since: i64,
+    /// Who gave it.
+    pub by: OrderedBy,
+    /// The task that was run first with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_task: Option<String>,
+    /// Its worker could not be stopped yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopping: bool,
+}
+
+/// Who put a task on hold.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum OrderedBy {
+    /// A user.
+    User {
+        /// The name shown.
+        name: String,
+    },
+    /// The task's coordinator, on the user's word.
+    Coordinator,
 }
 
 /// What a user decides about an item in REVIEW/SHIP (#2814 FR-041).

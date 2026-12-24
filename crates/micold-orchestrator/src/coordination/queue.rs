@@ -1150,6 +1150,8 @@ pub fn task_row(
         .as_deref()
         .and_then(|unit| sessions.get(unit).cloned())
         .unwrap_or_default();
+    // Its worker is parked before its session is stopped (#2956 FR-004).
+    let unstopped = session.is_some() && !parked;
     TaskRow {
         id: t.task.id.clone(),
         coordinator: t.task.coordinator.clone(),
@@ -1197,6 +1199,8 @@ pub fn task_row(
                 no_room: end == LastStart::NoRoom,
                 cause: t.start_cause.clone(),
             }),
+        hold: t.hold.as_ref().map(|h| Box::new(h.row(unstopped))),
+        waits_since: t.waits_since(),
     }
 }
 
@@ -1468,7 +1472,7 @@ impl crate::trackers::tokens::TokenService {
 
     /// The answer to a user's change of `task`. Its caller types one pointer; the readers of the
     /// others get theirs from the tick.
-    fn changed_by_user(
+    pub(super) fn changed_by_user(
         &self,
         task: &str,
         changed: Result<Vec<Pointer>, CoordinatorCallError>,

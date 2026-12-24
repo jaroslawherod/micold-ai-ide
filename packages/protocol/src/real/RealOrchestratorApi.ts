@@ -1162,6 +1162,14 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return this.taskRow({ type: "cancel_queue_task", task });
   }
 
+  async holdTask(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "hold_task", task });
+  }
+
+  async resumeTask(task: string): Promise<TaskRow> {
+    return this.taskRow({ type: "resume_task", task });
+  }
+
   async removeTaskDependency(task: string): Promise<TaskRow> {
     return this.taskRow({ type: "remove_task_dependency", task });
   }

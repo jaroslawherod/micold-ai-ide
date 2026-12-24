@@ -6,13 +6,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use micold_core::access::audit::NewAuditEntry;
 use micold_core::coordination::board::{
     absorb, merged_without_approval, observe, settle, wants_session, BlockCause, Board, Change,
     Checks, Ending, Evidence, Facts, FirstMark, Item, ItemState, Judged, MoveCause, Open, Phase,
     PrFacts, ReviewClock, Slot, StartState, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
-use micold_core::coordination::message::Outcome;
+use micold_core::coordination::message::{NewMessage, Outcome};
 use micold_core::coordination::pr_monitor::{Ci, CiReason, Mergeable, PrState, ReviewLink};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::fleet::store::StoreError;
@@ -134,6 +135,9 @@ pub struct Loaded {
     let_go: BTreeSet<String>,
     /// The items whose plan does not hold any more.
     plan_dropped: Vec<String>,
+    /// What a person's orders tell and leave in the audit log, stored with them (#2956).
+    pub(super) told: Vec<NewMessage>,
+    pub(super) audited: Vec<NewAuditEntry>,
 }
 
 impl Loaded {
@@ -1137,7 +1141,7 @@ impl SqlQueueStore {
             self.lock_board(&mut tx).await?;
             let tenant = self.tenant();
             let wrote = beside.write(&mut tx, &tenant, reads.now, &mask).await?;
-            let Some(wrote) = wrote else {
+            let Some(mut wrote) = wrote else {
                 return Ok(None);
             };
             let mut loaded = self.load(&mut tx, reads).await?;
@@ -1269,6 +1273,15 @@ impl SqlQueueStore {
                 .bind(raise)
                 .execute(&mut *tx)
                 .await?;
+            }
+            let orders = Beside {
+                messages: std::mem::take(&mut loaded.told),
+                audits: std::mem::take(&mut loaded.audited),
+                ..Beside::default()
+            };
+            if let Some(more) = orders.write(&mut tx, &tenant, reads.now, &mask).await? {
+                wrote.messages.extend(more.messages);
+                wrote.audits.extend(more.audits);
             }
             tx.commit().await?;
             done.after = loaded;

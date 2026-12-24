@@ -3652,6 +3652,42 @@
           "type": "object"
         },
         {
+          "description": "Put a task on hold (#2956 FR-001): its worker is stopped and its slot is free until a user\nresumes it; answered `task`. A held task stays as it is. Refused `not_found` or\n`task_finished`.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "hold_task",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Take the hold of a task away (#2956 FR-011): it goes on once the room it needs is free;\nanswered `task`. One that is not on hold stays as it is. Refused `not_found` or\n`task_finished`.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "resume_task",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Take away the task that a task BLOCKED by it comes after (#2814, FR-053); answered `task`.\nRefused `not_found` or `not_blocked`.",
           "properties": {
             "task": {
@@ -6977,6 +7013,42 @@
           },
           "required": [
             "provider"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OrderedBy": {
+      "description": "Who put a task on hold.",
+      "oneOf": [
+        {
+          "description": "A user.",
+          "properties": {
+            "kind": {
+              "const": "user",
+              "type": "string"
+            },
+            "name": {
+              "description": "The name shown.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The task's coordinator, on the user's word.",
+          "properties": {
+            "kind": {
+              "const": "coordinator",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
           ],
           "type": "object"
         }
@@ -12470,6 +12542,40 @@
       ],
       "type": "object"
     },
+    "TaskHold": {
+      "description": "The hold of a [`TaskRow`] (#2956 FR-006).",
+      "properties": {
+        "by": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/OrderedBy"
+            }
+          ],
+          "description": "Who gave it."
+        },
+        "for_task": {
+          "description": "The task that was run first with it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "since": {
+          "description": "Since when, Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "stopping": {
+          "description": "Its worker could not be stopped yet.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "since",
+        "by"
+      ],
+      "type": "object"
+    },
     "TaskIssue": {
       "description": "The GitHub issue a task works on (#2814 FR-020).",
       "properties": {
@@ -12615,6 +12721,17 @@
           "description": "It skipped PLAN.",
           "type": "boolean"
         },
+        "hold": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskHold"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "It is on hold until a user resumes it (#2956)."
+        },
         "holds_slot": {
           "description": "Whether it is counted in its phase; false while it is paused for the task it comes after.",
           "type": "boolean"
@@ -12745,6 +12862,14 @@
             }
           ],
           "description": "What it waits for; absent when nothing outside its worker holds it."
+        },
+        "waits_since": {
+          "description": "It was resumed and waits for room since then, Unix seconds (#2956); `waiting` says for which.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [

@@ -1869,6 +1869,22 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::HoldTask { task } => {
+                let by = self.decider();
+                self.messages(id, move |s| {
+                    s.hold_as_user(by, &task)
+                        .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                })
+                .await?
+            }
+            RequestBody::ResumeTask { task } => {
+                let by = self.decider();
+                self.messages(id, move |s| {
+                    s.resume_as_user(by, &task)
+                        .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                })
+                .await?
+            }
             RequestBody::RemoveTaskDependency { task } => {
                 self.messages(id, move |s| {
                     s.remove_dependency_as_user(&task)
