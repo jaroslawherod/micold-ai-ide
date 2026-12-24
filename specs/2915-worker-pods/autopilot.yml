@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-ixcplc
 started: 2026-12-23
 phase: milestones
-next_step: "Milestone M1: round 2 of review A and review B on the fix diff, with the red CI fixes after it (no review has seen them), then CI of PR 2924; T047 is ticked when its kind rows pass in CI and the visual pass C was run."
+next_step: "Milestone M1: reviews done. Merge PR 2924 on green CI; T047 is ticked when its kind rows pass in CI and the visual pass C was run."
 prs:
   - pr: 2918
     purpose: Design
@@ -1000,26 +1000,20 @@ reviews:
     round: 2
     scope: diff
     snapshot: "ba3dba0534902a102ddb9e80e676624c14afe5dd:0607f6549e6e36145634c79bdd5da58fccd22a62"
-    head: 0607f6549e6e36145634c79bdd5da58fccd22a62
-    verdict: pending
+    head: 884672ba5ad261d4ac271ea1bb4b5978ae75f957
+    verdict: "CHANGES, all fixed"
   - review: Review B M1
     round: 2
     scope: diff
     snapshot: "ba3dba0534902a102ddb9e80e676624c14afe5dd:0607f6549e6e36145634c79bdd5da58fccd22a62"
-    head: 0607f6549e6e36145634c79bdd5da58fccd22a62
-    verdict: pending
+    head: 884672ba5ad261d4ac271ea1bb4b5978ae75f957
+    verdict: "CHANGES, all fixed"
   - review: Review A M1
-    round: 2
+    round: 3
     scope: diff
-    snapshot: "ba3dba0534902a102ddb9e80e676624c14afe5dd:0607f6549e6e36145634c79bdd5da58fccd22a62"
-    head: 884672ba5ad261d4ac271ea1bb4b5978ae75f957
-    verdict: "CHANGES, all fixed"
-  - review: Review B M1
-    round: 2
-    scope: diff
-    snapshot: "ba3dba0534902a102ddb9e80e676624c14afe5dd:0607f6549e6e36145634c79bdd5da58fccd22a62"
-    head: 884672ba5ad261d4ac271ea1bb4b5978ae75f957
-    verdict: "CHANGES, all fixed"
+    snapshot: "cbbc6a74f:f769f1b4c7876bd246b924eac25664224a1b3f77"
+    head: f769f1b4c7876bd246b924eac25664224a1b3f77
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
