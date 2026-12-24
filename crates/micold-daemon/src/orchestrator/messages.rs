@@ -841,7 +841,7 @@ pub(crate) fn watch_worker_exits(
                     .and_then(|needed| settle_exited(&env, &stopped, &needed));
                 if done.as_ref().is_ok_and(|c| !c.is_empty()) {
                     store.messages_changed();
-                    super::queue::capacity_changed(&store, &*directory, &handle, false, true);
+                    super::queue::capacity_changed(&store, &*directory, &handle, true, true);
                 }
                 done
             })

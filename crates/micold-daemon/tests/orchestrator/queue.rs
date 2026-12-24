@@ -315,6 +315,40 @@ mod service {
         );
     }
 
+    /// #2943: `capacity_free` is keyed by the capacity version, so a unit that ends after the
+    /// coordinator acknowledged the last notice is told only when that end is a transition of its
+    /// own (`bump_capacity`). `delete_worktree` and `close_unit` of one unit are two such ends.
+    #[test]
+    fn a_unit_ending_after_an_acknowledged_notice_is_told_only_with_its_own_version() {
+        let w = world();
+        enqueue(&w, "one", None);
+        let running = vec!["c1".to_owned()];
+        let ack_all = || {
+            for (m, _) in w.messages.list("c1").unwrap() {
+                let patch = StatePatch {
+                    acked_at: Some(101),
+                    ..Default::default()
+                };
+                w.messages.patch(&m.id, &patch).unwrap();
+            }
+        };
+        emit_capacity_free(&env(&w), &running, true).unwrap();
+        ack_all();
+        emit_capacity_free(&env(&w), &running, true).unwrap();
+        assert_eq!(
+            events(&w, CAPACITY_FREE_EVENT),
+            ["capacity_free:c1:v0"],
+            "the same version is never told twice, acknowledged or not"
+        );
+        w.queue.bump_capacity().unwrap();
+        emit_capacity_free(&env(&w), &running, true).unwrap();
+        assert_eq!(
+            events(&w, CAPACITY_FREE_EVENT),
+            ["capacity_free:c1:v0", "capacity_free:c1:v1"],
+            "the next transition is told"
+        );
+    }
+
     #[test]
     fn a_failed_task_blocks_its_dependent_and_blocked_twice_gives_two_events() {
         let w = world();

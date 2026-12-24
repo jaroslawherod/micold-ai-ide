@@ -530,7 +530,7 @@ pub async fn answer(
             };
             let served = serve_tool(&env, &handle, &caller, &tool, &args);
             if tool == "delete_worktree" && served.is_ok() {
-                super::queue::capacity_changed(&tokens, &*directory, &handle, false, true);
+                super::queue::capacity_changed(&tokens, &*directory, &handle, true, true);
             }
             served
         })
@@ -549,7 +549,7 @@ fn capacity_changed_in_background(
 ) {
     let handle = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
-        super::queue::capacity_changed(&tokens, &*directory, &handle, false, true);
+        super::queue::capacity_changed(&tokens, &*directory, &handle, true, true);
     });
 }
 
