@@ -112,12 +112,16 @@ fault is in Kubernetes behaviour (a restart, a probe, a mount, RBAC, the network
 
 - `pr|<suite or script>|<check>`: runs on the pull requests whose paths select its shard, and in the full set.
 - `full|<suite or script>|<check>|<twin>|<fault>|<failure>`: runs in the full set only (push to main, nightly, dispatch, the
-  `run-e2e` and `full-ci` labels) and on a pull request that changes the test or the script that runs it.
+  `run-e2e` and `full-ci` labels) and on a pull request that changes the test, the script that runs it or a file of its twin.
 
 A check may be `full` only with a **twin**: a test without a cluster that was seen to fail on the same seeded fault (of what the
 chart renders, a render of a shell suite: `scripts/tests/chart-listener.test.sh::dimage`). The
 row names the twin, the fault and the failure. To move a check off pull requests, seed the fault, watch the twin fail, revert
 the fault and write the row. If the twin stays green, fix the twin first; until then the check stays `pr`.
+
+A pull request that changes a twin's file also runs the check's full-set shard (#2943): #2883 changed a behaviour, updated
+the twin alone, and the kind test it had not updated failed on main. The plan reads the twins from the rows, so there is
+nothing to add to the map. It does not catch a change that alters the behaviour and leaves the twin's file alone.
 
 How the harness reads it: a shard of `scripts/ci/ci-kube-shards.json` with `"set": "pr"` or `"set": "full"` passes `MICOLD_E2E_SET`
 to `scripts/e2e/e2e-kind.sh`, which runs the tests declared `pr`, or all the others. A suite with `full` tests needs one shard

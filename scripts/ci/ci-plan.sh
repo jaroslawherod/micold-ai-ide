@@ -48,6 +48,7 @@
 #   e2e          #2826: which e2e jobs the change needs. `full` (every target, all three browsers) for a push, the nightly, a
 #                dispatch, `CI_PLAN_E2E_FULL` (the `run-e2e` label) and every doubt; else the targets scripts/ci/ci-e2e-map.txt
 #                names for the changed paths (kube-e2e shards, prod, policy, compose, local, sandbox) and chromium alone.
+#                A changed twin of a full-set check (scripts/ci/ci-kind-checks.txt) also selects the check's full-set shard (#2943).
 #                `breakage` (#2852) is no job: the `core` shard also runs the seeded chart breakages.
 #   full         forced, an event that is neither a pull request nor a push, a .github/workflows or .github/actions
 #                change, a change to the scripts that make the plan, or any doubt.
@@ -321,15 +322,19 @@ else
   [ -f "$here/ci-e2e-map.txt" ] || fail "scripts/ci/ci-e2e-map.txt is missing"
   [ -n "$KUBE_SHARDS" ] || fail "scripts/ci/ci-kube-shards.json lists no kube-e2e shard"
   declare -A e2e_target=()
-  for p in "${paths[@]}"; do
-    hit=false
+  # map_targets <path>: the targets of every line of the map the path matches, one per line.
+  map_targets() {
+    local glob targets t
     while IFS='|' read -r glob targets; do
       case "$glob" in '' | '#'*) continue ;; esac
       # shellcheck disable=SC2053 # the glob is the pattern
-      [[ "$p" == $glob ]] || continue
-      hit=true
-      for t in ${targets//,/ }; do e2e_target[$t]=1; done
+      [[ "$1" == $glob ]] || continue
+      for t in ${targets//,/ }; do echo "$t"; done
     done <"$here/ci-e2e-map.txt"
+  }
+  for p in "${paths[@]}"; do
+    hit=false
+    for t in $(map_targets "$p"); do hit=true; e2e_target[$t]=1; done
     $hit && continue
     # The crates and the manifests are both sets: they floor at `core`; a path only the kube set holds (chart, harness) at all.
     if is "$p" micold-daemon-runtime; then
@@ -338,6 +343,22 @@ else
       for t in core provisioning breakage prod policy compose local; do e2e_target[$t]=1; done
     fi
   done
+  # #2943: a full-set check has cluster-free twins. A change to a twin's file may change what the original on kind has to see
+  # (#2883 updated the twin alone), so it also runs the original's full-set shard, as a change to the original would.
+  [ -f "$here/ci-kind-checks.txt" ] || fail "scripts/ci/ci-kind-checks.txt is missing"
+  full_shards=" $(jq -r '."kube-e2e"[] | select(.set != "pr") | .shard' "$here/ci-kube-shards.json" | tr '\n' ' ') "
+  declare -A changed=()
+  for p in "${paths[@]}"; do changed[$p]=1; done
+  while IFS='|' read -r kind suite _ twins _; do
+    [ "$kind" = full ] || continue
+    for twin in $twins; do
+      [ -n "${changed[${twin%%::*}]:-}" ] || continue
+      case "$suite" in *.sh) original="scripts/e2e/$suite" ;; *) original="crates/micold-e2e/tests/$suite/twinned.rs" ;; esac
+      for t in $(map_targets "$original"); do
+        case "$full_shards" in *" $t "*) e2e_target[$t]=1 ;; esac
+      done
+    done
+  done <"$here/ci-kind-checks.txt"
   # #2830: the listener suite runs in two parts (shards `listener` and `listener2`); a map line names `listener` for both.
   [ -z "${e2e_target[listener]:-}" ] || e2e_target[listener2]=1
   # The breakages run in the `core` shard (#2852).
