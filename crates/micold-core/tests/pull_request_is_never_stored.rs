@@ -12,10 +12,10 @@ fn declaration() -> String {
     declaration_of("PullRequestStatus")
 }
 
-/// The source text of the struct `name` of `src/pull_request.rs`: its attributes and its `pub
+/// The source text of the struct `name` of `src/review/pull_request.rs`: its attributes and its `pub
 /// struct` line.
 fn declaration_of(name: &str) -> String {
-    declaration_in("pull_request.rs", name)
+    declaration_in("review/pull_request.rs", name)
 }
 
 /// The source text of the struct `name` of `src/<file>`: its attributes and its `pub struct` line.

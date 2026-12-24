@@ -1034,7 +1034,7 @@ mod ws {
     /// FR-039: no daemon link message, peer relay kind or MCP tool carries a user-only request.
     #[test]
     fn no_link_message_or_tool_carries_a_user_only_request() {
-        let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../micold-core/src");
+        let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../micold-core/src/platform");
         let mut sources: Vec<_> = std::fs::read_dir(core.join("protocol"))
             .unwrap()
             .map(|entry| entry.unwrap().path())

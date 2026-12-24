@@ -18,14 +18,14 @@
 //! # Two sources, one machine (feature 026, T057)
 //!
 //! Feature 026 leaves the FSM itself untouched — its transition table is unit-tested exhaustively
-//! in `micold-daemon/src/activity.rs`, and this file proves the *pipeline* around it is likewise
+//! in `micold-daemon/src/sessions/activity.rs`, and this file proves the *pipeline* around it is likewise
 //! unchanged. What the feature does change is arithmetic no one states out loud: a **Copilot**
 //! session has **two** live sources, not one.
 //!
 //! - Its `events.jsonl`, tailed by [`DaemonState::open_event_log_tail`] and mapped by
 //!   `copilot_event` — the provider-specific source, `ActivitySource::EventLog`.
 //! - The braille-spinner scan, which is **shared and not provider-conditional**:
-//!   `micold-daemon/src/terminal.rs` scans *every* PTY session's OSC-0 titles for a codepoint in
+//!   `micold-daemon/src/sessions/terminal.rs` scans *every* PTY session's OSC-0 titles for a codepoint in
 //!   U+2800..=U+28FF and raises `SpinnerObserved`. Nothing there asks which CLI is running.
 //!
 //! So the framing "only the event source differs" is wrong, and the tests below assert the true

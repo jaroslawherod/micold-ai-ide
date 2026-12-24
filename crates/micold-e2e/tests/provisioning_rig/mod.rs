@@ -17,7 +17,7 @@ use micold_core::fleet::provisioning::ProvisionKind;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::MemoryRegistryStore;
 use micold_core::platform::client_api::origin::OriginAllowList;
-use micold_e2e::ws::Ws;
+use micold_e2e::platform::ws::Ws;
 use micold_orchestrator::access::authn::{StaticAuthenticator, STATIC_TOKEN};
 use micold_orchestrator::fleet::provisioned_store::SqlProvisionedStore;
 use micold_orchestrator::fleet::provisioning::{

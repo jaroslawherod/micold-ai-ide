@@ -56,7 +56,7 @@ impl SecretScan {
                 text.contains(value.as_str())
                     || text.contains(&encoded)
                     || text.contains(&url_encoded)
-                    || text.contains(&crate::fake_idp::percent_encode(value))
+                    || text.contains(&crate::access::fake_idp::percent_encode(value))
             })
             .map(|(label, _)| format!("{label} in {corpus}"))
             .collect()

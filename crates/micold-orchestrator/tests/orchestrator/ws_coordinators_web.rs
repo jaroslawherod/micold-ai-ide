@@ -182,7 +182,7 @@ async fn a_viewer_reads_and_is_forbidden_every_repository_change() {
 
 #[test]
 fn no_daemon_link_message_or_peer_relay_kind_carries_a_repository_request() {
-    let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../micold-core/src");
+    let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../micold-core/src/platform");
     let mut sources: Vec<_> = std::fs::read_dir(core.join("protocol"))
         .unwrap()
         .map(|entry| entry.unwrap().path())

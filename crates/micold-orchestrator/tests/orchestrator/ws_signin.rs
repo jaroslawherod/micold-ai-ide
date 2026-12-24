@@ -15,8 +15,8 @@ use micold_core::access::token::KeySet;
 use micold_core::fleet::record::TenantId;
 use micold_core::platform::client_api::origin::OriginAllowList;
 use micold_core::platform::metrics::Metrics;
-use micold_e2e::fake_idp::FakeIdp;
-use micold_e2e::signin::{Browser, Landed};
+use micold_e2e::access::fake_idp::FakeIdp;
+use micold_e2e::access::signin::{Browser, Landed};
 use micold_orchestrator::access::auth_http::{AuthHttp, SignIn};
 use micold_orchestrator::access::authn::{unix_now, TokenAuthenticator};
 use micold_orchestrator::access::idp::IdpClient;
@@ -165,7 +165,7 @@ pub(crate) async fn off<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'st
     tokio::task::spawn_blocking(work).await.unwrap()
 }
 
-fn signed(landed: Landed) -> micold_e2e::cluster::SignedIn {
+fn signed(landed: Landed) -> micold_e2e::fleet::cluster::SignedIn {
     match landed {
         Landed::Signed(signed) => signed,
         other => panic!("expected a sign-in, got {other:?}"),
@@ -437,7 +437,7 @@ async fn the_provider_list_names_both_and_a_provider_release_keeps_the_cookie_se
     let api = rig.api.addr;
     let browser = rig.browser("10.0.9.1");
     off(move || {
-        let (status, body) = micold_e2e::cluster::http_get(api, "/auth/providers").unwrap();
+        let (status, body) = micold_e2e::fleet::cluster::http_get(api, "/auth/providers").unwrap();
         assert_eq!(status, 200);
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&body).unwrap(),

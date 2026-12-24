@@ -25,7 +25,6 @@ mod image_binaries;
 mod log_redaction;
 mod mcp_relay;
 mod pasted_cleanup;
-mod pod_unreachable;
 mod project_registered_before_create;
 mod remote_prepare_link;
 mod run_group_persist;

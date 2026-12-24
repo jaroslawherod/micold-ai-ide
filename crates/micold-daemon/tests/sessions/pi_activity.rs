@@ -2,7 +2,7 @@
 //!
 //! Pi reports busy and idle only to code loaded into its own process, so the daemon loads a
 //! component of its own (`assets/pi-activity.ts`) that appends one `{"type","at"}` line per event to
-//! a log outside Pi's session store. `micold-daemon/src/activity.rs::pi_event` maps one of those
+//! a log outside Pi's session store. `micold-daemon/src/sessions/activity.rs::pi_event` maps one of those
 //! lines to an `ActivityEvent`; the tail that reads them and the `Activity` state machine they feed
 //! are the ones `copilot` already uses, unchanged.
 //!

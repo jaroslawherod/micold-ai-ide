@@ -73,7 +73,7 @@ fn every_envelope_field_and_error_variant_is_listed() {
         .nth(1)
         .and_then(|rest| rest.split("\n\n").next())
         .expect("the contract has an Errors (`RoutingError`) paragraph");
-    let source = read("crates/micold-core/src/protocol/routing.rs");
+    let source = read("crates/micold-core/src/platform/protocol/routing.rs");
     let body = source
         .split("pub enum RoutingError {")
         .nth(1)

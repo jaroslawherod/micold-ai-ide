@@ -6,7 +6,7 @@
 //!
 //! It has no daemon state of its own and never re-reads `daemon.toml`: the daemon that launched
 //! this session already put the configured `api_key_file`'s **path** (never its content) in the
-//! session's environment (`crates/micold-daemon/src/state.rs`'s `with_configured_env`), and this
+//! session's environment (`crates/micold-daemon/src/platform/state.rs`'s `with_configured_env`), and this
 //! subcommand only reads that variable and the file it names.
 
 use std::ffi::OsString;

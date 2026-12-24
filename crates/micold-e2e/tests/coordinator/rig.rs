@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use micold_e2e::cluster::{Cluster, PortForward};
-use micold_e2e::mcp_tools::{binding_files, binding_files_in, Tools};
+use micold_e2e::fleet::cluster::{Cluster, PortForward};
+use micold_e2e::platform::mcp_tools::{binding_files, binding_files_in, Tools};
 use serde_json::{json, Value};
 
 use crate::support::{

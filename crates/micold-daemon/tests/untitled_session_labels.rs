@@ -726,7 +726,7 @@ fn nothing_but_the_recovery_path_writes_a_label() {
     // request handler may reach `record_session_label`. Only `record_recovered_names` calls it.
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut call_sites = Vec::new();
-    let mut stack = vec![src.clone()];
+    let mut stack = vec![src.clone(), src.join("../../micold-orchestrator/src")];
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).unwrap() {
             let path = entry.unwrap().path();
@@ -758,7 +758,7 @@ fn nothing_but_the_recovery_path_writes_a_label() {
          call sites: {call_sites:?}"
     );
     assert!(
-        call_sites[0].starts_with("state.rs"),
+        call_sites[0].starts_with("platform/state.rs"),
         "the one call site is the daemon's recovery pass: {call_sites:?}"
     );
 }

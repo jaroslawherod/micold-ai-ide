@@ -83,7 +83,7 @@ pub struct Seen {
     /// The `Authorization` header, empty when there was none.
     pub authorization: String,
     /// The fake upstream's credential header (`X-Api-Key`), empty when there was none; the fake
-    /// upstream's calls only (`crate::fake_upstream`, #2175 M17).
+    /// upstream's calls only (`crate::trackers::fake_upstream`, #2175 M17).
     pub credential: String,
     /// The status the fake upstream answered; 0 for any other request.
     pub upstream_status: u16,
@@ -104,7 +104,7 @@ pub(crate) struct Request {
 
 impl Request {
     pub(crate) fn header(&self, name: &str) -> Option<&str> {
-        crate::cluster::find_header(&self.headers, name)
+        crate::fleet::cluster::find_header(&self.headers, name)
     }
 
     pub(crate) fn path(&self) -> &str {
@@ -250,13 +250,13 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
         Reply::json(200, &Value::Array(rows))
     } else if request.path().starts_with("/mcp/") {
         // #2175 M17: the fake upstream MCP server. Its credential is never printed.
-        let answered = crate::fake_upstream::respond(
+        let answered = crate::trackers::fake_upstream::respond(
             &request.method,
             |name| request.header(name).map(str::to_owned),
             &request.body,
         );
         let credential = request
-            .header(crate::fake_upstream::CREDENTIAL_HEADER)
+            .header(crate::trackers::fake_upstream::CREDENTIAL_HEADER)
             .unwrap_or_default();
         log.lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -290,9 +290,9 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
                 answered.body.to_string().into_bytes()
             },
         }
-    } else if crate::fake_jira::is_jira_path(request.path()) {
+    } else if crate::trackers::fake_jira::is_jira_path(request.path()) {
         // #2341 M2: the fake Jira Cloud. The token is never printed.
-        let (status, body) = crate::fake_jira::respond(
+        let (status, body) = crate::trackers::fake_jira::respond(
             &request.method,
             request.path(),
             &authorization,
@@ -1378,7 +1378,7 @@ mod tests {
         let forge = start(&repos, false);
         let addr = forge.base.trim_start_matches("http://").parse().unwrap();
         let get = |path: &str, authorization: &str| {
-            crate::cluster::http_get_with(addr, path, &[("Authorization", authorization)])
+            crate::fleet::cluster::http_get_with(addr, path, &[("Authorization", authorization)])
         };
         let push = |authorization: &str| {
             let reply = get("/repos/octo/repo", authorization).expect("an answer");
@@ -1416,7 +1416,7 @@ mod tests {
     fn a_bound_token_works_on_its_repositories_only() {
         let (_dir, fake, clone) = stand();
         let addr = fake.base.trim_start_matches("http://").parse().unwrap();
-        let bound = crate::cluster::http_post(
+        let bound = crate::fleet::cluster::http_post(
             addr,
             "/__bind",
             &[],
@@ -1435,9 +1435,13 @@ mod tests {
         };
         let rest = |token: &str| {
             let auth = format!("Bearer {token}");
-            crate::cluster::http_get_with(addr, "/repos/octo/repo", &[("Authorization", &auth)])
-                .unwrap()
-                .status
+            crate::fleet::cluster::http_get_with(
+                addr,
+                "/repos/octo/repo",
+                &[("Authorization", &auth)],
+            )
+            .unwrap()
+            .status
         };
         assert_eq!(rest("fake-good-bound"), 404);
         assert!(!push("fake-good-bound", "refs/heads/bound"));

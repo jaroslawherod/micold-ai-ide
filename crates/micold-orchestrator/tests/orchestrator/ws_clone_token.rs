@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use micold_e2e::fake_github::{seed_repo, start, Running};
+use micold_e2e::trackers::fake_github::{seed_repo, start, Running};
 use serde_json::{json, Value};
 
 use crate::history::catalog;

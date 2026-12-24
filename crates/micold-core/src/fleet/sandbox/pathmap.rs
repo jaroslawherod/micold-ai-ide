@@ -2,7 +2,7 @@
 //!
 //! Git records **absolute** paths in worktree metadata — in `.git/worktrees/<name>/gitdir` and in
 //! each worktree's own `.git` file — and both processes run git: the daemon
-//! (`micold-daemon/src/server.rs`) and the client (`micold-client/src/shell/workspace.rs`). If the
+//! (`micold-daemon/src/platform/server.rs`) and the client (`micold-client/src/shell/workspace.rs`). If the
 //! container sees a project at a different path than the host does, the two disagree about
 //! `git worktree list`, and a worktree created by one is broken for the other. That is a Principle
 //! III failure, not a cosmetic mismatch.

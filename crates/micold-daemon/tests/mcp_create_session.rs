@@ -1641,7 +1641,12 @@ mod project_token {
     }
 
     /// The fake GitHub serving the project's issues, with the project's remote pointing at it.
-    fn on_fake_github(s: &Sandbox) -> (tempfile::TempDir, micold_e2e::fake_github::Running) {
+    fn on_fake_github(
+        s: &Sandbox,
+    ) -> (
+        tempfile::TempDir,
+        micold_e2e::trackers::fake_github::Running,
+    ) {
         git(
             s.project.path(),
             &[
@@ -1652,7 +1657,7 @@ mod project_token {
             ],
         );
         let repos = tempfile::tempdir().unwrap();
-        let fake = micold_e2e::fake_github::start(repos.path(), false);
+        let fake = micold_e2e::trackers::fake_github::start(repos.path(), false);
         s.state.set_github_api(fake.base.clone());
         (repos, fake)
     }

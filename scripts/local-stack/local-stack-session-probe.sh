@@ -85,9 +85,9 @@ if missing="$(printf '%s\n' "$out" | grep -F 'missing tool')"; then
 fi
 echo "local-stack-session-probe: preflight.sh in $dname reports no missing tool"
 
-# #2816: the sessions started from here on run lines for the probe (crates/micold-e2e/src/session_runner.py).
+# #2816: the sessions started from here on run lines for the probe (crates/micold-e2e/src/sessions/session_runner.py).
 if ! out="$(kubectl --context "$ctx" -n "$ns" exec -i "pod/$dpod" -c "$dctr" -- sh -c 'cat >/tmp/session_runner.py && python3 /tmp/session_runner.py install' \
-  <"$(git -C "$(dirname "$0")" rev-parse --show-toplevel)/crates/micold-e2e/src/session_runner.py" 2>&1)" || [ "$out" != installed ]; then
+  <"$(git -C "$(dirname "$0")" rev-parse --show-toplevel)/crates/micold-e2e/src/sessions/session_runner.py" 2>&1)" || [ "$out" != installed ]; then
   echo "local-stack-session-probe: the session runner was not installed in $dname: $(printf '%s' "$out" | tail -n 1)" >&2
   exit 1
 fi

@@ -5,26 +5,26 @@ design is `specs/1733-always-authenticated-access/`; this page lists what exists
 
 | Piece | Where |
 |---|---|
-| Access token (EdDSA JWS, key set, kid rotation) | `crates/micold-core/src/orchestrator/token.rs` |
-| Token issuing, refresh rotation, logout, local link redemption | `crates/micold-core/src/orchestrator/signin.rs` |
+| Access token (EdDSA JWS, key set, kid rotation) | `crates/micold-core/src/access/token.rs` |
+| Token issuing, refresh rotation, logout, local link redemption | `crates/micold-core/src/access/signin.rs` |
 | Local links and refresh families in the store | `AuthStore` (`auth.rs`, `db/auth.rs`, migration `0010_local_links.sql`) |
 | `Secret<T>`, the sliding-window limiter | `redact.rs`, `ratelimit.rs` |
-| Socket first frame, per-message revalidation, `AuthEvent` | `crates/micold-daemon/src/orchestrator/authn.rs`, `ws.rs` |
+| Socket first frame, per-message revalidation, `AuthEvent` | `crates/micold-orchestrator/src/access/authn.rs`, `ws.rs` |
 | `/auth/providers`, `/refresh`, `/logout`, `/local`, CORS | `auth_http.rs` (route table `ROUTES`), `http_min.rs` |
 | `[auth]` settings, bind rule, signing key file | `config.rs` |
 | Offline `auth local-link` and `auth bootstrap-code` commands | `auth_cli.rs` |
 | Sign-in decision (`decide`), bootstrap arming, invite creation | `signin.rs` |
 | Unfinished sign-ins and one-time `auth_code`s (memory, bounded), PKCE | `flow.rs` |
 | Atomic invite and bootstrap claims (`redeem_invite_creating`, `consume_bootstrap_creating_owner`) | `AuthStore` (`auth.rs`, `db/auth.rs`) |
-| GitHub and Google clients, ID-token checks, RS256 JWKS verify | `crates/micold-daemon/src/orchestrator/idp.rs` |
+| GitHub and Google clients, ID-token checks, RS256 JWKS verify | `crates/micold-orchestrator/src/access/idp.rs` |
 | `/auth/start`, `/auth/callback`, `/auth/token`, rate limiting | `auth_http.rs` |
-| Fake identity provider, the browser-playing test client | `crates/micold-e2e/src/fake_idp.rs`, `signin.rs` |
-| Owner operations (invite, role, removal, link, unlink, bootstrap reset), each audited | `crates/micold-core/src/orchestrator/users.rs` |
+| Fake identity provider, the browser-playing test client | `crates/micold-e2e/src/access/fake_idp.rs`, `signin.rs` |
+| Owner operations (invite, role, removal, link, unlink, bootstrap reset), each audited | `crates/micold-core/src/access/users.rs` |
 | Last owner, last identity, bootstrap reset in the store (`set_role_keeping_owner`, `remove_user_keeping_owner`, `unlink_identity`, `reset_bootstrap`) | `AuthStore` (`auth.rs`, `db/auth.rs`) |
 | The four owner-only socket requests and their `AuthEvent`s | `user_ops.rs`, `ws.rs` (`user_ops`), `authz::may_manage_users` |
 | `POST /auth/link/start` and the `link` callback | `auth_http.rs` (`link_start`, `finish_link`), `flow.rs` (`Purpose::Link`) |
 | `auth bootstrap-code --reset`, `config check`, the start-up validator | `auth_cli.rs`, `auth_check.rs` |
-| Secret scan (SC-007) | `crates/micold-e2e/src/secret_scan.rs` |
+| Secret scan (SC-007) | `crates/micold-e2e/src/access/secret_scan.rs` |
 
 Rules to keep:
 
@@ -70,8 +70,8 @@ http (D-M1-cookie-scope), except in a daemon built with `auth-test-control` that
 
 ## Tests
 
-- `cargo test -p micold-core orchestrator::` (token, limiter, redaction, local link, refresh).
-- `cargo test -p micold-daemon --lib orchestrator::` and `--test orchestrator ws_auth` (adapters over
+- `cargo test -p micold-core access::` (token, limiter, redaction, local link, refresh).
+- `cargo test -p micold-orchestrator --lib access::` and `--test orchestrator ws_auth` (adapters over
   in-process sockets; the route-table test enumerates every `/auth/*` route).
 - `crates/micold-e2e/tests/auth` (kind, `scripts/e2e/e2e-kind.sh`): a real socket without a token is
   closed; link, refresh and rotation; role change and removal through `AUTH_TEST_CONTROL`; the first
@@ -86,7 +86,7 @@ http (D-M1-cookie-scope), except in a daemon built with `auth-test-control` that
   identity provider: invite and redeem, role change on the next message, removal cutting sockets and
   refresh within 2 s, last owner, link and unlink, the secret scan over replies and audit rows.
   `store_suite` runs the guarded store calls on memory and SQLite, including 20 rounds of two owners
-  demoting each other at once. `cargo test -p micold-daemon --lib orchestrator::auth_check` covers
+  demoting each other at once. `cargo test -p micold-orchestrator --lib access::auth_check` covers
   `config check`.
 - `crates/micold-e2e/tests/auth/ops.rs` (kind, M4): the same against the provider sign-in release,
   plus `bootstrap-code --reset` and `config check` run in the pod, the bind-rule release

@@ -14,7 +14,9 @@ Both are Linux-only, pull-request-only, and skipped on a documentation-only chan
 `scripts/ci/guardrails-scope.conf` is the one place that says which files count: a path-glob list per
 language (`**` crosses directories, `*` does not), plus the coverage threshold (80%).
 
-- `[rust]` today: `crates/micold-daemon/src/**` and `crates/micold-core/src/orchestrator/**`.
+- `[rust]` today: `crates/micold-daemon/src/**`, `crates/micold-orchestrator/src/**`, and the `access`,
+  `coordination` and `fleet` domains of `crates/micold-core/src` with the orchestrator's few rules in its other domains.
+- A moved file is compared with the file it was, so only the lines the move edited count (#2914).
 - `micold-client` and `micold-material` (the desktop app) were removed in #1959.
 - `[web]` is empty. When the web client exists, list its sources there and point
   `scripts/ci/diff-coverage.py --lang web --lcov <file>` at its lcov file (any tool that writes lcov).

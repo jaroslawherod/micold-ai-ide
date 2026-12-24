@@ -7,9 +7,9 @@
 
 use std::time::Duration;
 
-use micold_e2e::cluster::Cluster;
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::mcp_tools::on_daemon;
+use micold_e2e::fleet::cluster::Cluster;
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::mcp_tools::on_daemon;
 use serde_json::json;
 
 use crate::gh;

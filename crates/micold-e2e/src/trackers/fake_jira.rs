@@ -26,7 +26,7 @@ const ISSUE_PREFIX: &str = "/rest/api/3/issue/";
 fn token_status(authorization: &str) -> u16 {
     let Some(token) = authorization
         .strip_prefix("Basic ")
-        .and_then(|_| crate::fake_github::git_token(authorization))
+        .and_then(|_| crate::trackers::fake_github::git_token(authorization))
     else {
         return 401;
     };
@@ -101,8 +101,8 @@ pub(crate) fn respond(method: &str, path: &str, authorization: &str, body: &[u8]
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cluster::{http_get_with, http_post, HttpReply};
-    use crate::fake_github::{start, Running};
+    use crate::fleet::cluster::{http_get_with, http_post, HttpReply};
+    use crate::trackers::fake_github::{start, Running};
     use base64::Engine as _;
     use std::net::SocketAddr;
 

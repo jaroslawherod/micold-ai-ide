@@ -6,11 +6,11 @@
 //! too) and the unit stays not `done`. Refusals: `unknown_repository`, `pr_watched_elsewhere` (a
 //! second coordinator), `worker_pr`, `coordinator_report_pr`. No result names a daemon. The
 //! restart reconcile, three-repository readiness, ended-session and token-notice cases run on the
-//! SQL store in `crates/micold-daemon/tests/orchestrator/pr_monitors.rs`.
+//! SQL store in `crates/micold-orchestrator/tests/orchestrator/pr_monitors.rs`.
 
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::messages::worker_on_first_daemon;

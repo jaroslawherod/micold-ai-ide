@@ -546,7 +546,7 @@ in `scripts/tests/check-user-guide-updated.test.sh` and run in the same job, bef
 
 The `test` job starts a `postgres:17` service container (port 5432, a `pg_isready` health check;
 user, password and database come from the job's `env`) and sets `MICOLD_TEST_POSTGRES_URL` to it.
-The orchestrator's shared store suite (`crates/micold-daemon/tests/orchestrator/store_suite.rs`,
+The orchestrator's shared store suite (`crates/micold-orchestrator/tests/orchestrator/store_suite.rs`,
 `postgres` module) and the PostgreSQL cases in `store_migrations.rs` and `store_scan.rs` run there;
 each case creates and drops a database of its own.
 

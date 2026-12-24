@@ -532,7 +532,7 @@ jobs:
         os: ${{ fromJSON(needs.classify.outputs.test_os || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     # #1948: the orchestrator's shared store suite runs on PostgreSQL too. The cases are ignored
-    # when MICOLD_TEST_POSTGRES_URL is unset at build time (micold-daemon's build.rs); set here,
+    # when MICOLD_TEST_POSTGRES_URL is unset at build time (micold-orchestrator's build.rs); set here,
     # they run, and MICOLD_REQUIRE_POSTGRES=1 fails one that finds no server. Each case creates and
     # drops its own database.
     env:
@@ -896,7 +896,7 @@ jobs:
       - name: Check the pinned basic image exists
         run: |
           set -e
-          pin="$(grep -o 'ghcr.io/jaroslawherod/micold-basic:[^"]*' crates/micold-core/src/sandbox/basic_image.rs | head -1)"
+          pin="$(grep -o 'ghcr.io/jaroslawherod/micold-basic:[^"]*' crates/micold-core/src/fleet/sandbox/basic_image.rs | head -1)"
           echo "pin: $pin"
           docker manifest inspect "$pin" >/dev/null
       # `sandbox_real_` is a *test-name* filter, not a file filter: it matches the test function's

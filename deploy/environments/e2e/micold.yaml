@@ -18,6 +18,6 @@ orchestrator:
   # client shares one source address (127.0.0.1) and opens far more than the default 60 upgrades a
   # minute. The harness raises the per-address limit, it does not switch it off, so the limiter stays
   # in the path. The default itself is proved by scripts/tests/chart-defaults.test.sh and
-  # crates/micold-daemon/tests/orchestrator/ws_upgrade_limit.rs.
+  # crates/micold-orchestrator/tests/orchestrator/ws_upgrade_limit.rs.
   limits:
     upgradesPerMinute: 6000

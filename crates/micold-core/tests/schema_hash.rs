@@ -21,9 +21,7 @@ use micold_core::platform::protocol::hashing::{canonicalize, schema_hash};
 use micold_core::platform::protocol::version::{PROTOCOL_VERSION, SCHEMA_HASH};
 
 fn read_protocol_source() -> (String, String, String, String) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src")
-        .join("protocol");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/platform/protocol");
     let messages = fs::read_to_string(dir.join("messages.rs")).expect("messages.rs");
     let grid = fs::read_to_string(dir.join("grid.rs")).expect("grid.rs");
     let envelope = fs::read_to_string(dir.join("envelope.rs")).expect("envelope.rs");

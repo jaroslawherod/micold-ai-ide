@@ -13,8 +13,8 @@ use base64::Engine as _;
 use ring::rand::SecureRandom as _;
 use serde_json::json;
 
-use crate::cluster::{http_get_with, http_post, signed_in_of, HttpReply, SignedIn};
-use crate::fake_idp::{percent_encode, query_param, s256};
+use crate::access::fake_idp::{percent_encode, query_param, s256};
+use crate::fleet::cluster::{http_get_with, http_post, signed_in_of, HttpReply, SignedIn};
 
 /// Where the browser is and who it says it is.
 #[derive(Debug, Clone)]

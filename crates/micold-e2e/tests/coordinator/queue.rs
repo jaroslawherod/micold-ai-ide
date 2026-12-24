@@ -5,13 +5,13 @@
 //! the coordinator gets one `capacity_free` (not doubled while unacknowledged) naming the startable
 //! tasks and no daemon; a cancelled task blocks its dependent with an `item_blocked` event. The
 //! gate-N and restart cases run on the SQL store in
-//! `crates/micold-daemon/tests/orchestrator/queue.rs` and in the stack spec
+//! `crates/micold-orchestrator/tests/orchestrator/queue.rs` and in the stack spec
 //! `apps/client/e2e/stack/coordinator-queue.spec.ts` (gate of one worker). The cases below the first
 //! test are the gate of N and the orchestrator restart (`harness.rs`).
 
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::harness::{restart_orchestrator, GateOfOne};

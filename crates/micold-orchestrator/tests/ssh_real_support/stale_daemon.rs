@@ -33,7 +33,13 @@ pub fn build(suffix: &str) -> Result<PathBuf, String> {
     let target = target_root.join(format!("stale-daemon{slug}"));
     let mut cmd = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     cmd.current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args(["build", "-p", "micold-daemon", "--bin", "micold-daemon"])
+        .args([
+            "build",
+            "-p",
+            "micold-orchestrator",
+            "--bin",
+            "micold-daemon",
+        ])
         .args(["--features", "ssh-real-runtime", "--target-dir"])
         .arg(&target)
         .env("MICOLD_FIXTURE_VERSION_SUFFIX", suffix);

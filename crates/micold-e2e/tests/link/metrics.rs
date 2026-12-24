@@ -3,8 +3,8 @@
 //! before `restart`) it left `ops-metrics` behind and `restart`'s "a fresh volume lists nothing"
 //! failed (#2539).
 
-use micold_e2e::cluster::{http_get, OPS_PORT, OPS_SERVICE};
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::fleet::cluster::{http_get, OPS_PORT, OPS_SERVICE};
+use micold_e2e::platform::env::cluster_or_skip;
 
 /// The deployed ops port serves `/metrics`, counting a held daemon's link.
 #[test]

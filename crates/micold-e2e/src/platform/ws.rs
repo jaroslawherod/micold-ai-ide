@@ -30,7 +30,7 @@ pub struct Ws {
 impl Ws {
     /// Connects to `ws://<addr>/api/ws` from `origin`, which the orchestrator must allow, and
     /// signs the socket in: the first frame carries `token`, an access token from
-    /// [`crate::cluster::Cluster::sign_in`] (#1733, FR-002). Fails when the server does not answer
+    /// [`crate::fleet::cluster::Cluster::sign_in`] (#1733, FR-002). Fails when the server does not answer
     /// `auth_ok`.
     pub fn connect(addr: SocketAddr, origin: &str, token: &str) -> std::io::Result<Self> {
         let mut ws = Self::connect_unauthenticated(addr, origin)?;

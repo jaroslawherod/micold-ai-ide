@@ -1,8 +1,8 @@
 //! A project with its access configured, and commands run inside a worker's session
-//! ([`micold_e2e::session_runner`]).
+//! ([`micold_e2e::sessions::session_runner`]).
 
-use micold_e2e::cluster::{Cluster, ForwardsClosed};
-use micold_e2e::session_runner::{self, In};
+use micold_e2e::fleet::cluster::{Cluster, ForwardsClosed};
+use micold_e2e::sessions::session_runner::{self, In};
 use serde_json::json;
 
 use crate::rig::{Running, Worker};

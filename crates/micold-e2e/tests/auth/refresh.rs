@@ -1,8 +1,8 @@
 //! US5: the refresh cookie rotates; an old one is a replay and revokes its family; the Origin is
 //! checked.
 
-use micold_e2e::cluster::signed_in_of;
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::fleet::cluster::signed_in_of;
+use micold_e2e::platform::env::cluster_or_skip;
 
 use crate::support::{Api, ORIGIN};
 

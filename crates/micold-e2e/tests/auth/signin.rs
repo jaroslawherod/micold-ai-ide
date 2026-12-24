@@ -1,7 +1,7 @@
 //! #1733 M2 (T019, US2-US4, FR-004, 005, 009..011, 013, 017, 021, 024, SC-003, SC-004): provider
 //! sign-in on the cluster. The release is the provider sign-in release of T048b (its own namespace,
 //! every pod address, GitHub and Google against the fake identity provider pod), driven by a test
-//! client playing the browser (`micold_e2e::signin::Browser`). Invites are seeded through the
+//! client playing the browser (`micold_e2e::access::signin::Browser`). Invites are seeded through the
 //! `AUTH_TEST_CONTROL` hook (T049), which also reads the store, so "nothing was stored" is checked
 //! in the store. The bootstrap cases reinstall the release empty, once with a generated code (one
 //! `BOOTSTRAP-CODE-ONCE` log line) and once with the code from the mounted Secret (no such line).
@@ -12,10 +12,10 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use micold_e2e::cluster::{http_post, Cluster, PortForward};
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::signin::{Browser, Landed};
-use micold_e2e::ws::Ws;
+use micold_e2e::access::signin::{Browser, Landed};
+use micold_e2e::fleet::cluster::{http_post, Cluster, PortForward};
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::ws::Ws;
 use serde_json::{json, Value};
 
 use crate::support::{Api, Control, ORIGIN};
@@ -89,7 +89,7 @@ impl Rig {
 
     /// The fake's request log.
     fn idp_requests(&self) -> Vec<Value> {
-        let (_, body) = micold_e2e::cluster::http_get(self.idp.addr, "/_control/requests")
+        let (_, body) = micold_e2e::fleet::cluster::http_get(self.idp.addr, "/_control/requests")
             .expect("the fake answers");
         serde_json::from_str::<Value>(&body)
             .ok()
@@ -394,7 +394,8 @@ fn the_local_link_does_not_exist_on_the_provider_release() {
     )
     .expect("a reply");
     assert_eq!(reply.status, 404);
-    let (status, body) = micold_e2e::cluster::http_get(rig.api.addr, "/auth/providers").unwrap();
+    let (status, body) =
+        micold_e2e::fleet::cluster::http_get(rig.api.addr, "/auth/providers").unwrap();
     assert_eq!(status, 200);
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),

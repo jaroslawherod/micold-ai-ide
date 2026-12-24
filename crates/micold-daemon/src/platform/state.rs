@@ -1843,7 +1843,7 @@ impl DaemonState {
     /// Re-creates every AI CLI's sign-in symlink from its live path to where this sandbox's own
     /// mount actually delivered it (T065), right before an AI-CLI session spawns: a container or
     /// pod daemon is the process that already lives inside the sandbox
-    /// (`crates/micold-daemon/src/supervisor.rs`'s `CommandBuilder` spawns the AI CLI directly,
+    /// (`crates/micold-daemon/src/sessions/supervisor.rs`'s `CommandBuilder` spawns the AI CLI directly,
     /// no further `exec` into anything), so a plain call here reaches the sandbox's own
     /// filesystem with no extra indirection. A no-op on host and SSH
     /// ([`Self::ai_cli_secrets_base`]), and never fatal to the session: one CLI's sign-in failing

@@ -76,7 +76,8 @@ fn a_snapshots_body_is_never_printed_or_serialised() {
     for debug in [format!("{snapshot:?}"), format!("{snapshot:#?}")] {
         assert!(!debug.contains("a-private-detail"), "{debug}");
     }
-    let source = fs::read_to_string(crates_dir().join("micold-core/src/github.rs")).unwrap();
+    let source =
+        fs::read_to_string(crates_dir().join("micold-core/src/trackers/github.rs")).unwrap();
     let at = source.find("pub struct IssueSnapshot {").unwrap();
     let attributes = source[..at].rsplit("\n\n").next().unwrap();
     assert!(
@@ -174,8 +175,7 @@ fn a_malformed_page_with_a_body_gives_an_error_without_it() {
 fn an_issue_has_no_serialize() {
     let path = crates_dir()
         .join("micold-core")
-        .join("src")
-        .join("github.rs");
+        .join("src/trackers/github.rs");
     let source =
         fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     let at = source
@@ -217,7 +217,7 @@ const LOG_MACROS: &[&str] = &["trace!", "debug!", "info!", "warn!", "error!", "e
 const FORBIDDEN: &[&str] = &["issue", "reporter", "description"];
 
 /// Files and directories whose logging calls are checked, relative to `crates/`.
-const SCANNED: &[&str] = &["micold-core/src/github.rs"];
+const SCANNED: &[&str] = &["micold-core/src/trackers/github.rs"];
 
 /// Logging calls allowed to contain a forbidden word, with the reason. Empty today.
 const ALLOWED: &[(&str, &str)] = &[];

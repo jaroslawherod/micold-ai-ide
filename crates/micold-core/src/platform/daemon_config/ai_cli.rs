@@ -3,7 +3,7 @@
 //! and `api_key_file` set, that Claude Code's key reaches it through `apiKeyHelper` instead of an
 //! env variable, and where `settings_file`/`place` land under the CLI's config dir.
 //!
-//! Pure: nothing here reads a file or spawns anything. `crates/micold-daemon/src/state.rs` reads
+//! Pure: nothing here reads a file or spawns anything. `crates/micold-daemon/src/platform/state.rs` reads
 //! `api_key_file`'s content and builds the actual launch; this module only says which variable
 //! that content belongs in, and what `args`/`env`/`model` this entry adds on top of the CLI's own
 //! — never a replacement (`validate.rs`'s V7–V10 already refuse what a CLI cannot take).
@@ -123,7 +123,7 @@ pub fn uses_api_key_helper(cli: CliId) -> bool {
 
 /// The variable the daemon hands Claude Code's launched session the configured `api_key_file`'s
 /// **path** in (never its content — `apiKeyHelper` reads that itself, on each use): the `ai-key
-/// claude_code` subcommand `apiKeyHelper` names (`crates/micold-daemon/src/ai_key.rs`) is a short
+/// claude_code` subcommand `apiKeyHelper` names (`crates/micold-daemon/src/access/ai_key.rs`) is a short
 /// subprocess with no daemon state of its own, so it reads this from the environment it inherits
 /// from the session that spawned it, rather than re-finding the daemon's configuration file.
 pub const CLAUDE_API_KEY_FILE_VAR: &str = "MICOLD_CLAUDE_API_KEY_FILE";
@@ -132,7 +132,7 @@ pub const CLAUDE_API_KEY_FILE_VAR: &str = "MICOLD_CLAUDE_API_KEY_FILE";
 /// CLI's own (contract rows `args`, `model`, `api_base_url`, `env`): additions, never a
 /// replacement. `api_key` is `api_key_file`'s already-read content, when the entry sets one and
 /// the CLI does not use `apiKeyHelper` for it ([`uses_api_key_helper`]) — reading the file is
-/// `crates/micold-daemon/src/state.rs`'s job, not this pure module's.
+/// `crates/micold-daemon/src/platform/state.rs`'s job, not this pure module's.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LaunchOverlay {
     /// Appended after the CLI's own launch args, before the tool-server binding (contract row

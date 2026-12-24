@@ -5,7 +5,7 @@
 use std::process::Output;
 use std::sync::LazyLock;
 
-use crate::cluster::{Cluster, PortForward};
+use crate::fleet::cluster::{Cluster, PortForward};
 
 /// The daemon container's name in its pod.
 const CONTAINER: &str = "daemon";

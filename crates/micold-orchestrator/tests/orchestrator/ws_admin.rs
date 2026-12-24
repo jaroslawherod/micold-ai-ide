@@ -13,7 +13,7 @@ use micold_core::access::signin::TokenIssuer;
 use micold_core::access::token::KeySet;
 use micold_core::fleet::record::TenantId;
 use micold_core::platform::client_api::origin::OriginAllowList;
-use micold_e2e::cluster::http_post;
+use micold_e2e::fleet::cluster::http_post;
 use micold_orchestrator::access::auth_http::AuthHttp;
 use micold_orchestrator::access::authn::{unix_now, TokenAuthenticator};
 use micold_orchestrator::access::user_ops::UserOps;

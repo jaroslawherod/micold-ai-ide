@@ -268,8 +268,9 @@ fn repo_root() -> PathBuf {
 /// placement, all four of the things 5.16 names are shared by construction.
 #[test]
 fn the_idle_rule_never_asks_which_placement_it_is_running_in() {
-    let idle = std::fs::read_to_string(repo_root().join("crates/micold-daemon/src/idle.rs"))
-        .expect("read the daemon's idle module");
+    let idle =
+        std::fs::read_to_string(repo_root().join("crates/micold-daemon/src/platform/idle.rs"))
+            .expect("read the daemon's idle module");
 
     // Comments stripped first, and the distinction is the point rather than an implementation
     // convenience: this module *should* talk about the sandbox in its prose — the exception at

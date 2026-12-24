@@ -113,7 +113,7 @@ out="$(run --lcov "$work/missing.lcov")"; rc=$?
 
 globs="$(cd "$ROOT" && python3 "$SCRIPT" --print-globs rust 2>&1)"
 { printf '%s' "$globs" | grep -qx 'crates/micold-daemon/src/\*\*' \
-  && printf '%s' "$globs" | grep -qx 'crates/micold-core/src/orchestrator/\*\*'; } \
+  && printf '%s' "$globs" | grep -qx 'crates/micold-orchestrator/src/\*\*'; } \
   && pass "the checked-in scope covers daemon and orchestrator" \
   || fail "the checked-in scope covers daemon and orchestrator" "$globs"
 

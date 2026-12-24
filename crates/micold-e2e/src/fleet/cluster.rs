@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
-use crate::listing::{parse_listing, Daemon};
+use crate::platform::listing::{parse_listing, Daemon};
 
 /// The Service in front of the orchestrator's ops port (`templates/service.yaml`, release `micold`).
 pub const OPS_SERVICE: &str = "svc/micold-orchestrator";

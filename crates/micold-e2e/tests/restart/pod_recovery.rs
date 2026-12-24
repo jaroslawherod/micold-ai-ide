@@ -32,11 +32,11 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 
-use micold_e2e::cluster::Cluster;
-use micold_e2e::daemons;
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::mcp_tools::in_daemon;
-use micold_e2e::secret_scan::SecretScan;
+use micold_e2e::access::secret_scan::SecretScan;
+use micold_e2e::fleet::cluster::Cluster;
+use micold_e2e::fleet::daemons;
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::mcp_tools::in_daemon;
 use serde_json::{json, Value};
 
 // The tokens suite's helpers (`crate::support`), shared: this test runs on the same release.
@@ -524,7 +524,7 @@ fn end_terminal(cluster: &Cluster, terminal: &str) {
 
 /// A session at `location` that is never prompted, with a permission mode and an effort of its own.
 fn never_prompted(
-    ws: &mut micold_e2e::ws::Ws,
+    ws: &mut micold_e2e::platform::ws::Ws,
     project: &str,
     location: &str,
     mode: &str,

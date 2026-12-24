@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::cluster::{http_post_within, Cluster};
-use crate::daemons::{self, DAEMONS};
+use crate::fleet::cluster::{http_post_within, Cluster};
+use crate::fleet::daemons::{self, DAEMONS};
 
 /// Runs `script` on the first daemon and returns its standard output.
 pub fn in_daemon(cluster: &Cluster, script: &str) -> String {

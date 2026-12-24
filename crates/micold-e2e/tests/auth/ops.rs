@@ -12,11 +12,11 @@
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use micold_e2e::cluster::{Cluster, SignedIn};
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::secret_scan::{marker_lines, without_marker_lines, SecretScan};
-use micold_e2e::signin::Landed;
-use micold_e2e::ws::Ws;
+use micold_e2e::access::secret_scan::{marker_lines, without_marker_lines, SecretScan};
+use micold_e2e::access::signin::Landed;
+use micold_e2e::fleet::cluster::{Cluster, SignedIn};
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::ws::Ws;
 use serde_json::{json, Value};
 
 use crate::signin::{rig_or_skip, unique, Rig, MARKER};
@@ -399,7 +399,7 @@ fn a_non_loopback_bind_without_a_provider_never_becomes_ready_and_the_log_names_
         );
         let logs = [false, true].map(|previous| {
             cluster
-                .logs(micold_e2e::cluster::ORCHESTRATOR_CONTAINER, previous)
+                .logs(micold_e2e::fleet::cluster::ORCHESTRATOR_CONTAINER, previous)
                 .unwrap_or_default()
         });
         if logs.iter().any(|log| log.contains("auth.providers")) {

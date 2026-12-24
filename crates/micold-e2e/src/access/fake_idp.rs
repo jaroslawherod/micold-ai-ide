@@ -28,7 +28,7 @@ use base64::Engine as _;
 use ring::signature::{RsaKeyPair, RSA_PKCS1_SHA256};
 use serde_json::{json, Value};
 
-use crate::fake_github::{read_request, Request};
+use crate::trackers::fake_github::{read_request, Request};
 
 /// The key id of the fixture key in `/jwks`.
 pub const KEY_ID: &str = "fake-idp-1";

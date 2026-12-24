@@ -4,8 +4,8 @@
 //! `gh_forward.py` (the daemon image has python3) forwards that socket to the fake. The token, the
 //! host and the shim are the session's own: only the network under `gh` is replaced.
 
-use micold_e2e::cluster::Cluster;
-use micold_e2e::mcp_tools::on_daemon;
+use micold_e2e::fleet::cluster::Cluster;
+use micold_e2e::platform::mcp_tools::on_daemon;
 
 use crate::support::DAEMONS;
 

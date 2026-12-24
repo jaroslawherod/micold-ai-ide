@@ -2,8 +2,8 @@
 //! its directory, with its environment, and below it. CI has no Claude sign-in, so no model runs
 //! them. `session_runner.py` says how.
 
-use crate::cluster::Cluster;
-use crate::mcp_tools::on_daemon;
+use crate::fleet::cluster::Cluster;
+use crate::platform::mcp_tools::on_daemon;
 
 const RUNNER: &str = include_str!("session_runner.py");
 const AT: &str = "/tmp/session_runner.py";

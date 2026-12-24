@@ -11,7 +11,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use micold_e2e::fake_github::seed_repo;
+use micold_e2e::trackers::fake_github::seed_repo;
 use serde_json::{json, Value};
 
 use crate::mcp::git;

@@ -222,7 +222,7 @@ fn catalog_with_shell_session(project: &Path, store: &Path, id: SessionId) -> Ca
 /// The lifecycle the daemon's own catalog reports for `id`.
 ///
 /// **Not read from disk, and that is a fact about the schema rather than a shortcut.** A session's
-/// lifecycle is not a persisted field (`StoredSession` in `micold-core/src/store.rs` carries id,
+/// lifecycle is not a persisted field (`StoredSession` in `micold-core/src/workspaces/store.rs` carries id,
 /// worktree, title, mode, archived and provider — no lifecycle), because resumability is derived at
 /// startup from the AI CLI's own conversation store rather than from anything this project writes:
 /// `present_interrupted_resumable_at_startup` is what turns a loaded `Idle` back into

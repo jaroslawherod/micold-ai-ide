@@ -4,7 +4,7 @@
 //! `MICOLD_E2E_REQUIRED=1` (the harness sets it too) turns that skip into a failure, so a run that
 //! should have reached the cluster cannot pass by skipping.
 
-use crate::cluster::Cluster;
+use crate::fleet::cluster::Cluster;
 
 /// The namespace and kube context the suites use when the harness does not name them.
 pub const DEFAULT_NAMESPACE: &str = "micold-e2e";

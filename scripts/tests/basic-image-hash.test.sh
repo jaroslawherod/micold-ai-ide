@@ -2,7 +2,7 @@
 # Drives `scripts/basic-image-hash.sh` (feature 806, FR-002, FR-013).
 #
 # The basic image is published under the content hash of `packaging/basic/`, and the client pins
-# that hash in `crates/micold-core/src/sandbox/basic_image.rs`. So the hash has to be a function of
+# that hash in `crates/micold-core/src/fleet/sandbox/basic_image.rs`. So the hash has to be a function of
 # the files alone (not of the order they were written in), has to move when any byte moves, and
 # `--check` has to tell a maintainer whether the pin matches the tree. Every case that edits files
 # works on a temporary copy, through `MICOLD_BASIC_DIR` and `MICOLD_BASIC_PIN_FILE`.
@@ -15,7 +15,7 @@ set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 SCRIPT="$ROOT/scripts/basic-image-hash.sh"
 BASIC="$ROOT/packaging/basic"
-PIN_SOURCE="$ROOT/crates/micold-core/src/sandbox/basic_image.rs"
+PIN_SOURCE="$ROOT/crates/micold-core/src/fleet/sandbox/basic_image.rs"
 
 failures=0
 cases=0

@@ -1,16 +1,37 @@
 //! FR-008: the orchestrator never dials a daemon. Daemons dial it, so nothing under the orchestrator's
 //! source may call `connect`, `Stream::connect`, `open_pipe`, `dial` or a `connect_*` helper (the client
 //! side of a local socket or a Windows pipe), or reach a module that dials. The one allowed route to a
-//! dial is `crate::singleton::acquire`, which probes the orchestrator's *own* socket to see whether
+//! dial is `singleton::acquire`, which probes the orchestrator's *own* socket to see whether
 //! another orchestrator holds it: a self-probe, not a daemon. This is the source-level half of the
 //! proof; `netns.rs` is the runtime half.
 
 use std::path::{Path, PathBuf};
 
-/// The directories whose source must hold no outbound call, from the workspace root.
-const SCANNED: [&str; 2] = [
-    "crates/micold-daemon/src/orchestrator",
-    "crates/micold-core/src/orchestrator",
+/// The directories and files whose source must hold no outbound call, from the workspace root: the
+/// orchestrator crate, and the core rules it is made of.
+const SCANNED: [&str; 10] = [
+    "crates/micold-orchestrator/src",
+    "crates/micold-core/src/access",
+    "crates/micold-core/src/coordination",
+    "crates/micold-core/src/fleet",
+    "crates/micold-core/src/platform/backend.rs",
+    "crates/micold-core/src/platform/limits.rs",
+    "crates/micold-core/src/platform/metrics.rs",
+    "crates/micold-core/src/platform/ratelimit.rs",
+    "crates/micold-core/src/workspaces/multi_repository.rs",
+    "crates/micold-core/src/workspaces/repository.rs",
+];
+
+/// Parts of the core `fleet` domain that belong to a client or a daemon, not to the orchestrator:
+/// they start a daemon and dial it. Everything else there is scanned, a new file too.
+const NOT_THE_ORCHESTRATOR: [&str; 7] = [
+    "crates/micold-core/src/fleet/connect.rs",
+    "crates/micold-core/src/fleet/kube",
+    "crates/micold-core/src/fleet/link_status.rs",
+    "crates/micold-core/src/fleet/provision",
+    "crates/micold-core/src/fleet/sandbox",
+    "crates/micold-core/src/fleet/spawn.rs",
+    "crates/micold-core/src/fleet/ssh",
 ];
 
 /// Calls that open a connection. Matched as whole words, so `Stream::connect` is caught by `connect`
@@ -21,30 +42,30 @@ const FORBIDDEN: [&str; 4] = ["connect", "Stream::connect", "open_pipe", "dial"]
 const FORBIDDEN_PREFIXES: [&str; 1] = ["connect_"];
 
 /// Modules that dial, so any path into them is forbidden, except the allow-listed items below.
-const FORBIDDEN_PATHS: [&str; 3] = [
-    "micold_core::connect",
-    "crate::remote",
-    "crate::singleton::",
+const FORBIDDEN_PATHS: [&str; 3] = ["fleet::connect", "fleet::remote", "platform::singleton::"];
+
+/// The self-probe: `singleton::acquire` and its result type (see the module doc).
+const ALLOWED_PATHS: [&str; 2] = [
+    "platform::singleton::acquire",
+    "platform::singleton::Acquisition",
 ];
 
-/// The self-probe: `crate::singleton::acquire` and its result type (see the module doc).
-const ALLOWED_PATHS: [&str; 2] = ["crate::singleton::acquire", "crate::singleton::Acquisition"];
-
-/// The daemon's retry and status rules (#1725) live in the core orchestrator directory under a name
+/// The daemon's retry and status rules (#1725) live in the core `fleet` domain under a name
 /// that says what they are for. The file is pure: it holds no I/O at all, which
-/// [`the_dialer_rules_file_holds_no_io`] checks, so the scan skips it and the two lines naming it.
-const PURE_DIAL_RULES: &str = "crates/micold-core/src/orchestrator/dial.rs";
+/// [`the_dialer_rules_file_holds_no_io`] checks, so the scan skips it and the line declaring it.
+const PURE_DIAL_RULES: &str = "crates/micold-core/src/fleet/dial.rs";
 
-/// The lines of `mod.rs` that declare and re-export [`PURE_DIAL_RULES`], blanked before the scan.
-const PURE_DIAL_LINES: [&str; 2] = ["pub mod dial;", "pub use dial::"];
+/// The lines of the core `fleet/mod.rs` that declare [`PURE_DIAL_RULES`] and the client's dialer,
+/// blanked before the scan.
+const DECLARATIONS: [&str; 2] = ["pub mod dial;", "pub mod connect;"];
 
 /// The SQL store (#1948) opens a database, never a daemon: its pool connecting to a SQLite file or
-/// the operator's PostgreSQL is not covered by FR-008. Only those call sites, in this directory,
+/// the operator's PostgreSQL is not covered by FR-008. Only those call sites, in this file,
 /// are blanked before the scan, and only where the receiver is a sqlx type: a `.connect_with(`
 /// that ends a chain started by [`DATABASE_POOL_BUILDER`], and the fully qualified
 /// [`DATABASE_CONNECTION`]. Any other connect there is still reported. `netns.rs` still proves the
 /// running orchestrator dials no daemon.
-const DATABASE_DIR: &str = "crates/micold-daemon/src/orchestrator/db";
+const DATABASE_FILE: &str = "crates/micold-orchestrator/src/platform/store.rs";
 
 /// The sqlx pool builder whose chain may end in `.connect_with(`.
 const DATABASE_POOL_BUILDER: &str = "AnyPoolOptions::new()";
@@ -93,7 +114,7 @@ fn blank_database_connects(code: &str) -> String {
 /// The ops listener's unit tests (#1983) dial the orchestrator's *own* `/healthz` listener on
 /// loopback, a self-probe like `singleton::acquire`, never a daemon. Only that call, in this file,
 /// is blanked before the scan, and only inside its test module.
-const OPS_FILE: &str = "crates/micold-daemon/src/orchestrator/ops.rs";
+const OPS_FILE: &str = "crates/micold-orchestrator/src/platform/ops.rs";
 
 /// The ops tests' client call in [`OPS_FILE`].
 const OPS_LINE: &str = "TcpStream::connect(addr)";
@@ -286,7 +307,12 @@ fn the_orchestrator_source_opens_no_outbound_connection() {
     let root = workspace_root();
     let mut files = Vec::new();
     for dir in SCANNED {
-        rust_files(&root.join(dir), &mut files);
+        let path = root.join(dir);
+        if path.is_file() {
+            files.push(path);
+        } else {
+            rust_files(&path, &mut files);
+        }
     }
     assert!(
         files.len() >= 8,
@@ -295,16 +321,20 @@ fn the_orchestrator_source_opens_no_outbound_connection() {
 
     let mut report = Vec::new();
     for file in &files {
-        if file.ends_with(PURE_DIAL_RULES) {
+        if file.ends_with(PURE_DIAL_RULES)
+            || NOT_THE_ORCHESTRATOR
+                .iter()
+                .any(|part| file.starts_with(root.join(part)))
+        {
             continue;
         }
         let mut source = std::fs::read_to_string(file).unwrap();
-        for line in PURE_DIAL_LINES {
+        for line in DECLARATIONS {
             source = source.replace(line, &" ".repeat(line.len()));
         }
-        // Only the database directory needs `code_only` here: `blank_database_connects` matches
+        // Only the store needs `code_only` here: `blank_database_connects` matches
         // code text, and `violations` strips comments and literals for every file anyway.
-        if file.starts_with(root.join(DATABASE_DIR)) {
+        if file.ends_with(DATABASE_FILE) {
             source = blank_database_connects(&code_only(&source));
         }
         if file.ends_with(OPS_FILE) {
@@ -357,11 +387,13 @@ fn the_scan_catches_a_call_and_ignores_comments_strings_and_longer_words() {
         [(1, "connect_"), (1, "dial")]
     );
     assert_eq!(
-        violations("use crate::remote::x; use crate::singleton::probe;"),
-        [(1, "crate::remote"), (1, "crate::singleton::")]
+        violations(
+            "use micold_daemon::fleet::remote::x; use micold_daemon::platform::singleton::probe;"
+        ),
+        [(1, "fleet::remote"), (1, "platform::singleton::")]
     );
     assert_eq!(
-        violations("crate::singleton::acquire(&e); crate::singleton::Acquisition::Bound(b);"),
+        violations("platform::singleton::acquire(&e); platform::singleton::Acquisition::Bound(b);"),
         []
     );
     // A `'"'` is a char, not the start of a string that would hide the call after it.

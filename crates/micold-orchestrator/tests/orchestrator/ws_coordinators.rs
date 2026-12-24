@@ -298,7 +298,7 @@ async fn a_store_failure_is_an_internal_error_and_audits_nothing() {
 /// kind, routing or peer relay source.
 #[test]
 fn no_daemon_link_message_or_peer_relay_kind_carries_a_coordinator_request() {
-    let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../micold-core/src");
+    let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../micold-core/src/platform");
     let mut sources: Vec<_> = std::fs::read_dir(core.join("protocol"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
