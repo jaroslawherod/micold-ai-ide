@@ -13,7 +13,7 @@ importers:
       '@expo-google-fonts/fira-mono':
         specifier: ^0.4.1
         version: 0.4.1
-      '@expo-google-fonts/roboto':
+      '@expo-google-fonts/inter':
         specifier: ^0.4.3
         version: 0.4.3
       '@expo/metro-runtime':
@@ -721,8 +721,8 @@ packages:
   '@expo-google-fonts/fira-mono@0.4.1':
     resolution: {integrity: sha512-eTEPOyIfy8TL8nhLcy7N9zPmVmLGoAvYLJsbJCeWUT/l3Ocz5nWel7gg2NuWet/A46yxUbkrLDXWY+ObvhRqKQ==}
 
-  '@expo-google-fonts/roboto@0.4.3':
-    resolution: {integrity: sha512-kX3wmpmu06fN1yOwYWMdjYJWNUYW6xUiAGeHbvPzzSEb3A3j23JelQ3tAgwQNKgEKRq6wtMmzixy2r7y9c8dsA==}
+  '@expo-google-fonts/inter@0.4.3':
+    resolution: {integrity: sha512-wXmsU0xo/mE4B6MblYXLa0QAXbSnkHXqqaX31sXVbI2ZH9A+dMX7zukR+a0UeU3s46GdUt9ehZtsqKsJoDoptw==}
 
   '@expo/cli@58.1.20':
     resolution: {integrity: sha512-VXXcqGuXBngzItcP97ERWON3aHJOeAwDxuRlkxgbYfW9m9DpGHM6umGgjOPWWy14xSArUvwGZpg+D5Ms+hnnkg==}
@@ -5517,7 +5517,7 @@ snapshots:
 
   '@expo-google-fonts/fira-mono@0.4.1': {}
 
-  '@expo-google-fonts/roboto@0.4.3': {}
+  '@expo-google-fonts/inter@0.4.3': {}
 
   '@expo/cli@58.1.20(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.17)(expo-constants@58.0.16)(expo-font@58.0.12(expo@58.0.25)(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.1))(react@19.3.1))(expo-router@58.0.31)(expo@58.0.25)(react-dom@19.3.1(react@19.3.1))(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.1))(react@19.3.1)(typescript@5.9.3)':
     dependencies:

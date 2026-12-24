@@ -139,7 +139,11 @@ fn elevations(out: &mut String, r: &Roles, scheme: ColorScheme) {
     declare(
         out,
         "--micold-scrim-opacity",
-        &elevation::SCRIM_ALPHA.to_string(),
+        &match scheme {
+            ColorScheme::Light => elevation::SCRIM_ALPHA,
+            ColorScheme::Dark => elevation::SCRIM_ALPHA_DARK,
+        }
+        .to_string(),
     );
 }
 
@@ -335,7 +339,7 @@ mod tests {
                 declarations
                     .get("--micold-scrim-opacity")
                     .map(String::as_str),
-                Some(elevation::SCRIM_ALPHA.to_string().as_str()),
+                Some((if scheme == "dark" { elevation::SCRIM_ALPHA_DARK } else { elevation::SCRIM_ALPHA }).to_string().as_str()),
             );
         }
     }

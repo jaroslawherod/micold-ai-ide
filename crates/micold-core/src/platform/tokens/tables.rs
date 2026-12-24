@@ -64,13 +64,11 @@ pub fn color_roles(r: &Roles) -> [(&'static str, Rgb); 46] {
 }
 
 /// The corner-radius scale, listed once: the emitters and their tests all iterate it.
-pub const CORNER_RADII: [(&str, f32); 7] = [
+pub const CORNER_RADII: [(&str, f32); 5] = [
     ("none", shape::NONE),
-    ("extra-small", shape::EXTRA_SMALL),
     ("small", shape::SMALL),
     ("medium", shape::MEDIUM),
     ("large", shape::LARGE),
-    ("extra-large", shape::EXTRA_LARGE),
     ("full", shape::FULL),
 ];
 

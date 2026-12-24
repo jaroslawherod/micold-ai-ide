@@ -137,6 +137,10 @@ fn elevations() -> String {
         &[
             ("levels".into(), array(1, &levels)),
             ("scrimAlpha".into(), elevation::SCRIM_ALPHA.to_string()),
+            (
+                "scrimAlphaDark".into(),
+                elevation::SCRIM_ALPHA_DARK.to_string(),
+            ),
         ],
     )
 }

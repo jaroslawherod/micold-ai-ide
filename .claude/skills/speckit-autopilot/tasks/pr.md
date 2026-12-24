@@ -12,7 +12,11 @@ worktree's own branch** for every PR. Never create other branches.
    on the PR is the gate.
 3. **Open it as a draft:** `gh pr create --draft --base main --title "<title>" --body-file "$SCRATCHPAD/pr-body.md"`. The body ends with `Refs #<issue>`, never `Closes`: the first merge would close the issue. Build it from the `pr` template ([formats](../schemas/formats.md)): `schema.sh new pr` (`why`, `proof`, `classify`, `local_checks`, `followups`), `validate pr <file>`, `render pr <file>` (it adds the `Refs` line). The milestone and bugfix layout below stays free text.
    **Draft, then ready** (#2849). A draft runs only the cheap checks and never reports `ci complete` (`docs/development/ci-pipeline.md`), so push review fixes and handover commits while it is a draft. **Mark it ready** once, when the last review verdict covers its head and you wait for the merge: `wait-merge.sh` does that (`gh pr ready`, which starts the full run without a push); a red-CI fix is then pushed to the ready PR. A cloud session refuses `gh pr ready` (no GraphQL): there, mark it ready with `gh api -X POST repos/{owner}/{repo}/pulls/<n>/ccr/ready_for_review` ([../rules/cloud.md](../rules/cloud.md), *Merge*). Where a session can open a PR but has no way to mark a draft ready, open it ready instead. The labels `run-e2e` and `full-ci` run every job on a draft too.
-4. Record the PR number in the ledger at once.
+4. **A visual change** (`scripts/autopilot/visual-change.sh` exits 0): the body holds the `ui-review`
+   result and its screenshots (before/after, wide and narrow, light and dark; paths or attachments,
+   never files committed to the repo), and the rule ids the plan cited. Apply the label
+   `visual-update` when the look changes on purpose.
+5. Record the PR number in the ledger at once.
 
 | PR | Title |
 |---|---|

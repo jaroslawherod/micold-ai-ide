@@ -36,9 +36,9 @@ fn every_type_role_carries_size_line_height_weight_and_tracking() {
             role.size
         );
         assert!(
-            role.weight == 400 || role.weight == 500,
-            "{}: weight {} — Material's type scale uses only 400 and 500, and only those two \
-             Roboto instances ship (contract §2.1)",
+            role.weight == 400 || role.weight == 500 || role.weight == 600,
+            "{}: weight {} — theme A's type scale uses 400, 500 and 600, the three Inter \
+             instances that ship (#2381)",
             role.name,
             role.weight
         );
@@ -60,12 +60,12 @@ fn the_type_scale_matches_the_contract_table() {
         ("headline_large", 32.0, 40.0, 400),
         ("headline_medium", 28.0, 36.0, 400),
         ("headline_small", 24.0, 32.0, 400),
-        ("title_large", 22.0, 28.0, 400),
-        ("title_medium", 16.0, 24.0, 500),
-        ("title_small", 14.0, 20.0, 500),
+        ("title_large", 20.0, 28.0, 600),
+        ("title_medium", 16.0, 24.0, 600),
+        ("title_small", 14.0, 20.0, 600),
         ("body_large", 16.0, 24.0, 400),
-        ("body_medium", 14.0, 20.0, 400),
-        ("body_small", 12.0, 16.0, 400),
+        ("body_medium", 14.0, 21.0, 400),
+        ("body_small", 12.0, 18.0, 400),
         ("label_large", 14.0, 20.0, 500),
         ("label_medium", 12.0, 16.0, 500),
         ("label_small", 11.0, 16.0, 500),
@@ -149,12 +149,15 @@ fn there_are_six_elevation_levels_each_with_a_tonal_surface() {
 /// "elevation 0" could silently acquire a drop shadow and every flat surface in the app would gain
 /// one.
 #[test]
-fn only_level_zero_has_no_shadow() {
-    assert!(
-        elevation::LEVELS[0].shadow.is_none(),
-        "level 0 is the resting surface — it must not cast a shadow"
-    );
-    for level in &elevation::LEVELS[1..] {
+fn only_levels_zero_and_one_are_flat() {
+    for level in &elevation::LEVELS[..2] {
+        assert!(
+            level.shadow.is_none(),
+            "theme A is flat by default: level {} (page, cards) must not cast a shadow",
+            level.level
+        );
+    }
+    for level in &elevation::LEVELS[2..] {
         let shadow = level
             .shadow
             .unwrap_or_else(|| panic!("level {} has no shadow", level.level));
@@ -172,13 +175,13 @@ fn only_level_zero_has_no_shadow() {
 /// Shadows grow monotonically with level, or the levels do not read as an order.
 #[test]
 fn shadows_grow_with_elevation() {
-    let shadows: Vec<_> = elevation::LEVELS[1..]
+    let shadows: Vec<_> = elevation::LEVELS[2..]
         .iter()
         .map(|l| l.shadow.expect("levels 1..5 have shadows"))
         .collect();
     for pair in shadows.windows(2) {
         assert!(
-            pair[1].offset_y >= pair[0].offset_y && pair[1].blur > pair[0].blur,
+            pair[1].offset_y >= pair[0].offset_y && pair[1].blur >= pair[0].blur,
             "a higher elevation level casts a smaller shadow than the one below it"
         );
     }
@@ -187,21 +190,22 @@ fn shadows_grow_with_elevation() {
 /// Modal surfaces dim what is beneath them at a stated strength (§4).
 #[test]
 fn the_scrim_has_the_contract_alpha() {
-    assert_eq!(elevation::SCRIM_ALPHA, 0.32);
+    assert_eq!(elevation::SCRIM_ALPHA, 0.38);
+    assert_eq!(elevation::SCRIM_ALPHA_DARK, 0.55);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Shape (contract §3)
 // ---------------------------------------------------------------------------------------------
 
-/// Seven sizes, superseding feature 003's four radii (§3).
+/// Theme A (#2381): none, 6, 10, 16 and the pill.
 #[test]
-fn the_shape_scale_has_seven_sizes() {
-    assert_eq!(shape::ALL.len(), 7);
+fn the_shape_scale_is_theme_a() {
+    assert_eq!(shape::ALL.len(), 5);
     assert_eq!(
         shape::ALL,
-        [0.0, 4.0, 8.0, 12.0, 16.0, 28.0, 9999.0],
-        "the shape scale is normative (§3)"
+        [0.0, 6.0, 10.0, 16.0, 9999.0],
+        "the shape scale is theme A: 6/10/16"
     );
 }
 
@@ -212,7 +216,7 @@ fn the_shape_scale_ascends_and_ends_in_a_pill() {
         assert!(pair[1] > pair[0], "the shape scale must ascend");
     }
     assert_eq!(shape::FULL, 9999.0);
-    assert_eq!(shape::EXTRA_LARGE, 28.0, "dialogs (§3)");
+    assert_eq!(shape::LARGE, 16.0, "dialogs");
 }
 
 // ---------------------------------------------------------------------------------------------
