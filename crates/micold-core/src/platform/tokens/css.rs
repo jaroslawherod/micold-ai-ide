@@ -339,7 +339,15 @@ mod tests {
                 declarations
                     .get("--micold-scrim-opacity")
                     .map(String::as_str),
-                Some((if scheme == "dark" { elevation::SCRIM_ALPHA_DARK } else { elevation::SCRIM_ALPHA }).to_string().as_str()),
+                Some(
+                    (if scheme == "dark" {
+                        elevation::SCRIM_ALPHA_DARK
+                    } else {
+                        elevation::SCRIM_ALPHA
+                    })
+                    .to_string()
+                    .as_str()
+                ),
             );
         }
     }
