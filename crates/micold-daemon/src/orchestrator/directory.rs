@@ -490,8 +490,9 @@ pub trait LinkDirectory: Send + Sync {
         async { Err(unsupported()) }.boxed()
     }
     /// What is saved nowhere but on `daemon` (#2915 FR-018), within 8 seconds: in `repositories`
-    /// (label, project id), which must all be there, and in every other clone that it has. `saved` are commits known to be saved. Whatever goes wrong is an
-    /// answer that it is unknown. A test double has no daemon to ask.
+    /// (label, project id), which must all be there, and in every other clone that it has. `saved`
+    /// are commits known to be saved. Whatever goes wrong is an answer that it is unknown. A test
+    /// double has no daemon to ask.
     fn check_unsaved_work<'a>(
         &'a self,
         _daemon: &'a str,

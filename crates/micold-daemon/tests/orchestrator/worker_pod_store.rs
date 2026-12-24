@@ -462,8 +462,11 @@ fn the_end_of_a_start_is_kept_until_the_task_is_claimed_again() {
                 LastStart::NoRoom,
                 Some("worker.pod.no_node".into()),
             )),
-            told: vec![task.clone()],
             quiet: true,
+            ..Beside::default()
+        };
+        let told = Beside {
+            told: vec![task.clone()],
             ..Beside::default()
         };
         let enter = |phase, cause| {
@@ -477,6 +480,10 @@ fn the_end_of_a_start_is_kept_until_the_task_is_claimed_again() {
             .change_beside(reads(300), &ended, enter(Phase::Todo, MoveCause::NoRoom))
             .unwrap()
             .unwrap();
+        rig.queue
+            .change_beside(reads(300), &told, |_| ())
+            .unwrap()
+            .expect("the task is in TODO");
         let of = |t: micold_daemon::orchestrator::db::queue::StoredTask| {
             (t.last_start, t.start_cause, t.told_at)
         };

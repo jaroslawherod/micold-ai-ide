@@ -55,8 +55,9 @@ async fn a_new_coordinator_waits_for_a_place_and_goes_before_the_workers() {
     assert_eq!(waiting.state, PodState::Starting);
     assert_eq!((waiting.attempts, waiting.instance), (0, None));
 
-    until("the coordinator is online", async || {
-        online(&stand, &office.daemon).await
+    // The worker's daemon too: one that is offline cannot be checked, so it would be kept.
+    until("both daemons are online", async || {
+        online(&stand, &office.daemon).await && online(&stand, row.instance.as_ref().unwrap()).await
     })
     .await;
     stand.places(1);
@@ -175,6 +176,8 @@ impl Stand {
 
     /// `office`'s coordinator was told `count` times by now, the last time of `tasks`.
     async fn told_of(&self, office: &Office, count: usize, tasks: &[&String]) {
+        // Past the pause between two looks: the last one may have come before the tasks.
+        self.passes(10).await;
         until("the coordinator is told", async || {
             self.announced(office).await.len() >= count
         })
