@@ -22,3 +22,18 @@ Before each milestone's change, run its new kind test on the code without it and
 8. Search transcripts, state area, audit log and pod logs for both token values: no match.
 
 Visual pass: the refused board item and the issue confirmation, light and dark, in English and Polish, on Chromium, Firefox and WebKit.
+
+## Results (close unit, 2026-12-24, main at 6e84a42ea)
+
+Nobody did §B by hand: there is no kind stack here and no signed-in Claude. What CI shows of each step, in the suite `access` (run 51538463949, all 13 tests green):
+
+| Step | Shown by | Left |
+|---|---|---|
+| 1, 2 | `refusal::a_start_with_no_token_or_no_author_is_refused_until_both_are_saved`; the board's links by `coordinator-board.spec.ts` in three browsers | — |
+| 3, 4 | `worker::…`, `restart::…` | — |
+| 5 | `secrecy::two_projects_on_one_daemon_never_get_each_others_token` | — |
+| 6 | the three tests of `issues` | that the model turns "add issue N to the queue" into a task with the issue's title (SC-006); the dialog on the coordinator's page (M3) |
+| 7 | daemon tests with recorded events and hooks | a real model that prints the token |
+| 8 | `secrecy::no_record_holds_a_token_an_agent_was_given_and_printed` | — |
+
+Visual pass, Chromium, light and dark, English and Polish, the refused board item and the issue dialog on the overview: nothing cut off, both links and both buttons readable. Firefox and WebKit were not looked at; their browser tests of both are green.

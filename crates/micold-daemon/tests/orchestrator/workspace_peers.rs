@@ -310,7 +310,18 @@ fn a_terminal_that_hangs_up_tells_the_cli() {
     let mut child = pair.slave.spawn_command(cmd).unwrap();
     eventually("the command never started", || !read("up").is_empty());
     drop(pair);
-    assert_eq!(child.wait().unwrap().exit_code(), 7);
+    // A CLI that is not told goes on for ever: the test fails instead of waiting with it.
+    let mut status = None;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while status.is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+        status = child.try_wait().unwrap();
+    }
+    if status.is_none() {
+        // SAFETY: a signal to the process this test started; its CLI ends with it.
+        unsafe { libc::kill(child.process_id().unwrap() as libc::pid_t, libc::SIGKILL) };
+    }
+    assert_eq!(status.map(|s| s.exit_code()), Some(7));
     assert_eq!(read("got"), "hup\n");
 }
 
