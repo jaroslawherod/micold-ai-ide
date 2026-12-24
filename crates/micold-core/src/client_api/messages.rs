@@ -219,6 +219,13 @@ pub enum RequestBody {
         /// without `permission-auto/1` is refused `daemon_needs_upgrade`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         permission_mode: Option<ClientPermissionMode>,
+        /// The structured Claude Code session's model, stored before its first launch so the first
+        /// prompt runs on it (#1737 M2); absent is the CLI's default. A name `ModelName::parse`
+        /// refuses is `invalid_model`; present with a terminal or non-Claude create is
+        /// `not_structured`, and for a daemon older than `MODEL_AT_CREATE_PROTOCOL_VERSION`
+        /// `daemon_outdated`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
     },
     /// Stop a session and delete it; answered `ok`, also for an ended or unknown one (#2061).
     EndSession {
@@ -1119,6 +1126,42 @@ pub enum ConfirmationOperation {
     InterruptSession,
     /// `send_session_input`.
     SendInput,
+    /// `create_issue` (#2816).
+    CreateIssue,
+    /// `comment_on_issue` (#2816).
+    CommentOnIssue,
+    /// `adopt_worktree`.
+    AdoptWorktree,
+}
+
+/// The parent an adoption gives a worktree (BUG-2600). The project folder is a case of its own, so
+/// no worktree named `default` is taken for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ConfirmationParent {
+    /// The project folder.
+    ProjectRoot,
+    /// A worktree.
+    Worktree {
+        /// Its display name.
+        name: String,
+        /// Its directory name.
+        dir_name: String,
+    },
+}
+
+/// What a coordinator wants to write to GitHub issues, in full (#2816, FR-007).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct IssuePrompt {
+    /// `owner/name`.
+    pub repository: String,
+    /// The issue a comment is for; absent for a new issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<u64>,
+    /// The issue's title.
+    pub title: String,
+    /// The issue's or the comment's text.
+    pub body: String,
 }
 
 /// An agent's request waiting for the user's answer (#2284).
@@ -1130,8 +1173,14 @@ pub struct PendingConfirmation {
     pub id: u64,
     /// What the agent asks to do.
     pub operation: ConfirmationOperation,
-    /// The worktree's display name, or the session's label.
+    /// The worktree's display name, the session's label, or the repository.
     pub target: String,
+    /// For an adoption: the directory name of the worktree `target` names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_dir: Option<String>,
+    /// For an adoption: the parent the worktree gets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ConfirmationParent>,
     /// The asking session's label.
     pub requester: String,
     /// Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.
@@ -1148,6 +1197,10 @@ pub struct PendingConfirmation {
     /// `expires_in_ms` is the time left of the retained period (#2349).
     #[serde(default)]
     pub retained: bool,
+    /// What is written to GitHub, for `create_issue` and `comment_on_issue` (#2816). An allow also
+    /// covers what the same session later writes to this repository's issues.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<IssuePrompt>,
 }
 
 /// A location's latest setup run as the client sees it (#2061 M6a2).
@@ -2240,6 +2293,14 @@ pub enum ServerBody {
         /// `transcript_commands` (#2351).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         commands_seq: Option<u64>,
+        /// The models the agent reported it accepts, when it has (#1737 FR-002); absent means
+        /// the client offers its fixed shortcuts.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        models: Vec<super::models::ReportedModelRow>,
+        /// The full id of the model the session runs now, as the agent reported it (#1737
+        /// FR-015); absent before it has.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resolved_model: Option<String>,
     },
     /// New transcript entries, unsolicited, in `seq` order (#2061).
     TranscriptEntries {
@@ -2261,6 +2322,21 @@ pub enum ServerBody {
         seq: u64,
         /// The list.
         commands: Vec<super::commands::SessionCommand>,
+        /// The `raw` of the open whose relay sent it, as on `transcript_entries`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        raw: bool,
+    },
+    /// The session's model list or resolved model changed, unsolicited: the whole new state
+    /// (#1737).
+    TranscriptModels {
+        /// The session.
+        session: String,
+        /// The models the agent reported it accepts.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        models: Vec<super::models::ReportedModelRow>,
+        /// The full id of the model the session runs now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resolved_model: Option<String>,
         /// The `raw` of the open whose relay sent it, as on `transcript_entries`.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         raw: bool,
@@ -3849,6 +3925,10 @@ pub struct Session {
     /// without it read as the default (#2344, FR-006).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// The AI CLI a structured session runs, by the id `list_providers` uses (`claude_code`);
+    /// absent for a terminal session and for rows without it (#1737 M2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
     /// The permission mode of a structured session (#2206); absent for a terminal session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<ClientPermissionMode>,
@@ -4189,6 +4269,11 @@ pub enum EntryKind {
     Thinking,
     /// A line the CLI wrote that no other entry shows, as written; only with `raw` (#2061 T266).
     Raw,
+    /// The model answering from here on; `text` is the model Claude Code resolved (#1737 M2).
+    ModelChanged,
+    /// A model change Claude Code refused; `text` is its reason, `model` the name refused
+    /// (#1737 M2).
+    ModelRefused,
 }
 
 /// One entry of a structured session's content. No terminal bytes (FR-006).
@@ -4232,6 +4317,9 @@ pub struct ContentEntry {
     /// call's subagent run as failed (#2232 FR-002).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_error: bool,
+    /// The name Claude Code refused, on a `model_refused` entry (#1737 M2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 impl ContentEntry {
@@ -4258,6 +4346,7 @@ impl ContentEntry {
             sign_in_needed: false,
             cli_exited: false,
             is_error: false,
+            model: None,
         }
     }
 }
@@ -4350,12 +4439,15 @@ mod tests {
             id: 4,
             operation: ConfirmationOperation::StopSession,
             target: "t".into(),
+            target_dir: None,
+            parent: None,
             requester: "r".into(),
             expires_in_ms: 599_000,
             self_targeted: false,
             unsaved_files: None,
             unpushed_commits: None,
             retained,
+            issue: None,
         };
         let json = serde_json::to_value(pending(true)).unwrap();
         assert_eq!(json["retained"], true);
@@ -4545,8 +4637,33 @@ mod tests {
                 structured: None,
                 prompt: None,
                 permission_mode: None,
+                model: None,
             }
         );
+    }
+
+    /// #1737 M2 (contracts/model-ws.md): `create_session` names a model; the row names its provider.
+    #[test]
+    fn the_model_at_create_and_the_row_provider_round_trip() {
+        for value in [
+            json!({"id":1,"type":"create_session","daemon":"d1","project":"p1","location":"l1",
+                "kind":{"provider":"claude_code"},"model":"opus","prompt":"fix the login test"}),
+            json!({"id":2,"type":"create_session","daemon":"d1","project":"p1","location":"l1",
+                "kind":{"provider":"claude_code"}}),
+        ] {
+            let request: ClientRequest =
+                serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+        }
+        let row = json!({"id":"s9","location_id":"l1","name":"claude","kind":"structured",
+            "provider":"claude_code","model":"opus","state":"idle","reachable":true});
+        let session: Session =
+            serde_json::from_value(row.clone()).unwrap_or_else(|e| panic!("{row}: {e}"));
+        assert_eq!(session.provider.as_deref(), Some("claude_code"));
+        assert_eq!(serde_json::to_value(&session).unwrap(), row);
+        let old = json!({"id":"s9","location_id":"l1","name":"t","kind":"terminal","state":"idle","reachable":true});
+        let session: Session = serde_json::from_value(old).unwrap();
+        assert_eq!(session.provider, None);
     }
 
     /// #2206 contracts/client-api.md: the create with a mode, and the switch.
@@ -5195,6 +5312,23 @@ mod tests {
         let value = serde_json::to_value(&msg).unwrap();
         assert!(value.get("commands").is_none(), "{value}");
         assert!(value.get("commands_seq").is_none(), "{value}");
+        assert!(value.get("models").is_none(), "{value}");
+        assert!(value.get("resolved_model").is_none(), "{value}");
+    }
+
+    #[test]
+    fn the_model_list_and_resolved_model_contract_round_trips() {
+        let opened = json!({"id":4,"type":"transcript_opened","session":"s9","entries":[],
+            "resolved_model":"claude-sonnet-5-5","models":[
+            {"value":"default","display_name":"Default (recommended)","description":"Sonnet 5.5"},
+            {"value":"opus"}]});
+        round_trips_server(opened);
+        let push = json!({"type":"transcript_models","session":"s9",
+            "models":[{"value":"haiku"}],"resolved_model":"claude-haiku-5-5"});
+        round_trips_server(push.clone());
+        let mut raw = push;
+        raw["raw"] = json!(true);
+        round_trips_server(raw);
     }
 }
 

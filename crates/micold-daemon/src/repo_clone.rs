@@ -110,8 +110,7 @@ pub fn run_git_env(
         cmd.env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", NULL_DEVICE);
     }
-    let mut child = cmd
-        .spawn()
+    let mut child = micold_core::socket_peers::spawn(&mut cmd)
         .map_err(|e| refuse(format!("could not run git: {e}")))?;
     let mut stderr = child.stderr.take();
     let reader = std::thread::spawn(move || {

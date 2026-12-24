@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use micold_e2e::env::cluster_or_skip;
+use micold_e2e::session_runner::{self, In};
 use serde_json::json;
 
 use crate::relay::{
@@ -47,17 +48,9 @@ printf '%s\n' '{"type":"user","message":{"role":"user","content":"hello"}}' >"$d
 echo "$dir/$conv.jsonl"
 "#;
 
-/// `git ls-remote` of the project's repository, run with the environment of the AI CLI the daemon
-/// started: its credential helper answers from the session's task socket.
-const LS_REMOTE: &str = r#"
-for p in /proc/[0-9]*; do
-  if tr '\0' '\n' <$p/cmdline 2>/dev/null | grep -qx -e '--mcp-config'; then
-    case "$(readlink $p/cwd)" in CWD) ;; *) continue ;; esac
-    xargs -0 sh -c 'exec env "$@" git ls-remote http://fake-github:8080/initech/core.git' sh <$p/environ
-    break
-  fi
-done
-"#;
+/// `git ls-remote` of the project's repository: git's credential helper answers from the session's
+/// task socket.
+const LS_REMOTE: &str = "git ls-remote http://fake-github:8080/initech/core.git";
 
 #[test]
 fn a_session_resumed_after_a_daemon_restart_gets_its_projects_token() {
@@ -152,15 +145,14 @@ pub(crate) fn git_token_of_session(api: &Api, cluster: &micold_e2e::cluster::Clu
     git_token_of_session_in(api, cluster, CORE)
 }
 
-/// Runs `git ls-remote` of `initech/core` with the environment of the running session's AI CLI
-/// whose cwd matches `cwd`, and returns the token the fake GitHub saw on that request.
+/// Runs `git ls-remote` of `initech/core` in the running session whose cwd matches `cwd`, and returns the token the fake GitHub saw on that request.
 pub(crate) fn git_token_of_session_in(
     api: &Api,
     cluster: &micold_e2e::cluster::Cluster,
     cwd: &str,
 ) -> String {
     let before = api.git_tokens("initech/core").len();
-    let refs = in_daemon(cluster, &LS_REMOTE.replace("CWD", cwd));
+    let (_, refs) = session_runner::run(cluster, DAEMONS[0], In::Directory(cwd), LS_REMOTE);
     assert!(refs.contains("refs/heads/"), "git ls-remote: {refs:?}");
     let used = api.git_tokens("initech/core");
     assert!(used.len() > before, "the fake saw no request: {used:?}");

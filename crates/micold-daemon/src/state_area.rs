@@ -78,6 +78,21 @@ pub fn existing(data_dir: &Path) -> Vec<String> {
     ids
 }
 
+/// Whether `cwd` is in a coordinator's state area under `data_dir`.
+pub fn holds(data_dir: &Path, cwd: &Path) -> bool {
+    cwd.starts_with(data_dir.join(AREAS_DIR))
+}
+
+/// The author variables of a session in a state area (#2816, FR-005): [`AUTHOR`], whatever author
+/// a project, the daemon or its machine has.
+pub fn author_env() -> Vec<(String, String)> {
+    let [name, email] =
+        AUTHOR.map(|setting| setting.split_once('=').map_or("", |(_, value)| value));
+    micold_core::scoped_credential::git_env::identity_env(name, email)
+        .into_iter()
+        .collect()
+}
+
 /// Whether `id` can name a directory: no separator, no leading dot, not empty.
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && !id.starts_with('.') && !id.contains(['/', '\\', '\0']) && id.len() <= 128
@@ -121,6 +136,13 @@ impl StateArea {
         self.repo.join(".claude/worktrees").join(WORKTREE)
     }
 
+    /// The coordinator's name, as the area was created with it.
+    pub fn name(&self) -> Option<String> {
+        let text = std::fs::read_to_string(self.worktree().join("coordinator.toml")).ok()?;
+        let document: toml_edit::DocumentMut = text.parse().ok()?;
+        document.get("name")?.as_str().map(str::to_owned)
+    }
+
     /// Whether the area is there: its repository and its worktree.
     pub fn exists(&self) -> bool {
         self.repo.join(".git").is_dir() && self.worktree().join(".git").exists()
@@ -152,6 +174,21 @@ impl StateArea {
             let _ = self.remove_unshaped();
         })?;
         Ok(true)
+    }
+
+    /// Give the repository the runtime's author (#2888), so the coordinator's own `git commit`
+    /// works with no identity on the machine. Local config: a global one is not touched, and an
+    /// area that already has an author of its own keeps it.
+    pub fn ensure_identity(&self) -> io::Result<()> {
+        for pair in AUTHOR {
+            let (key, value) = pair.split_once('=').expect("AUTHOR entries are key=value");
+            let set = git(&self.repo, &["config", "--local", "--get", key]);
+            if set.is_ok_and(|v| !v.trim().is_empty()) {
+                continue;
+            }
+            git(&self.repo, &["config", "--local", key, value])?;
+        }
+        Ok(())
     }
 
     /// Whether the repository holds the branch `state`: the area's history.
@@ -568,6 +605,69 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(area.worktree().join("memory.md")).unwrap(),
             "kept\n"
+        );
+    }
+
+    /// #2888: the coordinator's own `git commit` in the worktree works on a machine with no git
+    /// identity, for a new area and for one made before the author was set.
+    #[test]
+    fn the_coordinators_own_commit_works_with_no_identity_on_the_machine() {
+        let data = tempfile::tempdir().unwrap();
+        let area = StateArea::at(data.path(), "c-1").unwrap();
+        area.ensure("Planner").unwrap();
+        git(
+            area.repo(),
+            &["config", "--local", "--unset-all", "user.name"],
+        )
+        .ok();
+        git(
+            area.repo(),
+            &["config", "--local", "--unset-all", "user.email"],
+        )
+        .ok();
+        let commit = || {
+            std::fs::write(area.worktree().join("memory.md"), "x\n").unwrap();
+            let run = |args: &[&str]| {
+                Command::new("git")
+                    .arg("-C")
+                    .arg(area.worktree())
+                    .args(args)
+                    .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                    .env("GIT_CONFIG_NOSYSTEM", "1")
+                    .env("GIT_CONFIG_COUNT", "1")
+                    .env("GIT_CONFIG_KEY_0", "user.useConfigOnly")
+                    .env("GIT_CONFIG_VALUE_0", "true")
+                    .env_remove("GIT_AUTHOR_NAME")
+                    .env_remove("GIT_AUTHOR_EMAIL")
+                    .env_remove("GIT_COMMITTER_NAME")
+                    .env_remove("GIT_COMMITTER_EMAIL")
+                    .env_remove("EMAIL")
+                    .output()
+                    .unwrap()
+            };
+            run(&["add", "memory.md"]);
+            run(&["commit", "-q", "-m", "mine"])
+        };
+        assert!(!commit().status.success(), "no author before");
+        area.ensure_identity().unwrap();
+        let out = commit();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let author = git(&area.worktree(), &["log", "-1", "--format=%an <%ae>"]).unwrap();
+        assert_eq!(
+            author.trim(),
+            "micold coordinator runtime <coordinator-runtime@micold.invalid>"
+        );
+        git(area.repo(), &["config", "--local", "user.name", "mine"]).unwrap();
+        area.ensure_identity().unwrap();
+        assert_eq!(
+            git(area.repo(), &["config", "--local", "user.name"])
+                .unwrap()
+                .trim(),
+            "mine"
         );
     }
 

@@ -41,8 +41,8 @@ use micold_core::naming::{self, DerivedNames, NamingError};
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::prompt_template::PromptTemplate;
 use micold_core::protocol::messages::{
-    ActivitySignal, ConfirmOperation, DaemonMsg, LossSummary, ProjectSnapshot, SessionSummary,
-    WireLifecycle, WorktreeStatus,
+    ActivitySignal, AdoptParent, ConfirmOperation, CoordinatorCallError, DaemonMsg, IssueDraft,
+    LossSummary, ProjectSnapshot, SessionSummary, WireLifecycle, WorktreeStatus,
 };
 use micold_core::protocol::routing::{ListKind, WireDaemonId};
 use micold_core::review::comment::{CommentRef, Outcome, Reporter, Status};
@@ -54,7 +54,7 @@ use micold_core::worktree::{
     BranchSituation, CreateError, CreateMode,
 };
 use micold_core::worktree_parent::{
-    depth_of, neighbourhood, ParentChoice, ParentSide, ParentView, Placement,
+    depth_of, neighbourhood, AdoptRefusal, ParentChoice, ParentSide, ParentView, Placement,
 };
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
@@ -186,6 +186,13 @@ pub async fn call(
             }
             sent
         }
+        Ok((
+            Operation::Message {
+                tool: tool @ ("create_issue" | "comment_on_issue"),
+                arguments,
+            },
+            asking,
+        )) => issue_write(&state, caller, tool, arguments, &asking).await,
         Ok((operation, asking)) => {
             dispatch(Arc::clone(&state), caller, operation, asked, &asking).await
         }
@@ -364,6 +371,9 @@ const MESSAGE_TOOLS: &[&str] = &[
     "watch_pr",
     "list_prs",
     "get_pr",
+    // The issue tools that only read (#2816); the two that write ask the user (`issue_write`).
+    "list_issues",
+    "get_issue",
 ];
 
 /// A coordinator session's project-qualified tool call goes to the orchestrator as a
@@ -416,16 +426,120 @@ async fn coordinator_route(
     Some(match done {
         Ok(text) => serde_json::from_str(&text)
             .map_err(|e| OpError::service_error(format!("unreadable answer: {e}"))),
-        Err(error) => {
-            // The full phase of a `no_capacity` (#2814); a machine without room names none.
-            let full = micold_core::orchestrator::board::Full::read(&error.message)
-                .filter(|_| error.code == "no_capacity")
-                .map(|full| full.value());
-            Err(coordinator_failure(&error.code, error.message)
-                .with_full(full)
-                .with_access(error.access))
-        }
+        Err(error) => Err(refused_call(error)),
     })
+}
+
+/// The MCP error of a call the orchestrator refused.
+fn refused_call(error: CoordinatorCallError) -> OpError {
+    // The full phase of a `no_capacity` (#2814); a machine without room names none.
+    let full = micold_core::orchestrator::board::Full::read(&error.message)
+        .filter(|_| error.code == "no_capacity")
+        .map(|full| full.value());
+    coordinator_failure(&error.code, error.message)
+        .with_full(full)
+        .with_access(error.access)
+}
+
+/// How long a write waits until the orchestrator knows that its answer arrived.
+const HEARD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// `create_issue` and `comment_on_issue` (#2816, contracts/mcp-tools.md *When a write asks the
+/// user*): the orchestrator writes it, or answers with the draft to ask the user about. What an
+/// allow sends is that draft, in which the orchestrator masked tokens, and not the call's text.
+async fn issue_write(
+    state: &Arc<DaemonState>,
+    caller: SessionId,
+    tool: &'static str,
+    arguments: Value,
+    asking: &Asking,
+) -> Result<Value, OpError> {
+    let Some(gateway) = state.peer_gateway() else {
+        return Err(OpError::service_error(format!(
+            "{tool} needs this daemon linked to an orchestrator"
+        )));
+    };
+    let session = caller.0.to_string();
+    let send = |arguments: Value| {
+        let call =
+            gateway.coordinator_call(session.clone(), tool.to_owned(), arguments.to_string());
+        async move {
+            let answer = match call.await {
+                Ok(text) => serde_json::from_str::<Value>(&text)
+                    .map_err(|e| OpError::service_error(format!("unreadable answer: {e}"))),
+                Err(error) if error.code == super::peer::NO_ANSWER => {
+                    state.issue_write_unanswered(caller, asking.key, true);
+                    let why = format!(
+                        "{}: it may be on GitHub or not. Look before you repeat the call; the user \
+                         is asked again",
+                        error.message
+                    );
+                    return Err(coordinator_failure("issue_unknown", why));
+                }
+                Err(error) => return Err(refused_call(error)),
+            };
+            // The orchestrator knows by now that an earlier answer was lost.
+            state.issue_write_unanswered(caller, asking.key, false);
+            answer
+        }
+    };
+    // The orchestrator keeps a write as unknown until this daemon has the answer to it.
+    let heard = |mut written: Value| {
+        for word in ["allowed", "unanswered"] {
+            written.as_object_mut().map(|args| args.remove(word));
+        }
+        written["heard"] = json!(true);
+        let call = gateway.coordinator_call(session.clone(), tool.to_owned(), written.to_string());
+        async move {
+            // With no answer the draft only asks once more.
+            if !matches!(tokio::time::timeout(HEARD_WAIT, call).await, Ok(Ok(_))) {
+                tracing::warn!(
+                    tool,
+                    "the orchestrator does not know that its answer arrived"
+                );
+            }
+        }
+    };
+    let mut first = arguments.clone();
+    // A draft that was shown to the user is sent on the answer to that prompt only.
+    if asking.follow_up.is_some() || state.issue_write_asks(caller, asking.key) {
+        first["unanswered"] = json!(true);
+    }
+    let answer = send(first.clone()).await?;
+    if answer["confirm"].is_null() {
+        heard(first).await;
+        return Ok(answer);
+    }
+    let draft: IssueDraft = serde_json::from_value(answer["confirm"].clone())
+        .map_err(|e| OpError::service_error(format!("unreadable draft: {e}")))?;
+    let op = match draft.number {
+        Some(_) => ConfirmedOp::CommentOnIssue,
+        None => ConfirmedOp::CreateIssue,
+    };
+    let mut allowed = arguments;
+    allowed["allowed"] = json!(true);
+    allowed["body"] = json!(draft.body);
+    if draft.number.is_none() {
+        allowed["title"] = json!(draft.title);
+    }
+    let st = Arc::clone(state);
+    let (who, project) = blocking(move || resolve_caller(&st, caller)).await?;
+    let repository = draft.repository.clone();
+    ask_user(
+        state,
+        asking,
+        &who,
+        &project,
+        Some(op),
+        draft.into(),
+        repository,
+        Binding::None,
+        false,
+    )
+    .await?;
+    let written = send(allowed.clone()).await?;
+    heard(allowed).await;
+    Ok(written)
 }
 
 /// Whether the session `arguments` name is one of `caller`'s own project on this daemon.
@@ -699,6 +813,9 @@ async fn dispatch(
             worktree,
             display_name,
         } => rename_worktree(&state, caller, worktree, display_name).await,
+        Operation::AdoptWorktree { worktree, parent } => {
+            adopt_worktree(&state, caller, worktree, parent, asking).await
+        }
         Operation::InterruptSession { session } => {
             interrupt_session(&state, caller, session, asking).await
         }
@@ -973,6 +1090,7 @@ fn read_call(
         | Operation::InterruptSession { .. }
         | Operation::DeleteSession { .. }
         | Operation::DeleteWorktree { .. }
+        | Operation::AdoptWorktree { .. }
         | Operation::Message { .. }
         | Operation::ReportReviewComment { .. } => {
             unreachable!("mutating tools are dispatched by call")
@@ -1304,10 +1422,15 @@ fn wire_operation(op: ConfirmedOp) -> ConfirmOperation {
             stop_sessions,
             delete_branch,
         },
+        ConfirmedOp::AdoptWorktree { dir_name, parent } => {
+            ConfirmOperation::AdoptWorktree { dir_name, parent }
+        }
         ConfirmedOp::DeleteSession => ConfirmOperation::DeleteSession,
         ConfirmedOp::StopSession => ConfirmOperation::StopSession,
         ConfirmedOp::InterruptSession => ConfirmOperation::InterruptSession,
         ConfirmedOp::SendInput => ConfirmOperation::SendInput,
+        ConfirmedOp::CreateIssue => ConfirmOperation::CreateIssue,
+        ConfirmedOp::CommentOnIssue => ConfirmOperation::CommentOnIssue,
     }
 }
 
@@ -1657,14 +1780,11 @@ async fn perform_delete_session(
     session: SessionId,
 ) -> Result<Value, OpError> {
     let st = Arc::clone(state);
-    let (owner, ptys) = blocking(move || {
+    let (owner, _) = blocking(move || {
         st.delete_session(session)
             .map_err(|e| OpError::service_error(format!("could not delete the session: {e}")))
     })
     .await?;
-    for pty in ptys {
-        let _ = pty.kill();
-    }
     if owner.is_none() {
         return Err(OpError::not_found(format!(
             "session {} was deleted while waiting for confirmation",
@@ -2250,6 +2370,11 @@ async fn create_literal_worktree(
     Ok(row)
 }
 
+/// The `depth_limit` of a worktree whose parent was adopted while git created it (spec 1857 FR-018).
+fn created_too_deep(refusal: micold_core::depth::DepthRefusal) -> OpError {
+    OpError::new(ErrorCategory::DepthLimit, refusal.message())
+}
+
 /// Create the worktree and, when the call defined a session (feature 776, FR-006), its one session
 /// with it; the session's `create_session` reply is returned, with the result's `setup` (feature
 /// 1289, contract C4) in either case. Policy is checked for the session as
@@ -2288,7 +2413,8 @@ async fn create_with_optional_session(
                         "worktree \"{dir_name}\" was created, but its parent link could not be \
                          recorded: {e}; delete it, or retry under another name"
                     ))
-                })?,
+                })?
+                .map_err(created_too_deep)?,
             None => state.record_worktree_parent(project, &dir_name, None),
         }
         return Ok(Some(serde_json::json!({ "setup": setup_word(setup) })));
@@ -2342,6 +2468,7 @@ async fn create_with_optional_session(
             "worktree \"{dir_name}\" was created, but its parent link could not be recorded: \
              {error}; it has no session, and create_session starts one"
         )),
+        ops::WorktreeStartFailure::TooDeep { refusal, .. } => created_too_deep(refusal),
         ops::WorktreeStartFailure::Session { dir_name, error } => OpError::service_error(format!(
             "worktree \"{dir_name}\" was created, but its session could not be: {error}; it has \
              no session, and create_session starts one"
@@ -2493,6 +2620,125 @@ async fn rename_worktree(
     })
     .await?;
     worktree_row(state, caller, dir_name).await
+}
+
+/// `adopt_worktree` (spec 1857 FR-018): the policy (only a session in `default`), then every check
+/// of the target and the parent, then always the user's confirmation, then the record, checked
+/// again against the identities the user was asked about.
+async fn adopt_worktree(
+    state: &Arc<DaemonState>,
+    caller: SessionId,
+    worktree: WorktreeRef,
+    parent: WorktreeRef,
+    asking: &Asking,
+) -> Result<Value, OpError> {
+    let WorktreeRef::Named(dir_name) = worktree.clone() else {
+        return Err(OpError::invalid_input(
+            "\"default\" is the project root, not a worktree; it has no parent",
+        ));
+    };
+    let st = Arc::clone(state);
+    let (who, project) = blocking(move || resolve_caller(&st, caller)).await?;
+    let confirm = policy_for(
+        &who,
+        &Operation::AdoptWorktree {
+            worktree,
+            parent: parent.clone(),
+        },
+    )?;
+    let find = |dir: &str| project.worktrees.iter().find(|wt| wt.dir_name == dir);
+    // A follow-up answers for the prompt it repeats: what that named and is gone has changed.
+    let gone = |error: OpError| match asking.follow_up {
+        Some(_) => target_changed(),
+        None => error,
+    };
+    let unknown_worktree =
+        || OpError::not_found(format!("no worktree \"{dir_name}\" in this project"));
+    let unknown_parent = || {
+        OpError::invalid_input(format!(
+            "parent \"{}\" is not \"default\" or a worktree of this project; see list_worktrees",
+            parent.as_str()
+        ))
+    };
+    let target = find(&dir_name).ok_or_else(|| gone(unknown_worktree()))?;
+    let (choice, named_parent, parent_path) = match &parent {
+        WorktreeRef::Default => (ParentChoice::Default, AdoptParent::ProjectRoot, None),
+        WorktreeRef::Named(name) => {
+            let wt = find(name).ok_or_else(|| gone(unknown_parent()))?;
+            (
+                ParentChoice::Worktree(name.clone()),
+                AdoptParent::Worktree {
+                    dir_name: name.clone(),
+                    display_name: wt.display_name.clone(),
+                },
+                Some(&wt.path),
+            )
+        }
+    };
+    let refused = |refusal: AdoptRefusal| match refusal {
+        AdoptRefusal::UnknownWorktree => gone(unknown_worktree()),
+        AdoptRefusal::UnknownParent => gone(unknown_parent()),
+        AdoptRefusal::HasParent(name) => OpError::new(
+            ErrorCategory::Conflict,
+            format!("worktree \"{dir_name}\" has a live parent, \"{name}\"; it keeps it"),
+        ),
+        AdoptRefusal::Itself => {
+            OpError::invalid_input(format!("worktree \"{dir_name}\" cannot be its own parent"))
+        }
+        AdoptRefusal::Below => OpError::invalid_input(format!(
+            "worktree \"{}\" is below \"{dir_name}\" and cannot be its parent",
+            parent.as_str()
+        )),
+        AdoptRefusal::TooDeep(refusal) => {
+            OpError::new(ErrorCategory::DepthLimit, refusal.message())
+        }
+        AdoptRefusal::Changed => target_changed(),
+    };
+    let asked = state
+        .check_adoption(&project.path, &dir_name, &choice)
+        .map_err(&refused)?;
+    ask_user(
+        state,
+        asking,
+        &who,
+        &project,
+        // The prompt names the parent as the app shows it, and both by directory: a display name
+        // can be another worktree's, or `default`.
+        confirm.map(|_| ConfirmedOp::AdoptWorktree {
+            dir_name: dir_name.clone(),
+            parent: named_parent,
+        }),
+        ConfirmTarget::Worktree {
+            dir_name: dir_name.clone(),
+        },
+        target.display_name.clone(),
+        Binding::Adoption(asked),
+        false,
+    )
+    .await?;
+    // A worktree removed outside the app keeps its id until the next refresh.
+    if !target.path.exists() || parent_path.is_some_and(|path| !path.exists()) {
+        return Err(target_changed());
+    }
+    match state.adopt_worktree(&project.path, &dir_name, asked, &choice) {
+        Ok(Ok(())) => {}
+        Ok(Err(AdoptRefusal::UnknownWorktree | AdoptRefusal::UnknownParent)) => {
+            return Err(target_changed());
+        }
+        Ok(Err(refusal)) => return Err(refused(refusal)),
+        Err(e) => {
+            return Err(OpError::service_error(format!(
+                "could not save the new parent: {e}"
+            )));
+        }
+    }
+    state.broadcast_catalog();
+    worktree_row(state, caller, dir_name.clone()).await
+}
+
+/// The `conflict` of an allow whose target is no longer the one the user was asked about.
+fn target_changed() -> OpError {
+    OpError::new(ErrorCategory::Conflict, crate::mcp::confirm::TARGET_CHANGED)
 }
 
 /// `list_resumable_sessions` (feature 582, contracts/list-resumable-sessions-tool.md): what the
@@ -2706,10 +2952,18 @@ pub(crate) fn read_output(
     if !pty.is_alive() {
         return Err(not_running(session));
     }
-    let (text, truncated) = framer
+    let mask = state.secret_mask();
+    let asked = usize::from(lines.get());
+    // So many rows more that a token the first one ends with is seen from its start.
+    let (mut text, mut truncated) = framer
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .plain_tail(pty.term(), usize::from(lines.get()));
+        .plain_tail(pty.term(), asked + mask.longest());
+    text = mask.apply_rows(text);
+    if text.len() > asked {
+        text.drain(..text.len() - asked);
+        truncated = true;
+    }
     Ok(json!({ "lines": text, "truncated": truncated }))
 }
 
@@ -3137,8 +3391,9 @@ async fn create_session(
             structured: parameters.structured,
             additional,
             parameters: Some(&parameters),
-            // What the limit check above admitted, stored with the session (spec 2414 FR-001);
-            // no argument of the call reaches the role or the depth.
+            // What the limit check above admitted; the catalog stores the depth the worktree has
+            // when the session is recorded, which an adoption keeps within the limit (spec 1857
+            // FR-018). No argument of the call reaches the role or the depth (spec 2414 FR-001).
             standing: micold_core::depth::Standing::worker(depth),
         },
         first,

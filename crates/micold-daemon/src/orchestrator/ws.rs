@@ -42,6 +42,7 @@ use super::directory::{
 };
 use super::enroll_api;
 use super::feed::{Feed, Subscribed, Subscription, BACKLOG, POLL};
+use super::lifecycle::{self, record, LifecycleAudit, LifecycleCommand, Outcome, Refusal};
 use super::setup::SetupHandle;
 use super::terminal::{Control, Sent, TerminalHandle};
 use super::tokens::{TokenFailure, TokenService};
@@ -922,11 +923,16 @@ impl Connection {
         if let Some(at) = bound.and_then(|daemon| self.directory.outbound_ready_at(daemon)) {
             tokio::time::sleep_until(at.into()).await;
         }
+        // One audit row per lifecycle request (#1738): the command and where its row goes, if the
+        // orchestrator keeps an audit trail.
+        let lifecycle = LifecycleCommand::of(&request.body)
+            .and_then(|cmd| Some((cmd, self.lifecycle_audit()?)));
         match classify(&request) {
             Access::Read => {}
             // The role `revalidate` refreshed for this very request (FR-008), checked before the
             // daemon is looked up, so nothing of a viewer's change runs (#1736 FR-006, R1).
             Access::Write if !authz::may_change(self.role()) => {
+                record(&lifecycle, None, Outcome::Refused { by: Refusal::Role }).await;
                 return Err(Box::new(ServerMessage::error(
                     Some(id),
                     ErrorCode::Forbidden,
@@ -934,7 +940,19 @@ impl Connection {
                 )));
             }
             Access::Write | Access::Follow => {
-                if let Some(refusal) = self.refuse_drive(id, &request.body).await? {
+                let refusal = self.refuse_drive(id, &request.body).await;
+                match &refusal {
+                    Err(_) => {
+                        let reason = "internal".to_owned();
+                        record(&lifecycle, None, Outcome::Failed { reason }).await;
+                    }
+                    Ok(Some(_)) => {
+                        let by = Refusal::Visibility;
+                        record(&lifecycle, None, Outcome::Refused { by }).await;
+                    }
+                    Ok(None) => {}
+                }
+                if let Some(refusal) = refusal? {
                     return Err(Box::new(refusal));
                 }
             }
@@ -1169,8 +1187,9 @@ impl Connection {
                 structured,
                 prompt,
                 permission_mode,
+                model,
             } => {
-                let session = self
+                let created = self
                     .directory
                     .create_session(
                         &daemon,
@@ -1181,10 +1200,12 @@ impl Connection {
                             structured,
                             prompt: prompt.as_deref(),
                             permission_mode,
+                            model: model.as_deref(),
                         },
                     )
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
+                    .await;
+                record(&lifecycle, created.as_deref().ok(), Outcome::of(&created)).await;
+                let session = created.map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::SessionCreated { session }
             }
             RequestBody::EndSession { daemon, session } => {
@@ -1192,10 +1213,9 @@ impl Connection {
                     terminals.open.remove(&key);
                 }
                 terminals.transcripts.remove(&session);
-                self.directory
-                    .end_session(&daemon, &session)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
+                let ended = self.directory.end_session(&daemon, &session).await;
+                record(&lifecycle, None, Outcome::of(&ended)).await;
+                ended.map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
             RequestBody::OpenTerminal {
@@ -1512,10 +1532,9 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?,
             },
             RequestBody::RestartTask { daemon, task } => {
-                self.directory
-                    .restart_task(&daemon, &task)
-                    .await
-                    .map_err(|e| Box::new(e.to_message(id)))?;
+                let restarted = self.directory.restart_task(&daemon, &task).await;
+                record(&lifecycle, None, Outcome::of(&restarted)).await;
+                restarted.map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
             RequestBody::GetHeldTokens { daemon } => ServerBody::HeldTokens {
@@ -2393,12 +2412,7 @@ impl Connection {
                 "only the orchestrator's owner manages users",
             )));
         }
-        let actor = self
-            .user
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        match (self.users.clone(), actor) {
+        match (self.users.clone(), self.current_user()) {
             (Some(users), Some(actor)) => Ok((users, actor)),
             _ => Err(Box::new(ServerMessage::refused(
                 id,
@@ -2447,6 +2461,32 @@ impl Connection {
     /// user (#2126, FR-016).
     fn actor(&self) -> String {
         format!("client:{}", self.role().as_str())
+    }
+
+    /// Who a lifecycle row names: the signed-in user, else the role (#1738, FR-008).
+    fn lifecycle_actor(&self) -> String {
+        lifecycle::actor(self.current_user().as_ref(), self.role())
+    }
+
+    /// The signed-in user of this connection, when one is known.
+    fn current_user(&self) -> Option<UserId> {
+        self.user
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The writer of this connection's lifecycle rows; `None` where the orchestrator has no audit
+    /// trail, which is logged and writes nothing.
+    fn lifecycle_audit(&self) -> Option<LifecycleAudit> {
+        let Some(tokens) = self.directory.github_token_store() else {
+            tracing::debug!("no audit trail: lifecycle requests are not recorded");
+            return None;
+        };
+        Some(LifecycleAudit {
+            tokens,
+            actor: self.lifecycle_actor(),
+        })
     }
 
     /// Run `call` on the GitHub token store on a blocking thread (#2126): the token list, or the

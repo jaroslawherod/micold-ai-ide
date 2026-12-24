@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use micold_core::scoped_credential::SecretToken;
-use micold_core::work_order::{HandedToken, TaskId};
+use micold_core::work_order::{HandedToken, RepositoryGrant, TaskId};
 
 /// The environment variable naming a task (not secret).
 pub const TASK_ID_ENV: &str = "MICOLD_TASK_ID";
@@ -30,7 +30,7 @@ pub const TASK_ID_ENV: &str = "MICOLD_TASK_ID";
 /// `gh` shim gives the token for a repository on that host only.
 pub const TASK_HOST_ENV: &str = "MICOLD_TASK_HOST";
 /// The environment variable naming a task's socket (not secret).
-pub const TASK_SOCK_ENV: &str = "MICOLD_TASK_SOCK";
+pub const TASK_SOCK_ENV: &str = micold_core::socket_peers::SOCKET_ENV;
 
 /// What a socket answers a request with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,18 +61,28 @@ pub struct HeldRow {
     pub task_id: TaskId,
 }
 
-struct Holding {
-    project: String,
+/// The token of one repository of a task, or of its only one.
+#[derive(Clone)]
+struct Grant {
+    /// `host/owner/name`; `None` for the task's only repository, which any request is for.
+    repository: Option<String>,
     /// The token's name; `None` for a project no token is mapped to.
     name: Option<String>,
     value: Option<SecretToken>,
     lease: Duration,
     lease_until: Instant,
+    /// The stamp of the last `TokenUpdate`/`TokenRevoke` or order that set this token; 0 for none.
+    changed: u64,
+}
+
+struct Holding {
+    project: String,
+    grants: Vec<Grant>,
+    /// The host the task's git reaches github.com at (the kind e2e's fake), for the repository of
+    /// a request; `None` for a task of one repository.
+    forge: Option<String>,
     sock: PathBuf,
     stop: Arc<std::sync::atomic::AtomicBool>,
-    /// The stamp of the last `TokenUpdate`/`TokenRevoke` or order that set this holding's token; 0
-    /// for none.
-    changed: u64,
 }
 
 std::thread_local! {
@@ -96,24 +106,110 @@ pub fn as_of<R>(arrived: u64, f: impl FnOnce() -> R) -> R {
     f()
 }
 
-impl Holding {
-    fn answer(&self, now: Instant) -> Answer {
+impl Grant {
+    /// `token` for `repository`, over what was held for it: an order read before the same token's
+    /// last change, or before a later order, carries the value from before it (#2780). One naming
+    /// another token maps the repository anew.
+    fn renewed(
+        held: Option<&Self>,
+        repository: Option<String>,
+        token: Option<&HandedToken>,
+        arrived: Option<u64>,
+    ) -> Self {
+        let now = Instant::now();
+        if let Some(held) = held {
+            let renamed = token.map(|t| &t.name) != held.name.as_ref();
+            if !renamed && arrived.is_some_and(|arrived| arrived <= held.changed) {
+                return Self {
+                    lease_until: now + held.lease,
+                    ..held.clone()
+                };
+            }
+        }
+        let lease = Duration::from_secs(token.map_or(0, |t| t.lease_secs));
+        Self {
+            repository,
+            name: token.map(|t| t.name.clone()),
+            value: token.map(|t| t.value.clone()),
+            lease,
+            lease_until: now + lease,
+            changed: held.map_or(0, |h| h.changed).max(arrived.unwrap_or(0)),
+        }
+    }
+
+    fn answer(&self, project: &str, now: Instant) -> Answer {
+        let what = self
+            .repository
+            .as_ref()
+            .map_or_else(|| project.to_owned(), |r| format!("repository {r}"));
         let Some(name) = &self.name else {
-            return Answer::Denied(format!(
-                "no GitHub token is mapped to project {}; add one in the orchestrator's settings",
-                self.project
-            ));
+            return Answer::Denied(match &self.repository {
+                None => format!(
+                    "no GitHub token is mapped to project {project}; add one in the \
+                     orchestrator's settings"
+                ),
+                Some(_) => format!(
+                    "no GitHub token is chosen for {what}; add one in the project's settings"
+                ),
+            });
         };
         match &self.value {
             None => Answer::Denied(format!(
-                "the GitHub token {name} was removed; work for {} cannot use it",
-                self.project
+                "the GitHub token {name} was removed; work for {what} cannot use it"
             )),
             Some(_) if now > self.lease_until => Answer::Denied(format!(
                 "the lease of the GitHub token {name} ran out: the daemon lost its orchestrator"
             )),
             Some(value) => Answer::Token(value.clone()),
         }
+    }
+}
+
+/// `host/owner/name` as requests and grants are compared: no trailing `.git`, no port, and
+/// `forge`, where the task's git reaches GitHub, read as github.com.
+fn repository_key(repository: &str, forge: Option<&str>) -> String {
+    let trimmed = repository.trim().trim_matches('/');
+    let trimmed = trimmed.strip_suffix(".git").unwrap_or(trimmed);
+    let (host, path) = trimmed.split_once('/').unwrap_or((trimmed, ""));
+    let host = host.split(':').next().unwrap_or(host);
+    let host = if forge.is_some_and(|forge| forge.eq_ignore_ascii_case(host)) {
+        "github.com"
+    } else {
+        host
+    };
+    // GitHub's own names compare without case too.
+    format!("{host}/{path}").to_ascii_lowercase()
+}
+
+impl Holding {
+    /// The answer to a request for `repository`, or to one that names none.
+    fn answer(&self, repository: Option<&str>, now: Instant) -> Answer {
+        let grant =
+            match (self.grants.as_slice(), repository) {
+                ([only], _) => only,
+                (_, None) => return Answer::Denied(
+                    "this session works on several repositories; run the command in the directory \
+                     of one of them"
+                        .to_owned(),
+                ),
+                (grants, Some(asked)) => {
+                    let key = repository_key(asked, self.forge.as_deref());
+                    let granted = grants.iter().find(|g| {
+                        g.repository
+                            .as_deref()
+                            .is_some_and(|r| repository_key(r, None) == key)
+                    });
+                    match granted {
+                        Some(grant) => grant,
+                        None => {
+                            return Answer::Denied(format!(
+                                "repository {asked} is not one of this session's"
+                            ))
+                        }
+                    }
+                }
+            };
+        grant.answer(&self.project, now)
     }
 }
 
@@ -207,16 +303,8 @@ impl TaskTokens {
         let mut held = locked(&self.holdings);
         let h = held.get_mut(task)?;
         h.project = project.to_owned();
-        // An order read before the same token's last change, or before a later order, carries the
-        // value from before it (#2780). One naming another token maps the project anew.
-        let renamed = token.map(|t| &t.name) != h.name.as_ref();
-        if renamed || arrived.is_none_or(|arrived| arrived > h.changed) {
-            h.name = token.map(|t| t.name.clone());
-            h.value = token.map(|t| t.value.clone());
-            h.lease = Duration::from_secs(token.map_or(0, |t| t.lease_secs));
-            h.changed = h.changed.max(arrived.unwrap_or(0));
-        }
-        h.lease_until = Instant::now() + h.lease;
+        h.grants = vec![Grant::renewed(h.grants.first(), None, token, arrived)];
+        h.forge = None;
         Some(TaskEnv {
             id: task.to_string(),
             sock: h.sock.clone(),
@@ -231,6 +319,61 @@ impl TaskTokens {
         task: &TaskId,
         project: &str,
         token: Option<&HandedToken>,
+    ) -> io::Result<TaskEnv> {
+        self.hold_grants(
+            task,
+            project,
+            vec![Grant::renewed(None, None, token, None)],
+            None,
+        )
+    }
+
+    /// Hold the tokens of a task over several repositories (#2816, FR-002), each served to a
+    /// request for its repository. Held again (a restart of the session, a hold after a relink),
+    /// the task keeps its socket, and each token follows [`Self::refresh`]'s rule. `forge` is the
+    /// host the task's git reaches github.com at.
+    pub fn hold_repositories(
+        &self,
+        task: &TaskId,
+        project: &str,
+        grants: &[RepositoryGrant],
+        forge: &str,
+    ) -> io::Result<TaskEnv> {
+        let arrived = ORDER_ARRIVED.with(std::cell::Cell::get);
+        let renewed = |held: &[Grant]| -> Vec<Grant> {
+            grants
+                .iter()
+                .map(|grant| {
+                    let before = held
+                        .iter()
+                        .find(|h| h.repository.as_ref() == Some(&grant.repository));
+                    Grant::renewed(
+                        before,
+                        Some(grant.repository.clone()),
+                        grant.token.as_ref(),
+                        arrived,
+                    )
+                })
+                .collect()
+        };
+        if let Some(h) = locked(&self.holdings).get_mut(task) {
+            h.project = project.to_owned();
+            h.grants = renewed(&h.grants);
+            h.forge = Some(forge.to_owned());
+            return Ok(TaskEnv {
+                id: task.to_string(),
+                sock: h.sock.clone(),
+            });
+        }
+        self.hold_grants(task, project, renewed(&[]), Some(forge.to_owned()))
+    }
+
+    fn hold_grants(
+        &self,
+        task: &TaskId,
+        project: &str,
+        grants: Vec<Grant>,
+        forge: Option<String>,
     ) -> io::Result<TaskEnv> {
         // The task's upstream holdings are replaced by their own `hold`, which keeps the relay
         // tokens of a credential the task still holds.
@@ -254,18 +397,14 @@ impl TaskTokens {
         }
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         serve(&task_dir, &sock, task, &self.holdings, &stop)?;
-        let lease = Duration::from_secs(token.map_or(0, |t| t.lease_secs));
         locked(&self.holdings).insert(
             task.clone(),
             Holding {
                 project: project.to_owned(),
-                name: token.map(|t| t.name.clone()),
-                value: token.map(|t| t.value.clone()),
-                lease,
-                lease_until: Instant::now() + lease,
+                grants,
+                forge,
                 sock: sock.clone(),
                 stop,
-                changed: 0,
             },
         );
         Ok(TaskEnv {
@@ -290,9 +429,9 @@ impl TaskTokens {
         }
     }
 
-    /// What `task`'s socket answers at `now`.
+    /// What `task`'s socket answers at `now` to a request that names no repository.
     pub fn answer_at(&self, task: &TaskId, now: Instant) -> Answer {
-        answer(&self.holdings, task, now)
+        answer(&self.holdings, task, None, now)
     }
 
     /// Replace the value of token `name` for each of `tasks` that holds it (FR-010): the next
@@ -302,13 +441,10 @@ impl TaskTokens {
         let changed = self.stamp();
         let mut held = locked(&self.holdings);
         for task in tasks {
-            if let Some(h) = held
-                .get_mut(task)
-                .filter(|h| h.name.as_deref() == Some(name))
-            {
-                h.value = Some(value.clone());
-                h.lease_until = Instant::now() + h.lease;
-                h.changed = changed;
+            for g in named(&mut held, task, name) {
+                g.value = Some(value.clone());
+                g.lease_until = Instant::now() + g.lease;
+                g.changed = changed;
             }
         }
     }
@@ -319,12 +455,9 @@ impl TaskTokens {
         let changed = self.stamp();
         let mut held = locked(&self.holdings);
         for task in tasks {
-            if let Some(h) = held
-                .get_mut(task)
-                .filter(|h| h.name.as_deref() == Some(name))
-            {
-                h.value = None;
-                h.changed = changed;
+            for g in named(&mut held, task, name) {
+                g.value = None;
+                g.changed = changed;
             }
         }
     }
@@ -334,7 +467,9 @@ impl TaskTokens {
         self.upstreams.renew();
         let now = Instant::now();
         for h in locked(&self.holdings).values_mut() {
-            h.lease_until = now + h.lease;
+            for g in &mut h.grants {
+                g.lease_until = now + g.lease;
+            }
         }
     }
 
@@ -342,15 +477,19 @@ impl TaskTokens {
     pub fn held(&self) -> Vec<HeldRow> {
         let mut rows: Vec<HeldRow> = locked(&self.holdings)
             .iter()
-            .filter_map(|(task, h)| {
-                Some(HeldRow {
-                    token_name: h.name.clone()?,
-                    project: h.project.clone(),
-                    task_id: task.clone(),
+            .flat_map(|(task, h)| {
+                h.grants.iter().filter_map(|g| {
+                    Some(HeldRow {
+                        token_name: g.name.clone()?,
+                        project: h.project.clone(),
+                        task_id: task.clone(),
+                    })
                 })
             })
             .collect();
-        rows.sort_by(|a, b| a.task_id.cmp(&b.task_id));
+        rows.sort_by(|a, b| (&a.task_id, &a.token_name).cmp(&(&b.task_id, &b.token_name)));
+        // One token for two repositories of a task is one row.
+        rows.dedup();
         rows
     }
 
@@ -383,11 +522,23 @@ impl Drop for TaskTokens {
     }
 }
 
-fn answer(holdings: &Holdings, task: &TaskId, now: Instant) -> Answer {
+fn answer(holdings: &Holdings, task: &TaskId, repository: Option<&str>, now: Instant) -> Answer {
     locked(holdings).get(task).map_or_else(
         || Answer::Denied("this task has no GitHub token".to_owned()),
-        |h| h.answer(now),
+        |h| h.answer(repository, now),
     )
+}
+
+/// The tokens called `name` that `task` holds.
+fn named<'a>(
+    held: &'a mut HashMap<TaskId, Holding>,
+    task: &TaskId,
+    name: &'a str,
+) -> impl Iterator<Item = &'a mut Grant> {
+    held.get_mut(task)
+        .into_iter()
+        .flat_map(|h| &mut h.grants)
+        .filter(move |g| g.name.as_deref() == Some(name))
 }
 
 /// Remove the socket directories under `base` that a process no longer running left (research
@@ -447,23 +598,36 @@ fn user_id() -> u32 {
 }
 
 /// What the helper and the shim send, and the reply's prefixes.
-const REQUEST: &str = "get\n";
+const REQUEST: &str = "get";
 const TOKEN_PREFIX: &str = "token ";
 const ERROR_PREFIX: &str = "error ";
 
-/// Ask the task socket at `sock` for its token: what the credential helper and the `gh` shim
-/// run. The error text names the missing token or the reason, never a value.
-#[cfg(unix)]
+/// Ask the task socket at `sock` for the token of its only repository.
 pub fn ask(sock: &Path) -> Result<SecretToken, String> {
+    ask_for(sock, None)
+}
+
+/// Ask the task socket at `sock` for the token of `repository` (`host/owner/name`): what the
+/// credential helper and the `gh` shim run. The error text names the missing token or the reason,
+/// never a value.
+#[cfg(unix)]
+pub fn ask_for(sock: &Path, repository: Option<&str>) -> Result<SecretToken, String> {
     use std::io::{Read, Write};
     use std::os::unix::net::UnixStream;
     let timeout = Some(Duration::from_secs(5));
+    let request = match repository {
+        Some(repository) if repository.contains(char::is_control) => {
+            return Err("the repository's name is not one".to_owned())
+        }
+        Some(repository) => format!("{REQUEST} {repository}\n"),
+        None => format!("{REQUEST}\n"),
+    };
     let mut stream = UnixStream::connect(sock)
         .map_err(|e| format!("the task's token socket is not reachable: {e}"))?;
     let _ = stream.set_read_timeout(timeout);
     let _ = stream.set_write_timeout(timeout);
     stream
-        .write_all(REQUEST.as_bytes())
+        .write_all(request.as_bytes())
         .map_err(|e| format!("the task's token socket did not take the request: {e}"))?;
     let mut reply = String::new();
     stream
@@ -482,7 +646,7 @@ pub fn ask(sock: &Path) -> Result<SecretToken, String> {
 
 /// Without Unix sockets no task socket exists.
 #[cfg(not(unix))]
-pub fn ask(_sock: &Path) -> Result<SecretToken, String> {
+pub fn ask_for(_sock: &Path, _repository: Option<&str>) -> Result<SecretToken, String> {
     Err("per-task tokens need Unix sockets, which this platform lacks".to_owned())
 }
 
@@ -503,6 +667,7 @@ fn serve(
     let _ = std::fs::remove_file(sock);
     let listener = UnixListener::bind(sock)?;
     let (holdings, task, stop) = (Arc::clone(holdings), task.clone(), Arc::clone(stop));
+    let path = sock.to_path_buf();
     std::thread::Builder::new()
         .name("task-token-socket".to_owned())
         .spawn(move || {
@@ -511,7 +676,7 @@ fn serve(
                     return;
                 }
                 if let Ok(conn) = conn {
-                    reply(conn, &holdings, &task);
+                    reply(conn, &holdings, &task, &path);
                 }
             }
         })?;
@@ -519,18 +684,69 @@ fn serve(
 }
 
 #[cfg(unix)]
-fn reply(mut conn: std::os::unix::net::UnixStream, holdings: &Holdings, task: &TaskId) {
+fn reply(
+    mut conn: std::os::unix::net::UnixStream,
+    holdings: &Holdings,
+    task: &TaskId,
+    sock: &Path,
+) {
     use std::io::{BufRead, BufReader, Write};
     let _ = conn.set_read_timeout(Some(Duration::from_secs(2)));
     let mut line = String::new();
-    if BufReader::new(&conn).read_line(&mut line).is_err() || line != REQUEST {
+    if BufReader::new(&conn).read_line(&mut line).is_err() {
         return;
     }
-    let text = match answer(holdings, task, Instant::now()) {
+    let Some(asked) = line
+        .strip_suffix('\n')
+        .and_then(|line| line.strip_prefix(REQUEST))
+    else {
+        return;
+    };
+    let repository = match asked.strip_prefix(' ') {
+        Some(repository) => Some(repository),
+        None if asked.is_empty() => None,
+        None => return,
+    };
+    let answered = if peer_may_ask(&conn, sock) {
+        answer(holdings, task, repository, Instant::now())
+    } else {
+        Answer::Denied("this session has no access to that task".to_owned())
+    };
+    let text = match answered {
         Answer::Token(value) => format!("{TOKEN_PREFIX}{}\n", value.expose()),
         Answer::Denied(why) => format!("{ERROR_PREFIX}{}\n", why.replace('\n', " ")),
     };
     let _ = conn.write_all(text.as_bytes());
+}
+
+/// Whether the process at the other end was given `sock` (FR-003, research R7).
+#[cfg(target_os = "linux")]
+fn peer_may_ask(conn: &std::os::unix::net::UnixStream, sock: &Path) -> bool {
+    use std::os::fd::AsRawFd;
+    let mut peer = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: `peer` and `len` outlive the call, and `len` is the size of `peer`.
+    let got = unsafe {
+        libc::getsockopt(
+            conn.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            std::ptr::from_mut(&mut peer).cast(),
+            &mut len,
+        )
+    };
+    got == 0
+        && u32::try_from(peer.pid).is_ok_and(|pid| micold_core::socket_peers::may_ask(pid, sock))
+}
+
+/// Without `/proc` the peer's ancestors are unknown; daemons run on Linux.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn peer_may_ask(_conn: &std::os::unix::net::UnixStream, _sock: &Path) -> bool {
+    true
 }
 
 #[cfg(not(unix))]
@@ -571,6 +787,8 @@ mod tests {
     }
 
     fn served(env: &TaskEnv) -> Result<String, String> {
+        // The test asks as a session given this socket would.
+        micold_core::socket_peers::register(std::process::id(), &env.sock);
         ask(&env.sock).map(|t| t.expose().to_owned())
     }
 

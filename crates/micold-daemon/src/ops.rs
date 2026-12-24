@@ -300,14 +300,13 @@ pub async fn delete_worktree(
         Ok(Ok((branch_delete_failed, mut leftovers))) => {
             // Gated on the git delete having succeeded (main `d88c7a1`): only now archive the
             // worktree's sessions durably and kill their live processes (outside the lock).
-            let killed_any = match state.archive_and_remove_worktree_sessions(&project, &dir_name) {
-                Ok(ptys) => {
-                    let killed_any = stopped_any || !ptys.is_empty();
-                    for pty in ptys {
-                        let _ = pty.kill();
-                    }
-                    killed_any
-                }
+            let (archiving, at, dir) = (Arc::clone(state), project.clone(), dir_name.clone());
+            let archived = tokio::task::spawn_blocking(move || {
+                archiving.archive_and_remove_worktree_sessions(&at, &dir)
+            });
+            let archived = archived.await.unwrap_or_else(|e| Err(io::Error::other(e)));
+            let killed_any = match archived {
+                Ok(ptys) => stopped_any || !ptys.is_empty(),
                 Err(e) => {
                     tracing::warn!(%e, "archiving deleted worktree's sessions failed");
                     false
@@ -1109,6 +1108,14 @@ pub enum WorktreeStartFailure {
         /// Why the link was not recorded.
         error: String,
     },
+    /// The worktree was created and linked, but an adoption moved its parent meanwhile and it is
+    /// past the maximum depth (spec 1857, FR-018): no session was started.
+    TooDeep {
+        /// The worktree that was created.
+        dir_name: String,
+        /// The depth it has and the maximum.
+        refusal: micold_core::depth::DepthRefusal,
+    },
 }
 
 /// The session `create_worktree_with_session` defines: its CLI, optional first prompt and parent.
@@ -1164,6 +1171,10 @@ pub async fn create_worktree_with_session(
             .map_err(|e| WorktreeStartFailure::Link {
                 dir_name: dir_name.clone(),
                 error: e.to_string(),
+            })?
+            .map_err(|refusal| WorktreeStartFailure::TooDeep {
+                dir_name: dir_name.clone(),
+                refusal,
             })?,
         None => state.record_worktree_parent(&project, &dir_name, None),
     }

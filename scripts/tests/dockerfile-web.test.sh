@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Dockerfile.web (#1732 M5, FR-022): the web client's static export, built for the address given in
+# packaging/web/Dockerfile (#1732 M5, FR-022): the web client's static export, built for the address given in
 # the EXPO_PUBLIC_ORCHESTRATOR_URL build arg, served on 8731 as a non-root user. The static checks
 # run everywhere; with a working docker (MICOLD_DOCKER_TESTS=1) the image is built and must serve
 # index.html carrying the URL.
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-F="$ROOT/Dockerfile.web"
+F="$ROOT/packaging/web/Dockerfile"
 failures=0
 fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 pass() { printf 'ok    %s\n' "$1"; }
 
-[ -f "$F" ] || { fail "no Dockerfile.web"; exit 1; }
+[ -f "$F" ] || { fail "no packaging/web/Dockerfile"; exit 1; }
 grep -q '^ARG EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:8730/api/ws$' "$F" && pass "the URL build arg defaults to the local stack" || fail "no URL build arg with the default"
 grep -q 'EXPO_PUBLIC_ORCHESTRATOR_URL="\$EXPO_PUBLIC_ORCHESTRATOR_URL" pnpm --filter @micold/client web:export' "$F" && pass "the export is built with the arg" || fail "export does not take the arg"
 grep -q '^EXPOSE 8731$' "$F" && pass "exposes 8731" || fail "no EXPOSE 8731"

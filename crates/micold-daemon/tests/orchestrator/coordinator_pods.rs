@@ -1059,6 +1059,82 @@ async fn a_stopped_orchestrator_makes_no_instance() {
     assert_eq!(ids(&service).await, Vec::<String>::new());
 }
 
+/// What an orchestrator stopped in the middle of starting an instance left (#2869): the row as
+/// it was inserted (stopped, no attempt claimed), and with `recorded` the runtime row naming it.
+async fn stopped_during_instance_start(recorded: bool) -> (Arc<tempfile::TempDir>, String, String) {
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    fake.default_behavior(Behavior::WaitForCancel);
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    register(&mut ws, &[A]).await;
+    let c1 = create(&mut ws, 1, "release", &[A]).await;
+    let d1 = rows_when_some(&service).await[0].id.clone();
+    started(dir.path(), &service, &c1, &d1).await;
+    drop(ws);
+    let dir = api.stop().await;
+    let mut row = stored(dir.path(), &c1).await;
+    if !recorded {
+        row.instance = None;
+    }
+    let id = d1.clone();
+    read(dir.path(), move |db| {
+        SqlCoordinatorRuntimeStore::new(Arc::clone(&db), TenantId::default())
+            .put(&row)
+            .unwrap();
+        let rows = SqlProvisionedStore::new(db, TenantId::default());
+        let mut made = rows.get(&id).unwrap().unwrap();
+        rows.delete(&id).unwrap();
+        made.state = ProvisionState::Stopped;
+        made.attempt = 0;
+        made.failure = None;
+        made.target_ref = None;
+        rows.insert(&made).unwrap();
+    })
+    .await;
+    (dir, c1, d1)
+}
+
+/// #2869: a stop between recording an instance and starting it: the next orchestrator starts that
+/// instance, and no failed attempt is counted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_before_the_instance_is_started_counts_no_attempt() {
+    crate::structured::fake_stream_cli();
+    let (dir, c1, d1) = stopped_during_instance_start(true).await;
+    let before = stored(dir.path(), &c1).await;
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    let (api, service) = stack(Arc::clone(&dir), fake, true).await;
+    let mut ws = api.client().await;
+    let _cloning = link_cloning(&api, &d1).await;
+    runtime_when(&mut ws, &c1, |v| v["state"] == "running").await;
+    assert_eq!(ids(&service).await, vec![d1.clone()]);
+    let after = stored(dir.path(), &c1).await;
+    assert_eq!(
+        (after.instance.as_deref(), after.attempts),
+        (Some(d1.as_str()), before.attempts)
+    );
+}
+
+/// #2869: a stop between inserting an instance and recording it: the next orchestrator starts
+/// that instance rather than making another, so none is left unused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_before_the_instance_is_recorded_leaves_no_unused_instance() {
+    crate::structured::fake_stream_cli();
+    let (dir, c1, d1) = stopped_during_instance_start(false).await;
+    let before = stored(dir.path(), &c1).await;
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    let (api, service) = stack(Arc::clone(&dir), fake, true).await;
+    let mut ws = api.client().await;
+    let _cloning = link_cloning(&api, &d1).await;
+    runtime_when(&mut ws, &c1, |v| v["state"] == "running").await;
+    assert_eq!(ids(&service).await, vec![d1.clone()]);
+    let after = stored(dir.path(), &c1).await;
+    assert_eq!(
+        (after.instance.as_deref(), after.attempts),
+        (Some(d1.as_str()), before.attempts)
+    );
+}
+
 /// Review A2 M3 F4, FR-008, FR-014: the relink bound counts only time this orchestrator watched.
 /// A daemon last seen unlinked long before a restart is not lost on the restarted orchestrator's
 /// first look: it gets the whole bound to link again.

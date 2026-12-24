@@ -189,7 +189,7 @@ fn configure_detached(command: &mut Command) {
 /// Descriptors this process inherited from *its* parent carry no such promise, and a daemon that
 /// outlives everyone (FR-003) holds them for as long as it runs.
 ///
-/// That is not theoretical. `scripts/build-lock.sh` takes the repository's build lock with a bash
+/// That is not theoretical. `scripts/dev/build-lock.sh` takes the repository's build lock with a bash
 /// `exec 9>`, which is not `CLOEXEC`; running the suite under it therefore handed fd 9 down through
 /// cargo, the test binary and into the daemon `tests/autospawn.rs` deliberately leaves running —
 /// which then held the lock of every worktree on the machine until it was killed by hand. The same

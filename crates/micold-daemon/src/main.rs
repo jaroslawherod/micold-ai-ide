@@ -63,12 +63,26 @@ fn main() {
         let rest: Vec<std::ffi::OsString> = args.collect();
         std::process::exit(micold_daemon::remote::main(&rest));
     }
+    // `relay --listen <addr> --to <loopback addr>`: the local stack's relay to the API (BUG-2925).
+    // Same reasons as `orchestrator`: it hosts no session.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("relay")) {
+        let rest: Vec<std::ffi::OsString> = args.collect();
+        std::process::exit(micold_daemon::relay::main(&rest));
+    }
     // `git-credential <get|store|erase>`: git's credential helper inside a sandbox (feature 1002).
     // Same reasons as `status-line`: no runtime, log or singleton, and stdout is git's answer.
     let mut args = std::env::args_os().skip(1);
     if args.next().as_deref() == Some(std::ffi::OsStr::new("git-credential")) {
         let rest: Vec<std::ffi::OsString> = args.collect();
         std::process::exit(micold_daemon::git_credential::main(&rest));
+    }
+    // `session-exec -- <command>`: becomes a session's process (#2816). No runtime, log or
+    // singleton: it is the session from here on.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("session-exec")) {
+        let rest: Vec<std::ffi::OsString> = args.collect();
+        std::process::exit(micold_daemon::session_exec::main(&rest));
     }
     // `enroll --token-file F ...`: enrolls this daemon with an orchestrator (#1729). Same reasons as
     // `status-line`: no runtime of the daemon's, no log or singleton, and stdout carries only the
@@ -113,6 +127,9 @@ fn main() {
     std::env::remove_var(micold_daemon::worktree_procs::SESSION_CWD_VAR);
     // As a container's PID 1 the daemon leaves an init behind to reap orphans (#2763).
     micold_daemon::init::split_off_if_pid_one();
+    if let Ok(exe) = std::env::current_exe() {
+        micold_daemon::session_exec::install(exe);
+    }
     if let Err(e) = start() {
         let line = format!("micold-daemon: fatal: {e}");
         // A detached daemon (and on Windows, a GUI-subsystem one) has no stderr anyone reads, so

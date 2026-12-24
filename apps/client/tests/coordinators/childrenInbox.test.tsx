@@ -4,6 +4,7 @@ import { act, fireEvent, screen } from "@testing-library/react-native";
 import type { ChildRow, QuestionRow } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { CoordinatorPage } from "../../src/features/coordinators/CoordinatorPage";
+import { coordinatorTabKey } from "../../src/features/coordinators/useCoordinatorTab";
 import { CoordinatorsSection } from "../../src/features/coordinators/CoordinatorsSection";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import en from "../../src/i18n/en.json";
@@ -12,11 +13,12 @@ import { renderWithApi } from "../support/renderWithApi";
 
 const PROJECT = "remote:github.com/acme-org/app";
 
-async function mounted(withSidebar = false) {
+async function mounted(withSidebar = false, tab: "children" | "inbox" = "children") {
   const mock = createMockApi();
   const { id } = await mock.api.orchestrator.createCoordinator("payments", [
     PROJECT,
   ]);
+  window.localStorage.setItem(coordinatorTabKey(id), tab);
   const { view } = renderWithApi(
     <SnapshotProvider>
       {withSidebar ? <CoordinatorsSection /> : null}
@@ -109,7 +111,7 @@ describe("children and Needs you (#2778 M4)", () => {
   });
 
   it("answers by option; the question shows answered and the badge clears", async () => {
-    const { question, push } = await mounted(true);
+    const { question, push } = await mounted(true, "inbox");
     await push({
       type: "question",
       value: question("q1", { options: ["main", "next"] }),
@@ -126,7 +128,7 @@ describe("children and Needs you (#2778 M4)", () => {
   });
 
   it("refuses an answer after the coordinator answered first, naming it", async () => {
-    const { question, push } = await mounted();
+    const { question, push } = await mounted(false, "inbox");
     await push({ type: "question", value: question("q1") });
     await act(async () =>
       fireEvent.changeText(screen.getByTestId("question-text-q1"), "main"),
@@ -146,7 +148,7 @@ describe("children and Needs you (#2778 M4)", () => {
   });
 
   it("an asker-gone question can be dismissed and leaves", async () => {
-    const { question, push } = await mounted();
+    const { question, push } = await mounted(false, "inbox");
     await push({
       type: "question",
       value: question("q1", { status: "asker_gone" }),

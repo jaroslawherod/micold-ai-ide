@@ -22,9 +22,11 @@ pub fn on_daemon(cluster: &Cluster, daemon: &str, script: &str) -> String {
 }
 
 /// The processes started with an MCP binding file (the AI CLIs), as `sh` for a `for` loop over
-/// `/proc`: `$p` is one of them.
+/// `/proc`: `$p` is one of them. The wrapper above each (`session-exec`) has its CLI's arguments
+/// too and is left out.
 pub const EACH_SESSION_CLI: &str = "for p in /proc/[0-9]*; do \
-    if tr '\\0' '\\n' <$p/cmdline 2>/dev/null | grep -qx -e '--mcp-config'; then ";
+    if tr '\\0' '\\n' <$p/cmdline 2>/dev/null | grep -qx -e '--mcp-config' && \
+    ! tr '\\0' '\\n' <$p/cmdline 2>/dev/null | grep -qx -e session-exec; then ";
 
 /// The binding file paths the AI CLIs of the first daemon were given.
 pub fn binding_files(cluster: &Cluster) -> Vec<String> {

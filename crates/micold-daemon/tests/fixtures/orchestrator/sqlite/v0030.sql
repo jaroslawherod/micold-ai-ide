@@ -1,4 +1,4 @@
--- Schema version 30 seed (#2883): version 29's rows and a coordinator refused for capacity.
+-- Schema version 30 seed (#2816 M2): version 29's rows, one approval and one draft with no answer.
 -- Never edited once shipped: the chain test upgrades a database seeded with it to the newest schema.
 INSERT INTO daemons VALUES ('default','d1','host','alpha',81,'["fs"]','online',100,'u1');
 INSERT INTO projects VALUES ('default','p1','d1','proj','/srv/proj','u1',101);
@@ -51,4 +51,5 @@ INSERT INTO board_versions VALUES ('default',1);
 INSERT INTO board_moves VALUES ('default',1,'5c4b3a29-1807-4f6e-9d5c-4b3a29180700','plan','todo','start_failed',129);
 INSERT INTO task_blocks VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','project_unselected',NULL,129);
 INSERT INTO task_plans VALUES ('default','5c4b3a29-1807-4f6e-9d5c-4b3a29180700','Read the form, then fix it',1,129,'77',1,NULL,NULL,NULL);
-INSERT INTO capacity_refusals VALUES ('default','c1',130);
+INSERT INTO issue_approvals VALUES ('default','c1','s1','acme-org/tool',134);
+INSERT INTO issue_unknowns VALUES ('default','c1','s1','6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d',135);

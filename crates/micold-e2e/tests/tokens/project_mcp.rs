@@ -21,7 +21,7 @@ const IDENTITY: &str = "remote:github.com/olden/repo";
 const NAME: &str = "project-mcp";
 const MARKER: &str = "project-mcp-marker-3c8e1f0a7b";
 const REPLACED: &str = "project-mcp-marker-replaced-6d2b9e";
-/// The orchestrator's test-control hook (`MICOLD_AUTH_TEST_CONTROL` in `ci/tokens.yaml`).
+/// The orchestrator's test-control hook (`MICOLD_AUTH_TEST_CONTROL` in `deploy/environments/e2e/tokens.yaml`).
 const CONTROL_PORT: u16 = 9199;
 
 fn assert_no_marker(text: &str, what: &str) {

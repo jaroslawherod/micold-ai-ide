@@ -32,8 +32,8 @@ pub fn decide(var: impl Fn(&str) -> Option<String>) -> Decision {
         }),
         other => {
             let reason = match other {
-                None => "MICOLD_E2E is not set: kind e2e suites run under scripts/e2e-kind.sh (mise run e2e-kind)".to_string(),
-                Some(v) => format!("MICOLD_E2E is '{v}', not '1': kind e2e suites run under scripts/e2e-kind.sh (mise run e2e-kind)"),
+                None => "MICOLD_E2E is not set: kind e2e suites run under scripts/e2e/e2e-kind.sh (mise run e2e-kind)".to_string(),
+                Some(v) => format!("MICOLD_E2E is '{v}', not '1': kind e2e suites run under scripts/e2e/e2e-kind.sh (mise run e2e-kind)"),
             };
             if required {
                 Decision::Fail(format!(

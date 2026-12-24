@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# scripts/no-client-provisioning.sh (#1957 T048, FR-025, FR-026, D16): the repository passes, and
+# scripts/checks/no-client-provisioning.sh (#1957 T048, FR-025, FR-026, D16): the repository passes, and
 # each kind of violation is found in a fixture while a clean fixture passes.
 
 set -uo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-SCRIPT="$ROOT/scripts/no-client-provisioning.sh"
+SCRIPT="$ROOT/scripts/checks/no-client-provisioning.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failures=0

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use micold_core::work_order::TaskId;
+use micold_daemon::orchestrator::ws::ApiOptions;
 use micold_daemon::task_tokens::Answer;
 use serde_json::{json, Value};
 
@@ -239,6 +240,13 @@ async fn a_failed_restart_puts_the_interrupted_task_back() {
 /// interrupted. Returns the stack, the daemon, a client, the project id, the org token id and the
 /// task id.
 async fn interrupted_stack() -> (Api, Daemon, Ws, String, String, String) {
+    interrupted_stack_with(fast()).await
+}
+
+/// [`interrupted_stack`] on an orchestrator started with `options`.
+pub(crate) async fn interrupted_stack_with(
+    options: ApiOptions,
+) -> (Api, Daemon, Ws, String, String, String) {
     fake_stream_cli();
     let s = stand();
     crate::mcp::git(
@@ -250,7 +258,7 @@ async fn interrupted_stack() -> (Api, Daemon, Ws, String, String, String) {
             "https://github.com/max-speed/max-speed.git",
         ],
     );
-    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let api = Api::start_with_tokens(options, |_, _| {}).await;
     let d = daemon(&api, &s, false).await;
     let mut ws = api.client().await;
     let one = project(&mut ws).await;
@@ -429,7 +437,8 @@ fn claude_home() -> &'static std::path::Path {
 }
 
 /// What a stateless daemon that stopped with a structured session running at `project` leaves on
-/// its volume: the session's record, and its conversation in the provider's store.
+/// its volume: the session's record, and its conversation in the provider's store. The CLI it is
+/// resumed with asks its task's socket, which answers only what descends from the session.
 pub(crate) fn leave_running_session(
     data: &std::path::Path,
     project: &std::path::Path,
@@ -438,6 +447,12 @@ pub(crate) fn leave_running_session(
     use micold_core::session::{
         AiCli, Session, SessionId, SessionKind, SessionLabel, SessionLocation, TerminalMode,
     };
+    let ask = concat!(
+        "run '",
+        env!("CARGO_BIN_EXE_micold-daemon"),
+        "' gh-token --cwd \"$PWD\"\n"
+    );
+    crate::structured::stream_script(project, ask);
     let key: String = project
         .to_string_lossy()
         .chars()
@@ -473,7 +488,7 @@ pub(crate) fn leave_running_session(
 /// The session the restarted daemon resumed by itself recorded its environment (the stand-in
 /// CLI): it names a task whose socket serves the project's token, never the value itself.
 async fn resumed_session_serves_the_token(home: &std::path::Path) {
-    use micold_daemon::task_tokens::{ask, TASK_ID_ENV, TASK_SOCK_ENV};
+    use micold_daemon::task_tokens::TASK_ID_ENV;
     let env_record = home.join("env-record");
     let deadline = Instant::now() + Duration::from_secs(30);
     while !std::fs::read_to_string(&env_record).is_ok_and(|e| e.ends_with('\n')) {
@@ -490,8 +505,13 @@ async fn resumed_session_serves_the_token(home: &std::path::Path) {
         var(TASK_ID_ENV).is_some(),
         "no task in its environment: {env}"
     );
-    let sock = std::path::PathBuf::from(var(TASK_SOCK_ENV).expect("a task socket"));
-    assert_eq!(ask(&sock).unwrap().expose(), ORG_TOKEN);
+    let answered = home.join("run-record");
+    while !answered.exists() {
+        assert!(Instant::now() < deadline, "its socket never answered");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let answered = std::fs::read_to_string(&answered).unwrap();
+    assert_eq!(answered.lines().next(), Some(ORG_TOKEN), "{answered}");
     assert!(!env.contains(ORG_TOKEN), "no value in the environment");
 }
 
@@ -621,7 +641,7 @@ async fn a_carried_session_with_no_task_row_gets_its_projects_token_when_resumed
 
     resumed_session_serves_the_token(s.home.path()).await;
     // The session is the restarted daemon's own again (#2309 FR-008), not only a process: the e2e
-    // probe (`scripts/local-stack-session-probe.sh`) opens its transcript after a restart.
+    // probe (`scripts/local-stack/local-stack-session-probe.sh`) opens its transcript after a restart.
     assert!(
         sessions_of(&again)
             .iter()

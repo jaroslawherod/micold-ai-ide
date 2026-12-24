@@ -2,7 +2,7 @@
 //! orchestrator API (the call Settings makes) is the author and committer of a terminal session's
 //! commit, and once it is cleared a new session's commit is refused with
 //! `MICOLD_GIT_IDENTITY_MISSING` set. The kind daemon image has no machine git identity (no
-//! `/etc/gitconfig`, no `GIT_CONFIG_*` in `ci/tokens.yaml`), which the first session asserts so an
+//! `/etc/gitconfig`, no `GIT_CONFIG_*` in `deploy/environments/e2e/tokens.yaml`), which the first session asserts so an
 //! image that gains one fails loudly instead of voiding the refusal.
 
 use std::time::Duration;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drives `scripts/check-user-guide-updated.sh` over crafted diffs.
+# Drives `scripts/checks/check-user-guide-updated.sh` over crafted diffs.
 #
 # Constitution Principle VII says a user-facing feature is not done until its documentation
 # exists, and the Documentation gate says user-facing changes MUST update the user guide in the
@@ -26,7 +26,7 @@
 set -uo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
-CHECK="$ROOT/scripts/check-user-guide-updated.sh"
+CHECK="$ROOT/scripts/checks/check-user-guide-updated.sh"
 # The declaration under test. The desktop screens that `.gitattributes` used to declare
 # `micold-user-facing` were retired with the iced app (#1959), so no path is declared today and the
 # gate is inert on the real tree; the fixture below keeps the gate's own rules exercised, with the

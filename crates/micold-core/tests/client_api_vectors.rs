@@ -3,7 +3,7 @@
 //! builds each case's changes with the orchestrator's own [`diff`], checks that [`apply`] reaches the
 //! target snapshot, and compares the cases with the checked-in
 //! `packages/protocol/tests/vectors/sidebar-order.json`, which `order-vectors.test.ts` replays in
-//! jest. `MICOLD_WRITE_VECTORS=1` rewrites the file (`scripts/api-types.sh` does that); without it a
+//! jest. `MICOLD_WRITE_VECTORS=1` rewrites the file (`scripts/dev/api-types.sh` does that); without it a
 //! stale file fails.
 
 use micold_core::client_api::diff::{apply, diff};
@@ -60,6 +60,7 @@ fn session(id: &str, location_id: &str, state: SessionState) -> Session {
         exit_status: None,
         effort: None,
         model: None,
+        provider: None,
         permission_mode: None,
         auto_unavailable: false,
         lost_to_oom: false,
@@ -226,7 +227,7 @@ fn vectors() -> Value {
         case("remove then upsert one key", start, &[removed, restored]),
     ];
     json!({
-        "description": "FR-012 sidebar-order vectors, written by crates/micold-core/tests/client_api_vectors.rs (MICOLD_WRITE_VECTORS=1 or scripts/api-types.sh). Apply `changes` to `snapshot` in order; the row keys must equal `expected_keys` and each session's state and reachability `expected_sessions`.",
+        "description": "FR-012 sidebar-order vectors, written by crates/micold-core/tests/client_api_vectors.rs (MICOLD_WRITE_VECTORS=1 or scripts/dev/api-types.sh). Apply `changes` to `snapshot` in order; the row keys must equal `expected_keys` and each session's state and reachability `expected_sessions`.",
         "cases": cases,
     })
 }
@@ -242,10 +243,10 @@ fn the_checked_in_vectors_equal_the_generated_ones() {
         return;
     }
     let committed = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{}: {e}; run scripts/api-types.sh", path.display()));
+        .unwrap_or_else(|e| panic!("{}: {e}; run scripts/dev/api-types.sh", path.display()));
     assert!(
         committed == text,
-        "{} is stale; run scripts/api-types.sh",
+        "{} is stale; run scripts/dev/api-types.sh",
         path.display()
     );
 }

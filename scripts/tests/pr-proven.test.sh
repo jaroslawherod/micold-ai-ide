@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Drives scripts/pr-proven.sh (#959) against a stand-in `gh` that answers from files, so what is
+# Drives scripts/ci/pr-proven.sh (#959) against a stand-in `gh` that answers from files, so what is
 # checked is the decision, not GitHub. The stand-in applies no --jq: the PR list file already holds
 # the "<number> <head sha>" lines the script's filter would produce.
 
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
-SCRIPT="$PWD/scripts/pr-proven.sh"
+SCRIPT="$PWD/scripts/ci/pr-proven.sh"
 failures=0
 pass() { printf 'ok    %s\n' "$1"; }
 fail() {

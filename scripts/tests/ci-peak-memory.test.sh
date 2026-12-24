@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Drives scripts/ci-peak-memory.sh (#2382 M5): the per-job peak memory that `ci complete` reports.
+# Drives scripts/ci/ci-peak-memory.sh (#2382 M5): the per-job peak memory that `ci complete` reports.
 # The memory figures come from a stand-in meminfo file, so what is checked is the arithmetic and the
 # annotation, not the runner.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-S="$ROOT/scripts/ci-peak-memory.sh"
+S="$ROOT/scripts/ci/ci-peak-memory.sh"
 failures=0
 pass() { printf 'ok    %s\n' "$1"; }
 fail() { printf 'FAIL  %s\n' "$1"; [ $# -gt 1 ] && printf '      %s\n' "$2"; failures=$((failures + 1)); }

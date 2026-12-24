@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Drives scripts/ci-triage.sh (#2716): INFRA, KNOWN_FLAKE and CODE for a red PR's failed jobs. A
+# Drives scripts/ci/ci-triage.sh (#2716): INFRA, KNOWN_FLAKE and CODE for a red PR's failed jobs. A
 # stand-in `gh` serves the PR, its run, the run's jobs and each job's log from fixtures under
 # scripts/tests/fixtures/ci-triage/, so what is checked is the classification, not GitHub.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-S="$ROOT/scripts/ci-triage.sh"
+S="$ROOT/scripts/ci/ci-triage.sh"
 FX="$ROOT/scripts/tests/fixtures/ci-triage"
 failures=0
 pass() { printf 'ok    %s\n' "$1"; }

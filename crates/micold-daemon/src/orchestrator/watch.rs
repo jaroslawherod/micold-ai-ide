@@ -23,10 +23,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use micold_core::client_api::messages::{ConfirmationOperation, PendingConfirmation};
+use micold_core::client_api::messages::{
+    ConfirmationOperation, ConfirmationParent, IssuePrompt, PendingConfirmation,
+};
 use micold_core::orchestrator::Health;
 use micold_core::protocol::messages::{
-    ClientMsg, ConfirmOperation, DaemonMsg, ProjectSnapshot, SessionSummary,
+    AdoptParent, ClientMsg, ConfirmOperation, DaemonMsg, ProjectSnapshot, SessionSummary,
 };
 use micold_core::protocol::routing::WireDaemonId;
 use micold_core::session::SessionId;
@@ -85,6 +87,8 @@ struct HeldConfirmation {
     unpushed_commits: Option<u32>,
     /// The agent's call no longer waits (#2349).
     retained: bool,
+    /// What is written to GitHub (#2816).
+    issue: Option<IssuePrompt>,
 }
 
 /// Apply a `ConfirmationRequested` or `ConfirmationWithdrawn` to `held`; whether it was one.
@@ -100,18 +104,25 @@ fn apply_confirmation(held: &mut Vec<HeldConfirmation>, msg: &DaemonMsg, now: In
             loss,
             self_targeted,
             retained,
+            issue,
             ..
         } => {
             held.retain(|h| h.id != *id);
             let count = |len: usize, more: u32| u32::try_from(len).unwrap_or(u32::MAX) + more;
             held.push(HeldConfirmation {
                 id: *id,
-                operation: *operation,
+                operation: operation.clone(),
                 target: target_label.clone(),
                 requester: caller_label.clone(),
                 deadline: now + Duration::from_millis(u64::from(*expires_in_ms)),
                 self_targeted: *self_targeted,
                 retained: *retained,
+                issue: issue.clone().map(|draft| IssuePrompt {
+                    repository: draft.repository,
+                    number: draft.number,
+                    title: draft.title,
+                    body: draft.body,
+                }),
                 unsaved_files: loss.as_ref().map(|l| count(l.files.len(), l.files_more)),
                 unpushed_commits: loss
                     .as_ref()
@@ -127,13 +138,34 @@ fn apply_confirmation(held: &mut Vec<HeldConfirmation>, msg: &DaemonMsg, now: In
     }
 }
 
-fn operation_of(operation: ConfirmOperation) -> ConfirmationOperation {
+/// The worktree's directory name and the parent an adoption's prompt names.
+fn adoption_of(operation: &ConfirmOperation) -> Option<(String, ConfirmationParent)> {
+    let ConfirmOperation::AdoptWorktree { dir_name, parent } = operation else {
+        return None;
+    };
+    let parent = match parent {
+        AdoptParent::ProjectRoot => ConfirmationParent::ProjectRoot,
+        AdoptParent::Worktree {
+            dir_name,
+            display_name,
+        } => ConfirmationParent::Worktree {
+            name: display_name.clone(),
+            dir_name: dir_name.clone(),
+        },
+    };
+    Some((dir_name.clone(), parent))
+}
+
+fn operation_of(operation: &ConfirmOperation) -> ConfirmationOperation {
     match operation {
         ConfirmOperation::DeleteWorktree { .. } => ConfirmationOperation::DeleteWorktree,
         ConfirmOperation::DeleteSession => ConfirmationOperation::DeleteSession,
         ConfirmOperation::StopSession => ConfirmationOperation::StopSession,
         ConfirmOperation::InterruptSession => ConfirmationOperation::InterruptSession,
         ConfirmOperation::SendInput => ConfirmationOperation::SendInput,
+        ConfirmOperation::CreateIssue => ConfirmationOperation::CreateIssue,
+        ConfirmOperation::CommentOnIssue => ConfirmationOperation::CommentOnIssue,
+        ConfirmOperation::AdoptWorktree { .. } => ConfirmationOperation::AdoptWorktree,
     }
 }
 
@@ -296,18 +328,24 @@ impl Watches {
                 seen.confirmations
                     .iter()
                     .filter(|h| h.deadline > now)
-                    .map(|h| PendingConfirmation {
-                        daemon: daemon.as_str().to_owned(),
-                        id: h.id,
-                        operation: operation_of(h.operation),
-                        target: h.target.clone(),
-                        requester: h.requester.clone(),
-                        expires_in_ms: u32::try_from((h.deadline - now).as_millis())
-                            .unwrap_or(u32::MAX),
-                        self_targeted: h.self_targeted,
-                        unsaved_files: h.unsaved_files,
-                        unpushed_commits: h.unpushed_commits,
-                        retained: h.retained,
+                    .map(|h| {
+                        let (target_dir, parent) = adoption_of(&h.operation).unzip();
+                        PendingConfirmation {
+                            daemon: daemon.as_str().to_owned(),
+                            id: h.id,
+                            operation: operation_of(&h.operation),
+                            target: h.target.clone(),
+                            target_dir,
+                            parent,
+                            requester: h.requester.clone(),
+                            expires_in_ms: u32::try_from((h.deadline - now).as_millis())
+                                .unwrap_or(u32::MAX),
+                            self_targeted: h.self_targeted,
+                            unsaved_files: h.unsaved_files,
+                            unpushed_commits: h.unpushed_commits,
+                            retained: h.retained,
+                            issue: h.issue.clone(),
+                        }
                     })
                     .collect::<Vec<_>>()
             })
@@ -823,6 +861,7 @@ pub(crate) mod tests {
             lost_to_oom: false,
             context_tokens: None,
             last_activity_at: None,
+            compactions: 0,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 0,
@@ -837,6 +876,7 @@ pub(crate) mod tests {
 
     fn requested(id: u64, operation: ConfirmOperation) -> DaemonMsg {
         DaemonMsg::ConfirmationRequested {
+            issue: None,
             id,
             project: std::path::PathBuf::from("/p"),
             caller: SessionId::new(),
@@ -971,8 +1011,15 @@ pub(crate) mod tests {
                 ConfirmOperation::SendInput,
                 ConfirmationOperation::SendInput,
             ),
+            (
+                ConfirmOperation::AdoptWorktree {
+                    dir_name: "feat-x".to_owned(),
+                    parent: AdoptParent::ProjectRoot,
+                },
+                ConfirmationOperation::AdoptWorktree,
+            ),
         ] {
-            assert_eq!(operation_of(operation), want);
+            assert_eq!(operation_of(&operation), want);
         }
     }
 

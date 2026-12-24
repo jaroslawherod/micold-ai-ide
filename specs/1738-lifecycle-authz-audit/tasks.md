@@ -30,11 +30,11 @@ the implementation task it covers.
 
 **Purpose**: the new module and the new suite exist and compile.
 
-- [ ] T001 [P] Create `crates/micold-daemon/src/orchestrator/lifecycle.rs` with a module doc (audit
+- [x] T001 [P] Create `crates/micold-daemon/src/orchestrator/lifecycle.rs` with a module doc (audit
   of the four lifecycle requests, #1738) and an empty `#[cfg(test)] mod tests`, and
   register it with `mod lifecycle;` (crate-visible as the other orchestrator modules) in
   `crates/micold-daemon/src/orchestrator/mod.rs`
-- [ ] T002 [P] Create `crates/micold-daemon/tests/orchestrator/ws_lifecycle.rs` and add
+- [x] T002 [P] Create `crates/micold-daemon/tests/orchestrator/ws_lifecycle.rs` and add
   `mod ws_lifecycle;` to `crates/micold-daemon/tests/orchestrator/main.rs`. Add the suite's
   helpers, reusing existing ones (no copies): `start(role)` = `Api::start_with_tokens` with
   `StaticAuthenticator::new(role)` and a linked daemon `d1` (as `ws_project_prompt.rs` and
@@ -49,14 +49,14 @@ the implementation task it covers.
 
 **Purpose**: recognise a lifecycle request. The audit keys on it.
 
-- [ ] T003 Write failing unit tests in `crates/micold-daemon/src/orchestrator/lifecycle.rs`:
+- [x] T003 Write failing unit tests in `crates/micold-daemon/src/orchestrator/lifecycle.rs`:
   `LifecycleCommand::of` returns `CreateWorktree{daemon,project,branch}`,
   `StartSession{daemon,project,location}`, `StopSession{daemon,session}`,
   `RestartTask{daemon,task}` for `RequestBody::{CreateWorktree, CreateSession, EndSession,
   RestartTask}` and `None` for every other request (at least `SendPrompt`, `ListDaemons`,
   `DeleteProject`); `action()` is `worktree.create`, `session.start`, `session.stop`,
   `task.restart` respectively (data-model.md *LifecycleCommand*)
-- [ ] T004 Implement `LifecycleCommand` (`of`, `action`) in
+- [x] T004 Implement `LifecycleCommand` (`of`, `action`) in
   `crates/micold-daemon/src/orchestrator/lifecycle.rs`; `of` destructures `CreateSession` with
   `prompt: _` so the prompt is never kept (FR-006). T003 passes
 
@@ -75,7 +75,7 @@ rows naming `user:test-user`; as viewer, one try leaves one `outcome=refused by=
 
 ### Part A: start, stop, restart and every refusal (milestone M1)
 
-- [ ] T005 [P] [US2] Failing unit tests in `crates/micold-daemon/src/orchestrator/lifecycle.rs`:
+- [x] T005 [P] [US2] Failing unit tests in `crates/micold-daemon/src/orchestrator/lifecycle.rs`:
   `target(started)` per command exactly as contracts/lifecycle-audit.md *Target*
   (`daemon=<d> project=<p> branch=<b>`; `daemon=<d> project=<p> location=<l>` plus
   ` session=<id>` only when `started` is `Some`; `daemon=<d> session=<s>`; `daemon=<d> task=<t>`);
@@ -85,11 +85,11 @@ rows naming `user:test-user`; as viewer, one try leaves one `outcome=refused by=
   `outcome=failed reason=<reason>`); a `CreateSession` with a distinctive prompt yields no target
   or detail containing it (FR-006, SC-004); `actor(Some(user), role)` is `user:<id>` and
   `actor(None, Role::Viewer)` is `client:viewer` (FR-008)
-- [ ] T006 [US2] Failing unit test in `crates/micold-daemon/src/orchestrator/lifecycle.rs`:
+- [x] T006 [US2] Failing unit test in `crates/micold-daemon/src/orchestrator/lifecycle.rs`:
   with a `TokenService` on a temporary SQLite store, `LifecycleAudit::write` appends exactly one
   row with the given actor, action, target and detail, called from inside a tokio runtime
   (the append runs in `spawn_blocking`, research R2)
-- [ ] T007 [US2] Implement in `crates/micold-daemon/src/orchestrator/lifecycle.rs`: `Outcome`
+- [x] T007 [US2] Implement in `crates/micold-daemon/src/orchestrator/lifecycle.rs`: `Outcome`
   (`Ok`, `Refused { by }`, `Failed { reason }`) with `detail()`; `LifecycleCommand::target`;
   `actor(user: Option<&UserId>, role: Role)`; `LifecycleAudit { tokens: Arc<TokenService>, actor:
   String }` (`Clone + Send + 'static`) with `async fn write(&self, cmd, started, outcome)` that runs
@@ -97,7 +97,7 @@ rows naming `user:test-user`; as viewer, one try leaves one `outcome=refused by=
   `reason`, else its `code` name, never `ApiError.message`. In
   `crates/micold-daemon/src/orchestrator/tokens.rs`, make `audit()`'s warn line action-neutral
   ("audit row not written"). T005 and T006 pass
-- [ ] T008 [US2] Failing integration tests in
+- [x] T008 [US2] Failing integration tests in
   `crates/micold-daemon/tests/orchestrator/ws_lifecycle.rs`: (a) operator starts a session (with a
   distinctive prompt), stops it, restarts an interrupted task: rows `session.start`
   (`… session=<id>`, `outcome=ok`), `session.stop`, `task.restart`, each actor `user:test-user`,
@@ -111,7 +111,7 @@ rows naming `user:test-user`; as viewer, one try leaves one `outcome=refused by=
   session in an unknown project: the error reply is unchanged, one row `outcome=failed`, no `ok`
   row (scenario 5); (e) exactly one row per request throughout (SC-003). Rows for
   `worktree.create` ok, failed and busy are asserted in T013, not here
-- [ ] T009 [US2] Failing integration test in `crates/micold-daemon/tests/orchestrator/ws_lifecycle.rs`
+- [x] T009 [US2] Failing integration test in `crates/micold-daemon/tests/orchestrator/ws_lifecycle.rs`
   for FR-007: the `start_with_tokens` seed opens the store (which migrates it) and installs
   `CREATE TRIGGER … BEFORE INSERT ON audit_log BEGIN SELECT RAISE(FAIL, 'audit down'); END`; the
   orchestrator's start does not undo it (the sqlx migrator applies only versions not yet recorded
@@ -121,7 +121,7 @@ rows naming `user:test-user`; as viewer, one try leaves one `outcome=refused by=
   start session: exactly one row appears for it, so the test is red until T010 writes rows and
   shows the failed appends did not break the connection. The warn line comes from the existing
   `TokenService::audit` failure path; the suite has no log capture, so it is not asserted
-- [ ] T010 [US2] In `crates/micold-daemon/src/orchestrator/ws.rs`: add
+- [x] T010 [US2] In `crates/micold-daemon/src/orchestrator/ws.rs`: add
   `Connection::lifecycle_actor()` (`lifecycle::actor(` the user read through `self.user.lock()` as `ws.rs` does elsewhere (a `std::sync::Mutex<Option<UserId>>`, poison ignored)`, self.role())`) and build a
   `LifecycleAudit` per lifecycle request from the directory's `github_token_store()` (none: log at
   `debug`, write nothing). Await `write` at each outcome point for `create_session`,
@@ -129,7 +129,7 @@ rows naming `user:test-user`; as viewer, one try leaves one `outcome=refused by=
   refusal (`Refused{by: Role}`), `refuse_drive` refusal (`Refused{by: Visibility}`), a failed daemon
   list (`Failed{reason: "internal"}`), and after each directory call (`Ok`, with the new session id
   for `create_session`, or `Failed`) before its `?`. T008 and T009 pass
-- [ ] T011 [US2] User guide `docs/user-guide/orchestrator-mode.md`: in the audit text, list the
+- [x] T011 [US2] User guide `docs/user-guide/orchestrator-mode.md`: in the audit text, list the
   actions `session.start`, `session.stop`, `task.restart` with their outcome (ok, refused, failed),
   that a refused worktree creation is recorded too, that the actor is the signed-in user, and that
   no prompt is recorded (research R6). `worktree.create` ok and failed rows are documented by T016

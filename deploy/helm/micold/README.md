@@ -5,15 +5,15 @@ the first slice of the Kubernetes deployment in `specs/1722-rn-client-k8s/plan.m
 it. Design and values contract: `specs/1981-kube-e2e/` (`contracts/chart-values.md`).
 
 ```sh
-docker build -f Dockerfile.orchestrator -t ghcr.io/jaroslawherod/micold-orchestrator:dev .
+docker build -f packaging/orchestrator/Dockerfile -t ghcr.io/jaroslawherod/micold-orchestrator:dev .
 helm install micold deploy/helm/micold -n micold --create-namespace --set image.tag=dev
 ```
 
 No image is published yet: the release workflow that builds, signs and pushes the images, and keeps
 `appVersion` in step with the release, belongs to #1740. Until then build `:dev` locally (and load
 it into the cluster, e.g. `kind load docker-image`, or with podman `podman save -o img.tar <image>` and
-`kind load image-archive img.tar`) as above. `scripts/local-stack-kind.sh` and `scripts/e2e-kind.sh` use docker,
-else podman; `MICOLD_CONTAINER_RUNTIME` picks one (`scripts/container-runtime.sh`).
+`kind load image-archive img.tar`) as above. `scripts/local-stack/local-stack-kind.sh` and `scripts/e2e/e2e-kind.sh` use docker,
+else podman; `MICOLD_CONTAINER_RUNTIME` picks one (`scripts/lib/container-runtime.sh`).
 
 ## What it renders
 
@@ -57,7 +57,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `provisioner.enabled` | `false` | `true`: the orchestrator may create daemon pods in `provisioner.namespace` (#1957). Renders a ServiceAccount `<release>-provisioner` (the orchestrator pod uses it and mounts its token), a `Role` and a `RoleBinding`. Needs `state.mode=postgres`, `orchestrator.enroll.enabled` and `link.enabled`; without them it fails to render (the orchestrator mints the daemons' enrollment tokens and they dial the link Service). Off, none of these exist |
 | `provisioner.namespace` | `""` | The one sessions namespace. Empty uses the release namespace |
 | `provisioner.advertiseUrl` | `""` | The in-cluster URL provisioned daemons dial; sets `MICOLD_PROVISION_ADVERTISE_URL`. Empty derives the link Service URL (`https://<release>-orchestrator-link.<namespace>.svc:<link.port>`) |
-| `provisioner.crd.onUnlinked` | `replace` | a coordinator's daemon unlinked for longer than `provisioner.crd.relinkSeconds` (`180`) is replaced by a new one; `keep` never replaces one for being unlinked (`ci/overlays/local.yaml` sets it) |
+| `provisioner.crd.onUnlinked` | `replace` | a coordinator's daemon unlinked for longer than `provisioner.crd.relinkSeconds` (`180`) is replaced by a new one; `keep` never replaces one for being unlinked (`deploy/environments/local/micold.yaml` sets it) |
 | `state.persistence.enabled` | `true` | `false` loses the registry with the pod |
 | `state.persistence.size` | `1Gi` | |
 | `state.persistence.storageClass` | `""` | empty uses the cluster default |
@@ -72,6 +72,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `networkPolicy.apiServer` | `cidr: ""`, `port: 6443` | egress to the Kubernetes API server, rendered with `provisioner.enabled` or `orchestrator.edgeController.enabled`; an empty `cidr` allows the port to any destination |
 | `postgres.enabled` / `image` / `size` / `storageClass` | `false` / pinned `postgres:18.7-alpine3.24` / `1Gi` / `""` | a single-instance Postgres for `state.mode=postgres` |
 | `orchestrator.api.enabled` / `port` | `false` / `8730` | the client API on the pod's loopback, reached with `kubectl port-forward` |
+| `orchestrator.api.nodePort` / `relayPort` | `0` / `8732` | not `0`: an `api-relay` container listens on `relayPort` and carries it to the API on loopback, and the `NodePort` Service `<release>-orchestrator-relay` publishes it on this node port. For a local cluster that publishes node ports on the host's loopback: pods in the cluster reach it too (each request still needs a token). Refused with `bindAll`, without `enabled`, or with `networkPolicy.enabled` |
 | `orchestrator.api.bindAll` | `false` | every pod address; needs a provider in `orchestrator.auth.config` |
 | `orchestrator.auth.config` / `secret` / `bootstrapCodeFile` | `""` | the `[auth]` table without its header; a Secret mounted read-only at `/etc/micold/auth` (client secret files, a bootstrap code); the code's file. A client secret value in `config` is refused; a `bootstrapCodeFile` under `/etc/micold/auth/` needs `secret` |
 | `orchestrator.signingKey.secret` | `""` | a Secret with `signing-key.pem`, mounted read-only at `/etc/micold/signing`; `signing_key_file` points at it. Empty: the orchestrator generates a key in its data directory |
@@ -102,17 +103,18 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `certManager.link.duration` / `renewBefore` | `8760h` / `720h` | the link certificate's lifetime and renewal window; a renewal needs a pod restart |
 | `link.tlsRoute.enabled` / `host` / `parentRefs` / `apiVersion` | `false` / `""` / `[]` / `v1alpha2` | a `TLSRoute` passing the link's TLS through to the link Service (the orchestrator terminates it, so the daemon's client certificate arrives). Needs `link.enabled`; the Gateway listener must be `protocol: TLS`, `tls.mode: Passthrough`; set `link.service.type=ClusterIP` to skip the LoadBalancer. `apiVersion` follows the installed Gateway API channel |
 | `orchestrator.allowOrigins` | `[]` | web origins allowed to open `/api/ws` |
-| `hostData.path` / `bindClaims` / `dump.enabled` | `""` / `false` / `false` | the local kind stack (#2657): `path` is the node directory of the data; `bindClaims=true` renders a `PersistentVolume` (class `micold-hostdata`, `Retain`, `claimRef`) for the orchestrator's claim (`orchestrator-pvc/`), so a recreated cluster finds its data; set `state.persistence.storageClass` to `micold-hostdata`; it also renders the StorageClass `micold-instances` for the listener's claims (the overlay sets `listener.volumesPersist=true`: a claim made again finds its directory, so the listener does not take it for an emptied volume and the pod's `identity` check decides) (`daemonTemplates.<name>.storage.className`): kind's local-path provisioner at `<namespace>/<claim>/volume`, which `scripts/local-stack-kind.sh` links to `<path>/instance-pvc`; `dump.enabled=true` adds a CronJob that writes a `pg_dump` of the CloudNativePG database into `<path>/dumps` every 10 minutes (newest 6 kept), which `mise run local-stack` restores into a new cluster |
+| `hostData.path` / `bindClaims` / `dump.enabled` | `""` / `false` / `false` | the local kind stack (#2657): `path` is the node directory of the data; `bindClaims=true` renders a `PersistentVolume` (class `micold-hostdata`, `Retain`, `claimRef`) for the orchestrator's claim (`orchestrator-pvc/`), so a recreated cluster finds its data; set `state.persistence.storageClass` to `micold-hostdata`; it also renders the StorageClass `micold-instances` for the listener's claims (the overlay sets `listener.volumesPersist=true`: a claim made again finds its directory, so the listener does not take it for an emptied volume and the pod's `identity` check decides) (`daemonTemplates.<name>.storage.className`): kind's local-path provisioner at `<namespace>/<claim>/volume`, which `scripts/local-stack/local-stack-kind.sh` links to `<path>/instance-pvc`; `dump.enabled=true` adds a CronJob that writes a `pg_dump` of the CloudNativePG database into `<path>/dumps` every 10 minutes (newest 6 kept), which `mise run local-stack` restores into a new cluster |
 | `ops.enabled` / `ops.port` | `true` / `9090` | the ops listener, its Service and the probes |
 | `web.enabled` | `false` | renders nothing when false |
 | `web.image.repository` / `tag` / `pullPolicy` | `ghcr.io/jaroslawherod/micold-web` / `appVersion` / `IfNotPresent` | |
 | `web.containerPort` / `web.service.port` | `8080` / `80` | |
-| `daemons.image` | `""` | the image of provisioned daemons (`Dockerfile.orchestrator --target daemon`: a shell and git); empty uses the orchestrator image, which has neither. A `daemonTemplates` entry's `image` overrides it |
+| `web.service.nodePort` | `0` | not `0`: the web Service is a `NodePort` on this node port; refused with `networkPolicy.enabled` |
+| `daemons.image` | `""` | the image of provisioned daemons (`packaging/orchestrator/Dockerfile --target daemon`: a shell and git); empty uses the orchestrator image, which has neither. A `daemonTemplates` entry's `image` overrides it |
 | `daemons.env` | `[]` | extra environment of each provisioned daemon's container (tests only); a template's own `env` replaces it |
 | `resources` | `{}` | the orchestrator container's requests and limits |
 
-| `testDaemon.enabled` | `false` | test only (`ci/e2e.yaml`): a second container, same image, running `micold-daemon e2e-link idle` on the shared `/run/micold` volume |
-| `testing.corruptRegistry.enabled` | `false` | test only (`ci/corrupt-registry.yaml`): a digest-pinned busybox init container writes an invalid `orchestrator/registry.json` |
+| `testDaemon.enabled` | `false` | test only (`deploy/environments/e2e/micold.yaml`): a second container, same image, running `micold-daemon e2e-link idle` on the shared `/run/micold` volume |
+| `testing.corruptRegistry.enabled` | `false` | test only (`deploy/environments/e2e/corrupt-registry.yaml`): a digest-pinned busybox init container writes an invalid `orchestrator/registry.json` |
 | `testing.breakage` | `none` | test only: `command`, `user`, `volume`, `dataDir` or `opsPort` renders one deliberately wrong manifest for the e2e seeded-breakage matrix |
 
 `values.schema.json` refuses any other key.
@@ -147,7 +149,7 @@ timeout cuts it: set `gateway.backendTrafficPolicy.enabled=true`. With ingress-n
 `nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"` and `proxy-send-timeout` to
 `ingress.annotations`; other controllers have their own idle-timeout setting.
 
-`ci/exposure.yaml` renders every route and certificate; `scripts/chart-check.sh` validates them
+`ci/exposure.yaml` renders every route and certificate; `scripts/checks/chart-check.sh` validates them
 with kubeconform against the public CRD schema catalogue (override with `CRD_CATALOGUE`) and, on a
 failure, says which CRD versions it looked for.
 
@@ -179,10 +181,10 @@ CloudNativePG app Secret's `uri` key as `database/url`; `ci/policy.yaml` renders
 
 ## Checking it
 
-`mise run chart-check` (or `scripts/chart-check.sh`) runs `helm lint`, `kubeconform` over the
-defaults and every `ci/*.yaml`, then `scripts/tests/chart-conformance.test.sh`. It needs `helm` and
-`kubeconform`; `scripts/install-kube-tools.sh helm kubeconform` installs the pinned versions.
-`scripts/chart-check.sh --image` builds `Dockerfile.orchestrator` and runs it as UID 65532 on a
+`mise run chart-check` (or `scripts/checks/chart-check.sh`) runs `helm lint`, `kubeconform` over the
+defaults, every `ci/*.yaml` and the values of real setups in `deploy/environments/`, then `scripts/tests/chart-conformance.test.sh`. It needs `helm` and
+`kubeconform`; `scripts/dev/install-kube-tools.sh helm kubeconform` installs the pinned versions.
+`scripts/checks/chart-check.sh --image` builds `packaging/orchestrator/Dockerfile` and runs it as UID 65532 on a
 read-only root. CI runs both in the `kube-chart` job.
 
 ## Released images

@@ -16,7 +16,7 @@ lives beside the Rust workspace as a pnpm workspace (`package.json`, `pnpm-works
 | `apps/client/tests/` | Jest (component and unit tests) |
 | `apps/client/e2e/` | Playwright: smoke, pseudo-locale and screenshot specs, and the static server they use |
 | `packages/protocol/` | `@micold/protocol`: the API types and interface, and the mock under `@micold/protocol/mock` |
-| `scripts/client/bundle-check.mjs` | fails on the mock, or a terminal emulator other than the reviewed xterm.js pins (#2061), in the export or `pnpm-lock.yaml` |
+| `scripts/checks/bundle-check.mjs` | fails on the mock, or a terminal emulator other than the reviewed xterm.js pins (#2061), in the export or `pnpm-lock.yaml` |
 
 ## Tasks
 
@@ -24,7 +24,7 @@ lives beside the Rust workspace as a pnpm workspace (`package.json`, `pnpm-works
 |---|---|
 | `mise run client-start` (alias `mise run web`) | install, then the Expo dev server for the web against a real orchestrator (`EXPO_PUBLIC_ORCHESTRATOR_URL`, default `ws://127.0.0.1:8730/api/ws`); open the URL it prints |
 | `mise run client-web-mock` | the same dev server against the in-memory mock, no orchestrator |
-| `mise run local-stack` | the orchestrator, a daemon and the web export together, [user guide](../user-guide/web-client.md); `Ctrl+C` stops all |
+| `mise run local-stack` | the orchestrator and the web export in a kind cluster, published on `127.0.0.1`, [user guide](../user-guide/web-client.md); returns once up, `mise run local-stack-down` removes it |
 | `mise run client-test` | install, lint, typecheck, Jest with coverage |
 | `mise run client-web` | the production web export into `apps/client/dist` |
 | `mise run client-e2e` | the mock export into `apps/client/dist-mock`, then Playwright in Chromium, Firefox and WebKit |
