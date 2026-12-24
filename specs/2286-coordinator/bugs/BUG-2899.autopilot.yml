@@ -11,7 +11,8 @@ worktree_branch: fix/2899_answer-delivery
 started: 2026-12-24
 phase: done
 next_step: handoff
-prs: []
+prs:
+  - 2922
 milestones:
   - id: M1
     tasks: T001-T002
