@@ -2696,7 +2696,7 @@ async fn adopt_worktree(
     };
     let asked = state
         .check_adoption(&project.path, &dir_name, &choice)
-        .map_err(&refused)?;
+        .map_err(refused)?;
     ask_user(
         state,
         asking,
