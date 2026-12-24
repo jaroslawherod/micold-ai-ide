@@ -215,7 +215,7 @@ needs: A decision on whether to merge past the red job
 <!-- schema:end blocked -->
 
 <!-- schema:begin esc -->
-**esc** (`schema:esc`): The bot's escalation to the owner, written in the bot's own session. Plain YAML text, never through AskUserQuestion while
+**esc** (`schema:esc`): The bot's escalation to the owner, written in the bot's own session. Shown to the owner as an AskUserQuestion form (owner rule, 2026-12-18).
 
 | Field | Type | Required | Values or note |
 |---|---|---|---|
