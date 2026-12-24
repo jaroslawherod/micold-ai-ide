@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-an7a1x
 started: 2026-12-24
 phase: tasks
-next_step: "Tasks review round 2 (sonnet, scoped, prompt in /tmp/scratch-2956/tasks-review-prompt-r2.txt), then the design PR (title and body in /tmp/scratch-2956). Ask the user the question in escalation (M2), which does not block M1. M1 implementation starts only after PR #2961 and the design PR merge."
+next_step: "Merge the design PR. M1 implementation starts after PR #2961 and the design PR merge."
 prs: []
 milestones:
   - id: M1
@@ -57,7 +57,7 @@ tasks:
     model: sonnet
     effort: medium
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: doc-set-and-criteria-checks
         status: run
@@ -255,6 +255,12 @@ decisions:
     answer: "All 8 fixed, none declined. on_node goes back to 0 on a wait for room (F1); a starting worker's taker frees a Pods place (F2); wire types, scenarios and fake-backend rules move to Phases 3 and 5, not only the orchestrator side, since the fake backend runs every scenario (F3); host room is T016 and T017, before the sessions branch, and the tasks after are renumbered to T042 (F4)."
     by: agent-resolved
     evidence: "tasks.md; data-model.md#worker_pods, #first_room; research.md R10"
+  - id: D33
+    phase: tasks
+    question: "A held worker's pod cannot be brought back after its certificate ends. What happens with FR-028 to FR-030?"
+    answer: "Ship hold first; a held worker's pod keeps its place until its unit is closed. Freeing it is its own security issue, #2968."
+    by: user
+    evidence: "jaro's tap on the decision card in the project thread, 2026-12-24"
 reviews:
   - review: Spec 2956
     round: 1
@@ -298,18 +304,15 @@ reviews:
     snapshot: "c2c0157d57f6e204baaad537b4c7cc0d547278c8:8509c6fae9b45724d7142f8af4681349d7565755"
     head: b5129347b1fdd0344abc20c366919ef08e70db96
     verdict: "CHANGES: F1 to F5 MAJOR, F6 to F8 MINOR, no BLOCKER; all 8 fixed, none declined"
+  - review: Tasks 2956
+    round: 2
+    scope: design
+    snapshot: "c5c8b3cd9b11bcf1550e99293c7015fa2999ce65:f6d2c5c98040a0af6aa4a414ee802a1b206898eb"
+    head: f6d2c5c98040a0af6aa4a414ee802a1b206898eb
+    verdict: "CLEAN: F1 and F2 MINOR, both fixed (PoolRoom.starting; the resumed assertion moved to T022)"
 declined: []
 handover: None.
-escalation: |
-  Category 1 and 6 (scope; the plan proved false and the fix changes requirements). Does not block M1.
-  Question: FR-028 to FR-030 (US5, SC-008) say that a held worker with a pod of its own gives the pod back and comes back on its files. After a hold
-  longer than the daemon's certificate (24 hours by default, 7 days at most) the daemon can no longer connect, so the files are kept but out of reach.
-  What happens with this part?
-  A (own security issue): a new one-time token for the same daemon on the same volume. Meets the spec; three refusals of today's enrolment need an exception.
-  B: the worker comes back under a new daemon id on the old volume. No check changes; the requirement to keep its identity is given up.
-  C: the pod comes back for a minute now and then to renew. No check changes; without a free place in time the files are lost to the user.
-  D (Recommended): ship M1 now and leave this part out; a held worker's pod keeps its place until its unit is closed. A becomes an issue of its own, and this part follows it.
-  D also leaves FR-004's second sentence unmet for workers with pods ("Its host room MUST be free as soon as its session has stopped").
-  Evidence: research.md R9; crates/micold-core/src/access/enroll.rs, ca.rs; specs/1729-enrollment-ca/spec.md#FR-012; plan review round 2 F1 to F4.
+escalation: None.
 followups:
+  - "#2968: free a held worker's pod and bring it back after its certificate expired (FR-028 to FR-030, FR-004 second sentence)"
   - "To check, read in the code and not tried: a provisioned daemon (also a coordinator's) that is stopped for longer than its certificate lives and started again is refused on its link, gets no token, and its instance is deleted when the bound to enrol passes (crates/micold-orchestrator/src/fleet/provisioning/crd.rs start_instance); with retention delete its volume goes too. Same cause as the open question on M2."

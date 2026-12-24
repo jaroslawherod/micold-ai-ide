@@ -76,7 +76,7 @@ test (`hold_and_first.rs`), it is written first in that step.
 
 - [ ] T013 [US1] Write `crates/micold-orchestrator/tests/hold_and_first.rs` (new target with its `[[test]]` entry in `Cargo.toml` as `autotests = false`, beside `bounce_limit.rs`, with
       `structured::fake_stream_cli` and a turn that starts a child process) with the hold and resume part of E1 of quickstart A (hold A, the count frees, its processes
-      are gone, resume: same conversation, one `resumed`), red; T025 adds the run-first part
+      are gone, resume: same conversation), red; T025 adds the run-first part
 - [ ] T014 [US1] Failing tests in `tests/orchestrator/{board,ws_board_contract}.rs` for the orders `hold` and `resume`: one transaction
       with board edit, `settle`, coordinator events (`<event>:<task>:<orders>`, none for its own call) and audit (`task.hold`,
       `task.resume`); two orders on one item at once; holding a held task and resuming one that is not held change nothing and store no event;
@@ -110,7 +110,7 @@ test (`hold_and_first.rs`), it is written first in that step.
 
 **Independent test**: quickstart A, E2 and E5.
 
-- [ ] T022 [US3] Add E2 and E5 to `tests/hold_and_first.rs`, red
+- [ ] T022 [US3] Add E2 and E5 to `tests/hold_and_first.rs`, and the assertion of one `resumed` after E1's resume, red
 - [ ] T023 [US3] Failing tests in `tests/orchestrator/{board,messages,pr_monitors}.rs`: `board::tell` leaves held items out;
       `pr_watch::apply_read_since` stores no coordinator event for a pull request whose only open item is held but saves the monitor's row;
       `deliver_pointers` types nothing to a held worker; answers and messages are kept and read once, the sender told `on_hold` /
