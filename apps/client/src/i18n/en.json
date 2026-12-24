@@ -1126,7 +1126,7 @@
   "coordinator.worker.discard": "Discard",
   "coordinator.worker.discardOf": "Discard the unsaved work of the worker on {project}",
   "coordinator.worker.startSession": "Start session",
-  "coordinator.worker.startSessionOf": "Start the session of the worker on {project} again, to save its work",
+  "coordinator.worker.startSessionOf": "Start session of the worker on {project} again, to save its work",
   "coordinator.worker.discardTitle": "Discard unsaved work?",
   "coordinator.worker.discardBody": "The pod of the worker on {project}, branch {branch}, is removed. This work is lost for good:",
   "coordinator.worker.discardConfirm": "Discard for good",

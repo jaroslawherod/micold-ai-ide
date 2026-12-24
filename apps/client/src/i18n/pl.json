@@ -1126,7 +1126,7 @@
   "coordinator.worker.discard": "Odrzuć",
   "coordinator.worker.discardOf": "Odrzuć niezapisaną pracę pracownika w projekcie {project}",
   "coordinator.worker.startSession": "Uruchom sesję",
-  "coordinator.worker.startSessionOf": "Uruchom ponownie sesję pracownika w projekcie {project}, aby zapisać jego pracę",
+  "coordinator.worker.startSessionOf": "Uruchom sesję pracownika w projekcie {project} ponownie, aby zapisać jego pracę",
   "coordinator.worker.discardTitle": "Odrzucić niezapisaną pracę?",
   "coordinator.worker.discardBody": "Pod pracownika w projekcie {project}, gałąź {branch}, zostanie usunięty. Ta praca przepadnie na zawsze:",
   "coordinator.worker.discardConfirm": "Odrzuć na zawsze",

@@ -176,7 +176,7 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
   starting; each state pushed within 5 s), then the `pod` view of `CoordinatorChild` and the board item, `start_cause` in TODO, `role` in
   `ProvisionedSummary`, pushed within 5 s, TypeScript types generated, in `core/client_api/messages.rs`, `orch/view.rs`
   and `orch/feed.rs`
-- [ ] T043 [US6] Written and seen failing before the next two tasks: Playwright `apps/client/e2e/coordinator-workers.spec.ts` on Chromium, Firefox and WebKit, phone width,
+- [X] T043 [US6] Written and seen failing before the next two tasks: Playwright `apps/client/e2e/coordinator-workers.spec.ts` on Chromium, Firefox and WebKit, phone width,
   keyboard only, axe, a viewer without *Discard*, a refused request on a worker's daemon
 - [X] T044 [US6] Failing Vitest tests, then the states of a worker in
   `apps/client/src/features/coordinators/{BoardItem,ChildrenPane,CoordinatorPage}.tsx`, with text and icon and a live

@@ -1020,7 +1020,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async removeProvisionedDaemon(daemon, confirm) {
         if (!isOwner) throw new ApiError("forbidden");
         // A worker's daemon is released by closing its worker (#2915 FR-028).
-        if (provisionedEntry(daemon).row.role === "worker") throw new ApiError("refused", "worker_daemon");
+        provisionedEntry(daemon);
+        if (snap.provisioned?.find((p) => p.id === daemon)?.role === "worker") throw new ApiError("refused", "worker_daemon");
         if (!confirm) return { outcome: "confirmation_required", willDelete: ["pod", "volume", "secrets"] };
         clearTimeout(provisionTimers.get(daemon));
         provisioned.delete(daemon);
