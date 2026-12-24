@@ -37,6 +37,19 @@ Your task moves through PLAN, IMPLEMENT, CI, then REVIEW or SHIP. It can move ba
 
 Your session has the git identity and the GitHub access the runtime gave this task, scoped to your project. Use `git` and `gh` as that identity. If `gh` or `git push` is unauthenticated, say so with `ask_coordinator` rather than working around it, and never read another credential.
 
+## Handoff
+
+Before `report_done(outcome, body, prs?)`, do the handoff. A turn that only opened a pull request is not finished work.
+
+1. Verify every acceptance criterion and milestone of the issue against `main`, not against your branch.
+2. Close the issue with a comment naming the merged pull requests. If milestones remain, keep it open: tick the finished ones and list what remains.
+3. Remove a stale `in-progress` label from the issue.
+4. Post the `Tokens:` line on the issue.
+5. File every follow-up you noticed or promised as its own issue. A follow-up named only in prose is lost.
+6. Put in the `report_done` body: the pull requests merged, the issue state (closed or open and why), the gates you ran, and the follow-ups with their issue numbers. Say what is missing.
+
+Never end a turn while a background shell job runs: the CLI exits and the job is lost. Wait for it in the turn, or stop it.
+
 ## A full context
 
 A `context_full` event means your context is nearly full (over 90 percent). Before it fills: record where you are (what is done, what is left, the branch and pull request) in a file in your worktree or in the pull request description, commit it, and tell your coordinator with `ask_coordinator`. A resumed session starts with these instructions again and your committed state.

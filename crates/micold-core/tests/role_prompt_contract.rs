@@ -153,3 +153,30 @@ fn a_tool_written_without_arguments_is_still_a_catalogued_tool() {
         }
     }
 }
+
+#[test]
+fn the_worker_prompt_has_a_handoff_section() {
+    let text = template(Role::Worker);
+    assert!(
+        text.contains("## Handoff"),
+        "the worker prompt lost its Handoff section"
+    );
+    let handoff = text.split("## Handoff").nth(1).unwrap();
+    let handoff = handoff.split("\n## ").next().unwrap();
+    for needle in [
+        "acceptance criterion",
+        "`main`",
+        "naming the merged pull requests",
+        "`in-progress`",
+        "`Tokens:`",
+        "every follow-up",
+        "report_done",
+        "gates you ran",
+        "background shell job",
+    ] {
+        assert!(
+            handoff.contains(needle),
+            "the Handoff section must mention {needle}"
+        );
+    }
+}
