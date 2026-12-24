@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Drives scripts/image-smoke.sh (#2126 T022, FR-020, SC-009) with a stub container runtime: the
+# Drives scripts/checks/image-smoke.sh (#2126 T022, FR-020, SC-009) with a stub container runtime: the
 # stub's image holds only the executables in STUB_HAS. Removing `gh` from the daemon image must
 # fail the smoke test naming `gh`. No container runtime needed.
 
 set -uo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-SCRIPT="$ROOT/scripts/image-smoke.sh"
+SCRIPT="$ROOT/scripts/checks/image-smoke.sh"
 
 failures=0
 cases=0

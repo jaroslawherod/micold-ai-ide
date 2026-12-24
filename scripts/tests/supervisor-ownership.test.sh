@@ -8,7 +8,7 @@ RUNS="$S/runs-of-parent.sh"
 SKILL="$ROOT/.claude/skills/coordinator/supervisor.md"
 cd "$tmp" || exit 1
 
-# Rows in the real `list_worktrees` shape (crates/micold-daemon/src/mcp/tools.rs, worktree_rows):
+# Rows in the real `list_worktrees` shape (crates/micold-daemon/src/platform/mcp/tools.rs, worktree_rows):
 # ref, display_name, branch, path, status, session_count, and parent/parent_state when recorded.
 # Two supervisors (sup-a, sup-b) own runs; one run has no parent, one lost its parent.
 row() { # ref [parent state]
@@ -48,6 +48,13 @@ check "an unknown run is refused" 1 'refused.*not listed' "$RUNS" sup-a --check 
 check "a display name is not an id" 1 'refused.*not listed' "$RUNS" sup-a --check "Name run-1" --rows rows.json
 check "orphans are reported, never selected" 0 '^run-5 sup-gone$' bash -c '"$0" sup-a --orphans < rows.json' "$RUNS"
 check "a daemon-filtered list has no orphans to see" 0 '^$' bash -c '"$0" sup-a --orphans < filtered.json' "$RUNS"
+# BUG-2600: the person's order gives an orphan a parent; the daemon then lists it as known.
+jq '[.[] | if .ref == "run-4" or .ref == "run-5" then . + {parent: "sup-a", parent_state: "known"} else . end]' rows.json > adopted.json
+check "a run adopted from no parent is own" 0 '^own: run-4$' "$RUNS" sup-a --check run-4 --rows adopted.json
+check "a run adopted from a removed parent is own" 0 '^own: run-5$' "$RUNS" sup-a --check run-5 --rows adopted.json
+check "an adopted run is no orphan" 0 '^$' "$RUNS" sup-a --orphans --rows adopted.json
+check "a run with no parent names the way back" 1 'unless the person orders it .adopt_worktree' "$RUNS" sup-a --check run-4 --rows rows.json
+check "a run with a removed parent names the way back" 1 'unless the person orders it .adopt_worktree' "$RUNS" sup-a --check run-5 --rows rows.json
 check "removed rows are not own runs" 0 '^$' bash -c '"$0" sup-gone < rows.json' "$RUNS"
 check "no parent ref is a usage error" 2 'usage' bash -c '"$0" < rows.json' "$RUNS"
 check "unreadable json is an error" 2 'unreadable' bash -c 'echo nope | "$0" sup-a' "$RUNS"
@@ -75,6 +82,7 @@ check "skill: ownership section exists" 0 '^ok$' has "runs-of-parent.sh"
 check "skill: create with the default parent, record parent per run" 0 '^ok$' has "default" "Parent" "ledger set"
 check "skill: never act on another parent's run or none" 0 '^ok$' has "another parent" "none"
 check "skill: removed parent is reported, never adopted" 0 '^ok$' has "removed" "never adopt" "orphan"
+check "skill: only the person's order adopts, from default" 0 '^ok$' has "on your own initiative" "adopt_worktree" "is a no" "Only a session in \`default\` can call"
 check "skill: a supervisor in default is still bound" 0 '^ok$' has "not limited by the daemon" "still applies"
 check "skill: relay rule, worker contacts parent and siblings only" 0 '^ok$' has "parent and siblings" "forwards" "never expects a worker"
 check "skill: orphans come from an unfiltered list" 0 '^ok$' has "worktrees-all.json" "--orphans --rows"

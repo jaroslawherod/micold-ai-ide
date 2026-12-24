@@ -11,7 +11,7 @@
 
 use std::os::unix::fs::PermissionsExt;
 
-use micold_daemon::remote::{prepare_link_at, prepare_link_command, prepare_link_report};
+use micold_daemon::fleet::remote::{prepare_link_at, prepare_link_command, prepare_link_report};
 
 fn mode(path: &std::path::Path) -> u32 {
     std::fs::symlink_metadata(path)
@@ -69,7 +69,7 @@ fn a_directory_with_a_loose_mode_is_refused_naming_it_and_nothing_is_removed() {
 
 #[test]
 fn the_command_takes_no_argument() {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_micold-daemon"))
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_micold-daemon-host"))
         .args(["remote", "prepare-link", "--extra"])
         .output()
         .unwrap();

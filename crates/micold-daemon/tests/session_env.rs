@@ -9,10 +9,10 @@
 use std::path::Path;
 use std::process::Command;
 
-use micold_core::work_order::TaskId;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
-use micold_daemon::supervisor::apply_session_base;
+use micold_core::coordination::work_order::TaskId;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::supervisor::apply_session_base;
 use portable_pty::CommandBuilder;
 
 const PROBE: &str = "SECRET_PROBE_2175";

@@ -93,6 +93,7 @@ import {
   type SetupEvent,
   type SetupHandle,
   type SetupRun,
+  type ReportedModel,
   type TranscriptEvent,
   type TranscriptHandle,
   type Transport,
@@ -329,13 +330,14 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return reply.rows;
   }
 
-  async createSession(where: LocationRef, kind: NewSessionKind, options: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode } = {}): Promise<SessionId> {
+  async createSession(where: LocationRef, kind: NewSessionKind, options: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode; model?: string } = {}): Promise<SessionId> {
     const body = { type: "create_session", daemon: where.daemon, project: where.project, location: where.location, kind };
     const prompt = options.prompt?.trim() ? { prompt: options.prompt } : {};
     const mode = options.permissionMode ? { permission_mode: options.permissionMode } : {};
+    const model = options.model ? { model: options.model } : {};
     // Absent `structured` lets the daemon decide: structured for Claude Code (#2225 FR-003).
     const structured = options.structured === undefined ? {} : { structured: options.structured };
-    const reply = await this.request({ ...body, ...structured, ...prompt, ...mode });
+    const reply = await this.request({ ...body, ...structured, ...prompt, ...mode, ...model });
     if (reply.type !== "session_created") throw new ApiError("internal");
     return sessionId(reply.session);
   }
@@ -1364,9 +1366,19 @@ export class RealOrchestratorApi implements OrchestratorApi {
         if (typeof message.id === "number" && this.transcripts.get(message.session) !== opener) return;
         const current = this.transcripts.get(message.session);
         if (current) current.raw = message.raw ?? false;
-        this.toTranscript(message.session, message.prompts?.length ? { type: "opened", entries: message.entries, prompts: message.prompts } : { type: "opened", entries: message.entries });
+        this.toTranscript(message.session, {
+          type: "opened",
+          entries: message.entries,
+          ...(message.prompts?.length ? { prompts: message.prompts } : {}),
+          ...(message.models?.length ? { models: message.models.map(reportedModel) } : {}),
+          ...(message.resolved_model ? { resolvedModel: message.resolved_model } : {}),
+        });
         return;
       }
+      case "transcript_models":
+        if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
+        this.toTranscript(message.session, { type: "models", models: (message.models ?? []).map(reportedModel), ...(message.resolved_model ? { resolvedModel: message.resolved_model } : {}) });
+        return;
       case "transcript_entries":
         if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
         this.toTranscript(message.session, { type: "entries", entries: message.entries });
@@ -1400,8 +1412,22 @@ export class RealOrchestratorApi implements OrchestratorApi {
             expiresInMs: c.expires_in_ms,
             selfTargeted: c.self_targeted,
             retained: c.retained ?? false,
+            ...(c.target_dir != null ? { targetDir: c.target_dir } : {}),
+            ...(c.parent != null
+              ? { parent: c.parent.kind === "worktree" ? { kind: "worktree" as const, name: c.parent.name, dirName: c.parent.dir_name } : { kind: "project_root" as const } }
+              : {}),
             ...(c.unsaved_files != null ? { unsavedFiles: c.unsaved_files } : {}),
             ...(c.unpushed_commits != null ? { unpushedCommits: c.unpushed_commits } : {}),
+            ...(c.issue != null
+              ? {
+                  issue: {
+                    repository: c.issue.repository,
+                    title: c.issue.title,
+                    body: c.issue.body,
+                    ...(c.issue.number != null ? { number: c.issue.number } : {}),
+                  },
+                }
+              : {}),
           })),
         );
         return;
@@ -1738,4 +1764,9 @@ function startupScriptFromWire(reply: Wire.ServerMessage): DaemonStartupScript {
     out.script = script;
   }
   return out;
+}
+
+/** A listed model as the client holds it (#1737). */
+function reportedModel(m: { value: string; display_name?: string | null; description?: string | null }): ReportedModel {
+  return { value: m.value, ...(m.display_name ? { displayName: m.display_name } : {}), ...(m.description ? { description: m.description } : {}) };
 }

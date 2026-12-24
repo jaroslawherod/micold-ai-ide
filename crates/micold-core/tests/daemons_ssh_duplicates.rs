@@ -1,9 +1,9 @@
 //! Feature 489, T057 (FR-016): a second remote daemon for one machine and account is refused,
 //! naming the existing one; blank or invalid fields are refused naming the field.
 
-use micold_core::daemons::{DaemonRegistry, DaemonRuntime, RegistryError};
-use micold_core::ssh::config_hosts::parse_g;
-use micold_core::ssh::{SshSettings, SshTarget};
+use micold_core::fleet::daemons::{DaemonRegistry, DaemonRuntime, RegistryError};
+use micold_core::fleet::ssh::config_hosts::parse_g;
+use micold_core::fleet::ssh::{SshSettings, SshTarget};
 
 fn ssh(host: &str, user: Option<&str>, port: Option<u16>) -> DaemonRuntime {
     DaemonRuntime::Ssh(SshSettings {

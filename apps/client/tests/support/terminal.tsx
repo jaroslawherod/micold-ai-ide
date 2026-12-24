@@ -5,8 +5,8 @@ import React from "react";
 import { act } from "@testing-library/react-native";
 import { daemonId, type TerminalEvent, type TerminalHandle, type TerminalPosition } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
-import { TerminalPasteAction } from "../../src/features/terminal/paste";
-import { TerminalView } from "../../src/features/terminal/TerminalView.web";
+import { TerminalPasteAction } from "../../src/features/sessions/terminal/paste";
+import { TerminalView } from "../../src/features/sessions/terminal/TerminalView.web";
 import { renderWithApi } from "./renderWithApi";
 
 type KeyHandler = (e: { type: string; key: string; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean; preventDefault?: () => void }) => boolean;

@@ -21,7 +21,7 @@
 
 mod sandbox_real_support;
 
-use micold_core::sandbox::runtime::RuntimeKind;
+use micold_core::fleet::sandbox::runtime::RuntimeKind;
 use sandbox_real_support::{
     input_serial, open_session, runtime_kind, seed, start_sandbox, wait_for_accept, SandboxSpec,
     Terminal,
@@ -47,7 +47,7 @@ fn control_socket() -> String {
         // one is at `/run/podman/podman.sock`. Whichever this host runs, the sandbox must not see
         // it, so the probe asks about the one the *harness* is driving.
         RuntimeKind::Podman => {
-            let (uid, _) = micold_core::sandbox::host_identity();
+            let (uid, _) = micold_core::fleet::sandbox::host_identity();
             format!("/run/user/{uid}/podman/podman.sock")
         }
     }
@@ -84,7 +84,7 @@ async fn sandbox_real_boundary_holds_from_inside_a_session() {
     let host_home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
     let sandbox_home = data
         .join("micold-ai-ide")
-        .join(micold_core::sandbox::SANDBOX_HOME_DIR);
+        .join(micold_core::fleet::sandbox::SANDBOX_HOME_DIR);
 
     let daemon_log = data.join("micold-ai-ide").join("micold-daemon.log");
     let _sandbox = start_sandbox(&SandboxSpec {
@@ -217,7 +217,7 @@ async fn sandbox_real_boundary_holds_from_inside_a_session() {
         written.exists(),
         "a file created inside the sandbox must appear in the host project directory"
     );
-    let (uid, gid) = micold_core::sandbox::host_identity();
+    let (uid, gid) = micold_core::fleet::sandbox::host_identity();
     let meta = std::fs::metadata(&written).unwrap();
     {
         use std::os::unix::fs::MetadataExt;

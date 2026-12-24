@@ -1,12 +1,12 @@
 //! Feature 491 (FR-001, FR-015): the rules a daemon registry enforces on every change.
 
-use micold_core::daemons::{
+use micold_core::fleet::daemons::{
     container_name_long_enough, os_free_loopback_port, pick_free_port, ContainerSettings,
     DaemonEntry, DaemonId, DaemonRegistry, DaemonRuntime, PortPickError, RegistryError,
 };
-use micold_core::kube_settings::KubeSettings;
-use micold_core::sandbox::SandboxProfile;
-use micold_core::session::AiCli;
+use micold_core::fleet::kube_settings::KubeSettings;
+use micold_core::fleet::sandbox::SandboxProfile;
+use micold_core::sessions::session::AiCli;
 
 fn container(name: &str, port: u16) -> DaemonRuntime {
     DaemonRuntime::Container(ContainerSettings {
@@ -112,8 +112,8 @@ fn an_unusable_container_field_is_refused_naming_the_field() {
         port: 7728,
         migration: None,
     };
-    bad_image.profile.image = micold_core::sandbox::image::ImageChoice::Own(
-        micold_core::sandbox::image::OwnImage::Reference(String::new()),
+    bad_image.profile.image = micold_core::fleet::sandbox::image::ImageChoice::Own(
+        micold_core::fleet::sandbox::image::OwnImage::Reference(String::new()),
     );
     assert_eq!(
         r.add("A", DaemonRuntime::Container(bad_image), false),
@@ -202,7 +202,7 @@ fn container_ports_lists_every_stored_container_port() {
 }
 
 mod default_container_name {
-    use micold_core::daemons::{default_container_name, DEFAULT_CONTAINER_NAME_MAX};
+    use micold_core::fleet::daemons::{default_container_name, DEFAULT_CONTAINER_NAME_MAX};
 
     fn of(name: &str) -> Option<String> {
         default_container_name(name)

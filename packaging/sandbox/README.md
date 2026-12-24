@@ -11,7 +11,7 @@ and is the loop FR-024c makes a supported path rather than a maintainer's privat
 By hand:
 
 ```sh
-cargo build --release -p micold-daemon --target x86_64-unknown-linux-gnu
+cargo build --release -p micold-orchestrator --bin micold-daemon --target x86_64-unknown-linux-gnu
 cp target-shared/x86_64-unknown-linux-gnu/release/micold-daemon packaging/sandbox/
 docker build -t micold-daemon:dev packaging/sandbox/
 ```
@@ -30,7 +30,7 @@ ghcr.io/jaroslawherod/micold-daemon:<version>-arm64
 ```
 
 `<version>` is the application's own version, because that is what the client compiles into
-`DEFAULT_IMAGE` (`crates/micold-core/src/sandbox/image.rs`). The release job checks that agreement
+`DEFAULT_IMAGE` (`crates/micold-core/src/fleet/sandbox/image.rs`). The release job checks that agreement
 before it builds — the tag must match `[workspace.package] version`, and this repository's GHCR
 namespace must be the one that source file names — because when they drift the result is a release
 that looks entirely successful and points every first-time user at a tag with nothing behind it.

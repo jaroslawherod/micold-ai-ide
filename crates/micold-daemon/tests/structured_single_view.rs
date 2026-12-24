@@ -9,11 +9,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, SessionProcess};
-use micold_core::session::{SessionId, SessionLocation, ShellInstanceId};
-use micold_core::terminal::LaunchMode;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, SessionProcess};
+use micold_core::sessions::session::{SessionId, SessionLocation, ShellInstanceId};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;

@@ -1,4 +1,5 @@
 {{- include "micold.stateMode" . -}}
+{{- include "micold.nodePortChecks" . -}}
 {{- /*
 The orchestrator. One replica, recreated rather than rolled: two pods would both own the registry
 file on the volume. Fixed paths (FR-019): data /var/lib/micold, socket /run/micold/orchestrator.sock
@@ -132,7 +133,8 @@ spec:
             # Every pod address (#1733 M2): allowed only with a sign-in provider (FR-016).
             - --api-addr=0.0.0.0:{{ .Values.orchestrator.api.port }}
             {{- else }}
-            # The client API on the pod's loopback (no TLS until #1733): reached by port-forward.
+            # The client API on the pod's loopback (no TLS until #1733): reached by port-forward, or
+            # through the api-relay container (orchestrator.api.nodePort).
             - --api-addr=127.0.0.1:{{ .Values.orchestrator.api.port }}
             {{- end }}
             {{- end }}
@@ -272,6 +274,22 @@ spec:
               mountPath: /etc/micold/link-tls
               readOnly: true
             {{- end }}
+        {{- if .Values.orchestrator.api.nodePort }}
+        # BUG-2925: carries the published port to the API on the pod's loopback. It reads nothing of
+        # what it carries; the API checks every request's token.
+        - name: api-relay
+          image: {{ include "micold.image" (list . .Values.image) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/micold-daemon", "relay"]
+          args:
+            - --listen=0.0.0.0:{{ .Values.orchestrator.api.relayPort }}
+            - --to=127.0.0.1:{{ .Values.orchestrator.api.port }}
+          ports:
+            - name: relay
+              containerPort: {{ .Values.orchestrator.api.relayPort }}
+          securityContext:
+            {{- include "micold.containerSecurityContext" . | nindent 12 }}
+        {{- end }}
         {{- if .Values.testDaemon.enabled }}
         # FR-011: the test daemon. The same image, so no second image to build; it only idles, and
         # the suites `kubectl exec` e2e-link verbs into it against the shared socket.

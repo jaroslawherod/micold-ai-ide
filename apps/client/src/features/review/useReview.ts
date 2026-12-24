@@ -6,10 +6,10 @@
 // comments and marks; with `pr` the writes are that pull request's (#2061 M5f2), else the working tree's.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Location, Project, ReviewEdit, ReviewEntry, ReviewPrAnchor } from "@micold/protocol";
-import { useApi } from "../../api/ApiProvider";
-import type { CommentLine } from "../../components/LineComments";
+import { useApi } from "../../platform/api/ApiProvider";
+import type { CommentLine } from "./LineComments";
 import type { MessageId } from "../../i18n/catalog";
-import { errorKeyOf } from "../session/errors";
+import { errorKeyOf } from "../../platform/api/errors";
 
 export type EntryState = { kind: "loading" } | { kind: "failed"; reason: MessageId } | { kind: "ready"; entry: ReviewEntry };
 

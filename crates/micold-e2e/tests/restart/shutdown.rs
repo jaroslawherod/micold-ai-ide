@@ -4,15 +4,15 @@
 //! with a second SIGTERM during the drain changing nothing. The daemons and a new client are back
 //! on the replacement. Runs on the tokens release (real provisioned daemons, the client API, the
 //! ops listener): skips elsewhere. The in-process drain, the stuck write and the 1012 on the
-//! links are covered by `crates/micold-daemon/tests/orchestrator/shutdown.rs`.
+//! links are covered by `crates/micold-orchestrator/tests/orchestrator/shutdown.rs`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use micold_e2e::cluster::{http_get, Cluster, OPS_PORT, OPS_SERVICE};
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::ws::Ws;
+use micold_e2e::fleet::cluster::{http_get, Cluster, OPS_PORT, OPS_SERVICE};
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::ws::Ws;
 
 use crate::support::{ready, Api, DAEMONS};
 
@@ -55,7 +55,7 @@ fn readyz(addr: std::net::SocketAddr) -> Option<u16> {
 fn prepared(name: &str) -> Option<(Cluster, Api)> {
     let cluster = cluster_or_skip(name)?;
     if std::env::var("MICOLD_E2E_DAEMONS").as_deref() != Ok("1") {
-        eprintln!("{name}: skipped, it needs the release with real daemons (ci/tokens.yaml)");
+        eprintln!("{name}: skipped, it needs the release with real daemons (deploy/environments/e2e/tokens.yaml)");
         return None;
     }
     ready(&cluster);

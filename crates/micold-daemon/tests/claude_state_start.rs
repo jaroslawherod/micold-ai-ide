@@ -12,12 +12,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
-use micold_core::session::SessionId;
-use micold_core::terminal::LaunchMode;
-use micold_daemon::claude_state::{asks_for_check, Probe};
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::sessions::session::SessionId;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::claude_state::{asks_for_check, Probe};
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -71,7 +71,7 @@ fn gated_probe(dir: &Path) -> (Probe, PathBuf) {
 /// A daemon with one structured session whose CLI answers its start with `authentication_failed`.
 fn failing_start(project: &Path) -> (Arc<DaemonState>, SessionId) {
     fake_stream_cli();
-    let session = structured_session(micold_core::session::SessionLocation::Default);
+    let session = structured_session(micold_core::sessions::session::SessionLocation::Default);
     let id = session.id;
     let state = service(project, vec![session]);
     stream_script(

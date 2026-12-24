@@ -17,10 +17,10 @@ use std::path::Path;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-use micold_core::daemon_config::test_file::KubernetesTestConfig;
-use micold_core::daemon_config::IdleStopSetting;
+use micold_core::platform::daemon_config::test_file::KubernetesTestConfig;
+use micold_core::platform::daemon_config::IdleStopSetting;
 
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
 /// A daemon whose kubernetes `daemon.toml` carries `idle_stop` (it ignores `MICOLD_IDLE_STOP`).
 fn spawn_daemon(dir: &Path, idle_stop: IdleStopSetting) -> Child {
@@ -39,13 +39,13 @@ fn spawn_daemon(dir: &Path, idle_stop: IdleStopSetting) -> Child {
         .expect("the daemon binary must start")
 }
 
-fn endpoint_in(dir: &Path) -> micold_core::endpoint::Endpoint {
+fn endpoint_in(dir: &Path) -> micold_core::fleet::endpoint::Endpoint {
     // Both variables, as `spawn_daemon` sets both: macOS keys the endpoint on `$HOME`.
     let previous = ["XDG_RUNTIME_DIR", "HOME"].map(|var| (var, std::env::var_os(var)));
     for (var, _) in &previous {
         std::env::set_var(var, dir);
     }
-    let resolved = micold_core::endpoint::resolve().expect("resolve isolated endpoint");
+    let resolved = micold_core::fleet::endpoint::resolve().expect("resolve isolated endpoint");
     for (var, value) in previous {
         match value {
             Some(v) => std::env::set_var(var, v),
@@ -74,7 +74,7 @@ async fn twenty_consecutive_idle_stops_leave_no_residue() {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             if matches!(
-                micold_core::connect::connect(&endpoint, "teardown-test").await,
+                micold_core::fleet::connect::connect(&endpoint, "teardown-test").await,
                 Ok(Some(_))
             ) {
                 break;

@@ -12,7 +12,7 @@ mod env_support;
 #[path = "support/mcp.rs"]
 mod mcp_support;
 
-use micold_core::occupancy::Additional;
+use micold_core::sessions::occupancy::Additional;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,13 +20,13 @@ use std::time::{Duration, Instant};
 
 use env_support::Env;
 use mcp_support::*;
-use micold_core::project::{Availability, Project};
-use micold_core::session::{AiCli, SessionId, TerminalMode};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{AiCli, SessionId, TerminalMode};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
 
 /// The tests change process-wide variables (`PATH`, `HOME`, …); one at a time.
@@ -293,7 +293,7 @@ async fn starting_an_unavailable_provider_over_mcp_is_refused_naming_it_and_crea
             message.to_lowercase().contains(command),
             "{command} not named: {err}"
         );
-        let app = micold_daemon::ops::cli_unavailable(
+        let app = micold_daemon::workspaces::ops::cli_unavailable(
             &f.state,
             &f.project.path().join(".claude/worktrees/b"),
             cli,
@@ -313,15 +313,19 @@ async fn starting_an_unavailable_provider_over_mcp_is_refused_naming_it_and_crea
 /// the session reads `Failed` with a reason naming the CLI, and no process was ever live for it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_app_start_of_a_session_whose_provider_is_unavailable_fails_naming_it() {
-    use micold_core::protocol::messages::WireLifecycle;
-    use micold_core::terminal::LaunchMode;
+    use micold_core::platform::protocol::messages::WireLifecycle;
+    use micold_core::sessions::terminal::LaunchMode;
     let _guard = ENV.lock().await;
     for (cli, command, n) in [(AiCli::Codex, "codex", 4), (AiCli::OpenCode, "opencode", 5)] {
         let f = Fixture::installed(&[]).await;
-        let started =
-            micold_daemon::ops::start_session(&f.state, sid(n), LaunchMode::Fresh, Additional::No)
-                .await
-                .unwrap();
+        let started = micold_daemon::workspaces::ops::start_session(
+            &f.state,
+            sid(n),
+            LaunchMode::Fresh,
+            Additional::No,
+        )
+        .await
+        .unwrap();
         assert!(!started, "{cli:?} started with nothing on PATH");
         assert!(f.state.live_session(sid(n)).is_none(), "{command} is live");
         let lifecycle = f
@@ -406,7 +410,7 @@ fn typed(f: &Fixture, command: &str) -> String {
     std::fs::read_to_string(f.bin.path().join(format!("{command}.input"))).unwrap_or_default()
 }
 
-fn badge(f: &Fixture, id: SessionId) -> micold_core::protocol::messages::ActivitySignal {
+fn badge(f: &Fixture, id: SessionId) -> micold_core::platform::protocol::messages::ActivitySignal {
     f.state
         .catalog_snapshot()
         .projects
@@ -424,8 +428,8 @@ fn badge(f: &Fixture, id: SessionId) -> micold_core::protocol::messages::Activit
 /// Claude Code is the control: the same receiver does mint it a token.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn only_a_provider_with_an_activity_source_is_wired_for_activity() {
-    use micold_core::protocol::messages::ActivitySignal;
-    use micold_daemon::hooks::HookReceiver;
+    use micold_core::platform::protocol::messages::ActivitySignal;
+    use micold_daemon::sessions::hooks::HookReceiver;
     let _guard = ENV.lock().await;
     let f = Fixture::new().await;
     install_cli(f.bin.path(), "claude");

@@ -1,9 +1,9 @@
 //! Feature 552, FR-003..FR-006: the rules for the agent runs recorded against an origin session.
 
-use micold_core::agent_run::{
+use micold_core::sessions::agent_run::{
     apply_signal, stop_running, AgentRun, AgentRunState, AgentSignal, MAX_RUNS_PER_ORIGIN,
 };
-use micold_core::session::AiCli;
+use micold_core::sessions::session::AiCli;
 
 fn start(id: &str) -> AgentSignal {
     AgentSignal::Started {

@@ -12,28 +12,28 @@
 // unix-only: the stand-in CLI of support/structured.rs and the PTY.
 #![cfg(unix)]
 
-use micold_core::depth::{Depth, Standing};
+use micold_core::workspaces::depth::{Depth, Standing};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::occupancy::Additional;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, QueuedSummary};
-use micold_core::session::{AiCli, PermissionMode, SessionId, SessionKind};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::structured::model::{ModelChoice, ModelName};
-use micold_core::structured::StructuredEvent;
-use micold_core::terminal::LaunchMode;
-use micold_core::terminal_history::{EventsLoad, HistoryStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::activity::{ActivityEvent, HookKind};
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, QueuedSummary};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::occupancy::Additional;
+use micold_core::sessions::session::{AiCli, PermissionMode, SessionId, SessionKind};
+use micold_core::sessions::structured::model::{ModelChoice, ModelName};
+use micold_core::sessions::structured::StructuredEvent;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::sessions::terminal_history::{EventsLoad, HistoryStore};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::activity::{ActivityEvent, HookKind};
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -240,7 +240,7 @@ fn load_catalog(store: &Path) -> Catalog {
 fn daemon(store: &Path, history: &Path) -> Arc<DaemonState> {
     let state = Arc::new(DaemonState::new(load_catalog(store)));
     state.set_history_store(HistoryStore::new(history.to_path_buf(), true));
-    micold_daemon::server::spawn_input_driver(Arc::clone(&state));
+    micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
     state
 }
 
@@ -482,7 +482,7 @@ async fn a_round_trip_resumes_the_same_conversation_in_the_other_kind_every_time
     let (id, dir) = (rig.ids[0], rig.dir(0).to_path_buf());
     assert!(matches!(
         rig.state.pick_model(id, named("haiku")),
-        micold_daemon::state::ModelPick::Answered(Ok(()))
+        micold_daemon::platform::state::ModelPick::Answered(Ok(()))
     ));
     rig.started(0, &answering()).await;
     let mut window = Window::connect(&rig.state).await;
@@ -638,7 +638,10 @@ async fn a_terminal_only_command_is_the_terminals_first_input_and_nothing_else_i
             .request(switch(3, id, SessionKind::Terminal, None), 3)
             .await,
     );
-    tokio::time::sleep(micold_core::mcp::submission::SETTLE_AFTER + Duration::from_secs(1)).await;
+    tokio::time::sleep(
+        micold_core::platform::mcp::submission::SETTLE_AFTER + Duration::from_secs(1),
+    )
+    .await;
     assert_eq!(
         typed(dir),
         Vec::<String>::new(),
@@ -786,7 +789,7 @@ async fn work_in_progress_is_ended_only_once_confirmed() {
     let rig = Rig::claude(SessionKind::Structured);
     let (id, dir) = (rig.ids[0], rig.dir(0));
     rig.started(0, "").await;
-    let call = micold_core::structured::permission::PromptCall {
+    let call = micold_core::sessions::structured::permission::PromptCall {
         tool_name: "Bash".into(),
         input: serde_json::Map::new(),
         tool_use_id: Some("toolu_switch".into()),
@@ -794,7 +797,7 @@ async fn work_in_progress_is_ended_only_once_confirmed() {
     rig.state.open_prompt(
         id,
         call,
-        micold_core::structured::permission::RequestKind::Tool,
+        micold_core::sessions::structured::permission::RequestKind::Tool,
     );
     let mut window = Window::connect(&rig.state).await;
     let answer = window
@@ -922,8 +925,10 @@ async fn the_queue_waits_on_hold_through_the_terminal_period() {
             .await,
     );
     window.held(id, &["queued"]).await;
-    tokio::time::sleep(micold_core::mcp::submission::SETTLE_AFTER + Duration::from_millis(500))
-        .await;
+    tokio::time::sleep(
+        micold_core::platform::mcp::submission::SETTLE_AFTER + Duration::from_millis(500),
+    )
+    .await;
     assert_eq!(
         typed(dir),
         Vec::<String>::new(),

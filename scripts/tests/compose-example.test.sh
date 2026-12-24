@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Render-free checks of the compose example (#1740 M6, T049-T050, FR-013): the files exist, the
 # secrets are files and no value is written down, Postgres is the chart's pinned image, /readyz is
-# published, and scripts/e2e-compose.sh skips (exit 0) without docker. The real run is CI's
-# `compose-example` job (scripts/e2e-compose.sh).
+# published, and scripts/e2e/e2e-compose.sh skips (exit 0) without docker. The real run is CI's
+# `compose-example` job (scripts/e2e/e2e-compose.sh).
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -17,7 +17,7 @@ check() { # <name> <command...>
 }
 
 for f in compose.yaml daemon.toml .env.example; do check "$f exists" test -f "$D/$f"; done
-check "e2e-compose.sh is executable" test -x "$ROOT/scripts/e2e-compose.sh"
+check "e2e-compose.sh is executable" test -x "$ROOT/scripts/e2e/e2e-compose.sh"
 check ".env.example is not git-ignored" bash -c "! git -C '$ROOT' check-ignore -q deploy/examples/compose/.env.example"
 
 pg="$(sed -n 's/^  image: \(docker.io\/library\/postgres:[^ ]*\)$/\1/p' "$ROOT/deploy/helm/micold/values.yaml" | head -1)"
@@ -30,9 +30,9 @@ check "no inline password or URL with a password" bash -c "! grep -E 'postgres:/
 check "orchestrator waits for a healthy Postgres" grep -q 'condition: service_healthy' "$D/compose.yaml"
 
 nobin="$(mktemp -d)"; trap 'rm -rf "$nobin"' EXIT; ln -s "$(command -v dirname)" "$nobin/dirname"
-out="$(env PATH="$nobin" /bin/bash "$ROOT/scripts/e2e-compose.sh" 2>&1)"; rc=$?
+out="$(env PATH="$nobin" /bin/bash "$ROOT/scripts/e2e/e2e-compose.sh" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q 'skip: docker is not installed' <<<"$out"; then ok "e2e-compose.sh skips without docker"; else fail "e2e-compose.sh skips without docker (rc=$rc: $out)"; fi
-out="$(env PATH="$nobin" MICOLD_COMPOSE_REQUIRED=1 /bin/bash "$ROOT/scripts/e2e-compose.sh" 2>&1)"; rc=$?
+out="$(env PATH="$nobin" MICOLD_COMPOSE_REQUIRED=1 /bin/bash "$ROOT/scripts/e2e/e2e-compose.sh" 2>&1)"; rc=$?
 if [ "$rc" -ne 0 ]; then ok "e2e-compose.sh fails without docker when required"; else fail "e2e-compose.sh fails without docker when required"; fi
 
 # #2473: with MICOLD_E2E_PREBUILT=1 the script tags the image CI loaded and builds nothing; unset, it builds.
@@ -41,11 +41,11 @@ printf '#!/usr/bin/env bash\necho "docker $*" >>"$STUB_LOG"\n' >"$stubs/docker"
 printf '#!/usr/bin/env bash\necho 200\n' >"$stubs/curl"
 chmod +x "$stubs/docker" "$stubs/curl"
 for t in bash env dirname mktemp cp mkdir chmod head base64 tr id rm cat sleep; do ln -s "$(command -v "$t")" "$stubs/$t"; done
-STUB_LOG="$stubs/log" env -i PATH="$stubs" STUB_LOG="$stubs/log" MICOLD_E2E_PREBUILT=1 MICOLD_NO_BUILD_LOCK=1 /bin/bash "$ROOT/scripts/e2e-compose.sh" >"$stubs/out" 2>&1; rc=$?
+STUB_LOG="$stubs/log" env -i PATH="$stubs" STUB_LOG="$stubs/log" MICOLD_E2E_PREBUILT=1 MICOLD_NO_BUILD_LOCK=1 /bin/bash "$ROOT/scripts/e2e/e2e-compose.sh" >"$stubs/out" 2>&1; rc=$?
 if [ "$rc" -eq 0 ] && ! grep -q '^docker build' "$stubs/log" && grep -q '^docker tag micold-prebuilt/orchestrator:ci micold-orchestrator:compose-e2e' "$stubs/log"; then ok "MICOLD_E2E_PREBUILT=1 tags the prebuilt image and builds nothing"; else fail "MICOLD_E2E_PREBUILT=1 (rc=$rc: $(cat "$stubs/out" "$stubs/log"))"; fi
 : >"$stubs/log"
-env -i PATH="$stubs" STUB_LOG="$stubs/log" MICOLD_NO_BUILD_LOCK=1 /bin/bash "$ROOT/scripts/e2e-compose.sh" >"$stubs/out" 2>&1; rc=$?
-if [ "$rc" -eq 0 ] && grep -q '^docker build -f .*Dockerfile.orchestrator -t micold-orchestrator:compose-e2e' "$stubs/log" && ! grep -q '^docker tag' "$stubs/log"; then ok "without the switch it still builds"; else fail "switch unset (rc=$rc: $(cat "$stubs/out" "$stubs/log"))"; fi
+env -i PATH="$stubs" STUB_LOG="$stubs/log" MICOLD_NO_BUILD_LOCK=1 /bin/bash "$ROOT/scripts/e2e/e2e-compose.sh" >"$stubs/out" 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && grep -q '^docker build -f .*packaging/orchestrator/Dockerfile -t micold-orchestrator:compose-e2e' "$stubs/log" && ! grep -q '^docker tag' "$stubs/log"; then ok "without the switch it still builds"; else fail "switch unset (rc=$rc: $(cat "$stubs/out" "$stubs/log"))"; fi
 
 printf '%s cases, %s failures\n' "$cases" "$failures"
 [ "$failures" -eq 0 ]

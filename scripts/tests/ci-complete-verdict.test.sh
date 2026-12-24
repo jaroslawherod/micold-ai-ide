@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Drives scripts/ci-complete-verdict.sh (#2382): the `ci complete` verdict, in particular that a
+# Drives scripts/ci/ci-complete-verdict.sh (#2382): the `ci complete` verdict, in particular that a
 # skipped Rust job is success only when this run has nothing for it, and a failure otherwise.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-V="$ROOT/scripts/ci-complete-verdict.sh"
+V="$ROOT/scripts/ci/ci-complete-verdict.sh"
 failures=0
 cases=0
 

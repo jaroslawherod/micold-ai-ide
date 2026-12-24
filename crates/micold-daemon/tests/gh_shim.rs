@@ -66,7 +66,7 @@ impl Setup {
     /// `gh-token --cwd <dir>`, with `config` as `MICOLD_DAEMON_CONFIG` (`None`: unset, as outside
     /// a daemon's session).
     fn gh_token(&self, config: Option<&Path>, dir: &Path) -> (i32, String) {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_micold-daemon"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_micold-daemon-host"));
         command.args(["gh-token", "--cwd"]).arg(dir);
         match config {
             Some(c) => command.env("MICOLD_DAEMON_CONFIG", c),
@@ -130,10 +130,10 @@ fn gh_token_matches_a_non_default_host_for_a_github_enterprise_token() {
 #[cfg(unix)]
 #[test]
 fn a_task_token_is_not_given_for_an_origin_on_another_host() {
-    use micold_core::scoped_credential::SecretToken;
-    use micold_core::work_order::{HandedToken, TaskId};
+    use micold_core::access::scoped_credential::SecretToken;
+    use micold_core::coordination::work_order::{HandedToken, TaskId};
     let s = Setup::new();
-    let tokens = micold_daemon::task_tokens::TaskTokens::new(s.path("tasks"));
+    let tokens = micold_daemon::access::task_tokens::TaskTokens::new(s.path("tasks"));
     let env = tokens
         .hold(
             &TaskId::new("t1"),
@@ -141,11 +141,13 @@ fn a_task_token_is_not_given_for_an_origin_on_another_host() {
             Some(&HandedToken::new("one", SecretToken::new("ghp_task_token"))),
         )
         .unwrap();
+    // What this test starts asks as a session given the socket would.
+    micold_core::access::socket_peers::register(std::process::id(), &env.sock);
     let repo = s.repo("elsewhere", "https://evil.example/acme/app.git");
-    let out = Command::new(env!("CARGO_BIN_EXE_micold-daemon"))
+    let out = Command::new(env!("CARGO_BIN_EXE_micold-daemon-host"))
         .args(["gh-token", "--cwd"])
         .arg(&repo)
-        .env(micold_daemon::task_tokens::TASK_SOCK_ENV, &env.sock)
+        .env(micold_daemon::access::task_tokens::TASK_SOCK_ENV, &env.sock)
         .env_remove("MICOLD_DAEMON_CONFIG")
         .output()
         .unwrap();
@@ -162,10 +164,10 @@ fn a_task_token_is_not_given_for_an_origin_on_another_host() {
 #[cfg(unix)]
 #[test]
 fn a_task_token_is_given_for_an_origin_on_the_tasks_host() {
-    use micold_core::scoped_credential::SecretToken;
-    use micold_core::work_order::{HandedToken, TaskId};
+    use micold_core::access::scoped_credential::SecretToken;
+    use micold_core::coordination::work_order::{HandedToken, TaskId};
     let s = Setup::new();
-    let tokens = micold_daemon::task_tokens::TaskTokens::new(s.path("tasks"));
+    let tokens = micold_daemon::access::task_tokens::TaskTokens::new(s.path("tasks"));
     let env = tokens
         .hold(
             &TaskId::new("t1"),
@@ -173,12 +175,17 @@ fn a_task_token_is_given_for_an_origin_on_the_tasks_host() {
             Some(&HandedToken::new("one", SecretToken::new("ghp_task_token"))),
         )
         .unwrap();
+    // What this test starts asks as a session given the socket would.
+    micold_core::access::socket_peers::register(std::process::id(), &env.sock);
     let repo = s.repo("app", "https://github.com/acme/app.git");
-    let out = Command::new(env!("CARGO_BIN_EXE_micold-daemon"))
+    let out = Command::new(env!("CARGO_BIN_EXE_micold-daemon-host"))
         .args(["gh-token", "--cwd"])
         .arg(&repo)
-        .env(micold_daemon::task_tokens::TASK_SOCK_ENV, &env.sock)
-        .env(micold_daemon::task_tokens::TASK_HOST_ENV, "github.com")
+        .env(micold_daemon::access::task_tokens::TASK_SOCK_ENV, &env.sock)
+        .env(
+            micold_daemon::access::task_tokens::TASK_HOST_ENV,
+            "github.com",
+        )
         .env_remove("MICOLD_DAEMON_CONFIG")
         .output()
         .unwrap();
@@ -252,9 +259,9 @@ fn run_shim(
 #[test]
 fn the_shim_execs_the_real_gh_with_gh_token_and_gh_host_set_from_the_chosen_token() {
     let s = Setup::new();
-    let bin_dir = micold_daemon::gh_shim::write_shim(
+    let bin_dir = micold_daemon::access::gh_shim::write_shim(
         &s.path("bin"),
-        Path::new(env!("CARGO_BIN_EXE_micold-daemon")),
+        Path::new(env!("CARGO_BIN_EXE_micold-daemon-host")),
     )
     .unwrap();
     let fake_gh_dir = fake_gh(&s.path("fake-gh"));
@@ -275,9 +282,9 @@ fn the_shim_execs_the_real_gh_with_gh_token_and_gh_host_set_from_the_chosen_toke
 #[test]
 fn the_shim_leaves_an_existing_gh_token_and_gh_host_alone() {
     let s = Setup::new();
-    let bin_dir = micold_daemon::gh_shim::write_shim(
+    let bin_dir = micold_daemon::access::gh_shim::write_shim(
         &s.path("bin"),
-        Path::new(env!("CARGO_BIN_EXE_micold-daemon")),
+        Path::new(env!("CARGO_BIN_EXE_micold-daemon-host")),
     )
     .unwrap();
     let fake_gh_dir = fake_gh(&s.path("fake-gh"));
@@ -301,9 +308,9 @@ fn the_shim_leaves_an_existing_gh_token_and_gh_host_alone() {
 #[test]
 fn the_shim_leaves_gh_token_and_gh_host_unset_with_no_token_chosen() {
     let s = Setup::new();
-    let bin_dir = micold_daemon::gh_shim::write_shim(
+    let bin_dir = micold_daemon::access::gh_shim::write_shim(
         &s.path("bin"),
-        Path::new(env!("CARGO_BIN_EXE_micold-daemon")),
+        Path::new(env!("CARGO_BIN_EXE_micold-daemon-host")),
     )
     .unwrap();
     let fake_gh_dir = fake_gh(&s.path("fake-gh"));

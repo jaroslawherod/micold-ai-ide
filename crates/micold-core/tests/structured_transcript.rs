@@ -1,10 +1,10 @@
 //! Feature 939 — the transcript model over #938's recorded fixtures and synthetic events
 //! (contracts/transcript-model.md: input rule, event → entry rules, guarantee G5).
 
-use micold_core::structured::transcript::{
+use micold_core::sessions::structured::transcript::{
     input_summary, EntryKey, EntryKind, Outcome, RawReason, ResultPart, ToolStatus, Transcript,
 };
-use micold_core::structured::{
+use micold_core::sessions::structured::{
     decode_events, encode_events, ContentBlock, SequencedEvent, StructuredEvent, MAX_EVENTS,
 };
 use serde_json::json;
@@ -49,7 +49,7 @@ fn one(seq: u64, event: StructuredEvent) -> [SequencedEvent; 1] {
 fn card_of<'a>(
     transcript: &'a Transcript,
     id: &str,
-) -> &'a micold_core::structured::transcript::ToolCard {
+) -> &'a micold_core::sessions::structured::transcript::ToolCard {
     match transcript
         .entry(&EntryKey::Tool(id.to_string()))
         .map(|e| e.kind())
@@ -850,7 +850,7 @@ fn each_text_delta_grows_the_same_reply_in_place() {
     let mut text = String::new();
     for event in &events[start + 1..] {
         let StructuredEvent::StreamDelta {
-            delta: Some(micold_core::structured::Delta::Text { text: delta }),
+            delta: Some(micold_core::sessions::structured::Delta::Text { text: delta }),
             ..
         } = &event.event
         else {
@@ -1219,12 +1219,12 @@ fn every_event_of_every_recorded_fixture_is_accounted_for() {
                     }
                     "content_block_delta" => match delta {
                         // A thinking block's signature carries no text: absorbed.
-                        Some(micold_core::structured::Delta::Other { raw })
+                        Some(micold_core::sessions::structured::Delta::Other { raw })
                             if raw.contains("\"signature_delta\"") =>
                         {
                             assert!(!opened_by(&transcript, *seq), "{at}: a signature, absorbed")
                         }
-                        Some(micold_core::structured::Delta::Other { .. }) | None => {
+                        Some(micold_core::sessions::structured::Delta::Other { .. }) | None => {
                             assert!(opened_by(&transcript, *seq), "{at}: a raw row")
                         }
                         Some(_) => assert!(
@@ -1655,10 +1655,10 @@ fn compaction_and_clear_lines_make_no_raw_row() {
 
 // -- #943 M2 (T019, T020, T022): command turns, compaction, clear, model and terminal markers --
 
-use micold_core::session::SessionKind;
-use micold_core::structured::commands::CommandInvocation;
-use micold_core::structured::transcript::CommandChip;
-use micold_core::structured::ReportedCommand;
+use micold_core::sessions::session::SessionKind;
+use micold_core::sessions::structured::commands::CommandInvocation;
+use micold_core::sessions::structured::transcript::CommandChip;
+use micold_core::sessions::structured::ReportedCommand;
 
 /// `name`'s recorded lines with the daemon's `UserSent` notes put back where it wrote them:
 /// `sent[0]` first, `sent[i]` right after the fixture's `i`-th turn result.
@@ -2007,7 +2007,7 @@ fn a_model_note_is_a_model_marker_and_a_refusal_carries_the_reason() {
 /// (FR-004, FR-005).
 #[test]
 fn an_effort_note_is_an_effort_marker_and_a_refusal_carries_the_reason() {
-    use micold_core::structured::effort::{EffortChoice, EffortLevel};
+    use micold_core::sessions::structured::effort::{EffortChoice, EffortLevel};
     let high = EffortChoice::Level(EffortLevel::parse("high").unwrap());
     let transcript = built(&sequenced(
         a_turn("before")

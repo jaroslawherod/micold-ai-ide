@@ -1,7 +1,7 @@
-//! Smoke: after `helm install --wait` the pod is Ready, so `/healthz` and `/readyz` both answer 200.
+//! Smoke: after an install that waits the pod is Ready, so `/healthz` and `/readyz` both answer 200.
 
-use micold_e2e::cluster::{http_get, OPS_PORT, OPS_SERVICE};
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::fleet::cluster::{http_get, OPS_PORT, OPS_SERVICE};
+use micold_e2e::platform::env::cluster_or_skip;
 
 #[test]
 fn healthz_and_readyz_answer_ok_through_the_service() {

@@ -9,12 +9,12 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use micold_core::provision::keys::DaemonKeys;
-use micold_core::sandbox::basic_image::DEV_BASIC_IMAGE;
-use micold_core::sandbox::dialect::Dialect;
-use micold_core::sandbox::runtime::RuntimeKind;
-use micold_core::sandbox::SecretMount;
-use micold_core::ssh::{ClientPlatform, SystemSsh};
+use micold_core::fleet::provision::keys::DaemonKeys;
+use micold_core::fleet::sandbox::basic_image::DEV_BASIC_IMAGE;
+use micold_core::fleet::sandbox::dialect::Dialect;
+use micold_core::fleet::sandbox::runtime::RuntimeKind;
+use micold_core::fleet::sandbox::SecretMount;
+use micold_core::fleet::ssh::{ClientPlatform, SystemSsh};
 
 /// Which runtime to drive, from `MICOLD_TEST_RUNTIME`; Docker unless it says otherwise.
 ///
@@ -74,7 +74,7 @@ pub fn make_keys(state: &Path, port: u16) -> (DaemonKeys, SecretMount) {
     keys.write_known_hosts(port).expect("pin the host key");
     let mount = SecretMount {
         host: dir,
-        container: PathBuf::from(micold_core::sandbox::argv::CONTAINER_SSH_DIR),
+        container: PathBuf::from(micold_core::fleet::sandbox::argv::CONTAINER_SSH_DIR),
     };
     (keys, mount)
 }

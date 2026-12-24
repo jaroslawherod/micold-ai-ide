@@ -6,10 +6,10 @@
 
 use std::time::Duration;
 
-use micold_e2e::cluster::Cluster;
-use micold_e2e::daemons;
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::mcp_tools::on_daemon;
+use micold_e2e::fleet::cluster::Cluster;
+use micold_e2e::fleet::daemons;
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::mcp_tools::on_daemon;
 use serde_json::json;
 
 use crate::gh;
@@ -53,7 +53,7 @@ done
 true
 "#;
 
-fn seed(api: &Api, worker: &Worker) {
+pub(crate) fn seed(api: &Api, worker: &Worker) {
     let script = format!(
         "BINDING='{}'; DATA={}\n{SEED}",
         worker.binding,
@@ -68,7 +68,7 @@ fn seed(api: &Api, worker: &Worker) {
 
 /// Deletes the orchestrator's pod, restarts the daemons, whose own pods outlive it, and reaches the
 /// new ones.
-fn replace_the_processes(cluster: &Cluster) -> Api {
+pub(crate) fn replace_the_processes(cluster: &Cluster) -> Api {
     cluster
         .delete_orchestrator_pod()
         .expect("delete the orchestrator pod");
@@ -85,7 +85,7 @@ fn replace_the_processes(cluster: &Cluster) -> Api {
 /// A coordinator whose session went with its daemon's process: the client API its rig would remove
 /// it over went with the orchestrator's pod, so it is removed over the new one. Only that removal is
 /// left out: its port-forward is closed here.
-fn forget(coordinator: Running<'_>, api: &Api) {
+pub(crate) fn forget(coordinator: Running<'_>, api: &Api) {
     let id = coordinator.made.id.clone();
     std::mem::forget(coordinator.made);
     let removed = api
@@ -93,6 +93,33 @@ fn forget(coordinator: Running<'_>, api: &Api) {
         .ask(json!({"type":"remove_coordinator","coordinator":id}))
         .expect("remove_coordinator");
     assert_ne!(removed["type"], "error", "remove_coordinator: {removed}");
+}
+
+/// The session a daemon resumed for `worker`, in its directory `at`.
+pub(crate) fn resumed(api: &Api, worker: &Worker, at: &str) -> Worker {
+    let cluster = &api.cluster;
+    let recorded = format!("DATA={}\n{RECORDED}", daemons::data_dir(&worker.daemon));
+    api.until_explained(
+        "the worker to be resumed by its daemon",
+        Duration::from_secs(180),
+        || {
+            format!(
+                "directory {at}\n{}\n{}",
+                on_daemon(cluster, &worker.daemon, &recorded),
+                api.diagnostics()
+            )
+        },
+        || {
+            bindings(cluster).into_iter().find_map(|(daemon, binding)| {
+                let found = Worker {
+                    unit: worker.unit.clone(),
+                    daemon,
+                    binding,
+                };
+                (run_in(cluster, &found, "pwd -P").1 == at).then_some(found)
+            })
+        },
+    )
 }
 
 #[test]
@@ -117,33 +144,9 @@ fn a_workers_access_outlives_its_daemons_pod_and_volume() {
     let (_, worktree) = run_in(&cluster, &worker, "pwd -P");
     seed(&first, &worker);
 
-    let recorded = format!("DATA={}\n{RECORDED}", daemons::data_dir(&worker.daemon));
-
     // 1. The processes are replaced: the daemon resumes the worker, and its access with it.
     let api = replace_the_processes(&cluster);
-    let resumed = api.until_explained(
-        "the worker to be resumed by its daemon",
-        Duration::from_secs(180),
-        || {
-            format!(
-                "worktree {worktree}\n{}\n{}",
-                on_daemon(&cluster, &worker.daemon, &recorded),
-                api.diagnostics()
-            )
-        },
-        || {
-            bindings(&cluster)
-                .into_iter()
-                .find_map(|(daemon, binding)| {
-                    let found = Worker {
-                        unit: worker.unit.clone(),
-                        daemon,
-                        binding,
-                    };
-                    (run_in(&cluster, &found, "pwd -P").1 == worktree).then_some(found)
-                })
-        },
-    );
+    let resumed = resumed(&api, &worker, &worktree);
     assert_eq!(resumed.daemon, worker.daemon);
     let mut failed: Vec<String> = missing_access(&api, &cluster, &resumed, &value)
         .into_iter()

@@ -6,11 +6,11 @@
 //! sandbox that quietly mounts one extra directory still starts, still runs sessions, and still
 //! looks exactly like a working sandbox.
 
-use micold_core::sandbox::pathmap;
+use micold_core::fleet::sandbox::pathmap;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use micold_core::sandbox::{
+use micold_core::fleet::sandbox::{
     onboarding_done, CredentialLayout, CredentialShare, MountSet, SandboxProfile, SecretMount,
 };
 
@@ -246,7 +246,7 @@ fn the_ai_cli_sign_in_is_delivered_under_the_secrets_directory() {
             .unwrap_or_else(|| panic!("{c:?} has no delivered path"));
         let prefix = format!(
             "{}/ai-cli-auth/",
-            micold_core::sandbox::CONTAINER_SECRETS_DIR
+            micold_core::fleet::sandbox::CONTAINER_SECRETS_DIR
         );
         assert!(
             delivered.to_string_lossy().starts_with(&prefix),
@@ -564,7 +564,7 @@ fn daemon_state_is_the_hosts_own_data_directory() {
     assert!(mounts.state.host.ends_with("micold-ai-ide"));
     assert_eq!(
         mounts.state.container,
-        std::path::PathBuf::from(micold_core::sandbox::STATE_CONTAINER_DIR)
+        std::path::PathBuf::from(micold_core::fleet::sandbox::STATE_CONTAINER_DIR)
     );
     // It is reachable, and it must be: that is the point.
     assert!(mounts
@@ -593,7 +593,7 @@ fn opencode_sign_in(home: &Path) -> PathBuf {
 
 #[test]
 fn each_provider_names_its_own_sign_in_file() {
-    use micold_core::session::AiCli;
+    use micold_core::sessions::session::AiCli;
     let home = Path::new("/home/u");
     assert_eq!(
         AiCli::ClaudeCode.provider().sandbox_auth_file(home),
@@ -611,7 +611,7 @@ fn each_provider_names_its_own_sign_in_file() {
 /// is followed, one outside it is not shared (the default file is named instead).
 #[test]
 fn codex_sign_in_follows_a_codex_home_under_the_home_only() {
-    use micold_core::provider::codex_sign_in;
+    use micold_core::sessions::provider::codex_sign_in;
     let home = Path::new("/home/u");
     assert_eq!(codex_sign_in(home, None), codex_sign_in_default(home));
     let inside = home.join("elsewhere").join("codex");
@@ -625,7 +625,7 @@ fn codex_sign_in_follows_a_codex_home_under_the_home_only() {
 
 #[test]
 fn the_conventional_layout_lists_every_providers_sign_in_claude_first() {
-    use micold_core::session::AiCli;
+    use micold_core::sessions::session::AiCli;
     let home = Path::new("/home/u");
     let layout = CredentialLayout::conventional(home, None);
     let expected: Vec<PathBuf> = AiCli::ALL
@@ -683,7 +683,7 @@ fn another_clis_sign_in_does_not_record_claude_setup_as_done() {
 #[cfg(target_os = "linux")]
 #[test]
 fn relink_links_the_live_path_to_the_delivered_file() {
-    use micold_core::sandbox::relink_pairs;
+    use micold_core::fleet::sandbox::relink_pairs;
 
     let tmp = tempfile::tempdir().unwrap();
     let live = &tmp.path().join("home/.claude/.credentials.json");
@@ -702,7 +702,7 @@ fn relink_links_the_live_path_to_the_delivered_file() {
 #[cfg(target_os = "linux")]
 #[test]
 fn relink_run_twice_is_a_no_op() {
-    use micold_core::sandbox::relink_pairs;
+    use micold_core::fleet::sandbox::relink_pairs;
 
     let tmp = tempfile::tempdir().unwrap();
     let live = tmp.path().join("home/.claude/.credentials.json");
@@ -720,7 +720,7 @@ fn relink_run_twice_is_a_no_op() {
 #[cfg(target_os = "linux")]
 #[test]
 fn relink_skips_a_cli_with_no_delivered_file() {
-    use micold_core::sandbox::{relink_ai_cli_sign_ins, SecretsBase};
+    use micold_core::fleet::sandbox::{relink_ai_cli_sign_ins, SecretsBase};
 
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path();
@@ -739,8 +739,8 @@ fn relink_skips_a_cli_with_no_delivered_file() {
 #[cfg(feature = "kube-fake")]
 #[test]
 fn a_container_start_up_carries_no_user_git_credential_whatever_the_saved_settings_say() {
-    use micold_core::sandbox::argv;
-    use micold_core::sandbox::hostile_host::{docker_caps, HostileHost};
+    use micold_core::fleet::sandbox::argv;
+    use micold_core::fleet::sandbox::hostile_host::{docker_caps, HostileHost};
 
     let tmp = tempfile::tempdir().unwrap();
     let host = HostileHost::create(tmp.path()).unwrap();

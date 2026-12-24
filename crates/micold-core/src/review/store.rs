@@ -1,6 +1,6 @@
 //! The stored shape of a project's review comments (feature 482, data-model § Core: persistence):
 //! `reviews/<project id>.json` beside `projects/`, written and read by
-//! [`crate::store::JsonFileStore::save_reviews`] and [`crate::store::JsonFileStore::load_reviews`].
+//! [`crate::workspaces::store::JsonFileStore::save_reviews`] and [`crate::workspaces::store::JsonFileStore::load_reviews`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -148,7 +148,7 @@ mod tests {
     use crate::review::comment::{CommentState, Scope};
     use crate::review::marks::ChangeId;
     use crate::review::{LineRange, RelPath, Side};
-    use crate::store::JsonFileStore;
+    use crate::workspaces::store::JsonFileStore;
     use serde_json::json;
     use std::path::Path;
     use uuid::Uuid;

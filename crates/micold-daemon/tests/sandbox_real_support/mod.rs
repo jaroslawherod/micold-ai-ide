@@ -21,27 +21,27 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::connect::{Connected, DaemonConnection, Welcome};
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::grid::GridFrame;
-use micold_core::protocol::messages::{CatalogSnapshot, ClientMsg};
-use micold_core::provision::keys::DaemonKeys;
-use micold_core::provision::{
+use micold_core::fleet::connect::{Connected, DaemonConnection, Welcome};
+use micold_core::fleet::provision::keys::DaemonKeys;
+use micold_core::fleet::provision::{
     self, AiCliTable, CancelToken, Egress, EventSink, Ownership, ProvisionTarget, StepBounds,
 };
-use micold_core::sandbox::basic_image::DEV_BASIC_IMAGE;
-use micold_core::sandbox::dialect::Dialect;
-use micold_core::sandbox::runtime::RuntimeKind;
-use micold_core::sandbox::AiCliSelection;
-use micold_core::session::{
+use micold_core::fleet::sandbox::basic_image::DEV_BASIC_IMAGE;
+use micold_core::fleet::sandbox::dialect::Dialect;
+use micold_core::fleet::sandbox::runtime::RuntimeKind;
+use micold_core::fleet::sandbox::AiCliSelection;
+use micold_core::fleet::ssh::argv::{current_build_id, PinnedReach, Reach};
+use micold_core::fleet::ssh::provision::ProvisionOptions;
+use micold_core::fleet::ssh::{ClientPlatform, ReasonContext, SystemSsh};
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::grid::GridFrame;
+use micold_core::platform::protocol::messages::{CatalogSnapshot, ClientMsg};
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::ssh::argv::{current_build_id, PinnedReach, Reach};
-use micold_core::ssh::provision::ProvisionOptions;
-use micold_core::ssh::{ClientPlatform, ReasonContext, SystemSsh};
-use micold_core::store::ProjectStore;
-use micold_core::workspace::Workspace;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::ProjectStore;
+use micold_core::workspaces::workspace::Workspace;
 
 /// The environment variable CI's `sandbox-runtime` job (and `mise run image`) name the basic image
 /// with; unset, the local `:dev` tag.
@@ -471,7 +471,7 @@ static STARTED: std::sync::Mutex<BTreeMap<u16, Started>> = std::sync::Mutex::new
 /// The runner for `ssh`/`ssh-keygen`, with this target's own daemon as the build to copy.
 fn ssh_host() -> SystemSsh {
     SystemSsh {
-        own_daemon: PathBuf::from(env!("CARGO_BIN_EXE_micold-daemon")),
+        own_daemon: PathBuf::from(env!("CARGO_BIN_EXE_micold-daemon-host")),
         bundled_dir: None,
         ssh_path: None,
         cancel: None,
@@ -555,7 +555,7 @@ static STARTUP: std::sync::Mutex<Option<daemon_config_render::StartupTable>> =
 
 /// Delivers `script` (a file in `dir`) as the start script of the sandboxes started from now on.
 pub fn deliver_start_script(dir: &Path, script: &str) {
-    use micold_core::daemons::{StartupScript, StartupSettings};
+    use micold_core::fleet::daemons::{StartupScript, StartupSettings};
     let path = dir.join("start.sh");
     std::fs::write(&path, script).unwrap();
     *STARTUP.lock().unwrap_or_else(|e| e.into_inner()) = Some(daemon_config_render::StartupTable {
@@ -568,16 +568,16 @@ pub fn deliver_start_script(dir: &Path, script: &str) {
 /// the harness drives ([`runtime_cmd`]).
 struct OriginalXdgRunner;
 
-impl micold_core::sandbox::exec::CommandRunner for OriginalXdgRunner {
+impl micold_core::fleet::sandbox::exec::CommandRunner for OriginalXdgRunner {
     fn run(
         &self,
         program: &std::ffi::OsStr,
         args: &[std::ffi::OsString],
-    ) -> std::io::Result<micold_core::sandbox::exec::CommandOutput> {
+    ) -> std::io::Result<micold_core::fleet::sandbox::exec::CommandOutput> {
         let out = runtime_cmd(&program.to_string_lossy())
             .args(args)
             .output()?;
-        Ok(micold_core::sandbox::exec::CommandOutput {
+        Ok(micold_core::fleet::sandbox::exec::CommandOutput {
             code: out.status.code(),
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
@@ -586,12 +586,12 @@ impl micold_core::sandbox::exec::CommandRunner for OriginalXdgRunner {
 }
 
 /// The selected runtime's capabilities, probed the way the application probes them, once.
-fn probed_caps() -> &'static micold_core::sandbox::runtime::RuntimeCapabilities {
-    static CAPS: std::sync::OnceLock<micold_core::sandbox::runtime::RuntimeCapabilities> =
+fn probed_caps() -> &'static micold_core::fleet::sandbox::runtime::RuntimeCapabilities {
+    static CAPS: std::sync::OnceLock<micold_core::fleet::sandbox::runtime::RuntimeCapabilities> =
         std::sync::OnceLock::new();
     CAPS.get_or_init(|| {
-        use micold_core::sandbox::runtime::ContainerRuntime;
-        micold_core::sandbox::cli::CliRuntime::new(runtime_kind(), OriginalXdgRunner)
+        use micold_core::fleet::sandbox::runtime::ContainerRuntime;
+        micold_core::fleet::sandbox::cli::CliRuntime::new(runtime_kind(), OriginalXdgRunner)
             .probe()
             .unwrap_or_else(|e| panic!("probe {}: {}", runtime_kind(), e.reason()))
     })
@@ -607,7 +607,7 @@ pub fn bind_mount(
 ) -> [String; 2] {
     [
         "-v".to_string(),
-        micold_core::sandbox::argv::mount_value(
+        micold_core::fleet::sandbox::argv::mount_value(
             host,
             container,
             writable,
@@ -619,7 +619,7 @@ pub fn bind_mount(
 /// What `argv::network_create` adds for `NoOutbound` on the probed setup, between `--driver
 /// bridge` and the network's name. Panics, naming the reason, on a setup the application refuses.
 fn no_outbound_network_args(network: &str) -> Vec<String> {
-    use micold_core::sandbox::{
+    use micold_core::fleet::sandbox::{
         CredentialLayout, MountSet, NetworkPosture, SandboxProfile, SecretMount,
     };
 
@@ -629,7 +629,7 @@ fn no_outbound_network_args(network: &str) -> Vec<String> {
         ..SandboxProfile::default()
     };
     let home = Path::new("/nonexistent/home");
-    let core_spec = micold_core::sandbox::SandboxSpec {
+    let core_spec = micold_core::fleet::sandbox::SandboxSpec {
         name: "unused".into(),
         mounts: MountSet::build(
             &[],
@@ -639,7 +639,7 @@ fn no_outbound_network_args(network: &str) -> Vec<String> {
             home,
             SecretMount {
                 host: home.join("ssh"),
-                container: PathBuf::from(micold_core::sandbox::argv::CONTAINER_SSH_DIR),
+                container: PathBuf::from(micold_core::fleet::sandbox::argv::CONTAINER_SSH_DIR),
             },
         ),
         profile,
@@ -651,7 +651,7 @@ fn no_outbound_network_args(network: &str) -> Vec<String> {
         time_zone: None,
         home: home.to_path_buf(),
     };
-    let args: Vec<String> = micold_core::sandbox::argv::network_create(&core_spec, caps)
+    let args: Vec<String> = micold_core::fleet::sandbox::argv::network_create(&core_spec, caps)
         .unwrap_or_else(|e| panic!("{}: {}", e.reason(), e.remedy()))
         .iter()
         .map(|a| a.to_string_lossy().into_owned())
@@ -685,32 +685,32 @@ fn start_sandbox_on(
         keys
     });
 
-    let (uid, gid) = micold_core::sandbox::host_identity();
+    let (uid, gid) = micold_core::fleet::sandbox::host_identity();
     let publish = format!(
         "127.0.0.1:{}:{}",
         spec.port,
-        micold_core::sandbox::argv::CONTAINER_SSH_PORT
+        micold_core::fleet::sandbox::argv::CONTAINER_SSH_PORT
     );
     let git_identity_label = format!(
         "{}={}",
-        micold_core::sandbox::parse::GIT_IDENTITY_LABEL,
-        micold_core::sandbox::parse::GIT_IDENTITY_NONE
+        micold_core::fleet::sandbox::parse::GIT_IDENTITY_LABEL,
+        micold_core::fleet::sandbox::parse::GIT_IDENTITY_NONE
     );
     // The credential directory `argv::create` backs with memory (#1002, FR-006).
     let git_credential_tmpfs =
-        micold_core::sandbox::argv::git_credential_tmpfs(dialect().identity, uid, gid);
+        micold_core::fleet::sandbox::argv::git_credential_tmpfs(dialect().identity, uid, gid);
     let home_env = format!("HOME={}", spec.home);
     // The daemon's configuration, delivered as the application delivers it (#1527, FR-005): the
     // image reference, the home and the keep-running opt-in are keys of this file, read at
     // `/run/micold/config` by the daemon the entrypoint starts and by the one the bridge starts.
-    let profile = micold_core::sandbox::SandboxProfile {
-        image: micold_core::sandbox::image::ImageChoice::Own(
-            micold_core::sandbox::image::OwnImage::Reference(image.to_string()),
+    let profile = micold_core::fleet::sandbox::SandboxProfile {
+        image: micold_core::fleet::sandbox::image::ImageChoice::Own(
+            micold_core::fleet::sandbox::image::OwnImage::Reference(image.to_string()),
         ),
         survive_logout: spec.survive_logout,
-        ..micold_core::sandbox::SandboxProfile::default()
+        ..micold_core::fleet::sandbox::SandboxProfile::default()
     };
-    let delivery = micold_core::sandbox::DeliveryMount::beside(&state);
+    let delivery = micold_core::fleet::sandbox::DeliveryMount::beside(&state);
     daemon_config_delivery::deliver_container(
         spec.container,
         &profile,
@@ -725,12 +725,12 @@ fn start_sandbox_on(
     .expect("deliver the daemon's configuration");
     let config_mount = bind_mount(
         delivery.config.display(),
-        micold_core::sandbox::CONTAINER_CONFIG_DIR,
+        micold_core::fleet::sandbox::CONTAINER_CONFIG_DIR,
         false,
     );
     let secrets_mount = bind_mount(
         delivery.secrets.display(),
-        micold_core::sandbox::CONTAINER_SECRETS_DIR,
+        micold_core::fleet::sandbox::CONTAINER_SECRETS_DIR,
         false,
     );
     let project_mount = bind_mount(spec.project.display(), spec.project.display(), true);
@@ -739,12 +739,12 @@ fn start_sandbox_on(
     // left to the runtime, which would create a missing bind source owned by **root** — leaving the
     // uid the container runs as unable to write to its own home, which is the defect this mount
     // exists to fix arriving by another route.
-    let home_dir = state.join(micold_core::sandbox::SANDBOX_HOME_DIR);
+    let home_dir = state.join(micold_core::fleet::sandbox::SANDBOX_HOME_DIR);
     std::fs::create_dir_all(&home_dir).unwrap();
     let home_mount = bind_mount(home_dir.display(), spec.home, true);
     // The three server-side key files, as single read-only files at the names sshd is configured
     // with (`packaging/basic/sshd_config`) — what `argv::mount_args` mounts.
-    let ssh_dir = micold_core::sandbox::argv::CONTAINER_SSH_DIR;
+    let ssh_dir = micold_core::fleet::sandbox::argv::CONTAINER_SSH_DIR;
     let key_mounts = [
         ("host_ed25519", "host_ed25519_key"),
         ("host_ed25519.pub", "host_ed25519_key.pub"),
@@ -767,7 +767,7 @@ fn start_sandbox_on(
         "--label",
         &git_identity_label,
         "--restart",
-        micold_core::sandbox::argv::restart_policy(spec.survive_logout),
+        micold_core::fleet::sandbox::argv::restart_policy(spec.survive_logout),
         "--network",
         spec.network,
         "-p",
@@ -800,9 +800,9 @@ fn start_sandbox_on(
     args.extend(dialect().identity_args(uid, gid));
     // The git environment `argv::create` passes (#1002, FR-004), from the same function for the
     // reason above.
-    for (name, value) in
-        micold_core::scoped_credential::git_env(micold_core::scoped_credential::GITHUB_BASE)
-    {
+    for (name, value) in micold_core::access::scoped_credential::git_env(
+        micold_core::access::scoped_credential::GITHUB_BASE,
+    ) {
         args.push("-e".to_string());
         args.push(format!("{name}={value}"));
     }
@@ -916,7 +916,7 @@ pub fn seed_sessions(
         worktree_names: BTreeMap::new(),
         ..Default::default()
     };
-    micold_core::store::JsonFileStore::at(state.join("projects.json"))
+    micold_core::workspaces::store::JsonFileStore::at(state.join("projects.json"))
         .save(&workspace)
         .expect("seed projects.json");
     ids
@@ -1431,7 +1431,7 @@ fn pack_standin(variant: &str, into: &Path, script: Option<&str>) -> PathBuf {
 /// `script` replaces the good variant's script (see [`use_standin_script`]).
 pub fn standin_table(
     state: &Path,
-    failing: &[micold_core::session::AiCli],
+    failing: &[micold_core::sessions::session::AiCli],
     script: Option<&str>,
 ) -> AiCliTable {
     standin_table_of(
@@ -1450,7 +1450,7 @@ pub fn standin_table(
 /// [`standin_table`] choosing each CLI's stand-in variant (`standin-cli/<variant>`) by `variant`.
 fn standin_table_of(
     state: &Path,
-    variant: impl Fn(micold_core::session::AiCli) -> &'static str,
+    variant: impl Fn(micold_core::sessions::session::AiCli) -> &'static str,
     script: Option<&str>,
 ) -> AiCliTable {
     let dir = state.join("standin");
@@ -1461,17 +1461,21 @@ fn standin_table_of(
     };
     // Packed once per variant, only the ones used; the good one carries the suite's script.
     let mut packed: BTreeMap<&str, PathBuf> = BTreeMap::new();
-    AiCliTable::from_tarballs(micold_core::session::AiCli::ALL.into_iter().map(|cli| {
-        let name = variant(cli);
-        let tarball = packed.entry(name).or_insert_with(|| {
-            in_container(pack_standin(
-                name,
-                &dir,
-                (name == "good").then_some(script).flatten(),
-            ))
-        });
-        (cli, tarball.clone())
-    }))
+    AiCliTable::from_tarballs(
+        micold_core::sessions::session::AiCli::ALL
+            .into_iter()
+            .map(|cli| {
+                let name = variant(cli);
+                let tarball = packed.entry(name).or_insert_with(|| {
+                    in_container(pack_standin(
+                        name,
+                        &dir,
+                        (name == "good").then_some(script).flatten(),
+                    ))
+                });
+                (cli, tarball.clone())
+            }),
+    )
 }
 
 impl Terminal<'_> {
@@ -1632,15 +1636,15 @@ pub async fn start_host_daemon(
     );
     // SAFETY: set before any spawn, in a target that holds one test.
     let _ = original_xdg();
-    std::env::set_var(micold_core::spawn::DAEMON_BIN_ENV, daemon_bin);
+    std::env::set_var(micold_core::fleet::spawn::DAEMON_BIN_ENV, daemon_bin);
     std::env::set_var("XDG_RUNTIME_DIR", dir);
     std::env::set_var("XDG_DATA_HOME", &data);
-    // `MICOLD_DATA_DIR` beats `XDG_DATA_HOME` in `micold_core::paths`.
-    std::env::remove_var(micold_core::paths::DATA_DIR_ENV);
+    // `MICOLD_DATA_DIR` beats `XDG_DATA_HOME` in `micold_core::platform::paths`.
+    std::env::remove_var(micold_core::platform::paths::DATA_DIR_ENV);
     std::env::set_var("MICOLD_LOG", "warn");
     std::env::set_var("SHELL", "/bin/sh");
     std::env::set_var("PATH", path);
-    let endpoint = micold_core::endpoint::resolve().expect("endpoint");
+    let endpoint = micold_core::fleet::endpoint::resolve().expect("endpoint");
     // Built before the spawn, so a failed connect still terminates a daemon it started.
     let guard = HostDaemon {
         project,
@@ -1648,7 +1652,7 @@ pub async fn start_host_daemon(
         log,
         socket: endpoint.socket_path.clone(),
     };
-    match micold_core::connect::connect_or_spawn(
+    match micold_core::fleet::connect::connect_or_spawn(
         &endpoint,
         "multi-daemon-client",
         Duration::from_secs(30),

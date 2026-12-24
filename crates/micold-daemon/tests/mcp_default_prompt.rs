@@ -20,13 +20,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mcp_support::*;
-use micold_core::github::{
+use micold_core::sessions::prompt_template::shared_fixture;
+use micold_core::sessions::session::{AiCli, TerminalMode};
+use micold_core::trackers::github::{
     FakeIssueSource, GithubRepo, IssueLoadError, IssueLookup, IssueLookupError, IssueSnapshot,
 };
-use micold_core::issue_details::{IssueDetails, IssueDetailsSource};
-use micold_core::prompt_template::shared_fixture;
-use micold_core::session::{AiCli, TerminalMode};
-use micold_daemon::state::DaemonState;
+use micold_core::trackers::issue_details::{IssueDetails, IssueDetailsSource};
+use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
 use stand_in_cli::{install_cli, trust_project, Env};
 
@@ -181,8 +181,9 @@ fn failing() -> Arc<FakeIssueSource> {
     )
 }
 
-/// A lookup that answers after `delay`, to outlast the shortened bound.
-struct Slow(Duration);
+/// A lookup that answers only once the test releases it (or after 30 s), to outlast the shortened
+/// bound however slow the runner is.
+struct Slow(std::sync::Mutex<std::sync::mpsc::Receiver<()>>);
 
 impl IssueDetailsSource for Slow {
     fn read_details(
@@ -197,7 +198,7 @@ impl IssueDetailsSource for Slow {
 
 impl IssueLookup for Slow {
     fn read_issue(&self, _: &GithubRepo, _: u32) -> Result<IssueSnapshot, IssueLookupError> {
-        std::thread::sleep(self.0);
+        let _ = self.0.lock().unwrap().recv_timeout(Duration::from_secs(30));
         Ok(snapshot("Never seen", "Never seen"))
     }
 }
@@ -297,14 +298,17 @@ async fn a_slow_lookup_renders_title_and_body_empty() {
     s.worktree("fix-42_crash");
     s.template(TITLED);
     s.state.set_prompt_lookup_bound(Duration::from_millis(200));
-    s.lookup(Arc::new(Slow(Duration::from_secs(2))));
+    let (release, gate) = std::sync::mpsc::channel();
+    s.lookup(Arc::new(Slow(std::sync::Mutex::new(gate))));
     let started = Instant::now();
     s.session_in("fix-42_crash", json!({})).await;
+    // The lookup is still blocked: only the bound can have ended the wait.
     assert!(
-        started.elapsed() < Duration::from_secs(2),
+        started.elapsed() < Duration::from_secs(20),
         "the bound ended the wait"
     );
     assert_eq!(s.settle("Fix  (#42)\n").await, "Fix  (#42)\n");
+    let _ = release.send(());
 }
 
 /// US4, FR-014 (issues setting): with GitHub issues off, no issue is read and title and body
@@ -361,8 +365,8 @@ async fn a_bad_template_is_no_prompt() {
 /// A wire client's `SessionCreate` in `dir` with `first_prompt`; answered `OperationOk`.
 async fn wire_create(s: &Sandbox, dir: &str, first_prompt: Option<&str>) {
     use futures_util::SinkExt;
-    use micold_core::protocol::codec::Frame;
-    use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
+    use micold_core::platform::protocol::codec::Frame;
+    use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
     let mut client = conn::connect(&s.state).await;
     let create = ClientMsg::SessionCreate {
         req: 7,
@@ -373,6 +377,7 @@ async fn wire_create(s: &Sandbox, dir: &str, first_prompt: Option<&str>) {
         kind: Default::default(),
         permission_mode: Default::default(),
         first_prompt: first_prompt.map(str::to_owned),
+        model: Default::default(),
     };
     client.send(Frame::Control(create)).await.unwrap();
     let answer = conn::answer(&mut client, 7).await;

@@ -64,14 +64,16 @@ as "Default". No session may run in any other unmanaged or arbitrary directory.
 - The project root MAY host session(s) under the "Default" label, alongside its
   worktrees. A Default session MUST NOT create, modify, or remove any git worktree, except
   as the next bullet allows, and MUST NOT be presented or styled as one.
-- **Exception — creating, renaming and deleting a worktree through the application's tool
-  server.** A Default session MAY create, rename and delete a worktree by calling the
-  application's own agent tool server (the MCP `create_worktree`, `rename_worktree` and
-  `delete_worktree` tools), because each call is the application performing the operation on
-  the session's behalf after its own checks — and, for deletion, after the user confirms it —
-  exactly as the corresponding dialog would. A Default session MUST NOT create, rename or
-  remove a worktree by any other means (a `git worktree` command, a script, a file
-  operation), and MUST NOT modify a worktree in any other way.
+- **Exception — creating, renaming, adopting and deleting a worktree through the application's
+  tool server.** A Default session MAY create, rename and delete a worktree, and give a parent to
+  one that has none, by calling the application's own agent tool server (the MCP
+  `create_worktree`, `rename_worktree`, `delete_worktree` and `adopt_worktree` tools), because
+  each call is the application performing the operation on the session's behalf after its own
+  checks — and, for deletion and adoption, after the user confirms it in the application. An
+  adoption MUST always wait for that confirmation; no setting, role rule or earlier answer
+  replaces it. A Default session MUST NOT create, rename, adopt or remove a worktree by any other
+  means (a `git worktree` command, a script, a file operation), and MUST NOT modify a worktree in
+  any other way.
 - This exception is scoped narrowly to the project's own root: it exists solely to let
   a session run directly against the project's current checkout when branch isolation
   is unnecessary or undesired. It does not extend to any other non-worktree directory.
@@ -201,6 +203,33 @@ props on top of that matches the React idiom (consistency and discoverability), 
 optional parameters optional, and lets a component gain new configuration without breaking
 every call site — which itself removes a common excuse to fork a bespoke widget.
 
+### IX. Standard, Domain-Named Layout
+
+The repository MUST keep each ecosystem's standard layout, and inside it code MUST be grouped by
+what the product does, not by technical layer.
+
+- The top level is: the Cargo workspace in `crates/`, the pnpm workspace in `apps/` and
+  `packages/`, Helm charts in `deploy/helm/<chart>/`, image build files in `packaging/<image>/`,
+  scripts grouped by purpose in `scripts/<purpose>/`, feature artifacts in `specs/`, documentation
+  in `docs/`. A script that an image's content hash or an agent's settings name by path MAY stay
+  directly in `scripts/`.
+- Rust and web client code MUST be grouped by product domain: `sessions`, `workspaces`,
+  `coordination`, `review`, `trackers`, `fleet`, `access`, and `platform` for the technical kernel
+  every domain uses. A new folder named only after a layer (`db`, `utils`, `helpers`) MUST NOT be
+  added. The shared building blocks of Principle VIII are the one exception. Code that predates
+  this principle moves under issue #2914; until then a change MAY extend it where it is.
+- Every chart and cluster operator the project's own tooling installs into a cluster MUST be
+  declared in `deploy/helmfile.yaml.gotmpl`; a script MUST NOT install one with its own `helm` or
+  `kubectl apply` command. A test that rebuilds an earlier release's state to prove an upgrade is
+  the exception.
+- Values for real environments live in `deploy/environments/`. A chart's `ci/` folder holds only
+  values that test the chart.
+
+Rationale: A reader who knows the ecosystem finds things where they expect them, and a reader who
+knows the product finds a feature by its name instead of collecting it from several layers. One
+declaration of what a cluster gets keeps the local, test and production-like setups from drifting
+apart.
+
 ## Technology, Storage & Licensing Constraints
 
 - **Language**: Rust, stable toolchain, managed via `mise`.
@@ -238,7 +267,7 @@ every call site — which itself removes a common excuse to fork a bespoke widge
   pull request, and the docs build MUST pass in CI. This gate operationalizes
   Principle VII.
   - **The enforcer.** The gate is mechanical, not a reviewer's recollection:
-    `scripts/check-user-guide-updated.sh` blocks a pull request whose title declares a feature
+    `scripts/checks/check-user-guide-updated.sh` blocks a pull request whose title declares a feature
     and whose diff touches a declared user-facing path without touching the user guide. Both
     sides of that comparison are declarations in the same single list the TDD gate's exemption
     uses (`.gitattributes`, attributes `micold-user-facing` and `micold-user-guide`), so the
@@ -248,7 +277,7 @@ every call site — which itself removes a common excuse to fork a bespoke widge
     label, which records the reviewer's judgement in the pull request instead of leaving it
     unstated.
 - **Diff-coverage gate**: CI MUST block a pull request whose changed executable lines in the
-  declared scope (`scripts/guardrails-scope.conf`) are under 80% covered. Mutation testing on
+  declared scope (`scripts/ci/guardrails-scope.conf`) are under 80% covered. Mutation testing on
   the diff is advisory. This gate strengthens Principle I.
 - **Spec-driven workflow**: Every change MUST go through spec-kit (`specs/<feature>/` with
   spec, plan and `tasks.md`), run by `/speckit-autopilot`. A pull request for an issue MUST
@@ -294,4 +323,4 @@ convention, or habit conflicts with it, this constitution prevails.
   principles. Complexity that violates a principle MUST be either removed or explicitly
   justified and recorded.
 
-**Version**: 4.1.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-23
+**Version**: 4.3.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-23

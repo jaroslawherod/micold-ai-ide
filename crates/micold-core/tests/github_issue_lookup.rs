@@ -2,7 +2,7 @@
 //! request that leaves the machine, the classification of `gh`'s answer, and the fake the daemon's
 //! tests inject.
 
-use micold_core::github::{
+use micold_core::trackers::github::{
     lookup_args, parse_lookup, parse_title, FakeIssueSource, GithubRepo, IssueLoadError,
     IssueLookup, IssueLookupError, IssueSnapshot, NotOpen,
 };
@@ -65,7 +65,7 @@ fn an_open_issue_gives_its_body_text() {
     let snapshot = got.unwrap().unwrap();
     assert_eq!(snapshot.body_text, "It crashes.\n\nSteps: open it.");
     assert!(
-        micold_core::github::ISSUE_QUERY.contains("bodyText"),
+        micold_core::trackers::github::ISSUE_QUERY.contains("bodyText"),
         "the query asks for the body"
     );
 }

@@ -10,10 +10,10 @@
 
 mod support;
 
-use micold_core::protocol::hashing::sha256_hex;
-use micold_core::provider::{AiCliProvider, CopilotProvider};
-use micold_core::session::AiCli;
-use micold_core::terminal::LaunchMode;
+use micold_core::platform::protocol::hashing::sha256_hex;
+use micold_core::sessions::provider::{AiCliProvider, CopilotProvider};
+use micold_core::sessions::session::AiCli;
+use micold_core::sessions::terminal::LaunchMode;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use support::{copilot_home, fixture_id, FIXTURE_SESSION_A};
@@ -501,7 +501,7 @@ fn activity_comes_from_the_sessions_own_event_log() {
 
     assert_eq!(
         CopilotProvider.activity_source(home.path(), cwd, id),
-        micold_core::provider::ActivitySource::EventLog {
+        micold_core::sessions::provider::ActivitySource::EventLog {
             path: home
                 .path()
                 .join("session-state")
@@ -510,8 +510,8 @@ fn activity_comes_from_the_sessions_own_event_log() {
         }
     );
     assert_eq!(
-        micold_core::provider::ClaudeProvider.activity_source(home.path(), cwd, id),
-        micold_core::provider::ActivitySource::Hooks,
+        micold_core::sessions::provider::ClaudeProvider.activity_source(home.path(), cwd, id),
+        micold_core::sessions::provider::ActivitySource::Hooks,
         "payload-free, and that is the point"
     );
 }
@@ -581,34 +581,33 @@ fn availability_is_a_live_path_lookup_that_remembers_nothing() {
     let path = ScopedPath::empty();
 
     assert!(
-        !CopilotProvider.is_available(&micold_core::provider::process_path()),
+        !CopilotProvider.is_available(&micold_core::sessions::provider::process_path()),
         "an empty PATH means neither CLI is installed"
     );
-    assert!(
-        !micold_core::provider::ClaudeProvider.is_available(&micold_core::provider::process_path())
-    );
+    assert!(!micold_core::sessions::provider::ClaudeProvider
+        .is_available(&micold_core::sessions::provider::process_path()));
 
     path.install("copilot");
     assert!(
-        CopilotProvider.is_available(&micold_core::provider::process_path()),
+        CopilotProvider.is_available(&micold_core::sessions::provider::process_path()),
         "the answer changed with the machine, without anything being told to re-check"
     );
     assert!(
-        !micold_core::provider::ClaudeProvider.is_available(&micold_core::provider::process_path()),
+        !micold_core::sessions::provider::ClaudeProvider
+            .is_available(&micold_core::sessions::provider::process_path()),
         "and it is per provider — installing one says nothing about the other"
     );
 
     path.install("claude");
-    assert!(
-        micold_core::provider::ClaudeProvider.is_available(&micold_core::provider::process_path())
-    );
+    assert!(micold_core::sessions::provider::ClaudeProvider
+        .is_available(&micold_core::sessions::provider::process_path()));
 
     // Called twice in a row: still live, so a memoising implementation is caught here rather than
     // by a user whose fresh install is not noticed until they restart.
-    assert!(CopilotProvider.is_available(&micold_core::provider::process_path()));
+    assert!(CopilotProvider.is_available(&micold_core::sessions::provider::process_path()));
     path.uninstall("copilot");
     assert!(
-        !CopilotProvider.is_available(&micold_core::provider::process_path()),
+        !CopilotProvider.is_available(&micold_core::sessions::provider::process_path()),
         "uninstalling is noticed too — a cache would still be answering `true`"
     );
 
@@ -630,7 +629,7 @@ fn a_directory_named_like_the_cli_is_not_an_installed_cli() {
     // something the user cannot connect to what they did.
     let path = ScopedPath::empty();
     std::fs::create_dir_all(path.bin.join("copilot")).unwrap();
-    assert!(!CopilotProvider.is_available(&micold_core::provider::process_path()));
+    assert!(!CopilotProvider.is_available(&micold_core::sessions::provider::process_path()));
 }
 
 // ---------------------------------------------------------------------------------------
@@ -818,9 +817,9 @@ fn a_first_turn_past_the_read_bound_is_no_label() {
     std::fs::create_dir_all(&dir).unwrap();
 
     let padding = "{\"type\":\"assistant.message\",\"data\":{\"content\":\"tool output\"}}\n";
-    let mut log =
-        padding.repeat(micold_core::first_turn::LABEL_BUDGET_BYTES as usize / padding.len() + 1);
-    assert!(log.len() as u64 > micold_core::first_turn::LABEL_BUDGET_BYTES);
+    let mut log = padding
+        .repeat(micold_core::sessions::first_turn::LABEL_BUDGET_BYTES as usize / padding.len() + 1);
+    assert!(log.len() as u64 > micold_core::sessions::first_turn::LABEL_BUDGET_BYTES);
     log.push_str("{\"type\":\"user.message\",\"data\":{\"content\":\"Typed past the bound\"}}\n");
     std::fs::write(dir.join("events.jsonl"), log).unwrap();
 

@@ -1,6 +1,6 @@
 //! US4-1: the orchestrator reaches the database, DNS and port 443 outside the cluster, and nothing else.
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 
 use crate::probe::{pod_ip, Probe};
 

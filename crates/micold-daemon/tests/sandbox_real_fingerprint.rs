@@ -17,7 +17,7 @@
 
 mod sandbox_real_support;
 
-use micold_core::protocol::version::PACKAGE_VERSION;
+use micold_core::platform::protocol::version::PACKAGE_VERSION;
 
 use sandbox_real_support::{provision_and_connect, seed, start_sandbox, SandboxSpec};
 

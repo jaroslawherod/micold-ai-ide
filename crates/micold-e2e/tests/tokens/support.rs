@@ -3,20 +3,20 @@
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
-use micold_e2e::cluster::{http_get, Cluster, PortForward};
-use micold_e2e::daemons;
-pub use micold_e2e::daemons::DAEMONS;
-use micold_e2e::fake_github::git_token;
-use micold_e2e::mcp_tools::{on_daemon, server_entry, Tools};
-use micold_e2e::ws::Ws;
+use micold_e2e::fleet::cluster::{http_get, Cluster, PortForward};
+use micold_e2e::fleet::daemons;
+pub use micold_e2e::fleet::daemons::DAEMONS;
+use micold_e2e::platform::mcp_tools::{on_daemon, server_entry, Tools};
+use micold_e2e::platform::ws::Ws;
+use micold_e2e::trackers::fake_github::git_token;
 use serde_json::{json, Value};
 
 /// The orchestrator's client API, on the pod's loopback (`orchestrator.api.port`).
 pub const API_TARGET: &str = "deployment/micold-orchestrator";
 pub const API_PORT: u16 = 8730;
-/// An origin `ci/tokens.yaml` allows.
+/// An origin `deploy/environments/e2e/tokens.yaml` allows.
 pub const ORIGIN: &str = "http://127.0.0.1:8081";
-/// The fake GitHub's Pod (`deploy/e2e/fake-github.yaml`).
+/// The fake GitHub's Pod (`deploy/e2e/fake-github/`).
 const FAKE_TARGET: &str = "pod/fake-github";
 const FAKE_PORT: u16 = 8080;
 
@@ -165,7 +165,7 @@ impl Api {
             .expect("port-forward to the fake GitHub");
         let (status, text) = match body {
             Some(body) => {
-                let reply = micold_e2e::cluster::http_post(
+                let reply = micold_e2e::fleet::cluster::http_post(
                     forward.addr,
                     path,
                     &[("Content-Type", "application/json")],
@@ -202,7 +202,8 @@ impl Api {
         reply
     }
 
-    /// Waits until daemon `id` is listed `online`.
+    /// Waits until daemon `id` is listed `online`, and lets the sessions it starts from then on run
+    /// a line for the tests ([`micold_e2e::sessions::session_runner`]).
     pub fn wait_online(&self, id: &str, within: Duration) {
         self.until(&format!("daemon {id} online"), within, || {
             let reply = self.connect().ask(json!({"type":"list_daemons"})).ok()?;
@@ -212,6 +213,7 @@ impl Api {
                 .any(|d| d["id"] == id && d["status"] == "online")
                 .then_some(())
         });
+        micold_e2e::sessions::session_runner::install(&self.cluster, id);
     }
 
     /// The tokens git presented to the fake GitHub for repository `owner/repo` (clone, fetch,

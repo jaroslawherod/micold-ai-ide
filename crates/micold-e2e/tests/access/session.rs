@@ -1,8 +1,8 @@
-//! A project with its access configured, and commands run as a session's AI CLI would run them: in
-//! its directory, with its own environment. CI has no Claude sign-in, so no model runs them.
+//! A project with its access configured, and commands run inside a worker's session
+//! ([`micold_e2e::sessions::session_runner`]).
 
-use micold_e2e::cluster::{Cluster, ForwardsClosed};
-use micold_e2e::mcp_tools::on_daemon;
+use micold_e2e::fleet::cluster::{Cluster, ForwardsClosed};
+use micold_e2e::sessions::session_runner::{self, In};
 use serde_json::json;
 
 use crate::rig::{Running, Worker};
@@ -52,46 +52,77 @@ pub(crate) fn enqueue(coordinator: &Running<'_>, title: &str) -> String {
         .to_owned()
 }
 
-/// Runs the shell line in `$LINE` in the directory and with the environment of the AI CLI that was
-/// given the binding file `$BINDING`, and prints `rc=<exit code>` after its output.
-const AS_THE_CLI: &str = r#"
-import os, subprocess, sys
-binding, line = sys.argv[1], sys.argv[2]
-for pid in filter(str.isdigit, os.listdir("/proc")):
-    try:
-        argv = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")
-        if b"--mcp-config" not in argv or binding.encode() not in argv:
-            continue
-        pairs = open(f"/proc/{pid}/environ", "rb").read().split(b"\0")
-        env = dict(p.split(b"=", 1) for p in pairs if b"=" in p)
-        cwd = os.readlink(f"/proc/{pid}/cwd")
-    except OSError:
-        continue
-    done = subprocess.run(["sh", "-c", line], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    sys.stdout.write(done.stdout.decode(errors="replace"))
-    print(f"\nrc={done.returncode}")
-    sys.exit()
-print("no AI CLI has this binding file")
-"#;
-
 /// What `line` printed in `worker`'s session, and whether it succeeded.
 pub(crate) fn run_in(cluster: &Cluster, worker: &Worker, line: &str) -> (bool, String) {
-    let quoted = line.replace('\'', r"'\''");
-    let script = format!(
-        "python3 - '{}' '{quoted}' <<'PY'\n{AS_THE_CLI}\nPY",
-        worker.binding
-    );
-    let printed = on_daemon(cluster, &worker.daemon, &script);
-    let printed = printed.trim_end();
-    let (text, code) = printed
-        .rsplit_once("\nrc=")
-        .unwrap_or_else(|| panic!("`{line}` did not run: {printed}"));
-    (code == "0", text.trim().to_owned())
+    session_runner::run(cluster, &worker.daemon, In::Binding(&worker.binding), line)
+}
+
+/// A further repository of the project; taken away when the test ends.
+pub(crate) struct Repository<'a> {
+    api: &'a Api,
+    id: String,
+    removed: bool,
+}
+
+impl<'a> Repository<'a> {
+    pub(crate) fn add(api: &'a Api, url: &str, label: &str) -> Self {
+        let reply = ok(
+            api.connect()
+                .ask(json!({"type":"add_project_repository","project":IDENTITY,"url":url}))
+                .expect("add_project_repository"),
+            "add_project_repository",
+        );
+        let id = reply["projects"]
+            .as_array()
+            .and_then(|rows| rows.iter().find(|p| p["identity"] == json!(IDENTITY)))
+            .and_then(|p| p["repositories"].as_array())
+            .and_then(|rows| rows.iter().find(|r| r["label"] == json!(label)))
+            .and_then(|r| r["id"].as_str())
+            .unwrap_or_else(|| panic!("the repository {label} is not listed: {reply}"))
+            .to_owned();
+        Self {
+            api,
+            id,
+            removed: false,
+        }
+    }
+
+    /// Takes it away over `api`, when the one it was added over went with its orchestrator.
+    pub(crate) fn remove(mut self, api: &Api) {
+        self.removed = true;
+        ok(self.ask(api).expect("remove_project_repository"), "remove");
+    }
+
+    fn ask(&self, api: &Api) -> std::io::Result<serde_json::Value> {
+        api.connect().ask(
+            json!({"type":"remove_project_repository","project":IDENTITY,"repository":self.id}),
+        )
+    }
+}
+
+impl Drop for Repository<'_> {
+    fn drop(&mut self) {
+        // A test that failed after the restart: its connection is gone, and so is the suite's use of it.
+        if self.removed || (std::thread::panicking() && self.api.try_connect().is_none()) {
+            return;
+        }
+        let reply = self.ask(self.api);
+        if !std::thread::panicking() {
+            ok(reply.expect("remove_project_repository"), "remove");
+        }
+    }
 }
 
 /// The `token.handed` rows of the orchestrator's audit log, as `(actor, token name, project)`.
 pub(crate) fn handed(cluster: &Cluster) -> Vec<(String, String, String)> {
+    audited(cluster, "token.handed")
+}
+
+/// The rows of the orchestrator's audit log for `action`, as `(actor, target, detail)`.
+pub(crate) fn audited(cluster: &Cluster, action: &str) -> Vec<(String, String, String)> {
+    let query = format!(
+        "SELECT actor, target, detail FROM audit_log WHERE action = '{action}' ORDER BY seq"
+    );
     let out = cluster
         .kubectl([
             "exec",
@@ -107,7 +138,7 @@ pub(crate) fn handed(cluster: &Cluster) -> Vec<(String, String, String)> {
             "-tAF",
             "|",
             "-c",
-            "SELECT actor, target, detail FROM audit_log WHERE action = 'token.handed' ORDER BY seq",
+            query.as_str(),
         ])
         .output()
         .expect("kubectl exec into postgres");

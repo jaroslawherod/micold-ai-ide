@@ -15,24 +15,26 @@
 // unix-only: the stand-in CLI of support/structured.rs is a POSIX shell script on PATH.
 #![cfg(unix)]
 
-use micold_core::depth::{Depth, Standing};
+use micold_core::workspaces::depth::{Depth, Standing};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::SinkExt;
-use micold_core::occupancy::Additional;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, OperationResult, SessionSummary};
-use micold_core::session::{AiCli, ModeRefusal, PermissionMode, SessionId, SessionKind};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::terminal::LaunchMode;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::{Catalog, SetModeError};
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
+    ClientMsg, DaemonMsg, OperationResult, SessionSummary,
+};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::occupancy::Additional;
+use micold_core::sessions::session::{AiCli, ModeRefusal, PermissionMode, SessionId, SessionKind};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::{Catalog, SetModeError};
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -120,6 +122,7 @@ fn create(req: u64, project: &Path, kind: SessionKind, mode: PermissionMode) -> 
         kind,
         permission_mode: mode,
         first_prompt: None,
+        model: Default::default(),
     }
 }
 
@@ -446,7 +449,7 @@ impl Saved {
         let project = tempfile::tempdir().unwrap();
         save_project(store.path(), project.path());
         let state = daemon(store.path());
-        micold_daemon::server::spawn_mode_reports(Arc::clone(&state));
+        micold_daemon::platform::server::spawn_mode_reports(Arc::clone(&state));
         let id = state
             .create_session_in_mode(
                 project.path(),
@@ -642,7 +645,7 @@ async fn a_mode_change_claude_does_not_answer_is_refused_after_ten_seconds() {
         "Claude did not answer the mode change."
     );
     assert!(
-        asked.elapsed() >= micold_daemon::structured::CONTROL_ANSWER_BOUND,
+        asked.elapsed() >= micold_daemon::sessions::structured::CONTROL_ANSWER_BOUND,
         "not before the bound: {:?}",
         asked.elapsed()
     );
@@ -661,7 +664,7 @@ async fn a_process_ending_before_it_answers_ends_the_wait() {
     let refused = saved.change(&mut client, 1, PermissionMode::Plan).await;
     assert_eq!(refused_with(&refused), "Claude stopped before it answered.");
     assert!(
-        asked.elapsed() < micold_daemon::structured::CONTROL_ANSWER_BOUND,
+        asked.elapsed() < micold_daemon::sessions::structured::CONTROL_ANSWER_BOUND,
         "at the end, not at the bound: {:?}",
         asked.elapsed()
     );
@@ -863,4 +866,43 @@ async fn a_default_session_resumes_without_a_mode_or_a_flag() {
     assert_eq!(launched_mode(&launch), None, "{launch:#?}");
     assert_eq!(saved.listed(), PermissionMode::Default);
     assert!(!saved.flagged());
+}
+
+/// #1737 M2 (T014): a model on `SessionCreate` is stored before the first launch, so the first
+/// argv names it with `--model`; a create without one names none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_on_create_is_stored_and_the_first_launch_names_it() {
+    use micold_core::sessions::structured::model::{ModelChoice, ModelName};
+    setup();
+    let project = tempfile::tempdir().unwrap();
+    let dir = project.path();
+    let state = service(dir, vec![]);
+    stream_script(dir, "");
+    let mut client = connect(&state).await;
+    let model_arg = |launch: &[String]| {
+        launch
+            .windows(2)
+            .find(|w| w[0] == "--model")
+            .map(|w| w[1].clone())
+    };
+    for (req, choice) in [
+        (1, ModelChoice::Named(ModelName::parse("opus").unwrap())),
+        (2, ModelChoice::Default),
+    ] {
+        clear_records(dir);
+        let mut msg = create(req, dir, SessionKind::Structured, PermissionMode::Default);
+        if let ClientMsg::SessionCreate { model, .. } = &mut msg {
+            *model = choice.clone();
+        }
+        send(&mut client, msg).await;
+        let id = created(&mut client, req).await;
+        assert_eq!(summary(&state, dir, id).model, choice, "listed");
+        let launch = argv(dir);
+        let want = match &choice {
+            ModelChoice::Named(name) => Some(name.as_str().to_owned()),
+            ModelChoice::Default => None,
+        };
+        assert_eq!(model_arg(&launch), want, "{launch:#?}");
+        state.stop_session(id);
+    }
 }

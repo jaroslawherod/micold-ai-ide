@@ -1,4 +1,4 @@
-import { DIFF_LINES, TRANSCRIPT_ENTRIES, makeDiff, makeTranscript } from "../../src/spike/fixtures";
+import { DIFF_LINES, TRANSCRIPT_ENTRIES, makeDiff, makeTranscript } from "../../src/platform/spike/fixtures";
 
 describe("spike fixtures", () => {
   it("build the 5,000-entry transcript and the 2,000-line diff of the spike", () => {

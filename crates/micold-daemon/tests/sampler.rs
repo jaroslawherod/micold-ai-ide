@@ -11,12 +11,12 @@ use std::time::Duration;
 
 use conn::{connect_as, Client};
 use futures_util::{SinkExt, StreamExt};
-use micold_core::memory::{CgroupSource, NoSource};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
-use micold_daemon::catalog::Catalog;
-use micold_daemon::memory::{read_last, Sampler};
-use micold_daemon::state::DaemonState;
+use micold_core::platform::memory::{CgroupSource, NoSource};
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::memory::{read_last, Sampler};
+use micold_daemon::platform::state::DaemonState;
 use tracing_subscriber::fmt::MakeWriter;
 
 #[derive(Clone, Default)]
@@ -38,7 +38,7 @@ impl<'a> MakeWriter<'a> for Buf {
     }
 }
 
-/// The log lines of the `micold_daemon::memory` target that `run` produces.
+/// The log lines of the `micold_daemon::platform::memory` target that `run` produces.
 fn memory_log(run: impl FnOnce()) -> Vec<String> {
     let buf = Buf::default();
     let subscriber = tracing_subscriber::fmt()

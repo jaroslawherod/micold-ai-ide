@@ -2,11 +2,11 @@
 //! what a stored `image` becomes, which stored settings stay as they were, and what is written.
 //! Pure — no runtime, no network.
 
-use micold_core::daemons::{DaemonRuntime, MigrationNotice};
-use micold_core::sandbox::image::{ImageChoice, OwnImage};
-use micold_core::sandbox::runtime::RuntimeKind;
-use micold_core::sandbox::{AiCliSelection, MilliCpus, NetworkPosture};
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::fleet::daemons::{DaemonRuntime, MigrationNotice};
+use micold_core::fleet::sandbox::image::{ImageChoice, OwnImage};
+use micold_core::fleet::sandbox::runtime::RuntimeKind;
+use micold_core::fleet::sandbox::{AiCliSelection, MilliCpus, NetworkPosture};
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
 
 /// A v4 document with one `sandbox` block holding `image_fields` besides the unchanged settings.
 fn document(image_fields: &str) -> String {

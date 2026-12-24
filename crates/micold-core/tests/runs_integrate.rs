@@ -6,8 +6,8 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use micold_core::git::{Git, GitCli, MergeTree};
-use micold_core::runs::integrate::{merge_message, plan, Plan};
+use micold_core::coordination::runs::integrate::{merge_message, plan, Plan};
+use micold_core::workspaces::git::{Git, GitCli, MergeTree};
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")

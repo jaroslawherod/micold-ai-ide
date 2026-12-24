@@ -30,17 +30,17 @@ use std::path::Path;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, WireLifecycle};
-use micold_core::session::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, WireLifecycle};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
 
 /// Both scenarios below edit the process environment — `PATH`, and Pi's store location — and
@@ -98,7 +98,7 @@ impl NoCliOnPath {
         };
         assert!(
             !CLI.provider()
-                .is_available(&micold_core::provider::process_path()),
+                .is_available(&micold_core::sessions::provider::process_path()),
             "the guard has to actually hide {}, or this test proves nothing",
             CLI.provider().command()
         );
@@ -126,7 +126,7 @@ fn catalog_with_ai_cli_session(
     // BUG-001 the launch gate walks the `PATH` that yields (FR-003b), so a machine whose `.bashrc`
     // puts the CLI on `PATH` would no longer be the machine without it that this file describes.
     {
-        use micold_core::settings::{Settings, SettingsStore};
+        use micold_core::platform::settings::{Settings, SettingsStore};
         JsonFileSettingsStore::at(store_dir.join("settings.json"))
             .save(&Settings {
                 env_include_enabled: false,
@@ -331,7 +331,7 @@ impl PiInstalled {
         assert!(
             AiCli::Pi
                 .provider()
-                .is_available(&micold_core::provider::process_path()),
+                .is_available(&micold_core::sessions::provider::process_path()),
             "the guard has to actually put {} on `PATH`, or the refusal under test is pre-empted \
              by the missing-binary one",
             AiCli::Pi.provider().command()

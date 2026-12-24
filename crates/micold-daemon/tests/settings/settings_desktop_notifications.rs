@@ -11,11 +11,11 @@
 use std::sync::Arc;
 
 use futures_util::SinkExt;
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, DaemonSettings};
-use micold_core::session::{AiCli, SessionId};
-use micold_core::settings::{JsonFileSettingsStore, SettingsStore};
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, DaemonSettings};
+use micold_core::platform::settings::{JsonFileSettingsStore, SettingsStore};
+use micold_core::sessions::session::{AiCli, SessionId};
+use micold_daemon::platform::state::DaemonState;
 
 use crate::attention;
 use attention::{

@@ -289,7 +289,7 @@ provisioner.backend=crd needs orchestrator.ca.secret or listener.caSecret: the l
 {{- else if not .Values.daemons.image -}}
 {{- range $name, $t := .Values.daemonTemplates -}}
 {{- if not $t.image -}}
-provisioner.backend=crd needs daemons.image or daemonTemplates.{{ $name }}.image: the daemon pod's enroll step and the daemon need a shell and git, which the orchestrator image does not have (Dockerfile.orchestrator --target daemon)
+provisioner.backend=crd needs daemons.image or daemonTemplates.{{ $name }}.image: the daemon pod's enroll step and the daemon need a shell and git, which the orchestrator image does not have (packaging/orchestrator/Dockerfile --target daemon)
 {{- break -}}
 {{- end -}}
 {{- end -}}
@@ -336,3 +336,15 @@ fails the render on the first unmet one; false is off (SC-004). An unknown backe
 {{- define "micold.provisionAdvertiseUrl" -}}
 {{- default (printf "https://%s-orchestrator-link.%s.svc:%d" (include "micold.fullname" .) .Release.Namespace (int .Values.link.port)) .Values.provisioner.advertiseUrl -}}
 {{- end }}
+
+{{/* BUG-2925: what orchestrator.api.nodePort and web.service.nodePort do not go with. */}}
+{{- define "micold.nodePortChecks" -}}
+{{- $api := .Values.orchestrator.api -}}
+{{- if $api.nodePort -}}
+{{- if not $api.enabled -}}{{- fail "orchestrator.api.nodePort needs orchestrator.api.enabled" -}}{{- end -}}
+{{- if $api.bindAll -}}{{- fail "orchestrator.api.nodePort does not go with orchestrator.api.bindAll: the API is already on every pod address" -}}{{- end -}}
+{{- end -}}
+{{- if and .Values.networkPolicy.enabled (or $api.nodePort (and .Values.web.enabled .Values.web.service.nodePort)) -}}
+{{- fail "orchestrator.api.nodePort and web.service.nodePort do not go with networkPolicy.enabled: the policies do not admit the node's traffic" -}}
+{{- end -}}
+{{- end -}}

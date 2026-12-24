@@ -3,7 +3,7 @@
 
 # Rust
 /target/
-# Shared across the main checkout and every worktree (see scripts/build-lock.sh)
+# Shared across the main checkout and every worktree (see scripts/dev/build-lock.sh)
 /target-shared/
 **/*.rs.bk
 *.pdb

@@ -8,5 +8,5 @@
 //!     cargo run -p micold-core --bin micold-tokens-css > site/theme/css/tokens.css
 
 fn main() {
-    print!("{}", micold_core::tokens::css::stylesheet());
+    print!("{}", micold_core::platform::tokens::css::stylesheet());
 }

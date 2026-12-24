@@ -14,7 +14,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use micold_core::git::{Git, GitCli};
+use micold_core::workspaces::git::{Git, GitCli};
 
 fn run(dir: &Path, args: &[&str]) -> std::process::Output {
     let out = Command::new("git")

@@ -205,12 +205,22 @@
     "BoardRules": {
       "description": "The rules of a project's board (#2814 FR-011).",
       "properties": {
+        "auto_start": {
+          "description": "Whether the daemon starts the next queued task by itself when the board has room (#2910).",
+          "type": "boolean"
+        },
         "fast_path_label": {
           "description": "The issue label that skips PLAN.",
           "type": "string"
         },
         "max_ci_bounces": {
           "description": "Failed checks before the user is asked.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_waiting_in_plan": {
+          "description": "Items of the project waiting in PLAN for IMPLEMENT before auto-start stops.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -237,7 +247,9 @@
         "return_overflow",
         "review_reminder_hours",
         "fast_path_label",
-        "no_checks_green"
+        "no_checks_green",
+        "auto_start",
+        "max_waiting_in_plan"
       ],
       "type": "object"
     },
@@ -1025,7 +1037,7 @@
       ]
     },
     "ClientPermissionMode": {
-      "description": "How a structured session asks before Claude uses a tool (#2206): the wire's\n[`PermissionMode`](crate::session::PermissionMode) as the client API names it.",
+      "description": "How a structured session asks before Claude uses a tool (#2206): the wire's\n[`PermissionMode`](crate::sessions::session::PermissionMode) as the client API names it.",
       "oneOf": [
         {
           "const": "auto",
@@ -1630,6 +1642,13 @@
               "description": "The location's id.",
               "type": "string"
             },
+            "model": {
+              "description": "The structured Claude Code session's model, stored before its first launch so the first\nprompt runs on it (#1737 M2); absent is the CLI's default. A name `ModelName::parse`\nrefuses is `invalid_model`; present with a terminal or non-Claude create is\n`not_structured`, and for a daemon older than `MODEL_AT_CREATE_PROTOCOL_VERSION`\n`daemon_outdated`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "permission_mode": {
               "anyOf": [
                 {
@@ -1639,7 +1658,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The structured session's permission mode (#2206, FR-001); absent creates it in Default\n(from M2 of #2206, in Auto for a structured Claude session). Present with a terminal\nor non-Claude create is refused `not_structured` with the sentence of\n[`ModeRefusal::NotStructured`](crate::session::ModeRefusal); `auto` for a daemon\nwithout `permission-auto/1` is refused `daemon_needs_upgrade`."
+              "description": "The structured session's permission mode (#2206, FR-001); absent creates it in Default\n(from M2 of #2206, in Auto for a structured Claude session). Present with a terminal\nor non-Claude create is refused `not_structured` with the sentence of\n[`ModeRefusal::NotStructured`](crate::sessions::session::ModeRefusal); `auto` for a daemon\nwithout `permission-auto/1` is refused `daemon_needs_upgrade`."
             },
             "project": {
               "description": "The project's id.",
@@ -4430,6 +4449,62 @@
           "const": "send_input",
           "description": "`send_session_input`.",
           "type": "string"
+        },
+        {
+          "const": "create_issue",
+          "description": "`create_issue` (#2816).",
+          "type": "string"
+        },
+        {
+          "const": "comment_on_issue",
+          "description": "`comment_on_issue` (#2816).",
+          "type": "string"
+        },
+        {
+          "const": "adopt_worktree",
+          "description": "`adopt_worktree`.",
+          "type": "string"
+        }
+      ]
+    },
+    "ConfirmationParent": {
+      "description": "The parent an adoption gives a worktree (BUG-2600). The project folder is a case of its own, so\nno worktree named `default` is taken for it.",
+      "oneOf": [
+        {
+          "description": "The project folder.",
+          "properties": {
+            "kind": {
+              "const": "project_root",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A worktree.",
+          "properties": {
+            "dir_name": {
+              "description": "Its directory name.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "worktree",
+              "type": "string"
+            },
+            "name": {
+              "description": "Its display name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "dir_name"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -4451,6 +4526,13 @@
             }
           ],
           "description": "What."
+        },
+        "model": {
+          "description": "The name Claude Code refused, on a `model_refused` entry (#1737 M2).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "parent_tool_use_id": {
           "description": "The agent tool call whose subagent run produced this entry; absent for the main agent\n(#2061 M6c3c, the spawn tree).",
@@ -5630,6 +5712,16 @@
           "const": "raw",
           "description": "A line the CLI wrote that no other entry shows, as written; only with `raw` (#2061 T266).",
           "type": "string"
+        },
+        {
+          "const": "model_changed",
+          "description": "The model answering from here on; `text` is the model Claude Code resolved (#1737 M2).",
+          "type": "string"
+        },
+        {
+          "const": "model_refused",
+          "description": "A model change Claude Code refused; `text` is its reason, `model` the name refused\n(#1737 M2).",
+          "type": "string"
         }
       ]
     },
@@ -6191,6 +6283,38 @@
       ],
       "type": "object"
     },
+    "IssuePrompt": {
+      "description": "What a coordinator wants to write to GitHub issues, in full (#2816, FR-007).",
+      "properties": {
+        "body": {
+          "description": "The issue's or the comment's text.",
+          "type": "string"
+        },
+        "number": {
+          "description": "The issue a comment is for; absent for a new issue.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "repository": {
+          "description": "`owner/name`.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The issue's title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "title",
+        "body"
+      ],
+      "type": "object"
+    },
     "IssueStatus": {
       "description": "The issue a worktree's directory names (#2061 M4c1).",
       "properties": {
@@ -6212,7 +6336,7 @@
       "type": "object"
     },
     "JiraLink": {
-      "description": "A project's Jira connection as the registry and the wire carry it (#2126 M8): the three parts of\na [`JiraConnection`](crate::jira::JiraConnection), never a token.",
+      "description": "A project's Jira connection as the registry and the wire carry it (#2126 M8): the three parts of\na [`JiraConnection`](crate::trackers::jira::JiraConnection), never a token.",
       "properties": {
         "email": {
           "description": "The account the Jira token belongs to.",
@@ -6313,6 +6437,13 @@
       "additionalProperties": false,
       "description": "Rules as written: each optional, unchecked.",
       "properties": {
+        "auto_start": {
+          "description": "Whether queued tasks start by themselves when the board has room.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "fast_path_label": {
           "description": "The fast-path label, 1 to 50 characters.",
           "type": [
@@ -6322,6 +6453,14 @@
         },
         "max_ci_bounces": {
           "description": "Failed checks before a user is asked, 1 to 20.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_waiting_in_plan": {
+          "description": "Items waiting in PLAN for IMPLEMENT before auto-start stops, 1 to 100.",
           "format": "int64",
           "type": [
             "integer",
@@ -6752,6 +6891,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "issue": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/IssuePrompt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What is written to GitHub, for `create_issue` and `comment_on_issue` (#2816). An allow also\ncovers what the same session later writes to this repository's issues."
+        },
         "operation": {
           "allOf": [
             {
@@ -6759,6 +6909,17 @@
             }
           ],
           "description": "What the agent asks to do."
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ConfirmationParent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For an adoption: the parent the worktree gets."
         },
         "requester": {
           "description": "The asking session's label.",
@@ -6774,8 +6935,15 @@
           "type": "boolean"
         },
         "target": {
-          "description": "The worktree's display name, or the session's label.",
+          "description": "The worktree's display name, the session's label, or the repository.",
           "type": "string"
+        },
+        "target_dir": {
+          "description": "For an adoption: the directory name of the worktree `target` names.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "unpushed_commits": {
           "description": "For a worktree delete: commits on no remote-tracking branch that would be lost.",
@@ -8351,6 +8519,33 @@
       ],
       "type": "object"
     },
+    "ReportedModelRow": {
+      "description": "One model the agent reported it accepts. No effort support: the effort chip has its own.",
+      "properties": {
+        "description": {
+          "description": "What it is, when the agent said.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "description": "Its name for a person, when the agent gave one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "description": "What `set_model` takes (`default`, `sonnet`, ...).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "type": "object"
+    },
     "RepositoryView": {
       "description": "One repository of a registry project (#2778, FR-080).",
       "properties": {
@@ -9642,6 +9837,13 @@
               },
               "type": "array"
             },
+            "models": {
+              "description": "The models the agent reported it accepts, when it has (#1737 FR-002); absent means\nthe client offers its fixed shortcuts.",
+              "items": {
+                "$ref": "#/definitions/ReportedModelRow"
+              },
+              "type": "array"
+            },
             "prompts": {
               "description": "Its permission prompts pending now, oldest first (#2061 M3c).",
               "items": {
@@ -9652,6 +9854,13 @@
             "raw": {
               "description": "Whether it shows raw entries (#2061 T266): absent from an orchestrator that does not\nknow `raw`, whose pushes then carry none either.",
               "type": "boolean"
+            },
+            "resolved_model": {
+              "description": "The full id of the model the session runs now, as the agent reported it (#1737\nFR-015); absent before it has.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "session": {
               "description": "The session.",
@@ -9733,6 +9942,42 @@
             "session",
             "seq",
             "commands"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The session's model list or resolved model changed, unsolicited: the whole new state\n(#1737).",
+          "properties": {
+            "models": {
+              "description": "The models the agent reported it accepts.",
+              "items": {
+                "$ref": "#/definitions/ReportedModelRow"
+              },
+              "type": "array"
+            },
+            "raw": {
+              "description": "The `raw` of the open whose relay sent it, as on `transcript_entries`.",
+              "type": "boolean"
+            },
+            "resolved_model": {
+              "description": "The full id of the model the session runs now.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session": {
+              "description": "The session.",
+              "type": "string"
+            },
+            "type": {
+              "const": "transcript_models",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session"
           ],
           "type": "object"
         },
@@ -11089,6 +11334,13 @@
             }
           ],
           "description": "The permission mode of a structured session (#2206); absent for a terminal session."
+        },
+        "provider": {
+          "description": "The AI CLI a structured session runs, by the id `list_providers` uses (`claude_code`);\nabsent for a terminal session and for rows without it (#1737 M2).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "reachable": {
           "description": "False while its daemon is offline (FR-014a).",

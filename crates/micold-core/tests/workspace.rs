@@ -1,10 +1,10 @@
 //! US1 tests: opening a folder creates/activates a project, in-memory (FR-004, FR-005,
 //! FR-007, FR-012, FR-013). Uses a fake `FolderScanner` — no filesystem access.
 
-use micold_core::fs_scan::FakeFolderScanner;
-use micold_core::project::{canonicalize_best_effort, Availability};
-use micold_core::session::{AiCli, Session, SessionLocation};
-use micold_core::workspace::Workspace;
+use micold_core::sessions::session::{AiCli, Session, SessionLocation};
+use micold_core::workspaces::fs_scan::FakeFolderScanner;
+use micold_core::workspaces::project::{canonicalize_best_effort, Availability};
+use micold_core::workspaces::workspace::Workspace;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tempfile::tempdir;
@@ -317,7 +317,7 @@ fn forgetting_a_project_forgets_which_session_it_was_on() {
 
 /// 002 BUG-004: a catalog restored from disk whose last-active project's folder is gone.
 fn restored_with_active(active: &str, scanner: &FakeFolderScanner) -> Workspace {
-    use micold_core::store::{JsonFileStore, ProjectStore};
+    use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
     let dir = tempdir().unwrap();
     let store = JsonFileStore::at(dir.path().join("projects.json"));
     let mut ws = Workspace::empty();

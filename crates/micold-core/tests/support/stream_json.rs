@@ -4,8 +4,8 @@
 
 #![allow(dead_code)]
 
-use micold_core::structured::transcript::Transcript;
-use micold_core::structured::{
+use micold_core::sessions::structured::transcript::Transcript;
+use micold_core::sessions::structured::{
     parse_line, ContentBlock, LineSplitter, SequencedEvent, StructuredEvent,
 };
 use serde_json::{json, Value};

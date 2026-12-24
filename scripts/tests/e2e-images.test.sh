@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# #2473: the e2e images are built once (scripts/e2e-images.sh, CI's `e2e-images` job) and every e2e job
+# #2473: the e2e images are built once (scripts/e2e/e2e-images.sh, CI's `e2e-images` job) and every e2e job
 # loads them (scripts/lib/e2e-prebuilt.sh, MICOLD_E2E_PREBUILT=1). Drives both with a stub docker and
 # zstd on PATH, then checks the shape of ci.yml: who needs the job, who loads the artifact, and that
 # every e2e suite and the seeded-breakage matrix run in exactly one kube-e2e shard. #2845: also that no
@@ -9,10 +9,10 @@
 set -uo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-SCRIPT="$ROOT/scripts/e2e-images.sh"
+SCRIPT="$ROOT/scripts/e2e/e2e-images.sh"
 LIB="$ROOT/scripts/lib/e2e-prebuilt.sh"
 CI="$ROOT/.github/workflows/ci.yml"
-SHARDS="$ROOT/scripts/ci-kube-shards.json"
+SHARDS="$ROOT/scripts/ci/ci-kube-shards.json"
 
 failures=0
 cases=0
@@ -83,10 +83,10 @@ check "MICOLD_E2E_PREBUILT=1 with the image not loaded fails, naming it, and doe
 
 # e2e_suite (#2845): the prebuilt test binary in CI, cargo elsewhere. A copy of the tree's shape, so ROOT is ours.
 tree="$work/tree"
-mkdir -p "$tree/e2e-bin/tests" "$tree/crates/micold-e2e" "$tree/scripts"
-printf '#!/usr/bin/env bash\necho "locked $*"; exit "${STUB_RC:-0}"\n' >"$tree/scripts/build-lock.sh"
+mkdir -p "$tree/e2e-bin/tests" "$tree/crates/micold-e2e" "$tree/scripts/dev"
+printf '#!/usr/bin/env bash\necho "locked $*"; exit "${STUB_RC:-0}"\n' >"$tree/scripts/dev/build-lock.sh"
 printf '#!/usr/bin/env bash\necho "running ${STUB_TESTS:-3} tests"; echo "in $PWD: $*"; exit "${STUB_RC:-0}"\n' >"$tree/e2e-bin/tests/ops"
-chmod +x "$tree/scripts/build-lock.sh" "$tree/e2e-bin/tests/ops"
+chmod +x "$tree/scripts/dev/build-lock.sh" "$tree/e2e-bin/tests/ops"
 # suite [env...] -- <args>: e2e_suite in a script of its own; `after` in the output says the script went on.
 suite() {
   local envs=()
@@ -106,12 +106,12 @@ check "e2e_suite: a missing binary ends the script, naming it (the breakage matr
 suite MICOLD_E2E_PREBUILT=1 STUB_TESTS=0 -- ops nosuch::
 check "e2e_suite: a filter that matches no test ends the script" '[ "$rc" -eq 1 ] && grep -q "ran no test" <<<"$out" && ! grep -q "^after" <<<"$out"'
 
-# --- scripts/e2e-images.sh --------------------------------------------------------------------
+# --- scripts/e2e/e2e-images.sh --------------------------------------------------------------------
 run "$SCRIPT" nosuch
 check "an unknown mode exits 2 with the usage" '[ "$rc" -eq 2 ] && grep -qi usage <<<"$out"'
 
 run "$SCRIPT" compile
-builder="$(sed -n 's/^FROM \(docker.io\/library\/rust:[^ ]*\) AS builder$/\1/p' "$ROOT/Dockerfile.orchestrator")"
+builder="$(sed -n 's/^FROM \(docker.io\/library\/rust:[^ ]*\) AS builder$/\1/p' "$ROOT/packaging/orchestrator/Dockerfile")"
 check "compile: one container of the Dockerfile's own builder image, the source and the target dir mounted" \
   '[ "$rc" -eq 0 ] && [ -n "$builder" ] && [ "$(grep -c "^docker run" "$calls")" -eq 1 ] && grep -q "^docker run .*-v $ROOT:/src " "$calls" && grep -q -- "-v $work/target:/build/target" "$calls" && grep -q -- "$builder" "$calls"'
 check "compile: both daemon builds (plain and auth-test-control) and the two fakes are built in the container" \
@@ -119,8 +119,8 @@ check "compile: both daemon builds (plain and auth-test-control) and the two fak
 
 # #2633: the daemon and fakes compile with --release but the workspace crates at opt-level 1 (dependencies
 # keep release settings, so main's cache still holds them), installed from target/release.
-check "compile: --release with the three workspace crates at opt-level 1, installed from target/release" \
-  'grep -q -- "cargo build --release" "$calls" && grep -q -- "for crate in micold-core micold-daemon micold-e2e; do fast+=(--config \"profile.release.package.\$crate.opt-level=1\")" "$calls" && grep -q -- "--release --locked \"\${fast\[@\]}\"" "$calls" && grep -q "/build/target/release/micold-daemon" "$calls"'
+check "compile: --release with the workspace crates at opt-level 1, installed from target/release" \
+  'grep -q -- "cargo build --release" "$calls" && grep -q -- "for crate in micold-core micold-daemon micold-orchestrator micold-e2e; do fast+=(--config \"profile.release.package.\$crate.opt-level=1\")" "$calls" && grep -q -- "--release --locked \"\${fast\[@\]}\"" "$calls" && grep -q "/build/target/release/micold-daemon" "$calls"'
 
 check "compile: every micold-e2e suite is built as a test binary in the same container, and a missing one fails" \
   'grep -q -- "for main in crates/micold-e2e/tests/\*/main.rs" "$calls" && grep -q -- "cargo test --locked --no-run -p micold-e2e" "$calls" && grep -q "built no test binary for the suite" "$calls"'
@@ -144,12 +144,12 @@ check "load: a missing archive fails" '[ "$rc" -ne 0 ]'
 # The test binaries travel beside the images. The script finds e2e-bin/ from its own path: use a copy.
 copy="$work/copy"
 mkdir -p "$copy/scripts/lib" "$copy/e2e-bin/tests"
-cp "$SCRIPT" "$copy/scripts/"; cp "$LIB" "$copy/scripts/lib/"
+mkdir -p "$copy/scripts/e2e"; cp "$SCRIPT" "$copy/scripts/e2e/"; cp "$LIB" "$copy/scripts/lib/"
 echo suite-bytes >"$copy/e2e-bin/tests/ops"; chmod +x "$copy/e2e-bin/tests/ops"
-run "$copy/scripts/e2e-images.sh" save-tests "$work/tests.tar.zst"
+run "$copy/scripts/e2e/e2e-images.sh" save-tests "$work/tests.tar.zst"
 saved=$rc
 rm -rf "$copy/e2e-bin"
-run "$copy/scripts/e2e-images.sh" load-tests "$work/tests.tar.zst"
+run "$copy/scripts/e2e/e2e-images.sh" load-tests "$work/tests.tar.zst"
 check "save-tests and load-tests: the binaries come back, executable" '[ "$saved" -eq 0 ] && [ "$rc" -eq 0 ] && [ -x "$copy/e2e-bin/tests/ops" ] && grep -qx suite-bytes "$copy/e2e-bin/tests/ops"'
 run "$SCRIPT" load-tests "$work/missing.tar.zst"
 check "load-tests: a missing archive fails" '[ "$rc" -ne 0 ]'
@@ -172,35 +172,34 @@ for job in kube-e2e kube-prod-e2e kube-policy compose-example; do
   block="$(job_block "$job")"
   check "$job needs e2e-images, loads its artifact and requires its success" \
     'grep -qE "^    needs: \[.*e2e-images.*\]" <<<"$block" && grep -q "./.github/actions/load-e2e-images" <<<"$block" && grep -q "needs.e2e-images.result == .success." <<<"$block"'
-  check "$job no longer builds Dockerfile.orchestrator itself" '! grep -q "Dockerfile.orchestrator" <<<"$block"'
+  check "$job no longer builds packaging/orchestrator/Dockerfile itself" '! grep -q "packaging/orchestrator/Dockerfile" <<<"$block"'
   check "$job compiles nothing (no toolchain, no cargo cache; #2845)" '! grep -qE "rust-toolchain|rust-cache|cargo " <<<"$block"'
 done
 
 gate="$(job_block ci-complete)"
 check "ci-complete needs e2e-images and reads its result" 'grep -qE "^    needs: \[.*e2e-images.*\]" <<<"$gate" && grep -q "needs.e2e-images.result" <<<"$gate"'
 
-# Every suite once: the matrix of kube-e2e, which is scripts/ci-kube-shards.json through the plan (#2845).
-shards="$(python3 -I - "$SHARDS" "$ROOT/scripts/e2e-kind.sh" <<'PY'
+# Every suite once: the matrix of kube-e2e, which is scripts/ci/ci-kube-shards.json through the plan (#2845).
+shards="$(python3 -I - "$SHARDS" "$ROOT/scripts/e2e/e2e-kind.sh" <<'PY'
 import json, re, sys
 known = re.search(r'^KNOWN_SUITES="([^"]*)"', open(sys.argv[2]).read(), re.M).group(1).split()
 shards = [(leg["shard"], leg) for leg in json.load(open(sys.argv[1]))["kube-e2e"]]
 problems = []
 suite_args = {}
-matrix_shards = [n for n, kv in shards if kv.get("matrix") == "1"]
-if len(matrix_shards) != 1:
+# #2852: `chart` is the plan's word for it: on in the full set and when the chart changes (scripts/tests/ci-plan-select.test.sh).
+matrix_shards = [n for n, kv in shards if kv.get("matrix") != "0"]
+if len(matrix_shards) != 1 or [kv.get("matrix") for n, kv in shards if n == matrix_shards[0]] != ["chart"]:
     problems.append("the seeded-breakage matrix runs in %d shards: %s" % (len(matrix_shards), matrix_shards))
 for name, kv in shards:
     for s in kv["suites"].split(","):
         args = kv.get(s + "_args", "")
-        # #2850: `set` halves a suite by scripts/ci-kind-checks.txt, `full` being the `--skip` of all that `pr` names.
+        # #2850: `set` halves a suite by scripts/ci/ci-kind-checks.txt, `full` being the `--skip` of all that `pr` names.
         if "set" in kv:
-            if args or len(kv["suites"].split(",")) != 1:
-                problems.append("shard %s has a set: it runs one suite and no %s_args" % (name, s))
+            if args:
+                problems.append("shard %s has a set and %s_args: one of the two" % (name, s))
             args = {"pr": "set:pr", "full": "--skip set:pr"}.get(kv["set"], "bad set " + kv["set"])
-        # By design a shard beside a suite's own: the provisioner, listener and coordinator shards run `ops` again on their own release (#2492 M3, #1957 T040), and
-        # the tokens shard runs `restart` whole (~35 s) because its pod-recovery case needs the tokens release (#2309)
-        # and must follow the tokens `stateless::` tests on the same cluster (#2473, bug #2621).
-        if not args and ((kv.get("provisioner") == "1" or kv.get("listener") == "1" or kv.get("coordinator") == "1") and s == "ops" or name == "tokens" and s == "restart"):
+        # By design a shard beside a suite's own: the provisioning, listener and coordinator shards run `ops` again on their own release (#2492 M3, #1957 T040).
+        if (kv.get("provisioner") == "1" or kv.get("listener") == "1" or kv.get("coordinator") == "1") and s == "ops":
             suite_args.setdefault(s, [])
             continue
         suite_args.setdefault(s, []).append((name, args))
@@ -221,16 +220,10 @@ for s, runs in suite_args.items():
         skips = [skipped(a) for _, a in runs if a.startswith("--skip")]
         if len(filters) != 1 or len(skips) != len(runs) - 1 or any(k != filters[0] for k in skips):
             problems.append("suite %s is split over %s without one filter and its --skip complement" % (s, runs))
-# #2473, bug #2621: restart's pod-recovery case on the tokens release passes only after the tokens `stateless::`
-# tests ran on the same cluster, so a shard with both suites must not skip them.
-recovery = [(n, kv.get("tokens_args", "")) for n, kv in shards if {"restart", "tokens"} <= set(kv["suites"].split(","))]
-if not recovery:
+if not any({"restart", "tokens"} <= set(kv["suites"].split(",")) for _, kv in shards):
     problems.append("no shard runs restart with tokens: pod-recovery on the tokens release runs nowhere")
-for name, targs in recovery:
-    if targs not in ("", "stateless::"):
-        problems.append("shard %s runs pod-recovery without the tokens stateless:: tests before it (#2621)" % name)
-# #2830: the listener steps run in two parts (scripts/e2e-kind-listener.sh), each in exactly one shard.
-parts = sorted(kv.get("listener_part", "") for _, kv in shards if kv.get("listener") == "1")
+# #2830: the listener steps run in two parts (scripts/e2e/e2e-kind-listener.sh), each in exactly one shard of the full set.
+parts = sorted(kv.get("listener_part", "") for _, kv in shards if kv.get("listener") == "1" and kv.get("set") != "pr")
 if parts != ["a", "b"]:
     problems.append("the listener shards run the parts %s, expected one of a and one of b" % parts)
 print("\n".join(problems))
@@ -239,10 +232,13 @@ PY
 )"
 check "every suite and the matrix run in exactly one kube-e2e shard (a split suite has a filter and its --skip complement)" \
   '[ "$(grep -v "^shards=" <<<"$shards")" = "" ]'
-check "kube-e2e has at least the base, auth and tokens shards" '[ "$(sed -n "s/^shards=//p" <<<"$shards")" -ge 3 ]'
-# #2850: a pull request runs `auth` (the tests declared for it), the full set runs `auth2` (the others) too; the guard above
-# proves they cover the whole suite. The split also keeps each suite step below ~10 min (#2633).
-check "the auth suite is split over two kube-e2e shards" '[ "$(jq "[.[\"kube-e2e\"][] | select(.suites == \"auth\")] | length" "$SHARDS")" -eq 2 ]'
+check "pod-recovery on the tokens release starts on new daemon pods, whatever ran before it (#2621)" \
+  'awk "/tok_fresh_daemons [|][|]/ {f = NR} /run_suite restart pod_recovery/ {r = NR} END {exit !(f && f < r)}" "$ROOT/scripts/e2e/e2e-kind.sh"'
+# #2852: the pull request set is two jobs; what they leave out is in the shards of the full set.
+check "a pull request has two kube-e2e shards, core and provisioning" '[ "$(jq -c "[.[\"kube-e2e\"][] | select(.set == \"pr\") | .shard]" "$SHARDS")" = "[\"core\",\"provisioning\"]" ]'
+# #2850: a pull request runs in `core` the auth tests declared for it, the full set runs `auth2` (the others) too; the guard above
+# proves they cover the whole suite.
+check "the auth suite is split over two kube-e2e shards" '[ "$(jq "[.[\"kube-e2e\"][] | select(.suites | split(\",\") | index(\"auth\"))] | length" "$SHARDS")" -eq 2 ]'
 check "every setting of a shard reaches the harness" \
   'b="$(job_block kube-e2e)"; for k in $(jq -r "[.[\"kube-e2e\"][] | keys[]] | unique | .[]" "$SHARDS"); do [ "$k" = about ] || grep -q "matrix\.$k\b" <<<"$b" || { echo "no use of matrix.$k"; exit 1; }; done'
 check "kube-e2e passes a shard's set to the harness as MICOLD_E2E_SET (#2850)" 'grep -qF "MICOLD_E2E_SET: \${{ matrix.set }}" "$CI"'
@@ -275,20 +271,20 @@ check "client-e2e is one job per browser, the browsers taken from the plan" \
   'b="$(job_block client-e2e)"; grep -q "needs.classify.outputs.browsers" <<<"$b" && grep -q -- "--project=\${{ matrix.browser }}" <<<"$b" && grep -q "name: client-e2e-\${{ matrix.browser }}" <<<"$b"'
 # #2845: a leg the plan does not select never starts: the matrix is the plan's selection, so no step asks again.
 check "the kind matrices are the legs the plan selects, and no leg starts only to stop" \
-  'for p in kube-e2e:kube_matrix kube-prod-e2e:prod_matrix; do b="$(job_block "${p%%:*}")"; grep -q "include: \${{ fromJSON(needs.classify.outputs.${p#*:}) }}" <<<"$b" && grep -q "${p#*:}=\$(scripts/ci-plan-select.sh e2e-matrix ${p%%:*})" <<<"$cblock" || exit 1; done; ! grep -q "steps.pick" "$CI"'
+  'for p in kube-e2e:kube_matrix kube-prod-e2e:prod_matrix; do b="$(job_block "${p%%:*}")"; grep -q "include: \${{ fromJSON(needs.classify.outputs.${p#*:}) }}" <<<"$b" && grep -q "${p#*:}=\$(scripts/ci/ci-plan-select.sh e2e-matrix ${p%%:*})" <<<"$cblock" || exit 1; done; ! grep -q "steps.pick" "$CI"'
 # No suite without a runner: each directory is run by e2e-kind.sh or by its own script. `edge` needs a second cluster and
 # only skips itself anywhere else (#2051): the one known gap, named here so that a second one fails.
 check "every micold-e2e suite is run by a kind script" \
-  'known=" $(sed -n "s/^KNOWN_SUITES=\"\(.*\)\"/\1/p" "$ROOT/scripts/e2e-kind.sh") edge "; for d in "$ROOT"/crates/micold-e2e/tests/*/main.rs; do s="$(basename "$(dirname "$d")")"; case "$known" in *" $s "*) continue ;; esac; grep -q "e2e_suite $s " "$ROOT"/scripts/e2e-kind-*.sh || { echo "no script runs $s"; exit 1; }; done'
+  'known=" $(sed -n "s/^KNOWN_SUITES=\"\(.*\)\"/\1/p" "$ROOT/scripts/e2e/e2e-kind.sh") edge "; for d in "$ROOT"/crates/micold-e2e/tests/*/main.rs; do s="$(basename "$(dirname "$d")")"; case "$known" in *" $s "*) continue ;; esac; grep -q "e2e_suite $s " "$ROOT"/scripts/e2e/e2e-kind-*.sh || { echo "no script runs $s"; exit 1; }; done'
 check "no job runs the real-stack web e2e, the sshd remote daemon or the musl bundle any more" \
   '! grep -qE "^  (client-e2e-stack|ssh-remote|linux-daemons):" "$ROOT/.github/workflows/ci.yml"'
 
-check "the harness reads MICOLD_E2E_ARGS_<suite> for a suite's extra libtest arguments" 'grep -q "MICOLD_E2E_ARGS_" "$ROOT/scripts/e2e-kind.sh"'
+check "the harness reads MICOLD_E2E_ARGS_<suite> for a suite's extra libtest arguments" 'grep -q "MICOLD_E2E_ARGS_" "$ROOT/scripts/e2e/e2e-kind.sh"'
 
 # The e2e images take prebuilt binaries, so only the Dockerfile's own compile stage sees .dockerignore. What keeps a
 # pull request from breaking it unseen: it runs for the files below, and no crate reads a directory the context drops.
 check "the cold image build runs when the manifests, lockfile, build scripts or cargo config change" \
-  'grep -qF -- "Dockerfile.orchestrator .dockerignore Cargo.lock '\'':(glob)**/Cargo.toml'\'' '\'':(glob)**/build.rs'\'' .cargo" "$ROOT/.github/workflows/ci.yml"'
+  'grep -qF -- "packaging/orchestrator/Dockerfile .dockerignore Cargo.lock '\'':(glob)**/Cargo.toml'\'' '\'':(glob)**/build.rs'\'' .cargo" "$ROOT/.github/workflows/ci.yml"'
 ignored="$(grep -xE '[a-z]+' "$ROOT/.dockerignore" | paste -sd'|')"
 reads="$(git -C "$ROOT" grep -nE "(include_str|include_bytes|include_dir)!\([^)]*\.\./($ignored)/|\"(\.\./)+($ignored)/" -- 'crates/*/src/*.rs' 'crates/*/build.rs' || true)"
 check "no crate source or build script reads a dockerignored directory ($ignored)" '[ -n "$ignored" ] && [ -z "$reads" ]'

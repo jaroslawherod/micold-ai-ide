@@ -40,15 +40,15 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::connect::{connect_or_spawn, Connected, DaemonConnection};
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::ClientMsg;
-use micold_core::session::{
+use micold_core::fleet::connect::{connect_or_spawn, Connected, DaemonConnection};
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::ClientMsg;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::store::ProjectStore;
-use micold_core::workspace::Workspace;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::ProjectStore;
+use micold_core::workspaces::workspace::Workspace;
 
 const CONTAINER: &str = "micold-perf-session-start";
 const NETWORK: &str = "micold-perf-session-start-net";
@@ -61,7 +61,7 @@ const PORT: u16 = 17729;
 const ROUNDS: usize = 7;
 
 /// The daemon binary Cargo built for this run — the host placement's subject.
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
 /// The shell both placements run, pinned rather than inherited.
 ///
@@ -119,7 +119,7 @@ fn seed(data_home: &Path, project: &Path) -> Vec<SessionId> {
         worktree_names: BTreeMap::new(),
         ..Default::default()
     };
-    micold_core::store::JsonFileStore::at(state.join("projects.json"))
+    micold_core::workspaces::store::JsonFileStore::at(state.join("projects.json"))
         .save(&workspace)
         .expect("seed projects.json");
     ids
@@ -266,13 +266,13 @@ async fn sandbox_real_session_start_is_within_two_seconds_of_the_host_placement(
 
     // SAFETY: set before any spawn in this single-test binary; the spawned daemon inherits them,
     // which is the point — both sides then resolve the same socket and the same state directory.
-    std::env::set_var(micold_core::spawn::DAEMON_BIN_ENV, DAEMON_BIN);
+    std::env::set_var(micold_core::fleet::spawn::DAEMON_BIN_ENV, DAEMON_BIN);
     std::env::set_var("XDG_RUNTIME_DIR", host_dir.path());
     std::env::set_var("XDG_DATA_HOME", host_dir.path().join("data"));
     std::env::set_var("MICOLD_LOG", "warn");
     std::env::set_var("SHELL", SESSION_SHELL);
 
-    let endpoint = micold_core::endpoint::resolve().expect("endpoint");
+    let endpoint = micold_core::fleet::endpoint::resolve().expect("endpoint");
     let mut host_conn = match connect_or_spawn(&endpoint, "perf-client", Duration::from_secs(30))
         .await
         .expect("spawn a host daemon")

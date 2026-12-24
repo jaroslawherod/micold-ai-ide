@@ -15,14 +15,14 @@ gate finishes. A gate list is the `gates` template (`gate`, `status` `run` or `e
 |---|---|
 | Rust code or tests | `scripts/autopilot/scoped-gate.sh`: fmt, then clippy and tests of the changed crates |
 | Scripts | `bash scripts/tests/<the suite of the changed script>.test.sh` |
-| Docs-only (`docs/`, `*.md`, `specs/`, `.claude/skills/`, `.claude/agents/`, ledgers) | `scripts/check-doc-set-complete.sh origin/main HEAD`; no test, no wording review. A touched `spec.md` also `scripts/check-criteria-observables.sh specs/<dir>/spec.md` |
+| Docs-only (`docs/`, `*.md`, `specs/`, `.claude/skills/`, `.claude/agents/`, ledgers) | `scripts/checks/check-doc-set-complete.sh origin/main HEAD`; no test, no wording review. A touched `spec.md` also `scripts/checks/check-criteria-observables.sh specs/<dir>/spec.md` |
 
 - **Never run the full gate or a workspace-wide test run** in a unit: no `mise run gate`, no
   `mise run test`, no `cargo test --workspace`. Each links one executable per top-level `tests/*.rs`
   file across the workspace (hundreds), the IO-bound cost that left units waiting on the build lock
   for tens of minutes. CI runs all of it. `mise run gate` stays an optional pre-check for a human.
 - **While writing code or a test**: `mise run check` (no linking) or one targeted test,
-  `scripts/build-lock.sh cargo test -p <crate> <test_name>`; `mise run test-core` for core-only
+  `scripts/dev/build-lock.sh cargo test -p <crate> <test_name>`; `mise run test-core` for core-only
   changes. See `docs/development/shared-build.md`.
 - **A push needs no local record.** Nothing blocks `git push` on a local gate; a red CI is the gate
   failing: [red-ci.md](red-ci.md).
@@ -38,7 +38,7 @@ gate finishes. A gate list is the `gates` template (`gate`, `status` `run` or `e
 - **Free disk first.** If `df` shows under 20 GB free on the target's filesystem, run
   `mise run sweep` (the `reclaim-disk` skill) before a build.
 - **Changed a `cfg(target_os = …)` arm?** Also run
-  `scripts/build-lock.sh cargo check --workspace --target aarch64-apple-darwin` (no linking).
+  `scripts/dev/build-lock.sh cargo check --workspace --target aarch64-apple-darwin` (no linking).
 - **Changed how sessions run in a container** (the sandbox code or the image's build files)? CI's
   sandbox job runs the real-runtime suite; say in the PR body that it is left to CI.
 - **Changed how something looks?** (In the chore flow that is not a chore: return `NEXT:`.) Check
