@@ -6,7 +6,7 @@
 set -uo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
-SCRIPT="$ROOT/scripts/remote-daemon-bundle.sh"
+SCRIPT="$ROOT/scripts/dev/remote-daemon-bundle.sh"
 failures=0
 
 ok() { printf 'ok    %s\n' "$1"; }

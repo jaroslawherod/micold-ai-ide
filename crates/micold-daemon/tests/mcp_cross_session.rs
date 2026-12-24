@@ -529,6 +529,53 @@ async fn the_primary_terminal_is_read_even_with_a_shell_instance_attached() {
     );
 }
 
+/// #2816 (FR-017): a token handed to a session is masked in what another one reads of it, also when
+/// the lines asked for begin inside it. The stand-in prints it as its terminal echoes what is typed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_token_on_the_terminal_is_masked_for_the_reader() {
+    use micold_core::scoped_credential::SecretToken;
+    use micold_core::work_order::{HandedToken, TaskId};
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    let s2 = s.start_s2().await;
+    let token = format!("ghp_{}", "abcdefghij".repeat(30));
+    let handed = HandedToken::new("org", SecretToken::new(&*token));
+    let at = s._project.path().join(".claude/worktrees/b");
+    s.state
+        .begin_session_task(
+            &TaskId::new("t1"),
+            "app",
+            Some(&handed),
+            &[],
+            &[],
+            None,
+            &at,
+        )
+        .unwrap();
+    s.state
+        .primary_pty(s2)
+        .unwrap()
+        .write_input(token.as_bytes())
+        .unwrap();
+    let deadline = Instant::now() + BOUND;
+    while !s.screen(s2).concat().contains(&token) {
+        assert!(
+            Instant::now() < deadline,
+            "never echoed: {:?}",
+            s.screen(s2)
+        );
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    for lines in [200, 1, 2] {
+        let asked = json!({"session": reference(s2), "lines": lines});
+        let read = lines_of(&s.ok("read_session_output", asked).await);
+        assert!(read.len() <= lines, "{read:?}");
+        let text = read.concat();
+        assert!(text.contains("****"), "{text}");
+        assert!(!text.contains("abcd"), "{lines}: {text}");
+    }
+}
+
 /// U199 (EC-16): a count above the maximum is clamped to 2,000.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_line_count_above_the_maximum_returns_at_most_2000_lines() {

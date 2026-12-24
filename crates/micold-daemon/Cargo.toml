@@ -149,6 +149,11 @@ path = "tests/orchestrator_store_enroll.rs"
 name = "session_env"
 path = "tests/session_env.rs"
 
+# #2816: sets CLAUDE_CONFIG_DIR and PATH in the process environment, so it is a target of its own.
+[[test]]
+name = "secret_mask"
+path = "tests/secret_mask.rs"
+
 # #2248: sets HOME and PATH in the process environment, so it is a target of its own.
 [[test]]
 name = "git_identity"

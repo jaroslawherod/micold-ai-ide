@@ -61,6 +61,8 @@ pub struct DaemonConfig {
     #[serde(default)]
     pub github: Github,
     #[serde(default)]
+    pub coordinator: Coordinator,
+    #[serde(default)]
     pub ai: Ai,
     #[serde(default)]
     pub session: Session,
@@ -469,6 +471,15 @@ pub struct Git {
     pub signing_key_file: Option<SecretPath>,
 }
 
+/// `[coordinator]`: permission rules of a coordinator's session (#2888). A list set here replaces
+/// that list of the built-in defaults (`coordinator_permissions`); absent keeps the default.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Coordinator {
+    pub allow: Option<Vec<String>>,
+    pub ask: Option<Vec<String>>,
+}
+
 /// `[github]` — the container of `[[github.tokens]]`.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -663,6 +674,10 @@ pub struct Session {
     /// `[session.start_gate]` (spec 2449): the cap and the resource gate on starting a session.
     #[serde(default)]
     pub start_gate: crate::start_gate::StartGate,
+    /// `[session.worker_auto_compact]` (#2891): whether the CLI of a worker session compacts its
+    /// own context when it fills, and at what percent of the window. Absent: the CLI's own.
+    #[serde(default)]
+    pub worker_auto_compact: crate::auto_compact::AutoCompactConfig,
 }
 
 impl Session {

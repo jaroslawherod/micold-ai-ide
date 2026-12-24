@@ -10,7 +10,7 @@ jobs = 4
 
 # One target directory per checkout. A relative path here resolves against *this config file's*
 # directory, and the file is checked in, so a worktree resolves it to a target-shared/ beside the
-# worktree -- NOT the main checkout's. Only scripts/build-lock.sh (every `mise run` task) exports
+# worktree -- NOT the main checkout's. Only scripts/dev/build-lock.sh (every `mise run` task) exports
 # CARGO_TARGET_DIR to the one shared directory and takes the repo-wide build lock; a bare `cargo`
 # in a worktree builds into a private copy and bypasses the lock. The PreToolUse hook
 # scripts/bare-cargo-hook.sh refuses that for agents; humans: use `mise run`.

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Drives scripts/diff-coverage.py (#1931) over throwaway repositories and hand-written lcov files:
+# Drives scripts/ci/diff-coverage.py (#1931) over throwaway repositories and hand-written lcov files:
 # the changed executable lines of in-scope files are checked against the lcov hits.
 
 set -uo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
-SCRIPT="$ROOT/scripts/diff-coverage.py"
-REAL_CONF="$ROOT/scripts/guardrails-scope.conf"
+SCRIPT="$ROOT/scripts/ci/diff-coverage.py"
+REAL_CONF="$ROOT/scripts/ci/guardrails-scope.conf"
 failures=0
 pass() { printf 'ok    %s\n' "$1"; }
 fail() {

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# scripts/local-stack-doctor.sh against a stub kubectl: it names a Claude Code that is not signed in
+# scripts/local-stack/local-stack-doctor.sh against a stub kubectl: it names a Claude Code that is not signed in
 # with the command that signs it in, a container that is not ready, the daemon's WARN/ERROR lines,
 # and a stack that is not running; and passes the Claude checks when all is well.
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-DOCTOR="$ROOT/scripts/local-stack-doctor.sh"
+DOCTOR="$ROOT/scripts/local-stack/local-stack-doctor.sh"
 failures=0
 fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 pass() { printf 'ok    %s\n' "$1"; }

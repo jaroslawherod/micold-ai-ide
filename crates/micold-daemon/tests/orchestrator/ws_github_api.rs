@@ -260,7 +260,7 @@ async fn the_five_reads_are_answered_from_github_with_the_projects_token() {
     let (api, _daemon) = linked(dir.path(), &fake).await;
     let mut ws = api.client().await;
     add_token(&mut ws, 1, "work", GOOD, "octo").await;
-    add_token(&mut ws, 2, "other", "tok-401", "someone-else").await;
+    let other = add_token(&mut ws, 2, "other", "tok-401", "someone-else").await;
     let (project, _root) = project_and_root(&mut ws).await;
 
     let listed = ask(&mut ws, 3, "list_issues", &project, json!({})).await;
@@ -316,6 +316,19 @@ async fn the_five_reads_are_answered_from_github_with_the_projects_token() {
         seen.iter().all(|auth| *auth == format!("Bearer {GOOD}")),
         "every read carried the project's token: {seen:?}"
     );
+
+    // A mapping beats the repository's owner, and clearing it falls back to the owner's (FR-005).
+    let repo = "remote:github.com/octo/repo";
+    let mapped = ws
+        .ask(json!({"id":8,"type":"map_project_token","project":repo,"token":other}))
+        .await;
+    assert_eq!(mapped["type"], "github_token_list", "{mapped}");
+    let refused = ask(&mut ws, 9, "list_issues", &project, json!({})).await;
+    assert_eq!(refused["reason"], "token_refused", "{refused}");
+    ws.ask(json!({"id":10,"type":"map_project_token","project":repo,"token":null}))
+        .await;
+    let again = ask(&mut ws, 11, "list_issues", &project, json!({})).await;
+    assert_eq!(again["type"], "issues", "{again}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

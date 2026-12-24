@@ -23,6 +23,7 @@ import { streamRefusalMessage } from "../session/errors";
 import { Composer } from "./Composer";
 import { useFollowBottom } from "./followBottom";
 import { PermissionCard } from "./PermissionCard";
+import { formatModelId } from "./modelName";
 import { Markdown } from "../../components/markdown";
 import { SubagentList, TranscriptHeader } from "./TranscriptHeader";
 import { groupByRole, withoutEchoedResult } from "./groups";
@@ -52,6 +53,8 @@ function noteLabel(kind: ContentEntry["kind"]): MessageId | null {
     case "tool_call":
     case "tool_result":
     case "status":
+    case "model_changed":
+    case "model_refused":
       return null;
     default:
       return assertNever(kind);
@@ -70,6 +73,17 @@ function Entry({ entry }: { entry: ContentEntry }) {
       {t("session.content.truncated")}
     </Text>
   ) : null;
+  // #1737: a model change and a refused one are one-line markers, as a status line is.
+  if (entry.kind === "model_changed" || entry.kind === "model_refused") {
+    const line = entry.kind === "model_changed" ? t("model.marker.changed", { model: formatModelId(entry.text) }) : t("model.marker.refused", { model: entry.model ?? "", reason: entry.text });
+    return (
+      <View testID="transcript-entry" accessible style={{ gap: spacing.xs }}>
+        <Text testID={entry.kind === "model_changed" ? "transcript-model-changed" : "transcript-model-refused"} variant="bodySmall" style={{ ...muted, fontStyle: "italic" }} selectable>
+          {line}
+        </Text>
+      </View>
+    );
+  }
   if (entry.kind === "status") {
     return (
       <View testID="transcript-entry" accessible style={{ gap: spacing.xs }}>
@@ -227,6 +241,8 @@ export interface TranscriptViewProps {
   sessionId: SessionId;
   /** The session row's model; absent is the CLI's default (#2344 FR-003). */
   model?: string;
+  /** The session row's provider id (#1737). */
+  provider?: string;
   /** The session row's effort level; absent is the agent's default (#2061 T057). */
   effort?: string;
   /** The session row's permission mode and whether Auto fell back to Default (#2206 FR-009, FR-013). */
@@ -249,7 +265,7 @@ export const ENTRY_PAGE = 200;
 /** The transcript's least height above a tall composer, in px. */
 const TRANSCRIPT_MIN_HEIGHT = 96;
 
-export function TranscriptView({ daemon, project, sessionId, model, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, title }: TranscriptViewProps) {
+export function TranscriptView({ daemon, project, sessionId, model, provider, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, title }: TranscriptViewProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
@@ -398,7 +414,7 @@ export function TranscriptView({ daemon, project, sessionId, model, effort, perm
       {bottom.away ? (
         <Button mode="contained-tonal" compact testID="transcript-jump" onPress={bottom.follow} style={{ position: "absolute", bottom: spacing.md, alignSelf: "center" }}>
           {bottom.unread ? <Text testID="transcript-jump-unread">{"● "}</Text> : null}
-          {t("transcript.jump")}
+          {bottom.unreadCount > 0 ? t("transcript.jumpNew", { count: bottom.unreadCount }) : t("transcript.jump")}
         </Button>
       ) : null}
       </View>
@@ -406,7 +422,7 @@ export function TranscriptView({ daemon, project, sessionId, model, effort, perm
           shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
       <WhenMayChange>
         <ScrollView testID="composer-scroll" style={{ flexGrow: 0, flexShrink: 1 }}>
-          <Composer daemon={daemon} sessionId={sessionId} model={model} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} />
+          <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} />
         </ScrollView>
       </WhenMayChange>
     </View>

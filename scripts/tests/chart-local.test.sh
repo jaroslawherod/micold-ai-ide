@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # S1 (#2657, FR-001, FR-002, SC-001): the local stack installs the production values plus one
-# overlay. Renders ci/prod.yaml (A) and ci/prod.yaml + ci/overlays/local.yaml (B, B' with the fakes)
+# overlay. Renders deploy/environments/prod/micold.yaml (A) and deploy/environments/prod/micold.yaml + deploy/environments/local/micold.yaml (B, B' with the fakes)
 # and fails on any difference outside the allowed groups of
 # specs/2657-local-stack-prod-chart/contracts/chart-values.md: (a) images and pull policy, (b) test
 # fakes, (c) access, (d) the data binding, and (f) #2689's provisioner and listener (FR-020). Negative controls
 # (a state mode, a resource, a probe-bearing ops switch, a Service type) must each fail it. Needs `helm`
-# (scripts/install-kube-tools.sh); skips without it.
+# (scripts/dev/install-kube-tools.sh); skips without it.
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -13,7 +13,7 @@ CHART="$ROOT/deploy/helm/micold"
 if ! command -v helm >/dev/null 2>&1; then
   # CI installs helm: a skip there would pass the check silently.
   [ "${CI:-}" = true ] && { echo "chart-local.test: FAIL: helm is not on PATH and CI=true"; exit 1; }
-  echo "chart-local.test: SKIP: helm is not on PATH (scripts/install-kube-tools.sh installs it)"; exit 0
+  echo "chart-local.test: SKIP: helm is not on PATH (scripts/dev/install-kube-tools.sh installs it)"; exit 0
 fi
 
 failures=0
@@ -23,8 +23,8 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 render() { helm template micold "$CHART" --namespace micold "$@" 2>&1; }
-PROD=(-f "$CHART/ci/prod.yaml" --set daemons.image=ghcr.io/example/micold-daemon:test)
-OVERLAY=(-f "$CHART/ci/overlays/local.yaml")
+PROD=(-f "$ROOT/deploy/environments/prod/micold.yaml" --set daemons.image=ghcr.io/example/micold-daemon:test)
+OVERLAY=(-f "$ROOT/deploy/environments/local/micold.yaml")
 
 # The allowed differences, one regex per line over "<Kind>/<name>:<path>" (path with list items keyed by
 # their name), each tagged with its group. A difference matching none fails.
@@ -39,6 +39,8 @@ c	^Deployment/micold-orchestrator:.*containers\[orchestrator\]\.(args|env|volume
 c	^Deployment/micold-orchestrator:.*volumes\[auth-secrets\]
 c	^Service/micold-web
 c	^Service/micold-orchestrator-api$
+c	^Service/micold-orchestrator-relay$
+c	^Deployment/micold-orchestrator:.*containers\[api-relay\]$
 c	^Deployment/micold-orchestrator:.*annotations\.checksum/config$
 c	^NetworkPolicy/.*web
 d	^PersistentVolume/
@@ -100,9 +102,9 @@ disallowed() {
   done
 }
 
-render "${PROD[@]}" >"$tmp/A.yaml" || { fail "ci/prod.yaml does not render: $(head -c 600 "$tmp/A.yaml")"; exit 1; }
+render "${PROD[@]}" >"$tmp/A.yaml" || { fail "deploy/environments/prod/micold.yaml does not render: $(head -c 600 "$tmp/A.yaml")"; exit 1; }
 render "${PROD[@]}" "${OVERLAY[@]}" >"$tmp/B.yaml" || { fail "prod + overlay does not render: $(head -c 600 "$tmp/B.yaml")"; exit 1; }
-render "${PROD[@]}" "${OVERLAY[@]}" -f "$CHART/ci/local-fakes.yaml" >"$tmp/B2.yaml" || fail "prod + overlay + fakes does not render: $(head -c 600 "$tmp/B2.yaml")"
+render "${PROD[@]}" "${OVERLAY[@]}" -f "$ROOT/deploy/environments/local/fakes.yaml" >"$tmp/B2.yaml" || fail "prod + overlay + fakes does not render: $(head -c 600 "$tmp/B2.yaml")"
 
 for b in B B2; do
   extra="$(disallowed "$tmp/A.yaml" "$tmp/$b.yaml")"
@@ -123,9 +125,12 @@ negative "resources.limits.cpu=1" --set resources.limits.cpu=1
 # The production render is unchanged by this feature (FR-001: one production values file): the chart and
 # prod.yaml of the base (CHART_BASE_REF, default origin/main) render the same as now, at the same inputs.
 base="${CHART_BASE_REF:-origin/main}"
-if git -C "$ROOT" rev-parse -q --verify "$base^{commit}" >/dev/null && git -C "$ROOT" cat-file -e "$base:deploy/helm/micold/ci/prod.yaml" 2>/dev/null; then
-  mkdir -p "$tmp/base" && git -C "$ROOT" archive "$base" deploy/helm/micold | tar -x -C "$tmp/base"
-  helm template micold "$tmp/base/deploy/helm/micold" --namespace micold -f "$tmp/base/deploy/helm/micold/ci/prod.yaml" \
+prod=deploy/environments/prod/micold.yaml
+# A base from before #2913 has the values beside the chart.
+git -C "$ROOT" cat-file -e "$base:$prod" 2>/dev/null || prod=deploy/helm/micold/ci/prod.yaml
+if git -C "$ROOT" cat-file -e "$base:$prod" 2>/dev/null; then
+  mkdir -p "$tmp/base" && git -C "$ROOT" archive "$base" deploy/helm/micold "$prod" | tar -x -C "$tmp/base"
+  helm template micold "$tmp/base/deploy/helm/micold" --namespace micold -f "$tmp/base/$prod" \
     --set daemons.image=ghcr.io/example/micold-daemon:test >"$tmp/base.yaml" 2>&1
   # #2824 pins the CloudNativePG Cluster to the image the dump client uses (`imageName`, and its comment): the pin is the
   # fix, the same Postgres major the operator's default already runs, so those two lines are left out.
@@ -166,7 +171,19 @@ web = get("Deployment", "micold-web")
 assert web["spec"]["template"]["spec"]["containers"][0]["image"] == "micold-web:local"
 assert any(p.get("containerPort") == 8731 for p in web["spec"]["template"]["spec"]["containers"][0]["ports"])
 orch = get("Deployment", "micold-orchestrator")["spec"]["template"]["spec"]["containers"]
-assert [c["name"] for c in orch] == ["orchestrator"], [c["name"] for c in orch]
+assert [c["name"] for c in orch] == ["orchestrator", "api-relay"], [c["name"] for c in orch]
+# BUG-2925: the published ports. The API stays on the pod's loopback; the relay carries the NodePort to it.
+assert "--api-addr=127.0.0.1:8730" in orch[0]["args"], orch[0]["args"]
+relay = orch[1]
+assert relay["image"] == "micold-orchestrator:local" and relay["command"] == ["/micold-daemon", "relay"], relay
+assert relay["args"] == ["--listen=0.0.0.0:8732", "--to=127.0.0.1:8730"], relay["args"]
+assert relay["ports"] == [{"name": "relay", "containerPort": 8732}], relay["ports"]
+assert relay["securityContext"] == orch[0]["securityContext"], relay["securityContext"]
+rs = get("Service", "micold-orchestrator-relay")["spec"]
+assert rs["type"] == "NodePort" and rs["ports"] == [{"name": "api", "port": 8730, "targetPort": "relay", "nodePort": 30730}], rs
+assert rs["selector"]["app.kubernetes.io/component"] == "orchestrator", rs
+ws = get("Service", "micold-web")["spec"]
+assert ws["type"] == "NodePort" and ws["ports"][0]["nodePort"] == 30731, ws
 for o in ("http://127.0.0.1:8731", "http://localhost:8731"):
     assert f"--allow-origin={o}" in orch[0]["args"], orch[0]["args"]
 assert "CronJob" in {d["kind"] for d in b}
@@ -175,6 +192,20 @@ PY
 # The exact state.mode refusal is the chart's own (kept).
 out="$(render "${PROD[@]}" "${OVERLAY[@]}" --set state.mode=bogus --set provisioner.enabled=false)"
 grep -qF "state.mode=bogus is not supported by this chart: use file or postgres" <<<"$out" && pass "state.mode=bogus refused with the exact message" || fail "state.mode=bogus: $out"
+
+# BUG-2925: what the published ports refuse, and that they are off by default.
+refused() { # <label> <message> <helm args...>
+  local label="$1" msg="$2"; shift 2
+  local out rc=0
+  out="$(render "${PROD[@]}" "${OVERLAY[@]}" "$@")" || rc=$?
+  { [ "$rc" != 0 ] && grep -qF -- "$msg" <<<"$out"; } && pass "refused: $label" || fail "not refused: $label: $(tail -c 300 <<<"$out")"
+}
+refused "api.nodePort with bindAll" "orchestrator.api.nodePort does not go with orchestrator.api.bindAll" \
+  --set orchestrator.api.bindAll=true --set 'orchestrator.auth.config=[auth]'
+refused "api.nodePort without the API" "orchestrator.api.nodePort needs orchestrator.api.enabled" --set orchestrator.api.enabled=false
+refused "api.nodePort with the NetworkPolicies" "do not go with networkPolicy.enabled" --set networkPolicy.enabled=true --set web.service.nodePort=0
+refused "web.service.nodePort with the NetworkPolicies" "do not go with networkPolicy.enabled" --set networkPolicy.enabled=true --set orchestrator.api.nodePort=0
+grep -qE 'nodePort:|api-relay|orchestrator-relay' "$tmp/A.yaml" && fail "the production render sets a node port or has a relay" || pass "production render sets no node port and has no relay"
 
 # #2824: the database server and the dump client are one pinned image. The CloudNativePG Cluster and the
 # db-dump CronJob take it from cloudnativepg.imageName, so pg_dump can never be older than the server (the operator's
@@ -198,7 +229,7 @@ grep -qE '@sha256:[0-9a-f]{64}$' <<<"${pg1[0]:-}" && pass "the database image is
 out="$(render "${PROD[@]}" "${OVERLAY[@]}" --set cloudnativepg.imageName=)"
 grep -qF "cloudnativepg.imageName" <<<"$out" && grep -qiE "fail|error" <<<"$out" && pass "an empty cloudnativepg.imageName is refused" || fail "empty cloudnativepg.imageName rendered: $(head -c 300 <<<"$out")"
 
-# Default off: the chart's defaults and ci/prod.yaml alone render no PersistentVolume and no dump CronJob.
+# Default off: the chart's defaults and deploy/environments/prod/micold.yaml alone render no PersistentVolume and no dump CronJob.
 grep -qE '^kind: (PersistentVolume|CronJob)$' "$tmp/A.yaml" && fail "production render has a PersistentVolume or CronJob" || pass "production render has no PersistentVolume and no CronJob"
 
 exit "$failures"

@@ -14,9 +14,9 @@ use serde_json::{json, Value};
 /// The orchestrator's client API, on the pod's loopback (`orchestrator.api.port`).
 pub const API_TARGET: &str = "deployment/micold-orchestrator";
 pub const API_PORT: u16 = 8730;
-/// An origin `ci/tokens.yaml` allows.
+/// An origin `deploy/environments/e2e/tokens.yaml` allows.
 pub const ORIGIN: &str = "http://127.0.0.1:8081";
-/// The fake GitHub's Pod (`deploy/e2e/fake-github.yaml`).
+/// The fake GitHub's Pod (`deploy/e2e/fake-github/`).
 const FAKE_TARGET: &str = "pod/fake-github";
 const FAKE_PORT: u16 = 8080;
 
@@ -202,7 +202,8 @@ impl Api {
         reply
     }
 
-    /// Waits until daemon `id` is listed `online`.
+    /// Waits until daemon `id` is listed `online`, and lets the sessions it starts from then on run
+    /// a line for the tests ([`micold_e2e::session_runner`]).
     pub fn wait_online(&self, id: &str, within: Duration) {
         self.until(&format!("daemon {id} online"), within, || {
             let reply = self.connect().ask(json!({"type":"list_daemons"})).ok()?;
@@ -212,6 +213,7 @@ impl Api {
                 .any(|d| d["id"] == id && d["status"] == "online")
                 .then_some(())
         });
+        micold_e2e::session_runner::install(&self.cluster, id);
     }
 
     /// The tokens git presented to the fake GitHub for repository `owner/repo` (clone, fetch,

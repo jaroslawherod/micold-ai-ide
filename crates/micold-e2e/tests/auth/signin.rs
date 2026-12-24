@@ -29,14 +29,14 @@ static INSTALLED: AtomicBool = AtomicBool::new(false);
 /// installed once for the cases that need no empty store.
 pub(crate) fn signin_release(shared: &Cluster, mode: Option<&str>) -> Cluster {
     let namespace = std::env::var("MICOLD_E2E_SIGNIN_NAMESPACE")
-        .expect("MICOLD_E2E_SIGNIN_NAMESPACE: run by scripts/e2e-kind.sh");
+        .expect("MICOLD_E2E_SIGNIN_NAMESPACE: run by scripts/e2e/e2e-kind.sh");
     if mode.is_some() || !INSTALLED.load(Ordering::SeqCst) {
         let script = std::env::var("MICOLD_E2E_SIGNIN_REINSTALL")
-            .expect("MICOLD_E2E_SIGNIN_REINSTALL: run by scripts/e2e-kind.sh");
+            .expect("MICOLD_E2E_SIGNIN_REINSTALL: run by scripts/e2e/e2e-kind.sh");
         let status = Command::new(script)
             .arg(mode.unwrap_or("generated"))
             .status()
-            .expect("scripts/e2e-signin-release.sh runs");
+            .expect("scripts/e2e/e2e-signin-release.sh runs");
         assert!(status.success(), "the sign-in release installs");
         INSTALLED.store(true, Ordering::SeqCst);
     }
@@ -367,7 +367,7 @@ fn a_burst_is_throttled_with_retry_after_while_another_client_is_not() {
             break;
         }
     }
-    let limited = limited.expect("ci/signin.yaml allows 10 a minute");
+    let limited = limited.expect("deploy/environments/e2e/signin.yaml allows 10 a minute");
     assert_eq!(limited.status, 429, "{}", limited.body);
     let retry: u64 = limited
         .header("retry-after")

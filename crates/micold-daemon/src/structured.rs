@@ -589,24 +589,48 @@ impl StructuredSession {
                 KindRefusal::NotSupported(spec.provider).to_string(),
             ));
         };
-        let mut cmd = Command::new(provider.command());
+        let command_in = |prefix: Option<Vec<OsString>>| {
+            let mut argv = prefix.unwrap_or_default();
+            argv.push(provider.command().into());
+            let mut cmd = Command::new(&argv[0]);
+            cmd.args(&argv[1..]);
+            // First: what the environment is cleaned of depends on it.
+            cmd.current_dir(&spec.cwd);
+            apply_session_base(&mut cmd);
+            cmd.envs(provider.structured_env().iter().copied())
+                .envs(spec.env.iter().map(|(k, v)| (k, v)));
+            cmd
+        };
+        let direct = command_in(None);
+        let path = direct
+            .get_envs()
+            .find(|(name, _)| *name == "PATH")
+            .map_or_else(
+                || std::env::var_os("PATH"),
+                |(_, value)| value.map(ToOwned::to_owned),
+            );
+        let mut cmd = match crate::session_exec::prefix(
+            provider.command().as_ref(),
+            path.as_deref(),
+            Some(&spec.cwd),
+            crate::session_exec::Reaper::Wrapper,
+        ) {
+            None => direct,
+            wrapped => command_in(wrapped),
+        };
         micold_core::process::no_window(&mut cmd);
         // Its own process group, as a PTY child is its own session: the group is what teardown
         // ends (FR-036).
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-        cmd.current_dir(&spec.cwd);
-        apply_session_base(&mut cmd);
-        cmd.envs(provider.structured_env().iter().copied())
-            .envs(spec.env.iter().map(|(k, v)| (k, v)))
-            .args(structured)
+        cmd.args(structured)
             .args(launch_args(spec))
             .args(extra_args)
             .env(crate::worktree_procs::SESSION_CWD_VAR, &spec.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = cmd.spawn()?;
+        let mut child = micold_core::socket_peers::spawn(&mut cmd)?;
         // Before anything else, as for a PTY child: on Windows this puts the child in its job.
         let tree = crate::platform::ProcessTree::adopt(child.id());
         let stdin = child.stdin.take();

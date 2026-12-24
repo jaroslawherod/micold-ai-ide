@@ -6,6 +6,7 @@ import { ApiError } from "@micold/protocol";
 import type { PrRow, TaskRow } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { CoordinatorPage } from "../../src/features/coordinators/CoordinatorPage";
+import { coordinatorTabKey } from "../../src/features/coordinators/useCoordinatorTab";
 import { CoordinatorsSection } from "../../src/features/coordinators/CoordinatorsSection";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
@@ -21,6 +22,8 @@ async function mounted() {
   const mock = createMockApi();
   const { id } = await mock.api.orchestrator.createCoordinator("payments", [PROJECT]);
   const { id: second } = await mock.api.orchestrator.createCoordinator("search", [PROJECT]);
+  // The board is the Kanban tab: open there (the tab is kept per coordinator, #2890).
+  window.localStorage.setItem(coordinatorTabKey(id), "kanban");
   const { view } = renderWithApi(
     <SnapshotProvider>
       <CoordinatorsSection />
@@ -303,7 +306,8 @@ describe("what an item in review shows (#2814 FR-044, FR-046, FR-047)", () => {
   });
 
   it("puts an overdue item under Needs you with what it waits for, and in the badge", async () => {
-    const { second, item, push } = await mounted();
+    const { second, item, push, press } = await mounted();
+    await press("coordinator-tab-inbox");
     await push(item("a", { review_overdue: true }), item("b"), item("o", { coordinator: second, review_overdue: true }));
     expect(screen.queryByTestId("needs-you-empty")).toBeNull();
     const card = within(screen.getByTestId("needs-you-review-a"));
@@ -311,8 +315,10 @@ describe("what an item in review shows (#2814 FR-044, FR-046, FR-047)", () => {
     expect(card.getByText("Waits for the owner's approval")).toBeTruthy();
     for (const id of ["b", "o"]) expect(screen.queryByTestId(`needs-you-review-${id}`)).toBeNull();
     expect(screen.getByTestId("coordinator-row-badge-payments")).toHaveTextContent("1");
+    await press("coordinator-tab-kanban");
     expect(screen.getByTestId("task-overdue-a")).toHaveTextContent(/Waits here longer than the reminder time$/);
     await push(item("a", { review_overdue: false }));
+    await press("coordinator-tab-inbox");
     expect(screen.queryByTestId("needs-you-review-a")).toBeNull();
     expect(screen.getByTestId("needs-you-empty")).toBeTruthy();
   });

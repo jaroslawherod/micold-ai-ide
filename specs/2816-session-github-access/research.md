@@ -20,7 +20,7 @@ Read at the branch's merge of `origin/main` on 2026-12-22. "Verified" means read
 
 ## R3. How the orchestrator learns that a daemon has an author
 
-**Decision**: `DaemonFacts` (`crates/micold-core/src/orchestrator/facts.rs`) gains `git_author: bool`, `#[serde(default)]`, also in `StructuralKey` so a change is sent at once. The daemon computes it from `[git] config_file` alone (`git config --file`, both keys, non-empty). Only the boolean is sent. The orchestrator uses the last value of the current link, stale or not; a link that has not reported counts as no author.
+**Decision**: `DaemonFacts` (`crates/micold-core/src/orchestrator/facts.rs`) gains `git_author: bool`, `#[serde(default)]`, also in `StructuralKey` so a change is sent at once. The daemon computes it from `[git] config_file` alone (`git config --file`, both keys, non-empty). Only the boolean is sent. The orchestrator uses the last value of the current link, stale or not; a link that has not reported leaves the author *not verified*, and the start finds no room until the report (changed in M1, review A F2).
 
 **Rationale**: the configuration can change while a daemon runs (`config_watch.rs`), so a value fixed at connect would go out of date. `git_identity::missing_for` cannot be reused as it is: it also accepts the machine user's configuration.
 
@@ -58,6 +58,8 @@ Read at the branch's merge of `origin/main` on 2026-12-22. "Verified" means read
 
 A process that detaches (a double fork) would be re-parented outside its session and be denied its own token, so each session root becomes a child subreaper (`PR_SET_CHILD_SUBREAPER`). No spawn site can do this today (verified): a terminal session starts through `portable_pty::CommandBuilder` in `supervisor.rs` (`PtySession::spawn_answering`), which offers no hook, and a structured one through `Command` in `structured.rs` (`StructuredSession::spawn`). The `pre_exec` of `micold_core::spawn` starts only the detached daemon. **New**: a subcommand `micold-daemon session-exec -- <command> <args>`, dispatched in `main.rs` like `git-credential`, that sets the attribute and then execs the command. Both spawn sites start the session through it. The attribute survives `execve`, and the pid is unchanged, so `ProcessTree::adopt`, the process group and the exit status work as today. The daemon resolves the command in the session's `PATH` before the spawn, so a missing CLI still gives today's error. The wrapper's path is a setting of the state, as `relay_exe` is for the hooks, because `current_exe` in a test is the test binary.
 
+**Built (2026-12-23)**: Claude Code does not collect the children it adopts, so for an AI CLI the wrapper stays as the parent (`session-exec --stay`) and collects; the CLI shares its process group, dies with it, and its exit status or signal is the wrapper's. A shell collects what it adopts and keeps the exec form.
+
 **Rejected**: secret socket names (`/proc/<pid>/environ` shows them to the same user); trusting `MICOLD_TASK_ID` (the caller sets it); a `pre_exec` hook (possible for the structured site only); making the daemon the subreaper (it then no longer knows which session a detached process came from).
 
 **Remaining risk, for the owner**: a process of the same user can still read another's memory or environment, and the `gh` shim puts `GH_TOKEN` in `gh`'s environment while it runs. FR-003 therefore holds for every request to the system, not against a hostile agent on the same daemon. Closing that needs a user or pod per session, which this plan does not include. The guide states it.
@@ -70,7 +72,7 @@ A process that detaches (a double fork) would be re-parented outside its session
 
 ## R9. Reading and filing issues
 
-**Decision**: Two coordinator tools, `get_issue` and `create_issue` ([contract](contracts/mcp-tools.md)). The orchestrator authorizes, resolves the repository and calls GitHub. For `create_issue` the daemon asks the orchestrator to check the draft, opens the existing confirmation (`mcp/confirm.rs`, new `ConfirmTarget::Issue`), and on an allow sends the confirmed draft. `CallKey` already binds the arguments, so a changed draft asks again and one allow is used once.
+**Decision**: Four coordinator tools, `list_issues`, `get_issue`, `create_issue` and `comment_on_issue` ([contract](contracts/mcp-tools.md)); the first and the last were added on 2026-12-23 at the owner's request (ledger D27), on the same path, and GitHub's own MCP server was not chosen. The orchestrator authorizes, resolves the repository and calls GitHub. For `create_issue` the daemon asks the orchestrator to check the draft, opens the existing confirmation (`mcp/confirm.rs`, new `ConfirmTarget::Issue`), and on an allow sends the confirmed draft. `CallKey` already binds the arguments, so a changed draft asks again. The owner chose one confirmation per coordinator session and repository (ledger D29), so the orchestrator answers the check with "confirm" or with the filed issue, and keeps the approval in its store beside the coordinator's session; the daemon keeps none, because its state may be lost.
 
 **Rationale**: the prompts, the 60 s and 10 min rules and the viewer rule exist in the daemon's registry and its client relay. Losing the daemon loses the pending prompt, and nothing is filed.
 
@@ -94,7 +96,11 @@ The daemon keeps each value handed to a session, replaced ones included, in memo
 - the session runs another AI CLI: the stores of Codex, Copilot, Pi and OpenCode are not scrubbed (items 1, 2 and 4 still apply);
 - the value is in a file Claude Code shares between sessions, such as its prompt history. That holds what a user typed, not what an agent printed.
 
-The guide lists these cases. The first task of that work tries a `PostToolUse` hook that replaces the tool's output; if the installed CLI supports it for every tool and writes the replaced text, it closes the gap for tool output. It never covers text the model repeats.
+The guide lists these cases.
+
+**Trial of the `PostToolUse` hook (T037, Claude Code 2.1.357)**: the CLI ran against a scripted stand-in of the API and an HTTP hook, as the daemon's is, that answered `hookSpecificOutput.updatedToolOutput` with the tool's own response, the token masked. For Bash, Read and Grep the CLI put it in the place of the output everywhere: in the request to the model, in the transcript (`tool_result` and `toolUseResult`) and in its stream. The plain value was in no file. The answer has to keep the shape of the tool's response, which masking in place does. **Decision**: the daemon answers it. It closes the gap for the output of a tool that succeeded. Not covered, and left to the scrub: a tool that failed (another hook reports it), an answer too long for one hook call (4 MiB), and text the model wrote itself.
+
+**Pieces**: what a model writes reaches the event stream in pieces, so a value in several of them is masked from its first 8 characters on (`EventMask`); up to 7 characters of it can stay.
 
 **Rejected**: rewriting the file through a rename (the CLI may hold it open); masking the live terminal (out of the requirement).
 
@@ -114,7 +120,7 @@ No (ledger D19). The start flow of a coordinator used a directory with no token 
 
 ## Unverified
 
-- That a session at a workspace root resumes by itself after a daemon restart. The restart test of M2 decides; if not, M2 adds it.
-- That `gh auth status` succeeds with only `GH_TOKEN` against the fake: the endpoints it calls were not listed.
-- The `PostToolUse` replacement of R10, and which files Claude Code puts under `<conversation>/`.
-- Whether each AI CLI collects the detached children it adopts as a subreaper (R7). One that does not keeps them as zombies until the session ends. M2 checks this with Claude Code; if they pile up, the wrapper stays as the parent and collects them.
+- Settled in M2: a session at a workspace root did not resume by itself after a daemon restart, because nothing listed its root again. `WorkspaceHold` lists it and starts the resume sweep (T040).
+- Settled in M1: `gh auth status` succeeds with only `GH_TOKEN` against the fake (kind test `access::worker`).
+- Which files Claude Code puts under `<conversation>/`: all of them are masked, so the list does not matter.
+- Settled in M2: Claude Code (2.1.357) does not collect the detached children it adopts as a subreaper (R7); one stayed a zombie until the CLI ended. The wrapper therefore stays as the parent and collects them. Other AI CLIs were not checked and do not need to be.

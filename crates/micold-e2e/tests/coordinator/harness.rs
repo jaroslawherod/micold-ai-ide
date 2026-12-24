@@ -8,7 +8,7 @@ use crate::support::{restart_daemon, Api, DAEMONS};
 /// A `per_unit_mib` above any host's memory: the daemon's worker cap is then its floor of one.
 const HUGE_PER_UNIT_MIB: &str = "per_unit_mib = 100000000";
 
-/// The line `scripts/e2e-kind-daemons.sh` gives every daemon of the release.
+/// The line `scripts/e2e/e2e-kind-daemons.sh` gives every daemon of the release.
 const PER_UNIT_MIB: &str = "per_unit_mib = 64";
 
 /// The daemon container's own config file, from the `--config` argument of its main process.

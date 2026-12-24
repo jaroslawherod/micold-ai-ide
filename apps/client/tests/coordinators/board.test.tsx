@@ -3,11 +3,13 @@
 // moves of TODO, the plan, a phone's phase selector; a viewer reads.
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
 import { ApiError } from "@micold/protocol";
 import type { BlockCause, MissingItem, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { BLOCK_KEY, boardOf, boardProjects, movesOf, PHASE_KEY, reachedCap, WAIT_KEY } from "../../src/features/coordinators/board";
 import { CoordinatorPage } from "../../src/features/coordinators/CoordinatorPage";
+import { coordinatorTabKey } from "../../src/features/coordinators/useCoordinatorTab";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import en from "../../src/i18n/en.json";
 import pl from "../../src/i18n/pl.json";
@@ -117,6 +119,8 @@ async function mounted() {
   const mock = createMockApi();
   const { id } = await mock.api.orchestrator.createCoordinator("payments", [PROJECT]);
   const { id: second } = await mock.api.orchestrator.createCoordinator("search", [PROJECT]);
+  // The board is the Kanban tab: open there (the tab is kept per coordinator, #2890).
+  window.localStorage.setItem(coordinatorTabKey(id), "kanban");
   const { view } = renderWithApi(
     <SnapshotProvider>
       <CoordinatorPage id={id} onBack={() => {}} />
@@ -243,6 +247,18 @@ describe("the board pane (#2814 US2)", () => {
     expect(screen.getByTestId("child-transcript")).toBeTruthy();
   });
 
+  it("bounds the worker's transcript by the page so its chat scrolls (#2916)", async () => {
+    const { mock, id, task, push, press } = await mounted();
+    await push(task("a", "plan", 0, { unit: "u1", session: "s1" }));
+    await act(async () => {
+      mock.control.pushBatch([{ kind: "upsert", entity: { type: "child", value: { unit: "u1", coordinator: id, project: PROJECT, session: "s1", state: "working", last_activity: 1, prs: [], ready_to_close: false, workspace: [] } } }]);
+    });
+    await press("task-open-a");
+    const style = StyleSheet.flatten(screen.getByTestId("child-transcript").props.style);
+    expect(style.flex).toBe(1);
+    expect(style.minHeight).toBe(0);
+  });
+
   it("offers a viewer the board and no action", async () => {
     const { mock, task, push } = await mounted();
     await act(async () => mock.control.setRole("viewer"));
@@ -297,7 +313,6 @@ describe("the board pane (#2814 US2)", () => {
   it("shows one column at a time on a phone, behind a selector with the counts", async () => {
     width(400);
     const { task, push, press } = await mounted();
-    await press("coordinator-tab-board");
     await push(task("a", "todo", 0), task("b", "ci", 1));
     expect(screen.getByTestId("task-a")).toBeTruthy();
     expect(screen.queryByTestId("task-b")).toBeNull();

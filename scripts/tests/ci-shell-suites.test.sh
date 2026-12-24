@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Drives scripts/ci-shell-suites.sh (#2845) over stand-in suites: every suite runs and is reported once,
+# Drives scripts/ci/ci-shell-suites.sh (#2845) over stand-in suites: every suite runs and is reported once,
 # side by side, and a red, killed or missing one fails the run.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-S="$ROOT/scripts/ci-shell-suites.sh"
+S="$ROOT/scripts/ci/ci-shell-suites.sh"
 failures=0
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

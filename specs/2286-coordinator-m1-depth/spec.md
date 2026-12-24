@@ -231,7 +231,7 @@ refused; edit it to 5: the edit is ignored, 2 stays in force, and the error is r
 
 ### Key Entities
 
-- **Depth**: a whole number per location (0 for `default`), fixed at a worktree's creation.
+- **Depth**: a whole number per location (0 for `default`), fixed at a worktree's creation, except that adopting it (spec 1857 FR-018, BUG-2600) moves it.
 - **Maximum depth**: one setting, `session.max_depth`, 1 to 4, default 3, daemon-wide and live.
 - **Role**: `bot`, `lead` or `worker`, derived from depth and the maximum; not stored, not set by
   anyone.

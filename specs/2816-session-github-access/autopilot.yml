@@ -11,10 +11,10 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-r8u166
+worktree_branch: claude/project-thread-yzoxgk
 started: 2026-12-22
-phase: milestones
-next_step: "M1 merged (PR 2841, d0f56d19e). M2 (T030 onwards) is on hold: first amend spec.md FR-003, FR-017, FR-020 and SC-005 with the wording the owner approved (D10, D11, D14), then start M2 in a fresh thread"
+phase: done
+next_step: handoff
 prs:
   - pr: 2833
     purpose: design
@@ -22,6 +22,18 @@ prs:
     sha: af7bf837040223bda529bc4d90b60a0334ea6f0b
   - pr: 2841
     purpose: M1
+    state: merged
+    sha: d0f56d19ec6cb7da6dca1f2575daabbbbfcdfa32
+  - pr: 2880
+    purpose: M2
+    state: merged
+    sha: 6e84a42ea5820cea90a27af9209cf0b2572fd1e7
+  - pr: 2926
+    purpose: M3
+    state: merged
+    sha: 1ddcb307998b4844cc9a33f666630a6d581cb345
+  - pr: 2934
+    purpose: close
     state: open
 milestones:
   - id: M1
@@ -30,12 +42,18 @@ milestones:
     deliverable: "One-repository workers pass gh auth status, commit, merge and push; a start without a usable token or author is refused access_missing before anything is created (board, start_capacity, placement by author); several repositories refused until M2"
     pr: 2841
     state: merged
-    merged_sha: d0f56d19ec6cb7da6dca1f2575daabbbbfcdfa32
   - id: M2
-    tasks: T030-T056
+    tasks: T030-T060
     tier: full
-    deliverable: "Several repositories each with their own token, sessions separated by a peer check, token values masked in transcripts, ledger and audit log, coordinators read and file issues with a confirmation"
-    state: queued
+    deliverable: "Several repositories each with their own token, sessions separated by a peer check, token values masked in transcripts, ledger and audit log, coordinators list, search, read, file and comment on issues, writes with a confirmation"
+    pr: 2880
+    state: merged
+  - id: M3
+    tasks: T061-T064
+    tier: light
+    deliverable: "A user on the coordinator's page or in Settings sees and answers an agent's request there; three test gaps of the close audit closed"
+    pr: 2926
+    state: merged
 tasks:
   - id: SPEC
     unit: Spec 2816
@@ -155,6 +173,171 @@ tasks:
       - gate: kind-checks-rows
         status: run
         result: "the 7 access tests declared pr in scripts/ci-kind-checks.txt (main's #2859 requires a row); e2e-inventory was red without them, then e2e-inventory, ci-plan, e2e-kind and e2e-images green"
+  - id: M2
+    unit: Milestone M2 2816
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: spec-amended
+        status: run
+        result: "FR-003, FR-017, FR-020 and SC-005 carry the wording accepted on 2026-12-23, before T030"
+      - gate: T030-red-green
+        status: run
+        result: "8 tests of secret_mask.rs seen red by assertion against an empty implementation, then green"
+      - gate: T034-T035-red
+        status: run
+        result: "ORDER SLIP: the socket, peer and wrapper code was written before these tests. Seen red since with parts of the finished code taken out: without the choice by repository 6 of 7 workspace_socket tests fail (the seventh is today's behaviour of one grant), without the subreaper and the look-up of a missing command 3 of 5 workspace_peers tests fail, without the peer check 3 of 5. a_git_child_the_daemon_registered_is_answered was not seen red"
+      - gate: setup-command-red
+        status: run
+        result: "test first: a worktree's setup command gets the task's socket on a spawn of its own (StreamingChild) and was refused, left Some(false); green once that spawn registers its child"
+      - gate: socket-and-peers-green
+        status: run
+        result: "orchestrator suite filtered to workspace_, task_tokens_git 29 passed; daemon lib 884, gh_shim 9, one_session_per_worktree 51, mcp_create_session 42, structured_session 25, structured_lifecycle 7, git_identity 5, session_env 1 passed. The whole orchestrator suite was not run"
+      - gate: T043-claude-collects
+        status: run
+        result: "NO: Claude Code 2.1.357 as a child subreaper keeps a detached child it adopted as a zombie (18 s, until it ended). So the exec form of session-exec, which is committed, is not final: the wrapper has to stay as the parent (R7)"
+      - gate: T043-stays
+        status: run
+        result: "the wrapper stays as an AI CLI's parent and collects (session-exec --stay); a shell collects itself and keeps the exec form. With the stay taken out 2 of the workspace_peers tests fail (a zombie left; the detached process adopted by the CLI). Exit status, signal, Ctrl-C once, terminal hang-up, death with the wrapper: green, not seen red. daemon lib 885, structured_session 25, structured_lifecycle 7, session_env 1, orchestrator workspace_* 28 passed; clippy clean; claude --version runs below it"
+      - gate: T031-fake-binding
+        status: run
+        result: "a_bound_token_works_on_its_repositories_only seen red by assertion with the check always true, then green; fake_github 8 passed"
+      - gate: session-runner
+        status: run
+        result: "by hand with Claude Code 2.1.357 below session-exec --stay: its SessionStart hook starts the runner with no sign-in, the runner is adopted by the wrapper, lines run with the session's directory and environment, and it ends with the CLI. Not run on kind yet"
+      - gate: T031-red
+        status: run
+        result: "valid red in run 51415628762, see ci-red-M2"
+      - gate: T047-T057-fake
+        status: run
+        result: "the fake GitHub files, lists, finds and reads issues, answered in the shape micold_core::github parses; test and code written in one step, so not seen red; fake_github 9 passed"
+      - gate: T032-T047-T057-red
+        status: run
+        result: "run 51415628762, see ci-red-M2: valid for T047 and T057 on the first issues test only; T032 and the issues restart test failed in their setup, so their red has to be taken again. secrecy::two_projects_on_one_daemon is expected green there: its peer check (T042) was built before it, its red is the daemon tests of T035 only"
+      - gate: ci-red-M2
+        status: run
+        result: "run 51415628762 (5c5e52afa), read before any push. tokens job 158879189183: success, 21 tokens, 11 coordinator, 1 recovery and 2 shutdown tests: the first kind proof of the session runner, the peer check and the staying wrapper for single-repository sessions (resume, change, child_worktree). access job 158879189132: 6 passed, 6 failed. VALID red: repos (T031, start_task refused several_repositories), issues first test (T047 and T057, unknown tool list_issues). Green as expected: two_projects, worker, restart, 3 of 4 refusal tests. NOT valid red: secrecy no_record and recorded (T032: 'the worker's session in the client API' never found, before any search for the value) and issues restart test (the coordinator's session was not resumed in 180 s, before any issue tool; its commit in the state area before the restart was not judged). REGRESSION in the control: refusal a_users_session_starts_with_no_access expects 'the commit is not the project's author's' among the failures and the commit check passed"
+      - gate: ci-regressions-of-M2
+        status: run
+        result: "same run, main is green at 0c3daef47, so from this branch. build + test job 158871039469: 3 tests of ws_stateless_restart (a_carried_session..., a_daemon_that_lists_only_a_state_area..., a_session_resumed_after_a_restart...) panic at line 494, 'this session has no access to that task': the test asks the socket from the test process, which the peer check refuses. local-a job 158879188955: L06 of e2e-kind-local.sh, scripts/local-stack-session-probe.sh, 'gh auth token: no oauth token' before the restart: credentialsOf runs gh with the session's environment but outside the session, refused too. Not fixed yet"
+      - gate: per-session-confirmation-tests
+        status: run
+        result: "the kind issue tests changed for D29 before any issue tool exists: the second write unasked, a third test for another repository and another coordinator session, the approval kept over a restart of the orchestrator and of the daemon. clippy -D warnings clean, e2e-inventory green. Their red comes from the next kind run"
+      - gate: T038-wire
+        status: run
+        result: "seen red: a skipped None token could not be read back from the binary wire; the fields are now always written, with a default on read. core lib 98 and main 127 passed (protocol, schema_hash, routing, wire, work_order); clippy -D warnings clean on core, daemon and e2e. The daemon answers WorkspaceHold NotFound and ignores access until T040, and does not announce workspace-access/1"
+      - gate: coordinator-session-resume
+        status: run
+        result: "PRODUCT FAULT, fixed (handover 1e): a stateless daemon starts with an empty project list; the orchestrator lists the placed projects again but a state area is a tagged project it knows nothing of, and watch_existing_areas only watches it. So the recorded coordinator session was never loaded, nor resumed. The daemon now lists its areas at start and resumes their sessions after its tool server is bound and before its link. Test in session_records_restore.rs seen red (0 sessions), then green; the kind proof is the issues restart test. A workspace root (several repositories) has the same fault: T040, through WorkspaceHold"
+      - gate: removed-author-forgotten
+        status: run
+        result: "PRODUCT FAULT, fixed (handover 1d), older than this branch: a daemon remembers the author of a project order for sessions with no order, and a project left with nothing to hand over got no order at all, so the next session went on committing as the removed author. The empty order is sent now, books no task, and a daemon with no task there holds none. access_start a_removed_author_is_forgotten seen red, then green"
+      - gate: regressions-fixed
+        status: run
+        result: "ws_stateless_restart asks the socket from a line its stand-in CLI runs (new directive run); the local stack probe asks from inside the session through session_runner.py (its suite green against the stub, not run on kind); EACH_SESSION_CLI leaves out the staying wrapper. Orchestrator suite 913 passed, 1 failed (no_task_is_held..., the first form of the empty order), then 95 of the touched modules green; clippy clean on daemon and e2e"
+      - gate: ci-red-M2-secrecy-issues
+        status: run
+        result: "CI run 51428141353 (27553bc08), access job 158926461437, read before any code of T044, T045 or T050 to T053 was written: 7 passed, 6 failed, each for the missing behaviour. secrecy no_record: the value in the CLI's transcript, the saved events, the table messages and the coordinator's inbox; secrecy recorded: in the transcript and the subagent's file after the resume; the three issues tests: unknown tool list_issues, create_issue, comment_on_issue (the restart one after the coordinator's session was resumed); repos: several_repositories. Every other shard but build + test green"
+      - gate: workspace-access
+        status: run
+        result: "T033 in tests/orchestrator/workspace_access.rs, 4 tests green. Seen red by taking parts out of the code (D30): no holds after a restart (the session never resumes), the unit not looked up (a changed mapping does not arrive), no holds after a token change, the start not naming its project (another project's author), the deny rules not rebuilt. Whole orchestrator suite 917 passed, one_session_per_worktree 42 passed, clippy and fmt clean"
+      - gate: access-repos-green
+        status: run
+        result: "CI run 51438603869 (47b9e5b14), access job 158959334765: 8 passed, 5 failed. repos::a_worker_over_two_repositories_uses_each_ones_own_token is green for the first time (red on M1's code in run 51415628762 and 51428141353), also after the restart. The five red ones are the three issues tests and the two secrecy tests, whose code was not pushed. Every other shard and build + test green"
+      - gate: secret-mask
+        status: run
+        result: "T036, each test seen red before its code: tests/secret_mask.rs (8 tests: events, terminal history, a value streamed in pieces, a tool's output, the CLI's files at a turn's end while it appends, a subagent's file and none outside the CLI's directory, a structured turn's end, before a resume and at the end) and tests/orchestrator/secrecy.rs (2: a coordinator's call, an audit detail). Green after; targets main 165 and orchestrator 919 passed, clippy and fmt clean"
+      - gate: ci-red-issues
+        status: run
+        result: "CI run 51447258257 (8cf13ffd8; 51447156658 was cancelled with no result), access job 158989038025, read before any code of T048 to T059 was pushed: 10 passed, 3 failed, exactly the three issues tests (unknown tool); both secrecy tests green for the first time (T044, T045). Outside it: plan_usage_structured::with_the_switch_on... took 10.17 s against its bound of 10 (green in the next run), and production path local-c lost a kubectl download (curl 56, infra)"
+      - gate: issue-tools
+        status: run
+        result: "T048 and T058 in tests/orchestrator/issues.rs: 9 tests seen red against a stub, T050's author test seen red (the author was a remembered project's), then 11 green. a_write_whose_answer_was_lost_on_the_link_asks_again was written with its code and not seen red. The daemon's side, tests/mcp/mcp_issue_writes.rs: 5 of 6 red before the code (3 failed, 2 waited for a prompt that never came), the sixth is the parser's own check; then 6 green. mcp/peer.rs an_issue_tool_waits_for_githubs_answer was written with its code, not seen red"
+      - gate: issue-confirmation-client
+        status: run
+        result: "T049 seen red (7 of 10 cases) and confirmations.test.ts seen red, then green; whole client suite 2531 passed, typecheck and eslint clean"
+      - gate: visual-pass
+        status: run
+        result: "apps/client/e2e/issue-confirmation.spec.ts, new: the dialog with a long comment at 1280x800 and 390x664 in Chromium, 2 passed, screenshots read. The whole text scrolls, what an allow covers and both buttons stay on screen, Markdown is shown as text. Written after the dialog, not seen red"
+      - gate: M2-local
+        status: run
+        result: "after the merge of main at baccf52c6: clippy -D warnings clean on core, daemon and e2e; fmt; core, daemon and the e2e library tests green but for 7 that fail on this machine only and pass in CI: 6 need a path that root cannot get past, mcp_start_capacity::with_no_setting... reads the host's load. Script suites touched by the diff green; retired-env-release left to CI (it waits for the build lock), ci-plan ran past the local limit twice and is green in CI's shell suites"
+      - gate: ci-kind-issues-first
+        status: run
+        result: "CI run 51460753301 (6341b8363). core job 159033191399 (main moved the access suite there): of its 11 access tests 8 green, the three issues tests red at the first write: no_window. TEST FAULT, fixed: the test's open client was connected but not subscribed, and the orchestrator holds a daemon's prompts for subscribers only, as the web client is; listing, searching and reading had passed. tokens2 green. build + test: only the tool list and the protocol pin of core, both fixed"
+      - gate: review-fixes-M2-red
+        status: run
+        result: "the tests of review A round 1 seen red by assertion before the fixes: F1 a_location_belongs_to_the_running_unit..., F2 the restart test with its unit done (the replaced token never arrives), F3 a_draft_the_user_was_asked_about... and the daemon's a_draft_shown_to_the_user..., F4 a_write_whose_answer_the_daemon_never_had... and the_daemon_says_that_it_has..., F5 a_token_on_the_terminal... (mcp_cross_session) and the rows of a terminal (core), F6 the_files_of_a_removed_session..., F7 a_line_whose_piece_is_masked_reads_back..., F8 an_order_for_another_projects_work.... Not seen red: the retry of F2 (past_a_cut_link, a new function with a unit test; no test cuts the link in the middle of a WorkspaceHold), the replaced session of F6 (written after the fix)"
+      - gate: ci-T056
+        status: run
+        result: "run 51467433987 (77935e2e4) success, whole run. Core job 159055470448: its 11 access tests green, among them the three issues tests for the first time, repos and the three secrecy tests; tokens2, auth2, coordinator and every production path job green. The kind run of the review fixes is that of the PR head"
+      - gate: T046-T055-T060-docs
+        status: run
+        result: "user guide only, no test: scripts/check-doc-set-complete.sh origin/main HEAD complete; CI's docs check and shell suites (links, page set) green in run 51467433987. Review B read the pages against FR-019"
+      - gate: review-fixes-M2-green
+        status: run
+        result: "clippy -D warnings clean on core, daemon and e2e, fmt; core lib 2665 passed; daemon lib 905, orchestrator 944, mcp_cross_session 42, secret_mask 10, git_identity 6, and the suites of what a removal touches (history_removal, attach_apply, session_records_restore, structured_*, worktree_processes, one_session_per_worktree, mcp_create_session, connection, main) green. Two fail on this machine only and pass in CI: mcp_start_capacity::with_no_setting... (the load) and sessions::worktree_delete_blocked_by_an_unremovable_path... (root); build + test green in run 51476087834 (00591b508)"
+      - gate: ci-review-fixes-M2
+        status: run
+        result: "run 51476087834 (00591b508, all fixes of review round 1) success, whole run: core job 159084227360 with the 11 access tests green on kind, build + test, shell suites, sandbox and every production path job green. The commits after it change documents only"
+      - gate: full-gate
+        status: excluded
+        reason: "CI on the PR is the full gate; the access shard (label run-e2e) is the kind gate and gives the red runs of T031, T032 and T047"
+  - id: M3
+    unit: Milestone M3 2816
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: M3-T061
+        status: run
+        result: "issue-confirmation.spec.ts in Chromium: without the move 4 tests fail (no dialog on the coordinator's page or in Settings, on a new request and on an open one), with it 9 passed. The viewer test and the test of another open dialog pass both ways: they pin behaviour that was there"
+      - gate: M3-T063
+        status: run
+        result: "mutants F, H, I and N of tdd/verification.md, one at a time and restored: each new or changed test fails with its mutant (N after 20 s, no hang) and passes without it. secret_mask 11 passed; orchestrator issues and the hang-up test 14 passed"
+      - gate: client
+        status: run
+        result: "Jest 2530 passed, 1 failed (settings/daemons reconnect, passes alone: load); typecheck and eslint clean. Chromium e2e: all specs but screenshots, in two runs; pseudo Settings and smoke's 100 ms test failed once each under load and pass alone. Firefox and WebKit left to CI"
+      - gate: visual-pass
+        status: run
+        result: "Chromium at 1280x720: the dialog on the overview, a coordinator's page and Settings, read: centred, nothing cut off"
+      - gate: daemon-static
+        status: run
+        result: "cargo fmt --check and clippy -p micold-daemon --all-targets -D warnings clean; no daemon source changed"
+      - gate: kind
+        status: excluded
+        reason: "no new kind test row: the change is where the web client mounts a component, covered by the Playwright spec; no kind here"
+  - id: CLOSE
+    unit: Close 2816
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: tdd-verify
+        status: run
+        result: "FAIL, tdd/verification.md: the confirmation is not shown on the coordinator's page or in Settings (M3), one vacuous assertion, two untested limits; 6 of 24 test tasks written after the code. 16 mutants: 11 caught, 1 hangs the test, 4 survive, one of them equivalent"
+      - gate: converge
+        status: excluded
+        reason: "review B is CLEAN for M2; for M1 its one MAJOR was a missing drift file, fixed as prose only"
+      - gate: plan-drift
+        status: run
+        result: "no drift for M1 (3 files added to drift-M1.md) and M2"
+      - gate: quickstart
+        status: run
+        result: "by CI's kind tests, quickstart.md Results: run 51538463949 on 6e84a42ea success, 13 access tests green. Not shown: SC-006 and a real model that prints a token"
+      - gate: visual-pass
+        status: run
+        result: "Chromium only: the refused board item and the issue dialog on the overview, light and dark, English and Polish: nothing cut off. Firefox and WebKit by their browser tests only"
+      - gate: close-after-M3
+        status: run
+        result: "no second audit: M3 resolved findings 1 to 5 of tdd/verification.md, 6 is left; no behaviour left unbuilt. plan-drift M3 clean with drift-M3.md. PR 2926's CI: ci complete and the access suite green, web client e2e in Chromium only"
+      - gate: doc-set-complete
+        status: run
+        result: "scripts/checks/check-doc-set-complete.sh origin/main HEAD and check-criteria-observables.sh on spec.md"
 decisions:
   - id: D1
     phase: clarify
@@ -189,7 +372,7 @@ decisions:
   - id: D6
     phase: clarify
     question: "FR-007: how long does a filing wait for the user, how often may an allow be used, and who may answer?"
-    answer: "The existing confirmation rules: 60 s, then pending and answerable for 10 min; one allow files once; whoever may answer agents' requests today, never a viewer"
+    answer: "The existing confirmation rules: 60 s, then pending and answerable for 10 min; whoever may answer agents' requests today, never a viewer. Superseded by D29: that one allow files once; an allow covers the coordinator session's later writes to that repository"
     by: agent-resolved
     evidence: "specs/2349-mcp-late-confirmation/spec.md FR-001, FR-002; crates/micold-daemon/src/mcp/confirm.rs; client_api/classify.rs AnswerConfirmation"
   - id: D7
@@ -213,13 +396,13 @@ decisions:
   - id: D10
     phase: plan
     question: "FR-003: can one session reach another's token socket on the same daemon?"
-    answer: "Yes today (same user, no peer check). Check the peer process in M2; a hostile same-user process can still read another's memory or environment, documented. Approved by the owner (jaro) on 2026-12-23, decision card answered \"Accept and build M2\", with the limit: a hostile process running as the same user can still reach the token. The amended wording of FR-003 is approved too, but spec.md does not carry it yet: write it before T030"
+    answer: "Yes today (same user, no peer check). Check the peer process in M2; a hostile same-user process can still read another's memory or environment, documented. Approved by the owner (jaro) on 2026-12-23, decision card answered \"Accept and build M2\", with the limit: a hostile process running as the same user can still reach the token. The amended wording of FR-003 is approved and written into spec.md on 2026-12-23"
     by: agent-resolved
     evidence: "crates/micold-daemon/src/task_tokens.rs serve, base_dir; gh_shim.rs exports GH_TOKEN; research.md R7"
   - id: D11
     phase: plan
     question: "FR-017: can a printed token be masked before the CLI's own transcript file holds it?"
-    answer: "Not in general: the CLI writes the file. Claude Code's files, subagent transcripts included, are overwritten in place after each turn; what the system stores or relays is masked first. The value stays after the turn if the daemon stops mid-turn (for good if the session never resumes or the token was replaced meanwhile), and in the stores of Codex, Copilot, Pi and OpenCode. Approved by the owner (jaro) on 2026-12-23, decision card answered \"Accept and build M2\", with the limit: a printed token stays in Claude's transcript until the turn ends. The amended wording of FR-017 is approved too, but spec.md does not carry it yet: write it before T030"
+    answer: "Not in general: the CLI writes the file. Claude Code's files, subagent transcripts included, are overwritten in place after each turn; what the system stores or relays is masked first. The value stays after the turn if the daemon stops mid-turn (for good if the session never resumes or the token was replaced meanwhile), and in the stores of Codex, Copilot, Pi and OpenCode. Approved by the owner (jaro) on 2026-12-23, decision card answered \"Accept and build M2\", with the limit: a printed token stays in Claude's transcript until the turn ends. The amended wording of FR-017 is approved and written into spec.md on 2026-12-23"
     by: agent-resolved
     evidence: "crates/micold-core/src/provider.rs session jsonl; crates/micold-daemon/src/hooks.rs agent_transcript_path; research.md R10"
   - id: D12
@@ -237,7 +420,7 @@ decisions:
   - id: D14
     phase: plan
     question: "FR-020: can kind show that a token a worker's tool printed is masked?"
-    answer: "Not for a tool the model runs: CI has no Claude sign-in. Kind scrubs recorded tool-output lines in a transcript and a subagent file, daemon tests cover the rest. Approved by the owner (jaro) on 2026-12-23, decision card answered \"Accept and build M2\", with the limit: kind tests cannot show masking of a token printed by a tool. The amended wording of FR-020 is approved too, but spec.md does not carry it yet: write it before T030"
+    answer: "Not for a tool the model runs: CI has no Claude sign-in. Kind scrubs recorded tool-output lines in a transcript and a subagent file, daemon tests cover the rest. Approved by the owner (jaro) on 2026-12-23, decision card answered \"Accept and build M2\", with the limit: kind tests cannot show masking of a token printed by a tool. The amended wording of FR-020 is approved and written into spec.md on 2026-12-23"
     by: agent-resolved
     evidence: "plan review round 1 F3; crates/micold-daemon/src/state.rs covered: a shell's output is never saved; plan.md risk 6"
   - id: D15
@@ -300,6 +483,114 @@ decisions:
     answer: "It is 0029_start_refusal.sql, with the fixtures v0029; protocol stays 124"
     by: agent-resolved
     evidence: "crates/micold-daemon/migrations/sqlite"
+  - id: D25
+    phase: milestones
+    question: "R7: where is the registry of session roots and git children, and the wrapper's path?"
+    answer: "The registry is process-wide in the core (socket_peers.rs), keyed by socket path: git children start in the core as well as in the daemon, and the spawn sites have no state. The wrapper's path is process-wide too (session_exec::install, called by main), not a setting of the state. A process that does not install it starts sessions directly"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/git.rs extra_command, process.rs StreamingChild; crates/micold-daemon/src/supervisor.rs spawn_answering takes no state"
+  - id: D26
+    phase: milestones
+    question: "D18: how do kind tests run a command in a worker's session once the socket checks its peer?"
+    answer: "Built as crates/micold-e2e/src/session_runner.rs and .py, for the tokens suite too (tests/tokens/resume.rs ran git from outside the session): a SessionStart hook in the CLI's user settings in the pod starts a runner as a descendant of the session, and run_in gives it its lines. wait_online installs it. The hook runs with no sign-in and no prompt (checked with Claude Code 2.1.357 in stream-json mode after initialize)"
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/access/session.rs AS_THE_CLI is no descendant of the session, so it is refused from now on"
+  - id: D27
+    phase: milestones
+    question: "The owner (jaro, 2026-12-23) wants coordinators to have access to GitHub issues, on the current path. What is added, and does a comment wait for the user?"
+    answer: "list_issues (with search), get_issue with its comments, create_issue and comment_on_issue, all Micold's own tools served by the orchestrator with the project's token; no token in the coordinator's session, not GitHub's MCP server. A comment asks the user under the same rule as a filing, D29. Spec FR-006, FR-007, FR-023 and Story 4, plan, contract and T057 to T060 amended before building"
+    by: agent-resolved
+    evidence: "project chat: how coordinator will read github issues then; can that work via mcp ?; then ensure that access to github issues is possible; but use current path"
+  - id: D28
+    phase: milestones
+    question: "What the contract left open for the issue tools: how much is read, and what a refusal by GitHub gives?"
+    answer: "The list is the read behind the web client's list_issues, open issues only, complete says whether it is whole; get_issue gives the last 100 comments and comments_total; a write GitHub refuses is github_refused with its reason, one it does not answer is issue_unknown, and the same draft then asks again although the session is approved (D29)"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/github_reads.rs issue_list; contracts/mcp-tools.md"
+  - id: D29
+    phase: milestones
+    question: "Which confirmation rule do create_issue and comment_on_issue follow?"
+    answer: "Per coordinator session, chosen by the owner (jaro) on a decision card on 2026-12-21: \"Confirm per coordinator session: One tap approves writes for that coordinator session for its project repo; reads need none.\" The first write of a coordinator session to a repository asks and shows the draft; an allow covers its later issues and comments there; a decline or no answer approves nothing; a viewer may not answer. Read by the unit: the approval is kept in the orchestrator's store with the session and ends with it; the same draft asks again after an unknown outcome. Supersedes D6 (one allow files once) and FR-007's per-write rule"
+    by: user
+    evidence: "thread cmsg_01RyHdfvmnDGyHasLedRFLeQRsECkPYzep9iqG5ktX741h, ask_decision cmsg_01RyHdfvmnDGyHasLedRFLeQPT1BmYjueid1J6PPz9bdy3, option_index 1; read by the unit on 2026-12-23"
+  - id: D30
+    phase: milestones
+    question: "T039 to T041 were written before the tests of T033: is that acceptable?"
+    answer: "An order slip, recorded as one. The tests were written next and each part seen red by taking it out of the code; T031's kind test was recorded red before the code. No assertion was fitted to the code"
+    by: agent-resolved
+    evidence: "tasks.md T033; gate workspace-access"
+  - id: D31
+    phase: milestones
+    question: "A project that maps a token and has several repositories: whose token does each get?"
+    answer: "The mapped one for all of them, as FR-082 of #2778 has it (resolve_for_repository); each owner's own only when none is mapped. The guide says so"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/tokens.rs resolve_for_repository"
+  - id: D32
+    phase: milestones
+    question: "Which of Claude Code's files are masked: only the conversations the session is known to have run?"
+    answer: "Every file below the directory it keeps for the session's working directory, and each reported subagent file. A daemon that restarted does not know the conversations before a /clear, and masking another conversation there changes only a token's value. A pass goes on where the last one ended, as the files only grow"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/secrets.rs; research R10"
+  - id: D33
+    phase: milestones
+    question: "Does the PostToolUse hook replace a tool's output for every tool (T037)?"
+    answer: "Yes in Claude Code 2.1.357, tried with Bash, Read and Grep against a scripted API: request, transcript and stream all hold the replaced text. The daemon answers it. A failed tool is not covered and stays with the scrub"
+    by: agent-resolved
+    evidence: "research R10, trial"
+  - id: D34
+    phase: milestones
+    question: "Main's default permission rules of a coordinator's session (#2888): do the issue tools run without Claude Code's own prompt?"
+    answer: "Yes, all four. The runtime asks the user itself; a second prompt for each call would undo the one allow per session and repository of D29"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordinator_permissions.rs; contracts/mcp-tools.md When a write asks the user"
+  - id: D35
+    phase: milestones
+    question: "The answer to a write is lost with the daemon's link: what does the coordinator learn?"
+    answer: "issue_unknown, and the same draft asks again. The orchestrator marks the draft when it cannot send the answer, and the daemon repeats a call that ended with none with the argument unanswered, which no coordinator can give"
+    by: agent-resolved
+    evidence: "FR-023; crates/micold-daemon/src/orchestrator/issues.rs undelivered"
+  - id: D36
+    phase: milestones
+    question: "May a search leave the project's repository through GitHub's qualifiers (repo:other/one)?"
+    answer: "No. Each word that could be a qualifier or an operator is quoted, so it is looked for as text; the guide says that label: and the like are not applied"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/issues.rs plain_words; FR-006"
+  - id: D37
+    phase: milestones
+    question: "Refusals the contract did not name"
+    answer: "worker_issues for a worker, github_refused also for a read GitHub refuses, github_unavailable for a write the rate limit stopped (nothing was made), invalid_argument for a repository not on github.com and a text longer than GitHub takes. All are in the contract now"
+    by: agent-resolved
+    evidence: "contracts/mcp-tools.md"
+  - id: D38
+    phase: milestones
+    question: "Protocol version after the merge of main (#2891 took 125)"
+    answer: "125 is main's, this milestone's two changes are 126 (access over several repositories) and 127 (issue writes)"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/protocol/version.rs"
+  - id: D39
+    phase: milestones
+    question: "May a call that comes back with its confirmation_id be sent on an allow given to another draft meanwhile (review A F3)?"
+    answer: "No. A draft that was shown to the user is sent on the answer to its own prompt only; the prompt that was withdrawn as no longer needed stays now. An allow still covers every draft that was never shown. The orchestrator keeps the hash of each draft it asked about, also over a restart, until it is allowed"
+    by: agent-resolved
+    evidence: "contracts/mcp-tools.md When a write asks the user; spec FR-007; it narrows D29 for a draft already on the screen"
+  - id: D40
+    phase: milestones
+    question: "What tells the orchestrator that the daemon has the answer to a write (review A F4)?"
+    answer: "The daemon repeats the call with the argument heard, which writes nothing and removes the mark; no coordinator can give it. No new message and no new protocol version. When it is lost the draft asks once more. Supersedes the marking on a failed send of D35"
+    by: agent-resolved
+    evidence: "contracts/mcp-tools.md; crates/micold-daemon/src/orchestrator/issues.rs write"
+  - id: D41
+    phase: milestones
+    question: "How does a daemon know that an order is for another project than the repository's own (review A F8)?"
+    answer: "A defaulted field WorkOrder.for_another_project within the unreleased protocol 126; an older daemon ignores it"
+    by: agent-resolved
+    evidence: "contracts/link-and-socket.md"
+  - id: D42
+    phase: close
+    question: "The dialog of FR-007 does not show on the coordinator's page or in Settings: a follow-up or a milestone?"
+    answer: "A milestone, M3. US4 scenario 3 fails on the page where the user talks to the coordinator. The fault is older (#2284 put the dialog in the overview's shell), but this feature relies on it"
+    by: agent-resolved
+    evidence: "apps/client/src/features/shell/AppShell.tsx ConfirmationHost; a browser probe: no dialog on /coordinator and /settings, one after Back"
 reviews:
   - review: Spec review
     round: 1
@@ -361,29 +652,59 @@ reviews:
     snapshot: "17fb76d63c09b57053b384b4ad858806c8be5d64:06b261dd46f48075dc6d93ea062bd9d224670ed9"
     head: 06b261dd46f48075dc6d93ea062bd9d224670ed9
     verdict: "CLEAN: merge of main 54d8c1b6c and hang fix 06b261dd4, 2 MINOR carried as follow-ups"
+  - review: "Review A M2"
+    round: 1
+    scope: M2
+    snapshot: "30b542e23378cdd280ba16711f451156e4ec8120:77935e2e42f31b03d8cf86b1888dfee5ab72febb"
+    head: 77935e2e42f31b03d8cf86b1888dfee5ab72febb
+    verdict: "CHANGES: 8 MAJOR (F1 a location's project, F2 holds of ended units and their retry, F3 a declined draft sent, F4 a second write after a lost answer, F5 a terminal read unmasked, F6 the files of a removed session, F7 a delta's raw line, F8 another project's author remembered); all fixed, none declined"
+  - review: "Review B M2"
+    round: 1
+    scope: M2
+    snapshot: "30b542e23378cdd280ba16711f451156e4ec8120:77935e2e42f31b03d8cf86b1888dfee5ab72febb"
+    head: 77935e2e42f31b03d8cf86b1888dfee5ab72febb
+    verdict: "CLEAN: 2 MINOR (T056 waits for the kind run, no gates line for T046, T055 and T060); both done, no new round"
+  - review: Review A M2
+    round: 2
+    scope: M2
+    snapshot: "30b542e23378cdd280ba16711f451156e4ec8120:77935e2e42f31b03d8cf86b1888dfee5ab72febb"
+    head: f5b91f5758d783847d51e38a488d0e1e3ce1232c
+    verdict: "CLEAN: 3 MINOR (held tokens of archived sessions, unaudited send for a gone session, one delete_session call off the blocking pool), carried as follow-ups"
+  - review: Review A M3
+    round: 1
+    scope: M3
+    snapshot: "b2400c4c30c45d91d56cba595f679efe2ddc7cac:3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba"
+    head: 3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba
+    verdict: "CLEAN: 2 MINOR (drawer reopened by Back sits above the confirmation in the overlay stack, carried as a follow-up; T062 wording, fixed)"
+  - review: Review B M3
+    round: 1
+    scope: M3
+    snapshot: "b2400c4c30c45d91d56cba595f679efe2ddc7cac:3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba"
+    head: 3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba
+    verdict: "CLEAN: 3 MINOR (CI half of Verify pending; T062 wording and drift-M3.md, both fixed)"
+  - review: Review close
+    round: 1
+    scope: close
+    snapshot: "f1f007d41c8a528b7515b932199cb4bfe6462690:42fc3777a7c80ba9d2c8120fa67b203acf642d96"
+    head: 42fc3777a7c80ba9d2c8120fa67b203acf642d96
+    verdict: CLEAN
 declined:
   - milestone: design
     review: Plan review
     finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
-handover: |
-  M1's tasks T001 to T029 are done and pushed. Review A and B round 1 are fixed (none declined); round 2 has not run.
-  The fix diff from the round 1 snapshot also holds three merges of main. Read the fixes in 3de8ede37, the documents in be8ac24d9, and in the merge of 53334a3d6 peer.rs: only start_task, create_worktree and start_capacity wait longer than 20 s.
-  For the reviews: the kind tests for US1 (T003), placement by author and several repositories (T013 b, d) and restart
-  (T014) were never seen red in kind for the right reason, see gate red-run-kind-2. The daemon tests stand in for all but
-  restart, which has no red evidence.
-  The owner approved D10, D11, D14 and amended wording of FR-003, FR-017 and FR-020 (see the decisions). spec.md still has
-  the first wording of all three and of SC-005: amend them before T030 (tasks.md, M2 precondition). M2 is not started.
-  Main merged after #2853 (daemons are provisioned pods): the access suite names daemons by id, and its restart test now
-  deletes the orchestrator's pod, restarts the daemons and empties their volumes except the link certificate and
-  daemon.toml. All 7 access tests passed on kind at 54d8c1b6c, but the job hung after them (gate ci-54d8c1b6c); the fix's
-  own kind run is the PR's access shard. No review verdict covers this merge or that fix.
-  Facts: this branch has protocol 124 and migration 0029. Running the orchestrator suite leaves *-record files in
-  crates/micold-daemon and one busy /bin/sh in a deleted /tmp/.tmp* directory (on main too): delete the files, and kill
-  the shells by pid. Playwright's own browsers are not installed: use launchOptions.executablePath
-  /opt/pw-browsers/chromium in a temporary config.
+handover: None.
 escalation: None.
 followups:
+  - "#2816 close: tdd/verification.md finding 6, fixed sleeps before a check that nothing happened (secret_mask.rs, workspace_peers.rs): not filed"
+  - "#2816 close: M3's browser tests ran in Chromium only on PR 2926; main's run 51572257012 on 1ddcb3079, with Firefox and WebKit, was pending at the close: not filed"
+  - "Below 600 px, a modal drawer reopened by browser Back takes Tab and Escape from the confirmation above it (_layout.tsx, platform/dialogStack.ts): not filed"
+  - "#2816 close: D1 to D5, D12, D13 and D15 were never confirmed by the owner; SC-006 and masking with a real model were never shown (quickstart Results): not filed"
+  - "#2816 close: Firefox and WebKit were not looked at by eye, only their browser tests: not filed"
+  - "#2816 M2 review A round 2: an old unit whose session was archived is still handed its token on a re-hold; a token sent for a gone session is not audited (directory.rs, state.rs hold_workspace): not filed"
+  - "ops.rs:870 calls delete_session outside the blocking pool, and it now waits up to 2 s: not filed"
   - "gh in a session of a project on GitHub Enterprise Server is not signed in: the shim sets GH_TOKEN, which gh does not read for such a host (GH_ENTERPRISE_TOKEN); older than #2816: not filed"
   - "coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance is flaky under load, on main too: not filed"
   - "BoardItem's issue link does not open with Enter (a text link without an address): not filed"
+  - "docs/daemon.md says that the link's protocol is version 60 today: not filed"
+  - "mcp_start_capacity::with_no_setting_the_view_reports_the_default_mode_warn reads the load of the machine it runs on and fails above 4: not filed"

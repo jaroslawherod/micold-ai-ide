@@ -3,7 +3,7 @@
 #
 # The declaration is the single source of truth for "which paths cannot affect what is built"
 # (feature 023, FR-003). Two consumers read it through the same matcher, `git check-attr`:
-# `scripts/classify-change.sh` (which paths did this change touch) and
+# `scripts/ci/classify-change.sh` (which paths did this change touch) and
 # `crates/micold-core/tests/documentation_is_not_read.rs` (which paths may no test read). This
 # test pins the verdicts so neither consumer has to guess, and so a careless pattern edit fails
 # here rather than by silently skipping a build.
@@ -92,8 +92,8 @@ expect .github/workflows/ci.yml                   unspecified
 expect Cargo.toml                                 unspecified
 expect Cargo.lock                                 unspecified
 expect rust-toolchain.toml                        unspecified
-expect scripts/build-lock.sh                      unspecified
-expect scripts/classify-change.sh                 unspecified
+expect scripts/dev/build-lock.sh                      unspecified
+expect scripts/ci/classify-change.sh                 unspecified
 expect assets/fonts/Roboto-Regular.ttf            unspecified
 expect .gitattributes                             unspecified
 # Markdown is documentation only at the repository root; a .md that is part of a crate is not.

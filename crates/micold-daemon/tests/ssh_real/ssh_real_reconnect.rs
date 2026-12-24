@@ -150,6 +150,7 @@ async fn ssh_real_cut_link_reconnects_to_the_same_daemon_with_output_intact() {
             permission_mode: Default::default(),
             first_prompt: None,
             allow_additional_session: true,
+            model: Default::default(),
         },
         3,
         &mut seen,

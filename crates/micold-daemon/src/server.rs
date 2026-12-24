@@ -489,6 +489,14 @@ pub async fn run() -> io::Result<()> {
         }
     }
 
+    // #2816: the coordinators' sessions, with their tools (bound above) and before the link, so the
+    // orchestrator finds a coordinator's session running rather than starting another.
+    let restoring = Arc::clone(&state);
+    let areas = tokio::task::spawn_blocking(move || restoring.restore_existing_areas()).await;
+    if areas.is_ok_and(|sessions| sessions > 0) {
+        resume_restored(Arc::clone(&state)).await;
+    }
+
     // The claim (above) is served now that state is restored.
     match claim {
         Claim::Tcp(addr, listener) => serve_tcp(state, &addr, listener).await,
@@ -572,21 +580,26 @@ async fn resume_after_restart(state: Arc<DaemonState>) {
     }
 }
 
-/// The resume sweep for sessions restored after the startup one (#2479), and the waiting loop
-/// for those it queues behind the memory gate.
+/// A workspace's worktrees as the link carries them, by path.
+fn located(worktrees: Vec<(String, String)>) -> Vec<(String, std::path::PathBuf)> {
+    let path = |(label, at): (String, String)| (label, at.into());
+    worktrees.into_iter().map(path).collect()
+}
+
+/// The resume sweep for sessions restored after the startup one (#2479); those it queues behind the
+/// memory gate are left to a loop of its own.
 async fn resume_restored(state: Arc<DaemonState>) {
     let config = crate::resume::ResumeConfig::from_settings(&crate::settings::current());
     let source = memory_source();
     let launch = crate::resume::launch_resume(&state);
     let waiting = crate::resume::after_restore(&state, config, source.as_ref(), &launch).await;
     if waiting > 0 {
-        crate::resume::run_waiting(
+        tokio::spawn(crate::resume::run_waiting(
             state,
             config,
             source,
             micold_core::memory::sample_interval(None),
-        )
-        .await;
+        ));
     }
 }
 
@@ -1314,7 +1327,7 @@ where
                 token_name,
                 value,
                 task_ids,
-            } => state.task_tokens().update(&token_name, &value, &task_ids),
+            } => state.update_token(&token_name, &value, &task_ids),
             ClientMsg::TokenRevoke {
                 token_name,
                 task_ids,
@@ -1929,6 +1942,7 @@ where
                 kind,
                 permission_mode,
                 first_prompt,
+                model,
             } => {
                 let location = crate::work_orders::location_cwd(&project, &worktree_dir);
                 if refuse_not_ready(state, id, req, &project) {
@@ -1950,6 +1964,13 @@ where
                     state.location_standing(&project, &worktree_dir),
                 ) {
                     Ok(session) => {
+                        // #1737 M2: the chosen model is stored before the launch, so the first
+                        // prompt runs on it.
+                        if !model.is_default() {
+                            if let Err(why) = state.keep_model(session, &model) {
+                                tracing::warn!(%why, "could not store the model of a new session");
+                            }
+                        }
                         // A brand-new session starts fresh (`claude --session-id`), never `--resume`
                         // against a conversation that does not exist yet.
                         //
@@ -2672,6 +2693,14 @@ where
                         }
                         Err(ops::WorktreeStartFailure::Link { dir_name, error }) => {
                             link_failed(req, dir_name, &error)
+                        }
+                        Err(ops::WorktreeStartFailure::TooDeep { dir_name, refusal }) => {
+                            DaemonMsg::OperationError {
+                                req,
+                                kind: ErrorKind::Refused,
+                                message: refusal.message(),
+                                detail: Some(dir_name),
+                            }
                         }
                         Err(ops::WorktreeStartFailure::Session { dir_name, error }) => {
                             DaemonMsg::OperationError {
@@ -3567,6 +3596,7 @@ where
             // --- #2460 M1: a coordinator's state area (contracts/link-protocol.md) ---
             // The orchestrator's requests: refused on any connection but its link.
             ClientMsg::WorkspaceProvision { req, .. }
+            | ClientMsg::WorkspaceHold { req, .. }
             | ClientMsg::CoordinatorSessionStart { req, .. }
             | ClientMsg::CoordinatorLedgerWrite { req, .. }
             | ClientMsg::CoordinatorAreaRemove { req, .. }
@@ -3583,6 +3613,42 @@ where
                     },
                 );
             }
+            // #2816: the access of a workspace session, again: held before the session resumes.
+            ClientMsg::WorkspaceHold {
+                req,
+                unit,
+                session,
+                worktrees,
+                harness,
+                access,
+            } => {
+                let holding = Arc::clone(state);
+                let held = tokio::task::spawn_blocking(move || {
+                    let worktrees = located(worktrees);
+                    holding.hold_workspace(&unit, session, &worktrees, &harness, &access)
+                })
+                .await
+                .unwrap_or_else(|e| Err(io::Error::other(e)));
+                match held {
+                    Ok(restored) => {
+                        if restored {
+                            state.broadcast_catalog();
+                            tokio::spawn(resume_restored(Arc::clone(state)));
+                        }
+                        send_ack(state, id, req);
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => state.send(
+                        id,
+                        DaemonMsg::OperationError {
+                            req,
+                            kind: ErrorKind::NotFound,
+                            message: e.to_string(),
+                            detail: None,
+                        },
+                    ),
+                    Err(e) => send_io_error(state, id, req, "failed to hold the access", &e),
+                }
+            }
             // #2778 M2: the workspace root of a several-repository task and its session.
             ClientMsg::WorkspaceProvision {
                 req,
@@ -3592,14 +3658,15 @@ where
                 first_prompt,
                 worktrees,
                 harness,
+                access,
             } => {
                 let preparing = Arc::clone(state);
-                let worktrees: Vec<(String, std::path::PathBuf)> = worktrees
-                    .into_iter()
-                    .map(|(label, location)| (label, std::path::PathBuf::from(location)))
-                    .collect();
                 let started = tokio::task::spawn_blocking(move || {
-                    preparing.start_workspace_session(&unit, &name, provider, &worktrees, &harness)
+                    let worktrees = located(worktrees);
+                    let access = access.as_ref();
+                    preparing.start_workspace_session(
+                        &unit, &name, provider, &worktrees, &harness, access,
+                    )
                 })
                 .await;
                 match started {
@@ -3798,11 +3865,11 @@ where
                     continue;
                 }
                 crate::project_clone::forget(state, &path);
-                match state.forget_project(&path) {
-                    Ok(ptys) => {
-                        for pty in ptys {
-                            let _ = pty.kill();
-                        }
+                // It waits for the processes to end, which must not stall this connection's thread.
+                let removing = Arc::clone(state);
+                let removed = tokio::task::spawn_blocking(move || removing.forget_project(&path));
+                match removed.await.unwrap_or_else(|e| Err(io::Error::other(e))) {
+                    Ok(_) => {
                         state.broadcast_catalog();
                         send_ack(state, id, req);
                     }
@@ -3833,29 +3900,27 @@ where
                     },
                 ),
             },
-            ClientMsg::SessionDelete { req, session } => match state.delete_session(session) {
-                Ok((owner, ptys)) => {
-                    for pty in ptys {
-                        let _ = pty.kill();
+            ClientMsg::SessionDelete { req, session } => {
+                // As above.
+                let deleting = Arc::clone(state);
+                let deleted = tokio::task::spawn_blocking(move || deleting.delete_session(session));
+                match deleted.await.unwrap_or_else(|e| Err(io::Error::other(e))) {
+                    Ok((Some(_), _)) => {
+                        state.broadcast_catalog();
+                        send_ack(state, id, req);
                     }
-                    match owner {
-                        Some(_) => {
-                            state.broadcast_catalog();
-                            send_ack(state, id, req);
-                        }
-                        None => state.send(
-                            id,
-                            DaemonMsg::OperationError {
-                                req,
-                                kind: ErrorKind::NotFound,
-                                message: "unknown session".into(),
-                                detail: None,
-                            },
-                        ),
-                    }
+                    Ok((None, _)) => state.send(
+                        id,
+                        DaemonMsg::OperationError {
+                            req,
+                            kind: ErrorKind::NotFound,
+                            message: "unknown session".into(),
+                            detail: None,
+                        },
+                    ),
+                    Err(e) => send_io_error(state, id, req, "failed to delete the session", &e),
                 }
-                Err(e) => send_io_error(state, id, req, "failed to delete the session", &e),
-            },
+            }
             // --- 1289: the project's setup command and its runs (contract C1) ---
             ClientMsg::ProjectSetupSet {
                 req,

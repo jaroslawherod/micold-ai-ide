@@ -21,12 +21,12 @@ pub(crate) use micold_e2e::mcp_tools::{
 };
 
 const PROBE_NAME: &str = "SECRET_PROBE";
-/// What `ci/tokens.yaml` puts in the daemon's environment.
+/// What `deploy/environments/e2e/tokens.yaml` puts in the daemon's environment.
 const PROBE_VALUE: &str = "probe-value";
 const METRICS: &str = "fake-upstream-good-metrics-0123456789";
 const REPLACED: &str = "fake-upstream-good-replaced-9876543210";
 const OTHER: &str = "fake-upstream-good-other-5555555555";
-/// What `ci/tokens.yaml` puts in the daemon's environment as `LANG`.
+/// What `deploy/environments/e2e/tokens.yaml` puts in the daemon's environment as `LANG`.
 const LANG_VALUE: &str = "C.UTF-8";
 /// The first JSON-RPC id this test sends. The real Claude Code also talks to every upstream in its
 /// binding file at start-up, with small ids of its own; the test reads only the rows of its calls.

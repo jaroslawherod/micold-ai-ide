@@ -128,6 +128,11 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 65535
+            },
+            "nodePort": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
             }
           }
         }
@@ -284,6 +289,16 @@
             },
             "bindAll": {
               "type": "boolean"
+            },
+            "nodePort": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            "relayPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
             }
           }
         },

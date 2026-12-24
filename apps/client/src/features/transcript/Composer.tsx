@@ -11,7 +11,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { View, type TextInputKeyPressEvent } from "react-native";
 import { Chip, Text, TextInput, useTheme } from "react-native-paper";
-import type { ContentEntry, DaemonId, PermissionMode, SessionId } from "@micold/protocol";
+import type { ContentEntry, DaemonId, PermissionMode, ReportedModel, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -49,6 +49,11 @@ export interface ComposerProps {
   sessionId: SessionId;
   /** The session row's model; absent is the CLI's default (#2344 FR-003). */
   model?: string | undefined;
+  /** The models the agent reported it accepts and the full id it runs (#1737). */
+  models?: readonly ReportedModel[] | undefined;
+  resolvedModel?: string | undefined;
+  /** The session row's provider id (#1737): the fallback model list is its own. */
+  provider?: string | undefined;
   /** The session row's effort level; absent is the agent's default (#2061 T057). */
   effort?: string | undefined;
   /** The session row's permission mode; absent is Default (#2206 FR-013). */
@@ -66,7 +71,7 @@ export interface ComposerProps {
   onSend?: () => void;
 }
 
-export function Composer({ daemon, sessionId, model, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend }: ComposerProps) {
+export function Composer({ daemon, sessionId, model, models, resolvedModel, provider, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend }: ComposerProps) {
   const t = useT();
   const theme = useTheme();
   const { orchestrator } = useApi();
@@ -305,7 +310,7 @@ export function Composer({ daemon, sessionId, model, effort, permissionMode, aut
       ) : null}
       {/* Always mounted, so a blur (a click on Send) does not shift the bar under the pointer. */}
       <View testID="composer-actions" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm, minHeight: 32 }}>
-          <ModelChip daemon={daemon} sessionId={sessionId} model={model} enabled={enabled} />
+          <ModelChip daemon={daemon} sessionId={sessionId} model={model} models={models} resolved={resolvedModel} provider={provider} enabled={enabled} />
           {settings.mode ? <ModeChip daemon={daemon} sessionId={sessionId} mode={permissionMode} autoUnavailable={autoUnavailable ?? false} enabled={enabled} /> : null}
           {settings.effort ? <EffortChip daemon={daemon} sessionId={sessionId} effort={effort} enabled={enabled} /> : null}
           <View style={{ flex: 1 }} />

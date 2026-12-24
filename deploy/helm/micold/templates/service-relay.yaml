@@ -1,0 +1,19 @@
+{{- if .Values.orchestrator.api.nodePort }}
+{{- /* BUG-2925: the node port of the client API, to the api-relay container. */}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "micold.fullname" . }}-orchestrator-relay
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: orchestrator
+spec:
+  type: NodePort
+  selector:
+    {{- include "micold.selectorLabels" (list . "orchestrator") | nindent 4 }}
+  ports:
+    - name: api
+      port: {{ .Values.orchestrator.api.port }}
+      targetPort: relay
+      nodePort: {{ .Values.orchestrator.api.nodePort }}
+{{- end }}

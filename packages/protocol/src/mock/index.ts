@@ -1,5 +1,5 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
-// The production export must never contain this module: the bundle check (scripts/client/
+// The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
 import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type QuestionRow, type TaskRow, type TaskPlan, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
@@ -593,7 +593,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         created += 1;
         const id = toSessionId(`new-${created}`);
         const name = kind === "terminal" ? `terminal ${created}` : `${kind.provider} ${created}`;
-        pushBatch([{ kind: "upsert", entity: { type: "session", value: { id, locationId: where.location, name, kind: kind !== "terminal" && kind.provider === "claude_code" && options?.structured !== false ? "structured" : "terminal", state: "idle", ...(options?.permissionMode ? { permissionMode: options.permissionMode } : {}) } } }]);
+        pushBatch([{ kind: "upsert", entity: { type: "session", value: { id, locationId: where.location, name, kind: kind !== "terminal" && kind.provider === "claude_code" && options?.structured !== false ? "structured" : "terminal", state: "idle", ...(kind !== "terminal" && options?.structured !== false ? { provider: kind.provider } : {}), ...(options?.model ? { model: options.model } : {}), ...(options?.permissionMode ? { permissionMode: options.permissionMode } : {}) } } }]);
         // As the daemon: a structured session gets its first prompt as its first user message, once
         // (ws_prompt_prefill `a_created_sessions_prompt_reaches_its_cli`; 2198 M4).
         if (kind !== "terminal" && options?.prompt?.trim()) addEntry(id, "user", "text", options.prompt);
@@ -894,9 +894,19 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async setModel(ref, model) {
         const found = snap.sessions.find((s) => s.id === ref.session);
         if (!found) return;
+        // As the agent: a name it does not know is refused with its reason, the row keeps its model, and the
+        // transcript gets the refusal's marker (#1737).
+        if (model === "refuse-me") {
+          const reason = `Model '${model}' not found`;
+          const entry = { ...addEntry(ref.session, "system", "model_refused", reason), model };
+          transcripts.set(ref.session, [...transcriptOf(ref.session).slice(0, -1), entry]);
+          tell(ref.session, { type: "entries", entries: [entry] });
+          throw new ApiError("refused", "model_refused");
+        }
         const { model: _old, ...rest } = found;
         const value = model ? { ...rest, model } : rest;
         pushBatch([{ kind: "upsert", entity: { type: "session", value } }]);
+        tell(ref.session, { type: "entries", entries: [addEntry(ref.session, "system", "model_changed", model ?? "default")] });
       },
       // The mock has no daemon to tell: a window's report changes nothing (#2061 M5g1).
       async reportView() {},

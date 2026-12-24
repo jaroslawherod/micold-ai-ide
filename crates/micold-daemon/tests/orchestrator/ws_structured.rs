@@ -488,6 +488,58 @@ async fn a_sessions_model_is_set_and_carried_on_its_row() {
     );
 }
 
+/// #1737 M2 (T015): `create_session.model` is stored on the new row (with its `provider`); a bad
+/// name is `invalid_model`; a terminal or another provider's create is `not_structured`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_on_create_is_stored_and_a_wrong_one_is_refused() {
+    fake_stream_cli();
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (project, root) = project_and_root(&mut ws).await;
+
+    let created = ws
+        .ask(create_structured(
+            2,
+            &project,
+            &root,
+            json!({"model":"opus"}),
+        ))
+        .await;
+    assert_eq!(created["type"], "session_created", "{created}");
+    let session = created["session"].as_str().unwrap().to_owned();
+    let row = change_where(&mut ws, |c| {
+        c["kind"] == "upsert"
+            && c["entity"]["value"]["id"] == session.as_str()
+            && c["entity"]["value"]["model"] == "opus"
+    })
+    .await;
+    assert_eq!(row["entity"]["value"]["provider"], "claude_code", "{row}");
+
+    let bad = ws
+        .ask(create_structured(
+            3,
+            &project,
+            &root,
+            json!({"model":"two words"}),
+        ))
+        .await;
+    assert_eq!(bad["reason"], "invalid_model", "{bad}");
+    for (n, request) in [
+        json!({"id":4,"type":"create_session","daemon":"d1","project":project,"location":root,
+            "kind":"terminal","model":"opus"}),
+        json!({"id":5,"type":"create_session","daemon":"d1","project":project,"location":root,
+            "kind":{"provider":"codex"},"model":"opus"}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let refused = ws.ask(request).await;
+        assert_eq!(refused["reason"], "not_structured", "{n}: {refused}");
+    }
+}
+
 /// The texts of `entries` of kind `raw`.
 fn raw_lines(entries: &Value) -> Vec<String> {
     entries
@@ -1031,6 +1083,56 @@ async fn an_open_carries_the_sessions_init_names_or_no_list() {
     assert!(bare.get("commands_seq").is_none(), "{bare}");
     daemon.state.stop_session(listed_id);
     daemon.state.stop_session(silent_id);
+}
+
+/// #1737 (FR-002, FR-015): an open carries the model `system/init` reported as the resolved id and
+/// no list before the CLI reported one; a relaunch whose `initialize` reports the models pushes
+/// `transcript_models` with the list and the same resolved id.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_carries_the_resolved_model_and_a_relaunch_pushes_the_list() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_stream_cli();
+    let structured = structured_session(SessionLocation::Default);
+    let sid = structured.id;
+    let id = sid.to_string();
+    let api = Api::start().await;
+    let daemon = api
+        .daemon("d1", catalog(dir.path(), vec![structured]))
+        .await;
+    stream_script(
+        dir.path(),
+        &format!(
+            "replay {}\nawait-stdin\n",
+            crate::structured::fixture("command-skill.jsonl").display()
+        ),
+    );
+    daemon
+        .state
+        .start_session(sid, LaunchMode::Fresh)
+        .expect("starts");
+    history_holds(&daemon.state, sid, 1, is_init).await;
+
+    let mut ws = api.client().await;
+    let (project, _) = project_and_root(&mut ws).await;
+    let opened = ws
+        .ask(json!({"id":1,"type":"open_transcript","daemon":"d1","project":project,"session":id}))
+        .await;
+    assert_eq!(opened["resolved_model"], "claude-sonnet-5-5", "{opened}");
+    assert!(opened.get("models").is_none(), "no report yet: {opened}");
+
+    relaunch(&daemon.state, dir.path(), sid, "initialize\nawait-stdin\n").await;
+    let push = pushed_of(&mut ws, "transcript_models").await;
+    assert_eq!(push["session"], id.as_str(), "{push}");
+    assert_eq!(push["resolved_model"], "claude-sonnet-5-5", "{push}");
+    let values: Vec<_> = push["models"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|m| m["value"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(values.iter().any(|v| v == "default"), "{values:?}");
+    assert!(push["models"][0].get("effort").is_none(), "{push}");
+    daemon.state.stop_session(sid);
 }
 
 #[tokio::test(flavor = "multi_thread")]

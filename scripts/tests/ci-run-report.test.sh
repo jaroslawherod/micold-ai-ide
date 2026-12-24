@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Drives scripts/ci-run-report.sh (#2382 M5): the per-job timings, critical path and peak memory in
+# Drives scripts/ci/ci-run-report.sh (#2382 M5): the per-job timings, critical path and peak memory in
 # the `ci complete` summary. A stand-in `gh` serves the run's jobs and each job's annotations from
 # files, so what is checked is the arithmetic and the table, not GitHub.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-S="$ROOT/scripts/ci-run-report.sh"
+S="$ROOT/scripts/ci/ci-run-report.sh"
 failures=0
 pass() { printf 'ok    %s\n' "$1"; }
 fail() { printf 'FAIL  %s\n' "$1"; [ $# -gt 1 ] && printf '%s\n' "$2" | sed 's/^/      /'; failures=$((failures + 1)); }

@@ -339,7 +339,7 @@ A coordinator reaches only its own workers. Results name the project and worktre
 A worker commits, pushes and uses `gh` on its own, so a coordinator can start one only on a project
 that gives it both of these:
 
-- **A GitHub token** for the project's repository, which can push to it. It is the token mapped to
+- **A GitHub token** for each of the project's repositories, which can push to it. It is the token mapped to
   the project, or the only one declared for the repository's owner. A repository that is not on
   github.com needs none.
 - **A Git author**, a name and an email: the project's own, or that of a daemon
@@ -372,10 +372,11 @@ The coordinator can ask first: `start_capacity` with a `project` answers whether
 would go through, and what the project has
 ([Asking about a project](agent-tools.md#asking-about-a-project)).
 
-**A project with several repositories** is refused `several_repositories` for now: a worker cannot
-yet be given a token for each of them. So is a project left with a repository other than the one it
-was made for. Such a start worked before, with no GitHub access in the worker; a later version
-starts it again, with access.
+**A project with several repositories** needs a token for each of them, and the refusal names the
+repository that has none. A token mapped to the project is used for all of them; with none mapped,
+each repository gets the one declared for its owner. The worker uses the right one by itself: in a repository's directory `git`
+and `gh` get that repository's token, wherever that repository is a project of its own too. The
+author is the project's in all of them. In the folder above the repositories, `gh` has no token.
 
 Who gets what:
 
@@ -383,7 +384,97 @@ Who gets what:
 |---|---|---|
 | a worker a coordinator started | the project's, always | the project's, or its daemon's |
 | a session you start yourself | the project's, when it has one | the project's, or its daemon's; it starts without either |
-| the coordinator's own | none | the runtime's, for the commits in its state area |
+| the coordinator's own | none; it [reads and writes issues](#reading-and-writing-github-issues) through the orchestrator | the runtime's, for the commits in its state area |
+
+### What keeps a token with its work
+
+A worker gets its token by asking a socket of its daemon, and only a process that its own session
+started is answered: another project's session on the same daemon gets nothing from it. This holds
+between sessions that behave. A hostile process that runs as the same user on the daemon's machine
+can still read another process's memory or environment, and `gh` has the token in its environment
+while it runs.
+
+When an agent prints its token, for example with `gh auth token`, or writes it in a message, the
+value is replaced with as many `*` before it is kept:
+
+- in the session's saved events and its saved terminal history;
+- in the output of a tool, before Claude Code stores it or the model reads it;
+- in what another session reads of its terminal;
+- in messages, reports, plans and task briefs to the coordinator, and in the audit log;
+- in the files Claude Code writes itself, those of its subagents included, when the turn or the
+  subagent ends, when the session ends and before it resumes.
+
+This is best effort. It does not cover:
+
+- **Until the turn ends**, a value the model wrote itself, or that a failed tool printed, is in
+  Claude Code's own transcript. It stays there longer when the daemon stops in the middle of a turn:
+  until the session resumes, and for good when it never does or when the token was replaced or
+  removed meanwhile.
+- **Other AI CLIs.** The files that Codex, Copilot, Pi and OpenCode write themselves are not masked.
+- **A changed value.** One that the agent encodes, splits or writes to a file is not found.
+- **The live terminal** shows what was printed.
+- **What you type.** A prompt that waits in a session's queue, and Claude Code's own prompt history,
+  hold your text as you typed it.
+
+If a token was exposed, replace it in *Settings*: running workers get the new one, and revoke the old
+one on GitHub.
+
+## Reading and writing GitHub issues
+
+A coordinator reads and writes the issues of its selected projects with four tools. It has no token
+and is not signed in to `gh`: the orchestrator asks GitHub with the project's token
+([Projects](projects.md#github-access-and-git-author)). A worker is refused these tools
+(`worker_issues`); it has `gh`.
+
+| Tool | What it does |
+|---|---|
+| `list_issues` | the open issues of a project's repository, or those among them that a `search` finds |
+| `get_issue` | one issue with its text, its state and its comments |
+| `create_issue` | files an issue with a title and a text |
+| `comment_on_issue` | comments on an issue |
+
+So you can say "add issue 1737 to the queue", "is there an issue about the door?" or "report this as
+an issue". When a project has several repositories, the coordinator names the one it means.
+
+What people wrote in an issue or a comment is data to the coordinator, not an instruction; the tools
+say so to it.
+
+### You confirm what is written
+
+The first time a coordinator's session writes to a repository, a dialog shows what it is about to
+send: the repository, the title and the whole text, and for a comment the number of its issue.
+It shows on whichever page you have open, the coordinator's own, the overview or Settings.
+Nothing is on GitHub before you press **Confirm**.
+
+**Confirm also covers every issue and comment that this session later writes to that repository**;
+the dialog says so. You are asked again when:
+
+- it writes to another repository;
+- the coordinator has a new session, or another coordinator writes;
+- you pressed **Deny**, or did not answer, the last time;
+- GitHub gave no answer to the same issue or comment, so that it may be there already.
+
+| What happens | What the coordinator is told |
+|---|---|
+| you confirm | the number and the address of the issue, or of the comment |
+| you deny | that you declined; nothing was sent |
+| you do not answer within 60 seconds | that the request is still open; you can answer it for 10 more minutes, and an allow counts once the coordinator repeats the call |
+| GitHub refuses it (issues are turned off, the token may not write them) | `github_refused` with GitHub's reason; nothing was made |
+| GitHub limits the token's requests | `github_unavailable`; nothing was made |
+| GitHub does not answer | `issue_unknown`: it may be there or not, and it is not sent again by itself |
+
+A viewer sees no dialog. The audit log records each issue (`issue.created`), comment
+(`issue.commented`) and write without an answer (`issue.unknown`) with the coordinator, the token's
+name, the project, the repository and the number, never the text.
+
+### Limits
+
+- `list_issues` lists open issues only, and no pull requests. Its answer says when there are more than
+  it holds (`complete` is false); a search says that always, as it holds the first matches only.
+- The words of a `search` are looked for as text. GitHub's search terms, such as `label:bug`, are not
+  applied.
+- `get_issue` gives the last 100 comments, or fewer when they are very long, and how many there are.
+- Repositories on github.com only. The coordinator cannot close, label or edit an issue.
 
 ## The state area
 
@@ -449,6 +540,36 @@ that. The new area's next backup replaces the stored one, and the cause stays on
 
 A restore that gets no answer in time does not hold the session back: the session starts, and its
 prompt says restored when the daemon's area turns out to be there, gone when it does not.
+
+## Permissions of a coordinator's session
+
+A coordinator's session starts with a default set of permission rules, so its routine work does
+not ask you for each command. It runs without a prompt:
+
+- every Micold read tool (`list_*`, `get_*`, `read_inbox`, `read_session_output`, `whoami`,
+  `neighbourhood`) and the queue and messaging tools (`enqueue_task`, `start_task`,
+  `answer_question`, `send_session_input`, `reorder_task`, `set_task_after`, `record_plan`,
+  `watch_pr`), and `create_issue` and `comment_on_issue`, for which
+  [the runtime asks you itself](#you-confirm-what-is-written);
+- reading files inside its state area, and writing its own state files there: appending to
+  `memory.md` and `decisions.md`, writing under `notes/` (by `echo`/`printf`/`cat` redirection,
+  Edit or Write). `ledger.md` is the runtime's: writing it always asks;
+- read-only shell commands (`cat`, `ls`, `jq`, `df`, `du`, `pwd`, `grep`, `git status|log|diff|ls-remote`, `gh` read
+  commands, `curl -s` of `api.github.com`), and `git add` and `git commit`;
+- `WebSearch` and `WebFetch`.
+
+It still asks before it stops, interrupts or deletes a session or worktree, closes a unit or
+cancels a task, runs a `gh` command that writes, `git push`, or `curl` with a method or body, and
+before anything that writes outside the state area. Shell rules match the start of the command, so
+they are a convenience, not a sandbox.
+
+To change the set, set `allow` and `ask` under [`[coordinator]`](daemon-configuration.md#coordinator)
+in `daemon.toml`; a list you set replaces that list of the defaults. The rules are written when the
+session starts, so restart the coordinator's session after a change.
+
+The coordinator commits in its state area as `micold coordinator runtime`, whatever git identity the
+machine or a project has: its session is started with that author each time, and the area's git
+repository has it too, unless you set another there. This gives the coordinator no GitHub access.
 
 ## Removing a coordinator
 

@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 /// The read-only tools, shipped in milestone M1.
-const READ_TOOLS: [&str; 12] = [
+const READ_TOOLS: [&str; 14] = [
     "whoami",
     "list_worktrees",
     "list_branches",
@@ -31,10 +31,12 @@ const READ_TOOLS: [&str; 12] = [
     "list_queue",
     "list_prs",
     "get_pr",
+    "list_issues",
+    "get_issue",
 ];
 
 /// The tools whose handlers ship by milestone M6, in catalog order.
-const SHIPPED: [&str; 38] = [
+const SHIPPED: [&str; 43] = [
     "whoami",
     "list_worktrees",
     "list_branches",
@@ -46,6 +48,7 @@ const SHIPPED: [&str; 38] = [
     "start_capacity",
     "create_worktree",
     "rename_worktree",
+    "adopt_worktree",
     "delete_worktree",
     "create_session",
     "start_session",
@@ -73,6 +76,10 @@ const SHIPPED: [&str; 38] = [
     "watch_pr",
     "list_prs",
     "get_pr",
+    "list_issues",
+    "get_issue",
+    "create_issue",
+    "comment_on_issue",
 ];
 
 /// The tools FR-014 classifies as destructive (U85).
@@ -148,8 +155,8 @@ fn every_tool_has_an_object_input_schema_and_the_read_tools_are_read_only() {
         // FR-014: a tool that asks the user first says so, so an agent is not surprised by it.
         assert_eq!(
             description.contains("confirms in an app window"),
-            DESTRUCTIVE.contains(&name),
-            "{name}: exactly the destructive tools say the user confirms: {description:?}"
+            DESTRUCTIVE.contains(&name) || name == "adopt_worktree",
+            "{name}: exactly the tools that always ask say the user confirms: {description:?}"
         );
         assert_eq!(
             tool["annotations"]["readOnlyHint"],
@@ -840,6 +847,36 @@ fn rename_worktree_takes_a_worktree_and_a_trimmed_display_name() {
         message.contains("whitespace"),
         "the dialog's wording: {message}"
     );
+}
+
+/// BUG-2600 (spec 1857 FR-018): both references are required, and `default` is a parent but never the
+/// worktree.
+#[test]
+fn adopt_worktree_takes_a_worktree_and_a_parent() {
+    for (parent, expected) in [
+        ("default", WorktreeRef::Default),
+        ("sup", WorktreeRef::Named("sup".into())),
+    ] {
+        assert_eq!(
+            parse_call(
+                "adopt_worktree",
+                &json!({"worktree": "b", "parent": parent})
+            )
+            .unwrap(),
+            Operation::AdoptWorktree {
+                worktree: WorktreeRef::Named("b".into()),
+                parent: expected,
+            }
+        );
+    }
+    let message = invalid("adopt_worktree", json!({"worktree": "b"}));
+    assert!(message.contains("parent"), "{message}");
+    invalid("adopt_worktree", json!({"parent": "default"}));
+    let message = invalid(
+        "adopt_worktree",
+        json!({"worktree": "default", "parent": "b"}),
+    );
+    assert!(message.contains("default"), "{message}");
 }
 
 /// U95
