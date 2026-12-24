@@ -660,6 +660,18 @@ reviews:
     snapshot: "30b542e23378cdd280ba16711f451156e4ec8120:77935e2e42f31b03d8cf86b1888dfee5ab72febb"
     head: f5b91f5758d783847d51e38a488d0e1e3ce1232c
     verdict: "CLEAN: 3 MINOR (held tokens of archived sessions, unaudited send for a gone session, one delete_session call off the blocking pool), carried as follow-ups"
+  - review: Review A M3
+    round: 1
+    scope: M3
+    snapshot: "b2400c4c30c45d91d56cba595f679efe2ddc7cac:3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba"
+    head: 3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba
+    verdict: "CLEAN: 2 MINOR (drawer reopened by Back sits above the confirmation in the overlay stack, carried as a follow-up; T062 wording, fixed)"
+  - review: Review B M3
+    round: 1
+    scope: M3
+    snapshot: "b2400c4c30c45d91d56cba595f679efe2ddc7cac:3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba"
+    head: 3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba
+    verdict: "CLEAN: 3 MINOR (CI half of Verify pending; T062 wording and drift-M3.md, both fixed)"
 declined:
   - milestone: design
     review: Plan review
@@ -668,6 +680,7 @@ declined:
 handover: "M3 is done and PR 2926 is open, ready. Reviews A and B are due: snapshot b2400c4c30c45d91d56cba595f679efe2ddc7cac:3b7d7aed4c8f8fd2f54634f79bfb66eff7cb54ba. After them: record the verdicts, fill the Agent review lines of the PR body."
 escalation: None.
 followups:
+  - "Below 600 px, a modal drawer reopened by browser Back takes Tab and Escape from the confirmation above it (_layout.tsx, platform/dialogStack.ts): not filed"
   - "#2816 close: D1 to D5, D12, D13 and D15 were never confirmed by the owner; SC-006 and masking with a real model were never shown (quickstart Results): not filed"
   - "#2816 close: Firefox and WebKit were not looked at by eye, only their browser tests: not filed"
   - "#2816 M2 review A round 2: an old unit whose session was archived is still handed its token on a re-hold; a token sent for a gone session is not audited (directory.rs, state.rs hold_workspace): not filed"

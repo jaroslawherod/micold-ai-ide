@@ -179,7 +179,7 @@ Done on 2026-12-24: the audit ([verification](tdd/verification.md)) and the quic
 
 ### Implementation
 
-- [x] T062 [US4] Show `ConfirmationHost` on every signed-in page: move it from `apps/client/src/features/shell/AppShell.tsx` to `apps/client/app/(app)/_layout.tsx`, inside the `AuthGate`. Check that the drawer, the shortcuts and an open dialog of another kind behave as before (a request waits until that dialog closes). This also covers the other agent requests (#2284). T061 passes
+- [x] T062 [US4] Show `ConfirmationHost` on every signed-in page: move it from `apps/client/src/features/shell/AppShell.tsx` to `apps/client/app/(app)/_layout.tsx`, inside the `AuthGate`. Check that the drawer, the shortcuts and an open dialog of another kind behave as before (a request shows over it, and what was typed there stays). This also covers the other agent requests (#2284). T061 passes
 - [x] T064 [US4] User guide: `docs/user-guide/agent-tools.md` and `docs/user-guide/coordinators.md` say that the dialog shows on whichever page is open
 
 **Checkpoint**: a user who asks a coordinator to file an issue confirms it without leaving its page.
