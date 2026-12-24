@@ -22,7 +22,7 @@ Decisions: [research.md](research.md). Data: [data-model.md](data-model.md). Con
 
 **Storage**: board rules live in the project's board file / daemon config `kanban.rules.*` (no new store); the no-retry hold is one boolean column on the queued task row (research R3)
 
-**Testing**: `cargo test -p micold-core` (selector, kanban resolve), `cargo test -p micold-daemon` orchestrator board tests, vitest in apps/client and packages/protocol, `mise run api-types -- --check`
+**Testing**: `cargo test -p micold-core` (selector, kanban resolve), `cargo test -p micold-daemon` orchestrator board tests, Jest in apps/client and packages/protocol, `mise run api-types -- --check`
 
 **Target Platform**: Linux daemon on Kubernetes; web client in Chromium, Firefox, Safari
 
@@ -80,7 +80,7 @@ FR-001/002: kanban.rs; FR-003/011: the step is gated on `auto_start` (default fa
 
 - core unit (`kanban.rs`, `queue.rs`): defaults, range refusal, resolve; selector for order, ties, `after`, blocked, phase limit, global cap, wait cap 1 and 3, fast path, off by default.
 - daemon orchestrator tests (also: no daemon room leaves the task unheld; reorder clears the hold) (`crates/micold-daemon/tests/orchestrator/board.rs` pattern): auto-start on capacity free, no start with it off, one `auto_started` notice per task, a failed start tells the coordinator once and is not retried, no running coordinator.
-- client vitest (`apps/client/tests/settings/projectKanbanGroup.test.tsx`) and protocol tests: the control, save, range error.
+- client Jest (`apps/client/tests/settings/projectKanbanGroup.test.tsx`) and protocol tests: the control, save, range error.
 - schema check (`mise run api-types -- --check`); quickstart §B visual pass for the settings page.
 
 ## Complexity Tracking

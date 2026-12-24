@@ -13,10 +13,20 @@ model: sonnet
 supervised: false
 worktree_branch: task-5ad773fe
 started: 2026-12-24
-phase: plan
-next_step: tasks unit
+phase: tasks
+next_step: design PR opened; await approval/merge, then M1
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T014
+    tier: full
+    deliverable: auto-start engine (rules, selector, daemon start, event, helm, docs, generated types)
+    state: queued
+  - id: M2
+    tasks: T015-T017
+    tier: light
+    deliverable: web board settings control for auto-start and wait cap
+    state: queued
 tasks:
   - id: spec
     unit: Spec 2910
@@ -30,6 +40,12 @@ tasks:
         result: clean after round 2
 decisions: []
 reviews:
+  - review: Tasks
+    round: 1
+    scope: tasks
+    snapshot: "f94ea53d78e419cf2b850db2a1bfc17df8865846:365a1ba475927aa3c432fcb9b5ad8afece750c71"
+    head: 365a1ba475927aa3c432fcb9b5ad8afece750c71
+    verdict: "CHANGES: 2 MAJOR (fixed, paths/Jest; prose only)"
   - review: Spec
     round: 1
     scope: spec
