@@ -1,0 +1,804 @@
+//! The room of the board (#2956): the generated invariants of data-model.md, the asks, the keeping
+//! and what a chosen task lacks.
+
+use super::super::returns::{seeds, small, Rng, World};
+use super::super::tests::{item, tight, With, A, B, NOW};
+use super::super::*;
+use super::{asks, held_up, waited_for, walk, Class, Keeper, Reckoning, Step};
+
+// `settle` of before #2956, copied as it was: the oracle of invariant 6.
+
+fn has_room(board: &Board, project: &str, phase: Phase, returning: bool) -> bool {
+    let limits = &board.limits[project];
+    let most = if returning {
+        limits.bound(phase)
+    } else {
+        limits.of(phase)
+    };
+    most.is_none_or(|most| Occupancy::of(board).count(project, phase) < most)
+}
+
+fn take_slots(board: &mut Board, changes: &mut Vec<Change>) {
+    while let Some(at) = board
+        .items
+        .iter()
+        .position(|i| i.open().is_some_and(Open::holds_slot) && paused(board, i))
+    {
+        let item = &mut board.items[at];
+        let id = item.id.clone();
+        if let Some(open) = item.open_mut() {
+            open.slot = Slot::Paused;
+        }
+        changes.push(Change::Slot {
+            item: id,
+            holds: false,
+        });
+    }
+}
+
+fn admitted(
+    board: &Board,
+    groups: BTreeMap<(String, Phase), Vec<Waiting>>,
+    returning: bool,
+) -> Option<usize> {
+    groups
+        .into_iter()
+        .filter(|((project, phase), _)| has_room(board, project, *phase, returning))
+        .find_map(|(_, group)| first(group))
+}
+
+fn give_slot(board: &mut Board, changes: &mut Vec<Change>) -> bool {
+    let groups = waiting(board, |item, open| {
+        (!open.holds_slot() && ready(board, item))
+            .then(|| ((item.project.clone(), open.phase), open.since))
+    });
+    let Some(at) = admitted(board, groups, false) else {
+        return false;
+    };
+    let id = board.items[at].id.clone();
+    if let Some(open) = board.items[at].open_mut() {
+        open.slot = Slot::Taken;
+    }
+    changes.push(Change::Slot {
+        item: id,
+        holds: true,
+    });
+    true
+}
+
+fn move_one(board: &mut Board, returning: bool, now: i64, changes: &mut Vec<Change>) -> bool {
+    let groups = waiting(board, |item, open| {
+        movable(board, item, open)
+            .filter(|w| w.cause.is_return() == returning)
+            .map(|w| ((item.project.clone(), w.to), w.since))
+    });
+    let Some(at) = admitted(board, groups, returning) else {
+        return false;
+    };
+    apply(board, at, now, changes);
+    true
+}
+
+fn settle_before(board: &mut Board, now: i64) -> Vec<Change> {
+    let mut changes = Vec::new();
+    loop {
+        take_slots(board, &mut changes);
+        if !move_one(board, true, now, &mut changes)
+            && !give_slot(board, &mut changes)
+            && !move_one(board, false, now, &mut changes)
+            && !exchange(board, now, &mut changes)
+        {
+            return changes;
+        }
+    }
+}
+
+/// What holds of every board that `settle` returned (data-model.md *Invariants* 3, 4 and 7).
+pub(in super::super) fn check_settled(board: &Board) {
+    let mut again = board.clone();
+    assert_eq!(settle(&mut again, NOW), [], "it settles once: {board:#?}");
+    let asks = asks(board);
+    let (next, keepers) = walk(board, &asks);
+    assert!(next.is_none(), "an ask that fits is left");
+    let r = Reckoning::of(board);
+    for keeper in &keepers {
+        let need = &keeper.need;
+        for kind in need.kinds.iter().filter(|k| !k.unknown()) {
+            if r.free(kind, need.returning) > 0 {
+                continue;
+            }
+            let holders = r.holders(kind);
+            assert!(
+                !holders.is_empty() || r.leaving(kind),
+                "nobody has {kind:?}"
+            );
+            for ask in asks.iter().filter(|a| holders.contains(&a.at)) {
+                let by = held_up(
+                    &r,
+                    std::slice::from_ref(keeper),
+                    Some(ask.at),
+                    &ask.need.takes,
+                );
+                assert_eq!(by, None, "it holds up what it waits for: {board:#?}");
+            }
+        }
+    }
+    for item in &board.items {
+        let first_in_todo = item.first.is_some() && item.phase() == Some(Phase::Todo);
+        if first_in_todo && obstacle(board, item).is_some() {
+            let at = |k: &Keeper| board.items[k.at].id == item.id;
+            assert!(
+                !keepers.iter().any(at),
+                "{} keeps with an obstacle",
+                item.id
+            );
+        }
+    }
+}
+
+#[test]
+fn no_generated_board_with_holds_and_marks_locks_up() {
+    seeds(1_500, |rng| {
+        let count = 3 + rng.below(8);
+        World::new(rng, count, small)
+            .with_orders(rng)
+            .run(rng, true);
+    });
+}
+
+/// Any board of up to eight items that need no host room, none on hold and none marked.
+fn any_board(rng: &mut Rng) -> Board {
+    let count = 2 + rng.below(7);
+    let mut items = Vec::new();
+    let mut paused: Option<(String, Phase)> = None;
+    for n in 0..count {
+        let phase = Phase::ALL[rng.below(5)];
+        let mut i = item(&n.to_string(), phase)
+            .of(["c1", "c2"][rng.below(2)], [A, B][rng.below(2)])
+            .at(u32::try_from(n).unwrap());
+        if let ItemState::Open(open) = &mut i.state {
+            // The longest wait and the queue's order agree: only across groups they may differ.
+            open.since = i64::try_from(n).unwrap();
+            let moves = [
+                (Phase::Implement, MoveCause::Planned),
+                (Phase::Ci, MoveCause::Reported),
+                (Phase::ReviewShip, MoveCause::Green),
+                (Phase::Implement, MoveCause::ChecksFailed),
+                (Phase::Ci, MoveCause::NewHead),
+                (Phase::Plan, MoveCause::PlanInvalid),
+                (Phase::Todo, MoveCause::RejectedToTodo),
+            ];
+            if phase != Phase::Todo && rng.below(3) > 0 {
+                let (to, cause) = moves[rng.below(moves.len())];
+                let since = i64::try_from(rng.below(50)).unwrap();
+                if to != phase && (cause.is_return() || to > phase) {
+                    open.want = Some(Want { to, cause, since });
+                }
+            }
+            // Paused items of several groups go by the longest wait now: the one meant difference.
+            let group = (i.project.clone(), phase);
+            let same = paused.as_ref().is_none_or(|p| *p == group);
+            if phase >= Phase::Ci && same && rng.below(4) == 0 {
+                open.slot = Slot::Paused;
+                paused = Some(group);
+            }
+            if rng.below(6) == 0 {
+                open.blocks.insert(BlockCause::Question);
+            }
+        }
+        if n > 0 && rng.below(3) == 0 {
+            i.after = Some(rng.below(n).to_string());
+        }
+        items.push(i);
+    }
+    let mut board = tight(items, 8);
+    for project in [A, B] {
+        board.limits.insert(project.into(), small(rng));
+    }
+    board
+}
+
+/// Invariant 6 (SC-010).
+#[test]
+fn a_board_without_holds_and_marks_changes_as_before() {
+    seeds(5_000, |rng| {
+        let board = any_board(rng);
+        let (mut new, mut old) = (board.clone(), board.clone());
+        let mut changes = settle(&mut new, NOW);
+        let mut before = settle_before(&mut old, NOW);
+        for item in new.items.iter_mut().chain(&mut old.items) {
+            item.judged = Judged::Accepted;
+        }
+        let key = |c: &Change| format!("{c:?}");
+        assert_eq!(new, old, "{changes:?}\n{before:?}\n{board:#?}");
+        changes.sort_by_key(key);
+        before.sort_by_key(key);
+        assert_eq!(changes, before);
+    });
+}
+
+// The asks (data-model.md *Asks*).
+
+fn machine() -> Pool {
+    Pool::Machine("m".into())
+}
+
+/// `board` with one `pool` that every item needs and `free` places in it; `holders` have theirs.
+fn with_pool(mut board: Board, pool: &Pool, free: u32, holders: &[&str]) -> Board {
+    let holders: BTreeSet<String> = holders.iter().map(|id| (*id).to_owned()).collect();
+    let need = |i: &Item| {
+        if holders.contains(&i.id) {
+            HostNeed::Has
+        } else {
+            HostNeed::OneOf([pool.clone()].into())
+        }
+    };
+    board.rooms = Some(Rooms {
+        fresh: true,
+        needs: board
+            .items
+            .iter()
+            .map(|i| (i.id.clone(), need(i)))
+            .collect(),
+        pools: [(
+            pool.clone(),
+            PoolRoom {
+                free,
+                holders: holders.clone(),
+                ..PoolRoom::default()
+            },
+        )]
+        .into(),
+        running: ["c1".to_owned(), "c2".to_owned()].into(),
+        ..Rooms::default()
+    });
+    board
+}
+
+fn rooms(board: &mut Board) -> &mut Rooms {
+    board.rooms.as_mut().unwrap()
+}
+
+fn returns(item: Item, to: Phase, since: i64) -> Item {
+    let mut item = item.wants(to, since);
+    if let ItemState::Open(open) = &mut item.state {
+        open.want = Some(Want {
+            to,
+            cause: MoveCause::ChecksFailed,
+            since,
+        });
+    }
+    item
+}
+
+fn order(board: &Board) -> Vec<&str> {
+    let ids = asks(board).into_iter();
+    ids.map(|a| board.items[a.at].id.as_str()).collect()
+}
+
+fn start(board: &Board, task: &str) -> Result<Phase, StartRefusal> {
+    let item = board.item(task).unwrap();
+    let target = crate::coordination::queue::start_phase(item.fast_path);
+    start_check(
+        board,
+        &item.coordinator,
+        task,
+        &[A.into(), B.into()],
+        target,
+    )
+}
+
+fn kept(first: &str) -> Result<Phase, StartRefusal> {
+    let first = first.to_owned();
+    Err(StartRefusal::KeptForFirst { first })
+}
+
+fn keeping(board: &Board) -> Vec<String> {
+    keepers(board).into_iter().map(|(id, _)| id).collect()
+}
+
+const BACK: Slot = Slot::AfterHold { since: 5 };
+
+fn slot_in(phase: Phase) -> Kind {
+    Kind::Phase {
+        project: A.into(),
+        phase,
+    }
+}
+
+#[test]
+fn each_row_of_the_table_asks_for_its_room() {
+    let host = Kind::Host([machine()].into());
+    let all = Kind::AllProjects;
+    let implement = || slot_in(Phase::Implement);
+    let mut full_machine = item("t", Phase::Implement);
+    full_machine.machine_wait = true;
+    for (t, class, step, needs, takes) in [
+        (
+            returns(item("t", Phase::Ci), Phase::Implement, 1),
+            Class::Return,
+            Step::Move,
+            vec![implement()],
+            vec![implement(), all.clone()],
+        ),
+        (
+            returns(item("t", Phase::Ci).slot(BACK), Phase::Implement, 1),
+            Class::Return,
+            Step::Move,
+            vec![implement(), host.clone()],
+            vec![implement(), all.clone(), host.clone()],
+        ),
+        (
+            item("t", Phase::ReviewShip).slotless(),
+            Class::WithoutSlot,
+            Step::Slot,
+            vec![slot_in(Phase::ReviewShip)],
+            vec![slot_in(Phase::ReviewShip)],
+        ),
+        (
+            item("t", Phase::Implement).slot(BACK),
+            Class::WithoutSlot,
+            Step::Slot,
+            vec![implement(), all.clone(), host.clone()],
+            vec![implement(), all.clone(), host.clone()],
+        ),
+        (
+            item("t", Phase::Plan).wants(Phase::Implement, 1).slot(BACK),
+            Class::WithoutSlot,
+            Step::Move,
+            vec![implement(), all.clone(), host.clone()],
+            vec![implement(), all.clone(), host.clone()],
+        ),
+        (
+            item("t", Phase::Plan).wants(Phase::Implement, 1),
+            Class::Forward,
+            Step::Move,
+            vec![implement()],
+            vec![implement()],
+        ),
+        (
+            item("t", Phase::Todo).first(2),
+            Class::First(std::cmp::Reverse(2)),
+            Step::Elsewhere,
+            vec![slot_in(Phase::Plan), all.clone(), host.clone()],
+            vec![slot_in(Phase::Plan), all.clone(), host.clone()],
+        ),
+        (
+            full_machine,
+            Class::Return,
+            Step::Elsewhere,
+            vec![host.clone()],
+            vec![host.clone()],
+        ),
+    ] {
+        let board = with_pool(tight(vec![t.clone()], 8), &machine(), 0, &[]);
+        let found = asks(&board);
+        assert_eq!(found.len(), 1, "{t:?}");
+        assert_eq!((found[0].class, found[0].step), (class, step), "{t:?}");
+        assert_eq!(found[0].need.kinds, needs, "{t:?}");
+        assert_eq!(found[0].need.takes, takes, "{t:?}");
+    }
+    for silent in [
+        item("t", Phase::Todo),
+        item("t", Phase::Implement),
+        item("t", Phase::Ci).slot(Slot::OnHold),
+        item("t", Phase::Plan)
+            .wants(Phase::Implement, 1)
+            .blocked(BlockCause::Question),
+    ] {
+        let board = with_pool(tight(vec![silent], 8), &machine(), 3, &[]);
+        assert_eq!(order(&board), [""; 0]);
+    }
+}
+
+#[test]
+fn the_order_is_first_marks_then_returns_then_the_longest_wait_then_forward_moves() {
+    let board = tight(
+        vec![
+            item("forward", Phase::Plan).wants(Phase::Implement, 1),
+            item("late", Phase::Implement).slot(Slot::AfterHold { since: 9 }),
+            item("early", Phase::Implement)
+                .slot(Slot::AfterHold { since: 3 })
+                .at(7),
+            returns(item("return", Phase::Ci), Phase::Implement, 8),
+            item("first", Phase::Plan)
+                .wants(Phase::Implement, 9)
+                .first(1),
+            returns(item("last marked", Phase::Ci), Phase::Implement, 9).first(2),
+        ],
+        8,
+    );
+    let board = with_pool(board, &machine(), 1, &[]);
+    assert_eq!(
+        order(&board),
+        ["last marked", "first", "return", "early", "late", "forward"]
+    );
+}
+
+#[test]
+fn a_resumed_item_gets_the_place_on_its_machine_after_a_return_that_waits_there() {
+    let mut waits = item("return", Phase::Implement);
+    waits.machine_wait = true;
+    let resumed = item("resumed", Phase::Plan).slot(BACK);
+    for (free, slot) in [(1, BACK), (2, Slot::Taken)] {
+        let board = tight(vec![waits.clone(), resumed.clone()], 8);
+        let mut board = with_pool(board, &machine(), free, &[]);
+        settle(&mut board, NOW);
+        assert_eq!(board.items[1].open().unwrap().slot, slot, "{free} free");
+        assert_eq!(host_order(&board), [("return".to_owned(), true)]);
+    }
+}
+
+#[test]
+fn a_start_for_which_no_pod_can_be_made_makes_no_ask() {
+    let board = || {
+        let first = item("t", Phase::Todo).first(1);
+        with_pool(tight(vec![first], 8), &Pool::Pods, 1, &[])
+    };
+    let mut quiet = board();
+    rooms(&mut quiet).quiet_until = Some(77);
+    let mut waits = board();
+    rooms(&mut waits).coordinator_waits = true;
+    let mut away = board();
+    let unreachable = ("t".to_owned(), HostNeed::Unreachable);
+    rooms(&mut away).needs.extend([unreachable]);
+    for (board, found) in [
+        (quiet, Obstacle::NoSpace { next_try: 77 }),
+        (waits, Obstacle::CoordinatorFirst),
+        (away, Obstacle::Unreachable),
+    ] {
+        assert_eq!(order(&board), [""; 0], "{found:?}");
+        assert_eq!(obstacle(&board, &board.items[0]), Some(found));
+    }
+}
+
+/// Plan review round 3 F1: a first task in TODO that `start_check` refuses for anything but room
+/// makes no ask, so it takes no place in the reckoning (invariant 9).
+#[test]
+fn every_refusal_of_a_start_is_about_room_or_an_obstacle() {
+    let first = || item("t", Phase::Todo).first(1);
+    let check = |items: Vec<Item>, change: &dyn Fn(&mut Board), found: Option<Obstacle>| {
+        let mut board = with_pool(tight(items, 8), &machine(), 1, &[]);
+        change(&mut board);
+        let t = board.item("t").unwrap();
+        assert_eq!(obstacle(&board, t), found, "{t:?}");
+        let asked = order(&board).contains(&"t");
+        assert_eq!(asked, found.is_none(), "{t:?}");
+    };
+    let same = |_: &mut Board| {};
+    check(vec![first()], &same, None);
+    check(
+        vec![first().after("a"), item("a", Phase::Implement)],
+        &same,
+        Some(Obstacle::Dependency),
+    );
+    for cause in [BlockCause::ProjectUnselected, BlockCause::Dependency] {
+        check(vec![first().blocked(cause)], &same, Some(Obstacle::Blocked));
+    }
+    // PLAN is full, but of a task on the board: room.
+    check(vec![first(), item("o", Phase::Plan)], &same, None);
+    let failed = |b: &mut Board| b.items[0].start = StartState::Failed;
+    check(vec![first()], &failed, Some(Obstacle::StartFailed));
+    let no_space = |b: &mut Board| b.items[0].start = StartState::NoSpace { next_try: 9 };
+    let next = Obstacle::NoSpace { next_try: 9 };
+    check(vec![first()], &no_space, Some(next));
+    let stopped = |b: &mut Board| rooms(b).running.clear();
+    check(vec![first()], &stopped, Some(Obstacle::CoordinatorStopped));
+}
+
+/// Invariant 9: the dependency of a first task is resumed and waits for the very places that the
+/// first task would take. The dependency gets them.
+#[test]
+fn a_resumed_dependency_gets_the_place_its_first_task_would_take() {
+    let board = tight(
+        vec![
+            item("t", Phase::Todo).first(1).after("a"),
+            item("a", Phase::Plan).slot(BACK),
+        ],
+        1,
+    );
+    let mut board = with_pool(board, &machine(), 1, &[]);
+    assert_eq!(keeping(&board), [""; 0]);
+    settle(&mut board, NOW);
+    assert_eq!(board.items[1].open().unwrap().slot, Slot::Taken);
+}
+
+// Keeping room (FR-017, FR-018).
+
+#[test]
+fn a_first_task_keeps_the_free_place_from_a_start_and_from_the_others() {
+    let items = vec![
+        item("t", Phase::Todo).first(1).at(5),
+        item("o", Phase::Todo),
+        item("resumed", Phase::Plan).slot(BACK),
+    ];
+    let mut board = with_pool(tight(items, 8), &machine(), 5, &[]);
+    settle(&mut board, NOW);
+    assert_eq!(board.items[2].open().unwrap().slot, BACK, "it waits behind");
+    assert_eq!(keeping(&board), ["t"]);
+    assert_eq!(start(&board, "o"), kept("t"));
+    assert_eq!(start(&board, "t"), Ok(Phase::Plan));
+    // With a second place there is one for each.
+    board.limits.get_mut(A).unwrap().plan = 2;
+    assert_eq!(start(&board, "o"), Ok(Phase::Plan));
+}
+
+#[test]
+fn a_first_task_keeps_each_kind_while_it_waits_for_another() {
+    // It lacks a place on the machine only, and `run` has it: PLAN stays free for it.
+    let items = vec![
+        item("t", Phase::Todo).first(1),
+        item("o", Phase::Todo),
+        item("run", Phase::Implement),
+    ];
+    let board = with_pool(tight(items, 8), &machine(), 0, &["run"]);
+    assert_eq!(start(&board, "o"), kept("t"));
+    assert_eq!(kept_pools(&board, None).get(&machine()), Some(&"t".into()));
+    // In another phase and on another machine nothing is kept.
+    let mut other = board.clone();
+    let elsewhere = Pool::Machine("n".into());
+    let need = HostNeed::OneOf([elsewhere.clone()].into());
+    rooms(&mut other).needs.insert("o".into(), need);
+    let free = PoolRoom {
+        free: 1,
+        ..PoolRoom::default()
+    };
+    rooms(&mut other).pools.insert(elsewhere, free);
+    other.items[1].fast_path = true;
+    other.limits.get_mut(A).unwrap().implement = 2;
+    assert_eq!(start(&other, "o"), Ok(Phase::Implement));
+}
+
+#[test]
+fn a_first_task_keeps_nothing_when_only_the_outside_has_the_room() {
+    let items = vec![item("t", Phase::Todo).first(1), item("o", Phase::Todo)];
+    let mut board = with_pool(tight(items, 8), &machine(), 0, &[]);
+    let pool = rooms(&mut board).pools.get_mut(&machine()).unwrap();
+    pool.outside.insert(Outside::UserSessions);
+    let found = obstacle(&board, &board.items[0]);
+    assert_eq!(found, Some(Obstacle::Outside(vec![Outside::UserSessions])));
+    assert_eq!(start(&board, "o"), Ok(Phase::Plan));
+    // A place that is being given back counts as room to come.
+    let pool = rooms(&mut board).pools.get_mut(&machine()).unwrap();
+    pool.leaving = 1;
+    assert_eq!(start(&board, "o"), kept("t"));
+}
+
+#[test]
+fn a_marked_task_that_is_not_ready_keeps_nothing() {
+    for blocked in [
+        returns(item("t", Phase::Ci), Phase::Implement, 1).blocked(BlockCause::WorkspaceLost),
+        item("t", Phase::ReviewShip).slotless().after("i"),
+    ] {
+        let items = vec![blocked.first(1), item("i", Phase::Implement)];
+        let mut board = with_pool(tight(items, 8), &machine(), 1, &[]);
+        board.limits.get_mut(A).unwrap().return_overflow = 0;
+        assert_eq!(keeping(&board), [""; 0]);
+    }
+}
+
+/// The spec's case: every place for a pod belongs to parked workers whose checks failed and who
+/// wait for the slot that the first task needs too.
+#[test]
+fn a_first_task_does_not_hold_up_those_whose_pods_it_waits_for() {
+    let mut first = item("t", Phase::Todo).first(1);
+    first.fast_path = true;
+    let items = vec![
+        first,
+        returns(item("a", Phase::Ci), Phase::Implement, 1),
+        returns(item("b", Phase::Ci), Phase::Implement, 2).at(1),
+        item("o", Phase::Plan).wants(Phase::Implement, 1),
+    ];
+    let mut board = with_pool(tight(items, 8), &Pool::Pods, 0, &["a", "b"]);
+    board.limits.get_mut(A).unwrap().return_overflow = 0;
+    board.items.push(item("full", Phase::Implement));
+    assert_eq!(keeping(&board), ["t"]);
+    board.items[4].state = ItemState::Ended(Ending::Done);
+    settle(&mut board, NOW);
+    assert_eq!(board.items[1].phase(), Some(Phase::Implement));
+    // `o` has no pod and is not waited for: the slot that frees next is not for it.
+    board.items[1].state = ItemState::Ended(Ending::Done);
+    board.items[2].state = ItemState::Ended(Ending::Done);
+    rooms(&mut board).pools.get_mut(&Pool::Pods).unwrap().free = 1;
+    settle(&mut board, NOW);
+    assert_eq!(board.items[3].phase(), Some(Phase::Plan));
+    assert_eq!(start(&board, "t"), Ok(Phase::Implement));
+}
+
+/// A place under the limit over all projects that planned tasks hold, who wait for the slot.
+#[test]
+fn a_first_task_lets_the_planned_ones_pass_that_hold_the_last_place_over_all_projects() {
+    let mut first = item("t", Phase::Todo).first(1);
+    first.fast_path = true;
+    let items = vec![first, item("p", Phase::Plan).wants(Phase::Implement, 1)];
+    let mut board = with_pool(tight(items, 1), &machine(), 3, &["p"]);
+    settle(&mut board, NOW);
+    assert_eq!(board.items[1].phase(), Some(Phase::Implement));
+}
+
+#[test]
+fn of_two_first_tasks_only_the_one_marked_last_keeps_room_from_the_other() {
+    let items = vec![
+        item("old", Phase::Todo).first(1),
+        item("new", Phase::Todo).first(2).at(1),
+    ];
+    let board = with_pool(tight(items, 8), &machine(), 5, &[]);
+    assert_eq!(start(&board, "new"), Ok(Phase::Plan));
+    assert_eq!(start(&board, "old"), kept("new"));
+}
+
+#[test]
+fn a_first_return_keeps_the_overflow_and_the_exchange_still_happens() {
+    let items = vec![
+        returns(item("t", Phase::Ci), Phase::Implement, 5).first(1),
+        returns(item("o", Phase::Ci), Phase::Implement, 1).at(1),
+        item("i", Phase::Implement),
+    ];
+    let mut board = with_pool(tight(items, 8), &machine(), 1, &[]);
+    board.limits.get_mut(A).unwrap().ci = 2;
+    board.limits.get_mut(A).unwrap().return_overflow = 1;
+    settle(&mut board, NOW);
+    assert_eq!(board.items[0].phase(), Some(Phase::Implement));
+    assert_eq!(board.items[1].phase(), Some(Phase::Ci));
+
+    let circle = vec![
+        item("t", Phase::Todo).first(1),
+        returns(item("o", Phase::Ci), Phase::Implement, 1),
+        item("i", Phase::Implement).wants(Phase::Ci, 1),
+    ];
+    let mut board = with_pool(tight(circle, 8), &machine(), 1, &[]);
+    board.items[0].fast_path = true;
+    board.limits.get_mut(A).unwrap().return_overflow = 0;
+    settle(&mut board, NOW);
+    assert_eq!(board.items[1].phase(), Some(Phase::Implement));
+    assert_eq!(board.items[2].phase(), Some(Phase::Ci));
+}
+
+#[test]
+fn before_the_first_look_a_first_task_keeps_its_slots() {
+    let items = vec![item("t", Phase::Todo).first(1), item("o", Phase::Todo)];
+    let board = tight(items, 8);
+    assert_eq!(start(&board, "o"), kept("t"));
+}
+
+// What a chosen task lacks (FR-019).
+
+#[test]
+fn the_takers_of_each_full_kind_are_named_and_the_task_it_comes_after_cannot_be_picked() {
+    let items = vec![
+        item("t", Phase::Todo).after("a"),
+        item("a", Phase::Plan),
+        item("b", Phase::Implement).of("c2", B),
+        item("free", Phase::Ci),
+        item("held", Phase::Plan).slot(Slot::OnHold),
+    ];
+    let board = with_pool(tight(items, 2), &machine(), 1, &[]);
+    let room = first_room(&board, "t");
+    let full: Vec<_> = room
+        .full
+        .iter()
+        .map(|f| (f.kind.clone(), f.count, f.limit, f.short))
+        .collect();
+    assert_eq!(
+        full,
+        [
+            (slot_in(Phase::Plan), 1, Some(1), 1),
+            (Kind::AllProjects, 2, Some(2), 1),
+        ]
+    );
+    let taker = |task: &str, frees: &[usize], pickable| Taker {
+        task: task.into(),
+        frees: frees.to_vec(),
+        pickable,
+    };
+    assert_eq!(
+        room.takers,
+        [taker("a", &[0, 1], false), taker("b", &[1], true)]
+    );
+    // A lowered limit: more than one has to go.
+    let mut over = board.clone();
+    over.global_cap = 1;
+    assert_eq!(first_room(&over, "t").full[1].short, 2);
+    let done = tight(vec![item("t", Phase::Todo)], 8);
+    let free = with_pool(done, &machine(), 1, &[]);
+    assert_eq!(first_room(&free, "t"), FirstRoom::default());
+}
+
+/// Plan review round 3 F2: the pod of a worker that has run stays while its task is on hold.
+#[test]
+fn a_taker_frees_a_place_for_a_pod_only_while_its_worker_starts() {
+    let items = vec![
+        item("t", Phase::Todo),
+        item("a", Phase::Implement),
+        item("b", Phase::Ci).at(1),
+    ];
+    let mut board = with_pool(tight(items, 8), &Pool::Pods, 0, &["a", "b"]);
+    let frees = |board: &Board| {
+        let room = first_room(board, "t");
+        assert_eq!((room.full.len(), room.full[0].short), (1, 1));
+        let takers = room.takers.into_iter();
+        takers.map(|t| (t.task, t.frees)).collect::<Vec<_>>()
+    };
+    let none = [("a".to_owned(), vec![]), ("b".to_owned(), vec![])];
+    assert_eq!(frees(&board), none);
+    let pods = rooms(&mut board).pools.get_mut(&Pool::Pods).unwrap();
+    pods.starting.insert("a".into());
+    let one = [("a".to_owned(), vec![0]), ("b".to_owned(), vec![])];
+    assert_eq!(frees(&board), one);
+    // The session on a shared machine is over with the hold.
+    let items = vec![item("t", Phase::Todo), item("a", Phase::Implement)];
+    let shared = with_pool(tight(items, 8), &machine(), 0, &["a"]);
+    assert_eq!(first_room(&shared, "t").takers[0].frees, [0]);
+}
+
+#[test]
+fn what_a_first_task_lacks_is_an_obstacle_or_room() {
+    let items = vec![item("t", Phase::Todo).first(1), item("a", Phase::Plan)];
+    let board = with_pool(tight(items, 8), &machine(), 1, &[]);
+    let Some(Lacks::Room(room)) = lacks(&board, &board.items[0]) else {
+        panic!("it lacks PLAN");
+    };
+    assert_eq!(room.takers[0].task, "a");
+    let mut failed = board.clone();
+    failed.items[0].start = StartState::Failed;
+    let shown = lacks(&failed, &failed.items[0]);
+    assert_eq!(shown, Some(Lacks::Obstacle(Obstacle::StartFailed)));
+    let works = tight(vec![item("t", Phase::Plan).first(1)], 8);
+    assert_eq!(lacks(&works, &works.items[0]), None);
+}
+
+/// plan.md *Performance Goals*: under 50 ms, also in a build that is not optimized.
+#[test]
+fn a_large_board_settles_in_time() {
+    let mut items = Vec::new();
+    for c in 0..5 {
+        for n in 0..200_u32 {
+            let phase = Phase::ALL[(n % 5) as usize];
+            let id = format!("{c}-{n}");
+            let mut i = item(&id, phase).of(&format!("c{c}"), A).at(n);
+            if n % 7 == 0 && phase != Phase::Todo {
+                i = i.slot(Slot::AfterHold { since: n.into() });
+            } else if phase == Phase::Ci {
+                i = returns(i, Phase::Implement, n.into());
+            }
+            if n % 50 == 1 {
+                i = i.first(u64::from(n + c * 1_000));
+            }
+            items.push(i);
+        }
+    }
+    let mut board = with_pool(tight(items, 20), &machine(), 10, &[]);
+    board.limits.insert(A.into(), Limits::default());
+    let began = std::time::Instant::now();
+    settle(&mut board, NOW);
+    let took = began.elapsed();
+    println!("settled in {took:?}");
+    let most = if cfg!(debug_assertions) { 500 } else { 50 };
+    assert!(took.as_millis() < most, "{took:?}");
+}
+
+/// The first task lacks a place over all projects; `y` has it and waits for CI, `c` there for
+/// REVIEW/SHIP, and `v` there for a slot in IMPLEMENT, which the first task and `k` need too.
+#[test]
+fn a_first_task_waits_for_those_that_its_holders_wait_for_in_turn() {
+    let mut first = item("t", Phase::Todo).first(2);
+    first.fast_path = true;
+    let items = vec![
+        first,
+        item("y", Phase::Implement).wants(Phase::Ci, 1),
+        item("c", Phase::Ci).wants(Phase::ReviewShip, 1),
+        returns(item("v", Phase::ReviewShip), Phase::Implement, 1),
+        returns(item("k", Phase::Ci).slotless(), Phase::Implement, 1).first(1),
+        item("o", Phase::Plan)
+            .wants(Phase::Implement, 1)
+            .of("c1", B),
+    ];
+    let mut board = with_pool(tight(items, 1), &machine(), 3, &[]);
+    let limits = board.limits.get_mut(A).unwrap();
+    (limits.implement, limits.return_overflow) = (2, 0);
+    let asks = asks(&board);
+    let found = waited_for(&Reckoning::of(&board), &asks, &asks[0]);
+    let named = found.iter().map(|at| board.items[*at].id.as_str());
+    // `o` has a place over all projects too, and `k` goes before `v`.
+    assert_eq!(named.collect::<Vec<_>>(), ["y", "c", "v", "k", "o"]);
+}

@@ -21,7 +21,7 @@ test (`hold_and_first.rs`), it is written first in that step.
 
 - [ ] T001 Merge `origin/main` with PR #2961 (#2936) in it; compare every function, type and file that plan.md, data-model.md and the
       contracts name with `main`, and correct those documents and this file where they differ (plan.md *Risks*). Take the next free
-      migration number (written `0034` below)
+      migration number (written `0035` below)
 
 ## Phase 2: Foundational (rules in the core, store)
 
@@ -61,10 +61,10 @@ test (`hold_and_first.rs`), it is written first in that step.
       lacking only a pod: no picks are enough; with one of them `starting`, picking it is enough)
 - [ ] T010 Implement `keepers`, `waited_for`, `Lacks` and `first_room` in core `board/room.rs`, and `start_check` with `on_hold` and
       `kept_for_first` in core `board.rs`, `queue.rs`, until T009 is green
-- [ ] T011 Failing tests: `tests/orchestrator/store_migrations.rs` (0034 on filled SQLite and PostgreSQL databases: rows of before read as never held,
+- [ ] T011 Failing tests: `tests/orchestrator/store_migrations.rs` (0035 on filled SQLite and PostgreSQL databases: rows of before read as never held,
       no mark; `on_node` = 1 where `running_since` is set) and `tests/orchestrator/board.rs` (each `Slot` decodes; `on_hold_at` with
       `resumed_at` or with `holds_slot = 1` is refused; mark, order, who and `orders` survive a restart)
-- [ ] T012 Add `crates/micold-orchestrator/migrations/{sqlite,postgres}/0034_hold_and_first.sql` (the columns of data-model *Tables*:
+- [ ] T012 Add `crates/micold-orchestrator/migrations/{sqlite,postgres}/0035_hold_and_first.sql` (the columns of data-model *Tables*:
       `on_hold_at`, `on_hold_by`, `on_hold_for`, `resumed_at`, `hold_note`, `first_order`, `first_by`, `first_at` NULL;
       `orders` NOT NULL DEFAULT 0; `worker_pods.on_node` NOT NULL DEFAULT 0) and `place()` in orch `board_store.rs`, `queue_store.rs`
 

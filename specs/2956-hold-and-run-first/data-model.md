@@ -1,6 +1,6 @@
 # Data model: Put tasks on hold and run one task first (#2956)
 
-Migration `0034_hold_and_first.sql`, for SQLite and PostgreSQL (the next free number when M1 starts), adds columns with defaults, so
+Migration `0035_hold_and_first.sql`, for SQLite and PostgreSQL (the next free number when M1 starts), adds columns with defaults, so
 rows of before read as "never held, no mark". All of this file is M1; M2 is open ([research R9](research.md)).
 
 ## Core types (`crates/micold-core/src/coordination/board.rs`, new module `board/room.rs`)
@@ -129,7 +129,7 @@ enough; with one worker still starting, picking it is enough.
 
 ## Tables
 
-### `queue_tasks`, new columns (0034)
+### `queue_tasks`, new columns (0035)
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -144,11 +144,11 @@ enough; with one worker still starting, picking it is enough.
 
 `place()` (orch `board_store.rs`) decodes the four variants and refuses `on_hold_at` with `resumed_at` or with `holds_slot = 1`.
 
-### `units` (0034)
+### `units` (0035)
 
 No new column: `parked_at` and `brief_due` say what is needed. A worker held before it got its brief has `brief_due = 1`.
 
-### `worker_pods` (0034)
+### `worker_pods` (0035)
 
 | Column | Meaning |
 |---|---|
