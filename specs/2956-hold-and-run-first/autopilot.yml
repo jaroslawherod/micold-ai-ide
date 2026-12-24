@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-an7a1x
 started: 2026-12-24
 phase: spec
-next_step: "Spec review, round 1 (opus): the prompt is /tmp/scratch-2956/spec-review-prompt.txt, the snapshot 3e0ce47ff5983f1549ba17a02df73ecd9d2c70d1:c49216b27eb0c9c3230ffeb2aabab861885d354d. Then clarify: one marker is open in FR-002."
+next_step: "Spec review, round 2 (scoped re-review, sonnet): the prompt is /tmp/scratch-2956/spec-review-prompt-r2.txt, the snapshot 9d7dd8715829939e33b4c195b49efc3d06d79740:816c98c3c49a3046cb261eb6a61e8f740b428648. Then clarify: one marker is open in FR-002."
 prs: []
 milestones: []
 tasks:
@@ -76,7 +76,49 @@ decisions:
     answer: "No, the pod is given back and its files are kept; the resume brings it back on them."
     by: agent-resolved
     evidence: "issue #2956#Acceptance (no host room); docs/user-guide/provisioned-daemons.md: Stop deletes the pod, keeping the volume"
-reviews: []
+  - id: D9
+    phase: spec
+    question: "What happens to a first mark when its task is put on hold?"
+    answer: "The hold takes it away; a plain resume does not bring it back, run first on the held task does."
+    by: agent-resolved
+    evidence: "spec review round 1 F2; FR-015"
+  - id: D10
+    phase: spec
+    question: "From whom does a waiting first task keep free room?"
+    answer: "From every task but those it waits for itself: the ones that hold the room it lacks, or that such a one waits for."
+    by: agent-resolved
+    evidence: "spec review round 1 F1; specs/2814-kanban-phase-capacity/spec.md#SC-008"
+  - id: D11
+    phase: spec
+    question: "What if the cluster has no space for the pod of a first task?"
+    answer: "No failed start. It keeps no room and is tried again first when a worker's pod goes, or when the silence of #2915 FR-014 ends."
+    by: agent-resolved
+    evidence: "spec review round 1 F3; specs/2915-worker-pods/spec.md#FR-013, FR-014, FR-015 (a new coordinator does not hold up workers either)"
+  - id: D12
+    phase: spec
+    question: "Does a resumed task wait with its slot for room on its machine?"
+    answer: "No, it takes slot and host room together; with the slot alone it could block the workers that hold the pods."
+    by: agent-resolved
+    evidence: "spec review round 1 F1, F4; FR-011, FR-029"
+  - id: D13
+    phase: spec
+    question: "How is unsaved work of a unit closed on hold saved?"
+    answer: "The user starts its session again: the pod comes back in the order of a return, without a slot, and is then a kept pod of #2915 FR-019. A discard needs no pod."
+    by: agent-resolved
+    evidence: "spec review round 1 F6; specs/2915-worker-pods/spec.md#FR-019"
+  - id: D14
+    phase: spec
+    question: "Does the wait cap of auto-start hold back a first task?"
+    answer: No.
+    by: agent-resolved
+    evidence: "spec review round 1 F8; D4: the user's order is the start"
+reviews:
+  - review: Spec 2956
+    round: 1
+    scope: design
+    snapshot: "3e0ce47ff5983f1549ba17a02df73ecd9d2c70d1:c49216b27eb0c9c3230ffeb2aabab861885d354d"
+    head: 816c98c3c49a3046cb261eb6a61e8f740b428648
+    verdict: "CHANGES: F1 BLOCKER, F2 to F6 MAJOR, F7 and F8 MINOR; all 8 fixed, none declined"
 declined: []
 handover: None.
 escalation: None.
