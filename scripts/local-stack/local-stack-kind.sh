@@ -273,7 +273,7 @@ db_answers() {
   local pod
   kubectl --context "$CONTEXT" -n "$NS" get "cluster.postgresql.cnpg.io/$RELEASE-db" -o name 9>&- >/dev/null 2>&1 || return 0
   for _ in $(seq 1 60); do
-    pod="$(primary_pod)"
+    pod="$(primary_pod)" || pod=""
     [ -z "$pod" ] || ! kubectl --context "$CONTEXT" -n "$NS" exec "$pod" -c postgres -- pg_isready -q 9>&- >/dev/null 2>&1 || return 0
     sleep 2
   done
@@ -289,7 +289,7 @@ if [ "$CMD" != up ]; then
       # A stopped node cannot be dumped, and `up` refuses to start one without the port mappings (BUG-2925): start it here.
       # Without kubectl, keep_state says why nothing can be dumped.
       if command -v kubectl >/dev/null 2>&1 && node_stopped; then
-        start_node || { say "the node of cluster $CLUSTER did not become Ready; nothing was deleted (mise run local-stack-reset discards the cluster and the data)" >&2; exit 1; }
+        start_node || { say "the node of cluster $CLUSTER did not become Ready; nothing was deleted (free the published ports or fix what the runtime reported above, then rerun; mise run local-stack-reset discards the cluster and the data)" >&2; exit 1; }
         db_answers
       fi
       keep_state "$DATA_REQ" || exit 1
