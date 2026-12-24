@@ -995,6 +995,10 @@ fn blocked_next(cause: BlockCause) -> &'static str {
             "a pull request of it was closed unmerged. Open it again, or report the one that \
              replaces it"
         }
+        BlockCause::Unreachable => {
+            "you could not be reached for a while. The mark goes by itself now that you are back; \
+             end your turn"
+        }
         BlockCause::WorkerFailed | BlockCause::WorkerStopped | BlockCause::WorkspaceLost => {
             "its worker or its workspace is recorded as lost. The coordinator is told and decides; \
              end your turn"
