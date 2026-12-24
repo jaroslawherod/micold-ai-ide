@@ -10,6 +10,14 @@
 #   W3  a closed unit with an uncommitted file: the pod stays and the file is named, until the owner discards it.
 #   W4  a size no node has, then a full quota, then an image that never enrols (three instances): the task is in TODO each time
 #       with the cause, and nothing is left.
+#   W5  a worker's pod deleted, its claim kept: the uncommitted file is there and the same conversation goes on, nothing told.
+#   W6  a worker's pod and claim deleted: the unit stopped, the task BLOCKED `workspace_lost`, one message, nothing left or made again.
+#   W7  one worker fills its memory up to the worker limit: the coordinator and the other worker answer meanwhile and keep their pods.
+#   W8  the coordinator's pod and claim deleted: the next session is told that the worker runs, and the worker is not touched; then
+#       another image name in the template: the worker goes on in its own pod.
+#
+# A worker's CLI is signed out here and records no conversation, and without one nothing is resumed: W5 to W8 write the one it would
+# have recorded (record_conversation of crates/micold-e2e/src/platform/mcp_tools.rs).
 #
 # The sessions namespace is this release's own: the ones before it may have left instances whose listener is gone.
 

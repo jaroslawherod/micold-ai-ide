@@ -1,20 +1,33 @@
-//! W1 to W4 of specs/2915-worker-pods/quickstart.md B.
+//! W1 to W8 of specs/2915-worker-pods/quickstart.md B.
 
 use std::collections::BTreeSet;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::time::Duration;
 
+use micold_e2e::fleet::cluster::Cluster;
+use micold_e2e::fleet::daemons;
 use micold_e2e::platform::env::cluster_or_skip;
-use micold_e2e::platform::mcp_tools::binding_files_in;
+use micold_e2e::platform::mcp_tools::{binding_files_in, on_daemon};
 use serde_json::{json, Value};
 
-use crate::crew::{kubectl, Crew, TOKEN};
-use crate::support::{claude_sessions_lock, ok, Api};
+use crate::crew::{delete, kubectl, Crew, TOKEN};
+use crate::support::{claude_sessions_lock, ok, Api, IDENTITY};
 
 /// How long a worker may take from its start until its session runs (US1.2).
 const STARTS: Duration = Duration::from_secs(180);
 /// How long a released pod may take until nothing of it is left (US2.1).
 const RELEASED: Duration = Duration::from_secs(60);
+/// How long a worker may take from the loss of its pod until its conversation goes on (US5.1).
+const RESUMED: Duration = Duration::from_secs(240);
+/// How long the loss of a worker's volume may take until it is told (US5.2).
+const LOST: Duration = Duration::from_secs(300);
+/// Longer than the driver waits for the session of a pod that is back before it calls it ended.
+const SETTLED: Duration = Duration::from_secs(75);
+/// How long the others may take to answer while one worker is out of memory (US5.4).
+const ANSWERED: Duration = Duration::from_secs(30);
+
+/// Leaves a file in the worktree that is in no commit.
+const DRAFT: &str = "echo kept-words >draft.txt && echo made";
 
 /// Commits a file in the worker's worktree on `daemon`.
 const COMMIT: &str = "echo w >w.txt && git add w.txt && \
@@ -169,6 +182,12 @@ fn patch_template(api: &Api, spec: Value) {
     );
 }
 
+/// The image of the release's template.
+fn template_image(cluster: &Cluster) -> String {
+    let image = "jsonpath={.spec.image}";
+    kubectl(cluster, &["get", "daemontemplate", "default", "-o", image])
+}
+
 /// The CPU of the template's worker entry.
 fn worker_cpu(api: &Api, cpu: &str) {
     patch_template(
@@ -186,16 +205,7 @@ fn w4_a_start_without_room_or_a_working_image_goes_back_to_todo_and_leaves_nothi
     let api = Api::open(&cluster);
     let crew = Crew::start(&api, "e2e-w4");
     let task = crew.enqueue("one");
-    let image = kubectl(
-        &cluster,
-        &[
-            "get",
-            "daemontemplate",
-            "default",
-            "-o",
-            "jsonpath={.spec.image}",
-        ],
-    );
+    let image = template_image(&cluster);
     let tried = catch_unwind(AssertUnwindSafe(|| {
         no_node(&api, &crew, &task);
         full_quota_then_no_image(&api, &crew, &task);
@@ -268,4 +278,230 @@ fn full_quota_then_no_image(api: &Api, crew: &Crew<'_>, task: &str) {
         let daemon = instance.strip_prefix("micold-").unwrap_or(instance);
         crew.gone(daemon, RELEASED);
     }
+}
+
+/// A worker at work, as the board and the cluster have it before something happens to its pod.
+struct AtWork {
+    task: String,
+    daemon: String,
+    pod: String,
+    conversation: String,
+    child: Value,
+    item: Value,
+}
+
+/// Starts a worker with a conversation to go on with and a draft in its worktree.
+fn at_work(crew: &Crew<'_>) -> AtWork {
+    let task = crew.enqueue("one");
+    let (_, daemon) = crew.run_task(&task, STARTS);
+    let conversation = crew.conversation(&daemon);
+    let made = crew.in_worktree(&daemon, DRAFT);
+    assert!(made.contains("made"), "{made}");
+    let what = "the worker shown as running";
+    let (child, item) = crew.api.until(what, Duration::from_secs(30), || {
+        let (child, item) = (crew.child()?, crew.task(&task)?);
+        let runs = child["pod"]["state"] == "running" && item["session"].is_string();
+        runs.then_some((child, item))
+    });
+    let pod = crew.pod(&daemon).expect("the worker's pod");
+    AtWork {
+        task,
+        daemon,
+        pod,
+        conversation,
+        child,
+        item,
+    }
+}
+
+/// Waits until `worker` is in another pod and its conversation goes on there, over its draft.
+fn goes_on(crew: &Crew<'_>, worker: &AtWork) {
+    let (daemon, conversation) = (&worker.daemon, &worker.conversation);
+    let what = format!("{conversation} to go on in another pod than {}", worker.pod);
+    crew.api.until(&what, RESUMED, || {
+        let pod = crew.pod(daemon)?;
+        let resumed = pod != worker.pod && crew.resumed(daemon, conversation);
+        (resumed && crew.child()?["state"] == "working").then_some(())
+    });
+    let draft = crew.in_worktree(daemon, "cat draft.txt");
+    assert_eq!(draft.trim(), "kept-words", "on {daemon}");
+    untouched(crew, worker);
+}
+
+/// `worker` is the one it was: on its daemon, with its session and its item.
+fn untouched(crew: &Crew<'_>, worker: &AtWork) {
+    let child = crew.child().expect("one child");
+    assert_eq!(child["state"], "working", "{child}");
+    for field in ["unit", "session", "pod"] {
+        assert_eq!(child[field], worker.child[field], "{field} of {child}");
+    }
+    let item = crew.task(&worker.task).expect("the item");
+    for field in ["phase", "unit", "session", "blocks", "start_cause"] {
+        assert_eq!(item[field], worker.item[field], "{field} of {item}");
+    }
+    assert_eq!(crew.workers(), std::slice::from_ref(&worker.daemon));
+    assert_eq!(crew.instances().len(), 1);
+}
+
+/// None of `events` is told.
+fn untold(crew: &Crew<'_>, events: &[&str]) {
+    for event in events {
+        assert_eq!(crew.events(event), 0, "{event}");
+    }
+}
+
+#[test]
+fn w5_a_worker_whose_pod_is_deleted_goes_on_with_its_files_and_its_conversation() {
+    let Some(cluster) = cluster_or_skip("workers::w5") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    let crew = Crew::start(&api, "e2e-w5");
+    let worker = at_work(&crew);
+    delete(&cluster, "pods", &worker.daemon);
+    goes_on(&crew, &worker);
+    // And it stays: a session that is not back in time is an end, which the driver tells late.
+    std::thread::sleep(SETTLED);
+    untouched(&crew, &worker);
+    untold(
+        &crew,
+        &["worker_lost", "worker_unreachable", "worker_start_failed"],
+    );
+}
+
+#[test]
+fn w6_a_worker_whose_volume_is_deleted_is_lost_told_once_and_leaves_nothing() {
+    let Some(cluster) = cluster_or_skip("workers::w6") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    let crew = Crew::start(&api, "e2e-w6");
+    let AtWork { task, daemon, .. } = at_work(&crew);
+    let coordinator = crew.pod(&crew.daemon).expect("the coordinator's pod");
+
+    delete(&cluster, "pods,persistentvolumeclaims", &daemon);
+    api.until("the worker shown as lost", LOST, || {
+        let (child, item) = (crew.child()?, crew.task(&task)?);
+        let blocks = item["blocks"].as_array()?;
+        let lost = blocks.iter().any(|b| b["cause"] == "workspace_lost");
+        (lost && child["state"] == "stopped").then_some(())
+    });
+    api.until("the coordinator told", ANSWERED, || {
+        (crew.events("worker_lost") == 1).then_some(())
+    });
+    crew.gone(&daemon, RELEASED);
+    // No later look tells it again or makes the pod again on an empty volume.
+    std::thread::sleep(Duration::from_secs(30));
+    assert_eq!(crew.events("worker_lost"), 1);
+    assert_eq!(crew.instances(), Vec::<String>::new());
+    let item = crew.task(&task).expect("the item");
+    assert_eq!(item["blocks"][0]["cause"], "workspace_lost", "{item}");
+    assert_eq!(crew.pod(&crew.daemon), Some(coordinator));
+}
+
+/// How often the container of `daemon` was started again.
+fn restarts(crew: &Crew<'_>, daemon: &str) -> u32 {
+    let count = daemons::status(&crew.api.cluster, daemon, "restartCount");
+    count.ok().and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+#[test]
+fn w7_a_worker_that_fills_its_memory_interrupts_only_itself() {
+    let Some(cluster) = cluster_or_skip("workers::w7") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    let crew = Crew::start(&api, "e2e-w7");
+    let tasks = ["one", "two"].map(|t| crew.enqueue(t));
+    let (_, hungry) = crew.run_task(&tasks[0], STARTS);
+    let (unit, other) = crew.run_task(&tasks[1], STARTS);
+    let conversation = crew.conversation(&hungry);
+    let limit = on_daemon(&cluster, &hungry, "cat /sys/fs/cgroup/memory.max");
+    assert_eq!(limit.trim(), "1610612736", "the worker entry's memory");
+    let beside = [&crew.daemon, &other].map(|d| (d, crew.pod(d), binding_files_in(&cluster, d)));
+
+    // `tail` keeps a line until it ends, and this one never does.
+    crew.in_worktree(&hungry, "(tail /dev/zero >/dev/null 2>&1 &)");
+    let answers = || {
+        let asked = std::time::Instant::now();
+        crew.tools.call("list_sessions", json!({}));
+        crew.tools
+            .call("read_session_output", json!({"session":unit}));
+        assert!(asked.elapsed() < ANSWERED, "{:?}", asked.elapsed());
+    };
+    api.until(
+        "the limit to end what filled it",
+        Duration::from_secs(120),
+        || {
+            answers();
+            let events = on_daemon(&cluster, &hungry, "cat /sys/fs/cgroup/memory.events");
+            let killed = events
+                .lines()
+                .filter_map(|l| l.strip_prefix("oom_kill "))
+                .any(|n| n.trim() != "0");
+            (killed || restarts(&crew, &hungry) > 0).then_some(())
+        },
+    );
+    answers();
+    for (daemon, pod, sessions) in beside {
+        assert!(
+            pod.is_some() && crew.pod(daemon) == pod,
+            "{daemon}: {pod:?}"
+        );
+        assert_eq!(restarts(&crew, daemon), 0, "{daemon}");
+        assert_eq!(binding_files_in(&cluster, daemon), sessions, "{daemon}");
+    }
+    // Whether the kernel ended the one process or the whole container, the worker goes on.
+    api.until("the hungry worker to go on", RESUMED, || {
+        let ran = restarts(&crew, &hungry) == 0 || crew.resumed(&hungry, &conversation);
+        (ran && binding_files_in(&cluster, &hungry).len() == 1).then_some(())
+    });
+    assert_eq!(crew.events("worker_lost"), 0);
+}
+
+#[test]
+fn w8_a_new_image_and_a_lost_coordinator_leave_the_worker_its_work() {
+    let Some(cluster) = cluster_or_skip("workers::w8") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    let image = template_image(&cluster);
+    // The crew is gone again when the image is put back, so that nothing of it rolls once more.
+    let tried = catch_unwind(AssertUnwindSafe(|| {
+        lost_coordinator_then_new_image(&api, &image);
+    }));
+    patch_template(&api, json!({"image":image}));
+    if let Err(panic) = tried {
+        resume_unwind(panic);
+    }
+}
+
+/// The coordinator's pod and volume go: its next session is told of the worker, which is not touched.
+/// Then every pod is made again with another name of the same image, and the worker goes on in its own.
+fn lost_coordinator_then_new_image(api: &Api, image: &str) {
+    let cluster = &api.cluster;
+    let mut crew = Crew::start(api, "e2e-w8");
+    let worker = at_work(&crew);
+
+    delete(cluster, "pods,persistentvolumeclaims", &crew.daemon);
+    crew.moves();
+    let briefing = crew.runtime()["briefing"].to_string();
+    let running = briefing.split_once("These units are running");
+    let running = running.expect(&briefing).1;
+    let line = format!("- {IDENTITY} in worktree ");
+    assert!(running.contains(&line), "{briefing}");
+    assert_eq!(crew.pod(&worker.daemon).as_ref(), Some(&worker.pod));
+    assert_eq!(restarts(&crew, &worker.daemon), 0);
+    untouched(&crew, &worker);
+    untold(&crew, &["worker_lost", "worker_unreachable"]);
+
+    let renamed = image
+        .strip_prefix("docker.io/library/")
+        .map_or_else(|| format!("docker.io/library/{image}"), str::to_owned);
+    patch_template(api, json!({"image":renamed}));
+    goes_on(&crew, &worker);
 }
