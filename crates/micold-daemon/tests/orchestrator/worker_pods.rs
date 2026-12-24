@@ -69,6 +69,8 @@ enum Play {
     Run,
     /// The pod is placed and nothing in it comes up.
     HoldBack,
+    /// The listener does not run: no status.
+    Silent,
     /// The status that the listener writes instead of making the pod.
     Refuse(DaemonInstanceStatus),
 }
@@ -159,6 +161,7 @@ impl PlayedListener {
             };
             let status = match play {
                 Play::Refuse(status) => status,
+                Play::Silent => continue,
                 Play::HoldBack => DaemonInstanceStatus::new(Phase::Starting),
                 // An instance that was made again over a pod that is up has no status yet.
                 Play::Run if pods.contains_key(&daemon) => {
@@ -291,6 +294,7 @@ impl Stand {
             TEMPLATE,
             CrdBounds {
                 poll: LOOK,
+                listener: Duration::from_secs(2),
                 ..CrdBounds::default()
             },
             Arc::new(|| 1_700_000_000),
@@ -908,4 +912,213 @@ async fn a_claim_without_a_row_is_undone_at_boot() {
     })
     .await;
     assert_eq!(stand.task(&office, &task).await["phase"], "todo");
+}
+
+/// The one start of `task` that failed, as its coordinator is told.
+async fn the_failure(stand: &Stand, office: &Office) -> Value {
+    until("the coordinator is told", async || {
+        !stand.told(office).await.is_empty()
+    })
+    .await;
+    let told = stand.told(office).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].0, "worker_start_failed");
+    told[0].1.clone()
+}
+
+/// US4.1, FR-009, SC-006: three pods are made and removed one after the other, then the start
+/// fails: the item is back in TODO, its coordinator is told once, nothing is left.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_fails_after_three_pods_and_leaves_nothing() {
+    let (stand, office) = Stand::with_office().await;
+    let (first, second) = (
+        stand.enqueue(&office, "one").await,
+        stand.enqueue(&office, "two").await,
+    );
+    let creates = stand.listener.instances.creates();
+    let failed = DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::StorageFailed);
+    stand.listener.play(Play::Refuse(failed));
+    let start = json!({"task": first});
+    stand
+        .call(&office, "start_task", start.clone())
+        .await
+        .unwrap();
+    until("the start failed", async || {
+        let pods = stand.pods_of_workers(&office);
+        assert!(pods.len() < 2, "never two pods for one worker: {pods:?}");
+        !stand.told(&office).await.is_empty()
+    })
+    .await;
+    assert_eq!(stand.listener.instances.creates() - creates, 3);
+    let body = the_failure(&stand, &office).await;
+    assert_eq!(
+        (&body["task"], &body["attempts"]),
+        (&json!(first), &json!(3))
+    );
+    assert!(body["cause"].as_str().unwrap().contains("volume"), "{body}");
+    assert!(
+        !body.to_string().contains("prov-"),
+        "no daemon is named: {body}"
+    );
+    stand.nothing_left(&office).await;
+    let item = stand.task(&office, &first).await;
+    assert_eq!(item["phase"], "todo");
+    assert!(item["position"].as_u64() < stand.task(&office, &second).await["position"].as_u64());
+
+    stand.listener.play(Play::Run);
+    stand.call(&office, "start_task", start).await.unwrap();
+    stand.worker_when("it starts again", |w| w.briefed).await;
+}
+
+/// US4.2: a repository without a commit ends the start at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clone_that_another_pod_does_not_cure_ends_the_start_at_once() {
+    let (stand, office) = Stand::with_office().await;
+    let creates = stand.listener.instances.creates();
+    empty_remote(&stand);
+    let args = json!({"project": A, "branch": "x"});
+    stand.call(&office, "create_worktree", args).await.unwrap();
+    let body = the_failure(&stand, &office).await;
+    assert!(body["cause"].as_str().unwrap().contains("empty"), "{body}");
+    assert_eq!(stand.listener.instances.creates() - creates, 1);
+    stand.nothing_left(&office).await;
+}
+
+/// FR-009: a clone that broke off is tried again in a new pod.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clone_that_broke_off_is_a_failed_attempt() {
+    let (stand, office) = Stand::with_office().await;
+    let creates = stand.listener.instances.creates();
+    let objects = stand.listener.remotes.path().join("acme/a.git/objects");
+    let away = stand.listener.remotes.path().join("away");
+    std::fs::rename(&objects, &away).unwrap();
+    std::fs::create_dir(&objects).unwrap();
+    let args = json!({"project": A, "branch": "x"});
+    stand.call(&office, "create_worktree", args).await.unwrap();
+    let row = stand
+        .worker_when("an attempt failed", |w| w.attempts > 0)
+        .await;
+    assert_eq!(row.cause.as_deref(), Some("worker.pod.clone_broken_off"));
+    std::fs::remove_dir(&objects).unwrap();
+    std::fs::rename(&away, &objects).unwrap();
+    let ends = |w: &WorkerRecord| w.state != WorkerState::Starting;
+    let row = stand.worker_when("the start ended", ends).await;
+    assert_eq!(row.state, WorkerState::Running, "{row:?}");
+    assert!(stand.listener.instances.creates() - creates > 1);
+}
+
+/// FR-009: without the listener nothing is counted, and the start goes on once it is back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_listener_that_is_not_running_costs_no_attempt() {
+    let (stand, office) = Stand::with_office().await;
+    stand.listener.play(Play::Silent);
+    let args = json!({"project": A, "branch": "x"});
+    stand.call(&office, "create_worktree", args).await.unwrap();
+    let waits = |w: &WorkerRecord| w.cause.as_deref() == Some("worker.pod.listener_not_running");
+    let row = stand.worker_when("it waits for the listener", waits).await;
+    assert_eq!((row.state, row.attempts), (WorkerState::Starting, 0));
+    stand.listener.play(Play::Run);
+    let runs = |w: &WorkerRecord| w.state == WorkerState::Running;
+    let ran = stand.worker_when("it runs", runs).await;
+    assert_eq!((ran.instance, ran.attempts), (row.instance, 0));
+}
+
+/// Who cancels a start.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum By {
+    Task,
+    User,
+    Close,
+    Delete,
+}
+
+/// US4.3, FR-011: a start that is cancelled by `cancel_task`, the user, `close_unit` or
+/// `delete_worktree` leaves nothing, its item is cancelled, and only a user's cancel is told.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancelled_start_leaves_nothing() {
+    let (stand, office) = Stand::with_office().await;
+    let mut told = 0;
+    for by in [By::Task, By::User, By::Close, By::Delete] {
+        let task = stand.enqueue(&office, "one").await;
+        stand.listener.play(Play::HoldBack);
+        let started = stand
+            .call(&office, "start_task", json!({"task": task}))
+            .await;
+        let unit = started.unwrap()["unit"].clone();
+        stand
+            .worker_when("the pod is held back", |w| w.instance.is_some())
+            .await;
+        let mut ws = stand.api.client().await;
+        let deleted = ws
+            .ask(json!({"id":1,"type":"delete_project","project":A}))
+            .await;
+        assert_eq!(deleted["reason"], "still_placed", "{deleted}");
+        match by {
+            By::User => {
+                let done = ws
+                    .ask(json!({"id":2,"type":"cancel_queue_task","task":task}))
+                    .await;
+                assert_ne!(done["type"], "error", "{done}");
+                told += 1;
+            }
+            By::Task => {
+                let args = json!({"task": task});
+                stand.call(&office, "cancel_task", args).await.unwrap();
+            }
+            By::Close | By::Delete => {
+                let tool = if by == By::Close {
+                    "close_unit"
+                } else {
+                    "delete_worktree"
+                };
+                let args = json!({"session": unit});
+                let done = stand.call(&office, tool, args).await.unwrap();
+                assert_eq!(done["state"], "cancelled", "{done}");
+            }
+        }
+        assert_eq!(
+            stand.task(&office, &task).await["phase"],
+            "cancelled",
+            "{by:?}"
+        );
+        stand.nothing_left(&office).await;
+        let all = stand.told(&office).await;
+        assert_eq!(all.len(), told, "{by:?}: {all:?}");
+    }
+    let body = the_failure(&stand, &office).await;
+    assert_eq!(body["cause"], "cancelled by the user");
+}
+
+/// FR-011: the worker of a coordinator that is removed while it starts goes with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_ends_when_its_coordinator_is_removed() {
+    let (stand, office) = Stand::with_office().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand.listener.play(Play::HoldBack);
+    let start = json!({"task": task});
+    stand.call(&office, "start_task", start).await.unwrap();
+    stand
+        .worker_when("the pod is held back", |w| w.instance.is_some())
+        .await;
+    stand.coordinator_is(PodState::Removing).await;
+    stand.nothing_left(&office).await;
+    assert_eq!(stand.task(&office, &task).await["phase"], "cancelled");
+    assert!(stand.told(&office).await.is_empty());
+}
+
+/// Plan *Design* 3: a start that ended while the orchestrator was stopped, or whose release was
+/// cut off, is released by the next one, and told once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_release_goes_on_after_a_restart() {
+    let (stand, office) = Stand::with_office().await;
+    stand.listener.play(Play::HoldBack);
+    let args = json!({"project": A, "branch": "x"});
+    stand.call(&office, "create_worktree", args).await.unwrap();
+    stand
+        .worker_when("the pod is held back", |w| w.instance.is_some())
+        .await;
+    let stand = stand
+        .restart_after("UPDATE worker_pods SET state = 'releasing', step = NULL")
+        .await;
+    stand.nothing_left(&office).await;
 }

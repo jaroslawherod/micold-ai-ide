@@ -1268,3 +1268,56 @@ pub(super) fn give_back(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cloned(clone: Option<CloneState>) -> Option<CloneSeen> {
+        let project: Project = serde_json::from_value(json!({
+            "id": "d1/p", "daemon_id": "d1", "name": "a", "path": "/a",
+            "identity": "remote:github.com/acme/a", "clone": clone,
+        }))
+        .unwrap();
+        clone_of(&project, "a")
+    }
+
+    /// T017: only a host that refuses the repository ends a start at once; whatever else a clone
+    /// fails of may not happen again, and a daemon that says nothing of a clone has it.
+    #[test]
+    fn a_refused_clone_is_told_from_one_that_broke_off() {
+        let failed = |reason| {
+            let repo = "acme/a".to_owned();
+            cloned(Some(CloneState::Failed { repo, reason })).unwrap()
+        };
+        assert!(matches!(
+            failed(CloneReason::NotFoundOrNoAccess),
+            CloneSeen::Refused(_)
+        ));
+        for reason in [
+            CloneReason::Unreachable,
+            CloneReason::DiskFull,
+            CloneReason::Interrupted,
+            CloneReason::Other,
+        ] {
+            assert!(
+                matches!(failed(reason), CloneSeen::BrokenOff(_)),
+                "{reason:?}"
+            );
+        }
+        let repo = "acme/a".to_owned();
+        let under_way = cloned(Some(CloneState::Cloning { repo }));
+        assert_eq!(under_way, Some(CloneSeen::UnderWay));
+        assert_eq!(cloned(None), None);
+    }
+
+    #[test]
+    fn what_a_coordinator_reads_names_no_daemon_and_no_pod() {
+        let said = format!("daemon prov-1 of {} failed", instance_name("prov-1"));
+        let clean = scrubbed(&said, "prov-1");
+        assert_eq!(
+            clean,
+            "daemon the worker's daemon of the worker's pod failed"
+        );
+    }
+}

@@ -80,7 +80,7 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
   `orch/queue.rs`, in `orch/worker_calls.rs`; `enabled()` is false under `MICOLD_E2E_SHARED_COORDINATORS` (plan Design 1,
   with a failing unit test), so the `tokens` release's suites stay; `starting` in the tool answers (contracts/agent-tools.md *Tools*); the descriptions agents read of `start_task` and
   `create_worktree`, in `crates/micold-core/src/mcp/tools.rs` (`crates/micold-core/tests/mcp_tools_catalog.rs` first)
-- [ ] T017 [US1] Additive clone failure `reason` (`refused`, `empty`, `broken_off`; missing means `broken_off`) in
+- [X] T017 [US1] Additive clone failure `reason` (`refused`, `empty`, `broken_off`; missing means `broken_off`) in
   `core/protocol/messages.rs` and the daemon's clone code, with failing tests in `crates/micold-daemon/tests/clone_restart.rs`
   or beside the existing clone tests
 - [X] T018 [US1] The driver for `pod` and `clone`: `WorkerPorts`, `tick`, `run`, in `orch/worker_pods.rs`, woken by `accept`
@@ -96,18 +96,18 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 
 **Goal**: three failed attempts end a start; a start can be cancelled. **Independent Test**: US4 scenarios in process.
 
-- [ ] T021 [US4] Failing end-to-end tests: three pods made and released one after the other, then the start fails; refused and
+- [X] T021 [US4] Failing end-to-end tests: three pods made and released one after the other, then the start fails; refused and
   empty clone end it at once; listener not running counts nothing; cancel by `cancel_task`, the user, `close_unit`,
   `delete_worktree` and removal at each step leaves nothing; a project deletion at each step is refused `still_placed`; a crash before and after each of these transactions, in
   `crates/micold-daemon/tests/orchestrator/worker_pods.rs`
-- [ ] T022 [US4] Failed attempts and the end of a start without a worker (plan Design 3: item to TODO at its position,
+- [X] T022 [US4] Failed attempts and the end of a start without a worker (plan Design 3: item to TODO at its position,
   `last_start`, `start_cause`, `releasing`, `worker_start_failed`, one transaction), in `orch/worker_pods.rs` and
   `orch/db/worker_pods.rs`
-- [ ] T023 [US4] Cancel: `over` and `releasing` with `put_if`, item `cancelled`, the provisioner's cancel token, `cancel_task`
+- [X] T023 [US4] Cancel: `over` and `releasing` with `put_if`, item `cancelled`, the provisioner's cancel token, `cancel_task`
   for a starting task, in `orch/worker_calls.rs`; the driver ends a `starting` row whose coordinator is `removing` or
   `removed`, in `orch/worker_pods.rs`; the description of `cancel_task` in `crates/micold-core/src/mcp/tools.rs`
   (`crates/micold-core/tests/mcp_tools_catalog.rs` first)
-- [ ] T024 [US4] `releasing`: credentials revoked, instance deleted and looked at every 2 s until gone, registration revoked
+- [X] T024 [US4] `releasing`: credentials revoked, instance deleted and looked at every 2 s until gone, registration revoked
   (`enroll_api::revoke_daemon`), its project placements dropped, row deleted, in `orch/worker_pods.rs`
 
 ## Phase 5: User Story 2 - a closed worker gives its pod back (P1)
