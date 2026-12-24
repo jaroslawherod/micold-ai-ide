@@ -573,12 +573,13 @@ export function createMockApi(): { api: Api; control: MockControl } {
   };
   // What a worker with a pod of its own would lose, as the feed last said (#2915).
   const lossOf = (child: ChildRow): WorkerLoss => {
-    const unsaved = child.pod?.unsaved ?? { read: "read", repositories: [] };
+    const away = child.pod?.state === "unreachable";
+    const unsaved = child.pod?.unsaved ?? (away ? { read: "unknown", why: "offline", repositories: [] } : { read: "read", repositories: [] });
     return { unit: child.unit, project: child.project, branch: `task-${child.unit}`, in_turn: false, digest: JSON.stringify(unsaved), unsaved };
   };
-  const keptChild = (unit: string): ChildRow => {
+  const keptChild = (unit: string, states: readonly string[] = ["kept"]): ChildRow => {
     const child = (snap.children ?? []).find((c) => c.unit === unit);
-    if (child?.pod?.state !== "kept") throw new ApiError("refused", "not_kept");
+    if (!child?.pod || !states.includes(child.pod.state)) throw new ApiError("refused", "not_kept");
     return child;
   };
   const coordinatorState = (coordinator: string, state: string) => {
@@ -1554,7 +1555,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       async discardWorkerPod(unit, seen) {
         if (!isOwner) throw new ApiError("forbidden");
-        const child = keptChild(unit);
+        const child = keptChild(unit, ["kept", "unreachable"]);
         const loss = lossOf(child);
         if (loss.digest !== seen) return { outcome: "loss", workers: [loss] };
         const { pod: _p, ...released } = child;

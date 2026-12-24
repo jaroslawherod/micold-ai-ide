@@ -35,6 +35,8 @@ const UNSAVED: UnsavedWork = {
 };
 const KEPT: WorkerPodView = { state: "kept", unsaved: UNSAVED, can_discard: true };
 
+const AWAY: WorkerPodView = { state: "unreachable", cause: "worker.pod.unreachable", can_discard: true };
+
 const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
 
 async function mounted(tab: CoordinatorTab) {
@@ -117,6 +119,30 @@ describe("a worker's pod (#2915)", () => {
     expect(screen.getByTestId("kept-failure-u1")).toHaveTextContent(en["refusal.coordinator.notKept"]);
   });
 
+  it("says that a worker cannot be reached, and lets the user discard it but not start its session", async () => {
+    const { mock, child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", AWAY) });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Its worker cannot be reached: its pod does not answer, its work is kept there", { exact: false });
+    expect(screen.queryByTestId("kept-start-u1")).toBeNull();
+    const discard = jest.spyOn(mock.api.orchestrator, "discardWorkerPod");
+    discard.mockResolvedValueOnce({ outcome: "loss", workers: [loss("u1", { unsaved: { read: "unknown", why: "offline", repositories: [] } })] });
+    await press(screen.getByTestId("kept-discard-u1"));
+    expect(screen.getByTestId("unsaved-work")).toHaveTextContent(en["coordinator.worker.unsaved.offline"]);
+    // It is back before the answer: the question goes with its reason.
+    await push({ type: "child", value: child("u1", { state: "running" }) });
+    expect(screen.queryByTestId("discard-worker-dialog")).toBeNull();
+    expect(screen.queryByTestId("child-pod-u1")).toBeNull();
+    await push({ type: "child", value: child("u1", { state: "releasing", cause: "worker.pod.lost" }, { state: "stopped" }) });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Its pod is being removed: its volume is gone, with the work that was not pushed", { exact: false });
+  });
+
+  it("marks the item of an unreachable worker", async () => {
+    const { task, push } = await mounted("kanban");
+    await push({ type: "task", value: task("a", { pod: AWAY, blocks: [{ cause: "unreachable" }] }) });
+    expect(screen.getByTestId("task-pod-a")).toHaveTextContent("Its worker cannot be reached", { exact: false });
+    expect(screen.getByTestId("task-a")).toHaveTextContent("its worker cannot be reached for now", { exact: false });
+  });
+
   it("offers a viewer nothing, and closes the dialog of one who becomes a viewer", async () => {
     const { mock, child, push } = await mounted("children");
     await push({ type: "child", value: child("u1", KEPT) });
@@ -162,6 +188,7 @@ describe("a worker's pod (#2915)", () => {
     const kept = row("kept", { state: "done", pod: KEPT });
     expect(sortChildren([row("busy", { last_activity: 9 }), kept]).map((c) => c.unit)).toEqual(["kept", "busy"]);
     expect(isFinished(kept)).toBe(false);
+    expect(sortChildren([row("busy", { last_activity: 9 }), row("away", { pod: AWAY })]).map((c) => c.unit)).toEqual(["away", "busy"]);
   });
 
   it("has words for every cause", () => {
