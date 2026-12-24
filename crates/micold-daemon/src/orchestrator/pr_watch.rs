@@ -884,9 +884,9 @@ fn cycle(
     };
     let rows = tokens.projects.list().unwrap_or_default();
     let source_of = |m: &Monitor| source_in(tokens, &rows, &m.project, &m.repository);
-    let base = super::github_api::base_url();
+    let base = crate::github_http::base_url();
     let runner_of =
-        |token| -> Box<dyn GhRunner> { Box::new(super::github_api::HttpGh::new(&base, token)) };
+        |token| -> Box<dyn GhRunner> { Box::new(crate::github_http::HttpGh::new(&base, token)) };
     let env = PrEnv {
         prs: &tokens.prs,
         messages: &*tokens.messages,
@@ -921,9 +921,10 @@ pub(super) fn reported_fresh(
     if super::board::returned_before(&queue, unit)? {
         let rows = tokens.projects.list().unwrap_or_default();
         let source_of = |m: &Monitor| source_in(tokens, &rows, &m.project, &m.repository);
-        let base = super::github_api::base_url();
-        let runner_of =
-            |token| -> Box<dyn GhRunner> { Box::new(super::github_api::HttpGh::new(&base, token)) };
+        let base = crate::github_http::base_url();
+        let runner_of = |token| -> Box<dyn GhRunner> {
+            Box::new(crate::github_http::HttpGh::new(&base, token))
+        };
         read = refresh(env, unit, &source_of, &runner_of)?;
     }
     let reported = super::board::reported(&queue, unit, at);

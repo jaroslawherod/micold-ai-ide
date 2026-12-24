@@ -507,7 +507,7 @@ pub async fn answer(
         return serve_queue(shared, tokens, directory, caller, rows, tool, args).await;
     }
     if micold_core::mcp::tools::ISSUE_TOOLS.contains(&tool.as_str()) {
-        let base = super::github_api::base_url();
+        let base = crate::github_http::base_url();
         return tokio::task::spawn_blocking(move || {
             super::issues::serve(&tokens, &base, &session, &tool, &args)
         })

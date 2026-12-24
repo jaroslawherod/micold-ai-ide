@@ -19,10 +19,9 @@ use tokio_rustls::TlsConnector;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::{HeaderValue, Uri};
 
-use crate::carrier::tls_files::{read_certs, read_key, read_roots};
+use crate::carrier::tls_files::{read_certs, read_key, read_roots, ring_provider};
 use crate::carrier::ws_stream::{LINK_PATH, LINK_SUBPROTOCOL};
 use crate::carrier::WsStream;
-use crate::orchestrator::enroll_http::ring_provider;
 
 /// The longest a TCP connect, TLS handshake or upgrade may take.
 const DIAL_TIMEOUT: Duration = Duration::from_secs(10);

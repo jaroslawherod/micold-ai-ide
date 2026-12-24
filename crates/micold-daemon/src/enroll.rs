@@ -25,8 +25,8 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_rustls::TlsConnector;
 use x509_parser::prelude::{FromDer, X509Certificate};
 
-use crate::orchestrator::config::url_host;
-use crate::orchestrator::enroll_http::ring_provider;
+use crate::carrier::tls_files::ring_provider;
+use crate::carrier::url_host;
 
 /// The enrollment path appended to a URL that has none.
 const ENROLL_PATH: &str = "/v1/enroll";

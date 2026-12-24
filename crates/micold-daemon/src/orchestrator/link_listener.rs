@@ -18,11 +18,9 @@ use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, 
 use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode};
 
 use super::config::LinkListenerSettings;
-use super::enroll_http::ring_provider;
-use super::shutdown::CLOSE_GOING_AWAY;
 use super::{link, Shared};
-use crate::carrier::tls_files::{read_certs, read_key, read_roots};
-use crate::carrier::ws_stream::{LINK_PATH, LINK_SUBPROTOCOL};
+use crate::carrier::tls_files::{read_certs, read_key, read_roots, ring_provider};
+use crate::carrier::ws_stream::{CLOSE_GOING_AWAY, LINK_PATH, LINK_SUBPROTOCOL};
 use crate::carrier::WsStream;
 
 /// The longest a TLS handshake and upgrade may take.

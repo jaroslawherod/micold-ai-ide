@@ -2447,8 +2447,8 @@ impl DaemonState {
             .lock()
             .expect("github api poisoned")
             .clone()
-            .unwrap_or_else(crate::orchestrator::github_api::base_url);
-        let http = crate::orchestrator::github_api::HttpGh::new(&base, token);
+            .unwrap_or_else(crate::github_http::base_url);
+        let http = crate::github_http::HttpGh::new(&base, token);
         Some(Arc::new(micold_core::github::GhCli::over(Arc::new(http))))
     }
 

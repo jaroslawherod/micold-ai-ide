@@ -79,6 +79,7 @@ use super::terminal::{InputSerial, Relay, TerminalHandle};
 use super::transcript::{self, TranscriptHandle};
 use super::Shared;
 use crate::mcp::tools::lifecycle_name;
+use micold_core::mcp::peer::{CREATE_DEADLINE, WORKTREE_DEADLINE};
 
 /// The first protocol version whose `SessionCreate` carries `first_prompt` (#2061 M6c3).
 const FIRST_PROMPT_PROTOCOL_VERSION: u32 = 102;
@@ -935,8 +936,6 @@ const GITHUB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 /// How long a state-area request may take: a first start creates a repository and a session.
 const COORDINATOR_AREA_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// How long a daemon has to create and start a session.
-pub(crate) const CREATE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 /// How long a session's start is followed before it is answered `starting`: well inside the 20 s a
 /// daemon waits for the answer to a coordinator's call.
 const START_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -947,8 +946,6 @@ const START_POLL: std::time::Duration = std::time::Duration::from_millis(200);
 /// M5e5): past it the marks not yet read have no `current`, and the comments still answer.
 const PR_MARKS_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// How long a daemon has to create a worktree: its setup scripts and submodules run first.
-pub(crate) const WORKTREE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(300);
 /// How [`InProcess::hold_location`] treats the task book and an order with nothing to hand over.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Hold {
@@ -1134,7 +1131,7 @@ impl InProcess {
             last: Mutex::default(),
             serials: Mutex::default(),
             tokens: None,
-            github_api: super::github_api::base_url(),
+            github_api: crate::github_http::base_url(),
             jira: super::jira_api::JiraReader::default(),
             setup_commands: Mutex::default(),
             setup_locks: Mutex::default(),

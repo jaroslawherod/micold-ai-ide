@@ -9,7 +9,8 @@ use micold_core::orchestrator::pr_monitor::CiReason;
 
 use super::db::board::DuePlan;
 use super::db::queue::SqlQueueStore;
-use super::github_writes::{put_comment, GhRest, NoAnswer};
+use super::github_writes::put_comment;
+use crate::github_http::{GhRest, NoAnswer};
 
 /// The age of a claim after which its run sends no more request, in seconds.
 const SEND_SECS: i64 = 20;

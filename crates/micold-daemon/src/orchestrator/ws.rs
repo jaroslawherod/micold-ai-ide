@@ -135,7 +135,7 @@ impl Default for ApiOptions {
             auth_http: None,
             users: None,
             auth_timeout: AUTH_TIMEOUT,
-            github_api: super::github_api::base_url(),
+            github_api: crate::github_http::base_url(),
             jira: super::jira_api::JiraReader::default(),
             metrics: Arc::default(),
             limits: super::config::LimitSettings::default(),
@@ -500,7 +500,7 @@ impl Connection {
             body: ServerBody::GoingAway,
         };
         let frame = CloseFrame {
-            code: CloseCode::Library(super::shutdown::CLOSE_GOING_AWAY),
+            code: CloseCode::Library(crate::carrier::ws_stream::CLOSE_GOING_AWAY),
             reason: "going_away".into(),
         };
         let _ = tokio::time::timeout(GOING_AWAY_TIMEOUT, async {

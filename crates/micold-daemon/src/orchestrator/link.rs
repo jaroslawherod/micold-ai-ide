@@ -667,7 +667,7 @@ where
         .as_deref()
         .is_none_or(|t| t == micold_core::orchestrator::TenantId::default().as_str());
     // This link's area bundle being joined from its parts (#2460 M4).
-    let mut joining = super::area_backups::Joining::default();
+    let mut joining = crate::orchestrator_link::area_parts::Joining::default();
     let hub = shared.hub();
     let ping_tx = out_tx;
     let generation = registered.generation;
@@ -1039,7 +1039,7 @@ enum Inbound {
     /// A daemon's `DaemonFacts` from a link that announced `daemon-facts/1` (#2452).
     Facts(micold_core::orchestrator::facts::DaemonFacts),
     /// A daemon's area backup from a link that announced `coordinator-area-backup/1` (#2460 M4).
-    AreaBundle(super::area_backups::Part),
+    AreaBundle(crate::orchestrator_link::area_parts::Part),
     Goodbye,
     /// A frame that is not a message: the link is treated as silent.
     Invalid,
@@ -1098,7 +1098,7 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, caps: Caps, payload: &[u8]) -> Inbo
                 size,
                 offset,
                 bundle,
-            }) if backup => Inbound::AreaBundle(super::area_backups::Part {
+            }) if backup => Inbound::AreaBundle(crate::orchestrator_link::area_parts::Part {
                 coordinator,
                 head,
                 size,
@@ -1232,7 +1232,7 @@ mod tests {
         });
         assert!(matches!(
             read(true, &payload),
-            Inbound::AreaBundle(super::super::area_backups::Part { coordinator, bundle: Some(b), .. })
+            Inbound::AreaBundle(crate::orchestrator_link::area_parts::Part { coordinator, bundle: Some(b), .. })
                 if coordinator == "c1" && b == [7]
         ));
         assert!(matches!(read(false, &payload), Inbound::Handled));

@@ -81,6 +81,7 @@ mod save;
 pub mod setup;
 pub mod shutdown;
 pub mod start_flow;
+mod state_lock;
 pub mod task_book;
 pub mod terminal;
 #[cfg(test)]
@@ -96,6 +97,7 @@ pub mod workspace_warnings;
 pub mod ws;
 
 use save::{SaveQueue, SaveWorker};
+use state_lock::StateLock;
 
 /// Which mode `micold-daemon` starts in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -564,7 +566,13 @@ pub async fn run(
             tokio::task::spawn_blocking(move || crate::data_lock::DataLock::acquire(&lock_path))
                 .await
                 .map_err(io::Error::other)??;
-        let opened = open_store(database, data_dir, Arc::new(SystemClock), Some(lock)).await?;
+        let opened = open_store(
+            database,
+            data_dir,
+            Arc::new(SystemClock),
+            Some(StateLock::new(lock)),
+        )
+        .await?;
         // The board's defaults (#2814, FR-011), before anything reads a limit.
         opened.tokens.queue.set_kanban(kanban);
         Ok(opened)
@@ -1095,7 +1103,7 @@ async fn open_store(
     database: Option<DatabaseConfig>,
     data_dir: PathBuf,
     clock: Arc<dyn Clock>,
-    mut lock: Option<crate::data_lock::DataLock>,
+    mut lock: Option<StateLock>,
 ) -> io::Result<Opened> {
     tokio::task::spawn_blocking(move || {
         let handle = db::open(database.as_ref(), BindScope::LoopbackOnly, &data_dir)?;
@@ -1125,7 +1133,7 @@ struct Opened {
     handle: Arc<db::StoreHandle>,
     tokens: Arc<tokens::TokenService>,
     /// Held for the orchestrator's life (#2309, FR-015).
-    _lock: Option<crate::data_lock::DataLock>,
+    _lock: Option<StateLock>,
 }
 
 /// The file under the data directory whose exclusive lock fences a terminating orchestrator
@@ -1200,7 +1208,7 @@ pub async fn run_configured_with_api(
 /// (`--data-dir`, `--socket`, each also settable by environment, and `--config`). Settings, a
 /// runtime, then [`run`]. Returns only on an error.
 pub fn main(args: &[OsString]) -> io::Result<()> {
-    enroll_http::install_process_provider();
+    crate::carrier::tls_files::install_process_provider();
     // `auth <command>`: offline commands on the store (#1733).
     if args.first().is_some_and(|arg| arg == "auth") {
         return auth_cli::main(&args[1..]);

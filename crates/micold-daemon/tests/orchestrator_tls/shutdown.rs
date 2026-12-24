@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use futures_util::StreamExt as _;
 use micold_core::orchestrator::LinkStatus;
-use micold_daemon::orchestrator::shutdown::{Shutdown, CLOSE_GOING_AWAY};
+use micold_daemon::carrier::ws_stream::CLOSE_GOING_AWAY;
+use micold_daemon::orchestrator::shutdown::Shutdown;
 use micold_daemon::orchestrator_link::dial::{attempt_on, Handshake};
 use micold_daemon::orchestrator_link::{announcement, tls};
 

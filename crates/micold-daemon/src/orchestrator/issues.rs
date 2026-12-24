@@ -14,9 +14,10 @@ use sha2::{Digest, Sha256};
 
 use super::coordinator_calls::{authorize, role_of, CallRefusal, CallerRole, ProjectKey};
 use super::db::issue_writes::Writer;
-use super::github_api::HttpGh;
-use super::github_writes::{reason, words, GhRest, NoAnswer};
+use super::github_writes::{reason, words};
 use super::tokens::TokenService;
+use crate::github_http::HttpGh;
+use crate::github_http::{GhRest, NoAnswer};
 
 /// The audit actions of a write: the issue filed, the comment made, and either with no answer.
 pub const CREATED: &str = "issue.created";

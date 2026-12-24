@@ -18,6 +18,10 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_tungstenite::WebSocketStream;
 
+/// The close code of a peer told to reconnect elsewhere: "service restart" (RFC 6455 section 7.4.2,
+/// the IANA registry), which the web client and the daemon link read as "redial at once".
+pub const CLOSE_GOING_AWAY: u16 = 1012;
+
 /// The WebSocket subprotocol a link upgrade names (contracts/link-carrier.md).
 pub const LINK_SUBPROTOCOL: &str = "micold-link";
 

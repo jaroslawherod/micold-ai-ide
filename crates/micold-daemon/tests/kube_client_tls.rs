@@ -25,7 +25,7 @@ fn a_kube_client_builds_after_the_entry_points_install_the_provider() {
         before.is_err(),
         "with two providers linked and none installed, building the client panics (the bug)"
     );
-    micold_daemon::orchestrator::enroll_http::install_process_provider();
-    micold_daemon::orchestrator::enroll_http::install_process_provider(); // idempotent
+    micold_daemon::carrier::tls_files::install_process_provider();
+    micold_daemon::carrier::tls_files::install_process_provider(); // idempotent
     build().expect("the client builds once ring is the process default");
 }

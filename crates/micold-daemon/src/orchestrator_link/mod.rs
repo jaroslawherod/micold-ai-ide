@@ -25,6 +25,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 pub mod area_backup;
+pub mod area_parts;
 pub mod dial;
 pub mod facts;
 pub mod renew;
@@ -439,7 +440,7 @@ pub fn announcement(config: &DaemonConfig) -> LinkAnnouncement {
 fn delay_after_end(policy: &mut RetryPolicy, code: Option<u16>, unit: f64) -> std::time::Duration {
     // Either way the failure backoff starts again at one second.
     let loss = policy.after_loss();
-    if code == Some(crate::orchestrator::shutdown::CLOSE_GOING_AWAY) {
+    if code == Some(crate::carrier::ws_stream::CLOSE_GOING_AWAY) {
         return std::time::Duration::from_secs(1).mul_f64(unit.clamp(0.0, 1.0));
     }
     jittered(loss, unit)

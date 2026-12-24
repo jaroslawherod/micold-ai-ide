@@ -11,6 +11,7 @@ use std::io;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 
+use crate::carrier::url_host;
 use micold_core::client_api::origin::OriginAllowList;
 use micold_core::endpoint::Endpoint;
 use micold_core::orchestrator::ca::CertLifetime;
@@ -869,18 +870,6 @@ impl OrchestratorConfig {
             .and_then(url_host)
             .or_else(|| self.enroll_listen.map(|addr| addr.ip().to_string()))
     }
-}
-
-/// The host of an `https://` URL, without port, path or IPv6 brackets.
-pub fn url_host(url: &str) -> Option<String> {
-    let rest = url.strip_prefix("https://")?;
-    let authority = rest.split(['/', '?', '#']).next()?;
-    let authority = authority.rsplit('@').next()?;
-    let host = match authority.strip_prefix('[') {
-        Some(v6) => v6.split(']').next()?,
-        None => authority.split(':').next()?,
-    };
-    (!host.is_empty()).then(|| host.to_owned())
 }
 
 /// `30s`, `90m`, `24h`, `7d` or plain seconds.

@@ -209,7 +209,7 @@ async fn sc004_no_client_certificate_fails_the_handshake_before_any_link_byte() 
     let rig = setup().await;
     let roots = micold_daemon::carrier::tls_files::read_roots(&rig.pki.ca_file).unwrap();
     let config = rustls::ClientConfig::builder_with_provider(
-        micold_daemon::orchestrator::enroll_http::ring_provider(),
+        micold_daemon::carrier::tls_files::ring_provider(),
     )
     .with_safe_default_protocol_versions()
     .unwrap()

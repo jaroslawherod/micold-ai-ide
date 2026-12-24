@@ -10,7 +10,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use micold_core::mcp::errors::ErrorCategory;
-use micold_core::mcp::peer::{PeerError, PeerOp, PeerReply};
+use micold_core::mcp::peer::{PeerError, PeerOp, PeerReply, CREATE_DEADLINE, WORKTREE_DEADLINE};
 use micold_core::mcp::tools::ISSUE_TOOLS;
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::protocol::messages::ClientMsg;
@@ -18,7 +18,7 @@ use micold_core::protocol::messages::CoordinatorCallError;
 use micold_core::protocol::routing::{control_payload, WireDaemonId};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::orchestrator::{directory, github_writes};
+use crate::github_http;
 
 /// The longest a call waits for the orchestrator's answer: more than its own deadlines (15 s).
 const ANSWER_DEADLINE: Duration = Duration::from_secs(20);
@@ -30,15 +30,12 @@ const START_TOOLS: [&str; 3] = ["start_task", "create_worktree", "start_capacity
 /// a worktree and starts a session (#2816). A start answered as failed must not go on. The end of
 /// the link ends the wait at once ([`LinkGateway::link_ended`]).
 const START_DEADLINE: Duration = Duration::from_secs(
-    github_writes::TIMEOUT.as_secs()
-        + directory::WORKTREE_DEADLINE.as_secs()
-        + directory::CREATE_DEADLINE.as_secs()
-        + 30,
+    github_http::TIMEOUT.as_secs() + WORKTREE_DEADLINE.as_secs() + CREATE_DEADLINE.as_secs() + 30,
 );
 
 /// The longest one of the issue tools waits (#2816): a list of many pages, or a read and a write,
 /// for each of which GitHub may take its whole limit.
-const ISSUE_DEADLINE: Duration = Duration::from_secs(github_writes::TIMEOUT.as_secs() * 4);
+const ISSUE_DEADLINE: Duration = Duration::from_secs(github_http::TIMEOUT.as_secs() * 4);
 
 /// What the tools use to reach the other daemons of a project.
 pub trait PeerGateway: Send + Sync {
@@ -309,7 +306,7 @@ mod coordinator_tests {
     #[tokio::test(start_paused = true)]
     async fn a_start_that_waited_for_github_is_answered() {
         let (gateway, _frames, call) = started().await;
-        tokio::time::sleep(github_writes::TIMEOUT + directory::WORKTREE_DEADLINE).await;
+        tokio::time::sleep(github_http::TIMEOUT + WORKTREE_DEADLINE).await;
         gateway.coordinator_answered(1, Ok("started".into()));
         assert_eq!(call.await.unwrap().unwrap(), "started");
     }
@@ -326,7 +323,7 @@ mod coordinator_tests {
                     .await
             });
             frames.recv().await.unwrap();
-            tokio::time::sleep(github_writes::TIMEOUT * 2).await;
+            tokio::time::sleep(github_http::TIMEOUT * 2).await;
             gateway.coordinator_answered(1, Ok("done".into()));
             assert_eq!(call.await.unwrap().unwrap(), "done", "{tool}");
         }

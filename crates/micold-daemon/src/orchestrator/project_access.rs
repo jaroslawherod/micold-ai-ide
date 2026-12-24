@@ -18,8 +18,9 @@ use micold_core::project_registry::GitIdentity;
 use micold_core::protocol::messages::CoordinatorCallError;
 
 use super::db::projects::ProjectRow;
-use super::github_writes::{repository, GhRest, TIMEOUT};
+use super::github_writes::repository;
 use super::tokens::{ChosenToken, TokenService};
+use crate::github_http::{GhRest, TIMEOUT};
 
 /// One question to GitHub: may `token` push to `repo`?
 pub struct Ask {
@@ -152,7 +153,7 @@ pub fn repositories(
     rows: &[ProjectRow],
     row: &ProjectRow,
 ) -> Result<Vec<RepositoryAccess>, CoordinatorCallError> {
-    let base = super::github_api::base_url();
+    let base = crate::github_http::base_url();
     let (mut known, mut asks) = (Vec::new(), Vec::new());
     for one in &row.repositories {
         let url = super::pr_watch::repository_url_of(&row.identity, &one.label, rows);
@@ -168,7 +169,7 @@ pub fn repositories(
                 label: one.label.clone(),
                 repo,
                 token,
-                gh: Box::new(super::github_api::HttpGh::new(&base, value)),
+                gh: Box::new(crate::github_http::HttpGh::new(&base, value)),
             }),
             Err(missing) => known.push(missing),
         }

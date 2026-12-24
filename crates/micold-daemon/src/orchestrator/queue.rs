@@ -916,13 +916,13 @@ pub(super) fn board_tick(
 pub(super) fn post_plans(tokens: &super::tokens::TokenService) {
     use micold_core::orchestrator::pr_monitor::CiReason;
     let rows = tokens.projects.list().unwrap_or_default();
-    let base = super::github_api::base_url();
+    let base = crate::github_http::base_url();
     let target_of = |due: &super::db::board::DuePlan| {
         let source = super::pr_watch::source_in(tokens, &rows, &due.project, &due.repository);
         match (source.repo, source.token) {
             (Some(repo), Some(token)) => Ok(super::plan_comment::Target {
                 repo,
-                gh: Box::new(super::github_api::HttpGh::new(&base, token)),
+                gh: Box::new(crate::github_http::HttpGh::new(&base, token)),
             }),
             _ => Err(CiReason::NoToken),
         }
@@ -949,7 +949,7 @@ pub(super) fn reads_fast_path(tokens: &super::tokens::TokenService, task: &str) 
         let label = &loaded.board.limits.get(&t.task.project)?.fast_path_label;
         let rows = tokens.projects.list().ok()?;
         let source = super::pr_watch::source_in(tokens, &rows, &t.task.project, repository);
-        let gh = super::github_api::HttpGh::new(&super::github_api::base_url(), source.token?);
+        let gh = crate::github_http::HttpGh::new(&crate::github_http::base_url(), source.token?);
         match super::github_writes::labels(&gh, &source.repo?, *number) {
             Ok(labels) => Some(labels.iter().any(|l| l.eq_ignore_ascii_case(label))),
             Err(reason) => {

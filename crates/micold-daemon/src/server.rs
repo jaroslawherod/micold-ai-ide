@@ -1253,7 +1253,7 @@ where
     let mut log_streams: HashMap<micold_core::session::SessionId, tokio::task::JoinHandle<()>> =
         HashMap::new();
     // #2460 M5: the area restore whose parts this conversation is sending, joined until whole.
-    let mut restore_joining = crate::orchestrator::area_backups::Joining::default();
+    let mut restore_joining = crate::orchestrator_link::area_parts::Joining::default();
 
     loop {
         let msg = tokio::select! {
@@ -3779,7 +3779,7 @@ where
                 offset,
                 bundle,
             } => {
-                let part = crate::orchestrator::area_backups::Part {
+                let part = crate::orchestrator_link::area_parts::Part {
                     coordinator: coordinator.clone(),
                     head,
                     size,

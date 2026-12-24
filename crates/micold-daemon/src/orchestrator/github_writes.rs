@@ -1,31 +1,13 @@
 //! What the board reads and writes on GitHub (#2814, research R7): an issue's labels, the comment
 //! that carries a task's plan, and the ready mark, merge and closing of a pull request. One small interface, so the rules are tested without GitHub.
 
-use std::time::Duration;
-
+use crate::github_http::{GhRest, NoAnswer};
 use micold_core::github::GithubRepo;
 use micold_core::orchestrator::pr_monitor::{parse_read, read_query, CiReason, PrRead, PrTarget};
 use serde_json::{json, Value};
 
-/// How long one request may take.
-pub const TIMEOUT: Duration = Duration::from_secs(30);
 /// The most comments of an issue the marker is looked for in, in pages of 100.
 const MAX_PAGES: u32 = 30;
-
-/// GitHub gave no answer to a request: it may have acted on it or not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NoAnswer;
-
-/// One REST request with the project's token: the status and the JSON body.
-pub trait GhRest {
-    /// Sends `method` to `path` (no leading slash), with `body` when there is one.
-    fn send(
-        &self,
-        method: &str,
-        path: &str,
-        body: Option<&Value>,
-    ) -> Result<(u16, Value), NoAnswer>;
-}
 
 /// Why GitHub did not answer a request, by its status.
 pub(super) fn reason(status: u16, body: &Value) -> CiReason {

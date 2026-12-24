@@ -11,9 +11,10 @@ use micold_core::orchestrator::audit::MemoryAuditStore;
 use micold_core::orchestrator::ca::{CertLifetime, CertificateAuthority};
 use micold_core::orchestrator::enroll::{CreateToken, EnrollmentService};
 use micold_core::orchestrator::{MemoryAuthStore, TenantId, UserId};
+use micold_daemon::carrier::tls_files::ring_provider;
 use micold_daemon::orchestrator::ca_files::load_or_create;
 use micold_daemon::orchestrator::enroll_http::{
-    acceptor, ring_provider, serve, EnrollContext, ListenerSlot, ServerCert,
+    acceptor, serve, EnrollContext, ListenerSlot, ServerCert,
 };
 use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, PKCS_ECDSA_P256_SHA256};
 use rustls::pki_types::{CertificateDer, ServerName};

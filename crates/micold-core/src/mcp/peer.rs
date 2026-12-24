@@ -13,6 +13,12 @@ use crate::project_identity::ProjectIdentity;
 use crate::protocol::messages::LossSummary;
 use crate::protocol::routing::{ListKind, MissingDaemon, MissingReason, WireDaemonId};
 
+/// How long a daemon has to create and start a session.
+pub const CREATE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How long a daemon has to create a worktree: its setup scripts and submodules run first.
+pub const WORKTREE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(300);
+
 /// A JSON value carried as text: the control frames are postcard, which cannot hold a
 /// `serde_json::Value`, so a tool's own JSON rides as its text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

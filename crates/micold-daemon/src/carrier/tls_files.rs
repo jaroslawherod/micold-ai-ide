@@ -9,6 +9,28 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::sign::CertifiedKey;
 use rustls::RootCertStore;
 
+/// The ring crypto provider, TLS 1.2 and 1.3. rustls 0.23.48 deprecates `default_provider` for its
+/// lack of post-quantum key exchange, which the private-CA enrollment link does not need and the
+/// ring backend does not offer.
+#[allow(
+    deprecated,
+    reason = "rustls deprecates the ring default provider for lacking post-quantum key exchange, \
+              which this private-CA link does not need; ring keeps the build free of C and NASM"
+)]
+pub fn ring_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
+/// Installs ring as rustls' process-wide default provider, once; a later call is a no-op. The
+/// binary links both ring and aws-lc-rs (ureq's platform verifier), so rustls cannot choose one and
+/// `kube::Client` (which takes the process default) panics without this (#2689). The orchestrator
+/// and the listener call it before anything builds a TLS config.
+pub fn install_process_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = Arc::unwrap_or_clone(ring_provider()).install_default();
+    }
+}
+
 fn invalid(what: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what)
 }

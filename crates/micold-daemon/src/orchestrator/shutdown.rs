@@ -23,10 +23,6 @@ pub const DRAIN_DEADLINE: Duration = Duration::from_secs(25);
 pub const FORCED_EXIT_CODE: i32 = 3;
 const _: () = assert!(FORCED_EXIT_CODE != 0);
 
-/// The close code of a peer told to reconnect elsewhere: "service restart" (RFC 6455 section 7.4.2,
-/// the IANA registry), which the web client and the daemon link read as "redial at once".
-pub const CLOSE_GOING_AWAY: u16 = 1012;
-
 /// A signal that asks the process to stop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signal {

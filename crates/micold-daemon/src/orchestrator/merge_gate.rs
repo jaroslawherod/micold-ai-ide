@@ -20,9 +20,10 @@ use super::db::board::Loaded;
 use super::db::decisions::{DecideRefusal, NewDecision, StoredDecision};
 use super::db::pr_monitors::{Monitor, SqlPrStore};
 use super::db::queue::StoredTask;
-use super::github_writes::{close, mark_ready, merge, merge_method, read_pull, GhRest, Sent};
+use super::github_writes::{close, mark_ready, merge, merge_method, read_pull, Sent};
 use super::pr_watch::{apply_read_since, PrEnv};
 use super::queue::{attempt_branch, internal, refusal, QueueEnv};
+use crate::github_http::GhRest;
 
 /// The age of a claim after which its run sends no merge any more, in seconds.
 const SEND_SECS: i64 = 20;
@@ -737,13 +738,13 @@ fn close_unit(env: &GateEnv<'_>, unit: &UnitId) -> bool {
 /// [`run`] over the orchestrator's stores. **Blocking.**
 pub(super) fn run_tokens(tokens: &super::tokens::TokenService) {
     let rows = tokens.projects.list().unwrap_or_default();
-    let base = super::github_api::base_url();
+    let base = crate::github_http::base_url();
     let target = |project: &str, label: &str| {
         let source = super::pr_watch::source_in(tokens, &rows, project, label);
         match (source.repo, source.token) {
             (Some(repo), Some(token)) => Ok(Target {
                 repo,
-                gh: Box::new(super::github_api::HttpGh::new(&base, token)),
+                gh: Box::new(crate::github_http::HttpGh::new(&base, token)),
             }),
             _ => Err(CiReason::NoToken),
         }

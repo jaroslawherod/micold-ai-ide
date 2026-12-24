@@ -20,6 +20,7 @@ use micold_core::orchestrator::{
     CoordinatorId, MemoryUnitStore, NewUnit, StoreError, TenantId, UnitId, UnitState, UnitStore,
 };
 use micold_core::protocol::messages::CoordinatorCallError;
+use micold_daemon::github_http::{GhRest, NoAnswer};
 use micold_daemon::orchestrator::board::{
     advance, check_report, plan_invalid, record_plan, reported, returned_before, tell_missed,
     wall_ms, PlanOf, Projects,
@@ -30,7 +31,7 @@ use micold_daemon::orchestrator::db::pr_monitors::{Registered, SqlPrStore};
 use micold_daemon::orchestrator::db::projects::SqlProjectStore;
 use micold_daemon::orchestrator::db::queue::SqlQueueStore;
 use micold_daemon::orchestrator::db::StoreHandle;
-use micold_daemon::orchestrator::github_writes::{labels, GhRest, NoAnswer};
+use micold_daemon::orchestrator::github_writes::labels;
 use micold_daemon::orchestrator::messages::{
     serve as serve_message, user_answer, Caller, MessageEnv,
 };
