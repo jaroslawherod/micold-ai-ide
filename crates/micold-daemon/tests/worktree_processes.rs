@@ -10,12 +10,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::SinkExt;
-use micold_core::daemon_config::test_file::KubernetesTestConfig;
-use micold_core::process::pid_is_running;
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
-use micold_core::session::{AiCli, SessionId};
-use micold_daemon::state::DaemonState;
+use micold_core::platform::daemon_config::test_file::KubernetesTestConfig;
+use micold_core::platform::process::pid_is_running;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::sessions::session::{AiCli, SessionId};
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -27,7 +27,7 @@ use conn::{answer, connect};
 use mcp::{add_session_beside, add_worktree, init_repo, state_over};
 use stand_in_cli::{trust_project, Env};
 
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 const BOUND: Duration = Duration::from_secs(30);
 
 /// The process-wide environment is one; the cases that change it run one at a time.
@@ -226,11 +226,11 @@ async fn a_delete_git_fails_leaves_the_session_stopped_and_resumable() {
     );
     wait_for("the session to stop", || !running.anything_left()).await;
     assert_eq!(running.state.live_session_counts(), (0, 0));
-    let resumed = micold_daemon::ops::start_session(
+    let resumed = micold_daemon::workspaces::ops::start_session(
         &running.state,
         running.session,
-        micold_core::terminal::LaunchMode::Resume,
-        micold_core::occupancy::Additional::Yes,
+        micold_core::sessions::terminal::LaunchMode::Resume,
+        micold_core::sessions::occupancy::Additional::Yes,
     )
     .await
     .unwrap();
@@ -258,11 +258,11 @@ async fn a_worktree_removed_outside_the_app_is_swept_and_its_session_is_not_rest
         .unwrap();
 
     wait_for("every process to end", || !running.anything_left()).await;
-    let started = micold_daemon::ops::start_session(
+    let started = micold_daemon::workspaces::ops::start_session(
         &running.state,
         running.session,
-        micold_core::terminal::LaunchMode::Resume,
-        micold_core::occupancy::Additional::Yes,
+        micold_core::sessions::terminal::LaunchMode::Resume,
+        micold_core::sessions::occupancy::Additional::Yes,
     )
     .await
     .unwrap();
@@ -291,7 +291,7 @@ fn spawn_daemon(home: &Path, config: &Path, extra: &[(&str, &str)]) -> Daemon {
             .env("XDG_STATE_HOME", home.join("state"))
             .env("XDG_CACHE_HOME", home.join("cache"))
             .env("MICOLD_LOG", "warn")
-            .env_remove(micold_daemon::server::LISTEN_ADDR_ENV)
+            .env_remove(micold_daemon::platform::server::LISTEN_ADDR_ENV)
             .env_remove("LISTEN_FDS")
             .env_remove("LISTEN_PID")
             .envs(extra.iter().copied())
@@ -311,7 +311,10 @@ async fn a_starting_daemon_ends_what_an_earlier_one_left_in_a_removed_worktree()
     let mut left = Daemon(
         Command::new("sleep")
             .arg("300")
-            .env(micold_daemon::worktree_procs::SESSION_CWD_VAR, &worktree)
+            .env(
+                micold_daemon::sessions::worktree_procs::SESSION_CWD_VAR,
+                &worktree,
+            )
             .spawn()
             .unwrap(),
     );
@@ -353,7 +356,7 @@ async fn an_orphan_of_the_daemon_as_init_is_reaped() {
     let mut daemon = spawn_daemon(
         home.path(),
         &config,
-        &[(micold_daemon::init::AS_INIT_ENV, "1")],
+        &[(micold_daemon::platform::init::AS_INIT_ENV, "1")],
     );
 
     let mut orphan = None;

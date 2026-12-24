@@ -23,11 +23,11 @@ use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use micold_core::daemon_config::test_file::KubernetesTestConfig;
-use micold_core::spawn::{spawn_detached_daemon, DAEMON_BIN_ENV};
+use micold_core::fleet::spawn::{spawn_detached_daemon, DAEMON_BIN_ENV};
+use micold_core::platform::daemon_config::test_file::KubernetesTestConfig;
 
 /// The daemon binary Cargo built for this test run.
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
 /// Everything `/proc/<pid>/fd` currently resolves to.
 fn descriptors_of(pid: u32) -> Vec<PathBuf> {

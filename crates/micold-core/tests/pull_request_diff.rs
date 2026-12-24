@@ -1,12 +1,12 @@
 //! Reading a pull request's diff (feature 775, contracts/pull-request-reads.md §2): the arguments,
 //! the failure kinds and the scripted source. Nothing here runs `gh`.
 
-use micold_core::github::GithubRepo;
-use micold_core::process::RunOutcome;
-use micold_core::pull_request::{
+use micold_core::platform::process::RunOutcome;
+use micold_core::review::pull_request::{
     diff_args, diff_outcome, DiffReadFailure, FakePullRequestSource, PullRequestSource,
     ReadingFailure,
 };
+use micold_core::trackers::github::GithubRepo;
 
 const NOW: u64 = 1_790_000_000;
 

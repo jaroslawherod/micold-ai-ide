@@ -13,9 +13,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mcp_support::*;
-use micold_core::naming::{dir_name_from_branch, NamingError};
-use micold_core::session::{AiCli, SessionId, TerminalMode};
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::session::{AiCli, SessionId, TerminalMode};
+use micold_core::workspaces::naming::{dir_name_from_branch, NamingError};
+use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
 
 /// SC-003: a change reaches every window within this bound.
@@ -479,7 +479,7 @@ async fn a_default_session_gets_the_dialogs_refusals_too() {
 /// directory and sidebar tags, and the result reports them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn type_ticket_and_name_create_the_forms_worktree() {
-    use micold_core::naming::{parse_tags, ConventionalType, Tag};
+    use micold_core::workspaces::naming::{parse_tags, ConventionalType, Tag};
 
     let f = Fixture::new().await;
     let row = f
@@ -522,7 +522,9 @@ async fn type_ticket_and_name_create_the_forms_worktree() {
 /// exactly when the ticket is not blank.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_ticket_in_any_form_names_the_worktree_as_the_dialog_does() {
-    use micold_core::naming::{derive, parse_tags, ConventionalType, Tag, WorktreeNaming};
+    use micold_core::workspaces::naming::{
+        derive, parse_tags, ConventionalType, Tag, WorktreeNaming,
+    };
 
     let f = Fixture::new().await;
     let mut n = 0;
@@ -570,7 +572,7 @@ async fn a_ticket_in_any_form_names_the_worktree_as_the_dialog_does() {
 /// US1 s2: no ticket means no ticket segment, no issue tag and no `ticket` in the result.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_a_ticket_there_is_no_ticket_segment_or_tag() {
-    use micold_core::naming::{parse_tags, ConventionalType, Tag};
+    use micold_core::workspaces::naming::{parse_tags, ConventionalType, Tag};
 
     let f = Fixture::new().await;
     let row = f
@@ -791,12 +793,12 @@ async fn two_concurrent_identical_requests_leave_one_worktree() {
 
 mod github_issue {
     use super::*;
-    use micold_core::github::{
+    use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+    use micold_core::trackers::github::{
         FakeIssueSource, IssueLoadError, IssueLookup, IssueLookupError, IssueSnapshot,
     };
-    use micold_core::issue_types::LabelTypeEntry;
-    use micold_core::naming::ConventionalType;
-    use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+    use micold_core::trackers::issue_types::LabelTypeEntry;
+    use micold_core::workspaces::naming::ConventionalType;
 
     fn snapshot(number: u64, title: &str, labels: &[&str]) -> IssueSnapshot {
         IssueSnapshot {
@@ -880,8 +882,8 @@ mod github_issue {
     /// daemon's own switch decides.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_held_jira_or_none_tracker_refuses_github_issue_before_any_request() {
-        use micold_core::project_registry::TrackerKind;
-        use micold_core::work_order::{OrderTracker, TaskId};
+        use micold_core::coordination::work_order::{OrderTracker, TaskId};
+        use micold_core::workspaces::project_registry::TrackerKind;
         let f = Fixture::new().await;
         let fake = on_github(
             &f,
@@ -927,9 +929,9 @@ mod github_issue {
     /// daemon's own switch off; the project's remote is not asked.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_held_github_tracker_reads_its_repository_with_the_switch_off() {
-        use micold_core::github::GithubRepo;
-        use micold_core::project_registry::TrackerKind;
-        use micold_core::work_order::{OrderTracker, TaskId};
+        use micold_core::coordination::work_order::{OrderTracker, TaskId};
+        use micold_core::trackers::github::GithubRepo;
+        use micold_core::workspaces::project_registry::TrackerKind;
         let f = Fixture::new().await;
         let fake = on_github(
             &f,
@@ -1145,8 +1147,8 @@ mod github_issue {
 
     // ---- Feature 837: the issue's relationships in the result (tool-result.md) ----
 
-    use micold_core::github::GithubRepo;
-    use micold_core::issue_details::{parse_details, IssueDetails, Kind};
+    use micold_core::trackers::github::GithubRepo;
+    use micold_core::trackers::issue_details::{parse_details, IssueDetails, Kind};
     use std::time::{Duration, Instant};
 
     const EVERY_KIND: &[u8] =

@@ -8,16 +8,16 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::FakeProjectStore;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::mcp::server::{self, ToolServer};
-use micold_daemon::state::DaemonState;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::FakeProjectStore;
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::mcp::server::{self, ToolServer};
+use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -37,18 +37,20 @@ pub async fn add_session_beside(
     } else {
         project.join(".claude/worktrees").join(dir)
     };
-    let (session, _) = micold_daemon::ops::create_session_with_prompt(
+    let (session, _) = micold_daemon::workspaces::ops::create_session_with_prompt(
         state,
-        micold_daemon::ops::NewSession {
+        micold_daemon::workspaces::ops::NewSession {
             project,
             worktree_dir: dir,
             cwd: &cwd,
             cli,
             // A terminal session: the tests read its screen.
             structured: Some(false),
-            additional: micold_core::occupancy::Additional::Yes,
+            additional: micold_core::sessions::occupancy::Additional::Yes,
             parameters: None,
-            standing: micold_core::depth::Standing::worker(micold_core::depth::Depth(1)),
+            standing: micold_core::workspaces::depth::Standing::worker(
+                micold_core::workspaces::depth::Depth(1),
+            ),
         },
         None,
     )
@@ -64,11 +66,11 @@ pub async fn start_beside(state: &Arc<DaemonState>, session: SessionId) {
     // As the sidebar's start and the tool announce it: every window sees `Starting` first.
     state.begin_start(session);
     state.broadcast_catalog();
-    let started = micold_daemon::ops::start_session(
+    let started = micold_daemon::workspaces::ops::start_session(
         state,
         session,
-        micold_core::terminal::LaunchMode::Resume,
-        micold_core::occupancy::Additional::Yes,
+        micold_core::sessions::terminal::LaunchMode::Resume,
+        micold_core::sessions::occupancy::Additional::Yes,
     )
     .await
     .expect("the daemon's own start accepts the explicit request");
@@ -150,7 +152,7 @@ pub fn workspace_over(projects: Vec<(PathBuf, bool, Vec<Session>)>) -> Workspace
 
 /// A daemon state over `store`, with a settings file in `store_dir`.
 pub fn state_over_store(
-    store: Box<dyn micold_core::store::ProjectStore + Send + Sync>,
+    store: Box<dyn micold_core::workspaces::store::ProjectStore + Send + Sync>,
     store_dir: &Path,
 ) -> Arc<DaemonState> {
     let catalog = Catalog::load(
@@ -186,7 +188,9 @@ pub async fn serve_tool_server_as_is(state: &Arc<DaemonState>, binding_dir: Path
 
 /// A host configuration whose start gate only warns (never refuses), followed by `session_tables`
 /// (which may add `[session]` keys, or set its own `[session.start_gate]`).
-pub fn open_gate_config(session_tables: &str) -> Arc<micold_daemon::config_watch::ConfigRuntime> {
+pub fn open_gate_config(
+    session_tables: &str,
+) -> Arc<micold_daemon::platform::config_watch::ConfigRuntime> {
     let gate = if session_tables.contains("[session.start_gate]") {
         ""
     } else {
@@ -196,11 +200,14 @@ pub fn open_gate_config(session_tables: &str) -> Arc<micold_daemon::config_watch
 }
 
 /// A host configuration whose only tables are `session_tables`, with every default untouched.
-pub fn host_config(session_tables: &str) -> Arc<micold_daemon::config_watch::ConfigRuntime> {
+pub fn host_config(
+    session_tables: &str,
+) -> Arc<micold_daemon::platform::config_watch::ConfigRuntime> {
     let text = format!("schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n{session_tables}");
-    let config = micold_core::daemon_config::parse(&text, "test.toml").expect("a valid config");
-    Arc::new(micold_daemon::config_watch::ConfigRuntime::new(
-        micold_daemon::config_load::LoadedFile {
+    let config =
+        micold_core::platform::daemon_config::parse(&text, "test.toml").expect("a valid config");
+    Arc::new(micold_daemon::platform::config_watch::ConfigRuntime::new(
+        micold_daemon::platform::config_load::LoadedFile {
             path: PathBuf::from("test.toml"),
             config,
             hash: "x".to_string(),
@@ -222,7 +229,7 @@ pub fn credential(state: &DaemonState, session: SessionId) -> String {
 /// parent of all the others. For tests of a tool's behaviour that are not about what a caller may
 /// see.
 pub fn full_view_credential(state: &DaemonState, session: SessionId) -> String {
-    use micold_core::worktree_parent::ParentChoice;
+    use micold_core::workspaces::worktree_parent::ParentChoice;
     let project = state
         .catalog_snapshot()
         .projects
@@ -263,28 +270,34 @@ pub fn full_view_credential(state: &DaemonState, session: SessionId) -> String {
 pub fn fake_window(
     state: &DaemonState,
 ) -> tokio::sync::mpsc::UnboundedReceiver<
-    micold_core::protocol::codec::Frame<micold_core::protocol::messages::DaemonMsg>,
+    micold_core::platform::protocol::codec::Frame<
+        micold_core::platform::protocol::messages::DaemonMsg,
+    >,
 > {
-    let (_id, rx) = state.register(micold_core::protocol::messages::ClientIdentity::new(
-        "test-window",
-        micold_core::protocol::messages::ClientInstance {
-            pid: 0,
-            nonce: "window".into(),
-        },
-    ));
+    let (_id, rx) = state.register(
+        micold_core::platform::protocol::messages::ClientIdentity::new(
+            "test-window",
+            micold_core::platform::protocol::messages::ClientInstance {
+                pid: 0,
+                nonce: "window".into(),
+            },
+        ),
+    );
     rx
 }
 
 /// Wait up to `within` for a `CatalogChanged` the window received whose snapshot satisfies `pred`.
 pub async fn window_sees(
     window: &mut tokio::sync::mpsc::UnboundedReceiver<
-        micold_core::protocol::codec::Frame<micold_core::protocol::messages::DaemonMsg>,
+        micold_core::platform::protocol::codec::Frame<
+            micold_core::platform::protocol::messages::DaemonMsg,
+        >,
     >,
     within: std::time::Duration,
-    pred: impl Fn(&micold_core::protocol::messages::CatalogSnapshot) -> bool,
+    pred: impl Fn(&micold_core::platform::protocol::messages::CatalogSnapshot) -> bool,
 ) -> bool {
-    use micold_core::protocol::codec::Frame;
-    use micold_core::protocol::messages::DaemonMsg;
+    use micold_core::platform::protocol::codec::Frame;
+    use micold_core::platform::protocol::messages::DaemonMsg;
     let wait = async {
         while let Some(frame) = window.recv().await {
             if let Frame::Control(DaemonMsg::CatalogChanged { catalog }) = frame {

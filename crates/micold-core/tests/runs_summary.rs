@@ -4,9 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use micold_core::git::GitCli;
+use micold_core::coordination::runs::summary;
 use micold_core::review::base::{ReviewScope, Toggles};
-use micold_core::runs::summary;
+use micold_core::workspaces::git::GitCli;
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")

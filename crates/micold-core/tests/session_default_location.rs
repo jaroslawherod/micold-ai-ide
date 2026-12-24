@@ -8,7 +8,7 @@
 //! this test can't silently drift from the real logic. `main.rs`'s thin wrapper over it is
 //! separately covered by `quickstart.md` steps 3-4 (manual, `cargo run`).
 
-use micold_core::session::{AiCli, Session, SessionLocation};
+use micold_core::sessions::session::{AiCli, Session, SessionLocation};
 use std::path::PathBuf;
 
 #[test]
@@ -36,7 +36,7 @@ fn worktree_session_cwd_is_unchanged_by_this_feature() {
 #[test]
 fn restored_default_session_cwd_is_also_the_project_root() {
     // Covers the reopen/resume call sites (session_cwd, session_cwd_any), not just fresh start.
-    use micold_core::session::{SessionId, SessionLabel, TerminalMode};
+    use micold_core::sessions::session::{SessionId, SessionLabel, TerminalMode};
     let repo = PathBuf::from("/home/dev/proj");
     let session = Session::restored(
         SessionId::new(),

@@ -9,8 +9,8 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use micold_core::plan_usage::user_status_line::RelayConfig;
-use micold_daemon::status_relay::{relay, user_shell, MAX_INPUT, RELAY_ENV};
+use micold_core::sessions::plan_usage::user_status_line::RelayConfig;
+use micold_daemon::sessions::status_relay::{relay, user_shell, MAX_INPUT, RELAY_ENV};
 use serde_json::json;
 
 const TOKEN: &str = "tok-490";
@@ -292,7 +292,7 @@ fn a_nested_relay_posts_nothing_and_runs_no_user_command() {
 #[test]
 fn the_binary_with_a_missing_relay_file_is_silent_and_starts_no_daemon() {
     let dir = tempfile::tempdir().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_micold-daemon"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_micold-daemon-host"))
         .arg("status-line")
         .arg(dir.path().join("absent.json"))
         .env_remove(RELAY_ENV)

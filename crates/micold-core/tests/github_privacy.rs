@@ -9,7 +9,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use micold_core::github::{parse_list_page, parse_search, GithubRepo, Issue, IssueSnapshot};
+use micold_core::trackers::github::{
+    parse_list_page, parse_search, GithubRepo, Issue, IssueSnapshot,
+};
 
 /// U28 — `{:?}` shows what identifies the issue, and not who reported it.
 #[test]

@@ -20,9 +20,9 @@
 
 use std::ffi::OsString;
 
-use micold_core::sandbox::cli::CliRuntime;
-use micold_core::sandbox::exec::{CommandOutput, RecordingRunner};
-use micold_core::sandbox::runtime::{ContainerRuntime, RuntimeError, RuntimeKind};
+use micold_core::fleet::sandbox::cli::CliRuntime;
+use micold_core::fleet::sandbox::exec::{CommandOutput, RecordingRunner};
+use micold_core::fleet::sandbox::runtime::{ContainerRuntime, RuntimeError, RuntimeKind};
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(

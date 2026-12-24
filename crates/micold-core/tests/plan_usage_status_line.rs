@@ -1,8 +1,8 @@
 //! Reading plan usage out of Claude Code's status-line input (feature 490, data-model
 //! *Status-line extraction*; spec Edge Cases).
 
-use micold_core::plan_usage::status_line::{extract, parse};
-use micold_core::plan_usage::LimitWindow;
+use micold_core::sessions::plan_usage::status_line::{extract, parse};
+use micold_core::sessions::plan_usage::LimitWindow;
 use serde_json::json;
 
 const OBTAINED: i64 = 1_791_640_800;

@@ -1,7 +1,7 @@
 //! Jira connection parsing (feature 533, FR-006, contracts/jira-connection.md §2): every part is
 //! refused with its own text, and every refused field is reported at once.
 
-use micold_core::jira::{
+use micold_core::trackers::jira::{
     AccountEmail, JiraConnection, JiraField, ProjectKey, SiteOrigin, EMAIL_REFUSED, KEY_REFUSED,
     SITE_REFUSED,
 };
@@ -136,7 +136,7 @@ fn a_stored_connection_is_re_validated_on_read() {
 
 #[test]
 fn an_api_token_refuses_blank_input_and_redacts_in_debug() {
-    use micold_core::jira::{ApiToken, TOKEN_REFUSED};
+    use micold_core::trackers::jira::{ApiToken, TOKEN_REFUSED};
     for blank in ["", "   ", "\t\n"] {
         let problem = ApiToken::parse(blank).expect_err("blank refused");
         assert_eq!(problem.field, JiraField::Token);
@@ -149,7 +149,7 @@ fn an_api_token_refuses_blank_input_and_redacts_in_debug() {
 
 #[test]
 fn the_token_file_is_named_after_the_project_in_the_jira_directory() {
-    use micold_core::store::jira_token_path;
+    use micold_core::workspaces::store::jira_token_path;
     use std::path::Path;
     let project = Path::new("/work/app");
     let dir = Path::new("/data/jira");
@@ -161,8 +161,8 @@ fn the_token_file_is_named_after_the_project_in_the_jira_directory() {
 
 #[test]
 fn the_token_directory_is_jira_under_the_data_dir() {
-    use micold_core::paths::data_dir;
-    use micold_core::store::jira_token_dir;
+    use micold_core::platform::paths::data_dir;
+    use micold_core::workspaces::store::jira_token_dir;
     let data = data_dir().expect("the test environment has a data dir");
     // The literal directory name is the contract: changing it would orphan stored tokens.
     assert_eq!(jira_token_dir(), Some(data.join("jira")));

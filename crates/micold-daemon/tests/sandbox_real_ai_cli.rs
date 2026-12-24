@@ -5,7 +5,7 @@
 //! # What makes it a gate rather than a spot-check
 //!
 //! It iterates [`AiCli::ALL`] and asks the container for each provider's own
-//! [`command`](micold_core::provider::AiCliProvider::command). Neither the CLI names nor their count
+//! [`command`](micold_core::sessions::provider::AiCliProvider::command). Neither the CLI names nor their count
 //! is written here. So a third provider added to the enum fails this test until the install step
 //! installs it — which is the failure mode worth preventing, since the surface will happily *offer*
 //! a CLI the sandbox cannot run.
@@ -28,7 +28,7 @@
 
 mod sandbox_real_support;
 
-use micold_core::session::AiCli;
+use micold_core::sessions::session::AiCli;
 
 use sandbox_real_support::{
     input_serial, open_session, seed, start_sandbox, wait_for_accept, SandboxSpec, Terminal,
@@ -74,10 +74,11 @@ async fn sandbox_real_the_image_ships_every_ai_cli_the_application_offers() {
 
     // Where the install step recorded each CLI (`<state>/ai-clis/offered.json`, on the host side
     // of the state mount).
-    let offered =
-        micold_core::provision::ai_cli::read_offered(&data.join("micold-ai-ide").join("ai-clis"))
-            .expect("offered.json is readable")
-            .expect("provisioning wrote offered.json");
+    let offered = micold_core::fleet::provision::ai_cli::read_offered(
+        &data.join("micold-ai-ide").join("ai-clis"),
+    )
+    .expect("offered.json is readable")
+    .expect("provisioning wrote offered.json");
 
     // Deliberately not one assertion per CLI: a developer who has just added a provider wants the
     // whole list, not the first name alphabetically. Collected, then reported together.

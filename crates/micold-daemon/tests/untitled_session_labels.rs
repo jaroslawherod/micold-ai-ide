@@ -20,18 +20,18 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::messages::ActivitySignal;
-use micold_core::session::{
+use micold_core::platform::protocol::messages::ActivitySignal;
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::activity::{ActivityEvent, HookKind};
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
-use micold_daemon::supervisor::PtySession;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::activity::{ActivityEvent, HookKind};
+use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 use uuid::Uuid;
 
@@ -803,7 +803,8 @@ impl ProviderStores {
             .map(|id| format!("    {:?}", id.to_string()))
             .collect::<Vec<_>>()
             .join(",\n");
-        let hashed = micold_core::protocol::hashing::sha256_hex(cwd.to_string_lossy().as_bytes());
+        let hashed =
+            micold_core::platform::protocol::hashing::sha256_hex(cwd.to_string_lossy().as_bytes());
         std::fs::write(
             dir.join(format!("{hashed}.json")),
             format!(

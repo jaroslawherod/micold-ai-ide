@@ -12,16 +12,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
     ClientMsg, DaemonMsg, OperationResult, QueueEntryId, QueuedSummary, TurnPhase,
 };
-use micold_core::session::{Session, SessionId, SessionLocation};
-use micold_core::structured::attachment::{admit, ImageAttachment};
-use micold_core::structured::StructuredEvent;
-use micold_core::terminal::LaunchMode;
-use micold_core::terminal_history::{HistoryStore, QueueLoad};
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::session::{Session, SessionId, SessionLocation};
+use micold_core::sessions::structured::attachment::{admit, ImageAttachment};
+use micold_core::sessions::structured::StructuredEvent;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::sessions::terminal_history::{HistoryStore, QueueLoad};
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -87,7 +87,7 @@ impl Case {
         state
             .start_session(self.id(), LaunchMode::Fresh)
             .expect("starts");
-        micold_daemon::server::spawn_input_driver(Arc::clone(state));
+        micold_daemon::platform::server::spawn_input_driver(Arc::clone(state));
     }
 
     fn queue_file(&self) -> PathBuf {
@@ -392,7 +392,11 @@ async fn a_damaged_queue_file_restores_an_empty_queue_and_the_events_load() {
     let state = case.daemon();
     let _client = queued(&state, case.id(), &[("q1", vec![])]).await;
     case.saved_is(Some(&["q1"])).await;
-    micold_daemon::history::save_all_live(&state, micold_daemon::history::STOP_SAVE_BOUND).await;
+    micold_daemon::sessions::history::save_all_live(
+        &state,
+        micold_daemon::sessions::history::STOP_SAVE_BOUND,
+    )
+    .await;
     state.stop_session(case.id());
     drop(state);
     std::fs::write(case.queue_file(), b"not a queue").unwrap();

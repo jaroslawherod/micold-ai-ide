@@ -53,7 +53,7 @@ fn every_recorded_answer_is_present_and_holds_no_credential() {
     }
 }
 
-use micold_core::pull_request::{
+use micold_core::review::pull_request::{
     parse_status, split_response, CheckStatus, PrState, PullRequestStatus, ReadingFailure,
     ReviewState,
 };
@@ -438,7 +438,7 @@ fn parse_status_only_cross_repository_is_empty() {
 
 // ---- feature 1123: the list of each branch's pull requests (contracts/reading.md) ----
 
-use micold_core::pull_request::BranchPrState;
+use micold_core::review::pull_request::BranchPrState;
 
 /// The branches an answer was asked about: one per `o<i>` alias, named by index.
 fn asked(body: &[u8]) -> Vec<String> {

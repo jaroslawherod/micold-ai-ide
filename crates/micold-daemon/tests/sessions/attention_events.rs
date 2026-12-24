@@ -13,18 +13,18 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use futures_util::SinkExt;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, WindowView,
 };
-use micold_core::session::{
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::activity::{ActivityEvent, HookKind};
-use micold_daemon::state::DaemonState;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::activity::{ActivityEvent, HookKind};
 
 use crate::attention;
 use attention::{
@@ -372,7 +372,7 @@ async fn the_supervisor_tick_writes_the_sequence_to_the_store() {
         "precondition: an event is counted and not stored"
     );
 
-    micold_daemon::server::write_unsaved_attention(&service.state).await;
+    micold_daemon::platform::server::write_unsaved_attention(&service.state).await;
 
     assert_eq!(
         summary(
@@ -393,7 +393,7 @@ async fn the_supervisor_loop_stores_the_sequence_without_being_asked() {
     let service = Service::with_sessions(&[a]);
     service.finishes_a_turn(a);
 
-    micold_daemon::server::spawn_supervisor(std::sync::Arc::clone(&service.state));
+    micold_daemon::platform::server::spawn_supervisor(std::sync::Arc::clone(&service.state));
 
     let deadline = Instant::now() + OWED;
     loop {

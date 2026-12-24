@@ -9,7 +9,7 @@
 //! Values themselves are pinned where the contract states them normatively, because a scale whose
 //! numbers drift is no longer the Material scale, and nothing else in the build would notice.
 
-use micold_core::tokens::{elevation, motion, shape, state, typography};
+use micold_core::platform::tokens::{elevation, motion, shape, state, typography};
 
 // ---------------------------------------------------------------------------------------------
 // Typography (contract §2.2, §2.4)

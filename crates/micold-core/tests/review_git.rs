@@ -6,11 +6,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use micold_core::git::GitCli;
 use micold_core::review::base::{Base, BaseUnavailable, ReviewScope, Toggles};
 use micold_core::review::changes::{ChangeKind, ChangeList, Content, Origin};
 use micold_core::review::diff::{DiffLine, FileDiff, LineKind, LoadedDiff, SideLines};
 use micold_core::review::RelPath;
+use micold_core::workspaces::git::GitCli;
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -672,8 +672,8 @@ fn has_commit_tells_present_from_missing_and_never_runs_git_for_a_bad_id() {
 
 // ---- the whole change and its change ids (feature 1271, T010, contracts/marks-wire.md § G2) -----
 
-use micold_core::git::{FakeGit, Git};
 use micold_core::review::marks::{ChangeId, WholeChange, WholeFile};
+use micold_core::workspaces::git::{FakeGit, Git};
 
 fn whole(dir: &Path, scope: &ReviewScope) -> WholeChange {
     GitCli::new()

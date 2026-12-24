@@ -5,11 +5,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use micold_core::orchestrator::provisioning::pod::{build, PodInputs};
-use micold_core::orchestrator::provisioning::settings::KubernetesSettings;
-use micold_core::sandbox::STATE_CONTAINER_DIR;
-use micold_daemon::server::in_app_owned_container;
-use micold_daemon::state::{container_home_fix, DaemonState};
+use micold_core::fleet::provisioning::pod::{build, PodInputs};
+use micold_core::fleet::provisioning::settings::KubernetesSettings;
+use micold_core::fleet::sandbox::STATE_CONTAINER_DIR;
+use micold_daemon::platform::server::in_app_owned_container;
+use micold_daemon::platform::state::{container_home_fix, DaemonState};
 
 /// The daemon container's data directory and `HOME`, as the provisioner builds them.
 struct PodEnv {
@@ -58,14 +58,16 @@ fn built() -> PodEnv {
 }
 
 fn state_in(root: &Path) -> Arc<DaemonState> {
-    Arc::new(DaemonState::new(micold_daemon::catalog::Catalog::load(
-        Box::new(micold_core::store::JsonFileStore::at(
-            root.join("projects.json"),
-        )),
-        Box::new(micold_core::settings::JsonFileSettingsStore::at(
-            root.join("settings.json"),
-        )),
-    )))
+    Arc::new(DaemonState::new(
+        micold_daemon::platform::catalog::Catalog::load(
+            Box::new(micold_core::workspaces::store::JsonFileStore::at(
+                root.join("projects.json"),
+            )),
+            Box::new(micold_core::platform::settings::JsonFileSettingsStore::at(
+                root.join("settings.json"),
+            )),
+        ),
+    ))
 }
 
 /// What a container-only code path would see, wired as `server::run` wires it for `data_dir`.

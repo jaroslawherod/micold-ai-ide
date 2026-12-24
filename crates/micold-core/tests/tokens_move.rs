@@ -16,8 +16,8 @@
 //! shape scales across the module split without re-valuing them, so those assertions still guard a
 //! live promise, and they now guard the split as well as the move.
 
-use micold_core::theme::ColorScheme;
-use micold_core::tokens::{self, spacing, typography, Rgb};
+use micold_core::platform::theme::ColorScheme;
+use micold_core::platform::tokens::{self, spacing, typography, Rgb};
 
 /// The colour values did change, and that is the point.
 ///

@@ -2,7 +2,7 @@
 //! (data-model §1) — runs cover the text exactly, the text carries no control character, and a
 //! colour index stays inside its palette.
 
-use micold_core::terminal_history::{
+use micold_core::sessions::terminal_history::{
     HistoryColor, HistorySnapshot, HistoryStyle, LogicalLine, SnapshotError, StyleFlags, StyleRun,
 };
 

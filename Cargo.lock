@@ -1832,6 +1832,55 @@ dependencies = [
  "directories",
  "futures-util",
  "getrandom 0.4.4",
+ "interprocess",
+ "libc",
+ "micold-core",
+ "micold-daemon",
+ "micold-e2e",
+ "notify",
+ "portable-pty",
+ "postcard",
+ "rcgen",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tokio-util",
+ "toml_edit",
+ "tracing",
+ "tracing-subscriber",
+ "ureq",
+ "uuid",
+ "x509-parser",
+]
+
+[[package]]
+name = "micold-e2e"
+version = "0.18.0"
+dependencies = [
+ "base64 0.23.1",
+ "micold-core",
+ "micold-orchestrator",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "micold-orchestrator"
+version = "0.18.0"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "futures-util",
  "http",
  "interprocess",
  "k8s-openapi",
@@ -1840,9 +1889,8 @@ dependencies = [
  "micold-core",
  "micold-daemon",
  "micold-e2e",
- "notify",
+ "micold-orchestrator",
  "portable-pty",
- "postcard",
  "rcgen",
  "ring",
  "rustls",
@@ -1864,20 +1912,6 @@ dependencies = [
  "ureq",
  "uuid",
  "x509-parser",
-]
-
-[[package]]
-name = "micold-e2e"
-version = "0.18.0"
-dependencies = [
- "base64 0.23.1",
- "micold-core",
- "micold-daemon",
- "ring",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
 ]
 
 [[package]]

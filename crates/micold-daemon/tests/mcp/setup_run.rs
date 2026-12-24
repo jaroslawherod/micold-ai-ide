@@ -11,19 +11,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::occupancy::Additional;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, OperationResult};
-use micold_core::session::{AiCli, SessionLocation, TerminalMode};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::setup::{Failure, RunId, SetupCommand, SetupRun, SetupState};
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::terminal::LaunchMode;
-use micold_core::workspace::Workspace;
-use micold_core::worktree::CreateMode;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, OperationResult};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::occupancy::Additional;
+use micold_core::sessions::session::{AiCli, SessionLocation, TerminalMode};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::setup::{Failure, RunId, SetupCommand, SetupRun, SetupState};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_core::workspaces::worktree::CreateMode;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 use crate::conn::{connect, Client};
 use crate::mcp_support as mcp;
@@ -372,7 +372,12 @@ async fn a_session_starts_while_setup_runs() {
         .expect("setup runs");
     let started = tokio::time::timeout(
         Duration::from_secs(10),
-        micold_daemon::ops::start_session(&f.state, sid(1), LaunchMode::Fresh, Additional::No),
+        micold_daemon::workspaces::ops::start_session(
+            &f.state,
+            sid(1),
+            LaunchMode::Fresh,
+            Additional::No,
+        ),
     )
     .await
     .expect("the start does not wait for setup")
@@ -754,7 +759,11 @@ async fn an_unwind_during_a_run_interrupts_it_and_ends_its_processes() {
     let pid = first_pid(&mut window, &f.path(), &wt("wt")).await;
     assert!(alive(pid), "the setup runs");
 
-    micold_daemon::server::unwind(&f.state, micold_daemon::idle::StopReason::Requested).await;
+    micold_daemon::platform::server::unwind(
+        &f.state,
+        micold_daemon::platform::idle::StopReason::Requested,
+    )
+    .await;
     assert_eq!(
         stored(&f.files(), &f.path(), &wt("wt")).map(|r| r.state().clone()),
         Some(SetupState::Interrupted),
@@ -868,7 +877,8 @@ async fn deleting_a_worktree_stops_its_setup_first_and_forgets_it() {
     assert!(!files.setup_record_path(&f.path(), &wt("wt")).exists());
     assert!(!files.setup_log_path(&f.path(), &wt("wt")).exists());
     window.seen.clear();
-    tokio::time::sleep(micold_core::process::RUN_OVERRUN + Duration::from_millis(500)).await;
+    tokio::time::sleep(micold_core::platform::process::RUN_OVERRUN + Duration::from_millis(500))
+        .await;
     assert!(
         window
             .changed_run(&wt("wt"), Duration::ZERO, |_| true)

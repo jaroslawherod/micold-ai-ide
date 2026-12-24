@@ -7,8 +7,8 @@
 
 use std::ffi::OsString;
 
-use micold_core::paths::data_dir_from_env;
-use micold_core::retired_env::{config_key, resolve, RETIRED};
+use micold_core::platform::paths::data_dir_from_env;
+use micold_core::platform::retired_env::{config_key, resolve, RETIRED};
 
 const EIGHT: [&str; 8] = [
     "MICOLD_HOME",

@@ -8,9 +8,9 @@ use conn::{connect_with_settings, service, settings_set, Client, SettingsPatch};
 use std::path::Path;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{DaemonMsg, DaemonSettings, OperationResult};
-use micold_core::settings::{JsonFileSettingsStore, SettingsStore};
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{DaemonMsg, DaemonSettings, OperationResult};
+use micold_core::platform::settings::{JsonFileSettingsStore, SettingsStore};
 
 /// Send `SettingsSet { github_issues_enabled }` and wait for the acknowledgement.
 async fn set(client: &mut Client, req: u64, on: Option<bool>) {
@@ -57,7 +57,7 @@ async fn next_settings_changed(client: &mut Client) -> DaemonSettings {
         .expect("the client was never told the settings changed")
 }
 
-fn stored(dir: &Path) -> micold_core::settings::Settings {
+fn stored(dir: &Path) -> micold_core::platform::settings::Settings {
     JsonFileSettingsStore::at(dir.join("settings.json"))
         .load()
         .settings

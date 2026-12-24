@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
-use micold_core::project::{Availability, Project};
-use micold_core::project_identity::ProjectIdentity;
-use micold_core::protocol::messages::CatalogSnapshot;
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
+use micold_core::platform::protocol::messages::CatalogSnapshot;
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::project_identity::ProjectIdentity;
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
 
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
@@ -49,7 +49,7 @@ fn catalog_of(project: &Path, store: &Path) -> Catalog {
     )
 }
 
-fn only_project(catalog: &Catalog) -> micold_core::protocol::messages::ProjectSnapshot {
+fn only_project(catalog: &Catalog) -> micold_core::platform::protocol::messages::ProjectSnapshot {
     let CatalogSnapshot { mut projects, .. } = catalog.snapshot();
     assert_eq!(projects.len(), 1);
     projects.remove(0)

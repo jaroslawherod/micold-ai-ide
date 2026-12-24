@@ -17,8 +17,8 @@
 
 use std::path::{Path, PathBuf};
 
-use micold_core::protocol::messages::ActivitySignal;
-use micold_daemon::activity::{copilot_event, Activity, ActivityEvent, HookKind};
+use micold_core::platform::protocol::messages::ActivitySignal;
+use micold_daemon::sessions::activity::{copilot_event, Activity, ActivityEvent, HookKind};
 
 /// The captured corpus, resolved from this crate's manifest.
 fn fixture(name: &str) -> String {
@@ -352,7 +352,7 @@ fn this_applications_watch_path_schedules_no_timer_of_its_own() {
         "the crate's fallback interval is bounded rather than left at its default"
     );
     assert_eq!(
-        micold_daemon::event_log::FALLBACK_POLL,
+        micold_daemon::sessions::event_log::FALLBACK_POLL,
         std::time::Duration::from_millis(250)
     );
 }
@@ -369,9 +369,9 @@ fn a_quiet_session_costs_nothing_between_appends() {
 
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let sink = std::sync::Arc::clone(&seen);
-    let _tail = micold_daemon::event_log::EventLogTail::open(
+    let _tail = micold_daemon::sessions::event_log::EventLogTail::open(
         log.clone(),
-        micold_daemon::activity::copilot_event,
+        micold_daemon::sessions::activity::copilot_event,
         move |event| {
             sink.lock().unwrap().push(event);
         },
@@ -393,8 +393,8 @@ use crate::attention;
 #[tokio::test]
 async fn a_long_copilot_turn_is_granted_as_long_task_finished() {
     use attention::{claims, connect, kinds, session_id, Service};
-    use micold_core::attention::NotificationKind;
-    use micold_core::session::AiCli;
+    use micold_core::sessions::attention::NotificationKind;
+    use micold_core::sessions::session::AiCli;
 
     let b = session_id(0xB);
     let service =
@@ -423,7 +423,7 @@ async fn a_long_copilot_turn_is_granted_as_long_task_finished() {
 #[tokio::test]
 async fn a_short_copilot_turn_is_not_granted() {
     use attention::{claims, connect, kinds, session_id, Service};
-    use micold_core::session::AiCli;
+    use micold_core::sessions::session::AiCli;
 
     let b = session_id(0xB);
     let service =

@@ -1092,7 +1092,7 @@ fn graphql(body: &[u8]) -> Reply {
     }
     let variable = |key: &str| query["variables"][key].as_str().unwrap_or_default();
     let data = if text.contains("search(type: ISSUE") {
-        // `repo:<owner/name> is:issue is:open <text>`, as `micold_core::github::search_args` asks.
+        // `repo:<owner/name> is:issue is:open <text>`, as `micold_core::trackers::github::search_args` asks.
         let asked = variable("q");
         let repo = asked
             .split_whitespace()
@@ -1485,7 +1485,7 @@ mod tests {
 
     #[test]
     fn a_filed_issue_is_read_listed_and_found_until_it_is_closed() {
-        use micold_core::github::{
+        use micold_core::trackers::github::{
             list_args, parse_list_page, parse_search, search_args, GithubRepo,
         };
         let request = |method: &str, target: &str, body: &str| Request {
@@ -1560,7 +1560,7 @@ mod tests {
 
     #[test]
     fn a_monitor_read_answers_each_alias_from_its_script() {
-        use micold_core::orchestrator::pr_monitor::{
+        use micold_core::coordination::pr_monitor::{
             parse_read, read_query, Ci, PrRead, PrState, PrTarget,
         };
         let target = |name: &str, number| PrTarget {

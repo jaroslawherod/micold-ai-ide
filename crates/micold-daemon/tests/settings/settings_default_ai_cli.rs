@@ -25,15 +25,15 @@
 //! a field the daemon has no way to learn about, and `settings_wire` is what a session start reads
 //! to decide which CLI to run.
 
-use micold_core::depth::{Depth, Standing};
+use micold_core::workspaces::depth::{Depth, Standing};
 use std::path::PathBuf;
 
-use micold_core::fs_scan::StdFolderScanner;
-use micold_core::session::AiCli;
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::JsonFileStore;
-use micold_core::theme::ThemePreference;
-use micold_daemon::catalog::Catalog;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::platform::theme::ThemePreference;
+use micold_core::sessions::session::AiCli;
+use micold_core::workspaces::fs_scan::StdFolderScanner;
+use micold_core::workspaces::store::JsonFileStore;
+use micold_daemon::platform::catalog::Catalog;
 
 fn catalog_at(dir: &std::path::Path) -> Catalog {
     Catalog::load(
@@ -195,7 +195,7 @@ fn a_session_started_on_the_third_cli_records_it_and_keeps_it_across_a_restart()
             "",
             chosen,
             Some(false),
-            micold_core::occupancy::Additional::No,
+            micold_core::sessions::occupancy::Additional::No,
             Standing::worker(Depth(0)),
         )
         .unwrap();

@@ -6,7 +6,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use micold_core::sandbox::toolchain_path::{
+use micold_core::fleet::sandbox::toolchain_path::{
     install_env_defaults, toolchain_path, ToolchainPathInput,
 };
 

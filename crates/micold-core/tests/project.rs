@@ -1,7 +1,7 @@
 //! US1 tests: the pure project-name derivation (FR-004).
 //! US4 tests: rename validation (FR-020).
 
-use micold_core::project::{default_display_name, validate_rename, RenameError};
+use micold_core::workspaces::project::{default_display_name, validate_rename, RenameError};
 use std::path::Path;
 
 #[test]
@@ -50,7 +50,7 @@ fn validate_rename_accepts_and_trims_valid_name() {
 /// going; a local path that holds a `:` is a valid local path and stays one.
 #[test]
 fn a_local_project_path_containing_a_colon_is_a_local_path() {
-    use micold_core::project::canonicalize_best_effort;
+    use micold_core::workspaces::project::canonicalize_best_effort;
     use std::path::PathBuf;
 
     for text in [

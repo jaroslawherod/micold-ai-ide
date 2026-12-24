@@ -29,7 +29,7 @@ mod sandbox_real_support;
 use std::path::Path;
 use std::time::Duration;
 
-use micold_core::session::{SessionId, SessionLocation, TerminalMode};
+use micold_core::sessions::session::{SessionId, SessionLocation, TerminalMode};
 use sandbox_real_support::{
     cli, git, image, input_serial, open_session, repo, runtime_cmd, seed_sessions,
     start_no_outbound_sandbox, start_sandbox, start_sandbox_from, wait_for_accept, written_outside,

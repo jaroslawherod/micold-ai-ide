@@ -14,8 +14,8 @@
 //! fixed anything, because there was nowhere for the daemon's two spawn sites to put an answer.
 //! This file asserts the shape instead: the spec carries the provider, and the argv follows it.
 
-use micold_core::session::AiCli;
-use micold_core::terminal::{
+use micold_core::sessions::session::AiCli;
+use micold_core::sessions::terminal::{
     launch_args, FakeTerminalBackend, LaunchMode, LaunchSpec, TerminalBackend,
 };
 use std::path::PathBuf;

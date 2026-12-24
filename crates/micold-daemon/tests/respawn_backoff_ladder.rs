@@ -5,9 +5,9 @@
 
 use std::time::Duration;
 
-use micold_core::clock::Uptime;
-use micold_core::protocol::messages::WireLifecycle;
-use micold_core::terminal::LaunchMode;
+use micold_core::platform::clock::Uptime;
+use micold_core::platform::protocol::messages::WireLifecycle;
+use micold_core::sessions::terminal::LaunchMode;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -23,7 +23,8 @@ fn a_structured_session_waits_the_same_backoff_and_gives_up_the_third_time() {
     structured::fake_stream_cli();
     let project = tempfile::tempdir().unwrap();
     let dir = project.path();
-    let session = structured::structured_session(micold_core::session::SessionLocation::Default);
+    let session =
+        structured::structured_session(micold_core::sessions::session::SessionLocation::Default);
     let id = session.id;
     let state = service(dir, vec![session]);
     state.enable_respawn_backoff();

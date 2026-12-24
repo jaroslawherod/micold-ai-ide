@@ -13,20 +13,20 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
     CatalogSnapshot, ClientMsg, DaemonMsg, ErrorKind, OperationResult,
 };
-use micold_core::session::{
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_core::worktree::{parse_worktrees, CreateMode, CreateStage};
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_core::workspaces::worktree::{parse_worktrees, CreateMode, CreateStage};
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
 
 /// Init a real git repo with one commit (so `HEAD` exists for `git worktree add`).
@@ -466,7 +466,7 @@ async fn worktree_delete_with_live_session_and_no_stop_is_refused() {
         .success();
     assert!(ok, "git worktree add for the fixture failed");
     state
-        .start_session(sid, micold_core::terminal::LaunchMode::Resume)
+        .start_session(sid, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start the worktree's shell session");
     assert!(state.live_session(sid).is_some(), "session is live");
 
@@ -538,7 +538,7 @@ async fn worktree_delete_with_stop_sessions_archives_and_removes() {
         .success();
     assert!(ok, "git worktree add for the fixture failed");
     state
-        .start_session(sid, micold_core::terminal::LaunchMode::Resume)
+        .start_session(sid, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start the worktree's shell session");
 
     let mut client = connect_and_attach(&state, project.path()).await;
@@ -877,7 +877,7 @@ async fn session_delete_archives_and_stops() {
         vec![session],
     )));
     state
-        .start_session(sid, micold_core::terminal::LaunchMode::Resume)
+        .start_session(sid, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start the shell session");
     assert!(state.live_session(sid).is_some());
 
@@ -962,7 +962,7 @@ async fn project_remove_forgets_and_stops_sessions() {
         vec![session],
     )));
     state
-        .start_session(sid, micold_core::terminal::LaunchMode::Resume)
+        .start_session(sid, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start the shell session");
 
     let mut client = connect(&state).await;
@@ -998,7 +998,7 @@ async fn project_remove_forgets_and_stops_sessions() {
 
 #[tokio::test]
 async fn attach_prunes_empty_sessions_but_keeps_live_ones() {
-    use micold_core::provider::{AiCliProvider, ClaudeProvider};
+    use micold_core::sessions::provider::{AiCliProvider, ClaudeProvider};
 
     let project = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
@@ -1023,7 +1023,7 @@ async fn attach_prunes_empty_sessions_but_keeps_live_ones() {
         vec![mk(live), mk(empty)],
     )));
     state
-        .start_session(live, micold_core::terminal::LaunchMode::Resume)
+        .start_session(live, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start the live session");
 
     // Attaching brings an observer → pruning runs (FR-007a).
@@ -1186,7 +1186,7 @@ async fn branch_preflight_reports_an_existing_branch_without_touching_anything()
             ..
         } => assert_eq!(
             situation,
-            micold_core::worktree::BranchSituation::LocalAvailable {
+            micold_core::workspaces::worktree::BranchSituation::LocalAvailable {
                 branch: "feature/exists".into()
             }
         ),
@@ -1729,7 +1729,7 @@ async fn repo_root_query_is_answered_for_both_a_repository_and_a_plain_directory
 /// without anything being wrong.
 #[tokio::test]
 async fn the_streamed_worktree_list_matches_local_git_discovery() {
-    use micold_core::git::GitCli;
+    use micold_core::workspaces::git::GitCli;
 
     let project = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
@@ -1786,7 +1786,7 @@ async fn the_streamed_worktree_list_matches_local_git_discovery() {
         .collect();
 
     let locally: std::collections::BTreeSet<(String, Option<String>)> =
-        micold_core::worktree::discover(&GitCli::new(), project.path(), &[])
+        micold_core::workspaces::worktree::discover(&GitCli::new(), project.path(), &[])
             .into_iter()
             .map(|w| (w.dir_name, w.branch))
             .collect();

@@ -1,8 +1,8 @@
 //! The tool server's JSON-RPC envelope and MCP method routing (feature 034, contracts/binding.md §3,
 //! contracts/mcp-tools.md §Results; U6–U16).
 
-use micold_core::mcp::errors::{tool_failure, tool_success, ErrorCategory, OpError};
-use micold_core::mcp::jsonrpc::{
+use micold_core::platform::mcp::errors::{tool_failure, tool_success, ErrorCategory, OpError};
+use micold_core::platform::mcp::jsonrpc::{
     parse, route, ListScope, Message, Route, LATEST_PROTOCOL_VERSION, METHOD_NOT_FOUND, PARSE_ERROR,
 };
 use serde_json::{json, Value};
@@ -180,7 +180,7 @@ fn a_failure_result_names_its_category_and_message() {
             "category": "not_found",
             "code": "not_found",
             "message": "no such session",
-            "next": micold_core::mcp::errors::ErrorCategory::NotFound.refusal().next,
+            "next": micold_core::platform::mcp::errors::ErrorCategory::NotFound.refusal().next,
         })
     );
 }

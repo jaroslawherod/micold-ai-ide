@@ -24,14 +24,14 @@ use std::time::Duration;
 use conn::connect;
 use futures_util::SinkExt;
 use mcp_support::*;
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
     CatalogSnapshot, ClientMsg, ConfirmOperation, DaemonMsg, LossSummary, WireLifecycle,
 };
-use micold_core::session::{AiCli, SessionId, SessionLifecycle, TerminalMode};
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::worktree_parent::ParentChoice;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::sessions::session::{AiCli, SessionId, SessionLifecycle, TerminalMode};
+use micold_core::workspaces::worktree_parent::ParentChoice;
+use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
 
 /// SC-003: a change reaches every window within this bound.
@@ -513,7 +513,7 @@ async fn next_prompt(
 }
 
 /// The platform shell's visible screen.
-fn visible_text(pty: &micold_daemon::supervisor::PtySession) -> String {
+fn visible_text(pty: &micold_daemon::sessions::supervisor::PtySession) -> String {
     use alacritty_terminal::grid::Dimensions;
     use alacritty_terminal::index::{Column, Line};
     let term = pty.term().lock();
@@ -529,7 +529,7 @@ fn visible_text(pty: &micold_daemon::supervisor::PtySession) -> String {
 }
 
 async fn screen_shows(
-    pty: &micold_daemon::supervisor::PtySession,
+    pty: &micold_daemon::sessions::supervisor::PtySession,
     pred: impl Fn(&str) -> bool,
 ) -> bool {
     for _ in 0..300 {
@@ -1369,7 +1369,7 @@ async fn an_accepted_self_delete_replies_scheduled_then_removes_the_worktree_and
     assert!(self_targeted, "the dialog says the asking session ends");
     assert!(matches!(
         operation,
-        micold_core::protocol::messages::ConfirmOperation::DeleteWorktree {
+        micold_core::platform::protocol::messages::ConfirmOperation::DeleteWorktree {
             stop_sessions: true,
             ..
         }

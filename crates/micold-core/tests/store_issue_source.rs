@@ -1,10 +1,10 @@
 //! Feature 533 (FR-016, T059): the issue source a project last used is kept in its own state
 //! file, additive and defaulted, so a file written before the field loads as before.
 
-use micold_core::jira::IssueProvider;
-use micold_core::project::{Availability, Project};
-use micold_core::store::{JsonFileStore, LoadStatus, ProjectStore};
-use micold_core::workspace::Workspace;
+use micold_core::trackers::jira::IssueProvider;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, LoadStatus, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
 use std::path::PathBuf;
 use tempfile::{tempdir, TempDir};
 

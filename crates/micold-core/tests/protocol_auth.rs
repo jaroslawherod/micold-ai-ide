@@ -6,19 +6,27 @@
 //! and read the way the daemon reads it, ends up authenticating, and that nothing along that path
 //! leaks it.
 
-use micold_core::connect::Credentials;
-use micold_core::protocol::auth::{host_token_path, Token, CONTAINER_TOKEN_PATH, TOKEN_PATH_ENV};
-use micold_core::protocol::handshake::{evaluate_introduction, Expectation, Introduction};
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, PresentedToken, RefusalReason};
-use micold_core::protocol::version::{
-    BUILD_FINGERPRINT, PACKAGE_VERSION, PROTOCOL_VERSION, SCHEMA_HASH,
-};
-use micold_core::sandbox::argv;
-use micold_core::sandbox::image::{ImageChoice, ImageSource, ImageSourceKind, OwnImage};
-use micold_core::sandbox::runtime::{
+use micold_core::fleet::connect::Credentials;
+use micold_core::fleet::sandbox::argv;
+use micold_core::fleet::sandbox::image::{ImageChoice, ImageSource, ImageSourceKind, OwnImage};
+use micold_core::fleet::sandbox::runtime::{
     IdentityMapping, LimitSupport, NoOutboundSupport, RuntimeCapabilities, RuntimeKind,
 };
-use micold_core::sandbox::{CredentialLayout, MountSet, SandboxProfile, SandboxSpec, SecretMount};
+use micold_core::fleet::sandbox::{
+    CredentialLayout, MountSet, SandboxProfile, SandboxSpec, SecretMount,
+};
+use micold_core::platform::protocol::auth::{
+    host_token_path, Token, CONTAINER_TOKEN_PATH, TOKEN_PATH_ENV,
+};
+use micold_core::platform::protocol::handshake::{
+    evaluate_introduction, Expectation, Introduction,
+};
+use micold_core::platform::protocol::messages::{
+    ClientMsg, DaemonMsg, PresentedToken, RefusalReason,
+};
+use micold_core::platform::protocol::version::{
+    BUILD_FINGERPRINT, PACKAGE_VERSION, PROTOCOL_VERSION, SCHEMA_HASH,
+};
 use std::path::PathBuf;
 
 fn introduction(token: Option<&Token>) -> Introduction {
@@ -27,7 +35,7 @@ fn introduction(token: Option<&Token>) -> Introduction {
         schema_hash: SCHEMA_HASH,
         package_version: PACKAGE_VERSION.to_string(),
         build: "test-client".to_string(),
-        instance: micold_core::protocol::messages::ClientInstance::current(),
+        instance: micold_core::platform::protocol::messages::ClientInstance::current(),
         auth_token: token.map(|t| PresentedToken::new(t.as_str())),
         fingerprint: BUILD_FINGERPRINT.to_string(),
         require_fingerprint_match: false,
@@ -209,7 +217,7 @@ fn the_token_survives_no_debug_rendering_on_the_handshake_path() {
         protocol_version: PROTOCOL_VERSION,
         schema_hash: SCHEMA_HASH,
         client_build: "test-client".into(),
-        client_instance: micold_core::protocol::messages::ClientInstance::current(),
+        client_instance: micold_core::platform::protocol::messages::ClientInstance::current(),
         client_package_version: PACKAGE_VERSION.into(),
         auth_token: Some(PresentedToken::new(token.as_str())),
         client_fingerprint: BUILD_FINGERPRINT.into(),

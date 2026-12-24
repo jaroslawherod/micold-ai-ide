@@ -3,8 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
-use micold_core::mcp::binding::{plan, SkipReason, PROMPT_TOOL_TIMEOUT_MS, TOOL_TIMEOUT_MS};
-use micold_core::provider::ToolServerSupport;
+use micold_core::platform::mcp::binding::{
+    plan, SkipReason, PROMPT_TOOL_TIMEOUT_MS, TOOL_TIMEOUT_MS,
+};
+use micold_core::sessions::provider::ToolServerSupport;
 use serde_json::{json, Value};
 
 const URL: &str = "http://127.0.0.1:41234/mcp";

@@ -6,10 +6,10 @@
 //! and must stay empty; a hand-edited entry naming an unknown type drops that entry alone, without
 //! treating the whole document as corrupt.
 
-use micold_core::issue_types::{default_mapping, LabelTypeEntry};
-use micold_core::naming::ConventionalType;
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::LoadStatus;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::trackers::issue_types::{default_mapping, LabelTypeEntry};
+use micold_core::workspaces::naming::ConventionalType;
+use micold_core::workspaces::store::LoadStatus;
 
 fn store(dir: &tempfile::TempDir) -> JsonFileSettingsStore {
     JsonFileSettingsStore::at(dir.path().join("settings.json"))

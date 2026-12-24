@@ -5,18 +5,18 @@
 //! split, §4 the scoped search text, §5 values, §6 answers; then the filtered load and the label
 //! choices through `FakeIssueSource`, and the remembered selector (data-model §7).
 
-use micold_core::github::{
+use micold_core::trackers::github::{
     FakeIssueSource, GithubRepo, Issue, IssueLoadError, IssuePage, NamePage, ISSUE_LOAD_CAP,
 };
-use micold_core::github_filter::{
+use micold_core::trackers::github_filter::{
     load_filtered, load_label_choices, load_milestone_choices, parse_people, parse_search_page,
     Assignee, Author, BasicFilters, FilterFailure, GithubFilter, IssueState, LabelChoices,
     LabelName, Login, Milestone, MilestoneChoices, MilestoneTitle, QueryRefusal,
     RememberedSelector, ScopedSearch, SelectorChange, UserQuery, NOT_ACCEPTED,
     SEARCH_FILTERED_QUERY, SEARCH_PAGE_QUERY,
 };
-use micold_core::jira_query::QueryMode;
-use micold_core::store::{github_selector_path, project_id_of};
+use micold_core::trackers::jira_query::QueryMode;
+use micold_core::workspaces::store::{github_selector_path, project_id_of};
 use serde_json::json;
 
 fn label(name: &str) -> LabelName {

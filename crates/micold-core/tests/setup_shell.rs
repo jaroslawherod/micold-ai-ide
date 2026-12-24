@@ -2,8 +2,8 @@
 
 use std::ffi::OsString;
 
-use micold_core::setup::shell::{bash_on_path, shell_line, ShellPlatform};
-use micold_core::setup::SetupCommand;
+use micold_core::workspaces::setup::shell::{bash_on_path, shell_line, ShellPlatform};
+use micold_core::workspaces::setup::SetupCommand;
 
 fn os(args: &[&str]) -> Vec<OsString> {
     args.iter().map(OsString::from).collect()

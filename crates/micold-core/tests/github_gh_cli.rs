@@ -8,11 +8,11 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use micold_core::github::{
+use micold_core::trackers::github::{
     assignable_users_args, labels_args, list_args, milestones_args, search_args, GhCli, GithubRepo,
     Issue, IssueLoadError, IssueSource,
 };
-use micold_core::github_filter::{
+use micold_core::trackers::github_filter::{
     search_filtered_args, search_page_args, BasicFilters, FilterFailure, GithubFilter, LabelName,
     ScopedSearch,
 };
@@ -200,7 +200,7 @@ fn home() -> PathBuf {
 }
 
 /// Run `GhCli::list_open` against a printing stub in `dir`, asking for the page after `CUR`.
-fn list_with_stub(dir: &Path) -> micold_core::github::IssuePage {
+fn list_with_stub(dir: &Path) -> micold_core::trackers::github::IssuePage {
     GhCli::new(stub(dir, Then::PrintPage))
         .list_open(&repo(), Some("CUR"))
         .expect("the stub's page parses")
@@ -407,7 +407,7 @@ fn a_named_error_keeps_githubs_words() {
 /// (one would fail to spawn this path and say `gh` is missing) and reports the timeout.
 #[test]
 fn read_details_past_its_deadline_runs_no_gh() {
-    use micold_core::issue_details::IssueDetailsSource;
+    use micold_core::trackers::issue_details::IssueDetailsSource;
     let gh = GhCli::new(PathBuf::from("/nonexistent/micold-test/gh"));
     assert_eq!(
         gh.read_details(&repo(), 12, Instant::now()).unwrap_err(),

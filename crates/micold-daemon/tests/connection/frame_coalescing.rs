@@ -19,13 +19,13 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::ClientMsg;
-use micold_core::session::SessionId;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::framer::Framer;
-use micold_daemon::state::DaemonState;
-use micold_daemon::supervisor::PtySession;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::ClientMsg;
+use micold_core::sessions::session::SessionId;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::framer::Framer;
+use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 
 use crate::conn;

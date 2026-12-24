@@ -11,9 +11,9 @@ use conn::{connect_with_settings, service, settings_set, Client, SettingsPatch};
 use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{DaemonMsg, DaemonSettings, OperationResult};
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{DaemonMsg, DaemonSettings, OperationResult};
+use micold_daemon::platform::state::DaemonState;
 
 /// Send a `SettingsSet` that names the pull request switch and the scrollback and nothing else,
 /// and wait until the service acknowledges it.

@@ -8,9 +8,9 @@ use std::fs;
 use std::path::Path;
 
 use bytes::BytesMut;
-use micold_core::protocol::codec::{ClientCodec, DaemonCodec, Frame, Routing};
-use micold_core::protocol::messages::ClientMsg;
-use micold_core::protocol::routing::{ConnectionId, RoutedEnvelope, Sequence};
+use micold_core::platform::protocol::codec::{ClientCodec, DaemonCodec, Frame, Routing};
+use micold_core::platform::protocol::messages::ClientMsg;
+use micold_core::platform::protocol::routing::{ConnectionId, RoutedEnvelope, Sequence};
 use tokio_util::codec::{Decoder, Encoder};
 
 fn read(relative: &str) -> String {

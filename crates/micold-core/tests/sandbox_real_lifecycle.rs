@@ -37,22 +37,22 @@ fn host_home() -> PathBuf {
 /// the container runs as unable to write to its own `HOME`, which is the failure the mount exists to
 /// fix arriving by another route. `shell::sandbox::start` creates it for the same reason.
 fn make_sandbox_home(state: &std::path::Path) {
-    std::fs::create_dir_all(state.join(micold_core::sandbox::SANDBOX_HOME_DIR)).unwrap();
+    std::fs::create_dir_all(state.join(micold_core::fleet::sandbox::SANDBOX_HOME_DIR)).unwrap();
     // The read-only configuration and secrets folders (#1527) must exist too: podman refuses a
     // missing bind source.
-    let delivery = micold_core::sandbox::DeliveryMount::beside(state);
+    let delivery = micold_core::fleet::sandbox::DeliveryMount::beside(state);
     std::fs::create_dir_all(&delivery.config).unwrap();
     std::fs::create_dir_all(&delivery.secrets).unwrap();
 }
 
 use std::process::Command;
 
-use micold_core::sandbox::cli::CliRuntime;
-use micold_core::sandbox::exec::SystemRunner;
-use micold_core::sandbox::image::{ImageChoice, OwnImage};
-use micold_core::sandbox::lifecycle::{self, SandboxState};
-use micold_core::sandbox::runtime::{ContainerId, ContainerRuntime, RuntimeError};
-use micold_core::sandbox::{
+use micold_core::fleet::sandbox::cli::CliRuntime;
+use micold_core::fleet::sandbox::exec::SystemRunner;
+use micold_core::fleet::sandbox::image::{ImageChoice, OwnImage};
+use micold_core::fleet::sandbox::lifecycle::{self, SandboxState};
+use micold_core::fleet::sandbox::runtime::{ContainerId, ContainerRuntime, RuntimeError};
+use micold_core::fleet::sandbox::{
     CredentialLayout, MountSet, NetworkPosture, SandboxProfile, SandboxSpec,
 };
 
@@ -101,7 +101,7 @@ impl Fixture {
             ..SandboxProfile::default()
         };
 
-        let (uid, gid) = micold_core::sandbox::host_identity();
+        let (uid, gid) = micold_core::fleet::sandbox::host_identity();
         let spec = SandboxSpec {
             name: name.clone(),
             profile: profile.clone(),
@@ -416,7 +416,7 @@ fn sandbox_real_a_file_written_inside_belongs_to_the_host_user() {
         "the sandbox cannot write into the project it was given: {out}"
     );
 
-    let (uid, gid) = micold_core::sandbox::host_identity();
+    let (uid, gid) = micold_core::fleet::sandbox::host_identity();
     let meta = std::fs::metadata(&host_path).expect("the file must exist on the host");
     #[cfg(unix)]
     {
@@ -445,7 +445,7 @@ impl Fixture {
         };
 
         let (_keys, ssh_keys) = make_keys(&previous.state, port);
-        let (uid, gid) = micold_core::sandbox::host_identity();
+        let (uid, gid) = micold_core::fleet::sandbox::host_identity();
         let spec = SandboxSpec {
             name: name.clone(),
             profile: profile.clone(),
@@ -502,7 +502,7 @@ impl Fixture {
 /// never [`lifecycle::restart`], whose `RestartRequested` is the one thing this path must not need.
 #[tokio::test]
 async fn sandbox_real_a_sandbox_stopped_under_an_attached_client_comes_back_without_user_action() {
-    use micold_core::sandbox::lifecycle::{service_absent, UnattendedBringUps};
+    use micold_core::fleet::sandbox::lifecycle::{service_absent, UnattendedBringUps};
 
     const PORT: u16 = 17808;
     /// How long a started container gets to show its SSH banner.
@@ -547,7 +547,7 @@ async fn sandbox_real_a_sandbox_stopped_under_an_attached_client_comes_back_with
         &host_home(),
         ssh_keys,
     );
-    let (uid, gid) = micold_core::sandbox::host_identity();
+    let (uid, gid) = micold_core::fleet::sandbox::host_identity();
     let spec = SandboxSpec {
         name: name.clone(),
         profile: profile.clone(),

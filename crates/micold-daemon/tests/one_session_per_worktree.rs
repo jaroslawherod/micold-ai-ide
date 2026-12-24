@@ -9,19 +9,19 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
     ClientMsg, DaemonMsg, ErrorKind, OperationResult, SessionDefinition,
 };
-use micold_core::session::{
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{FakeProjectStore, JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{FakeProjectStore, JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -452,7 +452,7 @@ fn worktree_create(
         project: project.to_path_buf(),
         branch: dir.to_string(),
         dir_name: dir.to_string(),
-        mode: micold_core::worktree::CreateMode::NewBranch,
+        mode: micold_core::workspaces::worktree::CreateMode::NewBranch,
         session,
     }
 }
@@ -533,9 +533,11 @@ async fn worktree_create_with_a_definition_creates_the_session_with_it() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_work_order_creates_the_worktree_for_its_issue_and_branch_with_a_session() {
-    use micold_core::project_identity::ProjectIdentity;
-    use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
-    use micold_core::work_order::{build_work_order, OrderIssue, OrderRequest, TaskId};
+    use micold_core::coordination::work_order::{
+        build_work_order, OrderIssue, OrderRequest, TaskId,
+    };
+    use micold_core::workspaces::project_identity::ProjectIdentity;
+    use micold_core::workspaces::project_registry::{ProjectEntry, ProjectTokenChoice};
 
     let _guard = PATH_LOCK.lock().await;
     let bin = tempfile::tempdir().unwrap();
@@ -555,7 +557,7 @@ async fn a_work_order_creates_the_worktree_for_its_issue_and_branch_with_a_sessi
         OrderRequest {
             task_id: TaskId::generate(),
             branch: "42-fix-login".into(),
-            mode: micold_core::worktree::CreateMode::NewBranch,
+            mode: micold_core::workspaces::worktree::CreateMode::NewBranch,
             issue: Some(OrderIssue {
                 reference: "42".into(),
                 title: "Fix login".into(),
@@ -599,11 +601,11 @@ async fn a_work_order_creates_the_worktree_for_its_issue_and_branch_with_a_sessi
     // Auto (FR-008, never Bypass).
     assert_eq!(
         sessions[0].kind,
-        micold_core::session::SessionKind::Structured
+        micold_core::sessions::session::SessionKind::Structured
     );
     assert_eq!(
         sessions[0].permission_mode,
-        micold_core::session::PermissionMode::Auto
+        micold_core::sessions::session::PermissionMode::Auto
     );
     kill_all(&state, project.path());
 }
@@ -625,9 +627,9 @@ fn github_origin(dir: &Path) {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_work_order_naming_a_traversal_directory_is_refused_and_creates_nothing() {
-    use micold_core::project_identity::ProjectIdentity;
-    use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
-    use micold_core::work_order::{build_work_order, OrderRequest, TaskId};
+    use micold_core::coordination::work_order::{build_work_order, OrderRequest, TaskId};
+    use micold_core::workspaces::project_identity::ProjectIdentity;
+    use micold_core::workspaces::project_registry::{ProjectEntry, ProjectTokenChoice};
 
     let project = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
@@ -642,7 +644,7 @@ async fn a_work_order_naming_a_traversal_directory_is_refused_and_creates_nothin
         OrderRequest {
             task_id: TaskId::generate(),
             branch: "42-fix-login".into(),
-            mode: micold_core::worktree::CreateMode::NewBranch,
+            mode: micold_core::workspaces::worktree::CreateMode::NewBranch,
             issue: None,
             session: None,
         },
@@ -676,9 +678,11 @@ async fn a_work_order_naming_a_traversal_directory_is_refused_and_creates_nothin
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_refused_work_order_applies_no_jira_settings() {
-    use micold_core::project_identity::ProjectIdentity;
-    use micold_core::project_registry::{JiraLink, ProjectEntry, ProjectJira, ProjectTokenChoice};
-    use micold_core::work_order::{build_work_order, OrderRequest, TaskId};
+    use micold_core::coordination::work_order::{build_work_order, OrderRequest, TaskId};
+    use micold_core::workspaces::project_identity::ProjectIdentity;
+    use micold_core::workspaces::project_registry::{
+        JiraLink, ProjectEntry, ProjectJira, ProjectTokenChoice,
+    };
 
     let project = tempfile::tempdir().unwrap();
     let unlisted = tempfile::tempdir().unwrap();
@@ -703,7 +707,7 @@ async fn a_refused_work_order_applies_no_jira_settings() {
             OrderRequest {
                 task_id: TaskId::generate(),
                 branch: "42-fix-login".into(),
-                mode: micold_core::worktree::CreateMode::NewBranch,
+                mode: micold_core::workspaces::worktree::CreateMode::NewBranch,
                 issue: None,
                 session: None,
             },
@@ -743,9 +747,13 @@ async fn a_refused_work_order_applies_no_jira_settings() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_order_applies_jira_only_once_it_is_held() {
-    use micold_core::project_identity::ProjectIdentity;
-    use micold_core::project_registry::{JiraLink, ProjectEntry, ProjectJira, ProjectTokenChoice};
-    use micold_core::work_order::{build_location_order, build_work_order, OrderRequest, TaskId};
+    use micold_core::coordination::work_order::{
+        build_location_order, build_work_order, OrderRequest, TaskId,
+    };
+    use micold_core::workspaces::project_identity::ProjectIdentity;
+    use micold_core::workspaces::project_registry::{
+        JiraLink, ProjectEntry, ProjectJira, ProjectTokenChoice,
+    };
 
     let project = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
@@ -756,7 +764,7 @@ async fn an_order_applies_jira_only_once_it_is_held() {
     let mut entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
     // Without a tracker, but with an author: an order with nothing to hold runs no task (#2816).
     let mut bare = entry.clone();
-    bare.git_identity = Some(micold_core::project_registry::GitIdentity {
+    bare.git_identity = Some(micold_core::workspaces::project_registry::GitIdentity {
         name: "Ada".into(),
         email: "ada@example.com".into(),
     });
@@ -780,7 +788,7 @@ async fn an_order_applies_jira_only_once_it_is_held() {
             OrderRequest {
                 task_id: TaskId::generate(),
                 branch: "42-fix-login".into(),
-                mode: micold_core::worktree::CreateMode::NewBranch,
+                mode: micold_core::workspaces::worktree::CreateMode::NewBranch,
                 issue: None,
                 session: None,
             },
@@ -788,7 +796,7 @@ async fn an_order_applies_jira_only_once_it_is_held() {
         .unwrap()
         .order
     };
-    let send = |req: u64, order: micold_core::work_order::WorkOrder| {
+    let send = |req: u64, order: micold_core::coordination::work_order::WorkOrder| {
         Frame::Control(ClientMsg::WorkOrder {
             req,
             project: project.path().to_path_buf(),
@@ -828,9 +836,9 @@ async fn an_order_applies_jira_only_once_it_is_held() {
         DaemonMsg::OperationOk { .. }
     ));
     let mut held = worktree(&entry);
-    held.token = Some(micold_core::work_order::HandedToken::new(
+    held.token = Some(micold_core::coordination::work_order::HandedToken::new(
         "t",
-        micold_core::scoped_credential::SecretToken::new("v"),
+        micold_core::access::scoped_credential::SecretToken::new("v"),
     ));
     client.send(send(5, held)).await.unwrap();
     assert!(matches!(
@@ -857,9 +865,9 @@ async fn an_order_applies_jira_only_once_it_is_held() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_work_order_for_another_project_than_the_one_at_its_path_is_refused() {
-    use micold_core::project_identity::ProjectIdentity;
-    use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
-    use micold_core::work_order::{build_work_order, OrderRequest, TaskId};
+    use micold_core::coordination::work_order::{build_work_order, OrderRequest, TaskId};
+    use micold_core::workspaces::project_identity::ProjectIdentity;
+    use micold_core::workspaces::project_registry::{ProjectEntry, ProjectTokenChoice};
 
     let project = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
@@ -874,7 +882,7 @@ async fn a_work_order_for_another_project_than_the_one_at_its_path_is_refused() 
         OrderRequest {
             task_id: TaskId::generate(),
             branch: "42-fix-login".into(),
-            mode: micold_core::worktree::CreateMode::NewBranch,
+            mode: micold_core::workspaces::worktree::CreateMode::NewBranch,
             issue: None,
             session: None,
         },
@@ -905,11 +913,13 @@ async fn a_work_order_for_another_project_than_the_one_at_its_path_is_refused() 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn sessions_for_two_projects_hold_two_tokens_then_release_and_sweep() {
-    use micold_core::project_identity::ProjectIdentity;
-    use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
-    use micold_core::scoped_credential::SecretToken;
-    use micold_core::work_order::{build_work_order, HandedToken, OrderRequest, TaskId};
-    use micold_daemon::task_tokens::{ask, TASK_ID_ENV, TASK_SOCK_ENV};
+    use micold_core::access::scoped_credential::SecretToken;
+    use micold_core::coordination::work_order::{
+        build_work_order, HandedToken, OrderRequest, TaskId,
+    };
+    use micold_core::workspaces::project_identity::ProjectIdentity;
+    use micold_core::workspaces::project_registry::{ProjectEntry, ProjectTokenChoice};
+    use micold_daemon::access::task_tokens::{ask, TASK_ID_ENV, TASK_SOCK_ENV};
     use std::os::unix::fs::PermissionsExt;
 
     let _guard = PATH_LOCK.lock().await;
@@ -975,7 +985,7 @@ async fn sessions_for_two_projects_hold_two_tokens_then_release_and_sweep() {
             OrderRequest {
                 task_id: task.clone(),
                 branch: format!("fix-{name}"),
-                mode: micold_core::worktree::CreateMode::NewBranch,
+                mode: micold_core::workspaces::worktree::CreateMode::NewBranch,
                 issue: None,
                 session: Some(SessionDefinition::new(AiCli::ClaudeCode, None)),
             },
@@ -1031,7 +1041,7 @@ async fn sessions_for_two_projects_hold_two_tokens_then_release_and_sweep() {
             !env.contains(secret_one) && !env.contains(secret_two),
             "no value in the session's environment"
         );
-        micold_core::socket_peers::register(std::process::id(), &sock);
+        micold_core::access::socket_peers::register(std::process::id(), &sock);
         assert_eq!(ask(&sock).unwrap().expose(), *secret, "{name}'s own token");
         socks.push(sock);
     }
@@ -1110,11 +1120,13 @@ fn session_order_with_token(
     task: &str,
     branch: &str,
     name: &str,
-) -> micold_core::work_order::WorkOrder {
-    use micold_core::project_identity::ProjectIdentity;
-    use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
-    use micold_core::scoped_credential::SecretToken;
-    use micold_core::work_order::{build_work_order, HandedToken, OrderRequest, TaskId};
+) -> micold_core::coordination::work_order::WorkOrder {
+    use micold_core::access::scoped_credential::SecretToken;
+    use micold_core::coordination::work_order::{
+        build_work_order, HandedToken, OrderRequest, TaskId,
+    };
+    use micold_core::workspaces::project_identity::ProjectIdentity;
+    use micold_core::workspaces::project_registry::{ProjectEntry, ProjectTokenChoice};
     let entry = ProjectEntry::new(ProjectIdentity::new("remote:github.com/acme/app").unwrap());
     build_work_order(
         &entry,
@@ -1122,7 +1134,7 @@ fn session_order_with_token(
         OrderRequest {
             task_id: TaskId::new(task),
             branch: branch.to_owned(),
-            mode: micold_core::worktree::CreateMode::NewBranch,
+            mode: micold_core::workspaces::worktree::CreateMode::NewBranch,
             issue: None,
             session: Some(SessionDefinition::new(AiCli::ClaudeCode, None)),
         },
@@ -1152,7 +1164,7 @@ async fn send_order(
     client: &mut Client,
     req: u64,
     project: &Path,
-    order: micold_core::work_order::WorkOrder,
+    order: micold_core::coordination::work_order::WorkOrder,
 ) -> DaemonMsg {
     client
         .send(Frame::Control(ClientMsg::WorkOrder {
@@ -1170,7 +1182,7 @@ async fn send_order(
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_session_order_that_is_refused_leaves_no_token_held() {
-    use micold_core::work_order::TaskId;
+    use micold_core::coordination::work_order::TaskId;
     let _guard = PATH_LOCK.lock().await;
     let bin = tempfile::tempdir().unwrap();
     let _path = PathGuard::set(bin.path());
@@ -1190,7 +1202,7 @@ async fn a_session_order_that_is_refused_leaves_no_token_held() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_order_for_a_directory_a_live_task_is_in_cannot_end_that_task() {
-    use micold_core::work_order::TaskId;
+    use micold_core::coordination::work_order::TaskId;
     let _guard = PATH_LOCK.lock().await;
     let bin = tempfile::tempdir().unwrap();
     stand_in_claude(bin.path());
@@ -1226,9 +1238,11 @@ async fn an_order_for_a_directory_a_live_task_is_in_cannot_end_that_task() {
         "its environment is intact"
     );
     let env = state.task_tokens().env_of(&first).unwrap();
-    micold_core::socket_peers::register(std::process::id(), &env.sock);
+    micold_core::access::socket_peers::register(std::process::id(), &env.sock);
     assert_eq!(
-        micold_daemon::task_tokens::ask(&env.sock).unwrap().expose(),
+        micold_daemon::access::task_tokens::ask(&env.sock)
+            .unwrap()
+            .expose(),
         "ghp_one_secret"
     );
     kill_all(&state, project.path());
@@ -1708,7 +1722,7 @@ async fn legacy_pair_opens_untouched_and_refuses_a_third() {
 /// and nothing is spawned or rewritten; the explicit request lifts the refusal.
 #[test]
 fn start_refusal_names_the_live_session_and_the_flag_lifts_it() {
-    use micold_core::occupancy::Additional;
+    use micold_core::sessions::occupancy::Additional;
     let project = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
     let state = legacy_pair(project.path(), store.path());
@@ -1730,7 +1744,7 @@ fn start_refusal_names_the_live_session_and_the_flag_lifts_it() {
     let err = state
         .start_session_gated(
             sid(2),
-            micold_core::terminal::LaunchMode::Resume,
+            micold_core::sessions::terminal::LaunchMode::Resume,
             Additional::No,
         )
         .expect_err("the gated start refuses");
@@ -1863,7 +1877,7 @@ fn area_daemon(project: &Path, store: &Path, data: &Path) -> Arc<DaemonState> {
 }
 
 fn area_repo(data: &Path) -> std::path::PathBuf {
-    micold_core::project::canonicalize_best_effort(&data.join("coordinator-areas/c-1"))
+    micold_core::workspaces::project::canonicalize_best_effort(&data.join("coordinator-areas/c-1"))
 }
 
 #[cfg(unix)]
@@ -1902,8 +1916,11 @@ async fn a_coordinator_area_holds_one_coordinator_session_bound_to_it() {
     assert_eq!(sessions[0].id, session);
     assert_eq!(sessions[0].worktree_dir.as_deref(), Some("state"));
     let standing = state.session_standings(&repo)[&session];
-    assert_eq!(standing.role(), micold_core::depth::Role::Coordinator);
-    assert_eq!(standing.depth(), micold_core::depth::Depth(0));
+    assert_eq!(
+        standing.role(),
+        micold_core::workspaces::depth::Role::Coordinator
+    );
+    assert_eq!(standing.depth(), micold_core::workspaces::depth::Depth(0));
     let tag = state.area_of(&repo).expect("the project is tagged");
     assert_eq!(
         (tag.coordinator.as_str(), tag.name.as_str()),
@@ -1916,7 +1933,7 @@ async fn a_coordinator_area_holds_one_coordinator_session_bound_to_it() {
         "the user's project and the area's"
     );
     assert_eq!(
-        micold_daemon::orchestrator_link::announced_identities(snapshot).len(),
+        micold_daemon::fleet::orchestrator_link::announced_identities(snapshot).len(),
         1,
         "the area's project is not announced"
     );
@@ -2037,7 +2054,7 @@ async fn the_area_project_is_not_the_users_to_add_remove_or_rename_and_goes_with
             project: repo.clone(),
             branch: "other".into(),
             dir_name: "other".into(),
-            mode: micold_core::worktree::CreateMode::NewBranch,
+            mode: micold_core::workspaces::worktree::CreateMode::NewBranch,
             session: None,
         },
         ClientMsg::WorktreeInclude {
@@ -2194,7 +2211,7 @@ async fn an_area_backup_sent_to_a_daemon_is_refused() {
 /// The bytes and `state` head of a backup of an area `c-1` with `notes/old.md` committed, made under
 /// `data`.
 fn area_backup(data: &Path) -> (Vec<u8>, String) {
-    use micold_daemon::state_area::{StateArea, BUNDLE_CAP};
+    use micold_daemon::coordination::state_area::{StateArea, BUNDLE_CAP};
     let area = StateArea::at(data, "c-1").unwrap();
     area.ensure("Planner").unwrap();
     std::fs::write(area.worktree().join("notes/old.md"), "kept").unwrap();
@@ -2481,7 +2498,7 @@ async fn a_workspace_provision_lays_out_the_root_and_starts_a_worker_there() {
     assert!(
         plan.warnings.iter().any(|w| matches!(
             w,
-            micold_core::orchestrator::workspace::Warning::Ignored { item, .. } if item == "hooks"
+            micold_core::workspaces::multi_repository::Warning::Ignored { item, .. } if item == "hooks"
         )),
         "{:?}",
         plan.warnings
@@ -2505,14 +2522,18 @@ async fn a_workspace_provision_lays_out_the_root_and_starts_a_worker_there() {
     );
     assert!(root.join(".claude/settings.json").exists());
 
-    let root = micold_core::project::canonicalize_best_effort(&root);
+    let root = micold_core::workspaces::project::canonicalize_best_effort(&root);
     let sessions = state.sessions_for(&root);
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].id, session);
     let standing = state.session_standings(&root)[&session];
-    assert_eq!(standing.role(), micold_core::depth::Role::Worker);
     assert_eq!(
-        micold_daemon::orchestrator_link::announced_identities(state.catalog_snapshot()).len(),
+        standing.role(),
+        micold_core::workspaces::depth::Role::Worker
+    );
+    assert_eq!(
+        micold_daemon::fleet::orchestrator_link::announced_identities(state.catalog_snapshot())
+            .len(),
         1,
         "the root's project is not announced"
     );

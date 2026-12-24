@@ -20,11 +20,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mcp_support::*;
-use micold_core::mcp::binding::BindingNotice;
-use micold_core::session::{AiCli, Session, SessionId, SessionLifecycle, TerminalMode};
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::terminal::LaunchMode;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::mcp::binding::BindingNotice;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::sessions::session::{AiCli, Session, SessionId, SessionLifecycle, TerminalMode};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
 
 /// The tests change process-wide variables (`PATH`, `HOME`, …); one at a time.
@@ -305,7 +305,7 @@ async fn a_claude_session_is_bound_and_answers_whoami_with_its_own_credential() 
 async fn the_service_keeps_binding_files_under_its_own_data_directory() {
     let _guard = ENV.lock().await;
     let sandbox = Sandbox::new();
-    let dir = micold_daemon::mcp::server::default_binding_dir();
+    let dir = micold_daemon::platform::mcp::server::default_binding_dir();
     assert!(
         dir.starts_with(sandbox.home.path()),
         "under the data directory: {dir:?}"
@@ -421,7 +421,7 @@ async fn bound_spawns_leave_every_user_configuration_file_byte_identical() {
             .start_session_gated(
                 *id,
                 LaunchMode::Fresh,
-                micold_core::occupancy::Additional::Yes,
+                micold_core::sessions::occupancy::Additional::Yes,
             )
             .unwrap();
         let args = sandbox.launch(*cli, n / 2).await;
@@ -461,7 +461,7 @@ async fn bound_spawns_create_no_user_configuration_file_that_was_absent() {
             .start_session_gated(
                 id,
                 LaunchMode::Fresh,
-                micold_core::occupancy::Additional::Yes,
+                micold_core::sessions::occupancy::Additional::Yes,
             )
             .unwrap();
         let args = sandbox.launch(cli, 0).await;
@@ -591,7 +591,7 @@ async fn a_crash_respawn_reuses_the_credential_and_rewrites_the_file() {
     assert!(
         matches!(
             session.lifecycle,
-            micold_core::protocol::messages::WireLifecycle::Restarting { .. }
+            micold_core::platform::protocol::messages::WireLifecycle::Restarting { .. }
         ),
         "{:?}",
         session.lifecycle
@@ -977,7 +977,10 @@ async fn a_session_the_exit_sweep_drops_leaves_no_binding_notice() {
 // --- #2894: the role prompt of a coordinator or worker session ---
 
 /// A session with `standing`, which the role prompt reads.
-fn with_standing(mut session: Session, standing: micold_core::depth::Standing) -> Session {
+fn with_standing(
+    mut session: Session,
+    standing: micold_core::workspaces::depth::Standing,
+) -> Session {
     session.standing = Some(standing);
     session
 }
@@ -1000,12 +1003,12 @@ fn role_prompt_of(args: &[String]) -> Option<&str> {
     args.get(at + 1).map(String::as_str)
 }
 
-fn coordinator_standing() -> micold_core::depth::Standing {
-    micold_core::depth::Standing::coordinator_area()
+fn coordinator_standing() -> micold_core::workspaces::depth::Standing {
+    micold_core::workspaces::depth::Standing::coordinator_area()
 }
 
-fn worker_standing() -> micold_core::depth::Standing {
-    micold_core::depth::Standing::worker(micold_core::depth::Depth(1))
+fn worker_standing() -> micold_core::workspaces::depth::Standing {
+    micold_core::workspaces::depth::Standing::worker(micold_core::workspaces::depth::Depth(1))
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1095,7 +1098,7 @@ async fn a_worker_session_of_a_task_gets_the_worker_prompt_on_start_resume_and_r
     serve_tool_server(&state, sandbox.binding_dir()).await;
     state
         .begin_session_task(
-            &micold_core::work_order::TaskId::generate(),
+            &micold_core::coordination::work_order::TaskId::generate(),
             "p",
             None,
             &[],
@@ -1131,7 +1134,7 @@ async fn the_shipped_template_is_the_role_prompt_without_a_project_file() {
     kill(&state, id);
 
     // The stand-in records its arguments one line each, so only the first line is compared.
-    let first = micold_core::orchestrator::role_prompt::COORDINATOR_TEMPLATE
+    let first = micold_core::coordination::role_prompt::COORDINATOR_TEMPLATE
         .lines()
         .next()
         .unwrap();

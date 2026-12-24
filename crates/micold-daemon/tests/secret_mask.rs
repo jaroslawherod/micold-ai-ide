@@ -10,13 +10,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use micold_core::scoped_credential::SecretToken;
-use micold_core::session::{AiCli, Session, SessionId, SessionLocation};
-use micold_core::terminal::LaunchMode;
-use micold_core::terminal_history::{EventsLoad, HistoryStore, LoadOutcome};
-use micold_core::work_order::{HandedToken, TaskId};
-use micold_daemon::hooks::{self, HookReceiver};
-use micold_daemon::state::DaemonState;
+use micold_core::access::scoped_credential::SecretToken;
+use micold_core::coordination::work_order::{HandedToken, TaskId};
+use micold_core::sessions::session::{AiCli, Session, SessionId, SessionLocation};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::sessions::terminal_history::{EventsLoad, HistoryStore, LoadOutcome};
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::hooks::{self, HookReceiver};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[path = "support/conn.rs"]
@@ -222,7 +222,7 @@ fn a_token_that_the_cli_streams_in_pieces_is_not_kept_either() {
 #[test]
 fn a_saved_terminal_history_holds_no_token() {
     let mut session = Session::start_new(SessionLocation::Default, AiCli::ClaudeCode);
-    session.set_mode(micold_core::session::TerminalMode::AiCli);
+    session.set_mode(micold_core::sessions::session::TerminalMode::AiCli);
     let case = Case::new(session, &format!("first {OLD}\nthen {NEW}\nlast line\n"));
     let state = case.daemon();
     state.start_session(case.id(), LaunchMode::Fresh).unwrap();
@@ -320,12 +320,12 @@ fn a_structured_turns_end_masks_the_files() {
     let state = case.daemon();
     state.start_session(case.id(), LaunchMode::Fresh).unwrap();
     let files = case.recorded();
-    state.turn_closed(micold_daemon::structured::TurnClosed {
+    state.turn_closed(micold_daemon::sessions::structured::TurnClosed {
         session: case.id(),
         process: 1,
         turn: None,
         interrupted: false,
-        by: micold_daemon::structured::ClosedBy::Result,
+        by: micold_daemon::sessions::structured::ClosedBy::Result,
     });
     eventually("both files masked", || {
         files.iter().all(|f| read(f) == masked_line())
@@ -404,7 +404,7 @@ fn the_files_of_a_removed_session_are_masked() {
 /// handed to the directory, where the new one works on.
 #[test]
 fn the_files_of_a_replaced_session_are_masked() {
-    use micold_core::attach::{AttachItem, AttachOutcome};
+    use micold_core::workspaces::attach::{AttachItem, AttachOutcome};
     let case = Case::structured("");
     let state = case.daemon();
     state.start_session(case.id(), LaunchMode::Fresh).unwrap();

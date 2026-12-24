@@ -6,7 +6,7 @@ use std::process::Command;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use micold_core::process::{ExitKind, Stream, StreamingChild};
+use micold_core::platform::process::{ExitKind, Stream, StreamingChild};
 
 /// Generous on purpose: what these tests catch is a run that never returns.
 const PROMPTLY: Duration = Duration::from_secs(20);

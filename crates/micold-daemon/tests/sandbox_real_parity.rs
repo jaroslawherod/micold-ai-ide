@@ -44,8 +44,8 @@ mod sandbox_real_support;
 use std::path::Path;
 use std::time::Duration;
 
-use micold_core::connect::{connect_or_spawn, Connected};
-use micold_core::session::SessionId;
+use micold_core::fleet::connect::{connect_or_spawn, Connected};
+use micold_core::sessions::session::SessionId;
 
 use sandbox_real_support::{
     input_serial, open_session, seed, start_sandbox, wait_for_accept, SandboxSpec, Terminal,
@@ -56,7 +56,7 @@ const NETWORK: &str = "micold-parity-probe-net";
 const PORT: u16 = 17737;
 
 /// The daemon binary Cargo built for this run — the unsandboxed arm's subject.
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
 /// Pinned rather than inherited, for the reason `sandbox_real_session_start.rs` gives at length: an
 /// inherited `SHELL` gets the developer's login shell with their startup files on one side and
@@ -107,13 +107,13 @@ async fn sandbox_real_parity_a_sandboxed_terminal_answers_exactly_as_an_unsandbo
     // SAFETY: set before any spawn in this single-test binary. The spawned daemon inherits them,
     // which is the point — it must resolve the same socket, the same state directory and the same
     // shell the container arm uses.
-    std::env::set_var(micold_core::spawn::DAEMON_BIN_ENV, DAEMON_BIN);
+    std::env::set_var(micold_core::fleet::spawn::DAEMON_BIN_ENV, DAEMON_BIN);
     std::env::set_var("XDG_RUNTIME_DIR", host_dir.path());
     std::env::set_var("XDG_DATA_HOME", &host_data);
     std::env::set_var("MICOLD_LOG", "warn");
     std::env::set_var("SHELL", SESSION_SHELL);
 
-    let endpoint = micold_core::endpoint::resolve().expect("endpoint");
+    let endpoint = micold_core::fleet::endpoint::resolve().expect("endpoint");
     let mut host_conn =
         match connect_or_spawn(&endpoint, "parity-client", Duration::from_secs(30)).await {
             Ok(Connected::Ready(conn, welcome)) => {
@@ -199,7 +199,7 @@ async fn sandbox_real_parity_a_sandboxed_terminal_answers_exactly_as_an_unsandbo
 }
 
 async fn collect(
-    conn: &mut micold_core::connect::DaemonConnection,
+    conn: &mut micold_core::fleet::connect::DaemonConnection,
     project: &Path,
     session: SessionId,
     log: &Path,

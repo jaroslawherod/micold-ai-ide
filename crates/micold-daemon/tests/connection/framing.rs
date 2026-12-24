@@ -5,13 +5,13 @@
 
 use bytes::BytesMut;
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::{ClientCodec, DaemonCodec, Frame, WireFormat};
-use micold_core::protocol::envelope::MAX_FRAME_LENGTH;
-use micold_core::protocol::grid::{
+use micold_core::platform::protocol::codec::{ClientCodec, DaemonCodec, Frame, WireFormat};
+use micold_core::platform::protocol::envelope::MAX_FRAME_LENGTH;
+use micold_core::platform::protocol::grid::{
     GridFrame, LineId, StyleRun, WireColor, WireCursor, WireCursorShape, WireLine, WireStyle,
 };
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
-use micold_core::session::SessionId;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::sessions::session::SessionId;
 use tokio_util::codec::{Decoder, Encoder, Framed};
 use uuid::Uuid;
 
@@ -21,7 +21,7 @@ fn sid() -> SessionId {
 
 fn grid_frame(seq: u64) -> GridFrame {
     GridFrame {
-        process: micold_core::protocol::messages::SessionProcess::Primary,
+        process: micold_core::platform::protocol::messages::SessionProcess::Primary,
         session: sid(),
         seq,
         generation: 0,

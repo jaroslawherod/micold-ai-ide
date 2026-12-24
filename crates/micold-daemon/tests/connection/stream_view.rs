@@ -10,13 +10,13 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::grid::GridFrame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
-use micold_core::session::SessionId;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
-use micold_daemon::supervisor::PtySession;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::grid::GridFrame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::sessions::session::SessionId;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 use tokio_util::codec::Framed;
 
@@ -211,7 +211,7 @@ async fn a_client_can_fetch_scrollback_history_over_the_wire() {
     );
 
     // Request the earliest handful of scrollback lines — content NOT in the streamed viewport.
-    use micold_core::protocol::grid::LineId;
+    use micold_core::platform::protocol::grid::LineId;
     let from = snap.oldest_available;
     let to = LineId(snap.oldest_available.0 + 5);
     client
@@ -255,10 +255,12 @@ fn catalog_with_shell(
     store: &std::path::Path,
     id: SessionId,
 ) -> Catalog {
-    use micold_core::project::{Availability, Project};
-    use micold_core::session::{AiCli, Session, SessionLabel, SessionLocation, TerminalMode};
-    use micold_core::store::ProjectStore;
-    use micold_core::workspace::Workspace;
+    use micold_core::sessions::session::{
+        AiCli, Session, SessionLabel, SessionLocation, TerminalMode,
+    };
+    use micold_core::workspaces::project::{Availability, Project};
+    use micold_core::workspaces::store::ProjectStore;
+    use micold_core::workspaces::workspace::Workspace;
     use std::collections::BTreeMap;
 
     let session = Session::restored(
@@ -282,12 +284,14 @@ fn catalog_with_shell(
         ..Default::default()
     };
     let projects_path = store.join("projects.json");
-    micold_core::store::JsonFileStore::at(projects_path.clone())
+    micold_core::workspaces::store::JsonFileStore::at(projects_path.clone())
         .save(&workspace)
         .unwrap();
     Catalog::load(
-        Box::new(micold_core::store::JsonFileStore::at(projects_path)),
-        Box::new(micold_core::settings::JsonFileSettingsStore::at(
+        Box::new(micold_core::workspaces::store::JsonFileStore::at(
+            projects_path,
+        )),
+        Box::new(micold_core::platform::settings::JsonFileSettingsStore::at(
             store.join("settings.json"),
         )),
     )

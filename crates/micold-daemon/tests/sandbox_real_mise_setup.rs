@@ -29,11 +29,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, OperationResult};
-use micold_core::session::{SessionLocation, TerminalMode};
-use micold_core::setup::{RunId, SetupCommand, SetupState};
-use micold_core::worktree::CreateMode;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, OperationResult};
+use micold_core::sessions::session::{SessionLocation, TerminalMode};
+use micold_core::workspaces::setup::{RunId, SetupCommand, SetupState};
+use micold_core::workspaces::worktree::CreateMode;
 use sandbox_real_support::{
     cli, input_serial, open_session, repo, seed_projects, start_sandbox, tagged_lines,
     wait_for_accept, written_outside, SandboxSpec, Terminal,

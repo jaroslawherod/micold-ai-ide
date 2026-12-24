@@ -12,14 +12,14 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mcp_support::*;
-use micold_core::project::{Availability, Project};
-use micold_core::session::{AiCli, SessionId, TerminalMode};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::ops;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{AiCli, SessionId, TerminalMode};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::workspaces::ops;
 use serde_json::{json, Value};
 
 pub(crate) struct Fixture {
@@ -390,7 +390,7 @@ async fn a_restart_retires_no_worktree_while_the_worktrees_directory_cannot_be_l
 pub(crate) fn snapshot_parent(
     f: &Fixture,
     dir: &str,
-) -> Option<micold_core::worktree::ParentLabel> {
+) -> Option<micold_core::workspaces::worktree::ParentLabel> {
     let project = f.path();
     f.state
         .catalog_snapshot()
@@ -409,7 +409,7 @@ async fn the_snapshot_labels_a_child_with_its_parents_current_name_and_marks_a_r
     f.create(sid(3), "c1", json!({})).await;
     f.create(sid(1), "c2", json!({})).await;
     let label = |name: &str, removed| {
-        Some(micold_core::worktree::ParentLabel {
+        Some(micold_core::workspaces::worktree::ParentLabel {
             name: name.into(),
             removed,
         })
@@ -471,9 +471,7 @@ async fn session_rows_carry_the_worktrees_parent_independent_of_origin() {
         .state
         .place_worktree(
             f.path(),
-            Some(micold_core::worktree_parent::ParentChoice::Worktree(
-                "w".into(),
-            )),
+            Some(micold_core::workspaces::worktree_parent::ParentChoice::Worktree("w".into())),
         )
         .unwrap();
     f.state

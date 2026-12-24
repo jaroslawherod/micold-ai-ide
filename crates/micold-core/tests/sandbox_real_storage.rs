@@ -22,9 +22,9 @@
 
 use std::process::Command;
 
-use micold_core::sandbox::cli::CliRuntime;
-use micold_core::sandbox::exec::SystemRunner;
-use micold_core::sandbox::runtime::{ContainerRuntime, LimitSupport};
+use micold_core::fleet::sandbox::cli::CliRuntime;
+use micold_core::fleet::sandbox::exec::SystemRunner;
+use micold_core::fleet::sandbox::runtime::{ContainerRuntime, LimitSupport};
 
 mod sandbox_real_support;
 use sandbox_real_support::{program, runtime_kind};

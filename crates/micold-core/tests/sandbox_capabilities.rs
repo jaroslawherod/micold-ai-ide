@@ -13,13 +13,13 @@
 //! erase the user's stored intent the first time they opened the app on a machine that could not
 //! enforce it — and moving back would not bring it back (RC-3).
 
-use micold_core::sandbox::image::ImageChoice;
-use micold_core::sandbox::parse::{ContainerFacts, ImageFacts};
-use micold_core::sandbox::runtime::{
+use micold_core::fleet::sandbox::image::ImageChoice;
+use micold_core::fleet::sandbox::parse::{ContainerFacts, ImageFacts};
+use micold_core::fleet::sandbox::runtime::{
     reconcile, CapabilityCache, ContainerId, ContainerRuntime, IdentityMapping, LimitSupport,
     NoOutboundSupport, Progress, RuntimeCapabilities, RuntimeError, RuntimeKind, RuntimeVersion,
 };
-use micold_core::sandbox::{Bytes, MilliCpus, ResourceBudget, SandboxProfile, SandboxSpec};
+use micold_core::fleet::sandbox::{Bytes, MilliCpus, ResourceBudget, SandboxProfile, SandboxSpec};
 
 use std::cell::Cell;
 

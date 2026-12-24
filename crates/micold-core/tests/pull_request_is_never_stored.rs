@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use micold_core::pull_request::{
+use micold_core::review::pull_request::{
     BranchPrState, BranchPullRequest, CheckStatus, PrState, PullRequestStatus, ReviewState,
 };
 
@@ -117,7 +117,7 @@ fn a_listed_pull_request_derives_no_serialisation_and_prints_no_title_or_address
         base: "main".to_string(),
         head: "0123456789abcdef0123456789abcdef01234567".to_string(),
         head_branch: "feat/billing-export".to_string(),
-        checks: micold_core::pull_request::CheckStatus::None,
+        checks: micold_core::review::pull_request::CheckStatus::None,
     };
     for output in [format!("{listed:?}"), format!("{listed:#?}")] {
         assert!(
@@ -149,7 +149,7 @@ fn the_cards_list_derives_no_serialisation_and_a_row_holds_no_address() {
         }
     }
     // Every field of a row, and no more: an address field would not compile here.
-    let row = micold_core::pr_list::PrRow {
+    let row = micold_core::review::pr_list::PrRow {
         number: 4713,
         label: "#4713".to_string(),
         pill: BranchPrState::Open,
