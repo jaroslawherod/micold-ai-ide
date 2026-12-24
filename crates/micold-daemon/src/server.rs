@@ -3849,11 +3849,11 @@ where
                     continue;
                 }
                 crate::project_clone::forget(state, &path);
-                match state.forget_project(&path) {
-                    Ok(ptys) => {
-                        for pty in ptys {
-                            let _ = pty.kill();
-                        }
+                // It waits for the processes to end, which must not stall this connection's thread.
+                let removing = Arc::clone(state);
+                let removed = tokio::task::spawn_blocking(move || removing.forget_project(&path));
+                match removed.await.unwrap_or_else(|e| Err(io::Error::other(e))) {
+                    Ok(_) => {
                         state.broadcast_catalog();
                         send_ack(state, id, req);
                     }
@@ -3884,29 +3884,27 @@ where
                     },
                 ),
             },
-            ClientMsg::SessionDelete { req, session } => match state.delete_session(session) {
-                Ok((owner, ptys)) => {
-                    for pty in ptys {
-                        let _ = pty.kill();
+            ClientMsg::SessionDelete { req, session } => {
+                // As above.
+                let deleting = Arc::clone(state);
+                let deleted = tokio::task::spawn_blocking(move || deleting.delete_session(session));
+                match deleted.await.unwrap_or_else(|e| Err(io::Error::other(e))) {
+                    Ok((Some(_), _)) => {
+                        state.broadcast_catalog();
+                        send_ack(state, id, req);
                     }
-                    match owner {
-                        Some(_) => {
-                            state.broadcast_catalog();
-                            send_ack(state, id, req);
-                        }
-                        None => state.send(
-                            id,
-                            DaemonMsg::OperationError {
-                                req,
-                                kind: ErrorKind::NotFound,
-                                message: "unknown session".into(),
-                                detail: None,
-                            },
-                        ),
-                    }
+                    Ok((None, _)) => state.send(
+                        id,
+                        DaemonMsg::OperationError {
+                            req,
+                            kind: ErrorKind::NotFound,
+                            message: "unknown session".into(),
+                            detail: None,
+                        },
+                    ),
+                    Err(e) => send_io_error(state, id, req, "failed to delete the session", &e),
                 }
-                Err(e) => send_io_error(state, id, req, "failed to delete the session", &e),
-            },
+            }
             // --- 1289: the project's setup command and its runs (contract C1) ---
             ClientMsg::ProjectSetupSet {
                 req,

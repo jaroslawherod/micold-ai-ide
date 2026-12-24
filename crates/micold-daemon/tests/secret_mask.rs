@@ -70,8 +70,13 @@ impl Case {
 
     /// A daemon with the session, in whose directory [`OLD`] and then [`NEW`] were handed over.
     fn daemon(&self) -> Arc<DaemonState> {
-        let (at, sessions) = (self.project.path(), vec![self.session.clone()]);
-        let state = history::service_saving(at, sessions, self.history.path());
+        self.daemon_in(self.project.path())
+    }
+
+    /// [`Self::daemon`] with the tokens handed over in `at`.
+    fn daemon_in(&self, at: &Path) -> Arc<DaemonState> {
+        let (project, sessions) = (self.project.path(), vec![self.session.clone()]);
+        let state = history::service_saving(project, sessions, self.history.path());
         let task = TaskId::new("t1");
         let hand = |value: &str| {
             let token = HandedToken::new("org", SecretToken::new(value));
@@ -84,9 +89,9 @@ impl Case {
         state
     }
 
-    /// Where the CLI keeps the session's conversations.
-    fn store(&self) -> PathBuf {
-        let at = self.project.path().to_string_lossy();
+    /// Where the CLI keeps the conversations of the sessions in `at`.
+    fn store_of(at: &Path) -> PathBuf {
+        let at = at.to_string_lossy();
         let key: String = at
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
@@ -96,7 +101,11 @@ impl Case {
 
     /// The conversation and a subagent's of it, each with a line that holds both tokens.
     fn recorded(&self) -> [PathBuf; 2] {
-        let conversation = self.store().join(self.id().to_string());
+        self.recorded_in(self.project.path())
+    }
+
+    fn recorded_in(&self, at: &Path) -> [PathBuf; 2] {
+        let conversation = Self::store_of(at).join(self.id().to_string());
         let files = [
             conversation.with_extension("jsonl"),
             conversation.join("subagents/agent-1.jsonl"),
@@ -343,4 +352,77 @@ fn the_files_are_masked_before_a_resume_and_when_the_session_ends() {
     for file in &files {
         assert_eq!(read(file), masked_line().repeat(2), "at the end");
     }
+}
+
+/// A running session that is removed for good ends like a stopped one: its CLI's files are masked
+/// once nothing writes to them any more, however it is removed.
+#[test]
+fn the_files_of_a_removed_session_are_masked() {
+    type Remove = fn(&DaemonState, &Case);
+    let ways: [(&str, SessionLocation, Remove); 3] = [
+        ("deleted", SessionLocation::Default, |state, case| {
+            state.delete_session(case.id()).unwrap();
+        }),
+        (
+            "its project removed",
+            SessionLocation::Default,
+            |state, case| {
+                state.forget_project(case.project.path()).unwrap();
+            },
+        ),
+        (
+            "its worktree removed",
+            SessionLocation::Worktree("wt".into()),
+            |state, case| {
+                state
+                    .archive_and_remove_worktree_sessions(case.project.path(), "wt")
+                    .unwrap();
+            },
+        ),
+    ];
+    for (how, location, remove) in ways {
+        let session = structured_session(location.clone());
+        let case = Case::new(session, "");
+        let cwd = location.cwd(case.project.path());
+        std::fs::create_dir_all(&cwd).unwrap();
+        stream_script(&cwd, "");
+        let state = case.daemon_in(&cwd);
+        state.start_session(case.id(), LaunchMode::Fresh).unwrap();
+        let files = case.recorded_in(&cwd);
+        // No task holds the directory any more, so removing its last session lets the tokens go.
+        state.end_task(&TaskId::new("t1"));
+        remove(&state, &case);
+        for file in &files {
+            assert_eq!(read(file), masked_line(), "{how}");
+        }
+        // And they are gone: a later line is none of the daemon's business.
+        assert!(state.masks_nothing(), "{how}: the tokens are kept");
+    }
+}
+
+/// So are those of a running session that another one takes the place of. The tokens stay: they were
+/// handed to the directory, where the new one works on.
+#[test]
+fn the_files_of_a_replaced_session_are_masked() {
+    use micold_core::attach::{AttachItem, AttachOutcome};
+    let case = Case::structured("");
+    let state = case.daemon();
+    state.start_session(case.id(), LaunchMode::Fresh).unwrap();
+    let files = case.recorded();
+    let new = uuid::Uuid::new_v4();
+    let at = case.project.path();
+    let line = serde_json::json!({"type":"user","cwd":at,"message":{"role":"user","content":"hi"}});
+    let conversation = Case::store_of(at).join(format!("{new}.jsonl"));
+    std::fs::write(conversation, format!("{line}\n")).unwrap();
+    let item = AttachItem::Session {
+        id: new,
+        replace: true,
+        allow_additional_session: false,
+    };
+    let results = state.attach_apply(at, &[item]).unwrap();
+    assert_eq!(results[0].outcome, AttachOutcome::Attached);
+    for file in &files {
+        assert_eq!(read(file), masked_line());
+    }
+    assert!(!state.masks_nothing());
 }

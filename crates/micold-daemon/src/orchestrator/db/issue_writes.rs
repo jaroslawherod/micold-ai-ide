@@ -1,5 +1,6 @@
 //! What a coordinator's session may write to GitHub issues without asking, and which of its drafts
-//! GitHub never answered (#2816, migration 0030, data-model.md). Repositories and hashes only: no
+//! ask all the same (#2816, migration 0030, data-model.md): the user was asked about one and has not
+//! allowed it, or what became of it may not be known. Repositories and hashes only: no
 //! text of a draft and no token.
 
 use std::sync::Arc;
@@ -91,8 +92,8 @@ impl SqlIssueWriteStore {
         Ok(row.is_some())
     }
 
-    /// `draft` goes out to GitHub: until [`Self::answered`], what became of it is not known. False
-    /// when it was unknown already.
+    /// `draft` is shown to the user or goes out to GitHub: until [`Self::answered`] it asks again.
+    /// False when it did already.
     pub fn sending(&self, writer: &Writer, draft: &str, now: i64) -> Result<bool, StoreError> {
         self.execute(
             "INSERT INTO issue_unknowns \
@@ -105,7 +106,7 @@ impl SqlIssueWriteStore {
         .map(|rows| rows > 0)
     }
 
-    /// GitHub said what became of `draft`.
+    /// The daemon has GitHub's answer to `draft`, or GitHub refused it and nothing was made.
     pub fn answered(&self, writer: &Writer, draft: &str) -> Result<(), StoreError> {
         self.execute(
             "DELETE FROM issue_unknowns WHERE tenant_id = $1 AND coordinator_id = $2 \

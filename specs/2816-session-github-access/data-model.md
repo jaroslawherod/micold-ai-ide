@@ -45,9 +45,9 @@ Migration `0030_issue_writes.sql`, for both dialects, two tables keyed by coordi
 | Table | Row | Written | Removed |
 |---|---|---|---|
 | `issue_approvals` | coordinator, session, repository (`owner/name`, lower case) | when an allowed write reaches the orchestrator | with the session: rows of another session of the coordinator are never read, and go at its next approval; those of a removed coordinator are never read |
-| `issue_unknowns` | coordinator, session, SHA-256 of the draft (tool, repository, number, title, body) | before the write is sent to GitHub | when GitHub answered it, filed or refused, and the answer could be sent to the daemon |
+| `issue_unknowns` | coordinator, session, SHA-256 of the draft (tool, repository, number, title, body) | before the draft is shown to the user or sent to GitHub | when the daemon says that it has the answer that it was made, or when GitHub refused it |
 
-A row of `issue_unknowns` left by an orchestrator that stopped in the middle of a write therefore reads as an unknown outcome, which it is. Neither table holds a text or a token.
+A row of `issue_unknowns` makes the same draft ask the user again. One that is left by an orchestrator or a daemon that stopped in the middle of a write reads as an unknown outcome, which it is; one of a draft the user declined, or did not answer, keeps it from being sent on an allow given to another. Neither table holds a text or a token.
 
 ## Memory only (daemon; may be lost)
 

@@ -22,6 +22,37 @@ pub struct Secrets {
     mask: Mutex<(u64, Arc<SecretMask>)>,
     /// How far each file was masked, and with which mask: a transcript only grows.
     done: Mutex<HashMap<PathBuf, (u64, u64)>>,
+    /// The directories of sessions that were taken off the list and whose files are not masked yet.
+    leaving: Mutex<Vec<PathBuf>>,
+}
+
+/// Keeps what was handed to the sessions of some directories until it is dropped: they are off the
+/// list, and what their CLIs wrote has yet to be masked.
+pub struct Leaving {
+    secrets: Arc<Secrets>,
+    cwds: Vec<PathBuf>,
+}
+
+impl Leaving {
+    /// The sessions in `cwds` are about to be taken off the list.
+    pub fn of(secrets: &Arc<Secrets>, cwds: Vec<PathBuf>) -> Self {
+        locked(&secrets.leaving).extend(cwds.iter().cloned());
+        Self {
+            secrets: Arc::clone(secrets),
+            cwds,
+        }
+    }
+}
+
+impl Drop for Leaving {
+    fn drop(&mut self) {
+        let mut leaving = locked(&self.secrets.leaving);
+        for cwd in &self.cwds {
+            if let Some(at) = leaving.iter().position(|one| one == cwd) {
+                leaving.swap_remove(at);
+            }
+        }
+    }
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -34,9 +65,11 @@ impl Secrets {
         self.change(|handed| handed.remember(cwd.to_path_buf(), value));
     }
 
-    /// Forget what was handed to the sessions of every directory that `listed` does not name.
+    /// Forget what was handed to the sessions of every directory that `listed` does not name and
+    /// that no [`Leaving`] keeps.
     pub fn keep(&self, listed: impl Fn(&Path) -> bool) {
-        self.change(|handed| handed.keep(|cwd| listed(cwd)));
+        let leaving = locked(&self.leaving).clone();
+        self.change(|handed| handed.keep(|cwd| listed(cwd) || leaving.contains(cwd)));
     }
 
     fn change(&self, change: impl FnOnce(&mut HandedSecrets<PathBuf>)) {

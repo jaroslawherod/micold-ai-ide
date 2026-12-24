@@ -10,7 +10,8 @@ CREATE TABLE issue_approvals (
     PRIMARY KEY (tenant_id, coordinator_id, session_id, repository),
     FOREIGN KEY (tenant_id, coordinator_id) REFERENCES coordinators (tenant_id, id)
 );
--- The drafts sent to GitHub that it has not answered, each by its SHA-256: no text is kept.
+-- The drafts that ask whatever is approved, each by its SHA-256: the user was asked about it and has
+-- not allowed it, or it was sent and no daemon had GitHub's answer yet. No text is kept.
 CREATE TABLE issue_unknowns (
     tenant_id TEXT NOT NULL,
     coordinator_id TEXT NOT NULL,

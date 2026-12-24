@@ -7,9 +7,16 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use micold_core::orchestrator::{NewUnit, TenantId, UnitState, UnitStore};
+use micold_core::project_identity::ProjectIdentity;
 use micold_core::session::SessionId;
 use micold_core::work_order::{HandedToken, RepositoryGrant, TaskId, WorkspaceAccess};
+use micold_daemon::orchestrator::db::projects::SqlProjectStore;
+use micold_daemon::orchestrator::db::units::SqlUnitStore;
+use micold_daemon::orchestrator::db::StoreHandle;
 use micold_daemon::orchestrator::github_api::API_URL_ENV;
+use micold_daemon::orchestrator::project_access::project_of_location;
+use micold_daemon::orchestrator::tokens::TokenService;
 use micold_daemon::state::DaemonState;
 use micold_daemon::task_tokens::{ask_for, TASK_SOCK_ENV};
 use serde_json::{json, Value};
@@ -214,7 +221,15 @@ async fn a_worker_over_two_repositories_has_each_ones_token_from_its_start_to_af
         );
     }
 
-    // A replaced value, and a removed token, reach the running worker.
+    // Its work is reported done, and its session goes on: a replaced value, a removed token and
+    // its access after a restart reach it all the same.
+    let at = shop.api.orchestrator.dir.path().to_owned();
+    let done = tokio::task::spawn_blocking(move || {
+        let units = SqlUnitStore::new(StoreHandle::open_sqlite(&at).unwrap(), TenantId::default());
+        let unit = units.units().unwrap().remove(0);
+        units.set_state(&unit.record.id, UnitState::Done).unwrap();
+    });
+    done.await.unwrap();
     let replacement = "fake-good-replacement-of-acme";
     asked(
         &mut shop.ws,
@@ -379,4 +394,53 @@ fn a_hold_for_a_unit_the_daemon_does_not_have_holds_nothing() {
     std::fs::create_dir_all(data.path().join("workspaces/u1")).unwrap();
     assert_eq!(hold().unwrap_err().kind(), std::io::ErrorKind::NotFound);
     assert!(state.task_tokens().held().is_empty());
+}
+
+/// Two projects had work on one branch of a repository: the repository's own project and another
+/// one that names it. Whose session is there is the running one's, else the last one's.
+#[test]
+fn a_location_belongs_to_the_running_unit_or_else_to_the_last_one() {
+    let lib = format!("remote:{LIB}");
+    // Who worked there, in order, and whose the location is; `true` is a unit that still runs.
+    for (units, whose) in [
+        (vec![], &*lib),
+        (vec![(PROJECT, false)], PROJECT),
+        (vec![(PROJECT, false), (&lib, true)], &lib),
+        (vec![(&lib, true), (PROJECT, false)], &lib),
+        (vec![(PROJECT, false), (&lib, false)], &lib),
+        (vec![(&lib, false), (PROJECT, false)], PROJECT),
+        (vec![(PROJECT, true), (&lib, false)], PROJECT),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = StoreHandle::open_sqlite(dir.path()).unwrap();
+        let clock = crate::support::TestClock::new(1);
+        let tokens = TokenService::open(Arc::clone(&db), dir.path(), Arc::clone(&clock) as _);
+        let tokens = tokens.unwrap();
+        let projects = SqlProjectStore::new(Arc::clone(&db), TenantId::default());
+        for identity in [PROJECT, &lib] {
+            assert!(projects.ensure(identity, "d1", "/srv/p").unwrap());
+        }
+        let url = format!("https://{LIB}.git");
+        projects.add_repository(PROJECT, &url).unwrap();
+        let store = SqlUnitStore::new(Arc::clone(&db), TenantId::default());
+        for (at, (project, runs)) in units.iter().enumerate() {
+            let made = NewUnit::new(*project, "feat/x", "d1").unwrap();
+            let made = store.start_unit(made).unwrap();
+            let id = &made.record.id;
+            let made_at = format!("UPDATE units SET created_at = {at} WHERE id = '{id}'");
+            let written = db.block_on(async { sqlx::query(&made_at).execute(db.pool()).await });
+            written.unwrap().unwrap();
+            if !runs {
+                store.set_state(&made.record.id, UnitState::Done).unwrap();
+            }
+        }
+        let repository = ProjectIdentity::new(lib.clone()).unwrap();
+        let of = |daemon: &str, dir: &str| {
+            let at = format!("{daemon}:{lib}#{dir}");
+            project_of_location(&tokens, daemon, &repository, &at, dir).unwrap()
+        };
+        assert_eq!(of("d1", "feat-x"), whose, "{units:?}");
+        assert_eq!(of("d1", "feat-y"), lib, "another branch");
+        assert_eq!(of("d2", "feat-x"), lib, "another daemon");
+    }
 }

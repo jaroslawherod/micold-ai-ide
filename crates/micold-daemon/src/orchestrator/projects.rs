@@ -133,7 +133,10 @@ impl TokenService {
     ) -> Result<Result<Handed, OrderRefusal>, TokenFailure> {
         let (entry, choice) = self.entry_and_choice_for(identity, access)?;
         match build_work_order(&entry, &choice, request) {
-            Ok(built) => self.hand_over(actor, access, built).map(Ok),
+            Ok(mut built) => {
+                built.order.for_another_project = identity.as_str() != access;
+                self.hand_over(actor, access, built).map(Ok)
+            }
             Err(refusal) => Ok(Err(refusal)),
         }
     }
@@ -170,17 +173,20 @@ impl TokenService {
     ) -> Result<Result<Handed, OrderRefusal>, TokenFailure> {
         let (entry, choice) = self.entry_and_choice_for(identity, access)?;
         match build_location_order(&entry, &choice, task, dir_name) {
-            Ok(built) => self.hand_over(actor, access, built).map(Ok),
+            Ok(mut built) => {
+                built.order.for_another_project = identity.as_str() != access;
+                self.hand_over(actor, access, built).map(Ok)
+            }
             Err(refusal) => Ok(Err(refusal)),
         }
     }
 
     /// The access of a session over the repositories `labels` of project `identity` (#2816,
-    /// FR-002): each repository's own token, its value read now and the hand-over audited, and the
-    /// project's author. A repository with no address is left out; one no token serves has none.
+    /// FR-002): each repository's own token, its value read now, and the project's author. The caller
+    /// audits the hand-over once it happened. A repository with no address is left out; one no token
+    /// serves has none.
     pub fn workspace_access(
         &self,
-        actor: &str,
         identity: &str,
         labels: &[String],
         task: TaskId,
@@ -198,7 +204,6 @@ impl TokenService {
             };
             let token = match self.resolve_for_repository(identity, url.as_deref())? {
                 super::tokens::ChosenToken::Token { name, value } => {
-                    self.audit(actor, HANDED, &name, identity);
                     Some(HandedToken::new(name, value))
                 }
                 _ => None,

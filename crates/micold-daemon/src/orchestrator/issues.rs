@@ -23,9 +23,6 @@ pub const CREATED: &str = "issue.created";
 pub const COMMENTED: &str = "issue.commented";
 pub const UNKNOWN: &str = "issue.unknown";
 
-/// The tools that write.
-pub(crate) const WRITES: [&str; 2] = ["create_issue", "comment_on_issue"];
-
 /// The most characters GitHub takes in a title, and in a body.
 const TITLE_CHARS: usize = 256;
 const BODY_CHARS: usize = 65_536;
@@ -384,12 +381,13 @@ fn write(
 ) -> Result<Value, CoordinatorCallError> {
     let (store, writer) = (&tokens.issue_writes, &target.writer);
     let (repository, hash) = (target.repo.to_string(), write.hash(&target.repo));
-    if args["unanswered"] == json!(true) {
-        // This call was answered to a daemon that had lost its link: the coordinator never heard.
-        store
-            .sending(writer, &hash, tokens.now())
-            .map_err(internal)?;
+    if args["heard"] == json!(true) {
+        // The daemon has the answer to this write: the next one like it is another write.
+        store.answered(writer, &hash).map_err(internal)?;
+        return Ok(json!({}));
     }
+    // Marked until the user allowed this very draft and the daemon had GitHub's answer to it. One
+    // that is marked already was asked about, or is under way, or its answer may be lost.
     if args["allowed"] == json!(true) {
         store
             .approve(writer, &repository, tokens.now())
@@ -403,11 +401,12 @@ fn write(
             Some(number) => target.issue(gh, number)?["title"].clone(),
             None => json!(write.title),
         };
-        // One that is under way counts as not answered: a second at the same time asks.
-        let covered = store.approved(writer, &repository).map_err(internal)?
-            && store
-                .sending(writer, &hash, tokens.now())
-                .map_err(internal)?;
+        // The daemon says when its user did not allow the draft, or it had no answer.
+        let asked = args["unanswered"] == json!(true);
+        let new = store
+            .sending(writer, &hash, tokens.now())
+            .map_err(internal)?;
+        let covered = new && !asked && store.approved(writer, &repository).map_err(internal)?;
         if !covered {
             let draft = IssueDraft {
                 repository,
@@ -455,10 +454,6 @@ fn write(
         );
         return Err(refusal("issue_unknown", why));
     };
-    if let Err(error) = store.answered(writer, &hash) {
-        // It is on GitHub: the row that stays only makes the same draft ask once more.
-        tracing::warn!(%error, "the answer to an issue write was not kept");
-    }
     let action = if write.number.is_some() {
         COMMENTED
     } else {
@@ -466,22 +461,4 @@ fn write(
     };
     audit(action, Some(number));
     Ok(json!({"repository": target.label, "number": number, "url": url}))
-}
-
-/// The answer to a write reached no daemon: its session cannot know what became of it, so the same
-/// draft asks again (FR-023). **Blocking.**
-pub fn undelivered(tokens: &TokenService, session: &str, tool: &str, args: &str) {
-    let mark = || -> Result<(), CoordinatorCallError> {
-        let args = tokens.files.mask().apply(args).into_owned();
-        let args: Value = serde_json::from_str(&args).map_err(internal)?;
-        let target = Target::of(tokens, session, tool, &args)?;
-        let hash = Write::of(tool, &args)?.hash(&target.repo);
-        let marked = tokens
-            .issue_writes
-            .sending(&target.writer, &hash, tokens.now());
-        marked.map(drop).map_err(internal)
-    };
-    if let Err(refused) = mark() {
-        tracing::warn!(tool, error = %refused.message, "an unheard issue write is not kept");
-    }
 }

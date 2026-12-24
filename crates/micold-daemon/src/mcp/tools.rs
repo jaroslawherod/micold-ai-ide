@@ -441,6 +441,9 @@ fn refused_call(error: CoordinatorCallError) -> OpError {
         .with_access(error.access)
 }
 
+/// How long a write waits until the orchestrator knows that its answer arrived.
+const HEARD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// `create_issue` and `comment_on_issue` (#2816, contracts/mcp-tools.md *When a write asks the
 /// user*): the orchestrator writes it, or answers with the draft to ask the user about. What an
 /// allow sends is that draft, in which the orchestrator masked tokens, and not the call's text.
@@ -480,16 +483,31 @@ async fn issue_write(
             answer
         }
     };
+    // The orchestrator keeps a write as unknown until this daemon has the answer to it.
+    let heard = |mut written: Value| {
+        for word in ["allowed", "unanswered"] {
+            written.as_object_mut().map(|args| args.remove(word));
+        }
+        written["heard"] = json!(true);
+        let call = gateway.coordinator_call(session.clone(), tool.to_owned(), written.to_string());
+        async move {
+            // With no answer the draft only asks once more.
+            if !matches!(tokio::time::timeout(HEARD_WAIT, call).await, Ok(Ok(_))) {
+                tracing::warn!(
+                    tool,
+                    "the orchestrator does not know that its answer arrived"
+                );
+            }
+        }
+    };
     let mut first = arguments.clone();
-    if state.issue_write_is_unanswered(caller, asking.key) {
+    // A draft that was shown to the user is sent on the answer to that prompt only.
+    if asking.follow_up.is_some() || state.issue_write_asks(caller, asking.key) {
         first["unanswered"] = json!(true);
     }
-    let answer = send(first).await?;
+    let answer = send(first.clone()).await?;
     if answer["confirm"].is_null() {
-        // Written: another draft was allowed since this one asked.
-        if let Some(follow_up) = asking.follow_up {
-            state.spend_confirmation(follow_up);
-        }
+        heard(first).await;
         return Ok(answer);
     }
     let draft: IssueDraft = serde_json::from_value(answer["confirm"].clone())
@@ -519,7 +537,9 @@ async fn issue_write(
         false,
     )
     .await?;
-    send(allowed).await
+    let written = send(allowed.clone()).await?;
+    heard(allowed).await;
+    Ok(written)
 }
 
 /// Whether the session `arguments` name is one of `caller`'s own project on this daemon.
@@ -1753,14 +1773,11 @@ async fn perform_delete_session(
     session: SessionId,
 ) -> Result<Value, OpError> {
     let st = Arc::clone(state);
-    let (owner, ptys) = blocking(move || {
+    let (owner, _) = blocking(move || {
         st.delete_session(session)
             .map_err(|e| OpError::service_error(format!("could not delete the session: {e}")))
     })
     .await?;
-    for pty in ptys {
-        let _ = pty.kill();
-    }
     if owner.is_none() {
         return Err(OpError::not_found(format!(
             "session {} was deleted while waiting for confirmation",
@@ -2802,10 +2819,18 @@ pub(crate) fn read_output(
     if !pty.is_alive() {
         return Err(not_running(session));
     }
-    let (text, truncated) = framer
+    let mask = state.secret_mask();
+    let asked = usize::from(lines.get());
+    // So many rows more that a token the first one ends with is seen from its start.
+    let (mut text, mut truncated) = framer
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .plain_tail(pty.term(), usize::from(lines.get()));
+        .plain_tail(pty.term(), asked + mask.longest());
+    text = mask.apply_rows(text);
+    if text.len() > asked {
+        text.drain(..text.len() - asked);
+        truncated = true;
+    }
     Ok(json!({ "lines": text, "truncated": truncated }))
 }
 

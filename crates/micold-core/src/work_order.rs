@@ -318,6 +318,10 @@ pub struct WorkOrder {
     /// the task, in memory. Absent, the daemon follows its own switches. An older reader ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracker: Option<OrderTracker>,
+    /// The work belongs to another project than the repository's own (#2816): the token and the
+    /// author are that project's, and no default for the sessions here that come with no order.
+    #[serde(default)]
+    pub for_another_project: bool,
 }
 
 /// The part of a project's tracker setting a daemon follows (#2341): which tracker, and for GitHub
@@ -529,6 +533,7 @@ pub fn build_work_order(
             upstreams: Vec::new(),
             jira: entry.jira.clone(),
             tracker: entry.tracker.as_ref().map(OrderTracker::from),
+            for_another_project: false,
         },
         token,
     })
@@ -591,6 +596,7 @@ fn bare_order(entry: &ProjectEntry, task_id: TaskId, kind: WorkOrderKind) -> Wor
         upstreams: Vec::new(),
         jira: entry.jira.clone(),
         tracker: entry.tracker.as_ref().map(OrderTracker::from),
+        for_another_project: false,
     }
 }
 

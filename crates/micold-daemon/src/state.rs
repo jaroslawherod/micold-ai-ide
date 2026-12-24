@@ -1482,6 +1482,14 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
     }
 }
 
+/// Sessions about to be removed for good ([`DaemonState::leaving`]).
+struct LeavingSessions {
+    /// The directory of each one's CLI, and its files in it.
+    files: Vec<(PathBuf, PathBuf)>,
+    /// Their tokens are kept until the files are masked.
+    _held: crate::secrets::Leaving,
+}
+
 impl DaemonState {
     /// Make a crashed session wait the unit ladder's backoff (10 s, then 30 s) before its respawn.
     pub fn enable_respawn_backoff(&self) {
@@ -3675,16 +3683,20 @@ impl DaemonState {
         }
     }
 
-    /// Whether the answer to `caller`'s issue write `key` was lost.
-    pub(crate) fn issue_write_is_unanswered(
+    /// Whether `caller`'s issue write `key` asks whatever was allowed since: its answer was lost, or
+    /// the user declined it.
+    pub(crate) fn issue_write_asks(
         &self,
         caller: SessionId,
         key: crate::mcp::confirm::CallKey,
     ) -> bool {
-        self.unanswered_writes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .contains(&(caller, key))
+        let declined = self.lock().confirmations.declined_last(caller, &key);
+        declined
+            || self
+                .unanswered_writes
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .contains(&(caller, key))
     }
 
     /// The gateway to the other daemons of a project, while one exists (#1727).
@@ -3959,14 +3971,19 @@ impl DaemonState {
         self.secrets.mask()
     }
 
+    /// Whether no token is known here that would have to be masked.
+    pub fn masks_nothing(&self) -> bool {
+        self.secrets.mask().is_empty()
+    }
+
     /// Forget the tokens of directories with no session on the list and no task held (#2816).
     fn forget_unlisted_secrets(&self) {
         let listed: std::collections::HashSet<PathBuf> = {
             let inner = self.lock();
             let sessions = &inner.catalog.workspace().sessions;
             let of = |(project, sessions): (&PathBuf, &Vec<Session>)| {
-                let cwd = |s: &Session| s.location.cwd(project);
-                sessions.iter().map(cwd).collect::<Vec<_>>()
+                let cwd = |s: &Session| (!s.archived).then(|| s.location.cwd(project));
+                sessions.iter().filter_map(cwd).collect::<Vec<_>>()
             };
             sessions.iter().flat_map(of).collect()
         };
@@ -3990,12 +4007,68 @@ impl DaemonState {
             let (project, found) = inner.catalog.workspace().find_session(session)?;
             (found.provider, found.location.cwd(project))
         };
+        self.files_of(cli, &cwd)
+    }
+
+    /// `cli`'s directory and, in it, the files of the sessions in `cwd`, for a CLI whose files are
+    /// masked.
+    fn files_of(&self, cli: AiCli, cwd: &Path) -> Option<(PathBuf, PathBuf)> {
         let provider = cli.provider();
-        let env = self.ai_cli_env_for(&cwd, cli);
+        let env = self.ai_cli_env_for(cwd, cli);
         let config =
             session_dir_var(&env, CLAUDE_CONFIG_DIR_VAR).or_else(|| provider.config_dir())?;
-        let store = provider.conversation_store(&config, &cwd)?;
+        let store = provider.conversation_store(&config, cwd)?;
         Some((config, store))
+    }
+
+    /// The listed sessions that `which` names, by their project, are about to be removed for good
+    /// (#2816, FR-017): what [`Self::end_leaving`] needs of them, read while they and their
+    /// environment are there.
+    fn leaving(&self, which: impl Fn(&Path, &Session) -> bool) -> LeavingSessions {
+        let (sessions, held) = {
+            let inner = self.lock();
+            let mut found: Vec<(AiCli, PathBuf)> = Vec::new();
+            for (project, listed) in &inner.catalog.workspace().sessions {
+                let named = listed.iter().filter(|s| !s.archived && which(project, s));
+                found.extend(named.map(|s| (s.provider, s.location.cwd(project))));
+            }
+            let cwds = found.iter().map(|(_, cwd)| cwd.clone()).collect();
+            // Under the lock, so nothing forgets them once they are off the list.
+            (found, crate::secrets::Leaving::of(&self.secrets, cwds))
+        };
+        let files = if self.secrets.mask().is_empty() {
+            Vec::new()
+        } else {
+            let files = |(cli, cwd): &(AiCli, PathBuf)| self.files_of(*cli, cwd);
+            sessions.iter().filter_map(files).collect()
+        };
+        LeavingSessions { files, _held: held }
+    }
+
+    /// The sessions of `leaving` are off the list and `removed` are their processes: end these and
+    /// wait for it, mask what their CLIs wrote, and only then forget the tokens that no session is
+    /// left for. The terminals are returned, ended, for a caller that counts them. **Blocking**, as a
+    /// stop is, and off the state lock.
+    fn end_leaving(&self, leaving: LeavingSessions, removed: Vec<Proc>) -> Vec<Arc<PtySession>> {
+        for proc in &removed {
+            let _ = proc.kill();
+        }
+        for proc in &removed {
+            match proc {
+                Proc::Pty { pty, .. } => pty.teardown(TEARDOWN_WAIT),
+                Proc::Structured(child) => child.teardown(TEARDOWN_WAIT),
+            }
+        }
+        for (config, store) in &leaving.files {
+            self.secrets.mask_below(config, store);
+        }
+        drop(leaving);
+        self.forget_unlisted_secrets();
+        let terminals = removed.into_iter().filter_map(|proc| match proc {
+            Proc::Pty { pty, .. } => Some(pty),
+            Proc::Structured(_) => None,
+        });
+        terminals.collect()
     }
 
     /// Mask the tokens in the files `session`'s CLI keeps (#2816, FR-017): before the CLI reads them
@@ -8440,6 +8513,8 @@ impl DaemonState {
         use micold_core::attach::{AttachOutcome, RefuseReason};
         use micold_core::occupancy::Occupancy;
         let io_failed = || AttachOutcome::Refused(RefuseReason::IoFailed);
+        let leaving =
+            self.leaving(|at, s| replace && at == project && s.location == session.location);
         let mut inner = self.lock();
         let old = match (replace, inner.catalog.occupancy(project, &session.location)) {
             (true, Occupancy::Taken(old)) => old,
@@ -8464,9 +8539,7 @@ impl DaemonState {
             Vec::new()
         };
         drop(inner);
-        for pty in Self::end_removed(ptys) {
-            let _ = pty.kill();
-        }
+        self.end_leaving(leaving, ptys);
         if outcome == AttachOutcome::Attached {
             self.revoke_tool_credentials(&[old.id]);
             self.remove_pasted_images(old.id, worktree.as_deref());
@@ -8995,6 +9068,7 @@ impl DaemonState {
         project: &Path,
         dir_name: &str,
     ) -> io::Result<Vec<Arc<PtySession>>> {
+        let leaving = self.leaving(|at, s| at == project && s.location.is_worktree(dir_name));
         let (ids, ptys) = {
             let mut inner = self.lock();
             let ids = inner.catalog.archive_worktree_sessions(project, dir_name)?;
@@ -9004,7 +9078,7 @@ impl DaemonState {
         self.broadcast_origin_events();
         self.revoke_tool_credentials(&ids);
         self.end_vacant_locations();
-        Ok(Self::end_removed(ptys))
+        Ok(self.end_leaving(leaving, ptys))
     }
 
     /// Withdraw the tool-server credentials and binding files of sessions that have left the
@@ -9015,7 +9089,6 @@ impl DaemonState {
     /// those prompts are withdrawn here too (FR-014, edge case *Target changes while pending*), as
     /// are their pending permission requests (#942 FR-011).
     fn revoke_tool_credentials(&self, ids: &[SessionId]) {
-        self.forget_unlisted_secrets();
         if let Some(server) = self.tool_server() {
             for id in ids {
                 server.revoke(*id);
@@ -9066,8 +9139,8 @@ impl DaemonState {
     /// than dependent on when some other task happens to let go — the primary always got one, and
     /// shell instances silently did not.
     ///
-    /// Hand what this returns to [`Self::end_removed`] once the lock is released: a structured
-    /// process blocks in its teardown, which must not happen under the lock (feature 938).
+    /// Hand what this returns to [`Self::end_leaving`] once the lock is released: a process blocks in
+    /// its teardown, which must not happen under the lock (feature 938).
     fn remove_live_by_ids(inner: &mut Inner, ids: Vec<SessionId>) -> Vec<Proc> {
         let mut removed = Vec::new();
         for id in ids {
@@ -9090,22 +9163,6 @@ impl DaemonState {
             inner.queue_saved.remove(&id);
         }
         removed
-    }
-
-    /// End the structured processes of [`Self::remove_live_by_ids`] and return its PTYs for the
-    /// caller to `kill()`. Called **off** the lock: a structured process is killed and torn down
-    /// here (feature 938).
-    fn end_removed(removed: Vec<Proc>) -> Vec<Arc<PtySession>> {
-        removed
-            .into_iter()
-            .filter_map(|proc| match proc {
-                Proc::Pty { pty, .. } => Some(pty),
-                Proc::Structured(child) => {
-                    let _ = child.kill();
-                    None
-                }
-            })
-            .collect()
     }
 
     /// Add (open) a project by path, discovering its git/availability facts, persisting (T053). The
@@ -9155,6 +9212,7 @@ impl DaemonState {
         // Feature 1289 (T038): its setup runs end and are forgotten before the catalog removes
         // their files, so a late line finds no run to write for. Lock order: `setup`, then `inner`.
         self.setup(|runs, out| runs.forget_project(path, out));
+        let leaving = self.leaving(|at, _| at == path);
         let (ids, ptys) = {
             let mut inner = self.lock();
             let ids = inner.catalog.forget_project(path)?;
@@ -9168,7 +9226,7 @@ impl DaemonState {
         };
         self.revoke_tool_credentials(&ids);
         self.end_vacant_locations();
-        Ok(Self::end_removed(ptys))
+        Ok(self.end_leaving(leaving, ptys))
     }
 
     /// Rename a project's display name (validated by the caller), persisting (T053).
@@ -9183,6 +9241,7 @@ impl DaemonState {
         &self,
         session: SessionId,
     ) -> io::Result<(Option<PathBuf>, Vec<Arc<PtySession>>)> {
+        let leaving = self.leaving(|_, s| s.id == session);
         let (owner, ptys, worktree) = {
             let mut inner = self.lock();
             let worktree = inner.catalog.session_worktree_dir(session);
@@ -9196,7 +9255,7 @@ impl DaemonState {
             self.remove_pasted_images(session, worktree.as_deref());
         }
         self.end_vacant_locations();
-        Ok((owner, Self::end_removed(ptys)))
+        Ok((owner, self.end_leaving(leaving, ptys)))
     }
 
     /// Remove a session whose recorded conversation no longer exists (FR-008a, BUG-1795): the

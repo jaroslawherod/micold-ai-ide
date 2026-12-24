@@ -89,7 +89,8 @@ pub fn chosen(
 
 /// The project the work at `location`, the directory `dir` of `repository`'s project on `daemon`,
 /// belongs to (research R5): that of the unit there, whose repository may be another project's; with
-/// no unit, `repository` itself. **Blocking.**
+/// no unit, `repository` itself. Units of several projects may have worked there one after the
+/// other: the one that runs counts, else the last one started. **Blocking.**
 pub fn project_of_location(
     tokens: &TokenService,
     daemon: &str,
@@ -99,7 +100,7 @@ pub fn project_of_location(
 ) -> Result<String, UnitError> {
     let own = || repository.as_str().to_owned();
     let mut units = tokens.units.units()?;
-    units.retain(|unit| unit.daemon == daemon && unit.record.project != repository.as_str());
+    units.retain(|unit| unit.daemon == daemon);
     if units.is_empty() {
         return Ok(own());
     }
@@ -108,13 +109,29 @@ pub fn project_of_location(
         Some(workspace) => workspace.sources.iter().any(|(_, at)| at == location),
         None => {
             dir_name_from_branch(&unit.record.worktree) == dir
-                && foreign_repositories(&rows, &unit.record.project).contains(repository)
+                && works_on(&rows, &unit.record.project, repository)
         }
     };
     // A worktree has at most one live unit; an ended one still names what its session worked for.
+    // The oldest comes first, and of equals the last is taken.
     let found = units.into_iter().filter(there);
     let found = found.max_by_key(|unit| unit.record.state == UnitState::Running);
     Ok(found.map_or_else(own, |unit| unit.record.project))
+}
+
+/// Whether `repository` is one of project `identity`'s repositories. A project's own needs no
+/// address, and one with none listed has it.
+fn works_on(rows: &[ProjectRow], identity: &str, repository: &ProjectIdentity) -> bool {
+    if identity != repository.as_str() {
+        return foreign_repositories(rows, identity).contains(repository);
+    }
+    let row = rows.iter().find(|row| row.identity == identity);
+    row.is_none_or(|row| {
+        let own = |url: Option<ProjectIdentity>| url.is_none_or(|url| url == *repository);
+        let mut listed = row.repositories.iter().map(|one| one.url.as_deref());
+        row.repositories.is_empty()
+            || listed.any(|url| own(url.and_then(ProjectIdentity::from_remote_url)))
+    })
 }
 
 /// The repositories of project `identity` that are other projects' own, by their identity.

@@ -117,6 +117,23 @@ impl SecretMask {
         Cow::Owned(masked)
     }
 
+    /// [`Self::apply`] over the rows of a terminal: a value the terminal broke over two rows or more
+    /// is masked in each.
+    pub fn apply_rows(&self, rows: Vec<String>) -> Vec<String> {
+        let whole = rows.concat();
+        let Cow::Owned(masked) = self.apply(&whole) else {
+            return rows;
+        };
+        // As long as it was, and all `*` where a value was: each row ends where it did.
+        let mut at = 0;
+        let row = |row: &String| {
+            let from = at;
+            at += row.len();
+            masked[from..at].to_owned()
+        };
+        rows.iter().map(row).collect()
+    }
+
     /// `value` with every string in it masked. What does not read back is returned as it was.
     pub fn apply_to<T: Serialize + DeserializeOwned>(&self, value: T) -> T {
         if self.is_empty() {
@@ -160,16 +177,16 @@ impl EventMask {
         let block = (parent_tool_use_id.clone(), index);
         let (mut delta, mut raw) = (delta, raw);
         let text = match &mut delta {
-            Some(Delta::Text { text }) => Some(text),
-            Some(Delta::Thinking { thinking }) => Some(thinking),
-            Some(Delta::InputJson { partial_json }) => Some(partial_json),
+            Some(Delta::Text { text }) => Some(("text", text)),
+            Some(Delta::Thinking { thinking }) => Some(("thinking", thinking)),
+            Some(Delta::InputJson { partial_json }) => Some(("partial_json", partial_json)),
             // Another kind, or the start or the end of a block.
             _ => {
                 self.written.remove(&block);
                 None
             }
         };
-        if let Some(text) = text {
+        if let Some((field, text)) = text {
             let written = self.written.entry(block).or_default();
             let before = written.len();
             written.push_str(text);
@@ -183,7 +200,7 @@ impl EventMask {
             // Every byte of a value is replaced or none, so this is text still.
             *text = String::from_utf8_lossy(&masked).into_owned();
             if *text != plain {
-                raw = raw.replace(&inside_json(&plain), &inside_json(text));
+                raw = with_piece(&raw, field, text);
             }
             let mut cut = written.len().saturating_sub(mask.longest());
             while !written.is_char_boundary(cut) {
@@ -201,7 +218,20 @@ impl EventMask {
     }
 }
 
+/// The line `raw` of a piece with `text` in the `field` of its delta. The piece may be a letter that
+/// the rest of the line is full of, so nothing else is looked at. What is stored is the line.
+fn with_piece(raw: &str, field: &str, text: &str) -> String {
+    let mut line: serde_json::Value = serde_json::from_str(raw).unwrap_or_default();
+    match line.pointer_mut(&format!("/event/delta/{field}")) {
+        Some(piece) => *piece = text.into(),
+        // The piece was read from this very place.
+        None => return String::new(),
+    }
+    line.to_string()
+}
+
 /// `text` as a JSON string holds it, without the quotes.
+#[cfg(test)]
 fn inside_json(text: &str) -> String {
     let quoted = serde_json::Value::from(text).to_string();
     quoted[1..quoted.len() - 1].to_owned()
@@ -300,6 +330,60 @@ mod tests {
         // What only began like one, a quote before it, and text that is no ASCII.
         assert_eq!(written(&["\"żó ghp_abcd", "żó"]), "\"żó ********żó");
         assert_eq!(written(&["ghp_ab", " and ghp_ab"]), "ghp_ab and ghp_ab");
+    }
+
+    /// A piece may be a letter that the line around it is full of, and what is stored is the line.
+    #[test]
+    fn a_line_whose_piece_is_masked_reads_back_as_the_same_event() {
+        use crate::structured::{decode_events, encode_events, SequencedEvent};
+        let (m, mut events) = (mask(&["type:index0"]), EventMask::default());
+        let (mut masked, mut text) = (Vec::new(), String::new());
+        for piece in "type:index0 e".chars().map(String::from) {
+            for (kind, field) in [("text_delta", "text"), ("input_json_delta", "partial_json")] {
+                let index = u64::from(field == "text");
+                let line = serde_json::json!({"type":"stream_event","event":{"type":
+                    "content_block_delta","index":index,"delta":{"type":kind,field:piece}},
+                    "parent_tool_use_id":null,"session_id":"s","uuid":"type"});
+                let event = crate::structured::parse_line(&line.to_string());
+                masked.push(events.apply(&m, event));
+            }
+        }
+        let numbered = |event: &StructuredEvent| SequencedEvent {
+            seq: 0,
+            event: event.clone(),
+        };
+        let saved: Vec<_> = masked.iter().map(numbered).collect();
+        let (_, read) = decode_events(&encode_events(0, &saved)).unwrap();
+        assert_eq!(read, masked);
+        for event in &read {
+            let StructuredEvent::StreamDelta { delta, .. } = event else {
+                panic!("not a delta: {event:?}");
+            };
+            if let Some(Delta::Text { text: piece }) = delta {
+                text.push_str(piece);
+            }
+        }
+        assert_eq!(text, "type:in**** e");
+    }
+
+    #[test]
+    fn a_value_a_terminal_broke_over_its_rows_is_masked_in_each() {
+        let m = mask(&["ghp_abcdefgh"]);
+        let rows = |rows: &[&str]| rows.iter().map(|r| (*r).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            m.apply_rows(rows(&[
+                "it is ghp_",
+                "abcd",
+                "efgh now",
+                "",
+                "ghp_abcdefgh"
+            ])),
+            rows(&["it is ****", "****", "**** now", "", "************"])
+        );
+        assert_eq!(
+            m.apply_rows(rows(&["ghp_", "other"])),
+            rows(&["ghp_", "other"])
+        );
     }
 
     #[test]

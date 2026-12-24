@@ -837,22 +837,11 @@ where
                     } => {
                         let (shared, tx) = (Arc::clone(shared), ping_tx.clone());
                         tokio::spawn(async move {
-                            let write = super::issues::WRITES
-                                .contains(&tool.as_str())
-                                .then(|| (session.clone(), tool.clone(), args.clone()));
                             let result =
                                 super::coordinator_calls::answer(&shared, session, tool, args).await;
                             let reply = DaemonMsg::CoordinatorAnswer { req, result };
-                            let mut heard = false;
                             if let Ok(frame) = control_payload(&reply) {
-                                heard = tx.send(Bytes::from(frame)).await.is_ok();
-                            }
-                            if let (false, Some((session, tool, args)), Some(tokens)) =
-                                (heard, write, shared.token_store().map(Arc::clone))
-                            {
-                                tokio::task::spawn_blocking(move || {
-                                    super::issues::undelivered(&tokens, &session, &tool, &args);
-                                });
+                                let _ = tx.send(Bytes::from(frame)).await;
                             }
                         });
                     }

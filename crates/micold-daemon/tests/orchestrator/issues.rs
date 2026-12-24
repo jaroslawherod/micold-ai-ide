@@ -14,7 +14,7 @@ use micold_daemon::orchestrator::db::coordinator_runtime::{
 };
 use micold_daemon::orchestrator::db::projects::SqlProjectStore;
 use micold_daemon::orchestrator::db::{SqlAuditStore, StoreHandle};
-use micold_daemon::orchestrator::issues::{serve, undelivered};
+use micold_daemon::orchestrator::issues::serve;
 use micold_daemon::orchestrator::tokens::TokenService;
 use serde_json::{json, Value};
 
@@ -189,6 +189,13 @@ impl World {
         let mut args = args.clone();
         args["allowed"] = json!(true);
         self.call(tool, &args)
+    }
+
+    /// The daemon has the answer to a write.
+    fn heard(&self, tool: &str, args: &Value) {
+        let mut args = args.clone();
+        args["heard"] = json!(true);
+        self.call(tool, &args).unwrap();
     }
 
     /// The audit entries of the issue tools, the oldest first.
@@ -600,6 +607,7 @@ fn a_write_github_does_not_answer_is_unknown_and_the_same_draft_asks_again() {
         let other = w.call("create_issue", &filing(tool)).unwrap();
         assert_eq!(other["number"], 41, "another draft is covered");
         w.allowed(tool, &args).unwrap();
+        w.heard(tool, &args);
         let repeated = w.call(tool, &args).unwrap();
         assert!(repeated["confirm"].is_null(), "{tool}: answered since");
     }
@@ -628,29 +636,53 @@ fn a_write_github_refuses_is_refused_with_its_reason_and_keeps_the_approval() {
     assert_eq!(filed["number"], 41, "approved, and answered each time");
 }
 
-/// GitHub answered, but the answer never reached the coordinator: the orchestrator saw the link
-/// gone, or the daemon says so when the call comes again.
+/// GitHub answered, but the answer never reached the daemon, which may have died since: only what
+/// the daemon says that it has counts, and it may say itself that an answer was lost.
 #[test]
-fn a_write_whose_answer_was_lost_on_the_link_asks_again() {
-    let w = world();
+fn a_write_whose_answer_the_daemon_never_had_asks_again() {
+    let mut w = world();
     w.github.says(willing);
     w.allowed("create_issue", &filing("Broken")).unwrap();
-    undelivered(
-        &w.tokens,
-        SESSION,
-        "create_issue",
-        &filing("Broken").to_string(),
-    );
-    let again = w.call("create_issue", &filing("Broken")).unwrap();
-    assert!(again["confirm"].is_object(), "{again}");
-
     w.call("create_issue", &filing("Other")).unwrap();
+    // Also once the orchestrator restarted.
+    (w.db, w.tokens) = open(w.dir.path());
+    w.github.asked();
+    for title in ["Broken", "Other"] {
+        let again = w.call("create_issue", &filing(title)).unwrap();
+        assert!(again["confirm"].is_object(), "{title}: {again}");
+    }
+    assert_eq!(w.github.asked(), [""; 0], "nothing is written twice");
+
+    w.allowed("create_issue", &filing("Other")).unwrap();
+    w.github.asked();
+    w.heard("create_issue", &filing("Other"));
+    assert_eq!(w.github.asked(), [""; 0], "that it was heard is no write");
     let mut lost = filing("Other");
     lost["unanswered"] = json!(true);
     for args in [&lost, &filing("Other")] {
         let again = w.call("create_issue", args).unwrap();
         assert!(again["confirm"].is_object(), "{again}");
     }
+}
+
+/// The user saw this draft and did not allow it. That another was allowed since is no answer to it.
+#[test]
+fn a_draft_the_user_was_asked_about_needs_its_own_allow() {
+    let mut w = world();
+    w.github.says(willing);
+    let asks = |w: &World, title: &str| {
+        let answer = w.call("create_issue", &filing(title)).unwrap();
+        answer["confirm"].is_object()
+    };
+    assert!(asks(&w, "Declined"));
+    w.allowed("create_issue", &filing("Allowed")).unwrap();
+    assert!(asks(&w, "Declined"));
+    (w.db, w.tokens) = open(w.dir.path());
+    assert!(asks(&w, "Declined"), "also after a restart");
+    assert!(!asks(&w, "Never asked about"));
+    w.allowed("create_issue", &filing("Declined")).unwrap();
+    w.heard("create_issue", &filing("Declined"));
+    assert!(!asks(&w, "Declined"), "allowed since");
 }
 
 /// R8, FR-005: whatever author the daemon knows for the directories around it, a coordinator's

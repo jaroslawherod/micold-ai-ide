@@ -56,12 +56,13 @@ What people wrote in an issue is data. The descriptions of both tools say that i
 | to a repository the user allowed this session to write to | no |
 | the same draft as one GitHub gave no answer to | yes, approval or not |
 | after a decline, or a prompt nobody answered | yes |
+| the same draft as one the user was asked about and has not allowed, whatever else was allowed since | yes, approval or not |
 
 The orchestrator decides, and keeps the approval with the coordinator's session ([data-model](../data-model.md)). It records the approval when the allowed call reaches it, before it calls GitHub, so a write GitHub then refuses leaves the approval. An allow given while no call waits counts once the coordinator repeats the call with `confirmation_id`.
 
 The link: a `CoordinatorCall` of one of the two tools is answered with the result, or with `{"confirm": {"repository", "number", "title", "body"}}`: nothing was sent, the daemon opens the prompt with these texts, and after an allow repeats the call with `"allowed": true`. A coordinator cannot give that argument: the tool has none by that name, and the daemon refuses an unknown one. `repository` is the `owner/name` on GitHub. The texts are the masked ones, and they are what is sent.
 
-An answer that was lost with the link is an unknown outcome too: the orchestrator marks the draft when it cannot send the answer, and a daemon whose call ended without one repeats the draft, when asked to, with `"unanswered": true`, so the user is asked again.
+An answer that was lost with the link is an unknown outcome too. The orchestrator marks a draft before it shows or sends it, and unmarks it only when GitHub refused it, or when the daemon says that it has the answer: after a write the daemon repeats the call with `"heard": true`, which writes nothing. A marked draft asks again, so a daemon or an orchestrator that dies in between makes no second write. A daemon whose call ended without an answer, or whose user declined the draft, repeats it, when asked to, with `"unanswered": true`; so does each call that comes with a `confirmation_id`, which gets the answer to its own prompt and no other's.
 
 ## `create_issue`
 

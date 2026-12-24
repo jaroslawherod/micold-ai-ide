@@ -386,8 +386,8 @@
 /// And 124 → 125 for #2891's compaction count: `SessionSummary.compactions` (a defaulted field; an
 /// older peer reads it as `0`, so `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
 /// And 125 → 126 for #2816's access over several repositories: `WorkspaceProvision.access` (a
-/// defaulted field: an older daemon drops it and gives the session no token) and
-/// `ClientMsg::WorkspaceHold` (sent only to a daemon announcing `workspace-access/1`;
+/// defaulted field: an older daemon drops it and gives the session no token),
+/// `WorkOrder.for_another_project` (a defaulted field) and `ClientMsg::WorkspaceHold` (sent only to a daemon announcing `workspace-access/1`;
 /// `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
 /// And 126 → 127 for #2816's issue writes: `DaemonMsg::ConfirmationRequested.issue` (a defaulted
 /// field) and the operations `CreateIssue` and `CommentOnIssue`, which a daemon asks the user about

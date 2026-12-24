@@ -491,6 +491,14 @@ impl Registry {
             .expect_err("an ended request is never allowed"))
     }
 
+    /// Whether the last prompt for `caller`'s call `key` that ended was declined.
+    pub fn declined_last(&self, caller: SessionId, key: &CallKey) -> bool {
+        let of_call = |e: &&Ended| e.caller == caller && e.key == *key;
+        let ended = self.ended.iter().map(|(id, ended)| (*id, ended));
+        let last = ended.filter(|(_, e)| of_call(e)).max_by_key(|(id, _)| *id);
+        last.is_some_and(|(_, e)| e.outcome == EndedOutcome::Declined)
+    }
+
     /// The follow-up `follow_up` reached the confirmation step at `now`.
     pub fn follow(&mut self, follow_up: FollowUp, now: Instant) -> Follow {
         let id = follow_up.id;

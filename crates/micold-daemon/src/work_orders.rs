@@ -91,8 +91,11 @@ pub async fn accept(
         refuse(state, id, req, format!("{}: {refusal}", refusal.code()));
         return None;
     }
-    // The project's author, for the sessions it starts with no order of their own (#2248).
-    state.remember_project_identity(project, order.git_identity.as_ref());
+    // The project's author, for the sessions it starts with no order of their own (#2248). The
+    // author of another project's work here is none for them (#2816).
+    if !order.for_another_project {
+        state.remember_project_identity(project, order.git_identity.as_ref());
+    }
     if order.kind == WorkOrderKind::Location {
         hold_location(state, id, req, project, &order, listed, arrived).await;
         return None;

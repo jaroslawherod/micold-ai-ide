@@ -2604,41 +2604,31 @@ impl InProcess {
             };
             // A carried location is told once: the registry lists its project anyway, so a link
             // that stays cut is no reason to wait for it as for a task the book holds.
-            let tries = if ordered { 5 } else { 1 };
-            for attempt in 0..tries {
-                let sent = async {
-                    let (mut conversation, _) = self.welcome(daemon).await?;
-                    self.hold_location(
-                        &mut conversation,
-                        daemon,
-                        &project,
-                        &found,
-                        &dir,
-                        Hold::Restore,
-                    )
-                    .await?;
-                    Ok(conversation)
+            let tries = if ordered { HOLD_TRIES } else { 1 };
+            let sent = past_a_cut_link(tries, || async {
+                let (mut conversation, _) = self.welcome(daemon).await?;
+                self.hold_location(
+                    &mut conversation,
+                    daemon,
+                    &project,
+                    &found,
+                    &dir,
+                    Hold::Restore,
+                )
+                .await?;
+                Ok(conversation)
+            })
+            .await;
+            match sent {
+                Ok(conversation) => {
+                    // A carried location's project is adopted by the order as a row's is, so it is
+                    // `ordered` too: the daemon lists it then, which is not a project of its own,
+                    // and `relist_placed` must still restore its sessions.
+                    held.ordered.push(path.to_string_lossy().into_owned());
+                    held.open.push(conversation);
                 }
-                .await;
-                match sent {
-                    Ok(conversation) => {
-                        // A carried location's project is adopted by the order as a row's is, so
-                        // it is `ordered` too: the daemon lists it then, which is not a project of
-                        // its own, and `relist_placed` must still restore its sessions.
-                        held.ordered.push(path.to_string_lossy().into_owned());
-                        held.open.push(conversation);
-                        break;
-                    }
-                    Err(err)
-                        if attempt + 1 < tries
-                            && (link_was_cut(&err) || err.code == ErrorCode::Timeout) =>
-                    {
-                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                    }
-                    Err(err) => {
-                        tracing::warn!(daemon, project, error = %err.message, "a location's token was not handed to the restarted daemon");
-                        break;
-                    }
+                Err(err) => {
+                    tracing::warn!(daemon, project, error = %err.message, "a location's token was not handed to the restarted daemon");
                 }
             }
         }
@@ -3688,7 +3678,10 @@ impl InProcess {
                     .iter()
                     .map(|(label, _)| label.clone())
                     .collect();
-                self.workspace_access(project, &ask.unit, labels).await?
+                let access = self.workspace_access(project, &ask.unit, labels).await?;
+                let handed = access.as_ref().map(token_names).unwrap_or_default();
+                self.audit_handed(project, handed).await;
+                access
             }
             None => None,
         };
@@ -3722,16 +3715,30 @@ impl InProcess {
             return Ok(None);
         };
         let task = TaskId::for_location(&format!("workspace-{unit}"));
-        let (actor, identity) = (self.actor.clone(), identity.to_owned());
+        let identity = identity.to_owned();
         let internal =
             |e: &dyn std::fmt::Display| ApiError::new(ErrorCode::Internal, e.to_string());
-        tokio::task::spawn_blocking(move || {
-            tokens.workspace_access(&actor, &identity, &labels, task)
-        })
-        .await
-        .map_err(|e| internal(&e))?
-        .map(Some)
-        .map_err(|e| internal(&e))
+        tokio::task::spawn_blocking(move || tokens.workspace_access(&identity, &labels, task))
+            .await
+            .map_err(|e| internal(&e))?
+            .map(Some)
+            .map_err(|e| internal(&e))
+    }
+
+    /// Audit that the tokens `names` of project `identity` were handed over (FR-016).
+    async fn audit_handed(&self, identity: &str, names: Vec<String>) {
+        let Some(tokens) = self.tokens.clone().filter(|_| !names.is_empty()) else {
+            return;
+        };
+        let (actor, identity) = (self.actor.clone(), identity.to_owned());
+        let written = tokio::task::spawn_blocking(move || {
+            for name in &names {
+                tokens.audit(&actor, super::projects::HANDED, name, &identity);
+            }
+        });
+        if let Err(error) = written.await {
+            tracing::warn!(%error, "a hand-over was not audited");
+        }
     }
 
     /// The stored units and the registry's rows.
@@ -3748,22 +3755,26 @@ impl InProcess {
 
     /// Hand the sessions over several repositories their access again (#2816, FR-013): those on
     /// `daemon`, which restarted, or those of `project`, whose settings changed, or all, when a
-    /// token changed. What a session holds is derived from its unit (research R5); a daemon that no
-    /// longer has the session says so and holds nothing.
+    /// token changed. What a session holds is derived from its unit (research R5), whose work may be
+    /// over while the session goes on; a daemon that no longer has the session says so and holds
+    /// nothing.
     pub(crate) async fn hold_workspaces(&self, daemon: Option<&str>, project: Option<&str>) {
         let Some((units, rows)) = self.units_and_projects().await else {
             return;
         };
-        for unit in units {
+        for unit in last_of_each_root(units) {
             let wanted = daemon.is_none_or(|d| d == unit.daemon)
-                && project.is_none_or(|p| p == unit.record.project)
-                && unit.record.state == UnitState::Running;
+                && project.is_none_or(|p| p == unit.record.project);
             if !wanted || !self.announced(&unit.daemon, CAP_WORKSPACE_ACCESS) {
                 continue;
             }
-            if let Err(error) = self.hold_workspace(&unit, &rows).await {
-                tracing::warn!(daemon = %unit.daemon, project = %unit.record.project, error = %error.message, "a session over several repositories was not handed its access");
+            let held = past_a_cut_link(HOLD_TRIES, || self.hold_workspace(&unit, &rows)).await;
+            let Err(error) = held else { continue };
+            if error.reason.as_deref() == Some(GONE) {
+                tracing::debug!(daemon = %unit.daemon, project = %unit.record.project, "a session over several repositories is gone");
+                continue;
             }
+            tracing::warn!(daemon = %unit.daemon, project = %unit.record.project, error = %error.message, "a session over several repositories was not handed its access");
         }
     }
 
@@ -3799,6 +3810,7 @@ impl InProcess {
         for (_, at) in &mut worktrees {
             *at = worktree_path(at, path_of)?;
         }
+        let handed = token_names(&access);
         let hold = ClientMsg::WorkspaceHold {
             req: REQ,
             unit: name,
@@ -3807,8 +3819,13 @@ impl InProcess {
             harness: workspace.harness.clone().unwrap_or_default(),
             access,
         };
-        Self::operation(&mut conversation, &hold, COORDINATOR_AREA_DEADLINE).await?;
-        Ok(())
+        let held = Self::operation(&mut conversation, &hold, COORDINATOR_AREA_DEADLINE).await;
+        let gone = |error: &ApiError| error.reason.as_deref() == Some(GONE);
+        // A daemon that did not answer may hold them.
+        if !held.as_ref().is_err_and(gone) {
+            self.audit_handed(project, handed).await;
+        }
+        held.map(drop)
     }
 
     /// [`LinkDirectory::restore_coordinator_area`]: each part is a request of its own on one
@@ -5995,6 +6012,61 @@ fn terminal() -> ApiError {
     )
 }
 
+/// The reason of a daemon that no longer has the session a hold is for.
+const GONE: &str = "not_found";
+
+/// The names of the tokens in `access`.
+fn token_names(access: &WorkspaceAccess) -> Vec<String> {
+    let tokens = access
+        .grants
+        .iter()
+        .filter_map(|grant| grant.token.as_ref());
+    tokens.map(|token| token.name.clone()).collect()
+}
+
+/// How often a hold is sent to a daemon whose link is cut or that does not answer in time.
+const HOLD_TRIES: u32 = 5;
+
+/// The units over several repositories, one for each root on a daemon: the one that runs, else the
+/// last one started (`units` has the oldest first). A root has one session, and a hold for an
+/// earlier one there would only be refused.
+fn last_of_each_root(units: Vec<StoredUnit>) -> Vec<StoredUnit> {
+    let mut last: Vec<StoredUnit> = Vec::new();
+    for unit in units {
+        if unit.workspace.is_none() || unit.session_id.is_none() {
+            continue;
+        }
+        let root = |u: &StoredUnit| {
+            let name = root_name(&unit_key(&u.record.project, &u.record.worktree));
+            (u.daemon.clone(), name)
+        };
+        match last.iter_mut().find(|known| root(known) == root(&unit)) {
+            Some(known) if known.record.state == UnitState::Running => {}
+            Some(known) => *known = unit,
+            None => last.push(unit),
+        }
+    }
+    last
+}
+
+/// What `once` gives, tried up to `tries` times, a second apart, while the daemon's link ends or it
+/// does not answer in time; a refusal is final.
+async fn past_a_cut_link<T, F>(tries: u32, once: impl Fn() -> F) -> Result<T, ApiError>
+where
+    F: std::future::Future<Output = Result<T, ApiError>>,
+{
+    let mut left = tries;
+    loop {
+        left -= 1;
+        match once().await {
+            Err(err) if left > 0 && (link_was_cut(&err) || err.code == ErrorCode::Timeout) => {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+            done => return done,
+        }
+    }
+}
+
 /// Whether `error` says the link to the daemon ended before it answered (offline, or ended with
 /// `DaemonOffline`), not that the daemon refused: a refusal carries a `reason`.
 fn link_was_cut(error: &ApiError) -> bool {
@@ -6368,6 +6440,30 @@ mod tests {
             clone: None,
             area: None,
             pane_layout: None,
+        }
+    }
+
+    /// #2614, #2816: a hold is sent again while the link is cut or the daemon does not answer.
+    #[tokio::test(start_paused = true)]
+    async fn a_hold_is_tried_again_past_a_cut_link_and_never_past_a_refusal() {
+        let cut = || missing(MissingReason::Offline);
+        let late = || missing(MissingReason::Timeout);
+        let refused = || ApiError::refused("not_found", "no such session");
+        for (tries, answers, asked, held) in [
+            (5, vec![cut(), late()], 3, true),
+            (5, vec![cut(), refused()], 2, false),
+            (2, vec![cut(), cut(), cut()], 2, false),
+            (1, vec![late()], 1, false),
+        ] {
+            let left = std::cell::RefCell::new(answers.into_iter());
+            let count = std::cell::Cell::new(0);
+            let done = past_a_cut_link(tries, || {
+                count.set(count.get() + 1);
+                let answer = left.borrow_mut().next().map_or(Ok(()), Err);
+                async { answer }
+            })
+            .await;
+            assert_eq!((count.get(), done.is_ok()), (asked, held), "{tries}");
         }
     }
 

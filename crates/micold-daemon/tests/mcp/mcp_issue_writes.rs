@@ -28,6 +28,8 @@ struct Scripted {
     own: WireDaemonId,
     answers: Mutex<Vec<Answer>>,
     seen: Mutex<Vec<(String, Value)>>,
+    /// The writes whose answer the daemon said that it has.
+    heard: Mutex<Vec<Value>>,
 }
 
 impl PeerGateway for Scripted {
@@ -46,7 +48,11 @@ impl PeerGateway for Scripted {
         args: String,
     ) -> BoxFuture<'_, Result<String, CoordinatorCallError>> {
         assert_eq!(session, sid(1).0.to_string());
-        let args = serde_json::from_str(&args).unwrap();
+        let args: Value = serde_json::from_str(&args).unwrap();
+        if args["heard"] == true {
+            self.heard.lock().unwrap().push(args);
+            return Box::pin(async { Ok("{}".to_owned()) });
+        }
         self.seen.lock().unwrap().push((tool, args));
         let answer = self.answers.lock().unwrap().remove(0);
         Box::pin(async move { answer.map(|value| value.to_string()) })
@@ -73,6 +79,7 @@ fn world(answers: Vec<Answer>) -> World {
         own: WireDaemonId::new("d1").unwrap(),
         answers: Mutex::new(answers),
         seen: Mutex::default(),
+        heard: Mutex::default(),
     });
     state.set_peer_gateway(Some(gateway.clone()));
     World {
@@ -223,7 +230,7 @@ async fn nothing_is_sent_without_an_allow_and_nobody_is_asked_without_need() {
 #[tokio::test]
 async fn an_agent_cannot_say_that_the_user_allowed_it() {
     let w = world(vec![]);
-    for word in ["allowed", "unanswered"] {
+    for word in ["allowed", "unanswered", "heard"] {
         let claimed = with(&filing(), &json!({ word: true }));
         let refused = w.call("create_issue", &claimed).await.unwrap_err();
         assert_eq!(refused.category, ErrorCategory::InvalidInput);
@@ -260,16 +267,47 @@ async fn an_answer_after_the_minute_counts_when_the_call_comes_again_with_its_id
     );
 }
 
-/// Another draft was allowed while this one waited: the call that comes again is covered.
+/// Another draft was allowed while this one waited, or after it was declined: each is asked about
+/// until the user answered it, whatever the orchestrator would let through by now.
 #[tokio::test(start_paused = true)]
-async fn a_prompt_no_longer_needed_goes() {
-    let w = world(vec![confirm(None, "b"), filed()]);
+async fn a_draft_shown_to_the_user_is_sent_on_its_own_allow_only() {
+    let asks = |w: &World| w.seen()[0].1["unanswered"] == true;
+    let w = world(vec![
+        confirm(None, "b"),
+        confirm(None, "b"),
+        confirm(None, "b"),
+    ]);
     let mut window = fake_window(&w.state);
     let (_, id) = outcome(&w.call("create_issue", &filing()).await);
     prompt(&mut window).await;
+    w.seen();
     let again = with(&filing(), &json!({ "confirmation_id": id }));
-    w.call("create_issue", &again).await.unwrap();
-    assert!(withdrawn(&mut window));
+    let result = w.call("create_issue", &again).await;
+    assert_eq!(outcome(&result).0, ConfirmOutcomeKind::Pending);
+    assert!(asks(&w), "with its id");
+    w.state.answer_confirmation(id.unwrap(), false);
+    let result = w.call("create_issue", &again).await;
+    assert_eq!(outcome(&result).0, ConfirmOutcomeKind::Declined);
+    assert!(w.seen().is_empty(), "a declined one is not sent at all");
+    let result = w.call("create_issue", &filing()).await;
+    assert_eq!(outcome(&result).0, ConfirmOutcomeKind::Pending);
+    assert!(asks(&w), "without its id, once declined");
+}
+
+/// FR-023: the orchestrator forgets that it wrote something once the daemon has the answer.
+#[tokio::test]
+async fn the_daemon_says_that_it_has_the_answer_to_a_write() {
+    let w = world(vec![filed(), confirm(None, "with token ***"), filed()]);
+    w.call("create_issue", &filing()).await.unwrap();
+    let heard = || w.gateway.heard.lock().unwrap().split_off(0);
+    assert_eq!(heard(), [with(&filing(), &json!({"heard":true}))]);
+    let (result, _) = w.answered("create_issue", &filing(), true).await;
+    result.unwrap();
+    let sent = json!({"heard":true,"body":"with token ***"});
+    let heard = heard();
+    assert_eq!(heard.len(), 1, "a draft is no answer: {heard:?}");
+    assert_eq!(heard[0]["body"], sent["body"]);
+    assert_eq!(heard[0]["heard"], true);
 }
 
 #[tokio::test]
