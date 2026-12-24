@@ -127,7 +127,7 @@ test (`hold_and_first.rs`), it is written first in that step.
 **Independent test**: quickstart A, E3 and E4.
 
 - [ ] T025 [US2] Add the run-first part of E1, E3 and E4 to `tests/hold_and_first.rs`, red
-- [ ] T026 [US2] Failing tests in `tests/orchestrator/{board,queue,ws_board_contract}.rs`: `run_task_first` is one transaction (FR-020; a
+- [X] T026 [US2] Failing tests in `tests/orchestrator/{board,queue,ws_board_contract}.rs`: `run_task_first` is one transaction (FR-020; a
       crash injected in it), holds exactly the ids given with `on_hold_for`, passes over ended ones, refuses `held_dependency` and
       `invalid_argument` (the task itself, over 200 ids), resumes a held task, makes a first task the one marked last and clears a failed
       start; `clear_task_first`; the events `task_first` and `task_first_removed` to the coordinator (none for its own call); the audit
@@ -135,7 +135,7 @@ test (`hold_and_first.rs`), it is written first in that step.
       `task.first_removed`; scenarios in `board-scenarios.json` for `run_task_first`, `clear_task_first` and `get_first_room`, their refusals,
       the mark `first` with what it lacks and each cause, among them `all_pods_taken` (**Plan review round 3 F2**: all places for pods held
       by running workers, takers ticked, the dialog stays "not enough")
-- [ ] T027 [US2] Implement `run_first`, `clear_first`, `task_first`, `task_first_removed` and `still_on_hold` in orch `holds.rs`, `board.rs`; `run_task_first`, `clear_task_first`,
+- [X] T027 [US2] Implement `run_first`, `clear_first`, `task_first`, `task_first_removed` and `still_on_hold` in orch `holds.rs`, `board.rs`; `run_task_first`, `clear_task_first`,
       `get_first_room` (read) and `TaskRow.first` in core `platform/client_api/{messages,classify}.rs`, orch `platform/ws.rs`,
       `packages/protocol/src/generated` and, with the same rules, `packages/protocol/src/mock`
 - [ ] T028 [US2] Failing tests in `tests/orchestrator/queue.rs` and core `queue.rs`: `first_start_pick` takes the first task in TODO with

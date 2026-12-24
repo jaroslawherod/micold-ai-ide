@@ -1883,6 +1883,29 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::RunTaskFirst { task, hold } => {
+                let by = self.decider();
+                self.messages(id, move |s| {
+                    s.run_first_as_user(by, &task, &hold)
+                        .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                })
+                .await?
+            }
+            RequestBody::ClearTaskFirst { task } => {
+                let by = self.decider();
+                self.messages(id, move |s| {
+                    s.clear_first_as_user(by, &task)
+                        .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                })
+                .await?
+            }
+            RequestBody::GetFirstRoom { task } => {
+                self.messages(id, move |s| {
+                    s.first_room_view(&task)
+                        .map(|room| (ServerBody::FirstRoom { room }, None))
+                })
+                .await?
+            }
             RequestBody::ResumeTask { task } => {
                 let by = self.decider();
                 self.messages(id, move |s| {

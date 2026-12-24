@@ -2,7 +2,7 @@
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
 import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
-import type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView } from "./generated/client-api";
+import type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -289,6 +289,12 @@ export interface OrchestratorApi {
   holdTask(task: string): Promise<TaskRow>;
   /** Takes the hold of a task away (#2956 FR-011): it goes on once it has room. Refused `not_found`, `task_finished`. */
   resumeTask(task: string): Promise<TaskRow>;
+  /** What room a task lacks to run first and which tasks have it (#2956 FR-019), for any role. Refused `not_found`, `task_finished`. */
+  getFirstRoom(task: string): Promise<FirstRoom>;
+  /** Runs a task before all others and puts the tasks of `hold` on hold for it, in one step (#2956 FR-019, FR-020). Refused `not_found`, `task_finished`, `held_dependency`, `invalid_argument`. */
+  runTaskFirst(task: string, hold: string[]): Promise<TaskRow>;
+  /** Takes the mark of a task that runs first away (#2956 FR-015). Refused `not_found`, `task_finished`. */
+  clearTaskFirst(task: string): Promise<TaskRow>;
   /** Takes away the task that a task BLOCKED by it comes after (#2814 FR-053). Refused `not_found`, `not_blocked`. */
   removeTaskDependency(task: string): Promise<TaskRow>;
   /**
@@ -427,7 +433,7 @@ export interface RepositoryEntry {
   harness: boolean;
 }
 
-export type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskDecision, TaskDecisionRow, TaskHold, OrderedBy, DecidedHead, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskPhase, AccessRefusal, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView };
+export type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskPhase, AccessRefusal, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView };
 
 /** The user's answer to a question: free text, or one of its options (#2778 M3, FR-033). */
 export type QuestionAnswer = { text: string } | { option: string };

@@ -1,10 +1,16 @@
 //! Tasks on hold and tasks that run first (#2956): what is stored of an order and who gave it.
 
 use micold_core::access::audit::NewAuditEntry;
-use micold_core::coordination::board::{FirstMark, Item, Slot, StartState, WaitCause};
+use std::collections::BTreeMap;
+
+use micold_core::coordination::board::{
+    self, comes_after, FirstMark, Gate, Item, Kind, Lacks, Obstacle, Phase, Pool, Slot, StartState,
+    WaitCause,
+};
 use micold_core::fleet::store::UnitStore;
 use micold_core::platform::client_api::messages::{
-    OrderedBy as OrderedByRow, RequestBody, TaskHold as TaskHoldRow, TaskRow,
+    FirstLacks, FirstRoom, FullRoom, OrderedBy as OrderedByRow, RequestBody, RoomKind,
+    Taker as TakerRow, TaskFirst, TaskHold as TaskHoldRow, TaskName, TaskRow,
 };
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde::{Deserialize, Serialize};
@@ -14,7 +20,7 @@ use super::beside_store::{Beside, LastStart};
 use super::board::{change_beside, judged, Projects};
 use super::board_store::Loaded;
 use super::messages::{event, Pointer};
-use super::queue::{internal, refusal, waiting, QueueEnv};
+use super::queue::{internal, phase_row, refusal, waiting, QueueEnv, Sessions};
 use super::queue_store::{SqlQueueStore, StoredTask};
 use crate::trackers::tokens::TokenService;
 
@@ -22,6 +28,15 @@ use crate::trackers::tokens::TokenService;
 pub const TASK_ON_HOLD_EVENT: &str = "task_on_hold";
 /// The event of a coordinator whose task a user resumed.
 pub const TASK_RESUMED_EVENT: &str = "task_resumed";
+
+/// The event of a coordinator whose task a user made run first (FR-023).
+pub const TASK_FIRST_EVENT: &str = "task_first";
+/// The event of a coordinator whose task a user took that mark from.
+pub const TASK_FIRST_REMOVED_EVENT: &str = "task_first_removed";
+/// The event of a coordinator with tasks that were held for a first task that is over, or lost its mark.
+pub const STILL_ON_HOLD_EVENT: &str = "still_on_hold";
+/// The most tasks that one order puts on hold.
+const MAX_HELD_AT_ONCE: usize = 200;
 
 /// Who put a task on hold, resumed it or marked it first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -257,16 +272,22 @@ impl Loaded {
     }
     /// Keeps the event and the audit entry of the order just given to `id`: both are stored with it.
     /// Its own coordinator is told nothing of what it ordered itself.
-    fn tell_order(&mut self, id: &str, by: &OrderedBy, order: &Order, now: i64) {
+    /// `held`: the tasks that the order put on hold for it.
+    fn tell_order(&mut self, id: &str, by: &OrderedBy, order: &Order, held: &[&str], now: i64) {
         let Some(t) = self.task(id) else {
             return;
         };
+        let held: Vec<_> = held
+            .iter()
+            .filter_map(|held| self.task(held))
+            .map(|t| json!({"task": t.task.id, "title": t.task.title}))
+            .collect();
         let said = matches!(by, OrderedBy::User { .. }).then(|| {
             let body = json!({
                 "task": id,
                 "title": t.task.title,
                 "by": by.name(),
-                "held": [],
+                "held": held,
                 "next": order.next,
             });
             event(
@@ -292,6 +313,50 @@ impl Loaded {
     }
 }
 
+impl Loaded {
+    /// Keeps one message for each coordinator with tasks that are still on hold for a first task that
+    /// ended, or lost its mark, against `before` (FR-023).
+    pub(super) fn tell_still_held(&mut self, before: &[StoredTask]) {
+        let over = self.tasks.iter().zip(before);
+        let over = over.filter(|(t, old)| old.first.is_some() && t.first.is_none());
+        let mut told = Vec::new();
+        for (first, _) in over {
+            let id = &first.task.id;
+            let mut held: BTreeMap<&str, Vec<&StoredTask>> = BTreeMap::new();
+            for t in self.tasks.iter().filter(|t| t.is_open()) {
+                if t.hold.as_ref().and_then(|h| h.for_task.as_ref()) == Some(id) {
+                    held.entry(&t.task.coordinator).or_default().push(t);
+                }
+            }
+            for (coordinator, tasks) in held {
+                let row = |t: &&StoredTask| {
+                    json!({
+                        "task": t.task.id,
+                        "title": t.task.title,
+                        "phase": t.phase_text(),
+                        "since": t.hold.as_ref().map(|h| h.at),
+                    })
+                };
+                let body = json!({
+                    "first": {"task": id, "title": first.task.title},
+                    "tasks": tasks.iter().map(row).collect::<Vec<_>>(),
+                    "next": "ask the user whether they go on; resume_task takes the hold away",
+                });
+                told.push(event(
+                    coordinator,
+                    None,
+                    None,
+                    &format!("{STILL_ON_HOLD_EVENT}:{id}:{}:{coordinator}", first.orders),
+                    STILL_ON_HOLD_EVENT,
+                    &format!("still on hold after: {}", first.task.title),
+                    &body.to_string(),
+                ));
+            }
+        }
+        self.told.extend(told);
+    }
+}
+
 /// What an order is called where it is told and audited.
 struct Order {
     event: &'static str,
@@ -311,6 +376,18 @@ const RESUME: Order = Order {
     action: "task.resume",
     next: "its worker goes on by itself once the room it needs is free",
 };
+const FIRST: Order = Order {
+    event: TASK_FIRST_EVENT,
+    action: "task.first",
+    next:
+        "it goes before every other task that waits for the same room: it starts, or goes on, by \
+           itself. The tasks in `held` stay on hold until the user resumes them",
+};
+const FIRST_REMOVED: Order = Order {
+    event: TASK_FIRST_REMOVED_EVENT,
+    action: "task.first_removed",
+    next: "it takes its turn among the other tasks again",
+};
 
 /// One order about the unfinished task `task`, in one board transaction with all it leads to.
 /// `give` says whether it changed anything.
@@ -328,10 +405,18 @@ fn ordered(
             return Err(refusal("task_finished", "the task has ended"));
         }
         if give(b) {
-            b.tell_order(task, by, order, env.now);
+            b.tell_order(task, by, order, &[], env.now);
         }
         Ok(())
     };
+    stored(env, edit)
+}
+
+/// One board transaction with the order `edit`, and the events and audit entries it keeps.
+fn stored(
+    env: &QueueEnv<'_>,
+    edit: impl FnOnce(&mut Loaded) -> Result<(), CoordinatorCallError>,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
     let none = Beside::default();
     let done = change_beside(env, &Projects::default(), None, &none, None, edit)?;
     let Some((out, pointers)) = done else {
@@ -358,7 +443,207 @@ pub fn resume(
     ordered(env, by, task, &RESUME, |b| b.resume(task, env.now))
 }
 
+/// Takes the mark of `task` that it runs first away (FR-015). **Blocking.**
+pub fn clear_first(
+    env: &QueueEnv<'_>,
+    by: &OrderedBy,
+    task: &str,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    ordered(env, by, task, &FIRST_REMOVED, |b| b.clear_first(task))
+}
+
+/// Makes `task` run before all others and puts the tasks of `hold` on hold for it, in one step (FR-019,
+/// FR-020). One of `hold` that is over, unknown or on hold already is passed over. **Blocking.**
+pub fn run_first(
+    env: &QueueEnv<'_>,
+    by: &OrderedBy,
+    task: &str,
+    hold: &[String],
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    if hold.len() > MAX_HELD_AT_ONCE {
+        return Err(refusal(
+            "invalid_argument",
+            format!("at most {MAX_HELD_AT_ONCE} tasks can be put on hold at once"),
+        ));
+    }
+    if hold.iter().any(|id| id == task) {
+        return Err(refusal(
+            "invalid_argument",
+            "the task that runs first cannot be put on hold for itself",
+        ));
+    }
+    stored(env, |b| {
+        let t = b.task(task);
+        let t = t.ok_or_else(|| refusal("not_found", "no such task"))?;
+        if !t.is_open() {
+            return Err(refusal("task_finished", "the task has ended"));
+        }
+        let item = b.board.item(task);
+        let before = |id: &String| item.is_some_and(|i| comes_after(&b.board, i, id));
+        if let Some(before) = hold.iter().find(|id| before(id)) {
+            let title = b.task(before).map_or("", |t| t.task.title.as_str());
+            return Err(refusal(
+                "held_dependency",
+                format!("the task comes after \"{title}\", which cannot be put on hold for it"),
+            ));
+        }
+        let mut held = Vec::new();
+        for id in hold {
+            if b.hold(id, by, Some(task), env.now) {
+                b.tell_order(id, by, &HOLD, &[], env.now);
+                held.push(id.as_str());
+            }
+        }
+        b.run_first(task, by, env.now);
+        b.tell_order(task, by, &FIRST, &held, env.now);
+        Ok(())
+    })
+}
+
+/// What of the board needs a person before `t` goes on.
+fn needs_person(t: &StoredTask, loaded: &Loaded) -> bool {
+    let gate = loaded.gate(&t.task.id);
+    !t.blocks().is_empty()
+        || matches!(
+            gate,
+            Gate::Decision | Gate::GithubReview | Gate::GithubRule | Gate::Refused(_)
+        ) && t.place_in(Phase::ReviewShip)
+}
+
+/// `room` as the clients read it.
+fn room_rows(
+    room: board::FirstRoom,
+    loaded: &Loaded,
+    sessions: &Sessions,
+) -> (Vec<FullRoom>, Vec<TakerRow>) {
+    let full = room.full.into_iter().map(|full| FullRoom {
+        room: match full.kind {
+            Kind::Phase { project, phase } => RoomKind::Phase { project, phase },
+            Kind::AllProjects => RoomKind::AllProjects,
+            Kind::Host(pools) if pools.contains(&Pool::Pods) => RoomKind::Pods,
+            Kind::Host(_) => RoomKind::Machine,
+        },
+        count: full.count,
+        limit: full.limit,
+        short: full.short,
+        outside: full.outside.into_iter().collect(),
+    });
+    let takers = room.takers.into_iter().filter_map(|taker| {
+        let t = loaded.task(&taker.task)?;
+        let unit = t.unit.as_ref().and_then(|unit| sessions.get(unit));
+        Some(TakerRow {
+            task: taker.task,
+            title: t.task.title.clone(),
+            project: t.task.project.clone(),
+            coordinator: t.task.coordinator.clone(),
+            phase: phase_row(t),
+            busy: t.blocks().is_empty()
+                && unit.is_some_and(|(session, parked)| session.is_some() && !parked),
+            first: t.first.is_some(),
+            needs_person: needs_person(t, loaded),
+            frees: taker
+                .frees
+                .into_iter()
+                .filter_map(|index| u32::try_from(index).ok())
+                .collect(),
+            pickable: taker.pickable,
+        })
+    });
+    (full.collect(), takers.collect())
+}
+
+/// The mark of `t` that it runs first, as the clients read it.
+pub(super) fn first_row(t: &StoredTask, loaded: &Loaded, sessions: &Sessions) -> Option<TaskFirst> {
+    let first = t.first.as_ref()?;
+    let marks = loaded.tasks.iter().filter_map(|t| t.first.as_ref());
+    let before = marks.filter(|other| other.order > first.order).count();
+    let item = loaded.board.item(&t.task.id)?;
+    let lacks = board::lacks(&loaded.board, item).and_then(|lacks| {
+        Some(match lacks {
+            Lacks::Room(room) => {
+                let (full, takers) = room_rows(room, loaded, sessions);
+                FirstLacks::Room { full, takers }
+            }
+            Lacks::Obstacle(Obstacle::Dependency) => {
+                let after = t.task.after.as_ref().and_then(|a| loaded.task(a));
+                FirstLacks::Dependency {
+                    on_hold: after.is_some_and(StoredTask::on_hold),
+                }
+            }
+            Lacks::Obstacle(Obstacle::Blocked) => FirstLacks::Blocked,
+            Lacks::Obstacle(Obstacle::CoordinatorStopped) => FirstLacks::CoordinatorStopped,
+            Lacks::Obstacle(Obstacle::StartFailed) => FirstLacks::StartFailed,
+            Lacks::Obstacle(Obstacle::NoSpace { next_try }) => FirstLacks::NoSpace { next_try },
+            Lacks::Obstacle(Obstacle::CoordinatorFirst) => FirstLacks::CoordinatorFirst,
+            Lacks::Obstacle(Obstacle::Unreachable) => FirstLacks::Unreachable,
+            // Told with the kinds of room.
+            Lacks::Obstacle(Obstacle::Outside(_)) => return None,
+        })
+    });
+    Some(TaskFirst {
+        place: u32::try_from(before + 1).unwrap_or(u32::MAX),
+        since: first.at,
+        by: first.by.row(),
+        lacks,
+    })
+}
+
+/// What `task` lacks to run first now (FR-019). **Blocking.**
+pub fn first_room(
+    task: &str,
+    loaded: &Loaded,
+    sessions: &Sessions,
+) -> Result<FirstRoom, CoordinatorCallError> {
+    let t = loaded.task(task);
+    let t = t.ok_or_else(|| refusal("not_found", "no such task"))?;
+    if !t.is_open() {
+        return Err(refusal("task_finished", "the task has ended"));
+    }
+    let (full, takers) = room_rows(board::first_room(&loaded.board, task), loaded, sessions);
+    let after = t.task.after.as_ref().and_then(|a| loaded.task(a));
+    let item = loaded.board.item(task);
+    let waits = item.is_some_and(|i| !board::ready(&loaded.board, i));
+    let after = after.filter(|_| waits);
+    Ok(FirstRoom {
+        task: task.to_owned(),
+        full,
+        takers,
+        after: after.map(|a| TaskName {
+            task: a.task.id.clone(),
+            title: a.task.title.clone(),
+            on_hold: a.on_hold(),
+        }),
+    })
+}
+
 impl TokenService {
+    /// A user runs `task` before all others (`run_task_first`). Wakes the feed. **Blocking.**
+    pub fn run_first_as_user(
+        &self,
+        by: (String, String),
+        task: &str,
+        hold: &[String],
+    ) -> Result<(TaskRow, Option<Pointer>), CoordinatorCallError> {
+        let by = OrderedBy::of_user(by);
+        self.changed_by_user(task, run_first(&self.queue_env(), &by, task, hold))
+    }
+
+    /// A user takes that mark away (`clear_task_first`). Wakes the feed. **Blocking.**
+    pub fn clear_first_as_user(
+        &self,
+        by: (String, String),
+        task: &str,
+    ) -> Result<(TaskRow, Option<Pointer>), CoordinatorCallError> {
+        let by = OrderedBy::of_user(by);
+        self.changed_by_user(task, clear_first(&self.queue_env(), &by, task))
+    }
+
+    /// What `task` lacks to run first (`get_first_room`). **Blocking.**
+    pub fn first_room_view(&self, task: &str) -> Result<FirstRoom, CoordinatorCallError> {
+        let (loaded, sessions) = self.board_read()?;
+        first_room(task, &loaded, &sessions)
+    }
+
     /// A user puts `task` on hold (`hold_task`); `by` is the user's id and name. Wakes the feed.
     /// **Blocking.**
     pub fn hold_as_user(
@@ -497,6 +782,9 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::CancelQueueTask { .. }
         | RequestBody::HoldTask { .. }
         | RequestBody::ResumeTask { .. }
+        | RequestBody::RunTaskFirst { .. }
+        | RequestBody::ClearTaskFirst { .. }
+        | RequestBody::GetFirstRoom { .. }
         | RequestBody::RemoveTaskDependency { .. }
         | RequestBody::DecideTask { .. }
         | RequestBody::RetryMerge { .. }

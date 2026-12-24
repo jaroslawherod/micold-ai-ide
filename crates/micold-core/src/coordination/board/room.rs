@@ -18,7 +18,19 @@ pub enum Pool {
 }
 
 /// What has host room and is not on the board (FR-018).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum Outside {
     /// Sessions a user started.
     UserSessions,

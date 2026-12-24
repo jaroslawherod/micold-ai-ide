@@ -13,7 +13,7 @@ use micold_core::coordination::board::{
     PrFacts, ReviewClock, Slot, StartState, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
-use micold_core::coordination::message::{NewMessage, Outcome};
+use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage};
 use micold_core::coordination::pr_monitor::{Ci, CiReason, Mergeable, PrState, ReviewLink};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::fleet::store::StoreError;
@@ -511,6 +511,8 @@ pub struct Advanced {
     pub decided: Vec<String>,
     /// The request ids of the questions about failed checks that this run closed unanswered.
     pub questions_closed: Vec<String>,
+    /// The messages stored with it, which have no pointer yet.
+    pub messages: Vec<StoredMessage>,
     /// Whether anything was stored.
     pub changed: bool,
 }
@@ -1191,6 +1193,7 @@ impl SqlQueueStore {
                 }
                 let still = Advanced {
                     after: loaded,
+                    messages: wrote.messages.clone(),
                     ..Advanced::default()
                 };
                 return Ok(Some((out, still, wrote)));
@@ -1312,6 +1315,7 @@ impl SqlQueueStore {
                 .execute(&mut *tx)
                 .await?;
             }
+            loaded.tell_still_held(&before);
             let orders = Beside {
                 messages: std::mem::take(&mut loaded.told),
                 audits: std::mem::take(&mut loaded.audited),
@@ -1323,6 +1327,7 @@ impl SqlQueueStore {
             }
             tx.commit().await?;
             done.after = loaded;
+            done.messages.clone_from(&wrote.messages);
             Ok(Some((out, done, wrote)))
         })
     }

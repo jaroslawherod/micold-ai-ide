@@ -115,9 +115,12 @@ pub const KINDS: &[&str] = &[
     "remove_task_dependency",
     "hold_task",
     "resume_task",
+    "run_task_first",
+    "clear_task_first",
     "decide_task",
     "retry_merge",
     "get_task_plan",
+    "get_first_room",
     "answer_question",
     "dismiss_question",
     "update_project",
@@ -195,6 +198,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListChildren { .. }
         | RequestBody::ListQueue { .. }
         | RequestBody::GetTaskPlan { .. }
+        | RequestBody::GetFirstRoom { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::GetLabelMapping { .. }
         | RequestBody::GetProjectSetup { .. }
@@ -273,6 +277,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RemoveTaskDependency { .. }
         | RequestBody::HoldTask { .. }
         | RequestBody::ResumeTask { .. }
+        | RequestBody::RunTaskFirst { .. }
+        | RequestBody::ClearTaskFirst { .. }
         | RequestBody::DecideTask { .. }
         | RequestBody::RetryMerge { .. } => Access::Write,
         // The orchestrator's token store (#2126, FR-004): settings writes, Owner only.
@@ -436,9 +442,12 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::RemoveTaskDependency { .. }
         | RequestBody::HoldTask { .. }
         | RequestBody::ResumeTask { .. }
+        | RequestBody::RunTaskFirst { .. }
+        | RequestBody::ClearTaskFirst { .. }
         | RequestBody::DecideTask { .. }
         | RequestBody::RetryMerge { .. }
         | RequestBody::GetTaskPlan { .. }
+        | RequestBody::GetFirstRoom { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::AnswerQuestion { .. }
         | RequestBody::DismissQuestion { .. }
@@ -543,11 +552,14 @@ pub fn sample(kind: &str) -> ClientRequest {
         "list_questions" => "",
         "list_children" | "list_queue" | "list_prs" => r#","coordinator":"c""#,
         "reorder_queue_task" => r#","task":"t","position":0"#,
+        "run_task_first" => r#","task":"t","hold":[]"#,
         "decide_task" => r#","task":"t","decision":"request_changes","heads":[],"note":"n""#,
         "cancel_queue_task"
         | "remove_task_dependency"
         | "hold_task"
         | "resume_task"
+        | "clear_task_first"
+        | "get_first_room"
         | "retry_merge"
         | "get_task_plan" => r#","task":"t""#,
         "answer_question" => r#","request_id":"q","text":"yes""#,
@@ -733,6 +745,7 @@ mod tests {
             "list_questions",
             "list_children",
             "get_task_plan",
+            "get_first_room",
             "list_queue",
             "list_prs",
             "list_interrupted_tasks",
@@ -804,6 +817,8 @@ mod tests {
             "remove_task_dependency",
             "hold_task",
             "resume_task",
+            "run_task_first",
+            "clear_task_first",
             "decide_task",
             "retry_merge",
         ] {

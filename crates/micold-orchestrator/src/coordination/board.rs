@@ -153,18 +153,14 @@ pub(super) fn change_beside<R>(
         fresh: projects.fresh,
         now: env.now,
     };
-    let Some((out, done, wrote)) = env
+    let Some((out, done, _)) = env
         .queue
         .change_beside(reads, beside, f)
         .map_err(internal)?
     else {
         return Ok(None);
     };
-    let mut pointers = tell(env, &done);
-    for message in &wrote.messages {
-        pointers.extend(told(env, pointer_of(&env.message_env(), message)));
-    }
-    Ok(Some((out, pointers)))
+    Ok(Some((out, tell(env, &done))))
 }
 
 /// The result of a [`change`] whose rules may refuse. A refusal carries no pointers, and the same
@@ -229,7 +225,10 @@ fn told(
 
 fn tell(env: &QueueEnv<'_>, done: &Advanced) -> Vec<Pointer> {
     let board = &done.after;
-    let mut pointers = Vec::new();
+    let stored = done.messages.iter();
+    let mut pointers: Vec<Pointer> = stored
+        .filter_map(|message| told(env, pointer_of(&env.message_env(), message)))
+        .collect();
     for (id, cause) in &done.blocked {
         if let Some(task) = board.task(id) {
             pointers.extend(told(env, tell_mark(env, board, task, *cause)));

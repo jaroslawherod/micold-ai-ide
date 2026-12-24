@@ -1125,19 +1125,12 @@ pub(crate) fn reads_fast_path(tokens: &crate::trackers::tokens::TokenService, ta
 }
 
 /// The session of each unit, and whether it is parked.
-type Sessions = BTreeMap<String, (Option<String>, bool)>;
+pub(super) type Sessions = BTreeMap<String, (Option<String>, bool)>;
 
-/// A task as the client sees it (contracts/client-api.md, FR-064): no brief, no daemon.
-/// `sessions` holds what it shows of each unit.
-pub fn task_row(
-    t: &StoredTask,
-    loaded: &Loaded,
-    sessions: &Sessions,
-) -> micold_core::platform::client_api::messages::TaskRow {
-    use micold_core::platform::client_api::messages::{
-        StartEnd, TaskBlock, TaskIssue, TaskPhase, TaskPlanRow, TaskRow,
-    };
-    let phase = match &t.place {
+/// The phase of `t`, or how it ended, as the clients read it.
+pub(super) fn phase_row(t: &StoredTask) -> micold_core::platform::client_api::messages::TaskPhase {
+    use micold_core::platform::client_api::messages::TaskPhase;
+    match &t.place {
         ItemState::Open(o) => match o.phase {
             Phase::Todo => TaskPhase::Todo,
             Phase::Plan => TaskPhase::Plan,
@@ -1149,7 +1142,20 @@ pub fn task_row(
         ItemState::Ended(Ending::Failed) => TaskPhase::Failed,
         ItemState::Ended(Ending::Cancelled) => TaskPhase::Cancelled,
         ItemState::Ended(Ending::Rejected) => TaskPhase::Rejected,
+    }
+}
+
+/// A task as the client sees it (contracts/client-api.md, FR-064): no brief, no daemon.
+/// `sessions` holds what it shows of each unit.
+pub fn task_row(
+    t: &StoredTask,
+    loaded: &Loaded,
+    sessions: &Sessions,
+) -> micold_core::platform::client_api::messages::TaskRow {
+    use micold_core::platform::client_api::messages::{
+        StartEnd, TaskBlock, TaskIssue, TaskPlanRow, TaskRow,
     };
+    let phase = phase_row(t);
     let (session, parked) = t
         .unit
         .as_deref()
@@ -1209,6 +1215,7 @@ pub fn task_row(
             }),
         hold: t.hold.as_ref().map(|h| Box::new(h.row(unstopped))),
         waits_since: t.waits_since(),
+        first: super::holds::first_row(t, loaded, sessions).map(Box::new),
     }
 }
 
@@ -1280,7 +1287,7 @@ impl crate::trackers::tokens::TokenService {
     }
 
     /// The board and the session of each unit.
-    fn board_read(&self) -> Result<(Loaded, Sessions), CoordinatorCallError> {
+    pub(super) fn board_read(&self) -> Result<(Loaded, Sessions), CoordinatorCallError> {
         let units = self.units.units().map_err(internal)?;
         let sessions = units
             .iter()

@@ -45,7 +45,7 @@ pub enum OrderedBy { User { name: String }, Coordinator }
 pub struct TaskFirst { place: u32 /* 1 goes first */, since: i64, by: OrderedBy, lacks: Option<FirstLacks> }
 pub enum FirstLacks {
     Room { full: Vec<FullRoom>, takers: Vec<Taker> },   // takers as in `first_room`: the card names them, those that need a person marked (FR-018)
-    Dependency { on_hold: bool }, Blocked, CoordinatorStopped, StartFailed, NoSpace { next_try: Option<i64> },
+    Dependency { on_hold: bool }, Blocked, CoordinatorStopped, StartFailed, NoSpace { next_try: i64 },
     CoordinatorFirst, Unreachable,
 }
 ```
@@ -64,7 +64,7 @@ pub struct FirstRoom {
     after: Option<TaskName>,        // the task it comes after; `on_hold` when it is
 }
 pub struct FullRoom {
-    kind: RoomKind,                 // Phase { project, phase } | AllProjects | Machine | Pods
+    room: RoomKind,                 // tagged `kind`: Phase { project, phase } | AllProjects | Machine | Pods
     count: u32, limit: Option<u32>,
     short: u32,                     // how many places have to be given back
     outside: Vec<Outside>,          // user_sessions | coordinators | other_workers | kept_pods | unreachable
@@ -72,7 +72,7 @@ pub struct FullRoom {
 pub struct Taker {
     task: String, title: String, project: String, coordinator: String, phase: TaskPhase,
     busy: bool, first: bool, needs_person: bool,
-    frees: Vec<usize>,              // indices into `full`; a `Pods` room only while its worker is still starting
+    frees: Vec<u32>,                // indices into `full`; a `Pods` room only while its worker is still starting
     pickable: bool,                 // false for the task the chosen one comes after
 }
 ```

@@ -2479,3 +2479,141 @@ fn the_places_for_pods_are_counted_from_the_rows_of_the_transaction() {
         assert_eq!(pods.outside, [Outside::KeptPods].into());
     });
 }
+
+// Run one task first (#2956 FR-015, FR-019, FR-020, FR-023, FR-024).
+
+fn first_order(t: &StoredTask) -> Option<u64> {
+    t.first.as_ref().map(|f| f.order)
+}
+
+#[test]
+fn run_first_holds_the_picked_tasks_and_marks_the_chosen_one_in_one_step() {
+    each(|w| {
+        w.queue.set_kanban(limits(1, 5, 5, 5));
+        let [a, b, c, gone] = ["A", "B", "C", "D"].map(|t| w.add("a", t, None));
+        w.start(&a);
+        cancel(&w.env(), "c1", &gone).unwrap();
+        let picks = [a.clone(), gone.clone(), "unknown".to_owned()];
+        holds::run_first(&w.env(), &jaro(), &c, &picks).unwrap();
+        let held = w.stored(&a);
+        assert_eq!(slot(&held), Slot::OnHold);
+        assert_eq!(held.hold.unwrap().for_task.as_deref(), Some(&*c));
+        assert!(w.stored(&b).hold.is_none() && w.stored(&b).first.is_none());
+        assert_eq!(first_order(&w.stored(&c)), Some(1));
+        // Each coordinator has one message about each of its tasks, and the first names what was held.
+        let told = w.bodies("task_first", None);
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0]["task"], *c);
+        assert_eq!(told[0]["held"], json!([{"task": a, "title": "A"}]));
+        assert_eq!(w.events("task_on_hold").len(), 1);
+        let entry = |what: &str, on: &str| vec!["u1".to_owned(), what.to_owned(), on.to_owned()];
+        let audited = [entry("task.hold", &a), entry("task.first", &c)];
+        assert_eq!(w.audited(), audited);
+        let details = text_rows(&w.db, "SELECT detail FROM audit_log ORDER BY seq");
+        assert_eq!(details[0], [format!("for={c}")]);
+
+        // Marked again it is the last one marked; the coordinator hears of no order of its own.
+        holds::run_first(&w.env(), &crew(), &b, &[]).unwrap();
+        holds::run_first(&w.env(), &crew(), &c, &[]).unwrap();
+        let orders = [&b, &c].map(|t| first_order(&w.stored(t)));
+        assert_eq!(orders, [Some(2), Some(3)]);
+        assert_eq!(w.bodies("task_first", None).len(), 1);
+
+        // On a task on hold it takes the hold away.
+        holds::run_first(&w.env(), &jaro(), &a, &[]).unwrap();
+        let a = w.stored(&a);
+        assert!(a.hold.is_none() && a.first.is_some());
+    });
+}
+
+#[test]
+fn run_first_refuses_what_it_cannot_hold_and_changes_nothing() {
+    each(|w| {
+        let a = w.add("a", "A", None);
+        let b = w.add("a", "B", Some(&a));
+        let c = w.add("a", "C", Some(&b));
+        let refused = |task: &str, hold: &[String]| {
+            let refused = holds::run_first(&w.env(), &jaro(), task, hold);
+            refused.unwrap_err().code
+        };
+        assert_eq!(refused(&c, std::slice::from_ref(&a)), "held_dependency");
+        assert_eq!(refused(&c, std::slice::from_ref(&c)), "invalid_argument");
+        assert_eq!(refused(&c, &vec!["x".to_owned(); 201]), "invalid_argument");
+        assert_eq!(refused("nope", &[]), "not_found");
+        assert_eq!(w.audited(), Vec::<Vec<String>>::new());
+
+        // What cannot be stored whole is not stored at all.
+        let d = w.add("a", "D", None);
+        text_rows(&w.db, "ALTER TABLE audit_log RENAME TO gone");
+        assert_eq!(refused(&c, std::slice::from_ref(&d)), "internal");
+        text_rows(&w.db, "ALTER TABLE gone RENAME TO audit_log");
+        assert!(w.stored(&d).hold.is_none() && w.stored(&c).first.is_none());
+        assert!(w.events("task_first").is_empty());
+
+        cancel(&w.env(), "c1", &a).unwrap();
+        for order in [
+            holds::clear_first,
+            |env: &QueueEnv<'_>, by: &OrderedBy, id: &str| holds::run_first(env, by, id, &[]),
+        ] {
+            assert_eq!(
+                order(&w.env(), &jaro(), &a).unwrap_err().code,
+                "task_finished"
+            );
+        }
+    });
+}
+
+/// FR-016: the mark is the person's word that a start that failed is to be tried again.
+#[test]
+fn run_first_forgets_a_failed_start() {
+    each(|w| {
+        let a = w.add("a", "A", None);
+        let failed =
+            "UPDATE queue_tasks SET auto_start_held = 1, last_start = 'failed', start_cause = 'x'";
+        text_rows(&w.db, failed);
+        assert_eq!(w.stored(&a).start_cause.as_deref(), Some("x"));
+        holds::run_first(&w.env(), &jaro(), &a, &[]).unwrap();
+        let a = w.stored(&a);
+        assert!(!a.held && a.last_start.is_none() && a.start_cause.is_none());
+    });
+}
+
+/// FR-023: when a first task is over, or loses its mark, each coordinator hears once of its tasks that
+/// are still on hold for it.
+#[test]
+fn what_is_still_on_hold_for_a_first_task_is_told_once_it_is_over() {
+    for lose in ["clears", "holds", "ends"] {
+        each(|w| {
+            let [first, a, b, c, other] = ["F", "A", "B", "C", "O"].map(|t| w.add("a", t, None));
+            text_rows(
+                &w.db,
+                &format!("UPDATE queue_tasks SET coordinator_id = 'c2' WHERE id = '{c}'"),
+            );
+            holds::hold(&w.env(), &jaro(), &other).unwrap();
+            let picks = [a.clone(), b.clone(), c.clone()];
+            holds::run_first(&w.env(), &jaro(), &first, &picks).unwrap();
+            holds::resume(&w.env(), &jaro(), &b).unwrap();
+            assert!(w.bodies("still_on_hold", None).is_empty());
+            match lose {
+                "clears" => holds::clear_first(&w.env(), &jaro(), &first).map(|_| ()),
+                "holds" => holds::hold(&w.env(), &jaro(), &first).map(|_| ()),
+                _ => cancel(&w.env(), "c1", &first).map(|_| ()),
+            }
+            .unwrap();
+            let told = w.bodies("still_on_hold", None);
+            assert_eq!(told.len(), 1, "{lose}");
+            assert_eq!(told[0]["first"]["task"], *first);
+            assert_eq!(told[0]["tasks"][0]["task"], *a);
+            assert_eq!(told[0]["tasks"].as_array().unwrap().len(), 1);
+            let of_c2 = w.messages.list("c2").unwrap();
+            let still =
+                |m: &StoredMessage| m.message.event_type.as_deref() == Some("still_on_hold");
+            assert_eq!(of_c2.iter().filter(|(m, _)| still(m)).count(), 1);
+            advance(&w.env(), &Projects::default()).unwrap();
+            assert_eq!(w.bodies("still_on_hold", None).len(), 1);
+            assert_eq!(slot(&w.stored(&a)), Slot::OnHold, "nothing resumes it");
+            let removed = w.events("task_first_removed").len();
+            assert_eq!(removed, usize::from(lose == "clears"));
+        });
+    }
+}

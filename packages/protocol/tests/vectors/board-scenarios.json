@@ -3055,5 +3055,1105 @@
     ]
    }
   ]
+ },
+ {
+  "name": "the user runs a task first and picks what goes on hold",
+  "seed": {
+   "tasks": [
+    {
+     "id": "t1",
+     "coordinator": "$coordinator",
+     "title": "task t1",
+     "project": "$project",
+     "phase": "todo",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 0
+    },
+    {
+     "id": "t2",
+     "coordinator": "$coordinator",
+     "title": "task t2",
+     "project": "$project",
+     "phase": "todo",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 1,
+     "after": "t1",
+     "waiting": {
+      "cause": "dependency"
+     }
+    },
+    {
+     "id": "t3",
+     "coordinator": "$coordinator",
+     "title": "task t3",
+     "project": "$project",
+     "phase": "implement",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 2,
+     "unit": "u3"
+    },
+    {
+     "id": "t4",
+     "coordinator": "$coordinator",
+     "title": "task t4",
+     "project": "$project",
+     "phase": "done",
+     "phase_since": 5,
+     "holds_slot": false,
+     "position": 3,
+     "unit": "u4"
+    },
+    {
+     "id": "p5",
+     "coordinator": "$coordinator",
+     "title": "task p5",
+     "project": "$project",
+     "phase": "plan",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 4,
+     "unit": "u5"
+    },
+    {
+     "id": "p6",
+     "coordinator": "$coordinator",
+     "title": "task p6",
+     "project": "$project",
+     "phase": "plan",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 5,
+     "unit": "u6"
+    },
+    {
+     "id": "p7",
+     "coordinator": "$coordinator",
+     "title": "task p7",
+     "project": "$project",
+     "phase": "plan",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 6,
+     "unit": "u7"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "role": "viewer",
+    "send": {
+     "type": "run_task_first",
+     "task": "t2",
+     "hold": []
+    },
+    "answer": {
+     "type": "error",
+     "code": "forbidden",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "viewer",
+    "send": {
+     "type": "clear_task_first",
+     "task": "t2"
+    },
+    "answer": {
+     "type": "error",
+     "code": "forbidden",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "get_first_room",
+     "task": "t9"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "not_found",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "get_first_room",
+     "task": "t4"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "task_finished",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "run_task_first",
+     "task": "t9",
+     "hold": []
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "not_found",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "run_task_first",
+     "task": "t4",
+     "hold": []
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "task_finished",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "clear_task_first",
+     "task": "t9"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "not_found",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "clear_task_first",
+     "task": "t4"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "task_finished",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "run_task_first",
+     "task": "t2",
+     "hold": [
+      "t1"
+     ]
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "held_dependency",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "run_task_first",
+     "task": "t2",
+     "hold": [
+      "t2"
+     ]
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "invalid_argument",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "clear_task_first",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t1",
+      "coordinator": "$coordinator",
+      "title": "task t1",
+      "project": "$project",
+      "phase": "todo",
+      "phase_since": 5,
+      "holds_slot": true,
+      "position": 0
+     }
+    },
+    "changes": []
+   },
+   {
+    "role": "viewer",
+    "send": {
+     "type": "get_first_room",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "first_room",
+     "room": {
+      "task": "t1",
+      "full": [
+       {
+        "room": {
+         "kind": "phase",
+         "project": "$project",
+         "phase": "plan"
+        },
+        "count": 3,
+        "limit": 3,
+        "short": 1
+       }
+      ],
+      "takers": [
+       {
+        "task": "p5",
+        "title": "task p5",
+        "project": "$project",
+        "coordinator": "$coordinator",
+        "phase": "plan",
+        "frees": [
+         0
+        ],
+        "pickable": true
+       },
+       {
+        "task": "p6",
+        "title": "task p6",
+        "project": "$project",
+        "coordinator": "$coordinator",
+        "phase": "plan",
+        "frees": [
+         0
+        ],
+        "pickable": true
+       },
+       {
+        "task": "p7",
+        "title": "task p7",
+        "project": "$project",
+        "coordinator": "$coordinator",
+        "phase": "plan",
+        "frees": [
+         0
+        ],
+        "pickable": true
+       }
+      ]
+     }
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "get_first_room",
+     "task": "t2"
+    },
+    "answer": {
+     "type": "first_room",
+     "room": {
+      "task": "t2",
+      "full": [
+       {
+        "room": {
+         "kind": "phase",
+         "project": "$project",
+         "phase": "plan"
+        },
+        "count": 3,
+        "limit": 3,
+        "short": 1
+       }
+      ],
+      "takers": [
+       {
+        "task": "p5",
+        "title": "task p5",
+        "project": "$project",
+        "coordinator": "$coordinator",
+        "phase": "plan",
+        "frees": [
+         0
+        ],
+        "pickable": true
+       },
+       {
+        "task": "p6",
+        "title": "task p6",
+        "project": "$project",
+        "coordinator": "$coordinator",
+        "phase": "plan",
+        "frees": [
+         0
+        ],
+        "pickable": true
+       },
+       {
+        "task": "p7",
+        "title": "task p7",
+        "project": "$project",
+        "coordinator": "$coordinator",
+        "phase": "plan",
+        "frees": [
+         0
+        ],
+        "pickable": true
+       }
+      ],
+      "after": {
+       "task": "t1",
+       "title": "task t1"
+      }
+     }
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "get_first_room",
+     "task": "t3"
+    },
+    "answer": {
+     "type": "first_room",
+     "room": {
+      "task": "t3",
+      "full": [],
+      "takers": []
+     }
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "run_task_first",
+     "task": "t2",
+     "hold": [
+      "p5",
+      "t4",
+      "t9"
+     ]
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t2",
+      "coordinator": "$coordinator",
+      "title": "task t2",
+      "project": "$project",
+      "phase": "todo",
+      "phase_since": 5,
+      "holds_slot": true,
+      "position": 1,
+      "after": "t1",
+      "waiting": {
+       "cause": "dependency"
+      },
+      "first": {
+       "place": 1,
+       "since": "$first_at",
+       "by": {
+        "kind": "user",
+        "name": "$decided_by"
+       },
+       "lacks": {
+        "cause": "dependency",
+        "on_hold": false
+       }
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t2",
+        "coordinator": "$coordinator",
+        "title": "task t2",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 1,
+        "after": "t1",
+        "waiting": {
+         "cause": "dependency"
+        },
+        "first": {
+         "place": 1,
+         "since": "$first_at",
+         "by": {
+          "kind": "user",
+          "name": "$decided_by"
+         },
+         "lacks": {
+          "cause": "dependency",
+          "on_hold": false
+         }
+        }
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "p5",
+        "coordinator": "$coordinator",
+        "title": "task p5",
+        "project": "$project",
+        "phase": "plan",
+        "phase_since": 5,
+        "holds_slot": false,
+        "position": 4,
+        "unit": "u5",
+        "hold": {
+         "since": "$first_at",
+         "by": {
+          "kind": "user",
+          "name": "$decided_by"
+         },
+         "for_task": "t2"
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "get_first_room",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "first_room",
+     "room": {
+      "task": "t1",
+      "full": [],
+      "takers": []
+     }
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "run_task_first",
+     "task": "t3",
+     "hold": []
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t3",
+      "coordinator": "$coordinator",
+      "title": "task t3",
+      "project": "$project",
+      "phase": "implement",
+      "phase_since": 5,
+      "holds_slot": true,
+      "position": 2,
+      "unit": "u3",
+      "first": {
+       "place": 1,
+       "since": "$first_again_at",
+       "by": {
+        "kind": "user",
+        "name": "$decided_by"
+       }
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t3",
+        "coordinator": "$coordinator",
+        "title": "task t3",
+        "project": "$project",
+        "phase": "implement",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 2,
+        "unit": "u3",
+        "first": {
+         "place": 1,
+         "since": "$first_again_at",
+         "by": {
+          "kind": "user",
+          "name": "$decided_by"
+         }
+        }
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t2",
+        "coordinator": "$coordinator",
+        "title": "task t2",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 1,
+        "after": "t1",
+        "waiting": {
+         "cause": "dependency"
+        },
+        "first": {
+         "place": 2,
+         "since": "$first_at",
+         "by": {
+          "kind": "user",
+          "name": "$decided_by"
+         },
+         "lacks": {
+          "cause": "dependency",
+          "on_hold": false
+         }
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "hold_task",
+     "task": "t3"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t3",
+      "coordinator": "$coordinator",
+      "title": "task t3",
+      "project": "$project",
+      "phase": "implement",
+      "phase_since": 5,
+      "holds_slot": false,
+      "position": 2,
+      "unit": "u3",
+      "hold": {
+       "since": "$held_at",
+       "by": {
+        "kind": "user",
+        "name": "$decided_by"
+       }
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t3",
+        "coordinator": "$coordinator",
+        "title": "task t3",
+        "project": "$project",
+        "phase": "implement",
+        "phase_since": 5,
+        "holds_slot": false,
+        "position": 2,
+        "unit": "u3",
+        "hold": {
+         "since": "$held_at",
+         "by": {
+          "kind": "user",
+          "name": "$decided_by"
+         }
+        }
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t2",
+        "coordinator": "$coordinator",
+        "title": "task t2",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 1,
+        "after": "t1",
+        "waiting": {
+         "cause": "dependency"
+        },
+        "first": {
+         "place": 1,
+         "since": "$first_at",
+         "by": {
+          "kind": "user",
+          "name": "$decided_by"
+         },
+         "lacks": {
+          "cause": "dependency",
+          "on_hold": false
+         }
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "clear_task_first",
+     "task": "t2"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t2",
+      "coordinator": "$coordinator",
+      "title": "task t2",
+      "project": "$project",
+      "phase": "todo",
+      "phase_since": 5,
+      "holds_slot": true,
+      "position": 1,
+      "after": "t1",
+      "waiting": {
+       "cause": "dependency"
+      }
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t2",
+        "coordinator": "$coordinator",
+        "title": "task t2",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 1,
+        "after": "t1",
+        "waiting": {
+         "cause": "dependency"
+        }
+       }
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "all_pods_taken: what a first task lacks",
+  "seed": {
+   "tasks": []
+  },
+  "steps": [
+   {
+    "push": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "w1",
+        "coordinator": "$coordinator",
+        "title": "task w1",
+        "project": "$project",
+        "phase": "implement",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 0,
+        "unit": "u1",
+        "session": "s1"
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "w2",
+        "coordinator": "$coordinator",
+        "title": "task w2",
+        "project": "$project",
+        "phase": "ci",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 1,
+        "unit": "u2",
+        "session": "s2"
+       }
+      },
+      "after_key": "w1"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "f0",
+        "coordinator": "$coordinator",
+        "title": "task f0",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 2,
+        "first": {
+         "place": 1,
+         "since": 5,
+         "by": {
+          "kind": "coordinator"
+         },
+         "lacks": {
+          "cause": "room",
+          "full": [
+           {
+            "room": {
+             "kind": "pods"
+            },
+            "count": 2,
+            "limit": 2,
+            "short": 1
+           }
+          ],
+          "takers": [
+           {
+            "task": "w1",
+            "title": "task w1",
+            "project": "$project",
+            "coordinator": "$coordinator",
+            "phase": "implement",
+            "frees": [],
+            "pickable": true,
+            "busy": true
+           },
+           {
+            "task": "w2",
+            "title": "task w2",
+            "project": "$project",
+            "coordinator": "$coordinator",
+            "phase": "ci",
+            "frees": [],
+            "pickable": true,
+            "needs_person": true
+           }
+          ]
+         }
+        }
+       }
+      },
+      "after_key": "w2"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "f1",
+        "coordinator": "$coordinator",
+        "title": "task f1",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 3,
+        "first": {
+         "place": 2,
+         "since": 5,
+         "by": {
+          "kind": "coordinator"
+         },
+         "lacks": {
+          "cause": "room",
+          "full": [
+           {
+            "room": {
+             "kind": "all_projects"
+            },
+            "count": 8,
+            "limit": 8,
+            "short": 1
+           },
+           {
+            "room": {
+             "kind": "machine"
+            },
+            "count": 3,
+            "short": 1,
+            "outside": [
+             "user_sessions",
+             "coordinators",
+             "other_workers",
+             "kept_pods",
+             "unreachable"
+            ]
+           }
+          ],
+          "takers": [
+           {
+            "task": "w1",
+            "title": "task w1",
+            "project": "$project",
+            "coordinator": "$coordinator",
+            "phase": "implement",
+            "frees": [
+             0,
+             1
+            ],
+            "pickable": true,
+            "first": true
+           }
+          ]
+         }
+        }
+       }
+      },
+      "after_key": "f0"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "f2",
+        "coordinator": "$coordinator",
+        "title": "task f2",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 4,
+        "first": {
+         "place": 3,
+         "since": 5,
+         "by": {
+          "kind": "coordinator"
+         },
+         "lacks": {
+          "cause": "dependency",
+          "on_hold": true
+         }
+        }
+       }
+      },
+      "after_key": "f1"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "f3",
+        "coordinator": "$coordinator",
+        "title": "task f3",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 5,
+        "first": {
+         "place": 4,
+         "since": 5,
+         "by": {
+          "kind": "coordinator"
+         },
+         "lacks": {
+          "cause": "blocked"
+         }
+        }
+       }
+      },
+      "after_key": "f2"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "f4",
+        "coordinator": "$coordinator",
+        "title": "task f4",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 6,
+        "first": {
+         "place": 5,
+         "since": 5,
+         "by": {
+          "kind": "coordinator"
+         },
+         "lacks": {
+          "cause": "coordinator_stopped"
+         }
+        }
+       }
+      },
+      "after_key": "f3"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "f5",
+        "coordinator": "$coordinator",
+        "title": "task f5",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 7,
+        "first": {
+         "place": 6,
+         "since": 5,
+         "by": {
+          "kind": "coordinator"
+         },
+         "lacks": {
+          "cause": "start_failed"
+         }
+        }
+       }
+      },
+      "after_key": "f4"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "f6",
+        "coordinator": "$coordinator",
+        "title": "task f6",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 8,
+        "first": {
+         "place": 7,
+         "since": 5,
+         "by": {
+          "kind": "coordinator"
+         },
+         "lacks": {
+          "cause": "no_space",
+          "next_try": 1700003600
+         }
+        }
+       }
+      },
+      "after_key": "f5"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "f7",
+        "coordinator": "$coordinator",
+        "title": "task f7",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 9,
+        "first": {
+         "place": 8,
+         "since": 5,
+         "by": {
+          "kind": "coordinator"
+         },
+         "lacks": {
+          "cause": "coordinator_first"
+         }
+        }
+       }
+      },
+      "after_key": "f6"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "f8",
+        "coordinator": "$coordinator",
+        "title": "task f8",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 10,
+        "first": {
+         "place": 9,
+         "since": 5,
+         "by": {
+          "kind": "coordinator"
+         },
+         "lacks": {
+          "cause": "unreachable"
+         }
+        }
+       }
+      },
+      "after_key": "f7"
+     }
+    ]
+   }
+  ]
  }
 ]

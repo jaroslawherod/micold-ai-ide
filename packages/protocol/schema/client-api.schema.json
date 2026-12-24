@@ -3688,6 +3688,68 @@
           "type": "object"
         },
         {
+          "description": "Run a task before all others (#2956 FR-015, FR-019), and put the tasks of `hold` on hold to make\nroom for it, in one step; answered `task`. A task on hold is resumed with it, and an id of `hold`\nthat is over or unknown is passed over. Refused `not_found`, `task_finished`, `held_dependency`\nwhen it comes after one of `hold`, or `invalid_argument` for itself in `hold` or over 200 ids.",
+          "properties": {
+            "hold": {
+              "description": "The ids of the tasks to put on hold.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "run_task_first",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task",
+            "hold"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Take the mark of a task that runs first away (#2956 FR-015); answered `task`. One without the\nmark stays as it is. Refused `not_found` or `task_finished`.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "clear_task_first",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What room a task lacks to run first, and which tasks have it (#2956 FR-019); answered\n`first_room`. Refused `not_found` or `task_finished`.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_first_room",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Take away the task that a task BLOCKED by it comes after (#2814, FR-053); answered `task`.\nRefused `not_found` or `not_blocked`.",
           "properties": {
             "task": {
@@ -6137,6 +6199,229 @@
         }
       ]
     },
+    "FirstLacks": {
+      "description": "What a task that runs first waits for (#2956 FR-018).",
+      "oneOf": [
+        {
+          "description": "Room, which is kept for it as it gets free.",
+          "properties": {
+            "cause": {
+              "const": "room",
+              "type": "string"
+            },
+            "full": {
+              "description": "The kinds of room without a free place.",
+              "items": {
+                "$ref": "#/definitions/FullRoom"
+              },
+              "type": "array"
+            },
+            "takers": {
+              "description": "The tasks that have it.",
+              "items": {
+                "$ref": "#/definitions/Taker"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "cause",
+            "full",
+            "takers"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The task it comes after.",
+          "properties": {
+            "cause": {
+              "const": "dependency",
+              "type": "string"
+            },
+            "on_hold": {
+              "description": "That one is on hold.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "cause",
+            "on_hold"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It is BLOCKED.",
+          "properties": {
+            "cause": {
+              "const": "blocked",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Its coordinator does not run.",
+          "properties": {
+            "cause": {
+              "const": "coordinator_stopped",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Its last start failed; started by hand or marked again it is tried again.",
+          "properties": {
+            "cause": {
+              "const": "start_failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The cluster had no space for its worker's pod.",
+          "properties": {
+            "cause": {
+              "const": "no_space",
+              "type": "string"
+            },
+            "next_try": {
+              "description": "When it is tried again, Unix seconds.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cause",
+            "next_try"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A coordinator that waits gets the next pod.",
+          "properties": {
+            "cause": {
+              "const": "coordinator_first",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Its worker's machine does not answer.",
+          "properties": {
+            "cause": {
+              "const": "unreachable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FirstRoom": {
+      "description": "The room a task lacks to run first (#2956 FR-019).",
+      "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskName"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The task it comes after, while it waits for it."
+        },
+        "full": {
+          "description": "The kinds without a free place; empty when there is room.",
+          "items": {
+            "$ref": "#/definitions/FullRoom"
+          },
+          "type": "array"
+        },
+        "takers": {
+          "description": "Every task with a place of one of them.",
+          "items": {
+            "$ref": "#/definitions/Taker"
+          },
+          "type": "array"
+        },
+        "task": {
+          "description": "The chosen task.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "full",
+        "takers"
+      ],
+      "type": "object"
+    },
+    "FullRoom": {
+      "description": "A kind of room without a free place (#2956 FR-019).",
+      "properties": {
+        "count": {
+          "description": "The places that are taken.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "limit": {
+          "description": "The most there may be, where that is known.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "outside": {
+          "description": "What has places and is no task on the board.",
+          "items": {
+            "$ref": "#/definitions/Outside"
+          },
+          "type": "array"
+        },
+        "room": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RoomKind"
+            }
+          ],
+          "description": "The kind."
+        },
+        "short": {
+          "description": "How many places have to be given back.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "room",
+        "count",
+        "short"
+      ],
+      "type": "object"
+    },
     "GitIdentity": {
       "description": "A project's git author (FR-023): trimmed, one line each; the email has an `@` and no space.",
       "properties": {
@@ -7019,7 +7304,7 @@
       ]
     },
     "OrderedBy": {
-      "description": "Who put a task on hold.",
+      "description": "Who put a task on hold, or made it run first.",
       "oneOf": [
         {
           "description": "A user.",
@@ -7051,6 +7336,36 @@
             "kind"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "Outside": {
+      "description": "What has host room and is not on the board (FR-018).",
+      "oneOf": [
+        {
+          "const": "user_sessions",
+          "description": "Sessions a user started.",
+          "type": "string"
+        },
+        {
+          "const": "coordinators",
+          "description": "Coordinators.",
+          "type": "string"
+        },
+        {
+          "const": "other_workers",
+          "description": "Workers without a queued task.",
+          "type": "string"
+        },
+        {
+          "const": "kept_pods",
+          "description": "Pods kept for the unsaved work of closed units, or for a worker whose task is on hold.",
+          "type": "string"
+        },
+        {
+          "const": "unreachable",
+          "description": "What a held or ended task still has on a machine that cannot be reached.",
+          "type": "string"
         }
       ]
     },
@@ -9283,6 +9598,77 @@
         }
       ]
     },
+    "RoomKind": {
+      "description": "A kind of room (#2956).",
+      "oneOf": [
+        {
+          "description": "The places of a phase of a project.",
+          "properties": {
+            "kind": {
+              "const": "phase",
+              "type": "string"
+            },
+            "phase": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Phase"
+                }
+              ],
+              "description": "The phase."
+            },
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "project",
+            "phase"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The places in PLAN and IMPLEMENT over all projects.",
+          "properties": {
+            "kind": {
+              "const": "all_projects",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The sessions of a machine.",
+          "properties": {
+            "kind": {
+              "const": "machine",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The places for pods of workers.",
+          "properties": {
+            "kind": {
+              "const": "pods",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "SecretText": {
       "description": "A secret a client hands the daemon to store (a Jira API token, #2061 M5c2), in a wrapper whose\n`Debug` does not print it, for the reason [`PresentedToken`] gives. `#[serde(transparent)]`:\nencoded as the `String` it holds.",
       "type": "string"
@@ -11019,6 +11405,28 @@
           "type": "object"
         },
         {
+          "description": "The answer to `get_first_room` (#2956).",
+          "properties": {
+            "room": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/FirstRoom"
+                }
+              ],
+              "description": "What the task lacks."
+            },
+            "type": {
+              "const": "first_room",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "room"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `get_task_plan` (#2814).",
           "properties": {
             "body": {
@@ -12451,6 +12859,70 @@
         }
       ]
     },
+    "Taker": {
+      "description": "A task with a place of a full kind of room (#2956 FR-019).",
+      "properties": {
+        "busy": {
+          "description": "Its worker's session runs.",
+          "type": "boolean"
+        },
+        "coordinator": {
+          "description": "Its coordinator's id.",
+          "type": "string"
+        },
+        "first": {
+          "description": "It is marked first itself: a hold takes the mark away.",
+          "type": "boolean"
+        },
+        "frees": {
+          "description": "The kinds, as indices into `full`, that a hold of it gives a place of.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "needs_person": {
+          "description": "It goes on only when a person does something: answers, decides, repairs.",
+          "type": "boolean"
+        },
+        "phase": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TaskPhase"
+            }
+          ],
+          "description": "Its phase."
+        },
+        "pickable": {
+          "description": "Whether it can be put on hold for the chosen task, which may come after it.",
+          "type": "boolean"
+        },
+        "project": {
+          "description": "Its project's identity.",
+          "type": "string"
+        },
+        "task": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Its title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "title",
+        "project",
+        "coordinator",
+        "phase",
+        "frees",
+        "pickable"
+      ],
+      "type": "object"
+    },
     "TaskBlock": {
       "description": "Why a task is BLOCKED (#2814 FR-036).",
       "properties": {
@@ -12542,6 +13014,47 @@
       ],
       "type": "object"
     },
+    "TaskFirst": {
+      "description": "The mark of a [`TaskRow`] that runs first (#2956 FR-025).",
+      "properties": {
+        "by": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/OrderedBy"
+            }
+          ],
+          "description": "Who gave it."
+        },
+        "lacks": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FirstLacks"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it does not go on, or start, yet."
+        },
+        "place": {
+          "description": "Its order among the first tasks, 1 goes first.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "since": {
+          "description": "Since when, Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "place",
+        "since",
+        "by"
+      ],
+      "type": "object"
+    },
     "TaskHold": {
       "description": "The hold of a [`TaskRow`] (#2956 FR-006).",
       "properties": {
@@ -12600,6 +13113,28 @@
       "required": [
         "repository",
         "number"
+      ],
+      "type": "object"
+    },
+    "TaskName": {
+      "description": "A task as another one names it.",
+      "properties": {
+        "on_hold": {
+          "description": "It is on hold.",
+          "type": "boolean"
+        },
+        "task": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Its title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "title"
       ],
       "type": "object"
     },
@@ -12720,6 +13255,17 @@
         "fast_path": {
           "description": "It skipped PLAN.",
           "type": "boolean"
+        },
+        "first": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskFirst"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "It runs before the tasks without this mark (#2956)."
         },
         "hold": {
           "anyOf": [
