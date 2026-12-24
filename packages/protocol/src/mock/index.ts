@@ -593,7 +593,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         created += 1;
         const id = toSessionId(`new-${created}`);
         const name = kind === "terminal" ? `terminal ${created}` : `${kind.provider} ${created}`;
-        pushBatch([{ kind: "upsert", entity: { type: "session", value: { id, locationId: where.location, name, kind: kind !== "terminal" && kind.provider === "claude_code" && options?.structured !== false ? "structured" : "terminal", state: "idle", ...(options?.permissionMode ? { permissionMode: options.permissionMode } : {}) } } }]);
+        pushBatch([{ kind: "upsert", entity: { type: "session", value: { id, locationId: where.location, name, kind: kind !== "terminal" && kind.provider === "claude_code" && options?.structured !== false ? "structured" : "terminal", state: "idle", ...(kind !== "terminal" && options?.structured !== false ? { provider: kind.provider } : {}), ...(options?.model ? { model: options.model } : {}), ...(options?.permissionMode ? { permissionMode: options.permissionMode } : {}) } } }]);
         // As the daemon: a structured session gets its first prompt as its first user message, once
         // (ws_prompt_prefill `a_created_sessions_prompt_reaches_its_cli`; 2198 M4).
         if (kind !== "terminal" && options?.prompt?.trim()) addEntry(id, "user", "text", options.prompt);
@@ -894,9 +894,19 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async setModel(ref, model) {
         const found = snap.sessions.find((s) => s.id === ref.session);
         if (!found) return;
+        // As the agent: a name it does not know is refused with its reason, the row keeps its model, and the
+        // transcript gets the refusal's marker (#1737).
+        if (model === "refuse-me") {
+          const reason = `Model '${model}' not found`;
+          const entry = { ...addEntry(ref.session, "system", "model_refused", reason), model };
+          transcripts.set(ref.session, [...transcriptOf(ref.session).slice(0, -1), entry]);
+          tell(ref.session, { type: "entries", entries: [entry] });
+          throw new ApiError("refused", "model_refused");
+        }
         const { model: _old, ...rest } = found;
         const value = model ? { ...rest, model } : rest;
         pushBatch([{ kind: "upsert", entity: { type: "session", value } }]);
+        tell(ref.session, { type: "entries", entries: [addEntry(ref.session, "system", "model_changed", model ?? "default")] });
       },
       // The mock has no daemon to tell: a window's report changes nothing (#2061 M5g1).
       async reportView() {},

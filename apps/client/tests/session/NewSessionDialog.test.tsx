@@ -605,4 +605,46 @@ describe("NewSessionDialog Picker rules", () => {
     await show(mock, { onNewWorktree: jest.fn() });
     expect(screen.queryByTestId("new-session-new-worktree")).toBeNull();
   });
+
+  it("offers a model for Claude Code only, Default preselected, and sends the pick (#1737)", async () => {
+    const { mock } = await open();
+    const calls: unknown[] = [];
+    mock.api.orchestrator.createSession = async (_where, kind, options) => {
+      calls.push([kind, options]);
+      return "s-new" as SessionId;
+    };
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
+    expect(screen.getByTestId("new-session-model-select").props.accessibilityLabel).toBe("Model: Default");
+    await act(async () => fireEvent.press(screen.getByTestId("new-session-model-select")));
+    for (const option of ["default", "sonnet", "opus", "haiku", "-other"]) expect(screen.getByTestId(`new-session-model-select-${option}`)).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByTestId("new-session-model-select-opus")));
+    expect(screen.getByTestId("new-session-model-select").props.accessibilityLabel).toBe("Model: Opus");
+    for (const other of ["Terminal", "codex"]) {
+      await act(async () => fireEvent.press(screen.getByRole("radio", { name: other })));
+      expect(screen.queryByTestId("new-session-model-select")).toBeNull();
+    }
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
+    await start();
+    expect(calls).toEqual([[{ provider: "claude_code" }, { permissionMode: "auto", model: "opus" }]]);
+  });
+
+  it("sends no model for Default, and a typed name through Other model… (#1737)", async () => {
+    const { mock } = await open();
+    const calls: unknown[] = [];
+    mock.api.orchestrator.createSession = async (_where, kind, options) => {
+      calls.push(options);
+      return "s-new" as SessionId;
+    };
+    await act(async () => fireEvent.press(screen.getByRole("radio", { name: "claude_code" })));
+    await start();
+    await act(async () => fireEvent.press(screen.getByTestId("new-session-model-select")));
+    await act(async () => fireEvent.press(screen.getByTestId("new-session-model-select--other")));
+    await act(async () => fireEvent.changeText(screen.getByTestId("model-name-input"), "two words"));
+    expect(screen.getByTestId("model-name-confirm")).toBeDisabled();
+    await act(async () => fireEvent.changeText(screen.getByTestId("model-name-input"), "claude-opus-4-7"));
+    await act(async () => fireEvent.press(screen.getByTestId("model-name-confirm")));
+    expect(screen.getByTestId("new-session-model-select").props.accessibilityLabel).toBe("Model: Opus 4.7");
+    await start();
+    expect(calls).toEqual([{ permissionMode: "auto" }, { permissionMode: "auto", model: "claude-opus-4-7" }]);
+  });
 });
