@@ -13,23 +13,27 @@ supervised: false
 worktree_branch: claude/project-thread-hy29le
 started: 2026-12-23
 phase: milestones
-next_step: "Milestone M1: reviews done. Merge PR 2924 on green CI; T047 is ticked when its kind rows pass in CI and the visual pass C was run."
+next_step: "Milestone M2: dispatch reviews A, B and the UI review, fix what they find, then open its PR. T058 is ticked when W1 to W8 passed in CI; T047 still waits for the visual pass C by a person."
 prs:
   - pr: 2918
     purpose: Design
     state: merged
     sha: c56b2e4
+  - pr: 2924
+    purpose: Milestone M1
+    state: merged
+    sha: 2af8aa09d
 milestones:
   - id: M1
     tasks: T001-T047
     tier: full
     deliverable: A coordinator's worker runs in a pod of its own, waits when there is no room, and its pod is released when nothing in it is unsaved, else kept and shown.
-    state: running
+    state: done
   - id: M2
     tasks: T048-T058
     tier: full
     deliverable: A restarted worker pod goes on with its files and conversation; an unreachable or lost worker is marked and told once.
-    state: queued
+    state: running
 tasks:
   - id: SPEC
     unit: Spec 2915
@@ -694,6 +698,106 @@ tasks:
       - gate: visual-pass-C
         status: excluded
         reason: "no container runtime in this container, so no local stack. A person with the local stack runs quickstart C by hand: the orchestrator asks jaro for it, and records who ran it and what was seen; not run yet"
+  - id: T050
+    unit: Milestone M2 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: micold-core worker_pod
+        status: run
+        result: "26 pass; red first seen by seeded faults, 9 fail"
+      - gate: workspace-suite
+        status: excluded
+        reason: "CI runs it on the pull request"
+  - id: T051
+    unit: Milestone M2 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: listener_reconcile
+        status: run
+        result: "35 pass; red first seen by a seeded fault, 1 fails"
+      - gate: workspace-suite
+        status: excluded
+        reason: "CI runs it on the pull request"
+  - id: T052-T055
+    unit: Milestone M2 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: orchestrator worker_pods::away
+        status: run
+        result: "8 pass; red seen by six seeded faults (tdd/cycle-log.md), one of which showed a missing test that was added"
+      - gate: related suites after the merge of main
+        status: run
+        result: "worker_pods, board, queue, coordinator_pods, messages and merge_gate 245 pass; orchestrator lib 320; listener_reconcile 35; core 2195, and 2 that need a user other than root fail here"
+      - gate: workspace-suite
+        status: excluded
+        reason: "CI runs it on the pull request"
+  - id: T048-T049
+    unit: Milestone M2 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: written
+        status: run
+        result: "W5 to W8 compile and are lint clean; e2e-inventory, e2e-images, e2e-kind, ci-plan, ci-plan-select and helmfile pass; the twins of each row failed on their seeded faults"
+      - gate: kind-rows
+        status: excluded
+        reason: "no kind, helm or container runtime in this container: the kind rows run in CI on the pull request"
+      - gate: workspace-suite
+        status: excluded
+        reason: "CI runs it on the pull request"
+  - id: T056
+    unit: Milestone M2 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: client
+        status: run
+        result: "3 tests seen red before the code; jest, typecheck and lint pass; coordinator-workers and coordinator-ci-loop pass in Chromium (16); screenshots at 1280 and 390 px, light and dark, looked at"
+      - gate: other browsers
+        status: excluded
+        reason: "Firefox and WebKit are not in this container: CI runs them"
+      - gate: workspace-suite
+        status: excluded
+        reason: "CI runs it on the pull request"
+  - id: T057
+    unit: Milestone M2 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: doc-set-complete
+        status: run
+        result: "check-doc-set-complete.sh origin/main HEAD: complete"
+      - gate: workspace-suite
+        status: excluded
+        reason: "CI runs it on the pull request"
+  - id: T058
+    unit: Milestone M2 2915
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: criteria
+        status: run
+        result: "each of SC-001 to SC-009 has its test (tdd/cycle-log.md)"
+      - gate: kind-rows
+        status: excluded
+        reason: "no kind, helm or container runtime in this container: the kind rows run in CI on the pull request; the unit that gates it reads them and ticks T058"
 decisions:
   - id: D1
     phase: spec
@@ -917,6 +1021,66 @@ decisions:
     answer: "No. Quickstart A ran here (client, core and daemon tests, clippy, Playwright on Chromium). T047 stays open until the kind rows W1 to W4 and the shards without worker pods pass in CI (SC-009); the unit that gates the pull request ticks it."
     by: agent-resolved
     evidence: "/quickstart.md A and B; the container has no kind, no helm and no runtime"
+  - id: D38
+    phase: milestones
+    question: "How is a worker never lost for being unlinked (plan Design 8, Bounds.keep_unlinked)?"
+    answer: "There is no transition for it in step, instead of a constant true in Bounds"
+    by: agent-resolved
+    evidence: "a bound that has one value only is a branch no test can take; the installation's onUnlinked is for coordinators only (spec FR-034)"
+  - id: D39
+    phase: milestones
+    question: "Does the driver resume the session of a pod that is back?"
+    answer: "No. The daemon resumes its sessions before it links; the driver only waits for it"
+    by: agent-resolved
+    evidence: "plan Design 8: the path that exists for a restarted daemon"
+  - id: D40
+    phase: milestones
+    question: "When is a worker back?"
+    answer: "When its session is there, or 60 s after its daemon linked when it is not; then the watch for ended sessions decides as for any other worker"
+    by: agent-resolved
+    evidence: "SC-008 gives the conversation 60 s from the daemon being online; without the end a worker that had no conversation would stay marked for ever"
+  - id: D41
+    phase: milestones
+    question: "What does a restart of the orchestrator do to the clock of an absent worker?"
+    answer: "The relink bound starts again"
+    by: agent-resolved
+    evidence: "the orchestrator cannot tell its own absence from the worker's, and FR-034 loses nothing by waiting"
+  - id: D42
+    phase: milestones
+    question: "Who ends the unit of an absent worker?"
+    answer: "Its driver alone; the watch for ended sessions leaves it"
+    by: agent-resolved
+    evidence: "FR-024 asks for the stop and the message in one transaction"
+  - id: D43
+    phase: milestones
+    question: "What does a daemon whose volume was replaced by an empty one count as?"
+    answer: "A loss, also when its provisioned row says volume_replaced"
+    by: agent-resolved
+    evidence: "spec FR-024; the supervisor's reinstate needed no change"
+  - id: D44
+    phase: milestones
+    question: "Does the listener's rule for a gone claim hold where volumes outlive their claims?"
+    answer: "No: the local stack binds a new claim to the same directory"
+    by: agent-resolved
+    evidence: "the rule is there to protect work, and there it is not lost; test where_volumes_persist_a_claim_made_again_is_no_replaced_volume"
+  - id: D45
+    phase: milestones
+    question: "Are W5 to W8 a shard of their own?"
+    answer: "No. W1 to W4 took 8 of the job's 11 minutes on main, and W5 to W8 are estimated at 8 more, under the target of 20 and the cap of 25"
+    by: agent-resolved
+    evidence: "CI job 159668123691; scripts/ci/ci-kube-shards.json"
+  - id: D46
+    phase: milestones
+    question: "How does a worker on kind have a conversation to go on with?"
+    answer: "The row writes the one line its CLI would have recorded, as the access suite's restart test does; the helper is shared now"
+    by: agent-resolved
+    evidence: "the CLI is signed out in CI, and a session without a conversation is not resumed"
+  - id: D47
+    phase: milestones
+    question: "In which order does W8 lose the coordinator and change the image?"
+    answer: "The coordinator first, with its claim, so that its briefing is the one after a loss; then the image, with another name of the same image"
+    by: agent-resolved
+    evidence: "an image change ends the coordinator's session too, and two failures in ten minutes are still below three"
 reviews:
   - review: Review spec
     round: 1
