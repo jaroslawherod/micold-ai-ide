@@ -13,9 +13,9 @@ use serde_json::{json, Value};
 /// The orchestrator's client API, on the pod's loopback (`orchestrator.api.port`).
 pub const API_TARGET: &str = "deployment/micold-orchestrator";
 pub const API_PORT: u16 = 8730;
-/// The hook's port on the pod's loopback (`ci/auth.yaml`, `MICOLD_AUTH_TEST_CONTROL`).
+/// The hook's port on the pod's loopback (`deploy/environments/e2e/auth.yaml`, `MICOLD_AUTH_TEST_CONTROL`).
 pub const CONTROL_PORT: u16 = 9199;
-/// An origin `ci/auth.yaml` allows.
+/// An origin `deploy/environments/e2e/auth.yaml` allows.
 pub const ORIGIN: &str = "http://127.0.0.1:8081";
 
 /// The client API of `cluster`'s release through a port-forward.

@@ -84,7 +84,7 @@ whose use is not obvious from that:
   targeted test, the touched crate's tests, the changed scripts' suites).
 - `mise run check` — `cargo check --workspace`: no linking, so it is the fast loop while editing.
   `mise run test`/`mise run gate` link the test executables of every crate; a
-  whole-workspace test run is heavy on disk and I/O. Iterate with `mise run check` or a single targeted test (`scripts/build-lock.sh cargo test
+  whole-workspace test run is heavy on disk and I/O. Iterate with `mise run check` or a single targeted test (`scripts/dev/build-lock.sh cargo test
   -p <crate> <test_name>`, or `mise run test-core` for the core crate); leave the `--workspace`
   test run to CI. See `docs/development/shared-build.md`.
 - `mise run test-core` — test only the render-free core (`cargo test -p micold-core
@@ -137,7 +137,7 @@ distinctive literal) and reuse or extend a match. Copying a block and editing it
 
 ## One target directory, one build at a time
 
-`mise run` builds share `target-shared/` beside the main checkout (`scripts/build-lock.sh
+`mise run` builds share `target-shared/` beside the main checkout (`scripts/dev/build-lock.sh
 --print-target-dir`); a bare `cargo` in a worktree builds into a private `target-shared/` beside the
 worktree instead. Expect to wait behind another worktree's build (`Blocking waiting for file lock`)
 and leave it that way — never point `CARGO_TARGET_DIR` somewhere private. `MICOLD_NO_BUILD_LOCK=1`
@@ -146,7 +146,7 @@ skips the git-dir lock for a one-off run. When disk is short, use the `reclaim-d
 
 ## Merging and shared shells
 
-- Run `scripts/premerge-check.sh <ledger> <pr>` before arming `wait-merge.sh`; act on its `reason=`.
+- Run `scripts/autopilot/premerge-check.sh <ledger> <pr>` before arming `wait-merge.sh`; act on its `reason=`.
 - `gh` unauthenticated: `gh auth status`, retry once. Confirm a merge in `git log origin/main`.
 - Red CI: triage it as code, flaky or infra first; infra goes to the parent as `blocked`.
 - A new `docs/` page needs its `docs/SUMMARY.md` entry; i18n keys are dotted (`signin.title`).

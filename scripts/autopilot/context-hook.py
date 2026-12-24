@@ -45,7 +45,7 @@ BATCH_QUIET = 8  # requests after a batching message before the next one
 def read_only_rule():
     """autopilot-tokens.py's read_only(), or None when it cannot be loaded."""
     try:
-        path = Path(__file__).resolve().parent.parent / "autopilot-tokens.py"
+        path = Path(__file__).resolve().parent / "autopilot-tokens.py"
         spec = importlib.util.spec_from_file_location("autopilot_tokens", path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)

@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Drives scripts/chart-check.sh (#1981, FR-005, SC-004) over a chart broken two ways: a template
+# Drives scripts/checks/chart-check.sh (#1981, FR-005, SC-004) over a chart broken two ways: a template
 # helm cannot render, and a manifest Kubernetes would reject. Each must fail the check and name the
 # values file it failed with. Skips with the reason without `helm` and `kubeconform` on PATH
-# (scripts/install-kube-tools.sh installs both); the `kube-chart` CI job runs it with them.
+# (scripts/dev/install-kube-tools.sh installs both); the `kube-chart` CI job runs it with them.
 
 set -uo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-SCRIPT="$ROOT/scripts/chart-check.sh"
+SCRIPT="$ROOT/scripts/checks/chart-check.sh"
 
 for tool in helm kubeconform; do
   if ! command -v "$tool" >/dev/null 2>&1; then
-    echo "chart-check.test: SKIP: $tool is not on PATH (scripts/install-kube-tools.sh installs it)"
+    echo "chart-check.test: SKIP: $tool is not on PATH (scripts/dev/install-kube-tools.sh installs it)"
     exit 0
   fi
 done
