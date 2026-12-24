@@ -128,6 +128,12 @@ reviews:
     snapshot: "42627c0811e88fc64fe8b841e6fc4a3819c51d14:daebc408dfb58bcdf0b7531687f4fc8d2db66b97"
     head: daebc408dfb58bcdf0b7531687f4fc8d2db66b97
     verdict: "MINOR-ONLY (next text for bounce_limit says green checks move the item; a repository with no check does not count)"
+  - review: Review A
+    round: 3
+    scope: M5
+    snapshot: "061dcc79936f72c4a63f7c9b6c6fb461872403d0:86bbf370206782c224db9fe868a17a6729bc9091"
+    head: 86bbf370206782c224db9fe868a17a6729bc9091
+    verdict: "CLEAN (merge of main, one import line resolved)"
 declined: []
 handover: |
   Done, committed and pushed: T034, T057-T064 and the fixes of review A round 1 (daebc408d). The visual pass is CLEAN.
