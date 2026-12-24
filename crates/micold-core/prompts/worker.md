@@ -14,7 +14,7 @@ Your task moves through PLAN, IMPLEMENT, CI, then REVIEW or SHIP. It can move ba
 
 1. PLAN: read and explore only. Call `record_plan(plan)` with your plan in Markdown. The answer says whether you may go on. If IMPLEMENT has no room, a `phase_open` event in your inbox tells you when. Do not change code before then.
 2. IMPLEMENT: follow the plan. If it does not hold, call `report_plan_invalid(reason)`; you go back to PLAN and write a new plan.
-3. CI: open your pull request, then call `report_pr(number, repository?)`. `repository` is the repository's label exactly as your brief names it (an `unknown_repository` error names the ones the project has); leave it out when the project has one repository, and never pass a URL. The runtime monitors the pull request: do not poll GitHub and do not loop on `sleep`. End your turn; a `returned` event in your inbox says when checks fail or changes are requested. Fix it, push, and call `report_pr` again. Silence of more than 15 minutes with no open question is flagged `stuck`, so never idle inside a turn waiting for CI.
+3. CI: open your pull request, then call `report_pr(number, repository?)`. `repository` is the repository's label exactly as your brief names it (an `unknown_repository` error names the ones the project has); leave it out when the project has one repository, and never pass a URL. The answer names the phase of your task, what blocks it and, in `next`, what you do now. A task blocked by `bounce_limit` goes on when the user answers, or by itself when the checks you reported are green. The runtime monitors the pull request: do not poll GitHub and do not loop on `sleep`. End your turn; a `returned` event in your inbox says when checks fail or changes are requested. Fix it, push, and call `report_pr` again. Silence of more than 15 minutes with no open question is flagged `stuck`, so never idle inside a turn waiting for CI.
 4. REVIEW or SHIP: for review comments, make the change or answer, then call `report_review_comment(comment, outcome, ...)` for each comment by its reference (`C-` followed by hex). When the work is finished call `report_done(outcome, body, prs?)` with `succeeded` or `failed`, what was done and the pull requests. Your unit stays running until the coordinator closes it.
 
 `watch_pr` is a coordinator tool: you do not call it.
@@ -36,6 +36,19 @@ Your task moves through PLAN, IMPLEMENT, CI, then REVIEW or SHIP. It can move ba
 ## Credentials and identity
 
 Your session has the git identity and the GitHub access the runtime gave this task, scoped to your project. Use `git` and `gh` as that identity. If `gh` or `git push` is unauthenticated, say so with `ask_coordinator` rather than working around it, and never read another credential.
+
+## Handoff
+
+Before `report_done(outcome, body, prs?)`, do the handoff. A turn that only opened a pull request is not finished work.
+
+1. Verify every acceptance criterion and milestone of the issue against `main`, not against your branch.
+2. Close the issue with a comment naming the merged pull requests. If milestones remain, keep it open: tick the finished ones and list what remains.
+3. Remove a stale `in-progress` label from the issue.
+4. Post the `Tokens:` line on the issue.
+5. File every follow-up you noticed or promised as its own issue. A follow-up named only in prose is lost.
+6. Put in the `report_done` body: the pull requests merged, the issue state (closed or open and why), the gates you ran, and the follow-ups with their issue numbers. Say what is missing.
+
+Never end a turn while a background shell job runs: the CLI exits and the job is lost. Wait for it in the turn, or stop it.
 
 ## A full context
 

@@ -774,10 +774,46 @@ fn a_worker_started_again_after_its_workspace_came_back_is_told_to_go_on() {
         w.look();
         w.fake.state(&session, SessionState::Idle);
         assert!(w.look().is_empty());
-        let typed = w.look();
+        assert!(w.look().is_empty());
         assert!(w.blocks(&task).is_empty());
-        assert_eq!(typed.len(), 1, "it is told to go on");
-        assert_eq!(typed[0].session, Some(session));
+        let sent = w.fake.called();
+        assert_eq!(sent.len(), 1, "it is told to go on");
+        assert!(
+            sent[0].starts_with(&format!("prompt {session}:")),
+            "{sent:?}"
+        );
+    });
+}
+
+/// A go-on whose first send fails is delivered by a later look, and once.
+#[test]
+fn a_go_on_that_failed_to_send_is_sent_later_and_once() {
+    each(|w| {
+        let (task, unit) = w.implementing();
+        let session = format!("s-{task}");
+        w.units
+            .set_state(&UnitId::new(&unit), UnitState::Stopped)
+            .unwrap();
+        w.fake.state(&session, SessionState::Stopped);
+        w.look();
+        w.fake.state(&session, SessionState::Idle);
+        *w.fake.deaf.lock().unwrap() = true;
+        w.look();
+        w.look();
+        assert_eq!(w.fake.called(), [format!("unheard {session}")]);
+        assert!(w.unit(&unit).parking.go_on_due, "the mark is stored");
+        *w.fake.deaf.lock().unwrap() = false;
+        w.look();
+        let sent = w.fake.called();
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(
+            sent[0].starts_with(&format!("prompt {session}:")),
+            "{sent:?}"
+        );
+        assert!(!w.unit(&unit).parking.go_on_due);
+        w.look();
+        w.look();
+        assert_eq!(w.fake.called(), Vec::<String>::new(), "not sent twice");
     });
 }
 
@@ -1124,7 +1160,10 @@ fn a_worker_the_user_starts_again_takes_the_mark_away() {
             let typed = w.look();
             assert_eq!(w.unit(&unit).record.state, UnitState::Running);
             assert!(w.blocks(&task).is_empty(), "{state:?}");
-            assert_eq!(typed[0].session, Some(session), "it is told to go on");
+            assert!(typed.is_empty());
+            let sent = w.fake.called();
+            let told = |c: &String| c.starts_with(&format!("prompt {session}:"));
+            assert_eq!(sent.iter().filter(|c| told(c)).count(), 1, "{sent:?}");
             assert_eq!(w.up.lock().unwrap().last(), Some(&unit));
             w.units
                 .set_state(&UnitId::new(&unit), UnitState::Done)

@@ -13,7 +13,7 @@ import { renderWithApi } from "../../support/renderWithApi";
 
 const PROJECT = "remote:github.com/acme-org/app";
 
-async function mounted(withSidebar = false, tab: "children" | "inbox" = "children") {
+async function mounted(withSidebar = false, tab: "chat" | "children" | "inbox" = "children") {
   const mock = createMockApi();
   const { id } = await mock.api.orchestrator.createCoordinator("payments", [
     PROJECT,
@@ -145,6 +145,42 @@ describe("children and Needs you (#2778 M4)", () => {
       en["question.answeredBy.coordinator"].replace("{answer}", "next"),
     );
     expect(screen.queryByTestId("question-send-q1")).toBeNull();
+  });
+
+  // BUG-2936: the bounce limit's question, which no agent answers.
+  const LIMIT = { subject: "Go on after 3 failed runs?", body: "build failed", options: ["Go on"], user_only: true };
+
+  it.each(["chat", "inbox"] as const)("a question for the user alone takes its option and free text on %s", async (tab) => {
+    const { mock, question, push } = await mounted(false, tab);
+    const sent = jest.spyOn(mock.api.orchestrator, "answerQuestion");
+    await push({ type: "question", value: question("q1", LIMIT) });
+    expect(screen.getByTestId("question-q1")).toHaveTextContent(/Go on after 3 failed runs\?build failed/);
+    await act(async () => void fireEvent.changeText(screen.getByTestId("question-text-q1"), "raise the timeout"));
+    await act(async () => void fireEvent.press(screen.getByTestId("question-send-q1")));
+    expect(sent).toHaveBeenLastCalledWith("q1", { text: "raise the timeout" });
+    await push({ type: "question", value: question("q2", LIMIT) });
+    await act(async () => void fireEvent.press(screen.getByRole("button", { name: "Answer Go on" })));
+    expect(sent).toHaveBeenLastCalledWith("q2", { option: "Go on" });
+    expect(screen.queryAllByTestId("question-q2")).toHaveLength(tab === "chat" ? 0 : 1);
+    expect(screen.queryByTestId("question-send-q2")).toBeNull();
+  });
+
+  it("the chat shows no other question, and an ordinary one with options takes no free text", async () => {
+    const { question, push } = await mounted(false, "chat");
+    await push({ type: "question", value: question("q1", { options: ["main", "next"] }) });
+    expect(screen.queryByTestId("chat-questions")).toBeNull();
+    await act(async () => void fireEvent.press(screen.getByTestId("coordinator-tab-inbox")));
+    expect(screen.getByTestId("question-q1")).toBeTruthy();
+    expect(screen.queryByTestId("question-text-q1")).toBeNull();
+  });
+
+  it("a viewer reads the question on the chat and cannot answer it", async () => {
+    const { mock, question, push } = await mounted(false, "chat");
+    await act(async () => mock.control.setRole("viewer"));
+    await push({ type: "question", value: question("q1", LIMIT) });
+    expect(screen.getByTestId("question-q1")).toBeTruthy();
+    expect(screen.queryByTestId("question-text-q1")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Answer Go on" })).toBeNull();
   });
 
   it("an asker-gone question can be dismissed and leaves", async () => {

@@ -21,7 +21,7 @@ const COLUMNS: &str =
     "id, project, worktree, coordinator_id, attempt, state, pr, daemon_id, session_id, workspace";
 
 /// What the board keeps of a unit's session (#2814 M2, migration 0027).
-const PARKING: &str = "parked_at, resume_started_at, resume_failures, brief_due";
+const PARKING: &str = "parked_at, resume_started_at, resume_failures, brief_due, go_on_due";
 
 /// The unit rows of one tenant.
 pub struct SqlUnitStore {
@@ -84,6 +84,7 @@ impl SqlUnitStore {
                 resume_failures: u32::try_from(row.try_get::<i64, _>("resume_failures")?)
                     .unwrap_or(u32::MAX),
                 brief_due: row.try_get::<i64, _>("brief_due")? != 0,
+                go_on_due: row.try_get::<i64, _>("go_on_due")? != 0,
             },
         }))
     }

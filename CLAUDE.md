@@ -16,6 +16,13 @@ a paragraph over a bulleted essay, when either communicates the same information
 Do not reply in a finished cloud thread to ask a follow-up: after more than an hour idle, one reply
 re-writes the whole cache. Ask in the project chat, or start a fresh thread.
 
+## UI changes: follow the design rules
+
+Any change under `apps/client/src` that alters how something looks follows
+[docs/development/ui-design-rules.md](docs/development/ui-design-rules.md) (layout L1 Focus, theme A): tokens
+only, no raw colours, sizes, radii or off-scale spacing. Plan it with the `ui-design` skill and review it
+with `ui-review`; speckit-autopilot runs both when `scripts/autopilot/visual-change.sh` exits 0.
+
 ## Reporting an issue: load `autopilot-issue` first
 
 Mandatory for every issue you file, edit or report, whatever the reason (a bug found mid-task, a
@@ -64,7 +71,7 @@ for the new model, which costs more than it saves.
 - **Re-review rounds** (round 2+ of a spec, plan, tasks or diff review) and **conformance checks**:
   `model: "sonnet"`. First-round artifact reviews pass `model: "opus"` explicitly.
 - **Forked skills** already set `context: fork` + `model: sonnet` in their frontmatter:
-  `speckit-analyze`, `speckit-bugfix-verify`, `speckit-tdd-verify`. They see only
+  `speckit-analyze`, `speckit-bugfix-verify`, `speckit-tdd-verify`, `ui-design`, `ui-review`. They see only
   their arguments, so pass paths and what to check. A spec-kit upgrade regenerates the `speckit-*`
   files; re-add those three lines afterwards.
 - **Stay on the session model** for writing specs and plans, debugging, architecture, and

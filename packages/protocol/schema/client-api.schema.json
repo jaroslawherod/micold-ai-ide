@@ -8473,7 +8473,7 @@
           "type": "boolean"
         },
         "options": {
-          "description": "The answers to pick from; empty: free text.",
+          "description": "The answers to pick from; empty: free text. A `user_only` question takes free text beside them.",
           "items": {
             "type": "string"
           },
@@ -8494,6 +8494,10 @@
         "subject": {
           "description": "One line.",
           "type": "string"
+        },
+        "user_only": {
+          "description": "Only the user answers it: the runtime asked, not a worker (#2936). Left out when false.",
+          "type": "boolean"
         }
       },
       "required": [

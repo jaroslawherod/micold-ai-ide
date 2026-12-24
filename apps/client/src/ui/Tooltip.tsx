@@ -93,7 +93,7 @@ export function Tooltip({ title, children }: TooltipProps) {
               justifyContent: "center",
               paddingHorizontal: spacing.sm,
               paddingVertical: spacing.xs,
-              borderRadius: shape.extraSmall,
+              borderRadius: shape.small,
               backgroundColor: theme.colors.inverseSurface,
             }}
           >

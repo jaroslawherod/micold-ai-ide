@@ -227,8 +227,11 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   checks with their links, or the review. A task that comes back goes before new ones and may stand
   one place over the limit; when that place is taken too, it waits where it is, marked **Returning**.
 - **Sent back by failed checks: 1/3** counts how often that happened. The third time blocks the task,
-  and one question with all the failures waits for you under **Needs you**. Only you can answer it;
-  your answer reaches the worker, the count starts again at 0, and the task goes on.
+  and one question with all the failures waits for you, above the transcript under **Chat** and under
+  **Needs you**. Only you can answer it, and only there: what you type to the coordinator in the chat is
+  no answer to it. Pick **Go on**, or write what the worker should do. Any answer reaches the worker, the
+  count starts again at 0, and the task goes on; to stop the work, ask the coordinator to close the unit. When the
+  worker reports a new fix and its checks pass, the question goes away and the task moves on without you.
 - **Its worker is parked** means the task needs no worker now: its checks run, it waits for your
   review, it is blocked by its failed checks, or it is done, also when you merged it on GitHub. The worker's session is stopped and gives its room
   to other work; its worktree and its conversation stay. When the task needs it again the same
@@ -241,7 +244,7 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   |---|---|
   | its worker waits for an answer | Answer the question. |
   | the task it waits for did not succeed | **Remove dependency** on the task lets it go on alone. |
-  | its checks failed too often | Answer the question under **Needs you**. |
+  | its checks failed too often | Answer the question under **Chat** or **Needs you**. Green checks of a new report clear it too. |
   | its worker failed, or stopped | Open **Worker** to see why, then restart its session: once it runs the mark goes, and the worker is told to go on if the task needs it now. Or ask the coordinator to close the unit. |
   | its worker cannot be reached for now | Nothing at first: its work is on its volume, and the worker goes on when its pod is back. See [A pod for each worker](#a-pod-for-each-worker) for one that stays away. |
   | its workspace is gone | The worktree or its machine is lost: ask the coordinator to close the unit and queue the task again. |
@@ -352,7 +355,8 @@ on the board.
 
 It also holds the questions waiting for you: the ones the coordinator escalated, and every
 question of a coordinator that failed or was removed. Each shows its subject, text, the asking
-worker and its request id. Answer with free text or by picking an option; the answer reaches the
+worker and its request id. Answer with free text or by picking an option (the question about failed
+checks takes either); the answer reaches the
 asking session with the same request id, once, even if that session was resumed or restarted. The
 first answer wins: if the coordinator answered first, your answer is refused and the question shows
 who answered and what. When the asking session has ended, the question shows *asker gone* and can

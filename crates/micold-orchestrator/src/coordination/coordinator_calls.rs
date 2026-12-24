@@ -1501,7 +1501,7 @@ async fn serve_prs(
             }
             _ => None,
         };
-        let (value, registered) = serve(&env, &who, &selection, &project_of, &tool, &args)?;
+        let (mut value, registered) = serve(&env, &who, &selection, &project_of, &tool, &args)?;
         if let (Some(unit), super::messages::Caller::Coordinator { id, .. }, true) =
             (&unit, &who, registered)
         {
@@ -1521,6 +1521,18 @@ async fn serve_prs(
         if let (Some(unit), true) = (&unit, registered) {
             let pointers = super::pr_watch::reported_fresh(&tokens, &env, unit)?;
             deliver_pointers(&tokens, &*directory, &handle, &pointers);
+            if tool == "report_pr" {
+                // The report is stored: without its board the answer is only shorter.
+                let item = super::board::report_answer(&queue, unit).unwrap_or_else(|error| {
+                    tracing::warn!(code = %error.code, "report_pr: the board was not read");
+                    None
+                });
+                if let Some(serde_json::Value::Object(item)) = item {
+                    for (key, field) in item {
+                        value[key.as_str()] = field;
+                    }
+                }
+            }
         }
         if registered {
             tokens.prs_wake.notify_one();

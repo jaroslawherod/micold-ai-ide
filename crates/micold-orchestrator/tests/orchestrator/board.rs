@@ -22,8 +22,8 @@ use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::trackers::github::GithubRepo;
 use micold_daemon::trackers::github_http::{GhRest, NoAnswer};
 use micold_orchestrator::coordination::board::{
-    advance, check_report, plan_invalid, record_plan, reported, returned_before, tell_missed,
-    wall_ms, PlanOf, Projects,
+    advance, check_report, plan_invalid, record_plan, report_answer, reported, returned_before,
+    tell_missed, wall_ms, PlanOf, Projects,
 };
 use micold_orchestrator::coordination::board_store::{DuePlan, Loaded, Reads};
 use micold_orchestrator::coordination::messages::{
@@ -1779,6 +1779,22 @@ fn the_third_failure_asks_the_user_once_and_the_answer_starts_the_count_anew() {
         let args = json!({"request_id": request, "text": "go on"}).to_string();
         let refused = serve_message(&menv, &coordinator, "answer_question", &args).unwrap_err();
         assert_eq!(refused.code, "user_only");
+        for place in ["Chat", "Needs you"] {
+            assert!(refused.message.contains(place), "{refused:?}");
+        }
+        let args = json!({"request_id": request}).to_string();
+        let (flagged, _) = serve_message(&menv, &coordinator, "escalate_question", &args).unwrap();
+        assert!(
+            flagged["next"].as_str().unwrap().contains("Needs you"),
+            "{flagged}"
+        );
+        let (inbox, _) = serve_message(&menv, &coordinator, "read_inbox", "{}").unwrap();
+        let listed = &inbox["questions"][0];
+        assert_eq!(
+            (&listed["user_only"], &listed["options"]),
+            (&json!(true), &json!(["Go on"]))
+        );
+        assert!(listed["next"].as_str().unwrap().contains("Needs you"));
         let asked = ["c1".to_owned()];
         user_answer(&menv, &asked, request, "jo", Some("go on"), None).unwrap();
         w.advance();
@@ -1789,6 +1805,8 @@ fn the_third_failure_asks_the_user_once_and_the_answer_starts_the_count_anew() {
         let told = w.bodies("returned", Some(&session));
         assert_eq!(told.len(), 3, "now the worker goes on: {told:?}");
         assert_eq!(told[2]["prs"][0]["head"], "h3");
+        let (_, state) = w.bounce_question();
+        assert_eq!(state.dismissed_at, None, "an answered question stays");
         // The next failure counts from the start.
         reported(&w.env(), &unit, report_ms()).unwrap();
         w.read_at(&monitor, "h4", "t1", PrState::Open, Ci::Pending);
@@ -1912,5 +1930,170 @@ fn a_blocked_item_is_told_once_per_cause_and_the_mark_goes_with_its_cause() {
             .unwrap();
         boot(&w.env()).unwrap();
         assert_eq!(told().iter().filter(|c| *c == "dependency").count(), 1);
+    });
+}
+
+// Back to CI from the bounce limit (BUG-2936).
+
+impl World {
+    /// Brings `task` back until its failed checks block it; its unit and monitor.
+    fn at_the_bounce_limit(&self, task: &str) -> (String, String) {
+        let (unit, monitor) = self.bounced(task, "h1");
+        for head in ["h2", "h3"] {
+            reported(&self.env(), &unit, report_ms()).unwrap();
+            self.read_at(&monitor, head, "t1", PrState::Open, Ci::Pending);
+            self.read_at(&monitor, head, "t1", PrState::Open, Ci::Failing);
+        }
+        assert_eq!(self.blocks(task), ["bounce_limit"]);
+        (unit, monitor)
+    }
+
+    /// The runtime's one question to the user.
+    fn bounce_question(&self) -> (StoredMessage, MessageState) {
+        let all = self.messages.list("c1").unwrap();
+        let mut asked = all
+            .into_iter()
+            .filter(|(m, _)| m.message.event_type.as_deref() == Some("bounce_limit"));
+        let one = asked.next().expect("a question");
+        assert!(asked.next().is_none(), "one question");
+        one
+    }
+
+    fn answered(&self, unit: &str) -> Value {
+        report_answer(&self.env(), unit).unwrap().unwrap()
+    }
+}
+
+#[test]
+fn green_checks_of_a_new_report_lift_the_bounce_limit_and_close_its_question() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let (unit, monitor) = w.at_the_bounce_limit(&task);
+        // Its checks run: the item stays, and the answer of `report_pr` says why.
+        let at = report_ms();
+        w.store_read(&monitor, PrDetails::default(), "h4", Ci::Pending);
+        reported(&w.env(), &unit, at).unwrap();
+        let answer = w.answered(&unit);
+        assert_eq!(answer["phase"], "implement");
+        assert_eq!(answer["blocks"], json!(["bounce_limit"]));
+        let next = answer["next"].as_str().unwrap();
+        assert!(next.contains("the user is asked"), "{next}");
+        assert_eq!(w.bounce_question().1.dismissed_at, None);
+        // Red again: the question still waits.
+        w.read_at(&monitor, "h4", "t1", PrState::Open, Ci::Failing);
+        assert_eq!(w.blocks(&task), ["bounce_limit"]);
+        assert_eq!(w.bounce_question().1.dismissed_at, None);
+        let told = w.events("returned").len();
+        // Green: no answer of the user is needed.
+        w.read_at(&monitor, "h5", "t1", PrState::Open, Ci::Passing);
+        w.advance();
+        let t = w.queue.get(&task).unwrap().unwrap();
+        assert_eq!(
+            (w.phase(&task).as_str(), t.bounces, w.blocks(&task)),
+            ("review_ship", 0, vec![])
+        );
+        assert!(w.bounce_question().1.dismissed_at.is_some());
+        // The coordinator hears that its user need not answer; once, also over a boot.
+        let request = w.bounce_question().0.message.request_id;
+        let closed = w.bodies("bounce_question_closed", None);
+        assert_eq!(closed.len(), 1, "{closed:?}");
+        assert_eq!(closed[0]["task"], json!(task));
+        assert_eq!(closed[0]["request_id"], json!(request));
+        boot(&w.env()).unwrap();
+        assert_eq!(w.events("bounce_question_closed").len(), 1);
+        assert_eq!(w.events("returned").len(), told, "nothing to fix");
+        assert_eq!(w.answered(&unit)["blocks"], json!([]));
+    });
+}
+
+#[test]
+fn a_question_closed_untold_is_told_at_the_next_boot() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let (unit, monitor) = w.at_the_bounce_limit(&task);
+        reported(&w.env(), &unit, report_ms()).unwrap();
+        w.store_read(&monitor, PrDetails::default(), "h4", Ci::Passing);
+        // The process ends between the change and its events.
+        let units = w.units.units().unwrap();
+        let reads = Reads {
+            units: &units,
+            selections: &Default::default(),
+            registry: None,
+            removed: None,
+            lost: None,
+            now: w.now,
+        };
+        let done = w.queue.advance(reads).unwrap();
+        assert_eq!(done.questions_closed.len(), 1);
+        assert!(w.events("bounce_question_closed").is_empty());
+        boot(&w.env()).unwrap();
+        assert_eq!(w.events("bounce_question_closed").len(), 1);
+    });
+}
+
+#[test]
+fn the_answer_to_a_report_of_merged_work_says_that_the_item_is_over() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let (unit, monitor) = w.at_the_bounce_limit(&task);
+        // Merged on GitHub: the read made for the report ends the item.
+        w.read_at(&monitor, "h3", "t1", PrState::Merged, Ci::Failing);
+        reported(&w.env(), &unit, report_ms()).unwrap();
+        assert_eq!(w.phase(&task), "done");
+        let answer = w.answered(&unit);
+        assert_eq!(answer["phase"], "done");
+        assert_eq!(answer["blocks"], json!([]));
+        let next = answer["next"].as_str().unwrap();
+        assert!(next.contains("the item is over (done)"), "{next}");
+        assert_eq!(w.events("bounce_question_closed").len(), 1);
+    });
+}
+
+#[test]
+fn a_green_item_that_waits_for_room_in_ci_is_not_told_to_fix_its_checks() {
+    each(|w| {
+        w.queue.set_kanban(limits(2, 2, 1, 10));
+        let (task, other) = (w.add("a", "one", None), w.add("a", "two", None));
+        let (unit, monitor) = w.at_the_bounce_limit(&task);
+        w.planned(&other);
+        w.report(&other, 13);
+        assert_eq!(w.phase(&other), "ci");
+        let told = w.events("returned").len();
+        let at = report_ms();
+        w.store_read(&monitor, PrDetails::default(), "h4", Ci::Passing);
+        reported(&w.env(), &unit, at).unwrap();
+        w.advance();
+        assert_eq!(w.phase(&task), "implement");
+        assert_eq!(w.blocks(&task), Vec::<&str>::new());
+        assert!(w.bounce_question().1.dismissed_at.is_some());
+        let answer = w.answered(&unit);
+        assert_eq!(answer["waiting"], json!({"cause": "phase", "phase": "ci"}));
+        // The next boot tells again what may have been missed: not this.
+        boot(&w.env()).unwrap();
+        assert_eq!(w.events("returned").len(), told, "its checks are green");
+    });
+}
+
+#[test]
+fn the_answer_to_a_report_names_what_blocks_the_item() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let unit = w.planned(&task);
+        let monitor = w.report(&task, 12);
+        let next = |w: &World| w.answered(&unit)["next"].as_str().unwrap().to_owned();
+        assert_eq!(w.answered(&unit)["phase"], "ci");
+        assert!(next(&w).contains("end your turn"));
+        w.message(MessageKind::Question, &unit, None, vec![]);
+        w.advance();
+        assert_eq!(w.answered(&unit)["blocks"], json!(["question"]));
+        assert!(next(&w).contains("your question"), "{}", next(&w));
+        assert!(!next(&w).contains("the user is asked"));
+        w.read_at(&monitor, "h1", "", PrState::Closed, Ci::Unknown);
+        assert_eq!(
+            w.answered(&unit)["blocks"],
+            json!(["question", "pr_closed"])
+        );
+        assert!(next(&w).contains("closed unmerged"), "{}", next(&w));
+        assert!(report_answer(&w.env(), "no-unit").unwrap().is_none());
     });
 }
