@@ -64,6 +64,12 @@ reviews:
     snapshot: "90565c42de3c65e057595e5fc6499f28d75ca088:b4fa9ea8047d0d72264f9299af15311ce6de187b"
     head: b4fa9ea8047d0d72264f9299af15311ce6de187b
     verdict: "CHANGES (opus); F1 major, F2 F3 minor; all fixed, round 2 pending"
+  - review: A
+    round: 2
+    scope: M1
+    snapshot: 7147cd11ae6bd407665929b35989ba2e2c2ae260
+    head: 7147cd11ae6bd407665929b35989ba2e2c2ae260
+    verdict: "CLEAN round 2 (sonnet); two minors fixed in this head"
 declined: []
 handover: None.
 escalation: None.
