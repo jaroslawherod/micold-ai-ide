@@ -10,7 +10,7 @@ supervised: true
 worktree_branch: claude/project-thread-w137wi
 started: 2026-12-24
 phase: milestones
-next_step: review A on origin/main...HEAD, then push and open the PR (title and body in /tmp/scratch-lsp)
+next_step: run review A from /tmp/scratch-lsp/review-a-2925.md, fix findings, push, open the PR from /tmp/scratch-lsp/pr-title and pr-body
 prs: []
 milestones:
   - id: M1
@@ -31,10 +31,10 @@ tasks:
         result: green before commit
       - gate: micold-daemon relay tests
         status: run
-        result: 4 passed
+        result: 4 passed at 2d7acd8
       - gate: scoped-gate
         status: run
-        result: pending
+        result: fmt and clippy green; tests stopped at sessions::mutation_semantics::worktree_delete_blocked_by_an_unremovable_path (fails as root, not in the diff), 130 results ok before it
       - gate: kind e2e
         status: excluded
         reason: no kind cluster in the cloud container; CI kube-prod-e2e local shards
