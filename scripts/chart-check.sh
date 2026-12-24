@@ -7,8 +7,8 @@
 #                             read-only root (FR-001); needs docker. MICOLD_E2E_PREBUILT=1 takes the image
 #                             scripts/e2e-images.sh built instead of building it (#2845, the e2e-images job)
 #
-# Needs `helm` and `kubeconform` on PATH (scripts/install-kube-tools.sh pins both). kubeconform
-# fetches its Kubernetes schemas from the network. CHART overrides the chart directory,
+# Needs `helm` and `kubeconform` on PATH (scripts/install-kube-tools.sh pins both). The schemas are
+# vendored in ci/schemas (#2944; scripts/refresh-chart-schemas.sh): nothing is downloaded. CHART overrides the chart directory,
 # KUBECONFORM_K8S_VERSION the Kubernetes version validated against (default the kubectl pin's
 # 1.37.0), CHART_CHECK_CONFORMANCE=0 skips the conformance test (the script's own shell test does,
 # on fixture charts). `mise run chart-check` runs this; scripts/gate.sh runs it when both tools
@@ -96,12 +96,18 @@ emptydir_volumes() {
   ' "$1"
 }
 
-# CRD kinds (HTTPRoute, TLSRoute, Certificate, Issuer, BackendTrafficPolicy) have no schema in the
-# Kubernetes catalogue: kubeconform also asks the public CRD catalogue, one JSON schema per
-# <group>/<kind>_<version>. CRD_CATALOGUE overrides it (an offline mirror).
-CRD_CATALOGUE_DEFAULT='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
-CRD_CATALOGUE="${CRD_CATALOGUE:-$CRD_CATALOGUE_DEFAULT}"
-crd_schemas=(-schema-location default -schema-location "$CRD_CATALOGUE")
+# #2944: every schema is vendored in the chart's ci/schemas (scripts/refresh-chart-schemas.sh), so the
+# check needs no network: a fetch from raw.githubusercontent.com that failed turned main red. The
+# kinds are <group>/<kind>_<version>.json (core kinds under an empty group).
+# A kind with no vendored schema fails (no -ignore-missing-schemas). SCHEMAS overrides the directory;
+# CRD_CATALOGUE adds a further location (a mirror), looked at last.
+SCHEMAS="${SCHEMAS:-$ROOT/deploy/helm/micold/ci/schemas}"
+# The core group is empty, so kubeconform gets a second location for the kinds at the top.
+crd_schemas=(
+  -schema-location "$SCHEMAS/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+  -schema-location "$SCHEMAS/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+)
+[ -z "${CRD_CATALOGUE:-}" ] || crd_schemas+=(-schema-location "$CRD_CATALOGUE")
 # #2689: the chart's own CRDs (crds/*.yaml in JSON, the micold.dev kinds) are in no catalogue: their
 # openAPIV3Schema, written where kubeconform looks first, validates the DaemonTemplates it renders.
 mkdir -p "$work/crd-schemas/micold.dev"
@@ -151,7 +157,7 @@ for set in "${sets[@]}"; do
   fi
   if ! kubeconform -strict -summary -kubernetes-version "$K8S_VERSION" "${crd_schemas[@]}" "$work/rendered.yaml"; then
     echo "chart-check: kubeconform rejected the manifests rendered with $set" >&2
-    echo "chart-check: CRD kinds are validated against $CRD_CATALOGUE; it looked for the Gateway API HTTPRoute v1 and TLSRoute v1alpha2 (the chart's link.tlsRoute.apiVersion default), cert-manager Certificate and Issuer v1, and Envoy Gateway BackendTrafficPolicy v1alpha1" >&2
+    echo "chart-check: schemas are read from $SCHEMAS; a kind or version the chart gained needs scripts/refresh-chart-schemas.sh" >&2
     failed=1
     continue
   fi

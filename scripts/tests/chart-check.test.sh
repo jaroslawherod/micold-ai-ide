@@ -56,6 +56,12 @@ out="$(CHART="$work/good" CHART_CHECK_CONFORMANCE=0 "$SCRIPT" 2>&1)"
 rc=$?
 if [ "$rc" -eq 0 ]; then ok "a valid chart passes"; else fail "a valid chart passes (exit $rc: $out)"; fi
 
+# #2944: the schemas are vendored, so no download is needed: every proxy points at a closed port and
+# the check still passes (a fetch from raw.githubusercontent.com would fail here).
+out="$(HTTPS_PROXY=http://127.0.0.1:1 HTTP_PROXY=http://127.0.0.1:1 CHART="$work/good" CHART_CHECK_CONFORMANCE=0 "$SCRIPT" 2>&1)"
+rc=$?
+if [ "$rc" -eq 0 ]; then ok "a valid chart passes with no network"; else fail "a valid chart passes with no network (exit $rc: $out)"; fi
+
 # No ci/default.yaml: the defaults would go unchecked, so the check refuses.
 new_chart "$work/nodefault" "$deployment"
 rm "$work/nodefault/ci/default.yaml"
