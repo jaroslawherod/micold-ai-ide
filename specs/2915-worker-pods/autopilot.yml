@@ -937,8 +937,25 @@ reviews:
     snapshot: "cbcfb81f0f23e349c1f8dad1b4e586944b2ca975:fe37d65d4f24f3470fa7c6c20a900293d8a18f29"
     head: efa5152815c7665c9cf3134cc58746378cdfb905
     verdict: CLEAN
+  - review: Review A M1
+    round: 1
+    scope: diff
+    snapshot: "4bcd3dde5065943e188d9637f97fa1a9363d6203:f0804462faddae1de1ce37de03da41c648c501a7"
+    head: f0804462faddae1de1ce37de03da41c648c501a7
+    verdict: pending
+  - review: Review B M1
+    round: 1
+    scope: diff
+    snapshot: "4bcd3dde5065943e188d9637f97fa1a9363d6203:f0804462faddae1de1ce37de03da41c648c501a7"
+    head: f0804462faddae1de1ce37de03da41c648c501a7
+    verdict: pending
 declined: []
-handover: None.
+handover: |
+  T001 to T046 are done and pushed; T047 waits for the kind rows in CI (D37). Next: review A and review B, round 1, on
+  the snapshot in reviews; act on them (review-rounds.md), record the verdicts, then the pull request (pr.md).
+  After #2880 is on main: merge main, add the two inserts of its v0030.sql (issue_approvals, issue_unknowns) to
+  crates/micold-daemon/tests/fixtures/orchestrator/{sqlite,postgres}/v0031.sql, touch orchestrator/db/migrate.rs, and see
+  the five red store_migrations tests pass. A changed fake clock in tests: the look and the daemons follow it, so wait for both.
 escalation: None.
 followups:
   - "#2873 and #2820 (coordinator pod recovery) make the coordinator kind shard fail or leave coordinators failed: settle them before this feature's kind results are trusted"
