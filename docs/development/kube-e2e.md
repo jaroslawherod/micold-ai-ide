@@ -2,7 +2,7 @@
 
 The orchestrator's end-to-end suites run against the real image and the real Helm chart on a
 throwaway [kind](https://kind.sigs.k8s.io/) cluster. `scripts/e2e-kind.sh` does the whole run, and
-CI's `kube-e2e` job (eight shards, listed in `scripts/ci-kube-shards.json`) runs the same script on every change to a `micold-kube` path
+CI's `kube-e2e` job (shards listed in `scripts/ci-kube-shards.json`, two of them for a pull request) runs the same script on every change to a `micold-kube` path
 (`.gitattributes`).
 
 ## Run it locally
@@ -114,14 +114,17 @@ fault is in Kubernetes behaviour (a restart, a probe, a mount, RBAC, the network
 - `full|<suite or script>|<check>|<twin>|<fault>|<failure>`: runs in the full set only (push to main, nightly, dispatch, the
   `run-e2e` and `full-ci` labels) and on a pull request that changes the test or the script that runs it.
 
-A check may be `full` only with a **twin**: a test without a cluster that was seen to fail on the same seeded fault. The
+A check may be `full` only with a **twin**: a test without a cluster that was seen to fail on the same seeded fault (of what the
+chart renders, a render of a shell suite: `scripts/tests/chart-listener.test.sh::dimage`). The
 row names the twin, the fault and the failure. To move a check off pull requests, seed the fault, watch the twin fail, revert
 the fault and write the row. If the twin stays green, fix the twin first; until then the check stays `pr`.
 
 How the harness reads it: a shard of `scripts/ci-kube-shards.json` with `"set": "pr"` or `"set": "full"` passes `MICOLD_E2E_SET`
 to `scripts/e2e-kind.sh`, which runs the tests declared `pr`, or all the others. A suite with `full` tests needs one shard
 of each, and `scripts/ci-e2e-map.txt` selects the `full` one for the test files and the harness only. A script step declared
-`full` is wrapped in `if kind_step <script> <step>; then`. Unset, as in a local run, everything runs.
+`full` is wrapped in `if kind_step <script> <step>; then`, and the shard with the script's switch and no `"set": "pr"` runs it. The
+seeded chart breakages are `pr` with no twin: only a chart change can break what they check, so they run in `core` when the chart
+changes and in the full set (`"matrix": "chart"`, #2852). Unset, as in a local run, everything runs.
 
 `scripts/tests/e2e-inventory.test.sh` fails for a check that is not declared, is declared twice or does not exist, and for a twin
 that does not exist. `edge` needs a second cluster and runs nowhere; it is the one named exception (`none|edge|*`).
@@ -158,18 +161,29 @@ check (`chart-check.sh --image`) on its image; the chart job builds one of its o
 release does, only when there is none, when `Dockerfile.orchestrator`, `.dockerignore`, a `Cargo.toml`, `Cargo.lock`, a `build.rs` or `.cargo/` changed, and on the nightly. The web image of the local stack is still
 built there.
 
-The shards (`scripts/ci-kube-shards.json`, about 4 to 15 minutes each) can split a
-suite with `MICOLD_E2E_ARGS_<suite>`, extra libtest arguments of that suite's `cargo test` (a filter in one shard,
-its `--skip` complement in another). The `tokens` suite is not split: `restart`'s pod-recovery case only passes
-after the whole `tokens` suite ran on the same cluster (#2473, run 49658472644). `scripts/tests/e2e-images.test.sh`
+A pull request runs two shards of `scripts/ci-kube-shards.json` (#2852), about 13 minutes each:
+
+- `core`: the suites on the default release, then on the sign-in release, then on the tokens release, then `refusal` and, when
+  the chart changed, the seeded breakages (about two minutes more). The release is uninstalled with its claims
+  (`fresh_release`) before the tokens release, before `refusal` and before each breakage, so no step meets what another left.
+- `provisioning`: the pod provisioner with a coordinator's state area, then on a new release the listener's steps A1 to A5, B1, B5
+  and A8, then the coordinators' pods C4, C5, C7 and C9 on that same release.
+
+The full set runs them too, and the shards of what they leave out: `auth2` and `tokens2` (the tests declared `full` of `auth`,
+and of `tokens`, `coordinator` and `access`), `listener`, `listener2` and `coordinator` (every step of their scripts, since the
+steps build on each other).
+
+A suite can also be split with `MICOLD_E2E_ARGS_<suite>`, extra libtest arguments of that suite's `cargo test` (a filter in one
+shard, its `--skip` complement in another). `restart`'s pod-recovery case runs on the
+tokens release after the `tokens`, `coordinator` and `access` tests, on new daemon pods (`tok_fresh_daemons`): kubelet's crash backoff
+counts per pod, so the restarts those tests made do not reach it, whichever of them ran (#2621). `scripts/tests/e2e-images.test.sh`
 checks from the matrix that every suite and the breakage matrix run, a split suite as a filter and its `--skip`
-complement. The `auth` suite is split by its declarations (#2850, [above](#declare-a-kind-check-2850)): `auth` runs the
-tests declared for pull requests, `auth2` the others.
+complement.
 
 The `listener` steps (`scripts/e2e-kind-listener.sh`) are split by step, not by suite (#2830): they took 24 to 25 minutes
 on one cluster, so `listener` runs part `a` (A1 to A7, B1 to B3, B5 to B9) and `listener2` part `b` (A3, A8, B4, A8b, A9, A10),
 each on its own cluster, with `MICOLD_E2E_LISTENER_PART`; both end with the leak check, and an unset part runs every step, as a
-local run does. `e2e-images.test.sh` checks that one shard runs each part.
+local run does. `e2e-images.test.sh` checks that one shard of the full set runs each part.
 
 ## The production and policy jobs
 

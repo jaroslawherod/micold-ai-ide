@@ -169,23 +169,28 @@ test("the coordinator page mirrors and passes axe", async ({ page }) => {
   await rtl(page);
   await signIn(page);
   await createCoordinator(page, "rtl-c");
+  await page.getByTestId("coordinator-tab-children").click();
   await expect(page.getByTestId("coordinator-children")).toBeVisible();
+  const axe = async () => {
+    const result = await new AxeBuilder({ page })
+      .include('[data-testid="coordinator-page"]')
+      .withRules(["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"])
+      .analyze();
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+  };
   // #2778 T053: with child rows and a question, so the panes' rows mirror too.
   await seedChildren(page);
+  const state = await page.getByTestId("child-state-u1").boundingBox();
+  const chip = await page.getByTestId("child-project-u1").boundingBox();
+  // Right to left: the project chip starts the row on the right, the state follows to its left.
+  expect(state!.x).toBeLessThan(chip!.x);
+  await axe();
   // #2814: the board's columns, its items and their controls mirror too.
   await seedBoard(page);
   const up = await page.getByTestId("task-up-t3").boundingBox();
   const cancel = await page.getByTestId("task-cancel-t3").boundingBox();
   expect(cancel!.x).toBeLessThan(up!.x);
-  const state = await page.getByTestId("child-state-u1").boundingBox();
-  const chip = await page.getByTestId("child-project-u1").boundingBox();
-  // Right to left: the project chip starts the row on the right, the state follows to its left.
-  expect(state!.x).toBeLessThan(chip!.x);
-  const result = await new AxeBuilder({ page })
-    .include('[data-testid="coordinator-page"]')
-    .withRules(["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"])
-    .analyze();
-  expect(result.violations.map((v) => v.id)).toEqual([]);
+  await axe();
   // #2814 US4: the decision dialog's buttons run from right to left.
   await openDecision(page);
   const cancelBox = (await page.getByTestId("decision-cancel").boundingBox())!;

@@ -22,7 +22,7 @@ async fn an_older_daemon_is_offered_no_work_and_handed_nothing() {
     with_origin(s.home.path(), URL);
     let api = Api::start_with_tokens(fast(), |_, _| {}).await;
     let d = daemon(&api, &s, true).await;
-    coordinator_of_a_ready_project(&api).await;
+    coordinator_of_a_ready_project(&api, PROJECT).await;
 
     let gateway = d.state.peer_gateway().expect("a linked daemon");
     let call = |tool: &str, args: Value| {
@@ -58,7 +58,7 @@ async fn the_author_is_not_missing_while_a_daemon_has_not_reported() {
     with_origin(s.home.path(), URL);
     let api = Api::start_with_tokens(fast(), |_, _| {}).await;
     let d = daemon_with_room(&api, &s).await;
-    coordinator_of_a_ready_project(&api).await;
+    coordinator_of_a_ready_project(&api, PROJECT).await;
     let mut ws = api.client().await;
     let saved = ws
         .ask(

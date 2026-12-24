@@ -52,3 +52,13 @@ Additions to `specs/2061-web-desktop-parity/contracts/structured-ws.md`. JSON, s
   carrying `raw` like `transcript_entries`. Effort support is not sent.
 - `model_changed` (text: the model Claude Code resolved) and `model_refused` (text: Claude Code's
   reason; `model`: the name refused) are shown with and without `raw`.
+
+## Implemented (M1, revised)
+
+The list and the resolved id ride on the transcript like the command list (#2351): `transcript_opened`
+carries `models` (rows of `value`, `display_name?`, `description?`) and `resolved_model` (the full id
+from `system/init` or an accepted `set_model`); the push is `transcript_models` `{session, models,
+resolved_model?, raw?}` (not `models_reported`). The client parses the version from `resolved_model`
+(`apps/client/src/features/transcript/modelName.ts`); the row type is provider-neutral so an ACP
+backend (specs/2740) can fill it later. `model_changed`/`model_refused` entries and `provider` on the
+row are not built: #2344 already shows refusals on the chip.

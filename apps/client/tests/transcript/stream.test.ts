@@ -10,7 +10,7 @@ const held = (s: { prompts: { prompt: PermissionPrompt; resolution: string | nul
 
 describe("transcript stream", () => {
   it("starts opening and empty", () => {
-    expect(initialTranscript()).toEqual({ entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [] });
+    expect(initialTranscript()).toEqual({ entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [], models: [], resolvedModel: undefined, earlyModels: null });
   });
 
   it("takes the history on open, then appends live entries by seq", () => {
@@ -106,5 +106,20 @@ describe("transcript stream", () => {
     expect(onTranscriptEvent(s, { type: "reset" }).state.prompts).toEqual([]);
     s = onTranscriptEvent(s, { type: "disconnected" }).state;
     expect(onTranscriptEvent(s, { type: "permission_requested", prompt: prompt(2) }).state).toBe(s);
+  });
+
+  it("holds the model list and resolved model, a push replaces them, a reset drops them (#1737)", () => {
+    let s = onTranscriptEvent(initialTranscript(), { type: "opened", entries: [], models: [{ value: "opus" }], resolvedModel: "claude-opus-5-5" }).state;
+    expect([s.models, s.resolvedModel]).toEqual([[{ value: "opus" }], "claude-opus-5-5"]);
+    s = onTranscriptEvent(s, { type: "models", models: [{ value: "sonnet" }], resolvedModel: "claude-sonnet-5-6" }).state;
+    expect([s.models, s.resolvedModel]).toEqual([[{ value: "sonnet" }], "claude-sonnet-5-6"]);
+    s = onTranscriptEvent(s, { type: "reset" }).state;
+    expect([s.models, s.resolvedModel]).toEqual([[], undefined]);
+  });
+
+  it("applies a model push that came before the history over it", () => {
+    let s = onTranscriptEvent(initialTranscript(), { type: "models", models: [{ value: "haiku" }], resolvedModel: "claude-haiku-5-5" }).state;
+    s = onTranscriptEvent(s, { type: "opened", entries: [], models: [{ value: "opus" }], resolvedModel: "claude-opus-5-5" }).state;
+    expect([s.models, s.resolvedModel]).toEqual([[{ value: "haiku" }], "claude-haiku-5-5"]);
   });
 });

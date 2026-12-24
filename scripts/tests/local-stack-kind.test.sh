@@ -34,6 +34,9 @@ case "$tool \$*" in
   kubectl*"get --raw"*) [ -z "\${STUB_NO_API:-}" ] || exit 1 ;;
   "kubectl"*"get pod -l cnpg.io/cluster=micold-db"*) [ -n "\${STUB_NO_PRIMARY:-}" ] || echo pod/micold-db-1 ;;
   "kubectl"*"create secret"*) echo "kind: Secret" ;;
+  # #2738: the CloudNativePG webhook refuses the first STUB_WEBHOOK_REFUSALS probes.
+  "kubectl"*"create --dry-run=server -f -") cat >/dev/null; echo . >>"\$STUB_LOG.probes"
+    [ "\$(wc -l <"\$STUB_LOG.probes")" -gt "\${STUB_WEBHOOK_REFUSALS:-0}" ] || { echo 'failed calling webhook "mcluster.cnpg.io": connection refused' >&2; exit 1; } ;;
   "node "*) echo '{"kind":"Secret"}' ;;
   kubectl*port-forward*) [ -n "\${STUB_FWD_EXIT:-}" ] && exit 1; exec sleep 300 ;;
   kubectl*"exec deployment/micold-orchestrator -c orchestrator -- /micold-daemon orchestrator auth local-link"*) echo stub-link-token ;;
@@ -163,6 +166,12 @@ all "CloudNativePG is applied from the pinned manifest and awaited before helm" 
   'has "$l" "kubectl --context kind-micold-local apply --server-side --force-conflicts -f $tmp/manifests/cloudnative-pg.yaml"' \
   'has "$l" "wait deployment/cnpg-controller-manager"' \
   '[ "$(grep -n "cnpg-controller-manager" "$l" | head -1 | cut -d: -f1)" -lt "$(grep -n "^helm upgrade" "$l" | head -1 | cut -d: -f1)" ]'
+# #2738: after a node restart the operator's Deployment still reads Available while its webhook refuses: ask the webhook.
+run_stack "$tmp/hook" STUB_WEBHOOK_REFUSALS=2
+h="$tmp/hook"
+all "the install waits until the CloudNativePG webhook answers a server-side dry run (#2738)" \
+  '[ "$(grep -c "create --dry-run=server -f -" "$h")" = 3 ]' \
+  '[ "$(grep -n "create --dry-run=server" "$h" | tail -1 | cut -d: -f1)" -lt "$(grep -n "^helm upgrade" "$h" | head -1 | cut -d: -f1)" ]'
 # Install, one step on a new cluster with no dump, the values sources of FR-002.
 [ "$(grep -c '^helm upgrade --install' "$l")" = 1 ] && pass "a new cluster installs in one step" || fail "helm calls: $(grep helm "$l")"
 vals="-f $CHART/ci/prod.yaml -f $CHART/ci/overlays/local.yaml"

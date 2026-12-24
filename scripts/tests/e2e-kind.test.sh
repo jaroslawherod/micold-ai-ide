@@ -108,7 +108,12 @@ check "the bind-rule release of the auth suite (#1733 M4) is wired" \
 check "the fake GitHub manifest is applied with the e2e image" 'grep -q "^kubectl .*apply -f -" "$calls" && grep -q "^kubectl .*wait pod/fake-github --for=condition=Ready" "$calls"'
 check "the matrix runs after refusal" '[ "$(line_of "^cargo test -p micold-e2e --test refusal")" -lt "$(line_of "^helm upgrade .*--set testing.breakage=")" ]'
 check "the PVC is deleted before every breakage" \
-  '[ "$(grep -c "^helm uninstall micold" "$calls")" -eq 5 ] && [ "$(grep -c "^kubectl .*delete pvc --all" "$calls")" -eq 5 ]'
+  'awk "/^helm uninstall micold/ {u = 1} u && /^kubectl .*delete pvc --all/ {u = 0; clean = 1} /^helm upgrade/ {if (/testing.breakage=/) {n++; if (!clean) bad = 1} clean = 0} END {exit !(n == 5 && !bad)}" "$calls"'
+# #2852: one job runs what ran on a cluster each: the tokens release and the refusal start from no release and no claim.
+check "the tokens release and the refusal are installed on nothing the suites before them left" \
+  'awk "/^kubectl .*delete pvc --all/ {clean = 1} /^helm upgrade/ {if (/ci.tokens.yaml|ci.corrupt-registry.yaml/) {n++; if (!clean) bad = 1} clean = 0} END {exit !(n == 2 && !bad)}" "$calls" && [ "$(line_of "delete namespace micold-e2e-fresh micold-e2e-signin micold-e2e-bindrule")" -lt "$(line_of "ci/tokens.yaml")" ]'
+check "a breakage whose pod has to come up gets the whole wait, the others half" \
+  '[ "$(grep -cE "testing.breakage=(user|volume) .*--timeout 60s" "$calls")" -eq 2 ] && [ "$(grep -cE "testing.breakage=(command|dataDir|opsPort) .*--timeout 30s" "$calls")" -eq 3 ]'
 check "a breakage the suites catch passes the run" '[ "$rc" -eq 0 ] && grep -q "breakage opsPort: caught by suite ops" <<<"$out"'
 check "cluster deleted at exit" '[ "$(grep -c "^kind delete cluster --name micold-e2e" "$calls")" -ge 2 ]'
 
@@ -217,6 +222,12 @@ run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=auth
 check "no MICOLD_E2E_SET runs the whole suite" '[ "$rc" -eq 0 ] && grep -qx "prebuilt auth --test-threads=1" "$calls"'
 run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=auth MICOLD_E2E_SET=some
 check "an unknown MICOLD_E2E_SET fails and runs no suite" '[ "$rc" -ne 0 ] && grep -q "expected pr, full or unset" <<<"$out" && ! grep -q "^prebuilt auth" "$calls"'
+
+# #2852: a script step declared for the full set is left out on a pull request alone. A step nobody declared so always runs.
+steps() { MICOLD_E2E_SET="$1" KIND_CHECKS="$work/checks" bash -c '. "$0/scripts/lib/kind-checks.sh"; set -euo pipefail; for s in A1 A10 A2; do if kind_step x.sh "$s"; then echo "$s"; fi; done | paste -sd" "' "$ROOT"; }
+printf 'pr|x.sh|A1\nfull|x.sh|A10|t|f|m\nfull|y.sh|A2|t|f|m\n' >"$work/checks"
+check "MICOLD_E2E_SET=pr leaves out a step declared for the full set, and only that one" '[ "$(steps pr)" = "A1 A2" ]'
+check "every step runs in the full set and in a local run" '[ "$(steps full)" = "A1 A10 A2" ] && [ "$(steps "")" = "A1 A10 A2" ]'
 
 run MICOLD_E2E_SUITES=tokens,restart MICOLD_E2E_ARGS_tokens="--skip stateless::"
 check "a suite's extra libtest arguments (MICOLD_E2E_ARGS_<suite>, #2473) reach its cargo test and no other" \

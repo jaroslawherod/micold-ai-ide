@@ -241,6 +241,8 @@ pub struct TokenService {
     pub(super) looks: super::board_sessions::Looks,
     /// The PR monitors (#2778 M6, migration 0025), on the same store.
     pub(super) prs: Arc<super::db::pr_monitors::SqlPrStore>,
+    /// The approvals and unanswered drafts of the coordinators' issue writes (#2816, migration 0030).
+    pub(super) issue_writes: super::db::issue_writes::SqlIssueWriteStore,
     /// Wakes the PR poller: a monitor was registered (#2778 M6).
     pub(super) prs_wake: Arc<tokio::sync::Notify>,
     pub(super) files: ValueFiles,
@@ -302,6 +304,10 @@ impl TokenService {
                 Arc::clone(&db),
                 tenant.clone(),
             )),
+            issue_writes: super::db::issue_writes::SqlIssueWriteStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
             prs_wake: Arc::new(tokio::sync::Notify::new()),
             coordinator_runtime: super::db::coordinator_runtime::SqlCoordinatorRuntimeStore::new(
                 Arc::clone(&db),
@@ -323,6 +329,9 @@ impl TokenService {
             .files
             .remove_temporaries()
             .map_err(|e| io_failure(&e))?;
+        service
+            .reservations_db
+            .mask_values_of(service.files.clone());
         // #2277 (FR-004, data-model.md): rows no operation removes (left by a migration, a manual
         // add or a forget before the registry followed the sidebar) go before any daemon links.
         match service.projects.prune_empty_unplaced() {
@@ -693,11 +702,11 @@ impl TokenService {
 
     /// One audit row naming the token and project, never a value (FR-016). A failed append is
     /// logged and does not undo the change.
-    pub(super) fn audit(&self, actor: &str, action: &str, token: &str, detail: &str) {
-        let appended = NewAuditEntry::new(self.clock.wall_secs(), actor, action, token, detail)
+    pub(super) fn audit(&self, actor: &str, action: &str, target: &str, detail: &str) {
+        let appended = NewAuditEntry::new(self.clock.wall_secs(), actor, action, target, detail)
             .and_then(|entry| self.audit.append(&entry));
         if let Err(error) = appended {
-            tracing::warn!(action, token, error = %error, "token audit row not written");
+            tracing::warn!(action, target, error = %error, "audit row not written");
         }
     }
 }

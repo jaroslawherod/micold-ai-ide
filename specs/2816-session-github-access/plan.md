@@ -6,7 +6,7 @@
 
 ## Summary
 
-A start that cannot commit or push is refused before anything is created, with every missing item named. One decision in the orchestrator serves `start_task`, a coordinator's `create_worktree` and `start_capacity`. The existing per-task hand-over (#2126, #2248, #2614) is extended to workers over several repositories, checked against other sessions, and masked where text is stored. Coordinators get two orchestrator-served issue tools and no token. Decisions and rejected alternatives: [research.md](research.md).
+A start that cannot commit or push is refused before anything is created, with every missing item named. One decision in the orchestrator serves `start_task`, a coordinator's `create_worktree` and `start_capacity`. The existing per-task hand-over (#2126, #2248, #2614) is extended to workers over several repositories, checked against other sessions, and masked where text is stored. Coordinators get four orchestrator-served issue tools (list and search, read with comments, file, comment) and no token. Decisions and rejected alternatives: [research.md](research.md).
 
 ## Technical Context
 
@@ -35,7 +35,7 @@ A start that cannot commit or push is refused before anything is created, with e
 | I. Test-First | PASS: each milestone starts with a kind test seen failing | PASS: no stub stands in for `gh`, git or the daemon. The fake replaces GitHub only |
 | II. Multi-Session | PASS | PASS: grants, masks and socket checks are per session. Remaining same-user risk in research R7 |
 | III. Worktrees | PASS | PASS: a refusal creates no worktree; no new location kind |
-| IV. Kubernetes, user-owned data | PASS | PASS: pods only; filing an issue leaves the cluster only after a user's confirmation |
+| IV. Kubernetes, user-owned data | PASS | PASS: pods only; an issue or a comment leaves the cluster only after a user allowed the coordinator session to write to that repository |
 | V. TypeScript client, Rust core | PASS | PASS: `TaskRow` and the confirmation use generated types; the refusal is a type that cannot be empty |
 | VI. Linux, web reach | PASS | PASS: text and links only |
 | VII. Documentation | PASS | PASS: each milestone updates the user guide |
@@ -67,7 +67,7 @@ The tasks unit cuts the tasks. The order is fixed: M2 uses M1's decision.
 3. `SecretMask` at the four places of R10, subagent transcripts included.
 4. The guide's list of sessions with access, and the remaining risks.
 5. The fixed author for a session in a state area (R8).
-6. `get_issue`, `create_issue`, the `Issue` confirmation in daemon and client, the audit entries.
+6. `list_issues`, `get_issue`, `create_issue`, `comment_on_issue`, the `Issue` and `IssueComment` confirmations in daemon and client, one per coordinator session and repository with the approval in the orchestrator's store (migration `0030`, ledger D29), the audit entries. The list reuses the read behind the web client's `list_issues` (`Directory::issues` in `directory.rs`, `github_reads.rs`, `github_api.rs`), keyed by the repository instead of a daemon's project. Added on 2026-12-23 at the owner's request (ledger D27).
 7. The guide for the issue tools. The closing statement of FR-021 is the close unit's.
 
 *Cut by the tasks unit*: the owner asked for two milestones where possible, so the coordinator issue tools that the plan first cut as an M3 are part of M2. They need nothing from the rest of M2, and its tasks are the last block of M2 (T047 to T056), so a split into three PRs stays cheap if the owner prefers it.
@@ -99,8 +99,8 @@ The tasks unit cuts the tasks. The order is fixed: M2 uses M1's decision.
 | Layer | Covers |
 |---|---|
 | Core unit (`micold-core`) | every row of the access decision; author placement with full, ineligible and mixed daemons; mask of overlapping and same-length values; facts default for an older daemon |
-| Daemon and orchestrator (`crates/micold-daemon/tests`) | refusal before any `StartOps` call; the refusal kept and cleared on both SQL stores; GitHub answers to states; access project of an order; socket requests and peers; a double-forked `git` and `gh` get their own session's token, once in a terminal session and once in a structured one, and a missing CLI still gives today's spawn error; in-place scrub under a concurrent append, of the transcript, of a subagent's file on `SubagentStop`, at turn end and before a resume, and never of a path outside the CLI's directory; `create_issue` for each outcome, and no request before an allow; the audit entries `token.handed` (actor `coordinator:<id>` for a start, `orchestrator` for a re-hold), `issue.created` and `issue.unknown`, each with its names and no value |
-| Client (Jest, Playwright) | the board reason for each item with its links; the issue confirmation; both catalogs; a viewer cannot answer |
+| Daemon and orchestrator (`crates/micold-daemon/tests`) | refusal before any `StartOps` call; the refusal kept and cleared on both SQL stores; GitHub answers to states; access project of an order; socket requests and peers; a double-forked `git` and `gh` get their own session's token, once in a terminal session and once in a structured one, and a missing CLI still gives today's spawn error; in-place scrub under a concurrent append, of the transcript, of a subagent's file on `SubagentStop`, at turn end and before a resume, and never of a path outside the CLI's directory; `list_issues` with and without a search and cut short; `get_issue` with more than 100 comments; `create_issue` and `comment_on_issue` for each outcome, no write before an allow, no prompt after one for that session and repository (kept over a restart of the orchestrator), a prompt for another repository, another session and a draft with an unknown outcome; the audit entries `token.handed` (actor `coordinator:<id>` for a start, `orchestrator` for a re-hold), `issue.created`, `issue.commented` and `issue.unknown`, each with its names and no value |
+| Client (Jest, Playwright) | the board reason for each item with its links; the issue and the comment confirmation; both catalogs; a viewer cannot answer |
 | Kind (`crates/micold-e2e/tests/access/`) | the table below |
 | Quickstart §B | visual pass |
 
@@ -118,8 +118,8 @@ Kind tests:
 | M2 | two projects on one daemon: each uses its own token, and the other's socket is denied | fails: the socket answers |
 | M2 | search of transcript, ledger, audit log and logs after the token was put in a prompt and in a worker's `report_done`, and after the worker's shell printed it with `gh auth token` | fails: found in the first two |
 | M2 | recorded tool-output lines holding the token, written to the session's transcript and to a subagent's file beside it; the daemon restarts and both are masked | fails: found in both |
-| M2 | read an issue; file with allow, decline and no answer; an unselected project; the commit author in the state area; the audit log has `issue.created` with the coordinator as actor | fails: no such tool |
-| M2 | the coordinator's daemon restarts: its next commit in the state area has the fixed author, and it reads and files an issue again | fails: no such tool |
+| M2 | list and search issues; read one with its comments; file with decline, no answer and allow, then file and comment with no prompt; another repository and another coordinator session ask; an unselected project; the commit author in the state area; the audit log has `issue.created` and `issue.commented` with the coordinator as actor | fails: no such tool |
+| M2 | the coordinator's daemon restarts: its next commit in the state area has the fixed author, and it lists, reads, files and comments again | fails: no such tool |
 
 The secrecy test puts the token in a prompt because CI cannot sign Claude in: the real CLI records a prompt in its transcript without a model call. A model running a tool that prints the token cannot be shown on kind for the same reason. The shell row meets FR-020's words but proves no masking, because a shell's output is not stored (R10). The recorded lines prove the scrub before a resume, and daemon tests with recorded CLI events and hooks prove the rest. This is a deviation from FR-020, risk 6.
 
@@ -179,15 +179,15 @@ docs/user-guide/{coordinators,daemon-configuration,projects}.md
 
 ## Risks and open points
 
-1. **Owner decisions pending**: D1 to D5 and D10 to D14 in the ledger. D1, D5 and D13 shape M1, and D2, D3, D4, D10, D11 and D14 M2.
-2. **FR-003 against a hostile agent on the same daemon** is not fully met (R7). The owner should accept the documented risk or ask for a user or pod per session, which is separate work.
-3. **FR-017 "before it is stored"** is not met for the CLI's own transcript file: the plain value is there until the turn ends. It stays after the turn when the daemon stops in the middle of one: until the resume, or for good if the session never resumes or the token was replaced meanwhile. Only Claude Code's files are scrubbed; those of Codex, Copilot, Pi and OpenCode are not (R10). The guide states each case.
+1. **Owner decisions pending**: D1 to D5, D12 and D13 in the ledger. D1, D5 and D13 shape M1, and D2, D3 and D4 M2. D10, D11 and D14 were accepted on 2026-12-23.
+2. **FR-003 against a hostile agent on the same daemon** is not fully met (R7). Accepted by the owner on 2026-12-23 and stated in FR-003; a user or pod per session is separate work.
+3. **FR-017 "before it is stored"** is not met for the CLI's own transcript file: the plain value is there until the turn ends. It stays after the turn when the daemon stops in the middle of one: until the resume, or for good if the session never resumes or the token was replaced meanwhile. Only Claude Code's files are scrubbed; those of Codex, Copilot, Pi and OpenCode are not (R10). The guide states each case. Accepted by the owner on 2026-12-23 and stated in FR-017.
 4. **`gh` against the fake GitHub** is unproven (R11). It is M1's first task because every kind test needs it.
 5. **Existing kind tests start workers on projects without a token or author.** M1 must configure them, or they will be refused. The `coordinator` suite and `apps/client/e2e/stack/coordinator-*.spec.ts` are affected.
-6. **FR-020 "including after a worker printed it"** is not shown on kind for a tool the model runs, because CI has no Claude sign-in. *Test strategy* says what stands in for it. The owner should accept this, or provide a sign-in for CI.
+6. **FR-020 "including after a worker printed it"** is not shown on kind for a tool the model runs, because CI has no Claude sign-in. *Test strategy* says what stands in for it. Accepted by the owner on 2026-12-23 and stated in FR-020.
 
 ## Complexity Tracking
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
-| Task-size gate and the feature flow's cap of 15 tasks or 800 changed lines per milestone: M1 has 29 tasks, M2 27, and each is more than one working day | The owner asked for fewer, larger milestones: one milestone is one PR and one CI run | Day-sized milestones would be about eight PRs. The tasks inside each stay day-sized and are committed one by one, with state in the ledger |
+| Task-size gate and the feature flow's cap of 15 tasks or 800 changed lines per milestone: M1 has 29 tasks, M2 31, and each is more than one working day | The owner asked for fewer, larger milestones: one milestone is one PR and one CI run | Day-sized milestones would be about eight PRs. The tasks inside each stay day-sized and are committed one by one, with state in the ledger |

@@ -24,7 +24,7 @@
 | `TaskRow` (`client_api/messages.rs`) | optional `start_refusal: AccessRefusal` |
 | `ClientMsg::WorkspaceProvision` | optional `access: WorkspaceAccess` |
 | `ClientMsg::WorkspaceHold` (new) | `req`, `unit`, `session`, `worktrees`, `harness`, `access` |
-| `ConfirmTarget` (`mcp/confirm.rs`) and its client message | `Issue { repository, title, body }` |
+| `ConfirmTarget` (`mcp/confirm.rs`) and its client message | `Issue { repository, title, body }`, `IssueComment { repository, number, title, body }` |
 
 `WorkspaceAccess` (`work_order.rs`): `task_id`, `git_identity`, `grants: Vec<RepositoryGrant>`. `RepositoryGrant`: `repository` (`host/owner/name`), `token: Option<HandedToken>`. `Debug` stays redacted through `SecretToken`.
 
@@ -39,6 +39,15 @@ Migration `0029_start_refusal.sql`, for `migrations/sqlite` and `migrations/post
 - It is a record of the last attempt. A saved setting does not clear it; the next `start_task` does.
 
 No token or author is stored anywhere new. The access project of a session is derived from the units table (research R5).
+
+Migration `0030_issue_writes.sql`, for both dialects, two tables keyed by coordinator and its session (`coordinator_runtime.session_id`):
+
+| Table | Row | Written | Removed |
+|---|---|---|---|
+| `issue_approvals` | coordinator, session, repository (`owner/name`, lower case) | when an allowed write reaches the orchestrator | with the session: rows of another session of the coordinator are never read, and go at its next approval; those of a removed coordinator are never read |
+| `issue_unknowns` | coordinator, session, SHA-256 of the draft (tool, repository, number, title, body) | before the draft is shown to the user or sent to GitHub | when the daemon says that it has the answer that it was made, or when GitHub refused it |
+
+A row of `issue_unknowns` makes the same draft ask the user again. One that is left by an orchestrator or a daemon that stopped in the middle of a write reads as an unknown outcome, which it is; one of a draft the user declined, or did not answer, keeps it from being sent on an allow given to another. Neither table holds a text or a token.
 
 ## Memory only (daemon; may be lost)
 
@@ -57,4 +66,5 @@ A value replaced before a restart is unknown afterwards, which is why the files 
 |---|---|---|
 | `token.handed` (exists) | `coordinator:<id>` for a start, `orchestrator` for a re-hold | token, access project |
 | `issue.created` (new) | `coordinator:<id>` | token, project, repository and number |
-| `issue.unknown` (new) | `coordinator:<id>` | token, project, repository |
+| `issue.commented` (new) | `coordinator:<id>` | token, project, repository and number |
+| `issue.unknown` (new) | `coordinator:<id>` | token, project, repository; for a comment the issue's number |

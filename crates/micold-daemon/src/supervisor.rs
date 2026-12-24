@@ -29,6 +29,7 @@ use micold_core::terminal::{default_shell_command, launch_args, LaunchSpec};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 
 use crate::history::Seed;
+use crate::session_exec::Reaper;
 use crate::supervision::ExitOutcome;
 use crate::terminal::{DaemonListener, SharedTerm, SharedWriter, TerminalColors, VtSignals};
 
@@ -694,6 +695,7 @@ impl PtySession {
         Self::spawn_answering(
             id,
             cmd,
+            Reaper::Wrapper,
             scrollback_lines,
             initial_size,
             colors.clone(),
@@ -726,6 +728,7 @@ impl PtySession {
         Self::spawn_answering(
             id,
             cmd,
+            Reaper::Command,
             scrollback_lines,
             initial_size,
             colors.clone(),
@@ -745,6 +748,7 @@ impl PtySession {
         Self::spawn_answering(
             id,
             cmd,
+            Reaper::Command,
             scrollback_lines,
             initial_size,
             TerminalColors::default(),
@@ -753,10 +757,11 @@ impl PtySession {
     }
 
     /// [`Self::spawn`], with the terminal answering `OSC 10/11/12` from `colors` (`006` FR-003a,
-    /// BUG-007). Shared plumbing for [`Self::spawn_ai_cli`] / [`Self::spawn_shell`].
+    /// BUG-007). `reaper` collects what detaches from the session. Shared plumbing for [`Self::spawn_ai_cli`] / [`Self::spawn_shell`].
     pub fn spawn_answering(
         id: SessionId,
-        cmd: CommandBuilder,
+        mut cmd: CommandBuilder,
+        reaper: Reaper,
         scrollback_lines: usize,
         initial_size: Option<(u16, u16)>,
         colors: TerminalColors,
@@ -773,7 +778,26 @@ impl PtySession {
             })
             .map_err(io::Error::other)?;
 
-        let mut child = pair.slave.spawn_command(cmd).map_err(io::Error::other)?;
+        let prefix = cmd.get_argv().first().and_then(|command| {
+            crate::session_exec::prefix(
+                command,
+                cmd.get_env("PATH"),
+                cmd.get_cwd().map(std::path::Path::new),
+                reaper,
+            )
+        });
+        if let Some(prefix) = prefix {
+            cmd.get_argv_mut().splice(0..0, prefix);
+        }
+        let sock = cmd
+            .get_env(micold_core::socket_peers::SOCKET_ENV)
+            .map(std::path::PathBuf::from);
+        let mut child = micold_core::socket_peers::spawn_with(
+            sock.as_deref(),
+            || pair.slave.spawn_command(cmd),
+            |child| child.process_id(),
+        )
+        .map_err(io::Error::other)?;
         // Before anything else: on Windows this is what puts the child in a job object, and every
         // instant between the spawn and this call is one in which a grandchild would escape it.
         let tree = match child.process_id() {

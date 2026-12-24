@@ -89,20 +89,29 @@ for line in read(FILE).splitlines():
     declared[key] = f[0]
     for twin in f[3].split() if f[0] == "full" else []:
         path, _, name = twin.rpartition("::")
-        if not os.path.isfile(os.path.join(root, path)) or not re.search(r"\bfn %s\b" % re.escape(name), read(path)):
+        # A twin is a Rust test or, of what the chart renders, a render of a shell suite.
+        case = r"\brender %s\b" if path.endswith(".test.sh") else r"\bfn %s\b"
+        if not os.path.isfile(os.path.join(root, path)) or not re.search(case % re.escape(name), read(path)):
             problems.append("%s|%s: its twin %s does not exist" % (key + (twin,)))
 
 found = set()
 # The kind tests: each directory of crates/micold-e2e/tests is a suite; a file beside them is one when it asks for the cluster.
 tests = os.path.join(root, "crates/micold-e2e/tests")
-for path in sorted(glob.glob(tests + "/**/*.rs", recursive=True)):
+files = sorted(glob.glob(tests + "/**/*.rs", recursive=True))
+# A `#[path = "x.rs"] mod name;` beside x.rs gives its tests the module of the file that declares it, then `name`.
+aliases = {}
+for path in files:
+    parts = os.path.relpath(path, tests)[:-3].split(os.sep)
+    for target, name in re.findall(r'^#\[path = "(\w+)\.rs"\]\s*(?:pub(?:\([a-z]+\))? )?mod (\w+);', open(path, encoding="utf-8").read(), re.M):
+        aliases[os.path.join(os.path.dirname(path), target + ".rs")] = [p for p in parts[1:] if p not in ("main", "mod")] + [name]
+for path in files:
     parts = os.path.relpath(path, tests)[:-3].split(os.sep)
     text = open(path, encoding="utf-8").read()
     if parts[0] == "edge" or (len(parts) == 1 and "cluster_or_skip" not in text):
         continue
     if re.search(r"^\s*(pub(\([a-z]+\))? )?mod \w+ \{|macro_rules!", text, re.M):
         problems.append("%s has an inline module or a macro: this check cannot name its tests, use a file" % "/".join(parts))
-    module = [p for p in parts[1:] if p not in ("main", "mod")]
+    module = aliases.get(path, [p for p in parts[1:] if p not in ("main", "mod")])
     names = re.findall(r"^\s*#\[(?:\w+::)*test\b[^\n]*\]\s*(?:(?:#\[[^\n]*\]|//[^\n]*)\s*)*(?:pub )?(?:async )?fn (\w+)", text, re.M)
     if len(names) != len(re.findall(r"^\s*#\[(?:\w+::)*test\b", text, re.M)):
         problems.append("%s: a test whose name this check cannot read" % "/".join(parts))
@@ -137,8 +146,20 @@ for a in sorted(declared):
 # A full-set check leaves pull requests only when its shard or its script knows it.
 full = {k for k, scope in declared.items() if scope == "full"}
 legs = json.loads(read("scripts/ci-kube-shards.json"))["kube-e2e"]
+# #2852: a script whose steps run in both sets has a shard of each, which its switch starts.
+SWITCH = {"e2e-kind-listener.sh": "listener", "e2e-kind-coordinator.sh": "coordinator", "e2e-kind-units.sh": "units"}
+for script, switch in SWITCH.items():
+    scopes = {scope for (g, _), scope in declared.items() if g == script}
+    sets = {"pr" if leg.get("set") == "pr" else "full" for leg in legs if leg.get(switch) == "1"}
+    if not scopes <= sets:
+        problems.append("%s has steps declared %s: its shards run the sets %s" % (script, sorted(scopes), sorted(sets)))
+prs = [leg["shard"] for leg in legs if leg.get("set") == "pr"]
+if len(prs) > 2:
+    problems.append("a pull request starts at most two kind jobs for the orchestrator, not %s" % prs)
 for suite in sorted({g for g, _ in full}):
     if suite.endswith(".sh"):
+        if suite not in SWITCH:
+            problems.append("%s has steps declared for the full set and no shard of its own there" % suite)
         for step in sorted(c for g, c in full if g == suite):
             if not re.search(r"\bkind_step %s \"?%s\b" % (re.escape(suite), re.escape(step)), read("scripts/" + suite)):
                 problems.append("%s|%s is declared for the full set, but the script runs it without kind_step" % (suite, step))
@@ -238,5 +259,14 @@ mk; sed -i 's/^pr|e2e-kind-listener.sh|A5$/full|e2e-kind-listener.sh|A5|scripts\
 undeclared "a full-set step its script does not ask about fails" "e2e-kind-listener.sh|A5 is declared for the full set, but the script runs it without kind_step"
 mk; jq 'del(."kube-e2e"[] | select(.shard == "auth2"))' "$ROOT/scripts/ci-kube-shards.json" >"$tmp/t/scripts/ci-kube-shards.json"
 undeclared "full-set tests no shard runs fail" "suite auth has full-set tests: it needs one shard with set pr and one with set full"
+
+mk; jq '(."kube-e2e"[] | select(.shard == "coordinator") | .units) = "0"' "$ROOT/scripts/ci-kube-shards.json" >"$tmp/t/scripts/ci-kube-shards.json"
+undeclared "full-set steps no shard runs fail (#2852)" "e2e-kind-units.sh has steps declared \['full'\]: its shards run the sets \[\]"
+mk; jq '(."kube-e2e"[] | select(.shard == "provisioning") | .listener) = "0"' "$ROOT/scripts/ci-kube-shards.json" >"$tmp/t/scripts/ci-kube-shards.json"
+undeclared "pull request steps only the full set runs fail (#2852)" "e2e-kind-listener.sh has steps declared \['full', 'pr'\]: its shards run the sets \['full'\]"
+mk; jq '."kube-e2e" += [{shard: "third", suites: "ops", set: "pr"}]' "$ROOT/scripts/ci-kube-shards.json" >"$tmp/t/scripts/ci-kube-shards.json"
+undeclared "a third kind job of a pull request fails (#2852)" "at most two kind jobs for the orchestrator"
+mk; sed -i 's/::dimage|/::nosuch|/' "$decl"
+undeclared "a twin a shell suite does not render fails" "its twin scripts/tests/chart-listener.test.sh::nosuch does not exist"
 
 exit "$failures"

@@ -165,6 +165,17 @@ impl ValueFiles {
         }
     }
 
+    /// A mask of every stored value (#2816, FR-017). A value that cannot be read is left out: what
+    /// it hides is not worth refusing the text for.
+    pub fn mask(&self) -> crate::secret_mask::SecretMask {
+        let mut mask = crate::secret_mask::SecretMask::default();
+        let ids = self.ids().unwrap_or_default();
+        for value in ids.iter().filter_map(|id| self.read(id).ok().flatten()) {
+            mask.add(&value);
+        }
+        mask
+    }
+
     /// Whether a value is stored for `id`.
     pub fn is_saved(&self, id: &TokenId) -> bool {
         matches!(self.read(id), Ok(Some(_)))

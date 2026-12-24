@@ -1698,6 +1698,29 @@ pub enum ClientMsg {
         worktrees: Vec<(String, String)>,
         /// The harness repository's label, one of `worktrees`.
         harness: String,
+        /// The session's tokens and author (#2816), held before it starts. Absent from an
+        /// orchestrator before protocol 125: the session then has neither.
+        #[serde(default)]
+        access: Option<crate::work_order::WorkspaceAccess>,
+    },
+    /// The orchestrator hands the access of a unit's workspace session again (#2816, FR-013): after
+    /// a restart of the daemon, before the session resumes, and when a token or the author of its
+    /// project changes. Sent only to a daemon announcing `workspace-access/1`. The daemon rebuilds
+    /// the session's directories and deny rules from `worktrees`. Answered `OperationOk { Ack }`, or
+    /// `NotFound` when it has no such unit's session, which holds nothing.
+    WorkspaceHold {
+        /// Correlation id.
+        req: u64,
+        /// The unit's id, as in [`ClientMsg::WorkspaceProvision`].
+        unit: String,
+        /// The unit's session on this daemon.
+        session: SessionId,
+        /// Each worktree's label and location on this daemon.
+        worktrees: Vec<(String, String)>,
+        /// The harness repository's label, one of `worktrees`.
+        harness: String,
+        /// The session's tokens and author.
+        access: crate::work_order::WorkspaceAccess,
     },
     /// The orchestrator replaces the state area's `ledger.md` and commits it (#2460 M1). Answered
     /// `OperationOk { Ack }`, or `NotFound` when the area is absent.
@@ -2226,6 +2249,9 @@ pub enum DaemonMsg {
         /// frame from an older daemon, which reads as `false`.
         #[serde(default)]
         retained: bool,
+        /// What is written to GitHub, for `CreateIssue` and `CommentOnIssue` (#2816).
+        #[serde(default)]
+        issue: Option<IssueDraft>,
     },
     /// An accepted operation the daemon ran after replying to the agent failed (#1602, FR-009).
     /// Sent to every window, never replayed and never answered.
@@ -2609,6 +2635,34 @@ pub enum ConfirmOperation {
     InterruptSession,
     /// Type into another session (FR-016 "Confirm each send").
     SendInput,
+    /// File a GitHub issue (#2816); the prompt's `issue` holds what is sent.
+    CreateIssue,
+    /// Comment on a GitHub issue (#2816); the prompt's `issue` holds what is sent.
+    CommentOnIssue,
+}
+
+/// What a coordinator wants to write to GitHub issues, in full, as the user is asked about it
+/// (#2816, FR-007).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueDraft {
+    /// `owner/name`.
+    pub repository: String,
+    /// The issue a comment is for; none for a new issue.
+    pub number: Option<u64>,
+    /// The issue's title.
+    pub title: String,
+    /// The issue's or the comment's text.
+    pub body: String,
+}
+
+/// The texts stay out of every log line and panic message (038 FR-025).
+impl fmt::Debug for IssueDraft {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IssueDraft")
+            .field("repository", &self.repository)
+            .field("number", &self.number)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What deleting a worktree would lose, read when the prompt opens (#1602). Each list is bounded;
@@ -2963,6 +3017,11 @@ pub struct SessionSummary {
     /// Absent on an older frame means `None`.
     #[serde(default)]
     pub last_activity_at: Option<i64>,
+    /// How many times the CLI compacted this session's context since it started (#2891): counted
+    /// from the CLI's `compact_boundary` events, live only. The orchestrator tells the
+    /// coordinator when it rises. Absent on an older frame means `0`.
+    #[serde(default)]
+    pub compactions: u32,
 }
 
 /// One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a
@@ -4231,6 +4290,7 @@ mod attention_wire_tests {
             lost_to_oom: false,
             context_tokens: None,
             last_activity_at: None,
+            compactions: 0,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: COUNTED,
@@ -4269,6 +4329,7 @@ mod attention_wire_tests {
             lost_to_oom: false,
             context_tokens: None,
             last_activity_at: None,
+            compactions: 0,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 1,
@@ -4620,6 +4681,7 @@ mod confirmation_retained_tests {
             self_targeted: false,
             retained,
             target_daemon: None,
+            issue: None,
         }
     }
 
@@ -4698,6 +4760,44 @@ mod coordinator_area_tests {
             first_prompt: "go".into(),
             worktrees: vec![("api".into(), "/w/api".into())],
             harness: "api".into(),
+            access: None,
+        });
+        let access = crate::work_order::WorkspaceAccess {
+            task_id: crate::work_order::TaskId::for_location("d:/w"),
+            git_identity: None,
+            grants: vec![
+                crate::work_order::RepositoryGrant {
+                    repository: "github.com/octo/api".into(),
+                    token: Some(crate::work_order::HandedToken::new(
+                        "api",
+                        crate::scoped_credential::SecretToken::new("ghp_wire"),
+                    )),
+                },
+                crate::work_order::RepositoryGrant {
+                    repository: "gitlab.com/octo/web".into(),
+                    token: None,
+                },
+            ],
+        };
+        let hold = ClientMsg::WorkspaceHold {
+            req: 4,
+            unit: "u1".into(),
+            session: crate::session::SessionId::new(),
+            worktrees: vec![("api".into(), "/w/api".into())],
+            harness: "api".into(),
+            access: access.clone(),
+        };
+        both_wires(&hold);
+        assert!(!format!("{hold:?}").contains("ghp_wire"), "{hold:?}");
+        both_wires(&ClientMsg::WorkspaceProvision {
+            req: 5,
+            unit: "u1".into(),
+            name: "Task".into(),
+            provider: crate::session::AiCli::ClaudeCode,
+            first_prompt: "go".into(),
+            worktrees: vec![("api".into(), "/w/api".into())],
+            harness: "api".into(),
+            access: Some(access),
         });
         both_wires(&OperationResult::WorkspaceProvisioned {
             session: crate::session::SessionId::new(),

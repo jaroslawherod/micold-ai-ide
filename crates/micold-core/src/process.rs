@@ -385,7 +385,7 @@ impl StreamingChild {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         TreeKill::prepare(&mut cmd);
-        let child = cmd.spawn()?;
+        let child = crate::socket_peers::spawn(&mut cmd)?;
         let tree = TreeKill::capture(&child);
         Ok(Self {
             child,

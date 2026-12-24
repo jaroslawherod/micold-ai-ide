@@ -117,6 +117,7 @@ mod release_chart_images;
 mod release_publishes_complete_sets;
 mod retired_env;
 mod review_browse;
+mod role_prompt_contract;
 mod routed_codec;
 mod runs_integrate;
 mod runs_summary;

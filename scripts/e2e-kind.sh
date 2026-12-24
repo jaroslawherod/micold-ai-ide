@@ -32,14 +32,14 @@
 #            stop, remove and the kube-system refusal below. Without the variable the block prints a skip line.
 #   listener #2689: with MICOLD_E2E_LISTENER=1, after the other suites: CRDs applied, ci/listener.yaml
 #            installed, the listener's steps A1..A10 and the leak check (scripts/e2e-kind-listener.sh);
-#            MICOLD_E2E_LISTENER_PART=a or b runs half of them (#2830, CI runs one shard of each), unset runs all
+#            MICOLD_E2E_LISTENER_PART=a or b runs half of them (#2830, one shard of the full set each), unset runs all
 #   units        #2286: MICOLD_E2E_UNITS=1 beside MICOLD_E2E_COORDINATOR=1 also runs scripts/e2e-kind-units.sh on the unit of C5
 #   coordinator  #2460: with MICOLD_E2E_COORDINATOR=1, after the other suites: CRDs applied,
 #            ci/listener.yaml + ci/coordinator.yaml installed, coordinators' dedicated pods, steps C4..C6
 #            (scripts/e2e-kind-coordinator.sh)
 #   matrix   SC-003, with the default selection or MICOLD_E2E_MATRIX=1: for each seeded breakage
 #            (command user volume dataDir opsPort) uninstall the release (this deletes its PVC, so a
-#            corrupt registry.json cannot leak), install it with `--set testing.breakage=<v>` and
+#            corrupt registry.json cannot leak: fresh_release), install it with `--set testing.breakage=<v>` and
 #            run ops, restart and link until one fails; it must be the suite meant to catch it (volume: restart, the rest: ops). Otherwise the run fails.
 # On failure the pods, describe output, events and container logs go to the log dir; the cluster
 # is deleted at exit unless MICOLD_E2E_KEEP=1.
@@ -52,7 +52,8 @@
 #   MICOLD_E2E_KEEP=1     keep the cluster afterwards
 #   MICOLD_E2E_LOG_DIR    failure logs (target/e2e-logs/<cluster>)
 #   MICOLD_E2E_ARGS_<suite>  extra libtest arguments of that suite's cargo test (a filter, or `--skip <filter>`)
-#   MICOLD_E2E_SET        pr or full (#2850): only the tests scripts/ci-kind-checks.txt declares for pull requests, or all but those; unset runs both
+#   MICOLD_E2E_SET        pr or full (#2850): only the tests scripts/ci-kind-checks.txt declares for pull requests, or all but those; unset runs both.
+#                         `pr` also leaves out the script steps declared for the full set (#2852)
 #   MICOLD_E2E_PREBUILT=1    #2473: tag the images CI's `e2e-images` job built (scripts/e2e-images.sh) instead of building them
 # Exit status is the suites'.
 
@@ -262,6 +263,14 @@ install_chart() {
     -f "$CHART/ci/e2e.yaml" --set image.tag="$IMAGE_TAG" "$@" ${wait_args[@]+"${wait_args[@]}"} --timeout "$timeout"
 }
 
+# fresh_release: the release uninstalled and every claim left in its namespace deleted, so the next install starts from nothing
+# (#2852: the steps a pull request runs in one job ran on a cluster each before). Uninstall removes the release's own PVC;
+# deleting the others as well (postgres's) keeps a corrupt registry.json, or a database, from reaching the next steps.
+fresh_release() {
+  helm uninstall micold -n "$ns" --kube-context "kind-$cluster" --wait >/dev/null 2>&1 || true
+  kubectl --context "kind-$cluster" -n "$ns" delete pvc --all --wait=true >/dev/null 2>&1 || true
+}
+
 # run_suite <suite> [test filter]: the suite's test target against the current release.
 run_suite() {
   # #2473: MICOLD_E2E_ARGS_<suite> adds libtest arguments (a filter, `--skip <filter>`), which splits one
@@ -349,7 +358,13 @@ make_ca_and_link_secrets() {
 }
 
 if [ "$want_tokens" = 1 ]; then
-  say "upgrading with ci/tokens.yaml: token store, provisioned daemons and the fake GitHub"
+  if [ "$want_auth" = 1 ]; then
+    # The auth suite's own releases go, their pods would use the node for nothing, and so do the daemons and users its and the
+    # link suite's tests left in the release.
+    kubectl --context "kind-$cluster" delete namespace "$ns-fresh" "$ns-signin" "$ns-bindrule" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+    fresh_release
+  fi
+  say "installing with ci/tokens.yaml: token store, provisioned daemons and the fake GitHub"
   tok_ns="$ns-sessions"
   # shellcheck source=e2e-kind-daemons.sh
   . "$ROOT/scripts/e2e-kind-daemons.sh"
@@ -374,6 +389,8 @@ if [ "$want_tokens" = 1 ]; then
     # on the plain e2e release it skips.
     case " ${suites[*]} " in
       *" restart "*)
+        # #2621: whatever ran before, pod-recovery meets daemons with no crash backoff to wait out.
+        tok_fresh_daemons || note_rc $?
         MICOLD_E2E_DAEMONS=1 run_suite restart pod_recovery || note_rc $?
         # #1742: SIGTERM drains the orchestrator inside the grace period; it needs the client API
         # and the real daemons too, and runs after the recovery test, which deletes the pod itself.
@@ -520,6 +537,8 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
     fi
   fi
   [ -z "$prov_pf_pid" ] || kill "$prov_pf_pid" 2>/dev/null || true
+  # The listener and the coordinators' pods are another backend: on a release of its own, not on this one's database.
+  [ "$want_lis" = 0 ] || fresh_release
 else
   say "provisioner e2e skipped (MICOLD_E2E_PROVISIONER not set)"
 fi
@@ -543,6 +562,7 @@ fi
 case " ${suites[*]} " in
   *" refusal "*)
     say "reinstalling with ci/corrupt-registry.yaml: the pod must never become Ready"
+    case "$want_auth$want_tokens$want_prov$want_lis" in *1*) fresh_release ;; esac
     install_chart nowait 60s -f "$CHART/ci/corrupt-registry.yaml" || note_rc $?
     run_suite refusal || note_rc $?
     ;;
@@ -551,12 +571,12 @@ esac
 if [ "$matrix" = 1 ]; then
   say "seeded-breakage matrix: $BREAKAGES"
   for breakage in $BREAKAGES; do
-    # Uninstall removes the release's PVC; deleting every claim left in the namespace as well keeps
-    # a corrupt registry.json from reaching the next run.
-    helm uninstall micold -n "$ns" --kube-context "kind-$cluster" --wait >/dev/null 2>&1 || true
-    kubectl --context "kind-$cluster" -n "$ns" delete pvc --all --wait=true >/dev/null 2>&1 || true
+    fresh_release
     say "breakage $breakage: install; the suites must fail"
-    install_chart wait 60s --set "testing.breakage=$breakage" || say "breakage $breakage: not Ready (expected for most)"
+    # `user` and `volume` come up, and `volume` has to: its suite is not the first. The others never do, so they get half the
+    # wait; a sound release is Ready within 10 s of its install.
+    case "$breakage" in user | volume) ready=60s ;; *) ready=30s ;; esac
+    install_chart wait "$ready" --set "testing.breakage=$breakage" || say "breakage $breakage: not Ready (expected for most)"
     # Each breakage has the suite that must catch it: the first suite to fail has to be that one,
     # so an infrastructure failure elsewhere cannot pass for a catch.
     case "$breakage" in volume) expected=restart ;; *) expected=ops ;; esac

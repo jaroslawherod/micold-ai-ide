@@ -13,6 +13,7 @@ test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signIn(page);
   await createCoordinator(page, "loop-c");
+  await page.getByTestId("coordinator-tab-kanban").click();
 });
 
 test("failed checks bring an item back with its count until the third blocks it; the answer clears it", async ({ page }) => {

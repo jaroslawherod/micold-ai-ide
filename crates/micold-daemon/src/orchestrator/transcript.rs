@@ -10,6 +10,7 @@
 
 use micold_core::client_api::commands::CommandTracker;
 use micold_core::client_api::content::entries;
+use micold_core::client_api::models::ModelTracker;
 use std::collections::BTreeMap;
 
 use micold_core::client_api::messages::{ContentEntry, ServerBody, ServerMessage};
@@ -134,6 +135,8 @@ pub(crate) struct Relay {
     pub cursor: Cursor,
     /// The session's command list as the opening history left it (#2351).
     pub commands: CommandTracker,
+    /// The session's model list and resolved model as the opening history left them (#1737).
+    pub models: ModelTracker,
     /// The socket's unsolicited messages.
     pub sink: mpsc::Sender<ServerMessage>,
 }
@@ -168,7 +171,16 @@ impl Relay {
                             raw,
                         }
                     });
-                    entries.into_iter().chain(commands).collect()
+                    let models =
+                        self.models
+                            .observe(&events)
+                            .map(|state| ServerBody::TranscriptModels {
+                                session: name.clone(),
+                                models: state.models,
+                                resolved_model: state.resolved,
+                                raw,
+                            });
+                    entries.into_iter().chain(commands).chain(models).collect()
                 }
                 // The daemon's follow ended.
                 Ok(DaemonMsg::StructuredEventsRefused { session, .. })

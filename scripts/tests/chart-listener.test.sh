@@ -89,6 +89,20 @@ else
   fail "daemons.image renders ($(cat "$work/dimage.err"))"
 fi
 
+# #2852: the three values A6, A8b and C6 install kind with: the template the orchestrator places on, its enrolment bound
+# and a template's cap.
+if render crdvals "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set provisioner.crd.template=keep \
+  --set provisioner.crd.enrolSeconds=30 --set daemonTemplates.default.maxInstances=2; then
+  v="$work/crdvals.yaml"
+  grep -q 'value: "keep"$' <<<"$(grep -A1 'name: MICOLD_PROVISION_CRD_TEMPLATE$' "$v")" &&
+    ok "the orchestrator gets provisioner.crd.template" || fail "the orchestrator gets provisioner.crd.template"
+  grep -q 'value: "30"$' <<<"$(grep -A1 'name: MICOLD_PROVISION_CRD_ENROL_SECS$' "$v")" &&
+    ok "the orchestrator gets provisioner.crd.enrolSeconds" || fail "the orchestrator gets provisioner.crd.enrolSeconds"
+  check "the template's maxInstances" "$v" '^  maxInstances: 2$'
+else
+  fail "crd values render ($(cat "$work/crdvals.err"))"
+fi
+
 rejects "an inherited reserved env name is refused" reservedenv 'must not set HOME' \
   "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set 'daemons.env[0].name=HOME' --set 'daemons.env[0].value=/x'
 

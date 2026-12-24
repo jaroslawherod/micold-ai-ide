@@ -590,3 +590,49 @@ async fn a_restored_session_that_was_not_running_is_not_resumed() {
     assert!(seen.lock().unwrap().is_empty());
     assert!(state.resume_skips(repo.path()).is_empty());
 }
+
+/// #2816 (US3 s3): the orchestrator lists a coordinator's state area to nobody, so a daemon that
+/// starts again lists the areas of its own disk, and the session that ran in one is resumed.
+#[test]
+fn a_coordinators_session_is_restored_with_its_area_when_the_daemon_starts_again() {
+    let data = tempfile::tempdir().unwrap();
+    home();
+    let first = DaemonState::new(Catalog::ephemeral());
+    first.go_stateless(data.path());
+    first.set_pasted_data_dir(data.path().to_path_buf());
+    let started = first
+        .start_coordinator_session("c-1", "Planner", AiCli::ClaudeCode, false)
+        .unwrap()
+        .session;
+    settle(&first);
+    let area = micold_daemon::state_area::StateArea::at(data.path(), "c-1").unwrap();
+    seed_claude_at(&area.worktree(), started.0);
+    let file = data
+        .path()
+        .join(micold_daemon::session_records::DIR)
+        .join(format!("{}.json", started.0));
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    record["session"]["was_running"] = true.into();
+    std::fs::write(&file, record.to_string()).unwrap();
+
+    let again = DaemonState::new(Catalog::ephemeral());
+    again.go_stateless(data.path());
+    again.set_pasted_data_dir(data.path().to_path_buf());
+    assert_eq!(again.restore_existing_areas(), 1);
+    let tag = again.area_of(area.repo()).expect("the area is listed");
+    assert_eq!(
+        (tag.coordinator.as_str(), tag.name.as_str()),
+        ("c-1", "Planner")
+    );
+    let restored = again.sessions_for_resume();
+    assert_eq!(restored.len(), 1);
+    assert_eq!(restored[0].id, started);
+    assert_eq!(restored[0].standing, Some(Standing::coordinator_area()));
+    assert_eq!(
+        restored[0].lifecycle,
+        SessionLifecycle::InterruptedResumable,
+        "the resume sweep takes it"
+    );
+    assert_eq!(again.restore_existing_areas(), 0, "once");
+}

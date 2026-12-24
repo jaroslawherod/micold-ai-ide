@@ -28,7 +28,7 @@ pub trait GhRest {
 }
 
 /// Why GitHub did not answer a request, by its status.
-fn reason(status: u16, body: &Value) -> CiReason {
+pub(super) fn reason(status: u16, body: &Value) -> CiReason {
     let limited = body["message"]
         .as_str()
         .is_some_and(|m| m.to_lowercase().contains("rate limit"));
@@ -235,7 +235,7 @@ fn sent(answer: Result<(u16, Value), NoAnswer>) -> Sent {
     Sent::Refused(words)
 }
 
-fn words(status: u16, message: &str) -> String {
+pub(super) fn words(status: u16, message: &str) -> String {
     if message.is_empty() {
         return format!("HTTP {status}");
     }

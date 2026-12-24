@@ -93,6 +93,7 @@ import {
   type SetupEvent,
   type SetupHandle,
   type SetupRun,
+  type ReportedModel,
   type TranscriptEvent,
   type TranscriptHandle,
   type Transport,
@@ -1364,9 +1365,19 @@ export class RealOrchestratorApi implements OrchestratorApi {
         if (typeof message.id === "number" && this.transcripts.get(message.session) !== opener) return;
         const current = this.transcripts.get(message.session);
         if (current) current.raw = message.raw ?? false;
-        this.toTranscript(message.session, message.prompts?.length ? { type: "opened", entries: message.entries, prompts: message.prompts } : { type: "opened", entries: message.entries });
+        this.toTranscript(message.session, {
+          type: "opened",
+          entries: message.entries,
+          ...(message.prompts?.length ? { prompts: message.prompts } : {}),
+          ...(message.models?.length ? { models: message.models.map(reportedModel) } : {}),
+          ...(message.resolved_model ? { resolvedModel: message.resolved_model } : {}),
+        });
         return;
       }
+      case "transcript_models":
+        if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
+        this.toTranscript(message.session, { type: "models", models: (message.models ?? []).map(reportedModel), ...(message.resolved_model ? { resolvedModel: message.resolved_model } : {}) });
+        return;
       case "transcript_entries":
         if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
         this.toTranscript(message.session, { type: "entries", entries: message.entries });
@@ -1402,6 +1413,16 @@ export class RealOrchestratorApi implements OrchestratorApi {
             retained: c.retained ?? false,
             ...(c.unsaved_files != null ? { unsavedFiles: c.unsaved_files } : {}),
             ...(c.unpushed_commits != null ? { unpushedCommits: c.unpushed_commits } : {}),
+            ...(c.issue != null
+              ? {
+                  issue: {
+                    repository: c.issue.repository,
+                    title: c.issue.title,
+                    body: c.issue.body,
+                    ...(c.issue.number != null ? { number: c.issue.number } : {}),
+                  },
+                }
+              : {}),
           })),
         );
         return;
@@ -1738,4 +1759,9 @@ function startupScriptFromWire(reply: Wire.ServerMessage): DaemonStartupScript {
     out.script = script;
   }
   return out;
+}
+
+/** A listed model as the client holds it (#1737). */
+function reportedModel(m: { value: string; display_name?: string | null; description?: string | null }): ReportedModel {
+  return { value: m.value, ...(m.display_name ? { displayName: m.display_name } : {}), ...(m.description ? { description: m.description } : {}) };
 }

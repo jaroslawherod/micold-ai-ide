@@ -167,6 +167,9 @@ pub struct HookReceiver {
     /// A workspace session's deny rules (#2778 FR-093), appended to its settings file by
     /// [`with_workspace_deny`]; set before the session launches and kept across its restarts.
     workspace_deny: Mutex<HashMap<Uuid, Vec<String>>>,
+    /// A coordinator session's `allow` / `ask` rules (#2888), merged into its settings file by
+    /// [`with_permission_rules`]; set before the session launches and kept across its restarts.
+    coordinator_rules: Mutex<HashMap<Uuid, micold_core::coordinator_permissions::Rules>>,
 }
 
 /// See [`HookReceiver::prepared`].
@@ -193,6 +196,7 @@ impl HookReceiver {
                 sessions: HashMap::new(),
             }),
             workspace_deny: Mutex::new(HashMap::new()),
+            coordinator_rules: Mutex::new(HashMap::new()),
         };
         Ok((receiver, listener))
     }
@@ -209,6 +213,19 @@ impl HookReceiver {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(session.0, deny);
+    }
+
+    /// Give a coordinator `session` its permission rules: its settings file, written at launch,
+    /// carries them (#2888).
+    pub fn set_coordinator_rules(
+        &self,
+        session: SessionId,
+        rules: micold_core::coordinator_permissions::Rules,
+    ) {
+        self.coordinator_rules
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(session.0, rules);
     }
 
     /// Register (idempotently) a per-session token and return it. The same session always gets the
@@ -347,7 +364,17 @@ impl HookReceiver {
             .get(&session.0)
             .cloned()
             .unwrap_or_default();
-        std::fs::write(&path, with_workspace_deny(&json, &deny))?;
+        let json = with_workspace_deny(&json, &deny);
+        let json = match self
+            .coordinator_rules
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&session.0)
+        {
+            Some(rules) => with_permission_rules(&json, rules),
+            None => json,
+        };
+        std::fs::write(&path, json)?;
         Ok(path)
     }
 }
@@ -483,6 +510,15 @@ async fn handle_connection(
             if activity || hook_activity {
                 state.broadcast_catalog();
             }
+            if kind == HookKind::Stop {
+                mask_files(&state, session, None);
+            }
+            if kind == HookKind::PostToolUse {
+                if let Some(body) = masked_output(&state, value) {
+                    return respond_json(&mut stream, 200, "OK", &body).await;
+                }
+                return respond(&mut stream, 200, "OK").await;
+            }
             if kind == HookKind::PreToolUse {
                 // It reads the disk to resolve symlinks, so off the async workers.
                 let guarded = {
@@ -499,6 +535,13 @@ async fn handle_connection(
             respond(&mut stream, 200, "OK").await
         }
         HookClass::Agent(signal) => {
+            if let AgentSignal::Stopped {
+                transcript: Some(file),
+                ..
+            } = &signal
+            {
+                mask_files(&state, session, Some(file.into()));
+            }
             if state.note_agent_signal(session, signal) {
                 state.broadcast_catalog();
             }
@@ -543,6 +586,33 @@ fn plan_usage(
     }
     state.offer_plan_usage(session, reading);
     OK
+}
+
+/// The answer that puts a tool's output without the tokens in it in the place of what the tool
+/// printed: Claude Code writes that to its files and gives it to the model (#2816, FR-017, research
+/// R10). `None` when there is nothing to mask. The output keeps its shape, which the CLI checks.
+fn masked_output(state: &DaemonState, payload: serde_json::Value) -> Option<Vec<u8>> {
+    let mask = state.secret_mask();
+    if mask.is_empty() {
+        return None;
+    }
+    let output = payload.get("tool_response")?;
+    let masked = mask.apply_to(output.clone());
+    if masked == *output {
+        return None;
+    }
+    serde_json::to_vec(&serde_json::json!({"hookSpecificOutput": {
+        "hookEventName": "PostToolUse",
+        "updatedToolOutput": masked,
+    }}))
+    .ok()
+}
+
+/// Mask the tokens in what `session`'s CLI wrote, off the async workers: a turn or a subagent, whose
+/// file is `reported`, ended (#2816, FR-017).
+fn mask_files(state: &Arc<DaemonState>, session: SessionId, reported: Option<PathBuf>) {
+    let state = Arc::clone(state);
+    tokio::task::spawn_blocking(move || state.mask_session_files_soon(session, reported));
 }
 
 /// Extract the route and session uuid from a `/hook/<uuid>` or `/status/<uuid>` path (ignoring any
@@ -772,6 +842,36 @@ pub fn with_workspace_deny(json: &str, deny: &[String]) -> String {
     serde_json::to_string_pretty(&doc).expect("settings json is always serialisable")
 }
 
+/// The per-session settings `json` with a coordinator's `allow` and `ask` rules added (#2888).
+/// Existing entries (the guard's `deny`) stay; a rule already listed is not repeated.
+pub fn with_permission_rules(
+    json: &str,
+    rules: &micold_core::coordinator_permissions::Rules,
+) -> String {
+    let mut doc: serde_json::Value =
+        serde_json::from_str(json).expect("the settings file is built by settings_json");
+    let permissions = doc
+        .as_object_mut()
+        .expect("settings are an object")
+        .entry("permissions")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .expect("permissions are an object");
+    for (key, list) in [("allow", &rules.allow), ("ask", &rules.ask)] {
+        let entries = permissions
+            .entry(key)
+            .or_insert_with(|| serde_json::json!([]))
+            .as_array_mut()
+            .expect("permission lists are arrays");
+        for rule in list {
+            if !entries.iter().any(|r| r == rule) {
+                entries.push(serde_json::Value::String(rule.clone()));
+            }
+        }
+    }
+    serde_json::to_string_pretty(&doc).expect("settings json is always serialisable")
+}
+
 /// The default per-session settings directory under the daemon's data dir. Falls back to the system
 /// temp dir if no data dir resolves (e.g. a headless CI environment).
 pub fn default_settings_dir() -> PathBuf {
@@ -957,6 +1057,42 @@ mod tests {
         assert!(!deny.iter().any(|rule| rule == "Bash(rm:*)"));
     }
 
+    /// #2888: a coordinator session's file written at launch carries its rules, and survives the
+    /// rewrite a restart does; another session's file has none.
+    #[tokio::test]
+    async fn a_coordinator_sessions_settings_file_carries_its_rules_across_a_rewrite() {
+        let store = tempfile::tempdir().unwrap();
+        let (receiver, _listener) = HookReceiver::bind(store.path().join("hooks"))
+            .await
+            .unwrap();
+        let (coordinator, worker) = (
+            SessionId::from_uuid(Uuid::from_u128(8)),
+            SessionId::from_uuid(Uuid::from_u128(9)),
+        );
+        let area = std::path::Path::new("/data/coordinator-areas/c1/.claude/worktrees/state");
+        receiver.set_coordinator_rules(
+            coordinator,
+            micold_core::coordinator_permissions::defaults(area),
+        );
+        let status = || StatusContext {
+            cwd: area.to_path_buf(),
+            locations: Default::default(),
+            guarded: false,
+            api_key_helper: None,
+        };
+        for _ in 0..2 {
+            let path = receiver.prepare_settings(coordinator, status()).unwrap();
+            let written: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let allow = written["permissions"]["allow"].as_array().unwrap();
+            assert!(allow.iter().any(|r| r == "mcp__micold__list_sessions"));
+            let ask = written["permissions"]["ask"].as_array().unwrap();
+            assert!(ask.iter().any(|r| r == "mcp__micold__close_unit"));
+        }
+        let path = receiver.prepare_settings(worker, status()).unwrap();
+        assert!(!std::fs::read_to_string(path).unwrap().contains("\"allow\""));
+    }
+
     #[test]
     fn an_unguarded_sessions_settings_carry_no_deny_rules() {
         let json = settings_json("http://127.0.0.1:5000/hook/abc", "tok", None, false, None);
@@ -979,6 +1115,37 @@ mod tests {
         );
         assert!(!json.contains("mcp__micold__create_worktree"));
         assert!(!json.contains("\"allow\""));
+    }
+
+    #[test]
+    fn a_coordinators_rules_join_the_settings_and_keep_hooks_and_deny() {
+        let rules = micold_core::coordinator_permissions::defaults(std::path::Path::new("/a/b"));
+        for guarded in [false, true] {
+            let base = settings_json("http://h", "t", None, guarded, None);
+            let parsed: serde_json::Value =
+                serde_json::from_str(&with_permission_rules(&base, &rules)).unwrap();
+            assert_eq!(
+                parsed["permissions"]["allow"].as_array().unwrap().len(),
+                rules.allow.len()
+            );
+            assert_eq!(
+                parsed["permissions"]["ask"].as_array().unwrap().len(),
+                rules.ask.len()
+            );
+            assert!(parsed["hooks"]["PreToolUse"].is_array());
+            assert_eq!(parsed["permissions"].get("deny").is_some(), guarded);
+            assert_eq!(
+                with_permission_rules(&with_permission_rules(&base, &rules), &rules),
+                with_permission_rules(&base, &rules),
+                "idempotent"
+            );
+        }
+    }
+
+    #[test]
+    fn a_workers_settings_carry_no_allow_or_ask_rules() {
+        let base = settings_json("http://h", "t", None, true, None);
+        assert!(!base.contains("\"allow\"") && !base.contains("\"ask\""));
     }
 
     #[test]

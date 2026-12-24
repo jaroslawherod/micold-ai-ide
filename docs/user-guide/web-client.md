@@ -267,7 +267,10 @@ already had keep the kind they were created with.
   every window shows it.
 - **Model**: the **Model** chip names the model the session runs on and opens the choices: **Default**
   (Claude Code's own), **Sonnet**, **Opus** or **Haiku**; a name set elsewhere, such as a full model
-  name, shows as is and is listed too. The choice is kept with the session, also after a restart, and
+  name, shows as is and is listed too. Once Claude Code has reported the models it accepts, the
+  chip lists those instead, by the names it gave. The chip shows the model with its version, such
+  as **Sonnet 5.5** or **Sonnet 5.6**, read from the full model id Claude Code reports (also for
+  **Default**); an id it cannot read is shown as it is. The choice is kept with the session, also after a restart, and
   applies from the next turn: a turn already running finishes on the model it started with. Every
   window shows the change. If the change is refused, the chip says the model was not changed and why,
   and keeps naming the session's model. A choice made while a turn runs is accepted at once; if Claude
@@ -306,7 +309,10 @@ already had keep the kind they were created with.
     on a daemon that supports it, in Default on one that does not. The session's row carries
     `auto_unavailable` after a fallback, and choosing a mode clears it. A client sets a session's
     model with `set_model`: a name such as `sonnet`, `opus` or `haiku`, or none for Claude Code's
-    default. The session's row carries `model`, absent for the default.
+    default. The session's row carries `model`, absent for the default. `transcript_opened` carries
+    `models` (the list Claude Code reported: `value`, `display_name`, `description`) and
+    `resolved_model` (the full id the session runs, from `system/init` or an accepted change);
+    `transcript_models` pushes both again when either changes.
 - Every signed-in user may start sessions, send prompts, answer permission prompts, set the permission mode, set effort and set the model.
 - **Usage and subagents**: the header above the transcript shows the session's tokens (input and
   output) and cost so far, and the subagents the agent started, with their state (running or

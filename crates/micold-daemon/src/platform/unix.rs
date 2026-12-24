@@ -178,21 +178,31 @@ pub const SESSION_OOM_SCORE_ADJ_RAISE: i32 = 500;
 /// Linux only: other Unixes have no per-process OOM adjustment.
 pub fn prefer_for_oom_kill(pid: u32) {
     #[cfg(target_os = "linux")]
-    {
-        let own = read_oom_score_adj("self").unwrap_or(0);
-        let target = own.saturating_add(SESSION_OOM_SCORE_ADJ_RAISE).min(1000);
-        if let Err(error) = std::fs::write(format!("/proc/{pid}/oom_score_adj"), target.to_string())
-        {
-            tracing::warn!(
-                pid,
-                %error,
-                "could not raise the session's oom_score_adj; under memory pressure the daemon may \
-                 be killed in its place"
-            );
-        }
+    if let Err(error) = prefer_over("self", &pid.to_string()) {
+        tracing::warn!(
+            pid,
+            %error,
+            "could not raise the session's oom_score_adj; under memory pressure the daemon may \
+             be killed in its place"
+        );
     }
     #[cfg(not(target_os = "linux"))]
     let _ = pid;
+}
+
+#[cfg(target_os = "linux")]
+fn prefer_over(daemon: &str, session: &str) -> io::Result<()> {
+    let own = read_oom_score_adj(daemon).unwrap_or(0);
+    let target = own.saturating_add(SESSION_OOM_SCORE_ADJ_RAISE).min(1000);
+    std::fs::write(format!("/proc/{session}/oom_score_adj"), target.to_string())
+}
+
+/// [`prefer_for_oom_kill`] by the session's process itself, whose parent is the daemon. A failure
+/// has nowhere to be logged: the terminal is the session's.
+#[cfg(target_os = "linux")]
+pub fn prefer_self_over_parent() {
+    let parent = std::os::unix::process::parent_id().to_string();
+    let _ = prefer_over(&parent, "self");
 }
 
 /// The `oom_score_adj` of `/proc/<who>`, `who` being a pid or `self`.

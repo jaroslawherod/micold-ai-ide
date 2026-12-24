@@ -2018,6 +2018,11 @@ export type ServerMessage1 =
        */
       entries: ContentEntry[];
       /**
+       * The models the agent reported it accepts, when it has (#1737 FR-002); absent means
+       * the client offers its fixed shortcuts.
+       */
+      models?: ReportedModelRow[];
+      /**
        * Its permission prompts pending now, oldest first (#2061 M3c).
        */
       prompts?: PermissionPrompt[];
@@ -2026,6 +2031,11 @@ export type ServerMessage1 =
        * know `raw`, whose pushes then carry none either.
        */
       raw?: boolean;
+      /**
+       * The full id of the model the session runs now, as the agent reported it (#1737
+       * FR-015); absent before it has.
+       */
+      resolved_model?: string | null;
       /**
        * The session.
        */
@@ -2067,6 +2077,25 @@ export type ServerMessage1 =
        */
       session: string;
       type: "transcript_commands";
+    }
+  | {
+      /**
+       * The models the agent reported it accepts.
+       */
+      models?: ReportedModelRow[];
+      /**
+       * The `raw` of the open whose relay sent it, as on `transcript_entries`.
+       */
+      raw?: boolean;
+      /**
+       * The full id of the model the session runs now.
+       */
+      resolved_model?: string | null;
+      /**
+       * The session.
+       */
+      session: string;
+      type: "transcript_models";
     }
   | {
       /**
@@ -3072,7 +3101,13 @@ export type SetupRunState = "running" | "succeeded" | "failed" | "stopped" | "in
  * The destructive operation an agent asked the user to confirm (#2284).
  */
 export type ConfirmationOperation =
-  "delete_worktree" | "delete_session" | "stop_session" | "interrupt_session" | "send_input";
+  | "delete_worktree"
+  | "delete_session"
+  | "stop_session"
+  | "interrupt_session"
+  | "send_input"
+  | "create_issue"
+  | "comment_on_issue";
 /**
  * A typed error (data-model.md *ErrorCode*).
  */
@@ -4831,6 +4866,23 @@ export interface SessionCommand {
   terminal_only?: TerminalReason | null;
 }
 /**
+ * One model the agent reported it accepts. No effort support: the effort chip has its own.
+ */
+export interface ReportedModelRow {
+  /**
+   * What it is, when the agent said.
+   */
+  description?: string | null;
+  /**
+   * Its name for a person, when the agent gave one.
+   */
+  display_name?: string | null;
+  /**
+   * What `set_model` takes (`default`, `sonnet`, ...).
+   */
+  value: string;
+}
+/**
  * A pending permission prompt, shown under its tool call.
  */
 export interface PermissionPrompt {
@@ -5695,6 +5747,11 @@ export interface PendingConfirmation {
    */
   id: number;
   /**
+   * What is written to GitHub, for `create_issue` and `comment_on_issue` (#2816). An allow also
+   * covers what the same session later writes to this repository's issues.
+   */
+  issue?: IssuePrompt | null;
+  /**
    * What the agent asks to do.
    */
   operation: ConfirmationOperation;
@@ -5712,7 +5769,7 @@ export interface PendingConfirmation {
    */
   self_targeted: boolean;
   /**
-   * The worktree's display name, or the session's label.
+   * The worktree's display name, the session's label, or the repository.
    */
   target: string;
   /**
@@ -5723,4 +5780,25 @@ export interface PendingConfirmation {
    * For a worktree delete: changed and untracked files that would be lost.
    */
   unsaved_files?: number | null;
+}
+/**
+ * What a coordinator wants to write to GitHub issues, in full (#2816, FR-007).
+ */
+export interface IssuePrompt {
+  /**
+   * The issue's or the comment's text.
+   */
+  body: string;
+  /**
+   * The issue a comment is for; absent for a new issue.
+   */
+  number?: number | null;
+  /**
+   * `owner/name`.
+   */
+  repository: string;
+  /**
+   * The issue's title.
+   */
+  title: string;
 }

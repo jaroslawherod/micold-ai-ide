@@ -26,6 +26,13 @@ impl Outbox {
         self.untold.store(true, Ordering::Release);
     }
 
+    /// The parked pointers, as they are, for a test that checks what a change kept.
+    #[cfg(test)]
+    pub(super) fn parked(&self) -> Vec<Pointer> {
+        let parked = self.parked.lock().unwrap_or_else(PoisonError::into_inner);
+        parked.iter().map(|(_, p)| p.clone()).collect()
+    }
+
     /// Whether some event was not stored since the last call.
     pub(super) fn take_missed(&self) -> bool {
         self.untold.swap(false, Ordering::AcqRel)

@@ -202,7 +202,8 @@ impl Api {
         reply
     }
 
-    /// Waits until daemon `id` is listed `online`.
+    /// Waits until daemon `id` is listed `online`, and lets the sessions it starts from then on run
+    /// a line for the tests ([`micold_e2e::session_runner`]).
     pub fn wait_online(&self, id: &str, within: Duration) {
         self.until(&format!("daemon {id} online"), within, || {
             let reply = self.connect().ask(json!({"type":"list_daemons"})).ok()?;
@@ -212,6 +213,7 @@ impl Api {
                 .any(|d| d["id"] == id && d["status"] == "online")
                 .then_some(())
         });
+        micold_e2e::session_runner::install(&self.cluster, id);
     }
 
     /// The tokens git presented to the fake GitHub for repository `owner/repo` (clone, fetch,
