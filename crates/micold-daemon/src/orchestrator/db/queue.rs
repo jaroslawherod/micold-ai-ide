@@ -394,6 +394,52 @@ impl SqlQueueStore {
         .map(|_| ())
     }
 
+    /// Remember that a start of `coordinator` was refused for want of capacity (#2883): only such
+    /// a coordinator is told `capacity_free`.
+    pub fn mark_capacity_refused(&self, coordinator: &str, now: i64) -> Result<(), StoreError> {
+        self.db.run(async {
+            sqlx::query(
+                "INSERT INTO capacity_refusals (tenant_id, coordinator_id, refused_at) \
+                 VALUES ($1, $2, $3) ON CONFLICT (tenant_id, coordinator_id) \
+                 DO UPDATE SET refused_at = excluded.refused_at",
+            )
+            .bind(self.tenant())
+            .bind(coordinator.to_owned())
+            .bind(now)
+            .execute(self.db.pool())
+            .await
+            .map(|_| ())
+        })
+    }
+
+    /// The coordinators remembered as refused for capacity.
+    pub fn capacity_refused(&self) -> Result<Vec<String>, StoreError> {
+        self.db.run(async {
+            let rows: Vec<(String,)> = sqlx::query_as(
+                "SELECT coordinator_id FROM capacity_refusals WHERE tenant_id = $1 \
+                 ORDER BY coordinator_id",
+            )
+            .bind(self.tenant())
+            .fetch_all(self.db.pool())
+            .await?;
+            Ok(rows.into_iter().map(|(c,)| c).collect())
+        })
+    }
+
+    /// Forget the refusal of `coordinator`: it was told, or its start succeeded.
+    pub fn clear_capacity_refused(&self, coordinator: &str) -> Result<(), StoreError> {
+        self.db.run(async {
+            sqlx::query(
+                "DELETE FROM capacity_refusals WHERE tenant_id = $1 AND coordinator_id = $2",
+            )
+            .bind(self.tenant())
+            .bind(coordinator.to_owned())
+            .execute(self.db.pool())
+            .await
+            .map(|_| ())
+        })
+    }
+
     /// Write the positions a reorder computed, in one transaction (FR-065).
     pub fn set_positions(&self, positions: &[(String, u32)]) -> Result<(), StoreError> {
         if positions.is_empty() {
