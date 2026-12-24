@@ -254,7 +254,7 @@ daemon's certificate and the orchestrator's enrollment records.
 
 1. **Given** a running stack with a marker row and registered daemons, **When** the orchestrator
    pod and a Postgres pod are deleted, **Then** the pods come back, the marker and daemons are
-   still there, and a probe through fresh forwards passes.
+   still there, and a probe ~~through fresh forwards~~ on the published ports passes with no action (BUG-2925).
 2. **Given** a stopped stack, **When** it is started again, **Then** it reuses the cluster, runs the
    newly built images, and the daemons are online under the same names without a new enrollment.
 3. **Given** the cluster deleted and the data directory kept, **When** the stack runs again, **Then**
@@ -435,7 +435,8 @@ projects and sessions, run the new `up`, and compare.
   `MICOLD_LOCAL_FAKES=1` or `MICOLD_LOCAL_DEMO=1` (the fake GitHub, the demo seed); (c) access: no
   Gateway route, no OAuth provider configuration, the web client enabled, the web client's ports
   (`web.containerPort`, `web.service.port` 8731), the API's allowed origins
-  for the forwarded ports, the API and web client reached by port-forward and a one-time link;
+  for the published ports, the API and web client reached by ~~port-forward~~ ports the kind cluster publishes on
+  loopback (NodePort Services and the API relay of FR-009, BUG-2925) and a one-time link;
   (d) the data binding: the claims of the daemons, of the database and of the orchestrator's volume
   bound to the host data directory, with the sizes that go with it; (e) the daemon count
   (`MICOLD_LOCAL_DAEMONS`). The test MUST render both and fail on any other difference (daemon
@@ -477,7 +478,8 @@ projects and sessions, run the new `up`, and compare.
   without `sudo` and never at another time; a rerun reuses the cluster, refuses one without the data
   mount, starts a stopped node, and restarts the workloads so the newly loaded images run; one run at
   a time (flock); tool and runtime checks; `MICOLD_LOCAL_API_PORT`, `_WEB_PORT`, `_DATA_DIR`,
-  `_DEMO`, `_FAKES`.
+  `_DEMO`, `_FAKES`. A kept cluster that does not publish exactly the two ports of FR-009 (made before BUG-2925, or
+  for other ports) MUST be refused before any change to it, naming `local-stack-down`; the data is kept. _(BUG-2925)_
 - **FR-008**: The orchestrator, daemon, web and (with fakes) fake-GitHub images MUST be built or
   taken from the prebuilt e2e images, `kind load`ed as `:local`, and used with `pullPolicy: Never`,
   checked on the node before install. The daemon image MUST be used by the daemon pods' containers
@@ -486,9 +488,18 @@ projects and sessions, run the new `up`, and compare.
 **Access**
 
 - **FR-009**: The API and the web client MUST be reached on `127.0.0.1:<MICOLD_LOCAL_API_PORT>`
-  (8730) and `<MICOLD_LOCAL_WEB_PORT>` (8731) by port-forward; the start-up summary MUST print a
-  web client URL carrying a one-time `?link=` token (ten minutes, single use); `local-stack-link`
-  and the probes MUST keep their contract.
+  (8730) and `<MICOLD_LOCAL_WEB_PORT>` (8731) ~~by port-forward~~ (BUG-2925: a forward exits with its pod); the
+  start-up summary MUST print a web client URL carrying a one-time `?link=` token (ten minutes, single use);
+  `local-stack-link` and the probes MUST keep their contract. _(BUG-2925)_
+  - The kind cluster MUST publish both ports on `127.0.0.1` only, to NodePort Services; the ports are set when the
+    cluster is created, and custom ones MUST work (the web port is an allowed origin). No `kubectl port-forward`
+    process MUST run for a local stack.
+  - The API MUST stay bound to the orchestrator pod's loopback (FR-016 unchanged); a relay container in that pod
+    forwards the published port to it. Pods of the local cluster can reach the relay; every request still needs a token.
+  - After the orchestrator or web pod restarts, both addresses MUST work again with no action by the user.
+  - The command MUST print the summary and return. With `MICOLD_LOCAL_EPHEMERAL=1` it MUST wait for Ctrl+C and then
+    delete the cluster.
+  - The chart values that publish the ports MUST be off by default: the production render does not change.
 - **FR-010**: The start-up summary MUST print, for every daemon, the command that signs Claude Code
   in on that daemon's pod, and the data directory.
 - **FR-011**: `local-stack-doctor.sh`, `local-stack-session-probe.sh`, `local-stack-probe.sh` and
@@ -631,6 +642,12 @@ projects and sessions, run the new `up`, and compare.
 - **SC-011**: After the opt-in removal on a verified migration, 0 old-layout paths remain and 100
   percent of the projects, sessions and daemons of SC-009 are still present; on an unverified one, 0
   files are removed.
+
+- **SC-012**: After `mise run local-stack` returns, 0 `kubectl port-forward` processes run for it, 0 ports are
+  published on a non-loopback host address, and after an orchestrator pod restart the web client and the API answer
+  on the same addresses with 0 actions by the user (BUG-2925).
+
+**Bugfix**: 2026-12-24 — BUG-2925 Access by published ports instead of port-forward (FR-002, FR-007, FR-009, US2-1, SC-012).
 
 ## Out of Scope
 

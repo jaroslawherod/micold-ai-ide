@@ -33,8 +33,10 @@ Tests only (M2): `MICOLD_LOCAL_MIGRATE_STOP_AFTER=<phase>` exits 75 right after 
 6. namespace, Secrets from `secrets/`, fake GitHub (fakes), then the install of [chart-values.md](chart-values.md): one step on a reuse, two steps otherwise
    ([plan Design 4](../plan.md#design)). A failure prints pods, `describe` and the last logs before anything is torn down and exits 1; a rerun continues from the kept state.
 7. reuse: `rollout restart` and `rollout status` of the Deployment and the StatefulSet.
-8. port-forward `deployment/micold-orchestrator` to `API_PORT:8730` and `service/micold-web` to `WEB_PORT:8731`.
-9. summary, then wait; Ctrl+C (INT or TERM) stops the forwards and keeps the cluster; `wait -n` ending a forward stops it.
+8. ~~port-forward `deployment/micold-orchestrator` to `API_PORT:8730` and `service/micold-web` to `WEB_PORT:8731`.~~ (BUG-2925) No forward: the cluster publishes `API_PORT` and `WEB_PORT`.
+9. summary, then ~~wait; Ctrl+C (INT or TERM) stops the forwards and keeps the cluster; `wait -n` ending a forward stops it~~ exit 0 and keep the cluster; with `MICOLD_LOCAL_EPHEMERAL=1` wait, and Ctrl+C (INT or TERM) deletes it (BUG-2925).
+
+Port checks (BUG-2925): a port in use exits 1 before `kind create` or before a stopped node is started; a kept cluster whose node does not publish `127.0.0.1:API_PORT` to 30730 and `127.0.0.1:WEB_PORT` to 30731 exits 1 naming `mise run local-stack-down`, with no change.
 
 ## Old layout in M1 (replaced in M2)
 

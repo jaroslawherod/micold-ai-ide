@@ -1,0 +1,33 @@
+flow: bugfix
+issue: 2925
+slug: local-stack-no-port-forward
+input: "#2925 local stack without port forwarding"
+labels:
+  - "flow:bugfix"
+effort: default
+model: opus
+supervised: true
+worktree_branch: claude/project-thread-w137wi
+started: 2026-12-24
+phase: bugfix
+next_step: review of the bug patch (/tmp/scratch-lsp/review-bug-2925.md), then the milestone unit
+prs: []
+milestones:
+  - id: M1
+    tasks: T038-T043
+    tier: full
+    deliverable: the local stack is reachable on loopback with no port forward
+    state: queued
+tasks: []
+decisions:
+  - id: D1
+    phase: bugfix
+    question: bugfix or feature flow, as the access path is changed rather than restored
+    answer: bugfix, one PR
+    by: agent-resolved
+    evidence: "issue #2925, Context: flow note, bugfix-shaped flow"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []

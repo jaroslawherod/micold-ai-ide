@@ -182,6 +182,11 @@ Decisions and rejected alternatives are in [research.md](research.md); the exact
 6. **Access (FR-009, FR-010)**: unchanged contract: port-forward `deployment/micold-orchestrator` 8730 and `service/micold-web`
    8731, one-time `?link=` URL from `local-stack-link.sh`, one `claude auth login` command per daemon, now
    `kubectl exec -it pod/micold-daemon-<i> -c daemon -- claude auth login`.
+   **BUG-2925**: replaced. `deploy/kind/local.yaml` publishes `127.0.0.1:<API>` and `:<web>` to NodePorts 30730 and
+   30731; chart values `web.service.nodePort` and `orchestrator.api.nodePort`/`relayPort` (off by default) render the
+   NodePort Services and the relay container (`micold-daemon relay`); the script starts no forward and returns. Edge
+   cases: the kept cluster holds the ports, so the in-use check runs only before `kind create` and before a stopped
+   node is started; a cluster without the mappings is refused. See [BUG-2925](bugs/BUG-2925.md).
 7. **Images (FR-008)**: unchanged builds and `kind load` of `micold-orchestrator`, `micold-daemon`, `micold-web`
    (+ `micold-fake-github` with fakes) as `:local`; the node check stays; the daemon image runs in the pods' `daemon`
    and `enroll` containers (`daemons.image`, `image.pullPolicy: Never`). A reuse restarts `deployment` and
@@ -354,3 +359,5 @@ Order:
 | Three e2e shards and three scripts behind one job | FR-014 wants one job; SC-008 bounds each shard at 25 minutes | One serial job would run 45+ minutes; a longer timeout is forbidden (spec SC-008) |
 | New chart template for PersistentVolumes | FR-006 needs the chart's own claims bound to host directories | A hostPath override of each volume forks the StatefulSet from production (rejected by FR-002 (d)); kind's default provisioner names directories by random claim UID so they do not survive cluster recreation |
 | A tests-only stop hook in the script (`MICOLD_LOCAL_MIGRATE_STOP_AFTER`, `MICOLD_LOCAL_FREE_KB`) | M6 and M8 interrupt at each phase boundary and fake free space | Killing the script by timing is flaky; a real full disk cannot be arranged in CI |
+
+**Bugfix**: 2026-12-24 — BUG-2925 Updated from bugfix patch (Design 6).
