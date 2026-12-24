@@ -38,8 +38,8 @@ use micold_daemon::orchestrator::outbox::Outbox;
 use micold_daemon::orchestrator::plan_comment::{marker, post_due, Target};
 use micold_daemon::orchestrator::pr_watch::{apply_read, check_watched, PrEnv, ProjectRepos};
 use micold_daemon::orchestrator::queue::{
-    boot, cancel, claim, close_coordinator, emit_capacity_free, link_start, remove_dependency,
-    serve, settle, task_branch, QueueEnv,
+    admit, auto_start_next, boot, cancel, claim, close_coordinator, emit_capacity_free, link_start,
+    remove_dependency, serve, settle, task_branch, tell_auto_start, QueueEnv,
 };
 use serde_json::{json, Value};
 
@@ -278,6 +278,110 @@ fn a_start_into_a_full_phase_names_it_and_the_item_stays_in_todo() {
         claim(&w.env(), "c1", &selection, &second, true).unwrap();
         assert_eq!(w.phase(&second), "implement");
         assert_eq!(w.row(&second)["fast_path"], true);
+    });
+}
+
+#[test]
+fn list_queue_shows_the_auto_start_rules_with_their_defaults() {
+    each(|w| {
+        w.add("a", "one", None);
+        let listed = w.call("c1", "list_queue", json!({})).unwrap();
+        let rules = &listed["boards"][0]["rules"];
+        assert_eq!(rules["auto_start"], json!(false));
+        assert_eq!(rules["max_waiting_in_plan"], json!(1));
+    });
+}
+
+fn auto(plan_wait: u32) -> KanbanDefaults {
+    let mut d = KanbanDefaults::default();
+    (d.limits.auto_start, d.limits.max_waiting_in_plan) = (true, plan_wait);
+    d
+}
+
+fn running() -> Vec<String> {
+    vec!["c1".to_owned()]
+}
+
+fn next(w: &World) -> Option<String> {
+    auto_start_next(&w.env(), &running())
+        .unwrap()
+        .map(|p| p.task)
+}
+
+#[test]
+fn auto_start_picks_in_queue_order_and_starts_nothing_while_off() {
+    each(|w| {
+        let (first, second) = (w.add("a", "one", None), w.add("a", "two", None));
+        assert_eq!(next(&w), None, "off by default");
+        w.queue.set_kanban(auto(3));
+        assert_eq!(next(&w).as_deref(), Some(first.as_str()));
+        assert_eq!(
+            auto_start_next(&w.env(), &[]).unwrap(),
+            None,
+            "no coordinator runs"
+        );
+        w.start(&first);
+        assert_eq!(
+            next(&w).as_deref(),
+            Some(second.as_str()),
+            "the board is read again"
+        );
+    });
+}
+
+#[test]
+fn auto_start_stops_at_the_wait_cap_and_at_a_full_phase() {
+    each(|w| {
+        let mut rules = auto(1);
+        rules.limits.plan = 1;
+        w.queue.set_kanban(rules);
+        let (first, _second) = (w.add("a", "one", None), w.add("a", "two", None));
+        w.start(&first);
+        assert_eq!(next(&w), None, "PLAN is full");
+    });
+}
+
+#[test]
+fn a_failed_auto_start_tells_once_holds_the_task_and_start_or_reorder_release_it() {
+    each(|w| {
+        w.queue.set_kanban(auto(3));
+        let task = w.add("a", "one", None);
+        let stored = w.queue.get(&task).unwrap().unwrap();
+        let refused = CoordinatorCallError::new("internal", "no daemon took it");
+        for _ in 0..2 {
+            tell_auto_start(&w.env(), &stored, Err(&refused)).unwrap();
+        }
+        assert_eq!(w.events("auto_start_failed").len(), 1, "once per attempt");
+        assert!(w.queue.get(&task).unwrap().unwrap().held);
+        assert_eq!(next(&w), None, "not tried again");
+        w.call("c1", "reorder_task", json!({"task": task, "position": 0}))
+            .unwrap();
+        assert!(
+            !w.queue.get(&task).unwrap().unwrap().held,
+            "a reorder releases it"
+        );
+        assert_eq!(next(&w).as_deref(), Some(task.as_str()));
+        tell_auto_start(&w.env(), &stored, Err(&refused)).unwrap();
+        let sel = ["a".to_owned()];
+        let mut judge = |_: &str| Ok(());
+        admit(&w.env(), "c1", &sel, &task, false, &mut judge).unwrap();
+        assert!(
+            !w.queue.get(&task).unwrap().unwrap().held,
+            "start_task releases it"
+        );
+    });
+}
+
+#[test]
+fn an_auto_start_is_told_once_per_start() {
+    each(|w| {
+        w.queue.set_kanban(auto(3));
+        let task = w.add("a", "one", None);
+        let stored = w.queue.get(&task).unwrap().unwrap();
+        for _ in 0..2 {
+            tell_auto_start(&w.env(), &stored, Ok("unit-1")).unwrap();
+        }
+        assert_eq!(w.events("auto_started").len(), 1);
     });
 }
 

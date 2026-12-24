@@ -42,6 +42,10 @@ pub struct Limits {
     pub fast_path_label: String,
     /// Whether a pull request without any check counts as green.
     pub no_checks_green: bool,
+    /// Whether the daemon starts the next queued task when the board has room (#2910).
+    pub auto_start: bool,
+    /// The most items of a project that wait in PLAN for IMPLEMENT before auto-start stops.
+    pub max_waiting_in_plan: u32,
 }
 
 impl Default for Limits {
@@ -56,6 +60,8 @@ impl Default for Limits {
             review_reminder_hours: 24,
             fast_path_label: "fast-path".to_owned(),
             no_checks_green: false,
+            auto_start: false,
+            max_waiting_in_plan: 1,
         }
     }
 }
@@ -137,6 +143,12 @@ pub struct KanbanRulesOverride {
     /// Whether no checks count as green.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub no_checks_green: Option<bool>,
+    /// Whether queued tasks start by themselves when the board has room.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_start: Option<bool>,
+    /// Items waiting in PLAN for IMPLEMENT before auto-start stops, 1 to 100.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_waiting_in_plan: Option<i64>,
 }
 
 /// A project's own values (FR-012): a missing field is the default. It has no global cap.
@@ -242,6 +254,12 @@ fn apply(
             rules.review_reminder_hours,
             REVIEW_REMINDER_HOURS,
         ),
+        (
+            &mut out.max_waiting_in_plan,
+            "rules.max_waiting_in_plan",
+            rules.max_waiting_in_plan,
+            LIMIT,
+        ),
     ] {
         set(slot, field, value, range)?;
     }
@@ -260,6 +278,9 @@ fn apply(
     }
     if let Some(green) = rules.no_checks_green {
         out.no_checks_green = green;
+    }
+    if let Some(auto) = rules.auto_start {
+        out.auto_start = auto;
     }
     Ok(out)
 }
@@ -299,6 +320,8 @@ mod tests {
         assert_eq!((l.review_reminder_hours, d.global_cap), (24, 8));
         assert_eq!(l.fast_path_label, "fast-path");
         assert!(!l.no_checks_green);
+        assert!(!l.auto_start, "auto-start is off by default");
+        assert_eq!(l.max_waiting_in_plan, 1);
         assert_eq!(l.of(Phase::Todo), None);
         assert_eq!(l.of(Phase::ReviewShip), Some(10));
     }
@@ -329,6 +352,7 @@ mod tests {
             ("rules", "max_ci_bounces", 1, 20),
             ("rules", "return_overflow", 0, 10),
             ("rules", "review_reminder_hours", 1, 720),
+            ("rules", "max_waiting_in_plan", 1, 100),
         ] {
             let with = |value: i64| over(serde_json::json!({ table: { key: value } }));
             for ok in [low, high] {
@@ -365,5 +389,17 @@ mod tests {
         for bad in ["", " x", &"x".repeat(51)] {
             assert_eq!(with(bad).unwrap_err().field, "rules.fast_path_label");
         }
+    }
+
+    #[test]
+    fn auto_start_resolves_from_the_override() {
+        let got =
+            over(serde_json::json!({"rules": {"auto_start": true, "max_waiting_in_plan": 3}}))
+                .unwrap();
+        assert!(got.auto_start);
+        assert_eq!(got.max_waiting_in_plan, 3);
+        let error = over(serde_json::json!({"rules": {"max_waiting_in_plan": 0}})).unwrap_err();
+        assert_eq!(error.field, "rules.max_waiting_in_plan");
+        assert!(error.expected.contains("1 to 100"), "{error}");
     }
 }

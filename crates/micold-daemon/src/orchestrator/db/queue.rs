@@ -28,7 +28,7 @@ pub(super) const COLUMNS: &str =
      want_since, holds_slot, issue_repository, issue_number, fast_path, reported_at, \
      no_checks_since, no_checks_told, bounces, failure_log, return_evidence, plan_invalid, \
      machine_wait, attempt, reject_note, review_reminded_at, review_since, review_waited, \
-     merged_without_approval, start_refusal";
+     merged_without_approval, start_refusal, auto_start_held";
 
 /// One pull request whose failed checks brought its item back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +92,8 @@ pub struct StoredTask {
     pub merged_without_approval: bool,
     /// What the project missed when the task's last start was refused (#2816).
     pub start_refusal: Option<AccessRefusal>,
+    /// Auto-start failed to start it and does not try again until the coordinator acts (#2910).
+    pub held: bool,
 }
 
 impl StoredTask {
@@ -226,6 +228,7 @@ impl SqlQueueStore {
             start_refusal: row
                 .try_get::<Option<String>, _>("start_refusal")?
                 .and_then(|text| serde_json::from_str(&text).ok()),
+            held: row.try_get::<i64, _>("auto_start_held")? != 0,
         };
         stored.derive_state();
         Ok(stored)
@@ -434,6 +437,21 @@ impl SqlQueueStore {
             )
             .bind(self.tenant())
             .bind(coordinator.to_owned())
+            .execute(self.db.pool())
+            .await
+            .map(|_| ())
+        })
+    }
+
+    /// Hold `id` out of auto-start (its start failed), or release it (#2910).
+    pub fn set_held(&self, id: &str, held: bool) -> Result<(), StoreError> {
+        self.db.run(async {
+            sqlx::query(
+                "UPDATE queue_tasks SET auto_start_held = $3 WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(self.tenant())
+            .bind(id.to_owned())
+            .bind(i64::from(held))
             .execute(self.db.pool())
             .await
             .map(|_| ())

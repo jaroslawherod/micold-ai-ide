@@ -12,8 +12,8 @@ use micold_core::orchestrator::board::{
 };
 use micold_core::orchestrator::message::{pointer_text, MessageStore};
 use micold_core::orchestrator::queue::{
-    capacity_free_for, edge_check, reorder, start_phase, state_refusal, Enqueue, StartRefusal,
-    Task, CAPACITY_FREE_EVENT,
+    auto_start_pick, capacity_free_for, edge_check, reorder, start_phase, state_refusal, AutoStart,
+    Candidate, Enqueue, StartRefusal, Task, TaskState, CAPACITY_FREE_EVENT,
 };
 use micold_core::orchestrator::{UnitState, UnitStore};
 use micold_core::protocol::messages::CoordinatorCallError;
@@ -240,6 +240,8 @@ fn board_value(project: &str, loaded: &Loaded) -> Value {
             "review_reminder_hours": rules.review_reminder_hours,
             "fast_path_label": rules.fast_path_label,
             "no_checks_green": rules.no_checks_green,
+            "auto_start": rules.auto_start,
+            "max_waiting_in_plan": rules.max_waiting_in_plan,
         },
         "require_approval": !loaded.approval_off.contains(project),
         "global_cap": { "n": held.active(), "limit": loaded.board.global_cap },
@@ -299,6 +301,7 @@ pub fn move_task(
     }
     let moves = reorder(&tasks_of(&stored), task, position)
         .ok_or_else(|| start_refusal(&StartRefusal::UnknownTask))?;
+    env.queue.set_held(task, false).map_err(internal)?;
     env.queue.set_positions(&moves).map_err(internal)
 }
 
@@ -548,6 +551,10 @@ pub fn admit(
         Err(_) => None,
     };
     let mine = |t: &StoredTask| t.task.coordinator == coordinator;
+    // The coordinator acts on its task: auto-start may try it again (#2910).
+    if board.task(task).is_some_and(mine) {
+        env.queue.set_held(task, false).map_err(internal)?;
+    }
     let record = |refused: Option<&CoordinatorCallError>| {
         if board.task(task).is_some_and(mine) {
             let access = refused.and_then(|r| r.access.as_ref());
@@ -684,6 +691,70 @@ pub fn emit_capacity_free(
             .map_err(internal)?;
     }
     Ok(pointers)
+}
+
+/// The event type of a task auto-start started (#2910, FR-008).
+pub const AUTO_STARTED_EVENT: &str = "auto_started";
+/// The event type of a start auto-start tried and failed (#2910, edge case).
+pub const AUTO_START_FAILED_EVENT: &str = "auto_start_failed";
+
+/// The task auto-start starts next among the queues of `running` coordinators, or `None` (#2910).
+pub fn auto_start_next(
+    env: &QueueEnv<'_>,
+    running: &[String],
+) -> Result<Option<AutoStart>, CoordinatorCallError> {
+    let loaded = loaded(env)?;
+    let candidates: Vec<Candidate<'_>> = loaded
+        .tasks
+        .iter()
+        .filter(|t| t.task.state == TaskState::Queued)
+        .map(|t| Candidate {
+            task: &t.task,
+            fast_path: t.fast_path,
+            created_at: t.created_at,
+            held: t.held,
+        })
+        .collect();
+    Ok(auto_start_pick(running, &loaded.board, &candidates))
+}
+
+/// Tell the coordinator once per start of `task` that auto-start started it (`failed` is `None`,
+/// `unit` the unit) or could not (`failed` is the cause), and hold a failed one out of auto-start
+/// until the coordinator acts (#2910, FR-008). The pointers to deliver.
+pub fn tell_auto_start(
+    env: &QueueEnv<'_>,
+    task: &StoredTask,
+    started: Result<&str, &CoordinatorCallError>,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    let (kind, subject, body) = match started {
+        Ok(unit) => (
+            AUTO_STARTED_EVENT,
+            format!("auto-started: {}", task.task.title),
+            json!({ "task": task.task.id, "title": task.task.title,
+                    "project": task.task.project, "unit": unit }),
+        ),
+        Err(refused) => {
+            env.queue.set_held(&task.task.id, true).map_err(internal)?;
+            (
+                AUTO_START_FAILED_EVENT,
+                format!("auto-start failed: {}", task.task.title),
+                json!({ "task": task.task.id, "title": task.task.title,
+                        "project": task.task.project, "code": refused.code,
+                        "cause": refused.message }),
+            )
+        }
+    };
+    let key = format!("{kind}:{}:a{}", task.task.id, task.attempt);
+    Ok(store_event(
+        &env.message_env(),
+        &task.task.coordinator,
+        &key,
+        kind,
+        &subject,
+        &body.to_string(),
+    )?
+    .into_iter()
+    .collect())
 }
 
 /// Boot (data-model.md, *Boot*): each started task with no unit is linked to the live unit of its
@@ -1174,6 +1245,8 @@ impl super::tokens::TokenService {
                         review_reminder_hours: l.review_reminder_hours,
                         fast_path_label: l.fast_path_label,
                         no_checks_green: l.no_checks_green,
+                        auto_start: l.auto_start,
+                        max_waiting_in_plan: l.max_waiting_in_plan,
                     },
                     own: loaded
                         .overrides
