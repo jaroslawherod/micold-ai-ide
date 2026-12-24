@@ -154,6 +154,8 @@ pub struct Parking {
     pub resume_failures: u32,
     /// Its session is new and has not got the brief yet.
     pub brief_due: bool,
+    /// It was started again by a user and has not been told to go on yet (#2884).
+    pub go_on_due: bool,
 }
 
 /// The workspace a unit was started in, read once at start and kept (FR-097): a harness switched

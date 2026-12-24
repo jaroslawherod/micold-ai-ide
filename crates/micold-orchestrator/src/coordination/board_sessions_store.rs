@@ -74,6 +74,16 @@ impl SqlQueueStore {
         )
     }
 
+    /// Marks `unit` as to be told to go on (`due`), or notes that it was told (#2884).
+    pub fn set_go_on_due(&self, unit: &UnitId, due: bool) -> Result<bool, StoreError> {
+        let sql = if due {
+            "UPDATE units SET go_on_due = 1 WHERE tenant_id = $1 AND id = $2 AND go_on_due = 0"
+        } else {
+            "UPDATE units SET go_on_due = 0 WHERE tenant_id = $1 AND id = $2 AND go_on_due = 1"
+        };
+        self.on_unit(unit, sql, None)
+    }
+
     /// Claims the resume of the parked `unit` at `now`. Whether this run holds it.
     pub fn claim_resume(&self, unit: &UnitId, now: i64) -> Result<bool, StoreError> {
         self.on_unit(

@@ -268,7 +268,9 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         .collect();
     // The daemons are asked only when a session is to change, and now and then for a workspace that
     // went, a parked session somebody started and the worker of an item that is over.
-    let due = held.iter().any(|h| h.wants == h.unit.is_parked());
+    let due = held
+        .iter()
+        .any(|h| h.wants == h.unit.is_parked() || h.unit.parking.go_on_due);
     let none = held.is_empty() && ended.is_empty() && closed.is_empty();
     if none || !(due || queue.now % 10 < 2) {
         return Ok((pointers, false));
@@ -295,6 +297,16 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
                 lost.insert(id.to_owned());
             }
             continue;
+        }
+        if h.unit.parking.go_on_due {
+            if !h.wants {
+                env.queue
+                    .queue
+                    .set_go_on_due(&h.unit.record.id, false)
+                    .map_err(internal)?;
+            } else if matches!(at, Seen::Live { .. }) {
+                send_go_on(env, h.task, h.unit, h.session)?;
+            }
         }
         if h.wants {
             if h.unit.is_parked() {
@@ -377,7 +389,15 @@ fn started_again(
             "board: worker started again"
         );
         if board.wants_session_again(&task.task.id) {
-            pointers.push(words(&env.queue, task, session)?);
+            let unread = unread_pointer(&env.queue.message_env(), &task.task.coordinator, session)?;
+            match unread {
+                Some(pointer) => pointers.push(pointer),
+                None => {
+                    // Stored first: a send that fails is made again by a later look (#2884).
+                    env.queue.queue.set_go_on_due(id, true).map_err(internal)?;
+                    send_go_on(env, task, unit, session)?;
+                }
+            }
         }
     }
     Ok((pointers, revived))
@@ -470,6 +490,29 @@ fn stop_closed(
         unit = id.as_str(),
         "board: worker of an item that is over stopped"
     );
+    Ok(())
+}
+
+/// Tells the live worker of `unit` to go on; the stored mark that it is due goes once the send
+/// succeeded, so it is delivered once, and a send that fails is made again by a later look.
+fn send_go_on(
+    env: &SessionsEnv<'_>,
+    task: &StoredTask,
+    unit: &StoredUnit,
+    session: &str,
+) -> Result<(), CoordinatorCallError> {
+    let text = go_on(task);
+    let sent = env
+        .directory
+        .send_prompt(&unit.daemon, session, &text, Vec::new());
+    if let Err(error) = env.handle.block_on(sent) {
+        tracing::warn!(task = task.task.id, error = %error.message, "board: a worker was not told to go on");
+        return Ok(());
+    }
+    env.queue
+        .queue
+        .set_go_on_due(&unit.record.id, false)
+        .map_err(internal)?;
     Ok(())
 }
 
