@@ -54,7 +54,13 @@ decisions:
     answer: cargo test with a real orchestrator and a linked daemon over sockets, and Playwright against the fake backend for the web client; no kind test
     by: agent-resolved
     evidence: "the fault is not in Kubernetes; spec.md change B and FR-062 split the backend and the browser tests over one contract"
-reviews: []
+reviews:
+  - review: Review bug patch
+    round: 1
+    scope: M5
+    snapshot: "9b72d6732825759cc60262f549d7669d83202322:ca62cabdf77e56078484a0cf976904787a4b04d6"
+    head: ca62cabdf77e56078484a0cf976904787a4b04d6
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
