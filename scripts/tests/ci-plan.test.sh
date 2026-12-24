@@ -147,7 +147,7 @@ while IFS=$'\t' read -r suite path; do
 done < <(awk -F'|' '$1 == "full" && $2 !~ /\.sh$/ { split($3, m, "::"); print $2 "\tcrates/micold-e2e/tests/" $2 "/" m[1] ".rs" }' "$ROOT/scripts/ci/ci-kind-checks.txt" | sort -u)
 # #2943: a change to a cluster-free twin of a full-set check runs the shard of the original, too (#2883 broke
 # queue::the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees on main with a change to its twin alone).
-plan "a twin change runs the original's shard (#2943)" '.e2e.kube | index("tokens2") != null' crates/micold-daemon/tests/orchestrator/queue.rs
+plan "a twin change runs the original's shard (#2943)" '.e2e.kube | index("tokens2") != null' crates/micold-orchestrator/tests/orchestrator/queue.rs
 while IFS=$'\t' read -r suite twin; do
   case "$suite" in
     *.sh)
