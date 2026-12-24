@@ -8,6 +8,7 @@ import type { BlockCause, MissingItem, Snapshot, TaskPhase, TaskRow, TokenReason
 import { createMockApi } from "@micold/protocol/mock";
 import { BLOCK_KEY, boardOf, boardProjects, movesOf, PHASE_KEY, reachedCap, WAIT_KEY } from "../../src/features/coordinators/board";
 import { CoordinatorPage } from "../../src/features/coordinators/CoordinatorPage";
+import { coordinatorTabKey } from "../../src/features/coordinators/useCoordinatorTab";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import en from "../../src/i18n/en.json";
 import pl from "../../src/i18n/pl.json";
@@ -117,6 +118,8 @@ async function mounted() {
   const mock = createMockApi();
   const { id } = await mock.api.orchestrator.createCoordinator("payments", [PROJECT]);
   const { id: second } = await mock.api.orchestrator.createCoordinator("search", [PROJECT]);
+  // The board is the Kanban tab: open there (the tab is kept per coordinator, #2890).
+  window.localStorage.setItem(coordinatorTabKey(id), "kanban");
   const { view } = renderWithApi(
     <SnapshotProvider>
       <CoordinatorPage id={id} onBack={() => {}} />
@@ -297,7 +300,6 @@ describe("the board pane (#2814 US2)", () => {
   it("shows one column at a time on a phone, behind a selector with the counts", async () => {
     width(400);
     const { task, push, press } = await mounted();
-    await press("coordinator-tab-board");
     await push(task("a", "todo", 0), task("b", "ci", 1));
     expect(screen.getByTestId("task-a")).toBeTruthy();
     expect(screen.queryByTestId("task-b")).toBeNull();

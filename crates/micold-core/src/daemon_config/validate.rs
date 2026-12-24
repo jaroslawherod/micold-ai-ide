@@ -1004,6 +1004,9 @@ impl Checker<'_, '_> {
                 );
             }
         }
+        if let Err(refusal) = session.worker_auto_compact.setting() {
+            self.at("V21", "session.worker_auto_compact", refusal.to_string());
+        }
         for (index, name) in session.env_allowlist.iter().enumerate() {
             if let Err(refusal) = crate::session_env::check_name(name) {
                 self.at(

@@ -124,6 +124,7 @@ un_log_ts() {
 # inbox what the orchestrator made of it.
 unit_ladder_steps() {
   local unit="$1" coordinator="$2" sid n i give ts=()
+  kind_step e2e-kind-units.sh A || return 0
   say "units: A one kill, then the daemon's backoff (10 s, 30 s) and the third failure fails the unit"
   set -E; trap 'say "units: ERR line $LINENO: $BASH_COMMAND (rc $?)" >&2' ERR
   sid="$(un_session_of_pod "$unit")"
@@ -154,6 +155,7 @@ unit_ladder_steps() {
 
 unit_stuck_steps() {
   local unit="$1" coordinator="$2" before now
+  kind_step e2e-kind-units.sh B || return 0
   say "units: B stop the output: stuck, then a resume"
   for _ in $(seq 1 90); do [ -n "$(un_events "$coordinator" stuck)" ] && break; sleep 2; done
   [ -n "$(un_events "$coordinator" stuck)" ] || un_fail "B no stuck event"
@@ -168,6 +170,7 @@ unit_stuck_steps() {
 
 unit_cleanup_steps() {
   local unit="$1"
+  kind_step e2e-kind-units.sh C || return 0
   say "units: C cleanup and reset refusals"
   # The refusals are unit tests (unit_supervision.rs) until M10's tools reach a client API.
   [ -n "$(un_unit "$unit" state)" ] || un_fail "C the unit row is gone"

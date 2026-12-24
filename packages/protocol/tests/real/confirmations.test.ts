@@ -40,6 +40,21 @@ describe("RealOrchestratorApi confirmations (#2284)", () => {
     expect(late).toHaveLength(2);
   });
 
+  it("maps what an issue write sends, in full (#2816)", async () => {
+    const { api, transport } = await connected();
+    const seen: PendingConfirmation[][] = [];
+    api.onConfirmations((items) => seen.push(items));
+    const issue = { repository: "octo/app", title: "Broken door", body: "It sticks" };
+    transport.deliver({
+      type: "confirmations",
+      items: [
+        { ...wire, operation: "create_issue", issue },
+        { ...wire, id: 8, operation: "comment_on_issue", issue: { ...issue, number: 41 } },
+      ],
+    });
+    expect(seen.at(-1)?.map((c) => c.issue)).toEqual([issue, { ...issue, number: 41 }]);
+  });
+
   it("maps a retained prompt from the wire", async () => {
     const { api, transport } = await connected();
     const seen: PendingConfirmation[][] = [];

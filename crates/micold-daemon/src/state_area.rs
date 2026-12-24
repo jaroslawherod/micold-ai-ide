@@ -78,6 +78,21 @@ pub fn existing(data_dir: &Path) -> Vec<String> {
     ids
 }
 
+/// Whether `cwd` is in a coordinator's state area under `data_dir`.
+pub fn holds(data_dir: &Path, cwd: &Path) -> bool {
+    cwd.starts_with(data_dir.join(AREAS_DIR))
+}
+
+/// The author variables of a session in a state area (#2816, FR-005): [`AUTHOR`], whatever author
+/// a project, the daemon or its machine has.
+pub fn author_env() -> Vec<(String, String)> {
+    let [name, email] =
+        AUTHOR.map(|setting| setting.split_once('=').map_or("", |(_, value)| value));
+    micold_core::scoped_credential::git_env::identity_env(name, email)
+        .into_iter()
+        .collect()
+}
+
 /// Whether `id` can name a directory: no separator, no leading dot, not empty.
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && !id.starts_with('.') && !id.contains(['/', '\\', '\0']) && id.len() <= 128
@@ -119,6 +134,13 @@ impl StateArea {
     /// The area itself: the repository's worktree `state`.
     pub fn worktree(&self) -> PathBuf {
         self.repo.join(".claude/worktrees").join(WORKTREE)
+    }
+
+    /// The coordinator's name, as the area was created with it.
+    pub fn name(&self) -> Option<String> {
+        let text = std::fs::read_to_string(self.worktree().join("coordinator.toml")).ok()?;
+        let document: toml_edit::DocumentMut = text.parse().ok()?;
+        document.get("name")?.as_str().map(str::to_owned)
     }
 
     /// Whether the area is there: its repository and its worktree.

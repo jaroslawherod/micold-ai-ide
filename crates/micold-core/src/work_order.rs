@@ -103,6 +103,11 @@ pub const CAP_COORDINATOR_CALL: &str = "coordinator-call/1";
 /// Daemon-announced only: not in [`ORCHESTRATOR_CAPABILITIES`].
 pub const CAP_WORKSPACE_PROVISION: &str = "workspace-provision/1";
 
+/// A daemon that holds the tokens and the author of a session over several repositories (#2816):
+/// the orchestrator sends `WorkspaceHold` only to one that announced it. Daemon-announced only: not
+/// in [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_WORKSPACE_ACCESS: &str = "workspace-access/1";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
 pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
     CAP_COORDINATOR_CALL,
@@ -228,6 +233,29 @@ impl HandedToken {
     }
 }
 
+/// The token of one repository of a task over several (#2816, FR-002).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryGrant {
+    /// The repository, `host/owner/name`.
+    pub repository: String,
+    /// Its token; `None` when none can be used for it.
+    #[serde(default)]
+    pub token: Option<HandedToken>,
+}
+
+/// The access of a session over several repositories (#2816): one task, one token per repository,
+/// and the project's author.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceAccess {
+    /// The session's task.
+    pub task_id: TaskId,
+    /// The project's git author.
+    #[serde(default)]
+    pub git_identity: Option<GitIdentity>,
+    /// One token per repository.
+    pub grants: Vec<RepositoryGrant>,
+}
+
 /// The issue a worktree is created for (FR-019): the daemon does only git work with it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrderIssue {
@@ -290,6 +318,10 @@ pub struct WorkOrder {
     /// the task, in memory. Absent, the daemon follows its own switches. An older reader ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracker: Option<OrderTracker>,
+    /// The work belongs to another project than the repository's own (#2816): the token and the
+    /// author are that project's, and no default for the sessions here that come with no order.
+    #[serde(default)]
+    pub for_another_project: bool,
 }
 
 /// The part of a project's tracker setting a daemon follows (#2341): which tracker, and for GitHub
@@ -501,6 +533,7 @@ pub fn build_work_order(
             upstreams: Vec::new(),
             jira: entry.jira.clone(),
             tracker: entry.tracker.as_ref().map(OrderTracker::from),
+            for_another_project: false,
         },
         token,
     })
@@ -563,6 +596,7 @@ fn bare_order(entry: &ProjectEntry, task_id: TaskId, kind: WorkOrderKind) -> Wor
         upstreams: Vec::new(),
         jira: entry.jira.clone(),
         tracker: entry.tracker.as_ref().map(OrderTracker::from),
+        for_another_project: false,
     }
 }
 

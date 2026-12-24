@@ -12,10 +12,12 @@
 #   ci-plan-select.sh e2e-specs         spec files, one per line; `*` for every spec; nothing for none
 #   ci-plan-select.sh e2e-job <name>    exit 0 when the plan selects that e2e job: images, kube-e2e, kube-prod-e2e, kube-policy,
 #                                       compose-example, sandbox (#2826); a doubt is a yes
-#   ci-plan-select.sh e2e-shard <job> <shard>   the same for one matrix leg: `kube-e2e base`, `kube-prod-e2e local-a`, ...
+#   ci-plan-select.sh e2e-shard <job> <shard>   the same for one matrix leg: `kube-e2e core`, `kube-prod-e2e local-a`, ...
 #   ci-plan-select.sh e2e-matrix <job>  the matrix of that kind job, as a JSON array: the legs of scripts/ci-kube-shards.json the plan
 #                                       selects (#2845), so no leg starts only to stop; every leg on a doubt. Exit 1 and no output
 #                                       when the file cannot be read or lists none: ci.yml's `fromJSON('')` then fails the job.
+#                                       A leg's `"matrix": "chart"` becomes 1 when the plan's `e2e.breakage` asks for the seeded chart
+#                                       breakages, or on a doubt, and 0 when it is false (#2852)
 #   ci-plan-select.sh fast-lane         exit 0 when this run is a draft pull request's fast lane (#2849): $DRAFT is `true` and
 #                                       neither a full-ci ($FORCE_FULL_CI) nor a run-e2e ($CI_PLAN_E2E_FULL) label is on it
 #   ci-plan-select.sh browsers          the browsers of the web client e2e matrix, as a JSON array: chromium on a pull request
@@ -113,7 +115,10 @@ case "${1:-}" in
       *) exit 0 ;;
     esac ;;
   e2e-matrix)
-    legs="$(jq -ce --arg job "${2:?job}" '.[$job][] | select(.shard | type == "string") | del(.about)' "$here/ci-kube-shards.json" 2>/dev/null)" || exit 1
+    breakage=1
+    if valid && yes '.e2e | type == "object"' && ! yes '.e2e.full or .e2e.breakage != false'; then breakage=0; fi
+    legs="$(jq -ce --arg job "${2:?job}" --arg breakage "$breakage" '.[$job][] | select(.shard | type == "string") | del(.about)
+      | if .matrix == "chart" then .matrix = $breakage else . end' "$here/ci-kube-shards.json" 2>/dev/null)" || exit 1
     while IFS= read -r leg; do
       if "$0" e2e-shard "$2" "$(jq -r .shard <<<"$leg")"; then printf '%s\n' "$leg"; fi
     done <<<"$legs" | jq -sc . ;;
@@ -143,7 +148,7 @@ case "${1:-}" in
          (if .e2e.full then "- e2e: every job, every browser (main, the nightly, a dispatch or a label)."
           else
             "- e2e browsers: " + (.e2e.browsers | list),
-            (if .e2e.images then "- e2e images are built; kube-e2e shards: " + (.e2e.kube | list) + "; prod `\(.e2e.prod)`, policy `\(.e2e.policy)`, compose `\(.e2e.compose)`, local stack `\(.e2e.local)`." else "- Skipped: the e2e images and every kind job (no path selects one)." end),
+            (if .e2e.images then "- e2e images are built; kube-e2e shards: " + (.e2e.kube | list) + (if .e2e.breakage == false then "" else " (with the seeded chart breakages)" end) + "; prod `\(.e2e.prod)`, policy `\(.e2e.policy)`, compose `\(.e2e.compose)`, local stack `\(.e2e.local)`." else "- Skipped: the e2e images and every kind job (no path selects one)." end),
             (if .e2e.sandbox then "- The sandbox runtime job runs." else "- Skipped: the sandbox runtime job (no sandbox path changed)." end)
           end)
        end)' ;;

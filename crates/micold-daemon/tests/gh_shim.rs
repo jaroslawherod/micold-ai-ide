@@ -141,6 +141,8 @@ fn a_task_token_is_not_given_for_an_origin_on_another_host() {
             Some(&HandedToken::new("one", SecretToken::new("ghp_task_token"))),
         )
         .unwrap();
+    // What this test starts asks as a session given the socket would.
+    micold_core::socket_peers::register(std::process::id(), &env.sock);
     let repo = s.repo("elsewhere", "https://evil.example/acme/app.git");
     let out = Command::new(env!("CARGO_BIN_EXE_micold-daemon"))
         .args(["gh-token", "--cwd"])
@@ -173,6 +175,8 @@ fn a_task_token_is_given_for_an_origin_on_the_tasks_host() {
             Some(&HandedToken::new("one", SecretToken::new("ghp_task_token"))),
         )
         .unwrap();
+    // What this test starts asks as a session given the socket would.
+    micold_core::socket_peers::register(std::process::id(), &env.sock);
     let repo = s.repo("app", "https://github.com/acme/app.git");
     let out = Command::new(env!("CARGO_BIN_EXE_micold-daemon"))
         .args(["gh-token", "--cwd"])

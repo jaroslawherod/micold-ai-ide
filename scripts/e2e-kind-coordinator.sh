@@ -4,7 +4,8 @@
 # MICOLD_E2E_COORDINATOR=1, after the other suites; uses its cluster, ns, CHART, DAEMON_IMAGE,
 # install_chart, make_ca_and_link_secrets, note_rc and the scripts/e2e-kind-common.sh helpers. The
 # release is ci/listener.yaml plus ci/coordinator.yaml (enrol bound 30 s, research R11). Every miss
-# is a `coord_fail`; the run goes on.
+# is a `coord_fail`; the run goes on. On a pull request (MICOLD_E2E_SET=pr, #2852) they run after the listener's steps, on
+# that release, and C6, C8 and the unit steps are left out: `kind_step` asks scripts/ci-kind-checks.txt.
 #
 #   C4  create_coordinator {c2,[P]}: one provisioned daemon owned by c2, its DaemonInstance role
 #       coordinator with the template's coordinator resources; `running` within 180 s with a session;
@@ -102,7 +103,8 @@ co_setup() {
     rm -rf "$work"
   fi
   k apply --server-side --force-conflicts -f "$CHART/crds/" >/dev/null || return 1
-  install_chart wait 300s "${co_values[@]}" || return 1
+  # #2852: after the listener's steps, whose template edits another field owner made.
+  install_chart wait 300s "${co_values[@]}" --force-conflicts || return 1
   k -n "$ns" rollout status deployment/micold-listener --timeout=180s >/dev/null || return 1
   k -n "$ns" rollout status deployment/micold-orchestrator --timeout=180s >/dev/null || return 1
   e2e_owner_signin "$ns"
@@ -316,6 +318,7 @@ coordinator_steps() {
   fi
   say "coordinator: W1 done"
 
+  if kind_step e2e-kind-coordinator.sh C8; then
   say "coordinator: C8 the orchestrator restarted while c2 runs: never two instances"
   most=0
   k -n "$ns" rollout restart deployment/micold-orchestrator >/dev/null || coord_fail "C8 restart the orchestrator"
@@ -334,6 +337,7 @@ coordinator_steps() {
   done
   [ "$most" -le 1 ] || coord_fail "C8 c2 had $most instances at once"
   [ "$(co_runtime "$c2" state)" = running ] || coord_fail "C8 c2 is $(co_runtime "$c2" state), not running"
+  fi
 
   d2="$(co_daemon_of "$c2")"
   reply="$(co_call "{\"id\": 69, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$d2\", \"confirm_sessions\": []}")"
@@ -351,6 +355,7 @@ coordinator_steps() {
   [ -z "$(co_instances e2e-c2)" ] || coord_fail "C9 instances of c2 left: $(co_instances e2e-c2 | tr '\n' ' ')"
   [ "$(co_runtime "$c2" state)" = removed ] || coord_fail "C9 c2 is $(co_runtime "$c2" state), not removed"
 
+  if kind_step e2e-kind-coordinator.sh C6; then
   # After C9 (#2806): the template image change rolls every instance of the template, so c2 would
   # be interrupted and fail (follow-up); c2 is removed first.
   say "coordinator: C6 a template image that never enrols: three instances, then failed"
@@ -387,6 +392,7 @@ coordinator_steps() {
   fi
   cok patch daemontemplate default --type merge -p "{\"spec\":{\"image\":\"$DAEMON_IMAGE\"}}" >/dev/null ||
     coord_fail "C6 restore the template image"
+  fi
   leak="$(
     cok get daemoninstances,events -o yaml 2>/dev/null || true
     k -n "$ns" logs -l app.kubernetes.io/instance=micold --all-containers --tail=-1 2>/dev/null || true

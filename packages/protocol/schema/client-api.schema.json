@@ -4437,6 +4437,16 @@
           "const": "send_input",
           "description": "`send_session_input`.",
           "type": "string"
+        },
+        {
+          "const": "create_issue",
+          "description": "`create_issue` (#2816).",
+          "type": "string"
+        },
+        {
+          "const": "comment_on_issue",
+          "description": "`comment_on_issue` (#2816).",
+          "type": "string"
         }
       ]
     },
@@ -6215,6 +6225,38 @@
       ],
       "type": "object"
     },
+    "IssuePrompt": {
+      "description": "What a coordinator wants to write to GitHub issues, in full (#2816, FR-007).",
+      "properties": {
+        "body": {
+          "description": "The issue's or the comment's text.",
+          "type": "string"
+        },
+        "number": {
+          "description": "The issue a comment is for; absent for a new issue.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "repository": {
+          "description": "`owner/name`.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The issue's title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "title",
+        "body"
+      ],
+      "type": "object"
+    },
     "IssueStatus": {
       "description": "The issue a worktree's directory names (#2061 M4c1).",
       "properties": {
@@ -6776,6 +6818,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "issue": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/IssuePrompt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What is written to GitHub, for `create_issue` and `comment_on_issue` (#2816). An allow also\ncovers what the same session later writes to this repository's issues."
+        },
         "operation": {
           "allOf": [
             {
@@ -6798,7 +6851,7 @@
           "type": "boolean"
         },
         "target": {
-          "description": "The worktree's display name, or the session's label.",
+          "description": "The worktree's display name, the session's label, or the repository.",
           "type": "string"
         },
         "unpushed_commits": {

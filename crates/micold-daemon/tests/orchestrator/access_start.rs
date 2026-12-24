@@ -25,19 +25,19 @@ pub(crate) const SESSION: &str = "7b1f3a52-0000-4000-8000-000000000001";
 
 /// A project with a token and an author, and a coordinator over it whose session is [`SESSION`]:
 /// the coordinator's id.
-pub(crate) async fn coordinator_of_a_ready_project(api: &Api) -> String {
+pub(crate) async fn coordinator_of_a_ready_project(api: &Api, project: &str) -> String {
     let mut ws = api.client().await;
     project_of(&mut ws, "max-speed/app").await;
     let token = add_org_token(&mut ws, "org", ORG_TOKEN).await;
     let saved = ws
         .ask(
-            json!({"id":2,"type":"update_project","project":PROJECT,"patch":{
+            json!({"id":2,"type":"update_project","project":project,"patch":{
             "token":token,"git_identity":{"name":"Ada","email":"ada@example.com"}}}),
         )
         .await;
     assert_eq!(saved["type"], "project_registry", "{saved}");
     let made = ws
-        .ask(json!({"id":3,"type":"create_coordinator","name":"api","projects":[PROJECT]}))
+        .ask(json!({"id":3,"type":"create_coordinator","name":"api","projects":[project]}))
         .await;
     let coordinator = made["coordinator"]["id"].as_str().unwrap().to_owned();
     let (data, id) = (
@@ -76,7 +76,7 @@ async fn a_started_worker_is_handed_the_projects_token_in_the_coordinators_name(
     with_origin(s.home.path(), URL);
     let api = Api::start_with_tokens(fast(), |_, _| {}).await;
     let d = daemon_with_room(&api, &s).await;
-    let coordinator = coordinator_of_a_ready_project(&api).await;
+    let coordinator = coordinator_of_a_ready_project(&api, PROJECT).await;
 
     let gateway = d.state.peer_gateway().expect("a linked daemon");
     let call = |tool: &str, args: Value| {
@@ -126,4 +126,48 @@ async fn a_started_worker_is_handed_the_projects_token_in_the_coordinators_name(
     assert!(!handed.is_empty());
     let want = format!("coordinator:{coordinator}");
     assert!(handed.iter().all(|a| *a == want), "{handed:?}");
+}
+
+/// The kind control of #2816: the project's author is taken away, and the next session of a user on
+/// a daemon that knew it must not commit as that author.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_author_is_forgotten_by_the_daemon_that_had_it() {
+    let _quiet = crate::support::children_quiet().await;
+    fake_stream_cli();
+    let s = stand();
+    with_origin(s.home.path(), URL);
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let _d = daemon_with_room(&api, &s).await;
+    let mut ws = api.client().await;
+    let project = project_of(&mut ws, "max-speed/app").await;
+    let record = s.home.path().join("env-record");
+    let mut started_with = Vec::new();
+    for author in [json!({"name":"Ada","email":"ada@example.com"}), Value::Null] {
+        let saved = ws
+            .ask(json!({"id":2,"type":"update_project","project":PROJECT,
+                "patch":{"git_identity":author}}))
+            .await;
+        assert_eq!(saved["type"], "project_registry", "{saved}");
+        let _ = std::fs::remove_file(&record);
+        let made = ws
+            .ask(
+                json!({"id":4,"type":"create_session","daemon":"d1","project":project,
+                "location":format!("{project}#"),"kind":{"provider":"claude_code"},
+                "structured":true}),
+            )
+            .await;
+        assert_eq!(made["type"], "session_created", "{made}");
+        eventually("the session's environment", || {
+            std::fs::read_to_string(&record).is_ok_and(|env| env.ends_with('\n'))
+        })
+        .await;
+        started_with.push(std::fs::read_to_string(&record).unwrap());
+        let ended = ws
+            .ask(json!({"id":5,"type":"end_session","daemon":"d1","session":made["session"]}))
+            .await;
+        assert_eq!(ended["type"], "ok", "{ended}");
+    }
+    let ada = "ada@example.com";
+    assert!(started_with[0].contains(ada), "{}", started_with[0]);
+    assert!(!started_with[1].contains(ada), "{}", started_with[1]);
 }

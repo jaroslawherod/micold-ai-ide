@@ -28,7 +28,7 @@ shapes:
 | `build the real-runtime test archive` | runs whenever `sandbox against a real runtime` does (#2623) | **skipped** |
 | `sandbox against a real runtime (linux)` | [planned by path](#e2e-by-changed-path) on a pull request (#2527: ~19 min); main pushes, nightly and dispatch always | **skipped** |
 | `web client` | runs on the nightly; on a pull request or main push only with [web client paths](#path-gated-jobs) or when the plan needs it | **skipped** |
-| `e2e images, built once`, `orchestrator end to end on kind` (9 shards), `production path` and `local stack on kind` (3 legs), `network policy` and `compose example` (they load its images) | [planned by path](#e2e-by-changed-path): a pull request runs the ones its changed paths map to; main pushes, nightly and dispatch always | **skipped** |
+| `e2e images, built once`, `orchestrator end to end on kind` (7 shards, 2 of them on a pull request), `production path` and `local stack on kind` (3 legs), `network policy` and `compose example` (they load its images) | [planned by path](#e2e-by-changed-path): a pull request runs the ones its changed paths map to; main pushes, nightly and dispatch always | **skipped** |
 | `docs check` | runs | **runs** |
 | `ci complete` | runs | runs |
 
@@ -160,7 +160,7 @@ The other, `daemon_runtime`, is true when **any** touched path is declared `mico
 `Cargo.lock`, the toolchain pins (`rust-toolchain.toml`, `.cargo/config.toml`),
 `packaging/sandbox/**` and `packaging/basic/**` (the two images the sandbox job builds),
 `scripts/basic-image-hash.sh`, and **`ci.yml` itself**.
-It selects the daemon-runtime floor of the [e2e plan](#e2e-by-changed-path) (the `base` kind shard) on a pull request and, with the sandbox map lines, `sandbox against a real runtime` (15–20 minutes); `main` pushes and the nightly run both always. Every failure path lands
+It selects the daemon-runtime floor of the [e2e plan](#e2e-by-changed-path) (the `core` kind shard) on a pull request and, with the sandbox map lines, `sandbox against a real runtime` (15–20 minutes); `main` pushes and the nightly run both always. Every failure path lands
 on `daemon_runtime=true`.
 
 A third, `client` (#1735), is true when **any** touched path is declared `micold-client`:
@@ -445,7 +445,7 @@ but not in the plan's list, so its leg stopped early and passed (#2830). What gu
 - A leg runs all its steps or never starts. An unreadable list fails the job; a target of
   `scripts/ci-e2e-map.txt` that no job has makes the plan full.
 - `scripts/tests/e2e-images.test.sh` checks that every suite under `crates/micold-e2e/tests` runs in
-  exactly one shard or by its own script (`edge`, which needs a second cluster, is the one named
+  exactly one shard of its set or by its own script (`edge`, which needs a second cluster, is the one named
   exception), and that every timed test the coverage run leaves out is run by `test-extras`.
 - A kind suite whose binary is missing, or whose filter matches no test, fails its job.
 - `scripts/ci-shell-suites.sh` fails when a suite left no result.
@@ -673,17 +673,20 @@ A pull request runs the cheap checks and the e2e that its changed paths need, in
 the nightly, a dispatch and the release run all of it (#2826; it was every e2e job on every code pull
 request from #2633, about 210 runner-minutes).
 
-The plan (`scripts/ci-plan.sh`) carries an `e2e` object: which kind shards (`base`, `auth`, `auth2`,
-`tokens`, `tokens2`, `pod`, `provisioner`, `listener`, `listener2`, `coordinator`), `prod`, `policy`, `compose`, `local` and
+The plan (`scripts/ci-plan.sh`) carries an `e2e` object: which kind shards (`core`, `provisioning`, `auth2`,
+`tokens2`, `listener`, `listener2`, `coordinator`), `prod`, `policy`, `compose`, `local` and
 `sandbox` to run, whether `e2e images, built once` is needed (any kind job), and the web client
-browsers. `scripts/ci-e2e-map.txt` maps path globs to targets (`crates/micold-e2e/tests/auth/*|auth,auth2`).
-Sign-in code selects `auth` alone, the sign-in tests that need the real deployment; `auth2`, the rest of the suite, runs
-in the full set and for a change to those tests or their harness (#2850,
-[declare a kind check](kube-e2e.md#declare-a-kind-check-2850)).
-`tokens2` is the same for the tokens and coordinator suites (#2851): `tokens` runs on a pull request only the checks that
-need the real deployment.
-A path no line names gets a floor: a daemon-runtime path runs the `base` shard, any other kube path
-runs `base`, `prod`, `policy`, `compose` and `local`. A doubt, a full plan, a push to main and the
+browsers. `scripts/ci-e2e-map.txt` maps path globs to targets (`crates/micold-e2e/tests/auth/*|core,auth2`).
+
+**Two kind jobs for the orchestrator (#2852).** Whatever a pull request changes in the product, the chart or the images, it starts
+at most `core` (install, link, refusal, sign-in, tokens, a worker's GitHub access, restart, shutdown) and `provisioning`
+(provisioner, listener, coordinator pods). They run the checks that need the real deployment. The other shards run the rest, each
+check of it with a cluster-free twin ([declare a kind check](kube-e2e.md#declare-a-kind-check-2850)): in the full set, and on a
+pull request that changes such a test, its helpers or the script that runs it. The target `breakage` is no job: with it, `core`
+also runs the seeded chart breakages, for a change to the chart or to the suites that catch them, and in the full set.
+
+A path no line names gets a floor: a daemon-runtime path runs the `core` shard, any other kube path
+runs `core` with the breakages, `provisioning`, `prod`, `policy`, `compose` and `local`. A doubt, a full plan, a push to main and the
 `run-e2e` label select everything, in all three browsers.
 
 - **How a job skips.** A job whose family the plan does not select is skipped at job level. The matrices of

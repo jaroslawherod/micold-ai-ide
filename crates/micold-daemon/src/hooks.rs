@@ -510,6 +510,15 @@ async fn handle_connection(
             if activity || hook_activity {
                 state.broadcast_catalog();
             }
+            if kind == HookKind::Stop {
+                mask_files(&state, session, None);
+            }
+            if kind == HookKind::PostToolUse {
+                if let Some(body) = masked_output(&state, value) {
+                    return respond_json(&mut stream, 200, "OK", &body).await;
+                }
+                return respond(&mut stream, 200, "OK").await;
+            }
             if kind == HookKind::PreToolUse {
                 // It reads the disk to resolve symlinks, so off the async workers.
                 let guarded = {
@@ -526,6 +535,13 @@ async fn handle_connection(
             respond(&mut stream, 200, "OK").await
         }
         HookClass::Agent(signal) => {
+            if let AgentSignal::Stopped {
+                transcript: Some(file),
+                ..
+            } = &signal
+            {
+                mask_files(&state, session, Some(file.into()));
+            }
             if state.note_agent_signal(session, signal) {
                 state.broadcast_catalog();
             }
@@ -570,6 +586,33 @@ fn plan_usage(
     }
     state.offer_plan_usage(session, reading);
     OK
+}
+
+/// The answer that puts a tool's output without the tokens in it in the place of what the tool
+/// printed: Claude Code writes that to its files and gives it to the model (#2816, FR-017, research
+/// R10). `None` when there is nothing to mask. The output keeps its shape, which the CLI checks.
+fn masked_output(state: &DaemonState, payload: serde_json::Value) -> Option<Vec<u8>> {
+    let mask = state.secret_mask();
+    if mask.is_empty() {
+        return None;
+    }
+    let output = payload.get("tool_response")?;
+    let masked = mask.apply_to(output.clone());
+    if masked == *output {
+        return None;
+    }
+    serde_json::to_vec(&serde_json::json!({"hookSpecificOutput": {
+        "hookEventName": "PostToolUse",
+        "updatedToolOutput": masked,
+    }}))
+    .ok()
+}
+
+/// Mask the tokens in what `session`'s CLI wrote, off the async workers: a turn or a subagent, whose
+/// file is `reported`, ended (#2816, FR-017).
+fn mask_files(state: &Arc<DaemonState>, session: SessionId, reported: Option<PathBuf>) {
+    let state = Arc::clone(state);
+    tokio::task::spawn_blocking(move || state.mask_session_files_soon(session, reported));
 }
 
 /// Extract the route and session uuid from a `/hook/<uuid>` or `/status/<uuid>` path (ignoring any

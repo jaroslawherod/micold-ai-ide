@@ -1414,6 +1414,16 @@ export class RealOrchestratorApi implements OrchestratorApi {
             retained: c.retained ?? false,
             ...(c.unsaved_files != null ? { unsavedFiles: c.unsaved_files } : {}),
             ...(c.unpushed_commits != null ? { unpushedCommits: c.unpushed_commits } : {}),
+            ...(c.issue != null
+              ? {
+                  issue: {
+                    repository: c.issue.repository,
+                    title: c.issue.title,
+                    body: c.issue.body,
+                    ...(c.issue.number != null ? { number: c.issue.number } : {}),
+                  },
+                }
+              : {}),
           })),
         );
         return;

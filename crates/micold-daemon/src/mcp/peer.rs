@@ -11,6 +11,7 @@ use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use micold_core::mcp::errors::ErrorCategory;
 use micold_core::mcp::peer::{PeerError, PeerOp, PeerReply};
+use micold_core::mcp::tools::ISSUE_TOOLS;
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::protocol::messages::ClientMsg;
 use micold_core::protocol::messages::CoordinatorCallError;
@@ -34,6 +35,10 @@ const START_DEADLINE: Duration = Duration::from_secs(
         + directory::CREATE_DEADLINE.as_secs()
         + 30,
 );
+
+/// The longest one of the issue tools waits (#2816): a list of many pages, or a read and a write,
+/// for each of which GitHub may take its whole limit.
+const ISSUE_DEADLINE: Duration = Duration::from_secs(github_writes::TIMEOUT.as_secs() * 4);
 
 /// What the tools use to reach the other daemons of a project.
 pub trait PeerGateway: Send + Sync {
@@ -168,6 +173,8 @@ impl PeerGateway for LinkGateway {
     ) -> BoxFuture<'_, Result<String, CoordinatorCallError>> {
         let deadline = if START_TOOLS.contains(&tool.as_str()) {
             START_DEADLINE
+        } else if ISSUE_TOOLS.contains(&tool.as_str()) {
+            ISSUE_DEADLINE
         } else {
             ANSWER_DEADLINE
         };
@@ -305,6 +312,24 @@ mod coordinator_tests {
         tokio::time::sleep(github_writes::TIMEOUT + directory::WORKTREE_DEADLINE).await;
         gateway.coordinator_answered(1, Ok("started".into()));
         assert_eq!(call.await.unwrap().unwrap(), "started");
+    }
+
+    /// GitHub may take its whole limit for each request of an issue tool (#2816).
+    #[tokio::test(start_paused = true)]
+    async fn an_issue_tool_waits_for_githubs_answer() {
+        for tool in ISSUE_TOOLS {
+            let (out, mut frames) = mpsc::channel(4);
+            let gateway = LinkGateway::new(WireDaemonId::new("d1").unwrap(), out);
+            let g = Arc::clone(&gateway);
+            let call = tokio::spawn(async move {
+                g.coordinator_call("s1".into(), tool.into(), "{}".into())
+                    .await
+            });
+            frames.recv().await.unwrap();
+            tokio::time::sleep(github_writes::TIMEOUT * 2).await;
+            gateway.coordinator_answered(1, Ok("done".into()));
+            assert_eq!(call.await.unwrap().unwrap(), "done", "{tool}");
+        }
     }
 
     /// The long wait is for a start only: any other call ends after 20 s.

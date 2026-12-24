@@ -91,7 +91,7 @@ e2e_plan() { # <e2e-json>
   printf '{"full":false,"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":[],"e2e":%s}' "$1"
 }
 e2e_none='{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}'
-e2e_some='{"full":false,"images":true,"kube":["auth","auth2"],"prod":false,"policy":false,"compose":false,"local":true,"sandbox":false,"browsers":["chromium"]}'
+e2e_some='{"full":false,"images":true,"kube":["core","auth2"],"breakage":false,"prod":false,"policy":false,"compose":false,"local":true,"sandbox":false,"browsers":["chromium"]}'
 p_none="$(e2e_plan "$e2e_none")"; p_some="$(e2e_plan "$e2e_some")"; p_full="$(e2e_plan "${e2e_some/\"full\":false/\"full\":true}")"
 for job in images kube-e2e kube-prod-e2e kube-policy compose-example sandbox; do
   expect "e2e-job $job: nothing selected" "" 1 "$p_none" "$stub" e2e-job "$job"
@@ -104,20 +104,32 @@ expect "e2e-job kube-e2e: selected" "" 0 "$p_some" "$stub" e2e-job kube-e2e
 expect "e2e-job kube-prod-e2e: the local stack alone selects it" "" 0 "$p_some" "$stub" e2e-job kube-prod-e2e
 expect "e2e-job kube-policy: not selected" "" 1 "$p_some" "$stub" e2e-job kube-policy
 expect "e2e-job sandbox: not selected" "" 1 "$p_some" "$stub" e2e-job sandbox
-expect "e2e-shard kube-e2e auth: selected" "" 0 "$p_some" "$stub" e2e-shard kube-e2e auth
-expect "e2e-shard kube-e2e base: not selected" "" 1 "$p_some" "$stub" e2e-shard kube-e2e base
-expect "e2e-shard kube-e2e base: no plan" "" 0 "" "$stub" e2e-shard kube-e2e base
+expect "e2e-shard kube-e2e core: selected" "" 0 "$p_some" "$stub" e2e-shard kube-e2e core
+expect "e2e-shard kube-e2e provisioning: not selected" "" 1 "$p_some" "$stub" e2e-shard kube-e2e provisioning
+expect "e2e-shard kube-e2e provisioning: no plan" "" 0 "" "$stub" e2e-shard kube-e2e provisioning
 expect "e2e-shard kube-prod-e2e prod: not selected" "" 1 "$p_some" "$stub" e2e-shard kube-prod-e2e prod
 expect "e2e-shard kube-prod-e2e local-a: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-a
 expect "e2e-shard kube-prod-e2e local-b: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-b
 # #2845: the kind matrices are the selected legs of scripts/ci-kube-shards.json, every leg on a doubt.
-legs() { jq -c --arg j "$1" '[.[$j][] | del(.about)]' "$ROOT/scripts/ci-kube-shards.json"; }
+# legs <job> [breakage]: what the select prints for every leg, `"matrix": "chart"` being 1 with the seeded breakages, else 0 (#2852).
+legs() { jq -c --arg j "$1" --arg b "${2:-1}" '[.[$j][] | del(.about) | if .matrix == "chart" then .matrix = $b else . end]' "$ROOT/scripts/ci-kube-shards.json"; }
 for job in kube-e2e kube-prod-e2e; do
   expect "e2e-matrix $job: a full e2e plan is every leg" "$(legs "$job")" 0 "$p_full" "$stub" e2e-matrix "$job"
   expect "e2e-matrix $job: no plan is every leg" "$(legs "$job")" 0 "" "$stub" e2e-matrix "$job"
   expect "e2e-matrix $job: nothing selected is no leg" "[]" 0 "$p_none" "$stub" e2e-matrix "$job"
 done
-expect "e2e-matrix kube-e2e: the selected legs, with their settings" "$(legs kube-e2e | jq -c '[.[] | select(.shard == "auth" or .shard == "auth2")]')" 0 "$p_some" "$stub" e2e-matrix kube-e2e
+expect "e2e-matrix kube-e2e: the selected legs, with their settings" "$(legs kube-e2e 0 | jq -c '[.[] | select(.shard == "core" or .shard == "auth2")]')" 0 "$p_some" "$stub" e2e-matrix kube-e2e
+core_matrix() { # <name> <plan> <want>: whether the core shard runs the seeded chart breakages
+  cases=$((cases + 1))
+  local got
+  got="$(PLAN="$2" "$S" e2e-matrix kube-e2e | jq -r '.[] | select(.shard == "core") | .matrix')"
+  if [ "$got" != "$3" ]; then echo "FAIL $1: want $3, got $got"; failures=$((failures + 1)); fi
+}
+core_matrix "the breakages stay out when the plan does not select them" "$p_some" 0
+core_matrix "the breakages run when the plan selects them" "${p_some/\"breakage\":false/\"breakage\":true}" 1
+core_matrix "the breakages run when the plan does not say" "${p_some/\"breakage\":false,/}" 1
+core_matrix "the breakages run in the full set" "$p_full" 1
+core_matrix "the breakages run without a plan" "" 1
 expect "e2e-matrix kube-prod-e2e: the local stack alone" '[{"shard":"local-a"},{"shard":"local-b"},{"shard":"local-c"},{"shard":"local-d"}]' 0 "$p_some" "$stub" e2e-matrix kube-prod-e2e
 expect "e2e-matrix: a job with no legs fails" "" 1 "$p_full" "$stub" e2e-matrix nosuch
 expect "e2e-shard kube-prod-e2e local-c: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-c

@@ -800,6 +800,7 @@ fn summary(session: SessionId, at: i64) -> micold_core::protocol::messages::Sess
         binding_notice: None,
         lost_to_oom: false,
         context_tokens: None,
+        compactions: 0,
         last_activity_at: Some(at),
         input_serial: 0,
         live_shells: Vec::new(),

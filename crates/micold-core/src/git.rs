@@ -334,7 +334,12 @@ impl GitCli {
 
     /// `git [-c extra...] -C <repo> <args...>` with the extra environment, stdout on success.
     fn run_extra(&self, repo: &Path, args: &[&str]) -> io::Result<String> {
-        let output = self.extra_command(repo, args).output()?;
+        let mut command = self.extra_command(repo, args);
+        command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        let output = crate::socket_peers::spawn(&mut command)?.wait_with_output()?;
         if output.status.success() {
             Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         } else {
@@ -789,14 +794,12 @@ impl Git for GitCli {
         use std::process::Stdio;
         use std::sync::mpsc;
 
-        let mut child = self
-            .extra_command(
-                worktree_path,
-                &["submodule", "update", "--init", "--recursive"],
-            )
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
+        let mut command = self.extra_command(
+            worktree_path,
+            &["submodule", "update", "--init", "--recursive"],
+        );
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = crate::socket_peers::spawn(&mut command)?;
 
         // git interleaves progress/status lines across stdout and stderr; stream both live
         // (rather than buffering with `Command::output()` until the whole fetch finishes) so

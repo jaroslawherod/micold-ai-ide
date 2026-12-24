@@ -414,7 +414,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
       {bottom.away ? (
         <Button mode="contained-tonal" compact testID="transcript-jump" onPress={bottom.follow} style={{ position: "absolute", bottom: spacing.md, alignSelf: "center" }}>
           {bottom.unread ? <Text testID="transcript-jump-unread">{"● "}</Text> : null}
-          {t("transcript.jump")}
+          {bottom.unreadCount > 0 ? t("transcript.jumpNew", { count: bottom.unreadCount }) : t("transcript.jump")}
         </Button>
       ) : null}
       </View>
