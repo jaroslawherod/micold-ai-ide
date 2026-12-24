@@ -62,6 +62,13 @@ pub const NO_ROOM_EVENT: &str = "worker_no_room";
 /// The event of a closed worker whose pod is kept for its unsaved work.
 pub const KEPT_EVENT: &str = "worker_kept";
 
+/// The event of a worker whose daemon is away longer than the relink bound.
+pub const UNREACHABLE_EVENT: &str = "worker_unreachable";
+/// The event of an unreachable worker that is back.
+pub const BACK_EVENT: &str = "worker_back";
+/// The event of a worker whose work is gone.
+pub const LOST_EVENT: &str = "worker_lost";
+
 /// How many transitions one look may make before the next one: more than any row has.
 const STEPS: usize = 16;
 
@@ -76,6 +83,11 @@ const READ_LIMIT: Duration = Duration::from_secs(3);
 /// The key of the one message of the start `start_id`.
 pub(super) fn start_key(start_id: &str) -> String {
     format!("worker_start:{start_id}")
+}
+
+/// The key of the one message that the worker of `unit` is lost.
+pub(super) fn lost_key(unit: &str) -> String {
+    format!("{LOST_EVENT}:{unit}")
 }
 
 /// The pods of workers, where the backend makes them. Not installed anywhere else (FR-006).
@@ -114,6 +126,8 @@ enum Looked {
 #[derive(Default)]
 struct Memory {
     in_turn: bool,
+    /// Whether an earlier look could tell if its daemon is linked.
+    looked: bool,
 }
 
 impl WorkerPods {
@@ -129,11 +143,15 @@ impl WorkerPods {
         poll: Duration,
     ) -> Option<DropGuard> {
         let template = provisioning.coordinator_template()?;
+        let bounds = Bounds {
+            relink: i64::try_from(template.relink_secs).unwrap_or(i64::MAX),
+            ..Bounds::default()
+        };
         let pods = Arc::new(Self {
             hands: PodHands::new(tokens, directory, provisioning, enrollment, template),
             shared: Arc::downgrade(shared),
             runtime: tokio::runtime::Handle::current(),
-            bounds: Bounds::default(),
+            bounds,
             poll,
             place: tokio::sync::Mutex::new(()),
             driven: Mutex::default(),
@@ -411,12 +429,17 @@ impl WorkerPods {
         let mut seen = Seen::nothing(now, &next);
         let coordinator = row.coordinator.clone();
         let unit = row.unit.clone();
-        let deleted = row.over == Some(Over::Deleted);
+        let (deleted, lost) = (row.over == Some(Over::Deleted), row.is_lost());
         let asked = self
             .db(move |tokens| {
                 if deleted {
                     // The call that deleted it may have been cut off before its unit ended.
                     super::worker_calls::stop_deleted(tokens, &unit).map_err(told)?;
+                }
+                if lost {
+                    let env = tokens.queue_env();
+                    let env = env.message_env();
+                    super::messages::close_questions_of(&env, &coordinator, &unit).map_err(told)?;
                 }
                 let runtime = tokens.coordinator_runtime.get(&coordinator).map_err(text)?;
                 let removed = match runtime {
@@ -428,16 +451,18 @@ impl WorkerPods {
                         .is_none(),
                 };
                 let units = tokens.units.units().map_err(text)?;
-                let closed = units
-                    .iter()
-                    .any(|u| u.record.id.as_str() == unit && u.record.state == UnitState::Done);
-                Ok((removed, closed))
+                let unit = units.iter().find(|u| u.record.id.as_str() == unit);
+                let closed = unit.is_some_and(|u| u.record.state == UnitState::Done);
+                let at_rest =
+                    unit.is_some_and(|u| u.is_parked() || u.record.state != UnitState::Running);
+                Ok((removed, closed, at_rest))
             })
             .await;
         match asked {
-            Ok((removed, closed)) => {
+            Ok((removed, closed, at_rest)) => {
                 seen.coordinator_removed = removed;
                 seen.unit_closed = closed;
+                seen.at_rest = at_rest;
             }
             Err(error) => {
                 tracing::warn!(unit = row.unit, %error, "worker pod: its coordinator was not read");
@@ -446,6 +471,12 @@ impl WorkerPods {
         if let Some(id) = &row.instance {
             seen.instance = self.instance(id).await;
             seen.linked = self.hands.linked(id).await;
+            seen.first_look = !memory.looked;
+            memory.looked |= seen.linked.is_some();
+            let ran = !matches!(row.state, WorkerState::Starting | WorkerState::Releasing);
+            if ran && seen.linked != Some(true) && self.emptied(id).await {
+                seen.instance = Some(InstanceSeen::Absent);
+            }
         }
         if row.state == WorkerState::Starting && (row.instance.is_none() || row.step.is_none()) {
             seen.template = self.template().await;
@@ -474,11 +505,13 @@ impl WorkerPods {
             (WorkerState::Starting, Some(at @ (StartStep::Workspace | StartStep::Session))) => {
                 seen.start = self.session_there(row, daemon, at, started).await;
             }
+            (WorkerState::Running | WorkerState::Unreachable, _)
+                if row.unlinked_since.is_some() =>
+            {
+                seen.session = self.sessions(daemon).await;
+            }
             (WorkerState::Checking | WorkerState::Kept, _) => {
-                let session = match self.hands.directory() {
-                    Ok(directory) => sessions_of(&directory.list().await, daemon),
-                    Err(_) => None,
-                };
+                let session = self.sessions(daemon).await;
                 let in_turn = session == Some(SessionSeen::InTurn);
                 seen.turn_ended = memory.in_turn && !in_turn;
                 memory.in_turn = in_turn;
@@ -487,6 +520,28 @@ impl WorkerPods {
             _ => {}
         }
         seen
+    }
+
+    /// The sessions on `daemon`, as [`sessions_of`] tells them.
+    async fn sessions(&self, daemon: &str) -> Option<SessionSeen> {
+        let directory = self.hands.directory().ok()?;
+        sessions_of(&directory.list().await, daemon)
+    }
+
+    /// Whether the volume of a worker that ran is gone (FR-024): with its instance `id`, without
+    /// it, or for an empty one, which the listener reports when the daemon had enrolled.
+    async fn emptied(&self, id: &str) -> bool {
+        let Ok(provisioning) = self.hands.provisioning() else {
+            return false;
+        };
+        match provisioning.row(id).await {
+            Ok(Some(row)) => match &row.state {
+                ProvisionState::Failed { failure } if failure.cause == "volume_replaced" => true,
+                _ => self.hands.gone(id).await,
+            },
+            // Without its row only [`Self::instance`] can tell.
+            Ok(None) | Err(_) => false,
+        }
     }
 
     /// Whether a coordinator that needs a pod goes before the next attempt of a worker.
@@ -1286,12 +1341,55 @@ fn cause_text(row: &WorkerRecord) -> String {
         Some(WorkerCause::NoNode) => "no node of the cluster has room for its pod",
         Some(WorkerCause::Quota) => "the quota of the cluster is used up",
         Some(WorkerCause::ListenerNotRunning) => "the service that makes pods is not running",
-        Some(WorkerCause::Failed) | None => "its pod failed",
+        // The last two belong to a worker that has run, whose messages say it themselves.
+        Some(WorkerCause::Failed | WorkerCause::Unreachable | WorkerCause::Lost) | None => {
+            "its pod failed"
+        }
     };
     match &row.cause_detail {
         Some(detail) => format!("{words}: {detail}"),
         None => words.to_owned(),
     }
+}
+
+/// Beside the row of a worker that is lost: its unit stops and its coordinator is told once. The
+/// mark of its item follows from the row.
+pub(super) fn tell_lost(tokens: &TokenService, beside: &mut Beside, row: &WorkerRecord) {
+    beside.stop = Some(row.unit.clone());
+    let cause = match row.confirmed_by {
+        Some(_) => "a user discarded its workspace",
+        None => "its workspace is gone",
+    };
+    let body = json!({
+        "task": row.task,
+        "ref": ref_of(tokens, row),
+        "branch": row.branch,
+        "cause": format!("{cause}: its work that was not pushed is lost"),
+        "next": "it is not started again by itself: look at what was pushed to its branch, close \
+                 its unit with close_unit, which ends the task, and enqueue the rest of its work \
+                 again",
+    });
+    beside.messages.push(of_worker(
+        row,
+        &lost_key(&row.unit),
+        LOST_EVENT,
+        "a worker is lost with its unpushed work",
+        &body,
+    ));
+}
+
+/// The message `kind` about the worker of `row`, stored once under `key`.
+fn of_worker(row: &WorkerRecord, key: &str, kind: &str, subject: &str, body: &Value) -> NewMessage {
+    let unit = Some(row.unit.as_str());
+    event(
+        &row.coordinator,
+        None,
+        unit,
+        key,
+        kind,
+        subject,
+        &body.to_string(),
+    )
 }
 
 /// The change from `old` to `new` with the unit, the item and the message that belong to it, in
@@ -1364,16 +1462,46 @@ fn store_change(
                 .and_then(|text| serde_json::from_str(text).ok())
                 .unwrap_or(Value::Null);
             let body = json!({ "ref": ref_of(tokens, &new), "unsaved": left });
-            beside.messages.push(event(
-                &new.coordinator,
-                None,
-                Some(&new.unit),
+            beside.messages.push(of_worker(
+                &new,
                 &format!("{KEPT_EVENT}:{}", new.unit),
                 KEPT_EVENT,
                 "a closed worker is kept: it has unsaved work",
-                &body.to_string(),
+                &body,
             ));
         }
+        Some(kind @ (Change::Unreachable | Change::Back)) => {
+            // Both name the same absence: a worker that goes away again is told again.
+            let since = old.unlinked_since.unwrap_or(new.updated_at);
+            let absence = format!("{UNREACHABLE_EVENT}:{}:{since}", new.unit);
+            let (key, event, subject, cause, next) = if kind == Change::Unreachable {
+                (
+                    absence,
+                    UNREACHABLE_EVENT,
+                    "a worker cannot be reached",
+                    "its workspace does not answer; nothing in it is lost",
+                    "wait: you are told when it is back, and its conversation goes on then. Do not \
+                     start its work again; tell the user, who can discard it",
+                )
+            } else {
+                (
+                    format!("{absence}:back"),
+                    BACK_EVENT,
+                    "a worker is back",
+                    "its workspace answers again",
+                    "nothing: its conversation goes on where it was",
+                )
+            };
+            let body = json!({
+                "task": task,
+                "ref": ref_of(tokens, &new),
+                "cause": cause,
+                "next": next,
+            });
+            let message = of_worker(&new, &key, event, subject, &body);
+            beside.messages.push(message);
+        }
+        Some(Change::Lost) => tell_lost(tokens, &mut beside, &new),
     }
     let now = env.now;
     let stored = change_beside(&env, &Projects::default(), None, &beside, unit, |board| {

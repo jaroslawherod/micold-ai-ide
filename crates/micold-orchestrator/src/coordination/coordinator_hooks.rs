@@ -496,14 +496,14 @@ impl Ports {
         let briefing = match (start.briefing, start.prepared) {
             (BriefingKind::First, _) => None,
             (BriefingKind::AfterLoss, Some(prepared)) => Some(prepared.to_owned()),
-            (BriefingKind::AfterLoss, None) => Some(
-                Briefing::after_loss(record.name.clone(), record.projects.clone(), Vec::new())
-                    .render(),
-            ),
+            (BriefingKind::AfterLoss, None) => {
+                let running = self.running(coordinator).await;
+                let (name, projects) = (record.name.clone(), record.projects.clone());
+                Some(Briefing::after_loss(name, projects, Vec::new(), running).render())
+            }
             // Every running unit of the coordinator, on any daemon (review A2 M3 F5).
             (BriefingKind::AfterSessionEnd, _) => {
-                let units = self.units_in(coordinator, None, UnitState::Running).await;
-                let units = units.into_iter().map(|(unit, _)| unit).collect();
+                let units = self.running(coordinator).await;
                 Some(
                     Briefing::after_session_end(
                         record.name.clone(),
@@ -634,6 +634,12 @@ impl Ports {
         units_in(tokens, coordinator, on, state).await
     }
 
+    /// `coordinator`'s running units, wherever they are.
+    async fn running(&self, coordinator: &str) -> Vec<UnitRecord> {
+        let units = self.units_in(coordinator, None, UnitState::Running).await;
+        units.into_iter().map(|(unit, _)| unit).collect()
+    }
+
     /// Retire lost instance `id` (FR-010, FR-012): its row removed, a start in flight on it
     /// cancelled first, then its units `stopped` with the daemon kept on them; the briefing after
     /// the loss. Nothing is stopped while the row stays (review A M3 F3).
@@ -658,8 +664,10 @@ impl Ports {
         let Ok(record) = self.coordinator(coordinator).await else {
             return Ok(None);
         };
+        // Those in pods of their own go on (#2915 FR-025).
+        let running = self.running(coordinator).await;
         Ok(Some(
-            Briefing::after_loss(record.name, record.projects, stopped).render(),
+            Briefing::after_loss(record.name, record.projects, stopped, running).render(),
         ))
     }
 }

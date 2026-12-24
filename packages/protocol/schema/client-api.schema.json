@@ -163,6 +163,11 @@
           "const": "pr_closed",
           "description": "A pull request of it was closed unmerged.",
           "type": "string"
+        },
+        {
+          "const": "unreachable",
+          "description": "The daemon of its worker's own pod is away for longer than a restart takes (#2915 FR-034).",
+          "type": "string"
         }
       ]
     },
@@ -13361,6 +13366,11 @@
         {
           "const": "running",
           "description": "Its worker runs, or its unit is not over.",
+          "type": "string"
+        },
+        {
+          "const": "unreachable",
+          "description": "Its worker cannot be reached; its unit is not over, and nothing of it is deleted.",
           "type": "string"
         },
         {

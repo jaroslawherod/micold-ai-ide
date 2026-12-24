@@ -15,6 +15,7 @@ use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECK
 use micold_core::coordination::message::Outcome;
 use micold_core::coordination::pr_monitor::{Ci, CiReason, Mergeable, PrState, ReviewLink};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_pod::WorkerState;
 use micold_core::fleet::store::StoreError;
 use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
@@ -785,6 +786,8 @@ impl SqlQueueStore {
         .iter()
         .map(|r| r.try_get("unit_id"))
         .collect::<Result<_, _>>()?;
+        // What is known of the workers in pods of their own (#2915 FR-024, FR-034).
+        let pods = super::worker_pods_store::rows_in(&mut *conn, &self.tenant()).await?;
         // The latest `done` of each unit, whether it named a pull request, and when it was stored.
         let mut done: BTreeMap<String, (Option<Outcome>, bool, i64)> = BTreeMap::new();
         for row in &sqlx::query(
@@ -915,10 +918,14 @@ impl SqlQueueStore {
                     Some(UnitState::Stopped) => Worker::Stopped,
                     Some(UnitState::Failed) => Worker::Failed,
                 };
-                let lost = reads.lost.map_or_else(
-                    || t.blocks().contains(&BlockCause::WorkspaceLost),
-                    |lost| lost.contains(unit),
-                );
+                let pod = pods.iter().find(|row| row.unit == *unit);
+                f.unreachable = pod.is_some_and(|row| row.state == WorkerState::Unreachable);
+                let lost = pod.is_some_and(|row| row.is_lost());
+                let lost = lost
+                    || reads.lost.map_or_else(
+                        || t.blocks().contains(&BlockCause::WorkspaceLost),
+                        |lost| lost.contains(unit),
+                    );
                 if lost && f.worker != Worker::Closed {
                     f.worker = Worker::WorkspaceLost;
                 }

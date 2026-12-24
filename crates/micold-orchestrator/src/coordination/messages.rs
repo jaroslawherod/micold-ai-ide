@@ -533,9 +533,7 @@ pub fn session_ended(
 ) -> Result<Option<UnitState>, CoordinatorCallError> {
     let coordinator = unit.record.coordinator.as_str();
     let unit_id = unit.record.id.as_str();
-    close_questions(env, coordinator, |m| {
-        m.message.unit.as_deref() == Some(unit_id)
-    })?;
+    close_questions_of(env, coordinator, unit_id)?;
     let has_done = env
         .messages
         .list(coordinator)
@@ -864,13 +862,35 @@ pub(crate) fn watch_worker_exits(
                     .await
                     .unwrap_or_default();
             let answered = answers(&strong, &snapshot, &units).await;
-            if let Some(service) = keeping.as_ref().and_then(std::sync::Weak::upgrade) {
-                // Rows that cannot be read tell nothing: those of the last look stay kept.
-                if let Ok(kept) = service.with_an_instance().await {
-                    watch.keep(kept);
-                }
-            }
-            let lost = watch.look(&snapshot, &units, &answered, tokens.now());
+            let service = keeping.as_ref().and_then(std::sync::Weak::upgrade);
+            let kept = match service {
+                Some(service) => service.with_an_instance().await.ok(),
+                None => Some(std::collections::BTreeSet::new()),
+            };
+            let store = std::sync::Arc::clone(&tokens);
+            let pods = tokio::task::spawn_blocking(move || store.worker_pods.list().ok())
+                .await
+                .ok()
+                .flatten();
+            // Rows that cannot be read tell nothing: this look is the next one's.
+            let (Some(mut kept), Some(pods)) = (kept, pods) else {
+                continue;
+            };
+            // A worker in a pod of its own is never lost for being away (#2915 FR-034), and what
+            // became of it while it was is its driver's to say.
+            kept.extend(pods.iter().filter_map(|row| row.instance.clone()));
+            watch.keep(kept);
+            let away: std::collections::BTreeSet<&str> = units
+                .iter()
+                .filter(|u| {
+                    let mut away = pods.iter().filter(|row| row.is_away());
+                    away.any(|row| row.unit == u.record.id.as_str())
+                })
+                .filter_map(|u| u.session_id.as_deref())
+                .collect();
+            let mut lost = watch.look(&snapshot, &units, &answered, tokens.now());
+            stopped.retain(|session| !away.contains(session.as_str()));
+            lost.retain(|session| !away.contains(session.as_str()));
             stopped.extend(lost.iter().cloned());
             tokens.set_lost(lost);
             if stopped.is_empty() {
@@ -898,6 +918,16 @@ pub(crate) fn watch_worker_exits(
             }
         }
     });
+}
+
+/// Close every open question of `unit`, whose worker is gone.
+pub(super) fn close_questions_of(
+    env: &MessageEnv<'_>,
+    coordinator: &str,
+    unit: &str,
+) -> Result<(), CoordinatorCallError> {
+    let mine = |m: &StoredMessage| m.message.unit.as_deref() == Some(unit);
+    close_questions(env, coordinator, mine)
 }
 
 fn close_questions(

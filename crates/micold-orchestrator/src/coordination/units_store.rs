@@ -114,6 +114,22 @@ async fn insert_coordinator(conn: &mut AnyConnection, tenant: &str) -> Result<()
     Ok(())
 }
 
+/// Set the running unit `id` `stopped` in the caller's transaction; one that is over stays as it is.
+pub(super) async fn stop_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    id: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE units SET state = 'stopped' WHERE tenant_id = $1 AND id = $2 AND state = 'running'",
+    )
+    .bind(tenant.to_owned())
+    .bind(id.to_owned())
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Insert `new` as the running unit `id`, in the caller's transaction.
 pub(super) async fn insert_in(
     conn: &mut AnyConnection,

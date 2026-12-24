@@ -296,6 +296,22 @@ impl WorkerRecord {
         })
     }
 
+    /// Whether its work was lost before its unit was over: the unit is stopped for it (FR-024).
+    pub fn is_lost(&self) -> bool {
+        self.state == WorkerState::Releasing
+            && self.over.is_none()
+            && self.cause.as_deref() == Some(WorkerCause::Lost.key())
+    }
+
+    /// Whether the worker's end is judged by its pod alone, not by what its session does: its
+    /// daemon is away, or its pod is on its way out.
+    pub fn is_away(&self) -> bool {
+        matches!(
+            self.state,
+            WorkerState::Unreachable | WorkerState::Releasing
+        ) || self.state == WorkerState::Running && self.unlinked_since.is_some()
+    }
+
     fn with_cause(&self, cause: WorkerCause, detail: Option<String>) -> Self {
         Self {
             cause: Some(cause.key().to_owned()),

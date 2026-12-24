@@ -3025,6 +3025,8 @@ pub enum WorkerPodState {
     Starting,
     /// Its worker runs, or its unit is not over.
     Running,
+    /// Its worker cannot be reached; its unit is not over, and nothing of it is deleted.
+    Unreachable,
     /// Its unit is over; its last turn ends and its work is checked.
     Checking,
     /// Its unit is over and something in it is unsaved.

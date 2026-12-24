@@ -11,7 +11,7 @@ use micold_core::coordination::board::{
 };
 use micold_core::coordination::message::MAX_BODY_BYTES;
 use micold_core::coordination::pr_monitor::PrState;
-use micold_core::coordination::unit::StoredUnit;
+use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::fleet::store::CoordinatorStore;
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
@@ -133,6 +133,12 @@ pub(super) fn change_beside<R>(
 ) -> Result<Option<(R, Vec<Pointer>)>, CoordinatorCallError> {
     let mut units = env.units.units().map_err(internal)?;
     units.extend(unit);
+    let stopped = units
+        .iter_mut()
+        .filter(|u| beside.stop.as_deref() == Some(u.record.id.as_str()));
+    for unit in stopped.filter(|u| u.record.state == UnitState::Running) {
+        unit.record.state = UnitState::Stopped;
+    }
     let reads = Reads {
         units: &units,
         selections: &projects.selections,
@@ -391,6 +397,17 @@ fn worker_of(
         .and_then(|u| Some((unit.to_owned(), u.session_id?))))
 }
 
+/// Whether the coordinator was told that the worker of `task` is lost, when its mark was set.
+fn told_lost(env: &QueueEnv<'_>, task: &StoredTask) -> Result<bool, CoordinatorCallError> {
+    let Some(unit) = &task.unit else {
+        return Ok(false);
+    };
+    let key = super::worker_pods::lost_key(unit);
+    let messages = env.messages.list(&task.task.coordinator);
+    let messages = messages.map_err(internal)?;
+    Ok(messages.iter().any(|(m, _)| m.message.request_id == key))
+}
+
 /// What a new mark tells: the user is asked about the failed checks, the coordinator hears of the
 /// rest (`item_blocked`), once per mark. A question of the worker is in its inbox already.
 fn tell_mark(
@@ -401,9 +418,12 @@ fn tell_mark(
 ) -> Result<Option<Pointer>, CoordinatorCallError> {
     let next = match cause {
         BlockCause::BounceLimit => return ask_about_bounces(env, task),
-        BlockCause::Question | BlockCause::ProjectUnselected | BlockCause::ProjectRemoved => {
-            return Ok(None)
-        }
+        // The last is told with the change that sets it, as `worker_unreachable` (#2915).
+        BlockCause::Question
+        | BlockCause::ProjectUnselected
+        | BlockCause::ProjectRemoved
+        | BlockCause::Unreachable => return Ok(None),
+        BlockCause::WorkspaceLost if told_lost(env, task)? => return Ok(None),
         BlockCause::Dependency => {
             "the task it comes after ended without being done: change or clear the edge with \
              set_task_after, or cancel it"

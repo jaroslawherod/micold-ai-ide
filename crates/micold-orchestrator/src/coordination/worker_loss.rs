@@ -25,7 +25,7 @@ use crate::trackers::tokens::TokenService;
 
 /// Audit action of the workers' pods that went with their coordinator.
 pub const WORKERS_REMOVED: &str = "coordinator.workers_removed";
-/// Audit action of a kept pod that a user discarded.
+/// Audit action of a kept or unreachable pod that a user discarded.
 pub const WORKER_DISCARDED: &str = "worker.discarded";
 
 /// How often a removal or a discard judges rows that change under it.
@@ -128,10 +128,17 @@ fn end_rows(
     mut beside: Beside,
 ) -> Result<bool, ApiError> {
     let env = tokens.queue_env();
-    beside.pods = rows
+    let pods = rows
         .iter()
-        .filter_map(|row| Some(PodWrite::put(row, row.ended(end.clone(), env.now)?)))
+        .filter_map(|row| {
+            let ended = row.ended(end.clone(), env.now)?;
+            if ended.is_lost() {
+                super::worker_pods::tell_lost(tokens, &mut beside, &ended);
+            }
+            Some(PodWrite::put(row, ended))
+        })
         .collect();
+    beside.pods = pods;
     let stored = change_beside(&env, &Projects::default(), None, &beside, None, |board| {
         for row in rows.iter().filter(|r| r.state == WorkerState::Starting) {
             let task = row.task.as_deref();
@@ -249,7 +256,10 @@ fn busy() -> ApiError {
 }
 
 fn not_kept() -> ApiError {
-    ApiError::refused("not_kept", "this worker's pod is not kept for unsaved work")
+    ApiError::refused(
+        "not_kept",
+        "this worker's pod is neither kept for unsaved work nor unreachable",
+    )
 }
 
 async fn row_of(tokens: &Arc<TokenService>, unit: &str) -> Result<Option<WorkerRecord>, ApiError> {
@@ -257,8 +267,9 @@ async fn row_of(tokens: &Arc<TokenService>, unit: &str) -> Result<Option<WorkerR
     blocking(move || tokens.worker_pods.get(&unit).map_err(internal)).await
 }
 
-/// `discard_worker_pod`: release the kept pod of `unit` with what is in it, once `seen` names what
-/// is unsaved in it now (FR-019).
+/// `discard_worker_pod`: release the kept or unreachable pod of `unit` with what is in it, once
+/// `seen` names what is unsaved in it now (FR-019). A worker that comes back first stays (FR-034),
+/// and one whose unit was not over is lost.
 pub(crate) async fn discard(
     tokens: Arc<TokenService>,
     actor: String,
@@ -267,10 +278,10 @@ pub(crate) async fn discard(
 ) -> Result<ServerBody, ApiError> {
     let pods = tokens.worker_service().cloned();
     for _ in 0..TRIES {
-        let kept = row_of(&tokens, &unit)
-            .await?
-            .filter(|row| row.state == WorkerState::Kept);
-        let row = kept.ok_or_else(not_kept)?;
+        let row = row_of(&tokens, &unit).await?;
+        let row = row
+            .filter(|row| matches!(row.state, WorkerState::Kept | WorkerState::Unreachable))
+            .ok_or_else(not_kept)?;
         let loss = loss_of(pods.as_ref(), &row).await;
         if loses(&loss) && loss.digest != seen {
             return Ok(ServerBody::LossConfirmation {

@@ -12,7 +12,9 @@ use micold_core::coordination::coordinator_pod::TemplateSeen;
 use micold_core::coordination::placement::Candidate;
 use micold_core::coordination::places::{Asks, Book, Refused};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
-use micold_core::coordination::worker_pod::{Accepted, Ended, WorkerRecord, WorkerState};
+use micold_core::coordination::worker_pod::{
+    Accepted, Ended, WorkerCause, WorkerRecord, WorkerState,
+};
 use micold_core::fleet::store::UnitStore as _;
 use micold_core::platform::client_api::messages::{ChildRow, WorkerPodState, WorkerPodView};
 use micold_core::platform::mcp::peer::split_project_ref;
@@ -666,20 +668,25 @@ pub(super) fn pod_view(row: &WorkerRecord) -> WorkerPodView {
     let state = match row.state {
         WorkerState::Starting => WorkerPodState::Starting,
         WorkerState::Running => WorkerPodState::Running,
+        WorkerState::Unreachable => WorkerPodState::Unreachable,
         WorkerState::Checking => WorkerPodState::Checking,
         WorkerState::Kept => WorkerPodState::Kept,
         WorkerState::Releasing => WorkerPodState::Releasing,
     };
     let starting = row.state == WorkerState::Starting;
     let kept = row.state == WorkerState::Kept;
+    let unreachable = row.state == WorkerState::Unreachable;
+    // Of a unit that is over too: its row says that the work is gone (FR-024).
+    let lost = row.cause.as_deref() == Some(WorkerCause::Lost.key());
+    let says = starting || unreachable || lost;
     let unsaved = row.unsaved.as_deref().filter(|_| kept);
     WorkerPodView {
         state,
         attempt: (starting && row.attempts > 0).then_some(row.attempts + 1),
-        cause: row.cause.clone().filter(|_| starting),
-        cause_detail: row.cause_detail.clone().filter(|_| starting),
+        cause: row.cause.clone().filter(|_| says),
+        cause_detail: row.cause_detail.clone().filter(|_| says),
         unsaved: unsaved.and_then(|text| serde_json::from_str(text).ok()),
-        can_discard: kept,
+        can_discard: kept || unreachable,
     }
 }
 
