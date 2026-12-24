@@ -135,6 +135,21 @@ if [ "$CHART" = "$ROOT/deploy/helm/micold" ]; then
   done
 fi
 
+# conform <kubeconform args>: run it, and again when a schema download failed (#2943). A manifest it
+# rejects fails at once.
+conform() {
+  local out rc try
+  for try in 1 2 3; do
+    rc=0
+    out="$(kubeconform "$@" 2>&1)" || rc=$?
+    { [ "$rc" -ne 0 ] && [ "$try" -lt 3 ] && grep -q 'failed downloading schema' <<<"$out"; } || break
+    echo "chart-check: a schema download failed, trying again" >&2
+    sleep "${CHART_CHECK_RETRY_SECONDS:-15}"
+  done
+  printf '%s\n' "$out"
+  return "$rc"
+}
+
 failed=0
 for set in "${sets[@]}"; do
   args=(-f "$CHART/$set")
@@ -153,7 +168,7 @@ for set in "${sets[@]}"; do
     failed=1
     continue
   fi
-  if ! kubeconform -strict -summary -kubernetes-version "$K8S_VERSION" "${crd_schemas[@]}" "$work/rendered.yaml"; then
+  if ! conform -strict -summary -kubernetes-version "$K8S_VERSION" "${crd_schemas[@]}" "$work/rendered.yaml"; then
     echo "chart-check: kubeconform rejected the manifests rendered with $set" >&2
     echo "chart-check: CRD kinds are validated against $CRD_CATALOGUE; it looked for the Gateway API HTTPRoute v1 and TLSRoute v1alpha2 (the chart's link.tlsRoute.apiVersion default), cert-manager Certificate and Issuer v1, and Envoy Gateway BackendTrafficPolicy v1alpha1" >&2
     failed=1
