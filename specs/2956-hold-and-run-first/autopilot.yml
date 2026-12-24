@@ -197,6 +197,7 @@ reviews:
     round: 1
     scope: design
     snapshot: "337199901c15392a47ec5944b38935e6d9bdc271:39fedd2357e3e2544a9d933d7f293a4e77feb602"
+    head: 39fedd2357e3e2544a9d933d7f293a4e77feb602
     verdict: "pending: prompt in /tmp/scratch-2956/plan-review-prompt.txt"
 declined: []
 handover: None.
