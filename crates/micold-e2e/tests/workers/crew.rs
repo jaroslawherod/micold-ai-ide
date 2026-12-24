@@ -189,6 +189,15 @@ impl<'a> Crew<'a> {
         })
     }
 
+    /// Acknowledges every event of the coordinator's inbox.
+    pub(crate) fn read_all(&self) {
+        let inbox = self.tools.call("read_inbox", json!({}));
+        let events = inbox["events"].as_array().cloned().unwrap_or_default();
+        let ids: Vec<Value> = events.iter().map(|e| e["id"].clone()).collect();
+        assert!(ids.iter().all(Value::is_string), "{inbox}");
+        self.tools.call("read_inbox", json!({ "ack": ids }));
+    }
+
     /// Waits until nothing of `daemon` is left in the cluster.
     pub(crate) fn gone(&self, daemon: &str, within: Duration) {
         let selector = format!("micold.dev/daemon={daemon}");

@@ -66,3 +66,7 @@ whose sessions cannot be told while it lists a project (A-F7); the refusal when 
 | W4 | the third start found all places taken | the driver: a daemon that never enrolled could not be revoked, so the row of a start without room stayed `releasing` with its place. Read from the code and the times of the calls: the logs of the run were not reachable | `a_daemon_that_never_enrolled_has_nothing_to_revoke` |
 
 The new assertions were not run on the code before the change; W1 to W4 and A5 on kind were the red run.
+
+Second run (51576310183): A5, W1, W3 and W4 passed. W2 was red at its last start: it took the announcement made when the tasks
+were queued for the one after the release, and started before the place was free. The row now acknowledges the first one, which
+is also what lets the second be sent (research.md R7).

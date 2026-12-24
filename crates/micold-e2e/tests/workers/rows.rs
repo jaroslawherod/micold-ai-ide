@@ -92,12 +92,15 @@ fn w2_a_closed_worker_whose_work_is_pushed_gives_its_place_to_the_next_task() {
     );
     let pushed = crew.in_worktree(&daemon, &push);
     assert!(pushed.contains("pushed"), "{pushed}");
+    // The room there was when the tasks were queued is told; no more is while that is unread.
+    crew.read_all();
     crew.tools.call("close_unit", json!({"session":unit}));
     crew.gone(&daemon, RELEASED);
 
     api.until("the third task announced", Duration::from_secs(60), || {
         (crew.events("capacity_free") > 0).then_some(())
     });
+    assert_eq!(crew.events("capacity_free"), 1);
     assert_eq!(crew.events(&tasks[2]), 1, "it is announced once");
     let before = BTreeSet::from([other]);
     crew.start_task(&tasks[2]);
