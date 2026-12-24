@@ -13,7 +13,7 @@ supervised: true
 worktree_branch: claude/project-thread-s11lfm
 started: 2026-12-24
 phase: milestones
-next_step: review A of milestone M5 (code-review medium), then the pull request
+next_step: review A round 2 of milestone M5 (scoped to daebc408d), then the pull request
 prs: []
 milestones:
   - id: M5
@@ -57,6 +57,12 @@ tasks:
       - gate: Playwright coordinator and screenshots specs in Chromium
         status: run
         result: "52 passed; Firefox and WebKit are left to CI"
+      - gate: review A round 1 fixes; core board tests, orchestrator and main targets, bounce_limit, clippy of both crates, fmt
+        status: run
+        result: "green; the missing-check table is red (bounces 0, not 3) without the fix"
+      - gate: bounce_limit binary run in parallel on 4 cores
+        status: run
+        result: "96 of 96 passed at 16 at once, 48 of 48 at 24, no temp directory left; at 32 (load about 340) 19 of 64 failed: 17 in the shared link harness (link down, never listened), 2 as the daemon was unlinked at answer_question"
       - gate: kind and sandbox jobs
         status: excluded
         reason: "the fault is not in Kubernetes and nothing about sandboxes changes (D3)"
@@ -98,11 +104,28 @@ reviews:
     snapshot: "03bdd09f2de6e8e536bc1dc17b7fd317f464bdca:ab29b7539352485e1f19babae0ec4aaed4ac755e"
     head: ab29b7539352485e1f19babae0ec4aaed4ac755e
     verdict: pending
+  - review: Review A
+    round: 1
+    scope: M5
+    snapshot: "03bdd09f2de6e8e536bc1dc17b7fd317f464bdca:ab29b7539352485e1f19babae0ec4aaed4ac755e"
+    head: c228736c39c1b498167d9ecc4891bc9e8d58bbc1
+    verdict: "CHANGES (1 MAJOR, 4 MINOR; all fixed in daebc408d)"
+  - review: Review A
+    round: 2
+    scope: M5
+    snapshot: "42627c0811e88fc64fe8b841e6fc4a3819c51d14:daebc408dfb58bcdf0b7531687f4fc8d2db66b97"
+    head: daebc408dfb58bcdf0b7531687f4fc8d2db66b97
+    verdict: pending
+  - review: Visual pass
+    round: 1
+    scope: M5
+    snapshot: "03bdd09f2de6e8e536bc1dc17b7fd317f464bdca:ab29b7539352485e1f19babae0ec4aaed4ac755e"
+    head: c228736c39c1b498167d9ecc4891bc9e8d58bbc1
+    verdict: CLEAN
 declined: []
 handover: |
-  Done and committed: T034, T057-T064, all checks of the gate list. The PR title and body are under /tmp of the unit's machine.
-  Next: review A (code-review medium) on origin/main...HEAD in a fresh context, and the visual pass; the prompts are
-  /tmp/m5-2936-review-a.md and /tmp/m5-2936-visual.md. Fix a BLOCKER or MAJOR, record the verdict, then the PR as a draft
-  with "Refs #2936"; the ledger ends in it (phase done, next_step handoff).
+  Done, committed and pushed: T034, T057-T064 and the fixes of review A round 1 (daebc408d). The visual pass is CLEAN.
+  Next: review A round 2, scoped to daebc408d, prompt /tmp/m5-2936-review-a2.md. Record its verdict, then open the PR as a
+  draft from /tmp/m5-2936-pr-title.txt and /tmp/m5-2936-pr-body.md; the ledger ends in it (phase done, next_step handoff).
 escalation: None.
 followups: []
