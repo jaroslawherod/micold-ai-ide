@@ -18,7 +18,7 @@ installs the last four at the versions the project uses). It creates a kind clus
 | The orchestrator's client API, keeping its state in Postgres | `ws://127.0.0.1:8730/api/ws` |
 | The web client | `http://127.0.0.1:8731` |
 | Postgres | none; only the orchestrator uses it |
-| The daemon provisioner (backend `crd`) and one daemon listener: provisioned daemons you add run in pods of their own from the `default` [daemon template](daemon-templates.md) (`micold-daemon:local`, at most 2). The script applies the chart's `crds/` before every release and makes the CA and link Secrets once | none |
+| The daemon provisioner (backend `crd`) and one daemon listener: provisioned daemons you add run in pods of their own from the `default` [daemon template](daemon-templates.md) (`micold-daemon:local`, 8 places). The script applies the chart's `crds/` before every release and makes the CA and link Secrets once | none |
 
 The first run builds the orchestrator and web client images, which takes several minutes; later
 runs reuse the build cache. The stack starts with no project. Open `http://127.0.0.1:8731`, choose **Sign in with Local
@@ -30,6 +30,11 @@ Each daemon pod is bounded by its template: in the local stack (`daemonTemplates
 2Gi, requests equal to limits. A daemon whose sessions (a large build, say) pass the memory limit is stopped by the
 cluster and restarted, taking its running sessions with it: raise the limit for such work
 ([Daemon templates](daemon-templates.md)). The orchestrator container has no requests or limits.
+
+The template has 8 places, so one coordinator and 7 workers run at once. Their pods request 7.5 CPUs and 22 GiB of
+memory, so allow about 9 CPUs and 24 GiB for the container runtime with the rest of the cluster. With less, the stack
+still works: a pod that does not fit waits, and its task goes back to **Todo**. A second coordinator takes a place and
+8 GiB.
 
 The command returns once the stack is up, and the stack keeps running in the cluster. Both
 addresses are published by the cluster itself, on `127.0.0.1` only, so nothing has to stay open in
