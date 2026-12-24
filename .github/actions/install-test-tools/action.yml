@@ -35,7 +35,7 @@ runs:
         sudo find /etc/apt/sources.list.d -mindepth 1 -not -name ubuntu.sources -delete
         sudo apt-get update
         sudo apt-get install -y strace
-        # The orchestrator's FR-008 proof (crates/micold-daemon/tests/orchestrator/netns.rs) runs
+        # The orchestrator's FR-008 proof (crates/micold-orchestrator/tests/orchestrator/netns.rs) runs
         # under `unshare -rn` and `strace`, and fails in CI rather than skipping. ubuntu-24.04
         # restricts unprivileged user namespaces through AppArmor; lift that (absent on 22.04).
         sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true

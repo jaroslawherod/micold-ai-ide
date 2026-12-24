@@ -2,8 +2,8 @@
 //! the runtime variants the registry holds are listed through one function each, and the list is
 //! `[Kubernetes]` (plus `Unsupported` for a saved entry of a removed kind).
 
-use micold_core::daemon_config::Kind;
-use micold_core::daemons::DaemonRuntime;
+use micold_core::fleet::daemons::DaemonRuntime;
+use micold_core::platform::daemon_config::Kind;
 
 /// The kinds and runtime labels this build knows, in one place.
 fn variants() -> (Vec<&'static str>, Vec<&'static str>) {

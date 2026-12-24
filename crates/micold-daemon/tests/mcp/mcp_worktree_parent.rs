@@ -12,25 +12,30 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mcp_support::*;
-use micold_core::project::{Availability, Project};
-use micold_core::session::{AiCli, SessionId, TerminalMode};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::ops;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{AiCli, SessionId, TerminalMode};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::workspaces::ops;
 use serde_json::{json, Value};
 
-struct Fixture {
-    state: Arc<DaemonState>,
-    addr: std::net::SocketAddr,
+pub(crate) struct Fixture {
+    pub(crate) state: Arc<DaemonState>,
+    pub(crate) addr: std::net::SocketAddr,
     project: tempfile::TempDir,
     store: tempfile::TempDir,
 }
 
 impl Fixture {
-    async fn new() -> Self {
+    pub(crate) async fn new() -> Self {
+        Self::configured("").await
+    }
+
+    /// The fixture under a host configuration whose only tables are `session_tables`.
+    pub(crate) async fn configured(session_tables: &str) -> Self {
         let project = tempfile::tempdir().unwrap();
         let store = tempfile::tempdir().unwrap();
         init_repo(project.path());
@@ -38,6 +43,7 @@ impl Fixture {
         add_worktree(project.path(), "hand");
         add_worktree(project.path(), "kid");
         let state = state_over_files(project.path(), store.path());
+        state.set_config(open_gate_config(session_tables));
         let addr = serve_tool_server(&state, store.path().join("mcp")).await;
         Self {
             state,
@@ -47,15 +53,15 @@ impl Fixture {
         }
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         self.project.path()
     }
 
-    async fn call(&self, caller: SessionId, tool: &str, args: Value) -> Value {
+    pub(crate) async fn call(&self, caller: SessionId, tool: &str, args: Value) -> Value {
         call_ok(self.addr, &credential(&self.state, caller), tool, args).await
     }
 
-    async fn err(&self, caller: SessionId, tool: &str, args: Value) -> Value {
+    pub(crate) async fn err(&self, caller: SessionId, tool: &str, args: Value) -> Value {
         call_err(self.addr, &credential(&self.state, caller), tool, args).await
     }
 
@@ -65,7 +71,7 @@ impl Fixture {
         out["worktrees"].as_array().unwrap().clone()
     }
 
-    async fn row(&self, name: &str) -> Value {
+    pub(crate) async fn row(&self, name: &str) -> Value {
         self.rows(sid(1), json!({}))
             .await
             .into_iter()
@@ -74,7 +80,7 @@ impl Fixture {
     }
 
     /// Create worktree `dir` (a literal branch of the same name) as `caller`.
-    async fn create(&self, caller: SessionId, dir: &str, extra: Value) -> Value {
+    pub(crate) async fn create(&self, caller: SessionId, dir: &str, extra: Value) -> Value {
         let mut args = json!({"branch": dir});
         args.as_object_mut()
             .unwrap()
@@ -82,7 +88,7 @@ impl Fixture {
         self.call(caller, "create_worktree", args).await
     }
 
-    async fn delete(&self, dir: &str) {
+    pub(crate) async fn delete(&self, dir: &str) {
         ops::delete_worktree(
             &self.state,
             self.path().to_path_buf(),
@@ -135,11 +141,11 @@ fn state_over_files(project: &Path, store_dir: &Path) -> Arc<DaemonState> {
     Arc::new(DaemonState::new(catalog_over(store_dir, Some(workspace))))
 }
 
-fn restarted(f: &Fixture) -> Arc<DaemonState> {
+pub(crate) fn restarted(f: &Fixture) -> Arc<DaemonState> {
     Arc::new(DaemonState::new(catalog_over(f.store.path(), None)))
 }
 
-fn parent_of(row: &Value) -> (Option<&str>, Option<&str>) {
+pub(crate) fn parent_of(row: &Value) -> (Option<&str>, Option<&str>) {
     (row["parent"].as_str(), row["parent_state"].as_str())
 }
 
@@ -381,7 +387,10 @@ async fn a_restart_retires_no_worktree_while_the_worktrees_directory_cannot_be_l
 // --- US4: the catalog carries the parent for the sidebar --------------------------------------
 
 /// The parent label the catalog snapshot gives worktree `dir`.
-fn snapshot_parent(f: &Fixture, dir: &str) -> Option<micold_core::worktree::ParentLabel> {
+pub(crate) fn snapshot_parent(
+    f: &Fixture,
+    dir: &str,
+) -> Option<micold_core::workspaces::worktree::ParentLabel> {
     let project = f.path();
     f.state
         .catalog_snapshot()
@@ -400,7 +409,7 @@ async fn the_snapshot_labels_a_child_with_its_parents_current_name_and_marks_a_r
     f.create(sid(3), "c1", json!({})).await;
     f.create(sid(1), "c2", json!({})).await;
     let label = |name: &str, removed| {
-        Some(micold_core::worktree::ParentLabel {
+        Some(micold_core::workspaces::worktree::ParentLabel {
             name: name.into(),
             removed,
         })
@@ -462,9 +471,7 @@ async fn session_rows_carry_the_worktrees_parent_independent_of_origin() {
         .state
         .place_worktree(
             f.path(),
-            Some(micold_core::worktree_parent::ParentChoice::Worktree(
-                "w".into(),
-            )),
+            Some(micold_core::workspaces::worktree_parent::ParentChoice::Worktree("w".into())),
         )
         .unwrap();
     f.state

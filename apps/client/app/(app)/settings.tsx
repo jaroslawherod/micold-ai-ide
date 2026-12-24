@@ -4,16 +4,16 @@
 // was opened directly. A section picked in its index replaces the address's section, so Back still
 // leaves Settings in one step. Its keyboard shortcuts work as on the other pages.
 import React, { useCallback, useState } from "react";
-import { useChangingState, useMayChange } from "../../src/api/useMayChange";
+import { useChangingState, useMayChange } from "../../src/platform/api/useMayChange";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { SessionId } from "@micold/protocol";
-import { ShortcutSheet } from "../../src/components/ShortcutSheet";
-import { QuickSwitcher } from "../../src/features/navigation/QuickSwitcher";
-import { useShortcuts } from "../../src/features/navigation/shortcuts";
-import { NewSessionHost } from "../../src/features/session/NewSessionHost";
-import { SettingsPage, sectionOf, type SettingsSectionId } from "../../src/features/settings/SettingsPage";
-import { SnapshotProvider, useSnapshot } from "../../src/features/sidebar/SnapshotProvider";
-import { usePickedWorktree } from "../../src/features/sidebar/sidebarState";
+import { ShortcutSheet } from "../../src/features/platform/shell/ShortcutSheet";
+import { QuickSwitcher } from "../../src/features/platform/navigation/QuickSwitcher";
+import { useShortcuts } from "../../src/platform/shortcuts";
+import { NewSessionHost } from "../../src/features/sessions/NewSessionHost";
+import { SettingsPage, sectionOf, type SettingsSectionId } from "../../src/features/platform/settings/SettingsPage";
+import { SnapshotProvider, useSnapshot } from "../../src/features/platform/sidebar/SnapshotProvider";
+import { usePickedWorktree } from "../../src/features/platform/sidebar/sidebarState";
 import { useTitle } from "../../src/i18n/useTitle";
 
 export default function Settings() {

@@ -11,8 +11,8 @@ use super::diff::SideLines;
 use super::git::{object_sizes, read_bytes, worktree_bytes};
 use super::limits;
 use super::RelPath;
-use crate::github::GithubRepo;
-use crate::pull_request::{PullRequestSource, TreeListing};
+use crate::review::pull_request::{PullRequestSource, TreeListing};
+use crate::trackers::github::GithubRepo;
 
 /// Where a file is read from (data-model §5).
 #[derive(Debug, Clone, PartialEq, Eq)]

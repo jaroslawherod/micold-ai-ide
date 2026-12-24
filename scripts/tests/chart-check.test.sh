@@ -1,20 +1,13 @@
 #!/usr/bin/env bash
-# Drives scripts/chart-check.sh (#1981, FR-005, SC-004) over a chart broken two ways: a template
+# Drives scripts/checks/chart-check.sh (#1981, FR-005, SC-004) over a chart broken two ways: a template
 # helm cannot render, and a manifest Kubernetes would reject. Each must fail the check and name the
 # values file it failed with. Skips with the reason without `helm` and `kubeconform` on PATH
-# (scripts/install-kube-tools.sh installs both); the `kube-chart` CI job runs it with them.
+# (scripts/dev/install-kube-tools.sh installs both); the `kube-chart` CI job runs it with them.
 
 set -uo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-SCRIPT="$ROOT/scripts/chart-check.sh"
-
-for tool in helm kubeconform; do
-  if ! command -v "$tool" >/dev/null 2>&1; then
-    echo "chart-check.test: SKIP: $tool is not on PATH (scripts/install-kube-tools.sh installs it)"
-    exit 0
-  fi
-done
+SCRIPT="$ROOT/scripts/checks/chart-check.sh"
 
 failures=0
 cases=0
@@ -49,6 +42,41 @@ spec:
       containers:
         - name: c
           image: example.test/c:1'
+
+# #2943: kubeconform fetches its schemas from the network. A failed download is retried; a rejected
+# manifest is not. Stubbed tools, so these two cases run without helm and kubeconform installed.
+mkdir -p "$work/stub"
+printf '#!/bin/sh\nexit 0\n' >"$work/stub/helm"
+cat >"$work/stub/kubeconform" <<'STUB'
+#!/bin/sh
+echo call >>"$STUB_CALLS"
+[ "$(wc -l <"$STUB_CALLS")" -le "$STUB_FAILS" ] || exit 0
+echo "$STUB_MESSAGE"
+exit 1
+STUB
+chmod +x "$work/stub/helm" "$work/stub/kubeconform"
+new_chart "$work/stubbed" "$deployment"
+rm "$work/stubbed/ci/two.yaml"
+# stubbed <fails> <message>: the check's output and status with a kubeconform that fails <fails> times.
+stubbed() {
+  : >"$work/calls"
+  STUB_CALLS="$work/calls" STUB_FAILS="$1" STUB_MESSAGE="$2" PATH="$work/stub:$PATH" \
+    CHART="$work/stubbed" CHART_CHECK_CONFORMANCE=0 CHART_CHECK_RETRY_SECONDS=0 "$SCRIPT" 2>&1
+}
+out="$(stubbed 1 'x failed validation: failed downloading schema at https://example.test/s.json')"
+rc=$?
+if [ "$rc" -eq 0 ] && [ "$(wc -l <"$work/calls")" -eq 2 ]; then ok "a failed schema download is retried"; else fail "a failed schema download is retried (exit $rc: $out)"; fi
+out="$(stubbed 9 'x is invalid: replicas: got string, want integer')"
+rc=$?
+if [ "$rc" -ne 0 ] && [ "$(wc -l <"$work/calls")" -eq 1 ]; then ok "a rejected manifest is not retried"; else fail "a rejected manifest is not retried (exit $rc: $out)"; fi
+
+# The rest needs the real tools.
+for tool in helm kubeconform; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "chart-check.test: SKIP: $tool is not on PATH (scripts/dev/install-kube-tools.sh installs it); $cases stubbed case(s) ran, $failures failed"
+    exit "$((failures > 0))"
+  fi
+done
 
 # A good chart passes (conformance is the real chart's, so it is switched off here).
 new_chart "$work/good" "$deployment"

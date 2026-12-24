@@ -7,16 +7,18 @@
 
 use std::path::{Path, PathBuf};
 
-use micold_core::sandbox::cli::CliRuntime;
-use micold_core::sandbox::exec::{CommandOutput, RecordingRunner};
-use micold_core::sandbox::image::{ImageChoice, OwnImage};
-use micold_core::sandbox::lifecycle::{
+use micold_core::fleet::sandbox::cli::CliRuntime;
+use micold_core::fleet::sandbox::exec::{CommandOutput, RecordingRunner};
+use micold_core::fleet::sandbox::image::{ImageChoice, OwnImage};
+use micold_core::fleet::sandbox::lifecycle::{
     bring_up, container_lost, mount_set_changed, mount_set_out_of_date, restart, service_absent,
     survive_logout_changed, with_reasons, OutOfDate, RestartRequested, SandboxState, Stage,
     UnattendedBringUps, UNATTENDED_BRING_UP_DELAYS,
 };
-use micold_core::sandbox::runtime::{ContainerId, Progress, RuntimeError, RuntimeKind};
-use micold_core::sandbox::{CredentialLayout, MountSet, SandboxProfile, SandboxSpec, SecretMount};
+use micold_core::fleet::sandbox::runtime::{ContainerId, Progress, RuntimeError, RuntimeKind};
+use micold_core::fleet::sandbox::{
+    CredentialLayout, MountSet, SandboxProfile, SandboxSpec, SecretMount,
+};
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(
@@ -228,7 +230,7 @@ fn a_failed_bring_up_yields_no_container_at_all() {
 /// a bound exists.
 #[test]
 fn unenforceable_limits_are_reported_without_failing_the_bring_up() {
-    use micold_core::sandbox::{Bytes, ResourceBudget};
+    use micold_core::fleet::sandbox::{Bytes, ResourceBudget};
 
     let profile = SandboxProfile {
         budget: ResourceBudget {
@@ -281,7 +283,7 @@ fn every_state() -> Vec<SandboxState> {
         SandboxState::Starting,
         SandboxState::Running(ContainerId("9f2b".into())),
         SandboxState::Stale(ContainerId("9f2b".into())),
-        SandboxState::Failed(micold_core::sandbox::lifecycle::Failure {
+        SandboxState::Failed(micold_core::fleet::sandbox::lifecycle::Failure {
             stage: Stage::Probing,
             error: RuntimeError::NotInstalled {
                 kind: RuntimeKind::Docker,
@@ -478,7 +480,7 @@ fn a_sandbox_that_never_ran_cannot_be_lost() {
 // --- BUG-005 (T167, S-6/S-7, FR-002a, FR-036a): a sandbox found absent is brought up again -------
 
 fn failed() -> SandboxState {
-    SandboxState::Failed(micold_core::sandbox::lifecycle::Failure {
+    SandboxState::Failed(micold_core::fleet::sandbox::lifecycle::Failure {
         stage: Stage::Starting,
         error: RuntimeError::SandboxStopped {
             name: "micold-sandbox".into(),
@@ -618,7 +620,7 @@ fn the_mount_set_is_out_of_date_exactly_while_the_sets_differ() {
         paths
             .iter()
             .map(|s| {
-                micold_core::sandbox::pathmap::map_for(Path::new(s), false)
+                micold_core::fleet::sandbox::pathmap::map_for(Path::new(s), false)
                     .to_string_lossy()
                     .into_owned()
             })

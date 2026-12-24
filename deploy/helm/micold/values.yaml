@@ -4,7 +4,7 @@
 
 image:
   # The orchestrator image: the `micold-daemon` binary on distroless cc, UID 65532
-  # (Dockerfile.orchestrator).
+  # (packaging/orchestrator/Dockerfile).
   repository: ghcr.io/jaroslawherod/micold-orchestrator
   # Empty means the chart's appVersion.
   tag: ""
@@ -120,6 +120,12 @@ orchestrator:
     # true: bind every pod address instead of loopback (#1733 M2). The orchestrator then refuses
     # to start unless orchestrator.auth.config configures a sign-in provider (FR-016).
     bindAll: false
+    # Not 0: a relay container in the orchestrator pod listens on relayPort and carries it to the API on
+    # loopback, and a NodePort Service publishes it on this port of the node. For a local cluster that
+    # publishes the node port on the host's loopback (the local stack): every pod in the cluster reaches
+    # it too, with the API's token check. Not with bindAll, without enabled, or with networkPolicy.enabled.
+    nodePort: 0
+    relayPort: 8732
   auth:
     # The [auth] table of the orchestrator's daemon.toml, without its header; subtables in full,
     # `[auth.providers.github]` (#1733 M2): sign-in
@@ -133,7 +139,7 @@ orchestrator:
   # Origins allowed to open /api/ws: one `--allow-origin` each.
   allowOrigins: []
   # Extra environment of the orchestrator container, a list of {name, value} (tests only, #2126:
-  # ci/local-fakes.yaml sets MICOLD_GITHUB_API_URL to the fake GitHub).
+  # deploy/environments/local/fakes.yaml sets MICOLD_GITHUB_API_URL to the fake GitHub).
   env: []
   # The signing key set (#1740): a Secret with `signing-key.pem`, mounted read-only at
   # /etc/micold/signing and named by `signing_key_file`. "" lets the orchestrator generate one.
@@ -195,6 +201,11 @@ orchestrator:
       fastPathLabel: fast-path
       # Whether a pull request without any check counts as green.
       noChecksGreen: false
+      # Whether the daemon starts the next queued task by itself when its project's board has room
+      # (#2910).
+      autoStart: false
+      # The most tasks of one project waiting in PLAN for IMPLEMENT before auto-start stops. 1 to 100.
+      maxWaitingInPlan: 1
 
 link:
   # true: the daemon-link listener `[link_listener]` on `port` (mTLS, terminated by the
@@ -351,10 +362,10 @@ hostData:
 daemons:
   # Daemons are provisioned pods, added through the client (provisioner); these are their defaults.
   # Extra environment of each provisioned daemon's container, a list of {name, value} (tests only,
-  # #2115: ci/local-fakes.yaml puts a stand-in `claude` on PATH and a fake GitHub behind git).
+  # #2115: deploy/environments/local/fakes.yaml puts a stand-in `claude` on PATH and a fake GitHub behind git).
   env: []
   # The daemon image. It needs a shell, `git` and ca-certificates (the enroll step, and adding a
-  # project by GitHub URL, which clones it): Dockerfile.orchestrator `--target daemon`. Empty: the
+  # project by GitHub URL, which clones it): packaging/orchestrator/Dockerfile `--target daemon`. Empty: the
   # orchestrator image, which has none of them.
   image: ""
 
@@ -375,21 +386,23 @@ web:
   containerPort: 8080
   service:
     port: 80
+    # Not 0: the Service is of type NodePort, on this port of the node. Not with networkPolicy.enabled.
+    nodePort: 0
 
 # Requests and limits for the orchestrator container.
 resources: {}
 
-# Test support (#1981/#1985); set only by ci/*.yaml and the e2e harness, never in production.
+# Test support (#1981/#1985); set only by deploy/environments/e2e/ and the e2e harness, never in production.
 testDaemon:
   # true: a second container in the orchestrator pod, the same image running
   # `micold-daemon e2e-link idle`, sharing /run/micold so the suites can `kubectl exec` link
-  # verbs against the orchestrator's socket (ci/e2e.yaml).
+  # verbs against the orchestrator's socket (deploy/environments/e2e/micold.yaml).
   enabled: false
 
 testing:
   corruptRegistry:
     # true: a digest-pinned busybox init container writes an invalid orchestrator/registry.json
-    # into the data volume, so the pod must refuse to start (ci/corrupt-registry.yaml).
+    # into the data volume, so the pod must refuse to start (deploy/environments/e2e/corrupt-registry.yaml).
     enabled: false
   # One deliberately wrong manifest for the harness's seeded-breakage matrix (SC-003), set with
   # `--set testing.breakage=<v>`: none | command | user | volume | dataDir | opsPort.

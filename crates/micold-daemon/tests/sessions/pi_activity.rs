@@ -2,15 +2,15 @@
 //!
 //! Pi reports busy and idle only to code loaded into its own process, so the daemon loads a
 //! component of its own (`assets/pi-activity.ts`) that appends one `{"type","at"}` line per event to
-//! a log outside Pi's session store. `micold-daemon/src/activity.rs::pi_event` maps one of those
+//! a log outside Pi's session store. `micold-daemon/src/sessions/activity.rs::pi_event` maps one of those
 //! lines to an `ActivityEvent`; the tail that reads them and the `Activity` state machine they feed
 //! are the ones `copilot` already uses, unchanged.
 //!
 //! The mapping table asserted here is the one in `specs/029-pi-cli-provider/contracts/pi-cli.md`
 //! §Activity signal. Nothing here needs `pi` installed.
 
-use micold_core::protocol::messages::ActivitySignal;
-use micold_daemon::activity::{pi_event, Activity, ActivityEvent, HookKind};
+use micold_core::platform::protocol::messages::ActivitySignal;
+use micold_daemon::sessions::activity::{pi_event, Activity, ActivityEvent, HookKind};
 
 /// One line as the component writes it.
 fn line(kind: &str) -> String {
@@ -130,7 +130,7 @@ fn copilot_and_pi_vocabularies_do_not_bleed_into_each_other() {
     // anything, and reading it as such would move a badge on a coincidence of spelling.
     assert_eq!(pi_event(r#"{"type":"user.message","data":{}}"#), None);
     assert_eq!(
-        micold_daemon::activity::copilot_event(&line("turn_start")),
+        micold_daemon::sessions::activity::copilot_event(&line("turn_start")),
         None
     );
 }
@@ -165,8 +165,8 @@ use crate::attention;
 #[tokio::test]
 async fn a_long_pi_turn_is_granted_as_long_task_finished() {
     use attention::{claims, connect, kinds, session_id, Service};
-    use micold_core::attention::NotificationKind;
-    use micold_core::session::AiCli;
+    use micold_core::sessions::attention::NotificationKind;
+    use micold_core::sessions::session::AiCli;
 
     let b = session_id(0xB);
     let service = Service::with_threshold(&[(b, AiCli::Pi)], std::time::Duration::from_secs(30));
@@ -188,7 +188,7 @@ async fn a_long_pi_turn_is_granted_as_long_task_finished() {
 #[tokio::test]
 async fn a_short_pi_turn_is_not_granted() {
     use attention::{claims, connect, kinds, session_id, Service};
-    use micold_core::session::AiCli;
+    use micold_core::sessions::session::AiCli;
 
     let b = session_id(0xB);
     let service = Service::with_threshold(&[(b, AiCli::Pi)], std::time::Duration::from_secs(30));

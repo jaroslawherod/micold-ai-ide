@@ -8,7 +8,7 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::vte::ansi::Processor;
-use micold_daemon::terminal::{
+use micold_daemon::sessions::terminal::{
     DaemonListener, SharedTerm, SharedWriter, TerminalColors, VtSignals,
 };
 

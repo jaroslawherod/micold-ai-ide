@@ -7,7 +7,7 @@
 
 use serde_json::json;
 
-use micold_core::memory::{MemoryEvents, MemorySnapshot};
+use micold_core::platform::memory::{MemoryEvents, MemorySnapshot};
 
 use super::mcp_depth_limit::{set_session_config, Fixture, DEFAULT, IN_A, IN_B};
 use super::mcp_support::{host_config, sid};

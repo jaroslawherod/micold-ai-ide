@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::support::{cloned_project, forget_tokens_of, ready, restart_daemon, Api, DAEMONS};
@@ -86,7 +86,7 @@ fn a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token(
     );
 
     // Killed: the container restarts and dials again as a new process.
-    micold_e2e::daemons::terminate(&api.cluster, daemon);
+    micold_e2e::fleet::daemons::terminate(&api.cluster, daemon);
     let listed = api.until(
         "the restart to interrupt the task",
         Duration::from_secs(180),

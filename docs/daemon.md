@@ -852,7 +852,7 @@ is free for the next claim.
 
 A lost link no longer ends the orchestrator's routed conns. Each direction of a conn numbers its
 frames densely from 1 (`RoutedHeader.seq`) and its sender keeps them in a bounded backlog
-(`micold_core::orchestrator::resume::Backlog`, 65,536 frames or 64 MiB) until the receiver
+(`micold_core::fleet::resume::Backlog`, 65,536 frames or 64 MiB) until the receiver
 acknowledges them with `LinkAck { conn, seq }`, at most every second or every 256 frames. On loss
 both sides park the conns for `RESUME_WINDOW` (15 minutes): the daemon's virtual conns keep serving
 (their output is numbered and kept, so a session never waits on the network), and the
@@ -1028,7 +1028,7 @@ protocol grew an authenticated handshake — version 6 when the sandbox landed, 
 repository-root query the container placement also needed (below), version 9 after a window became
 nameable on the wire so it could stop displacing itself, and version 10 after Pi joined the AI CLIs
 a frame can name. It is version 60 today: the later bumps are listed beside `PROTOCOL_VERSION` in
-`crates/micold-core/src/protocol/version.rs`. Version 43 gives every session summary the agent runs
+`crates/micold-core/src/platform/protocol/version.rs`. Version 43 gives every session summary the agent runs
 its AI CLI reported against it (`agents`); version 46 removes worktree provenance and the worktree
 attach messages (`user_created`, `AttachItem::Worktree`, `NeedsWorktreeAttach`); version 47 gives every session summary the session that spawned it (`origin`). Version 21 lets a window report the session it
 has in view (`WindowView`) and gives every session summary its count of attention events
@@ -1101,7 +1101,7 @@ build directories under `~/.micold/remote/`. Neither opens a network port.
 
 A container daemon no longer runs from an image built per app version. It starts from the **basic
 image**, and the client puts the daemon in it over SSH, the way it does for a remote host (feature
-489). One sequence, `micold_core::provision`, serves every target that has an SSH server: a container
+489). One sequence, `micold_core::fleet::provision`, serves every target that has an SSH server: a container
 today, a 489 remote host, and the Kubernetes pod of #686 (the module names no container runtime).
 
 ### The sequence
@@ -1144,7 +1144,7 @@ registry (`registry.npmjs.org:443`). If the relay cannot open, the cause is `Pos
 only), Node 24 and `npm`, `git`, and the tools a session needs. It carries **no** daemon, AI CLI or
 credential: the host and authorized keys are mounted read-only at run time. Because the daemon is
 copied in, one image serves every client version. `basic-image.yml` publishes it on merge;
-`BASIC_IMAGE` in `crates/micold-core/src/sandbox/basic_image.rs` pins it by digest and
+`BASIC_IMAGE` in `crates/micold-core/src/fleet/sandbox/basic_image.rs` pins it by digest and
 `scripts/basic-image-hash.sh --check` reports `DRIFT` when the tree changed without a new pin. An
 image of the user's own works when it runs an SSH server on the same terms.
 

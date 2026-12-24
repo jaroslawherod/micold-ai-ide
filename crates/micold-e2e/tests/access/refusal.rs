@@ -6,8 +6,8 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use micold_e2e::cluster::Cluster;
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::fleet::cluster::Cluster;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::gh;
@@ -171,70 +171,14 @@ fn a_token_github_rejects_is_refused_and_a_silent_github_is_not() {
     end_workers(&coordinator, &[worker.unit]);
 }
 
-/// `octo/second` as a second repository of the project; taken away when the test ends.
-struct SecondRepository<'a>(&'a Api, String);
-
-impl<'a> SecondRepository<'a> {
-    fn add(api: &'a Api) -> Self {
-        let reply = ok(
-            api.connect()
-                .ask(json!({"type":"add_project_repository","project":IDENTITY,
-                    "url":"https://github.com/octo/second"}))
-                .expect("add_project_repository"),
-            "add_project_repository",
-        );
-        let id = reply["projects"]
-            .as_array()
-            .and_then(|rows| rows.iter().find(|p| p["identity"] == json!(IDENTITY)))
-            .and_then(|p| p["repositories"].as_array())
-            .and_then(|rows| rows.iter().find(|r| r["label"] == json!("second")))
-            .and_then(|r| r["id"].as_str())
-            .unwrap_or_else(|| panic!("the second repository is not listed: {reply}"))
-            .to_owned();
-        Self(api, id)
-    }
-}
-
-impl Drop for SecondRepository<'_> {
-    fn drop(&mut self) {
-        let reply = self.0.connect().ask(
-            json!({"type":"remove_project_repository","project":IDENTITY,"repository":self.1}),
-        );
-        if !std::thread::panicking() {
-            ok(reply.expect("remove_project_repository"), "remove");
-        }
-    }
-}
-
-/// M1 only: M2 gives such a worker each repository's token and replaces this test.
-#[test]
-fn a_project_with_several_repositories_is_refused_and_nothing_is_created() {
-    let Some(api) = opened("access::refusal_several") else {
-        return;
-    };
-    let _alone = alone();
-    let stamp = stamp();
-    set_author(&api, Some(AUTHOR));
-    set_token(
-        &api,
-        &format!("several-{stamp}"),
-        &format!("fake-good-several-{stamp}"),
-    );
-    let _second = SecondRepository::add(&api);
-    let coordinator = Running::start(&api.cluster, &api, &format!("several-{stamp}"), &[IDENTITY]);
-    let task = enqueue(&coordinator, &format!("several {stamp}"));
-    let error = refused(&api, &coordinator, &task);
-    assert_eq!(error["code"], json!("several_repositories"), "{error}");
-}
-
 const GIT_FILE: &str = "\"$(dirname \"$f\")/gitconfig\"";
 
 /// [`DAEMONS`]`[1]` has an author in its `[git] config_file` while this is alive; [`DAEMONS`]`[0]`
 /// has none. Setting it restarts that daemon, which reads the setting only when it starts.
-struct AuthorOnOne<'a>(&'a Api);
+pub(crate) struct AuthorOnOne<'a>(&'a Api);
 
 impl<'a> AuthorOnOne<'a> {
-    fn set(api: &'a Api) -> Self {
+    pub(crate) fn set(api: &'a Api) -> Self {
         let (name, email) = DAEMON_AUTHOR;
         let made = Self(api);
         edit_config(
@@ -266,7 +210,7 @@ impl Drop for AuthorOnOne<'_> {
 }
 
 /// Waits until a start could count on the daemon's author, or gives up: the start then says so.
-fn author_is_known(coordinator: &Running<'_>) {
+pub(crate) fn author_is_known(coordinator: &Running<'_>) {
     let since = Instant::now();
     while since.elapsed() < Duration::from_secs(30) {
         let answer = coordinator

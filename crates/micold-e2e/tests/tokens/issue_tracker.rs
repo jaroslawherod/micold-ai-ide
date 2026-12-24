@@ -14,10 +14,10 @@
 
 use std::time::Duration;
 
-use micold_e2e::cluster::Cluster;
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::secret_scan::SecretScan;
-use micold_e2e::ws::Ws;
+use micold_e2e::access::secret_scan::SecretScan;
+use micold_e2e::fleet::cluster::Cluster;
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::ws::Ws;
 use serde_json::{json, Value};
 
 use crate::mcp_structured::claude_caller;
@@ -53,7 +53,7 @@ fn registry_row(api: &Api, ws: &mut Ws, identity: &str) -> Value {
 /// Counted rather than named: the suite does not hash the identity itself.
 fn token_files(cluster: &Cluster) -> usize {
     let script = format!("ls -A '{ORCHESTRATOR_DATA}/jira-tokens' 2>/dev/null | wc -l");
-    let out = micold_e2e::daemons::orchestrator_files(cluster, &["sh", "-c", &script])
+    let out = micold_e2e::fleet::daemons::orchestrator_files(cluster, &["sh", "-c", &script])
         .expect("exec beside the orchestrator's data volume");
     let stdout = String::from_utf8_lossy(&out.stdout);
     stdout.trim().parse().unwrap_or_else(|e| {
@@ -185,7 +185,7 @@ fn tracker_requests(api: &Api) -> (usize, usize) {
     let path = |r: &Value| r["path"].as_str().unwrap_or_default().to_owned();
     let jira = rows
         .iter()
-        .filter(|r| micold_e2e::fake_jira::is_jira_path(&path(r)))
+        .filter(|r| micold_e2e::trackers::fake_jira::is_jira_path(&path(r)))
         .count();
     let github = rows
         .iter()

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use micold_core::pull_request::{
+use micold_core::review::pull_request::{
     BranchPrState, BranchPullRequest, CheckStatus, PrState, PullRequestStatus, ReviewState,
 };
 
@@ -12,10 +12,10 @@ fn declaration() -> String {
     declaration_of("PullRequestStatus")
 }
 
-/// The source text of the struct `name` of `src/pull_request.rs`: its attributes and its `pub
+/// The source text of the struct `name` of `src/review/pull_request.rs`: its attributes and its `pub
 /// struct` line.
 fn declaration_of(name: &str) -> String {
-    declaration_in("pull_request.rs", name)
+    declaration_in("review/pull_request.rs", name)
 }
 
 /// The source text of the struct `name` of `src/<file>`: its attributes and its `pub struct` line.
@@ -117,7 +117,7 @@ fn a_listed_pull_request_derives_no_serialisation_and_prints_no_title_or_address
         base: "main".to_string(),
         head: "0123456789abcdef0123456789abcdef01234567".to_string(),
         head_branch: "feat/billing-export".to_string(),
-        checks: micold_core::pull_request::CheckStatus::None,
+        checks: micold_core::review::pull_request::CheckStatus::None,
     };
     for output in [format!("{listed:?}"), format!("{listed:#?}")] {
         assert!(
@@ -139,7 +139,7 @@ fn the_cards_list_derives_no_serialisation_and_a_row_holds_no_address() {
         ("BranchPrList", &["Serialize", "Deserialize"][..]),
         ("PrRow", &["Serialize", "Deserialize"][..]),
     ] {
-        let declaration = declaration_in("pr_list.rs", name);
+        let declaration = declaration_in("review/pr_list.rs", name);
         assert!(declaration.contains("#[derive("), "{name}: {declaration}");
         for word in forbidden {
             assert!(
@@ -149,7 +149,7 @@ fn the_cards_list_derives_no_serialisation_and_a_row_holds_no_address() {
         }
     }
     // Every field of a row, and no more: an address field would not compile here.
-    let row = micold_core::pr_list::PrRow {
+    let row = micold_core::review::pr_list::PrRow {
         number: 4713,
         label: "#4713".to_string(),
         pill: BranchPrState::Open,

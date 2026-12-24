@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Drives scripts/release-e2e-gate.sh (#2475) against a stand-in `gh` serving canned jobs.
+# Drives scripts/ci/release-e2e-gate.sh (#2475) against a stand-in `gh` serving canned jobs.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-SCRIPT="$PWD/scripts/release-e2e-gate.sh"
+SCRIPT="$PWD/scripts/ci/release-e2e-gate.sh"
 failures=0
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -51,7 +51,7 @@ if problems="$(printf '%s\n' "${required[@]}" | python3 -I -c '
 import json, re, sys
 required = sys.stdin.read().splitlines()
 ci = open(".github/workflows/ci.yml").read()
-shards = json.load(open("scripts/ci-kube-shards.json"))
+shards = json.load(open("scripts/ci/ci-kube-shards.json"))
 want = []
 for job, block in re.findall(r"^  ([\w-]+):\n((?:    .*\n|\n|  #.*\n)+)", ci.split("\njobs:\n", 1)[1], re.M):
     # The full set: every job that runs the images built once, and the web client.
@@ -68,10 +68,10 @@ for n in sorted(set(want) ^ set(required)):
 sys.exit(1 if set(want) != set(required) or len(want) < 15 else 0)
 ')"; then printf 'ok    the gate requires exactly the e2e jobs of ci.yml\n'
 else printf 'FAIL  the gate and ci.yml differ:\n%s\n' "$problems"; failures=$((failures + 1)); fi
-mkdir -p "$work/scripts"; cp "$SCRIPT" "$work/scripts/"
+mkdir -p "$work/scripts/ci"; cp "$SCRIPT" "$work/scripts/ci/"
 for bad in '{' '{"kube-e2e":[],"kube-prod-e2e":[{"shard":"prod"}]}'; do
-  echo "$bad" >"$work/scripts/ci-kube-shards.json"
-  if "$work/scripts/release-e2e-gate.sh" jobs >/dev/null 2>&1; then printf 'FAIL  a shard list that names no shard (%s) passed\n' "$bad"; failures=$((failures + 1))
+  echo "$bad" >"$work/scripts/ci/ci-kube-shards.json"
+  if "$work/scripts/ci/release-e2e-gate.sh" jobs >/dev/null 2>&1; then printf 'FAIL  a shard list that names no shard (%s) passed\n' "$bad"; failures=$((failures + 1))
   else printf 'ok    a shard list that names no shard blocks: %s\n' "$bad"; fi
 done
 [ "$failures" -eq 0 ] && echo "release-e2e-gate: all cases passed" || { echo "release-e2e-gate: $failures failed"; exit 1; }

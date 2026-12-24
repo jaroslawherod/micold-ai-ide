@@ -69,14 +69,14 @@ pod's loopback, a POSIX shell, what installing the AI CLIs needs, a non-root use
 credential. An image that does not is reported on start (see [When it does not
 start](#when-it-does-not-start)). A private image needs **the registry credentials** allowed.
 
-The daemon image of the orchestrator's chart (`Dockerfile.orchestrator`, `--target daemon`) is not the
+The daemon image of the orchestrator's chart (`packaging/orchestrator/Dockerfile`, `--target daemon`) is not the
 basic image: it runs the daemon itself and holds the programs the daemon starts by name, `git` and
 `gh`, and the tools the autopilot's scripts call in a session: `jq`, `python3`, `uptime` and `mise`.
 `cargo` is not in the image: `mise` installs the Rust toolchain the first time a session runs
 `mise run` (that needs network access).
 
-A smoke test checks the image: `scripts/image-smoke.sh` runs `--version` for every program listed in
-`scripts/image-binaries.list` inside the image and fails naming the one that is missing, so an image
+A smoke test checks the image: `scripts/checks/image-smoke.sh` runs `--version` for every program listed in
+`scripts/checks/image-binaries.list` inside the image and fails naming the one that is missing, so an image
 without `gh` is caught when it is built and not when someone lists issues. If you build your own
 daemon image, run the same script against it.
 
@@ -88,7 +88,7 @@ missing tool, each saying what needs it and how to install it, and nothing else 
 ```
 PREFLIGHT-FAILED this environment cannot run the flow, because:
   - missing tool jq: needed by scripts/autopilot/supervisor.sh to read PR state; install: apt-get install jq
-  - missing tool uptime: needed by scripts/local-stack-session-probe.sh to check the session image; install: apt-get install procps
+  - missing tool uptime: needed by scripts/local-stack/local-stack-session-probe.sh to check the session image; install: apt-get install procps
 ```
 
 Install the tools it names and run it again; it prints `PREFLIGHT-OK` when nothing is missing.

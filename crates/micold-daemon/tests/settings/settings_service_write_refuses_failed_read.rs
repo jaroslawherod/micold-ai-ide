@@ -15,11 +15,11 @@
 // unix-only: the unreadable settings file is made by clearing its unix mode bits.
 #![cfg(unix)]
 
-use micold_core::sandbox::placement::PlacementKind;
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::JsonFileStore;
-use micold_core::theme::ThemePreference;
-use micold_daemon::catalog::Catalog;
+use micold_core::fleet::sandbox::placement::PlacementKind;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::platform::theme::ThemePreference;
+use micold_core::workspaces::store::JsonFileStore;
+use micold_daemon::platform::catalog::Catalog;
 
 #[cfg(unix)]
 fn set_mode(path: &std::path::Path, mode: u32) {

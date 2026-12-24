@@ -2,8 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
-use micold_core::daemons::{ContainerSettings, DaemonEntry, DaemonId, DaemonName, DaemonRuntime};
-use micold_core::sandbox::{
+use micold_core::fleet::daemons::{
+    ContainerSettings, DaemonEntry, DaemonId, DaemonName, DaemonRuntime,
+};
+use micold_core::fleet::sandbox::{
     CredentialLayout, MountSet, SandboxProfile, SecretMount, CONTAINER_NAME,
 };
 
@@ -80,7 +82,7 @@ fn the_migrated_daemon_keeps_the_legacy_name_port_and_token_path() {
     );
     assert_eq!(
         migrated.token_path(base, Some(DaemonId(1))).unwrap(),
-        micold_core::protocol::auth::host_token_path(base),
+        micold_core::platform::protocol::auth::host_token_path(base),
         "and the legacy token location"
     );
     assert_eq!(migrated.container_name(), Some(CONTAINER_NAME));
@@ -88,7 +90,7 @@ fn the_migrated_daemon_keeps_the_legacy_name_port_and_token_path() {
 
 #[test]
 fn a_runtime_resolves_to_a_placement_without_the_global_choice() {
-    use micold_core::sandbox::placement::Placement;
+    use micold_core::fleet::sandbox::placement::Placement;
     let c = entry(2, "A", "c", 7728);
     assert!(matches!(
         Placement::from_runtime(&c.runtime),

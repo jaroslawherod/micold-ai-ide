@@ -5,12 +5,12 @@
 use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
     ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, OperationResult,
 };
-use micold_core::settings::DiffLayout;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::settings::DiffLayout;
+use micold_daemon::platform::state::DaemonState;
 
 use crate::conn;
 use conn::{connect_with_settings, service, settings_set, Client, SettingsPatch};

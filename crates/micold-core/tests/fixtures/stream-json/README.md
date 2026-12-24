@@ -6,7 +6,7 @@ scrubbed. Two are **synthetic**, written by hand: `tolerance.jsonl` and `insight
 - CLI: Claude Code `2.1.302`, model `claude-sonnet-5-5`; the four marked (944), the one marked
   (940) and the two marked (941) with `2.1.306` (the (940) one with `--model claude-sonnet-5-5` passed)
 - Captured: 2026-10-18 (the (944), (940) and (941) ones 2026-10-21), in the dev container, with
-  `scripts/capture-stream-json.sh` (for the (944) ones it sets `CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1`)
+  `scripts/dev/capture-stream-json.sh` (for the (944) ones it sets `CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1`)
 - Argv of every recorded run: `claude -p --input-format stream-json --output-format stream-json
   --verbose --include-partial-messages --session-id <new uuid>` (or `--resume <id>`), in a fresh
   scratch git repo holding one file, `notes.txt` (`The answer is 42.`). The prompt went in on
@@ -39,7 +39,7 @@ scrubbed. Two are **synthetic**, written by hand: `tolerance.jsonl` and `insight
 ### Commands, models and authentication (943)
 
 Recorded 2026-10-22 with Claude Code `2.1.307` (model `claude-sonnet-5-5` unless the file shows
-otherwise), in the cloud dev container, by `scripts/capture-stream-json.sh`. Every scratch repo
+otherwise), in the cloud dev container, by `scripts/dev/capture-stream-json.sh`. Every scratch repo
 also holds the project skill `greet` (`.claude/skills/greet/SKILL.md`) and the custom command
 `hello` (`.claude/commands/hello.md`) the script writes. Argv as above; a `--control` line is
 written to stdin before the prompt, in the order listed. The command lists in the `init` lines and
@@ -68,7 +68,7 @@ type (`active_goal`, `autocompact_state`, `rate_limit_event`, `system` subtypes 
 parse as `Status` since #942.
 
 The `prompt-*.jsonl` files are the stdout of #942's permission-prompt recordings, made by
-`scripts/capture-permission-prompt.sh` and described in `../permission-prompt/README.md`.
+`scripts/dev/capture-permission-prompt.sh` and described in `../permission-prompt/README.md`.
 
 `tolerance.jsonl` is **synthetic** (SC-002): a real `init` line copied from `text-turn.jsonl`,
 then an unknown `type`, an `assistant` line with unknown fields at top level and inside a block,
@@ -76,7 +76,7 @@ an `assistant` line with no `message`, a `system` line of unknown subtype, an `a
 with a content block of unknown type, a line that is not JSON, a `result` line ending in `\r\n`,
 and a last line with no trailing newline. `.gitattributes` keeps these files byte for byte.
 
-Re-record with `scripts/capture-stream-json.sh <name> "<prompt>" [--resume <id>] [-- <flags>]`
+Re-record with `scripts/dev/capture-stream-json.sh <name> "<prompt>" [--resume <id>] [-- <flags>]`
 (it prints the session uuid on stderr for a later `--resume`); it needs a logged-in `claude`.
 
 `insights-tolerance.jsonl` is **synthetic** (feature 944, SC-006): the real `init` line of

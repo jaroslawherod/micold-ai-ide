@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # #2850: which kind checks run on a pull request and which only in the full set, from
-# scripts/ci-kind-checks.txt (the format is in that file). Sourced, never run; the caller sets ROOT.
+# scripts/ci/ci-kind-checks.txt (the format is in that file). Sourced, never run; the caller sets ROOT.
 
 # kind_checks_of <scope> <suite or script>: the checks declared so, one per line.
-kind_checks_of() { awk -F'|' -v s="$1" -v g="$2" '$1 == s && $2 == g { print $3 }' "${KIND_CHECKS:-$ROOT/scripts/ci-kind-checks.txt}"; }
+kind_checks_of() { awk -F'|' -v s="$1" -v g="$2" '$1 == s && $2 == g { print $3 }' "${KIND_CHECKS:-$ROOT/scripts/ci/ci-kind-checks.txt}"; }
 
 # kind_set_args <suite> <set> [test filter]: the libtest arguments that run the suite's half of the set, on one line.
 # `pr`: the tests declared for pull requests (those the filter names). `full`: `--skip` of each of them, so a test nobody
@@ -23,7 +23,7 @@ kind_set_args() {
   elif [ -n "$names" ]; then
     tr '\n' ' ' <<<"$names"
   else
-    echo "no test of the suite $1 is declared for pull requests in scripts/ci-kind-checks.txt" >&2
+    echo "no test of the suite $1 is declared for pull requests in scripts/ci/ci-kind-checks.txt" >&2
     return 2
   fi
 }

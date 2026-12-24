@@ -5,26 +5,26 @@ design is `specs/1733-always-authenticated-access/`; this page lists what exists
 
 | Piece | Where |
 |---|---|
-| Access token (EdDSA JWS, key set, kid rotation) | `crates/micold-core/src/orchestrator/token.rs` |
-| Token issuing, refresh rotation, logout, local link redemption | `crates/micold-core/src/orchestrator/signin.rs` |
+| Access token (EdDSA JWS, key set, kid rotation) | `crates/micold-core/src/access/token.rs` |
+| Token issuing, refresh rotation, logout, local link redemption | `crates/micold-core/src/access/signin.rs` |
 | Local links and refresh families in the store | `AuthStore` (`auth.rs`, `db/auth.rs`, migration `0010_local_links.sql`) |
 | `Secret<T>`, the sliding-window limiter | `redact.rs`, `ratelimit.rs` |
-| Socket first frame, per-message revalidation, `AuthEvent` | `crates/micold-daemon/src/orchestrator/authn.rs`, `ws.rs` |
+| Socket first frame, per-message revalidation, `AuthEvent` | `crates/micold-orchestrator/src/access/authn.rs`, `ws.rs` |
 | `/auth/providers`, `/refresh`, `/logout`, `/local`, CORS | `auth_http.rs` (route table `ROUTES`), `http_min.rs` |
 | `[auth]` settings, bind rule, signing key file | `config.rs` |
 | Offline `auth local-link` and `auth bootstrap-code` commands | `auth_cli.rs` |
 | Sign-in decision (`decide`), bootstrap arming, invite creation | `signin.rs` |
 | Unfinished sign-ins and one-time `auth_code`s (memory, bounded), PKCE | `flow.rs` |
 | Atomic invite and bootstrap claims (`redeem_invite_creating`, `consume_bootstrap_creating_owner`) | `AuthStore` (`auth.rs`, `db/auth.rs`) |
-| GitHub and Google clients, ID-token checks, RS256 JWKS verify | `crates/micold-daemon/src/orchestrator/idp.rs` |
+| GitHub and Google clients, ID-token checks, RS256 JWKS verify | `crates/micold-orchestrator/src/access/idp.rs` |
 | `/auth/start`, `/auth/callback`, `/auth/token`, rate limiting | `auth_http.rs` |
-| Fake identity provider, the browser-playing test client | `crates/micold-e2e/src/fake_idp.rs`, `signin.rs` |
-| Owner operations (invite, role, removal, link, unlink, bootstrap reset), each audited | `crates/micold-core/src/orchestrator/users.rs` |
+| Fake identity provider, the browser-playing test client | `crates/micold-e2e/src/access/fake_idp.rs`, `signin.rs` |
+| Owner operations (invite, role, removal, link, unlink, bootstrap reset), each audited | `crates/micold-core/src/access/users.rs` |
 | Last owner, last identity, bootstrap reset in the store (`set_role_keeping_owner`, `remove_user_keeping_owner`, `unlink_identity`, `reset_bootstrap`) | `AuthStore` (`auth.rs`, `db/auth.rs`) |
 | The four owner-only socket requests and their `AuthEvent`s | `user_ops.rs`, `ws.rs` (`user_ops`), `authz::may_manage_users` |
 | `POST /auth/link/start` and the `link` callback | `auth_http.rs` (`link_start`, `finish_link`), `flow.rs` (`Purpose::Link`) |
 | `auth bootstrap-code --reset`, `config check`, the start-up validator | `auth_cli.rs`, `auth_check.rs` |
-| Secret scan (SC-007) | `crates/micold-e2e/src/secret_scan.rs` |
+| Secret scan (SC-007) | `crates/micold-e2e/src/access/secret_scan.rs` |
 
 Rules to keep:
 
@@ -70,32 +70,32 @@ http (D-M1-cookie-scope), except in a daemon built with `auth-test-control` that
 
 ## Tests
 
-- `cargo test -p micold-core orchestrator::` (token, limiter, redaction, local link, refresh).
-- `cargo test -p micold-daemon --lib orchestrator::` and `--test orchestrator ws_auth` (adapters over
+- `cargo test -p micold-core access::` (token, limiter, redaction, local link, refresh).
+- `cargo test -p micold-orchestrator --lib access::` and `--test orchestrator ws_auth` (adapters over
   in-process sockets; the route-table test enumerates every `/auth/*` route).
-- `crates/micold-e2e/tests/auth` (kind, `scripts/e2e-kind.sh`): a real socket without a token is
+- `crates/micold-e2e/tests/auth` (kind, `scripts/e2e/e2e-kind.sh`): a real socket without a token is
   closed; link, refresh and rotation; role change and removal through `AUTH_TEST_CONTROL`; the first
-  link on an empty loopback install creates the owner (`scripts/e2e-fresh-release.sh`).
+  link on an empty loopback install creates the owner (`scripts/e2e/e2e-fresh-release.sh`).
 - `--test orchestrator ws_signin` (M2): provider sign-in end to end against the fake identity
   provider in the test process: invites, the email rule, refusals, tampering, provider failures,
   20-way invite and bootstrap races, rate limiting. `store_suite` runs the claim methods on SQLite.
 - `crates/micold-e2e/tests/auth/signin.rs` (kind, M2): the same against the provider sign-in release
-  (`scripts/e2e-signin-release.sh`, `ci/signin.yaml`, `deploy/e2e/fake-idp.yaml`), including the
+  (`scripts/e2e/e2e-signin-release.sh`, `deploy/environments/e2e/signin.yaml`, `deploy/e2e/fake-idp/`), including the
   generated (`BOOTSTRAP-CODE-ONCE`) and Secret-file bootstrap codes.
 - `--test orchestrator ws_users` (M4): the owner operations over a real socket against the fake
   identity provider: invite and redeem, role change on the next message, removal cutting sockets and
   refresh within 2 s, last owner, link and unlink, the secret scan over replies and audit rows.
   `store_suite` runs the guarded store calls on memory and SQLite, including 20 rounds of two owners
-  demoting each other at once. `cargo test -p micold-daemon --lib orchestrator::auth_check` covers
+  demoting each other at once. `cargo test -p micold-orchestrator --lib access::auth_check` covers
   `config check`.
 - `crates/micold-e2e/tests/auth/ops.rs` (kind, M4): the same against the provider sign-in release,
   plus `bootstrap-code --reset` and `config check` run in the pod, the bind-rule release
-  (`scripts/e2e-bindrule-release.sh`: every pod address and no provider; the pod is never Ready and
+  (`scripts/e2e/e2e-bindrule-release.sh`: every pod address and no provider; the pod is never Ready and
   its log names `auth.providers`), and the secret scan of pod logs (all but the one
   `BOOTSTRAP-CODE-ONCE` line), API error bodies, audit rows and a database dump.
 - On a pull request the kind suite runs only the five tests that need the real deployment: one provider sign-in, the
   bootstrap code from a mounted Secret, the refused non-loopback bind, the secret scan and the reinstalled release. The
-  other twenty run in the full set; `scripts/ci-kind-checks.txt` names the cluster-free twin of each, the seeded fault and
+  other twenty run in the full set; `scripts/ci/ci-kind-checks.txt` names the cluster-free twin of each, the seeded fault and
   how the twin failed (#2850).
 - Jest: `packages/protocol/tests/real/socketAuth.test.ts`, `tests/real/users.test.ts` (the four
   operations on the real client and the mock's rules).
@@ -112,23 +112,23 @@ do. M2 adds `POST /invites` (`{role, email?, ttl_seconds?}` -> `{token}`, throug
 The owner operations of M4 are the real socket requests; the hook's `/users` writes remain for
 tests that need no owner. It is on only when the environment variable `MICOLD_AUTH_TEST_CONTROL=<loopback address>` is
 set. The e2e image is built with `--build-arg CARGO_FEATURES=auth-test-control`
-(`scripts/e2e-kind.sh`); `scripts/local-stack.sh` builds the daemon with the feature. The release
+(`scripts/e2e/e2e-kind.sh`); `scripts/local-stack/local-stack.sh` builds the daemon with the feature. The release
 image has neither.
 
 ## Existing suites
 
-`scripts/local-stack.sh` exports `MICOLD_STACK_DATA_DIR`; the Playwright stack specs import
+`scripts/local-stack/local-stack.sh` exports `MICOLD_STACK_DATA_DIR`; the Playwright stack specs import
 `test` from `apps/client/e2e/stack/fixtures.ts`, which mints a link for each page (links are single
 use). The kind suites mint one per socket with `Cluster::sign_in`.
 
 ## The kind-mode local stack
 
 `mise run local-stack` (kind) runs the orchestrator with Postgres state, so a link is made inside the
-pod: `scripts/local-stack-link.sh` runs `micold-daemon orchestrator auth local-link --data-dir
+pod: `scripts/local-stack/local-stack-link.sh` runs `micold-daemon orchestrator auth local-link --data-dir
 /var/lib/micold --config /etc/micold/daemon.toml` there and prints the token. The stack prints the
 `web client` URL with a one-time link in it (`http://127.0.0.1:8731/?link=<token>`): open that line, not the bare address. `mise run local-stack-link` prints a fresh URL;
-`scripts/local-stack-link.sh` alone prints the token. Opening the bare address shows "no sign-in
+`scripts/local-stack/local-stack-link.sh` alone prints the token. Opening the bare address shows "no sign-in
 link" guidance, and a used or expired link says so; a network or server failure reads as a failed sign-in (#2270).
-The orchestrator logs a refused local link and a refused `Origin`. `scripts/local-stack-probe.sh`, `local-stack-session-probe.sh` and
-`local-stack-doctor.sh` sign in through `scripts/local-stack-signin.mjs` (mint a link with
+The orchestrator logs a refused local link and a refused `Origin`. `scripts/local-stack/local-stack-probe.sh`, `local-stack-session-probe.sh` and
+`local-stack-doctor.sh` sign in through `scripts/local-stack/local-stack-signin.mjs` (mint a link with
 `MICOLD_LOCAL_LINK_CMD`, redeem it at `POST /auth/local`, send the `auth` frame first).

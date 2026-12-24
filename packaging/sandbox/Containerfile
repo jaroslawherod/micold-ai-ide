@@ -49,10 +49,10 @@ RUN apt-get update \
       curl \
  && rm -rf /var/lib/apt/lists/*
 
-# The executables scripts/image-binaries.list names for the `daemon` image (#2126, FR-020, SC-009):
+# The executables scripts/checks/image-binaries.list names for the `daemon` image (#2126, FR-020, SC-009):
 # `gh` because issue reads in local mode shell out to the daemon's own `gh`; `jq`, `python3` and
 # `mise` because a session's autopilot scripts call them (#2247). The release workflow runs
-# scripts/image-smoke.sh on this image, so a tool missing here fails the release, not a user.
+# scripts/checks/image-smoke.sh on this image, so a tool missing here fails the release, not a user.
 #
 # `mise` is the pinned release of packaging/basic/mise.sha256 (same version, same per-architecture
 # SHA-256; keep the two in step). The pin is repeated here, not copied in, because this image's build

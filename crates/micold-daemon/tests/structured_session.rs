@@ -12,12 +12,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use futures_util::SinkExt;
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, OperationResult, WireLifecycle};
-use micold_core::session::{AiCli, KindRefusal, SessionId, SessionKind, SessionLocation};
-use micold_core::structured::{StructuredEvent, UserMessageRefusal};
-use micold_core::terminal::LaunchMode;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
+    ClientMsg, DaemonMsg, OperationResult, WireLifecycle,
+};
+use micold_core::sessions::session::{AiCli, KindRefusal, SessionId, SessionKind, SessionLocation};
+use micold_core::sessions::structured::{StructuredEvent, UserMessageRefusal};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_daemon::platform::state::DaemonState;
 use tracing_subscriber::fmt::MakeWriter;
 
 #[path = "support/conn.rs"]
@@ -153,7 +155,7 @@ fn a_structured_launch_is_the_terminal_launch_behind_the_structured_args() {
         .start_session_gated(
             s,
             LaunchMode::Fresh,
-            micold_core::occupancy::Additional::Yes,
+            micold_core::sessions::occupancy::Additional::Yes,
         )
         .expect("structured starts");
     let argv = record(dir, "argv-record");
@@ -231,7 +233,7 @@ fn a_structured_launch_forwards_subagent_text() {
         .start_session_gated(
             s,
             LaunchMode::Fresh,
-            micold_core::occupancy::Additional::Yes,
+            micold_core::sessions::occupancy::Additional::Yes,
         )
         .expect("structured starts");
     assert_eq!(
@@ -445,6 +447,7 @@ fn create(req: u64, project: &Path, provider: AiCli, kind: Option<SessionKind>) 
         kind: kind.unwrap_or_default(),
         permission_mode: Default::default(),
         first_prompt: None,
+        model: Default::default(),
     }
 }
 
@@ -551,7 +554,7 @@ async fn own_events(
         .start_session_gated(
             id,
             LaunchMode::Fresh,
-            micold_core::occupancy::Additional::Yes,
+            micold_core::sessions::occupancy::Additional::Yes,
         )
         .expect("starts");
     let mut client = viewer(state, project, id).await;
@@ -708,14 +711,14 @@ async fn the_first_prompt_is_delivered_once_in_the_sessions_life() {
     let state = service(project.path(), vec![session]);
     stream_script(project.path(), &answering_turn(0));
     let prompt = "first \"prompt\"\nzażółć";
-    let (_, typed) = micold_daemon::ops::start_with_prompt(
+    let (_, typed) = micold_daemon::workspaces::ops::start_with_prompt(
         &state,
         id,
         project.path(),
         AiCli::ClaudeCode,
         LaunchMode::Fresh,
-        micold_core::occupancy::Additional::Yes,
-        Some(micold_daemon::ops::FirstPrompt {
+        micold_core::sessions::occupancy::Additional::Yes,
+        Some(micold_daemon::workspaces::ops::FirstPrompt {
             text: prompt,
             asked: tokio::time::Instant::now(),
             require_bracketed: false,
@@ -801,7 +804,7 @@ async fn messages_are_refused_while_blank_mid_turn_stopped_or_to_a_terminal() {
     }
     // Back to back: the second arrives before the first's result. Feature 941 (FR-018)
     // supersedes the refusal: a message mid-turn is queued, and each result delivers one.
-    micold_daemon::server::spawn_input_driver(Arc::clone(&state));
+    micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
     // The queued one is answered at once, the delivered one after its write: one at a time, as
     // `answer` drops the answers it does not wait for.
     assert_ok(
@@ -861,7 +864,7 @@ async fn a_message_to_a_session_nothing_hosts_resumes_it_then_goes_to_it() {
 
     state.stop_session(id);
     // Each result delivers the next queued message, as the daemon's input driver does.
-    micold_daemon::server::spawn_input_driver(Arc::clone(&state));
+    micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
     // Two back to back: one resume, and both go out in the order sent (the second is queued
     // behind the first's turn).
     for (req, text) in [(3, "after the stop"), (4, "and then")] {
@@ -972,7 +975,7 @@ async fn a_message_reaches_only_its_own_session() {
             .start_session_gated(
                 id,
                 LaunchMode::Fresh,
-                micold_core::occupancy::Additional::Yes,
+                micold_core::sessions::occupancy::Additional::Yes,
             )
             .expect("starts");
         started_times(dir, 1).await;
@@ -1001,9 +1004,9 @@ async fn a_message_reaches_only_its_own_session() {
 /// written; a plain message is delivered as in #938.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_idle_interrupt_is_ignored_and_pictures_over_the_limits_are_refused() {
-    use micold_core::protocol::messages::ErrorKind;
-    use micold_core::structured::attachment::{admit, MAX_IMAGES_PER_MESSAGE};
-    use micold_core::structured::TurnId;
+    use micold_core::platform::protocol::messages::ErrorKind;
+    use micold_core::sessions::structured::attachment::{admit, MAX_IMAGES_PER_MESSAGE};
+    use micold_core::sessions::structured::TurnId;
 
     let project = tempfile::tempdir().unwrap();
     let (state, id) = started(project.path(), &answering_turn(0));
@@ -1025,7 +1028,7 @@ async fn an_idle_interrupt_is_ignored_and_pictures_over_the_limits_are_refused()
             .expect("a picture")
         })
         .collect();
-    let too_many = micold_core::structured::attachment::check_images(&pictures)
+    let too_many = micold_core::sessions::structured::attachment::check_images(&pictures)
         .expect_err("one picture too many")
         .to_string();
     client
@@ -1055,7 +1058,10 @@ async fn an_idle_interrupt_is_ignored_and_pictures_over_the_limits_are_refused()
 
 /// A structured process of the stand-in in `dir`, started with `script`, outside any daemon state:
 /// what `StructuredSession::send_control` is tested on (#943 T026).
-fn bare_process(dir: &Path, script: &str) -> micold_daemon::structured::StructuredSession {
+fn bare_process(
+    dir: &Path,
+    script: &str,
+) -> micold_daemon::sessions::structured::StructuredSession {
     collected_process(dir, script).0
 }
 
@@ -1064,14 +1070,14 @@ fn bare_process(dir: &Path, script: &str) -> micold_daemon::structured::Structur
 async fn send_control_returns_the_clis_answer_to_the_request() {
     let project = tempfile::tempdir().unwrap();
     let process = bare_process(project.path(), "control success\n");
-    let id = micold_core::structured::control::next_request_id();
-    let line = micold_core::structured::control::encode_set_mode(
+    let id = micold_core::sessions::structured::control::next_request_id();
+    let line = micold_core::sessions::structured::control::encode_set_mode(
         &id,
-        micold_core::session::PermissionMode::Plan,
+        micold_core::sessions::session::PermissionMode::Plan,
     );
     let outcome = process.send_control(&id, &line).await.expect("answered");
     match outcome {
-        micold_core::structured::ControlOutcome::Success(answer) => {
+        micold_core::sessions::structured::ControlOutcome::Success(answer) => {
             assert!(answer.contains("\"plan\""), "{answer}")
         }
         other => panic!("not a success: {other:?}"),
@@ -1091,13 +1097,13 @@ async fn send_control_to_a_stopped_process_fails_stopped() {
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let id = micold_core::structured::control::next_request_id();
-    let line = micold_core::structured::control::encode_interrupt(&id);
+    let id = micold_core::sessions::structured::control::next_request_id();
+    let line = micold_core::sessions::structured::control::encode_interrupt(&id);
     let failed = process.send_control(&id, &line).await;
     assert!(
         matches!(
             failed,
-            Err(micold_daemon::structured::ControlFailed::Stopped)
+            Err(micold_daemon::sessions::structured::ControlFailed::Stopped)
         ),
         "{failed:?}"
     );
@@ -1109,18 +1115,18 @@ async fn send_control_to_a_stopped_process_fails_stopped() {
 async fn send_control_unanswered_fails_no_answer_after_the_bound() {
     let project = tempfile::tempdir().unwrap();
     let process = bare_process(project.path(), "control none\n");
-    let id = micold_core::structured::control::next_request_id();
-    let line = micold_core::structured::control::encode_interrupt(&id);
+    let id = micold_core::sessions::structured::control::next_request_id();
+    let line = micold_core::sessions::structured::control::encode_interrupt(&id);
     let asked = tokio::time::Instant::now();
     let failed = process.send_control(&id, &line).await;
     assert!(
         matches!(
             failed,
-            Err(micold_daemon::structured::ControlFailed::NoAnswer)
+            Err(micold_daemon::sessions::structured::ControlFailed::NoAnswer)
         ),
         "{failed:?}"
     );
-    assert!(asked.elapsed() >= micold_daemon::structured::CONTROL_ANSWER_BOUND);
+    assert!(asked.elapsed() >= micold_daemon::sessions::structured::CONTROL_ANSWER_BOUND);
 }
 
 /// A bare process of `script` whose events are collected.
@@ -1128,13 +1134,13 @@ fn collected_process(
     dir: &Path,
     script: &str,
 ) -> (
-    micold_daemon::structured::StructuredSession,
+    micold_daemon::sessions::structured::StructuredSession,
     Arc<Mutex<Vec<StructuredEvent>>>,
 ) {
     fake_stream_cli();
     stream_script(dir, script);
     let session_id = uuid::Uuid::new_v4();
-    let spec = micold_core::terminal::LaunchSpec {
+    let spec = micold_core::sessions::terminal::LaunchSpec {
         cwd: dir.to_path_buf(),
         session_id,
         resume_handle: session_id,
@@ -1147,7 +1153,7 @@ fn collected_process(
     };
     let events: Arc<Mutex<Vec<StructuredEvent>>> = Arc::default();
     let sink = Arc::clone(&events);
-    let process = micold_daemon::structured::StructuredSession::spawn(
+    let process = micold_daemon::sessions::structured::StructuredSession::spawn(
         SessionId(session_id),
         &spec,
         &[],
@@ -1159,7 +1165,7 @@ fn collected_process(
     (process, events)
 }
 
-async fn output_ended(process: &micold_daemon::structured::StructuredSession) {
+async fn output_ended(process: &micold_daemon::sessions::structured::StructuredSession) {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while !process.output_ended() {
         assert!(

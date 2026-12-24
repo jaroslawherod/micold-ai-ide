@@ -2,11 +2,11 @@
 //! turn, so it has no conversation and nothing resumes it when the daemon is back: within a minute
 //! the worker is shown stopped, its open work is no longer listed as running, and the coordinator's
 //! `start_session` says it ended and `read_session_output` never says there is no such worker. A
-//! worker whose daemon is gone for good is step W1 of `scripts/e2e-kind-coordinator.sh`.
+//! worker whose daemon is gone for good is step W1 of `scripts/e2e/e2e-kind-coordinator.sh`.
 
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::rig::{assert_no_daemon_names, end_workers, placed_on, ready_on_both, refusal, Running};

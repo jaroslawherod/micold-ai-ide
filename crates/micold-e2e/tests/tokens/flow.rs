@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::ws::Ws;
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::ws::Ws;
 use serde_json::{json, Value};
 
 use crate::support::{cloned_project, ok, ready, token_id, Api, DAEMONS, IDENTITY};
@@ -162,7 +162,7 @@ fn tokens_mapping_and_reads_through_the_orchestrator() {
         ),
         (
             "daemon log",
-            micold_e2e::daemons::logs(&cluster, &daemon, false).expect("log"),
+            micold_e2e::fleet::daemons::logs(&cluster, &daemon, false).expect("log"),
         ),
     ];
     haystacks.push(("daemon argv and environment", api.scan_processes(0)));

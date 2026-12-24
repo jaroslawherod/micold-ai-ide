@@ -7,7 +7,7 @@
 //! but a descriptor this process inherited from *its* own parent carries no such promise, and the
 //! daemon then holds it for as long as it runs, which is indefinitely.
 //!
-//! That is how the repository's build lock got wedged. `scripts/build-lock.sh` takes it with a bash
+//! That is how the repository's build lock got wedged. `scripts/dev/build-lock.sh` takes it with a bash
 //! `exec 9>`, which is not `CLOEXEC`; `cargo test --workspace` under that wrapper handed fd 9 down
 //! through cargo and the test binary into the daemon `autospawn.rs` deliberately leaves running,
 //! and every worktree on the machine then blocked on a lock held by an orphan. Nothing in the
@@ -23,11 +23,11 @@ use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use micold_core::daemon_config::test_file::KubernetesTestConfig;
-use micold_core::spawn::{spawn_detached_daemon, DAEMON_BIN_ENV};
+use micold_core::fleet::spawn::{spawn_detached_daemon, DAEMON_BIN_ENV};
+use micold_core::platform::daemon_config::test_file::KubernetesTestConfig;
 
 /// The daemon binary Cargo built for this test run.
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
 /// Everything `/proc/<pid>/fd` currently resolves to.
 fn descriptors_of(pid: u32) -> Vec<PathBuf> {

@@ -15,9 +15,9 @@ use alacritty_terminal::event::WindowSize;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::vte::ansi::Processor;
-use micold_core::theme::ColorScheme;
-use micold_core::tokens::{terminal_defaults, Rgb};
-use micold_daemon::terminal::{DaemonListener, SharedWriter, TerminalColors, VtSignals};
+use micold_core::platform::theme::ColorScheme;
+use micold_core::platform::tokens::{terminal_defaults, Rgb};
+use micold_daemon::sessions::terminal::{DaemonListener, SharedWriter, TerminalColors, VtSignals};
 
 /// The bytes a listener wrote back to its PTY.
 #[derive(Clone, Default)]

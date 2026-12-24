@@ -24,17 +24,17 @@ use std::time::Duration;
 use conn::{connect, Client};
 use futures_util::{SinkExt, StreamExt};
 use mcp_support::{sid, state_over};
-use micold_core::mcp::errors::{ConfirmOutcomeKind, ConfirmationFailure, ErrorCategory};
-use micold_core::mcp::tools::{Operation, SessionRef};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
+use micold_core::platform::mcp::errors::{ConfirmOutcomeKind, ConfirmationFailure, ErrorCategory};
+use micold_core::platform::mcp::tools::{Operation, SessionRef};
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
     ClientIdentity, ClientInstance, ClientMsg, ConfirmOperation, DaemonMsg,
 };
-use micold_core::session::SessionId;
-use micold_daemon::mcp::confirm::{
+use micold_core::sessions::session::SessionId;
+use micold_daemon::platform::mcp::confirm::{
     Binding, CallKey, ConfirmOutcome, ConfirmRequest, ConfirmTarget, CONFIRM_TIMEOUT, RETAIN_PERIOD,
 };
-use micold_daemon::state::DaemonState;
+use micold_daemon::platform::state::DaemonState;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 const CALLER: u128 = 1;
@@ -115,7 +115,7 @@ async fn next(rx: &mut UnboundedReceiver<Frame<DaemonMsg>>) -> DaemonMsg {
 }
 
 /// The prompt's id, asserting the message is a prompt.
-fn prompt_id(msg: &DaemonMsg) -> u64 {
+pub(crate) fn prompt_id(msg: &DaemonMsg) -> u64 {
     match msg {
         DaemonMsg::ConfirmationRequested { id, .. } => *id,
         other => panic!("expected ConfirmationRequested, got {other:?}"),
@@ -506,10 +506,10 @@ async fn a_window_that_connects_while_a_prompt_is_pending_receives_it_with_the_t
 // End to end through `POST /mcp` and the real delete and stop paths (T050, U181–U184).
 // ---------------------------------------------------------------------------------------------
 
-mod through_the_tool_server {
+pub(crate) mod through_the_tool_server {
     use super::*;
     use mcp_support::{add_worktree, credential, git, init_repo, serve_tool_server, session};
-    use micold_core::session::{AiCli, TerminalMode};
+    use micold_core::sessions::session::{AiCli, TerminalMode};
     use serde_json::{json, Value};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -594,26 +594,26 @@ mod through_the_tool_server {
         call(f, AGENT, "delete_session", delete_other_args(Some(id)))
     }
 
-    async fn within<T>(what: &str, fut: impl std::future::Future<Output = T>) -> T {
+    pub(crate) async fn within<T>(what: &str, fut: impl std::future::Future<Output = T>) -> T {
         tokio::time::timeout(Duration::from_secs(5), fut)
             .await
             .unwrap_or_else(|_| panic!("{what} within 5 s"))
     }
 
-    fn category(result: &Value) -> &str {
+    pub(crate) fn category(result: &Value) -> &str {
         result["structuredContent"]["error"]["category"]
             .as_str()
             .unwrap_or_default()
     }
 
-    fn message(result: &Value) -> &str {
+    pub(crate) fn message(result: &Value) -> &str {
         result["structuredContent"]["error"]["message"]
             .as_str()
             .unwrap_or_default()
     }
 
     /// The failure's `confirmation` object (`null` when it has none).
-    fn confirmation(result: &Value) -> &Value {
+    pub(crate) fn confirmation(result: &Value) -> &Value {
         &result["structuredContent"]["error"]["confirmation"]
     }
 
@@ -626,7 +626,7 @@ mod through_the_tool_server {
     }
 
     /// The call answered `needs_confirmation` with `outcome` for request `id`.
-    fn assert_needs_confirmation(result: &Value, outcome: &str, id: u64) {
+    pub(crate) fn assert_needs_confirmation(result: &Value, outcome: &str, id: u64) {
         assert_eq!(category(result), "needs_confirmation", "{result}");
         assert_eq!(
             confirmation(result),
@@ -654,7 +654,9 @@ mod through_the_tool_server {
     }
 
     /// The next prompt or withdrawal a window received, within 5 s.
-    async fn next_confirmation(rx: &mut UnboundedReceiver<Frame<DaemonMsg>>) -> DaemonMsg {
+    pub(crate) async fn next_confirmation(
+        rx: &mut UnboundedReceiver<Frame<DaemonMsg>>,
+    ) -> DaemonMsg {
         within("a confirmation message", async {
             loop {
                 match next(rx).await {
@@ -668,7 +670,7 @@ mod through_the_tool_server {
     }
 
     /// The window was shown no prompt and no withdrawal in the last moments.
-    async fn no_confirmation_message(rx: &mut UnboundedReceiver<Frame<DaemonMsg>>) {
+    pub(crate) async fn no_confirmation_message(rx: &mut UnboundedReceiver<Frame<DaemonMsg>>) {
         tokio::time::sleep(Duration::from_millis(300)).await;
         while let Ok(frame) = rx.try_recv() {
             if let Frame::Control(
@@ -684,7 +686,7 @@ mod through_the_tool_server {
     /// `call`, waited on until its prompt is in window `a` and then for 60 s unanswered: it
     /// answers `pending` with the prompt's id (US1 s1), and the prompt is announced again with the
     /// same id and the retained period left (s2). Returns the id.
-    async fn left_pending(
+    pub(crate) async fn left_pending(
         a: &mut UnboundedReceiver<Frame<DaemonMsg>>,
         call: tokio::task::JoinHandle<Value>,
     ) -> u64 {

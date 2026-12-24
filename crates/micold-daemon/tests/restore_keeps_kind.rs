@@ -2,17 +2,17 @@
 //! record written with no kind restores as terminal. A regression guard: the new-session default
 //! must not reach restore, so this passes before and after the change (Constitution I exception).
 
-use micold_core::depth::{Depth, Standing};
+use micold_core::workspaces::depth::{Depth, Standing};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use micold_core::occupancy::Additional;
-use micold_core::project::{Availability, Project};
-use micold_core::session::{AiCli, SessionId, SessionKind};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::occupancy::Additional;
+use micold_core::sessions::session::{AiCli, SessionId, SessionKind};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
 
 fn load(store: &Path) -> Catalog {
     Catalog::load(

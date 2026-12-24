@@ -12,8 +12,8 @@ use super::changes::{content_of, Content};
 use super::expand::Shaped;
 use super::expand::{Gap, ShapedRef};
 use super::Side;
-use crate::settings::DiffLayout;
-use crate::tokens::Rgb;
+use crate::platform::settings::DiffLayout;
+use crate::platform::tokens::Rgb;
 
 /// What a diff line is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

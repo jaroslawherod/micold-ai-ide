@@ -2,8 +2,8 @@
 //! *SessionInput*): where a sent message goes, when the queue's head goes out, and the hold. After
 //! every step of every row the invariant holds: a held queue is never empty.
 
-use micold_core::structured::attachment::{admit, ImageAttachment};
-use micold_core::structured::{
+use micold_core::sessions::structured::attachment::{admit, ImageAttachment};
+use micold_core::sessions::structured::{
     Message, QueueEntryId, QueueRefusal, Release, SessionInput, Submit, TurnId, TurnState,
     UserMessageRefusal,
 };
@@ -81,8 +81,10 @@ impl Session {
     }
 }
 
-fn result() -> micold_core::structured::StructuredEvent {
-    micold_core::structured::parse_line(r#"{"type":"result","subtype":"success","is_error":false}"#)
+fn result() -> micold_core::sessions::structured::StructuredEvent {
+    micold_core::sessions::structured::parse_line(
+        r#"{"type":"result","subtype":"success","is_error":false}"#,
+    )
 }
 
 /// A session with one turn open and `queued` waiting behind it.

@@ -1,0 +1,18 @@
+//! Coordination: coordinators, the board and its queue, units of work, messages and the merge gate.
+
+pub mod board;
+pub mod briefing;
+pub mod child_state;
+pub mod coordinator;
+pub mod coordinator_permissions;
+pub mod coordinator_pod;
+pub mod kanban;
+pub mod message;
+pub mod placement;
+pub mod pr_monitor;
+pub mod queue;
+pub mod role_prompt;
+pub mod runs;
+pub mod unit;
+pub mod unit_ladder;
+pub mod work_order;

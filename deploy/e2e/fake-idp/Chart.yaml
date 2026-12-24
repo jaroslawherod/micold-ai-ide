@@ -1,0 +1,4 @@
+apiVersion: v2
+name: fake-idp
+description: A stand-in for the GitHub and Google sign-in (tests only)
+version: 0.0.0

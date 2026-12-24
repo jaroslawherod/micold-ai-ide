@@ -1,12 +1,12 @@
 //! Feature 686 (FR-001, FR-018, FR-020, T006): a Kubernetes daemon is one more runtime in the
 //! registry, persisted additively with no `settings_version` bump.
 
-use micold_core::daemons::{DaemonRegistry, DaemonRuntime, RegistryError};
-use micold_core::kube::names::ResourceNames;
-use micold_core::kube_settings::{KubeSettings, Namespace};
-use micold_core::sandbox::image::ImageRef;
-use micold_core::session::AiCli;
-use micold_core::settings::{JsonFileSettingsStore, SettingsStore};
+use micold_core::fleet::daemons::{DaemonRegistry, DaemonRuntime, RegistryError};
+use micold_core::fleet::kube::names::ResourceNames;
+use micold_core::fleet::kube_settings::{KubeSettings, Namespace};
+use micold_core::fleet::sandbox::image::ImageRef;
+use micold_core::platform::settings::{JsonFileSettingsStore, SettingsStore};
+use micold_core::sessions::session::AiCli;
 
 fn settings() -> KubeSettings {
     let mut s = KubeSettings::new("kind-dev", "dev", &[AiCli::ClaudeCode]);

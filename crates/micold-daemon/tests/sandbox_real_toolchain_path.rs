@@ -74,10 +74,11 @@ async fn sandbox_real_toolchain_path_puts_the_home_folders_after_the_offered_bin
     let screen = open_session(&mut conn, &project, session, &log).await;
     let mut term = Terminal::new(&mut conn, session, screen, CONTAINER, &log, serial);
 
-    let offered =
-        micold_core::provision::ai_cli::read_offered(&data.join("micold-ai-ide").join("ai-clis"))
-            .expect("offered.json is readable")
-            .expect("provisioning wrote offered.json");
+    let offered = micold_core::fleet::provision::ai_cli::read_offered(
+        &data.join("micold-ai-ide").join("ai-clis"),
+    )
+    .expect("offered.json is readable")
+    .expect("provisioning wrote offered.json");
     let bins: Vec<String> = offered
         .clis
         .iter()
@@ -134,10 +135,16 @@ async fn sandbox_real_toolchain_path_puts_the_home_folders_after_the_offered_bin
     // Code's user-level instructions at it. The tag is split so the wrapped echo of the typed
     // command never carries it joined.
     // The block goes only into an offered CLI's file.
-    let begin = micold_core::sandbox::agent_guide::BEGIN;
+    let begin = micold_core::fleet::sandbox::agent_guide::BEGIN;
     let block_check: String = [
-        (micold_core::session::AiCli::ClaudeCode, ".claude/CLAUDE.md"),
-        (micold_core::session::AiCli::Codex, ".codex/AGENTS.md"),
+        (
+            micold_core::sessions::session::AiCli::ClaudeCode,
+            ".claude/CLAUDE.md",
+        ),
+        (
+            micold_core::sessions::session::AiCli::Codex,
+            ".codex/AGENTS.md",
+        ),
     ]
     .iter()
     .filter(|(cli, _)| offered.clis.iter().any(|c| c.cli == *cli))

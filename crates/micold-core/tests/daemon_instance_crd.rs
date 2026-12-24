@@ -5,10 +5,10 @@
 
 use std::path::{Path, PathBuf};
 
-use micold_core::daemon_instance::crd::{
+use micold_core::fleet::daemon_instance::crd::{
     instance_manifest, template_manifest, IMMUTABLE_RULE, PARENT_RULE,
 };
-use micold_core::daemon_instance::{DaemonInstanceSpec, Reason};
+use micold_core::fleet::daemon_instance::{DaemonInstanceSpec, Reason};
 use serde_json::{json, Value};
 
 fn chart_crd(file: &str) -> PathBuf {

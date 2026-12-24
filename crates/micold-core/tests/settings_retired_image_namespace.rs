@@ -7,9 +7,9 @@
 //! nobody who had ever opened the sandbox section. Their file holds the old namespace as a value,
 //! and a serde default cannot reach a field that is present.
 
-use micold_core::daemons::{DaemonRuntime, MigrationNotice};
-use micold_core::sandbox::image::{ImageChoice, OwnImage};
-use micold_core::settings::{JsonFileSettingsStore, SettingsStore};
+use micold_core::fleet::daemons::{DaemonRuntime, MigrationNotice};
+use micold_core::fleet::sandbox::image::{ImageChoice, OwnImage};
+use micold_core::platform::settings::{JsonFileSettingsStore, SettingsStore};
 
 /// A v4 document as the app wrote it before 0.12.0 — trimmed to the fields under test, which the
 /// schema's "missing means default" rule (S-2) makes a legal file.
@@ -31,7 +31,7 @@ fn document(kind: &str, reference: &str) -> String {
     )
 }
 
-fn load(document: &str) -> micold_core::settings::Settings {
+fn load(document: &str) -> micold_core::platform::settings::Settings {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
     std::fs::write(&path, document).unwrap();

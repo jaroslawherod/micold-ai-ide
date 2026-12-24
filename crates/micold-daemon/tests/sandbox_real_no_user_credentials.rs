@@ -16,7 +16,7 @@
 
 mod sandbox_real_support;
 
-use micold_core::sandbox::{CredentialLayout, MountSet, SandboxProfile, SecretMount};
+use micold_core::fleet::sandbox::{CredentialLayout, MountSet, SandboxProfile, SecretMount};
 use sandbox_real_support::{bind_mount, cli_out, seed, start_sandbox, SandboxSpec};
 use std::path::PathBuf;
 
@@ -25,7 +25,7 @@ const NETWORK: &str = "micold-no-credentials-probe-net";
 /// Not 7727, and not a neighbour's: a developer's own sandbox must not be disturbed.
 const PORT: u16 = 17741;
 
-use micold_core::sandbox::hostile_host::{
+use micold_core::fleet::sandbox::hostile_host::{
     HostileHost, CREDENTIAL_STORE_MARKER, GH_HOSTS_MARKER, GH_TOKEN_MARKER, GITHUB_TOKEN_MARKER,
     SSH_KEY_MARKER,
 };

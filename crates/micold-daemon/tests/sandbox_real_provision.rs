@@ -22,16 +22,16 @@ mod sandbox_real_support;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use micold_core::connect::Connected;
-use micold_core::provision::{
+use micold_core::fleet::connect::Connected;
+use micold_core::fleet::provision::{
     rollback, AiCliTable, AttemptLedger, Egress, FailureCause, Provisioned, Step, StepBounds,
 };
-use micold_core::sandbox::cli::CliRuntime;
-use micold_core::sandbox::exec::SystemRunner;
-use micold_core::sandbox::lifecycle::{adopt, Adoption};
-use micold_core::sandbox::parse::ContainerFacts;
-use micold_core::sandbox::runtime::ContainerId;
-use micold_core::session::AiCli;
+use micold_core::fleet::sandbox::cli::CliRuntime;
+use micold_core::fleet::sandbox::exec::SystemRunner;
+use micold_core::fleet::sandbox::lifecycle::{adopt, Adoption};
+use micold_core::fleet::sandbox::parse::ContainerFacts;
+use micold_core::fleet::sandbox::runtime::ContainerId;
+use micold_core::sessions::session::AiCli;
 
 use sandbox_real_support::{
     cli, cli_out, containers_named, daemon_count, failed, image, provision_outcome,
@@ -103,7 +103,7 @@ fn spec<'a>(d: &'a Dirs, container: &'a str, network: &'a str, port: u16) -> San
 fn client_build() -> String {
     format!(
         "micold-daemon {}",
-        micold_core::protocol::version::PACKAGE_VERSION
+        micold_core::platform::protocol::version::PACKAGE_VERSION
     )
 }
 
@@ -132,7 +132,7 @@ async fn connected_with_client_version(port: u16) -> (Provisioned, Vec<Step>, Du
 /// Whether the stand-in AI CLI the install step recorded runs inside `container`.
 fn installed_cli_runs(container: &str, state: &Path) {
     let offered =
-        micold_core::provision::ai_cli::read_offered(&state.join("micold-ai-ide/ai-clis"))
+        micold_core::fleet::provision::ai_cli::read_offered(&state.join("micold-ai-ide/ai-clis"))
             .expect("offered.json is readable")
             .expect("the install step wrote offered.json");
     let entry = offered
@@ -256,7 +256,7 @@ async fn sandbox_real_provision_a_running_legacy_container_is_attached_then_repl
     let before = facts_of(LEGACY_CONTAINER);
     assert_eq!(
         adopt(Some(&before), &image(), &[], LEGACY_NETWORK),
-        Adoption::Legacy(micold_core::sandbox::runtime::ContainerId(
+        Adoption::Legacy(micold_core::fleet::sandbox::runtime::ContainerId(
             before.id.clone()
         )),
         "a running released-image container is attached as it is"
@@ -288,7 +288,7 @@ async fn sandbox_real_provision_own_image_that_runs_ssh_connects() {
     let d = dirs("own");
     let _sandbox = start_sandbox_from(
         &spec(&d, OWN_CONTAINER, OWN_NETWORK, OWN_PORT),
-        micold_core::sandbox::basic_image::DEV_BASIC_IMAGE,
+        micold_core::fleet::sandbox::basic_image::DEV_BASIC_IMAGE,
         &[],
     );
     drop(connected_with_client_version(OWN_PORT).await);
@@ -323,12 +323,12 @@ async fn sandbox_real_provision_own_image_without_ssh_fails_in_reach() {
 /// driver, and the error names the image with the runtime's output.
 #[test]
 fn sandbox_real_provision_a_nonexistent_image_reference_names_itself() {
-    use micold_core::sandbox::exec::SystemRunner;
-    use micold_core::sandbox::image::{ImageChoice, OwnImage};
-    use micold_core::sandbox::runtime::{ContainerRuntime, RuntimeError};
+    use micold_core::fleet::sandbox::exec::SystemRunner;
+    use micold_core::fleet::sandbox::image::{ImageChoice, OwnImage};
+    use micold_core::fleet::sandbox::runtime::{ContainerRuntime, RuntimeError};
 
     let reference = "micold-nonexistent.invalid/probe:0";
-    let runtime = micold_core::sandbox::cli::CliRuntime::new(
+    let runtime = micold_core::fleet::sandbox::cli::CliRuntime::new(
         sandbox_real_support::runtime_kind(),
         SystemRunner,
     );
@@ -355,9 +355,9 @@ fn sandbox_real_provision_a_nonexistent_image_reference_names_itself() {
 /// clearing the notice (what a successful start does) leaves none.
 #[tokio::test]
 async fn sandbox_real_provision_a_released_image_setting_starts_on_the_basic_image() {
-    use micold_core::daemons::{DaemonRuntime, MigrationNotice};
-    use micold_core::sandbox::image::ImageChoice;
-    use micold_core::settings::{JsonFileSettingsStore, SettingsStore};
+    use micold_core::fleet::daemons::{DaemonRuntime, MigrationNotice};
+    use micold_core::fleet::sandbox::image::ImageChoice;
+    use micold_core::platform::settings::{JsonFileSettingsStore, SettingsStore};
 
     let d = dirs("migrated");
     let path = d.data.join("settings.json");
@@ -390,7 +390,8 @@ async fn sandbox_real_provision_a_released_image_setting_starts_on_the_basic_ima
         MIGRATED_PORT,
     ));
     drop(connected_with_client_version(MIGRATED_PORT).await);
-    let mut registry = micold_core::daemons::DaemonRegistry::new(settings.daemons.clone(), 2);
+    let mut registry =
+        micold_core::fleet::daemons::DaemonRegistry::new(settings.daemons.clone(), 2);
     assert!(registry.clear_migration(id), "a start clears the notice");
     assert!(registry.entries().iter().all(|e| match &e.runtime {
         DaemonRuntime::Container(c) => c.migration.is_none(),
@@ -400,7 +401,7 @@ async fn sandbox_real_provision_a_released_image_setting_starts_on_the_basic_ima
 
 /// The CLIs `offered.json` lists in the state directory the harness mounts.
 fn offered_clis(state: &Path) -> Vec<AiCli> {
-    micold_core::provision::ai_cli::read_offered(&state.join("micold-ai-ide/ai-clis"))
+    micold_core::fleet::provision::ai_cli::read_offered(&state.join("micold-ai-ide/ai-clis"))
         .expect("offered.json is readable")
         .map(|o| o.clis.into_iter().map(|c| c.cli).collect())
         .unwrap_or_default()
@@ -410,7 +411,7 @@ fn offered_clis(state: &Path) -> Vec<AiCli> {
 /// output; the daemon still connects, the failed CLI is not offered and the other is.
 #[tokio::test]
 async fn sandbox_real_provision_a_failing_ai_cli_install_warns_and_connects() {
-    use micold_core::sandbox::AiCliSelection;
+    use micold_core::fleet::sandbox::AiCliSelection;
     let d = dirs("install-fails");
     let _sandbox = start_sandbox(&spec(&d, FRESH_CONTAINER, FRESH_NETWORK, FRESH_PORT + 20));
     let selection = AiCliSelection([AiCli::ClaudeCode, AiCli::Codex].into_iter().collect());
@@ -443,7 +444,7 @@ async fn sandbox_real_provision_a_failing_ai_cli_install_warns_and_connects() {
 /// selection offers nothing.
 #[tokio::test]
 async fn sandbox_real_provision_deselecting_a_cli_stops_it_being_offered_after_restart() {
-    use micold_core::sandbox::AiCliSelection;
+    use micold_core::fleet::sandbox::AiCliSelection;
     let d = dirs("deselect");
     let _sandbox = start_sandbox(&spec(&d, FRESH_CONTAINER, FRESH_NETWORK, FRESH_PORT + 30));
     let port = FRESH_PORT + 30;

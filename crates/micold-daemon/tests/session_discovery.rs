@@ -28,15 +28,15 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
 
 /// Each scenario below gets its **own** project, and therefore its own working directory.
@@ -124,7 +124,8 @@ impl ProviderStores {
 
     /// Record Copilot conversations for `cwd`: the per-cwd index plus each session's event log.
     fn copilot_conversations(&self, cwd: &Path, ids: &[Uuid]) {
-        let hashed = micold_core::protocol::hashing::sha256_hex(cwd.to_string_lossy().as_bytes());
+        let hashed =
+            micold_core::platform::protocol::hashing::sha256_hex(cwd.to_string_lossy().as_bytes());
         let index_dir = self.copilot.join("sidebar-sessions-state");
         std::fs::create_dir_all(&index_dir).unwrap();
         let listed = ids
@@ -312,7 +313,7 @@ fn discovery_finds_what_the_clis_recorded_and_nothing_else() {
         // The cost is one listing per location. Conversations whose ids are already known are
         // subtracted before anything else, so planting a marker for a known one changes nothing —
         // the same ordering the Copilot scenario below pins, reached through Pi's store.
-        micold_core::provider::AiCliProvider::mark_archived(
+        micold_core::sessions::provider::AiCliProvider::mark_archived(
             AiCli::Pi.provider(),
             &stores.pi,
             &cwd,
@@ -329,7 +330,7 @@ fn discovery_finds_what_the_clis_recorded_and_nothing_else() {
         let cwd = SessionLocation::Default.cwd(&project);
         let closed = Uuid::from_u128(0xDEAD);
         stores.copilot_conversations(&cwd, &[closed]);
-        micold_core::provider::AiCliProvider::mark_archived(
+        micold_core::sessions::provider::AiCliProvider::mark_archived(
             AiCli::Copilot.provider(),
             &stores.copilot,
             &cwd,
@@ -426,7 +427,7 @@ fn discovery_finds_what_the_clis_recorded_and_nothing_else() {
             .copied()
             .find(|u| SessionId::from_uuid(*u) == known)
             .unwrap();
-        micold_core::provider::AiCliProvider::mark_archived(
+        micold_core::sessions::provider::AiCliProvider::mark_archived(
             AiCli::Copilot.provider(),
             &stores.copilot,
             &cwd,
@@ -462,7 +463,7 @@ fn discovery_finds_what_the_clis_recorded_and_nothing_else() {
             vec![(SessionId::from_uuid(original), AiCli::ClaudeCode)]
         );
         assert!(
-            micold_core::provider::AiCliProvider::is_archived(
+            micold_core::sessions::provider::AiCliProvider::is_archived(
                 AiCli::ClaudeCode.provider(),
                 &stores.claude,
                 &cwd,
@@ -479,7 +480,7 @@ fn discovery_finds_what_the_clis_recorded_and_nothing_else() {
         stores.claude_conversation(&cwd, unrelated);
         assert_eq!(state.discover_external_sessions(&project), 0);
         assert!(
-            !micold_core::provider::AiCliProvider::is_archived(
+            !micold_core::sessions::provider::AiCliProvider::is_archived(
                 AiCli::ClaudeCode.provider(),
                 &stores.claude,
                 &cwd,

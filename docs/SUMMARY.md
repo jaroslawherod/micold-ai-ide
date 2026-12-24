@@ -39,6 +39,7 @@
 - [End-to-end tests on kind](development/kube-e2e.md)
 - [The duplication budget](development/duplication.md)
 - [Duplication triage](development/duplication-triage.md)
+- [Role prompts for coordinator and worker sessions](development/role-prompts.md)
 - [Orchestrator roles: Orca analysis](design/orchestrator-roles-orca-analysis.md)
 - [Orchestrator roles: decisions log](design/orchestrator-roles-decisions.md)
 - [Orchestrator process: gap list](design/orchestrator-process-gaps.md)

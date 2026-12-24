@@ -13,11 +13,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mcp_support::*;
-use micold_core::mcp::policy::CrossSessionAccess;
-use micold_core::session::{AiCli, Session, TerminalMode};
-use micold_core::worktree_parent::ParentChoice;
-use micold_daemon::config_watch::ConfigRuntime;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::mcp::policy::CrossSessionAccess;
+use micold_core::sessions::session::{AiCli, Session, TerminalMode};
+use micold_core::workspaces::worktree_parent::ParentChoice;
+use micold_daemon::platform::config_watch::ConfigRuntime;
+use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
 
 pub(crate) const DEFAULT: u128 = 1;
@@ -155,7 +155,7 @@ impl Fixture {
 }
 
 /// Place live worktree `dir` under `parent` and record the link, as `create_worktree` would.
-fn link(state: &DaemonState, project: &Path, dir: &str, parent: ParentChoice) {
+pub(crate) fn link(state: &DaemonState, project: &Path, dir: &str, parent: ParentChoice) {
     let placed = state.place_worktree(project, Some(parent)).unwrap();
     state.record_worktree_parent(project, dir, placed.as_ref());
 }
@@ -601,7 +601,7 @@ impl Live {
         std::fs::write(&file, daemon_toml("")).unwrap();
         let runtime = Arc::new(ConfigRuntime::open(&file).expect("a valid file opens"));
         f.state.set_config(runtime.clone());
-        let task = runtime.spawn(micold_daemon::config_watch::WatchMode::Full);
+        let task = runtime.spawn(micold_daemon::platform::config_watch::WatchMode::Full);
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         Self {
             f,

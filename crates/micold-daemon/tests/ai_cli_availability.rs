@@ -18,14 +18,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::cli_reason::SpawnEnv;
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
-use micold_core::session::AiCli;
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::JsonFileStore;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::sessions::cli_reason::SpawnEnv;
+use micold_core::sessions::session::AiCli;
+use micold_core::workspaces::store::JsonFileStore;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -167,15 +167,18 @@ async fn a_cli_disabled_in_the_configuration_is_hidden_even_though_it_is_on_path
     let store = tempfile::tempdir().unwrap();
     let state = service_with(store.path(), None);
     let text = "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[[ai.cli]]\nid = \"claude_code\"\nenabled = false\n";
-    let config = micold_core::daemon_config::parse(text, "test.toml").expect("a valid config");
-    state.set_config(Arc::new(micold_daemon::config_watch::ConfigRuntime::new(
-        micold_daemon::config_load::LoadedFile {
-            path: PathBuf::from("test.toml"),
-            config,
-            hash: "x".to_string(),
-            warnings: Vec::new(),
-        },
-    )));
+    let config =
+        micold_core::platform::daemon_config::parse(text, "test.toml").expect("a valid config");
+    state.set_config(Arc::new(
+        micold_daemon::platform::config_watch::ConfigRuntime::new(
+            micold_daemon::platform::config_load::LoadedFile {
+                path: PathBuf::from("test.toml"),
+                config,
+                hash: "x".to_string(),
+                warnings: Vec::new(),
+            },
+        ),
+    ));
     let mut client = connect(&state).await;
 
     assert!(

@@ -1,0 +1,140 @@
+// A structured session's transcript as the view holds it (#2061 T051, contracts/structured-ws.md).
+// Pure: the history on open replaces what is held (a new relay numbers from 1 again), live entries
+// append in `seq` order with repeats dropped, and a reset asks the view to open again. Permission
+// prompts (#2061 T057) are held with their resolution once one arrives; the open's list replaces them.
+import type { ApiErrorCode, ContentEntry, PermissionPrompt, PermissionResolution, ReportedModel, TranscriptEvent } from "@micold/protocol";
+
+/** A permission prompt as shown: pending while `resolution` is null. */
+export interface HeldPrompt {
+  prompt: PermissionPrompt;
+  resolution: PermissionResolution | null;
+}
+
+export type TranscriptConnection = "opening" | "live" | "disconnected" | "refused" | "closed";
+
+export interface TranscriptState {
+  entries: ContentEntry[];
+  connection: TranscriptConnection;
+  /** The refusal, while `connection` is `refused`. */
+  refused: { code: ApiErrorCode; reason?: string } | null;
+  /** Live entries that arrived before the history: the relay may push before the open is answered. */
+  early: ContentEntry[];
+  /** Permission prompts, oldest first. */
+  prompts: HeldPrompt[];
+  /** Prompt pushes that arrived before the history, applied over its list. */
+  earlyPrompts: HeldPrompt[];
+  /** Resolutions that arrived before the history, applied after `earlyPrompts`. */
+  earlyResolutions: { id: number; resolution: PermissionResolution }[];
+  /** The models the agent reported it accepts (#1737); empty until it has. */
+  models: ReportedModel[];
+  /** The full id of the model the session runs, as the agent reported it. */
+  resolvedModel: string | undefined;
+  /** A model push that arrived before the history: newer than it, so it wins. */
+  earlyModels: { models: ReportedModel[]; resolvedModel: string | undefined } | null;
+}
+
+export interface TranscriptStep {
+  state: TranscriptState;
+  /** Send `open_transcript` again. */
+  reopen: boolean;
+}
+
+export function initialTranscript(): TranscriptState {
+  return { entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [], models: [], resolvedModel: undefined, earlyModels: null };
+}
+
+/** At most this many live entries are held while the history is awaited. */
+const MAX_EARLY = 1000;
+
+const bySeq = (a: ContentEntry, b: ContentEntry) => a.seq - b.seq;
+
+/** `entries` with the new ones whose `seq` is not held yet, in `seq` order. */
+function merge(held: ContentEntry[], fresh: ContentEntry[]): ContentEntry[] {
+  const seen = new Set(held.map((e) => e.seq));
+  const added = fresh.filter((e) => !seen.has(e.seq) && (seen.add(e.seq), true));
+  return added.length === 0 ? held : [...held, ...added].sort(bySeq);
+}
+
+/** The history with the early entries that continue it: ones that do not follow on from its last
+ * `seq` without a hole are left over from an earlier relay and dropped. */
+function withEarly(history: ContentEntry[], early: ContentEntry[]): ContentEntry[] {
+  let entries = history;
+  for (const e of [...early].sort(bySeq)) {
+    const last = entries.at(-1)?.seq ?? 0;
+    if (e.seq <= last + 1) entries = merge(entries, [e]);
+  }
+  return entries;
+}
+
+/** `held` with `prompt` added, unless one with its id is held. */
+function withPrompt(held: HeldPrompt[], prompt: PermissionPrompt): HeldPrompt[] {
+  return held.some((h) => h.prompt.id === prompt.id) ? held : [...held, { prompt, resolution: null }];
+}
+
+/** `held` with prompt `id` resolved; `null` when it is not held. */
+function resolved(held: HeldPrompt[], id: number, resolution: PermissionResolution): HeldPrompt[] | null {
+  if (!held.some((h) => h.prompt.id === id)) return null;
+  return held.map((h) => (h.prompt.id === id ? { ...h, resolution } : h));
+}
+
+/** The open's pending prompts with the pushes that came before it applied over them. */
+function withEarlyPrompts(opened: PermissionPrompt[], state: TranscriptState): HeldPrompt[] {
+  let held = opened.map((prompt): HeldPrompt => ({ prompt, resolution: null }));
+  for (const e of state.earlyPrompts) held = withPrompt(held, e.prompt);
+  for (const r of state.earlyResolutions) held = resolved(held, r.id, r.resolution) ?? held;
+  return held;
+}
+
+export function onTranscriptEvent(state: TranscriptState, event: TranscriptEvent): TranscriptStep {
+  const step = (next: TranscriptState, reopen = false): TranscriptStep => ({ state: next, reopen });
+  if (state.connection === "closed") return step(state);
+  switch (event.type) {
+    case "opened":
+      return step({
+        entries: withEarly(merge([], event.entries), state.early),
+        connection: "live",
+        refused: null,
+        early: [],
+        prompts: withEarlyPrompts(event.prompts ?? [], state),
+        earlyPrompts: [],
+        earlyResolutions: [],
+        models: state.earlyModels?.models ?? event.models ?? [],
+        resolvedModel: state.earlyModels ? state.earlyModels.resolvedModel : event.resolvedModel,
+        earlyModels: null,
+      });
+    case "models":
+      if (state.connection === "opening") return step({ ...state, earlyModels: { models: event.models, resolvedModel: event.resolvedModel } });
+      if (state.connection !== "live") return step(state);
+      return step({ ...state, models: event.models, resolvedModel: event.resolvedModel });
+    case "permission_requested":
+      if (state.connection === "opening") return step({ ...state, earlyPrompts: withPrompt(state.earlyPrompts, event.prompt).slice(0, MAX_EARLY) });
+      if (state.connection !== "live") return step(state);
+      return step({ ...state, prompts: withPrompt(state.prompts, event.prompt) });
+    case "permission_resolved": {
+      if (state.connection === "opening") {
+        return step({ ...state, earlyResolutions: [...state.earlyResolutions, { id: event.prompt, resolution: event.resolution }].slice(-MAX_EARLY) });
+      }
+      if (state.connection !== "live") return step(state);
+      const prompts = resolved(state.prompts, event.prompt, event.resolution);
+      return step(prompts ? { ...state, prompts } : state);
+    }
+    case "entries":
+      // Past the cap the oldest are kept: they are the ones that continue the history.
+      if (state.connection === "opening") return step({ ...state, early: [...state.early, ...event.entries].slice(0, MAX_EARLY) });
+      if (state.connection !== "live") return step(state);
+      return step({ ...state, entries: merge(state.entries, event.entries) });
+    case "reset":
+      return step(initialTranscript(), true);
+    case "refused":
+      return step({ ...state, connection: "refused", refused: event.reason === undefined ? { code: event.code } : { code: event.code, reason: event.reason }, early: [] });
+    case "closed":
+      return step({ ...state, connection: "closed" });
+    case "disconnected":
+      return step({ ...state, connection: "disconnected" });
+  }
+}
+
+/** Open again after a loss; the entries stay shown until the history replaces them. */
+export function reopenTranscript(state: TranscriptState): TranscriptState {
+  return { ...state, connection: "opening", refused: null, early: [], earlyPrompts: [], earlyResolutions: [], earlyModels: null };
+}

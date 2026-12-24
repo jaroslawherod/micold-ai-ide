@@ -1,0 +1,256 @@
+# Everything that is installed into a kind cluster (#2913): the operators, the test fakes and the micold chart.
+# One environment per setup; its chart values are in deploy/environments/, what a cluster needs besides a chart
+# (CRDs, generated Secrets, waits a chart cannot express) is done by the small scripts in deploy/hooks/.
+#
+#   helmfile -f deploy/helmfile.yaml.gotmpl -e <environment> sync        install or upgrade
+#   helmfile -f deploy/helmfile.yaml.gotmpl -e <environment> template    show what would be installed
+#     (local and prod ask the cluster what it has: add --state-values-set capabilityChecks=false to render without one)
+# Both read the pinned operator charts, which scripts/dev/install-kube-tools.sh installs: cloudnative-pg for local;
+# gateway-api gateway-helm gateway-crds-helm cloudnative-pg for prod; tigera-operator calico-crds for policy.
+#
+# Environments:
+#   local            the local stack (mise run local-stack): the production values with local/ over them
+#   prod             the production path on kind: Gateway API, Envoy Gateway, CloudNativePG, the fake identity provider
+#   policy           the NetworkPolicies, enforced by Calico
+#   e2e              the kind end-to-end release; e2e-<name> is the same release with the values of that suite
+#
+# Labels to select by: tier=cluster (operators and their Gateway), tier=fakes, tier=app (the release itself).
+#
+# State values (--state-values-set name=value), all optional:
+#   context            kubeconfig context; only a kind cluster is ever the default
+#   namespace          namespace of the release            sessionsNamespace  namespace of the provisioned daemons
+#   imageTag           tag of the orchestrator and fake images            daemonImage  image of the daemon templates
+#   timeout            seconds a release may take to become ready
+#   secretsDir         directory with the Secrets' files (deploy/hooks/secrets.sh); empty makes a random CA
+#   fakes              install the fake GitHub in `local`                 claudeSignIn  daemons get the saved Claude sign-in
+#   bootstrapCodeFile  orchestrator.auth.bootstrapCodeFile
+#   orchestratorStopped  no orchestrator pod (before a database restore)  relinkSeconds  provisioner.crd.relinkSeconds
+#   webPort            the local stack's web port when not 8731: its origins are allowed
+environments:
+  local:
+    values:
+      - context: kind-micold-local
+        namespace: micold
+        cluster: [cloudnative-pg]
+        timeout: 600
+        capabilityChecks: true
+        secrets: [ca, claude]
+        crds: true
+        values: [prod/micold.yaml, local/micold.yaml]
+  prod:
+    values:
+      - context: kind-micold-prod
+        namespace: micold
+        imageTag: e2e
+        cluster: [envoy-gateway, cloudnative-pg]
+        fakeIdp: true
+        timeout: 420
+        capabilityChecks: true
+        secrets: [auth, ca]
+        values: [prod/micold.yaml]
+  policy:
+    values:
+      - context: kind-micold-policy
+        namespace: micold-e2e
+        imageTag: e2e
+        cluster: [calico]
+        timeout: 300
+        secrets: [auth]
+        values: [policy/micold.yaml]
+  {{- /* name, values after e2e/micold.yaml, and what differs from: ready within 180 s */}}
+  {{- $e2e := list
+    (dict "name" "e2e" "values" (list))
+    (dict "name" "e2e-auth" "values" (list "auth"))
+    (dict "name" "e2e-signin" "values" (list "auth" "signin") "fakeIdp" true "secrets" (list "auth"))
+    (dict "name" "e2e-bindrule" "values" (list "auth") "bindAll" true "wait" false "timeout" 60)
+    (dict "name" "e2e-tokens" "values" (list "auth" "listener" "tokens") "sessions" true "templates" true "crds" true "fakes" true "secrets" (list "ca") "timeout" 300)
+    (dict "name" "e2e-provisioner" "values" (list "auth" "provisioner") "sessions" true "secrets" (list "ca") "timeout" 300)
+    (dict "name" "e2e-listener" "values" (list "auth" "listener") "sessions" true "templates" true "crds" true "forceConflicts" true "secrets" (list "ca") "timeout" 300)
+    (dict "name" "e2e-coordinator" "values" (list "auth" "listener" "coordinator") "sessions" true "templates" true "crds" true "forceConflicts" true "secrets" (list "ca") "timeout" 300)
+    (dict "name" "e2e-refusal" "values" (list "corrupt-registry") "wait" false "timeout" 60)
+  }}
+  {{- range $e2e }}
+  {{ .name }}:
+    values:
+      - context: kind-micold-e2e
+        namespace: micold-e2e
+        imageTag: e2e
+        daemonImage: micold-daemon:e2e
+        values: [e2e/micold.yaml{{ range .values }}, e2e/{{ . }}.yaml{{ end }}]
+      - {{ omit . "name" "values" | toJson }}
+  {{- end }}
+---
+{{- if eq .Environment.Name "default" }}
+{{- fail "name an environment: helmfile -e local|prod|policy|e2e|e2e-<suite> (deploy/helmfile.yaml.gotmpl lists them)" }}
+{{- end }}
+{{- $v := .Values }}
+{{- $ns := $v.namespace }}
+{{- $sessions := $v | get "sessionsNamespace" (printf "%s-sessions" $ns) }}
+{{- $cluster := $v | get "cluster" list }}
+{{- $secrets := $v | get "secrets" list }}
+{{- $secretsDir := $v | get "secretsDir" "" }}
+{{- $fakes := $v | get "fakes" false }}
+{{- $fakeIdp := $v | get "fakeIdp" false }}
+{{- /* The pinned charts and manifests that scripts/dev/install-kube-tools.sh verified and saved, named with their version. */}}
+{{- $charts := env "KUBE_MANIFESTS_DEST" | default (printf "%s/.local/share/micold-kube" (requiredEnv "HOME")) }}
+helmDefaults:
+  kubeContext: {{ $v.context }}
+  createNamespace: true
+
+releases:
+{{- if has "cloudnative-pg" $cluster }}
+  # The CRDs are in this chart and hold the databases: it keeps them when it is uninstalled.
+  # A cluster made before #2913 has the operator from its plain manifest: Helm takes those objects over.
+  - name: cloudnative-pg
+    namespace: cnpg-system
+    labels: {tier: cluster}
+    chart: {{ $charts }}/cloudnative-pg-0.30.0.tgz
+    wait: true
+    timeout: 300
+    takeOwnership: true
+    forceConflicts: true
+    hooks:
+      - {events: [presync], showlogs: true, command: ./hooks/cloudnative-pg-adopt.sh, args: [{{ $v.context }}]}
+      - {events: [postsync], showlogs: true, command: ./hooks/cloudnative-pg-webhook.sh, args: [{{ $v.context }}, '{{`{{ if .Event.Error }}failed{{ else }}ok{{ end }}`}}']}
+{{- end }}
+{{- if has "envoy-gateway" $cluster }}
+  # The CRDs come from the hook: Gateway API's standard channel instead of the one bundled with Envoy Gateway,
+  # and neither fits in the Secret Helm keeps a release in.
+  - name: eg
+    namespace: envoy-gateway-system
+    labels: {tier: cluster}
+    chart: {{ $charts }}/gateway-helm-v1.10.1.tgz
+    wait: true
+    timeout: 300
+    values:
+      - crds: {enabled: false}
+    hooks:
+      - {events: [presync], showlogs: true, command: ./hooks/crds.sh, args: [{{ $v.context }}, {{ $charts }}/gateway-api.yaml]}
+      - {events: [presync], showlogs: true, command: ./hooks/crds.sh, args: [{{ $v.context }}, {{ $charts }}/gateway-crds-helm-v1.10.1.tgz, --set, crds.envoyGateway.enabled=true]}
+  - name: gateway
+    namespace: envoy-gateway-system
+    labels: {tier: cluster}
+    chart: ./e2e/gateway
+    needs: [envoy-gateway-system/eg]
+{{- end }}
+{{- if has "calico" $cluster }}
+  # The operator makes Calico out of the Installation in the values, so readiness is asked of the operator (the hook).
+  - name: calico
+    namespace: tigera-operator
+    labels: {tier: cluster}
+    chart: {{ $charts }}/tigera-operator-v3.33.1.tgz
+    values:
+      - environments/{{ .Environment.Name }}/calico.yaml
+    hooks:
+      - {events: [presync], showlogs: true, command: ./hooks/crds.sh, args: [{{ $v.context }}, {{ $charts }}/crd.projectcalico.org.v1-v3.33.1.tgz]}
+      - {events: [postsync], showlogs: true, command: ./hooks/calico-ready.sh, args: [{{ $v.context }}, '{{`{{ if .Event.Error }}failed{{ else }}ok{{ end }}`}}']}
+{{- end }}
+{{- if $fakes }}
+  - name: fake-github
+    namespace: {{ $ns }}
+    labels: {tier: fakes}
+    chart: ./e2e/fake-github
+    # A local stack made before the helmfile applied these objects with kubectl; take them over instead of failing.
+    takeOwnership: true
+    forceConflicts: true
+    wait: true
+    timeout: 120
+    values:
+      - imageTag: {{ $v | get "imageTag" "local" }}
+        {{- if $v | get "sessions" false }}
+        aliasNamespace: {{ $sessions }}
+        {{- end }}
+    {{- if $v | get "sessions" false }}
+    hooks:
+      - {events: [presync], showlogs: true, command: ./hooks/namespaces.sh, args: [{{ $v.context }}, {{ $sessions }}]}
+    {{- end }}
+{{- end }}
+{{- if $fakeIdp }}
+  - name: fake-idp
+    namespace: {{ $ns }}
+    labels: {tier: fakes}
+    chart: ./e2e/fake-idp
+    wait: true
+    timeout: 120
+    values:
+      - imageTag: {{ $v.imageTag }}
+{{- end }}
+  - name: micold
+    namespace: {{ $ns }}
+    labels: {tier: app}
+    chart: ./helm/micold
+    wait: {{ $v | get "wait" true }}
+    timeout: {{ $v | get "timeout" 180 }}
+    forceConflicts: {{ $v | get "forceConflicts" false }}
+    {{- if or $cluster $fakes $fakeIdp }}
+    needs:
+      {{- if has "cloudnative-pg" $cluster }}
+      - cnpg-system/cloudnative-pg
+      {{- end }}
+      {{- if has "envoy-gateway" $cluster }}
+      - envoy-gateway-system/gateway
+      {{- end }}
+      {{- if has "calico" $cluster }}
+      - tigera-operator/calico
+      {{- end }}
+      {{- if $fakes }}
+      - {{ $ns }}/fake-github
+      {{- end }}
+      {{- if $fakeIdp }}
+      - {{ $ns }}/fake-idp
+      {{- end }}
+    {{- end }}
+    values:
+      {{- range $v.values }}
+      - environments/{{ . }}
+      {{- end }}
+      {{- with $v | get "imageTag" "" }}
+      - image: {tag: {{ . | quote }}}
+      {{- end }}
+      {{- if $v | get "capabilityChecks" false }}
+      - capabilityChecks: true
+      {{- end }}
+      {{- if $v | get "bindAll" false }}
+      - orchestrator: {api: {bindAll: true}}
+      {{- end }}
+      {{- with $v | get "bootstrapCodeFile" "" }}
+      - orchestrator: {auth: {bootstrapCodeFile: {{ . }}}}
+      {{- end }}
+      {{- if $v | get "sessions" false }}
+      # The database of the release instead of an external one, and no address to advertise outside the cluster.
+      - database: {existingSecret: null}
+        postgres: {enabled: true}
+        provisioner: {namespace: {{ $sessions }}, advertiseUrl: ""}
+      {{- end }}
+      {{- if $v | get "templates" false }}
+      - daemonTemplates:
+          default: {image: {{ $v.daemonImage | quote }}}
+          keep: {image: {{ $v.daemonImage | quote }}}
+      {{- end }}
+      {{- if eq .Environment.Name "local" }}
+      {{- if $fakes }}
+      - environments/local/fakes.yaml
+      {{- end }}
+      {{- with $v | get "webPort" "" }}
+      # A list replaces the overlay's: the web port's origins, and the ones of local/micold.yaml's Expo dev server.
+      - orchestrator: {allowOrigins: ["http://127.0.0.1:{{ . }}", "http://localhost:{{ . }}", "http://127.0.0.1:8081", "http://localhost:8081"]}
+      {{- end }}
+      {{- with $v | get "relinkSeconds" "" }}
+      - provisioner: {crd: {relinkSeconds: {{ . }}}}
+      {{- end }}
+      {{- if $v | get "claudeSignIn" false }}
+      - daemonTemplates: {default: {allowedSecrets: [{signIn: claude}]}}
+      {{- end }}
+      {{- if $v | get "orchestratorStopped" false }}
+      - orchestrator: {replicas: 0}
+      {{- end }}
+      {{- end }}
+    hooks:
+      - {events: [presync], showlogs: true, command: ./hooks/namespaces.sh, args: [{{ $v.context }}, {{ $ns }}{{ if $v | get "sessions" false }}, {{ $sessions }}{{ end }}]}
+      {{- range $secrets }}
+      - {events: [presync], showlogs: true, command: ./hooks/secrets.sh, args: [{{ $v.context }}, {{ $ns }}, {{ . }}, {{ $secretsDir | quote }}]}
+      {{- end }}
+      {{- if $v | get "crds" false }}
+      # Helm installs a chart's crds/ only with the first install and never upgrades them.
+      - {events: [presync], showlogs: true, command: ./hooks/crds.sh, args: [{{ $v.context }}, ./helm/micold/crds/]}
+      {{- end }}

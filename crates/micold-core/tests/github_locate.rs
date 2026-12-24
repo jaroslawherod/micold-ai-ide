@@ -7,7 +7,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use micold_core::github::{candidate_dirs, env_include_path, locate_gh, HostOs, LocateInputs};
+use micold_core::trackers::github::{
+    candidate_dirs, env_include_path, locate_gh, HostOs, LocateInputs,
+};
 
 /// The `PATH` a Dock-launched macOS app inherits from `launchd`.
 const DOCK_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";

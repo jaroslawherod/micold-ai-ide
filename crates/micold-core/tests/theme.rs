@@ -1,7 +1,7 @@
 //! Theme resolution truth table (contracts/theme-behavior.md; FR-005, FR-007, FR-018).
 //! Pure — runs under `cargo test --no-default-features`.
 
-use micold_core::theme::{
+use micold_core::platform::theme::{
     observe_system_scheme, resolve, ColorScheme, SystemScheme, ThemePreference,
 };
 

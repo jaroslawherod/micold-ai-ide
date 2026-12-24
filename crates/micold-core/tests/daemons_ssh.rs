@@ -1,11 +1,11 @@
 //! Feature 489 (FR-001, FR-002, T008): a "Remote over SSH" daemon is one more runtime in the
 //! registry, persisted additively with no `settings_version` bump.
 
-use micold_core::daemons::{
+use micold_core::fleet::daemons::{
     DaemonEvent, DaemonRegistry, DaemonRuntime, DaemonState, DaemonStates, RegistryError,
 };
-use micold_core::settings::{JsonFileSettingsStore, SettingsStore};
-use micold_core::ssh::{SshSettings, SshTarget};
+use micold_core::fleet::ssh::{SshSettings, SshTarget};
+use micold_core::platform::settings::{JsonFileSettingsStore, SettingsStore};
 
 fn ssh(host: &str) -> DaemonRuntime {
     let target = SshTarget::new(host, Some("dev"), Some(2222), None).unwrap();

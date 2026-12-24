@@ -3,14 +3,14 @@
 //! Cleaning, parsing and scoping (§1–§3), Jira's messages (§4), the texts (§5) and the advanced
 //! load (§6), the last driven through `FakeJiraSource::with_query`.
 
-use micold_core::github::{Issue, IssueLoadError, IssuePage, ISSUE_LOAD_CAP};
-use micold_core::jira::{ApiToken, FakeJiraSource, JiraConnection, ProjectKey};
-use micold_core::jira_query::{
+use micold_core::trackers::github::{Issue, IssueLoadError, IssuePage, ISSUE_LOAD_CAP};
+use micold_core::trackers::jira::{ApiToken, FakeJiraSource, JiraConnection, ProjectKey};
+use micold_core::trackers::jira_query::{
     load, rejection_messages, QueryFailure, QueryMode, QueryRefusal, RememberChange,
     RememberedQuery, ScopedQuery, UserQuery, NOT_VALID_JQL,
 };
-use micold_core::jira_status::TicketStatus;
-use micold_core::store::{jira_query_path, jira_token_path, project_id_of};
+use micold_core::trackers::jira_status::TicketStatus;
+use micold_core::workspaces::store::{jira_query_path, jira_token_path, project_id_of};
 
 fn parsed(raw: &str) -> UserQuery {
     UserQuery::parse(raw).unwrap_or_else(|refusal| panic!("{raw:?} refused: {refusal:?}"))

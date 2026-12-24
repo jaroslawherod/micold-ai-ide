@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Drives scripts/ci-plan-miss.sh (#2382 M5): the nightly check that a full run on main failed a job
+# Drives scripts/ci/ci-plan-miss.sh (#2382 M5): the nightly check that a full run on main failed a job
 # the build plan for the same range would have skipped on a pull request. A stand-in `gh` serves the
 # previous nightly's commit, the run's jobs and the open issues, and records what the script files;
 # the plan comes in $PLAN, so what is checked is the decision, not GitHub or cargo.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-S="$ROOT/scripts/ci-plan-miss.sh"
+S="$ROOT/scripts/ci/ci-plan-miss.sh"
 failures=0
 pass() { printf 'ok    %s\n' "$1"; }
 fail() { printf 'FAIL  %s\n' "$1"; [ $# -gt 1 ] && printf '%s\n' "$2" | sed 's/^/      /'; failures=$((failures + 1)); }

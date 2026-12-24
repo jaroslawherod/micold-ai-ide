@@ -2,12 +2,14 @@
 //! §4): account ids, redaction, parsing a project's components, versions and users, and loading
 //! a filtered listing through `FakeJiraSource`.
 
-use micold_core::github::{Issue, IssueListing, IssueLoadError, IssuePage, ISSUE_LOAD_CAP};
-use micold_core::jira::{
+use micold_core::trackers::github::{
+    Issue, IssueListing, IssueLoadError, IssuePage, ISSUE_LOAD_CAP,
+};
+use micold_core::trackers::jira::{
     load_filtered, ApiToken, ChoiceCall, FakeJiraSource, FilteredAsk, JiraConnection, JiraSource,
     FILTERS_UNSUPPORTED,
 };
-use micold_core::jira_filter::{
+use micold_core::trackers::jira_filter::{
     label_choices, others, parse_components, parse_myself, parse_users, parse_versions, AccountId,
     JiraFilters, JiraUser, VersionChoice,
 };

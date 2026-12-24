@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/local-stack-session-probe.sh's preflight (#2190) against a stub kubectl: the probe fails
+# scripts/local-stack/local-stack-session-probe.sh's preflight (#2190) against a stub kubectl: the probe fails
 # naming Claude Code when the daemon image lacks it, fails on an unwritable HOME, and runs the real
 # `claude --version` with the image's own PATH (never the fake's).
 #
@@ -12,7 +12,7 @@
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-PROBE="$ROOT/scripts/local-stack-session-probe.sh"
+PROBE="$ROOT/scripts/local-stack/local-stack-session-probe.sh"
 failures=0
 fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 pass() { printf 'ok    %s\n' "$1"; }
@@ -32,10 +32,10 @@ creds() { printf 'gh=%s\nstatus=%s\ngit=%s\nauthor=%s\n' "$1" "$3" "$2" "$4"; }
 MCP_REPLY='{"jsonrpc":"2.0","id":1,"result":{"isError":false,"structuredContent":{"branch":"fix/7_slow-start","directory":"fix-7_slow-start","session":"m1"}}}'
 MCP_REQUESTS='[{"method":"POST","path":"/graphql","authorization":"Bearer '"$T"'"}]'
 case "$*" in
-  # BUG-2222: the structured session's own gh and git credential, before the restart ("no" = no) and
-  # from the resumed CLI ("yes" = no); STUB_RESUMED_GH / STUB_RESUMED_GIT replace the resumed ones.
-  *"-- bash -c"*stream-json*'"yes" = no'*) creds "${STUB_RESUMED_GH-$T}" "${STUB_RESUMED_GIT-$T}" "${STUB_RESUMED_STATUS-$S}" "${STUB_RESUMED_AUTHOR-$A}" ;;
-  *"-- bash -c"*stream-json*) creds "$T" "$T" "$S" "$A" ;;
+  # #2816: the probe's lines run inside a session.
+  *"session_runner.py install") cat >/dev/null; echo "${STUB_RUNNER-installed}" ;;
+  # BUG-2222: the structured session's own gh and git credential.
+  *"session_runner.py run directory */.claude/worktrees/issue-probe-"*) creds "$T" "$T" "$S" "$A" ;;
   # BUG-2222: the agent's MCP create_worktree from issue #7 and the session it started (s2 is the
   # agent); STUB_MCP_* replace the tool's reply, the fake GitHub's log and the session's credentials.
   *"grep -h -F 's2.json'"*) echo /data/mcp/s2.json ;;
@@ -45,7 +45,7 @@ case "$*" in
     if [ -e "$STUB_LOG.requests" ]; then printf '%s\n' "${STUB_MCP_REQUESTS-$MCP_REQUESTS}"
     else : >"$STUB_LOG.requests"; printf '%s\n' "${STUB_MCP_REQUESTS_BEFORE-[]}"; fi ;;
   # #2255: the MCP-made session's credentials, then its own commit and push (STUB_MCP_COMMIT / _PUSH).
-  *"-- bash -c"*MICOLD_*)
+  *"session_runner.py run directory "*fix-7_slow-start*)
     creds "${STUB_MCP_GH-$T}" "${STUB_MCP_GIT-$T}" "${STUB_MCP_STATUS-$S}" "${STUB_MCP_AUTHOR-$A}"
     printf 'commit=%s\npush=%s\n' "${STUB_MCP_COMMIT-$A|$A}" "${STUB_MCP_PUSH-ok}" ;;
   *" claude --version"*) [ -z "${STUB_NO_CLAUDE:-}" ] && echo "2.1.337 (Claude Code)" || { echo 'exec: "claude": executable file not found in $PATH' >&2; exit 1; } ;;

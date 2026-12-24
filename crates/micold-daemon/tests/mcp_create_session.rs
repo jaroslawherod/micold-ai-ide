@@ -20,14 +20,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mcp_support::*;
-use micold_core::cli_reason::{self, AttemptDir, Place, SpawnEnv};
-use micold_core::mcp::submission::SETTLE_AFTER;
-use micold_core::protocol::messages::{ActivitySignal, CatalogSnapshot};
-use micold_core::session::{AiCli, SessionId, TerminalMode};
-use micold_core::store::{FakeProjectStore, LoadOutcome, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::hooks::{self, HookReceiver};
-use micold_daemon::state::DaemonState;
+use micold_core::platform::mcp::submission::SETTLE_AFTER;
+use micold_core::platform::protocol::messages::{ActivitySignal, CatalogSnapshot};
+use micold_core::sessions::cli_reason::{self, AttemptDir, Place, SpawnEnv};
+use micold_core::sessions::session::{AiCli, SessionId, TerminalMode};
+use micold_core::workspaces::store::{FakeProjectStore, LoadOutcome, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::hooks::{self, HookReceiver};
 use serde_json::{json, Value};
 use stand_in_cli::{install_cli, trust_project, Env};
 
@@ -204,9 +204,9 @@ impl Sandbox {
                 TerminalMode::AiCli,
                 AiCli::ClaudeCode,
             );
-            c.origin = Some(micold_core::origin::SessionOrigin {
+            c.origin = Some(micold_core::sessions::origin::SessionOrigin {
                 id: sid(3),
-                status: micold_core::origin::OriginStatus::Known,
+                status: micold_core::sessions::origin::OriginStatus::Known,
             });
             seeded.push(c);
         }
@@ -370,7 +370,7 @@ const READY_BOUND: Duration = Duration::from_secs(15);
 fn session_in(
     catalog: &CatalogSnapshot,
     id: SessionId,
-) -> Option<&micold_core::protocol::messages::SessionSummary> {
+) -> Option<&micold_core::platform::protocol::messages::SessionSummary> {
     catalog
         .projects
         .iter()
@@ -629,9 +629,11 @@ async fn start_session_beside_a_running_one_is_a_conflict_the_flag_does_not_lift
             .await,
     );
     let second = s.add_legacy_session_beside(first).await;
-    assert!(micold_daemon::ops::stop_session(&s.state, second)
-        .await
-        .unwrap());
+    assert!(
+        micold_daemon::workspaces::ops::stop_session(&s.state, second)
+            .await
+            .unwrap()
+    );
     let caller = full_view_credential(&s.state, sid(3));
     let error = call_err_terminal(
         s.addr,
@@ -695,9 +697,11 @@ async fn resume_and_clear_keep_the_binding() {
     assert_eq!(bound(&s), vec![first]);
 
     // Stop, then resume with start_session and no flag.
-    assert!(micold_daemon::ops::stop_session(&s.state, first)
-        .await
-        .unwrap());
+    assert!(
+        micold_daemon::workspaces::ops::stop_session(&s.state, first)
+            .await
+            .unwrap()
+    );
     still_refused(
         &s.err(json!({"worktree": "b", "ai_cli": "claude_code"}))
             .await,
@@ -723,9 +727,11 @@ async fn resume_and_clear_keep_the_binding() {
     );
 
     // And a resume after the `/clear` keeps it too.
-    assert!(micold_daemon::ops::stop_session(&s.state, first)
-        .await
-        .unwrap());
+    assert!(
+        micold_daemon::workspaces::ops::stop_session(&s.state, first)
+            .await
+            .unwrap()
+    );
     call_ok_terminal(
         s.addr,
         &caller,
@@ -1033,12 +1039,12 @@ async fn the_first_prompt_goes_to_the_primary_process_even_with_a_shell_attached
         assert!(Instant::now() < deadline, "the new session never went live");
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
-    let shell = micold_core::session::ShellInstanceId(1);
+    let shell = micold_core::sessions::session::ShellInstanceId(1);
     s.state.open_shell(id, shell).unwrap();
     s.state
         .attach_process(
             id,
-            micold_core::protocol::messages::SessionProcess::Shell(shell),
+            micold_core::platform::protocol::messages::SessionProcess::Shell(shell),
         )
         .unwrap();
     let out = call.await.unwrap();
@@ -1107,7 +1113,7 @@ async fn a_created_session_has_no_origin_and_no_input_names_one() {
 /// carries.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_created_session_is_stored_as_a_worker_at_its_locations_depth() {
-    use micold_core::depth::{Depth, Standing};
+    use micold_core::workspaces::depth::{Depth, Standing};
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let in_root = Sandbox::created(
@@ -1129,7 +1135,7 @@ async fn a_created_session_is_stored_as_a_worker_at_its_locations_depth() {
 /// worktree and in a session, at the depth of the location.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_coordinator_caller_creates_workers() {
-    use micold_core::depth::{Depth, Standing};
+    use micold_core::workspaces::depth::{Depth, Standing};
     let _guard = ENV.lock().await;
     let s = Sandbox::with_coordinator_caller().await;
     assert_eq!(
@@ -1479,9 +1485,9 @@ async fn a_worktree_named_default_is_refused_naming_the_reservation() {
 /// new worktree is a different one, whatever the previous holder of the name was (spec 1857).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_create_without_a_parent_retires_the_stale_id_of_a_reused_name() {
-    use micold_core::naming::DerivedNames;
-    use micold_core::worktree::CreateMode;
-    use micold_core::worktree_parent::ParentChoice;
+    use micold_core::workspaces::naming::DerivedNames;
+    use micold_core::workspaces::worktree::CreateMode;
+    use micold_core::workspaces::worktree_parent::ParentChoice;
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project.path();
@@ -1494,7 +1500,7 @@ async fn a_create_without_a_parent_retires_the_stale_id_of_a_reused_name() {
         placed(ParentChoice::Worktree("feat-r".into())).as_ref(),
     );
     let stale = s.state.worktree_ids(project)["feat-r"];
-    let (_session, _typed, _setup) = micold_daemon::ops::create_worktree_with_session(
+    let (_session, _typed, _setup) = micold_daemon::workspaces::ops::create_worktree_with_session(
         &s.state,
         project.to_path_buf(),
         DerivedNames {
@@ -1503,7 +1509,7 @@ async fn a_create_without_a_parent_retires_the_stale_id_of_a_reused_name() {
         },
         CreateMode::NewBranch,
         None,
-        micold_daemon::ops::StartDefinition {
+        micold_daemon::workspaces::ops::StartDefinition {
             cli: AiCli::Copilot,
             prompt: None,
             parent: None,
@@ -1525,9 +1531,9 @@ async fn a_create_without_a_parent_retires_the_stale_id_of_a_reused_name() {
 /// and link of a reused name, and a failing link write does not fail it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_unparented_create_retires_the_stale_id_and_survives_a_failed_write() {
-    use micold_core::naming::DerivedNames;
-    use micold_core::worktree::CreateMode;
-    use micold_core::worktree_parent::ParentChoice;
+    use micold_core::workspaces::naming::DerivedNames;
+    use micold_core::workspaces::worktree::CreateMode;
+    use micold_core::workspaces::worktree_parent::ParentChoice;
     let _guard = ENV.lock().await;
     for refuse in [false, true] {
         let s = if refuse {
@@ -1546,7 +1552,7 @@ async fn an_unparented_create_retires_the_stale_id_and_survives_a_failed_write()
                 .record_worktree_parent(project, name, placed.as_ref());
         }
         let stale = s.state.worktree_ids(project).get(name).copied();
-        micold_daemon::ops::create_unparented_worktree(
+        micold_daemon::workspaces::ops::create_unparented_worktree(
             &s.state,
             project.to_path_buf(),
             DerivedNames {
@@ -1567,11 +1573,11 @@ async fn an_unparented_create_retires_the_stale_id_and_survives_a_failed_write()
 /// A create with a session and no parent goes on when the record cannot be written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_no_parent_create_with_a_session_survives_a_failed_link_write() {
-    use micold_core::naming::DerivedNames;
-    use micold_core::worktree::CreateMode;
+    use micold_core::workspaces::naming::DerivedNames;
+    use micold_core::workspaces::worktree::CreateMode;
     let _guard = ENV.lock().await;
     let s = Sandbox::with_unwritable_links().await;
-    let (_session, _typed, _setup) = micold_daemon::ops::create_worktree_with_session(
+    let (_session, _typed, _setup) = micold_daemon::workspaces::ops::create_worktree_with_session(
         &s.state,
         s.project.path().to_path_buf(),
         DerivedNames {
@@ -1580,7 +1586,7 @@ async fn a_no_parent_create_with_a_session_survives_a_failed_link_write() {
         },
         CreateMode::NewBranch,
         None,
-        micold_daemon::ops::StartDefinition {
+        micold_daemon::workspaces::ops::StartDefinition {
             cli: AiCli::Copilot,
             prompt: None,
             parent: None,
@@ -1594,10 +1600,10 @@ async fn a_no_parent_create_with_a_session_survives_a_failed_link_write() {
 /// BUG-2222: the project token a work order holds for a location's sessions (#2126 M6).
 mod project_token {
     use super::*;
-    use micold_core::scoped_credential::SecretToken;
-    use micold_core::work_order::{HandedToken, TaskId};
-    use micold_daemon::task_tokens::TASK_SOCK_ENV;
-    use micold_daemon::work_orders::location_cwd;
+    use micold_core::access::scoped_credential::SecretToken;
+    use micold_core::coordination::work_order::{HandedToken, TaskId};
+    use micold_daemon::access::task_tokens::TASK_SOCK_ENV;
+    use micold_daemon::coordination::work_orders::location_cwd;
 
     impl Sandbox {
         /// The orchestrator's `location` order for worktree `dir`: the project's token (`None`: the
@@ -1624,15 +1630,23 @@ mod project_token {
                 .state
                 .shell_env_for(&location_cwd(self.project.path(), dir));
             let sock = env.into_iter().find(|(k, _)| k == TASK_SOCK_ENV)?.1;
-            Some(match micold_daemon::task_tokens::ask(Path::new(&sock)) {
-                Ok(token) => token.expose().to_owned(),
-                Err(why) => format!("refused: {why}"),
-            })
+            micold_core::access::socket_peers::register(std::process::id(), Path::new(&sock));
+            Some(
+                match micold_daemon::access::task_tokens::ask(Path::new(&sock)) {
+                    Ok(token) => token.expose().to_owned(),
+                    Err(why) => format!("refused: {why}"),
+                },
+            )
         }
     }
 
     /// The fake GitHub serving the project's issues, with the project's remote pointing at it.
-    fn on_fake_github(s: &Sandbox) -> (tempfile::TempDir, micold_e2e::fake_github::Running) {
+    fn on_fake_github(
+        s: &Sandbox,
+    ) -> (
+        tempfile::TempDir,
+        micold_e2e::trackers::fake_github::Running,
+    ) {
         git(
             s.project.path(),
             &[
@@ -1643,7 +1657,7 @@ mod project_token {
             ],
         );
         let repos = tempfile::tempdir().unwrap();
-        let fake = micold_e2e::fake_github::start(repos.path(), false);
+        let fake = micold_e2e::trackers::fake_github::start(repos.path(), false);
         s.state.set_github_api(fake.base.clone());
         (repos, fake)
     }
@@ -1679,7 +1693,7 @@ mod project_token {
         s.hold_token("", Some("fake-good-root"));
         assert_eq!(s.token_in("seeded"), None, "nothing shared yet");
         s.state
-            .start_session(sid(1), micold_core::terminal::LaunchMode::Resume)
+            .start_session(sid(1), micold_core::sessions::terminal::LaunchMode::Resume)
             .unwrap();
         assert_eq!(s.token_in("seeded").as_deref(), Some("fake-good-root"));
     }
@@ -1692,7 +1706,7 @@ mod project_token {
         let s = Sandbox::new().await;
         s.hold_token("", Some("fake-good-root"));
         s.state
-            .start_session(sid(1), micold_core::terminal::LaunchMode::Fresh)
+            .start_session(sid(1), micold_core::sessions::terminal::LaunchMode::Fresh)
             .unwrap();
         assert_eq!(s.token_in("seeded"), None);
     }
@@ -1718,7 +1732,7 @@ mod project_token {
         s.hold_token("caller", Some("fake-good-parent"));
         assert_eq!(s.token_in("b"), None, "the restart dropped the share");
         s.state
-            .start_session(child, micold_core::terminal::LaunchMode::Resume)
+            .start_session(child, micold_core::sessions::terminal::LaunchMode::Resume)
             .unwrap();
         assert_eq!(s.token_in("b").as_deref(), Some("fake-good-parent"));
     }

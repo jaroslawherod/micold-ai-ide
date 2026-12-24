@@ -163,12 +163,17 @@ for (const scheme of ["light", "dark"] as const) {
     await createCoordinator(page, `shot-${scheme}`);
     // #2778 T053: the children and Needs-you panes with rows, a PR chip and a question.
     await seedChildren(page);
+    const rules = ["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"];
+    const checkPage = async () => {
+      const onPage = await new AxeBuilder({ page }).include('[data-testid="coordinator-page"]').withRules(rules).analyze();
+      expect(onPage.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+    };
+    await page.screenshot({ path: `e2e/screenshots-out/coordinator-children-1280-${scheme}.png` });
+    await checkPage();
     // #2814: the board with an item per phase, every mark, a full column and one over its limit.
     await seedBoard(page);
     await page.screenshot({ path: `e2e/screenshots-out/coordinator-1280-${scheme}.png` });
-    const rules = ["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"];
-    const onPage = await new AxeBuilder({ page }).include('[data-testid="coordinator-page"]').withRules(rules).analyze();
-    expect(onPage.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+    await checkPage();
     // #2814 US4: the decision dialog.
     await openDecision(page);
     await page.screenshot({ path: `e2e/screenshots-out/decision-1280-${scheme}.png` });

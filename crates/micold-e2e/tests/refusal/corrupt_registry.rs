@@ -3,8 +3,8 @@
 
 use std::time::{Duration, Instant};
 
-use micold_e2e::cluster::ORCHESTRATOR_CONTAINER;
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::fleet::cluster::ORCHESTRATOR_CONTAINER;
+use micold_e2e::platform::env::cluster_or_skip;
 
 #[test]
 fn a_corrupt_registry_keeps_the_pod_unready_and_the_log_names_the_file() {

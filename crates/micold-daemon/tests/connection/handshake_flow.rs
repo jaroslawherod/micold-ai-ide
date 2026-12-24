@@ -4,9 +4,9 @@
 //! Hello gets a Welcome (then Ping→Pong); a mismatched Hello gets a Refused and a closed connection.
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::{ClientCodec, Frame};
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, RefusalReason};
-use micold_core::protocol::version::{
+use micold_core::platform::protocol::codec::{ClientCodec, Frame};
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, RefusalReason};
+use micold_core::platform::protocol::version::{
     BUILD_FINGERPRINT, PACKAGE_VERSION, PROTOCOL_VERSION, SCHEMA_HASH,
 };
 use tokio_util::codec::Framed;
@@ -14,10 +14,12 @@ use tokio_util::codec::Framed;
 #[tokio::test]
 async fn matching_handshake_gets_welcome_and_pong() {
     let (server_io, client_io) = tokio::io::duplex(64 * 1024);
-    let state = std::sync::Arc::new(micold_daemon::state::DaemonState::new(
-        micold_daemon::catalog::Catalog::ephemeral(),
+    let state = std::sync::Arc::new(micold_daemon::platform::state::DaemonState::new(
+        micold_daemon::platform::catalog::Catalog::ephemeral(),
     ));
-    let server = tokio::spawn(micold_daemon::server::serve_connection(state, server_io));
+    let server = tokio::spawn(micold_daemon::platform::server::serve_connection(
+        state, server_io,
+    ));
     let mut client = Framed::new(client_io, ClientCodec::new());
 
     client
@@ -25,7 +27,7 @@ async fn matching_handshake_gets_welcome_and_pong() {
             protocol_version: PROTOCOL_VERSION,
             schema_hash: SCHEMA_HASH,
             client_build: "test-client".into(),
-            client_instance: micold_core::protocol::messages::ClientInstance::current(),
+            client_instance: micold_core::platform::protocol::messages::ClientInstance::current(),
             client_package_version: PACKAGE_VERSION.into(),
             // Feature 027: the host-process placement presents no token, and a fingerprint
             // mismatch is not a refusal there. `BUILD_FINGERPRINT` because these tests compile
@@ -62,10 +64,12 @@ async fn matching_handshake_gets_welcome_and_pong() {
 #[tokio::test]
 async fn mismatched_handshake_is_refused_naming_both_sides() {
     let (server_io, client_io) = tokio::io::duplex(64 * 1024);
-    let state = std::sync::Arc::new(micold_daemon::state::DaemonState::new(
-        micold_daemon::catalog::Catalog::ephemeral(),
+    let state = std::sync::Arc::new(micold_daemon::platform::state::DaemonState::new(
+        micold_daemon::platform::catalog::Catalog::ephemeral(),
     ));
-    let server = tokio::spawn(micold_daemon::server::serve_connection(state, server_io));
+    let server = tokio::spawn(micold_daemon::platform::server::serve_connection(
+        state, server_io,
+    ));
     let mut client = Framed::new(client_io, ClientCodec::new());
 
     // A different protocol version must be refused.
@@ -74,7 +78,7 @@ async fn mismatched_handshake_is_refused_naming_both_sides() {
             protocol_version: PROTOCOL_VERSION + 1,
             schema_hash: SCHEMA_HASH,
             client_build: "stale-client".into(),
-            client_instance: micold_core::protocol::messages::ClientInstance::current(),
+            client_instance: micold_core::platform::protocol::messages::ClientInstance::current(),
             client_package_version: PACKAGE_VERSION.into(),
             // Feature 027: the host-process placement presents no token, and a fingerprint
             // mismatch is not a refusal there. `BUILD_FINGERPRINT` because these tests compile
@@ -115,10 +119,12 @@ async fn build_mismatch_is_refused_distinctly_when_contract_still_matches() {
     // end through the real accept path, not only at the pure `handshake::evaluate` unit level
     // (`crates/micold-core/tests/handshake.rs`).
     let (server_io, client_io) = tokio::io::duplex(64 * 1024);
-    let state = std::sync::Arc::new(micold_daemon::state::DaemonState::new(
-        micold_daemon::catalog::Catalog::ephemeral(),
+    let state = std::sync::Arc::new(micold_daemon::platform::state::DaemonState::new(
+        micold_daemon::platform::catalog::Catalog::ephemeral(),
     ));
-    let server = tokio::spawn(micold_daemon::server::serve_connection(state, server_io));
+    let server = tokio::spawn(micold_daemon::platform::server::serve_connection(
+        state, server_io,
+    ));
     let mut client = Framed::new(client_io, ClientCodec::new());
 
     // Matching contract, but a package version that differs from this build's own.
@@ -127,7 +133,7 @@ async fn build_mismatch_is_refused_distinctly_when_contract_still_matches() {
             protocol_version: PROTOCOL_VERSION,
             schema_hash: SCHEMA_HASH,
             client_build: "micold-ai-ide/0.0.0-stale".into(),
-            client_instance: micold_core::protocol::messages::ClientInstance::current(),
+            client_instance: micold_core::platform::protocol::messages::ClientInstance::current(),
             client_package_version: "0.0.0-stale".into(),
             auth_token: None,
             client_fingerprint: BUILD_FINGERPRINT.into(),
@@ -145,7 +151,10 @@ async fn build_mismatch_is_refused_distinctly_when_contract_still_matches() {
                 },
         }) => {
             assert_eq!(client_build, "micold-ai-ide/0.0.0-stale");
-            assert_eq!(daemon_build, micold_daemon::server::daemon_build());
+            assert_eq!(
+                daemon_build,
+                micold_daemon::platform::server::daemon_build()
+            );
         }
         other => panic!("expected Refused::BuildMismatch, got {other:?}"),
     }
@@ -162,10 +171,10 @@ async fn build_mismatch_is_refused_distinctly_when_contract_still_matches() {
 /// `Ping` inside is not answered.
 #[tokio::test]
 async fn a_routed_frame_on_a_plain_connection_closes_it_and_delivers_nothing() {
-    use micold_core::protocol::routing::{ConnectionId, RoutedEnvelope, Sequence};
+    use micold_core::platform::protocol::routing::{ConnectionId, RoutedEnvelope, Sequence};
 
-    let state = std::sync::Arc::new(micold_daemon::state::DaemonState::new(
-        micold_daemon::catalog::Catalog::ephemeral(),
+    let state = std::sync::Arc::new(micold_daemon::platform::state::DaemonState::new(
+        micold_daemon::platform::catalog::Catalog::ephemeral(),
     ));
     let mut client = crate::conn::connect(&state).await;
 
