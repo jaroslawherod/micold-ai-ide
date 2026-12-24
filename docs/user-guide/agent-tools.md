@@ -605,6 +605,17 @@ A `worker_kept` event says that a worker that is over still has unsaved work, an
 pushed or a user discards it. `no_capacity` also comes when no place for a worker is free, or while a coordinator waits for one.
 `removed` says that the coordinator itself is being removed.
 
+What becomes of the pod of a running worker is told with one message each. A restart of the pod that ends in time is not told: the
+worker goes on with its files and its conversation.
+
+| Event | Means |
+|---|---|
+| `worker_unreachable` | the pod does not answer; the work is kept there and the worker goes on when it is back. Do not start its task again and do not close its unit |
+| `worker_back` | the pod answers again and the worker goes on |
+| `worker_lost` | the pod's volume is gone, or a user discarded it: what was not pushed is lost, the unit is stopped and the task is blocked with `workspace_lost`. Look at what is on the `branch`, close the unit, and enqueue the rest again |
+
+After the loss of the coordinator's own pod, the first prompt of its new session lists the workers in pods of their own as running.
+
 A worker has none of the coordinator's tools
 (`worker_queue`), and a coordinator records no plan (`coordinator_record_plan`).
 

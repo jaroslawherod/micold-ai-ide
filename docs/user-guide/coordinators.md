@@ -145,6 +145,24 @@ stashes. A kept pod holds its place. You have two ways on:
 When the list cannot be read, for instance while the daemon is offline, the pod is kept and the page says
 why. Owners and operators can do both; a viewer sees the list.
 
+**A restart.** When only the pod goes, for instance on a node's restart, for want of memory or because the
+template's image changed, Kubernetes makes it again on the same volume. The worktree with its uncommitted files
+is there, and a worker that has had at least one turn goes on with the same conversation. No attempt is spent
+and nobody is told. The coordinator's own pod is no part of this: when it is lost, its workers go on, and the
+first prompt of the coordinator's new session lists them as running.
+
+**Not reachable.** A worker whose pod does not answer for longer than `provisioner.crd.relinkSeconds` (180 s) is
+marked *Its worker cannot be reached* on the board and under **Children**, and its coordinator is told once.
+Nothing is ended or made anew, however long it takes and whatever `provisioner.crd.onUnlinked` says, because its
+volume may hold work that is nowhere else. When the pod is back, the mark goes, the coordinator is told, and the
+worker goes on. When you know that it will not come back, **Discard** in **Children** removes the pod. What is
+unsaved there cannot be read meanwhile, so the dialog cannot list it.
+
+**A loss.** When the pod's volume or its `DaemonInstance` is gone, what was not pushed is lost and no empty pod takes
+its place. The worker reads *stopped*, its task is **Blocked** with *its workspace is gone*, the coordinator
+is told once, and what is left of the pod is removed, which frees its place. What was pushed is on the
+branch: ask the coordinator to close the unit and to queue the rest again.
+
 **The sign-in.** A new pod has only the sign-ins the template gives it. Give the template one for each AI
 CLI that your workers use ([A sign-in for the pods](daemon-templates.md#a-sign-in-for-the-pods)): a
 sign-in you make by hand in a worker's terminal holds for that pod alone.
@@ -172,7 +190,7 @@ Beside the chat, **Children** lists the workers the coordinator started, one row
 `project/repository #number`. The states are *working*, *waiting on you* (a question escalated to
 you, or a permission prompt), *ready for review* (it reported done with a pull request), *done*
 (the coordinator closed it), *failed* and *stopped*. A worker with a pod of its own also says when that pod
-is starting, checked for unsaved work, kept or being removed. Kept ones come first, then rows that need you, then the most
+is starting, cannot be reached, is checked for unsaved work, kept or being removed. Kept ones come first, then rows that need you, then the most
 recently active; finished rows are greyed and collapsed under **Show finished**. A row opens the
 child's own transcript, with **Back to** the coordinator. With no children yet, the list tells you
 to give the coordinator a goal. On a phone the chat, the children, **Needs you** and the board are tabs.
@@ -225,6 +243,7 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   | the task it waits for did not succeed | **Remove dependency** on the task lets it go on alone. |
   | its checks failed too often | Answer the question under **Needs you**. |
   | its worker failed, or stopped | Open **Worker** to see why, then restart its session: once it runs the mark goes, and the worker is told to go on if the task needs it now. Or ask the coordinator to close the unit. |
+  | its worker cannot be reached for now | Nothing at first: its work is on its volume, and the worker goes on when its pod is back. See [A pod for each worker](#a-pod-for-each-worker) for one that stays away. |
   | its workspace is gone | The worktree or its machine is lost: ask the coordinator to close the unit and queue the task again. |
   | its pull request was closed without a merge | Reopen it: the runtime sees that within a minute. Or open another one in the same repository and ask the coordinator to watch it for the task, or to close the unit. |
   | its project is not selected, or was removed | Select the project again. |

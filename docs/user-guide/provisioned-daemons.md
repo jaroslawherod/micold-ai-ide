@@ -179,6 +179,10 @@ coordinator; the web client shows "Daemon of a worker of coordinator <name>". It
 start, stop, edit, replace and remove of it are refused `worker_daemon` for every role, and so is every other
 request that would change it, such as a new session, a project or a setting. Closing the worker releases it.
 
+When its pod is deleted, Kubernetes makes it again on the same volume and the worker goes on. Do not delete its volume
+claim: the listener makes no empty one in its place but sets the instance to `Failed` with the reason `IdentityMissing`
+and the message `the volume is gone`, and the worker is lost ([A pod for each worker](coordinators.md#a-pod-for-each-worker)).
+
 A worker's daemon that no worker belongs to any more, for instance after the orchestrator's database was restored
 from a backup, is looked at when the orchestrator starts. It is removed when nothing in it is unsaved. Else it stays
 in this list for an owner to remove, and the confirmation shows the work that is lost with it.

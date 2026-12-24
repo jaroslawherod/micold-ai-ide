@@ -229,6 +229,10 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   refused `starting` works after `worker_started`; `cancel_task` or `close_unit` cancels a start.
 - **Unsaved work keeps a place (#2915).** Close a unit only when its work is pushed. `worker_kept` lists what a closed worker did
   not push: tell the user, who starts its session again to save it or discards it. No tool of yours discards work.
+- **A worker's pod can go away (#2915).** `worker_unreachable`: its work is kept on its volume. Wait for `worker_back`; start nothing
+  in its place and do not close its unit. Tell the user when it stays away: only they can discard it. `worker_lost`: what was not
+  pushed is gone. See what is on the `branch` it names, `close_unit`, then queue the rest again. A first prompt that lists units as
+  running means that those workers go on: start none of them again.
 - **Phases (#2814).** A started task goes PLAN, IMPLEMENT, CI, REVIEW/SHIP by what its worker and
   GitHub report; you move none, and no tool changes a limit (the user does, in Settings). In PLAN the
   worker calls `record_plan`; before that `report_pr` is refused `wrong_phase`. A task without a free
