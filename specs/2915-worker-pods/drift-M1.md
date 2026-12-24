@@ -107,6 +107,8 @@ that covers the file; `planned` means that tasks.md names it by a short path; `n
 | `crates/micold-e2e/tests/workers/main.rs` | T014 | the Rust suite behind the script's rows |
 | `crates/micold-e2e/tests/workers/rows.rs` | T014 | the Rust suite behind the script's rows |
 | `deploy/environments/e2e/workers.yaml` | T014 | the release of the shard, and the shard in the harness |
+| `deploy/helmfile.yaml.gotmpl` | T014 | the environment `e2e-workers`: #2919 installs every kind release with helmfile, and came to main after the tasks were written |
+| `docs/development/kube-e2e.md` | T014 | `e2e-workers` in the table of helmfile environments (#2919) |
 | `docs/user-guide/agent-tools.md` | T046 | the script does not match this kind of path |
 | `docs/user-guide/coordinators.md` | T046 | the script does not match this kind of path |
 | `docs/user-guide/daemon-templates.md` | T046 | the script does not match this kind of path |
@@ -121,6 +123,7 @@ that covers the file; `planned` means that tasks.md names it by a short path; `n
 | `packages/protocol/tests/real/coordinators.test.ts` | T042 | the wire types and their generated and mocked forms |
 | `scripts/e2e/e2e-kind.sh` | T014 | the release of the shard, and the shard in the harness |
 | `scripts/tests/ci-plan.test.sh` | T014 | the release of the shard, and the shard in the harness |
+| `scripts/tests/helmfile.test.sh` | T014 | renders `e2e-workers` like the other environments (#2919) |
 
 One row for each path in tasks.md that the script does not match to a changed file.
 

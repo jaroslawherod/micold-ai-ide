@@ -1,0 +1,57 @@
+# Red and green runs, M1
+
+This log was written after the work, from the gates of [the ledger](../autopilot.yml), the commits and the runs of the review
+fixes. It holds only what was seen. Where a test was not seen failing before its code, it says so.
+
+Test-first was not followed as written for most of M1: code and tests were made together and committed together. What the
+ledger calls *red* there is mostly a **seeded fault**: the finished code was broken on purpose and the test failed. That shows
+that the test can fail, not that it came first.
+
+## The milestone's tasks
+
+| Tests | What was seen red | Kind | Green |
+|---|---|---|---|
+| T001 | nothing recorded for its own test; 5 other migration tests failed until migration 0030 (#2880) was there | no red run | the new test and the chain test pass on SQLite and PostgreSQL |
+| T002 | nothing recorded | no red run | `played_listener` 1 passes |
+| T003, T004 | 4 tests | seeded faults | 17 pass |
+| T005 | 4 tests | seeded faults | 5 pass |
+| T006, T007 | 2 and 1 tests | seeded faults | 39, 18 and 34 pass |
+| T008 | nothing recorded; helm was not in the container | no red run | `daemon_instance_crd` 9 pass |
+| T010, T011 | 1, 5 and 1 tests: no board lock, no forced commit, no state in the condition | seeded faults | 9 pass |
+| T013 | 1 test | seeded fault | 29, 152 and 9 pass |
+| T015, T016, T018 to T020 | two defects on the way: a session of a cut-off start was counted as a failed attempt, and a start hung when its daemon linked before it was resumed | failures while the code was written | 9 of `worker_pods` pass |
+| T015, US1.5 | **no test until review round 1 (B-F1), though the task was ticked.** The test that was added then passed at its first complete run: what it covers was built already. Its earlier failure was an argument of its own (`body` for `text`) | no red run | see *Review round 1* |
+| T017, T021 to T024 | 1 test, with the placements of a revoked daemon left in place | seeded fault | 16 and 2 pass |
+| T026 to T028 | 1 test, with the saved refs left out | seeded fault | 8, 93 and 1 pass |
+| T029 to T032, T034 | 1 test, with the seen pull request heads left out | seeded fault | 26 pass |
+| T033, T035, T036, T041, T042 | 3 tests, with the judgement of a loss switched off | seeded fault | 592 pass with the related filters |
+| T038 | 2 tests, with every place granted | seeded fault | 37, 19 and 3 pass |
+| T039, T040 | 1 test, with the quiet time ignored | seeded fault | 120 pass |
+| T044, T045 | 3 tests: the list in the dialog had no translator | a failure while the code was written | 2539 pass |
+| T043 | one defect: a button's name lacked its visible text (axe) | **not test-first**, see below | 6 pass in Chromium |
+| T014, T025, T037 (kind) | each row's twin failed on its seeded fault, as the ledger says of the suite; no row was run on kind here | not run against a cluster | CI |
+| T046 | `no_repository_url` had no row in the table of refusals | a check while the page was written | the links resolve |
+
+T009 and T012 have no test of their own: a CI step, and a refactoring under the existing suites.
+
+**T043** asks for tests that are written and seen failing before T044 and T045. They were not: the client's code was committed
+first (30cd213a0, 06:13) and the browser tests after it (d80067c79, 06:18). No run of them without the client's code is
+recorded.
+
+## Review round 1
+
+These tests were written before the fix, and run on the code as it was reviewed.
+
+| Finding | Test | Seen red | Green |
+|---|---|---|---|
+| A-F1 | `work_in_a_repository_without_a_remote_keeps_a_worker_daemon_without_a_worker` | the pod with the untracked file was deleted | yes |
+| A-F1, A-F7 | `a_worker_daemon_that_lists_nothing_is_kept` | the daemon was deleted | yes |
+| A-F2 | `room_announced_before_the_daemon_links_is_typed_when_it_does` | nothing was typed within 20 s. The first form of the test looked in the wrong folder and was red for that too; the final form was run again with the fix taken out, and failed | yes |
+| A-F3 | `a_cluster_that_does_not_answer_holds_up_no_start` | the call was not answered within 9 s | yes |
+| A-F4 | `the_worker_of_a_deleted_worktree_is_not_revived_by_its_session` | the worker was revived 3 times. The first form passed without the fix and was replaced | yes |
+| A-F5 | `a_link_after_a_listener_not_running_failure_is_the_next_starts` | the link was forgotten | yes |
+| A-F6 | `a_claim_that_could_not_be_undone_is_undone_later` | the call answered `internal`, and nothing tried again | yes |
+| B-F1 | `a_worker_in_its_own_pod_pushes_asks_and_reports_with_its_own_projects_access_only` | not red: it covers what was built | yes |
+
+Not tested alone: the parked pointers of `coordinator_calls.rs` (A-F2), which take the same way as those of the look; an orphan
+whose sessions cannot be told while it lists a project (A-F7); the refusal when a start waits too long for another's place (A-F3).

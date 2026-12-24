@@ -20,8 +20,8 @@ use micold_daemon::orchestrator::db::provisioned::{
 use micold_daemon::orchestrator::provisioning::crd::{CrdBounds, CrdProvisioner};
 use micold_daemon::orchestrator::provisioning::fake_instances::FakeInstances;
 use micold_daemon::orchestrator::provisioning::{
-    Behavior, CreatedResource, FakeMinter, FakeProvisioner, LinkOutcomeSink, Provisioner, Refusal,
-    Supervisor, TargetState,
+    Behavior, CreatedResource, FakeMinter, FakeProvisioner, LinkOutcome, LinkOutcomeSink,
+    Provisioner, Refusal, Supervisor, TargetState,
 };
 use store_support::SqliteBackend;
 use tokio::sync::Semaphore;
@@ -34,6 +34,7 @@ struct Rig {
     store: Arc<SqlProvisionedStore>,
     fake: Arc<FakeProvisioner>,
     minter: Arc<FakeMinter>,
+    links: Arc<LinkOutcomeSink>,
     supervisor: Supervisor,
 }
 
@@ -63,11 +64,12 @@ fn rig_with(provisioner: Arc<dyn Provisioner>) -> Rig {
     let store = Arc::new(SqlProvisionedStore::new(db.handle(), TenantId::default()));
     let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
     let minter = FakeMinter::new();
+    let links = Arc::new(LinkOutcomeSink::new());
     let supervisor = Supervisor::new(
         Arc::clone(&store),
         vec![provisioner],
         minter.clone(),
-        Arc::new(LinkOutcomeSink::new()),
+        Arc::clone(&links),
         Arc::new(|| 1_000),
     );
     Rig {
@@ -80,6 +82,7 @@ fn rig_with(provisioner: Arc<dyn Provisioner>) -> Rig {
         store,
         fake,
         minter,
+        links,
         supervisor,
     }
 }
@@ -264,6 +267,32 @@ fn a_listener_not_running_failure_uses_up_no_attempt() {
     assert_eq!(rig.start("d1"), Ok(1));
     rig.idle("d1");
     assert_eq!(rig.state("d1"), ProvisionState::Running);
+}
+
+/// #2915: the instance of a start that failed for want of a listener stays and is resumed, so the
+/// link of its daemon in between is the next start's. After any other failure the daemon is made anew.
+#[test]
+fn a_link_after_a_listener_not_running_failure_is_the_next_starts() {
+    for (cause, counts) in [
+        (FailureCause::ListenerNotRunning, true),
+        (FailureCause::LinkTimeout, false),
+    ] {
+        let rig = rig();
+        rig.add("d1", ProvisionState::Stopped, 0);
+        rig.fake
+            .default_behavior(Behavior::Fail(ProvisionFailure::new(
+                Step::CreatePod,
+                cause.clone(),
+            )));
+        rig.run("d1");
+        assert!(!rig.links.report("d1", LinkOutcome::Accepted));
+        rig.fake.default_behavior(Behavior::Succeed);
+        rig.run("d1");
+        let bound = std::time::Duration::from_millis(50);
+        let cancel = micold_core::cancel::CancelToken::new();
+        let linked = rig.block(async { rig.links.expect("d1").wait(bound, &cancel).await });
+        assert_eq!(linked.is_ok(), counts, "{cause:?}");
+    }
 }
 
 #[test]

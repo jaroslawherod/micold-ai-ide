@@ -69,6 +69,10 @@ const STEPS: usize = 16;
 /// instance of one has to go.
 const ORPHAN_LOOKS: u32 = 15;
 
+/// How long the template or the cluster may take to say how much room there is. Calls are answered
+/// within 10 s (FR-033), and a read of the places holds up every other start.
+const READ_LIMIT: Duration = Duration::from_secs(3);
+
 /// The key of the one message of the start `start_id`.
 pub(super) fn start_key(start_id: &str) -> String {
     format!("worker_start:{start_id}")
@@ -222,14 +226,19 @@ impl WorkerPods {
             .map_err(text)?
     }
 
-    /// The template as a start reads it.
+    /// The template as a start reads it, in time for its answer.
     pub(super) async fn template(&self) -> TemplateSeen {
-        read_template(&*self.hands.template.api, &self.hands.template.name).await
+        let read = read_template(&*self.hands.template.api, &self.hands.template.name);
+        let read = tokio::time::timeout(READ_LIMIT, read).await;
+        read.unwrap_or(TemplateSeen::NotRead)
     }
 
-    /// The places of the template and its instances in the cluster now; the error is the log's.
+    /// The places of the template and its instances in the cluster now, read in time for an answer;
+    /// the error is the log's.
     pub(super) async fn cluster(&self) -> Result<super::db::worker_pods::Cluster, String> {
-        self.hands.cluster().await
+        tokio::time::timeout(READ_LIMIT, self.hands.cluster())
+            .await
+            .unwrap_or_else(|_| Err("the cluster did not answer in time".to_owned()))
     }
 
     /// Take a place for the accepted `row` and start its task.
@@ -237,11 +246,19 @@ impl WorkerPods {
         self: &Arc<Self>,
         row: WorkerRecord,
     ) -> Result<Inserted, CoordinatorCallError> {
-        let _one_at_a_time = self.place.lock().await;
-        let cluster = self.hands.cluster().await.map_err(|error| {
+        // One bound for both: the start before this one may be waiting for the same cluster.
+        let read = async {
+            let guard = self.place.lock().await;
+            (guard, self.hands.cluster().await)
+        };
+        let unread = |error: String| {
             tracing::warn!(%error, "worker pods: the places could not be read");
             super::worker_calls::unreadable()
-        })?;
+        };
+        let (_one_at_a_time, cluster) = tokio::time::timeout(READ_LIMIT, read)
+            .await
+            .map_err(|_| unread("no answer in time".to_owned()))?;
+        let cluster = cluster.map_err(unread)?;
         let unit = row.unit.clone();
         let inserted = self
             .db(move |tokens| {
@@ -263,6 +280,35 @@ impl WorkerPods {
             self.drive(&unit);
         }
         Ok(inserted)
+    }
+
+    /// Run `work` until it succeeds, every poll. It is waited for as long as a call has time, and
+    /// goes on after that.
+    pub(super) async fn until_stored(
+        self: &Arc<Self>,
+        work: impl Fn(&TokenService) -> Result<(), CoordinatorCallError> + Send + Sync + 'static,
+    ) {
+        let (pods, work) = (Arc::clone(self), Arc::new(work));
+        let trying = async move {
+            loop {
+                let work = Arc::clone(&work);
+                match pods.db(move |tokens| work(tokens).map_err(told)).await {
+                    Ok(()) => break,
+                    Err(error) => {
+                        tracing::warn!(%error, "worker pods: a change was not stored: it is tried again");
+                    }
+                }
+                tokio::time::sleep(pods.poll).await;
+            }
+            if let Ok(tokens) = pods.hands.tokens() {
+                tokens.messages_changed();
+            }
+        };
+        let stopped = self.stopped.clone();
+        let trying = self
+            .runtime
+            .spawn(async move { stopped.run_until_cancelled_owned(trying).await });
+        let _ = tokio::time::timeout(READ_LIMIT / 3, trying).await;
     }
 
     /// No place is taken while the guard is held (plan *Design* 6).
@@ -438,7 +484,7 @@ impl WorkerPods {
 
     /// Whether a coordinator that needs a pod goes before the next attempt of a worker.
     async fn hold(&self) -> Result<bool, String> {
-        let cluster = self.hands.cluster().await?;
+        let cluster = self.cluster().await?;
         self.db(move |tokens| {
             let book = tokens.worker_pods.book(&cluster).map_err(text)?;
             Ok(book.hold())
@@ -910,8 +956,10 @@ impl WorkerPods {
         if self.hands.linked(id).await != Some(true) {
             return;
         }
-        if sessions_of(&directory.list().await, id) == Some(SessionSeen::InTurn) {
-            return;
+        // A daemon whose sessions cannot be told may be in a turn.
+        match sessions_of(&directory.list().await, id) {
+            None | Some(SessionSeen::InTurn) => return,
+            Some(SessionSeen::Idle | SessionSeen::Ended) => {}
         }
         self.end_sessions(id).await;
         let work = self.unsaved_on(id).await;

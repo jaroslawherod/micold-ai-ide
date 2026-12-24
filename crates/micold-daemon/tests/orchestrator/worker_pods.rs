@@ -96,7 +96,7 @@ struct PlayedListener {
     socket: PathBuf,
     /// The bare repositories, and the base their URLs start with.
     remotes: tempfile::TempDir,
-    base: String,
+    base: Mutex<String>,
     plays: Mutex<(Play, BTreeMap<String, Play>)>,
     /// Its daemons are of a release that cannot be asked for unsaved work.
     old: std::sync::atomic::AtomicBool,
@@ -124,7 +124,7 @@ impl PlayedListener {
             lease,
             socket,
             remotes,
-            base,
+            base: Mutex::new(base),
             plays: Mutex::default(),
             old: Default::default(),
             pods: Mutex::default(),
@@ -139,6 +139,20 @@ impl PlayedListener {
             }
         });
         listener
+    }
+
+    /// The stand-in `claude` runs `script` in the worktrees of the remote `name`, and leaves nothing
+    /// that git shows.
+    fn seed(&self, name: &str, script: &str) {
+        let remotes = self.remotes.path();
+        let folder = format!("seed-{}", name.replace('/', "-"));
+        git(remotes, &["clone", "-q", &format!("{name}.git"), &folder]);
+        let seed = remotes.join(folder);
+        std::fs::write(seed.join(".gitignore"), "*-record\n").unwrap();
+        crate::structured::stream_script(&seed, script);
+        git(&seed, &["add", "."]);
+        git(&seed, &["commit", "-qm", "seed"]);
+        git(&seed, &["push", "-q", "origin", "HEAD"]);
     }
 
     /// What it does with every instance that has no play of its own.
@@ -208,7 +222,10 @@ impl PlayedListener {
         let state = Arc::new(DaemonState::new(catalog));
         state.set_pasted_data_dir(data);
         state.recover_clones(None, Some(&clones));
-        state.with_clones(|clones, _| clones.set_base(self.base.clone()));
+        state.with_clones(|clones, _| {
+            clones.set_base(self.base.lock().unwrap().clone());
+            clones.set_helper(env!("CARGO_BIN_EXE_micold-daemon").into());
+        });
         // It follows the turns, as a daemon that serves does.
         micold_daemon::server::spawn_input_driver(Arc::clone(&state));
         let config = config(id, &self.socket);
@@ -386,12 +403,9 @@ async fn online(stand: &Stand, id: &str) -> bool {
         .any(|d| d["id"] == id && d["health"] == "online")
 }
 
-/// The played listener itself (T002): a real daemon per instance, held back, refused, killed, made
-/// again on its volume, and gone with its instance.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_played_listener_runs_a_real_daemon_for_every_instance() {
-    let stand = Stand::start().await;
-    let row = |id: &str| ProvisionedRow {
+/// The row of a worker's daemon `id` that belongs to no worker.
+fn provisioned(id: &str) -> ProvisionedRow {
+    ProvisionedRow {
         made_for: MadeFor::Worker {
             coordinator: "c1".to_owned(),
         },
@@ -407,11 +421,18 @@ async fn the_played_listener_runs_a_real_daemon_for_every_instance() {
         created_by: "owner".to_owned(),
         created_at: 1,
         updated_at: 1,
-    };
+    }
+}
+
+/// The played listener itself (T002): a real daemon per instance, held back, refused, killed, made
+/// again on its volume, and gone with its instance.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_played_listener_runs_a_real_daemon_for_every_instance() {
+    let stand = Stand::start().await;
     let state = async |id: &str| stand.service.row(id).await.unwrap().unwrap().state.kind();
     stand.listener.play_for("p2", Play::HoldBack);
     for id in ["p1", "p2"] {
-        stand.service.insert(row(id)).await.unwrap();
+        stand.service.insert(provisioned(id)).await.unwrap();
         stand.service.supervisor().start(id).await.unwrap();
     }
     until("p1 runs", async || state("p1").await == StateKind::Running).await;
@@ -445,7 +466,7 @@ async fn the_played_listener_runs_a_real_daemon_for_every_instance() {
 
     let failed = DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::StorageFailed);
     stand.listener.play(Play::Refuse(failed));
-    stand.service.insert(row("p3")).await.unwrap();
+    stand.service.insert(provisioned("p3")).await.unwrap();
     stand.service.supervisor().start("p3").await.unwrap();
     until("p3 fails", async || state("p3").await == StateKind::Failed).await;
 
@@ -480,21 +501,33 @@ impl Stand {
 
     /// The stand with an [`Office`].
     async fn furnished(self) -> (Self, Office) {
+        self.furnished_over(&[(A, "ghp_x")]).await
+    }
+
+    /// The stand with a coordinator over `projects`, each with the token of its owner.
+    async fn furnished_over(self, projects: &[(&str, &str)]) -> (Self, Office) {
         crate::structured::fake_stream_cli();
         no_github();
         let stand = self;
         let mut ws = stand.api.client().await;
-        register(&mut ws, &[A]).await;
-        let token = ws
-            .ask(json!({"id":2,"type":"add_github_token","name":"acme","value":"ghp_x","owner":"acme"}))
-            .await["tokens"][0]["id"]
-            .clone();
-        let saved = ws
-            .ask(json!({"id":3,"type":"update_project","project":A,"patch":{
-                "token":token,"git_identity":{"name":"Ada","email":"ada@example.com"}}}))
-            .await;
-        assert_eq!(saved["type"], "project_registry", "{saved}");
-        let coordinator = create(&mut ws, 4, "release", &[A]).await;
+        let identities: Vec<&str> = projects.iter().map(|(identity, _)| *identity).collect();
+        register(&mut ws, &identities).await;
+        for (n, (project, value)) in (10u64..).step_by(2).zip(projects) {
+            let owner = project.split('/').nth(1).unwrap();
+            let held = ws
+                .ask(json!({"id":n,"type":"add_github_token","name":owner,"value":value,"owner":owner}))
+                .await;
+            let tokens = held["tokens"].as_array().unwrap();
+            let token = tokens.iter().find(|t| t["name"] == owner).unwrap()["id"].clone();
+            let saved = ws
+                .ask(
+                    json!({"id":n + 1,"type":"update_project","project":project,"patch":{
+                    "token":token,"git_identity":{"name":"Ada","email":"ada@example.com"}}}),
+                )
+                .await;
+            assert_eq!(saved["type"], "project_registry", "{saved}");
+        }
+        let coordinator = create(&mut ws, 4, "release", &identities).await;
         runtime_when(&mut ws, &coordinator, |v| v["state"] == "running").await;
         let office = stand.office(&coordinator).await;
         stand.listener.play_for(&office.daemon, Play::Run);
@@ -527,15 +560,29 @@ impl Stand {
         tool: &str,
         args: Value,
     ) -> Result<Value, CoordinatorCallError> {
-        let state = {
-            let pods = self.listener.pods.lock().unwrap();
-            let pod = pods.get(&office.daemon).unwrap().daemon.as_ref();
-            Arc::clone(&pod.unwrap().state)
-        };
-        let gateway = state.peer_gateway().expect("a linked daemon");
-        let asked =
-            gateway.coordinator_call(office.session.clone(), tool.to_owned(), args.to_string());
+        self.call_from(&office.daemon, &office.session, tool, args)
+            .await
+    }
+
+    /// A tool call of `session` on `daemon`.
+    async fn call_from(
+        &self,
+        daemon: &str,
+        session: &str,
+        tool: &str,
+        args: Value,
+    ) -> Result<Value, CoordinatorCallError> {
+        let gateway = self.state_of(daemon).peer_gateway();
+        let gateway = gateway.expect("a linked daemon");
+        let asked = gateway.coordinator_call(session.to_owned(), tool.to_owned(), args.to_string());
         asked.await.map(|text| serde_json::from_str(&text).unwrap())
+    }
+
+    /// The daemon in the pod of `daemon`.
+    fn state_of(&self, daemon: &str) -> Arc<DaemonState> {
+        let pods = self.listener.pods.lock().unwrap();
+        let pod = pods.get(daemon).unwrap().daemon.as_ref();
+        Arc::clone(&pod.unwrap().state)
     }
 
     /// A task of the coordinator's queue on project [`A`].
@@ -744,6 +791,112 @@ async fn a_started_task_is_taken_at_once_and_its_worker_gets_the_brief() {
     })
     .await;
     assert_eq!(stand.told(&office).await.len(), 1);
+}
+
+/// Another project, of another owner with a token of its own.
+const B: &str = "remote:github.com/other/b";
+
+/// US1.5, FR-005: the session of a worker in its own pod commits as the project's author and pushes
+/// with the token its daemon was handed, asks and is answered, and reports its pull requests and
+/// that it is done. Its daemon holds the access of its own project alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_in_its_own_pod_pushes_asks_and_reports_with_its_own_projects_access_only() {
+    const TOKEN_A: &str = "fake-good-token-of-a";
+    const TOKEN_B: &str = "fake-good-token-of-b";
+    let stand = Stand::start().await;
+    let remotes = stand.listener.remotes.path().to_path_buf();
+    github_bare(&remotes, "other", "b");
+    let turn = crate::structured::fixture("text-turn.jsonl");
+    let script = format!(
+        "run echo done > work.txt && git add work.txt && git commit -qm work && \
+         git push -q origin HEAD && echo pushed\non-message {}\n",
+        turn.display()
+    );
+    for name in ["acme/a", "other/b"] {
+        stand.listener.seed(name, &script);
+    }
+    // From here on every repository is private, and served over HTTP.
+    let forge = micold_e2e::fake_github::start(&remotes, true);
+    *stand.listener.base.lock().unwrap() = forge.base.clone();
+    let projects = [(A, TOKEN_A), (B, TOKEN_B)];
+    let (stand, office) = stand.furnished_over(&projects).await;
+
+    for (n, (project, token)) in projects.into_iter().enumerate() {
+        let args = json!({"project": project, "branch": "feat/work"});
+        stand.call(&office, "create_worktree", args).await.unwrap();
+        until("the worker runs", async || {
+            let rows = stand.workers().await;
+            let runs = |w: &&WorkerRecord| w.project == project && w.state == WorkerState::Running;
+            rows.iter().filter(runs).count() == 1
+        })
+        .await;
+        let rows = stand.workers().await;
+        let row = rows.iter().find(|w| w.project == project).unwrap();
+        let daemon = row.instance.clone().unwrap();
+        let units = stand.units().await;
+        let unit = units.iter().find(|u| u.record.id.as_str() == row.unit);
+        let session = unit.unwrap().session_id.clone().unwrap();
+        let at = stand.worktree(row);
+
+        // It pushes from its session, with nothing but what the session's environment gives it.
+        let ran = {
+            let at = at.clone();
+            let read = move || crate::structured::record(&at, "run-record");
+            tokio::task::spawn_blocking(read).await.unwrap()
+        };
+        assert_eq!(ran, "pushed\n");
+        let head = git(&at, &["rev-parse", "HEAD"]);
+        let author = git(&at, &["log", "-1", "--format=%an <%ae> %cn <%ce>", "HEAD"]);
+        assert_eq!(author, "Ada <ada@example.com> Ada <ada@example.com>");
+        let name = project.strip_prefix("remote:github.com/").unwrap();
+        let pushes = forge.pushes();
+        assert_eq!(pushes.len(), n + 1, "{pushes:?}");
+        let pushed = (
+            name.to_owned(),
+            "refs/heads/feat/work".to_owned(),
+            head,
+            token.to_owned(),
+        );
+        assert_eq!(pushes[n], pushed);
+
+        // The access of its own project, and no other's.
+        let state = stand.state_of(&daemon);
+        let held = state.task_tokens().held();
+        assert!(!held.is_empty());
+        assert!(held.iter().all(|h| h.project == project), "{held:?}");
+        let there = state.catalog_snapshot().projects;
+        assert_eq!(there.len(), 1, "its project alone: {there:?}");
+
+        let worker = async |tool: &str, args| {
+            stand
+                .call_from(&daemon, &session, tool, args)
+                .await
+                .unwrap()
+        };
+        let ask = json!({"subject": "Which port?", "request_id": format!("q{n}")});
+        worker("ask_coordinator", ask).await;
+        let inbox = stand.call(&office, "read_inbox", json!({})).await.unwrap();
+        assert!(inbox.to_string().contains("Which port?"), "{inbox}");
+        let answer = json!({"request_id": format!("q{n}"), "text": "Port 80."});
+        let answered = stand.call(&office, "answer_question", answer).await;
+        answered.unwrap();
+        until("the worker is told of the answer", async || {
+            let typed = crate::structured::stdin_lines(&at);
+            typed.iter().any(|line| line.contains("read_inbox"))
+        })
+        .await;
+        let inbox = worker("read_inbox", json!({})).await;
+        assert!(inbox.to_string().contains("Port 80."), "{inbox}");
+        worker("report_pr", json!({"number": 7 + n})).await;
+        let listed = stand.call(&office, "list_prs", json!({})).await.unwrap();
+        let mine = |p: &&Value| p["number"] == json!(7 + n);
+        let listed = listed["prs"].as_array().unwrap().iter().find(mine).cloned();
+        assert!(listed.is_some_and(|p| p.to_string().contains("feat/work")));
+        let done = json!({"outcome": "succeeded", "prs": [{"number": 7 + n}]});
+        worker("report_done", done).await;
+        let inbox = stand.call(&office, "read_inbox", json!({})).await.unwrap();
+        assert!(inbox.to_string().contains("done: succeeded"), "{inbox}");
+    }
 }
 
 async fn run_sql(dir: &Path, sql: &'static str) {
@@ -1185,10 +1338,6 @@ impl Stand {
     /// `claude`, which does `turns`.
     async fn with_clean_office(turns: Turns) -> (Self, Office) {
         let (stand, office) = Self::with_office().await;
-        let remotes = stand.listener.remotes.path();
-        git(remotes, &["clone", "-q", "acme/a.git", "seed"]);
-        let seed = remotes.join("seed");
-        std::fs::write(seed.join(".gitignore"), "*-record\n").unwrap();
         let script = match turns {
             Turns::End => {
                 let turn = crate::structured::fixture("text-turn.jsonl");
@@ -1196,10 +1345,7 @@ impl Stand {
             }
             Turns::Hang => "await-stdin\n".repeat(50),
         };
-        crate::structured::stream_script(&seed, &script);
-        git(&seed, &["add", "."]);
-        git(&seed, &["commit", "-qm", "seed"]);
-        git(&seed, &["push", "-q", "origin", "HEAD"]);
+        stand.listener.seed("acme/a", &script);
         (stand, office)
     }
 
@@ -1243,7 +1389,8 @@ impl Stand {
 
     /// Push the branch of `worktree` to the played remote.
     fn push(&self, worktree: &Path) {
-        let ours = format!("url.{}/.insteadOf=https://github.com/", self.listener.base);
+        let base = self.listener.base.lock().unwrap().clone();
+        let ours = format!("url.{base}/.insteadOf=https://github.com/");
         git(worktree, &["-c", &ours, "push", "-q", "origin", "HEAD"]);
     }
 
@@ -1263,7 +1410,31 @@ impl Stand {
         for _ in 0..seconds / 5 {
             self.later(5);
             tokio::time::sleep(LOOK * 5).await;
+            // On a busy machine an answer takes longer; one that does not link never answers.
+            let answered = async {
+                while !self.heard(10).await {
+                    tokio::time::sleep(LOOK).await;
+                }
+            };
+            let _ = tokio::time::timeout(Duration::from_secs(5), answered).await;
         }
+    }
+
+    /// Wait until the killed `daemon` is offline. A ping that was still answered needs another minute.
+    async fn goes_offline(&self, daemon: &str) {
+        until("the daemon is offline", async || {
+            self.later(60);
+            tokio::time::sleep(LOOK * 10).await;
+            !online(self, daemon).await
+        })
+        .await;
+    }
+
+    /// Whether every daemon that is online answered within the last `seconds` of the clock.
+    async fn heard(&self, seconds: i64) -> bool {
+        let daemons = self.api.orchestrator.daemons().await;
+        let mut online = daemons.iter().filter(|d| d["health"] == "online");
+        online.all(|d| d["last_seen"].as_i64().unwrap() >= self.now() - seconds)
     }
 
     async fn kept_told(&self, office: &Office) -> Vec<Value> {
@@ -1367,11 +1538,7 @@ async fn work_that_cannot_be_read_keeps_the_pod() {
     let row = stand.worker(&office, "feat/one").await;
     let daemon = row.instance.clone().unwrap();
     stand.listener.kill(&daemon);
-    stand.later(60);
-    until("its daemon is offline", async || {
-        !online(&stand, &daemon).await
-    })
-    .await;
+    stand.goes_offline(&daemon).await;
     let closed = stand.close(&office, &row).await;
     assert_eq!(closed["pod"], "kept", "{closed}");
     assert_eq!(closed["unsaved"]["read"], "unknown");
@@ -1390,11 +1557,7 @@ async fn work_that_cannot_be_read_keeps_the_pod() {
 
     old.store(false, std::sync::atomic::Ordering::SeqCst);
     stand.listener.kill(&daemon);
-    stand.later(60);
-    until("its daemon is offline", async || {
-        !online(&stand, &daemon).await
-    })
-    .await;
+    stand.goes_offline(&daemon).await;
     stand.listener.revive(&daemon);
     stand.later(31);
     stand.nothing_left(&office).await;
@@ -1532,6 +1695,91 @@ async fn a_worker_daemon_without_a_worker_is_checked_and_released() {
     })
     .await;
     stand.nothing_left(&office).await;
+}
+
+/// FR-018 (review A F1): a repository whose remote was removed is no remote project any more, and is
+/// looked at all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn work_in_a_repository_without_a_remote_keeps_a_worker_daemon_without_a_worker() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let row = stand.worker(&office, "feat/one").await;
+    let daemon = row.instance.clone().unwrap();
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("draft"), "").unwrap();
+    git(&at, &["remote", "remove", "origin"]);
+    stand.listener.kill(&daemon);
+    let stand = stand
+        .restart_after("DELETE FROM worker_pods; UPDATE units SET state = 'done'")
+        .await;
+    stand.listener.revive(&daemon);
+    until("its daemon is back", async || online(&stand, &daemon).await).await;
+    let state = stand.state_of(&daemon);
+    let identity = state.catalog_snapshot().projects[0].identity.clone();
+    assert!(identity.as_str().starts_with("local:"), "{identity:?}");
+    tokio::time::sleep(LOOK * 60).await;
+    assert_eq!(
+        stand.pods_of_workers(&office),
+        std::slice::from_ref(&daemon)
+    );
+    assert!(at.join("draft").exists());
+    let mut ws = stand.api.client().await;
+    let remove = json!({"id":1,"type":"remove_provisioned_daemon","daemon":daemon});
+    let asked = ws.ask(remove).await;
+    assert!(asked["unsaved"].to_string().contains("draft"), "{asked}");
+}
+
+/// FR-018 (review A F1, F7): a worker's daemon that lists no repository says nothing of its work and
+/// nothing of its sessions, so it is kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_daemon_that_lists_nothing_is_kept() {
+    let stand = Stand::start().await;
+    stand.service.insert(provisioned("p1")).await.unwrap();
+    stand.service.supervisor().start("p1").await.unwrap();
+    until("p1 is online", async || online(&stand, "p1").await).await;
+    tokio::time::sleep(LOOK * 60).await;
+    assert_eq!(stand.listener.up(), ["p1"]);
+}
+
+/// FR-033 (review A F4): the worker of a deleted worktree stays stopped, also when a user starts its
+/// session in the kept pod to save the work.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_worker_of_a_deleted_worktree_is_not_revived_by_its_session() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let task = stand.enqueue(&office, "one").await;
+    let start = json!({"task": task});
+    stand.call(&office, "start_task", start).await.unwrap();
+    let row = stand.worker_when("it runs", |w| w.briefed).await;
+    let at = stand.worktree(&row);
+    std::fs::write(at.join("draft"), "").unwrap();
+    let args = json!({"session": row.unit});
+    let kept = stand.call(&office, "delete_worktree", args).await.unwrap();
+    assert_eq!(kept["state"], "kept", "{kept}");
+    stand
+        .sql(
+            "CREATE TABLE revived (id TEXT); \
+             CREATE TRIGGER revived AFTER UPDATE ON units \
+             WHEN OLD.state = 'stopped' AND NEW.state = 'running' \
+             BEGIN INSERT INTO revived VALUES (NEW.id); END",
+        )
+        .await;
+    // At such a second every tick of the capacity watch looks at the sessions of ended workers.
+    stand.later(10 - u64::try_from(stand.now() % 10).unwrap());
+    let mut ws = stand.api.client().await;
+    let started = ws
+        .ask(json!({"id":1,"type":"start_worker_session","unit":row.unit}))
+        .await;
+    assert_eq!(started["type"], "ok", "{started}");
+    // Two looks at a session that runs take back a worker that was started again.
+    tokio::time::sleep(Duration::from_secs(9)).await;
+    let revived: i64 = read(stand.dir(), |db| {
+        let count = sqlx::query_scalar("SELECT COUNT(*) FROM revived");
+        db.block_on(async { count.fetch_one(db.pool()).await })
+            .unwrap()
+            .unwrap()
+    })
+    .await;
+    assert_eq!(revived, 0, "it is stopped for good");
+    assert_eq!(stand.workers().await[0].state, WorkerState::Kept);
 }
 
 /// The upgrade: a worker that runs on its coordinator's daemon has no row, and closing it says
@@ -1699,11 +1947,7 @@ async fn a_kept_pod_is_discarded_as_it_was_seen_or_its_session_saves_the_work() 
     // One whose work cannot be read is shown as unknown.
     let row = stand.worker(&office, "feat/two").await;
     stand.listener.kill(row.instance.as_ref().unwrap());
-    stand.later(60);
-    until("its daemon is offline", async || {
-        !online(&stand, row.instance.as_ref().unwrap()).await
-    })
-    .await;
+    stand.goes_offline(row.instance.as_ref().unwrap()).await;
     assert_eq!(stand.close(&office, &row).await["pod"], "kept");
     let mut ws = stand.api.client().await;
     let ask =

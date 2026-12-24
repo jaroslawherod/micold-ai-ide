@@ -72,7 +72,9 @@ impl Looks {
             if !pointers.is_empty() {
                 store.messages_changed();
             }
-            super::coordinator_calls::deliver_pointers(&store, &*directory, &handle, &pointers);
+            let left =
+                super::coordinator_calls::deliver_pointers(&store, &*directory, &handle, &pointers);
+            store.outbox.park(store.now(), left);
             Ok::<_, CoordinatorCallError>(())
         })
         .await;

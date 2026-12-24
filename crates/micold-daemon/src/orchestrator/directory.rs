@@ -3736,11 +3736,9 @@ impl InProcess {
             for (_, project) in &repositories {
                 find_project(&catalog, project)?;
             }
-            // A folder without a remote is no clone: the root of a several-repository workspace.
-            let clones = catalog
-                .projects
-                .iter()
-                .filter(|p| p.area.is_none() && !p.identity.as_str().starts_with("local:"));
+            // One without a remote too: it may have been removed. The daemon answers for a folder
+            // that is no repository that it could not be read.
+            let clones = catalog.projects.iter().filter(|p| p.area.is_none());
             let labelled = clones.map(|p| {
                 let id = project_id(p);
                 let label = repositories.iter().find(|(_, project)| *project == id);
@@ -3748,9 +3746,16 @@ impl InProcess {
                     label.map_or_else(|| p.display_name.clone(), |(label, _)| label.clone());
                 (label, p.path.to_string_lossy().into_owned())
             });
+            let repositories: Vec<_> = labelled.collect();
+            if repositories.is_empty() {
+                // It listed nothing yet, or lost its list: that says nothing of what is there.
+                return Ok(OperationResult::UnsavedWork(UnsavedWork::unknown(
+                    Why::GitFailed,
+                )));
+            }
             let request = ClientMsg::CheckUnsavedWork {
                 req: REQ,
-                repositories: labelled.collect(),
+                repositories,
                 saved,
             };
             let reason = |kind, _| refusal_reason(kind);

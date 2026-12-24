@@ -376,11 +376,13 @@ impl Supervisor {
                 TransitionError::AlreadyStarting => Refusal::Busy,
                 other => Refusal::NotAllowed(other),
             })?;
-        let interrupted = matches!(
+        // After these the instance stays, and its daemon may link before this start.
+        let resumed = matches!(
             &row.state,
-            ProvisionState::Failed { failure } if failure.cause == "interrupted"
+            ProvisionState::Failed { failure }
+                if matches!(failure.cause.as_str(), "interrupted" | "listener_not_running")
         );
-        if !interrupted {
+        if !resumed {
             inner.links.forget(id);
         }
         let now = inner.now();

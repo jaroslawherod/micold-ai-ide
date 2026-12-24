@@ -33,8 +33,6 @@ use super::Shared;
 
 /// How long GitHub may take to answer for a start, which is answered within 10 s (FR-012).
 const ACCESS_LIMIT: Duration = Duration::from_secs(5);
-/// How long the template may take to be read.
-const TEMPLATE_LIMIT: Duration = Duration::from_secs(3);
 /// How long `close_unit` and `delete_worktree` wait for what becomes of the pod: the call is
 /// answered within 10 s (FR-033).
 const OUTCOME_LIMIT: Duration = Duration::from_secs(8);
@@ -58,13 +56,6 @@ pub(super) fn unreadable() -> CoordinatorCallError {
         "no_capacity",
         "how much room there is for workers could not be read: try again later",
     )
-}
-
-/// The template as a start reads it, in time for its answer.
-pub(super) async fn template(pods: &WorkerPods) -> TemplateSeen {
-    tokio::time::timeout(TEMPLATE_LIMIT, pods.template())
-        .await
-        .unwrap_or(TemplateSeen::NotRead)
 }
 
 /// Whether work on `row` may start in a pod of its own for `coordinator` (plan *Design* 2, 1 and
@@ -232,11 +223,9 @@ pub(super) async fn accept(
         Err(error) => (error, Back::Failed),
     };
     if let Some(task) = task {
-        let store = Arc::clone(tokens);
-        tokio::task::spawn_blocking(move || undo(&store, &task, back))
-            .await
-            .map_err(internal)??;
-        tokens.messages_changed();
+        // Without it the task would hold its slot, and nobody be told of it, until a restart.
+        pods.until_stored(move |tokens| undo(tokens, &task, back))
+            .await;
     }
     Err(refused)
 }
@@ -250,6 +239,11 @@ enum Back {
 }
 
 fn undo(tokens: &TokenService, task: &str, back: Back) -> Result<(), CoordinatorCallError> {
+    let rows = tokens.worker_pods.list().map_err(internal)?;
+    if rows.iter().any(|r| r.task.as_deref() == Some(task)) {
+        // Moved back and started again before this was stored.
+        return Ok(());
+    }
     let env = tokens.queue_env();
     let now = env.now;
     give_back(&env, task, |board| {
@@ -288,17 +282,17 @@ pub(super) struct Room {
 impl Room {
     /// What there is now.
     pub(super) async fn read(pods: &WorkerPods, tokens: &Arc<TokenService>) -> Self {
-        let template = template(pods).await;
-        let cluster = tokio::time::timeout(TEMPLATE_LIMIT, pods.cluster()).await;
+        let template = pods.template().await;
+        let cluster = pods.cluster().await;
         let store = Arc::clone(tokens);
         let book = match cluster {
-            Ok(Ok(cluster)) => {
+            Ok(cluster) => {
                 tokio::task::spawn_blocking(move || store.worker_pods.book(&cluster).ok())
                     .await
                     .ok()
                     .flatten()
             }
-            _ => None,
+            Err(_) => None,
         };
         Self { template, book }
     }

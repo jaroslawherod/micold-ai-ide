@@ -243,8 +243,15 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
             )?);
         }
     }
+    let rows = queue.queue.worker_rows().map_err(internal)?;
     let held = held(&board, &units);
-    let ended = ended(&board, &units);
+    let mut ended = ended(&board, &units);
+    // The worktree of one whose pod is on its way out was deleted: its session may run in a kept pod
+    // to save the work, and the worker stays stopped (#2915 FR-033).
+    ended.retain(|(_, unit, _)| {
+        let mut over = rows.iter().filter(|row| row.over.is_some());
+        !over.any(|row| row.unit == unit.record.id.as_str())
+    });
     // An item that was decided at once, or merged on GitHub, ended before its worker was parked. One
     // sent back to TODO is open, and only its decision names the unit it had. Many are in both.
     let decided = carried_out(&board, &units)
@@ -252,13 +259,7 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         .filter_map(|over| over.unit)
         .filter(|u| u.record.state == UnitState::Done && !u.is_parked());
     // The driver of a worker's pod ends its session, after its last turn and before its check (#2915).
-    let in_pods: BTreeSet<String> = queue
-        .queue
-        .worker_rows()
-        .map_err(internal)?
-        .into_iter()
-        .map(|row| row.unit)
-        .collect();
+    let in_pods: BTreeSet<&str> = rows.iter().map(|row| row.unit.as_str()).collect();
     let closed: BTreeMap<&str, &StoredUnit> = decided
         .chain(unclosed(&board, &units))
         .filter(|u| !in_pods.contains(u.record.id.as_str()))

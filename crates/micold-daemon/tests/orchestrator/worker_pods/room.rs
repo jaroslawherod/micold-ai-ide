@@ -245,7 +245,7 @@ impl Stand {
         .await
     }
 
-    fn now(&self) -> i64 {
+    pub(super) fn now(&self) -> i64 {
         use micold_daemon::orchestrator::Clock as _;
         i64::try_from(self.api.orchestrator.clock.wall_secs()).unwrap()
     }
@@ -333,11 +333,14 @@ async fn two_starts_at_once_take_one_place() {
 async fn a_start_without_room_in_the_cluster_goes_back_and_is_announced_after_a_quiet_time() {
     let (stand, office) = Stand::start_with(ENROL).await.furnished().await;
     let other = stand.second_office().await;
+    // No place while they are queued, so that no look comes between two of them.
+    stand.places(1);
     let (first, second) = (
         stand.enqueue(&office, "one").await,
         stand.enqueue(&office, "two").await,
     );
     let known = stand.enqueue(&other, "known").await;
+    stand.places(4);
     stand.told_of(&office, 1, &[&first, &second]).await;
     stand.told_of(&other, 1, &[&known]).await;
 
@@ -530,4 +533,82 @@ async fn room_that_came_while_the_orchestrator_was_down_is_announced_once() {
     let stand = stand.restart().await;
     stand.rests(&[&office], 1).await;
     assert_eq!(stand.announced(&office).await.len(), 1);
+}
+
+/// Review A F2, FR-014: a look that runs while the coordinator's daemon is not linked stores the
+/// message, and it is typed once the daemon is there.
+#[tokio::test(flavor = "multi_thread")]
+async fn room_announced_before_the_daemon_links_is_typed_when_it_does() {
+    let (stand, office) = Stand::with_office().await;
+    stand.places(1);
+    let task = stand.enqueue(&office, "one").await;
+    stand.rests(&[&office], 1).await;
+    assert!(stand.announced(&office).await.is_empty());
+    stand.listener.kill(&office.daemon);
+    stand.goes_offline(&office.daemon).await;
+    stand.places(2);
+    let stand = stand.restart().await;
+    until("the look told it", async || {
+        stand.announced(&office).await == [[task.clone()]]
+    })
+    .await;
+    let areas = stand.listener.home(&office.daemon).unwrap();
+    let areas = areas.join("data/coordinator-areas");
+    let area = areas
+        .join(&office.coordinator)
+        .join(".claude/worktrees/state");
+    // Its turns end: what is typed in one that does not is held back.
+    let turn = crate::structured::fixture("text-turn.jsonl");
+    crate::structured::stream_script(&area, &format!("on-message {}\n", turn.display()));
+    let typed = || {
+        let lines = crate::structured::stdin_lines(&area);
+        lines.iter().filter(|l| l.contains("read_inbox")).count()
+    };
+    let before = typed();
+    // The look's own delivery is over by the next tick.
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    assert_eq!(typed(), before);
+    stand.listener.revive(&office.daemon);
+    until("the message is typed", async || typed() > before).await;
+}
+
+/// Review A F3, FR-033: a cluster that does not answer is one that cannot be read. The start is
+/// answered in time, gives its task back, and holds up no other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cluster_that_does_not_answer_holds_up_no_start() {
+    let (stand, office) = Stand::with_office().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand.listener.instances.set_silent(true);
+    let asked = tokio::time::timeout(Duration::from_secs(9), stand.start_task(&office, &task));
+    let refused = asked.await.expect("answered in time").unwrap_err();
+    assert_eq!(refused.code, "no_capacity", "{refused:?}");
+    assert!(refused.message.contains("could not be read"), "{refused:?}");
+    assert_eq!(stand.task(&office, &task).await["phase"], "todo");
+    stand.listener.instances.set_silent(false);
+    stand.start_task(&office, &task).await.unwrap();
+}
+
+/// Review A F6: the undo of a claim whose start got no place is tried again until it is stored.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claim_that_could_not_be_undone_is_undone_later() {
+    let (stand, office) = Stand::with_office().await;
+    let task = stand.enqueue(&office, "one").await;
+    stand
+        .sql(
+            "CREATE TRIGGER no_undo BEFORE UPDATE ON queue_tasks \
+             WHEN NEW.phase = 'todo' AND OLD.phase <> 'todo' \
+             BEGIN SELECT RAISE(ABORT, 'the store is away'); END",
+        )
+        .await;
+    stand.listener.instances.set_down(true);
+    let refused = stand.start_task(&office, &task).await.unwrap_err();
+    assert_eq!(refused.code, "no_capacity", "{refused:?}");
+    assert_eq!(stand.task(&office, &task).await["phase"], "plan");
+    stand.sql("DROP TRIGGER no_undo").await;
+    until("the claim is undone", async || {
+        stand.task(&office, &task).await["phase"] == "todo"
+    })
+    .await;
+    stand.listener.instances.set_down(false);
+    stand.start_task(&office, &task).await.unwrap();
 }

@@ -490,7 +490,8 @@ pub async fn answer(
             served.map(|served| {
                 served.map(|(answer, pointers)| {
                     store.messages_changed();
-                    deliver_pointers(&store, &*dir, &handle, &pointers);
+                    let left = deliver_pointers(&store, &*dir, &handle, &pointers);
+                    store.outbox.park(store.now(), left);
                     answer
                 })
             })
@@ -637,8 +638,8 @@ async fn start_own_worktree(
     caller: CallerRole,
     args: String,
 ) -> Result<String, CoordinatorCallError> {
-    use super::worker_calls::{accept, judge, template, Start};
-    let template = template(pods).await;
+    use super::worker_calls::{accept, judge, Start};
+    let template = pods.template().await;
     let (shared, store) = (
         std::sync::Arc::clone(shared),
         std::sync::Arc::clone(&tokens),
@@ -1018,7 +1019,7 @@ async fn serve_queue(
     let queue_shared = std::sync::Arc::clone(shared);
     let pods = tokens.worker_service().cloned();
     let template = match (&pods, tool.as_str()) {
-        (Some(pods), "start_task") => Some(super::worker_calls::template(pods).await),
+        (Some(pods), "start_task") => Some(pods.template().await),
         _ => None,
     };
     // The rules and the claim; `Some(task)` when a start must follow.
