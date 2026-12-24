@@ -31,7 +31,7 @@ The TypeScript types are generated (`packages/protocol`). Every request below is
 | `cancel_queue_task`, `reorder_queue_task`, `remove_task_dependency` | as today | as today |
 
 The guard is one function over the request, like `refuse_on_worker`: a test walks every variant of `RequestBody` and fails on one that is
-neither listed as guarded nor as harmless. `start_worker_session` on `shelved` files (M2) answers `ok` and the row shows the wait.
+neither listed as guarded nor as harmless. `start_worker_session` on the files of a unit that was closed on hold (M2) answers `ok` and the row shows the wait.
 
 ## `TaskRow`, new optional fields
 

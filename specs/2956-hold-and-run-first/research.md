@@ -68,9 +68,15 @@ What the database knows (a failed start, the silence, a dependency, a block) is 
 a task marked a moment ago keeps the room that the same transaction frees (FR-020). Before the first `Rooms` after a boot, a first
 task keeps the slots it needs as if only host room were not known.
 
-**Rationale**: host room is not in the database, so it cannot be locked. One serialized place of admission avoids most races; what is
-left (a user starts a session between the look and the resume) is corrected: `bring_back` that finds no room puts the item back into
-`AfterHold`. A wait of at most one tick more is nothing against the 60 s of SC-004.
+Places for pods are different: the claims on them are rows, and every insert counts them under the board lock. So each board transaction
+makes the pool `Pods` from the rows it reads itself (`book_in`, with the template's limit and the pods without a row from the last look), and
+a place that a `create_worktree` or a coordinator took since the look is seen. Rows change to `resuming` only there.
+
+**Rationale**: the room of a machine is not in the database, so it cannot be locked. One serialized place of admission avoids most races; what
+is left (a user starts a session between the look and the resume) is corrected: `bring_back` that finds no room puts an item that was
+admitted after a hold back into `AfterHold`. A return that was never on hold keeps its slot and `machine_wait` (SC-010), and has an ask
+for host room from then on, in the class of returns or first tasks: so no resumed task goes before it, and a first task that came back
+to a full machine keeps the next place there. A wait of at most one tick more is nothing against the 60 s of SC-004.
 
 **Rejected**: asking the daemons inside each transaction (seconds of lock on the board); taking the slot first and marking
 `machine_wait` as a return does today (D12: with the slot alone it can block the workers that hold the pods).
@@ -85,6 +91,11 @@ yet. A failed or stopped worker of a held item is set to parked at the resume, w
 **Rationale**: `stop_session` ends the process with everything it runs, and the conversation can be resumed; it is what parking uses
 after the turn. Parking first makes the exit count as none in `unit_supervision`, `worker_loss` and `messages.rs`, so nothing reports
 the worker as stuck, stopped or lost. The tick is 2 s, so 30 s hold with a wide margin.
+
+A held item whose unit is already `failed` or `stopped` is looked at too, on a branch of its own: `park` changes only running units, and such
+a unit may still have a live session (it was marked failed for its silence, or somebody started it again). A session that is seen live or
+starting is stopped; the unit keeps its state, and nothing is parked. `due` names such an item for as long as the last look saw its session
+live or its machine did not answer, and no longer.
 
 **Rejected**: interrupting the turn (`interrupt_session`): background commands and the host room would stay. A direct stop from the
 request: a second path that a restart in between would lose; the look makes every step good again.
@@ -110,19 +121,35 @@ mean "auto-start passes over it". New names use `on_hold`, and the `held` of `Ca
 
 ## R9. Giving a held worker's pod back
 
-**Decision**: `worker_pods` rows get the states `suspending`, `suspended`, `resuming` and `shelved`. The pod goes by `Supervisor::stop`
-(`DaemonInstance.spec.suspended = true`), and comes back by `Supervisor::start` on the same instance. A `suspended` or `shelved` row
-is no claim in the `Book`. The place counts as free only when the listener reports the instance as `Suspended`. **The listener changes**:
-`DaemonInstanceStatus::counts` (`fleet/daemon_instance/spec.rs`) says today that a `Suspended` instance fills the template; for one of
-role `worker` it no longer does, in the count of the others (`listener/executor.rs`) and in the check of `reconcile.rs` when it starts
-again. A coordinator's and an owner's daemon keep today's rule.
+**Decision**: `worker_pods` rows get three states, `suspending`, `suspended` and `resuming`. The files of a unit that was closed on hold are a
+`suspended` row whose `over` is set; they need no state of their own. A `suspended` row is no claim in the `Book`.
 
-**Rationale**: suspending exists: `reconcile.rs` scales to zero and keeps the claim, the identity and the secrets, and
-`pod_ports::cluster` leaves suspended instances out already. Without the change of the listener the orchestrator would give the place
-away and the listener refuse the next pod with `TemplateFull`. The daemon comes back with its certificate, so nothing enrols again.
+*The orchestrator* (`fleet/provisioning/{mod,crd,supervisor}.rs`, `provisioning/state.rs` of core). `Supervisor::start` cannot bring the pod
+back as it is: for a worker, `CrdProvisioner::start_instance` deletes the instance, and the listener its claim, when the bound for room
+passes, when the bound to enrol passes and on a cancel. So `StartRun` says what giving up means, `GiveUp::Delete` (all starts of
+today) or `GiveUp::Suspend`, and the three exits call one function that does the one or the other. Two methods of the `Supervisor` use it:
 
-**Rejected**: deleting the instance and keeping the volume (a new identity and new secrets; the listener deletes the claim with the
-instance); a snapshot of the workspace in the orchestrator (size, stashes, a second truth).
+- `bring_back(id)`: `start` with `GiveUp::Suspend`.
+- `suspend(id)`: cancels a start that is under way and sets `spec.suspended`, from every state but `Removing`; doing it again changes nothing.
+  `Failed` to `Stopping` becomes a legal transition, for the exits that leave the instance as it is (listener or API down).
+
+*The listener* (`reconcile.rs`, `spec.rs`, `listener/executor.rs`), for an instance of role `worker` only:
+
+- it reports `Suspended` when the pod is gone (`PodState::Absent`), not already when it scales to zero; until then the instance counts;
+- `Suspended` fills no place of the template: `DaemonInstanceStatus::counts` takes the role, as the status alone does not know it;
+- the branch `replicas == 0` compares with `maxInstances` before it scales to 1, and otherwise sets `Pending` with `TemplateFull` and does
+  not scale. The present check is only in `apply`, for an instance without a workload.
+
+A coordinator's and an owner's daemon keep today's rules. The place counts as free when the listener reports `Suspended`.
+
+**Rationale**: suspending exists: the listener scales to zero and keeps the claim, the identity and the secrets, `pod_ports::cluster` leaves
+suspended instances out already, and a stopped coordinator comes back this way. What is new is one choice at three exits and one rule for
+one role. Without the change of the listener the orchestrator would give the place away and the listener refuse the next pod.
+
+**Rejected**: a retention policy `keep` for the claim and a new instance at the resume (a new identity and new secrets, against FR-028;
+worker templates may not use it, as nothing would delete the claims of ended workers); a second provisioner for come-backs (the same waiting
+loop twice); keeping the pod of a held worker, as M1 does (D8, FR-028: the hold would free nothing where pods are scarce); a snapshot of the
+workspace in the orchestrator (size, stashes, a second truth).
 
 ## R10. The try after a cluster without space
 
@@ -136,8 +163,8 @@ frees nothing and would end the silence at once: a loop of tries.
 ## R11. Work saved after a unit closed on hold
 
 **Decision**: what is unsaved is read (`check_unsaved_work`) in `suspending`, before the pod goes, and stored in the row; it is "unknown"
-when it cannot be read in 20 s. A unit that ends while `suspended` is released when nothing is unsaved, and becomes `shelved`
-otherwise: files without a pod. `start_worker_session` on a `shelved` row notes the wish; the place is given in `settle` as an ask
+when it cannot be read in 20 s. A unit that ends while `suspended` is released when nothing is unsaved;
+otherwise the row stays `suspended` with `over` set: files without a pod. `start_worker_session` on such a row notes the wish; the place is given in `settle` as an ask
 with host room only, in the class of returns; then the row is `kept` as #2915 knows it. A discard releases it with no pod.
 
 **Rejected**: starting the pod to check at the close (FR-030 forbids it; it may never get a place).
@@ -167,3 +194,25 @@ M2 extends `tests/orchestrator/worker_pods.rs`, where every played pod is a real
 requests; M1 alone gives hold, resume and run first on every installation, and where workers have pods a held worker's pod keeps its
 place until M2, as a parked worker's does today, and the board says so. **Rejected**: three or more (hold; run first; client;
 pods): hold without the web board or run first is not what was asked.
+
+## R15. A certificate that expired during the hold
+
+**Fact**: a daemon's certificate lives 24 hours by default and 7 days at most (`access/ca.rs`) and is renewed only over an open link. After a
+longer hold the link of the daemon that comes back is refused, in the TLS handshake (`fleet/link_listener.rs`) or at the challenge
+(`fleet/link.rs`), and it gets no token again (`already_enrolled`).
+
+**Decision**: a link with an expired certificate is accepted while, and only while, the orchestrator itself waits for that daemon: it started
+its pod and `LinkOutcomeSink` has an open `expect` for the id (new: `awaits(id)`), which ends with the link or the bound to enrol. All
+other checks stay: the chain to the CA, the proof of the key, the id, the revocation. `EnrollmentService::check_connect` gets the answer as an
+argument and gives such a link an identity that ends in 60 seconds; the daemon renews at once, since its renewal is past due, and the
+present `renew` and `expiry` do the rest: without a renewal the link is closed. In the listener the client verifier asks the same question
+when the only fault is the date. The row leaves `resuming` when the daemon is linked and `EnrolledDaemon.current_expires_at` is in the future, so a link
+that breaks before the renewal is a failed attempt and not a worker that can never link again. The same holds for the files of a closed unit.
+
+**Rationale**: the identity, the key and the volume stay (FR-028), nothing of the daemon and nothing in the pod changes. What the short life of
+a certificate protects from, a stolen key that is used later, stays: it opens a link only in the minutes in which the
+orchestrator starts that very daemon. The rule names no worker, so a coordinator's daemon that was stopped for longer than a day links again as well.
+
+**Rejected**: a new enrolment token at the resume (the listener would have to change the pod's init containers and secrets, the daemon to
+overwrite its key; the service refuses a second enrolment of an id by design); certificates without an end for workers; starting the pod
+once a day to renew (it may get no place).

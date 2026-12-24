@@ -14,7 +14,7 @@ rows of before read as "never held, no mark". `0035_held_worker_pods.sql` comes 
 | `Pool` (new) | `Machine(String)`; `Pods` | where host room is counted |
 | `PoolRoom` (new) | `free: u32`, `holders: BTreeSet<task>`, `leaving: u32`, `outside: BTreeSet<Outside>` | `leaving`: places of pods or sessions that are being ended. `Outside`: `UserSessions`, `Coordinators`, `OtherWorkers`, `KeptPods`, `Unreachable` |
 | `HostNeed` (new) | `Has`; `OneOf(BTreeSet<Pool>)`; `Unreachable` | per unended item, for when it has work for its worker; an item that is not in `needs` was not looked at yet |
-| `Rooms` (new) | `fresh: bool`, `pools`, `needs: BTreeMap<task, HostNeed>`, `coordinator_waits: bool`, `running: BTreeSet<coordinator>`, `rescues: Vec<(unit, since)>` (M2) | made by the watch; `Board.rooms: Option<Rooms>` is the last one in every transaction, `fresh` only in the tick's; `None` until the first look after a boot |
+| `Rooms` (new) | `fresh: bool`, `pools`, `needs: BTreeMap<task, HostNeed>`, `coordinator_waits: bool`, `quiet: bool`, `running: BTreeSet<coordinator>`, `rescues: Vec<(unit, since)>` (M2) | made by the watch; `Board.rooms: Option<Rooms>` is the last one in every transaction, `fresh` only in the tick's; `None` until the first look after a boot. The pool `Pods`, `coordinator_waits` and `quiet` are not taken from the look: each board transaction computes them from the rows it reads under the board lock (R5) |
 | `Kind` (new) | `Phase { project, phase }`; `AllProjects`; `Host(BTreeSet<Pool>)` | a kind of room |
 | `Ask` (new, internal) | `who`, `class`, `needs: Vec<Kind>`, `takes: Vec<Kind>`, `since` | see *Asks* |
 | `Obstacle` (new) | `Dependency`, `Blocked`, `CoordinatorStopped`, `StartFailed`, `NoSpace { next_try }`, `CoordinatorFirst`, `Unreachable`, `Outside(Vec<Outside>)` | why a first task keeps no room, for display |
@@ -58,11 +58,17 @@ One per item that waits, and one per rescue (M2). `T` is `want.to`, or the prese
 | `Paused`, dependency ready | without a slot | its phase below the limit | the same |
 | `AfterHold`, no return, not BLOCKED | without a slot | `T` below the limit; `AllProjects` when `T` is PLAN or IMPLEMENT | the same |
 | `Taken`, forward `want`, not BLOCKED, dependency ready | forward | `T` below the limit | `T` |
-| first task in TODO | start | the start phase below the limit, `AllProjects` | the same; it is judged and kept room for, never applied by `settle` |
-| rescue of `shelved` files (M2) | return | `Host` | `Host` |
+| first task in TODO | start | the start phase below the limit, `AllProjects` | the same; *carried out elsewhere*: by `first_start_tick` |
+| `Taken`, needs its worker, no session, `machine_wait` set (a return whose machine was full) | return | `Host` | `Host`; it keeps its slot as today; *carried out elsewhere*: by `bring_back` |
+| rescue of the files of a closed unit (M2) | return | `Host` | `Host` |
 
+- An ask that is *carried out elsewhere* changes nothing on the board when it fits, but its places are taken in the reckoning of that
+  `settle`: no ask after it gets them, so host room goes in the order of FR-013 as well. `start_check` asks only the keepers: a start that a
+  coordinator makes in the at most 2 s before the tick that brings a return back is admitted as today (SC-010), unless a first task is held up.
 - `Host` is added to needs and takes when the item is `AfterHold`, `away` or in TODO, will need its worker in `T` (`wants_session` after the
-  move) and `HostNeed` is `OneOf`. Such an ask fits only in a transaction with `fresh` rooms; with `Unreachable`, or when it was not looked at, it waits.
+  move) and `HostNeed` is `OneOf`. A `Host(Pods)` for which a pod has to be made or brought back (a start, an `away` item, a rescue) fits
+  only while neither `quiet` nor `coordinator_waits`, whether the item is a first task or not (FR-029: the tries of FR-016). For `settle` such an ask fits only in a transaction with `fresh` rooms; a start is
+  judged by `start_check` with the last ones, and the present check at the claim (`accept`, `placement`) has the last word. With `Unreachable`, or when it was not looked at, it waits.
   A BLOCKED `AfterHold` item makes no ask
   (FR-014).
 - A first task has class *first* whatever its row says; among them the highest `order`. Then return, without a slot, forward.
@@ -70,13 +76,15 @@ One per item that waits, and one per rescue (M2). `T` is `want.to`, or the prese
 
 ### Keeping room
 
-`keepers`: first tasks with an ask that does not fit now and for which all of FR-018 holds: no `Obstacle`, not BLOCKED, and for each needed
-kind with none free, a task holds a place or one is `leaving` (`Kind::Phase` and `AllProjects`: the items counted there). A holder that is
+`keepers`: first tasks whose ask is not applied, or not carried out yet, **whether it fits now or not**, and for which all of FR-018 holds:
+no `Obstacle`, not BLOCKED, and for each needed kind with none free, a task holds a place or one is `leaving` (`Kind::Phase` and `AllProjects`: the items counted there). A holder that is
 `OnHold` counts while its session is being stopped on a machine that answers; in M1 the pod of a held worker counts as
 `Outside::KeptPods`, since nothing gives it back yet. Host room that was not looked at yet is left out of the judgement.
 `waited_for(F)`: the closure of [research R4](research.md). An ask that is no exchange is applied when it fits and no keeper before
 it in the order holds it up. The exchange is applied as today for items that need no host room; one that needs it takes part only when
-a place is free and not kept.
+a place is free and not kept. A keeper whose ask fits waits for nobody (its *waited for* is empty), so nobody takes the last place from it
+between the tick that found it free and the start; `start_check` refuses with `KeptForFirst` in that time. It does not keep it for ever:
+a start that is refused for anything but room is a failed start (`StartFailed`), and one that is refused for room is tried at the next look.
 
 ### Invariants (each a generated test over `World`)
 
@@ -89,6 +97,8 @@ a place is free and not kept.
    waiting item waits for a person's resume, decision or answer.
 6. A board without `OnHold`, `AfterHold` and first marks gives the same changes as the present `settle`: the old function is kept in the
    test module as the oracle.
+7. A first task that keeps room and whose ask fitted before a `settle`, or any start that `start_check` admits, still fits after it.
+8. A task whose pod found no space is in no phase's count and makes no try until `quiet` ends, without a first mark too.
 
 ## Tables
 
@@ -116,26 +126,28 @@ No new column: `parked_at` and `brief_due` say what is needed. A worker held bef
 | Column | Meaning |
 |---|---|
 | `on_node` INTEGER DEFAULT 0 | its present pod was given a node (R10) |
-| `wanted_since` BIGINT NULL | a user asked for the pod of `shelved` files |
-| `resume_attempts` INTEGER DEFAULT 0 | failed attempts of the present `resuming` |
+| `wanted_since` BIGINT NULL | a user asked for the pod of the files of a closed unit |
+
+`attempts`, which counts the failed attempts of a start, is set to 0 with `suspended` and then counts those of the come-back.
 
 ## `WorkerState` (M2, `worker_pod.rs`)
 
 | State | Place | Leaves by |
 |---|---|---|
 | `running` | yes | item on hold and session ended → `suspending` |
-| `suspending` (new) | yes | check of unsaved work read or 20 s over, `Effect::Suspend`, instance seen `Suspended` → `suspended`, or `shelved`/`releasing` when the unit is over |
-| `suspended` (new) | no | admitted in the tick → `resuming`; unit over → `releasing` when nothing is unsaved, else `shelved` |
-| `resuming` (new) | yes | `Effect::ResumeInstance`; daemon linked → `running` (or `kept` when the unit is over); no space → `suspending`, silence begins; held again → `suspending`; third failed attempt → `suspending` and the item BLOCKED `worker_failed` |
-| `shelved` (new) | no | wanted and admitted → `resuming`; discarded → `releasing` |
+| `suspending` (new) | yes | check of unsaved work read or 20 s over, `Effect::Suspend`, instance seen `Suspended` → `suspended`, or `releasing` when the unit is over and nothing is unsaved |
+| `suspended` (new) | no | admitted in the tick → `resuming`; unit over → `releasing` when nothing is unsaved. With unsaved work it stays, with `over` set: *files without a pod*. Then: wanted and admitted → `resuming`; discarded → `releasing` |
+| `resuming` (new) | yes | `Effect::BringBack`; daemon linked with a certificate that is valid (R15) → `running` (or `kept` when the unit is over); no space → `suspending`, silence begins; held again → `suspending`; third failed attempt → `suspending` and the item BLOCKED `worker_failed` |
 | `starting`, `checking`, `kept`, `releasing` | as today | a hold while `starting` ends the start as `cancel_task` does, with the item `OnHold` in TODO |
 
 - `suspending` that was entered from a failed `resuming` makes no new check: the files did not change since the last one.
 - The row's change to `resuming` is written in the board's transaction of the tick (`Beside.pods`, expected state `suspended`), with the slot.
-  So slot and place are taken together or not at all, and a restart finds both.
+  So slot and place are taken together or not at all, and a restart finds both. The place is counted in the same transaction, from the rows
+  read under the board lock that an insert takes as well (`worker_pods_store.rs`), so that none is given twice (R5).
 - The change to `suspended` clears `room_backoff.quiet_until` when `on_node` was set, and so does the delete of a row.
-- `Book.claims` leaves out `suspended` and `shelved`. In the listener, a `Suspended` instance of role `worker` does not count against
-  `maxInstances`, and its next start is checked against it like a new one (R9).
+- `Book.claims` leaves out `suspended`. In the listener, a `Suspended` instance of role `worker` does not count against `maxInstances`; it
+  is reported `Suspended` only when its pod is gone, and its next start is checked against the limit before it is scaled up (R9).
+- No way out of `resuming` deletes the instance: `Effect::BringBack` and `Effect::Suspend` are the two calls of R9.
 
 ## Events and audit
 

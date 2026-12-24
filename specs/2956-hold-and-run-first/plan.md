@@ -74,8 +74,10 @@ crates/micold-core/
 ├── src/coordination/board/holds.rs           # new: tests of holds, order and keeping (as returns.rs)
 ├── src/coordination/board/{decision,returns}.rs  # Gate::OnHold, NoSlot; World with holds, marks and rooms
 ├── src/coordination/{queue,placement,places,briefing,coordinator_permissions}.rs
-├── src/coordination/worker_pod.rs            # M2: suspending, suspended, resuming, shelved
+├── src/coordination/{worker_pod,places}.rs   # M2: suspending, suspended, resuming; no claim while suspended
 ├── src/fleet/daemon_instance/{spec,reconcile}.rs   # M2: a suspended worker instance fills no place
+├── src/fleet/provisioning/state.rs           # M2: Failed may be stopped
+├── src/access/enroll.rs                      # M2: an expired certificate of a daemon that is waited for
 ├── src/platform/client_api/{messages,classify}.rs, src/platform/mcp/{tools,errors}.rs
 └── prompts/{coordinator,worker}.md
 crates/micold-daemon/src/platform/mcp/tools.rs   # the four tool names
@@ -86,13 +88,16 @@ crates/micold-orchestrator/
 ├── src/coordination/{board,board_store,queue_store,queue,board_sessions,merge_gate,messages,pr_watch}.rs
 ├── src/coordination/{coordinator_calls,worker_calls,announce,beside_store}.rs
 ├── src/coordination/{worker_pods,worker_pods_store,worker_loss,pod_ports}.rs, src/fleet/listener/executor.rs   # M2
+├── src/fleet/provisioning/{mod,crd,supervisor,link_outcome}.rs   # M2: GiveUp, bring_back, suspend, awaits
+├── src/fleet/{link,link_listener}.rs         # M2: the link of R15
 ├── src/platform/ws.rs
-└── tests/hold_and_first.rs (new target), tests/orchestrator/{board,queue,board_sessions,merge_gate,worker_pods,ws_board_contract}.rs
+└── tests/hold_and_first.rs (new target), tests/orchestrator/{board,queue,board_sessions,merge_gate,worker_pods,ws_board_contract}.rs,
+    tests/{crd_provisioner,listener_reconcile,link_renew,link_cert}.rs (M2)
 crates/micold-e2e/tests/workers/rows.rs       # M2: one row
 packages/protocol/{src/generated,src/mock,tests}
 apps/client/src/features/coordination/{BoardItem,BoardColumn,BoardPane}.tsx, board.ts, useItemText.ts, RunFirstDialog.tsx (new)
 apps/client/src/i18n/{en,pl}.json, apps/client/e2e/coordinator-hold.spec.ts (new)
-docs/user-guide/{coordinators,agent-tools}.md, .claude/skills/coordinator/SKILL.md
+docs/user-guide/{coordinators,agent-tools}.md, docs/user-guide/{remote-daemons,provisioned-daemons}.md (M2), .claude/skills/coordinator/SKILL.md
 ```
 
 **Structure Decision**: everything belongs to the existing domain `coordination`. Two new modules on each side, because `board.rs` has 1650 lines
@@ -105,8 +110,9 @@ and `queue.rs` 1550: what is about holds and about room is read alone.
 `Slot`, `Rooms`, asks, keeping and their invariants are in [data-model.md](data-model.md); reasons in [research.md](research.md) R1 to R5.
 
 - `settle(board, now)` in a loop: pause for dependencies (`take_slots`), give up the slot of an `away` item without a place (M2), then the first
-  ask in order that fits and is not held up, then the exchange. It ends: an admitted item is no ask any more, and an item gives its slot up
-  only while no place is free, which nothing in the loop changes back.
+  ask in order that fits and is not held up, then the exchange. An ask that others carry out (the start of a first task, the session of an
+  item that has its slot) takes its places in the reckoning only. It ends: an admitted or reckoned item is no ask any more, and an item
+  gives its slot up only while no place is free, which nothing in the loop changes back.
 - `start_check` gets two more refusals, `OnHold` and `KeptForFirst`. `capacity_free_for`, `look`, `auto_start_target` and `start_task` all ask it, so
   no message names a held task or kept room, and auto-start passes over it (FR-006, FR-016, FR-017). A first task is left out of the
   announcements: the runtime starts it.
@@ -135,11 +141,13 @@ Each of the four is one `change_beside` transaction: the board's edit, `settle`,
 
 ### 3. Sessions (orch `board_sessions.rs`)
 
-- A held item: any live or starting session is parked and stopped without waiting for the turn (R6). `due` counts a held item whose unit is not
-  parked, so the first look after the hold acts. `started_again` skips held and waiting items; `is_lost` goes on for them, but not for a pod
+- A held item with a running unit: any live or starting session is parked and stopped without waiting for the turn (R6). `due` counts it until
+  its unit is parked, so the first look after the hold acts. One whose unit is `failed` or `stopped` has a branch of its own: a live or starting
+  session is stopped, nothing is parked, and `due` counts it only while its session was last seen live or its machine did not answer. `started_again` skips held and waiting items; `is_lost` goes on for them, but not for a pod
   that was given back.
 - `bring_back` for an item that was just admitted finds no room: the item goes back to `AfterHold` (R5). A return that was never on hold keeps
-  today's `machine_wait` (SC-010).
+  its slot with today's `machine_wait` (SC-010) and asks for host room as a return or a first task; `bring_back` goes through the items in the
+  order of the asks and passes over one that a first task holds up (FR-013, FR-017).
 - The first words after a hold are those of `resumed`; `brief_due` keeps its way of the brief, the plan and the pull requests, and gets the
   sentence about the hold (FR-012).
 
@@ -148,7 +156,7 @@ Each of the four is one `change_beside` transaction: the board's edit, `settle`,
 - Made in the capacity watch before `board_tick`, from the registry and the facts of the daemons, the reservations, the units with their
   sessions, and with worker pods the `Book`. `placement::Room` gets `places: u32`; `headroom` is `places > 0`.
 - It is kept on `TokenService`, and every board transaction and view reads the last one, less the places of items that got a slot since and are
-  not in it. Only the transaction of the tick, which made it just before, gives host room (`fresh`, R5).
+  not in it; the places for pods it counts itself, from the rows under its lock (R5). Only the transaction of the tick, which made it just before, gives host room (`fresh`, R5).
 - `needs` of a task in TODO: the machines `choose_daemon` would accept for its project, or `Pods`. Of a started one: its machine, or `Has`.
 - It also says which coordinators run, whether one waits for a pod, and which machines do not answer. A failed start, the silence, blocks and
   dependencies come from the database in the same transaction.
@@ -157,7 +165,8 @@ Each of the four is one `change_beside` transaction: the board's edit, `settle`,
 ### 5. Starting a first task (orch `coordinator_calls.rs`)
 
 `first_start_tick` before `auto_start_tick`, with the same loop body (R8). `first_start_pick` takes the first task in TODO with the highest order
-that `start_check` admits. The cap `max_waiting_in_plan` is not asked. With pods the place is taken by `accept`, as for every start.
+that `start_check` admits. Until it has started, the task keeps its room, also when all of it is free. A start that is refused for
+anything but room counts as failed, so that a task that cannot start keeps nothing. The cap `max_waiting_in_plan` is not asked. With pods the place is taken by `accept`, as for every start.
 
 ### 6. Facts and messages during a hold
 
@@ -170,19 +179,23 @@ At the resume the marks that still stand are told once, and the worker gets `res
 The states are in data-model.md. The driver of the row does the rest as for the present states: every effect is asked for again until it is
 seen.
 
-- `suspending`: `check_unsaved_work` (20 s at most, else unknown), then `Supervisor::stop`; `suspended` when the instance's status says so.
+- `suspending`: `check_unsaved_work` (20 s at most, else unknown), then `Supervisor::suspend`; `suspended` when the instance's status says so, which
+  the listener sets when the pod is gone.
 - A held row that is seen in `running` with its session ended goes on to `suspending`; so a hold of before M2, or one whose machine was away, is
   handled the same way.
-- `resuming` was written with the slot. The instance starts; a daemon that links gives `running`, and `bring_back` resumes the session. No space
-  within the bound of #2915: back to `suspended`, the silence begins, the item goes to `AfterHold` in the phase it reached; no attempt and no
-  second bounce is counted, as the evidence of the return is stored.
-- The listener stops counting a suspended worker instance against `maxInstances`, else the freed place could not be used (R9).
+- `resuming` was written with the slot, and the place counted in the same transaction. `Supervisor::bring_back` starts the instance and, whatever
+  ends that start, suspends and never deletes it (R9). A daemon that links with a valid certificate, renewed first when it expired
+  during the hold (R15), gives `running`, and `board_sessions::bring_back` resumes the session. No space
+  within the bound of #2915: back through `suspending`, the silence begins, the item goes to `AfterHold` in the phase it reached; no attempt and no
+  second bounce is counted, as the evidence of the return is stored. The next try waits for the end of the silence, first mark or not.
+- The listener stops counting a suspended worker instance against `maxInstances`, else the freed place could not be used, and compares with
+  the limit before it scales one up again (R9).
 - `Book.hold()` (a coordinator waits) stops `resuming` as it stops a start; the tick sees it in `Rooms.coordinator_waits`.
 - An item that is `away` and in a phase where its worker is not needed goes on without a pod. When it needs it: slot and place together, and
   without a place its slot is given up (FR-029).
-- The end of a unit while `suspended`: `ended()` reads the stored check. `worker_loss.rs` lists a `suspended` or `shelved` row with what was
-  stored, without asking a daemon. `discard` works on `shelved`. `start_session` on `shelved` sets `wanted_since`.
-- `worker_loss` and, when #2915 M2 is there, its rules for an unreachable or lost worker skip `suspending`, `suspended`, `resuming` and `shelved`;
+- The end of a unit while `suspended`: `ended()` reads the stored check. `worker_loss.rs` lists a `suspended` row whose unit is over
+  with what was stored, without asking a daemon; `discard` releases it, and `start_session` sets `wanted_since`.
+- `worker_loss` and, when #2915 M2 is there, its rules for an unreachable or lost worker skip `suspending`, `suspended` and `resuming`;
   the bound of FR-034 begins at the link after `resuming`. Whichever of the two is merged second adds the test (spec, *Dependencies*).
 
 ### 8. Client
@@ -219,32 +232,35 @@ R-DIALOG-1 ([dialogs](../../docs/development/ui-design-rules.md#dialogs)), R-LIS
 | Layer | What |
 |---|---|
 | Core units | each row of the tables in data-model.md; the walk of every edge case of the spec, *Rules of the board*, as a named test |
-| Generated boards | the six invariants of data-model.md, over limits of 1, fast-path first tasks, several first tasks, a full limit over all projects held by planned items, places all held by parked workers whose checks failed, pods without space, a waiting coordinator, and room held only from outside (SC-006). Seeds as `returns.rs` has them |
-| Store | the migration on filled databases of both kinds; the decode of each `Slot`; two orders on one item at once |
-| Listener (M2) | `listener_reconcile.rs`: with one place, suspending a worker lets the next one start; the suspended one then waits with `TemplateFull` |
-| Orchestrator | the services with played daemons: messages stored or not, keys, audit, the guard over every request variant |
-| End to end without a cluster | M1 `tests/hold_and_first.rs` E1 to E5 ([quickstart.md](quickstart.md)); M2 in `worker_pods.rs`: hold with a file, a commit and a stash and resume with one place; no space at a start and at a come-back, tried again when a pod leaves its node and at the end of the silence with a paused clock; hold while starting; a unit closed on hold, saved, and discarded; a coordinator before a resumed task; a restart in each new state |
+| Generated boards | the invariants of data-model.md, over limits of 1, fast-path first tasks, several first tasks, a full limit over all projects held by planned items, places all held by parked workers whose checks failed, pods without space for tasks with and without a first mark, a waiting coordinator, a first task that returns to a full machine while a resumed one and a start
+wait for it, and room held only from outside (SC-006). A step "another start is tried" follows every `settle` (invariant 7). Seeds as `returns.rs` has them |
+| Store | a `create_worktree` and a coordinator's pod that take the last place between the look and the tick's transaction: the resume stays `AfterHold` with no slot (M2); the migration on filled databases of both kinds; the decode of each `Slot`; two orders on one item at once |
+| Listener (M2) | `listener_reconcile.rs`: with one place, suspending a worker lets the next one start; the suspended one, started again, then waits with `TemplateFull` at 0 replicas and starts when the place frees; `Suspended` is not reported while the pod is there; a coordinator's instance as before |
+| Provisioner (M2) | `crd_provisioner.rs`: for each way out of a come-back (no room, not linked within the bound, cancelled by a hold, listener down) the instance is there and suspended; for each of a start it is deleted as today |
+| Certificate (M2) | `link_renew.rs`, `link_cert`, with a moved clock, over TLS and over the socket: expired and awaited links and is renewed; expired and not awaited, awaited and revoked, awaited with another key are refused; no renewal in 60 s closes the link; a link lost before the renewal leaves the row in `resuming` |
+| Orchestrator | the services with played daemons: a worker marked failed for its silence whose session still runs is held: stopped, and no daemon is asked after that; a first task that returns to a full machine gets its place before a resumed one; messages stored or not, keys, audit, the guard over every request variant |
+| End to end without a cluster | M1 `tests/hold_and_first.rs` E1 to E5 ([quickstart.md](quickstart.md)); M2 in `worker_pods.rs`: hold with a file, a commit and a stash and resume with one place; a come-back after the certificate expired; no space at a start and at a come-back, tried again when a pod leaves its node and at the end of the silence with a paused clock; hold while starting; a unit closed on hold, saved, and discarded; a coordinator before a resumed task; a restart in each new state |
 | Contract | `board-scenarios.json` against the fake backend and the orchestrator: every new request, refusal, mark and cause |
 | Client | vitest for texts, marks and the count of picks; Playwright `coordinator-hold.spec.ts` on three engines: keyboard at phone width, two windows, viewer, Polish, long and right-to-left languages, axe, screenshots in both themes |
 | Kind | one check, `full` with twins in `worker_pods.rs` and `listener_reconcile.rs` as the other rows of its suite (FR-032); what only the cluster shows is the new pod on the old claim |
 | Visual pass | quickstart C |
 
 Seeded faults, each seen red: E1 the hold waits for the end of the turn; E1 the freed slot is given in queue order; E2 the failure during the
-hold counts as a bounce; E3 the hold is kept in memory; E4 `claim` does not ask the keepers; E5 the guard is missing; M2 the instance is
-deleted, not suspended; the silence ends with a pod that had no node; the kind check with a listener that deletes the claim.
+hold counts as a bounce; E3 the hold is kept in memory; E4 `claim` does not ask the keepers; E5 the guard is missing; a first task in
+TODO keeps room only while it lacks some; M2 the come-back gives up with `GiveUp::Delete`; the place is judged by the look alone; the silence ends with a pod that had no node; the kind check with a listener that deletes the claim.
 
 ## Documentation
 
 M1: `docs/user-guide/coordinators.md` (*Board*: on hold, resume, run first, what a first task waits for; *Needs you*: a held worker's question),
 `agent-tools.md` (four tools, new refusals and messages), prompts and the coordinator skill. A sentence that a held worker's pod stays until it
-is given back by the user's close; M2 replaces it by what happens to the pod and the files, and extends *A pod for each worker*.
+is given back by the user's close; M2 replaces it by what happens to the pod and the files, and extends *A pod for each worker*, and corrects *remote-daemons.md* on expired certificates (R15).
 
 ## Milestones
 
 | Milestone | Contents | Requirements | End-to-end proof |
 |---|---|---|---|
 | **M1 Hold, resume and run first** | migration 0034; `Slot`, asks, keeping, `Rooms` for machines and for places of pods; orders, guard, sessions, first start with the tries after no space, messages, tools, prompts, briefing; client in English and Polish; guide | FR-001 to FR-027, FR-031 to FR-034; US1 to US4, US5.4; SC-001 to SC-007, 009, 010 | `hold_and_first.rs` E1 to E5 |
-| **M2 A held worker gives its pod back** | migration 0035; new states of the row, come-back, no space at a come-back, `shelved` files and their rescue, rows in the client for both; guide | FR-028 to FR-030, the rest of FR-016 to FR-018 for pods that come back, FR-032 to FR-034; US5; SC-006 (pods), SC-008 | `worker_pods.rs`; the kind check |
+| **M2 A held worker gives its pod back** | migration 0035; new states of the row, come-back, no space at a come-back, files of a closed unit and their rescue, rows in the client for both; guide | FR-028 to FR-030, the rest of FR-016 to FR-018 for pods that come back, FR-032 to FR-034; US5; SC-006 (pods), SC-008 | `worker_pods.rs`; the kind check |
 
 After M1 alone, a held worker in a pod of its own is stopped and its pod keeps its place, as a parked worker's does today: FR-004's host room
 is given only on shared machines, the row goes on showing the pod (`TaskRow.pod`), and `first_room` counts the pod of a held worker as a kept
@@ -259,6 +275,8 @@ behaviour they show first, red before it.
 
 - **#2961 changes after this plan.** The first task of M1 compares the functions named here with `main` and corrects the plan.
 - **The common order changes boards without holds.** Invariant 6 compares with the present `settle` on generated boards.
+- **R15 loosens a security check.** It is one argument of one function with tests for each refusal that stays, and the diff review of M2 looks
+  at it first.
 - **`TaskRow` and the prompts are changed by others at the same time.** All new fields are optional and at the end of their struct.
 
 ## Complexity Tracking
@@ -267,3 +285,4 @@ behaviour they show first, red before it.
 |---|---|---|
 | Task-size gate: M1 is more than one day for one person | jaro wants few, large pull requests; the parts are useless alone (R14) | Four milestones: four review, CI and merge rounds for one feature. The gate's purpose is met by tasks of `tasks.md` that each fit a day and by handing over through the ledger between units |
 | `Rooms`, a second model of host room beside `placement` and `places` | FR-013 and FR-017 need slot and host room judged together, in one pure function that generated boards can test | Judging host room after the slot: the resumed item blocks the pods' holders (D12) |
+| `GiveUp`, a second meaning of giving up a start (M2) | FR-028, FR-029: a come-back must never delete the files | Not suspending at all: the hold frees no pod, against D8. A new instance on a kept claim: a new identity, against FR-028 (R9) |
