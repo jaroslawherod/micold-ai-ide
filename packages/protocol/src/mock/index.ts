@@ -381,10 +381,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
     if (ended(row) || (row.holds_slot && row.phase !== "todo")) return { full: [], takers: [] };
     const others = (snap.tasks ?? []).filter((t) => t.id !== row.id && t.holds_slot && t.phase !== "todo" && !ended(t));
     const planned = (t: TaskRow) => t.phase === "plan" || t.phase === "implement";
-    const kinds: { room: RoomKind; holders: TaskRow[]; limit: number }[] = [
+    const every: { room: RoomKind; holders: TaskRow[]; limit: number }[] = [
       { room: { kind: "phase", project: row.project, phase: to as Phase }, holders: others.filter((t) => t.project === row.project && t.phase === to), limit: phaseLimit({ ...row, phase: to }) },
-      ...(to === "plan" || to === "implement" ? [{ room: { kind: "all_projects" } as const, holders: others.filter(planned), limit: snap.projectBoards?.find((b) => b.project === row.project)?.global_cap ?? 8 }] : []),
-    ].filter((k) => k.holders.length >= k.limit);
+      ...(to === "plan" || to === "implement" ? [{ room: { kind: "all_projects" as const }, holders: others.filter(planned), limit: snap.projectBoards?.find((b) => b.project === row.project)?.global_cap ?? 8 }] : []),
+    ];
+    const kinds = every.filter((k) => k.holders.length >= k.limit);
     const waitsForPerson = new Set(["decision", "github_review", "github_rule", "merge_refused"]);
     const before = chainBefore(row);
     const takers = others
