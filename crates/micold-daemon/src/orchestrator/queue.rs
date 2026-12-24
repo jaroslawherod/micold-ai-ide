@@ -1077,7 +1077,8 @@ fn with_pod(
         Some(unit) => pod.unit == *unit,
         None => pod.state == WorkerState::Starting && pod.task.as_ref() == Some(&row.id),
     };
-    row.pod = pods.iter().find(its).map(super::worker_calls::pod_view);
+    let pod = pods.iter().find(its).map(super::worker_calls::pod_view);
+    row.pod = pod.map(Box::new);
     row
 }
 

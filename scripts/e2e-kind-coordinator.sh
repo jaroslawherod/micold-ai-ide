@@ -284,7 +284,6 @@ coordinator_steps() {
     unit="$(un_make_unit "$d7")" || unit=""
     if [ -n "$unit" ]; then
       unit_ladder_steps "$unit" "$c2"
-      unit_cleanup_steps "$unit"
     else
       coord_fail "units: no unit made on $d7"
     fi

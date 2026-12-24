@@ -170,7 +170,7 @@ for f in crates/micold-core/src/orchestrator/{provisioning/mod.rs,briefing.rs} \
   plan "$f runs both pull request shards (#2852)" '.e2e.kube == ["core","provisioning"] and (.e2e.breakage | not) and (.e2e.prod | not)' "$f"
 done
 # Each kind config has one reader (#2852): e2e-kind.sh and e2e-kind-policy.sh.
-plan "deploy/kind/e2e.yaml runs the shards of e2e-kind.sh, not local or prod" '.e2e.kube == ["core","provisioning","auth2","tokens2","listener","listener2","coordinator"]
+plan "deploy/kind/e2e.yaml runs the shards of e2e-kind.sh, not local or prod" '.e2e.kube == ["core","provisioning","auth2","tokens2","listener","listener2","coordinator","workers"]
   and (.e2e.local | not) and (.e2e.prod | not) and (.e2e.policy | not)' deploy/kind/e2e.yaml
 plan "deploy/kind/policy.yaml runs the policy job alone" '.e2e.policy and .e2e.kube == [] and (.e2e.local | not) and (.e2e.prod | not)' deploy/kind/policy.yaml
 # #2852: a pull request that selects everything but changes no full-set test, and nothing that runs one, starts two kind jobs for
@@ -190,7 +190,7 @@ while read -r script key; do
 done <<<"e2e-kind-listener.sh listener
 e2e-kind-coordinator.sh coordinator
 e2e-kind-units.sh units"
-ENVV="CI_PLAN_E2E_FULL=1" plan "the run-e2e label selects every e2e target" '.e2e.full and .e2e.sandbox and .e2e.browsers == ["chromium","firefox","webkit"] and .e2e.breakage and (.e2e.kube | length) == 7 and (.full | not)' crates/micold-daemon/src/idle.rs
+ENVV="CI_PLAN_E2E_FULL=1" plan "the run-e2e label selects every e2e target" '.e2e.full and .e2e.sandbox and .e2e.browsers == ["chromium","firefox","webkit"] and .e2e.breakage and (.e2e.kube | length) == 8 and (.full | not)' crates/micold-daemon/src/idle.rs
 ENVV="EVENT=push" plan "a push to main runs every e2e target in every browser" '.e2e.full and .e2e.images and .e2e.local and (.e2e.browsers | length) == 3' crates/tool/src/lib.rs
 # #2845: a map line naming a target no job has would select nothing: the plan is full instead. An unreadable shard list too.
 broken="$work/broken-scripts"; cp -r "$ROOT/scripts" "$broken"

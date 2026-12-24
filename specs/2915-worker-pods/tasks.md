@@ -63,7 +63,7 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 
 **Goal**: a start is answered at once, and the worker runs in a new pod. **Independent Test**: quickstart W1.
 
-- [ ] T014 [US1] Kind script `scripts/e2e-kind-workers.sh` with row W1 (seeded fault: the worker on the coordinator's
+- [X] T014 [US1] Kind script `scripts/e2e-kind-workers.sh` with row W1 (seeded fault: the worker on the coordinator's
   daemon), the `crates/micold-e2e/` support it needs, shard `workers` in `scripts/ci-kube-shards.json`, rows in
   `scripts/ci-kind-checks.txt` and `scripts/ci-e2e-map.txt`; W1 samples that each worker pod holds one worker and no
   coordinator's pod holds one (SC-002), and replaces the kind assertion that a worker adds no pod
@@ -114,7 +114,7 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 
 **Goal**: released when everything is saved, else kept. **Independent Test**: quickstart W2 and W3.
 
-- [ ] T025 [US2] Kind rows W2 (seeded fault: claim kept) and W3 (no check before the release) in
+- [X] T025 [US2] Kind rows W2 (seeded fault: claim kept) and W3 (no check before the release) in
   `scripts/e2e-kind-workers.sh` and `scripts/ci-kind-checks.txt`; remove step C of `scripts/e2e-kind-units.sh`, its call in
   `scripts/e2e-kind-coordinator.sh` and its row
 - [X] T026 [US2] Failing tests on real repositories: each kind of unsaved work, ignored files, a squash merge, a pruned branch,
@@ -151,7 +151,7 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
 
 **Goal**: full is a normal state, told once. **Independent Test**: quickstart W1 (refusal) and W4.
 
-- [ ] T037 [US3] Kind row W4 (seeded fault: `Stuck` read as `Pending`): a size no node has, then a full quota, then an image
+- [X] T037 [US3] Kind row W4 (seeded fault: `Stuck` read as `Pending`): a size no node has, then a full quota, then an image
   that never enrols (3 instances, then the start fails, nothing left: SC-006), in
   `scripts/e2e-kind-workers.sh` and `scripts/ci-kind-checks.txt`
 - [X] T038 [US3] Failing tests, then coordinators take places and wait: `no_place` and room waits with no attempt spent, the

@@ -2003,7 +2003,7 @@ impl Connection {
                 )
                 .await;
                 match removed.map_err(|e| Box::new(e.to_message(id)))? {
-                    Removal::Done(runtime) => ServerBody::CoordinatorRuntime { runtime },
+                    Removal::Done(runtime) => ServerBody::CoordinatorRuntime { runtime: *runtime },
                     Removal::Losing(workers) => ServerBody::LossConfirmation { workers },
                 }
             }

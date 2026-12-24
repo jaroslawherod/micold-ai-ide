@@ -276,7 +276,7 @@ fn placed(state: &ProvisionState) -> bool {
         ProvisionState::Starting { step, waiting, .. } => {
             waiting.is_none() && *step == Step::AwaitLink
         }
-        ProvisionState::Running { .. } => true,
+        ProvisionState::Running => true,
         _ => false,
     }
 }

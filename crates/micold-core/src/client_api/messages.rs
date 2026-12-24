@@ -3170,7 +3170,7 @@ pub struct TaskRow {
     pub merged_without_approval: bool,
     /// Its worker's pod, when it has one of its own (#2915).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pod: Option<WorkerPodView>,
+    pub pod: Option<Box<WorkerPodView>>,
     /// How its last start ended, while it waits in TODO after one without a worker (#2915).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_cause: Option<StartEnd>,

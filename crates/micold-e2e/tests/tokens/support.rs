@@ -19,6 +19,8 @@ pub const ORIGIN: &str = "http://127.0.0.1:8081";
 /// The fake GitHub's Pod (`deploy/e2e/fake-github.yaml`).
 const FAKE_TARGET: &str = "pod/fake-github";
 const FAKE_PORT: u16 = 8080;
+/// Whose logs [`Api::diagnostics`] shows: the daemons the tests place work on.
+const DAEMONS_READ: usize = 2;
 
 pub struct Api {
     pub cluster: Cluster,
@@ -93,8 +95,9 @@ impl Api {
             let lines: Vec<&str> = text.lines().collect();
             lines[lines.len().saturating_sub(40)..].join("\n")
         };
-        let daemon = DAEMONS
+        let daemon = daemons::named()
             .iter()
+            .take(DAEMONS_READ)
             .map(|d| {
                 let log = daemons::logs(&self.cluster, d, false)
                     .map_or_else(|e| format!("unavailable: {e}"), tail);

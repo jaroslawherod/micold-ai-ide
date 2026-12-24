@@ -53,6 +53,13 @@
       "coordinator": "1",
       "units": "1",
       "about": "#2460: every step of scripts/e2e-kind-coordinator.sh. #2286 M9, M10: scripts/e2e-kind-units.sh runs inside this shard (\"units\": \"1\"), on its release: no shard of its own."
+    },
+    {
+      "shard": "workers",
+      "suites": "workers",
+      "matrix": "0",
+      "set": "full",
+      "about": "#2915: a pod for each worker, W1 to W4 (crates/micold-e2e/tests/workers) on a release with three places and the fake GitHub (scripts/e2e-kind-workers.sh)."
     }
   ],
   "kube-prod-e2e": [

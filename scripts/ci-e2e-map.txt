@@ -3,7 +3,7 @@
 # One rule per line: `<glob>|<target>[,<target>...]`. The glob is a bash pattern matched against the repo-relative path, and
 # `*` also matches `/`. A path takes the union of every line it matches. Targets:
 #   kube-e2e shards  core provisioning, the two a pull request needs (#2852), and of the full set auth2 tokens2 listener
-#                    listener2 coordinator
+#                    listener2 coordinator workers
 #                    (the matrix of the `kube-e2e` job; scripts/tests/e2e-images.test.sh checks the names)
 #   other jobs       prod policy compose local sandbox
 #   breakage         no job: the `core` shard also runs the seeded chart breakages (#2852), for the chart, what breaks it and what
@@ -29,13 +29,15 @@ crates/micold-e2e/tests/auth/*|core,auth2
 crates/micold-e2e/tests/tokens/*|core,tokens2
 crates/micold-e2e/tests/access/*|core,tokens2
 crates/micold-e2e/tests/coordinator/*|core,tokens2
+# The coordinator suite's rig and the tokens suite's helpers are the workers suite's too.
+crates/micold-e2e/tests/workers/*|workers
 # Not on kind: the provisioning client API with a fake cluster.
 crates/micold-e2e/tests/provisioning*|provisioning
 crates/micold-e2e/tests/policy/*|policy
 crates/micold-e2e/src/*|core
 # What the auth, tokens, coordinator and access tests are made of.
-crates/micold-e2e/src/daemons.rs|core,tokens2
-crates/micold-e2e/src/mcp_tools.rs|core,tokens2
+crates/micold-e2e/src/daemons.rs|core,tokens2,workers
+crates/micold-e2e/src/mcp_tools.rs|core,tokens2,workers
 crates/micold-e2e/src/ws.rs|core,auth2,tokens2
 crates/micold-e2e/src/cluster.rs|core,auth2,tokens2
 crates/micold-e2e/src/env.rs|core,auth2,tokens2
@@ -55,8 +57,9 @@ deploy/helm/micold/ci/e2e.yaml|core,auth2
 deploy/helm/micold/ci/auth.yaml|core,auth2
 deploy/helm/micold/ci/signin.yaml|core,auth2
 deploy/helm/micold/ci/tokens.yaml|core,tokens2
-deploy/helm/micold/ci/listener.yaml|core,tokens2,provisioning,listener,listener2,coordinator
+deploy/helm/micold/ci/listener.yaml|core,tokens2,provisioning,listener,listener2,coordinator,workers
 deploy/helm/micold/ci/coordinator.yaml|provisioning,coordinator
+deploy/helm/micold/ci/workers.yaml|workers
 # The source each suite exercises.
 crates/micold-core/src/orchestrator/auth*|core
 crates/micold-core/src/orchestrator/enroll*|core
@@ -101,9 +104,9 @@ deploy/examples/*|compose
 deploy/e2e/gateway.yaml|prod
 /Dockerfile.orchestrator|core,provisioning,prod,local
 Dockerfile.orchestrator|core,provisioning,prod,local
-scripts/e2e-kind.sh|core,breakage,provisioning,auth2,tokens2,listener,listener2,coordinator
-scripts/lib/kind-checks.sh|core,provisioning,auth2,tokens2,listener,listener2,coordinator
-scripts/e2e-kind-common.sh|core,provisioning,auth2,tokens2,listener,listener2,coordinator,prod,policy,compose,local
+scripts/e2e-kind.sh|core,breakage,provisioning,auth2,tokens2,listener,listener2,coordinator,workers
+scripts/lib/kind-checks.sh|core,provisioning,auth2,tokens2,listener,listener2,coordinator,workers
+scripts/e2e-kind-common.sh|core,provisioning,auth2,tokens2,listener,listener2,coordinator,workers,prod,policy,compose,local
 scripts/e2e-signin-release.sh|core,auth2
 scripts/e2e-fresh-release.sh|core,auth2
 scripts/e2e-bindrule-release.sh|core
@@ -114,6 +117,7 @@ scripts/e2e-kind-listener.sh|provisioning,listener,listener2
 scripts/e2e-kind-coordinator.sh|provisioning,coordinator
 scripts/e2e-kind-coordinator-area.sh|provisioning
 scripts/e2e-kind-units.sh|coordinator
+scripts/e2e-kind-workers.sh|workers
 scripts/e2e-kind-local.sh|local
 scripts/e2e-compose.sh|compose
 scripts/local-stack*|local
@@ -121,7 +125,7 @@ scripts/lib/local-stack*|local
 # One line per kind config: a path takes every line it matches, and each config has its own reader. A new one gets the floor.
 deploy/kind/local.yaml|local,prod
 deploy/kind/prod.yaml|local,prod
-deploy/kind/e2e.yaml|core,provisioning,auth2,tokens2,listener,listener2,coordinator
+deploy/kind/e2e.yaml|core,provisioning,auth2,tokens2,listener,listener2,coordinator,workers
 deploy/kind/policy.yaml|policy
 Dockerfile.web|local
 scripts/e2e-images.sh|core,prod,policy,compose,local

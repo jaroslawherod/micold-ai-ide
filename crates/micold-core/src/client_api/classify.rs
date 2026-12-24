@@ -337,23 +337,23 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
             .placements
             .as_deref()
             .map(|placements| Changes::Placements(project, placements)),
-        RequestBody::Ping { .. }
-        | RequestBody::ListDaemons { .. }
-        | RequestBody::ListDaemonDetails { .. }
+        RequestBody::Ping
+        | RequestBody::ListDaemons
+        | RequestBody::ListDaemonDetails
         | RequestBody::ReconnectDaemon { .. }
         | RequestBody::CreateEnrollmentToken { .. }
-        | RequestBody::ListEnrollmentTokens { .. }
+        | RequestBody::ListEnrollmentTokens
         | RequestBody::RevokeEnrollmentToken { .. }
-        | RequestBody::ListUsers { .. }
-        | RequestBody::ListProvisioners { .. }
-        | RequestBody::ListProvisionedDaemons { .. }
+        | RequestBody::ListUsers
+        | RequestBody::ListProvisioners
+        | RequestBody::ListProvisionedDaemons
         | RequestBody::AddProvisionedDaemon { .. }
         | RequestBody::GetStartAttempt { .. }
         | RequestBody::InviteCreate { .. }
         | RequestBody::UserSetRole { .. }
         | RequestBody::UserRemove { .. }
         | RequestBody::IdentityUnlink { .. }
-        | RequestBody::ListSessions { .. }
+        | RequestBody::ListSessions
         | RequestBody::ReadSession { .. }
         | RequestBody::Subscribe { .. }
         | RequestBody::ListProviders { .. }
@@ -401,22 +401,22 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::SetJiraToken { .. }
         | RequestBody::GetGithubTokens { .. }
         | RequestBody::GetHeldTokens { .. }
-        | RequestBody::ListInterruptedTasks { .. }
+        | RequestBody::ListInterruptedTasks
         | RequestBody::RestartTask { .. }
         | RequestBody::SetGithubTokens { .. }
         | RequestBody::SetGithubToken { .. }
-        | RequestBody::ListGithubTokens { .. }
+        | RequestBody::ListGithubTokens
         | RequestBody::AddGithubToken { .. }
         | RequestBody::ReplaceGithubToken { .. }
         | RequestBody::RemoveGithubToken { .. }
         | RequestBody::MapProjectToken { .. }
-        | RequestBody::ListUpstreamCredentials { .. }
+        | RequestBody::ListUpstreamCredentials
         | RequestBody::AddUpstreamCredential { .. }
         | RequestBody::ReplaceUpstreamCredential { .. }
         | RequestBody::RemoveUpstreamCredential { .. }
         | RequestBody::MapProjectUpstreams { .. }
-        | RequestBody::ListProjectRegistry { .. }
-        | RequestBody::ListCoordinators { .. }
+        | RequestBody::ListProjectRegistry
+        | RequestBody::ListCoordinators
         | RequestBody::AddProjectRepository { .. }
         | RequestBody::RemoveProjectRepository { .. }
         | RequestBody::SetProjectHarness { .. }

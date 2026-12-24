@@ -316,7 +316,6 @@ impl Stand {
                 poll: LOOK,
                 listener: Duration::from_secs(2),
                 enrol: listener.enrol,
-                ..CrdBounds::default()
             },
             Arc::new(|| 1_700_000_000),
         ));
@@ -689,6 +688,14 @@ async fn a_worker_runs_in_a_pod_of_its_own_and_its_start_is_answered_at_once() {
     assert_ne!(units[0].daemon, office.daemon);
     let made = stand.pods_of_workers(&office);
     assert_eq!(made, [units[0].daemon.clone()], "one pod, for it alone");
+    let role = |daemon: &str| {
+        let all = stand.listener.instances.all().into_iter();
+        let mut its = all.filter(|(_, view)| view.spec.daemon_id == daemon);
+        its.next().map(|(_, view)| view.spec.role)
+    };
+    // The template's entry for the role sets the limits.
+    assert_eq!(role(&made[0]), Some(InstanceRole::Worker));
+    assert_eq!(role(&office.daemon), Some(InstanceRole::Coordinator));
     let started = json!({"ref": "a / feat/one", "task": null});
     let want = [("worker_started".to_owned(), started)];
     assert_eq!(stand.told(&office).await, want);
@@ -1515,7 +1522,10 @@ async fn a_worker_daemon_without_a_worker_is_checked_and_released() {
         .await;
     until("its daemon is back", async || online(&stand, &daemon).await).await;
     tokio::time::sleep(LOOK * 40).await;
-    assert_eq!(stand.pods_of_workers(&office), [daemon.clone()]);
+    assert_eq!(
+        stand.pods_of_workers(&office),
+        std::slice::from_ref(&daemon)
+    );
     std::fs::remove_file(at.join("draft")).unwrap();
     until("it is released", async || {
         stand.pods_of_workers(&office).is_empty()

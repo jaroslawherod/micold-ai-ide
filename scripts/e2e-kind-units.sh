@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
-# #2286 PR1 (specs/2286-coordinator/amend-m9-m10.md): kind e2es A, B and C of the unit restart
-# ladder, stuck detection, reset and cleanup. Sourced like e2e-kind-coordinator-area.sh, with `say`,
+# #2286 PR1 (specs/2286-coordinator/amend-m9-m10.md): kind e2es A and B of the unit restart
+# ladder and stuck detection. Sourced like e2e-kind-coordinator-area.sh, with `say`,
 # `note_rc` and the coordinator helpers of e2e-kind-coordinator.sh (co_call) available.
 #
 # Wired as the `units` shard (MICOLD_E2E_UNITS=1) on the coordinator shard's release. The
 # orchestrator drives UnitSupervisor from each session summary the watch reads (M5-M7, M22 stubbed).
-# A runs in CI (coordinator shard); B and C are not wired yet.
+# A runs in CI (coordinator shard); B is not wired yet. What a cleanup needs is the workers suite's (#2915 W2, W3).
 #
 #   A  kill the unit's claude once: the CLI of this cluster has no conversation to resume, so each resume
 #      dies at once and the daemon's ladder runs for real: a resume after 10 s, one after 30 s, then the
 #      give-up; the unit row is `failed` and the coordinator inbox holds one `escalated` (cause kept).
 #   B  stop a pod's output: `stuck` after `stuck_after` (set to 20 s here), then a resume.
-#   C  unmerged PR, dirty tree, foreign parent each refused; a merged unit is deleted and its
-#      capability rejected; reset sends the waiting asker one notice.
 
 # The helpers run in the coordinator shard (scripts/e2e-kind-coordinator.sh): `co_psql` reads the
 # orchestrator's Postgres, `cok` is kubectl in the sessions namespace and `co_instances` names a
@@ -166,12 +164,4 @@ unit_stuck_steps() {
     sleep 2
   done
   [ -n "$now" ] && [ "$now" != "$before" ] || un_fail "B no resume followed the second window"
-}
-
-unit_cleanup_steps() {
-  local unit="$1"
-  kind_step e2e-kind-units.sh C || return 0
-  say "units: C cleanup and reset refusals"
-  # The refusals are unit tests (unit_supervision.rs) until M10's tools reach a client API.
-  [ -n "$(un_unit "$unit" state)" ] || un_fail "C the unit row is gone"
 }

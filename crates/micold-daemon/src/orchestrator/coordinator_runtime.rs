@@ -372,7 +372,7 @@ pub async fn get(
 /// What came of a `remove_coordinator`.
 pub enum Removal {
     /// It is removed, or its removal goes on.
-    Done(CoordinatorRuntimeView),
+    Done(Box<CoordinatorRuntimeView>),
     /// Nothing was done: these workers would lose work that the user did not confirm (#2915).
     Losing(Vec<WorkerLoss>),
 }
@@ -479,7 +479,7 @@ pub async fn remove(
                 coordinator,
                 "coordinator removal: its pod was not released, left removing"
             );
-            return Ok(Removal::Done(view(&record, Some(&removing))));
+            return Ok(Removal::Done(Box::new(view(&record, Some(&removing)))));
         }
     }
     let removed = blocking(move || {
@@ -526,7 +526,7 @@ pub async fn remove(
         Ok(removed)
     })
     .await?;
-    Ok(Removal::Done(view(&record, Some(&removed))))
+    Ok(Removal::Done(Box::new(view(&record, Some(&removed)))))
 }
 
 /// Send the removals waiting for `daemon`, which has just linked (FR-020); each confirmed one is
