@@ -30,6 +30,9 @@ export interface NewSessionDetailsProps {
   providers: readonly string[];
   kind: string;
   mode: PermissionMode;
+  /** The model options of a structured Claude Code session (#1737); absent when the session has no model to pick. */
+  models?: readonly { value: string; label: string }[] | undefined;
+  model: string;
   offersMode: boolean;
   offersPrompt: boolean;
   prompt: string;
@@ -39,10 +42,11 @@ export interface NewSessionDetailsProps {
   onChange(): void;
   onKind(kind: string): void;
   onMode(mode: PermissionMode): void;
+  onModel(model: string): void;
   onPrompt(text: string): void;
 }
 
-export function NewSessionDetails({ t, choice, daemonName, message, canChange, providers, kind, mode, offersMode, offersPrompt, prompt, busy, failure, onChange, onKind, onMode, onPrompt }: NewSessionDetailsProps) {
+export function NewSessionDetails({ t, choice, daemonName, message, canChange, providers, kind, mode, models, model, offersMode, offersPrompt, prompt, busy, failure, onChange, onKind, onMode, onModel, onPrompt }: NewSessionDetailsProps) {
   const theme = useTheme();
   // Room for the title and the buttons around it: the body scrolls on a short viewport, so Start stays on screen.
   const { height } = useWindowDimensions();
@@ -73,6 +77,11 @@ export function NewSessionDetails({ t, choice, daemonName, message, canChange, p
         <>
           <Text variant="labelLarge">{t("session.new.agent")}</Text>
           <SegmentedChoice testID="new-session-agent" label={t("session.new.agent")} value={kind} options={agents} onChange={onKind} disabled={busy} />
+          {models ? (
+            <View testID="new-session-model">
+              <SelectField testID="new-session-model-select" label={t("model.label")} value={model} options={models.some((m) => m.value === model) ? models : [...models, { value: model, label: model }]} onChange={onModel} disabled={busy} />
+            </View>
+          ) : null}
           {offersMode ? (
             <View testID="new-session-mode">
               <SelectField

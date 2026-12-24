@@ -1013,6 +1013,12 @@ pub enum ClientMsg {
         /// self-describing, so a peer's frame must carry it (JSON without it reads as `None`).
         #[serde(default)]
         first_prompt: Option<String>,
+        /// The structured session's model, stored before its first launch so the first prompt
+        /// runs on it (#1737 M2). Absent is the CLI's default. Sent only to a daemon whose
+        /// protocol version is at least `MODEL_AT_CREATE_PROTOCOL_VERSION`; always written, as
+        /// postcard is not self-describing.
+        #[serde(default)]
+        model: crate::structured::model::ModelChoice,
     },
     /// A user message for a structured session (feature 938, FR-008; feature 941): written to its
     /// CLI as one stream-json user message, or queued while a turn is open. Answered
@@ -2630,7 +2636,7 @@ pub enum RefusedRequest {
 
 /// The destructive operation a [`DaemonMsg::ConfirmationRequested`] asks the user to allow
 /// (feature 034, FR-014). Names the operation only: `SendInput` deliberately carries no text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ConfirmOperation {
     /// Delete a worktree.
     DeleteWorktree {
@@ -2651,6 +2657,28 @@ pub enum ConfirmOperation {
     CreateIssue,
     /// Comment on a GitHub issue (#2816); the prompt's `issue` holds what is sent.
     CommentOnIssue,
+    /// Give a worktree without a live parent this one (spec 1857 FR-018, protocol 128).
+    AdoptWorktree {
+        /// The worktree's directory name: agents can set the display name, and two may be equal.
+        dir_name: String,
+        /// The parent it gets.
+        parent: AdoptParent,
+    },
+}
+
+/// The parent an adoption's prompt names. The project root is a case of its own, so no worktree
+/// named `default` is taken for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AdoptParent {
+    /// The project root.
+    ProjectRoot,
+    /// A worktree.
+    Worktree {
+        /// Its directory name.
+        dir_name: String,
+        /// Its display name.
+        display_name: String,
+    },
 }
 
 /// What a coordinator wants to write to GitHub issues, in full, as the user is asked about it

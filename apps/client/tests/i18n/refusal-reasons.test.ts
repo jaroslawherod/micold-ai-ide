@@ -44,6 +44,7 @@ const REASONS = [
   // Model chip (#2344, FR-004).
   "invalid_model",
   "daemon_needs_upgrade",
+  "daemon_outdated",
   "attachment_refused",
   // Projects and worktrees (#2061 M4b, contracts/projects-ws.md).
   "not_a_repository",

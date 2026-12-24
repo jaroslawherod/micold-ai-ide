@@ -78,6 +78,7 @@ impl LifecycleCommand {
                 structured: _,
                 prompt: _,
                 permission_mode: _,
+                model: _,
             } => Self::StartSession {
                 daemon: daemon.clone(),
                 project: project.clone(),

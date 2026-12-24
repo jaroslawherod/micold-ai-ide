@@ -21,13 +21,13 @@ use micold_core::protocol::grid::{
     CellExtras, GridFrame, LineId, StyleRun, WireColor, WireCursor, WireCursorShape, WireLine,
     WireStyle,
 };
-use micold_core::protocol::messages::SessionDefinition;
 use micold_core::protocol::messages::{
     ActivitySignal, BranchContainment, CatalogSnapshot, ClientIdentity, ClientInstance, ClientMsg,
     ConfirmOperation, DaemonMsg, DaemonSettings, ErrorKind, ExitStatus, LogEntry, LogSink,
     MergedBranchQuery, OperationResult, ProjectSnapshot, RefusalReason, SessionProcess,
     SessionSummary, ShellOpenFailure, TerminalRef, WireLifecycle, WorktreeSnapshot, WorktreeStatus,
 };
+use micold_core::protocol::messages::{AdoptParent, SessionDefinition};
 use micold_core::protocol::messages::{
     ChangeBase, ChangeBaseUnknown, ChangeFileDiff, ChangeHunk, ChangeLine, ChangeLineKind,
     ChangeStatus, ChangedFile, PrSend,
@@ -564,6 +564,7 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             permission_mode: Default::default(),
             first_prompt: None,
             allow_additional_session: false,
+            model: Default::default(),
         },
         // The same message on the second provider (feature 026, T021). Both variants ride the
         // wire, not just the default one — an encoding that only ever saw `ClaudeCode` would
@@ -577,6 +578,7 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             permission_mode: Default::default(),
             first_prompt: None,
             allow_additional_session: true,
+            model: Default::default(),
         },
         ClientMsg::SessionDelete {
             req: 8,
@@ -1494,6 +1496,26 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             target_daemon: None,
             retained: false,
         },
+        DaemonMsg::ConfirmationRequested {
+            issue: None,
+            id: 8,
+            project: PathBuf::from("/a"),
+            caller: sid(),
+            caller_label: "planner".into(),
+            operation: ConfirmOperation::AdoptWorktree {
+                dir_name: "feat-x".into(),
+                parent: AdoptParent::Worktree {
+                    dir_name: "w".into(),
+                    display_name: "default".into(),
+                },
+            },
+            target_label: "feat-x".into(),
+            expires_in_ms: 30_000,
+            loss: None,
+            self_targeted: false,
+            target_daemon: None,
+            retained: false,
+        },
         // #2816: an issue write names all of what is sent.
         DaemonMsg::ConfirmationRequested {
             issue: Some(micold_core::protocol::messages::IssueDraft {
@@ -1741,7 +1763,7 @@ fn the_minimum_compatible_version_stays_97() {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 128);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 130);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a
@@ -1868,6 +1890,7 @@ fn the_permission_mode_rides_the_summary_and_the_create_and_defaults_when_absent
             kind: micold_core::session::SessionKind::Structured,
             permission_mode: mode,
             first_prompt: None,
+            model: Default::default(),
         };
         json_roundtrip(&create);
         postcard_roundtrip(&create);
@@ -1892,6 +1915,43 @@ fn the_permission_mode_rides_the_summary_and_the_create_and_defaults_when_absent
         panic!("not a SessionCreate: {create:?}");
     };
     assert_eq!(permission_mode, PermissionMode::Default);
+}
+
+/// #1737 M2: the model rides the create (JSON and postcard) and an older create without it reads as
+/// the CLI's default; the version that carries it stays 129.
+#[test]
+fn the_model_rides_the_session_create_and_defaults_when_absent() {
+    use micold_core::structured::model::{ModelChoice, ModelName};
+    for model in [
+        ModelChoice::Default,
+        ModelChoice::Named(ModelName::parse("opus").unwrap()),
+    ] {
+        let create = ClientMsg::SessionCreate {
+            req: 3,
+            project: "/p".into(),
+            worktree_dir: "wt".into(),
+            provider: AiCli::ClaudeCode,
+            allow_additional_session: false,
+            kind: micold_core::session::SessionKind::Structured,
+            permission_mode: PermissionMode::Default,
+            first_prompt: None,
+            model,
+        };
+        json_roundtrip(&create);
+        postcard_roundtrip(&create);
+    }
+    let old: ClientMsg = serde_json::from_str(
+        r#"{"SessionCreate":{"req":1,"project":"/a","worktree_dir":"d","provider":"ClaudeCode","kind":"Structured"}}"#,
+    )
+    .expect("an older create decodes");
+    let ClientMsg::SessionCreate { model, .. } = old else {
+        panic!("not a SessionCreate: {old:?}");
+    };
+    assert_eq!(model, ModelChoice::Default);
+    assert_eq!(
+        micold_core::protocol::version::MODEL_AT_CREATE_PROTOCOL_VERSION,
+        129
+    );
 }
 
 /// A pending tool request, as every client is shown it (#942 contracts/wire.md).

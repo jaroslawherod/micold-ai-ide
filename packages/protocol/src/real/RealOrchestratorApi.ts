@@ -332,13 +332,14 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return reply.rows;
   }
 
-  async createSession(where: LocationRef, kind: NewSessionKind, options: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode } = {}): Promise<SessionId> {
+  async createSession(where: LocationRef, kind: NewSessionKind, options: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode; model?: string } = {}): Promise<SessionId> {
     const body = { type: "create_session", daemon: where.daemon, project: where.project, location: where.location, kind };
     const prompt = options.prompt?.trim() ? { prompt: options.prompt } : {};
     const mode = options.permissionMode ? { permission_mode: options.permissionMode } : {};
+    const model = options.model ? { model: options.model } : {};
     // Absent `structured` lets the daemon decide: structured for Claude Code (#2225 FR-003).
     const structured = options.structured === undefined ? {} : { structured: options.structured };
-    const reply = await this.request({ ...body, ...structured, ...prompt, ...mode });
+    const reply = await this.request({ ...body, ...structured, ...prompt, ...mode, ...model });
     if (reply.type !== "session_created") throw new ApiError("internal");
     return sessionId(reply.session);
   }
@@ -1428,6 +1429,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
             expiresInMs: c.expires_in_ms,
             selfTargeted: c.self_targeted,
             retained: c.retained ?? false,
+            ...(c.target_dir != null ? { targetDir: c.target_dir } : {}),
+            ...(c.parent != null
+              ? { parent: c.parent.kind === "worktree" ? { kind: "worktree" as const, name: c.parent.name, dirName: c.parent.dir_name } : { kind: "project_root" as const } }
+              : {}),
             ...(c.unsaved_files != null ? { unsavedFiles: c.unsaved_files } : {}),
             ...(c.unpushed_commits != null ? { unpushedCommits: c.unpushed_commits } : {}),
             ...(c.issue != null

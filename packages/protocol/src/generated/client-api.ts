@@ -241,6 +241,14 @@ export type ClientRequest1 =
        */
       location: string;
       /**
+       * The structured Claude Code session's model, stored before its first launch so the first
+       * prompt runs on it (#1737 M2); absent is the CLI's default. A name `ModelName::parse`
+       * refuses is `invalid_model`; present with a terminal or non-Claude create is
+       * `not_structured`, and for a daemon older than `MODEL_AT_CREATE_PROTOCOL_VERSION`
+       * `daemon_outdated`.
+       */
+      model?: string | null;
+      /**
        * The structured session's permission mode (#2206, FR-001); absent creates it in Default
        * (from M2 of #2206, in Auto for a structured Claude session). Present with a terminal
        * or non-Claude create is refused `not_structured` with the sentence of
@@ -2702,7 +2710,8 @@ export type SessionState = "working" | "waiting" | "idle" | "error" | "stopped";
 /**
  * What a [`ContentEntry`] holds.
  */
-export type EntryKind = "text" | "tool_call" | "tool_result" | "status" | "thinking" | "raw";
+export type EntryKind =
+  "text" | "tool_call" | "tool_result" | "status" | "thinking" | "raw" | "model_changed" | "model_refused";
 /**
  * Who wrote a [`ContentEntry`].
  */
@@ -3170,7 +3179,27 @@ export type ConfirmationOperation =
   | "interrupt_session"
   | "send_input"
   | "create_issue"
-  | "comment_on_issue";
+  | "comment_on_issue"
+  | "adopt_worktree";
+/**
+ * The parent an adoption gives a worktree (BUG-2600). The project folder is a case of its own, so
+ * no worktree named `default` is taken for it.
+ */
+export type ConfirmationParent =
+  | {
+      kind: "project_root";
+    }
+  | {
+      /**
+       * Its directory name.
+       */
+      dir_name: string;
+      kind: "worktree";
+      /**
+       * Its display name.
+       */
+      name: string;
+    };
 /**
  * A typed error (data-model.md *ErrorCode*).
  */
@@ -4218,6 +4247,11 @@ export interface Session {
    */
   permission_mode?: ClientPermissionMode | null;
   /**
+   * The AI CLI a structured session runs, by the id `list_providers` uses (`claude_code`);
+   * absent for a terminal session and for rows without it (#1737 M2).
+   */
+  provider?: string | null;
+  /**
    * False while its daemon is offline (FR-014a).
    */
   reachable: boolean;
@@ -4272,6 +4306,10 @@ export interface ContentEntry {
    * What.
    */
   kind: EntryKind;
+  /**
+   * The name Claude Code refused, on a `model_refused` entry (#1737 M2).
+   */
+  model?: string | null;
   /**
    * The agent tool call whose subagent run produced this entry; absent for the main agent
    * (#2061 M6c3c, the spawn tree).
@@ -5983,6 +6021,10 @@ export interface PendingConfirmation {
    */
   operation: ConfirmationOperation;
   /**
+   * For an adoption: the parent the worktree gets.
+   */
+  parent?: ConfirmationParent | null;
+  /**
    * The asking session's label.
    */
   requester: string;
@@ -5999,6 +6041,10 @@ export interface PendingConfirmation {
    * The worktree's display name, the session's label, or the repository.
    */
   target: string;
+  /**
+   * For an adoption: the directory name of the worktree `target` names.
+   */
+  target_dir?: string | null;
   /**
    * For a worktree delete: commits on no remote-tracking branch that would be lost.
    */

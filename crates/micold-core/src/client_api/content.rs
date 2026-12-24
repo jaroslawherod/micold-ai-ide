@@ -138,6 +138,27 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
                     last.cli_exited = true;
                 }
             }
+            // #1737 M2: the model answering from here on, and Claude Code's reason for keeping
+            // the one it had.
+            StructuredEvent::ModelChanged { model } => push(
+                &mut out,
+                Role::System,
+                EntryKind::ModelChanged,
+                (model.clone(), None),
+                None,
+            ),
+            StructuredEvent::ModelRefused { model, message } => {
+                push(
+                    &mut out,
+                    Role::System,
+                    EntryKind::ModelRefused,
+                    (message.clone(), None),
+                    None,
+                );
+                if let Some(last) = out.last_mut() {
+                    last.model = Some(model.clone());
+                }
+            }
             StructuredEvent::Unreadable { text } => push(
                 &mut out,
                 Role::System,
@@ -252,6 +273,38 @@ mod tests {
 
     fn at(seq: u64, event: StructuredEvent) -> SequencedEvent {
         SequencedEvent { seq, event }
+    }
+
+    /// #1737 M2: an accepted model change and a refused one are system entries.
+    #[test]
+    fn model_notes_become_model_entries() {
+        let events = [
+            at(
+                1,
+                StructuredEvent::ModelChanged {
+                    model: "claude-opus-4-7".into(),
+                },
+            ),
+            at(
+                2,
+                StructuredEvent::ModelRefused {
+                    model: "gpt-9".into(),
+                    message: "Model 'gpt-9' not found".into(),
+                },
+            ),
+        ];
+        let entries = entries(&events, false);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].kind, EntryKind::ModelChanged);
+        assert_eq!(entries[0].role, Role::System);
+        assert_eq!(entries[0].text, "claude-opus-4-7");
+        assert_eq!(entries[0].model, None);
+        assert_eq!(entries[1].kind, EntryKind::ModelRefused);
+        assert_eq!(entries[1].text, "Model 'gpt-9' not found");
+        assert_eq!(entries[1].model.as_deref(), Some("gpt-9"));
+        let json = serde_json::to_value(&entries[1]).unwrap();
+        assert_eq!(json["kind"], "model_refused");
+        assert_eq!(json["model"], "gpt-9");
     }
 
     #[test]

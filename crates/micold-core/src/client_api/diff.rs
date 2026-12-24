@@ -374,6 +374,7 @@ mod tests {
             exit_status: None,
             effort: None,
             model: None,
+            provider: None,
             permission_mode: None,
             reachable: true,
             attention: false,

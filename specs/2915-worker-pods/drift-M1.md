@@ -41,12 +41,12 @@ that covers the file; `planned` means that tasks.md names it by a short path; `n
 | `crates/micold-core/src/orchestrator/provisioning/state.rs` | T006 | a refused pod is read as a room reason, in the supervisor both backends share |
 | `crates/micold-core/src/orchestrator/unit_ladder.rs` | planned | tasks.md writes the short prefix `orch/`, `daemon/` or `core/` |
 | `crates/micold-core/src/orchestrator/unsaved.rs` | planned | tasks.md writes the short prefix `orch/`, `daemon/` or `core/` |
-| `crates/micold-core/src/protocol/routing.rs` | T027 | protocol 128 and the routing of the new request |
-| `crates/micold-core/src/protocol/version.rs` | T027 | protocol 128 and the routing of the new request |
+| `crates/micold-core/src/protocol/routing.rs` | T027 | protocol 130 and the routing of the new request |
+| `crates/micold-core/src/protocol/version.rs` | T027 | protocol 130 and the routing of the new request |
 | `crates/micold-core/src/work_order.rs` | T028 | the capability `unsaved-work/1`, and the check asked over the link |
 | `crates/micold-core/tests/capacity_look.rs` | T040 | new, the tests of the tellable rule |
 | `crates/micold-core/tests/main.rs` | T003, T010, T026, T040 | exports or wires a new module |
-| `crates/micold-core/tests/schema_hash.rs` | T027 | protocol 128 and the routing of the new request |
+| `crates/micold-core/tests/schema_hash.rs` | T027 | protocol 130 and the routing of the new request |
 | `crates/micold-daemon/migrations/postgres/0031_worker_pods.sql` | T001 | the script does not match this kind of path |
 | `crates/micold-daemon/migrations/sqlite/0031_worker_pods.sql` | T001 | the script does not match this kind of path |
 | `crates/micold-daemon/src/lib.rs` | T028 | declares and holds the keeper of what was not pushed |
@@ -80,8 +80,8 @@ that covers the file; `planned` means that tasks.md names it by a short path; `n
 | `crates/micold-daemon/src/orchestrator/worker_loss.rs` | T035 | new, the unsaved work of a coordinator's workers, split from `coordinator_runtime.rs` |
 | `crates/micold-daemon/src/orchestrator/worker_pods.rs` | planned | tasks.md writes the short prefix `orch/`, `daemon/` or `core/` |
 | `crates/micold-daemon/src/orchestrator/ws.rs` | planned | tasks.md writes the short prefix `orch/`, `daemon/` or `core/` |
-| `crates/micold-daemon/src/orchestrator_link/mod.rs` | T027 | protocol 128 and the routing of the new request |
-| `crates/micold-daemon/src/server.rs` | T027 | protocol 128 and the routing of the new request |
+| `crates/micold-daemon/src/orchestrator_link/mod.rs` | T027 | protocol 130 and the routing of the new request |
+| `crates/micold-daemon/src/server.rs` | T027 | protocol 130 and the routing of the new request |
 | `crates/micold-daemon/src/state.rs` | T028 | declares and holds the keeper of what was not pushed |
 | `crates/micold-daemon/src/unsaved_work.rs` | planned | tasks.md writes the short prefix `orch/`, `daemon/` or `core/` |
 | `crates/micold-daemon/tests/fixtures/orchestrator/postgres/v0031.sql` | T001 | the store fixture every migration adds |

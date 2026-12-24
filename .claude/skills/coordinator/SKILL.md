@@ -140,7 +140,8 @@ A run is yours by its worktree's `parent`, never by name or memory. Before every
 `interrupt_session`, `stop_session` or `delete_worktree`, check with
 `scripts/autopilot/runs-of-parent.sh <your ref> --check <ref> --rows <worktrees-all.json>`. Another
 parent, none, or a removed parent: refuse and say so in the ledger. Orphans are reported, never
-adopted. A session reaches only its parent, siblings and direct children, so a message for anyone
+adopted on your own initiative; when the person orders it for a named worktree, use `adopt_worktree`
+([supervisor.md](supervisor.md), *Removed parent*). A session reaches only its parent, siblings and direct children, so a message for anyone
 else goes through you.
 
 - **Never `cd` into a child's worktree** (a hook blocks every later Bash call of that shell): use

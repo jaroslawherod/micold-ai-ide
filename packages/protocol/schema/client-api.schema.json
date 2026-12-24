@@ -1641,6 +1641,13 @@
               "description": "The location's id.",
               "type": "string"
             },
+            "model": {
+              "description": "The structured Claude Code session's model, stored before its first launch so the first\nprompt runs on it (#1737 M2); absent is the CLI's default. A name `ModelName::parse`\nrefuses is `invalid_model`; present with a terminal or non-Claude create is\n`not_structured`, and for a daemon older than `MODEL_AT_CREATE_PROTOCOL_VERSION`\n`daemon_outdated`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "permission_mode": {
               "anyOf": [
                 {
@@ -4502,6 +4509,52 @@
           "const": "comment_on_issue",
           "description": "`comment_on_issue` (#2816).",
           "type": "string"
+        },
+        {
+          "const": "adopt_worktree",
+          "description": "`adopt_worktree`.",
+          "type": "string"
+        }
+      ]
+    },
+    "ConfirmationParent": {
+      "description": "The parent an adoption gives a worktree (BUG-2600). The project folder is a case of its own, so\nno worktree named `default` is taken for it.",
+      "oneOf": [
+        {
+          "description": "The project folder.",
+          "properties": {
+            "kind": {
+              "const": "project_root",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A worktree.",
+          "properties": {
+            "dir_name": {
+              "description": "Its directory name.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "worktree",
+              "type": "string"
+            },
+            "name": {
+              "description": "Its display name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "dir_name"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -4523,6 +4576,13 @@
             }
           ],
           "description": "What."
+        },
+        "model": {
+          "description": "The name Claude Code refused, on a `model_refused` entry (#1737 M2).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "parent_tool_use_id": {
           "description": "The agent tool call whose subagent run produced this entry; absent for the main agent\n(#2061 M6c3c, the spawn tree).",
@@ -5716,6 +5776,16 @@
         {
           "const": "raw",
           "description": "A line the CLI wrote that no other entry shows, as written; only with `raw` (#2061 T266).",
+          "type": "string"
+        },
+        {
+          "const": "model_changed",
+          "description": "The model answering from here on; `text` is the model Claude Code resolved (#1737 M2).",
+          "type": "string"
+        },
+        {
+          "const": "model_refused",
+          "description": "A model change Claude Code refused; `text` is its reason, `model` the name refused\n(#1737 M2).",
           "type": "string"
         }
       ]
@@ -6923,6 +6993,17 @@
           ],
           "description": "What the agent asks to do."
         },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ConfirmationParent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For an adoption: the parent the worktree gets."
+        },
         "requester": {
           "description": "The asking session's label.",
           "type": "string"
@@ -6939,6 +7020,13 @@
         "target": {
           "description": "The worktree's display name, the session's label, or the repository.",
           "type": "string"
+        },
+        "target_dir": {
+          "description": "For an adoption: the directory name of the worktree `target` names.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "unpushed_commits": {
           "description": "For a worktree delete: commits on no remote-tracking branch that would be lost.",
@@ -11460,6 +11548,13 @@
             }
           ],
           "description": "The permission mode of a structured session (#2206); absent for a terminal session."
+        },
+        "provider": {
+          "description": "The AI CLI a structured session runs, by the id `list_providers` uses (`claude_code`);\nabsent for a terminal session and for rows without it (#1737 M2).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "reachable": {
           "description": "False while its daemon is offline (FR-014a).",

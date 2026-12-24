@@ -38,6 +38,7 @@ These tools make changes, exactly as the sidebar does:
 |---|---|
 | `create_worktree` | Creates a worktree for a branch, as the new-worktree dialog does: under `.claude/worktrees/`, named after the branch unless a name is given. By default it makes a new branch; `existing_local` checks out a branch that exists and is free, and `track_remote` tracks a remote branch. Instead of a branch, it can take a `type`, a `ticket` and a `name`, as the new-worktree form does (see below); a worktree for an issue should be created this way, or with `github_issue`, so that it carries the issue reference; a `github_issue` call also reports what blocks the issue and its other relationships (see below). With `ai_cli`, `prompt` or `structured` it also creates the worktree's one session in the same call (see below) |
 | `rename_worktree` | Gives a worktree a new name in the sidebar, as the sidebar's rename does. Its folder and branch stay as they are. The name cannot be empty, and `default` (the project folder) cannot be renamed |
+| `adopt_worktree` | Gives a worktree that has no parent, or whose parent was removed, a parent, after you allow it. Only a session in the project folder can ask. See [Giving a worktree a parent](#giving-a-worktree-a-parent-adopt_worktree) |
 | `create_session` | Creates a session in a worktree (or in `default`, the project folder) and starts it. It runs the AI CLI the assistant names, or your default AI CLI from Settings. It can also be given a first prompt to type into the new session. A worktree is bound to one session: when it already has one, the call fails with a conflict that names the worktree's main session (its name and id), says that `start_session` on that id brings it back; nothing is created. An assistant cannot ask for a second session: `allow_additional_session: true` (optional, default false) is refused by policy (`refused_by_policy`), whether or not the worktree already has a session |
 | `start_session` | Starts a session that is idle, failed, or waiting to be resumed, as **Start** in the sidebar does: a session that was running when the service last stopped resumes its conversation. Every window shows it starting, then running. A session that is already starting, running or restarting is left as it is, and the result says which it is. Starting a session while another session of its worktree is starting or running fails with a conflict that names the running one (its name and id) and says to stop it first; nothing is started. `allow_additional_session: true` (optional, default false) is refused by policy for an assistant. Policy and every other check still apply |
 | `send_session_input` | Types text into another session and submits it once, as if you had typed it there and pressed Enter. See [Reading and typing into other sessions](#reading-and-typing-into-other-sessions) |
@@ -172,8 +173,9 @@ session in worktree `W` makes `W` the parent, and a session in the project folde
 the parent. `create_worktree` takes an optional `parent` to name another: `default` or the folder
 name of a worktree of this project. A parent that is neither is refused with `invalid_input`, and
 nothing is created. If the calling session's own worktree cannot be found, the new worktree has no
-parent. A worktree you create in the app, or one that existed before this feature, has none, and
-nothing in the app or the tools changes a parent after the worktree is created.
+parent. A worktree you create in the app, or one that existed before this feature, has none. A
+recorded parent that still exists never changes; the only way to give a worktree a parent later is
+[`adopt_worktree`](#giving-a-worktree-a-parent-adopt_worktree), which asks you.
 
 `list_worktrees` shows `parent` and `parent_state` on every worktree that has one (both are left
 out otherwise). `parent_state` is `known`, or `removed` once the parent worktree was deleted; then
@@ -194,9 +196,46 @@ same name; that is a new worktree with no children. One residual case: a worktre
 re-added under the same name outside the app (with `git`) between two refreshes of the list looks
 like the same worktree, so its children keep it as their parent.
 
+#### Giving a worktree a parent (`adopt_worktree`)
+
+An assistant that runs other worktrees acts only on those that name its own worktree as `parent`. A
+worktree with no parent, or whose parent was removed, is therefore not messaged, resumed or cleaned
+up by the assistant that started it. If you want one to
+belong to a parent again, tell an assistant running in the project folder, for example "make
+`supervisor` the parent of `feat-x`". It calls `adopt_worktree` with the `worktree` and the `parent`
+(`default` or another worktree's folder name).
+
+You are asked every time, whatever the settings say. The dialog names the session that asks, the
+worktree and the parent. An assistant can rename a worktree, so when a name differs from the
+worktree's folder, the dialog shows the folder on its own line; the project folder is always called
+"the project folder", never by a name. Allow it only if you want both of these:
+
+- the parent's sessions can read the worktree's sessions and act on the worktree;
+- the worktree's sessions can read and act on the parent, and on the other worktrees that have the
+  same parent (see [Which worktrees a session can see](#which-worktrees-a-session-can-see)).
+
+Nothing in the app takes a parent away again, except deleting the parent.
+
+The worktrees below the adopted one move with it. These calls are refused without asking you:
+
+- from a session that does not run in the project folder (`refused_by_policy`);
+- for a worktree whose parent still exists (`conflict`), or for `default` (`invalid_input`);
+- with a parent that does not exist, that is the worktree itself, or that is below it
+  (`invalid_input`);
+- when the worktree, or one below it, would be
+  [too deep](#how-deep-a-tree-of-worktrees-can-grow) (`depth_limit`).
+
+If the parent is deleted while the dialog is open, nothing is recorded, even if another worktree has
+its name by then (`conflict`).
+
+A worktree that is being created below the adopted one at that moment gets the depth of the new
+place. If that is too deep, the worktree exists but the `create_worktree` call fails with
+`depth_limit`, no session starts in it, and the assistant is told to delete it.
+
 ### Requests that wait for you
 
-These tools stop or remove something, so each request waits until you allow it:
+These tools stop or remove something, or give one worktree a say over another, so each request waits
+until you allow it:
 
 | Tool | What it does once you allow it |
 |---|---|
@@ -204,6 +243,7 @@ These tools stop or remove something, so each request waits until you allow it:
 | `interrupt_session` | Types **Ctrl-C** into another running session, as if you pressed it in its terminal, or, for a structured session, stops its turn in progress. The session keeps running. A session that is not running is refused, and nobody is asked |
 | `delete_session` | Removes a session (another one, or the assistant's own), as removing it from the sidebar does |
 | `delete_worktree` | Deletes a worktree and, unless the assistant asks to keep it, its branch. A worktree with running sessions is refused, naming them, unless the assistant asks to stop them (`stop_sessions`); nobody is asked then |
+| `adopt_worktree` | Gives a worktree without a parent one, so the sessions of each can act on the other. See [Giving a worktree a parent](#giving-a-worktree-a-parent-adopt_worktree) |
 
 When the assistant asks, **every open window** shows a dialog naming the session that asks, what it
 wants to do, and to what. **Allow** does it; **Deny** refuses it, and the assistant is told you
@@ -255,7 +295,7 @@ after the 60 seconds closes too.
 
 If the target changed between the dialog and the repeated call (the terminal session you were asked
 to interrupt or type into was restarted, the turn you were asked to interrupt ended, the parent resolves to another session, or the worktree now has other uncommitted files or
-unpushed commits than the dialog listed), nothing is done and the assistant has to ask again, so you
+unpushed commits than the dialog listed, or the parent to give a worktree is gone or is another worktree of that name), nothing is done and the assistant has to ask again, so you
 see the dialog for what it would really do.
 
 Requests that would be refused anyway never show a dialog. A session cannot interrupt itself, or
@@ -778,8 +818,11 @@ The daemon setting `session.max_depth` caps the depth (default 3, from 1 to 4; s
   do in the app is never refused for depth.
 
 Each session and each worktree also has a role, `coordinator` or `worker`. The daemon stores the
-role and the depth when it creates the session or the worktree, and never works them out again, so
-lowering `session.max_depth` moves no stored role. An agent cannot choose it: `create_worktree`,
+role and the depth when it creates the session or the worktree, and does not work them out again, so
+lowering `session.max_depth` moves no stored role or depth. One thing moves a stored depth: when you
+allow an [`adopt_worktree`](#giving-a-worktree-a-parent-adopt_worktree), the worktree, those below it
+and their sessions get the depth of their new place, and keep their roles. It is refused with
+`depth_limit` when any of them would be deeper than the maximum. An agent cannot choose it: `create_worktree`,
 `create_session` and `start_session` take no role or depth, and one passed anyway is ignored. Every
 create stores `worker` for now, and so does the app; `default` is depth 0 and a `worker`. Sessions
 and worktrees made before the role was stored read as `worker` at the depth they had. The role does
@@ -803,7 +846,7 @@ it too), and nothing is created or changed.
 | `worker_stop` | a worker's `stop_session` of another session (its own stays allowed) |
 | `worker_interrupt` | a worker's `interrupt_session` |
 | `coordinator_write_repo` | a coordinator's tool that writes repository files or pushes; no tool does today |
-| `agent_parent` | an explicit `parent` on `create_worktree`, from any agent |
+| `agent_parent` | an explicit `parent` on `create_worktree`, from any agent (not on `adopt_worktree`: there you choose the parent) |
 
 Every session is a `worker` for now, so blocking a worker rule binds the session in `default` too.
 

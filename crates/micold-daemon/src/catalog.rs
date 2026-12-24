@@ -15,7 +15,7 @@
 use micold_core::agent_run::AgentSignal;
 use micold_core::attach::{cap_per_location, AttachOutcome, RefuseReason};
 use micold_core::attention::{NotificationKind, NotificationKinds};
-use micold_core::depth::{Depth, Standing};
+use micold_core::depth::{Depth, MaxDepth, Standing};
 use micold_core::occupancy::{occupancy, refusal_text, Additional, ExistingSession, Occupancy};
 use std::collections::{BTreeSet, HashSet};
 use std::io;
@@ -280,6 +280,14 @@ pub fn wire_settings(settings: &Settings) -> DaemonSettings {
         plan_usage_enabled: settings.plan_usage_enabled,
         plan_usage_warn_percent: settings.plan_usage_warn_percent,
     }
+}
+
+/// Put back what `map` held for `project` before a write that failed.
+fn restore<V>(map: &mut std::collections::BTreeMap<PathBuf, V>, project: &Path, before: Option<V>) {
+    match before {
+        Some(value) => map.insert(project.to_path_buf(), value),
+        None => map.remove(project),
+    };
 }
 
 impl Catalog {
@@ -1117,8 +1125,15 @@ impl Catalog {
         // so nothing here re-decides it.
         let mut session = Session::start_new_of_kind(location, provider, kind);
         session.permission_mode = mode;
-        // The role and depth are stored with the session and never recomputed (spec 2414 FR-001).
-        session.standing = Some(standing);
+        // The role and depth are stored with the session (spec 2414 FR-001). A worktree's depth is
+        // read here, under the lock: an adoption may have moved it since the caller's own read
+        // (spec 1857 FR-018). A coordinator's state area is no adoptable worktree: it keeps depth 0.
+        let coordinator = standing.role() == micold_core::depth::Role::Coordinator;
+        session.standing = Some(if worktree_dir.is_empty() || coordinator {
+            standing
+        } else {
+            standing.at(self.location_standing(project, worktree_dir).depth())
+        });
         let id = session.id;
         let list = self
             .workspace
@@ -1891,17 +1906,95 @@ impl Catalog {
         })
     }
 
-    /// Record a worktree just created: a fresh id, and `parent` as its link when given.
+    /// Record a worktree just created: a fresh id, and `parent` as its link when given. Returns the
+    /// depth it is stored at ([`wp::record`]).
     pub fn record_worktree_parent(
         &mut self,
         project: &Path,
         dir_name: &str,
         parent: Option<&wp::Placement>,
-    ) -> io::Result<()> {
+    ) -> io::Result<Depth> {
         self.edit_worktree_parents(project, |ids, links, roles| {
-            wp::record(ids, links, roles, dir_name, parent);
-            (true, ())
+            (true, wp::record(ids, links, roles, dir_name, parent))
         })
+    }
+
+    /// [`wp::check_adoption`] over the recorded links of `project`.
+    pub fn check_adoption(
+        &self,
+        project: &Path,
+        dir_name: &str,
+        choice: &wp::ParentChoice,
+        max: MaxDepth,
+    ) -> Result<wp::AdoptionIds, wp::AdoptRefusal> {
+        let empty = wp::Links::new();
+        let links = self.workspace.worktree_parents.get(project);
+        wp::check_adoption(
+            &self.worktree_ids(project),
+            links.unwrap_or(&empty),
+            dir_name,
+            choice,
+            max,
+        )
+    }
+
+    /// Give the worktree `dir_name` the parent the user allowed (spec 1857 FR-018), and it, the
+    /// worktrees below it and their sessions the depth of their new place, in one write. A refusal
+    /// or a failed write changes nothing.
+    pub fn adopt_worktree(
+        &mut self,
+        project: &Path,
+        dir_name: &str,
+        asked: wp::AdoptionIds,
+        choice: &wp::ParentChoice,
+        max: MaxDepth,
+    ) -> io::Result<Result<(), wp::AdoptRefusal>> {
+        let links = self.workspace.worktree_parents.get(project).cloned();
+        let roles = self.workspace.worktree_roles.get(project).cloned();
+        let adopted = self.edit_worktree_parents(project, |ids, links, roles| {
+            // Not written yet: the sessions' depths go in the same write.
+            let adopted = wp::adopt(ids, links, roles, dir_name, asked, choice, max);
+            (false, adopted)
+        })?;
+        let moved = match adopted {
+            Ok(moved) => moved,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let mut before = Vec::new();
+        for session in self
+            .workspace
+            .sessions
+            .get_mut(project)
+            .into_iter()
+            .flatten()
+        {
+            let SessionLocation::Worktree(dir) = &session.location else {
+                continue;
+            };
+            let Some(depth) = moved.get(dir) else {
+                continue;
+            };
+            before.push((session.id, session.standing));
+            let standing = session.standing.unwrap_or(Standing::worker(*depth));
+            session.standing = Some(standing.at(*depth));
+        }
+        let Err(error) = self.persist() else {
+            return Ok(Ok(()));
+        };
+        restore(&mut self.workspace.worktree_parents, project, links);
+        restore(&mut self.workspace.worktree_roles, project, roles);
+        for session in self
+            .workspace
+            .sessions
+            .get_mut(project)
+            .into_iter()
+            .flatten()
+        {
+            if let Some((_, standing)) = before.iter().find(|(id, _)| *id == session.id) {
+                session.standing = *standing;
+            }
+        }
+        Err(error)
     }
 
     /// The worktree `dir_name` was deleted: tombstone its children, drop its own entries.
@@ -3393,5 +3486,176 @@ mod parent_dir_tests {
             "the root is no directory"
         );
         assert_eq!(of("auth"), (None, None));
+    }
+}
+
+#[cfg(test)]
+mod adoption_tests {
+    //! BUG-2600 T047 (spec 1857 FR-018): what an adoption stores, and what a failed write leaves.
+
+    use super::*;
+    use micold_core::project::Project;
+    use micold_core::settings::FakeSettingsStore;
+    use micold_core::store::{FakeProjectStore, JsonFileStore};
+    use micold_core::workspace::Workspace;
+
+    fn catalog_at(dir: &Path) -> Catalog {
+        Catalog::load(
+            Box::new(JsonFileStore::at(dir.join("projects.json"))),
+            Box::new(FakeSettingsStore::default()),
+        )
+    }
+
+    fn coordinator_at(depth: u8) -> Standing {
+        Standing::coordinator_area().at(Depth(depth))
+    }
+
+    fn in_worktree(dir: &str, standing: Standing) -> Session {
+        let mut session = Session::restored(
+            SessionId::new(),
+            SessionLocation::Worktree(dir.into()),
+            SessionLabel::Pending,
+            TerminalMode::AiCli,
+            AiCli::ClaudeCode,
+        );
+        session.standing = Some(standing);
+        session
+    }
+
+    /// `sup` under `default`; `run`, a coordinator's worktree, has no parent; `kid` is under it. Each
+    /// has one session, at its worktree's depth.
+    fn orphaned(dir: &Path) -> (Catalog, PathBuf) {
+        let path = dir.join("project");
+        std::fs::create_dir(&path).unwrap();
+        let mut workspace = Workspace {
+            projects: vec![Project::new(path.clone(), true, Availability::Available)],
+            ..Default::default()
+        };
+        workspace.sessions.insert(
+            path.clone(),
+            vec![
+                in_worktree("sup", Standing::worker(Depth(1))),
+                in_worktree("run", coordinator_at(1)),
+                in_worktree("kid", Standing::worker(Depth(2))),
+            ],
+        );
+        JsonFileStore::at(dir.join("projects.json"))
+            .save(&workspace)
+            .unwrap();
+        let mut catalog = catalog_at(dir);
+        for (dir, parent) in [
+            ("sup", Some(wp::ParentChoice::Default)),
+            ("run", None),
+            ("kid", Some(wp::ParentChoice::Worktree("run".into()))),
+        ] {
+            let placed = wp::place(
+                parent,
+                &catalog.worktree_parent_views(&path),
+                MaxDepth::default(),
+            )
+            .unwrap();
+            catalog
+                .record_worktree_parent(&path, dir, placed.as_ref())
+                .unwrap();
+        }
+        let run = catalog.worktree_ids(&path)["run"];
+        catalog
+            .workspace
+            .worktree_roles
+            .entry(path.clone())
+            .or_default()
+            .insert(run, coordinator_at(1));
+        catalog.persist().unwrap();
+        (catalog, path)
+    }
+
+    fn adopt_run(catalog: &mut Catalog, path: &Path) -> io::Result<Result<(), wp::AdoptRefusal>> {
+        let (choice, max) = (
+            wp::ParentChoice::Worktree("sup".into()),
+            MaxDepth::default(),
+        );
+        let asked = catalog.check_adoption(path, "run", &choice, max).unwrap();
+        catalog.adopt_worktree(path, "run", asked, &choice, max)
+    }
+
+    /// Role and depth of each worktree and of its session, by directory name.
+    fn standings(catalog: &Catalog, path: &Path) -> Vec<(&'static str, Standing, Standing)> {
+        let ws = &catalog.workspace;
+        let roles = ws.worktree_roles.get(path).cloned().unwrap_or_default();
+        ["sup", "run", "kid"]
+            .into_iter()
+            .map(|dir| {
+                let of_worktree = wp::standing_of(
+                    &catalog.worktree_ids(path),
+                    &ws.worktree_parents[path],
+                    &roles,
+                    dir,
+                );
+                let session = ws.sessions[path]
+                    .iter()
+                    .find(|s| s.location == SessionLocation::Worktree(dir.into()))
+                    .unwrap();
+                (dir, of_worktree, session.standing.unwrap())
+            })
+            .collect()
+    }
+
+    /// A create reads the depth, then looks for the CLI and builds the prompt before it stores the
+    /// session: an adoption in between moves the worktree.
+    #[test]
+    fn a_session_whose_worktree_was_adopted_since_its_depth_was_read_stores_the_new_depth() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut catalog, path) = orphaned(dir.path());
+        let read_before = catalog.location_standing(&path, "kid");
+        assert_eq!(read_before, Standing::worker(Depth(2)));
+
+        adopt_run(&mut catalog, &path).unwrap().unwrap();
+        let id = catalog
+            .create_session(
+                &path,
+                "kid",
+                AiCli::ClaudeCode,
+                None,
+                Additional::Yes,
+                read_before,
+            )
+            .unwrap();
+
+        let stored = catalog.workspace.sessions[&path]
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap();
+        assert_eq!(stored.standing, Some(Standing::worker(Depth(3))));
+    }
+
+    #[test]
+    fn a_reload_keeps_the_moved_depths_and_the_roles_of_an_adopted_worktree() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut catalog, path) = orphaned(dir.path());
+
+        adopt_run(&mut catalog, &path).unwrap().unwrap();
+
+        let worker_at = |depth| Standing::worker(Depth(depth));
+        let expected = vec![
+            ("sup", worker_at(1), worker_at(1)),
+            ("run", coordinator_at(2), coordinator_at(2)),
+            ("kid", worker_at(3), worker_at(3)),
+        ];
+        assert_eq!(standings(&catalog, &path), expected);
+        assert_eq!(standings(&catalog_at(dir.path()), &path), expected);
+    }
+
+    #[test]
+    fn a_failed_write_leaves_the_links_the_roles_and_the_depths_as_they_were() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut catalog, path) = orphaned(dir.path());
+        let before = catalog.workspace.clone();
+        let full_disk = FakeProjectStore::new().failing_save(io::ErrorKind::StorageFull);
+        catalog.project_store = Some(Arc::new(OrderedStore::new(Box::new(full_disk))));
+
+        let error = adopt_run(&mut catalog, &path).unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+        assert_eq!(catalog.workspace, before);
     }
 }

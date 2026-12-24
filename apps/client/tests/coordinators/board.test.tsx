@@ -3,6 +3,7 @@
 // moves of TODO, the plan, a phone's phase selector; a viewer reads.
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
 import { ApiError } from "@micold/protocol";
 import type { BlockCause, MissingItem, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
@@ -244,6 +245,18 @@ describe("the board pane (#2814 US2)", () => {
     });
     await press("task-open-a");
     expect(screen.getByTestId("child-transcript")).toBeTruthy();
+  });
+
+  it("bounds the worker's transcript by the page so its chat scrolls (#2916)", async () => {
+    const { mock, id, task, push, press } = await mounted();
+    await push(task("a", "plan", 0, { unit: "u1", session: "s1" }));
+    await act(async () => {
+      mock.control.pushBatch([{ kind: "upsert", entity: { type: "child", value: { unit: "u1", coordinator: id, project: PROJECT, session: "s1", state: "working", last_activity: 1, prs: [], ready_to_close: false, workspace: [] } } }]);
+    });
+    await press("task-open-a");
+    const style = StyleSheet.flatten(screen.getByTestId("child-transcript").props.style);
+    expect(style.flex).toBe(1);
+    expect(style.minHeight).toBe(0);
   });
 
   it("offers a viewer the board and no action", async () => {

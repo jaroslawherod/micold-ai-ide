@@ -15,7 +15,11 @@ export type ConfirmationOperation =
   | "interrupt_session"
   | "send_input"
   | "create_issue"
-  | "comment_on_issue";
+  | "comment_on_issue"
+  | "adopt_worktree";
+
+/** The parent an adoption gives a worktree (BUG-2600): the project folder is no worktree's name. */
+export type ConfirmationParent = { kind: "project_root" } | { kind: "worktree"; name: string; dirName: string };
 
 /** An agent's request that waits for the user (#2284). */
 export interface PendingConfirmation {
@@ -24,6 +28,10 @@ export interface PendingConfirmation {
   operation: ConfirmationOperation;
   /** The worktree's display name, the session's label, or the repository. */
   target: string;
+  /** An adoption: the directory name of `target`; agents can change display names, and two may be equal (BUG-2600). */
+  targetDir?: string;
+  /** An adoption: the parent the worktree gets. */
+  parent?: ConfirmationParent;
   /** The asking session's label. */
   requester: string;
   /** Milliseconds left when the list was sent. */
@@ -62,8 +70,9 @@ export interface OrchestratorApi {
   /** Starts a session; resolves with its id once the daemon started it (the feed upserts it).
    * `structured`: run the provider's CLI as a structured session (#2061 M3b); absent lets the daemon decide,
    *   structured for Claude Code, and `false` asks for a terminal one (#2225 FR-003).
+   * `model`: a structured Claude Code session's model, stored before its first launch (#1737); absent is the CLI's default.
    * `prompt`: the session's first input, typed once its CLI is ready; a blank one, or one for a plain terminal, types nothing (#2061 M6c3). */
-  createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode }): Promise<SessionId>;
+  createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode; model?: string }): Promise<SessionId>;
   /** Stops a session on its daemon; an ended or unknown one resolves too. */
   endSession(ref: TerminalRef): Promise<void>;
   /** Restarts a session so it re-reads its configuration, mapped MCP upstreams included (#2630); resolves once the daemon did. */

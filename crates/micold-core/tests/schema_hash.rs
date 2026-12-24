@@ -394,10 +394,12 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 123 → 124 for #2816's access of a worker (`DaemonFacts.git_author`, `CoordinatorCallError.access`);
 /// 124 → 125 for #2891's compaction count (`SessionSummary.compactions`);
 /// 125 → 126 for #2816's access over several repositories (`WorkspaceProvision.access`, `WorkspaceHold`);
-/// 126 → 127 for #2816's issue writes (`DaemonMsg::ConfirmationRequested.issue`).
-/// 127 → 128 for #2915's check of a worker's pod (`ClientMsg::CheckUnsavedWork`,
+/// 126 → 127 for #2816's issue writes (`DaemonMsg::ConfirmationRequested.issue`);
+/// 127 → 128 for #2600's adoption (`ConfirmOperation::AdoptWorktree`).
+/// 128 → 129 for #1737 M2's model at create (`SessionCreate.model`).
+/// 129 → 130 for #2915's check of a worker's pod (`ClientMsg::CheckUnsavedWork`,
 /// `OperationResult::UnsavedWork`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 128;
+const FEATURE_026_PROTOCOL_VERSION: u32 = 130;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {
