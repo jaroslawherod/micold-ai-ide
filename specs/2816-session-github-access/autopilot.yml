@@ -590,6 +590,12 @@ reviews:
     snapshot: "30b542e23378cdd280ba16711f451156e4ec8120:77935e2e42f31b03d8cf86b1888dfee5ab72febb"
     head: 77935e2e42f31b03d8cf86b1888dfee5ab72febb
     verdict: "CLEAN: 2 MINOR (T056 waits for the kind run, no gates line for T046, T055 and T060); both done, no new round"
+  - review: Review A M2
+    round: 2
+    scope: M2
+    snapshot: "30b542e23378cdd280ba16711f451156e4ec8120:77935e2e42f31b03d8cf86b1888dfee5ab72febb"
+    head: f5b91f5758d783847d51e38a488d0e1e3ce1232c
+    verdict: "CLEAN: 3 MINOR (held tokens of archived sessions, unaudited send for a gone session, one delete_session call off the blocking pool), carried as follow-ups"
 declined:
   - milestone: design
     review: Plan review
@@ -605,6 +611,8 @@ handover: |
   3. Put the verdicts into the PR body, then ready, CI and merge (the orchestrator's).
 escalation: None.
 followups:
+  - "#2816 M2 review A round 2: an old unit whose session was archived is still handed its token on a re-hold; a token sent for a gone session is not audited (directory.rs, state.rs hold_workspace): not filed"
+  - "ops.rs:870 calls delete_session outside the blocking pool, and it now waits up to 2 s: not filed"
   - "gh in a session of a project on GitHub Enterprise Server is not signed in: the shim sets GH_TOKEN, which gh does not read for such a host (GH_ENTERPRISE_TOKEN); older than #2816: not filed"
   - "coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance is flaky under load, on main too: not filed"
   - "BoardItem's issue link does not open with Enter (a text link without an address): not filed"
