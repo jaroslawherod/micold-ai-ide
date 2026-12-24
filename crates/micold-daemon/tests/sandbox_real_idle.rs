@@ -84,7 +84,7 @@ async fn sandbox_real_idle_daemon_stops_and_the_next_connection_starts_it() {
     // Through `extra` rather than through `create`: the argv builder is pure by obligation C-1, so
     // it has no business reading this process's environment, and a test's own timing belongs in
     // the test's own arguments.
-    let window = format!("{}={WINDOW}", micold_core::spawn::IDLE_STOP_ENV);
+    let window = format!("{}={WINDOW}", micold_core::fleet::spawn::IDLE_STOP_ENV);
     let _sandbox = start_sandbox(&SandboxSpec {
         container: IDLE_CONTAINER,
         network: IDLE_NETWORK,

@@ -13,10 +13,10 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
-use micold_core::session::SessionId;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
-use micold_daemon::supervisor::PtySession;
+use micold_core::sessions::session::SessionId;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 
 /// The visible screen as one string, for content assertions.

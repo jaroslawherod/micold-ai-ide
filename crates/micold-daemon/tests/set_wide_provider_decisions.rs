@@ -34,15 +34,15 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLifecycle, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
 
 const PROJECT: &str = "/repo/alpha";
@@ -235,12 +235,12 @@ fn the_set_wide_decisions_are_made_per_session() {
                 .expect("session present")
         };
         assert!(
-            !matches!(lifecycle(copilot_busy.id), micold_core::protocol::messages::WireLifecycle::Idle),
+            !matches!(lifecycle(copilot_busy.id), micold_core::platform::protocol::messages::WireLifecycle::Idle),
             "the Copilot session moved off `Idle` — asked of `claude`, it would have looked like a \
              session that was created and never started, and would never be offered again"
         );
         assert!(
-            matches!(lifecycle(copilot_never_used.id), micold_core::protocol::messages::WireLifecycle::Idle),
+            matches!(lifecycle(copilot_never_used.id), micold_core::platform::protocol::messages::WireLifecycle::Idle),
             "and one with no conversation genuinely stays `Idle`, so the two remain distinguishable"
         );
     }

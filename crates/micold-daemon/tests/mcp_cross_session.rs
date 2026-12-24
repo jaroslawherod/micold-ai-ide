@@ -26,12 +26,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mcp_support::*;
-use micold_core::mcp::policy::CrossSessionAccess;
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ConfirmOperation, DaemonMsg, SessionProcess};
-use micold_core::session::{AiCli, SessionId, ShellInstanceId, TerminalMode};
-use micold_core::worktree_parent::ParentChoice;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::mcp::policy::CrossSessionAccess;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ConfirmOperation, DaemonMsg, SessionProcess};
+use micold_core::sessions::session::{AiCli, SessionId, ShellInstanceId, TerminalMode};
+use micold_core::workspaces::worktree_parent::ParentChoice;
+use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
 
 /// The tests change process-wide variables (`PATH`, `HOME`, …); one at a time.
@@ -104,7 +104,7 @@ impl Sandbox {
     }
 
     /// [`Self::new`] with `extra` sessions after S1 in the project's catalog.
-    async fn with(extra: Vec<micold_core::session::Session>) -> Self {
+    async fn with(extra: Vec<micold_core::sessions::session::Session>) -> Self {
         let bin = tempfile::tempdir().unwrap();
         let home = tempfile::tempdir().unwrap();
         let project = tempfile::tempdir().unwrap();
@@ -261,7 +261,7 @@ impl Sandbox {
                 &self.state,
                 self._project.path(),
                 worktree,
-                micold_core::session::AiCli::ClaudeCode,
+                micold_core::sessions::session::AiCli::ClaudeCode,
             )
             .await
         } else {
@@ -533,8 +533,8 @@ async fn the_primary_terminal_is_read_even_with_a_shell_instance_attached() {
 /// the lines asked for begin inside it. The stand-in prints it as its terminal echoes what is typed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_token_on_the_terminal_is_masked_for_the_reader() {
-    use micold_core::scoped_credential::SecretToken;
-    use micold_core::work_order::{HandedToken, TaskId};
+    use micold_core::access::scoped_credential::SecretToken;
+    use micold_core::coordination::work_order::{HandedToken, TaskId};
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let s2 = s.start_s2().await;
@@ -949,7 +949,7 @@ async fn left_pending(
     assert_eq!(operation, ConfirmOperation::SendInput);
 
     tokio::time::pause();
-    tokio::time::advance(micold_daemon::mcp::confirm::CONFIRM_TIMEOUT).await;
+    tokio::time::advance(micold_daemon::platform::mcp::confirm::CONFIRM_TIMEOUT).await;
     tokio::time::resume();
 
     let error = tokio::time::timeout(BOUND, call)
@@ -1047,7 +1047,7 @@ async fn follow_up_after_a_late_decline() {
 async fn follow_up_after_the_retained_period() {
     let _guard = ENV.lock().await;
     let (s, mut window, s2, id) = s2_send_left_pending().await;
-    advance_clock(micold_daemon::mcp::confirm::RETAIN_PERIOD).await;
+    advance_clock(micold_daemon::platform::mcp::confirm::RETAIN_PERIOD).await;
     assert_eq!(next_withdrawn(&mut window).await, id);
 
     let error = s
@@ -1159,7 +1159,7 @@ fn assert_target_changed(error: &Value) {
     assert_eq!(error["category"], "conflict", "{error}");
     assert_eq!(
         error["message"],
-        micold_daemon::mcp::confirm::TARGET_CHANGED,
+        micold_daemon::platform::mcp::confirm::TARGET_CHANGED,
         "{error}"
     );
     assert!(error.get("confirmation").is_none(), "{error}");
@@ -1211,7 +1211,7 @@ async fn follow_up_target_restarted() {
     tokio::task::spawn_blocking(move || {
         assert!(state.stop_session(s2));
         state
-            .start_session(s2, micold_core::terminal::LaunchMode::Resume)
+            .start_session(s2, micold_core::sessions::terminal::LaunchMode::Resume)
             .expect("S2 starts again");
     })
     .await
@@ -1628,7 +1628,7 @@ async fn with_a_running_shell_in_the_parent() -> Sandbox {
 
 /// [`with_a_running_shell_in_the_parent`], with `beside` sessions added after the shell.
 async fn with_a_running_shell_in_the_parent_beside(
-    beside: Vec<micold_core::session::Session>,
+    beside: Vec<micold_core::sessions::session::Session>,
 ) -> Sandbox {
     let shell = session(
         sid(SHELL),

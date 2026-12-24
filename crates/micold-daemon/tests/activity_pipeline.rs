@@ -18,14 +18,14 @@
 //! # Two sources, one machine (feature 026, T057)
 //!
 //! Feature 026 leaves the FSM itself untouched — its transition table is unit-tested exhaustively
-//! in `micold-daemon/src/activity.rs`, and this file proves the *pipeline* around it is likewise
+//! in `micold-daemon/src/sessions/activity.rs`, and this file proves the *pipeline* around it is likewise
 //! unchanged. What the feature does change is arithmetic no one states out loud: a **Copilot**
 //! session has **two** live sources, not one.
 //!
 //! - Its `events.jsonl`, tailed by [`DaemonState::open_event_log_tail`] and mapped by
 //!   `copilot_event` — the provider-specific source, `ActivitySource::EventLog`.
 //! - The braille-spinner scan, which is **shared and not provider-conditional**:
-//!   `micold-daemon/src/terminal.rs` scans *every* PTY session's OSC-0 titles for a codepoint in
+//!   `micold-daemon/src/sessions/terminal.rs` scans *every* PTY session's OSC-0 titles for a codepoint in
 //!   U+2800..=U+28FF and raises `SpinnerObserved`. Nothing there asks which CLI is running.
 //!
 //! So the framing "only the event source differs" is wrong, and the tests below assert the true
@@ -40,19 +40,19 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::messages::{ActivitySignal, SessionProcess, SessionSummary};
-use micold_core::provider::ActivitySource;
-use micold_core::session::{
+use micold_core::platform::protocol::messages::{ActivitySignal, SessionProcess, SessionSummary};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::provider::ActivitySource;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, ShellInstanceId, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::activity::{ActivityEvent, HookKind};
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
-use micold_daemon::supervisor::PtySession;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::activity::{ActivityEvent, HookKind};
+use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 use uuid::Uuid;
 
@@ -726,8 +726,8 @@ fn an_event_log_append_pushes_the_new_badge_to_connected_clients() {
     //
     // So the assertion is deliberately about the *push* and not about the state: reading
     // `catalog_snapshot()` here would pass against the defect.
-    use micold_core::protocol::codec::Frame;
-    use micold_core::protocol::messages::DaemonMsg;
+    use micold_core::platform::protocol::codec::Frame;
+    use micold_core::platform::protocol::messages::DaemonMsg;
 
     let home = CopilotHome::new();
     let project = tempfile::tempdir().unwrap();
@@ -750,13 +750,15 @@ fn an_event_log_append_pushes_the_new_badge_to_connected_clients() {
         AiCli::Copilot,
     )));
     let session = register_cat(&state, id);
-    let (_client, mut rx) = state.register(micold_core::protocol::messages::ClientIdentity::new(
-        "test",
-        micold_core::protocol::messages::ClientInstance {
-            pid: 0,
-            nonce: "test".into(),
-        },
-    ));
+    let (_client, mut rx) = state.register(
+        micold_core::platform::protocol::messages::ClientIdentity::new(
+            "test",
+            micold_core::platform::protocol::messages::ClientInstance {
+                pid: 0,
+                nonce: "test".into(),
+            },
+        ),
+    );
     state.open_event_log_tail(id);
 
     let append = |line: &str| {

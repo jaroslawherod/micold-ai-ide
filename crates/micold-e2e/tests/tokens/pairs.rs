@@ -10,11 +10,11 @@
 
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::support::{cloned_project, ready, Api, DAEMONS};
-use micold_e2e::daemons::OLDER;
+use micold_e2e::fleet::daemons::OLDER;
 
 const PUBLIC_URL: &str = "https://github.com/olden/repo";
 

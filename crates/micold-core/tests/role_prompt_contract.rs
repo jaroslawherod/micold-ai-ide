@@ -2,9 +2,9 @@
 //! template writes names a catalogued tool, takes only arguments the tool has, names every
 //! required one, and belongs to the role's own tools.
 
-use micold_core::depth::Role;
-use micold_core::mcp::tools::catalog;
-use micold_core::orchestrator::role_prompt::template;
+use micold_core::coordination::role_prompt::template;
+use micold_core::platform::mcp::tools::catalog;
+use micold_core::workspaces::depth::Role;
 use serde_json::Value;
 
 struct Call {

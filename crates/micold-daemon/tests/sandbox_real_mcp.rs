@@ -38,14 +38,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use futures_util::SinkExt;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::ClientMsg;
-use micold_core::session::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::ClientMsg;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::store::ProjectStore;
-use micold_core::workspace::Workspace;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::ProjectStore;
+use micold_core::workspaces::workspace::Workspace;
 use serde_json::{json, Value};
 
 use sandbox_real_support::{
@@ -59,7 +59,7 @@ const PORT: u16 = 17752;
 /// The control port inside the container, the only one `argv::create` publishes.
 /// The port the container's sshd listens on: the one `<runtime> port` names, whatever host port it is
 /// published on.
-const CONTROL_PORT: u16 = micold_core::sandbox::argv::CONTAINER_SSH_PORT;
+const CONTROL_PORT: u16 = micold_core::fleet::sandbox::argv::CONTAINER_SSH_PORT;
 /// The service's data directory inside the container: the delivered file sets `daemon.data_dir = "/var/lib/micold-ai-ide"`.
 const CONTAINER_DATA_DIR: &str = "/var/lib/micold-ai-ide";
 
@@ -119,7 +119,7 @@ fn seed(state: &Path, project: &Path) -> (SessionId, SessionId) {
         worktree_names: BTreeMap::new(),
         ..Default::default()
     };
-    micold_core::store::JsonFileStore::at(state.join("projects.json"))
+    micold_core::workspaces::store::JsonFileStore::at(state.join("projects.json"))
         .save(&workspace)
         .expect("seed projects.json");
     (shell, agent)

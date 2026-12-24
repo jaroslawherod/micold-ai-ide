@@ -136,7 +136,7 @@ jobs:
             exit 1
           fi
           repo="ghcr.io/${{ github.repository_owner }}/micold-daemon"
-          src=crates/micold-core/src/sandbox/image.rs
+          src=crates/micold-core/src/fleet/sandbox/image.rs
           if ! grep -q "\"$repo\"" "$src"; then
             echo "::error::$src does not name $repo, so the client will not pull what this job pushes" >&2
             grep -n 'ghcr.io' "$src" >&2 || true
@@ -151,7 +151,7 @@ jobs:
       # safe side of that inequality -- the smoke test below is what proves it rather than assumes
       # it. Only the daemon is built here.
       - name: Build the daemon for this architecture
-        run: cargo build --release -p micold-daemon
+        run: cargo build --release -p micold-orchestrator --bin micold-daemon
 
       - name: Stage the daemon beside the Containerfile
         run: cp target/release/micold-daemon packaging/sandbox/micold-daemon

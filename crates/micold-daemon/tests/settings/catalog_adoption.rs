@@ -1,20 +1,20 @@
 //! T021 — the Catalog adopts the existing durable state in place and is its single writer
 //! (data-model §Catalog C1–C4, FR-008, FR-012).
 
-use micold_core::depth::{Depth, Standing};
+use micold_core::workspaces::depth::{Depth, Standing};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use micold_core::occupancy::Additional;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::messages::WireLifecycle;
-use micold_core::session::{
+use micold_core::platform::protocol::messages::WireLifecycle;
+use micold_core::platform::settings::{JsonFileSettingsStore, SettingsStore, MIN_SCROLLBACK_LINES};
+use micold_core::sessions::occupancy::Additional;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::{JsonFileSettingsStore, SettingsStore, MIN_SCROLLBACK_LINES};
-use micold_core::store::{JsonFileStore, LoadStatus, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, LoadStatus, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
 use uuid::Uuid;
 
 fn seeded_workspace(project_path: &Path) -> Workspace {
@@ -414,10 +414,10 @@ fn nothing_in_the_catalog_erases_a_projects_memory() {
 /// at all then cleared both — measured, on a running client, before this test existed.
 #[test]
 fn a_service_settings_write_leaves_the_clients_own_fields_alone() {
-    use micold_core::sandbox::placement::PlacementKind;
-    use micold_core::sandbox::CredentialShare;
-    use micold_core::settings::Settings;
-    use micold_core::theme::ThemePreference;
+    use micold_core::fleet::sandbox::placement::PlacementKind;
+    use micold_core::fleet::sandbox::CredentialShare;
+    use micold_core::platform::settings::Settings;
+    use micold_core::platform::theme::ThemePreference;
 
     let dir = tempfile::tempdir().unwrap();
     let settings_path = dir.path().join("settings.json");
@@ -573,7 +573,7 @@ fn a_restored_session_resumes_on_the_cli_it_was_started_on() {
         .filter(|s| {
             matches!(
                 s.lifecycle,
-                micold_core::session::SessionLifecycle::InterruptedResumable
+                micold_core::sessions::session::SessionLifecycle::InterruptedResumable
             )
         })
         .map(|s| s.id)
@@ -609,15 +609,17 @@ async fn a_connection_that_never_handshakes_still_writes_back_a_missing_catalog(
         Availability::Available,
     ));
     JsonFileStore::at(projects_path.clone()).save(&ws).unwrap();
-    let state = std::sync::Arc::new(micold_daemon::state::DaemonState::new(Catalog::load(
-        Box::new(JsonFileStore::at(projects_path.clone())),
-        Box::new(JsonFileSettingsStore::at(dir.path().join("settings.json"))),
-    )));
+    let state = std::sync::Arc::new(micold_daemon::platform::state::DaemonState::new(
+        Catalog::load(
+            Box::new(JsonFileStore::at(projects_path.clone())),
+            Box::new(JsonFileSettingsStore::at(dir.path().join("settings.json"))),
+        ),
+    ));
     std::fs::rename(&projects_path, projects_path.with_extension("json.bak")).unwrap();
 
     let (server_io, client_io) = tokio::io::duplex(1024);
     drop(client_io);
-    let _ = micold_daemon::server::serve_connection(state, server_io).await;
+    let _ = micold_daemon::platform::server::serve_connection(state, server_io).await;
 
     let reread = JsonFileStore::at(projects_path).load();
     assert_eq!(reread.status, LoadStatus::Loaded);

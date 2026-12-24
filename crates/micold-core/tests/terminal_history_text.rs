@@ -2,7 +2,7 @@
 //! new output (data-model §7) — the rules go first, then the text is cut, and it is always one row
 //! no wider than the terminal (FR-009).
 
-use micold_core::terminal_history::text::{notice_line, separator_line};
+use micold_core::sessions::terminal_history::text::{notice_line, separator_line};
 
 /// A start time as the daemon formats it: local date and time with the UTC offset.
 const AT: &str = "2026-10-02 14:31 +02:00";

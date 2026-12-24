@@ -8,9 +8,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use attention::{
     connect_with_welcome, received, sends, session_id, settings_set, Service, SettingsPatch, Window,
 };
-use micold_core::plan_usage::{LimitWindow, UsageReading};
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, DaemonSettings};
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, DaemonSettings};
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::sessions::plan_usage::{LimitWindow, UsageReading};
 
 const A: u128 = 0x490A;
 
@@ -156,8 +156,8 @@ async fn turning_the_switch_on_again_keeps_the_reading_empty_until_one_arrives()
 /// live Claude Code session and writes or deletes its relay file.
 #[tokio::test]
 async fn the_switch_rewrites_every_live_sessions_settings_and_relay_file() {
-    use micold_core::mcp::binding::ConfigLocations;
-    use micold_daemon::hooks::{HookReceiver, StatusContext};
+    use micold_core::platform::mcp::binding::ConfigLocations;
+    use micold_daemon::sessions::hooks::{HookReceiver, StatusContext};
 
     let service = Service::with_sessions(&[session_id(A)]);
     let dir = tempfile::tempdir().unwrap();

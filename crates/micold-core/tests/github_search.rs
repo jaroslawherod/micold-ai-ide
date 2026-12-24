@@ -5,7 +5,7 @@
 //! in a body or a comment. The first would be listed twice; the second would be shown for a query
 //! the user can see nothing of in the row. Both are settled here, before the reducer sees them.
 
-use micold_core::github::{merge_searched, Issue};
+use micold_core::trackers::github::{merge_searched, Issue};
 
 fn issue(number: u64, title: &str) -> Issue {
     Issue::new(number, title.to_string(), Vec::new(), "t".to_string())

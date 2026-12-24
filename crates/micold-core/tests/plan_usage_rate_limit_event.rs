@@ -1,8 +1,8 @@
 //! Feature 944, US4 (T016): a structured session's plan-limit event as a plan-usage source
 //! (contracts/plan-usage-source.md *Parse*; FR-010, FR-012).
 
-use micold_core::plan_usage::rate_limit_event::parse;
-use micold_core::plan_usage::{limit_window, LimitWindow, UsageReading};
+use micold_core::sessions::plan_usage::rate_limit_event::parse;
+use micold_core::sessions::plan_usage::{limit_window, LimitWindow, UsageReading};
 use serde_json::{json, Value};
 
 use crate::stream_json;

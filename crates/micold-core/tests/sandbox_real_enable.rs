@@ -45,10 +45,10 @@ fn host_home() -> PathBuf {
 /// the container runs as unable to write to its own `HOME`, which is the failure the mount exists to
 /// fix arriving by another route. `shell::sandbox::start` creates it for the same reason.
 fn make_sandbox_home(state: &std::path::Path) {
-    std::fs::create_dir_all(state.join(micold_core::sandbox::SANDBOX_HOME_DIR)).unwrap();
+    std::fs::create_dir_all(state.join(micold_core::fleet::sandbox::SANDBOX_HOME_DIR)).unwrap();
     // The read-only configuration and secrets folders (#1527) must exist too: podman refuses a
     // missing bind source.
-    let delivery = micold_core::sandbox::DeliveryMount::beside(state);
+    let delivery = micold_core::fleet::sandbox::DeliveryMount::beside(state);
     std::fs::create_dir_all(&delivery.config).unwrap();
     std::fs::create_dir_all(&delivery.secrets).unwrap();
 }
@@ -56,11 +56,11 @@ fn make_sandbox_home(state: &std::path::Path) {
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use micold_core::sandbox::cli::CliRuntime;
-use micold_core::sandbox::exec::SystemRunner;
-use micold_core::sandbox::image::{ImageChoice, OwnImage};
-use micold_core::sandbox::runtime::{ContainerRuntime, Progress, RuntimeKind};
-use micold_core::sandbox::{CredentialLayout, MountSet, SandboxProfile, SandboxSpec};
+use micold_core::fleet::sandbox::cli::CliRuntime;
+use micold_core::fleet::sandbox::exec::SystemRunner;
+use micold_core::fleet::sandbox::image::{ImageChoice, OwnImage};
+use micold_core::fleet::sandbox::runtime::{ContainerRuntime, Progress, RuntimeKind};
+use micold_core::fleet::sandbox::{CredentialLayout, MountSet, SandboxProfile, SandboxSpec};
 
 /// A throwaway tag, so making a reference cold never touches the one a developer is using.
 const PROBE_TAG: &str = "micold-enable-probe:sc004";
@@ -140,7 +140,7 @@ fn sandbox_real_first_enable_is_under_five_minutes_and_never_goes_quiet() {
         image: ImageChoice::Own(OwnImage::Archive(archive.clone())),
         ..SandboxProfile::default()
     };
-    let (uid, gid) = micold_core::sandbox::host_identity();
+    let (uid, gid) = micold_core::fleet::sandbox::host_identity();
     let spec = SandboxSpec {
         name: CONTAINER.to_string(),
         profile: profile.clone(),

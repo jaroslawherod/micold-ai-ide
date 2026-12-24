@@ -1,7 +1,7 @@
 //! Feature 686 (FR-011; M8, T057): a daemon whose pod is found gone becomes `Stopped` with the
 //! reason, and Start from it clears the reason.
 
-use micold_core::daemons::{DaemonEvent, DaemonId, DaemonState, DaemonStates};
+use micold_core::fleet::daemons::{DaemonEvent, DaemonId, DaemonState, DaemonStates};
 
 const REASON: &str = "stopped: the pod was deleted";
 

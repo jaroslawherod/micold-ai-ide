@@ -119,8 +119,8 @@ check "compile: both daemon builds (plain and auth-test-control) and the two fak
 
 # #2633: the daemon and fakes compile with --release but the workspace crates at opt-level 1 (dependencies
 # keep release settings, so main's cache still holds them), installed from target/release.
-check "compile: --release with the three workspace crates at opt-level 1, installed from target/release" \
-  'grep -q -- "cargo build --release" "$calls" && grep -q -- "for crate in micold-core micold-daemon micold-e2e; do fast+=(--config \"profile.release.package.\$crate.opt-level=1\")" "$calls" && grep -q -- "--release --locked \"\${fast\[@\]}\"" "$calls" && grep -q "/build/target/release/micold-daemon" "$calls"'
+check "compile: --release with the workspace crates at opt-level 1, installed from target/release" \
+  'grep -q -- "cargo build --release" "$calls" && grep -q -- "for crate in micold-core micold-daemon micold-orchestrator micold-e2e; do fast+=(--config \"profile.release.package.\$crate.opt-level=1\")" "$calls" && grep -q -- "--release --locked \"\${fast\[@\]}\"" "$calls" && grep -q "/build/target/release/micold-daemon" "$calls"'
 
 check "compile: every micold-e2e suite is built as a test binary in the same container, and a missing one fails" \
   'grep -q -- "for main in crates/micold-e2e/tests/\*/main.rs" "$calls" && grep -q -- "cargo test --locked --no-run -p micold-e2e" "$calls" && grep -q "built no test binary for the suite" "$calls"'

@@ -5,18 +5,18 @@
 //! daemon built. The test reads that binding file from the daemon's container (the address of the
 //! relay and the session's token for each upstream, as the CLI is given them), makes the calls an
 //! agent's MCP client would make with them, and reads the fake upstream's log (`/mcp/<name>` on the
-//! fake GitHub's listener, `micold_e2e::fake_upstream`) for the header the daemon added.
+//! fake GitHub's listener, `micold_e2e::trackers::fake_upstream`) for the header the daemon added.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use micold_e2e::cluster::{http_post, Cluster, HttpReply};
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::ws::Ws;
+use micold_e2e::fleet::cluster::{http_post, Cluster, HttpReply};
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::ws::Ws;
 use serde_json::{json, Value};
 
 use crate::support::{claude_sessions_lock, cloned_project, ok, Api, DAEMONS, IDENTITY};
-pub(crate) use micold_e2e::mcp_tools::{
+pub(crate) use micold_e2e::platform::mcp_tools::{
     binding_files, in_daemon, server_entry, Entry, EACH_SESSION_CLI,
 };
 
@@ -437,7 +437,7 @@ fn a_real_session_reaches_the_upstream_through_the_relay_and_sees_only_its_envir
     let logs = [
         (
             "daemon log",
-            micold_e2e::daemons::logs(&cluster, &daemon, false).expect("log"),
+            micold_e2e::fleet::daemons::logs(&cluster, &daemon, false).expect("log"),
         ),
         (
             "orchestrator log",

@@ -6,8 +6,8 @@
 
 use std::time::Duration;
 
-use micold_e2e::cluster::http_get;
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::fleet::cluster::http_get;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::json;
 
 use crate::relay::{
@@ -122,7 +122,10 @@ fn a_project_mcp_server_token_reaches_sessions_only_through_the_relay() {
     // SC-007: no log, audit row or client reply holds either value; the audit names the server.
     for (what, log) in [
         ("orchestrator", cluster.logs("orchestrator", false)),
-        ("daemon", micold_e2e::daemons::logs(&cluster, daemon, false)),
+        (
+            "daemon",
+            micold_e2e::fleet::daemons::logs(&cluster, daemon, false),
+        ),
     ] {
         assert_no_marker(&log.expect("log"), &format!("the {what} log"));
     }

@@ -10,17 +10,17 @@ use std::fmt::Write as _;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
-use micold_core::daemon_config::{
-    diagnose, ConfigError, IdleStopSetting, Kind, Listen, OnFailure, RepoPattern, RunPolicy,
-    SocketSpec,
-};
-use micold_core::daemons::{
+use micold_core::access::scoped_credential::pat_store::PatStore;
+use micold_core::fleet::daemons::{
     start_script_delivered, DaemonEntry, DaemonId, DaemonRuntime, SessionExtras, StartupScript,
     StartupSettings,
 };
-use micold_core::protocol::auth::CONTAINER_TOKEN_PATH;
-use micold_core::sandbox::image::{ImageChoice, ImageRef, OwnImage};
-use micold_core::scoped_credential::pat_store::PatStore;
+use micold_core::fleet::sandbox::image::{ImageChoice, ImageRef, OwnImage};
+use micold_core::platform::daemon_config::{
+    diagnose, ConfigError, IdleStopSetting, Kind, Listen, OnFailure, RepoPattern, RunPolicy,
+    SocketSpec,
+};
+use micold_core::platform::protocol::auth::CONTAINER_TOKEN_PATH;
 
 /// The first line of every rendered file.
 pub const HEADER: &str = "# Written by Micold AI IDE from Settings. Edit the daemon in Settings: a change made here is overwritten.";
@@ -35,7 +35,7 @@ pub const ORIGIN: &str = "daemon.toml";
 const SANDBOX_LISTEN: SocketAddr =
     SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 7000);
 
-pub use micold_core::daemons::{AiCliSetting, ProjectSetting};
+pub use micold_core::fleet::daemons::{AiCliSetting, ProjectSetting};
 
 /// The `[startup]` table of a daemon's file: the settings and the path the script is delivered to
 /// (`startup.script_file`), which is where delivery put it, not where the user picked it from.
@@ -127,7 +127,7 @@ pub struct DaemonSettings {
     /// The `[[ai.cli]]` entries Settings → Daemons configures (#1532, FR-013d).
     pub ai_cli: Vec<AiCliSetting>,
     /// `daemon.id`, the id announced to the orchestrator (#1726, R6); `None` announces `local`.
-    pub wire_id: Option<micold_core::protocol::routing::WireDaemonId>,
+    pub wire_id: Option<micold_core::platform::protocol::routing::WireDaemonId>,
 }
 
 impl DaemonSettings {
@@ -167,16 +167,20 @@ impl DaemonSettings {
             git_config_file: git_config.then(|| {
                 PathBuf::from(format!(
                     "{}/{}",
-                    micold_core::kube::manifest::STARTUP_ENV_MOUNT,
-                    micold_core::kube::manifest::STARTUP_GIT_CONFIG_FILE
+                    micold_core::fleet::kube::manifest::STARTUP_ENV_MOUNT,
+                    micold_core::fleet::kube::manifest::STARTUP_GIT_CONFIG_FILE
                 ))
             }),
             listen: None,
             image: Some(image.to_string()),
             time_zone: time_zone.map(str::to_string),
             idle_stop: Some(IdleStopSetting::Off),
-            ssh_dir: Some(PathBuf::from(micold_core::kube::manifest::ACCESS_MOUNT)),
-            clone_root: Some(PathBuf::from(micold_core::kube::credentials::REPOS_ROOT)),
+            ssh_dir: Some(PathBuf::from(
+                micold_core::fleet::kube::manifest::ACCESS_MOUNT,
+            )),
+            clone_root: Some(PathBuf::from(
+                micold_core::fleet::kube::credentials::REPOS_ROOT,
+            )),
             ..Self::new(name, Listen::Socket(SocketSpec::Auto))
         }
     }
@@ -416,7 +420,7 @@ fn render_startup(out: &mut String, startup: &StartupTable) {
 
 /// The application's data directory, where inline scripts are kept.
 fn app_data_dir() -> PathBuf {
-    micold_core::paths::data_local_dir().unwrap_or_default()
+    micold_core::platform::paths::data_local_dir().unwrap_or_default()
 }
 
 /// The file to deliver, or the errors that stop its delivery: the check of

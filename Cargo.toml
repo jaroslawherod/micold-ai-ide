@@ -3,11 +3,12 @@ resolver = "2"
 members = [
     "crates/micold-core",
     "crates/micold-daemon",
+    "crates/micold-orchestrator",
     "crates/micold-e2e",
 ]
 
 # Shared package metadata — the single source of truth for version/edition/MSRV across
-# all three crates (feature 010, plan Decision 3: workspace split enforces the render-free
+# all crates (feature 010, plan Decision 3: workspace split enforces the render-free
 # boundary at compile time — `micold-core` cannot name a GUI or PTY type).
 # Version follows main's release train (0.4.0 from release-please, merged in).
 [workspace.package]
@@ -94,6 +95,7 @@ toml_edit = "0.25.21"
 tempfile = "3.27.0"
 # Internal crate, referenced by path so client & daemon share the one core.
 micold-core = { path = "crates/micold-core" }
+micold-daemon = { path = "crates/micold-daemon" }
 
 [workspace.lints.clippy]
 all = "warn"
@@ -129,6 +131,8 @@ debug = "line-tables-only"
 # Linux), which says nothing about the release build the bound is for. These two crates are
 # optimised in debug and test builds so the tests measure the bound, not the compiler's settings.
 [profile.dev.package.micold-daemon]
+opt-level = 1
+[profile.dev.package.micold-orchestrator]
 opt-level = 1
 [profile.dev.package.alacritty_terminal]
 opt-level = 2

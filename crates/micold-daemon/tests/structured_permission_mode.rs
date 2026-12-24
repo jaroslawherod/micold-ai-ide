@@ -15,24 +15,26 @@
 // unix-only: the stand-in CLI of support/structured.rs is a POSIX shell script on PATH.
 #![cfg(unix)]
 
-use micold_core::depth::{Depth, Standing};
+use micold_core::workspaces::depth::{Depth, Standing};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::SinkExt;
-use micold_core::occupancy::Additional;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, OperationResult, SessionSummary};
-use micold_core::session::{AiCli, ModeRefusal, PermissionMode, SessionId, SessionKind};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::terminal::LaunchMode;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::{Catalog, SetModeError};
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
+    ClientMsg, DaemonMsg, OperationResult, SessionSummary,
+};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::occupancy::Additional;
+use micold_core::sessions::session::{AiCli, ModeRefusal, PermissionMode, SessionId, SessionKind};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::{Catalog, SetModeError};
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -447,7 +449,7 @@ impl Saved {
         let project = tempfile::tempdir().unwrap();
         save_project(store.path(), project.path());
         let state = daemon(store.path());
-        micold_daemon::server::spawn_mode_reports(Arc::clone(&state));
+        micold_daemon::platform::server::spawn_mode_reports(Arc::clone(&state));
         let id = state
             .create_session_in_mode(
                 project.path(),
@@ -643,7 +645,7 @@ async fn a_mode_change_claude_does_not_answer_is_refused_after_ten_seconds() {
         "Claude did not answer the mode change."
     );
     assert!(
-        asked.elapsed() >= micold_daemon::structured::CONTROL_ANSWER_BOUND,
+        asked.elapsed() >= micold_daemon::sessions::structured::CONTROL_ANSWER_BOUND,
         "not before the bound: {:?}",
         asked.elapsed()
     );
@@ -662,7 +664,7 @@ async fn a_process_ending_before_it_answers_ends_the_wait() {
     let refused = saved.change(&mut client, 1, PermissionMode::Plan).await;
     assert_eq!(refused_with(&refused), "Claude stopped before it answered.");
     assert!(
-        asked.elapsed() < micold_daemon::structured::CONTROL_ANSWER_BOUND,
+        asked.elapsed() < micold_daemon::sessions::structured::CONTROL_ANSWER_BOUND,
         "at the end, not at the bound: {:?}",
         asked.elapsed()
     );
@@ -870,7 +872,7 @@ async fn a_default_session_resumes_without_a_mode_or_a_flag() {
 /// argv names it with `--model`; a create without one names none.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_model_on_create_is_stored_and_the_first_launch_names_it() {
-    use micold_core::structured::model::{ModelChoice, ModelName};
+    use micold_core::sessions::structured::model::{ModelChoice, ModelName};
     setup();
     let project = tempfile::tempdir().unwrap();
     let dir = project.path();

@@ -11,10 +11,10 @@
 //! the container publishes the port correctly — that is `evidence/us1-isolation.md`'s job.
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::auth::Token;
-use micold_core::protocol::codec::{ClientCodec, Frame};
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, RefusalReason};
-use micold_core::protocol::version::{
+use micold_core::platform::protocol::auth::Token;
+use micold_core::platform::protocol::codec::{ClientCodec, Frame};
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, RefusalReason};
+use micold_core::platform::protocol::version::{
     BUILD_FINGERPRINT, PACKAGE_VERSION, PROTOCOL_VERSION, SCHEMA_HASH,
 };
 use std::sync::Arc;
@@ -25,9 +25,10 @@ fn hello(token: Option<&Token>) -> ClientMsg {
         protocol_version: PROTOCOL_VERSION,
         schema_hash: SCHEMA_HASH,
         client_build: "test-client".into(),
-        client_instance: micold_core::protocol::messages::ClientInstance::current(),
+        client_instance: micold_core::platform::protocol::messages::ClientInstance::current(),
         client_package_version: PACKAGE_VERSION.into(),
-        auth_token: token.map(|t| micold_core::protocol::messages::PresentedToken::new(t.as_str())),
+        auth_token: token
+            .map(|t| micold_core::platform::protocol::messages::PresentedToken::new(t.as_str())),
         client_fingerprint: BUILD_FINGERPRINT.into(),
         require_fingerprint_match: false,
     }
@@ -38,7 +39,7 @@ fn hello(token: Option<&Token>) -> ClientMsg {
 /// Port 0, so the OS picks a free one: a fixed port would make these tests fail against whatever
 /// else happened to be listening, including a real sandbox on this machine.
 async fn connected(
-    state: Arc<micold_daemon::state::DaemonState>,
+    state: Arc<micold_daemon::platform::state::DaemonState>,
 ) -> Framed<tokio::net::TcpStream, ClientCodec> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
@@ -47,7 +48,7 @@ async fn connected(
 
     tokio::spawn(async move {
         let (conn, _peer) = listener.accept().await.unwrap();
-        let _ = micold_daemon::server::serve_connection(state, conn).await;
+        let _ = micold_daemon::platform::server::serve_connection(state, conn).await;
     });
 
     let stream = tokio::net::TcpStream::connect(addr).await.unwrap();
@@ -55,9 +56,9 @@ async fn connected(
     Framed::new(stream, ClientCodec::new())
 }
 
-fn ephemeral() -> Arc<micold_daemon::state::DaemonState> {
-    Arc::new(micold_daemon::state::DaemonState::new(
-        micold_daemon::catalog::Catalog::ephemeral(),
+fn ephemeral() -> Arc<micold_daemon::platform::state::DaemonState> {
+    Arc::new(micold_daemon::platform::state::DaemonState::new(
+        micold_daemon::platform::catalog::Catalog::ephemeral(),
     ))
 }
 
@@ -155,7 +156,7 @@ async fn a_second_client_connects_after_the_first_disconnects() {
             let (conn, _peer) = listener.accept().await.unwrap();
             let state = Arc::clone(&serving);
             tokio::spawn(async move {
-                let _ = micold_daemon::server::serve_connection(state, conn).await;
+                let _ = micold_daemon::platform::server::serve_connection(state, conn).await;
             });
         }
     });
@@ -197,7 +198,7 @@ async fn a_stale_development_image_is_refused_with_its_tag_named() {
             protocol_version: PROTOCOL_VERSION,
             schema_hash: SCHEMA_HASH,
             client_build: "test-client".into(),
-            client_instance: micold_core::protocol::messages::ClientInstance::current(),
+            client_instance: micold_core::platform::protocol::messages::ClientInstance::current(),
             client_package_version: PACKAGE_VERSION.into(),
             auth_token: None,
             client_fingerprint: "0000000000000000".into(),
@@ -234,7 +235,7 @@ async fn a_released_image_connects_despite_a_fingerprint_difference() {
             protocol_version: PROTOCOL_VERSION,
             schema_hash: SCHEMA_HASH,
             client_build: "test-client".into(),
-            client_instance: micold_core::protocol::messages::ClientInstance::current(),
+            client_instance: micold_core::platform::protocol::messages::ClientInstance::current(),
             client_package_version: PACKAGE_VERSION.into(),
             auth_token: None,
             client_fingerprint: "0000000000000000".into(),

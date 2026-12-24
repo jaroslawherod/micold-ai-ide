@@ -49,18 +49,18 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::connect::DaemonConnection;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
-use micold_core::sandbox::{
+use micold_core::fleet::connect::DaemonConnection;
+use micold_core::fleet::sandbox::{
     CredentialLayout, CredentialShare, MountSet, SandboxProfile, SecretMount, SANDBOX_HOME_DIR,
 };
-use micold_core::session::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::store::ProjectStore;
-use micold_core::workspace::Workspace;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::ProjectStore;
+use micold_core::workspaces::workspace::Workspace;
 
 use sandbox_real_support::{
     bind_mount, input_serial, open_session, start_sandbox, wait_for_accept, SandboxSpec, Terminal,
@@ -141,7 +141,7 @@ async fn probe(shared: bool, container: &str, port: u16) {
             Path::new(&home),
             SecretMount {
                 host: state.join("ssh"),
-                container: PathBuf::from(micold_core::sandbox::argv::CONTAINER_SSH_DIR),
+                container: PathBuf::from(micold_core::fleet::sandbox::argv::CONTAINER_SSH_DIR),
             },
         );
         assert_eq!(
@@ -337,7 +337,7 @@ fn seed(state: &Path, project: &Path) -> Seeded {
         worktree_names: BTreeMap::new(),
         ..Default::default()
     };
-    micold_core::store::JsonFileStore::at(state.join("projects.json"))
+    micold_core::workspaces::store::JsonFileStore::at(state.join("projects.json"))
         .save(&workspace)
         .unwrap();
     Seeded {

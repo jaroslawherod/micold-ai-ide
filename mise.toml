@@ -45,7 +45,7 @@ ffmpeg = "8"
 
 [tasks.daemon]
 description = "Run the session daemon directly"
-run = "{{config_root}}/scripts/dev/build-lock.sh --no-lock cargo run -p micold-daemon"
+run = "{{config_root}}/scripts/dev/build-lock.sh --no-lock cargo run -p micold-orchestrator --bin micold-daemon"
 
 [tasks.client-test]
 description = "Web client: install, lint, typecheck and Jest with coverage (#1735, FR-002)"
@@ -156,7 +156,7 @@ run = "{{config_root}}/scripts/dev/build-lock.sh cargo test -p micold-core --all
 
 [tasks.bench-routing]
 description = "Run the SC-003 routing latency benchmark (ignored in the gate) [build-locked]"
-run = "{{config_root}}/scripts/dev/build-lock.sh cargo test -p micold-daemon --release --test orchestrator_route -- --ignored bench"
+run = "{{config_root}}/scripts/dev/build-lock.sh cargo test -p micold-orchestrator --release --test orchestrator_route -- --ignored bench"
 
 [tasks.ci-plan]
 description = "Print the CI build plan (JSON) for this branch against origin/main (#2382); pass <base> <head> to override"
@@ -199,7 +199,7 @@ description = "Check that the lines this branch changed (daemon, orchestrator) a
 dir = "{{config_root}}"
 run = """
 set -e
-scripts/dev/build-lock.sh cargo llvm-cov nextest -p micold-core -p micold-daemon --no-fail-fast --lcov --output-path lcov.info
+scripts/dev/build-lock.sh cargo llvm-cov nextest -p micold-core -p micold-daemon -p micold-orchestrator --no-fail-fast --lcov --output-path lcov.info
 scripts/ci/diff-coverage.py --lcov lcov.info --base "${BASE:-origin/main}"
 """
 
@@ -261,8 +261,8 @@ run = """
 # `ssh_real_` is matched against **test names**; one test at a time, because each starts its own
 # rootless sshd and a stand-in remote daemon. The harness skips with a printed reason when `sshd`
 # is not installed (it never fails a machine that cannot run it).
-{{config_root}}/scripts/dev/build-lock.sh cargo build -p micold-daemon --features ssh-real-runtime
-{{config_root}}/scripts/dev/build-lock.sh cargo test -p micold-daemon \
+{{config_root}}/scripts/dev/build-lock.sh cargo build -p micold-orchestrator --bin micold-daemon --features ssh-real-runtime
+{{config_root}}/scripts/dev/build-lock.sh cargo test -p micold-orchestrator \
   --features ssh-real-runtime \
   ssh_real_ --no-fail-fast -- --test-threads=1
 """

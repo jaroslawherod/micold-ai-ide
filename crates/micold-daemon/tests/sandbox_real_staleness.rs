@@ -30,8 +30,8 @@ mod sandbox_real_support;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
 
 use sandbox_real_support::{
     cli_out, input_serial, open_session, seed, start_sandbox, wait_for_accept, SandboxSpec,

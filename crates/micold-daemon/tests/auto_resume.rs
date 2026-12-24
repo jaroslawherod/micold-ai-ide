@@ -10,18 +10,18 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use micold_core::memory::{MemoryError, MemoryEvents, MemorySnapshot, MemorySource};
-use micold_core::project::{Availability, Project};
-use micold_core::session::{AiCli, Session, SessionId, SessionLabel, SessionLifecycle};
-use micold_core::session::{SessionLocation, TerminalMode};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::resume::{
+use micold_core::platform::memory::{MemoryError, MemoryEvents, MemorySnapshot, MemorySource};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{AiCli, Session, SessionId, SessionLabel, SessionLifecycle};
+use micold_core::sessions::session::{SessionLocation, TerminalMode};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::resume::{
     any_waiting, launch_resume, pass, run_waiting, startup, Launch, LaunchFuture, ResumeConfig,
 };
-use micold_daemon::state::DaemonState;
 
 fn id(n: u128) -> SessionId {
     SessionId::from_uuid(uuid::Uuid::from_u128(n))
@@ -292,7 +292,10 @@ async fn an_oom_kill_flags_the_sessions_and_the_flag_survives_a_restart_until_a_
     );
     // A normal end clears it.
     let mut catalog = load(store.path());
-    catalog.supervise_session_exit(id(1), micold_daemon::supervision::ExitOutcome::Clean);
+    catalog.supervise_session_exit(
+        id(1),
+        micold_daemon::sessions::supervision::ExitOutcome::Clean,
+    );
     assert!(!session(&restart(store.path()), id(1)).lost_to_oom);
 }
 
@@ -465,7 +468,7 @@ fn dismissing_the_marker_clears_the_flag_durably_and_is_a_no_op_otherwise() {
 /// The sidebar reads both facts off the catalog snapshot: the marker and the waiting lifecycle.
 #[test]
 fn the_catalog_snapshot_carries_the_marker_and_the_waiting_state() {
-    use micold_core::protocol::messages::WireLifecycle;
+    use micold_core::platform::protocol::messages::WireLifecycle;
     let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     seed(store.path(), project.path(), &[id(1), id(2)]);
     let state = restart(store.path());

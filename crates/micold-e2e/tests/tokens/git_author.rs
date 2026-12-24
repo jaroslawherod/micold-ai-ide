@@ -8,8 +8,8 @@
 use std::time::Duration;
 
 use base64::Engine as _;
-use micold_e2e::cluster::Cluster;
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::fleet::cluster::Cluster;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::relay::in_daemon;
@@ -94,7 +94,7 @@ fn run_in_session(
     )
 }
 
-fn update_author(ws: &mut micold_e2e::ws::Ws, author: Value) -> Value {
+fn update_author(ws: &mut micold_e2e::platform::ws::Ws, author: Value) -> Value {
     ok(
         ws.ask(json!({"type":"update_project","project":IDENTITY,"patch":{"git_identity":author}}))
             .expect("update_project"),

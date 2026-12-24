@@ -2,9 +2,9 @@
 import { ApiError } from "@micold/protocol";
 import en from "../../src/i18n/en.json";
 import pl from "../../src/i18n/pl.json";
-import { errorKeyOf, jiraErrorKeyOf, JIRA_REFUSAL_REASONS, REFUSAL_REASONS, refusalMessage } from "../../src/features/session/errors";
+import { errorKeyOf, jiraErrorKeyOf, JIRA_REFUSAL_REASONS, REFUSAL_REASONS, refusalMessage } from "../../src/platform/api/errors";
 
-// The daemon's `ErrorKind`, snake_case (crates/micold-core/src/protocol/messages.rs), plus the
+// The daemon's `ErrorKind`, snake_case (crates/micold-core/src/platform/protocol/messages.rs), plus the
 // orchestrator's own reasons (contracts/terminal-ws.md).
 const REASONS = [
   "not_found",
@@ -21,7 +21,7 @@ const REASONS = [
   "session_ended",
   "not_authorized",
   "no_daemon",
-  // What the orchestrator itself sends (crates/micold-daemon/src/orchestrator/directory.rs).
+  // What the orchestrator itself sends (crates/micold-orchestrator/src/fleet/directory.rs).
   "unknown_provider",
   "unsupported",
   "not_renamable",
@@ -50,7 +50,7 @@ const REASONS = [
   "invalid_url",
   "no_clone_root",
   "not_ready",
-  // GitHub reads (#2061 M4c1, crates/micold-daemon/src/github_reads.rs).
+  // GitHub reads (#2061 M4c1, crates/micold-daemon/src/trackers/github_reads.rs).
   "github_disabled",
   "no_github_remote",
   "gh_missing",
@@ -87,7 +87,7 @@ const REASONS = [
   "pr_moved",
   "diff_too_large",
   "daemon_online",
-  // Enrollment tokens (#1729 FR-019, crates/micold-daemon/src/orchestrator/enroll_api.rs).
+  // Enrollment tokens (#1729 FR-019, crates/micold-orchestrator/src/access/enroll_api.rs).
   "not_pending",
   "ttl_out_of_range",
   "invalid_label",
@@ -161,7 +161,7 @@ describe("refusal reasons", () => {
   });
 });
 
-// Jira reads (#2061 M4c3, crates/micold-daemon/src/jira_reads.rs): worded for Jira, not GitHub.
+// Jira reads (#2061 M4c3, crates/micold-daemon/src/trackers/jira_reads.rs): worded for Jira, not GitHub.
 describe("Jira refusal reasons", () => {
   const JIRA = ["jira_disabled", "not_connected", "no_token", "credentials_refused", "no_access", "offline", "rate_limited", "timed_out", "not_jira_cloud", "jira_failed"];
   it("lists exactly the ten Jira reasons", () => {

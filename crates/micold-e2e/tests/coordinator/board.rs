@@ -14,9 +14,9 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use micold_e2e::cluster::{Cluster, PortForward};
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::mcp_tools::{on_daemon, Tools, EACH_SESSION_CLI};
+use micold_e2e::fleet::cluster::{Cluster, PortForward};
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::mcp_tools::{on_daemon, Tools, EACH_SESSION_CLI};
 use serde_json::{json, Value};
 
 use crate::rig::{

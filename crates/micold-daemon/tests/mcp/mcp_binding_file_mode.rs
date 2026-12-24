@@ -3,7 +3,7 @@
 //! and the file owner-only: modes `0700` / `0600` on Unix, a protected DACL whose one ACE is the
 //! current user's on Windows.
 
-use micold_core::owner_only::write as write_owner_only;
+use micold_core::platform::owner_only::write as write_owner_only;
 
 #[path = "../../../micold-core/tests/support/file_security.rs"]
 mod file_security;

@@ -5,7 +5,7 @@
 #   scripts/ci/ci-real-runtime-tests.sh '<nextest filterset>' [archive]
 #
 # The archive's tests carry compile-time paths into the build's target dir
-# (`env!("CARGO_BIN_EXE_micold-daemon")`, `env!("CARGO_MANIFEST_DIR")`), and the checkout sits at the
+# (`env!("CARGO_BIN_EXE_micold-daemon-host")`, `env!("CARGO_MANIFEST_DIR")`), and the checkout sits at the
 # same path on every runner. So the archive is extracted to where it was built: nextest extracts
 # its `target/` under --extract-to, and `target/target -> .` puts the files at target/<profile>/…,
 # the paths compiled in (the `test` job's shard extraction does the same, #2382 M4b). nextest

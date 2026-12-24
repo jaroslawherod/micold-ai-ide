@@ -26,7 +26,7 @@ pub use session_fixtures::*;
 //    developer's real `~/.copilot`, which is a defect even on the runs where it passes.
 // ---------------------------------------------------------------------------------------
 
-use micold_core::protocol::hashing::sha256_hex;
+use micold_core::platform::protocol::hashing::sha256_hex;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use tempfile::TempDir;

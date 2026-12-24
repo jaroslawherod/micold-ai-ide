@@ -16,23 +16,23 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use micold_core::connect::{connect_at, Connected, DaemonConnection};
-use micold_core::endpoint::DialAddress;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{CatalogSnapshot, ClientMsg};
-use micold_core::session::{
+use micold_core::fleet::connect::{connect_at, Connected, DaemonConnection};
+use micold_core::fleet::endpoint::DialAddress;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{CatalogSnapshot, ClientMsg};
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::store::ProjectStore;
-use micold_core::terminal_history::{HistoryStore, LoadOutcome};
-use micold_core::workspace::Workspace;
+use micold_core::sessions::terminal_history::{HistoryStore, LoadOutcome};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::ProjectStore;
+use micold_core::workspaces::workspace::Workspace;
 use sandbox_real_support::{
     cli, dialect, provision_then_restart, purge, start_sandbox, use_standin_script,
     wait_for_accept, Sandbox, SandboxSpec, Screen,
 };
 
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 const CONTAINER: &str = "micold-test-history";
 const NETWORK: &str = "micold-test-history-net";
 /// Not 7727 and not the other targets' ports.
@@ -97,15 +97,15 @@ impl World {
 
     /// The owner-only history directory the launcher makes at every bring-up (R15).
     fn make_history_dir(&self) {
-        micold_core::owner_only::ensure_dir(&self.history()).expect("history dir");
+        micold_core::platform::owner_only::ensure_dir(&self.history()).expect("history dir");
     }
 
     /// The host service's endpoint. `XDG_RUNTIME_DIR` is changed only for the call: the container
     /// runtime reads it too, and must not be pointed at a directory of this test.
-    fn host_endpoint(&self) -> micold_core::endpoint::Endpoint {
+    fn host_endpoint(&self) -> micold_core::fleet::endpoint::Endpoint {
         let before = std::env::var_os("XDG_RUNTIME_DIR");
         std::env::set_var("XDG_RUNTIME_DIR", &self.runtime);
-        let endpoint = micold_core::endpoint::resolve().expect("endpoint");
+        let endpoint = micold_core::fleet::endpoint::resolve().expect("endpoint");
         match before {
             Some(v) => std::env::set_var("XDG_RUNTIME_DIR", v),
             None => std::env::remove_var("XDG_RUNTIME_DIR"),
@@ -136,7 +136,7 @@ impl World {
             .expect("start the host service");
         let endpoint = self.host_endpoint();
         let address = DialAddress::Local(endpoint);
-        let creds = micold_core::connect::Credentials {
+        let creds = micold_core::fleet::connect::Credentials {
             auth_token: None,
             require_fingerprint_match: false,
         };
@@ -256,10 +256,10 @@ async fn show(conn: &mut DaemonConnection, world: &World, live: &[&str]) -> Stri
 async fn scrollback(
     conn: &mut DaemonConnection,
     world: &World,
-    range: std::ops::Range<micold_core::protocol::grid::LineId>,
+    range: std::ops::Range<micold_core::platform::protocol::grid::LineId>,
 ) -> String {
     use futures_util::SinkExt;
-    use micold_core::protocol::messages::DaemonMsg;
+    use micold_core::platform::protocol::messages::DaemonMsg;
     if range.start >= range.end {
         return String::new();
     }
@@ -353,7 +353,7 @@ fn seed_ai_session(data_home: &Path, project: &Path) -> SessionId {
         worktree_names: Default::default(),
         ..Default::default()
     };
-    micold_core::store::JsonFileStore::at(state.join("projects.json"))
+    micold_core::workspaces::store::JsonFileStore::at(state.join("projects.json"))
         .save(&workspace)
         .expect("seed projects.json");
     id

@@ -8,7 +8,7 @@ RUNS="$S/runs-of-parent.sh"
 SKILL="$ROOT/.claude/skills/coordinator/supervisor.md"
 cd "$tmp" || exit 1
 
-# Rows in the real `list_worktrees` shape (crates/micold-daemon/src/mcp/tools.rs, worktree_rows):
+# Rows in the real `list_worktrees` shape (crates/micold-daemon/src/platform/mcp/tools.rs, worktree_rows):
 # ref, display_name, branch, path, status, session_count, and parent/parent_state when recorded.
 # Two supervisors (sup-a, sup-b) own runs; one run has no parent, one lost its parent.
 row() { # ref [parent state]

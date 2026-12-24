@@ -1,0 +1,568 @@
+//! The `crd` backend (#2689, FR-004, FR-009, FR-014, FR-019): the orchestrator gets, suspends and
+//! releases a daemon by creating, patching (`spec.suspended`) and deleting a `DaemonInstance`
+//! alone; the listener makes the pod. Online still means enrolled and linked: `start` returns only
+//! after `run.links.wait`.
+//!
+//! Clocks: no status within [`CrdBounds::listener`] of the start, or a listener lease older than
+//! that, is `ListenerNotRunning` (the instance is kept for the listener to resume). The
+//! [`CrdBounds::enrol`] clock starts at the first status; past it the instance is deleted and the
+//! start fails `LinkTimeout` (the listener's `NotEnrolled`).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::future::BoxFuture;
+use micold_core::coordination::coordinator_pod::TemplateSeen;
+use micold_core::fleet::daemon_instance::crd::{
+    GROUP, INSTANCE_KIND, INSTANCE_PLURAL, TEMPLATE_KIND, TEMPLATE_PLURAL, VERSION,
+};
+use micold_core::fleet::daemon_instance::names::instance_name;
+use micold_core::fleet::daemon_instance::{
+    DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, Phase, Reason, Retention, Role,
+    TemplateRef,
+};
+use micold_core::fleet::provisioning::{
+    FailureCause, FieldError, KindSettings, ProvisionEvent, ProvisionFailure, ProvisionKind, Step,
+};
+
+use super::supervisor::Clock;
+use super::{
+    Availability, CreatedResource, Leftovers, Prepared, Provisioner, StartRun, Started, TargetState,
+};
+use crate::fleet::listener::lease::LeaseApi;
+use crate::fleet::provisioned_store::ProvisionedRow;
+
+/// One instance as the orchestrator sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstanceView {
+    /// What was asked.
+    pub spec: DaemonInstanceSpec,
+    /// What the listener last wrote.
+    pub status: Option<DaemonInstanceStatus>,
+    /// `metadata.generation`: bumped by every spec change.
+    pub generation: i64,
+}
+
+/// Why an instance call failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstanceError {
+    /// An instance of the name exists.
+    AlreadyExists,
+    /// No instance of the name.
+    NotFound,
+    /// Anything else, as the API said it.
+    Other(String),
+}
+
+/// The orchestrator's rights on `DaemonInstance`s: create, get, list, patch `suspended`, delete.
+pub trait InstanceApi: Send + Sync {
+    /// Create `name` with `spec`.
+    fn create<'a>(
+        &'a self,
+        name: &'a str,
+        spec: &'a DaemonInstanceSpec,
+    ) -> BoxFuture<'a, Result<(), InstanceError>>;
+    /// The instance `name`, if any.
+    fn get<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<InstanceView>, String>>;
+    /// Patch `spec.suspended`.
+    fn set_suspended<'a>(
+        &'a self,
+        name: &'a str,
+        suspended: bool,
+    ) -> BoxFuture<'a, Result<(), InstanceError>>;
+    /// Delete `name`.
+    fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<(), InstanceError>>;
+    /// Every instance, by name.
+    fn list(&self) -> BoxFuture<'_, Result<Vec<(String, InstanceView)>, String>>;
+}
+
+/// The field manager of the orchestrator's writes.
+pub const FIELD_MANAGER: &str = "micold-orchestrator";
+
+/// [`InstanceApi`] over `kube`.
+pub struct KubeInstances {
+    api: kube::Api<kube::api::DynamicObject>,
+}
+
+impl KubeInstances {
+    /// The instances of `namespace`.
+    pub fn new(client: kube::Client, namespace: &str) -> Self {
+        let gvk = kube::api::GroupVersionKind::gvk(GROUP, VERSION, INSTANCE_KIND);
+        let resource = kube::api::ApiResource::from_gvk_with_plural(&gvk, INSTANCE_PLURAL);
+        Self {
+            api: kube::Api::namespaced_with(client, namespace, &resource),
+        }
+    }
+}
+
+fn instance_error(error: kube::Error) -> InstanceError {
+    match &error {
+        kube::Error::Api(status) if status.code == 409 => InstanceError::AlreadyExists,
+        kube::Error::Api(status) if status.code == 404 => InstanceError::NotFound,
+        _ => InstanceError::Other(error.to_string()),
+    }
+}
+
+fn view_of(object: &kube::api::DynamicObject) -> Option<InstanceView> {
+    Some(InstanceView {
+        spec: serde_json::from_value(object.data.get("spec")?.clone()).ok()?,
+        status: object
+            .data
+            .get("status")
+            .and_then(|s| serde_json::from_value(s.clone()).ok()),
+        generation: object.metadata.generation.unwrap_or(0),
+    })
+}
+
+impl InstanceApi for KubeInstances {
+    fn create<'a>(
+        &'a self,
+        name: &'a str,
+        spec: &'a DaemonInstanceSpec,
+    ) -> BoxFuture<'a, Result<(), InstanceError>> {
+        Box::pin(async move {
+            let object: kube::api::DynamicObject = serde_json::from_value(serde_json::json!({
+                "apiVersion": format!("{GROUP}/{VERSION}"),
+                "kind": INSTANCE_KIND,
+                "metadata": {"name": name},
+                "spec": spec,
+            }))
+            .map_err(|e| InstanceError::Other(e.to_string()))?;
+            let params = kube::api::PostParams {
+                field_manager: Some(FIELD_MANAGER.to_owned()),
+                ..Default::default()
+            };
+            self.api
+                .create(&params, &object)
+                .await
+                .map(|_| ())
+                .map_err(instance_error)
+        })
+    }
+
+    fn get<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<InstanceView>, String>> {
+        Box::pin(async move {
+            let object = self.api.get_opt(name).await.map_err(|e| e.to_string())?;
+            // One that does not parse is there, so it is not reported as none.
+            object
+                .map(|o| view_of(&o).ok_or_else(|| format!("instance {name} does not parse")))
+                .transpose()
+        })
+    }
+
+    fn set_suspended<'a>(
+        &'a self,
+        name: &'a str,
+        suspended: bool,
+    ) -> BoxFuture<'a, Result<(), InstanceError>> {
+        Box::pin(async move {
+            let body = serde_json::json!({"spec": {"suspended": suspended}});
+            self.api
+                .patch(
+                    name,
+                    &kube::api::PatchParams::default(),
+                    &kube::api::Patch::Merge(&body),
+                )
+                .await
+                .map(|_| ())
+                .map_err(instance_error)
+        })
+    }
+
+    fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<(), InstanceError>> {
+        Box::pin(async move {
+            self.api
+                .delete(name, &kube::api::DeleteParams::default())
+                .await
+                .map(|_| ())
+                .map_err(instance_error)
+        })
+    }
+
+    fn list(&self) -> BoxFuture<'_, Result<Vec<(String, InstanceView)>, String>> {
+        Box::pin(async move {
+            let list = self
+                .api
+                .list(&kube::api::ListParams::default())
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(list
+                .items
+                .iter()
+                .filter_map(|o| Some((o.metadata.name.clone()?, view_of(o)?)))
+                .collect())
+        })
+    }
+}
+
+/// The orchestrator's right on `DaemonTemplate`s: get (#2460, FR-003, FR-007).
+pub trait TemplateApi: Send + Sync {
+    /// The template `name`: `None` when there is none or its spec does not parse.
+    fn get<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<Option<DaemonTemplateSpec>, String>>;
+}
+
+/// What a coordinator start makes of the template `name`: [`TemplateSeen::Keep`] for storage
+/// retention `keep` (FR-007), `Missing` for none or one that cannot make pods, `NotRead` when the
+/// API failed (the start waits rather than spend an attempt).
+pub async fn read_template(api: &dyn TemplateApi, name: &str) -> TemplateSeen {
+    match api.get(name).await {
+        Err(error) => {
+            tracing::warn!(%error, template = name, "coordinator pod: the template was not read");
+            TemplateSeen::NotRead
+        }
+        Ok(None) => TemplateSeen::Missing,
+        Ok(Some(spec)) if spec.refusal().is_some() => TemplateSeen::Missing,
+        Ok(Some(spec)) if spec.storage.retention == Retention::Keep => TemplateSeen::Keep,
+        Ok(Some(_)) => TemplateSeen::Ready,
+    }
+}
+
+/// [`TemplateApi`] over `kube`.
+pub struct KubeTemplates {
+    api: kube::Api<kube::api::DynamicObject>,
+}
+
+impl KubeTemplates {
+    /// The templates of `namespace`.
+    pub fn new(client: kube::Client, namespace: &str) -> Self {
+        let gvk = kube::api::GroupVersionKind::gvk(GROUP, VERSION, TEMPLATE_KIND);
+        let resource = kube::api::ApiResource::from_gvk_with_plural(&gvk, TEMPLATE_PLURAL);
+        Self {
+            api: kube::Api::namespaced_with(client, namespace, &resource),
+        }
+    }
+}
+
+impl TemplateApi for KubeTemplates {
+    fn get<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<Option<DaemonTemplateSpec>, String>> {
+        Box::pin(async move {
+            let object = self.api.get_opt(name).await.map_err(|e| e.to_string())?;
+            Ok(object
+                .and_then(|o| o.data.get("spec").cloned())
+                .and_then(|spec| serde_json::from_value(spec).ok()))
+        })
+    }
+}
+
+/// The `crd` backend's clocks.
+#[derive(Debug, Clone, Copy)]
+pub struct CrdBounds {
+    /// No status, or no lease renewal, for this long: the listener is not running (30 s).
+    pub listener: Duration,
+    /// From the first status until the daemon linked (120 s).
+    pub enrol: Duration,
+    /// Between two looks at the instance.
+    pub poll: Duration,
+}
+
+impl Default for CrdBounds {
+    fn default() -> Self {
+        Self {
+            listener: Duration::from_secs(30),
+            enrol: Duration::from_secs(120),
+            poll: Duration::from_secs(2),
+        }
+    }
+}
+
+/// The `crd` [`Provisioner`].
+pub struct CrdProvisioner {
+    instances: Arc<dyn InstanceApi>,
+    lease: Arc<dyn LeaseApi>,
+    template: String,
+    bounds: CrdBounds,
+    clock: Clock,
+}
+
+/// The cause the owner sees for a listener-written failure reason.
+pub fn cause_of(reason: Option<Reason>) -> FailureCause {
+    match reason {
+        Some(Reason::QuotaExceeded) => FailureCause::QuotaExceeded,
+        Some(Reason::Unschedulable) => FailureCause::PodUnschedulable,
+        Some(Reason::Unsupported) => FailureCause::Unsupported,
+        Some(Reason::NameClash) => FailureCause::NameClash,
+        _ => FailureCause::Internal,
+    }
+}
+
+/// The status, unless it answers an earlier generation (a `Failed` left from before a resume).
+fn current_status(view: InstanceView) -> Option<DaemonInstanceStatus> {
+    let status = view.status?;
+    match status.observed_generation {
+        Some(observed) if observed < view.generation => None,
+        _ => Some(status),
+    }
+}
+
+fn failed(step: Step, status: &DaemonInstanceStatus) -> ProvisionFailure {
+    let failure = ProvisionFailure::new(step, cause_of(status.reason));
+    match &status.message {
+        Some(message) if status.reason.is_some() => failure.with_output(message.clone()),
+        _ => failure,
+    }
+}
+
+impl CrdProvisioner {
+    /// Instances made from `template`, the listener's liveness read from `lease`, Unix seconds from
+    /// `clock`.
+    pub fn new(
+        instances: Arc<dyn InstanceApi>,
+        lease: Arc<dyn LeaseApi>,
+        template: &str,
+        bounds: CrdBounds,
+        clock: Clock,
+    ) -> Self {
+        Self {
+            instances,
+            lease,
+            template: template.to_owned(),
+            bounds,
+            clock,
+        }
+    }
+
+    fn spec_of(&self, daemon: &ProvisionedRow) -> DaemonInstanceSpec {
+        DaemonInstanceSpec {
+            template_ref: TemplateRef {
+                name: self.template.clone(),
+            },
+            role: Role::Coordinator,
+            parent: None,
+            daemon_id: daemon.id.clone(),
+            display_name: daemon.name.chars().take(80).collect(),
+            suspended: false,
+        }
+    }
+
+    /// Whether the listener lease was renewed within the bound.
+    async fn lease_fresh(&self) -> bool {
+        match self.lease.get().await {
+            Ok(Some(record)) => {
+                (self.clock)().saturating_sub(record.renewed_secs) <= self.bounds.listener.as_secs()
+            }
+            _ => false,
+        }
+    }
+
+    /// Create the instance, or take over the one that exists (an orchestrator restart), resumed.
+    async fn ensure(&self, daemon: &ProvisionedRow, name: &str) -> Result<(), ProvisionFailure> {
+        let internal = |e: String| {
+            ProvisionFailure::new(Step::CreatePod, FailureCause::Internal).with_output(e)
+        };
+        match self.instances.create(name, &self.spec_of(daemon)).await {
+            Ok(()) => Ok(()),
+            Err(InstanceError::AlreadyExists) => {
+                match self.instances.get(name).await.map_err(internal)? {
+                    Some(view) if view.spec.daemon_id != daemon.id => Err(ProvisionFailure::new(
+                        Step::CreatePod,
+                        FailureCause::NameClash,
+                    )),
+                    Some(view) if view.spec.suspended => self
+                        .instances
+                        .set_suspended(name, false)
+                        .await
+                        .map_err(|e| internal(format!("{e:?}"))),
+                    _ => Ok(()),
+                }
+            }
+            Err(e) => Err(internal(format!("{e:?}"))),
+        }
+    }
+
+    async fn start_instance(&self, run: StartRun) -> Result<Started, ProvisionFailure> {
+        let daemon = &run.daemon;
+        let name = instance_name(&daemon.id);
+        (run.events)(ProvisionEvent::Entered(Step::CreatePod));
+        let link = run.links.expect(&daemon.id);
+        self.ensure(daemon, &name).await?;
+        // Not in the ledger: a rollback must not delete an instance the listener is to resume
+        // (FR-019). The enrol timeout and a cancel delete it here.
+        (run.events)(ProvisionEvent::Entered(Step::AwaitPod));
+        let started = tokio::time::Instant::now();
+        let mut first_status: Option<tokio::time::Instant> = None;
+        let mut api_down_since: Option<tokio::time::Instant> = None;
+        // The enrol clock is ours; the link wait only needs to outlive it.
+        let waiting = link.wait(Duration::from_secs(24 * 3600), &run.cancel);
+        tokio::pin!(waiting);
+        loop {
+            tokio::select! {
+                linked = &mut waiting => {
+                    if matches!(&linked, Err(f) if f.cause == FailureCause::Cancelled) {
+                        let _ = self.delete_instance(&name).await;
+                    }
+                    return linked.map(|()| Started { target_ref: Some(name.clone()) });
+                }
+                () = tokio::time::sleep(self.bounds.poll) => {}
+            }
+            let now = tokio::time::Instant::now();
+            let status = match self.instances.get(&name).await {
+                Ok(view) => {
+                    api_down_since = None;
+                    view.and_then(current_status)
+                }
+                // An API that stays unreachable is ours to report, not the listener's.
+                Err(e) => {
+                    let since = *api_down_since.get_or_insert(now);
+                    if now.duration_since(since) >= self.bounds.listener {
+                        return Err(
+                            ProvisionFailure::new(Step::AwaitPod, FailureCause::Internal)
+                                .with_output(e),
+                        );
+                    }
+                    continue;
+                }
+            };
+            let listener_late = now.duration_since(started) >= self.bounds.listener;
+            match &status {
+                None if listener_late => {
+                    return Err(ProvisionFailure::new(
+                        Step::AwaitPod,
+                        FailureCause::ListenerNotRunning,
+                    ));
+                }
+                None => continue,
+                Some(status) if status.phase == Phase::Failed => {
+                    return Err(failed(Step::AwaitPod, status));
+                }
+                Some(_) => {}
+            }
+            if listener_late && !self.lease_fresh().await {
+                return Err(ProvisionFailure::new(
+                    Step::AwaitPod,
+                    FailureCause::ListenerNotRunning,
+                ));
+            }
+            let since = *first_status.get_or_insert_with(|| {
+                (run.events)(ProvisionEvent::Entered(Step::AwaitLink));
+                now
+            });
+            if now.duration_since(since) >= self.bounds.enrol {
+                let _ = self.instances.delete(&name).await;
+                return Err(ProvisionFailure::new(
+                    Step::AwaitLink,
+                    FailureCause::LinkTimeout,
+                ));
+            }
+        }
+    }
+
+    async fn delete_instance(&self, name: &str) -> Result<(), String> {
+        match self.instances.delete(name).await {
+            Ok(()) | Err(InstanceError::NotFound) => Ok(()),
+            Err(InstanceError::AlreadyExists) => Ok(()),
+            Err(InstanceError::Other(e)) => Err(e),
+        }
+    }
+}
+
+impl Provisioner for CrdProvisioner {
+    fn kind(&self) -> ProvisionKind {
+        ProvisionKind::Kubernetes
+    }
+
+    fn availability(&self) -> Availability {
+        Availability::Offered
+    }
+
+    fn validate(&self, _settings: &KindSettings) -> Result<(), Vec<FieldError>> {
+        // The template, not the owner's settings, says what the pod is.
+        Ok(())
+    }
+
+    fn create<'a>(
+        &'a self,
+        _daemon: &'a ProvisionedRow,
+    ) -> BoxFuture<'a, Result<Prepared, ProvisionFailure>> {
+        Box::pin(async { Ok(Prepared::default()) })
+    }
+
+    fn start(&self, run: StartRun) -> BoxFuture<'_, Result<Started, ProvisionFailure>> {
+        Box::pin(self.start_instance(run))
+    }
+
+    fn reinstate<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, Result<bool, String>> {
+        Box::pin(async move {
+            // The same id gives the same names, so the claim finds the directory it had, and the
+            // listener builds the pod with no token: the daemon enrolled and holds its certificate
+            // (one that does not is `TargetState::Emptied`).
+            let name = instance_name(&daemon.id);
+            match self.instances.create(&name, &self.spec_of(daemon)).await {
+                Ok(()) => Ok(true),
+                Err(InstanceError::AlreadyExists) => Ok(false),
+                Err(e) => Err(format!("{e:?}")),
+            }
+        })
+    }
+
+    fn stop<'a>(
+        &'a self,
+        daemon: &'a ProvisionedRow,
+    ) -> BoxFuture<'a, Result<(), ProvisionFailure>> {
+        Box::pin(async move {
+            match self
+                .instances
+                .set_suspended(&instance_name(&daemon.id), true)
+                .await
+            {
+                Ok(()) | Err(InstanceError::NotFound) => Ok(()),
+                Err(e) => Err(
+                    ProvisionFailure::new(Step::CreatePod, FailureCause::Internal)
+                        .with_output(format!("{e:?}")),
+                ),
+            }
+        })
+    }
+
+    fn remove<'a>(
+        &'a self,
+        daemon: &'a ProvisionedRow,
+    ) -> BoxFuture<'a, Result<Leftovers, ProvisionFailure>> {
+        Box::pin(async move {
+            self.delete_instance(&instance_name(&daemon.id))
+                .await
+                .map(|()| Leftovers::default())
+                .map_err(|e| {
+                    ProvisionFailure::new(Step::CreatePod, FailureCause::Internal).with_output(e)
+                })
+        })
+    }
+
+    fn will_delete(&self, daemon: &ProvisionedRow) -> Vec<String> {
+        vec![format!("daemon instance {}", instance_name(&daemon.id))]
+    }
+
+    fn state<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, TargetState> {
+        Box::pin(async move {
+            match self.instances.get(&instance_name(&daemon.id)).await {
+                Ok(Some(view)) if view.spec.daemon_id == daemon.id => {
+                    match current_status(view).and_then(|status| status.reason) {
+                        Some(Reason::IdentityMissing) => TargetState::Emptied,
+                        _ => TargetState::Present,
+                    }
+                }
+                Ok(_) => TargetState::Absent,
+                Err(_) => TargetState::Unknown,
+            }
+        })
+    }
+
+    fn rollback<'a>(
+        &'a self,
+        daemon: &'a ProvisionedRow,
+        created: &'a [CreatedResource],
+    ) -> BoxFuture<'a, Result<(), Vec<String>>> {
+        Box::pin(async move {
+            let name = instance_name(&daemon.id);
+            if !created.iter().any(|c| c.name == name) {
+                return Ok(());
+            }
+            self.delete_instance(&name).await.map_err(|_| vec![name])
+        })
+    }
+}

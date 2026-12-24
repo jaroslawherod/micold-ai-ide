@@ -7,13 +7,13 @@
 
 use std::path::{Path, PathBuf};
 
-use micold_core::sandbox::argv;
-use micold_core::sandbox::dialect::Dialect;
-use micold_core::sandbox::image::{ImageChoice, OwnImage};
-use micold_core::sandbox::runtime::{
+use micold_core::fleet::sandbox::argv;
+use micold_core::fleet::sandbox::dialect::Dialect;
+use micold_core::fleet::sandbox::image::{ImageChoice, OwnImage};
+use micold_core::fleet::sandbox::runtime::{
     IdentityMapping, LimitSupport, NoOutboundSupport, RuntimeCapabilities, RuntimeKind,
 };
-use micold_core::sandbox::{
+use micold_core::fleet::sandbox::{
     CredentialLayout, MountSet, SandboxProfile, SandboxSpec, SecretMount, STATE_CONTAINER_DIR,
 };
 
@@ -114,7 +114,7 @@ fn worktrees_land_inside_the_mounted_project_at_the_same_path() {
     let set = mounts(&profile);
     let project = &set.projects[0];
 
-    let worktrees_root = micold_core::worktree::worktrees_root(Path::new(PROJECT));
+    let worktrees_root = micold_core::workspaces::worktree::worktrees_root(Path::new(PROJECT));
     assert!(
         worktrees_root.starts_with(&project.host),
         "{worktrees_root:?} must be inside the mounted project"
@@ -268,8 +268,9 @@ fn repo_root() -> PathBuf {
 /// placement, all four of the things 5.16 names are shared by construction.
 #[test]
 fn the_idle_rule_never_asks_which_placement_it_is_running_in() {
-    let idle = std::fs::read_to_string(repo_root().join("crates/micold-daemon/src/idle.rs"))
-        .expect("read the daemon's idle module");
+    let idle =
+        std::fs::read_to_string(repo_root().join("crates/micold-daemon/src/platform/idle.rs"))
+            .expect("read the daemon's idle module");
 
     // Comments stripped first, and the distinction is the point rather than an implementation
     // convenience: this module *should* talk about the sandbox in its prose — the exception at
@@ -316,7 +317,7 @@ fn the_only_idle_difference_between_placements_is_the_one_the_user_asked_for() {
         assert!(
             !args
                 .iter()
-                .any(|a| a.starts_with(micold_core::spawn::IDLE_STOP_ENV)),
+                .any(|a| a.starts_with(micold_core::fleet::spawn::IDLE_STOP_ENV)),
             "the idle rule is told through the configuration file, not the environment: {args:?}"
         );
     }

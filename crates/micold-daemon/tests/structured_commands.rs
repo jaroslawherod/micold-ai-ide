@@ -11,13 +11,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::SinkExt;
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
-use micold_core::session::{AiCli, SessionId, SessionLocation};
-use micold_core::structured::commands::{parse_initialize, TERMINAL_ONLY};
-use micold_core::structured::{ReportedCommand, StructuredEvent};
-use micold_core::terminal::LaunchMode;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::sessions::session::{AiCli, SessionId, SessionLocation};
+use micold_core::sessions::structured::commands::{parse_initialize, TERMINAL_ONLY};
+use micold_core::sessions::structured::{ReportedCommand, StructuredEvent};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -39,7 +39,7 @@ fn started(project: &Path, script: &str) -> (Arc<DaemonState>, SessionId) {
     let session = structured_session(SessionLocation::Default);
     let id = session.id;
     let state = service(project, vec![session]);
-    micold_daemon::server::spawn_input_driver(Arc::clone(&state));
+    micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
     stream_script(project, script);
     state.start_session(id, LaunchMode::Fresh).expect("starts");
     (state, id)
@@ -153,14 +153,14 @@ async fn initialize_is_the_first_stdin_line_and_a_command_first_prompt_follows_u
         project.path(),
         &format!("initialize\n{}", replay_each("command-skill.jsonl")),
     );
-    let (_, typed) = micold_daemon::ops::start_with_prompt(
+    let (_, typed) = micold_daemon::workspaces::ops::start_with_prompt(
         &state,
         id,
         project.path(),
         AiCli::ClaudeCode,
         LaunchMode::Fresh,
-        micold_core::occupancy::Additional::Yes,
-        Some(micold_daemon::ops::FirstPrompt {
+        micold_core::sessions::occupancy::Additional::Yes,
+        Some(micold_daemon::workspaces::ops::FirstPrompt {
             text: "/greet Ada",
             asked: tokio::time::Instant::now(),
             require_bracketed: false,
@@ -295,7 +295,7 @@ async fn two_sessions_each_get_their_own_note() {
             .start_session_gated(
                 *id,
                 LaunchMode::Fresh,
-                micold_core::occupancy::Additional::Yes,
+                micold_core::sessions::occupancy::Additional::Yes,
             )
             .expect("starts");
     }
@@ -463,8 +463,8 @@ async fn a_command_sent_while_busy_is_queued_and_delivered_unchanged() {
 /// latest note while it is held, a later note in its place, the fallback once it is evicted.
 #[test]
 fn the_command_list_is_the_one_the_history_holds() {
-    use micold_core::structured::commands::{CommandList, ListSource};
-    use micold_daemon::structured::{EventStream, StreamBounds};
+    use micold_core::sessions::structured::commands::{CommandList, ListSource};
+    use micold_daemon::sessions::structured::{EventStream, StreamBounds};
     let stream = EventStream::with_bounds(StreamBounds {
         max_events: 3,
         ..StreamBounds::default()

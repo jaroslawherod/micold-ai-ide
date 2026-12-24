@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let document = micold_core::client_api::schema::document();
+    let document = micold_core::platform::client_api::schema::document();
     let Some(path) = std::env::args_os().nth(1) else {
         print!("{document}");
         return ExitCode::SUCCESS;

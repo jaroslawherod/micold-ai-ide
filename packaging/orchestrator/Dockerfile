@@ -26,7 +26,7 @@ ENV CARGO_TARGET_DIR=/build/target
 ARG CARGO_FEATURES=""
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/target \
-    cargo build --release --locked -p micold-daemon --bin micold-daemon ${CARGO_FEATURES:+--features "$CARGO_FEATURES"} \
+    cargo build --release --locked -p micold-orchestrator --bin micold-daemon ${CARGO_FEATURES:+--features "$CARGO_FEATURES"} \
     && install -m 0755 /build/target/release/micold-daemon /micold-daemon
 
 # Where the daemon binary comes from: the compile above, or the prebuilt one (#2473).
@@ -38,8 +38,8 @@ FROM daemon-${BIN_SOURCE} AS daemon-bin
 
 # The daemon image (`--target daemon`, scripts/local-stack/local-stack-kind.sh): the same binary on Node 24 (Debian 12
 # bookworm, glibc 2.36 like the builder) with git, gh, ca-certificates and Claude Code, because the daemon
-# clones GitHub projects by running `git` (crates/micold-daemon/src/repo_clone.rs), reads GitHub through
-# `gh` (crates/micold-core/src/github.rs) and starts sessions with `claude` (#2190), none of which
+# clones GitHub projects by running `git` (crates/micold-daemon/src/workspaces/repo_clone.rs), reads GitHub through
+# `gh` (crates/micold-core/src/trackers/github.rs) and starts sessions with `claude` (#2190), none of which
 # distroless has. It also holds the tools the autopilot scripts of a session call (jq, python3, uptime
 # from procps, mise; #2247, the `session` rows of scripts/checks/image-binaries.list). Claude Code declares
 # `engines: node >=22`, so Debian's own Node would not do.

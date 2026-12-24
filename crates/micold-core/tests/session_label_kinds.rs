@@ -5,7 +5,7 @@
 //! first typed (`Derived`), or neither (`Pending`). The order matters and is one way: a title
 //! replaces a label, a label only ever fills an empty row, and nothing goes back to `Pending`.
 
-use micold_core::session::{
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
 

@@ -2,9 +2,11 @@
 //! FR-016, FR-020). Every addition is serde-defaulted, so a frame from an older peer decodes as a
 //! terminal session.
 
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, RefusedRequest, SessionSummary};
-use micold_core::session::{AiCli, SessionId, SessionKind};
-use micold_core::structured::{
+use micold_core::platform::protocol::messages::{
+    ClientMsg, DaemonMsg, RefusedRequest, SessionSummary,
+};
+use micold_core::sessions::session::{AiCli, SessionId, SessionKind};
+use micold_core::sessions::structured::{
     ContentBlock, ControlOutcome, Delta, SequencedEvent, StructuredEvent, Usage,
 };
 use uuid::Uuid;
@@ -258,14 +260,14 @@ fn a_session_request_refused_round_trips_for_every_refused_request() {
 mod prompt_input {
     use super::*;
     use bytes::BytesMut;
-    use micold_core::protocol::codec::{ClientCodec, Frame, WireFormat};
-    use micold_core::protocol::envelope::MAX_FRAME_LENGTH;
-    use micold_core::protocol::messages::{OperationResult, TurnPhase};
-    use micold_core::structured::attachment::{
+    use micold_core::platform::protocol::codec::{ClientCodec, Frame, WireFormat};
+    use micold_core::platform::protocol::envelope::MAX_FRAME_LENGTH;
+    use micold_core::platform::protocol::messages::{OperationResult, TurnPhase};
+    use micold_core::sessions::structured::attachment::{
         admit, AttachmentMeta, ImageAttachment, ImageMedia, MAX_IMAGE_BYTES,
         MAX_MESSAGE_IMAGE_BYTES,
     };
-    use micold_core::structured::{InterruptAsk, QueueEntryId, QueuedSummary, TurnId};
+    use micold_core::sessions::structured::{InterruptAsk, QueueEntryId, QueuedSummary, TurnId};
     use tokio_util::codec::Encoder;
 
     fn picture(len: usize) -> ImageAttachment {

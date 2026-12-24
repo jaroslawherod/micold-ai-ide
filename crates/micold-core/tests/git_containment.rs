@@ -5,8 +5,8 @@
 use std::path::Path;
 use std::process::Command;
 
-use micold_core::git::{containment, FakeGit, Git, GitCli};
-use micold_core::protocol::messages::BranchContainment;
+use micold_core::platform::protocol::messages::BranchContainment;
+use micold_core::workspaces::git::{containment, FakeGit, Git, GitCli};
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")

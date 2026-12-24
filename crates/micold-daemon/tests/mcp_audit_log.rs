@@ -20,11 +20,11 @@ use std::sync::{Arc, OnceLock};
 
 use alacritty_terminal::term::TermMode;
 use mcp_support::*;
-use micold_core::mcp::errors::ErrorCategory;
-use micold_core::protocol::messages::{DaemonMsg, ReviewEditOp};
+use micold_core::platform::mcp::errors::ErrorCategory;
+use micold_core::platform::protocol::messages::{DaemonMsg, ReviewEditOp};
 use micold_core::review::Side;
-use micold_core::session::{AiCli, SessionId, TerminalMode};
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::session::{AiCli, SessionId, TerminalMode};
+use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
 
 /// What a first prompt says; it must never reach the log.
@@ -174,8 +174,8 @@ async fn fixture_with(caller: SessionId, answer: Option<bool>) -> Fixture {
 /// A window that answers every prompt it is shown with `allow` (FR-014), so a destructive call
 /// can succeed or be declined.
 fn answer_every_prompt(state: &Arc<DaemonState>, allow: bool) {
-    use micold_core::protocol::codec::Frame;
-    use micold_core::protocol::messages::DaemonMsg;
+    use micold_core::platform::protocol::codec::Frame;
+    use micold_core::platform::protocol::messages::DaemonMsg;
     let mut rx = fake_window(state);
     let state = Arc::clone(state);
     tokio::spawn(async move {
@@ -516,7 +516,7 @@ async fn a_prompt_never_reaches_the_log() {
 /// line of the log, whether the send is delivered or refused.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_sent_text_never_reaches_the_log() {
-    use micold_core::mcp::policy::CrossSessionAccess;
+    use micold_core::platform::mcp::policy::CrossSessionAccess;
 
     let caller = sid(75);
     let f = fixture(caller).await;
@@ -560,7 +560,7 @@ async fn a_sent_text_never_reaches_the_log() {
 /// `parent`. The text is in no line of the log.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_text_sent_to_the_parent_never_reaches_the_log_and_the_line_names_the_session() {
-    use micold_core::mcp::policy::CrossSessionAccess;
+    use micold_core::platform::mcp::policy::CrossSessionAccess;
 
     let caller = sid(76);
     let f = fixture(caller).await;
@@ -784,7 +784,7 @@ async fn a_late_confirmation_is_audited_with_its_request_id_and_outcome() {
     };
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     tokio::time::pause();
-    tokio::time::advance(micold_daemon::mcp::confirm::CONFIRM_TIMEOUT).await;
+    tokio::time::advance(micold_daemon::platform::mcp::confirm::CONFIRM_TIMEOUT).await;
     tokio::time::resume();
     let result = call.await.unwrap();
     let id = confirmation_id(&result);

@@ -15,14 +15,14 @@ use serde_json::{json, Value};
 /// SC-007: the owner sees the daemon back within this long, with no action.
 const BACK_WITHIN: Duration = Duration::from_secs(60);
 
-fn add(ws: &mut micold_e2e::ws::Ws, name: &str) -> String {
+fn add(ws: &mut micold_e2e::platform::ws::Ws, name: &str) -> String {
     let added = ws
         .ask(json!({"type": "add_provisioned_daemon", "name": name, "settings": pod_settings()}))
         .unwrap();
     added["row"]["id"].as_str().unwrap().to_owned()
 }
 
-fn start_to_running(ws: &mut micold_e2e::ws::Ws, id: &str) {
+fn start_to_running(ws: &mut micold_e2e::platform::ws::Ws, id: &str) {
     let started = ws
         .ask(json!({"type": "start_provisioned_daemon", "daemon": id}))
         .unwrap();
@@ -33,7 +33,7 @@ fn start_to_running(ws: &mut micold_e2e::ws::Ws, id: &str) {
     );
 }
 
-fn rows(ws: &mut micold_e2e::ws::Ws) -> Vec<Value> {
+fn rows(ws: &mut micold_e2e::platform::ws::Ws) -> Vec<Value> {
     let listed = ws.ask(json!({"type": "list_provisioned_daemons"})).unwrap();
     listed["rows"].as_array().unwrap().clone()
 }

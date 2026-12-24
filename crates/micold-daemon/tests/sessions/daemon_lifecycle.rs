@@ -24,11 +24,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, RefusalReason};
-use micold_daemon::catalog::Catalog;
-use micold_daemon::idle::{IdleWindow, Presence};
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, RefusalReason};
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::idle::{IdleWindow, Presence};
+use micold_daemon::platform::state::DaemonState;
 
 use crate::conn;
 use conn::{connect_as, settings_set, SettingsPatch};
@@ -69,7 +69,7 @@ async fn the_window_arms_when_the_last_client_leaves_and_expires_after_it() {
         "the window must not be armed while a client is connected"
     );
     assert!(
-        !rule.expired(&busy, micold_core::clock::now()),
+        !rule.expired(&busy, micold_core::platform::clock::now()),
         "a connected client must hold the service up"
     );
 
@@ -87,7 +87,10 @@ async fn the_window_arms_when_the_last_client_leaves_and_expires_after_it() {
         "not idle the instant it empties"
     );
     assert!(
-        rule.expired(&alone, micold_core::clock::Uptime::from_nanos(u64::MAX)),
+        rule.expired(
+            &alone,
+            micold_core::platform::clock::Uptime::from_nanos(u64::MAX)
+        ),
         "thirty minutes with nobody connected must expire the window"
     );
 }
@@ -108,7 +111,10 @@ async fn a_live_session_does_not_hold_the_service_up() {
     // Whatever sessions this daemon is running, this is the entire state the rule reads.
     let presence: Presence = state.presence();
     assert!(
-        IdleWindow::default().expired(&presence, micold_core::clock::Uptime::from_nanos(u64::MAX)),
+        IdleWindow::default().expired(
+            &presence,
+            micold_core::platform::clock::Uptime::from_nanos(u64::MAX)
+        ),
         "the window must expire on an empty presence regardless of what is still running"
     );
 }
@@ -176,7 +182,7 @@ async fn turning_the_tool_server_binding_off_over_the_wire_reaches_every_client(
 /// reads it per request). A `SettingsSet` that does not name it leaves it as it is.
 #[tokio::test]
 async fn setting_the_cross_session_option_over_the_wire_reaches_every_client_and_the_service() {
-    use micold_core::mcp::policy::CrossSessionAccess;
+    use micold_core::platform::mcp::policy::CrossSessionAccess;
 
     let state = new_state();
     let mut a = connect_as(&state, "client-a").await;

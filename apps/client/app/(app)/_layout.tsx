@@ -3,8 +3,8 @@
 // and stays while the user moves between them.
 import React from "react";
 import { Slot } from "expo-router";
-import { AuthGate } from "../../src/auth/AuthGate";
-import { ConfirmationHost } from "../../src/features/session/ConfirmationHost";
+import { AuthGate } from "../../src/features/access/AuthGate";
+import { ConfirmationHost } from "../../src/features/sessions/ConfirmationHost";
 
 export default function ProtectedLayout() {
   return (

@@ -14,25 +14,25 @@
 // unix-only: the stand-in CLI of support/structured.rs is a POSIX shell script on PATH.
 #![cfg(unix)]
 
-use micold_core::depth::{Depth, Standing};
+use micold_core::workspaces::depth::{Depth, Standing};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use futures_util::SinkExt;
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
     ClientMsg, DaemonMsg, OperationResult, SessionSummary, WireLifecycle,
 };
-use micold_core::session::{AiCli, SessionId, SessionKind, SessionLocation};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::terminal::LaunchMode;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{AiCli, SessionId, SessionKind, SessionLocation};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -139,14 +139,14 @@ fn delivered(dir: &Path) -> Vec<String> {
 
 /// Start `id` fresh with [`PROMPT`] as its first prompt, as a client creating it with one does.
 async fn start_with_prompt(state: &Arc<DaemonState>, id: SessionId, project: &Path) {
-    let (_, typed) = micold_daemon::ops::start_with_prompt(
+    let (_, typed) = micold_daemon::workspaces::ops::start_with_prompt(
         state,
         id,
         project,
         AiCli::ClaudeCode,
         LaunchMode::Fresh,
-        micold_core::occupancy::Additional::Yes,
-        Some(micold_daemon::ops::FirstPrompt {
+        micold_core::sessions::occupancy::Additional::Yes,
+        Some(micold_daemon::workspaces::ops::FirstPrompt {
             text: PROMPT,
             asked: tokio::time::Instant::now(),
             require_bracketed: false,
@@ -257,7 +257,7 @@ fn restarted_with(
             "",
             AiCli::ClaudeCode,
             kind,
-            micold_core::occupancy::Additional::Yes,
+            micold_core::sessions::occupancy::Additional::Yes,
             Standing::worker(Depth(0)),
         )
         .expect("created");
@@ -334,10 +334,12 @@ async fn stop_start_and_restart_resume_the_same_conversation() {
     stream_script(dir, &answering());
     start_with_prompt(&state, id, dir).await;
     // The daemon's note of the first prompt (#941 R3), then the CLI's answer.
-    let mut first = vec![micold_core::structured::StructuredEvent::UserSent {
-        text: PROMPT.into(),
-        attachments: vec![],
-    }];
+    let mut first = vec![
+        micold_core::sessions::structured::StructuredEvent::UserSent {
+            text: PROMPT.into(),
+            attachments: vec![],
+        },
+    ];
     first.extend(fixture_events("text-turn.jsonl"));
     let mut watching = viewer(&state, dir, id).await;
     events_until(&mut watching, id, |got| got.len() >= first.len()).await;
@@ -409,7 +411,7 @@ async fn a_daemon_restart_keeps_the_kind_and_resumes_the_conversation() {
                 "",
                 AiCli::ClaudeCode,
                 SessionKind::Structured,
-                micold_core::occupancy::Additional::Yes,
+                micold_core::sessions::occupancy::Additional::Yes,
                 Standing::worker(Depth(0)),
             )
             .expect("created");
@@ -521,15 +523,15 @@ async fn after_a_clear_every_later_launch_resumes_the_cleared_conversation() {
     let dir = &project.path().canonicalize().unwrap();
     save_project(store.path(), dir);
     let state = daemon(store.path());
-    micold_daemon::server::spawn_input_driver(Arc::clone(&state));
-    micold_daemon::server::spawn_conversation_reports(Arc::clone(&state));
+    micold_daemon::platform::server::spawn_input_driver(Arc::clone(&state));
+    micold_daemon::platform::server::spawn_conversation_reports(Arc::clone(&state));
     let id = state
         .create_session_of_kind(
             dir,
             "",
             AiCli::ClaudeCode,
             SessionKind::Structured,
-            micold_core::occupancy::Additional::Yes,
+            micold_core::sessions::occupancy::Additional::Yes,
             Standing::worker(Depth(0)),
         )
         .expect("created");
@@ -645,7 +647,7 @@ async fn a_superseded_cleared_conversation_is_no_second_session() {
             "",
             AiCli::ClaudeCode,
             SessionKind::Structured,
-            micold_core::occupancy::Additional::Yes,
+            micold_core::sessions::occupancy::Additional::Yes,
             Standing::worker(Depth(0)),
         )
         .expect("created");

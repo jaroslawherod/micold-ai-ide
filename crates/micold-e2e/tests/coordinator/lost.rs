@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::rig::{assert_no_daemon_names, end_workers, placed_on, ready_on_both, refusal, Running};

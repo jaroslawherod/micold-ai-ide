@@ -144,7 +144,7 @@ figure only approximates them. The 1536 MiB per-unit figure is an estimate that 
 This table is an estimate until the gate is measured. It assumes one gate peaks at about 5.5 GiB (extrapolated from the lower bound), the daemon reserve is 1.5 GiB and
 each other unit idles at about 1.5 GiB. The build lock lets one build run at a time, so the units
 that fit beside one running gate are `1 + floor((host - 7 GiB) / 1.5 GiB)`. `jobs` and `cap` are the
-formulas above (`micold_core::memory::cap`, the figure `start_capacity` reports), with 20 cores.
+formulas above (`micold_core::platform::memory::cap`, the figure `start_capacity` reports), with 20 cores.
 
 | Host memory | `CARGO_BUILD_JOBS` | `start_capacity` `cap` | Concurrent units beside one gate |
 |---|---|---|---|

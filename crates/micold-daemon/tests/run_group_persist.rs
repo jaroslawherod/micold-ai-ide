@@ -13,8 +13,8 @@ use crate::runs_support;
 use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
 
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind};
-use micold_core::session::AiCli;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind};
+use micold_core::sessions::session::AiCli;
 use runs_support::{
     attach, branch_exists, connect, create_msg, created, next_runs_push, request, settled, window,
     Sandbox, BOUND, ENV, QUIET,
@@ -239,15 +239,15 @@ async fn w5_forgetting_the_project_removes_its_runs_file() {
 
 // --- M2: restarts, deletes, Dismiss group ---
 
-use micold_core::protocol::messages::OperationResult;
-use micold_core::runs::store::RunsFile;
-use micold_core::runs::{GroupId, RunGroup, RunStatus, RunStep};
-use micold_core::worktree::CreateMode;
+use micold_core::coordination::runs::store::RunsFile;
+use micold_core::coordination::runs::{GroupId, RunGroup, RunStatus, RunStep};
+use micold_core::platform::protocol::messages::OperationResult;
+use micold_core::workspaces::worktree::CreateMode;
 
 /// The groups a freshly attached window is told about.
 async fn attached_groups(
     s: &Sandbox,
-    state: &Arc<micold_daemon::state::DaemonState>,
+    state: &Arc<micold_daemon::platform::state::DaemonState>,
 ) -> Vec<RunGroup> {
     let _ = s;
     let mut client = connect(state).await;
@@ -262,7 +262,9 @@ async fn attached_groups(
 }
 
 /// A settled two-run group, then the same service restarted over the same store.
-async fn group_then_restart(s: &Sandbox) -> (RunGroup, Arc<micold_daemon::state::DaemonState>) {
+async fn group_then_restart(
+    s: &Sandbox,
+) -> (RunGroup, Arc<micold_daemon::platform::state::DaemonState>) {
     let project = s.project();
     let mut client = window(&s.state, &project).await;
     let (answer, _) = request(&mut client, 1, create_msg(1, &project, vec![CLAUDE; 2])).await;
@@ -315,7 +317,11 @@ async fn half_created(s: &Sandbox, client: &mut runs_support::Client) {
     assert!(answer.is_ok(), "the leftover worktree: {answer:?}");
 }
 
-fn extra_run(group: &RunGroup, number: u8, status: RunStatus) -> micold_core::runs::Run {
+fn extra_run(
+    group: &RunGroup,
+    number: u8,
+    status: RunStatus,
+) -> micold_core::coordination::runs::Run {
     let mut run = group.runs[0].clone();
     run.number = number;
     run.names.dir_name = format!("feat-login-page-{number}");

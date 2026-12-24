@@ -15,16 +15,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{
     ActivitySignal, ClientMsg, DaemonMsg, PermissionRequest, PromptChoice, PromptId,
     QuestionAnswer, Resolution, WithdrawReason,
 };
-use micold_core::session::{PermissionMode, Session, SessionId, SessionLocation};
-use micold_core::structured::permission::{DecisionRefusal, RequestKind};
-use micold_core::terminal::LaunchMode;
-use micold_daemon::activity::{ActivityEvent, HookKind};
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::session::{PermissionMode, Session, SessionId, SessionLocation};
+use micold_core::sessions::structured::permission::{DecisionRefusal, RequestKind};
+use micold_core::sessions::terminal::LaunchMode;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::activity::{ActivityEvent, HookKind};
 use serde_json::{json, Value};
 
 #[path = "support/conn.rs"]
@@ -62,7 +62,7 @@ impl Daemon {
             .iter()
             .map(|_| {
                 let mut session = structured_session(SessionLocation::Default);
-                session.lifecycle = micold_core::session::SessionLifecycle::Idle;
+                session.lifecycle = micold_core::sessions::session::SessionLifecycle::Idle;
                 session
             })
             .collect();
@@ -94,7 +94,7 @@ impl Daemon {
             .collect();
         let state = mcp::state_over(listed, store);
         mcp::serve_tool_server(&state, bindings.to_path_buf()).await;
-        micold_daemon::server::spawn_mode_reports(Arc::clone(&state));
+        micold_daemon::platform::server::spawn_mode_reports(Arc::clone(&state));
         state
     }
 
@@ -118,7 +118,7 @@ impl Daemon {
     }
 
     /// Session `n`'s summary as the catalog lists it now.
-    fn summary(&self, n: usize) -> micold_core::protocol::messages::SessionSummary {
+    fn summary(&self, n: usize) -> micold_core::platform::protocol::messages::SessionSummary {
         self.state
             .catalog_snapshot()
             .projects
@@ -1484,7 +1484,7 @@ async fn a_mode_change_leaves_a_pending_request_alone() {
 /// as before.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_model_pick_leaves_a_pending_request_alone() {
-    use micold_core::structured::model::{ModelChoice, ModelName};
+    use micold_core::sessions::structured::model::{ModelChoice, ModelName};
     let daemon = Daemon::new(1).await;
     let mut a = window(&daemon.state).await;
     let dir = daemon.dir(0);
@@ -1514,9 +1514,9 @@ async fn a_model_pick_leaves_a_pending_request_alone() {
 /// written once, after the turn, not before.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_effort_pick_leaves_a_pending_request_alone() {
-    use micold_core::structured::effort::{EffortChoice, EffortLevel};
+    use micold_core::sessions::structured::effort::{EffortChoice, EffortLevel};
     let daemon = Daemon::new(1).await;
-    micold_daemon::server::spawn_input_driver(Arc::clone(&daemon.state));
+    micold_daemon::platform::server::spawn_input_driver(Arc::clone(&daemon.state));
     let mut a = window(&daemon.state).await;
     let dir = daemon.dir(0);
     let result = fixture_lines("text-turn.jsonl")

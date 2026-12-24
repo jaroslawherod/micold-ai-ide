@@ -14,9 +14,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use micold_core::settings::{JsonFileSettingsStore, SettingsStore};
-use micold_core::store::LoadStatus;
-use micold_core::theme::ThemePreference;
+use micold_core::platform::settings::{JsonFileSettingsStore, SettingsStore};
+use micold_core::platform::theme::ThemePreference;
+use micold_core::workspaces::store::LoadStatus;
 use serde_json::Value;
 
 /// The contracts that show an on-disk `settings.json`. Named rather than globbed, for the same

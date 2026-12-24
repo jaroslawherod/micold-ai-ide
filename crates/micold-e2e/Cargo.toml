@@ -27,7 +27,7 @@ serde_json = { workspace = true }
 tempfile = { workspace = true }
 # `provisioning_api` (#1957, T029) serves the client API in-process over a fake target.
 micold-core = { workspace = true }
-micold-daemon = { path = "../micold-daemon", features = ["test-env"] }
+micold-orchestrator = { path = "../micold-orchestrator", features = ["test-env"] }
 tokio = { workspace = true }
 
 [[test]]

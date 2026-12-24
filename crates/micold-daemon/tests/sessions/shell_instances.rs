@@ -7,17 +7,17 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::messages::SessionProcess;
-use micold_core::session::{
+use micold_core::platform::protocol::messages::SessionProcess;
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, ShellInstanceId, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
-use micold_daemon::supervisor::PtySession;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 
 /// What a terminal sends for Enter: a newline through a Unix PTY, a carriage return through ConPTY.
@@ -238,7 +238,7 @@ fn a_shell_opened_without_a_primary_is_reclaimed_when_the_session_is_removed() {
 fn reported_live_shells(
     state: &DaemonState,
     id: SessionId,
-) -> Vec<micold_core::session::ShellInstanceId> {
+) -> Vec<micold_core::sessions::session::ShellInstanceId> {
     state
         .welcome_payload()
         .0

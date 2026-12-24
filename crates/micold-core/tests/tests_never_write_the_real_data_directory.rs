@@ -84,7 +84,7 @@ fn workspace_root() -> PathBuf {
 fn test_sources() -> Vec<PathBuf> {
     let root = workspace_root();
     let mut sources = Vec::new();
-    for crate_name in ["micold-core", "micold-daemon"] {
+    for crate_name in ["micold-core", "micold-daemon", "micold-orchestrator"] {
         collect_rust_files(
             &root.join("crates").join(crate_name).join("tests"),
             &mut sources,

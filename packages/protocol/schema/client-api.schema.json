@@ -1037,7 +1037,7 @@
       ]
     },
     "ClientPermissionMode": {
-      "description": "How a structured session asks before Claude uses a tool (#2206): the wire's\n[`PermissionMode`](crate::session::PermissionMode) as the client API names it.",
+      "description": "How a structured session asks before Claude uses a tool (#2206): the wire's\n[`PermissionMode`](crate::sessions::session::PermissionMode) as the client API names it.",
       "oneOf": [
         {
           "const": "auto",
@@ -1658,7 +1658,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The structured session's permission mode (#2206, FR-001); absent creates it in Default\n(from M2 of #2206, in Auto for a structured Claude session). Present with a terminal\nor non-Claude create is refused `not_structured` with the sentence of\n[`ModeRefusal::NotStructured`](crate::session::ModeRefusal); `auto` for a daemon\nwithout `permission-auto/1` is refused `daemon_needs_upgrade`."
+              "description": "The structured session's permission mode (#2206, FR-001); absent creates it in Default\n(from M2 of #2206, in Auto for a structured Claude session). Present with a terminal\nor non-Claude create is refused `not_structured` with the sentence of\n[`ModeRefusal::NotStructured`](crate::sessions::session::ModeRefusal); `auto` for a daemon\nwithout `permission-auto/1` is refused `daemon_needs_upgrade`."
             },
             "project": {
               "description": "The project's id.",
@@ -6336,7 +6336,7 @@
       "type": "object"
     },
     "JiraLink": {
-      "description": "A project's Jira connection as the registry and the wire carry it (#2126 M8): the three parts of\na [`JiraConnection`](crate::jira::JiraConnection), never a token.",
+      "description": "A project's Jira connection as the registry and the wire carry it (#2126 M8): the three parts of\na [`JiraConnection`](crate::trackers::jira::JiraConnection), never a token.",
       "properties": {
         "email": {
           "description": "The account the Jira token belongs to.",

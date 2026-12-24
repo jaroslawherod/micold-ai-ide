@@ -18,12 +18,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use micold_core::sandbox::argv;
-use micold_core::sandbox::cli::CliRuntime;
-use micold_core::sandbox::exec::SystemRunner;
-use micold_core::sandbox::image::{ImageChoice, OwnImage};
-use micold_core::sandbox::runtime::ContainerRuntime;
-use micold_core::sandbox::{
+use micold_core::fleet::sandbox::argv;
+use micold_core::fleet::sandbox::cli::CliRuntime;
+use micold_core::fleet::sandbox::exec::SystemRunner;
+use micold_core::fleet::sandbox::image::{ImageChoice, OwnImage};
+use micold_core::fleet::sandbox::runtime::ContainerRuntime;
+use micold_core::fleet::sandbox::{
     CredentialLayout, MountSet, SandboxProfile, SandboxSpec, SANDBOX_HOME_DIR,
 };
 
@@ -38,7 +38,7 @@ use sandbox_real_support::{image, make_keys, program, runtime_kind, wait_for_ssh
 /// sandbox is up must neither fight it for the port nor accidentally test against it.
 struct Sandbox {
     _dir: tempfile::TempDir,
-    keys: micold_core::provision::keys::DaemonKeys,
+    keys: micold_core::fleet::provision::keys::DaemonKeys,
     container: String,
     network: String,
     port: u16,
@@ -60,7 +60,7 @@ impl Sandbox {
         std::fs::create_dir_all(&project).unwrap();
         // Before the runtime sees them: it would create a missing bind source owned by root.
         std::fs::create_dir_all(state.join(SANDBOX_HOME_DIR)).unwrap();
-        let delivery = micold_core::sandbox::DeliveryMount::beside(&state);
+        let delivery = micold_core::fleet::sandbox::DeliveryMount::beside(&state);
         std::fs::create_dir_all(&delivery.config).unwrap();
         std::fs::create_dir_all(&delivery.secrets).unwrap();
         let (keys, secret) = make_keys(&state, port);
@@ -70,7 +70,7 @@ impl Sandbox {
             image: ImageChoice::Own(OwnImage::Reference(image())),
             ..SandboxProfile::default()
         };
-        let (uid, gid) = micold_core::sandbox::host_identity();
+        let (uid, gid) = micold_core::fleet::sandbox::host_identity();
         let spec = SandboxSpec {
             name: container.clone(),
             mounts: MountSet::build(

@@ -1,7 +1,7 @@
 # The provisioned daemons of the tokens release (#2838). Sourced by scripts/e2e/e2e-kind.sh before the
 # `tokens`, `coordinator`, `access` and daemon-backed `restart` suites; uses its cluster, ns, DAEMON_IMAGE, say
 # and the scripts/e2e/e2e-kind-common.sh helpers. Adds three daemons through the client API, each a
-# Deployment micold-<id> in $tok_ns, and exports MICOLD_E2E_DAEMON_IDS (crates/micold-e2e/src/daemons.rs).
+# Deployment micold-<id> in $tok_ns, and exports MICOLD_E2E_DAEMON_IDS (crates/micold-e2e/src/fleet/daemons.rs).
 
 TOK_VOLUME=/var/lib/micold-daemon
 tokk() { e2e_ns_kubectl "$tok_ns" "$@"; }

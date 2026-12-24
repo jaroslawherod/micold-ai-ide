@@ -10,14 +10,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{
+use micold_core::platform::settings::FakeSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLifecycle, SessionLocation, TerminalMode,
 };
-use micold_core::settings::FakeSettingsStore;
-use micold_core::store::FakeProjectStore;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::FakeProjectStore;
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
 
 /// A restored (loaded-from-disk) session — `Idle`, as every durable record loads.
 fn restored(id: SessionId, mode: TerminalMode) -> Session {

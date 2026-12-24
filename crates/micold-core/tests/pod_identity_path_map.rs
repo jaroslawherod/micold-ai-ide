@@ -5,9 +5,9 @@
 
 use std::path::Path;
 
-use micold_core::link::resolve::resolve;
-use micold_core::link::{Link, LinkContext, LinkOrigin, Target};
-use micold_core::sandbox::pathmap::map_for;
+use micold_core::fleet::sandbox::pathmap::map_for;
+use micold_core::sessions::link::resolve::resolve;
+use micold_core::sessions::link::{Link, LinkContext, LinkOrigin, Target};
 
 /// What a pod's session resolves links against: no sandbox, so no path translation.
 fn pod_context() -> LinkContext {
