@@ -1,0 +1,36 @@
+# schema: ledger
+flow: feature
+issue: 2910
+slug: auto-start-queued-task
+input: "Auto-start the next queued task when the board has room (opt-in per project), #2910"
+labels:
+  - enhancement
+  - in-progress
+  - "flow:feature"
+  - "area:coordinator"
+effort: high
+model: sonnet
+supervised: false
+worktree_branch: task-5ad773fe
+started: 2026-12-24
+phase: spec
+next_step: Run the clarify unit on specs/2910-auto-start-queued-task/spec.md
+prs: []
+milestones: []
+tasks:
+  - id: spec
+    unit: Spec 2910
+    model: sonnet
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: spec-review
+        status: run
+        result: pending
+decisions: []
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
