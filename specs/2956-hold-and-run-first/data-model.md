@@ -17,7 +17,7 @@ rows of before read as "never held, no mark". All of this file is M1; M2 is open
 | `Kind` (new) | `Phase { project, phase }`; `AllProjects`; `Host(BTreeSet<Pool>)` | a kind of room |
 | `Ask` (new, internal) | `who`, `class`, `needs: Vec<Kind>`, `takes: Vec<Kind>`, `since` | see *Asks* |
 | `Obstacle` (new) | `Dependency`, `Blocked`, `CoordinatorStopped`, `StartFailed`, `NoSpace { next_try }`, `CoordinatorFirst`, `Unreachable`, `Outside(Vec<Outside>)` | why a first task keeps no room, for display. Made by `obstacle(board, rooms, item)`, see *Keeping room* |
-| `Lacks` (new) | `Room { full: Vec<FullKind> }` or `Obstacle` | what a first task shows (FR-018) |
+| `Lacks` (new) | `Room { full: Vec<FullKind>, takers }` or `Obstacle` | what a first task shows (FR-018) |
 
 `StartRefusal` gets `OnHold` (`on_hold`) and `KeptForFirst { first }` (`kept_for_first`). `Gate` gets `OnHold` and `NoSlot`: today a
 missing slot in REVIEW/SHIP can only mean the dependency.
@@ -56,7 +56,7 @@ One per item that waits. `T` is `want.to`, or the present phase without a `want`
 | `Paused`, dependency ready | without a slot | its phase below the limit | the same |
 | `AfterHold`, no return, not BLOCKED | without a slot | `T` below the limit; `AllProjects` when `T` is PLAN or IMPLEMENT | the same |
 | `Taken`, forward `want`, not BLOCKED, dependency ready | forward | `T` below the limit | `T` |
-| first task in TODO | start | the start phase below the limit, `AllProjects` | the same; *carried out elsewhere*: by `first_start_tick` |
+| first task in TODO without an `Obstacle` and not BLOCKED | start | the start phase below the limit, `AllProjects` | the same; *carried out elsewhere*: by `first_start_tick` |
 | `Taken`, needs its worker, no session, `machine_wait` set (a return whose machine was full) | return | `Host` | `Host`; it keeps its slot as today; *carried out elsewhere*: by `bring_back` |
 
 - An ask that is *carried out elsewhere* changes nothing on the board when it fits, but its places are taken in the reckoning of that
@@ -68,7 +68,10 @@ One per item that waits. `T` is `want.to`, or the present phase without a `want`
   judged by `start_check` with the last ones, and the present check at the claim (`accept`, `placement`) has the last word. With `Unreachable`, or when it was not looked at, it waits.
   A BLOCKED `AfterHold` item makes no ask
   (FR-014).
-- A first task has class *first* whatever its row says; among them the highest `order`. Then return, without a slot, forward.
+- A first task has class *first* whatever its row says; among them the highest `order`. Then return, without a slot, forward. Returns and
+  forward moves keep today's order (by group `(project, phase)` in key order, within a group `first()`); without a slot, the longest wait.
+- A first task in TODO with an `Obstacle` (see *Keeping room*) makes no ask: it takes no place in the reckoning, so a resumed item
+  behind it gets the room, also the one it comes after.
 - An `AfterHold` item that waits only for its dependency becomes `Paused`.
 
 ### Keeping room
@@ -97,6 +100,12 @@ It does not keep it for ever. Every refusal of `start_check` is either about roo
 start then refuses is a failed start (`StartFailed`), or, for room, tried at the next look: look and claim count with the same functions
 (`placement::room`, `Book`), so they differ only by what changed in between.
 
+### `first_room`
+
+`Taker.frees` holds the index of each full kind that holding the taker gives a place of. It never holds the index of a `Pods` room: a held
+worker keeps its pod in M1 (plan, Design 7), so a taker with a pod frees no place for a pod. Such a taker is listed all the same, with the other full kinds
+it frees, also when that is none. Test: all places for pods are taken, the chosen task lacks only a pod; no taker frees it, and no picks are enough.
+
 ### Invariants (each a generated test over `World`)
 
 1. A phase is above its limit only by the overflow of returns; `AllProjects` is above its limit only by returns and planned items.
@@ -108,11 +117,13 @@ start then refuses is a failed start (`StartFailed`), or, for room, tried at the
 5. A generated board in which something waits moves on when a pending outside event happens (`no_generated_board_locks_up`), else every
    waiting item waits for a person's resume, decision or answer.
 6. A board without `OnHold`, `AfterHold` and first marks gives the same changes as the present `settle`: the old function is kept in the
-   test module as the oracle.
+   test module as the oracle. One difference is meant (FR-013): tasks paused for their dependency that compete across groups go by the
+   longest wait, not by the group's key; the generated comparison has at most one such group with room to compete for.
 7. `settle` on a settled board with the same facts changes nothing. So a first task whose ask fits there, and every start that `start_check` admits
    there, still fits when the start asks. While facts change, only a first task that was marked later takes room that a keeper's ask fitted in.
 8. A task whose pod found no space is in no phase's count and makes no try until `quiet` ends, without a first mark too.
-9. A first task in TODO that `start_check` refuses for anything but room keeps none.
+9. A first task in TODO that `start_check` refuses for anything but room keeps none and takes none. A generated board has one whose
+   dependency is resumed and waits for the very phase and `AllProjects` place the first task would take: the dependency gets it.
 
 ## Tables
 
@@ -139,9 +150,9 @@ No new column: `parked_at` and `brief_due` say what is needed. A worker held bef
 
 | Column | Meaning |
 |---|---|
-| `on_node` INTEGER NOT NULL DEFAULT 0 | its present pod had a node ([research R10](research.md)); the migration sets 1 where `running_since` is set |
+| `on_node` INTEGER NOT NULL DEFAULT 0 | its present pod was given a node by the cluster: the instance's state is `AwaitLink` with no `waiting`, or `Running`, as `placed()` of `worker_pods_store.rs` reads it, linked or not ([research R10](research.md)); the migration sets 1 where `running_since` is set |
 
-The delete of a row with `on_node` clears `room_backoff.quiet_until`. The states of the row stay as they are. A hold while it is `starting` ends the start
+The delete of a row with `on_node`, and the removal of its pod for a further attempt, clear `room_backoff.quiet_until`; a further attempt starts at `on_node` = 0. The states of the row stay as they are. A hold while it is `starting` ends the start
 as `cancel_task` does, with the item `OnHold` in TODO (FR-031). A held worker whose pod runs stays `running`, as a parked one, and #2915 FR-019 holds
 for its unsaved work when its unit is closed.
 

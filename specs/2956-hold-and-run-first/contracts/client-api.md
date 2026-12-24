@@ -44,7 +44,7 @@ pub struct TaskHold { since: i64, by: OrderedBy, for_task: Option<String>, stopp
 pub enum OrderedBy { User { name: String }, Coordinator }
 pub struct TaskFirst { place: u32 /* 1 goes first */, since: i64, by: OrderedBy, lacks: Option<FirstLacks> }
 pub enum FirstLacks {
-    Room { full: Vec<FullRoom> },
+    Room { full: Vec<FullRoom>, takers: Vec<Taker> },   // takers as in `first_room`: the card names them, those that need a person marked (FR-018)
     Dependency { on_hold: bool }, Blocked, CoordinatorStopped, StartFailed, NoSpace { next_try: Option<i64> },
     CoordinatorFirst, Unreachable,
 }
@@ -72,12 +72,14 @@ pub struct FullRoom {
 pub struct Taker {
     task: String, title: String, project: String, coordinator: String, phase: TaskPhase,
     busy: bool, first: bool, needs_person: bool,
-    frees: Vec<usize>,              // indices into `full`
+    frees: Vec<usize>,              // indices into `full`; never one of a `Pods` room (M1 gives no pod back)
     pickable: bool,                 // false for the task the chosen one comes after
 }
 ```
 
 The picks free enough when for every `full[i]` at least `short` picked takers have `i` in `frees`. No daemon and no pod is named.
+No taker frees a `Pods` room, so with one in `full` the picks are never enough and the dialog says so; "Run first" can still be confirmed.
+Scenario `all_pods_taken` of `board-scenarios.json`: all places for pods are taken, takers are ticked, the line stays not enough.
 
 ## User interface
 

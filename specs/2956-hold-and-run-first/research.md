@@ -36,9 +36,9 @@ what it takes, its class), sorts it by FR-013 and applies the first one that fit
 over. The exchange of #2814 FR-009 stays the last step. Classes: first tasks, returns, tasks without a slot, forward moves.
 
 **Rationale**: the order now crosses the steps (a first task's forward move goes before another's return), and keeping room has to be
-judged for every kind of ask in one place. Within the classes "returns" and "forward moves" the present order (`first()`: best
-position of each coordinator, the longest waiting of these first) stays, so boards without holds behave as before (SC-010). Tasks
-without a slot go by the longest wait (FR-013); no existing test has two of them that compete.
+judged for every kind of ask in one place. Within the classes "returns" and "forward moves" the present order (the groups
+`(project, phase)` in key order, in a group `first()`: best position of each coordinator, the longest waiting of these first) stays, so boards without holds behave as before (SC-010). Tasks
+without a slot go by the longest wait (FR-013); this differs from today only where paused tasks of different groups compete under the limit over all projects.
 
 **Rejected**: a fifth step in front of the four: it cannot stop the others from taking the room a first task keeps.
 
@@ -140,13 +140,12 @@ That is on purpose: #1729 FR-012 has an expired daemon enrol again, and it then 
 | | What | Security checks | Against the spec | Cost |
 |---|---|---|---|---|
 | A | A new one-time token for the same id and volume, made when the orchestrator brings the pod back | all three refusals above get an exception; who may use it has to be designed | nothing | an issue of its own with a security review; also the listener and the pod: a scale-up builds no new pod today, and the container `enroll` skips a volume that has a CA file |
-| B | A new daemon id on the old volume, by the enrolment of today | none | FR-028 (the worker keeps its identity) | the claim is named after the instance; unit, session and routes move to another id |
+| B | A new daemon id on the old volume | no check changes | FR-028 (the worker keeps its identity) | the pod changes too: today's enrolment does nothing on a volume that has a CA file (core `fleet/provisioning/pod.rs`); the claim is named after the instance; unit, session and routes move to another id |
 | C | The pod comes back for a minute in the last third of each certificate, renews and goes | none | FR-028, FR-029: when there is no place or node in that time, the files are out of reach for good | a schedule, and places taken by held tasks |
-| D | No M2: a held worker's pod keeps its place until the unit is closed | none | FR-028 to FR-030 and SC-008 leave this feature: a hold frees slots, but no pod | none |
+| D | No M2: a held worker's pod keeps its place until the unit is closed | none | FR-028 to FR-030 and SC-008 leave this feature: a hold frees slots, but no pod; FR-004's second sentence ("Its host room MUST be free as soon as its session has stopped") is not met for workers with pods | none |
 
 **Recommended**: D now, so that M1 ships, and A as an issue of its own; M2 follows when A is there. The rest of a design for M2 (suspending in the
-listener, the states of the row, the come-back, the files of a unit closed on hold) is in commit 7abb1df1b, `research.md` R9 to R11 and
-`data-model.md` *WorkerState*. Two review rounds left no finding open against that part; it can be taken up from there.
+listener, the states of the row, the come-back, the files of a unit closed on hold) is kept in [m2-draft.md](m2-draft.md). Two review rounds left no finding open against that part; it can be taken up from there.
 
 **Rejected**: to accept the expired certificate while the orchestrator waits for the daemon (R15 of that commit). It relaxes the check of the date in
 two places, and plan review round 2 found four ways round it.
@@ -154,12 +153,12 @@ two places, and plan review round 2 found four ways round it.
 ## R10. The try after a cluster without space
 
 **Decision**: the silence of #2915 (`room_backoff`) is the clock for a first task too: "the next try is due" is `!quiet`. A new column
-`worker_pods.on_node` is set when the row's step leaves `Pod` (its daemon linked, so the pod runs on a node: `Beside.placed`) and cleared when a further attempt makes a new pod. The silence is ended when a
-row with `on_node` is deleted, no longer by `running_since`.
+`worker_pods.on_node` is set when the cluster gives the pod its node (the instance's state is `AwaitLink` with no `waiting`, or `Running`: `placed()` of
+`worker_pods_store.rs`), whether its daemon ever links or not. The silence is ended when a pod with `on_node` goes, no longer by `running_since`: its
+row is deleted, or it is removed for a further attempt, which starts at `on_node` = 0.
 
-**Rationale**: FR-016 wants the try when a pod that had a node goes. `running_since` is set only when the session runs, so a worker that is held or
-cancelled while it clones would free a node and the first task would still wait for the end of the silence. A pod on a node whose daemon never linked
-does not end it; that try waits for the clock, as today.
+**Rationale**: FR-016 wants the try when a pod that had a node goes. `running_since` is set only when the session runs, so a pod released while
+it pulls its image, waits to be online, clones or is held while it starts would free a node, and the first task would still wait up to 60 minutes.
 
 ## R12. Client
 

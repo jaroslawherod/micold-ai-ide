@@ -18,7 +18,7 @@ Each description says: only when the user asked for it; ask the user which tasks
 
 ## Changed
 
-- `list_queue`: a task has `on_hold: { since, by, for }`, `waits_for_room`, `first: { place, lacks }`; a phase has `on_hold` beside `paused`.
+- `list_queue`: a task has `on_hold: { since, by, for }`, `waits_for_room`, `first: { place, lacks }` (`lacks` for room names what is full and the holders, other coordinators' as counts); a phase has `on_hold` beside `paused`.
 - `start_task`, refused `on_hold` ("the user put this task on hold: only `resume_task`, on the user's request, takes that away") and
   `kept_for_first` ("this room is kept for \"<title>\", which runs first"). Both are no failed start and count as "no room" for auto-start.
 - `create_worktree` and `start_capacity` of a coordinator: `kept_for_first` when a first task keeps the host room (FR-017).

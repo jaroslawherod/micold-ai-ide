@@ -173,7 +173,8 @@ At the resume the marks that still stand are told once, and the worker gets `res
 ### 7. Workers with pods of their own (orch `worker_pods.rs`)
 
 A hold stops the session; the pod runs on and keeps its place, as a parked worker's does. So its link stays open, its certificate is renewed and a
-resume needs no host room. `first_room` counts such a pod as kept, and no first task keeps room for its place (`Outside::KeptPods`). The user frees
+resume needs no host room. `first_room` counts such a pod as kept and never names
+it as freed by a hold (`Taker.frees` has no `Pods` room), and no first task keeps room for its place (`Outside::KeptPods`). The user frees
 the place by closing the unit, under the rules of #2915 FR-019. A hold while the pod starts: Design 2. Tries after a cluster without space:
 [research.md](research.md) R10.
 
@@ -211,11 +212,11 @@ R-DIALOG-1 ([dialogs](../../docs/development/ui-design-rules.md#dialogs)), R-LIS
 | Layer | What |
 |---|---|
 | Core units | each row of the tables in data-model.md; the walk of every edge case of the spec, *Rules of the board*, as a named test |
-| Generated boards | the invariants of data-model.md, over limits of 1, fast-path first tasks, several first tasks, a full limit over all projects held by planned items, places all held by parked workers whose checks failed, pods without space for tasks with and without a first mark, a waiting coordinator, a first task whose project is taken from its coordinator, a first task that returns to a full machine while a resumed one and a start
+| Generated boards | the invariants of data-model.md, over limits of 1, fast-path first tasks, several first tasks, a full limit over all projects held by planned items, places all held by parked workers whose checks failed, a first task with an obstacle whose dependency waits for the place it would take, pods without space for tasks with and without a first mark, a waiting coordinator, a first task whose project is taken from its coordinator, a first task that returns to a full machine while a resumed one and a start
 wait for it, and room held only from outside (SC-006). A step "another start is tried" follows every `settle` (invariant 7). Seeds as `returns.rs` has them |
 | Store | a session that takes the last room of a machine between the look and the tick's transaction: the resumed item goes back to `AfterHold` with no slot; a `create_worktree` and a coordinator's pod that take the last place for a pod in between: the first task is not started and counts no failed start; the migration on filled databases of both kinds; the decode of each `Slot`; two orders on one item at once |
 | Orchestrator | the services with played daemons: a worker marked failed for its silence whose session still runs is held: stopped, and no daemon is asked after that; a first task that returns to a full machine gets its place before a resumed one; messages stored or not, keys, audit, the guard over every request variant |
-| End to end without a cluster | `tests/hold_and_first.rs` E1 to E5 ([quickstart.md](quickstart.md)); in `worker_pods.rs`: a held worker keeps its pod and its place and goes on after the resume; hold while starting, also in the clone, which ends the silence; no space at a start, tried again when a pod leaves its node and at the end of the silence with a paused clock; a unit closed on hold with unsaved work |
+| End to end without a cluster | `tests/hold_and_first.rs` E1 to E5 ([quickstart.md](quickstart.md)); in `worker_pods.rs`: a held worker keeps its pod and its place and goes on after the resume; hold while starting, also in the clone, which ends the silence; no space at a start, tried again when a pod leaves its node (also one that never linked, released or removed for a further attempt) and at the end of the silence with a paused clock; a unit closed on hold with unsaved work |
 | Contract | `board-scenarios.json` against the fake backend and the orchestrator: every new request, refusal, mark and cause |
 | Client | vitest for texts, marks and the count of picks; Playwright `coordinator-hold.spec.ts` on three engines: keyboard at phone width, two windows, viewer, Polish, long and right-to-left languages, axe, screenshots in both themes |
 | Kind | none: M1 has nothing that only a cluster shows (FR-032) |
@@ -224,7 +225,8 @@ wait for it, and room held only from outside (SC-006). A step "another start is 
 Seeded faults, each seen red: E1 the hold waits for the end of the turn; E1 the freed slot is given in queue order; E2 the failure during the
 hold counts as a bounce; E3 the hold is kept in memory; E4 `claim` does not ask the keepers; E5 the guard is missing; a first task in
 TODO keeps room only while it lacks some; a first task that is BLOCKED `project_unselected` goes on keeping room; the place is judged by the look alone;
-the silence ends with a pod that had no node.
+the silence ends with a pod that had no node, or not with one that had a node and never linked; a first task with an obstacle
+takes a place in the reckoning; a taker with a pod is said to free a place for a pod.
 
 ## Documentation
 
@@ -247,7 +249,7 @@ behaviour they show first, red before it.
 
 ### M2: open
 
-Giving the pod back and bringing it back on the same volume can be built on what exists (design in commit 7abb1df1b), but the daemon's certificate lives 24 hours by default (7 days at
+Giving the pod back and bringing it back on the same volume can be built on what exists ([m2-draft.md](m2-draft.md)), but the daemon's certificate lives 24 hours by default (7 days at
 most) and is renewed only over an open link. After a longer hold the link is refused, and an enrolled daemon gets no second certificate: its files are kept
 and out of reach, against FR-028 and FR-029. The options, with evidence and cost in [research.md](research.md) R9:
 
@@ -257,6 +259,7 @@ and out of reach, against FR-028 and FR-029. The options, with evidence and cost
 - **C**: the pod comes back now and then to renew. No check changes; without a place or a node in time the files are lost to the user.
 - **D** (recommended for now): M2 leaves this feature. A hold frees slots and shared machines, not pods; FR-028 to FR-030, US5 but its scenario 4,
   and SC-008 wait for option A as an issue of its own.
+  FR-004's second sentence ("Its host room MUST be free as soon as its session has stopped") stays unmet for workers with pods.
 
 The user decides. Until then the tasks unit plans M1 only.
 
