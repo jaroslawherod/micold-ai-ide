@@ -10136,11 +10136,8 @@ impl DaemonState {
         let compactions = Arc::clone(&self.lock().compactions);
         let on_event = move |event: micold_core::structured::StructuredEvent| {
             use micold_core::structured::StructuredEvent;
-            if let StructuredEvent::Result {
-                usage: Some(usage), ..
-            } = &event
-            {
-                remember_context(&context_tokens, id, usage);
+            if let Some(usage) = assistant_usage(&event) {
+                remember_context(&context_tokens, id, &usage);
             }
             if matches!(event, StructuredEvent::CompactBoundary { .. }) {
                 note_compaction(&compactions, &context_tokens, id);
@@ -14379,7 +14376,26 @@ mod location_wait_tests {
     }
 }
 
-/// Keep the context a turn's `result` read: its input plus cache reads and writes, in tokens
+/// The usage of one main-thread assistant message: that API call's own input plus cache reads and
+/// writes is the size of the context it saw. A turn's `result.usage` sums every call of the turn,
+/// so it can exceed the window and is not used for the context size.
+fn assistant_usage(
+    event: &micold_core::structured::StructuredEvent,
+) -> Option<micold_core::structured::Usage> {
+    use micold_core::structured::StructuredEvent;
+    let StructuredEvent::Assistant {
+        parent_tool_use_id: None,
+        raw,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    serde_json::from_value(value["message"]["usage"].clone()).ok()
+}
+
+/// Keep the context an assistant message's usage read: its input plus cache reads and writes, in tokens
 /// (#2286 M9). A report with none changes nothing.
 fn remember_context(
     map: &Mutex<HashMap<SessionId, u64>>,
@@ -14421,6 +14437,27 @@ fn note_compaction(
 mod context_tests {
     use super::*;
     use micold_core::structured::Usage;
+
+    #[test]
+    fn the_context_comes_from_one_assistant_message_not_the_turns_summed_result() {
+        use micold_core::structured::StructuredEvent;
+        let assistant = |parent: Option<&str>| {
+            StructuredEvent::Assistant {
+            message_id: None,
+            blocks: vec![],
+            parent_tool_use_id: parent.map(str::to_string),
+            model: None,
+            error: None,
+            raw: r#"{"type":"assistant","message":{"usage":{"input_tokens":3,"cache_creation_input_tokens":1000,"cache_read_input_tokens":99000,"output_tokens":5}}}"#.to_string(),
+        }
+        };
+        let usage = assistant_usage(&assistant(None)).expect("main-thread usage");
+        let map = Mutex::new(HashMap::new());
+        let id = SessionId(uuid::Uuid::from_u128(2));
+        remember_context(&map, id, &usage);
+        assert_eq!(map.lock().unwrap().get(&id), Some(&100_003));
+        assert!(assistant_usage(&assistant(Some("toolu_1"))).is_none());
+    }
 
     #[test]
     fn a_compaction_is_counted_and_forgets_the_context_read_before_it() {
