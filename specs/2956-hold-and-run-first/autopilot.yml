@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-an7a1x
 started: 2026-12-24
 phase: plan
-next_step: "Plan unit: speckit-plan on the clarified spec (no marker open)."
+next_step: "Plan review round 1 (opus, prompt written), then tasks unit. Implementation starts after PR #2961 merges."
 prs: []
 milestones: []
 tasks:
@@ -33,6 +33,16 @@ tasks:
     effort: medium
     executes: unit
     state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: PLAN
+    unit: Plan 2956
+    model: opus
+    effort: high
+    executes: unit
+    state: running
     gates:
       - gate: local-gate
         status: excluded
@@ -140,6 +150,30 @@ decisions:
     answer: "It cuts the turn off with everything the session runs; the worker is told so at the resume (FR-002, FR-012)."
     by: agent-resolved
     evidence: "jaro, 2026-12-24: the hold 'will pause the session'; issue #2956#Acceptance (worker session stops working); docs/user-guide/agent-tools.md stop_session"
+  - id: D18
+    phase: plan
+    question: "How many pull requests, and what is in them?"
+    answer: "Two: M1 hold, resume and run first everywhere; M2 the pod of a held worker is given back."
+    by: agent-resolved
+    evidence: "jaro wants few, large pull requests; research.md R14"
+  - id: D19
+    phase: plan
+    question: "Where is a hold on the board?"
+    answer: "A state of the slot (Taken, Paused, OnHold, AfterHold), not a block cause and not a phase."
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/board.rs Occupancy, gate, ReviewClock read holds_slot; research.md R1"
+  - id: D20
+    phase: plan
+    question: "Who gives host room, which is not in the database?"
+    answer: "Only the board transaction of the capacity watch's tick, from a look made just before it; all others use the last look to judge what is kept."
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/coordination/messages.rs watch; research.md R5"
+  - id: D21
+    phase: plan
+    question: "How is a held worker's pod given back with its files kept?"
+    answer: "DaemonInstance.spec.suspended, which exists: no pod, no place, the claim and the identity stay."
+    by: agent-resolved
+    evidence: "crates/micold-core/src/fleet/daemon_instance/reconcile.rs spec.suspended; pod_ports.rs cluster(); research.md R9"
 reviews:
   - review: Spec 2956
     round: 1
