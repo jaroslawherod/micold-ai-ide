@@ -10,6 +10,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use micold_core::platform::protocol::keepalive::LIVENESS_DEADLINE;
 use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
@@ -17,7 +18,7 @@ use serde_json::{json, Value};
 use crate::history::catalog;
 use crate::linked_daemon::Daemon;
 use crate::mcp::{git, init_repo};
-use crate::support::within;
+use crate::support::{announcement, record_when, within, FakeDaemon};
 use crate::ws_support::{fast, Api, Ws};
 
 const APP: &str = "remote:github.com/acme/app";
@@ -245,6 +246,59 @@ async fn a_connect_reconciles_the_daemons_placements() {
     })
     .await;
     assert_eq!(rows.len(), 1, "{rows:?}");
+}
+
+/// #2460 FR-018: a coordinator's state area is in the daemon's catalog but is no project, so the
+/// registry does not take it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_coordinators_state_area_is_not_placed() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = app_repo(home.path());
+    let area = home.path().join("coordinator-areas").join("c1");
+    std::fs::create_dir_all(&area).unwrap();
+    init_repo(&area);
+    let mut listed = catalog(&repo, vec![]);
+    let tag = micold_core::workspaces::project::CoordinatorAreaTag {
+        coordinator: "c1".to_owned(),
+        name: "c1".to_owned(),
+    };
+    listed
+        .register_area_project(
+            &area,
+            tag,
+            &micold_core::workspaces::fs_scan::StdFolderScanner::new(),
+        )
+        .unwrap();
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let _d1 = api.daemon("d1", listed).await;
+    let mut ws = api.client().await;
+    let rows = registry_when(&mut ws, |rows| placed(rows, "d1", &repo)).await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+}
+
+/// A forgotten daemon's placements go with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forgotten_daemon_leaves_no_placement() {
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    drop(FakeDaemon::link(&api.orchestrator, &announcement("a")).await);
+    api.orchestrator
+        .clock
+        .advance(LIVENESS_DEADLINE + Duration::from_secs(1));
+    record_when(&api.orchestrator, "a", |r| r["health"] == "offline").await;
+    let mut ws = api.client().await;
+    let seeded = ws
+        .ask(json!({"id":2,"type":"update_project","project":APP,
+            "patch":{"placements":[{"daemon":"a","path":"/app"}]}}))
+        .await;
+    assert!(row(seeded["projects"].as_array().unwrap(), APP).is_some());
+
+    let forgotten = ws
+        .ask(json!({"id":3,"type":"forget_daemon","daemon":"a"}))
+        .await;
+
+    assert_eq!(forgotten["type"], "ok", "{forgotten}");
+    let rows = registry(&mut ws).await;
+    assert!(rows.is_empty(), "{rows:?}");
 }
 
 /// Waits until the restarted daemon's catalog lists `repo` again.

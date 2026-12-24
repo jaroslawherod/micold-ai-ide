@@ -902,6 +902,17 @@ impl PodPorts for Ports {
         Box::pin(async move {
             self.revoke_daemon(id, "the coordinator's pod was lost")
                 .await;
+            if let Ok(tokens) = self.tokens() {
+                let lost = id.to_owned();
+                let dropped =
+                    tokio::task::spawn_blocking(move || tokens.projects.drop_daemon(&lost)).await;
+                if !matches!(dropped, Ok(Ok(_))) {
+                    tracing::warn!(
+                        id,
+                        "coordinator pod: the lost daemon's placements were not removed"
+                    );
+                }
+            }
         })
     }
 

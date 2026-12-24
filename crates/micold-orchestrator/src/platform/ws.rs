@@ -1139,6 +1139,10 @@ impl Connection {
                     }
                     _ => None,
                 };
+                let removing = match &body {
+                    RequestBody::RemoveProvisionedDaemon { daemon, .. } => Some(daemon.clone()),
+                    _ => None,
+                };
                 let answer = crate::fleet::provisioning::service::handle(
                     service.as_deref(),
                     self.role(),
@@ -1147,6 +1151,9 @@ impl Connection {
                 )
                 .await
                 .map_err(|e| Box::new(e.to_message(id)))?;
+                if let (Some(daemon), ServerBody::Removed { .. }) = (removing, &answer) {
+                    self.directory.unplace(&daemon).await;
+                }
                 match removes {
                     Some(daemon) => {
                         let tokens = self.directory.github_token_store();
@@ -1167,6 +1174,7 @@ impl Connection {
                 )
                 .await
                 .map_err(|e| Box::new(e.to_message(id)))?;
+                self.directory.unplace(&daemon_id).await;
                 ServerBody::Ok
             }
             RequestBody::ListSessions => {
