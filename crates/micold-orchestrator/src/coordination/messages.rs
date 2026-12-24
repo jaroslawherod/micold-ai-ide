@@ -14,6 +14,7 @@ use micold_core::coordination::message::{
     Outcome, PrRef, StatePatch, StoredMessage,
 };
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_pod::WorkerState;
 use micold_core::fleet::store::{CoordinatorStore, UnitStore};
 use micold_core::platform::client_api::messages::{
     Answerer, ChildPr, ChildRow, QuestionRow, QuestionStatus, CHILDREN_PAGE,
@@ -156,6 +157,16 @@ fn store(
             ))
         }
     };
+    let pointer = pointer_of(env, &stored)?;
+    Ok((stored, pointer))
+}
+
+/// The pointer that tells the reader of the new message `stored`, marked outstanding; none while
+/// the reader has another one outstanding.
+pub(super) fn pointer_of(
+    env: &MessageEnv<'_>,
+    stored: &StoredMessage,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
     let coordinator = stored.message.coordinator.clone();
     let reader = stored.message.to_session.clone();
     let all = env.messages.list(&coordinator).map_err(internal)?;
@@ -165,7 +176,7 @@ fn store(
         .map(|(_, s)| s)
         .collect();
     if !needs_pointer(others) {
-        return Ok((stored, None));
+        return Ok(None);
     }
     let patch = StatePatch {
         pointer_pending: Some(true),
@@ -173,14 +184,11 @@ fn store(
     };
     env.messages.patch(&stored.id, &patch).map_err(internal)?;
     let count = inbox(&all, reader.as_deref()).len().max(1);
-    Ok((
-        stored,
-        Some(Pointer {
-            coordinator,
-            session: reader,
-            text: pointer_text(count),
-        }),
-    ))
+    Ok(Some(Pointer {
+        coordinator,
+        session: reader,
+        text: pointer_text(count),
+    }))
 }
 
 /// Store a runtime `event` of `event_type` for `coordinator`'s own session under `request_id` (its
@@ -220,7 +228,29 @@ pub fn store_event_for(
     subject: &str,
     body: &str,
 ) -> Result<(StoredMessage, Option<Pointer>), CoordinatorCallError> {
-    let event = NewMessage {
+    let event = event(
+        coordinator,
+        to_session,
+        unit,
+        request_id,
+        event_type,
+        subject,
+        body,
+    );
+    store(env, event)
+}
+
+/// A runtime event, as [`store_event_for`] stores it.
+pub(super) fn event(
+    coordinator: &str,
+    to_session: Option<&str>,
+    unit: Option<&str>,
+    request_id: &str,
+    event_type: &str,
+    subject: &str,
+    body: &str,
+) -> NewMessage {
+    NewMessage {
         coordinator: coordinator.to_owned(),
         kind: MessageKind::Event,
         from_session: micold_core::coordination::message::RUNTIME_SENDER.to_owned(),
@@ -238,8 +268,7 @@ pub fn store_event_for(
         outcome: None,
         prs: vec![],
         event_type: Some(event_type.to_owned()),
-    };
-    store(env, event)
+    }
 }
 
 /// Stores the runtime's question to the user about the failed checks of `unit`'s item (#2814 FR-035)
@@ -745,6 +774,7 @@ pub(crate) fn watch_worker_exits(
         let mut last: Option<String> = None;
         let mut capacity: Option<crate::coordination::board_store::Capacity> = None;
         let mut watch = LostWatch::default();
+        let mut announced = super::announce::Looks::default();
         loop {
             every.tick().await;
             tick = tick.wrapping_add(1);
@@ -771,9 +801,14 @@ pub(crate) fn watch_worker_exits(
             let store = std::sync::Arc::clone(&tokens);
             let dir = std::sync::Arc::clone(&directory);
             let gate = std::sync::Arc::clone(&strong);
+            // The load of the daemons that exist says nothing about a pod that is not made yet.
+            let own_pods = tokens.worker_service().cloned();
+            let by_daemon = own_pods.is_none();
             let (print, any, free) = tokio::task::spawn_blocking(move || {
-                let free = super::coordinator_calls::slot_free(&gate, &store);
-                let print = capacity_fingerprint(&store, &online, free);
+                let free = by_daemon && super::coordinator_calls::slot_free(&gate, &store);
+                let print = by_daemon
+                    .then(|| capacity_fingerprint(&store, &online, free))
+                    .flatten();
                 let any = store.units.units().is_ok_and(|units| {
                     units
                         .iter()
@@ -809,9 +844,14 @@ pub(crate) fn watch_worker_exits(
             })
             .await
             .unwrap_or(capacity);
-            // Auto-start (#2910): every tick, so a changed setting is seen; only while a daemon has room.
-            if free {
+            // Auto-start (#2910): every tick, so a changed setting is seen; only while a daemon has
+            // room. Where workers get pods of their own it goes before each look, which tells only
+            // of what it leaves.
+            if free || (own_pods.is_some() && announced.due(tokens.now())) {
                 super::coordinator_calls::auto_start_tick(&strong, &tokens, &directory).await;
+            }
+            if let Some(pods) = own_pods {
+                announced.look(&pods, &tokens, &directory).await;
             }
             if !any || !tick.is_multiple_of(EXIT_EVERY) {
                 continue;
@@ -1301,6 +1341,7 @@ pub fn child_row(
         prs,
         ready_to_close: false,
         question,
+        pod: None,
     }
 }
 
@@ -1550,6 +1591,16 @@ impl crate::trackers::tokens::TokenService {
         let phases = self.unit_phases()?;
         let mut rows = child_rows(&self.message_env(0), &ids, &phases)?;
         self.mark_prs(&mut rows)?;
+        for pod in self.worker_pods.list().map_err(internal)? {
+            match rows.iter_mut().find(|row| row.unit == pod.unit) {
+                Some(row) => row.pod = Some(super::worker_calls::pod_view(&pod)),
+                // Its worker has no unit yet.
+                None if pod.state == WorkerState::Starting && ids.contains(&pod.coordinator) => {
+                    rows.push(super::worker_calls::starting_child(&pod));
+                }
+                None => {}
+            }
+        }
         let lost = self.lost();
         mark_lost(&mut rows, |s| lost.contains(s));
         Ok(rows)

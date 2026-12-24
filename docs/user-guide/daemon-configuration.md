@@ -547,6 +547,11 @@ wait in PLAN. Only the queues of running coordinators count. The coordinator get
 `auto_start_failed` and is not tried again until the coordinator starts or moves the task. Off by
 default; `capacity_free` is sent as before. `list_queue` shows both rules.
 
+Where each worker gets a pod of its own, auto-start also waits for a free place, and for the end of
+the pause after a start that found no room in the cluster. A pod that could not be made is told as
+`worker_start_failed`, and the task then waits for its coordinator in the same way. `capacity_free`
+does not name a task that auto-start is about to start.
+
 ### `[orchestrator_link]`
 
 Makes this daemon dial the orchestrator over a local socket (#1725), so the orchestrator lists it

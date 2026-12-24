@@ -216,7 +216,7 @@ fn no_reason_message_carries_a_token() {
 fn the_template_defaults_and_bounds_are_in_the_schema() {
     let spec = &template_manifest()["spec"]["versions"][0]["schema"]["openAPIV3Schema"]
         ["properties"]["spec"];
-    assert_eq!(spec["properties"]["maxInstances"]["default"], 4);
+    assert_eq!(spec["properties"]["maxInstances"]["default"], 10);
     assert_eq!(spec["properties"]["maxInstances"]["minimum"], 1);
     let coordinator = &spec["properties"]["roles"]["properties"]["coordinator"]["properties"];
     assert_eq!(

@@ -93,7 +93,7 @@
                     "type": "string"
                   },
                   "maxInstances": {
-                    "default": 4,
+                    "default": 10,
                     "description": "The most instances that may use the template at once.",
                     "format": "uint32",
                     "minimum": 1,

@@ -16,8 +16,8 @@ names a daemon (#2778 FR-013).
 | `task_id` | text, null | the queue task; null for a direct `create_worktree` |
 | `start_id` | text | one per start; the key of its one message (FR-007) |
 | `state` | text | see *States* |
-| `step` | text, null | while `starting`: `pod`, `clone`, `workspace`, `session` |
-| `instance` | text, null | the provisioned daemon's row id of the current attempt, stored before that instance is made; null between attempts |
+| `step` | text, null | while `starting`: `pod`, `clone`, `workspace`, `session`; null between two attempts, while the last one's instance is removed |
+| `instance` | text, null | the provisioned daemon's row id of the current attempt, stored before that instance is made; between attempts it stays until that instance is seen gone, then null |
 | `attempts` | int | failed attempts of this start, 0 to 3 |
 | `cause`, `cause_detail` | text, null | last cause key (`worker.pod.*`) and its plain words; never a secret, never a daemon's name |
 | `online_at` | int, null | when the current attempt's daemon came online: the 10-minute clone bound runs from it |
@@ -88,6 +88,7 @@ control characters replaced, shown as text only.
 
 | Record | Change |
 |---|---|
+| `provisioned_daemons` | `role` and `parent`, both null for a daemon that an owner added: for whom the daemon was made (`coordinator`, or `worker` with its coordinator). They choose how long a start may wait for room (R4) and fill the instance's `role` and `parent` |
 | `queue_tasks` | `last_start` (null, `failed`, `no_room`) and `start_cause`; `told_at` (null: its coordinator was not told that it can start it). All three are cleared by a claim and by a refusal `no_capacity`; the quiet time clears none (R7) |
 | `capacity_versions` | unchanged, and not read where worker pods are made (R7) |
 | `room_backoff` (new) | one row per tenant: `step` (0 to 4: 5, 10, 20, 40, 60 minutes) and `quiet_until`, null when nothing is silenced (R7) |

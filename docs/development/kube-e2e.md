@@ -199,7 +199,7 @@ local run does. `e2e-images.test.sh` checks that one shard of the full set runs 
 | `local` | `mise run local-stack` | CloudNativePG, the fake GitHub when asked, the chart |
 | `prod` | `e2e-kind-prod.sh` | Gateway API, Envoy Gateway, `deploy/e2e/gateway/`, CloudNativePG, the fake identity provider, the chart |
 | `policy` | `e2e-kind-policy.sh` | Calico, the chart |
-| `e2e`, `e2e-auth`, `e2e-signin`, `e2e-bindrule`, `e2e-tokens`, `e2e-provisioner`, `e2e-listener`, `e2e-coordinator`, `e2e-refusal` | `e2e-kind.sh` | the chart with that step's values, and the fake it needs |
+| `e2e`, `e2e-auth`, `e2e-signin`, `e2e-bindrule`, `e2e-tokens`, `e2e-provisioner`, `e2e-listener`, `e2e-coordinator`, `e2e-workers`, `e2e-refusal` | `e2e-kind.sh` | the chart with that step's values, and the fake it needs |
 
 - The values of real setups are in `deploy/environments/<name>/`; the chart's own `ci/` holds only values that test the chart.
 - What a release needs before or after it is a hook in `deploy/hooks/`: namespaces, CRDs, generated Secrets, CloudNativePG's

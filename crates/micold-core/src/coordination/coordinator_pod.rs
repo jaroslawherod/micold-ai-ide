@@ -46,6 +46,7 @@ macro_rules! text_enum {
         }
     };
 }
+pub(crate) use text_enum;
 
 text_enum!(Placement { Dedicated => "dedicated", None => "none" });
 text_enum!(PodState {
@@ -118,6 +119,34 @@ impl PodRecord {
         }
     }
 
+    /// The record while there is no room, for `cause` (#2915 FR-015). No attempt is spent, and
+    /// `updated_at` stays: a recovery's turn in the queue for places is counted from its loss.
+    #[must_use]
+    fn waiting(&self, cause: PodCause, detail: Option<String>) -> Self {
+        Self {
+            cause: Some(cause.key().to_owned()),
+            cause_detail: detail,
+            ..self.clone()
+        }
+    }
+
+    /// The record once there is room: a wait's cause is over, a failed attempt's stays.
+    #[must_use]
+    fn placed(&self) -> Self {
+        let waited = matches!(
+            self.cause.as_deref().and_then(PodCause::parse),
+            Some(PodCause::NoPlace | PodCause::Unschedulable | PodCause::QuotaExceeded)
+        );
+        if !waited {
+            return self.clone();
+        }
+        Self {
+            cause: None,
+            cause_detail: None,
+            ..self.clone()
+        }
+    }
+
     /// The record after one failed attempt for `cause` (FR-005): counted in the current series,
     /// or the first of a new one when the coordinator had been `running` for at least
     /// `bounds.stable`; the third of a series is `failed`. The instance is forgotten: its row is
@@ -175,6 +204,8 @@ pub enum PodCause {
     QuotaExceeded,
     /// No node can take the pod.
     Unschedulable,
+    /// Every place of the template is taken (#2915 FR-015): it waits, nothing is counted.
+    NoPlace,
     /// The template is missing or cannot make pods.
     NoTemplate,
     /// Its pod was lost (milestone 3).
@@ -190,6 +221,7 @@ text_enum!(PodCause {
     RetentionKeep => "coordinator.pod.retention_keep",
     QuotaExceeded => "coordinator.pod.quota_exceeded",
     Unschedulable => "coordinator.pod.unschedulable",
+    NoPlace => "coordinator.pod.no_place",
     NoTemplate => "coordinator.pod.no_template",
     Lost => "coordinator.pod.lost",
     SessionEnded => "coordinator.pod.session_ended",
@@ -224,7 +256,7 @@ impl StartFailure {
         match cause {
             "listener_not_running" => Self::ListenerNotRunning,
             "interrupted" => Self::Interrupted,
-            "link_timeout" => counted(PodCause::NotEnrolled),
+            "link_timeout" | "image_pull" | "storage_failed" => counted(PodCause::NotEnrolled),
             "quota_exceeded" => counted(PodCause::QuotaExceeded),
             "pod_unschedulable" => counted(PodCause::Unschedulable),
             "unsupported" => counted(PodCause::NoTemplate),
@@ -251,6 +283,8 @@ pub enum TemplateSeen {
 pub enum InstanceSeen {
     /// Its start is under way.
     Starting,
+    /// The cluster has no room for its pod yet (#2915 FR-015), with the cluster's own words.
+    Waiting(PodCause, Option<String>),
     /// Its daemon enrolled and linked.
     Running,
     /// Its start failed.
@@ -264,6 +298,9 @@ pub enum InstanceSeen {
 pub struct Observation {
     /// The template, read only while an instance is to be created.
     pub template: TemplateSeen,
+    /// Whether it may take a place of the template now (#2915 FR-015), asked with a `Ready`
+    /// template; `None` when that could not be told: wait.
+    pub place: Option<bool>,
     /// The current instance; `None` when the record names none.
     pub instance: Option<InstanceSeen>,
     /// Whether the instance's daemon is linked now; `None` when that could not be told (a store
@@ -376,7 +413,11 @@ fn start(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecord,
     let Some(instance) = record.instance.clone() else {
         return match seen.template {
             TemplateSeen::NotRead => unchanged,
-            TemplateSeen::Ready => (record.clone(), vec![Effect::CreateInstance]),
+            TemplateSeen::Ready => match seen.place {
+                None => unchanged,
+                Some(false) => (record.waiting(PodCause::NoPlace, None), Vec::new()),
+                Some(true) => (record.placed(), vec![Effect::CreateInstance]),
+            },
             TemplateSeen::Keep => {
                 let failed = PodRecord {
                     state: PodState::Failed,
@@ -391,7 +432,11 @@ fn start(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecord,
         };
     };
     match &seen.instance {
-        None | Some(InstanceSeen::Starting) => unchanged,
+        None => unchanged,
+        Some(InstanceSeen::Starting) => (record.placed(), Vec::new()),
+        Some(InstanceSeen::Waiting(cause, detail)) => {
+            (record.waiting(*cause, detail.clone()), Vec::new())
+        }
         Some(InstanceSeen::Absent) => counted(record, PodCause::Failed, None, now, bounds, None),
         Some(InstanceSeen::Failed(StartFailure::Counted(cause, detail))) => {
             counted(record, *cause, detail.clone(), now, bounds, Some(instance))
@@ -639,6 +684,7 @@ mod tests {
     fn seen(template: TemplateSeen, instance: Option<InstanceSeen>, now: i64) -> Observation {
         Observation {
             template,
+            place: Some(true),
             instance,
             linked: Some(false),
             session_listed: None,
@@ -673,6 +719,72 @@ mod tests {
         let (next, effects) = run(&starting(), &seen(TemplateSeen::Ready, None, NOW));
         assert_eq!(effects, vec![Effect::CreateInstance]);
         assert_eq!(next, starting());
+    }
+
+    /// #2915 US3.5, US3.6: without a place it waits however long, spends no attempt and keeps its
+    /// turn; with one it goes on by itself.
+    #[test]
+    fn a_coordinator_without_a_place_waits_uncounted_and_keeps_its_turn() {
+        for state in [PodState::Starting, PodState::Recovering] {
+            let mut record = PodRecord {
+                state,
+                attempts: 2,
+                ..starting()
+            };
+            for minutes in [0, 10, 600] {
+                let full = Observation {
+                    place: Some(false),
+                    ..seen(TemplateSeen::Ready, None, NOW + minutes * 60)
+                };
+                let (next, effects) = run(&record, &full);
+                assert!(effects.is_empty(), "{effects:?}");
+                assert_eq!((next.state, next.attempts), (state, 2));
+                assert_eq!(next.cause.as_deref(), Some("coordinator.pod.no_place"));
+                assert_eq!(next.updated_at, record.updated_at, "its turn");
+                record = next;
+            }
+            let untold = Observation {
+                place: None,
+                ..seen(TemplateSeen::Ready, None, NOW)
+            };
+            assert_eq!(run(&record, &untold), (record.clone(), vec![]));
+            let (next, effects) = run(&record, &seen(TemplateSeen::Ready, None, NOW));
+            assert_eq!(effects, vec![Effect::CreateInstance]);
+            assert_eq!(next.cause, None);
+        }
+    }
+
+    /// #2915 US3.7: a pod the cluster has no room for is a wait with the cluster's words.
+    #[test]
+    fn a_pod_without_room_in_the_cluster_waits_uncounted_until_it_is_placed() {
+        let record = PodRecord {
+            state: PodState::Recovering,
+            attempts: 1,
+            ..with_instance(&starting(), "d1")
+        };
+        let words = Some("0/3 nodes: insufficient cpu".to_owned());
+        for cause in [
+            PodCause::NoPlace,
+            PodCause::Unschedulable,
+            PodCause::QuotaExceeded,
+        ] {
+            let wait = InstanceSeen::Waiting(cause, words.clone());
+            let look = seen(TemplateSeen::NotRead, Some(wait), NOW + 600);
+            let (next, effects) = run(&record, &look);
+            assert!(effects.is_empty(), "{effects:?}");
+            assert_eq!((next.state, next.attempts), (PodState::Recovering, 1));
+            assert_eq!(next.instance.as_deref(), Some("d1"));
+            assert_eq!(next.cause.as_deref(), Some(cause.key()));
+            assert_eq!(next.cause_detail, words);
+            let look = seen(
+                TemplateSeen::NotRead,
+                Some(InstanceSeen::Starting),
+                NOW + 700,
+            );
+            let (placed, effects) = run(&next, &look);
+            assert!(effects.is_empty());
+            assert_eq!((placed.cause, placed.cause_detail), (None, None));
+        }
     }
 
     #[test]
@@ -1291,6 +1403,7 @@ mod tests {
             PodCause::RetentionKeep,
             PodCause::QuotaExceeded,
             PodCause::Unschedulable,
+            PodCause::NoPlace,
             PodCause::NoTemplate,
             PodCause::Lost,
             PodCause::SessionEnded,

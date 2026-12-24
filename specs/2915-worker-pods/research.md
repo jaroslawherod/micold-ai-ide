@@ -113,7 +113,7 @@ durable column per task, `queue_tasks.told_at`.
 ```text
 quiet        = now < room_backoff.quiet_until
 startable(t) = its coordinator is running, start_check(t) admits it (its phase, the global cap, its edge, its blocks),
-               places::judge admits a worker (a free place, no hold; an unreadable template or cluster admits none),
+               places::judge admits a worker (a free place, no hold; when the template or cluster cannot be read, the look is skipped),
                and last_start(t) is not `failed`
 look         : for a task in TODO that is not startable: told_at = null (quiet or not)
                unless quiet, for a coordinator with a startable task whose told_at is null, and no unacknowledged
@@ -241,7 +241,7 @@ unreachable after the relink bound and keeps its pod and volume.
 ## R13. Ten places by default
 
 **Decision**: `maxInstances` 4 to 10 in `deploy/helm/micold/values.yaml` and `DEFAULT_MAX_INSTANCES`, 2 to 4 in
-`ci/overlays/local.yaml`. The default in the CRD schema is generated from the constant and only matters for templates written by
+`deploy/environments/local/micold.yaml`. The default in the CRD schema is generated from the constant and only matters for templates written by
 hand. An operator's own number is untouched (Helm keeps set values).
 
 ## R14. How the tests stand

@@ -1782,7 +1782,7 @@ fn the_minimum_compatible_version_stays_97() {
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
     assert_eq!(
         micold_core::platform::protocol::version::PROTOCOL_VERSION,
-        129
+        130
     );
 }
 
@@ -1938,7 +1938,7 @@ fn the_permission_mode_rides_the_summary_and_the_create_and_defaults_when_absent
 }
 
 /// #1737 M2: the model rides the create (JSON and postcard) and an older create without it reads as
-/// the CLI's default; the version that carries it is the current one.
+/// the CLI's default; the version that carries it stays 129.
 #[test]
 fn the_model_rides_the_session_create_and_defaults_when_absent() {
     use micold_core::sessions::structured::model::{ModelChoice, ModelName};
@@ -1970,7 +1970,7 @@ fn the_model_rides_the_session_create_and_defaults_when_absent() {
     assert_eq!(model, ModelChoice::Default);
     assert_eq!(
         micold_core::platform::protocol::version::MODEL_AT_CREATE_PROTOCOL_VERSION,
-        micold_core::platform::protocol::version::PROTOCOL_VERSION
+        129
     );
 }
 

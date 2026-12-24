@@ -12,7 +12,9 @@ use micold_core::fleet::provisioning::{
     FailureRecord, KindSettings, KubernetesSettings, ProvisionKind, ProvisionState, Step,
 };
 use micold_core::fleet::record::TenantId;
-use micold_orchestrator::fleet::provisioned_store::{Desired, ProvisionedRow, SqlProvisionedStore};
+use micold_orchestrator::fleet::provisioned_store::{
+    Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
+};
 use micold_orchestrator::fleet::provisioning::cluster::{ClusterError, ObjectKind};
 use micold_orchestrator::fleet::provisioning::fake_cluster::FakeCluster;
 use micold_orchestrator::fleet::provisioning::pod::{
@@ -81,6 +83,7 @@ fn rig() -> Rig {
 
 fn row(id: &str) -> ProvisionedRow {
     ProvisionedRow {
+        made_for: MadeFor::Owner,
         id: id.to_owned(),
         name: format!("daemon {id}"),
         kind: ProvisionKind::Kubernetes,

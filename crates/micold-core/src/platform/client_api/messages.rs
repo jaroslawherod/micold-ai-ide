@@ -5,6 +5,7 @@
 pub use crate::coordination::child_state::ChildState;
 pub use crate::coordination::message::QuestionStatus;
 use crate::platform::mcp::binding::BindingNotice;
+use crate::workspaces::unsaved::UnsavedWork;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -998,10 +999,31 @@ pub enum RequestBody {
     },
     /// Remove a coordinator: stop its session and remove its state areas, now on an online daemon
     /// and when it next links on an offline one (#2460, FR-020); answered `coordinator_runtime`.
-    /// Every later request on it is refused `removed`. User-only.
+    /// Every later request on it is refused `removed`. User-only. Where its workers have pods of
+    /// their own (#2915), `loss_confirmation` when one would lose work that `accept_loss` does not
+    /// name; without the field, as an older client asks, refused `unsaved_work`.
     RemoveCoordinator {
         /// The coordinator's id.
         coordinator: String,
+        /// The units whose loss the user confirmed; an empty list asks what would be lost.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        accept_loss: Option<Vec<String>>,
+    },
+    /// Release the kept pod of a closed worker with what is unsaved in it (#2915 FR-019); answered
+    /// `ok`, or `loss_confirmation` when `seen` does not name what is unsaved now. User-only;
+    /// refused `not_kept`.
+    DiscardWorkerPod {
+        /// The unit's id.
+        unit: String,
+        /// The `digest` of the `loss_confirmation` the user confirmed; empty to ask for one.
+        #[serde(default)]
+        seen: String,
+    },
+    /// Start the session of a worker again, in a kept pod too (#2915 FR-019); answered `ok`.
+    /// User-only.
+    StartWorkerSession {
+        /// The unit's id.
+        unit: String,
     },
     /// A coordinator's runtime: where its session stands (#2460); answered `coordinator_runtime`.
     GetCoordinatorRuntime {
@@ -1949,6 +1971,8 @@ impl RequestBody {
             | Self::SetCoordinatorProjects { .. }
             | Self::StartCoordinator { .. }
             | Self::RemoveCoordinator { .. }
+            | Self::DiscardWorkerPod { .. }
+            | Self::StartWorkerSession { .. }
             | Self::GetCoordinatorRuntime { .. }
             | Self::CreateEnrollmentToken { .. }
             | Self::ListProvisioners
@@ -2137,6 +2161,15 @@ pub enum ServerBody {
         /// What a removal would delete.
         #[serde(default)]
         will_delete: Vec<String>,
+        /// What a removal would lose of a worker's work (#2915): only for a worker's daemon that
+        /// belongs to no worker.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unsaved: Option<UnsavedWork>,
+    },
+    /// What a `remove_coordinator` or a `discard_worker_pod` would lose (#2915): nothing was done.
+    LossConfirmation {
+        /// Each worker with unsaved work, with work that cannot be read, or in a turn.
+        workers: Vec<WorkerLoss>,
     },
     /// The answer to a confirmed `remove_provisioned_daemon`.
     Removed {
@@ -2837,6 +2870,12 @@ pub enum CoordinatorCause {
     Lost,
     /// Its start is waiting.
     Waiting,
+    /// It waits: every place for a daemon is taken (#2915 FR-015).
+    NoPlace,
+    /// It waits: no node of the cluster has room for its pod.
+    NoNode,
+    /// It waits: the quota of the cluster is used up.
+    Quota,
     /// It runs under another owner.
     Owned,
     /// Its session ended.
@@ -2852,12 +2891,13 @@ impl CoordinatorCause {
     pub fn of(key: &str) -> Self {
         match key {
             "coordinator.pod.not_enrolled"
-            | "coordinator.pod.unschedulable"
-            | "coordinator.pod.quota_exceeded"
             | "coordinator.pod.failed"
             | "coordinator.pod.no_template" => Self::StartFailed,
             "coordinator.pod.lost" => Self::Lost,
             "coordinator.pod.listener_not_running" => Self::Waiting,
+            "coordinator.pod.no_place" => Self::NoPlace,
+            "coordinator.pod.unschedulable" => Self::NoNode,
+            "coordinator.pod.quota_exceeded" => Self::Quota,
             "coordinator.pod.owned" => Self::Owned,
             "coordinator.pod.session_ended" => Self::SessionEnded,
             "coordinator.pod.retention_keep" => Self::Unavailable,
@@ -2960,6 +3000,71 @@ pub struct ChildPr {
     pub number: u64,
 }
 
+/// A worker that would lose work (#2915, contracts/client-api.md).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerLoss {
+    /// The unit's id.
+    pub unit: String,
+    /// The project's registry identity.
+    pub project: String,
+    /// Its branch.
+    pub branch: String,
+    /// Its session is in a turn, which would be cut off.
+    pub in_turn: bool,
+    /// What is unsaved.
+    pub unsaved: UnsavedWork,
+    /// Names `unsaved`, for `discard_worker_pod`.
+    pub digest: String,
+}
+
+/// How far a worker's pod is (#2915).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkerPodState {
+    /// Its worker does not run yet.
+    Starting,
+    /// Its worker runs, or its unit is not over.
+    Running,
+    /// Its unit is over; its last turn ends and its work is checked.
+    Checking,
+    /// Its unit is over and something in it is unsaved.
+    Kept,
+    /// It is being deleted.
+    Releasing,
+}
+
+/// The pod of a worker as the client sees it (#2915 FR-027): never which daemon it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerPodView {
+    /// How far it is.
+    pub state: WorkerPodState,
+    /// Which attempt of the start this is, from the second on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt: Option<u32>,
+    /// Why it waits or what failed last, an i18n key (`worker.pod.*`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+    /// More of `cause`, in the cluster's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause_detail: Option<String>,
+    /// What is unsaved in a kept pod.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved: Option<UnsavedWork>,
+    /// `discard_worker_pod` may release it, for a user who may change a coordinator.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_discard: bool,
+}
+
+/// How the last start of a task ended without a worker (#2915 FR-010, FR-013).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StartEnd {
+    /// The cluster had no room, which is no failure.
+    pub no_room: bool,
+    /// Why, an i18n key (`worker.pod.*`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+}
+
 /// A coordinator's child as the client sees it (#2778 M4, FR-020): keyed by `unit`; no daemon.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ChildRow {
@@ -2985,6 +3090,9 @@ pub struct ChildRow {
     /// The request id of its pending question, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<String>,
+    /// Its pod, when it has one of its own (#2915).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pod: Option<WorkerPodView>,
 }
 
 /// Where a task is on its project's board (#2814 FR-001): a phase, or how it ended.
@@ -3111,6 +3219,12 @@ pub struct TaskRow {
     /// It was merged on GitHub past the approval its project requires (FR-047).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub merged_without_approval: bool,
+    /// Its worker's pod, when it has one of its own (#2915).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pod: Option<Box<WorkerPodView>>,
+    /// How its last start ended, while it waits in TODO after one without a worker (#2915).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_cause: Option<StartEnd>,
 }
 
 /// What a user decides about an item in REVIEW/SHIP (#2814 FR-041).
@@ -3560,6 +3674,20 @@ pub struct ProvisionedSummary {
     /// The coordinator whose dedicated daemon this is (#2460, FR-015): its state and cause.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coordinator: Option<ProvisionedCoordinator>,
+    /// For whom of `coordinator` it was made (#2915): `coordinator` for itself, `worker` for one of
+    /// its workers. Absent for a daemon that an owner added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<ProvisionedRole>,
+}
+
+/// For whom a daemon was made (#2915).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProvisionedRole {
+    /// For a coordinator.
+    Coordinator,
+    /// For one worker of a coordinator.
+    Worker,
 }
 
 /// The coordinator a provisioned daemon belongs to, as its row shows it (#2460, FR-015).
@@ -4366,8 +4494,9 @@ mod tests {
         let table = [
             (PodCause::Failed.key(), CoordinatorCause::StartFailed),
             (PodCause::NotEnrolled.key(), CoordinatorCause::StartFailed),
-            (PodCause::Unschedulable.key(), CoordinatorCause::StartFailed),
-            (PodCause::QuotaExceeded.key(), CoordinatorCause::StartFailed),
+            (PodCause::NoPlace.key(), CoordinatorCause::NoPlace),
+            (PodCause::Unschedulable.key(), CoordinatorCause::NoNode),
+            (PodCause::QuotaExceeded.key(), CoordinatorCause::Quota),
             (PodCause::NoTemplate.key(), CoordinatorCause::StartFailed),
             (PodCause::Lost.key(), CoordinatorCause::Lost),
             (
@@ -5422,8 +5551,31 @@ mod coordinator_wire_tests {
         assert_eq!(
             request(json!({"id": 4, "type": "remove_coordinator", "coordinator": "c1"})).body,
             RequestBody::RemoveCoordinator {
-                coordinator: "c1".into()
+                coordinator: "c1".into(),
+                accept_loss: None,
             }
+        );
+        assert_eq!(
+            request(
+                json!({"id": 4, "type": "remove_coordinator", "coordinator": "c1",
+                "accept_loss": ["u1"]})
+            )
+            .body,
+            RequestBody::RemoveCoordinator {
+                coordinator: "c1".into(),
+                accept_loss: Some(vec!["u1".into()]),
+            }
+        );
+        assert_eq!(
+            request(json!({"id": 6, "type": "discard_worker_pod", "unit": "u1"})).body,
+            RequestBody::DiscardWorkerPod {
+                unit: "u1".into(),
+                seen: String::new(),
+            }
+        );
+        assert_eq!(
+            request(json!({"id": 7, "type": "start_worker_session", "unit": "u1"})).body,
+            RequestBody::StartWorkerSession { unit: "u1".into() }
         );
         assert_eq!(
             request(json!({"id": 5, "type": "get_coordinator_runtime", "coordinator": "c1"})).body,

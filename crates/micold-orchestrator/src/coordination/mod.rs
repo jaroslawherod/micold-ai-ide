@@ -1,6 +1,8 @@
 //! Coordination: coordinators, the board and its queue, units of work, messages and the merge gate.
 
+mod announce;
 pub mod area_backups;
+pub mod beside_store;
 pub mod board;
 pub mod board_sessions;
 pub mod board_sessions_store;
@@ -17,6 +19,7 @@ pub mod messages;
 pub mod messages_store;
 pub mod outbox;
 pub mod plan_comment;
+mod pod_ports;
 pub mod pr_monitors_store;
 pub mod pr_watch;
 pub mod queue;
@@ -27,3 +30,7 @@ pub mod task_book;
 pub mod task_book_store;
 pub mod unit_supervision;
 pub mod units_store;
+pub(crate) mod worker_calls;
+pub mod worker_loss;
+pub mod worker_pods;
+pub mod worker_pods_store;

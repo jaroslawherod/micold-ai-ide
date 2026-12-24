@@ -717,6 +717,21 @@ impl EnrollmentService {
         Ok(serials)
     }
 
+    /// [`Self::revoke_daemon`] for a pod that is gone for good: a daemon that never enrolled has
+    /// nothing to revoke.
+    pub fn revoke_if_enrolled(
+        &self,
+        actor: &UserId,
+        daemon: &WireDaemonId,
+        reason: &str,
+        now: u64,
+    ) -> Result<(), StoreError> {
+        if self.enrolled(daemon)?.is_some() {
+            self.revoke_daemon(actor, daemon, reason, now)?;
+        }
+        Ok(())
+    }
+
     /// The disconnect signal of this replica.
     pub fn revocations(&self) -> &RevocationWatch {
         &self.watch
@@ -1663,6 +1678,25 @@ mod tests {
                 service.check_connect(cert, &[7; NONCE_LEN], &signature, NOW),
                 Err(EnrollRefusal::BadProof)
             );
+        }
+
+        /// #2915: the pod of a start that found no room is gone without its daemon ever enrolling.
+        #[test]
+        fn a_daemon_that_never_enrolled_has_nothing_to_revoke() {
+            let k = keyed(CertLifetime::default());
+            let service = &k.rig.service;
+            let ghost = WireDaemonId::new("ghost").unwrap();
+            let actor = &k.rig.owner;
+            assert!(service.revoke_daemon(actor, &ghost, "gone", NOW).is_err());
+            service
+                .revoke_if_enrolled(actor, &ghost, "gone", NOW)
+                .unwrap();
+            let daemon = enrolled(&k.rig, NOW);
+            service
+                .revoke_if_enrolled(actor, &daemon.id, "gone", NOW)
+                .unwrap();
+            let row = k.rig.store.enrolled_daemon(&daemon.id).unwrap().unwrap();
+            assert_eq!(row.revoked_at, Some(NOW));
         }
 
         #[test]

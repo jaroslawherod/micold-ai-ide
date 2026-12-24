@@ -64,6 +64,8 @@ mod store_suite;
 mod task_book_persist;
 mod task_tokens_git;
 mod version_mismatch;
+mod worker_pod_store;
+mod worker_pods;
 mod workspace_access;
 mod workspace_peers;
 mod workspace_socket;

@@ -438,6 +438,11 @@ pub async fn run() -> io::Result<()> {
     }
     spawn_worktree_sweeper(Arc::clone(&state));
     spawn_supervisor(Arc::clone(&state));
+    // #2915: only a pod's daemon is asked for unsaved work before its pod is deleted, so nothing is
+    // written to the repositories of a user's own machine.
+    if state.in_pod() {
+        tokio::spawn(crate::workspaces::unsaved_work::keep(Arc::clone(&state)));
+    }
     spawn_history_saver(Arc::clone(&state));
     // #2383 (FR-010, FR-011): the sessions that were running resume on their own. Before the
     // sampler, which rewrites `memory-last.json` the sweep compares the `oom_kill` counter against.
@@ -3654,7 +3659,8 @@ where
             }
             // --- #2460 M1: a coordinator's state area (contracts/link-protocol.md) ---
             // The orchestrator's requests: refused on any connection but its link.
-            ClientMsg::WorkspaceProvision { req, .. }
+            ClientMsg::CheckUnsavedWork { req, .. }
+            | ClientMsg::WorkspaceProvision { req, .. }
             | ClientMsg::WorkspaceHold { req, .. }
             | ClientMsg::CoordinatorSessionStart { req, .. }
             | ClientMsg::CoordinatorLedgerWrite { req, .. }
@@ -3669,6 +3675,25 @@ where
                         kind: ErrorKind::Refused,
                         message: "only the orchestrator manages a coordinator's state area".into(),
                         detail: None,
+                    },
+                );
+            }
+            // #2915: what a worker's pod holds that is saved nowhere else.
+            ClientMsg::CheckUnsavedWork {
+                req,
+                repositories,
+                saved,
+            } => {
+                let repositories = repositories
+                    .into_iter()
+                    .map(|(label, root)| (label, std::path::PathBuf::from(root)))
+                    .collect();
+                let work = crate::workspaces::unsaved_work::check(repositories, saved).await;
+                state.send(
+                    id,
+                    DaemonMsg::OperationOk {
+                        req,
+                        result: OperationResult::UnsavedWork(work),
                     },
                 );
             }

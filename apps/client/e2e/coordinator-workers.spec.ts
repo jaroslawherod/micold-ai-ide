@@ -1,0 +1,142 @@
+// #2915 US6 (T043): a worker with a pod of its own, in a real browser: where it stands on the board, a
+// kept pod with its unsaved work, a discard and a removal that ask again when the work changed, all by
+// keyboard with the focus given back, on a phone, for a viewer, and a worker's daemon in Settings.
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import { boardTask, BOARD_PROJECT, createCoordinator, openSettings, provisionMock, pushChange, signIn } from "./helpers";
+
+const work = (path: string, files_total = 1) => ({
+  read: "read",
+  repositories: [{ label: "app", files: [{ path, state: "changed" }], files_total, commits: [{ short_hash: "abc1234", subject: "wip" }], commits_total: 1, stashes: [], stashes_total: 0 }],
+});
+
+const kept = (unit: string, unsaved: Record<string, unknown>) => ({
+  kind: "upsert",
+  entity: {
+    type: "child",
+    value: { unit, coordinator: "coord-1", project: BOARD_PROJECT, workspace: ["app"], state: "done", last_activity: 1_700_000_000, prs: [], ready_to_close: false, pod: { state: "kept", unsaved, can_discard: true } },
+  },
+});
+
+async function open(page: Page, tab: "kanban" | "children" | "chat"): Promise<void> {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page);
+  await createCoordinator(page, "pods-c");
+  await page.getByTestId(`coordinator-tab-${tab}`).click();
+}
+
+const violations = async (page: Page, within: string) =>
+  (await new AxeBuilder({ page }).include(`[data-testid="${within}"]`).analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+
+test("the board says that a worker starts, which attempt it is, and why a start made none", async ({ page }) => {
+  await open(page, "kanban");
+  await pushChange(page, boardTask("a", "plan", 0, { pod: { state: "starting" } }));
+  await expect(page.getByTestId("task-pod-a")).toContainText("Its worker is starting");
+  // The region that announces the change is there before the change.
+  await expect(page.locator('[aria-live="polite"]').filter({ has: page.getByTestId("task-pod-a") })).toHaveCount(1);
+  await pushChange(page, boardTask("a", "plan", 0, { pod: { state: "starting", attempt: 2, cause: "worker.pod.no_node" } }));
+  await expect(page.getByTestId("task-pod-a")).toContainText("Its worker is starting, attempt 2: no node of the cluster has room for its pod");
+  await pushChange(page, boardTask("a", "plan", 0, { pod: { state: "running" } }));
+  await expect(page.getByTestId("task-pod-a")).toHaveCount(0);
+  await pushChange(page, boardTask("b", "todo", 0, { start_cause: { no_room: true, cause: "worker.pod.quota" } }));
+  await expect(page.getByTestId("task-pod-b")).toContainText("Not started, there was no room: the quota of the cluster is used up");
+  expect(await violations(page, "task-b")).toEqual([]);
+});
+
+test("a kept pod is discarded by keyboard alone, asked again when its work changed", async ({ page }) => {
+  await open(page, "children");
+  await pushChange(page, kept("u1", work("src/a.rs", 3)));
+  await expect(page.getByTestId("child-pod-u1")).toContainText("Closed, and its pod is kept");
+  const list = page.getByTestId("kept-unsaved-u1");
+  await expect(list).toContainText("app: 3 files, 1 commit");
+  await expect(list).toContainText("Changed file src/a.rs");
+  await expect(list).toContainText("and 2 more");
+  expect(await violations(page, "kept-u1")).toEqual([]);
+
+  const discard = page.getByTestId("kept-discard-u1");
+  const dialog = page.getByTestId("discard-worker-dialog");
+  await discard.focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toContainText("Changed file src/a.rs");
+  expect(await violations(page, "discard-worker-dialog")).toEqual([]);
+  // Escape leaves the pod and gives the focus back.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(discard).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
+  await pushChange(page, kept("u1", work("src/b.rs")));
+  await page.getByTestId("discard-worker-dialog-confirm").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("discard-worker-dialog-notice")).toBeVisible();
+  await expect(dialog).toContainText("Changed file src/b.rs");
+  await page.getByTestId("discard-worker-dialog-confirm").focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("kept-u1")).toHaveCount(0);
+});
+
+test("a removal lists the work it takes, and asks before it takes it", async ({ page }) => {
+  await open(page, "chat");
+  await pushChange(page, kept("u1", work("src/a.rs")));
+  await page.getByTestId("coordinator-page").getByRole("button", { name: "Remove" }).focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByTestId("coordinator-remove-dialog");
+  await page.getByTestId("coordinator-remove-dialog-confirm").click();
+  await expect(page.getByTestId("remove-loss-u1")).toContainText("Changed file src/a.rs");
+  expect(await violations(page, "coordinator-remove-dialog")).toEqual([]);
+  await page.getByTestId("coordinator-remove-dialog-confirm").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("This coordinator no longer exists.").or(page.getByTestId("overview-pane"))).toBeVisible();
+  await expect(page.getByTestId("coordinator-row-pods-c")).toHaveCount(0);
+});
+
+test("a viewer sees the kept work and no way to discard it", async ({ page }) => {
+  await open(page, "children");
+  await pushChange(page, kept("u1", work("src/a.rs")));
+  await expect(page.getByTestId("kept-discard-u1")).toBeVisible();
+  await provisionMock(page, "setRole", "viewer");
+  await expect(page.getByTestId("kept-discard-u1")).toHaveCount(0);
+  await expect(page.getByTestId("kept-start-u1")).toHaveCount(0);
+  await expect(page.getByTestId("kept-unsaved-u1")).toContainText("Changed file src/a.rs");
+});
+
+test("on a phone nothing of a kept pod or its dialog sticks out", async ({ page }) => {
+  await open(page, "children");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId("coordinator-tab-children").click();
+  await pushChange(page, kept("u1", work(`src/${"a_long_name_".repeat(12)}.rs`, 40)));
+  await expect(page.getByTestId("kept-unsaved-u1")).toBeVisible();
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+  expect(await fits()).toBe(true);
+  for (const id of ["kept-unsaved-u1", "kept-discard-u1", "kept-start-u1"]) {
+    const box = (await page.getByTestId(id).boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+  }
+  await page.getByTestId("kept-discard-u1").click();
+  await expect(page.getByTestId("discard-worker-dialog-confirm")).toBeInViewport();
+  expect(await fits()).toBe(true);
+});
+
+test("a worker's daemon names its coordinator, and its removal is refused in words", async ({ page }) => {
+  await signIn(page);
+  await openSettings(page, "daemons");
+  await page.getByRole("button", { name: "Add provisioned daemon" }).click();
+  const add = page.getByTestId("add-daemon-dialog");
+  await add.getByRole("textbox", { name: "Name" }).fill("worker a1");
+  await add.getByRole("textbox", { name: "Image" }).fill("registry.example/daemon:1");
+  for (const [name, value] of [["CPU (millicores)", "2000"], ["Memory (MiB)", "4096"], ["Storage size", "10Gi"]] as const) await add.getByRole("textbox", { name }).fill(value);
+  await add.getByRole("button", { name: "Add daemon" }).click();
+  await expect(add).toHaveCount(0);
+  await pushChange(page, { kind: "upsert", entity: { type: "provisioned", value: { id: "pv1", name: "worker a1", kind: "kubernetes", desired: "running", state: "running", role: "worker", coordinator: { id: "coord-1", name: "pods-c", state: "running" } } } });
+  const row = page.getByTestId("provisioned-row-pv1");
+  await expect(row).toContainText("Daemon of a worker of coordinator pods-c.");
+  await expect(row.getByRole("button", { name: /^(Stop|Start|Edit)/ })).toHaveCount(0);
+  await row.getByRole("button", { name: "More actions for worker a1" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: "Remove" }).click();
+  await expect(row).toContainText("This daemon belongs to a coordinator's worker. Closing the worker releases it.");
+  await expect(page.getByTestId("provisioned-remove-confirm")).toHaveCount(0);
+});

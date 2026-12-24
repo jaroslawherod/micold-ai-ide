@@ -1,0 +1,40 @@
+# shellcheck shell=bash
+# The release of the `workers` suite (#2915, specs/2915-worker-pods/quickstart.md B): workers in pods of their own on the crd
+# backend, with the fake GitHub for their clones and their access. Sourced by scripts/e2e/e2e-kind.sh for the suite `workers`; uses
+# its cluster, ns, install_chart (the helmfile environment `e2e-workers`), run_suite and note_rc. The rows are
+# the tests of crates/micold-e2e/tests/workers:
+#
+#   W1  three places, one coordinator, three tasks: two pods with the worker limits, each with the project cloned and one session;
+#       the third start is refused `no_capacity` naming 3, and no coordinator's pod holds a worker.
+#   W2  a closed unit whose commits are pushed: pod, claim and Secrets gone, and the third task is announced once and runs.
+#   W3  a closed unit with an uncommitted file: the pod stays and the file is named, until the owner discards it.
+#   W4  a size no node has, then a full quota, then an image that never enrols (three instances): the task is in TODO each time
+#       with the cause, and nothing is left.
+#
+# The sessions namespace is this release's own: the ones before it may have left instances whose listener is gone.
+
+wo_ns="$ns-workers"
+
+wo_release() {
+  install_chart e2e-workers --state-values-set "sessionsNamespace=$wo_ns" || return 1
+  kubectl --context "kind-$cluster" -n "$ns" rollout status deployment/micold-listener --timeout=180s >/dev/null
+}
+
+say "installing with deploy/environments/e2e/workers.yaml: workers in pods of their own, three places"
+workers_rc=0
+if wo_release; then
+  sessions_ns="$wo_ns" run_suite workers || workers_rc=$?
+else
+  say "the workers release did not become ready; pods:" >&2
+  kubectl --context "kind-$cluster" -n "$ns" get pods -o wide >&2 || true
+  kubectl --context "kind-$cluster" -n "$ns" describe pods >&2 || true
+  workers_rc=1
+fi
+if [ "$workers_rc" -ne 0 ]; then
+  mkdir -p "$log_dir"
+  kubectl --context "kind-$cluster" -n "$wo_ns" get daemontemplates,daemoninstances,deployments,pods -o yaml >"$log_dir/workers-objects.yaml" 2>&1 || true
+  kubectl --context "kind-$cluster" -n "$wo_ns" get events --sort-by=.lastTimestamp >"$log_dir/workers-events.txt" 2>&1 || true
+  kubectl --context "kind-$cluster" -n "$ns" logs deployment/micold-orchestrator --all-containers --tail=600 >"$log_dir/workers-orchestrator.log" 2>&1 || true
+  kubectl --context "kind-$cluster" -n "$ns" logs deployment/micold-listener --tail=300 >"$log_dir/workers-listener.log" 2>&1 || true
+  note_rc "$workers_rc"
+fi

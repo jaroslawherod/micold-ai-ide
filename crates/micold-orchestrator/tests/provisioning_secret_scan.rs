@@ -15,7 +15,9 @@ use micold_core::fleet::provisioning::{
     ProvisionState, Step,
 };
 use micold_core::fleet::record::TenantId;
-use micold_orchestrator::fleet::provisioned_store::{Desired, ProvisionedRow, SqlProvisionedStore};
+use micold_orchestrator::fleet::provisioned_store::{
+    Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
+};
 use micold_orchestrator::fleet::provisioning::audit::{authorize_request, ProvisionAction};
 use micold_orchestrator::fleet::provisioning::{
     Behavior, FakeMinter, FakeProvisioner, LinkOutcomeSink, Supervisor,
@@ -96,6 +98,7 @@ fn nothing_the_orchestrator_keeps_or_says_holds_a_secret() {
 
     store
         .insert(&ProvisionedRow {
+            made_for: MadeFor::Owner,
             id: "d1".into(),
             name: "box".into(),
             kind: ProvisionKind::Kubernetes,

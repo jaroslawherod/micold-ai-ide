@@ -12,8 +12,8 @@ use micold_core::fleet::provisioning::{
 };
 use micold_core::fleet::store::StoreError;
 use micold_core::platform::client_api::messages::{
-    ErrorCode, ProvisionedCoordinator, ProvisionedSummary, ProvisionerKind, RequestBody,
-    ServerBody, StartStepRow,
+    ErrorCode, ProvisionedCoordinator, ProvisionedRole, ProvisionedSummary, ProvisionerKind,
+    RequestBody, ServerBody, StartStepRow,
 };
 use tokio::sync::Notify;
 
@@ -24,7 +24,9 @@ use super::{
 };
 use crate::access::authz::NOT_PERMITTED;
 use crate::fleet::directory::ApiError;
-use crate::fleet::provisioned_store::{Desired, Insert, ProvisionedRow, SqlProvisionedStore};
+use crate::fleet::provisioned_store::{
+    Desired, Insert, MadeFor, ProvisionedRow, SqlProvisionedStore,
+};
 use crate::platform::config::OnUnlinked;
 
 /// The stand-in session name for a daemon that could not be asked.
@@ -54,6 +56,8 @@ pub struct ProvisioningService {
 pub struct CoordinatorTemplate {
     /// Where templates are read.
     pub api: Arc<dyn super::crd::TemplateApi>,
+    /// Where its instances are (#2915: a place is counted by the cluster too).
+    pub instances: Arc<dyn super::crd::InstanceApi>,
     /// The template's name.
     pub name: String,
     /// Seconds an instance's daemon may stay unlinked before the pod is lost (FR-008).
@@ -134,6 +138,11 @@ pub fn summary_of(row: &ProvisionedRow) -> ProvisionedSummary {
         daemon_version,
         supported_versions,
         coordinator: None,
+        role: match row.made_for {
+            MadeFor::Owner => None,
+            MadeFor::Coordinator => Some(ProvisionedRole::Coordinator),
+            MadeFor::Worker { .. } => Some(ProvisionedRole::Worker),
+        },
     }
 }
 
@@ -142,6 +151,9 @@ pub fn summary_of(row: &ProvisionedRow) -> ProvisionedSummary {
 pub trait CoordinatorOwners: Send + Sync {
     /// The coordinator whose current instance is `daemon`; blocks on the store.
     fn owner_of(&self, daemon: &str) -> Option<ProvisionedCoordinator>;
+
+    /// Coordinator `id` itself, whose worker a daemon was made for (#2915); blocks on the store.
+    fn coordinator(&self, id: &str) -> Option<ProvisionedCoordinator>;
 }
 
 /// The daemon a provisioned-daemon request acts on, for the requests a coordinator's daemon
@@ -209,6 +221,15 @@ impl ProvisioningService {
         let owners = Arc::clone(self.owners.get()?);
         let daemon = daemon.to_owned();
         tokio::task::spawn_blocking(move || owners.owner_of(&daemon))
+            .await
+            .ok()
+            .flatten()
+    }
+
+    async fn coordinator(&self, id: &str) -> Option<ProvisionedCoordinator> {
+        let owners = Arc::clone(self.owners.get()?);
+        let id = id.to_owned();
+        tokio::task::spawn_blocking(move || owners.coordinator(&id))
             .await
             .ok()
             .flatten()
@@ -309,12 +330,23 @@ impl ProvisioningService {
         let rows = self.db(SqlProvisionedStore::list).await?;
         let mut summaries = Vec::with_capacity(rows.len());
         for row in &rows {
+            let coordinator = match &row.made_for {
+                MadeFor::Worker { coordinator } => self.coordinator(coordinator).await,
+                MadeFor::Coordinator | MadeFor::Owner => self.owner_of(&row.id).await,
+            };
             summaries.push(ProvisionedSummary {
-                coordinator: self.owner_of(&row.id).await,
+                coordinator,
                 ..summary_of(row)
             });
         }
         Ok(summaries)
+    }
+
+    /// The ids of the daemons that were made for workers.
+    pub(crate) async fn of_workers(&self) -> Result<Vec<String>, StoreError> {
+        let rows = self.db(SqlProvisionedStore::list).await?.into_iter();
+        let of_worker = |row: &ProvisionedRow| matches!(row.made_for, MadeFor::Worker { .. });
+        Ok(rows.filter(of_worker).map(|row| row.id).collect())
     }
 
     /// The daemons whose instance is recorded as running.
@@ -477,6 +509,7 @@ impl ProvisioningService {
             return Ok(ServerBody::ConfirmationRequired {
                 sessions,
                 will_delete: Vec::new(),
+                unsaved: None,
             });
         }
         self.supervisor.stop(&daemon).await?;
@@ -500,6 +533,7 @@ impl ProvisioningService {
             return Ok(ServerBody::ConfirmationRequired {
                 sessions,
                 will_delete,
+                unsaved: None,
             });
         }
         let leftovers = self.supervisor.remove(&daemon).await?;
@@ -564,6 +598,7 @@ impl ProvisioningService {
         }
         let now = (self.clock)();
         let row = ProvisionedRow {
+            made_for: MadeFor::Owner,
             id: id.clone(),
             name,
             kind: settings.kind(),

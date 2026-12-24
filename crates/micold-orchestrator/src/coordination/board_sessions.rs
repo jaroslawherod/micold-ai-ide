@@ -152,7 +152,7 @@ fn unclosed<'a>(
 
 /// Where the snapshot shows a session.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Seen {
+pub(super) enum Seen {
     /// Its process runs; `idle` when it is in no turn.
     Live { idle: bool },
     /// Its process is not up yet, or starts again after it died.
@@ -173,18 +173,22 @@ fn seen(snapshot: &Snapshot, unit: &StoredUnit, session: Option<&Session>) -> Se
     if !snapshot.daemons.iter().any(online) || !snapshot.projects.iter().any(listed) {
         return Seen::Unknown;
     }
-    match session {
-        None => Seen::Down,
-        Some(s) if !s.reachable => Seen::Unknown,
-        Some(s) => match s.state {
-            SessionState::Stopped | SessionState::Error => Seen::Down,
-            _ if s.process == ProcessState::Starting => Seen::Starting,
-            _ if s.process == ProcessState::Down => Seen::Down,
-            // A session that waits is at its prompt: the item needs no answer of it any more.
-            SessionState::Working => Seen::Live { idle: false },
-            SessionState::Waiting | SessionState::Idle => Seen::Live {
-                idle: !s.agents.iter().any(|a| a.running),
-            },
+    session.map_or(Seen::Down, state_of)
+}
+
+/// How `session`, of a daemon that answers, is.
+pub(super) fn state_of(session: &Session) -> Seen {
+    if !session.reachable {
+        return Seen::Unknown;
+    }
+    match session.state {
+        SessionState::Stopped | SessionState::Error => Seen::Down,
+        _ if session.process == ProcessState::Starting => Seen::Starting,
+        _ if session.process == ProcessState::Down => Seen::Down,
+        // A session that waits is at its prompt: the item needs no answer of it any more.
+        SessionState::Working => Seen::Live { idle: false },
+        SessionState::Waiting | SessionState::Idle => Seen::Live {
+            idle: !session.agents.iter().any(|a| a.running),
         },
     }
 }
@@ -240,16 +244,26 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
             )?);
         }
     }
+    let rows = queue.queue.worker_rows().map_err(internal)?;
     let held = held(&board, &units);
-    let ended = ended(&board, &units);
+    let mut ended = ended(&board, &units);
+    // The worktree of one whose pod is on its way out was deleted: its session may run in a kept pod
+    // to save the work, and the worker stays stopped (#2915 FR-033).
+    ended.retain(|(_, unit, _)| {
+        let mut over = rows.iter().filter(|row| row.over.is_some());
+        !over.any(|row| row.unit == unit.record.id.as_str())
+    });
     // An item that was decided at once, or merged on GitHub, ended before its worker was parked. One
     // sent back to TODO is open, and only its decision names the unit it had. Many are in both.
     let decided = carried_out(&board, &units)
         .into_iter()
         .filter_map(|over| over.unit)
         .filter(|u| u.record.state == UnitState::Done && !u.is_parked());
+    // The driver of a worker's pod ends its session, after its last turn and before its check (#2915).
+    let in_pods: BTreeSet<&str> = rows.iter().map(|row| row.unit.as_str()).collect();
     let closed: BTreeMap<&str, &StoredUnit> = decided
         .chain(unclosed(&board, &units))
+        .filter(|u| !in_pods.contains(u.record.id.as_str()))
         .map(|u| (u.record.id.as_str(), u))
         .collect();
     // The daemons are asked only when a session is to change, and now and then for a workspace that

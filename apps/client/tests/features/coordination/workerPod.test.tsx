@@ -1,0 +1,171 @@
+// #2915 US6 (T044, T045): where a worker with a pod of its own stands, on the board and in the children;
+// a kept pod's unsaved work, discarded or saved; the removal that asks before work is lost.
+import React from "react";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
+import { ApiError, type ChildRow, type TaskRow, type UnsavedWork, type WorkerLoss, type WorkerPodView } from "@micold/protocol";
+import { createMockApi } from "@micold/protocol/mock";
+import { UnsavedWorkList } from "../../../src/ui/UnsavedWorkList";
+import { isFinished, sortChildren } from "../../../src/features/coordination/child";
+import { COORDINATOR_CAUSES, coordinatorCauseKey } from "../../../src/features/coordination/coordinatorCauseKey";
+import { CoordinatorPage } from "../../../src/features/coordination/CoordinatorPage";
+import { coordinatorTabKey, type CoordinatorTab } from "../../../src/features/coordination/useCoordinatorTab";
+import { podCauseKey } from "../../../src/features/coordination/worker";
+import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
+import en from "../../../src/i18n/en.json";
+import { localeStore } from "../../../src/i18n/localeStore";
+import { renderWithApi } from "../../support/renderWithApi";
+
+const PROJECT = "remote:github.com/acme-org/app";
+const UNSAVED: UnsavedWork = {
+  read: "read",
+  repositories: [
+    {
+      label: "app",
+      files: [
+        { path: "src/a.rs", state: "changed" },
+        { path: "notes.md", state: "untracked" },
+      ],
+      files_total: 5,
+      commits: [{ short_hash: "abc1234", subject: "wip" }],
+      commits_total: 1,
+      stashes: ["On x: later"],
+      stashes_total: 1,
+    },
+  ],
+};
+const KEPT: WorkerPodView = { state: "kept", unsaved: UNSAVED, can_discard: true };
+
+const press = (el: Parameters<typeof fireEvent.press>[0]) => act(async () => fireEvent.press(el));
+
+async function mounted(tab: CoordinatorTab) {
+  const mock = createMockApi();
+  const { id } = await mock.api.orchestrator.createCoordinator("payments", [PROJECT]);
+  window.localStorage.setItem(coordinatorTabKey(id), tab);
+  const onBack = jest.fn();
+  const { view } = renderWithApi(
+    <SnapshotProvider>
+      <CoordinatorPage id={id} onBack={onBack} />
+    </SnapshotProvider>,
+    mock,
+  );
+  await view;
+  await act(async () => {});
+  const child = (unit: string, pod?: WorkerPodView, over: Partial<ChildRow> = {}): ChildRow => ({ unit, coordinator: id, project: PROJECT, workspace: ["app"], state: "working", last_activity: 1, prs: [], ready_to_close: false, ...(pod ? { pod } : {}), ...over });
+  const task = (key: string, over: Partial<TaskRow> = {}): TaskRow => ({ id: key, coordinator: id, title: `Task ${key}`, project: PROJECT, phase: "plan", phase_since: 1, holds_slot: true, position: 0, ...over });
+  const push = (...values: ({ type: "child"; value: ChildRow } | { type: "task"; value: TaskRow })[]) =>
+    act(async () => mock.control.pushBatch(values.map((entity) => ({ kind: "upsert" as const, entity }))));
+  return { mock, id, onBack, child, task, push };
+}
+
+const loss = (unit: string, over: Partial<WorkerLoss> = {}): WorkerLoss => ({ unit, project: PROJECT, branch: `task-${unit}`, in_turn: false, digest: "d1", unsaved: UNSAVED, ...over });
+
+describe("a worker's pod (#2915)", () => {
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  it("says on the board that a worker starts, which attempt it is and what it waits for", async () => {
+    const { task, push } = await mounted("kanban");
+    await push({ type: "task", value: task("a", { pod: { state: "starting" } }) });
+    expect(screen.getByTestId("task-pod-a")).toHaveTextContent("Its worker is starting", { exact: false });
+    await push({ type: "task", value: task("a", { pod: { state: "starting", attempt: 2, cause: "worker.pod.no_node", cause_detail: "0/3 nodes" } }) });
+    expect(screen.getByTestId("task-pod-a")).toHaveTextContent("Its worker is starting, attempt 2: no node of the cluster has room for its pod (0/3 nodes)", { exact: false });
+    await push({ type: "task", value: task("a", { pod: { state: "running" } }) });
+    expect(screen.queryByTestId("task-pod-a")).toBeNull();
+  });
+
+  it("says in TODO why the last start made no worker", async () => {
+    const { task, push } = await mounted("kanban");
+    await push(
+      { type: "task", value: task("a", { phase: "todo", start_cause: { no_room: true, cause: "worker.pod.quota" } }) },
+      { type: "task", value: task("b", { phase: "todo", position: 1, start_cause: { no_room: false, cause: "worker.pod.storage" } }) },
+    );
+    expect(screen.getByTestId("task-pod-a")).toHaveTextContent("Not started, there was no room: the quota of the cluster is used up", { exact: false });
+    expect(screen.getByTestId("task-pod-b")).toHaveTextContent("Not started: its pod got no volume", { exact: false });
+  });
+
+  it("lists a kept pod's work, not among the finished, and discards what was shown", async () => {
+    const { mock, child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", KEPT, { state: "done" }) });
+    expect(screen.getByTestId("child-pod-u1")).toHaveTextContent("Closed, and its pod is kept", { exact: false });
+    const list = screen.getByTestId("kept-unsaved-u1");
+    expect(list).toHaveTextContent(/app: 5 files, 1 commit, 1 stash/);
+    for (const name of ["Changed file src/a.rs", "New file notes.md", "Commit abc1234 wip", "Stash On x: later", "and 3 more"]) expect(within(list).getByText(name)).toBeTruthy();
+
+    const discard = jest.spyOn(mock.api.orchestrator, "discardWorkerPod");
+    discard.mockResolvedValueOnce({ outcome: "loss", workers: [loss("u1")] });
+    await press(screen.getByTestId("kept-discard-u1"));
+    expect(discard).toHaveBeenLastCalledWith("u1", "");
+    expect(screen.getByTestId("discard-worker-dialog-body")).toHaveTextContent(/branch task-u1/);
+    expect(screen.queryByTestId("discard-worker-dialog-notice")).toBeNull();
+    // It changed meanwhile: asked again with the new list, and nothing is discarded unseen.
+    discard.mockResolvedValueOnce({ outcome: "loss", workers: [loss("u1", { digest: "d2", unsaved: { read: "unknown", why: "offline", repositories: [] } })] });
+    await press(screen.getByTestId("discard-worker-dialog-confirm"));
+    expect(discard).toHaveBeenLastCalledWith("u1", "d1");
+    expect(screen.getByTestId("discard-worker-dialog-notice")).toHaveTextContent(en["coordinator.worker.changed"]);
+    expect(screen.getByTestId("unsaved-work")).toHaveTextContent(en["coordinator.worker.unsaved.offline"]);
+    discard.mockResolvedValueOnce({ outcome: "discarded" });
+    await press(screen.getByTestId("discard-worker-dialog-confirm"));
+    expect(discard).toHaveBeenLastCalledWith("u1", "d2");
+    expect(screen.queryByTestId("discard-worker-dialog")).toBeNull();
+  });
+
+  it("starts the session of a kept pod again, and shows a refusal", async () => {
+    const { mock, child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", KEPT) });
+    const start = jest.spyOn(mock.api.orchestrator, "startWorkerSession").mockRejectedValue(new ApiError("refused", "not_kept"));
+    await press(screen.getByTestId("kept-start-u1"));
+    expect(start).toHaveBeenCalledWith("u1");
+    expect(screen.getByTestId("kept-failure-u1")).toHaveTextContent(en["refusal.coordinator.notKept"]);
+  });
+
+  it("offers a viewer nothing, and closes the dialog of one who becomes a viewer", async () => {
+    const { mock, child, push } = await mounted("children");
+    await push({ type: "child", value: child("u1", KEPT) });
+    await press(screen.getByTestId("kept-discard-u1"));
+    expect(screen.getByTestId("discard-worker-dialog")).toBeTruthy();
+    await act(async () => mock.control.setRole("viewer"));
+    expect(screen.queryByTestId("discard-worker-dialog")).toBeNull();
+    expect(screen.queryByTestId("kept-discard-u1")).toBeNull();
+    expect(screen.queryByTestId("kept-start-u1")).toBeNull();
+    expect(screen.getByTestId("kept-unsaved-u1")).toBeTruthy();
+  });
+
+  it("asks before a removal takes work, and again when another worker has some", async () => {
+    const { mock, id, onBack } = await mounted("chat");
+    const remove = jest.spyOn(mock.api.orchestrator, "removeCoordinator");
+    remove.mockResolvedValueOnce({ outcome: "loss", workers: [loss("u1", { in_turn: true })] });
+    await press(screen.getByText(en["coordinator.action.remove"]));
+    await press(screen.getByTestId("coordinator-remove-dialog-confirm"));
+    expect(remove).toHaveBeenLastCalledWith(id, undefined);
+    expect(screen.getByTestId("coordinator-remove-dialog-body")).toHaveTextContent(/the pod of 1 worker/);
+    expect(screen.getByTestId("remove-loss-u1")).toHaveTextContent(/branch task-u1.*It is still working\./);
+    remove.mockResolvedValueOnce({ outcome: "loss", workers: [loss("u1"), loss("u2")] });
+    await press(screen.getByTestId("coordinator-remove-dialog-confirm"));
+    expect(remove).toHaveBeenLastCalledWith(id, ["u1"]);
+    expect(screen.getByTestId("coordinator-remove-dialog-notice")).toBeTruthy();
+    expect(onBack).not.toHaveBeenCalled();
+    remove.mockResolvedValueOnce({ outcome: "removed" });
+    await press(screen.getByTestId("coordinator-remove-dialog-confirm"));
+    expect(remove).toHaveBeenLastCalledWith(id, ["u1", "u2"]);
+    expect(onBack).toHaveBeenCalled();
+  });
+
+  it("counts in Polish with its plural forms", async () => {
+    localeStore.getState().setLocale("pl");
+    const { view } = renderWithApi(<UnsavedWorkList work={UNSAVED} />, createMockApi());
+    await view;
+    expect(screen.getByTestId("unsaved-work")).toHaveTextContent(/app: 5 plików, 1 commit, 1 schowek/);
+    expect(screen.getByText("i 3 kolejne")).toBeTruthy();
+  });
+
+  it("puts a kept child before the working ones", () => {
+    const row = (unit: string, over: Partial<ChildRow>): ChildRow => ({ unit, coordinator: "c", project: PROJECT, workspace: [], state: "working", last_activity: 1, prs: [], ready_to_close: false, ...over });
+    const kept = row("kept", { state: "done", pod: KEPT });
+    expect(sortChildren([row("busy", { last_activity: 9 }), kept]).map((c) => c.unit)).toEqual(["kept", "busy"]);
+    expect(isFinished(kept)).toBe(false);
+  });
+
+  it("has words for every cause", () => {
+    for (const cause of COORDINATOR_CAUSES) expect(en[coordinatorCauseKey(cause)]).toBeTruthy();
+    expect(podCauseKey("worker.pod.of_tomorrow")).toBe("coordinator.worker.cause.unknown");
+  });
+});

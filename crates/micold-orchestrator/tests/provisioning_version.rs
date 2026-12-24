@@ -18,7 +18,9 @@ use micold_core::fleet::provisioning::{
 use micold_core::fleet::record::TenantId;
 use micold_core::platform::client_api::messages::{RequestBody, ServerBody};
 use micold_orchestrator::fleet::directory::ApiError;
-use micold_orchestrator::fleet::provisioned_store::{Desired, ProvisionedRow, SqlProvisionedStore};
+use micold_orchestrator::fleet::provisioned_store::{
+    Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
+};
 use micold_orchestrator::fleet::provisioning::cluster::ObjectKind;
 use micold_orchestrator::fleet::provisioning::fake_cluster::FakeCluster;
 use micold_orchestrator::fleet::provisioning::pod::{PodConfig, PodProvisioner, StepBounds};
@@ -81,6 +83,7 @@ fn rig() -> Rig {
 
 fn row(id: &str) -> ProvisionedRow {
     ProvisionedRow {
+        made_for: MadeFor::Owner,
         id: id.to_owned(),
         name: format!("daemon {id}"),
         kind: ProvisionKind::Kubernetes,

@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::fleet::provisioned_store::ProvisionedRow;
+use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 
 pub use fake::{Behavior, FakeMinter, FakeProbe, FakeProvisioner};
 pub use link_outcome::{
@@ -146,8 +146,32 @@ impl Ledger {
     }
 }
 
+/// How long a start waits for room in the cluster (#2915 research R5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoomPolicy {
+    /// As long as a daemon may take to enrol; then the start ends with no failed attempt.
+    Bounded,
+    /// Until there is room.
+    Forever,
+    /// Within the one bound of enrolling.
+    WithinEnrol,
+}
+
+impl RoomPolicy {
+    /// The policy of a daemon made for `made_for`.
+    pub fn of(made_for: &MadeFor) -> Self {
+        match made_for {
+            MadeFor::Owner => Self::WithinEnrol,
+            MadeFor::Coordinator => Self::Forever,
+            MadeFor::Worker { .. } => Self::Bounded,
+        }
+    }
+}
+
 /// Everything a start gets (contracts/provisioner.md).
 pub struct StartRun {
+    /// How long it waits for room.
+    pub room: RoomPolicy,
     /// The daemon to start.
     pub daemon: ProvisionedRow,
     /// Set when the owner cancels.

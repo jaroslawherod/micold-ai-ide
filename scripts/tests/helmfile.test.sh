@@ -124,7 +124,7 @@ else
   }
   render default
   check "no environment named is refused, naming them" '[ "$rc" != 0 ] && grep -q "name an environment" <<<"$out"'
-  for e in local prod policy e2e e2e-auth e2e-bindrule e2e-provisioner e2e-listener e2e-coordinator e2e-refusal; do
+  for e in local prod policy e2e e2e-auth e2e-bindrule e2e-provisioner e2e-listener e2e-coordinator e2e-workers e2e-refusal; do
     render "$e"
     check "$e renders" '[ "$rc" = 0 ] && grep -q "name: micold-orchestrator" <<<"$out"'
   done

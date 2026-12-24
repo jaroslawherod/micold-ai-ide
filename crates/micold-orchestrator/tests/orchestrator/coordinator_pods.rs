@@ -28,7 +28,7 @@ use micold_orchestrator::coordination::coordinator_runtime_store::{
 };
 use micold_orchestrator::coordination::units_store::SqlUnitStore;
 use micold_orchestrator::fleet::provisioned_store::SqlProvisionedStore;
-use micold_orchestrator::fleet::provisioning::fake_instances::FakeTemplates;
+use micold_orchestrator::fleet::provisioning::fake_instances::{FakeInstances, FakeTemplates};
 use micold_orchestrator::fleet::provisioning::{
     Behavior, CoordinatorTemplate, FakeMinter, FakeProvisioner, LinkOutcomeSink,
     ProvisioningService, TargetState,
@@ -101,6 +101,7 @@ async fn stack_relinking(
             templates.put(TEMPLATE, self::template());
             service.set_coordinator_template(CoordinatorTemplate {
                 api: templates,
+                instances: Arc::new(FakeInstances::new()),
                 name: TEMPLATE.to_owned(),
                 relink_secs: RELINK_SECS,
                 on_unlinked,
@@ -114,7 +115,7 @@ async fn stack_relinking(
     (api, service)
 }
 
-async fn create(ws: &mut Ws, id: u64, name: &str, projects: &[&str]) -> String {
+pub(crate) async fn create(ws: &mut Ws, id: u64, name: &str, projects: &[&str]) -> String {
     let made = ws
         .ask(json!({"id":id,"type":"create_coordinator","name":name,"projects":projects}))
         .await;
@@ -131,7 +132,11 @@ async fn runtime(ws: &mut Ws, id: u64, coordinator: &str) -> Value {
 }
 
 /// The coordinator's runtime once `want` holds of it.
-async fn runtime_when(ws: &mut Ws, coordinator: &str, want: impl Fn(&Value) -> bool) -> Value {
+pub(crate) async fn runtime_when(
+    ws: &mut Ws,
+    coordinator: &str,
+    want: impl Fn(&Value) -> bool,
+) -> Value {
     within("the coordinator's runtime", async {
         for id in 100.. {
             let view = runtime(ws, id, coordinator).await;
@@ -301,7 +306,7 @@ async fn some_polls() {
 }
 
 /// `T` read from the store in `data`, off the runtime's thread.
-async fn read<T: Send + 'static>(
+pub(crate) async fn read<T: Send + 'static>(
     data: &Path,
     read: impl FnOnce(Arc<StoreHandle>) -> T + Send + 'static,
 ) -> T {

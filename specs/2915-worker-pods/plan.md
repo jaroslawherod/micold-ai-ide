@@ -94,8 +94,8 @@ crates/micold-daemon/src/
     └── ws.rs                                  requests and the guard
 
 crates/micold-daemon/tests/orchestrator/worker_pods.rs     NEW  end to end, played listener
-crates/micold-e2e/, scripts/e2e-kind-workers.sh            NEW  rows W1 to W8, shard `workers`
-scripts/e2e-kind-listener.sh (A5), e2e-kind-units.sh (C), ci-kind-checks.txt, ci-kube-shards.json, ci-e2e-map.txt
+crates/micold-e2e/, scripts/e2e/e2e-kind-workers.sh            NEW  rows W1 to W8, shard `workers`
+scripts/e2e/e2e-kind-listener.sh (A5), e2e-kind-units.sh (C), ci-kind-checks.txt, ci-kube-shards.json, ci-e2e-map.txt
 apps/client/src/features/coordinators/, src/components/UnsavedWorkList.tsx (NEW), e2e/coordinator-workers.spec.ts (NEW)
 deploy/helm/micold/values.yaml, ci/overlays/local.yaml, crds/daemontemplates.yaml (generated default)
 docs/user-guide/coordinators.md, provisioned-daemons.md, daemon-templates.md, kubernetes-install.md, agent-tools.md
@@ -131,6 +131,9 @@ coordinator's pod) keep today's paths until their units end.
    completes between the claim and the insert meets a started item with no unit, which the board ends as `cancelled` (6). `told_at` and `last_start` are null then, also when
    the claim itself is refused for a full phase, so the task is told when there is room (R7).
 5. The driver is woken. The answer says `starting`.
+
+The template, the place lock and the read of the cluster have 3 s each, GitHub 5 s, and all of them together 8 s, so that the
+undo of a claim still fits in the 10 s of the answer. A start that runs out of them is refused `no_capacity`.
 
 A crash between 3 and 4 leaves a started item with no unit and no row: the boot step that exists, `queue::boot`, puts it back into
 TODO. It must not do that to a worker that is starting, which has no unit either: `queue::boot` reads the `worker_pods` rows first
@@ -310,7 +313,7 @@ loss loses, unreachable workers.
 | Removal against a start, in `worker_pods.rs` | a coordinator removed between a start's claim and its insert, and a start called while the coordinator is `removing`: refused `removed`, no row, no pod, the item `cancelled`, also when the removal ended before the undone claim |
 | Restart and crash, in `worker_pods.rs` | the orchestrator restarted at each start step, between two attempts, before the instance is made, and with the switch off: one row, one instance, the item still in its phase, no `capacity_free`, no failed attempt; a crash after the claim and before the row: TODO. A crash injected before and after each transaction of Design 3, 5, 6 and 8: item, unit, row and message all changed or none, and after the boot exactly one message |
 | Guard and project | one case per request of the contract, and the classifier over every request; a project deleted at each step of a start |
-| Kind | `scripts/e2e-kind-workers.sh`, shard `workers`: rows W1 to W8 of [quickstart.md](quickstart.md). Each has its row in `scripts/ci-kind-checks.txt`: W1, W2 and W4 to W7
+| Kind | `scripts/e2e/e2e-kind-workers.sh`, shard `workers`: rows W1 to W8 of [quickstart.md](quickstart.md). Each has its row in `scripts/ci/ci-kind-checks.txt`: W1, W2 and W4 to W7
 `pr`, because their fault is in Kubernetes behaviour, an image or the chart; W3 and W8 `full`, with the in-process keep, discard, restart and recovery tests as
 their twins |
 | Client | Vitest for the states and dialogs; Playwright on three engines, phone width, keyboard; axe |

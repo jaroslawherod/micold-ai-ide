@@ -152,6 +152,30 @@ fn every_stored_text_reads_back() {
     }
 }
 
+/// #2915: neither end of a start without a worker is a return, which would count a bounce.
+#[test]
+fn an_item_whose_worker_starts_holds_its_slot_and_goes_back_without_a_bounce() {
+    assert!(!MoveCause::NoRoom.is_return() && !MoveCause::StartCancelled.is_return());
+    let mut item = item("a", Phase::Implement).at(3);
+    let observed = |item: &Item| {
+        let starting = Facts {
+            no_unit: true,
+            ..Facts::default()
+        };
+        observe(&tight(vec![item.clone()], 8), item, &starting).unwrap()
+    };
+    let seen = observed(&item);
+    assert_eq!((seen.ending, seen.blocks.len()), (None, 0));
+    let held = tight(vec![item.clone()], 8);
+    assert_eq!(Occupancy::of(&held).count(A, Phase::Implement), 1);
+    let place = item.position;
+    item.enter(Phase::Todo, 9);
+    assert_eq!((item.bounces, item.position), (0, place));
+    assert_eq!(item.phase(), Some(Phase::Todo));
+    let free = tight(vec![item], 8);
+    assert_eq!(Occupancy::of(&free).count(A, Phase::Implement), 0);
+}
+
 // Starts (FR-004, FR-013, FR-015, FR-017, FR-024).
 
 #[test]
@@ -385,6 +409,10 @@ fn the_endings_are_those_of_the_table() {
         coordinator_removed: true,
         ..f
     };
+    let no_unit = || Facts {
+        no_unit: true,
+        ..Facts::default()
+    };
     let run = Worker::Running;
     let closed = |e| Some((e, MoveCause::Closed));
     let left = |e| Some((e, MoveCause::CoordinatorRemoved));
@@ -456,6 +484,13 @@ fn the_endings_are_those_of_the_table() {
             left(Ending::Failed),
         ),
         (Phase::Plan, removed(Facts::default()), left(Ending::Failed)),
+        // Its worker had not started yet (#2915).
+        (
+            Phase::Implement,
+            removed(no_unit()),
+            left(Ending::Cancelled),
+        ),
+        (Phase::Implement, no_unit(), None),
         (Phase::Ci, facts(run, None, open()), None),
     ] {
         assert_eq!(see(phase, &facts).ending, want, "{phase:?} {facts:?}");

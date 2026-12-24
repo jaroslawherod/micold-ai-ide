@@ -1330,10 +1330,32 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The units whose loss the user confirmed; an empty list asks what would be lost.
+       */
+      accept_loss?: string[] | null;
+      /**
        * The coordinator's id.
        */
       coordinator: string;
       type: "remove_coordinator";
+    }
+  | {
+      /**
+       * The `digest` of the `loss_confirmation` the user confirmed; empty to ask for one.
+       */
+      seen?: string;
+      type: "discard_worker_pod";
+      /**
+       * The unit's id.
+       */
+      unit: string;
+    }
+  | {
+      type: "start_worker_session";
+      /**
+       * The unit's id.
+       */
+      unit: string;
     }
   | {
       /**
@@ -1804,9 +1826,21 @@ export type ServerMessage1 =
       sessions?: string[];
       type: "confirmation_required";
       /**
+       * What a removal would lose of a worker's work (#2915): only for a worker's daemon that
+       * belongs to no worker.
+       */
+      unsaved?: UnsavedWork | null;
+      /**
        * What a removal would delete.
        */
       will_delete?: string[];
+    }
+  | {
+      type: "loss_confirmation";
+      /**
+       * Each worker with unsaved work, with work that cannot be read, or in a turn.
+       */
+      workers: WorkerLoss[];
     }
   | {
       /**
@@ -2620,6 +2654,22 @@ export type ProvisionKind = "kubernetes";
  */
 export type Step = "create_secrets" | "create_volume" | "create_pod" | "await_pod" | "await_link" | "version_check";
 /**
+ * For whom a daemon was made (#2915).
+ */
+export type ProvisionedRole = "coordinator" | "worker";
+/**
+ * Whether the work could be read.
+ */
+export type ReadState = "read" | "unknown";
+/**
+ * The state of an unsaved file.
+ */
+export type FileState = "changed" | "untracked";
+/**
+ * Why unsaved work could not be read.
+ */
+export type Why = "offline" | "not_supported" | "timed_out" | "git_failed";
+/**
  * Why a session's last start left out some or all of its MCP servers (#2630, FR-010): the
  * wire's [`BindingNotice`] as the client API names it, tagged by `kind`. Names and files only.
  */
@@ -2667,6 +2717,10 @@ export type EntryKind =
  */
 export type Role = "user" | "assistant" | "system";
 /**
+ * How far a worker's pod is (#2915).
+ */
+export type WorkerPodState = "starting" | "running" | "checking" | "kept" | "releasing";
+/**
  * The six states of a child (FR-025).
  */
 export type ChildState = "working" | "waiting_on_user" | "ready_for_review" | "done" | "failed" | "stopped";
@@ -2675,7 +2729,16 @@ export type ChildState = "working" | "waiting_on_user" | "ready_for_review" | "d
  * strings*); the raw `coordinator.pod.*` key never reaches a client.
  */
 export type CoordinatorCause =
-  "start_failed" | "lost" | "waiting" | "owned" | "session_ended" | "unavailable" | "unknown";
+  | "start_failed"
+  | "lost"
+  | "waiting"
+  | "no_place"
+  | "no_node"
+  | "quota"
+  | "owned"
+  | "session_ended"
+  | "unavailable"
+  | "unknown";
 /**
  * A worktree's state on disk (#2061 M4a).
  */
@@ -3928,6 +3991,11 @@ export interface ProvisionedSummary {
    */
   name: string;
   /**
+   * For whom of `coordinator` it was made (#2915): `coordinator` for itself, `worker` for one of
+   * its workers. Absent for a daemon that an owner added.
+   */
+  role?: ProvisionedRole | null;
+  /**
    * The state's name, as `ProvisionState` serializes it.
    */
   state: string;
@@ -3994,6 +4062,111 @@ export interface FieldError {
    * Why it is refused.
    */
   reason: string;
+}
+/**
+ * The unsaved work of one worker.
+ */
+export interface UnsavedWork {
+  /**
+   * Whether it could be read.
+   */
+  read: ReadState;
+  /**
+   * The repositories that have unsaved work; none when it could not be read.
+   */
+  repositories: RepositoryUnsaved[];
+  /**
+   * Why it could not; `None` when it was read.
+   */
+  why?: Why | null;
+}
+/**
+ * What is unsaved in one repository.
+ */
+export interface RepositoryUnsaved {
+  /**
+   * The newest [`COMMITS`] commits that are on no remote.
+   */
+  commits: LossCommit[];
+  /**
+   * How many there are.
+   */
+  commits_total: number;
+  /**
+   * The first [`FILES`] changed or untracked files of all its worktrees.
+   */
+  files: UnsavedFile[];
+  /**
+   * How many there are.
+   */
+  files_total: number;
+  /**
+   * The repository's label in the project.
+   */
+  label: string;
+  /**
+   * The newest [`STASHES`] stashes.
+   */
+  stashes: string[];
+  /**
+   * How many there are.
+   */
+  stashes_total: number;
+}
+/**
+ * One unpushed commit in a [`LossSummary`].
+ */
+export interface LossCommit {
+  /**
+   * Abbreviated hash.
+   */
+  short_hash: string;
+  /**
+   * First line of the message.
+   */
+  subject: string;
+}
+/**
+ * One unsaved file.
+ */
+export interface UnsavedFile {
+  /**
+   * Its path in its worktree.
+   */
+  path: string;
+  /**
+   * What is unsaved about it.
+   */
+  state: FileState;
+}
+/**
+ * A worker that would lose work (#2915, contracts/client-api.md).
+ */
+export interface WorkerLoss {
+  /**
+   * Its branch.
+   */
+  branch: string;
+  /**
+   * Names `unsaved`, for `discard_worker_pod`.
+   */
+  digest: string;
+  /**
+   * Its session is in a turn, which would be cut off.
+   */
+  in_turn: boolean;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * The unit's id.
+   */
+  unit: string;
+  /**
+   * What is unsaved.
+   */
+  unsaved: UnsavedWork;
 }
 /**
  * One step of a start attempt as the detail view shows it (#1957).
@@ -4277,6 +4450,10 @@ export interface ChildRow {
    */
   last_activity: number;
   /**
+   * Its pod, when it has one of its own (#2915).
+   */
+  pod?: WorkerPodView | null;
+  /**
    * The project's registry identity.
    */
   project: string;
@@ -4308,6 +4485,35 @@ export interface ChildRow {
    * The repositories' labels, in label order.
    */
   workspace: string[];
+}
+/**
+ * The pod of a worker as the client sees it (#2915 FR-027): never which daemon it is.
+ */
+export interface WorkerPodView {
+  /**
+   * Which attempt of the start this is, from the second on.
+   */
+  attempt?: number | null;
+  /**
+   * `discard_worker_pod` may release it, for a user who may change a coordinator.
+   */
+  can_discard?: boolean;
+  /**
+   * Why it waits or what failed last, an i18n key (`worker.pod.*`).
+   */
+  cause?: string | null;
+  /**
+   * More of `cause`, in the cluster's words.
+   */
+  cause_detail?: string | null;
+  /**
+   * How far it is.
+   */
+  state: WorkerPodState;
+  /**
+   * What is unsaved in a kept pod.
+   */
+  unsaved?: UnsavedWork | null;
 }
 /**
  * A pull request of a child: its repository's label and number (#2778 M4, FR-020).
@@ -4768,6 +4974,10 @@ export interface TaskRow {
    */
   plan?: TaskPlanRow | null;
   /**
+   * Its worker's pod, when it has one of its own (#2915).
+   */
+  pod?: WorkerPodView | null;
+  /**
    * Its place in the queue, 0 first (a priority hint).
    */
   position: number;
@@ -4787,6 +4997,10 @@ export interface TaskRow {
    * Its worker's session.
    */
   session?: string | null;
+  /**
+   * How its last start ended, while it waits in TODO after one without a worker (#2915).
+   */
+  start_cause?: StartEnd | null;
   /**
    * What the project missed when its last start was refused (#2816); absent when it was not, and
    * once it starts.
@@ -4876,6 +5090,19 @@ export interface TaskPlanRow {
    * When, Unix seconds.
    */
   recorded_at: number;
+}
+/**
+ * How the last start of a task ended without a worker (#2915 FR-010, FR-013).
+ */
+export interface StartEnd {
+  /**
+   * Why, an i18n key (`worker.pod.*`).
+   */
+  cause?: string | null;
+  /**
+   * The cluster had no room, which is no failure.
+   */
+  no_room: boolean;
 }
 /**
  * Why a start on a project was refused: everything it misses. [`decide`] never makes an empty one.

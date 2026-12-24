@@ -149,9 +149,21 @@ describe("coordinators and repositories on the real client (#2778)", () => {
     );
     await ask(
       () => api.removeCoordinator("c1"),
-      { type: "remove_coordinator", coordinator: "c1" },
+      { type: "remove_coordinator", coordinator: "c1", accept_loss: [] },
       runtime,
     );
+  });
+
+  it("asks before work is lost, and sends back what the user saw (#2915)", async () => {
+    const { api, ask } = await connected();
+    const unsaved = { read: "read", repositories: [] };
+    const workers = [{ unit: "u1", project: P, branch: "feat/x", in_turn: true, digest: "d1", unsaved }];
+    const loss = { type: "loss_confirmation", workers };
+    expect(await ask(() => api.removeCoordinator("c1"), { type: "remove_coordinator", coordinator: "c1", accept_loss: [] }, loss)).toEqual({ outcome: "loss", workers });
+    expect(await ask(() => api.removeCoordinator("c1", ["u1"]), { type: "remove_coordinator", coordinator: "c1", accept_loss: ["u1"] }, runtime)).toEqual({ outcome: "removed" });
+    expect(await ask(() => api.discardWorkerPod("u1", ""), { type: "discard_worker_pod", unit: "u1", seen: "" }, loss)).toEqual({ outcome: "loss", workers });
+    expect(await ask(() => api.discardWorkerPod("u1", "d1"), { type: "discard_worker_pod", unit: "u1", seen: "d1" }, { type: "ok" })).toEqual({ outcome: "discarded" });
+    await ask(() => api.startWorkerSession("u1"), { type: "start_worker_session", unit: "u1" }, { type: "ok" });
   });
 
   it.each<[string, (api: RealOrchestratorApi) => Promise<unknown>]>([
@@ -159,6 +171,7 @@ describe("coordinators and repositories on the real client (#2778)", () => {
     ["listCoordinators", (api) => api.listCoordinators()],
     ["createCoordinator", (api) => api.createCoordinator("x", [P])],
     ["startCoordinator", (api) => api.startCoordinator("c1")],
+    ["removeCoordinator", (api) => api.removeCoordinator("c1")],
   ])("reads a reply of another type to %s as internal", async (_, call) => {
     const { api, transport, lastId } = await connected();
     const pending = call(api);

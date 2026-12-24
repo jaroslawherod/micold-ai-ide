@@ -68,6 +68,11 @@ path = "tests/coordinator/main.rs"
 name = "access"
 path = "tests/access/main.rs"
 
+# Workers in pods of their own (#2915 W1 to W4), on the release of scripts/e2e/e2e-kind-workers.sh.
+[[test]]
+name = "workers"
+path = "tests/workers/main.rs"
+
 [[test]]
 name = "provisioning_api"
 path = "tests/provisioning_api.rs"

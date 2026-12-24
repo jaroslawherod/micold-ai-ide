@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type QuestionRow, type TaskRow, type TaskPlan, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type QuestionRow, type TaskRow, type TaskPlan, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -571,6 +571,16 @@ export function createMockApi(): { api: Api; control: MockControl } {
     if (!view) throw new ApiError("not_found");
     return view;
   };
+  // What a worker with a pod of its own would lose, as the feed last said (#2915).
+  const lossOf = (child: ChildRow): WorkerLoss => {
+    const unsaved = child.pod?.unsaved ?? { read: "read", repositories: [] };
+    return { unit: child.unit, project: child.project, branch: `task-${child.unit}`, in_turn: false, digest: JSON.stringify(unsaved), unsaved };
+  };
+  const keptChild = (unit: string): ChildRow => {
+    const child = (snap.children ?? []).find((c) => c.unit === unit);
+    if (child?.pod?.state !== "kept") throw new ApiError("refused", "not_kept");
+    return child;
+  };
   const coordinatorState = (coordinator: string, state: string) => {
     const view = coordinatorOf(coordinator);
     const next: CoordinatorView = { ...view, runtime: { attempts: view.runtime.attempts, state } };
@@ -1019,7 +1029,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       async removeProvisionedDaemon(daemon, confirm) {
         if (!isOwner) throw new ApiError("forbidden");
+        // A worker's daemon is released by closing its worker (#2915 FR-028).
         provisionedEntry(daemon);
+        if (snap.provisioned?.find((p) => p.id === daemon)?.role === "worker") throw new ApiError("refused", "worker_daemon");
         if (!confirm) return { outcome: "confirmation_required", willDelete: ["pod", "volume", "secrets"] };
         clearTimeout(provisionTimers.get(daemon));
         provisioned.delete(daemon);
@@ -1540,9 +1552,24 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!isOwner) throw new ApiError("forbidden");
         coordinatorState(coordinator, "running");
       },
-      async removeCoordinator(coordinator) {
+      async discardWorkerPod(unit, seen) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const child = keptChild(unit);
+        const loss = lossOf(child);
+        if (loss.digest !== seen) return { outcome: "loss", workers: [loss] };
+        const { pod: _p, ...released } = child;
+        pushBatch([{ kind: "upsert", entity: { type: "child", value: released } }]);
+        return { outcome: "discarded" };
+      },
+      async startWorkerSession(unit) {
+        if (!isOwner) throw new ApiError("forbidden");
+        keptChild(unit);
+      },
+      async removeCoordinator(coordinator, acceptLoss = []) {
         if (!isOwner) throw new ApiError("forbidden");
         const view = coordinatorOf(coordinator);
+        const losses = (snap.children ?? []).filter((c) => c.coordinator === view.id && c.pod?.unsaved).map(lossOf);
+        if (losses.some((l) => !acceptLoss.includes(l.unit))) return { outcome: "loss", workers: losses };
         // As the orchestrator: its children and questions leave with it (contracts/client-api.md, Feed).
         pushBatch([
           { kind: "remove", entity: { type: "coordinator", id: view.id } },
@@ -1551,6 +1578,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
           ...(snap.tasks ?? []).filter((t) => t.coordinator === view.id).map((t) => ({ kind: "remove" as const, entity: { type: "task" as const, id: t.id } })),
           ...(snap.prs ?? []).filter((p) => p.coordinator === view.id).map((p) => ({ kind: "remove" as const, entity: { type: "pr" as const, id: p.key } })),
         ]);
+        return { outcome: "removed" };
       },
       async listChildren(coordinator) {
         coordinatorOf(coordinator);

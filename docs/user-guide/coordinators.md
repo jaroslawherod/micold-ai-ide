@@ -7,7 +7,8 @@ orchestrator's client API (`/api/ws`). No agent session can call them.
 
 This page covers where a coordinator's session runs and what it keeps. Where the orchestrator
 provisions daemons through the `crd` backend ([Daemon templates](daemon-templates.md)), a created
-coordinator gets a daemon pod of its own (below); otherwise you choose the daemon.
+coordinator gets a daemon pod of its own (below), and so does each of its workers ([A pod for each
+worker](#a-pod-for-each-worker)); otherwise you choose the daemon.
 
 ## A daemon of its own
 
@@ -18,7 +19,7 @@ orchestrator adds the coordinator's selected projects on that daemon by their re
 its own credentials, then starts the coordinator's session in its state area there. The daemon
 shows in the provisioned daemons list as the coordinator's ([Provisioned
 daemons](provisioned-daemons.md#a-coordinators-daemon)); sessions you start on it are that
-coordinator's units.
+coordinator's units. Its workers do not run there: each has a pod of its own.
 
 `get_coordinator_runtime` gives the placement `dedicated` and the state:
 
@@ -31,15 +32,18 @@ coordinator's units.
 | `removing`, `removed` | it is being removed, or was |
 
 The coordinator is `running` only once its daemon has linked and the session has started. A start
-that fails (the daemon does not enrol within the bound, its pod cannot be scheduled, the quota
-refuses it, the daemon refuses the session) deletes that daemon and counts one attempt; after the
-third the coordinator is `failed` and no further daemon is made. `attempts` counts them.
+that fails (the daemon does not enrol within the bound, its image cannot be pulled, the daemon refuses
+the session) deletes that daemon and counts one attempt; after the third the coordinator is `failed`
+and no further daemon is made. `attempts` counts them. A start that only waits for room uses up no
+attempt: it stays `starting` (or `recovering`) with the cause, goes on when there is room, and can be
+removed while it waits.
 
 | cause | why |
 |---|---|
 | `coordinator.pod.not_enrolled` | the daemon was not online within the enrol bound (`provisioner.crd.enrolSeconds`, 120 s) |
-| `coordinator.pod.quota_exceeded` | the namespace quota refused the pod |
-| `coordinator.pod.unschedulable` | no node can take the pod |
+| `coordinator.pod.no_place` | every place of the template (`maxInstances`) is taken; the start waits for one |
+| `coordinator.pod.quota_exceeded` | the namespace quota has no room for the pod; the start waits |
+| `coordinator.pod.unschedulable` | no node has room for the pod; the start waits |
 | `coordinator.pod.no_template` | the template is missing or cannot make pods; no daemon is made, the attempt counts |
 | `coordinator.pod.retention_keep` | the template keeps volume claims (`storage.retention: keep`); no attempt is made |
 | `coordinator.pod.failed` | any other failure, named in `cause_detail` |
@@ -103,6 +107,51 @@ the third in a row the coordinator is `failed`, cause `coordinator.pod.lost` (or
 `coordinator.pod.session_ended`). A restart of the orchestrator takes over the coordinator where
 it was: a start or recovery under way goes on with the same daemon, and no second daemon is made.
 
+## A pod for each worker
+
+Where a coordinator has a daemon of its own, each worker it starts (`start_task` or `create_worktree`)
+gets one too: a pod made for this one worker, with the template's `worker` CPU and memory and a volume
+of its own. The orchestrator clones the project's repositories there with the project's GitHub token,
+makes the worktree and starts the session. The pod holds no other worker and nothing of the coordinator,
+so a worker that runs out of memory takes nobody with it. Workers that were started before an upgrade to
+this version stay in the coordinator's pod until they end.
+
+**Starting.** The start is answered at once, and the task shows *Its worker is starting* on the board. A
+start takes from some seconds to some minutes, most of it the clone. When the daemon does not come
+online, the pod fails or the clone breaks off, a new pod is tried, three in all; the board says which
+attempt it is. A repository that refuses the clone, or an empty one, is not tried again. A start that
+failed for good puts its task back into **Todo** with the reason, and the coordinator is told. Cancelling
+the task while its worker starts takes the pod away.
+
+**Waiting for room.** Each coordinator and each worker takes one of the template's places
+(`maxInstances`, 10 by default). With no place free, or when a coordinator waits for one, a start is
+refused and the task stays in **Todo**. When the cluster has no node or no quota left for the pod, the
+start ends after two minutes, the task goes back to **Todo** with *Not started, there was no room*, and
+the coordinator is told when to try again: after 5 minutes at first, up to an hour when there is still
+no room. How much memory a number of workers needs:
+[Room for coordinators and workers](kubernetes-install.md#room-for-coordinators-and-workers).
+
+**Closing.** When a worker is over (its pull request merged, or the coordinator closed it), its pod is
+removed only once nothing in it is unsaved: no changed or new file, no commit that is on no remote branch
+and was not merged, no stash. Files that git ignores do not count. Else the pod is **kept**, the
+coordinator is told, and **Children** lists the worker first, with the names of the files, commits and
+stashes. A kept pod holds its place. You have two ways on:
+
+- **Start session** starts the worker's session again, so that you can ask it to commit and push. Once
+  everything is saved, the pod is removed by itself.
+- **Discard** shows the list once more and removes the pod with the work. This cannot be undone. When the
+  work changed since you looked, you are asked again with the new list.
+
+When the list cannot be read, for instance while the daemon is offline, the pod is kept and the page says
+why. Owners and operators can do both; a viewer sees the list.
+
+**The sign-in.** A new pod has only the sign-ins the template gives it. Give the template one for each AI
+CLI that your workers use ([A sign-in for the pods](daemon-templates.md#a-sign-in-for-the-pods)): a
+sign-in you make by hand in a worker's terminal holds for that pod alone.
+
+A worker's daemon is in the provisioned daemons list with its coordinator's name, and is managed by the
+coordinator ([Provisioned daemons](provisioned-daemons.md#a-workers-daemon)).
+
 ## In the web client
 
 The sidebar's **Coordinators** section lists every coordinator by name with its state in words.
@@ -122,7 +171,8 @@ Beside the chat, **Children** lists the workers the coordinator started, one row
 (one chip with its repository count), the state, the last activity and its pull requests, each as
 `project/repository #number`. The states are *working*, *waiting on you* (a question escalated to
 you, or a permission prompt), *ready for review* (it reported done with a pull request), *done*
-(the coordinator closed it), *failed* and *stopped*. Rows that need you come first, then the most
+(the coordinator closed it), *failed* and *stopped*. A worker with a pod of its own also says when that pod
+is starting, checked for unsaved work, kept or being removed. Kept ones come first, then rows that need you, then the most
 recently active; finished rows are greyed and collapsed under **Show finished**. A row opens the
 child's own transcript, with **Back to** the coordinator. With no children yet, the list tells you
 to give the coordinator a goal. On a phone the chat, the children, **Needs you** and the board are tabs.
@@ -581,3 +631,8 @@ A coordinator with a daemon of its own reads `removing` first, which stops any s
 a daemon being made is cancelled, and no new one is made. Its daemon is then removed with its pod,
 Secret and claim, and with them the state area. An orchestrator restarted during a removal finishes
 it.
+
+The pods of its workers go with it. When one of them holds unsaved work, still works, or cannot be read, the
+removal first lists each such worker with its project, branch and work, and nothing has changed yet. Confirm to
+remove the coordinator and lose this work; when another worker has unsaved work by then, you are asked again.
+Workers that were starting are cancelled.

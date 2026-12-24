@@ -19,9 +19,10 @@ use micold_core::fleet::store::StoreError;
 use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 
-use crate::coordination::decisions_store::StoredDecision;
-use crate::coordination::messages::BOUNCE_QUESTION;
-use crate::coordination::queue_store::{Failure, SqlQueueStore, StoredTask, COLUMNS};
+use super::beside_store::{Beside, Wrote};
+use super::decisions_store::StoredDecision;
+use super::messages::BOUNCE_QUESTION;
+use super::queue_store::{Failure, SqlQueueStore, StoredTask, COLUMNS};
 
 /// What a board run knows from outside the queue's tables.
 #[derive(Clone, Copy)]
@@ -433,6 +434,7 @@ impl Loaded {
                 t.started_at = None;
             } else if old.place_in(Phase::Todo) && t.is_open() {
                 t.started_at = Some(now);
+                (t.last_start, t.start_cause, t.told_at) = (None, None, None);
             }
             if t.shown() != old.shown() {
                 t.task.version += 1;
@@ -524,6 +526,21 @@ pub(crate) fn place(row: &AnyRow, blocks: BTreeSet<BlockCause>) -> Result<ItemSt
         want,
         blocks,
     }))
+}
+
+/// Takes the lock of the board of `tenant`, in the caller's transaction.
+pub(crate) async fn lock_board_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO board_versions (tenant_id, version) VALUES ($1, 1) \
+         ON CONFLICT (tenant_id) DO UPDATE SET version = board_versions.version + 1",
+    )
+    .bind(tenant.to_owned())
+    .execute(conn)
+    .await
+    .map(|_| ())
 }
 
 impl SqlQueueStore {
@@ -869,6 +886,7 @@ impl SqlQueueStore {
                 reported_at: t.reported_at,
                 evidence: t.evidence.clone(),
                 plan_invalid: t.plan_invalid.is_some(),
+                no_unit: t.unit.is_none(),
                 coordinator_removed: reads.removed == Some(t.task.coordinator.as_str()),
                 project_unselected: selection.is_some_and(|s| !s.contains(&t.task.project)),
                 project_removed: reads
@@ -976,9 +994,34 @@ impl SqlQueueStore {
         reads: Reads<'_>,
         f: impl FnOnce(&mut Loaded) -> R,
     ) -> Result<(R, Advanced), StoreError> {
+        let (out, done, _) = self
+            .change_beside(reads, &Beside::default(), f)?
+            .ok_or_else(|| {
+                self.db
+                    .corrupt("a board change that writes no pod was refused")
+            })?;
+        Ok((out, done))
+    }
+
+    /// [`Self::change`] that stores `beside` in the same transaction, before `f` reads the board;
+    /// it is stored also when no item changes. `None`, and nothing stored, when a row of `beside`
+    /// is in another state than it expects.
+    #[allow(clippy::type_complexity)]
+    pub fn change_beside<R>(
+        &self,
+        reads: Reads<'_>,
+        beside: &Beside,
+        f: impl FnOnce(&mut Loaded) -> R,
+    ) -> Result<Option<(R, Advanced, Wrote)>, StoreError> {
+        let mask = self.db.token_mask();
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
             self.lock_board(&mut tx).await?;
+            let tenant = self.tenant();
+            let wrote = beside.write(&mut tx, &tenant, reads.now, &mask).await?;
+            let Some(wrote) = wrote else {
+                return Ok(None);
+            };
             let mut loaded = self.load(&mut tx, reads).await?;
             let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
             let out = f(&mut loaded);
@@ -986,13 +1029,14 @@ impl SqlQueueStore {
             let ids = loaded.write_back(&before, reads.now);
             let plan = loaded.plan_write.take();
             if ids.is_empty() && plan.is_none() && loaded.decisions == decided {
-                return Ok((
-                    out,
-                    Advanced {
-                        after: loaded,
-                        ..Advanced::default()
-                    },
-                ));
+                if !beside.is_empty() {
+                    tx.commit().await?;
+                }
+                let still = Advanced {
+                    after: loaded,
+                    ..Advanced::default()
+                };
+                return Ok(Some((out, still, wrote)));
             }
             let mut done = Advanced {
                 changed: true,
@@ -1092,20 +1136,13 @@ impl SqlQueueStore {
             }
             tx.commit().await?;
             done.after = loaded;
-            Ok((out, done))
+            Ok(Some((out, done, wrote)))
         })
     }
 
     /// Takes the lock of the tenant's board (research R2).
     pub(crate) async fn lock_board(&self, conn: &mut AnyConnection) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "INSERT INTO board_versions (tenant_id, version) VALUES ($1, 1) \
-             ON CONFLICT (tenant_id) DO UPDATE SET version = board_versions.version + 1",
-        )
-        .bind(self.tenant())
-        .execute(conn)
-        .await
-        .map(|_| ())
+        lock_board_in(conn, &self.tenant()).await
     }
 
     /// Whether `task` needs a live session, read under the board's lock.
@@ -1201,7 +1238,10 @@ impl SqlQueueStore {
              review_reminded_at = $24, review_since = $25, review_waited = $26, \
              merged_without_approval = $27, \
              unit_id = CASE WHEN $28 = 1 THEN NULL ELSE unit_id END, after_task = $29, \
-             start_refusal = CASE WHEN $30 = 1 THEN start_refusal ELSE NULL END \
+             start_refusal = CASE WHEN $30 = 1 THEN start_refusal ELSE NULL END, \
+             last_start = CASE WHEN $31 = 1 THEN NULL ELSE last_start END, \
+             start_cause = CASE WHEN $31 = 1 THEN NULL ELSE start_cause END, \
+             told_at = CASE WHEN $31 = 1 THEN NULL ELSE told_at END \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -1234,6 +1274,10 @@ impl SqlQueueStore {
         .bind(i64::from(t.attempt != old.attempt))
         .bind(t.task.after.clone())
         .bind(i64::from(t.place_in(Phase::Todo)))
+        // A claim: what the task was told and how its last start ended are over.
+        .bind(i64::from(
+            old.place_in(Phase::Todo) && !t.place_in(Phase::Todo),
+        ))
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {
