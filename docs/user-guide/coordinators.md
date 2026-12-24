@@ -550,8 +550,10 @@ not ask you for each command. It runs without a prompt:
   `answer_question`, `send_session_input`, `reorder_task`, `set_task_after`, `record_plan`,
   `watch_pr`), and `create_issue` and `comment_on_issue`, for which
   [the runtime asks you itself](#you-confirm-what-is-written);
-- reading, editing and writing files inside its state area;
-- read-only shell commands (`cat`, `ls`, `grep`, `git status|log|diff|ls-remote`, `gh` read
+- reading files inside its state area, and writing its own state files there: appending to
+  `memory.md` and `decisions.md`, writing under `notes/` (by `echo`/`printf`/`cat` redirection,
+  Edit or Write). `ledger.md` is the runtime's: writing it always asks;
+- read-only shell commands (`cat`, `ls`, `jq`, `df`, `du`, `pwd`, `grep`, `git status|log|diff|ls-remote`, `gh` read
   commands, `curl -s` of `api.github.com`), and `git add` and `git commit`;
 - `WebSearch` and `WebFetch`.
 
