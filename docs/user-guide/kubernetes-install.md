@@ -94,7 +94,7 @@ sets one fails the values check.
 
 A coordinator has one pod, and each of its workers one more
 ([A pod for each worker](coordinators.md#a-pod-for-each-worker)). The chart's template gives them these limits, which are
-also what they request:
+also what they request (a coordinator may use more CPU than that while its node has it free):
 
 | Pod | CPU | Memory | Volume |
 |---|---|---|---|

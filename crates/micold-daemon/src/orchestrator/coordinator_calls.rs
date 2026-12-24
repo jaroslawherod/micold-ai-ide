@@ -516,6 +516,10 @@ pub async fn answer(
             }
             _ => None,
         };
+        let args = match &in_pod {
+            Some((_, row)) => super::worker_calls::naming_unit(args, row),
+            None => args,
+        };
         let served = serve_messages(
             std::sync::Arc::clone(&tokens),
             std::sync::Arc::clone(&directory),

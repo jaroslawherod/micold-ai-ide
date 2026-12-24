@@ -10,7 +10,7 @@ or a pod.
 | `start_task` | Within 10 s: `{"task": id, "unit": ref, "state": "starting"}`, or a refusal. The access check (#2816) gets 5 s; a GitHub that is silent is "not verified", as today |
 | `create_worktree` | The same: `{"ref": ref, "state": "starting"}` |
 | `cancel_task` | Also for a task whose worker is starting. A running one stays `task_running` |
-| `close_unit` | On a starting unit: cancels the start. Else as today; the answer adds that the pod is released, or kept when work is unsaved |
+| `close_unit` | Takes the `ref` that `start_task` answers as well, starting or running. On a starting unit: cancels the start. Else as today; the answer adds that the pod is released, or kept when work is unsaved |
 | `delete_worktree` | On a starting unit: cancels the start. Else ends the session at once, checks, and answers within 10 s: `released`, `kept` with the unsaved work, or `checking` |
 | `start_capacity` | Adds `places: {limit, taken}` and, during a hold, its cause |
 | every tool that needs the worker's session | `starting` until it runs |

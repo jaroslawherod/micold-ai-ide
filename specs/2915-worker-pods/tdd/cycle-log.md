@@ -55,3 +55,14 @@ These tests were written before the fix, and run on the code as it was reviewed.
 
 Not tested alone: the parked pointers of `coordinator_calls.rs` (A-F2), which take the same way as those of the look; an orphan
 whose sessions cannot be told while it lists a project (A-F7); the refusal when a start waits too long for another's place (A-F3).
+
+## Red CI, first run on kind (run 51555160601)
+
+| Row | Red | Cause | Changed |
+|---|---|---|---|
+| listener A5, W1 | the worker's pod had no CPU limit | the pod: the shared builder only requests the processor, and FR-003 wants the template's limit | the listener sets it for a worker; `a_worker_gets_a_pod_with_the_worker_limits_and_leaves_nothing` asserts it |
+| W2 | git asked for a user name for github.com | the row: `kubectl exec` has none of the session's environment | the row rewrites `https://github.com/` |
+| W3 | `close_unit` answered `not_found` | the tool: it took the `unit` of `start_task` only while the worker was starting | it takes it later too; `a_closed_worker_with_nothing_unsaved_gives_its_pod_back` closes that way |
+| W4 | the third start found all places taken | the driver: a daemon that never enrolled could not be revoked, so the row of a start without room stayed `releasing` with its place. Read from the code and the times of the calls: the logs of the run were not reachable | `a_daemon_that_never_enrolled_has_nothing_to_revoke` |
+
+The new assertions were not run on the code before the change; W1 to W4 and A5 on kind were the red run.

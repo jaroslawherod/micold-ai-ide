@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-ixcplc
 started: 2026-12-23
 phase: milestones
-next_step: "Milestone M1: round 2 of review A and review B on the fix diff, then CI of PR 2924; T047 is ticked when its kind rows pass in CI and the visual pass C was run."
+next_step: "Milestone M1: round 2 of review A and review B on the fix diff, with the red CI fixes after it (no review has seen them), then CI of PR 2924; T047 is ticked when its kind rows pass in CI and the visual pass C was run."
 prs:
   - pr: 2918
     purpose: Design

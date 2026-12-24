@@ -570,6 +570,7 @@ async fn a_worker_gets_a_pod_with_the_worker_limits_and_leaves_nothing() {
         bytes.contains("134217728") || bytes.contains("128Mi"),
         "{limits}"
     );
+    assert_eq!(limits["cpu"], "100m", "{limits}");
     assert!(w.has(ObjectKind::Pvc, "micold-w1-data"));
 
     w.store.delete(&name);

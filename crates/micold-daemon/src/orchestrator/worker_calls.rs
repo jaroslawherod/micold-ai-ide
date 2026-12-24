@@ -525,6 +525,17 @@ pub(super) async fn worker_named(
         .map_err(internal)?
 }
 
+/// `args` of `close_unit` with the unit of `row` where they name it by `project / worktree`, as
+/// `start_task` answers and `worker_started` tells it.
+pub(super) fn naming_unit(args: String, row: &WorkerRecord) -> String {
+    let named: serde_json::Value = serde_json::from_str(&args).unwrap_or_default();
+    let by_ref = named["session"].as_str().and_then(split_project_ref);
+    if by_ref.is_none() {
+        return args;
+    }
+    serde_json::json!({ "session": row.unit }).to_string()
+}
+
 /// `delete_worktree` of the worker of `row` (FR-033): its session ends at once and its work is
 /// checked; the worktree goes with the pod, or stays with it.
 pub(super) async fn delete(

@@ -1451,7 +1451,7 @@ async fn a_closed_worker_with_nothing_unsaved_gives_its_pod_back() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
     let task = stand.enqueue(&office, "one").await;
     let start = json!({"task": task});
-    stand.call(&office, "start_task", start).await.unwrap();
+    let started = stand.call(&office, "start_task", start).await.unwrap();
     let row = stand.worker_when("it runs", |w| w.briefed).await;
     let at = stand.worktree(&row);
     std::fs::write(at.join("done"), "").unwrap();
@@ -1459,7 +1459,9 @@ async fn a_closed_worker_with_nothing_unsaved_gives_its_pod_back() {
     git(&at, &["commit", "-qm", "work"]);
     stand.push(&at);
     until("its turn ended", async || !stand.in_turn(&row)).await;
-    let closed = stand.close(&office, &row).await;
+    // By the name the start gave it, as its coordinator does.
+    let args = json!({"session": started["unit"]});
+    let closed = stand.call(&office, "close_unit", args).await.unwrap();
     assert_eq!(
         (&closed["state"], &closed["pod"]),
         (&json!("done"), &json!("released"))

@@ -11,6 +11,7 @@ use futures_util::future::BoxFuture;
 
 use micold_core::daemon_instance::crd::{GROUP, INSTANCE_KIND, VERSION};
 use micold_core::daemon_instance::reconcile::{plan, Action, Claim, Observed, PodState};
+use micold_core::daemon_instance::spec::Role;
 use micold_core::daemon_instance::{names, retry, room, workload};
 use micold_core::daemon_instance::{DaemonInstanceStatus, Phase, Reason, TemplateEnv};
 use micold_core::orchestrator::provisioning::pod::{self, EnrollInputs, PodInputs};
@@ -445,6 +446,11 @@ impl Executor {
             helper_image: &self.helper_image,
             enrollment,
         });
+        if instance.spec.role == Role::Worker {
+            // #2915 FR-003. A coordinator's pod still only requests its processor.
+            let resources = &mut manifest.pod["spec"]["containers"][0]["resources"];
+            resources["limits"]["cpu"] = resources["requests"]["cpu"].clone();
+        }
         add_template_env(&mut manifest.pod, env);
         let labelled = |mut body: Value| {
             body["metadata"]["labels"][names::INSTANCE_LABEL] = json!(instance.name);

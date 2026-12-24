@@ -85,8 +85,9 @@ fn w2_a_closed_worker_whose_work_is_pushed_gives_its_place_to_the_next_task() {
     let (_, other) = crew.run_task(&tasks[1], STARTS);
     assert_eq!(crew.refused(&tasks[2]).0, "no_capacity");
 
+    // Not the session's shell, whose environment sends github.com to the fake with the token.
     let push = format!(
-        "{COMMIT} && git -c url.\"http://x-access-token:{TOKEN}@fake-github:8080/\".insteadOf=http://fake-github:8080/ \
+        "{COMMIT} && git -c url.\"http://x-access-token:{TOKEN}@fake-github:8080/\".insteadOf=https://github.com/ \
          push -q origin HEAD && echo pushed"
     );
     let pushed = crew.in_worktree(&daemon, &push);

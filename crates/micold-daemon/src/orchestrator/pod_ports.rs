@@ -240,7 +240,8 @@ impl PodHands {
         gone
     }
 
-    /// Revoke daemon `id`, so a returning old daemon is refused at link (US3.4).
+    /// Revoke daemon `id`, so a returning old daemon is refused at link (US3.4): whether nothing of
+    /// it can link any more, which also holds when it never enrolled.
     pub(super) async fn revoke_daemon(&self, id: &str, why: &'static str) -> bool {
         let Some(service) = self.enrollment.as_ref().and_then(Weak::upgrade) else {
             return true;
@@ -258,7 +259,7 @@ impl PodHands {
             let actor = micold_core::orchestrator::UserId::new("coordinator")
                 .map_err(|error| error.to_string())?;
             service
-                .revoke_daemon(&actor, &daemon, why, now)
+                .revoke_if_enrolled(&actor, &daemon, why, now)
                 .map_err(|error| error.to_string())
         })
         .await;
