@@ -5,8 +5,9 @@
 //!
 //! Clocks: no status within [`CrdBounds::listener`] of the start, or a listener lease older than
 //! that, is `ListenerNotRunning` (the instance is kept for the listener to resume). The
-//! [`CrdBounds::enrol`] clock starts at the first status; past it the instance is deleted and the
-//! start fails `LinkTimeout` (the listener's `NotEnrolled`).
+//! [`CrdBounds::enrol`] clock starts at the first status, and for a coordinator's and a worker's
+//! instance at the first one that waits for no room (#2915 R4, R5); past it the instance is deleted
+//! and the start fails `LinkTimeout` (the listener's `NotEnrolled`), or what kept the pod down.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,19 +19,21 @@ use micold_core::fleet::daemon_instance::crd::{
 };
 use micold_core::fleet::daemon_instance::names::instance_name;
 use micold_core::fleet::daemon_instance::{
-    DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, Phase, Reason, Retention, Role,
-    TemplateRef,
+    DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, ParentRef, Phase, Reason,
+    Retention, Role, TemplateRef,
 };
 use micold_core::fleet::provisioning::{
-    FailureCause, FieldError, KindSettings, ProvisionEvent, ProvisionFailure, ProvisionKind, Step,
+    FailureCause, FieldError, KindSettings, ProvisionEvent, ProvisionFailure, ProvisionKind, Room,
+    RoomWait, Step,
 };
 
 use super::supervisor::Clock;
 use super::{
-    Availability, CreatedResource, Leftovers, Prepared, Provisioner, StartRun, Started, TargetState,
+    Availability, CreatedResource, Leftovers, Prepared, Provisioner, RoomPolicy, StartRun, Started,
+    TargetState,
 };
 use crate::fleet::listener::lease::LeaseApi;
-use crate::fleet::provisioned_store::ProvisionedRow;
+use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 
 /// One instance as the orchestrator sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -287,8 +290,24 @@ pub fn cause_of(reason: Option<Reason>) -> FailureCause {
         Some(Reason::Unschedulable) => FailureCause::PodUnschedulable,
         Some(Reason::Unsupported) => FailureCause::Unsupported,
         Some(Reason::NameClash) => FailureCause::NameClash,
+        Some(Reason::ImagePull) => FailureCause::ImagePull,
+        Some(Reason::StorageFailed) => FailureCause::StorageFailed,
         _ => FailureCause::Internal,
     }
+}
+
+/// The room an instance of `status` waits for, in the cluster's own words.
+fn room_wait(status: &DaemonInstanceStatus) -> Option<RoomWait> {
+    let room = match status.reason? {
+        Reason::TemplateFull => Room::Place,
+        Reason::Unschedulable => Room::Node,
+        Reason::QuotaExceeded => Room::Quota,
+        _ => return None,
+    };
+    Some(RoomWait {
+        room,
+        detail: status.message.clone(),
+    })
 }
 
 /// The status, unless it answers an earlier generation (a `Failed` left from before a resume).
@@ -328,12 +347,22 @@ impl CrdProvisioner {
     }
 
     fn spec_of(&self, daemon: &ProvisionedRow) -> DaemonInstanceSpec {
+        let (role, parent) = match &daemon.made_for {
+            MadeFor::Owner | MadeFor::Coordinator => (Role::Coordinator, None),
+            // The coordinator's stable name: for people, never looked up (#2915 R3).
+            MadeFor::Worker { coordinator } => (
+                Role::Worker,
+                Some(ParentRef {
+                    name: format!("coordinator-{coordinator}"),
+                }),
+            ),
+        };
         DaemonInstanceSpec {
             template_ref: TemplateRef {
                 name: self.template.clone(),
             },
-            role: Role::Coordinator,
-            parent: None,
+            role,
+            parent,
             daemon_id: daemon.id.clone(),
             display_name: daemon.name.chars().take(80).collect(),
             suspended: false,
@@ -385,7 +414,9 @@ impl CrdProvisioner {
         // (FR-019). The enrol timeout and a cancel delete it here.
         (run.events)(ProvisionEvent::Entered(Step::AwaitPod));
         let started = tokio::time::Instant::now();
-        let mut first_status: Option<tokio::time::Instant> = None;
+        let mut placed_since: Option<tokio::time::Instant> = None;
+        let mut waiting_since: Option<tokio::time::Instant> = None;
+        let mut waited_for: Option<RoomWait> = None;
         let mut api_down_since: Option<tokio::time::Instant> = None;
         // The enrol clock is ours; the link wait only needs to outlive it.
         let waiting = link.wait(Duration::from_secs(24 * 3600), &run.cancel);
@@ -419,7 +450,7 @@ impl CrdProvisioner {
                 }
             };
             let listener_late = now.duration_since(started) >= self.bounds.listener;
-            match &status {
+            let status = match status {
                 None if listener_late => {
                     return Err(ProvisionFailure::new(
                         Step::AwaitPod,
@@ -428,26 +459,48 @@ impl CrdProvisioner {
                 }
                 None => continue,
                 Some(status) if status.phase == Phase::Failed => {
-                    return Err(failed(Step::AwaitPod, status));
+                    return Err(failed(Step::AwaitPod, &status));
                 }
-                Some(_) => {}
-            }
+                Some(status) => status,
+            };
             if listener_late && !self.lease_fresh().await {
                 return Err(ProvisionFailure::new(
                     Step::AwaitPod,
                     FailureCause::ListenerNotRunning,
                 ));
             }
-            let since = *first_status.get_or_insert_with(|| {
+            // A status that waits for room holds the enrol clock at zero (R4).
+            let room = room_wait(&status).filter(|_| run.room != RoomPolicy::WithinEnrol);
+            if let Some(wait) = room {
+                placed_since = None;
+                let since = *waiting_since.get_or_insert(now);
+                if waited_for.as_ref() != Some(&wait) {
+                    (run.events)(ProvisionEvent::Waiting(wait.clone()));
+                    waited_for = Some(wait.clone());
+                }
+                if run.room == RoomPolicy::Bounded && now.duration_since(since) >= self.bounds.enrol
+                {
+                    let _ = self.instances.delete(&name).await;
+                    let failure =
+                        ProvisionFailure::new(Step::AwaitPod, FailureCause::NoRoom(wait.room));
+                    return Err(failure.with_output(wait.detail.unwrap_or_default()));
+                }
+                continue;
+            }
+            waited_for = None;
+            let since = *placed_since.get_or_insert_with(|| {
                 (run.events)(ProvisionEvent::Entered(Step::AwaitLink));
                 now
             });
             if now.duration_since(since) >= self.bounds.enrol {
                 let _ = self.instances.delete(&name).await;
-                return Err(ProvisionFailure::new(
-                    Step::AwaitLink,
-                    FailureCause::LinkTimeout,
-                ));
+                // What the listener says keeps the pod down is the cause; else it never linked.
+                return Err(match status.reason {
+                    Some(Reason::ImagePull | Reason::StorageFailed) => {
+                        failed(Step::AwaitPod, &status)
+                    }
+                    _ => ProvisionFailure::new(Step::AwaitLink, FailureCause::LinkTimeout),
+                });
             }
         }
     }

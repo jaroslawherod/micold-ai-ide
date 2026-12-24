@@ -401,6 +401,7 @@ mod tests {
             daemon_version: None,
             supported_versions: Vec::new(),
             coordinator: None,
+            role: None,
         }
     }
 

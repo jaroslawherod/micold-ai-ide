@@ -19,13 +19,13 @@ use micold_core::coordination::coordinator_pod::{
     Bounds, BriefingKind, InstanceSeen, PodCause, PodRecord, PodState, SessionAnswer, StartFailure,
     TemplateSeen,
 };
+use micold_core::coordination::places::Asks;
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::coordination::unit::{StoredUnit, UnitRecord, UnitState};
-use micold_core::fleet::daemon_instance::spec::{settings_for, Role as InstanceRole};
-use micold_core::fleet::provisioning::{KindSettings, ProvisionKind, ProvisionState};
-use micold_core::fleet::store::CoordinatorStore as _;
+use micold_core::fleet::provisioning::{ProvisionState, Room, RoomWait};
 use micold_core::fleet::store::UnitStore as _;
-use micold_core::platform::client_api::messages::{DaemonStatus, ProvisionedCoordinator};
+use micold_core::fleet::store::{CoordinatorStore as _, StoreError};
+use micold_core::platform::client_api::messages::ProvisionedCoordinator;
 use micold_core::platform::protocol::messages::{ClientMsg, OperationResult};
 use micold_core::trackers::github_url::RepoIdentity;
 use micold_core::workspaces::project_identity::ProjectIdentity;
@@ -33,13 +33,14 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::coordinator_pods::{self, Answered, InsertFailure, PodPorts, SessionStart};
 use super::coordinator_runtime;
-use crate::coordination::coordinator_runtime_store::BackupRow;
+use super::coordinator_runtime_store::{BackupRow, RuntimeRow};
+use super::pod_ports::{NewInstance, PodHands};
+use super::worker_loss::Accept;
+use super::worker_pods::scrubbed;
 use crate::fleet::directory::{ApiError, LinkDirectory};
-use crate::fleet::provisioned_store::{Desired, Insert, ProvisionedRow};
+use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::fleet::provisioning::crd::read_template;
-use crate::fleet::provisioning::{
-    CoordinatorOwners, CoordinatorTemplate as Template, ProvisioningService, Refusal, TargetState,
-};
+use crate::fleet::provisioning::{CoordinatorOwners, ProvisioningService};
 use crate::platform::config::OnUnlinked;
 use crate::trackers::tokens::TokenService;
 
@@ -56,40 +57,6 @@ pub trait CoordinatorHooks: Send + Sync {
     /// cancelling a start in flight. Whether its row is gone; `false` leaves the removal for the
     /// next try.
     fn release<'a>(&'a self, instance: &'a str) -> BoxFuture<'a, bool>;
-}
-
-/// How many times a release asks again while a start task's start is still being taken.
-const RELEASE_TRIES: u32 = 20;
-
-/// Remove a provisioned row with `remove` (which cancels a start in flight on it first), asking
-/// again while it is busy, at most [`RELEASE_TRIES`] times: whether the row is gone (review A M3
-/// F3, F4). A row already gone is gone.
-async fn released<F, Fut>(id: &str, mut remove: F) -> bool
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Result<Vec<String>, Refusal>>,
-{
-    for _ in 0..RELEASE_TRIES {
-        match remove().await {
-            Ok(left) => {
-                if !left.is_empty() {
-                    tracing::warn!(id, ?left, "coordinator pod released: left on the cluster");
-                }
-                return true;
-            }
-            Err(Refusal::Unknown) => return true,
-            Err(refusal) => {
-                tracing::info!(
-                    id,
-                    ?refusal,
-                    "coordinator pod release: the instance is busy"
-                );
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        }
-    }
-    tracing::warn!(id, "coordinator pod: the instance could not be removed");
-    false
 }
 
 /// The coordinators that have a start task now: one task each (review A M3 F2), whoever asks
@@ -144,13 +111,13 @@ impl DedicatedPods {
             keep_unlinked: template.on_unlinked == OnUnlinked::Keep,
             ..Bounds::default()
         };
-        let ports = Arc::new(Ports {
-            tokens: Arc::downgrade(tokens),
+        let ports = Arc::new(Ports(PodHands::new(
+            tokens,
             directory,
-            provisioning: Arc::downgrade(provisioning),
-            enrollment: enrollment.map(Arc::downgrade),
+            provisioning,
+            enrollment,
             template,
-        });
+        )));
         let hooks = Arc::new(Self {
             ports,
             driven: Arc::default(),
@@ -224,7 +191,7 @@ impl DedicatedPods {
         self.runtime.spawn(async move {
             let actor = "orchestrator".to_owned();
             let finished =
-                coordinator_runtime::remove(&*directory, tokens, actor, coordinator.clone()).await;
+                coordinator_runtime::remove(&*directory, tokens, actor, coordinator.clone(), &Accept::Settled).await;
             if let Err(error) = finished {
                 tracing::warn!(coordinator, error = %error.message, "coordinator removal not finished");
             }
@@ -268,7 +235,7 @@ impl DedicatedPods {
 
 impl CoordinatorHooks for DedicatedPods {
     fn created(&self, coordinator: &str) {
-        let Some(tokens) = self.ports.tokens.upgrade() else {
+        let Some(tokens) = self.ports.tokens().ok() else {
             return;
         };
         let record = PodRecord::dedicated(coordinator, tokens.now());
@@ -442,31 +409,17 @@ fn stored_backup<E: std::fmt::Debug>(
 }
 
 /// [`PodPorts`] over the orchestrator.
-struct Ports {
-    tokens: Weak<TokenService>,
-    directory: Weak<dyn LinkDirectory>,
-    provisioning: Weak<ProvisioningService>,
-    /// Revokes a lost instance's daemon id (US3.4); none without a CA.
-    enrollment: Option<Weak<EnrollmentService>>,
-    template: Template,
+struct Ports(Arc<PodHands>);
+
+impl std::ops::Deref for Ports {
+    type Target = PodHands;
+
+    fn deref(&self) -> &PodHands {
+        &self.0
+    }
 }
 
-/// Why a port could not act: the orchestrator is going away.
-const GONE: &str = "the orchestrator is stopping";
-
 impl Ports {
-    fn tokens(&self) -> Result<Arc<TokenService>, String> {
-        self.tokens.upgrade().ok_or_else(|| GONE.to_owned())
-    }
-
-    fn provisioning(&self) -> Result<Arc<ProvisioningService>, String> {
-        self.provisioning.upgrade().ok_or_else(|| GONE.to_owned())
-    }
-
-    fn directory(&self) -> Result<Arc<dyn LinkDirectory>, String> {
-        self.directory.upgrade().ok_or_else(|| GONE.to_owned())
-    }
-
     /// `coordinator`'s record, off the runtime's thread.
     async fn coordinator(&self, coordinator: &str) -> Result<CoordinatorRecord, String> {
         let tokens = self.tokens()?;
@@ -478,18 +431,25 @@ impl Ports {
             .ok_or_else(|| "no such coordinator".to_owned())
     }
 
+    /// Whether `coordinator`, which has no instance, may take a place now (#2915 FR-015). A place
+    /// that is free is not taken by a worker while a coordinator waits, and by no other
+    /// coordinator before the first, so nothing is locked between this and the instance.
+    async fn may_take(&self, coordinator: &str) -> Result<bool, String> {
+        let cluster = self.cluster().await?;
+        let tokens = self.tokens()?;
+        let coordinator = coordinator.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let book = tokens.worker_pods.book(&cluster)?;
+            Ok(book.judge(Asks::Coordinator(&coordinator)).is_ok())
+        })
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error: StoreError| error.to_string())
+    }
+
     /// A provisioned row for `coordinator`. What it is made from that cannot be read now (the
     /// template, which the next look reads again, or the coordinator) is transient.
     async fn insert(&self, coordinator: &str) -> Result<String, InsertFailure> {
-        let spec = self
-            .template
-            .api
-            .get(&self.template.name)
-            .await
-            .map_err(InsertFailure::Transient)?
-            .ok_or_else(|| {
-                InsertFailure::Transient(format!("the template {} is gone", self.template.name))
-            })?;
         let record = self
             .coordinator(coordinator)
             .await
@@ -501,33 +461,13 @@ impl Ports {
         }
         let suffix = uuid::Uuid::new_v4().simple().to_string();
         let id = format!("prov-{suffix}");
-        let now = self
-            .tokens()
-            .map_err(InsertFailure::Transient)?
-            .now()
-            .max(0)
-            .unsigned_abs();
-        let row = ProvisionedRow {
-            id: id.clone(),
+        self.insert_row(NewInstance {
+            id,
             name: format!("coordinator {} {}", record.name, &suffix[..8]),
-            kind: ProvisionKind::Kubernetes,
-            settings: KindSettings::Kubernetes(settings_for(&spec, InstanceRole::Coordinator)),
-            desired: Desired::Stopped,
-            state: ProvisionState::Stopped,
-            attempt: 0,
-            failure: None,
-            target_ref: None,
+            made_for: MadeFor::Coordinator,
             created_by: record.creator.unwrap_or_else(|| "coordinator".to_owned()),
-            created_at: now,
-            updated_at: now,
-        };
-        match provisioning.insert(row).await {
-            Ok(Insert::Inserted) => Ok(id),
-            Ok(Insert::NameTaken { existing_id }) => Err(InsertFailure::Refused(format!(
-                "the daemon name is taken by {existing_id}"
-            ))),
-            Err(error) => Err(InsertFailure::Refused(error.to_string())),
-        }
+        })
+        .await
     }
 
     async fn session(&self, start: SessionStart<'_>) -> Result<Answered, String> {
@@ -681,25 +621,6 @@ impl Ports {
         Ok(restoring)
     }
 
-    /// Remove row `id`, a start in flight on it cancelled first (FR-007, review A M3 F3): whether
-    /// it is gone.
-    async fn release_row(&self, id: &str) -> bool {
-        let Ok(provisioning) = self.provisioning() else {
-            return false;
-        };
-        let supervisor = provisioning.supervisor();
-        // A start the task is taking under the removal is cancelled once it shows; the row is
-        // removed once nothing runs on it.
-        let gone = released(id, || async move {
-            supervisor.cancel(id);
-            supervisor.idle(id).await;
-            supervisor.remove(id).await
-        })
-        .await;
-        provisioning.notify_changed();
-        gone
-    }
-
     /// `coordinator`'s units in `state` on daemon `on` (on any: `None`), with their ids.
     async fn units_in(
         &self,
@@ -740,40 +661,6 @@ impl Ports {
         Ok(Some(
             Briefing::after_loss(record.name, record.projects, stopped).render(),
         ))
-    }
-
-    /// Revoke daemon `id`, so a returning old daemon is refused at link (US3.4).
-    async fn revoke_daemon(&self, id: &str) {
-        let Some(service) = self.enrollment.as_ref().and_then(Weak::upgrade) else {
-            return;
-        };
-        let Ok(daemon) = id.parse::<micold_core::platform::protocol::routing::WireDaemonId>()
-        else {
-            return;
-        };
-        let now = self.now().max(0).unsigned_abs();
-        let revoked = tokio::task::spawn_blocking(move || {
-            let actor = micold_core::access::auth::UserId::new("coordinator")
-                .map_err(|error| error.to_string())?;
-            service
-                .revoke_daemon(&actor, &daemon, "the coordinator's pod was lost", now)
-                .map_err(|error| error.to_string())
-        })
-        .await;
-        if let Ok(Err(error)) = revoked {
-            tracing::warn!(id, %error, "coordinator pod: the lost daemon was not revoked");
-        }
-        if let Ok(tokens) = self.tokens() {
-            let lost = id.to_owned();
-            let dropped =
-                tokio::task::spawn_blocking(move || tokens.projects.drop_daemon(&lost)).await;
-            if !matches!(dropped, Ok(Ok(_))) {
-                tracing::warn!(
-                    id,
-                    "coordinator pod: the lost daemon's placements were not removed"
-                );
-            }
-        }
     }
 }
 
@@ -878,6 +765,22 @@ fn seen(row: &ProvisionedRow) -> InstanceSeen {
         return InstanceSeen::Failed(StartFailure::Interrupted);
     }
     match &row.state {
+        ProvisionState::Starting {
+            waiting: Some(RoomWait { room, detail }),
+            ..
+        } => {
+            let cause = match room {
+                Room::Place => PodCause::NoPlace,
+                Room::Node => PodCause::Unschedulable,
+                Room::Quota => PodCause::QuotaExceeded,
+            };
+            InstanceSeen::Waiting(
+                cause,
+                detail
+                    .as_deref()
+                    .map(|d| scrubbed(d, &row.id, "coordinator")),
+            )
+        }
         ProvisionState::Starting { .. } => InstanceSeen::Starting,
         ProvisionState::Running | ProvisionState::VersionMismatch { .. } => InstanceSeen::Running,
         ProvisionState::Failed { failure } => InstanceSeen::Failed(StartFailure::from_cause(
@@ -897,7 +800,7 @@ fn seen(row: &ProvisionedRow) -> InstanceSeen {
 
 impl PodPorts for Ports {
     fn now(&self) -> i64 {
-        self.tokens.upgrade().map_or(0, |tokens| tokens.now())
+        self.tokens().map_or(0, |tokens| tokens.now())
     }
 
     fn load<'a>(
@@ -936,6 +839,16 @@ impl PodPorts for Ports {
         Box::pin(read_template(&*self.template.api, &self.template.name))
     }
 
+    fn place<'a>(&'a self, coordinator: &'a str) -> BoxFuture<'a, Option<bool>> {
+        Box::pin(async move {
+            let told = self.may_take(coordinator).await;
+            if let Err(error) = &told {
+                tracing::warn!(coordinator, %error, "coordinator pod: the places were not read");
+            }
+            told.ok()
+        })
+    }
+
     fn insert_instance<'a>(
         &'a self,
         coordinator: &'a str,
@@ -944,27 +857,11 @@ impl PodPorts for Ports {
     }
 
     fn start_instance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, ()> {
-        Box::pin(async move {
-            let Ok(provisioning) = self.provisioning() else {
-                return;
-            };
-            if let Err(refusal) = provisioning.supervisor().start(id).await {
-                tracing::warn!(id, ?refusal, "coordinator pod: the start was refused");
-            }
-            provisioning.notify_changed();
-        })
+        Box::pin(self.0.start_instance(id))
     }
 
     fn remove_instance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, ()> {
-        Box::pin(async move {
-            let Ok(provisioning) = self.provisioning() else {
-                return;
-            };
-            if let Err(refusal) = provisioning.supervisor().remove(id).await {
-                tracing::warn!(id, ?refusal, "coordinator pod: the removal was refused");
-            }
-            provisioning.notify_changed();
-        })
+        Box::pin(self.0.remove_instance(id))
     }
 
     fn instance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<InstanceSeen>> {
@@ -975,27 +872,11 @@ impl PodPorts for Ports {
     }
 
     fn gone<'a>(&'a self, id: &'a str) -> BoxFuture<'a, bool> {
-        Box::pin(async move {
-            let Ok(provisioning) = self.provisioning() else {
-                return false;
-            };
-            matches!(
-                provisioning.supervisor().target(id).await,
-                TargetState::Absent | TargetState::Emptied
-            )
-        })
+        Box::pin(self.0.gone(id))
     }
 
     fn linked<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<bool>> {
-        Box::pin(async move {
-            // A directory that cannot be read tells nothing (review A M3 F5).
-            let daemons = self.directory().ok()?.list_daemon_details().await.ok()?;
-            Some(
-                daemons
-                    .iter()
-                    .any(|d| d.id == id && d.status == DaemonStatus::Online),
-            )
-        })
+        Box::pin(self.0.linked(id))
     }
 
     fn session_listed<'a>(
@@ -1018,7 +899,21 @@ impl PodPorts for Ports {
     }
 
     fn revoke<'a>(&'a self, id: &'a str) -> BoxFuture<'a, ()> {
-        Box::pin(self.revoke_daemon(id))
+        Box::pin(async move {
+            self.revoke_daemon(id, "the coordinator's pod was lost")
+                .await;
+            if let Ok(tokens) = self.tokens() {
+                let lost = id.to_owned();
+                let dropped =
+                    tokio::task::spawn_blocking(move || tokens.projects.drop_daemon(&lost)).await;
+                if !matches!(dropped, Ok(Ok(_))) {
+                    tracing::warn!(
+                        id,
+                        "coordinator pod: the lost daemon's placements were not removed"
+                    );
+                }
+            }
+        })
     }
 
     fn start_session<'a>(
@@ -1037,13 +932,26 @@ struct Owners {
 impl CoordinatorOwners for Owners {
     fn owner_of(&self, daemon: &str) -> Option<ProvisionedCoordinator> {
         let tokens = self.tokens.upgrade()?;
-        let row = tokens
-            .coordinator_runtime
-            .dedicated_on(daemon)
-            .unwrap_or_else(|error| {
-                tracing::warn!(%error, "the owner of a provisioned daemon was not read");
-                None
-            })?;
+        let row = tokens.coordinator_runtime.dedicated_on(daemon);
+        Self::named(&tokens, row)
+    }
+
+    fn coordinator(&self, id: &str) -> Option<ProvisionedCoordinator> {
+        let tokens = self.tokens.upgrade()?;
+        let row = tokens.coordinator_runtime.get(id);
+        Self::named(&tokens, row)
+    }
+}
+
+impl Owners {
+    fn named(
+        tokens: &TokenService,
+        row: Result<Option<RuntimeRow>, micold_core::fleet::store::StoreError>,
+    ) -> Option<ProvisionedCoordinator> {
+        let row = row.unwrap_or_else(|error| {
+            tracing::warn!(%error, "the owner of a provisioned daemon was not read");
+            None
+        })?;
         let name = tokens
             .coordinators
             .get(&CoordinatorId::new(row.coordinator.as_str()))
@@ -1061,8 +969,6 @@ impl CoordinatorOwners for Owners {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU32, Ordering};
-
     use super::*;
 
     /// Review A M5 F1: a store whose backup read errs fails the start, retried on the next tick,
@@ -1083,23 +989,6 @@ mod tests {
         assert!(driven.claim("c2"));
         driven.release("c1");
         assert!(driven.claim("c1"), "once it ended");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_row_that_stays_busy_is_not_released_and_a_gone_one_is() {
-        let asked = AtomicU32::new(0);
-        let busy = released("p1", || {
-            asked.fetch_add(1, Ordering::Relaxed);
-            async { Err(Refusal::Busy) }
-        })
-        .await;
-        assert!(
-            !busy,
-            "review A M3 F4: the removal is left for the next try"
-        );
-        assert_eq!(asked.load(Ordering::Relaxed), RELEASE_TRIES);
-        assert!(released("p1", || async { Err(Refusal::Unknown) }).await);
-        assert!(released("p1", || async { Ok(Vec::new()) }).await);
     }
 
     fn unit(id: &str, coordinator: &str, daemon: &str, state: UnitState) -> StoredUnit {

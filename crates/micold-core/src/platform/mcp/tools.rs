@@ -825,9 +825,11 @@ const TOOLS: &[Tool] = &[
             the readings of this call, so it can change before a start; in warn mode a start \
             that is not admitted still goes through. Any session may call it. With project, a \
             coordinator's question about a project of its selection: whether start_task would start \
-            work on it. admit is that verdict, reason the refusal's code (access_missing or \
-            no_capacity) and message its text; access has the GitHub token of each of its \
-            repositories and the git author, each present, missing or not_verified.",
+            work on it. admit is that verdict, reason the refusal's code (access_missing, \
+            several_repositories, no_capacity) and message its text; access has the GitHub token of \
+            each of its repositories and the git author, each present, missing or not_verified. \
+            Where each worker has a pod of its own, places has the limit of pods and how many are \
+            taken, and hold says why workers wait although there are places.",
         properties: start_capacity_properties,
         required: &[],
         read_only: true,
@@ -866,7 +868,10 @@ const TOOLS: &[Tool] = &[
             enforced. Fails while GitHub issues are turned off in Settings. The new worktree's \
             depth is its parent's plus one (the project root is 0); deeper than \
             session.max_depth (default 3) is refused with depth_limit before anything is \
-            created: hand that work to your parent session (send_parent_input) instead.",
+            created: hand that work to your parent session (send_parent_input) instead. For a \
+            coordinator whose workers have a pod each, an answer with state starting comes before \
+            the worker runs: a worker_started, worker_start_failed or worker_no_room event tells \
+            how the start went.",
         properties: || {
             session_parameter_properties(json!({
                 "branch": {"type": "string", "minLength": 1,
@@ -954,7 +959,9 @@ const TOOLS: &[Tool] = &[
             stop_sessions is true. \"default\" cannot be deleted. A session may delete its own \
             worktree with stop_sessions true: \
             after the user confirms, the result says the stop and removal are scheduled, then the \
-            app ends the session and removes the worktree.",
+            app ends the session and removes the worktree. For a coordinator whose workers have a \
+            pod each, it ends the worker's session at once and answers released, kept with the \
+            unsaved work, or checking; on a worker that is still starting it cancels the start.",
         properties: || {
             json!({
                 "worktree": worktree_property(),
@@ -1215,7 +1222,11 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "close_unit",
         description: "Move one of your workers' units to done (coordinators only), by its \
-            session or by the unit that list_queue names.",
+            session or by the unit that list_queue names. Where each worker has a pod of its own, \
+            pod in the answer says what becomes of it: checking (its last turn ends and its work \
+            is checked), released, or kept because something in it is not pushed, which unsaved \
+            lists; a kept pod is released by itself once its work is pushed. On a worker that is \
+            still starting it cancels the start.",
         properties: session_property,
         required: &["session"],
         read_only: false,
@@ -1268,7 +1279,10 @@ const TOOLS: &[Tool] = &[
             brief as the first prompt. It enters PLAN, or IMPLEMENT when its issue has the \
             fast-path label. no_capacity names the full phase and leaves the task in TODO; a \
             capacity_free event in \
-            your inbox tells you when to try again, so do not poll.",
+            your inbox tells you when to try again, so do not poll. An answer with state starting \
+            comes before the worker runs: a worker_started, worker_start_failed or worker_no_room \
+            event tells you how the start went, so go on with other work and do not start the \
+            task again before it.",
         properties: || json!({"task": {"type": "string", "minLength": 1}}),
         required: &["task"],
         read_only: false,
@@ -1308,7 +1322,9 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "cancel_task",
-        description: "Cancel a queued or blocked task of your queue (coordinators only).",
+        description: "Cancel a queued or blocked task of your queue (coordinators only), or one \
+            whose worker is still starting. A task whose worker runs is not cancelled: close its \
+            unit.",
         properties: || json!({"task": {"type": "string", "minLength": 1}}),
         required: &["task"],
         read_only: false,

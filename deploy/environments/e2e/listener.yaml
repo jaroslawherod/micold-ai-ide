@@ -26,7 +26,8 @@ daemonTemplates:
     image: micold-daemon:ci
     roles:
       coordinator: {cpu: {requests: 250m, limits: 250m}, memory: {requests: 512Mi, limits: 512Mi}}
-      worker: {cpu: {requests: 250m, limits: 250m}, memory: {requests: 256Mi, limits: 256Mi}}
+      # Not the coordinator's: A5 of scripts/e2e/e2e-kind-listener.sh tells which entry a worker got.
+      worker: {cpu: {requests: 200m, limits: 200m}, memory: {requests: 192Mi, limits: 192Mi}}
     storage: {size: 1Gi, className: "", retention: delete}
     maxInstances: 2
   keep:

@@ -221,6 +221,14 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   runtime sends one durable `capacity_free` event (read it with `read_inbox`, acknowledge it) naming
   the startable tasks and the phase each would enter; start the next one then. `task_blocked` refuses
   a task that cannot start.
+- **A start is answered at once (#2915).** When `start_task` or `create_worktree` answers `state: starting`, the worker is
+  being made in the background, which takes minutes. End your turn and wait for its one message in `read_inbox`:
+  `worker_started` (it has its brief: send nothing), `worker_start_failed` (the task is in TODO again; read the `cause`, tell
+  the user when it needs them, and start it again only when it is cured, as nothing announces it) or `worker_no_room` (wait for
+  the `capacity_free` that names it). Never start a task again, and never make a second worktree, before you are told. A tool
+  refused `starting` works after `worker_started`; `cancel_task` or `close_unit` cancels a start.
+- **Unsaved work keeps a place (#2915).** Close a unit only when its work is pushed. `worker_kept` lists what a closed worker did
+  not push: tell the user, who starts its session again to save it or discards it. No tool of yours discards work.
 - **Phases (#2814).** A started task goes PLAN, IMPLEMENT, CI, REVIEW/SHIP by what its worker and
   GitHub report; you move none, and no tool changes a limit (the user does, in Settings). In PLAN the
   worker calls `record_plan`; before that `report_pr` is refused `wrong_phase`. A task without a free

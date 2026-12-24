@@ -11,7 +11,8 @@ pub mod settings;
 pub mod state;
 
 pub use failure::{
-    EventSink, FailureCause, LinkRefusedReason, ProvisionEvent, ProvisionFailure, Step,
+    EventSink, FailureCause, LinkRefusedReason, ProvisionEvent, ProvisionFailure, Room, RoomWait,
+    Step,
 };
 pub use kind::ProvisionKind;
 pub use rules::{check_version, may_replace, ReplaceRefusal, VersionVerdict};

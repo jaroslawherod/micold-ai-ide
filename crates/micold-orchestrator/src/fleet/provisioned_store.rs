@@ -10,7 +10,7 @@ use micold_core::fleet::provisioning::{
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::StoreError;
 use sqlx::any::AnyRow;
-use sqlx::Row as _;
+use sqlx::{AnyConnection, Row as _};
 
 use crate::platform::store::{to_i64, to_u64, StoreHandle};
 
@@ -43,6 +43,20 @@ impl Desired {
     }
 }
 
+/// Whom a daemon was made for (#2915): its pod's resources and how long it waits for room.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MadeFor {
+    /// The owner added it.
+    Owner,
+    /// A coordinator runs in it.
+    Coordinator,
+    /// One worker of a coordinator runs in it.
+    Worker {
+        /// The coordinator's id.
+        coordinator: String,
+    },
+}
+
 /// One `provisioned_daemons` row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProvisionedRow {
@@ -54,6 +68,8 @@ pub struct ProvisionedRow {
     pub kind: ProvisionKind,
     /// The kind's settings.
     pub settings: KindSettings,
+    /// Whom it was made for.
+    pub made_for: MadeFor,
     /// What the owner last asked.
     pub desired: Desired,
     /// The last known state.
@@ -110,7 +126,7 @@ pub struct SqlProvisionedStore {
 }
 
 const COLUMNS: &str = "id, name, kind, settings, desired, state, attempt, failure, target_ref, \
-                       created_by, created_at, updated_at";
+                       created_by, created_at, updated_at, role, parent";
 
 impl SqlProvisionedStore {
     /// The rows of `tenant` in `db`.
@@ -145,7 +161,17 @@ impl SqlProvisionedStore {
         let text = |name: &str| -> Result<String, StoreError> {
             row.try_get(name).map_err(|e| self.db.map_error(&e))
         };
+        let optional = |name: &str| -> Result<Option<String>, StoreError> {
+            row.try_get(name).map_err(|e| self.db.map_error(&e))
+        };
+        let made_for = match (optional("role")?.as_deref(), optional("parent")?) {
+            (None, _) => MadeFor::Owner,
+            (Some("coordinator"), _) => MadeFor::Coordinator,
+            (Some("worker"), Some(coordinator)) => MadeFor::Worker { coordinator },
+            _ => return Err(bad("role")),
+        };
         Ok(ProvisionedRow {
+            made_for,
             id: text("id")?,
             name: text("name")?,
             kind: ProvisionKind::parse(&kind).ok_or_else(|| bad("kind"))?,
@@ -167,14 +193,29 @@ impl SqlProvisionedStore {
 
     /// Every daemon, in name order.
     pub fn list(&self) -> Result<Vec<ProvisionedRow>, StoreError> {
-        let rows = self.db.run(
-            sqlx::query(&format!(
-                "SELECT {COLUMNS} FROM provisioned_daemons WHERE tenant_id = $1 ORDER BY name, id"
-            ))
-            .bind(self.tenant())
-            .fetch_all(self.db.pool()),
-        )?;
-        rows.iter().map(|row| self.decode(row)).collect()
+        self.db.run(async {
+            let mut conn = self.db.pool().acquire().await?;
+            self.list_in(&mut conn).await
+        })
+    }
+
+    /// [`Self::list`] in the caller's transaction.
+    pub(crate) async fn list_in(
+        &self,
+        conn: &mut AnyConnection,
+    ) -> Result<Vec<ProvisionedRow>, sqlx::Error> {
+        sqlx::query(&format!(
+            "SELECT {COLUMNS} FROM provisioned_daemons WHERE tenant_id = $1 ORDER BY name, id"
+        ))
+        .bind(self.tenant())
+        .fetch_all(conn)
+        .await?
+        .iter()
+        .map(|row| {
+            self.decode(row)
+                .map_err(|e| sqlx::Error::Decode(Box::new(e)))
+        })
+        .collect()
     }
 
     /// Daemon `id`, or `None`.
@@ -195,6 +236,13 @@ impl SqlProvisionedStore {
         let settings = self.json(&row.settings)?;
         let state = self.json(&row.state)?;
         let failure = row.failure.as_ref().map(|f| self.json(f)).transpose()?;
+        let (role, parent) = match &row.made_for {
+            MadeFor::Owner => (None, None),
+            MadeFor::Coordinator => (Some("coordinator".to_owned()), None),
+            MadeFor::Worker { coordinator } => {
+                (Some("worker".to_owned()), Some(coordinator.clone()))
+            }
+        };
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
             let holder: Option<String> = sqlx::query_scalar(
@@ -209,7 +257,7 @@ impl SqlProvisionedStore {
             }
             sqlx::query(&format!(
                 "INSERT INTO provisioned_daemons (tenant_id, {COLUMNS}) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)"
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)"
             ))
             .bind(self.tenant())
             .bind(row.id.clone())
@@ -224,6 +272,8 @@ impl SqlProvisionedStore {
             .bind(row.created_by.clone())
             .bind(to_i64(row.created_at))
             .bind(to_i64(row.updated_at))
+            .bind(role)
+            .bind(parent)
             .execute(&mut *tx)
             .await?;
             tx.commit().await?;

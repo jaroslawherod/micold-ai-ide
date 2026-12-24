@@ -1,5 +1,5 @@
 //! The orchestrator side of a unit's restart ladder (#2286 M9, M10): the per-unit ladder rows, the
-//! `escalated`, `stuck` and `context_full` events, and the reset and cleanup actions.
+//! `escalated`, `stuck` and `context_full` events, and the reset action.
 //!
 //! The decisions are `micold_core::coordination::unit_ladder`; this keeps the state and turns a
 //! decision into an action. The daemon's `supervise_exit` stays the one crash counter that owns
@@ -21,9 +21,8 @@ use micold_core::sessions::structured::model::ModelChoice;
 
 use super::messages::{store_event_for, MessageEnv};
 use micold_core::coordination::unit_ladder::{
-    assess, check_cleanup, check_reset, ladder_step, refuse_restart_while_alive, stable,
-    ActivityReport, ActivityVerdict, CleanupFacts, Ladder, LadderCause, LadderStep, ResetFacts,
-    BREAKER, STUCK_AFTER_SECS,
+    assess, check_reset, ladder_step, refuse_restart_while_alive, stable, ActivityReport,
+    ActivityVerdict, Ladder, LadderCause, LadderStep, ResetFacts, BREAKER, STUCK_AFTER_SECS,
 };
 
 /// A runtime event for the coordinator's inbox, to store with `messages::store_event`.
@@ -392,14 +391,6 @@ impl UnitSupervisor {
         row.compactions_told = 0;
         Ok(row.generation)
     }
-
-    /// The cleanup checks of M10; on `Ok` the caller deletes the worktree, releases the unit and
-    /// revokes its capability. A refusal changes nothing, and the row is dropped only on `Ok`.
-    pub fn cleanup(&self, unit: &str, facts: &CleanupFacts) -> Result<(), &'static str> {
-        check_cleanup(facts)?;
-        self.rows().remove(unit);
-        Ok(())
-    }
 }
 
 fn is_live_unit_of(unit: &StoredUnit, daemon: &str, session: &str) -> bool {
@@ -545,7 +536,7 @@ mod tests {
     }
 
     #[test]
-    fn reset_and_cleanup_refuse_with_a_code_and_change_nothing() {
+    fn a_reset_refuses_with_a_code_and_changes_nothing() {
         let s = UnitSupervisor::default();
         s.on_exit("u", LadderCause::Exited, 0);
         let mut facts = ResetFacts {
@@ -559,24 +550,6 @@ mod tests {
         facts.unpushed_unmerged = false;
         assert_eq!(s.reset("u", &facts), Ok(1));
         assert_eq!(s.ladder("u"), Ladder::default());
-
-        let mut c = CleanupFacts {
-            pr_merged: false,
-            done_received: true,
-            succeeded: true,
-            owned: true,
-            clean: true,
-            pushed: true,
-        };
-        assert_eq!(s.cleanup("u", &c), Err("pr_not_merged"));
-        c.pr_merged = true;
-        c.owned = false;
-        assert_eq!(s.cleanup("u", &c), Err("not_owner"));
-        c.owned = true;
-        c.clean = false;
-        assert_eq!(s.cleanup("u", &c), Err("worktree_dirty"));
-        c.clean = true;
-        assert_eq!(s.cleanup("u", &c), Ok(()));
     }
 
     mod live {

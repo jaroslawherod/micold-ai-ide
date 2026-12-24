@@ -2,6 +2,8 @@
 //! No function here picks a task to start: the coordinator decides with `start_task` (FR-062); the
 //! position is a priority hint it reads (data-model.md, `queue_tasks`).
 
+use std::collections::BTreeSet;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -289,6 +291,69 @@ pub fn capacity_free_for(
         .collect()
 }
 
+/// A task as the [`look`] at what can be started reads it (#2915 research R7).
+#[derive(Debug, Clone, Copy)]
+pub struct Looked<'a> {
+    /// The task.
+    pub task: &'a Task,
+    /// Whether it skips PLAN.
+    pub fast_path: bool,
+    /// Whether its last start failed: only its coordinator starts it again.
+    pub failed: bool,
+    /// Whether [`auto_start_target`] says that it starts by itself (#2910): nobody has to be told.
+    pub auto: bool,
+    /// Whether its coordinator was told that it can be started, and it could be since.
+    pub told: bool,
+}
+
+/// What a [`look`] came to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Announced {
+    /// Told tasks that cannot be started now: they are told again once they can.
+    pub forgotten: Vec<String>,
+    /// The coordinators to tell, each with every task that it can start now.
+    pub told: Vec<(String, Vec<TaskSummary>)>,
+}
+
+/// The look at what can be started where every worker gets a pod of its own (#2915 research R7,
+/// FR-014): it compares states, so nothing that made room has to say so. `room` is whether a worker
+/// gets a place now, `quiet` whether nothing is announced yet, and `unread` the coordinators with a
+/// [`CAPACITY_FREE_EVENT`] that they did not acknowledge.
+pub fn look(
+    running_coordinators: &[String],
+    board: &Board,
+    tasks: &[Looked<'_>],
+    room: bool,
+    quiet: bool,
+    unread: &BTreeSet<String>,
+) -> Announced {
+    let could: Vec<(&Task, bool)> = tasks
+        .iter()
+        .filter(|t| room && !t.failed && !t.auto)
+        .map(|t| (t.task, t.fast_path))
+        .collect();
+    let mut startable = capacity_free_for(running_coordinators, board, &could);
+    let named: BTreeSet<&str> = startable
+        .iter()
+        .flat_map(|(_, list)| list.iter().map(|t| t.id.as_str()))
+        .collect();
+    let told: BTreeSet<&str> = tasks
+        .iter()
+        .filter(|t| t.told)
+        .map(|t| t.task.id.as_str())
+        .collect();
+    let forgotten = told.difference(&named).map(|id| (*id).to_owned()).collect();
+    startable.retain(|(coordinator, list)| {
+        !quiet
+            && !unread.contains(coordinator)
+            && list.iter().any(|t| !told.contains(t.id.as_str()))
+    });
+    Announced {
+        forgotten,
+        told: startable,
+    }
+}
+
 /// A queued task the auto-start selector may pick (#2910), with what only the daemon knows.
 #[derive(Debug, Clone, Copy)]
 pub struct Candidate<'a> {
@@ -327,10 +392,36 @@ pub fn waiting_in_plan(board: &Board, project: &str) -> u32 {
     u32::try_from(waiting).unwrap_or(u32::MAX)
 }
 
+/// The phase that `c` enters when auto-start starts it, or `None` when it does not: its project has
+/// `auto_start`, its coordinator is one of `running_coordinators`, it is not held, [`start_check`]
+/// admits it, and fewer than `max_waiting_in_plan` items of the project wait in PLAN for IMPLEMENT
+/// (a fast-path task skips that count).
+pub fn auto_start_target(
+    running_coordinators: &[String],
+    board: &Board,
+    c: &Candidate<'_>,
+) -> Option<Phase> {
+    let t = c.task;
+    let rules = board.limits.get(&t.project).cloned().unwrap_or_default();
+    if c.held || !rules.auto_start || !running_coordinators.contains(&t.coordinator) {
+        return None;
+    }
+    if !c.fast_path && waiting_in_plan(board, &t.project) >= rules.max_waiting_in_plan {
+        return None;
+    }
+    let selection = std::slice::from_ref(&t.project);
+    start_check(
+        board,
+        &t.coordinator,
+        &t.id,
+        selection,
+        start_phase(c.fast_path),
+    )
+    .ok()
+}
+
 /// The one task auto-start starts next: the first by `(position, created_at)` among the queued
-/// tasks of `running_coordinators` whose project has `auto_start`, that [`start_check`] admits and
-/// that are not held, while fewer than `max_waiting_in_plan` items of the project wait in PLAN for
-/// IMPLEMENT (a fast-path task skips that count). `None` when nothing may start.
+/// tasks that have an [`auto_start_target`]. `None` when nothing may start.
 pub fn auto_start_pick(
     running_coordinators: &[String],
     board: &Board,
@@ -338,26 +429,9 @@ pub fn auto_start_pick(
 ) -> Option<AutoStart> {
     candidates
         .iter()
-        .filter(|c| !c.held && running_coordinators.contains(&c.task.coordinator))
         .filter_map(|c| {
-            let t = c.task;
-            let rules = board.limits.get(&t.project).cloned().unwrap_or_default();
-            if !rules.auto_start {
-                return None;
-            }
-            if !c.fast_path && waiting_in_plan(board, &t.project) >= rules.max_waiting_in_plan {
-                return None;
-            }
-            let selection = std::slice::from_ref(&t.project);
-            let target = start_check(
-                board,
-                &t.coordinator,
-                &t.id,
-                selection,
-                start_phase(c.fast_path),
-            )
-            .ok()?;
-            Some(((t.position, c.created_at), t, target))
+            let target = auto_start_target(running_coordinators, board, c)?;
+            Some(((c.task.position, c.created_at), c.task, target))
         })
         .min_by_key(|(key, _, _)| *key)
         .map(|(_, t, target)| AutoStart {

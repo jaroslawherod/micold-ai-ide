@@ -2415,6 +2415,53 @@ fn workspace_provision(req: u64, worktrees: Vec<(String, String)>, harness: &str
     }
 }
 
+/// #2915: only the orchestrator's link may ask what is unsaved, and it is always answered.
+#[tokio::test]
+async fn the_unsaved_work_is_told_to_the_orchestrator_only() {
+    use micold_core::workspaces::unsaved::{UnsavedWork, Why};
+    let (project, store, data) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let state = area_daemon(project.path(), store.path(), data.path());
+    let ask = |req, root: &Path| ClientMsg::CheckUnsavedWork {
+        req,
+        repositories: vec![("api".into(), root.to_string_lossy().into_owned())],
+        saved: Vec::new(),
+    };
+    let mut local = connect(&state).await;
+    send(&mut local, ask(1, project.path())).await;
+    let refused = answer(&mut local, 1).await;
+    assert!(
+        matches!(
+            refused,
+            DaemonMsg::OperationError {
+                kind: ErrorKind::Refused,
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
+    let mut link = connect_link(&state).await;
+    send(&mut link, ask(2, project.path())).await;
+    match answer(&mut link, 2).await {
+        DaemonMsg::OperationOk {
+            result: OperationResult::UnsavedWork(work),
+            ..
+        } => assert_ne!(work.why, Some(Why::GitFailed), "{work:?}"),
+        other => panic!("answered: {other:?}"),
+    }
+    send(&mut link, ask(3, data.path())).await;
+    match answer(&mut link, 3).await {
+        DaemonMsg::OperationOk { result, .. } => assert_eq!(
+            result,
+            OperationResult::UnsavedWork(UnsavedWork::unknown(Why::GitFailed))
+        ),
+        other => panic!("answered: {other:?}"),
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_workspace_provision_lays_out_the_root_and_starts_a_worker_there() {

@@ -13,6 +13,7 @@ pub mod project_registry;
 pub mod repository;
 pub mod setup;
 pub mod store;
+pub mod unsaved;
 pub mod workspace;
 pub mod worktree;
 pub mod worktree_guard;

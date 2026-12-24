@@ -348,6 +348,10 @@ async fn a_second_connection_sees_one_change_for_an_added_daemon() {
 struct OwnedBy(String);
 
 impl CoordinatorOwners for OwnedBy {
+    fn coordinator(&self, _id: &str) -> Option<ProvisionedCoordinator> {
+        None
+    }
+
     fn owner_of(&self, daemon: &str) -> Option<ProvisionedCoordinator> {
         (daemon == self.0).then(|| ProvisionedCoordinator {
             id: "c1".to_owned(),

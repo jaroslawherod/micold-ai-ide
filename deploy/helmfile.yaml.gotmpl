@@ -67,6 +67,7 @@ environments:
     (dict "name" "e2e-provisioner" "values" (list "auth" "provisioner") "sessions" true "secrets" (list "ca") "timeout" 300)
     (dict "name" "e2e-listener" "values" (list "auth" "listener") "sessions" true "templates" true "crds" true "forceConflicts" true "secrets" (list "ca") "timeout" 300)
     (dict "name" "e2e-coordinator" "values" (list "auth" "listener" "coordinator") "sessions" true "templates" true "crds" true "forceConflicts" true "secrets" (list "ca") "timeout" 300)
+    (dict "name" "e2e-workers" "values" (list "auth" "listener" "workers") "sessions" true "templates" true "crds" true "fakes" true "secrets" (list "ca") "timeout" 300)
     (dict "name" "e2e-refusal" "values" (list "corrupt-registry") "wait" false "timeout" 60)
   }}
   {{- range $e2e }}

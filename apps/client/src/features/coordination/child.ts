@@ -17,8 +17,11 @@ const NEEDS_USER: ReadonlySet<ChildState> = new Set<ChildState>([
   "ready_for_review",
 ]);
 
+/** Its pod is kept for its unsaved work, which only the user decides about (#2915 FR-018). */
+const isKept = (c: ChildRow): boolean => c.pod?.state === "kept";
+
 /** Finished children sit at the end, greyed and collapsible (FR-024). */
-export const isFinished = (c: ChildRow): boolean => c.state === "done";
+export const isFinished = (c: ChildRow): boolean => c.state === "done" && !isKept(c);
 
 /**
  * A coordinator's children in page order (FR-021): needing the user first, then by last activity,
@@ -29,7 +32,7 @@ export function sortChildren(
   coordinator?: string,
 ): ChildRow[] {
   const rank = (c: ChildRow) =>
-    NEEDS_USER.has(c.state) ? 0 : isFinished(c) ? 2 : 1;
+    NEEDS_USER.has(c.state) || isKept(c) ? 0 : isFinished(c) ? 2 : 1;
   return children
     .filter((c) => coordinator === undefined || c.coordinator === coordinator)
     .map((c, at) => ({ c, at }))

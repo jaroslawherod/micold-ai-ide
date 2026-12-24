@@ -61,7 +61,38 @@ mount (`allowedSecrets`), `maxInstances`, the number of running daemons it allow
 `rolloutConcurrency` (default 1), how many of its daemons take a template change at once.
 
 A coordinator's own daemon ([Coordinators](coordinators.md#a-daemon-of-its-own)) is made from the
-template `provisioner.crd.template` with its `coordinator` entry, and counts toward `maxInstances`.
+template `provisioner.crd.template` with its `coordinator` entry, and counts toward `maxInstances`. So does the
+daemon of each worker, made with the `worker` entry
+([A pod for each worker](coordinators.md#a-pod-for-each-worker)). A template without a `worker` entry starts no
+worker.
+
+## Places
+
+`maxInstances` (10 by default) is the number of places: each coordinator, each worker and each daemon you add from
+the template takes one, from its start until its pod is gone. A worker's pod that is kept for its unsaved work and a
+daemon that is stopped or waits for a node hold theirs too. Coordinators go first: while one waits for a
+place or for room in the cluster, no worker is started. Set it to what your cluster has memory for
+([Room for coordinators and workers](kubernetes-install.md#room-for-coordinators-and-workers)). An upgrade raises
+the default from 4 to 10; a value of your own stays.
+
+## A sign-in for the pods
+
+Every worker starts in a new pod, where no AI CLI is signed in. Put the sign-in into a Secret of the sessions
+namespace and allow it in the template, and each new pod has it:
+
+```sh
+claude setup-token   # prints a long-lived token
+kubectl -n <sessions namespace> create secret generic micold-signin-claude --from-file=token=./claude-token
+```
+
+```yaml
+daemonTemplates:
+  default:
+    allowedSecrets: [{signIn: claude}]
+```
+
+Without it a worker's session shows that it needs a sign-in, and its pod waits for you. A sign-in by hand holds for
+that one pod, and the next worker asks again.
 
 ## Template changes
 
@@ -91,9 +122,10 @@ other and add it again.
 daemon; `keep` leaves it for an administrator to inspect or delete. Stopping a daemon always keeps
 the claim.
 
-Coordinators' daemons need `delete`: a coordinator whose daemon is lost starts over in a new one, so
-a kept claim would only pile up. With `keep` no coordinator daemon is made and the coordinator is
-`failed` with the cause `coordinator.pod.retention_keep`.
+The daemons of coordinators and workers need `delete`: each is made new and never used again, so a kept
+claim would only pile up. With `keep` no coordinator daemon is made and the coordinator is `failed` with
+the cause `coordinator.pod.retention_keep`, and the start of a worker is refused. A worker's unsaved work is not
+lost by this: its pod is kept with its volume until the work is saved or discarded.
 
 ## Watching it
 
@@ -106,6 +138,7 @@ Deployment, and `status.templateGeneration` and `status.templateHash` the templa
 instance that lags its template shows there. Stopping a daemon scales the Deployment to 0 replicas; a pod that crashes or cannot
 pull its image is retried by Kubernetes, and the instance stays `Starting` with the reason
 (`CrashLoop`, `ImagePull`) until it runs. `TemplateFull` means the template's
-`maxInstances` is reached; `Unsupported` is a worker instance (workers run inside a coordinator's
-pod). A start while no listener runs fails with the cause `ListenerNotRunning` and uses up no
+`maxInstances` is reached, `Unschedulable` that no node has room for the pod, and `QuotaExceeded`
+that the namespace's quota refuses it: the instance waits, with the cluster's own words in
+`status.message`. A start while no listener runs fails with the cause `ListenerNotRunning` and uses up no
 attempt.

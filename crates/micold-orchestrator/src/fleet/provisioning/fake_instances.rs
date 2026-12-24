@@ -17,6 +17,7 @@ pub struct FakeInstances {
     objects: Mutex<BTreeMap<String, InstanceView>>,
     creates: Mutex<u32>,
     down: Mutex<bool>,
+    silent: Mutex<bool>,
 }
 
 impl FakeInstances {
@@ -37,6 +38,15 @@ impl FakeInstances {
         self.objects.lock().unwrap().get(name).cloned()
     }
 
+    /// Every instance, by name.
+    pub fn all(&self) -> Vec<(String, InstanceView)> {
+        let objects = self.objects.lock().unwrap();
+        objects
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
+    }
+
     /// How many creates succeeded.
     pub fn creates(&self) -> u32 {
         *self.creates.lock().unwrap()
@@ -45,6 +55,11 @@ impl FakeInstances {
     /// Make every call fail (the API server cannot be reached).
     pub fn set_down(&self, down: bool) {
         *self.down.lock().unwrap() = down;
+    }
+
+    /// Make every `list` wait for an answer until this is taken back.
+    pub fn set_silent(&self, silent: bool) {
+        *self.silent.lock().unwrap() = silent;
     }
 
     fn check(&self) -> Result<(), String> {
@@ -120,14 +135,11 @@ impl InstanceApi for FakeInstances {
 
     fn list(&self) -> BoxFuture<'_, Result<Vec<(String, InstanceView)>, String>> {
         Box::pin(async move {
+            while *self.silent.lock().unwrap() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
             self.check()?;
-            Ok(self
-                .objects
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect())
+            Ok(self.all())
         })
     }
 }

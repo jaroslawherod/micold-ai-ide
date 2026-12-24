@@ -11,6 +11,7 @@ use crate::access::{
 };
 use crate::coordination::{
     area_backups, coordinator_hooks, messages, pr_watch, queue, task_book, unit_supervision,
+    worker_pods,
 };
 use crate::fleet::{
     directory, edge_controller, edge_registry, facts, hub, link, link_listener, list, listener_api,
@@ -706,10 +707,15 @@ async fn build_provisioning(
         clock,
     ));
     // Created coordinators get a daemon of their own from the template (#2460, FR-001, R7).
-    if let Some(namespace) = coordinator_pods_namespace(crd, settings.pod_namespace.as_deref()) {
+    let namespace = settings.pod_namespace.as_deref();
+    if let Some(namespace) = own_pods_namespace(crd, namespace, e2e_shared_coordinators()) {
         if let Ok(client) = kube::Client::try_default().await {
             service.set_coordinator_template(provisioning::CoordinatorTemplate {
-                api: Arc::new(provisioning::crd::KubeTemplates::new(client, namespace)),
+                api: Arc::new(provisioning::crd::KubeTemplates::new(
+                    client.clone(),
+                    namespace,
+                )),
+                instances: Arc::new(provisioning::crd::KubeInstances::new(client, namespace)),
                 name: settings.crd_template.clone(),
                 relink_secs: settings.coordinator_relink_secs,
                 on_unlinked: settings.coordinator_on_unlinked,
@@ -719,10 +725,11 @@ async fn build_provisioning(
     Some(service)
 }
 
-/// Where created coordinators' own daemons run: the orchestrator's namespace under the `crd`
-/// backend. `None` leaves coordinators on the daemons there already are.
-fn coordinator_pods_namespace(crd: bool, pod_namespace: Option<&str>) -> Option<&str> {
-    pod_namespace.filter(|_| crd && !e2e_shared_coordinators())
+/// Where the daemons that coordinators and their workers get of their own run: the orchestrator's
+/// namespace under the `crd` backend. `None` leaves both on the daemons there already are, as does
+/// `shared` ([`e2e_shared_coordinators`]).
+fn own_pods_namespace(crd: bool, pod_namespace: Option<&str>, shared: bool) -> Option<&str> {
+    pod_namespace.filter(|_| crd && !shared)
 }
 
 /// The kind e2e's switch that leaves coordinators without a daemon of their own (#2838): its
@@ -1589,13 +1596,23 @@ async fn serve_all(
         let driving = if let (Some(tokens), Some(service)) = (&hooked, &pods) {
             let weak: std::sync::Weak<directory::InProcess> = Arc::downgrade(&directory);
             let enrollment = shared.enrollment().cloned();
-            coordinator_hooks::DedicatedPods::install(
+            // #2915: and each of its workers, where the queue's boot left the rows' tasks alone.
+            let workers = worker_pods::WorkerPods::install(
+                &shared,
+                tokens,
+                weak.clone(),
+                service,
+                enrollment.as_ref(),
+                pod_poll,
+            );
+            let coordinators = coordinator_hooks::DedicatedPods::install(
                 tokens,
                 weak,
                 service,
                 enrollment.as_ref(),
                 pod_poll,
-            )
+            );
+            Some((workers, coordinators))
         } else {
             None
         };
@@ -2083,16 +2100,16 @@ mod tests {
 }
 
 #[cfg(test)]
-mod coordinator_pods_namespace_tests {
-    use super::coordinator_pods_namespace;
+mod own_pods_namespace_tests {
+    use super::own_pods_namespace;
 
     #[test]
-    fn coordinators_get_their_own_pods_only_under_crd_in_a_known_namespace() {
-        assert_eq!(
-            coordinator_pods_namespace(true, Some("micold")),
-            Some("micold")
-        );
-        assert_eq!(coordinator_pods_namespace(false, Some("micold")), None);
-        assert_eq!(coordinator_pods_namespace(true, None), None);
+    fn there_are_own_pods_only_under_crd_in_a_known_namespace() {
+        let on = own_pods_namespace(true, Some("micold"), false);
+        assert_eq!(on, Some("micold"));
+        assert_eq!(own_pods_namespace(false, Some("micold"), false), None);
+        assert_eq!(own_pods_namespace(true, None, false), None);
+        let shared = own_pods_namespace(true, Some("micold"), true);
+        assert_eq!(shared, None, "the kind tests' switch, for workers too");
     }
 }

@@ -11,13 +11,15 @@ use micold_core::coordination::coordinator::CoordinatorRecord;
 use micold_core::coordination::coordinator_pod::{Placement, PodState};
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::store::{CoordinatorStore as _, UnitStore as _};
+use micold_core::platform::client_api::messages::WorkerLoss;
 use micold_core::platform::client_api::messages::{
     CoordinatorBackupView, CoordinatorRuntimeView, ErrorCode,
 };
 use micold_core::platform::protocol::messages::{ClientMsg, OperationResult};
 use micold_core::sessions::session::AiCli;
 
-use crate::coordination::coordinator_runtime_store::{AreaRow, AreaState, RuntimeRow};
+use super::coordinator_runtime_store::{AreaRow, AreaState, RuntimeRow};
+use super::worker_loss::Accept;
 use crate::fleet::directory::{ApiError, LinkDirectory};
 use crate::trackers::tokens::TokenService;
 
@@ -369,6 +371,14 @@ pub async fn get(
     .await
 }
 
+/// What came of a `remove_coordinator`.
+pub enum Removal {
+    /// It is removed, or its removal goes on.
+    Done(Box<CoordinatorRuntimeView>),
+    /// Nothing was done: these workers would lose work that the user did not confirm (#2915).
+    Losing(Vec<WorkerLoss>),
+}
+
 /// Remove `coordinator` (FR-020, research R10): its runtime goes `removing`, each daemon holding
 /// its area is asked to remove it, an unreachable one is marked `remove_pending`, then it is
 /// `removed`. M12a's row stays: units keep their foreign key to it. A dedicated coordinator's pod
@@ -381,7 +391,17 @@ pub async fn remove(
     tokens: Arc<TokenService>,
     actor: String,
     coordinator: String,
-) -> Result<CoordinatorRuntimeView, ApiError> {
+    accept: &Accept,
+) -> Result<Removal, ApiError> {
+    blocking({
+        let (tokens, coordinator) = (Arc::clone(&tokens), coordinator.clone());
+        move || live(&tokens, &coordinator)
+    })
+    .await?;
+    let losing = super::worker_loss::remove_workers(&tokens, &actor, &coordinator, accept);
+    if let Some(workers) = losing.await? {
+        return Ok(Removal::Losing(workers));
+    }
     let (record, areas, removing) = blocking({
         let (tokens, coordinator) = (Arc::clone(&tokens), coordinator.clone());
         move || {
@@ -461,7 +481,7 @@ pub async fn remove(
                 coordinator,
                 "coordinator removal: its pod was not released, left removing"
             );
-            return Ok(view(&record, Some(&removing)));
+            return Ok(Removal::Done(Box::new(view(&record, Some(&removing)))));
         }
     }
     let removed = blocking(move || {
@@ -508,7 +528,7 @@ pub async fn remove(
         Ok(removed)
     })
     .await?;
-    Ok(view(&record, Some(&removed)))
+    Ok(Removal::Done(Box::new(view(&record, Some(&removed)))))
 }
 
 /// Send the removals waiting for `daemon`, which has just linked (FR-020); each confirmed one is
@@ -693,12 +713,12 @@ fn offline_refused(error: ApiError) -> ApiError {
     }
 }
 
-fn internal(error: micold_core::fleet::store::StoreError) -> ApiError {
+pub(super) fn internal(error: micold_core::fleet::store::StoreError) -> ApiError {
     ApiError::new(ErrorCode::Internal, error.to_string())
 }
 
 /// `work` on a blocking thread: the store blocks.
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
 ) -> Result<T, ApiError> {
     tokio::task::spawn_blocking(work)

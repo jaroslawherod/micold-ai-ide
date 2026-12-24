@@ -1133,3 +1133,55 @@ fn the_kanban_migration_places_every_task_on_the_board() {
         }
     }
 }
+
+/// #2915 T001: a task that was there before the migration was neither told nor started, and the
+/// rows of the worker pods start with nothing failed, briefed or silenced.
+#[test]
+fn the_worker_pods_migration_adds_empty_tables_and_leaves_every_task_untold() {
+    for target in targets() {
+        let dialect = target.dialect();
+        let before = migration_names(dialect)
+            .iter()
+            .position(|name| name.ends_with("_worker_pods.sql"))
+            .expect("the migration is shipped");
+        target
+            .run_migrations(migration_dir(dialect, before, &[]).path())
+            .unwrap();
+        target.execute(
+            "INSERT INTO queue_tasks (tenant_id, id, coordinator_id, project, title, brief, \
+             position, state, version, created_at, updated_at) \
+             VALUES ('default','t1','c1','p','T','B',0,'queued',1,100,100)",
+        );
+        drop(target.open().unwrap());
+        for table in ["worker_pods", "room_backoff"] {
+            assert_eq!(target.int(&format!("SELECT count(*) FROM {table}")), 0);
+        }
+        target.execute(
+            "INSERT INTO worker_pods (tenant_id, unit_id, coordinator, project, branch, worktree, \
+             start_id, state, created_at, updated_at) \
+             VALUES ('default','u1','c1','p','b','w','s1','starting',100,100); \
+             INSERT INTO room_backoff (tenant_id) VALUES ('default');",
+        );
+        for (what, sql) in [
+            (
+                "the task was not told and has no last start",
+                "SELECT count(*) FROM queue_tasks WHERE id = 't1' AND told_at IS NULL \
+                 AND last_start IS NULL AND start_cause IS NULL",
+            ),
+            (
+                "a new row has no attempt, no brief and no instance",
+                "SELECT count(*) FROM worker_pods WHERE attempts = 0 AND briefed = 0 \
+                 AND instance IS NULL AND step IS NULL AND over IS NULL AND confirmed_by IS NULL \
+                 AND task_id IS NULL AND cause IS NULL AND cause_detail IS NULL \
+                 AND online_at IS NULL AND running_since IS NULL AND unlinked_since IS NULL \
+                 AND over_at IS NULL AND unsaved IS NULL AND checked_at IS NULL",
+            ),
+            (
+                "nothing is silenced",
+                "SELECT count(*) FROM room_backoff WHERE step = 0 AND quiet_until IS NULL",
+            ),
+        ] {
+            assert_eq!(target.int(sql), 1, "{dialect}: {what}");
+        }
+    }
+}

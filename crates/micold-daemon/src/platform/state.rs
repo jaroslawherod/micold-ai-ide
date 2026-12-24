@@ -5950,6 +5950,30 @@ impl DaemonState {
         Self::snapshot_locked(&self.lock())
     }
 
+    /// The sessions that are in a turn now.
+    pub fn sessions_in_turn(&self) -> BTreeSet<SessionId> {
+        let guard = self.lock();
+        let working = guard
+            .sessions
+            .iter()
+            .filter(|(_, live)| live.activity.signal() == &ActivitySignal::Working);
+        working.map(|(id, _)| *id).collect()
+    }
+
+    /// The roots of the projects, without the state areas of coordinators.
+    pub fn repository_roots(&self) -> Vec<PathBuf> {
+        let projects = self.catalog_snapshot().projects.into_iter();
+        projects
+            .filter(|p| p.area.is_none())
+            .map(|p| p.path)
+            .collect()
+    }
+
+    /// Whether this daemon runs in a pod.
+    pub fn in_pod(&self) -> bool {
+        self.ai_cli_secrets_base() == Some(micold_core::fleet::sandbox::SecretsBase::PodSignIn)
+    }
+
     /// Apply a review edit to entry `worktree_dir` of `project` and push the entry's comments to
     /// every client (feature 482, W1–W3, W5). A project the catalog does not list, or a worktree
     /// it does not have, is `NotFound` and nothing is stored (W2). Every window is told: attach is

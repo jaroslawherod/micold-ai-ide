@@ -10,7 +10,6 @@ import type { ChildRow, TaskPlan, TaskRow } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useCallerRole, useMayChange } from "../../platform/api/useMayChange";
 import { AppDialog } from "../../ui/AppDialog";
-import { AppIcon } from "../../ui/AppIcon";
 import { RelativeTime } from "../../ui/RelativeTime";
 import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
@@ -20,9 +19,11 @@ import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { approvalObstacle, BLOCK_KEY, isEnded, mayDecide, mayRetry, movesOf, openPrs, PHASE_KEY } from "./board";
 import { projectLabel } from "./coordinatorCauseKey";
 import type { DecisionAsk } from "./DecisionDialog";
+import { Mark } from "./Mark";
 import { PrChip } from "./PrChip";
 import { StartRefusal } from "./StartRefusal";
 import { useItemText } from "./useItemText";
+import { WorkerPodState } from "./WorkerPod";
 
 export interface BoardItemProps {
   task: TaskRow;
@@ -32,19 +33,6 @@ export interface BoardItemProps {
   onOpenChild(child: ChildRow): void;
   /** Asks for a decision about it. */
   onDecide(task: TaskRow, ask: DecisionAsk): void;
-}
-
-/** A mark of an item or a board: an icon with words. */
-export function Mark({ icon, text, colour, testID }: { icon: string; text: string; colour?: string; testID?: string }) {
-  const theme = useTheme();
-  return (
-    <View testID={testID} style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
-      <AppIcon name={icon} size={16} color={colour ?? theme.colors.onSurfaceVariant} />
-      <Text variant="bodySmall" style={{ flexShrink: 1, ...(colour ? { color: colour } : {}) }}>
-        {text}
-      </Text>
-    </View>
-  );
 }
 
 export function BoardItem({ task, coordinator, onOpenChild, onDecide }: BoardItemProps) {
@@ -119,6 +107,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide }: BoardIte
         />
       ))}
       {task.start_refusal ? <StartRefusal task={id} refusal={task.start_refusal} /> : null}
+      <WorkerPodState pod={task.pod} ended={task.start_cause} testID={`task-pod-${id}`} />
       {bounces > 0 ? <Mark testID={`task-bounces-${id}`} icon="undo-variant" text={t("board.bounces", { count: bounceCount })} /> : null}
       {task.returning ? <Mark testID={`task-returning-${id}`} icon="arrow-u-left-top" text={t("board.returning")} /> : null}
       {task.merged_without_approval ? <Mark testID={`task-unapproved-${id}`} icon="shield-alert-outline" colour={theme.colors.error} text={t("board.mergedWithoutApproval")} /> : null}

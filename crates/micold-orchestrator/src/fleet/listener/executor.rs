@@ -11,7 +11,8 @@ use futures_util::future::BoxFuture;
 
 use micold_core::fleet::daemon_instance::crd::{GROUP, INSTANCE_KIND, VERSION};
 use micold_core::fleet::daemon_instance::reconcile::{plan, Action, Claim, Observed, PodState};
-use micold_core::fleet::daemon_instance::{names, retry, workload};
+use micold_core::fleet::daemon_instance::spec::Role;
+use micold_core::fleet::daemon_instance::{names, retry, room, workload};
 use micold_core::fleet::daemon_instance::{DaemonInstanceStatus, Phase, Reason, TemplateEnv};
 use micold_core::fleet::provisioning::pod::{self, EnrollInputs, PodInputs};
 use micold_core::fleet::provisioning::{FailureCause, KubernetesSettings};
@@ -101,7 +102,9 @@ fn pod_state(status: &Value) -> PodState {
     }
     match classify_pod(status) {
         PodProgress::Running => PodState::Running,
-        PodProgress::Waiting | PodProgress::Stuck(_) => PodState::Pending,
+        PodProgress::Waiting | PodProgress::Stuck(_) => {
+            room::unscheduled(status).map_or(PodState::Pending, |(why, _)| PodState::Failing(why))
+        }
         PodProgress::Failed(_) if identity_missing(status) => {
             PodState::Failing(Reason::IdentityMissing)
         }
@@ -115,14 +118,16 @@ fn pod_state(status: &Value) -> PodState {
     }
 }
 
-/// The state and name of the instance's current pod among the live `pods`: a failing one first,
+/// The state and view of the instance's current pod among the live `pods`: a failing one first,
 /// so its reason is reported.
-fn current_pod<'a>(pods: impl Iterator<Item = &'a ObjectView>) -> (PodState, Option<String>) {
+fn current_pod<'a>(
+    pods: impl Iterator<Item = &'a ObjectView>,
+) -> (PodState, Option<&'a ObjectView>) {
     let mut found = (PodState::Absent, None);
     for view in pods {
         let state = pod_state(&view.status);
         if found.1.is_none() || matches!(state, PodState::Failing(_)) {
-            found = (state, Some(view.name.clone()));
+            found = (state, Some(view));
         }
         if matches!(state, PodState::Failing(_)) {
             break;
@@ -231,8 +236,14 @@ impl Executor {
         let bare = pods.iter().find(|p| p.name == objects.pod);
         // A killed pod terminates while Kubernetes starts its replacement: only the live one is
         // the instance's pod (#2794 B2).
-        let (pod, pod_name) =
+        let (pod, current) =
             current_pod(pods.iter().filter(|p| p.name != objects.pod && !p.deleting));
+        // Why it is not on a node, or was not made at all, in the cluster's own words.
+        let pod_detail = match (current, &deployment) {
+            (Some(view), _) => room::unscheduled(&view.status).map(|(_, said)| said),
+            (None, Some(made)) => room::quota_refusal(&made.status),
+            (None, None) => None,
+        };
         let secrets = self
             .exists(ObjectKind::Secret, &objects.config, &instance.name)
             .await?
@@ -267,7 +278,8 @@ impl Executor {
             workload_hash: deployment.as_ref().and_then(|v| workload::hash_of(&v.spec)),
             claim,
             pod,
-            pod_name: pod_name.as_deref(),
+            pod_detail: pod_detail.as_deref(),
+            pod_name: current.map(|view| view.name.as_str()),
             bare_pod: bare.is_some(),
             bare_pod_deleting: bare.is_some_and(|p| p.deleting),
             secrets,
@@ -432,6 +444,11 @@ impl Executor {
             helper_image: &self.helper_image,
             enrollment,
         });
+        if instance.spec.role == Role::Worker {
+            // #2915 FR-003. A coordinator's pod still only requests its processor.
+            let resources = &mut manifest.pod["spec"]["containers"][0]["resources"];
+            resources["limits"]["cpu"] = resources["requests"]["cpu"].clone();
+        }
         add_template_env(&mut manifest.pod, env);
         let labelled = |mut body: Value| {
             body["metadata"]["labels"][names::INSTANCE_LABEL] = json!(instance.name);
@@ -627,13 +644,12 @@ mod tests {
             "b",
             json!({"phase": "Pending", "containerStatuses": [{"state": {"waiting": {"reason": "CrashLoopBackOff"}}}]}),
         );
+        let pods = [running, failing];
         assert_eq!(
-            current_pod([running.clone()].iter()),
-            (PodState::Running, Some("a".into()))
+            current_pod(pods[..1].iter()),
+            (PodState::Running, Some(&pods[0]))
         );
-        assert_eq!(
-            current_pod([running, failing].iter()),
-            (PodState::Failing(Reason::CrashLoop), Some("b".into()))
-        );
+        let crashing = PodState::Failing(Reason::CrashLoop);
+        assert_eq!(current_pod(pods.iter()), (crashing, Some(&pods[1])));
     }
 }

@@ -30,7 +30,10 @@ describe("coordinatorCauseKey", () => {
   it("has a line for every cause the server sends, in both languages, none naming a daemon", () => {
     expect(COORDINATOR_CAUSES.sort()).toEqual([
       "lost",
+      "no_node",
+      "no_place",
       "owned",
+      "quota",
       "session_ended",
       "start_failed",
       "unavailable",
