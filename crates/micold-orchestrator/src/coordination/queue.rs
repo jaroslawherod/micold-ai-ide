@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::coordination::board::{
     start_check, wait_cause, BlockCause, Checks, DecisionKind, Ending, Gate, ItemState, MoveCause,
-    Occupancy, Phase, Ready, WaitCause,
+    Occupancy, Phase, Ready, Slot, WaitCause,
 };
 use micold_core::coordination::message::{pointer_text, MessageStore};
 use micold_core::coordination::queue::{
@@ -87,8 +87,30 @@ pub fn start_refusal(refused: &StartRefusal) -> CoordinatorCallError {
             "{}: the task stays in TODO; a capacity_free event says when there is room",
             full.text()
         ),
+        StartRefusal::OnHold => "the user put this task on hold: only resume_task, on the user's \
+                                 request, takes that away"
+            .to_owned(),
+        StartRefusal::KeptForFirst { first } => kept_for_first(first),
     };
     refusal(refused.code(), message)
+}
+
+/// What a refusal says of the room that `first`, a task's title or id, keeps (#2956 FR-017).
+pub(crate) fn kept_for_first(first: &str) -> String {
+    format!("this room is kept for \"{first}\", which runs first: the task stays in TODO")
+}
+
+/// [`start_refusal`] of a start judged on `board`, which knows the titles.
+fn refused_start(refused: StartRefusal, board: &Loaded) -> CoordinatorCallError {
+    let named = match refused {
+        StartRefusal::KeptForFirst { first } => StartRefusal::KeptForFirst {
+            first: board
+                .task(&first)
+                .map_or(first.clone(), |t| t.task.title.clone()),
+        },
+        other => other,
+    };
+    start_refusal(&named)
 }
 
 fn str_arg<'a>(args: &'a Value, name: &str) -> Option<&'a str> {
@@ -125,6 +147,9 @@ fn waiting(t: &StoredTask, loaded: &Loaded) -> Option<WaitCause> {
 fn review_cause(gate: &Gate) -> Option<WaitCause> {
     match gate {
         Gate::Decision => Some(WaitCause::Decision),
+        Gate::NoSlot => Some(WaitCause::Phase {
+            phase: Phase::ReviewShip,
+        }),
         Gate::Dependency => Some(WaitCause::Dependency),
         Gate::Checks => Some(WaitCause::Checks),
         Gate::NoChecks => Some(WaitCause::NoChecks),
@@ -133,7 +158,7 @@ fn review_cause(gate: &Gate) -> Option<WaitCause> {
         Gate::GithubRule => Some(WaitCause::GithubRule),
         Gate::Refused(_) => Some(WaitCause::MergeRefused),
         Gate::Draft { .. } => Some(WaitCause::Draft),
-        Gate::Closed | Gate::Merging | Gate::Blocked | Gate::Merge { .. } => None,
+        Gate::Closed | Gate::Merging | Gate::OnHold | Gate::Blocked | Gate::Merge { .. } => None,
     }
 }
 
@@ -199,7 +224,7 @@ fn returning(t: &StoredTask) -> bool {
 /// Whether the task is counted in its phase (FR-010).
 fn holds_slot(t: &StoredTask) -> bool {
     match &t.place {
-        ItemState::Open(o) => o.holds_slot,
+        ItemState::Open(o) => o.holds_slot(),
         ItemState::Ended(_) => false,
     }
 }
@@ -215,7 +240,7 @@ fn board_value(project: &str, loaded: &Loaded) -> Value {
             .iter()
             .filter(|i| i.project == project)
             .filter_map(|i| i.open())
-            .filter(|o| o.phase == phase && !o.holds_slot)
+            .filter(|o| o.phase == phase && o.slot == Slot::Paused)
             .count()
     };
     let phases: serde_json::Map<String, Value> = Phase::ALL
@@ -518,7 +543,7 @@ pub fn claim(
     // Only a refusal for capacity is remembered (#2883): a start that fails for another cause
     // must not be woken by `capacity_free`, or two coordinators wake each other without end.
     match &claimed {
-        Err(StartRefusal::NoCapacity { .. }) => env
+        Err(StartRefusal::NoCapacity { .. } | StartRefusal::KeptForFirst { .. }) => env
             .queue
             .mark_capacity_refused(coordinator, env.now)
             .map_err(internal)?,
@@ -528,7 +553,7 @@ pub fn claim(
             .map_err(internal)?,
         Err(_) => {}
     }
-    claimed.map_err(|refused| start_refusal(&refused))?;
+    claimed.map_err(|refused| refused_start(refused, &done.after))?;
     done.after
         .task(task)
         .cloned()
@@ -551,7 +576,7 @@ pub fn admit(
     board.reselected(task, selection);
     let target = start_phase(fast_path);
     let project = match start_check(&board.board, coordinator, task, selection, target) {
-        Ok(_) | Err(StartRefusal::NoCapacity { .. }) => {
+        Ok(_) | Err(StartRefusal::NoCapacity { .. } | StartRefusal::KeptForFirst { .. }) => {
             board.task(task).map(|t| t.task.project.clone())
         }
         Err(_) => None,
@@ -710,7 +735,7 @@ pub(super) fn candidate(t: &StoredTask) -> Candidate<'_> {
         task: &t.task,
         fast_path: t.fast_path,
         created_at: t.created_at,
-        held: t.held,
+        passed_over: t.held,
     }
 }
 

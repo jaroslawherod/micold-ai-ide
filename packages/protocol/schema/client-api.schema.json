@@ -13221,6 +13221,19 @@
           "type": "object"
         },
         {
+          "description": "The item it comes after is on hold, and not far enough.",
+          "properties": {
+            "cause": {
+              "const": "on_hold_dependency",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The owner's approval.",
           "properties": {
             "cause": {

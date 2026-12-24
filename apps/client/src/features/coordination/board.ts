@@ -164,5 +164,6 @@ export const WAIT_KEY: Record<Exclude<WaitCause["cause"], "github_unreadable">, 
   github_review: "board.wait.githubReview",
   github_rule: "board.wait.githubRule",
   merge_refused: "board.wait.mergeRefused",
+  on_hold_dependency: "board.wait.onHoldDependency",
   draft: "board.wait.draft",
 };

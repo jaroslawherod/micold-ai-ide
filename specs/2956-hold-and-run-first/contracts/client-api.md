@@ -10,7 +10,7 @@ The TypeScript types are generated (`packages/protocol`). Every request below is
 | `hold_task { task }` | write | `task` | `forbidden`, `not_found`, `task_finished` |
 | `resume_task { task }` | write | `task` | the same |
 | `get_first_room { task }` | read | `first_room` | `not_found`, `task_finished` |
-| `run_task_first { task, hold: [task] }` | write | `task` | the same, `held_dependency` (a picked task is one the chosen task comes after), `invalid_argument` (the task itself, over 200 ids) |
+| `run_task_first { task, hold: [task] }` | write | `task` | the same, `held_dependency` (a picked task is one the chosen task comes after, directly or by way of others), `invalid_argument` (the task itself, over 200 ids) |
 | `clear_task_first { task }` | write | `task` | `forbidden`, `not_found`, `task_finished` |
 
 - Any task of the install's boards, of every coordinator, also while its coordinator is stopped (FR-026).

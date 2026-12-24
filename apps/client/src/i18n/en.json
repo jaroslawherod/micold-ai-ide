@@ -1361,6 +1361,7 @@
   "board.wait.noChecks": "The pull request has no checks yet",
   "board.wait.checksFailed": "The checks failed",
   "board.wait.dependency": "Waits for: {title}",
+  "board.wait.onHoldDependency": "Waits for: {title}, which is on hold",
   "board.wait.pausedDependency": "Paused: waits for {title}",
   "board.refusal.title": "Not started: the project lacks something its worker needs.",
   "board.refusal.token.none": "{repository}: the project has no GitHub token for it.",

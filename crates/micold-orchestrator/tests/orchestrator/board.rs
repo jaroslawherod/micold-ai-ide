@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use micold_core::coordination::board::{BlockCause, Full, Phase};
+use micold_core::coordination::board::{BlockCause, Full, ItemState, Phase, Slot};
 use micold_core::coordination::kanban::KanbanDefaults;
 use micold_core::coordination::message::{
     AnsweredBy, Insert, MessageKind, MessageState, MessageStore, NewMessage, Outcome, PrRef,
@@ -26,6 +26,7 @@ use micold_orchestrator::coordination::board::{
     tell_missed, wall_ms, PlanOf, Projects,
 };
 use micold_orchestrator::coordination::board_store::{DuePlan, Loaded, Reads};
+use micold_orchestrator::coordination::holds::OrderedBy;
 use micold_orchestrator::coordination::messages::{
     serve as serve_message, user_answer, Caller, MessageEnv,
 };
@@ -38,7 +39,7 @@ use micold_orchestrator::coordination::queue::{
     admit, auto_start_next, boot, cancel, claim, close_coordinator, emit_capacity_free, link_start,
     remove_dependency, serve, settle, task_branch, tell_auto_start, QueueEnv,
 };
-use micold_orchestrator::coordination::queue_store::SqlQueueStore;
+use micold_orchestrator::coordination::queue_store::{SqlQueueStore, StoredTask};
 use micold_orchestrator::platform::store::StoreHandle;
 use micold_orchestrator::trackers::github_writes::labels;
 use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
@@ -2095,5 +2096,112 @@ fn the_answer_to_a_report_names_what_blocks_the_item() {
         );
         assert!(next(&w).contains("closed unmerged"), "{}", next(&w));
         assert!(report_answer(&w.env(), "no-unit").unwrap().is_none());
+    });
+}
+
+// Holds and first marks in the store (#2956 FR-007).
+
+fn jaro() -> OrderedBy {
+    OrderedBy::User {
+        user: "u1".into(),
+        name: "jaro".into(),
+    }
+}
+
+impl World {
+    fn order<R>(&self, f: impl FnOnce(&mut Loaded) -> R) -> R {
+        let units = self.units.units().unwrap();
+        let reads = Reads {
+            units: &units,
+            selections: &BTreeMap::new(),
+            registry: None,
+            removed: None,
+            lost: None,
+            now: self.now,
+        };
+        self.queue.change(reads, f).unwrap().0
+    }
+
+    fn stored(&self, task: &str) -> StoredTask {
+        self.queue.get(task).unwrap().unwrap()
+    }
+}
+
+fn slot(t: &StoredTask) -> Slot {
+    match &t.place {
+        ItemState::Open(open) => open.slot,
+        ItemState::Ended(e) => panic!("{e:?}"),
+    }
+}
+
+#[test]
+fn a_hold_a_resume_and_a_mark_are_stored_with_who_gave_them() {
+    each(|w| {
+        let (a, b) = (w.add("a", "A", None), w.add("a", "B", None));
+        w.start(&a);
+        assert_eq!(slot(&w.stored(&a)), Slot::Taken);
+        assert!(w.order(|board| board.hold(&a, &jaro(), Some(&b), 1_000)));
+        let t = w.stored(&a);
+        assert_eq!((slot(&t), t.orders), (Slot::OnHold, 1));
+        let hold = t.hold.unwrap();
+        assert_eq!((hold.at, hold.by), (1_000, jaro()));
+        assert_eq!(hold.for_task.as_deref(), Some(b.as_str()));
+        assert!(!t.hold_note.unwrap().cut_off);
+        assert!(!w.order(|board| board.hold(&a, &jaro(), None, 1_000)));
+        assert_eq!(w.stored(&a).orders, 1, "a second hold changes nothing");
+
+        assert!(w.order(|board| board.resume(&a, 1_000)));
+        let t = w.stored(&a);
+        assert_eq!(slot(&t), Slot::AfterHold { since: 1_000 });
+        assert_eq!((t.waits_since(), t.hold), (Some(1_000), None));
+
+        let coordinator = OrderedBy::Coordinator {
+            coordinator: "c1".into(),
+        };
+        w.order(|board| board.run_first(&b, &jaro(), 1_000));
+        w.order(|board| board.run_first(&a, &coordinator, 1_000));
+        let first = |id: &str| w.stored(id).first.map(|f| (f.order, f.at, f.by));
+        assert_eq!(first(&b), Some((1, 1_000, jaro())));
+        assert_eq!(first(&a), Some((2, 1_000, coordinator)));
+        assert!(w.order(|board| board.clear_first(&b)));
+        assert_eq!(first(&b), None);
+        w.order(|board| board.hold(&a, &jaro(), None, 1_000));
+        assert_eq!(first(&a), None, "a hold takes the mark away");
+    });
+}
+
+#[test]
+fn a_row_on_hold_with_a_slot_or_a_resume_is_refused() {
+    for (_, handle, _keep) in dialect_handles() {
+        let w = on(&handle, Arc::default());
+        let a = w.add("a", "A", None);
+        for broken in [
+            "on_hold_at = 5, on_hold_by = '{\"coordinator\":\"c1\"}', holds_slot = 1",
+            "on_hold_at = 5, on_hold_by = '{\"coordinator\":\"c1\"}', holds_slot = 0, resumed_at = 6",
+            "on_hold_at = NULL, holds_slot = 1, resumed_at = 6",
+        ] {
+            let sql = format!("UPDATE queue_tasks SET {broken}");
+            let done = handle.block_on(async { sqlx::query(&sql).execute(handle.pool()).await });
+            done.unwrap().unwrap();
+            assert!(w.queue.get(&a).is_err(), "{broken}");
+        }
+    }
+}
+
+#[test]
+fn a_mark_that_a_held_task_gets_is_told_once_it_goes_on() {
+    each(|mut w| {
+        let a = w.add("a", "A", None);
+        w.start(&a);
+        w.order(|board| board.hold(&a, &jaro(), None, 1_000));
+        let unit = w.stored(&a).unit.unwrap();
+        w.message(MessageKind::Question, &unit, None, vec![]);
+        w.now = 1_010;
+        w.advance();
+        assert_eq!(w.row(&a)["blocks"], json!(["question"]));
+        assert!(w.events("item_blocked").is_empty());
+        w.now = 1_020;
+        w.order(|board| board.resume(&a, 1_020));
+        assert_eq!(slot(&w.stored(&a)), Slot::AfterHold { since: 1_020 });
     });
 }

@@ -7,7 +7,7 @@ use std::sync::{Arc, RwLock};
 
 use micold_core::access::worker_access::AccessRefusal;
 use micold_core::coordination::board::{
-    BlockCause, Ending, Evidence, ItemState, Phase, ReviewClock,
+    BlockCause, Ending, Evidence, ItemState, Phase, ReviewClock, Slot,
 };
 use micold_core::coordination::kanban::KanbanDefaults;
 use micold_core::coordination::pr_monitor::CheckLink;
@@ -22,6 +22,7 @@ use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 
 use super::beside_store::LastStart;
+use super::holds::{First, Hold, HoldNote};
 use crate::platform::store::StoreHandle;
 
 pub(crate) const COLUMNS: &str =
@@ -30,7 +31,9 @@ pub(crate) const COLUMNS: &str =
      want_since, holds_slot, issue_repository, issue_number, fast_path, reported_at, \
      no_checks_since, no_checks_told, bounces, failure_log, return_evidence, plan_invalid, \
      machine_wait, attempt, reject_note, review_reminded_at, review_since, review_waited, \
-     merged_without_approval, start_refusal, auto_start_held, last_start, start_cause, told_at";
+     merged_without_approval, start_refusal, auto_start_held, last_start, start_cause, told_at, \
+     on_hold_at, on_hold_by, on_hold_for, resumed_at, hold_note, first_order, first_by, first_at, \
+     orders";
 
 /// One pull request whose failed checks brought its item back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +105,14 @@ pub struct StoredTask {
     pub told_at: Option<i64>,
     /// Its start failed, and auto-start does not try again until the coordinator acts (#2910).
     pub held: bool,
+    /// Its hold (#2956).
+    pub hold: Option<Hold>,
+    /// What its worker is still to be told about its last hold.
+    pub hold_note: Option<HoldNote>,
+    /// Its mark that it runs first.
+    pub first: Option<First>,
+    /// How many holds, resumes and changes of the mark it had.
+    pub orders: i64,
 }
 
 impl StoredTask {
@@ -132,8 +143,24 @@ impl StoredTask {
     }
 
     /// What a change of raises its version.
-    pub(crate) fn shown(&self) -> (&'static str, BTreeSet<BlockCause>) {
-        (self.phase_text(), self.blocks())
+    pub(crate) fn shown(&self) -> (&'static str, BTreeSet<BlockCause>, i64) {
+        (self.phase_text(), self.blocks(), self.orders)
+    }
+
+    /// Whether a person put it on hold.
+    pub fn on_hold(&self) -> bool {
+        matches!(&self.place, ItemState::Open(o) if o.on_hold())
+    }
+
+    /// Since when it waits for room after a hold, Unix seconds.
+    pub fn waits_since(&self) -> Option<i64> {
+        match &self.place {
+            ItemState::Open(o) => match o.slot {
+                Slot::AfterHold { since } => Some(since),
+                _ => None,
+            },
+            ItemState::Ended(_) => None,
+        }
     }
 
     /// The queue's view of its place: what may be edited, and what is over.
@@ -164,6 +191,12 @@ fn json_of<T: Default + DeserializeOwned>(row: &AnyRow, name: &str) -> Result<T,
         || Ok(T::default()),
         |t| serde_json::from_str(&t).map_err(|e| sqlx::Error::Decode(Box::new(e))),
     )
+}
+
+/// A JSON column that has to be there.
+fn json_at<T: DeserializeOwned>(row: &AnyRow, name: &str) -> Result<T, sqlx::Error> {
+    let text: String = row.try_get(name)?;
+    serde_json::from_str(&text).map_err(|e| sqlx::Error::Decode(Box::new(e)))
 }
 
 /// Link `unit` to the started task `id`, in the caller's transaction; whether it is one.
@@ -261,6 +294,24 @@ impl SqlQueueStore {
             start_cause: row.try_get("start_cause")?,
             told_at: row.try_get("told_at")?,
             held: row.try_get::<i64, _>("auto_start_held")? != 0,
+            hold: match row.try_get("on_hold_at")? {
+                Some(at) => Some(Hold {
+                    at,
+                    by: json_at(row, "on_hold_by")?,
+                    for_task: row.try_get("on_hold_for")?,
+                }),
+                None => None,
+            },
+            hold_note: json_of(row, "hold_note")?,
+            first: match row.try_get::<Option<i64>, _>("first_order")? {
+                Some(order) => Some(First {
+                    order: u64::try_from(order).unwrap_or(0),
+                    at: row.try_get::<Option<i64>, _>("first_at")?.unwrap_or(0),
+                    by: json_at(row, "first_by")?,
+                }),
+                None => None,
+            },
+            orders: row.try_get("orders")?,
         };
         stored.derive_state();
         Ok(stored)

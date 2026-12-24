@@ -10,17 +10,20 @@ labels:
 effort: default
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-an7a1x
+worktree_branch: claude/project-thread-avo4h7
 started: 2026-12-24
-phase: tasks
-next_step: "Merge the design PR. M1 implementation starts after PR #2961 and the design PR merge."
-prs: []
+phase: milestones
+next_step: "M1: T013 to T042 (Phases 3 to 7); see handover."
+prs:
+  - pr: 2969
+    state: merged
+    sha: 72f3aeec2
 milestones:
   - id: M1
     tasks: T001-T042
     tier: full
     deliverable: "A user puts a task on hold, resumes it and runs one task first, on the web board and through the coordinator. Starts after PR #2961 merges; code reviews check the three fixes of plan review round 3 (tasks.md, M1 Acceptance)."
-    state: queued
+    state: running
 tasks:
   - id: SPEC
     unit: Spec 2956
@@ -62,6 +65,25 @@ tasks:
       - gate: doc-set-and-criteria-checks
         status: run
         result: complete at aa50d7872
+  - id: M1
+    unit: Milestone M1 2956
+    model: opus
+    effort: default
+    executes: self
+    state: running
+    gates:
+      - gate: core-and-orchestrator-tests
+        status: run
+        result: "Phase 2: core coordination tests, orchestrator board, queue, store_migrations and worker_pods green on SQLite and PostgreSQL; clippy of both crates clean"
+      - gate: client-tests
+        status: run
+        result: pending (Phase 6)
+      - gate: workspace-tests
+        status: excluded
+        reason: CI runs them
+      - gate: container-runtime-and-kind
+        status: excluded
+        reason: no container runtime or cluster in this session; M1 has nothing that only a cluster shows (plan.md, Test strategy)
 decisions:
   - id: D1
     phase: spec
@@ -261,6 +283,12 @@ decisions:
     answer: "Ship hold first; a held worker's pod keeps its place until its unit is closed. Freeing it is its own security issue, #2968."
     by: user
     evidence: "jaro's tap on the decision card in the project thread, 2026-12-24"
+  - id: D34
+    phase: milestones
+    question: "T001: what differs from main after #2961?"
+    answer: "Migration 0034 is taken (0034_go_on_due.sql), so this one is 0035. The names in plan.md stand. The core Item needs fast_path, judged and machine_wait, and Rooms carries quiet_until instead of quiet; a paused item whose dependency is ready keeps its forward move beside the ask for a slot, found by the oracle of invariant 6."
+    by: agent-resolved
+    evidence: "data-model.md#Core types, #Asks; crates/micold-core/src/coordination/board/room.rs"
 reviews:
   - review: Spec 2956
     round: 1
@@ -311,7 +339,22 @@ reviews:
     head: f6d2c5c98040a0af6aa4a414ee802a1b206898eb
     verdict: "CLEAN: F1 and F2 MINOR, both fixed (PoolRoom.starting; the resumed assertion moved to T022)"
 declined: []
-handover: None.
+handover: >-
+  Done: T001 to T012 (core rules, StoredTask and migration 0035, tests on both databases). Next: T013.
+  Where things are: core board/room.rs (asks, admit, keepers, kept_pools, host_order, first_room, lacks, obstacle),
+  board/holds.rs and board/room/tests.rs (tests), Item::hold and Item::resume; queue.rs first_start_pick;
+  orch holds.rs has the stored types and Loaded::{hold, resume, run_first, clear_first} (they change the board and the
+  row, bump orders and keep hold_note), with no transaction, event, audit or request around them yet.
+  Not wired: Board.rooms is always None in the orchestrator (T016/T017: set it in SqlQueueStore::load, fresh only in the tick;
+  settle puts the places it gave into board.rooms, so store that as the last look after the tick; compute the pool Pods from
+  the rows under the lock). Until then a resumed task that needs its worker waits for ever, and nothing calls
+  first_start_pick, host_order or kept_pools. bring_back has to use host_order (T019), the claims kept_pools (T029).
+  MoveCause::HeldAtStart and HoldNote.cut_off have no writer yet (T032, T019).
+  Known red until T014/T020 add a scenario with on_hold_dependency: micold-core client_api_vectors
+  the_board_scenarios_hold_every_phase_and_cause.
+  Polish for "on hold" is "odlozone" (with the Polish letters), since "Wstrzymane" is the paused mark.
+  Core tests run in seconds in a small scratch crate that symlinks crates/micold-core/src/coordination (the whole lib test
+  takes minutes to build). PostgreSQL 16 is in the image: start it by hand and set MICOLD_TEST_POSTGRES_URL.
 escalation: None.
 followups:
   - "#2968: free a held worker's pod and bring it back after its certificate expired (FR-028 to FR-030, FR-004 second sentence)"

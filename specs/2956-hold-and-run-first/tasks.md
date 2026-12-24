@@ -19,52 +19,52 @@ test (`hold_and_first.rs`), it is written first in that step.
 
 ## Phase 1: Setup
 
-- [ ] T001 Merge `origin/main` with PR #2961 (#2936) in it; compare every function, type and file that plan.md, data-model.md and the
+- [X] T001 Merge `origin/main` with PR #2961 (#2936) in it; compare every function, type and file that plan.md, data-model.md and the
       contracts name with `main`, and correct those documents and this file where they differ (plan.md *Risks*). Take the next free
       migration number (written `0035` below)
 
 ## Phase 2: Foundational (rules in the core, store)
 
-- [ ] T002 In core `board.rs`: copy the present `settle` into its test module as the oracle, then replace `Open.holds_slot` by
+- [X] T002 In core `board.rs`: copy the present `settle` into its test module as the oracle, then replace `Open.holds_slot` by
       `slot: Slot` (`Taken`, `Paused`, `OnHold`, `AfterHold { since }`; `holds_slot()` = `Taken`), add `Item.first: Option<FirstMark { order: u64 }>`
       and `Item.start: StartState` (`Ready`, `Failed`, `NoSpace { next_try }`); adapt every user of the old field (core `board/decision.rs`,
       `board/returns.rs`, `queue.rs`, `board/tests.rs`, `crates/micold-core/tests/capacity_look.rs`; orch `board_store.rs`, `queue_store.rs`,
       `queue.rs`); no behaviour changes, the existing tests stay green and `cargo check --workspace --all-targets` passes
-- [ ] T003 Failing tests in core `board/holds.rs` (new) for data-model *State of a hold*: every arrow; a hold clears `first` and
+- [X] T003 Failing tests in core `board/holds.rs` (new) for data-model *State of a hold*: every arrow; a hold clears `first` and
       `AfterHold` and changes neither `bounces`, `blocks`, `want.since`, position nor evidence; a hold of a held item and a resume of one that
       is not held change nothing; `RejectedToTodo` leaves `OnHold`; `OnHold` never ends by `DoneWithoutPr`; a resume of a `failed` or
       `stopped` unit sets it `running` and parked
-- [ ] T004 Failing tests in core `board/holds.rs` for data-model *`observe` and `absorb` for `OnHold`* (blocks and `want` stored, `bounces`
+- [X] T004 Failing tests in core `board/holds.rs` for data-model *`observe` and `absorb` for `OnHold`* (blocks and `want` stored, `bounces`
       not touched, no `BounceLimit` removed by green checks, no `void`, a user's `let_go` resets the count, `Advanced.blocked`, `no_checks`,
       `overdue`, `unapproved` leave out held items; time waiting for a slot after a resume does not count for the review reminder; a waiting
       item raises `bounces` only as it enters IMPLEMENT and a green run sets it to 0) and for `gate` (`OnHold`, `NoSlot`, a sent merge is read to its end), `wants_session`,
       `waiting_in_plan` (only items with a slot), `ready` and `WaitCause::OnHoldDependency`
-- [ ] T005 Implement the state of a hold in core `board.rs`, `board/decision.rs` and `board/returns.rs` (`World` gets holds, marks and
+- [X] T005 Implement the state of a hold in core `board.rs`, `board/decision.rs` and `board/returns.rs` (`World` gets holds, marks and
       rooms) until T003 and T004 are green; add `MoveCause::HeldAtStart`
-- [ ] T006 Failing generated-board tests in core `board/room.rs` (new) for data-model *Invariants* 1, 2, 3 (without keepers), 5, 6 (oracle), 7 and 8 (SC-006), over
+- [X] T006 Failing generated-board tests in core `board/room.rs` (new) for data-model *Invariants* 1, 2, 3 (without keepers), 5, 6 (oracle), 7 and 8 (SC-006), over
       the boards of plan.md *Test strategy* (fast-path first tasks, pods without space for tasks with and without a mark, limits of 1, several first tasks, a full limit over all projects held by planned items, places all
       held by parked workers whose checks failed, a waiting coordinator, room held only from outside), with "another start is tried" after
       every `settle`
-- [ ] T007 Failing tests in core `board/room.rs` for data-model *Asks*, one per row of the table, the classes and order of FR-013, `Host`
+- [X] T007 Failing tests in core `board/room.rs` for data-model *Asks*, one per row of the table, the classes and order of FR-013, `Host`
       needs (`fresh` rooms only; `Host(Pods)` only while neither `quiet` nor `coordinator_waits`; `Unreachable` and not looked at wait; a
       BLOCKED `AfterHold` item makes no ask; one that waits only for its dependency becomes `Paused`). **Plan review round 3 F1**: a first
       task in TODO with an `Obstacle` or BLOCKED makes no ask and takes no place in the reckoning; the "takes none" half of invariant 9,
       with a generated board whose dependency is resumed and waits for the phase and `AllProjects` place the first task would take: the
       dependency gets it. With them `obstacle`: every row of the `StartRefusal` table of *Keeping room*, matched with no wildcard
-- [ ] T008 Implement `Pool`, `PoolRoom`, `HostNeed`, `Rooms`, `Kind`, `Ask`, `Obstacle`, `obstacle`, the variants
+- [X] T008 Implement `Pool`, `PoolRoom`, `HostNeed`, `Rooms`, `Kind`, `Ask`, `Obstacle`, `obstacle`, the variants
       `StartRefusal::OnHold` (`on_hold`) and `KeptForFirst { first }` (`kept_for_first`) and the new `settle` loop (first ask in order that fits and is
       not held up, then the exchange of #2814 FR-009) in core `board/room.rs` and `board.rs` until T006 and T007 are green
-- [ ] T009 Failing tests in core `board/room.rs` for data-model *Keeping room* (`keepers`, `waited_for` of research R4, invariant 4, the keeper half
+- [X] T009 Failing tests in core `board/room.rs` for data-model *Keeping room* (`keepers`, `waited_for` of research R4, invariant 4, the keeper half
       of invariant 3, the "keeps none" half of invariant 9, only the first task marked last keeps room from the
       other) and for *`first_room`* (takers, `short`, `outside`; **Plan review round 3 F2**: `Taker.frees` holds the index of a
       `Pods` room exactly for a taker whose `worker_pods` row is `starting`; all places for pods held by running workers and the chosen task
       lacking only a pod: no picks are enough; with one of them `starting`, picking it is enough)
-- [ ] T010 Implement `keepers`, `waited_for`, `Lacks` and `first_room` in core `board/room.rs`, and `start_check` with `on_hold` and
+- [X] T010 Implement `keepers`, `waited_for`, `Lacks` and `first_room` in core `board/room.rs`, and `start_check` with `on_hold` and
       `kept_for_first` in core `board.rs`, `queue.rs`, until T009 is green
-- [ ] T011 Failing tests: `tests/orchestrator/store_migrations.rs` (0035 on filled SQLite and PostgreSQL databases: rows of before read as never held,
+- [X] T011 Failing tests: `tests/orchestrator/store_migrations.rs` (0035 on filled SQLite and PostgreSQL databases: rows of before read as never held,
       no mark; `on_node` = 1 where `running_since` is set) and `tests/orchestrator/board.rs` (each `Slot` decodes; `on_hold_at` with
       `resumed_at` or with `holds_slot = 1` is refused; mark, order, who and `orders` survive a restart)
-- [ ] T012 Add `crates/micold-orchestrator/migrations/{sqlite,postgres}/0035_hold_and_first.sql` (the columns of data-model *Tables*:
+- [X] T012 Add `crates/micold-orchestrator/migrations/{sqlite,postgres}/0035_hold_and_first.sql` (the columns of data-model *Tables*:
       `on_hold_at`, `on_hold_by`, `on_hold_for`, `resumed_at`, `hold_note`, `first_order`, `first_by`, `first_at` NULL;
       `orders` NOT NULL DEFAULT 0; `worker_pods.on_node` NOT NULL DEFAULT 0) and `place()` in orch `board_store.rs`, `queue_store.rs`
 

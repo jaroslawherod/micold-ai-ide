@@ -2867,6 +2867,9 @@ export type WaitCause =
       cause: "dependency";
     }
   | {
+      cause: "on_hold_dependency";
+    }
+  | {
       cause: "decision";
     }
   | {

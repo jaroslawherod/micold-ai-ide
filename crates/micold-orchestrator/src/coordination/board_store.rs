@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::coordination::board::{
     absorb, merged_without_approval, observe, settle, wants_session, BlockCause, Board, Change,
-    Checks, Ending, Evidence, Facts, Item, ItemState, Judged, MoveCause, Open, Phase, PrFacts,
-    ReviewClock, Want, Worker,
+    Checks, Ending, Evidence, Facts, FirstMark, Item, ItemState, Judged, MoveCause, Open, Phase,
+    PrFacts, ReviewClock, Slot, StartState, Want, Worker,
 };
 use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
 use micold_core::coordination::message::Outcome;
@@ -19,7 +19,7 @@ use micold_core::fleet::store::StoreError;
 use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 
-use super::beside_store::{Beside, Wrote};
+use super::beside_store::{Beside, LastStart, Wrote};
 use super::decisions_store::StoredDecision;
 use super::messages::BOUNCE_QUESTION;
 use super::queue_store::{Failure, SqlQueueStore, StoredTask, COLUMNS};
@@ -184,7 +184,7 @@ impl Loaded {
         limits.cloned().unwrap_or_default()
     }
 
-    fn item_mut(&mut self, id: &str) -> Option<&mut Item> {
+    pub(crate) fn item_mut(&mut self, id: &str) -> Option<&mut Item> {
         self.board.items.iter_mut().find(|i| i.id == id)
     }
 
@@ -293,6 +293,9 @@ impl Loaded {
     pub fn set_fast_path(&mut self, id: &str, fast: bool) {
         if let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) {
             t.fast_path = fast;
+        }
+        if let Some(item) = self.item_mut(id) {
+            item.fast_path = fast;
         }
     }
 
@@ -409,6 +412,12 @@ impl Loaded {
                     t.place = item.state.clone();
                 }
                 t.bounces = item.bounces;
+                if !t.on_hold() {
+                    t.hold = None;
+                }
+                if !t.is_open() || item.first.is_none() {
+                    t.first = None;
+                }
                 t.review = t.review.tick(item, now);
                 if t.review == ReviewClock::default() {
                     t.review_reminded_at = None;
@@ -422,11 +431,14 @@ impl Loaded {
             if limits.is_some_and(|l| t.review.is_due(reminded, l, now)) {
                 t.review_reminded_at = Some(now);
             }
-            if old.is_open() && self.facts.get(&id).is_some_and(merged_without_approval) {
+            // What a person has to look at waits for the resume (#2956 FR-008).
+            let held = t.on_hold();
+            let unapproved = self.facts.get(&id).is_some_and(merged_without_approval);
+            if old.is_open() && !held && unapproved {
                 t.merged_without_approval = true;
             }
             let checked = t.place_in(Phase::Ci) || t.place_in(Phase::ReviewShip);
-            if checked && self.checks.get(&id) == Some(&Checks::NoChecks) {
+            if checked && !held && self.checks.get(&id) == Some(&Checks::NoChecks) {
                 let since = *t.no_checks_since.get_or_insert(now);
                 if now - since >= NO_CHECKS_AFTER_SECS {
                     t.no_checks_told.get_or_insert(now);
@@ -506,6 +518,10 @@ fn json_text<T: serde::Serialize>(value: &T, empty: bool) -> Result<Option<Strin
         .map_err(|e| bad(e.to_string()))
 }
 
+fn some_json<T: serde::Serialize>(value: Option<&T>) -> Result<Option<String>, sqlx::Error> {
+    value.map_or(Ok(None), |v| json_text(v, false))
+}
+
 fn known<T>(value: Option<T>, what: &str) -> Result<T, sqlx::Error> {
     value.ok_or_else(|| bad(format!("an unknown {what}")))
 }
@@ -527,13 +543,49 @@ pub(crate) fn place(row: &AnyRow, blocks: BTreeSet<BlockCause>) -> Result<ItemSt
         }),
         _ => None,
     };
+    let holds = row.try_get::<i64, _>("holds_slot")? != 0;
+    let on_hold: Option<i64> = row.try_get("on_hold_at")?;
+    let slot = match (holds, on_hold, row.try_get::<Option<i64>, _>("resumed_at")?) {
+        (true, None, None) => Slot::Taken,
+        (false, None, None) => Slot::Paused,
+        (false, Some(_), None) => Slot::OnHold,
+        (false, None, Some(since)) => Slot::AfterHold { since },
+        _ => return Err(bad("a task on hold with a slot, or resumed".into())),
+    };
     Ok(ItemState::Open(Open {
         phase: known(Phase::parse(&phase), "phase")?,
         since: row.try_get("phase_since")?,
-        holds_slot: row.try_get::<i64, _>("holds_slot")? != 0,
+        slot,
         want,
         blocks,
     }))
+}
+
+/// `t` as the board's rules read it. `quiet_until` is set while no pod is tried.
+fn item_of(t: &StoredTask, quiet_until: Option<i64>) -> Item {
+    let no_space = quiet_until.filter(|_| t.last_start == Some(LastStart::NoRoom));
+    let start = if t.held || t.last_start == Some(LastStart::Failed) {
+        StartState::Failed
+    } else {
+        no_space.map_or(StartState::Ready, |next_try| StartState::NoSpace {
+            next_try,
+        })
+    };
+    Item {
+        after: t.task.after.clone(),
+        position: t.task.position,
+        bounces: t.bounces,
+        fast_path: t.fast_path,
+        first: t.first.as_ref().map(|f| FirstMark { order: f.order }),
+        start,
+        machine_wait: t.machine_wait,
+        ..Item::new(
+            &t.task.id,
+            &t.task.coordinator,
+            &t.task.project,
+            t.place.clone(),
+        )
+    }
 }
 
 /// Takes the lock of the board of `tenant`, in the caller's transaction.
@@ -746,25 +798,28 @@ impl SqlQueueStore {
         };
         let marked = block_since.keys().filter_map(marked).collect();
         let let_go = self.let_go_in(&mut *conn, marked).await?;
+        // A reader has no time of its own.
+        let now = if reads.now == 0 {
+            super::board::wall_ms() / 1_000
+        } else {
+            reads.now
+        };
+        let quiet_until: Option<i64> =
+            sqlx::query_scalar("SELECT quiet_until FROM room_backoff WHERE tenant_id = $1")
+                .bind(self.tenant())
+                .fetch_optional(&mut *conn)
+                .await?
+                .flatten();
+        let quiet_until = quiet_until.filter(|until| *until > now);
         Ok(Loaded {
             approval_off,
             let_go,
             block_since,
             board: Board {
-                items: tasks
-                    .iter()
-                    .map(|t| Item {
-                        id: t.task.id.clone(),
-                        coordinator: t.task.coordinator.clone(),
-                        project: t.task.project.clone(),
-                        after: t.task.after.clone(),
-                        bounces: t.bounces,
-                        position: t.task.position,
-                        state: t.place.clone(),
-                    })
-                    .collect(),
+                items: tasks.iter().map(|t| item_of(t, quiet_until)).collect(),
                 limits,
                 global_cap: self.kanban().global_cap,
+                rooms: None,
             },
             tasks,
             plans,
@@ -1105,6 +1160,7 @@ impl SqlQueueStore {
                 changed: true,
                 ..Advanced::default()
             };
+            let mut freed = false;
             for (t, old) in loaded.tasks.iter().zip(&before) {
                 if !ids.contains(&t.task.id) {
                     continue;
@@ -1112,9 +1168,20 @@ impl SqlQueueStore {
                 self.store_task(&mut tx, t, old, reads.now).await?;
                 for cause in t.blocks().difference(&old.blocks()) {
                     let mark = (t.task.id.clone(), *cause);
-                    loaded.block_since.insert(mark.clone(), reads.now);
-                    done.blocked.push(mark);
+                    loaded.block_since.insert(mark, reads.now);
                 }
+                // Nobody is asked to act on a held task: a mark it got meanwhile is told once the
+                // task is resumed (#2956 FR-005).
+                let held_at = old.hold.as_ref().map(|h| h.at);
+                for cause in t.blocks().iter().filter(|_| !t.on_hold()) {
+                    let mark = (t.task.id.clone(), *cause);
+                    let since = loaded.block_since.get(&mark).copied().unwrap_or(0);
+                    let new = !old.blocks().contains(cause);
+                    if new || held_at.is_some_and(|at| since >= at) {
+                        done.blocked.push(mark);
+                    }
+                }
+                freed |= t.on_hold() && old.is_open() && !old.on_hold() && !t.place_in(Phase::Todo);
                 let limited = |t: &StoredTask| t.blocks().contains(&BlockCause::BounceLimit);
                 if limited(old) && !limited(t) {
                     let closed = self
@@ -1191,7 +1258,7 @@ impl SqlQueueStore {
                 Change::Ended { from, .. } => *from != Phase::Todo,
                 Change::Slot { .. } => false,
             });
-            let raise = i64::from(opened) + i64::try_from(failed_starts).unwrap_or(0);
+            let raise = i64::from(opened || freed) + i64::try_from(failed_starts).unwrap_or(0);
             if raise > 0 {
                 sqlx::query(
                     "INSERT INTO capacity_versions (tenant_id, version) VALUES ($1, $2) \
@@ -1295,7 +1362,7 @@ impl SqlQueueStore {
         now: i64,
     ) -> Result<(), sqlx::Error> {
         let (phase, holds, want) = match &t.place {
-            ItemState::Open(o) => (o.phase.as_str(), o.holds_slot, o.want),
+            ItemState::Open(o) => (o.phase.as_str(), o.holds_slot(), o.want),
             ItemState::Ended(e) => (e.as_str(), true, None),
         };
         sqlx::query(
@@ -1310,7 +1377,10 @@ impl SqlQueueStore {
              start_refusal = CASE WHEN $30 = 1 THEN start_refusal ELSE NULL END, \
              last_start = CASE WHEN $31 = 1 THEN NULL ELSE last_start END, \
              start_cause = CASE WHEN $31 = 1 THEN NULL ELSE start_cause END, \
-             told_at = CASE WHEN $31 = 1 THEN NULL ELSE told_at END \
+             told_at = CASE WHEN $31 = 1 THEN NULL ELSE told_at END, \
+             on_hold_at = $32, on_hold_by = $33, on_hold_for = $34, resumed_at = $35, \
+             hold_note = $36, first_order = $37, first_by = $38, first_at = $39, orders = $40, \
+             auto_start_held = CASE WHEN $41 = 1 THEN 0 ELSE auto_start_held END \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -1345,8 +1415,24 @@ impl SqlQueueStore {
         .bind(i64::from(t.place_in(Phase::Todo)))
         // A claim: what the task was told and how its last start ended are over.
         .bind(i64::from(
-            old.place_in(Phase::Todo) && !t.place_in(Phase::Todo),
+            old.place_in(Phase::Todo) && !t.place_in(Phase::Todo)
+                || old.last_start.is_some() && t.last_start.is_none(),
         ))
+        .bind(t.hold.as_ref().map(|h| h.at))
+        .bind(some_json(t.hold.as_ref().map(|h| &h.by))?)
+        .bind(t.hold.as_ref().and_then(|h| h.for_task.clone()))
+        .bind(t.waits_since())
+        .bind(some_json(t.hold_note.as_ref())?)
+        .bind(
+            t.first
+                .as_ref()
+                .map(|f| i64::try_from(f.order).unwrap_or(i64::MAX)),
+        )
+        .bind(some_json(t.first.as_ref().map(|f| &f.by))?)
+        .bind(t.first.as_ref().map(|f| f.at))
+        .bind(t.orders)
+        // Marked first again: the start that failed is over (#2956 FR-015).
+        .bind(i64::from(old.held && !t.held))
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {

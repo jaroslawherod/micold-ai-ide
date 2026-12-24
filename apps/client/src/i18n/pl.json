@@ -1361,6 +1361,7 @@
   "board.wait.noChecks": "Pull request nie ma jeszcze żadnych testów",
   "board.wait.checksFailed": "Testy się nie powiodły",
   "board.wait.dependency": "Czeka na: {title}",
+  "board.wait.onHoldDependency": "Czeka na: {title} (zadanie odłożone)",
   "board.wait.pausedDependency": "Wstrzymane: czeka na {title}",
   "board.refusal.title": "Nie uruchomiono: projektowi brakuje czegoś, czego potrzebuje wykonawca.",
   "board.refusal.token.none": "{repository}: projekt nie ma tokenu GitHub dla tego repozytorium.",
