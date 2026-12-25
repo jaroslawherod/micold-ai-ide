@@ -16,7 +16,7 @@ pnpm --filter @micold/client exec playwright test default-models   # all three e
 
 1. **Settings > Coordinators**: both chips read "Default". Pick Opus for coordinators, Haiku for workers.
 2. Create a coordinator with no model picked: the dialog reads "Default (Opus)" and "Default (Haiku)".
-   Once it runs, its page says model Opus.
+   Once it runs, the header of the desk says model Opus.
 3. Have it start a worker: its row says Haiku.
 4. Change the workers' default to Sonnet in a second window. The first window's chip follows without a
    reload, the running worker stays on Haiku, and the next one starts on Sonnet.

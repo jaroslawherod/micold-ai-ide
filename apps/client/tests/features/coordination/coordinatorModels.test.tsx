@@ -1,35 +1,28 @@
-// #2992 US4 (FR-013), data-model.md *What is shown*: a coordinator's view and dialog name the Settings
+// #2992 US4 (FR-013), data-model.md *What is shown*: the desk's header and the coordinator dialog name the Settings
 // default behind "Default", and a running session shows what it runs on, never a later default.
 import React from "react";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
+import { act, screen, waitFor } from "@testing-library/react-native";
 import { sessionId, type Snapshot } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
-import { CoordinatorPage } from "../../../src/features/coordination/CoordinatorPage";
 import { NewCoordinatorDialog } from "../../../src/features/coordination/NewCoordinatorDialog";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { loadPage } from "../../support/mockRouter";
 import { renderWithApi } from "../../support/renderWithApi";
+import { openDesk, press, PROJECT, type Mock } from "./desk/support";
 
 jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
-
-const PROJECT = "remote:github.com/acme-org/app";
-type Mock = ReturnType<typeof createMockApi>;
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => ({ width: 1440, height: 900, scale: 1, fontScale: 1 }) }));
 
 beforeEach(() => {
+  window.localStorage.clear();
+  window.sessionStorage.clear();
   localeStore.getState().setLocale("en");
   loadPage();
 });
 
-const view = async (mock: Mock, id: string) => {
-  await renderWithApi(
-    <SnapshotProvider>
-      <CoordinatorPage id={id} onBack={() => {}} />
-    </SnapshotProvider>,
-    mock,
-  ).view;
-  await act(async () => {});
-};
+/** The desk with coordinator `id` selected: its header has the two lines. */
+const view = (mock: Mock, id: string) => openDesk(mock, { id });
 const own = () => screen.getByTestId("coordinator-choices");
 const workers = () => screen.getByTestId("coordinator-worker-choices-shown");
 const defaults = (mock: Mock, coordinator: string | null, worker: string | null) =>
@@ -40,7 +33,7 @@ const runtime = async (mock: Mock, id: string, over: object) => {
   await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "coordinator", value: { ...row, runtime: { ...row.runtime, ...over } } } }));
 };
 
-describe("the models a coordinator's view names", () => {
+describe("the models the desk's header names", () => {
   it("are the Settings defaults behind Default while no session runs, and follow a change", async () => {
     const mock = createMockApi();
     const { id } = await mock.api.orchestrator.createCoordinator("payments", [PROJECT]);
@@ -100,7 +93,6 @@ describe("the models a coordinator's view names", () => {
 
 describe("the models the coordinator dialog names", () => {
   const chip = (testID: string) => screen.getByTestId(testID).props.accessibilityLabel as string;
-  const press = (testID: string) => act(async () => void fireEvent.press(screen.getByTestId(testID)));
 
   it("are the matching Settings default on each chip and its Default item", async () => {
     const mock = createMockApi();

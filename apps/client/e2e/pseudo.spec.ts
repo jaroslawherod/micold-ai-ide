@@ -2,7 +2,7 @@
 // bracketed by the pseudo-locale), the text grows by about 40 percent, and no state indicator is
 // clipped by the growth.
 import { expect, test, type Page } from "@playwright/test";
-import { createCoordinator, openSettings, seedChildren, openDecision, seedBoard, pickFromComposerMenu, pickLocale, signIn, startInLocale } from "./helpers";
+import { createCoordinator, openSettings, seedChildren, openDecision, seedBoard, pickFromComposerMenu, pickLocale, signIn, signInToDesk, startInLocale } from "./helpers";
 
 /** The texts under `testId` that look like an untransformed English sentence. */
 function plainTextIn(page: Page, testId: string): Promise<string[]> {
@@ -288,27 +288,46 @@ test("the pseudo-locale transforms the sidebar tree and its filter, the rail and
   await expect(page.getByTestId("shortcut-row-newSession")).not.toContainText("New session");
 });
 
-// #2778 T016: the Coordinators section, the New coordinator dialog and a coordinator's page show no
+// #2778 T016: the coordinator list, the New coordinator dialog and the desk show no
 // untransformed string.
-test("the pseudo-locale transforms the coordinators section, its dialog and the coordinator page", async ({ page }) => {
+test("the pseudo-locale transforms the coordinator list, its dialog and the desk", async ({ page }) => {
   await startInLocale(page, "pseudo");
-  await signIn(page);
-  expect(await plainTextIn(page, "sidebar-coordinators")).toEqual([]);
+  await signInToDesk(page);
+  expect(await plainTextIn(page, "desk")).toEqual([]);
+  expect(await plainTextIn(page, "drawer")).toEqual([]);
   await page.getByTestId("new-coordinator-action").click();
   await expect(page.getByTestId("new-coordinator-projects")).toBeVisible();
   expect(await plainTextIn(page, "new-coordinator-dialog")).toEqual([]);
   await page.keyboard.press("Escape");
   await createCoordinator(page, "pseudo-c");
-  expect(await plainTextIn(page, "coordinator-page")).toEqual([]);
+  expect(await plainTextIn(page, "desk")).toEqual([]);
   // #2778 T053: the children and Needs-you panes with rows: states, chips, a question and its answers.
   await seedChildren(page);
-  expect(await plainTextIn(page, "coordinator-page")).toEqual([]);
+  expect(await plainTextIn(page, "desk")).toEqual([]);
   await expect(page.getByTestId("child-state-u1")).not.toHaveText("waiting on you");
-  await page.getByTestId("coordinator-tab-inbox").click();
-  expect(await plainTextIn(page, "coordinator-page")).toEqual([]);
+  // #2989: the phone's column, its item, summary and menu, and the state panel.
+  const wide = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId("needs-you-position")).toBeVisible();
+  await expect(page.getByTestId("desk-workers-summary")).toBeVisible();
+  expect(await plainTextIn(page, "desk")).toEqual([]);
+  await expect(page.getByTestId("coordinator-composer-disabled")).toBeVisible();
+  for (const view of ["needs", "board", "workers", "queue"]) {
+    await page.getByTestId("desk-menu").click();
+    await expect(page.getByTestId("coordinator-remove")).toBeVisible();
+    // Drawn over the page: a catalog string has an accented letter.
+    const items = await page.getByRole("menuitem").allInnerTexts();
+    expect(items.length).toBeGreaterThanOrEqual(6);
+    expect(items.filter((text) => /^[\x20-\x7e\s]*$/.test(text))).toEqual([]);
+    await page.getByTestId(`desk-open-${view}`).click();
+    await expect(page.getByTestId("desk-view-back")).toBeVisible();
+    expect(await plainTextIn(page, "desk")).toEqual([]);
+  }
+  await page.getByTestId("desk-view-back").click();
+  await page.setViewportSize(wide);
   // #2814: the board with an item per phase, every mark, a full column and one over its limit.
   await seedBoard(page);
-  expect(await plainTextIn(page, "coordinator-page")).toEqual([]);
+  expect(await plainTextIn(page, "desk")).toEqual([]);
   // #2814 US4: the decision dialog.
   await openDecision(page);
   expect(await plainTextIn(page, "decision-dialog")).toEqual([]);

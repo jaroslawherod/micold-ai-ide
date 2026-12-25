@@ -1,5 +1,6 @@
 // #1956 T015 (US1): `?runs=<location>` on the mock fixture shows both groups and the error row.
 import { expect, test } from "@playwright/test";
+import { signIn } from "./helpers";
 
 test("the Runs screen shows the running and the not-running group, error marked", async ({ page }) => {
   // Open the address first and sign in on it, as worktree-session.spec.ts does for ?session=: after a
@@ -16,8 +17,7 @@ test("the Runs screen shows the running and the not-running group, error marked"
 // #1956 T025 (US3 scenarios 1, 2): feature-2's card and sidebar row show the count 3, and pressing
 // either opens its Runs screen at `?runs=`, not its Changes.
 test("the parallel count on the card and the sidebar row opens the Runs screen", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: /GitHub/ }).click();
+  await signIn(page);
   const card = page.locator('[data-testid="overview-card"][aria-label^="project-11: feature-2,"]');
   const cardCount = card.getByTestId("card-runs");
   await expect(cardCount).toHaveText("3");

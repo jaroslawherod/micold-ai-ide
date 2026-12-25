@@ -34,6 +34,7 @@ export function SessionContent({
   onOpenChanges,
   focus = true,
   wide = true,
+  tight = false,
 }: {
   sessionId: SessionId;
   /** The header's back arrow, and the breadcrumb's project part: up to the list (2174 FR-006). */
@@ -46,6 +47,8 @@ export function SessionContent({
   focus?: boolean;
   /** False in the narrow layout: one column has no room for two terminals, so no side by side (M5g2). */
   wide?: boolean;
+  /** Little height is left for it (the phone's desk, #2989): the transcript gives up more of it. */
+  tight?: boolean;
 }) {
   const t = useT();
   const mayChange = useMayChange();
@@ -187,7 +190,7 @@ export function SessionContent({
       />
       {!terminal && daemon && projectId && session ? (
         online ? (
-          <TranscriptView key={sessionId} title={sessionLabel(session, t)} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.model ? { model: session.model } : {})} {...(session.provider ? { provider: session.provider } : {})} {...(session.effort ? { effort: session.effort } : {})} {...(session.permissionMode ? { permissionMode: session.permissionMode } : {})} {...(session.autoUnavailable ? { autoUnavailable: true } : {})} {...(session.agents ? { agents: session.agents } : {})} sessionState={session.state} />
+          <TranscriptView key={sessionId} tight={tight} title={sessionLabel(session, t)} daemon={daemon} project={projectId} sessionId={sessionId} {...(session.model ? { model: session.model } : {})} {...(session.provider ? { provider: session.provider } : {})} {...(session.effort ? { effort: session.effort } : {})} {...(session.permissionMode ? { permissionMode: session.permissionMode } : {})} {...(session.autoUnavailable ? { autoUnavailable: true } : {})} {...(session.agents ? { agents: session.agents } : {})} sessionState={session.state} />
         ) : (
           <Text testID="transcript-offline">{t(status === "needs-update" ? "transcript.daemonNeedsUpdate" : "transcript.daemonOffline")}</Text>
         )

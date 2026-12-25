@@ -50,6 +50,8 @@ export interface MockControl {
   /** What the next removal could not clean up, as its `leftovers` (#1957 FR-021). */
   setProvisionedLeftovers(leftovers: string[]): void;
   pushChange(change: ChangeInput): void;
+  /** A question as the orchestrator holds it now: what its answer became (#2989). */
+  question(requestId: string): QuestionRow | undefined;
   pushBatch(changes: ChangeInput[]): void;
   /** A coordinator starts a worker, on `model` when it names one (`"default"`: the AI CLI's own), else as a real start resolves it (#2992). */
   startWorker(coordinator: string, model?: string): void;
@@ -232,6 +234,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
   // `?mock-daemons=offline`: every daemon starts offline, so a flow with no daemon online can be driven (#2198 FR-009).
   if (typeof globalThis.location !== "undefined" && new URLSearchParams(globalThis.location.search).get("mock-daemons") === "offline") {
     snap = { ...snap, daemons: snap.daemons.map((d) => ({ ...d, status: "offline" as const })) };
+  }
+  // `?mock-coordinators=<name>,<name>`: running coordinators (`coord-1`, ...) that a reload finds again (#2989).
+  const seeded = (typeof globalThis.location === "undefined" ? "" : (new URLSearchParams(globalThis.location.search).get("mock-coordinators") ?? "")).split(",").filter(Boolean);
+  if (seeded.length > 0) {
+    const coordinators = seeded.map((name, i) => ({ id: `coord-${i + 1}`, name, projects: ["remote:github.com/acme-org/app"], runtime: { attempts: 0, state: "running", session: snap.sessions[i]!.id } }));
+    snap = { ...snap, coordinators };
   }
   const log: Change[] = [];
   const feeds = new Set<(b: Change[]) => void>();
@@ -653,7 +661,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     pushBatch([{ kind: "upsert", entity: { type: "project-repositories", value: { id: entry.identity, repositories: entry.repositories.map(repositoryToWire) } } }]);
     return registryCopy();
   };
-  let coordinatorSerial = 0;
+  let coordinatorSerial = seeded.length;
   const mockSelection = (projects: string[]) => {
     const set = [...new Set(projects.map((p) => p.trim()))].sort();
     if (set.some((p) => p === "")) throw new ApiError("refused", "invalid_project");
@@ -1931,6 +1939,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
 
   const control: MockControl = {
     pushChange: (c) => pushBatch([c]),
+    question: (requestId) => snap.questions?.find((q) => q.request_id === requestId),
     endTranscript: (session) => tell(session, { type: "closed" }),
     seedToolRun: (session) => {
       addEntry(session, "user", "text", "Run the ten checks");

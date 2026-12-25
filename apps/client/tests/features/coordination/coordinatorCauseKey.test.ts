@@ -11,6 +11,7 @@ import { daemonId, projectId, type Project } from "@micold/protocol";
 import {
   COORDINATOR_CAUSES,
   composerState,
+  coordinatorMark,
   coordinatorCauseKey,
   coordinatorStateKey,
   projectLabel,
@@ -146,5 +147,21 @@ describe("projectLabel", () => {
     expect(projectLabel("remote:github.com/acme-org/app", undefined)).toBe(
       "remote:github.com/acme-org/app",
     );
+  });
+});
+
+// #2989 research R10: the state dot of a coordinator, from the same state its word names.
+describe("coordinatorMark", () => {
+  it.each([
+    ["running", "●", "success", false],
+    ["starting", "●", "muted", true],
+    ["recovering", "●", "attention", true],
+    ["not_started", "○", "muted", false],
+    ["failed", "✕", "error", false],
+    ["removing", "■", "muted", false],
+    ["removed", "■", "muted", false],
+    ["a_later_state", "○", "muted", false],
+  ])("marks %s", (state, glyph, tone, pulse) => {
+    expect(coordinatorMark(state)).toEqual({ glyph, tone, pulse, label: coordinatorStateKey(state) });
   });
 });

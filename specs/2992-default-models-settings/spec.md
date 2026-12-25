@@ -21,15 +21,15 @@ coordinators and workers in Settings).
 - In #2811 a coordinator value left at "Default" means that the session starts on the AI CLI's own
   default. Nothing can be set once for the whole installation: every coordinator has to be set by hand.
 - This feature adds one level below #2811's choices: two installation-wide defaults, set in Settings.
-- **PR #2990 (issue #2989, open)** replaces the coordinator page with the coordinator desk and keeps the
-  coordinator dialog. This feature does not depend on it, but whichever merges second has to carry
-  User Story 4 over: this spec therefore speaks of the *coordinator view*, on either.
+- **PR #2990 (issue #2989)** replaced the coordinator page with the coordinator desk and kept the
+  coordinator dialog. It merged while this was built (668a81a97), so User Story 4 applies to the desk.
+  This spec was written before that and speaks of the *coordinator view*, on either.
 
 **Terms**: a *worker* is a session that a coordinator starts, by creating a worktree or by starting a
 queued task, on a shared machine or on one of its own. A coordinator's `create_session` starts no
 session: it gives a running worker its next prompt, on another model only if the call names one. The
 *coordinator view* is where the client shows one coordinator with its state and actions: the
-coordinator page today, the coordinator desk once #2990 has merged. A *Settings default* is
+coordinator desk (#2990), the coordinator page before it. A *Settings default* is
 one of the two values this feature adds. The *CLI's default* is the model the AI CLI runs when no model
 is named. The *installation* is the scope in which users share coordinators (a tenant).
 
@@ -299,9 +299,9 @@ leave the user guessing; the feature works without it.
 
 - **#2811 as merged.** This spec was checked against the merged code (7017fed7f), which is the baseline
   of "as in #2811" here.
-- **The coordinator view may move.** PR #2990 was open when this was written. Its desk shows the state
-  and actions of a coordinator, but on its branch no model yet; once it holds #2811's two lines, User
-  Story 4 applies to them there.
+- **The coordinator view moved.** PR #2990 merged with #2811's two lines in the desk's header, and User
+  Story 4 applies to them there. On a phone the chat leaves both out while something waits for the user
+  (#2989 SC-002); every other view of the coordinator has them.
 - **"Default" on a coordinator follows Settings.** #2811's "Default" records that no choice was made, and
   the issue says that a session "with no choice of its own" runs on the matching default. Hence existing
   coordinators left at "Default" follow the Settings defaults too, at their next start, and no third

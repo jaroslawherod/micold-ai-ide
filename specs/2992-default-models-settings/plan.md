@@ -203,6 +203,9 @@ a coordinator or worker wins. In it are two `ModelPicker` chips, "Coordinators: 
 
 ### D8. PR #2990 (the coordinator desk)
 
+**Outcome: #2990 merged first (668a81a97); the second row holds.** Its header kept #2811's two lines, so
+`CoordinatorModels` takes their place there, and the phone's rule for hiding them is unchanged.
+
 #2990 was open at 3c2f17c24. It deletes `CoordinatorPage.tsx` and shows no model yet; it keeps
 `NewCoordinatorDialog`, `child.ts` and `SettingsPage`. Everything but the placement of
 `CoordinatorModels` is the same on either base.

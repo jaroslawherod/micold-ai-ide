@@ -380,7 +380,8 @@ already had keep the kind they were created with.
 
 ## The Overview
 
-The Overview is the page you land on. It is a triage board: the number of sessions in each group on
+The Overview is the page of **All sessions**, one press from the [coordinator desk](coordinators.md#in-the-web-client) the app opens
+on. It is a triage board: the number of sessions in each group on
 top (**Needs you**, **Errors**, **Working**, **Idle**), then the groups in that order, each with the
 worktree cards whose most urgent session is in it. Stopped sessions count as idle, and a group with
 no card is left out. When a session changes state the card moves to its new group and the counts
@@ -430,8 +431,8 @@ session open in your pane is never one of them. Press **Need you: N** to open th
 the **Needs you** group; it does nothing when no session needs you.
 
 Flagged sessions also carry a **Needs you** flag on their sidebar row. Choose **Allow notifications**
-once to get a browser notification when a session is flagged while the page is hidden; clicking it
-opens that session.
+(there, or at the end of "Needs you" on the coordinator desk) once to get a browser notification when a
+session that is not in view is flagged; clicking it opens that session.
 
 The web client tells the orchestrator which session it shows, so the daemon reads it: the flag
 clears when the session is open in a browser window that has focus, and no new **Needs you** is
@@ -729,8 +730,8 @@ edge it holds:
   narrow rail and expands it again; the client remembers your choice in this browser, so the rail
   stays after a reload until you expand it. Its tooltip says what it will do (**Hide navigation** or
   **Show navigation**). Narrower, it opens the drawer over the page (see *On a phone*).
-- **Micold**, the app's mark and name, one link (**Micold home**) that opens the Overview from anywhere:
-  Settings, an open session or a worktree's Changes. On the Overview itself it changes nothing.
+- **Micold**, the app's mark and name, one link (**Micold home**) that opens the coordinator desk from anywhere:
+  the Overview, an open session or a worktree's Changes. On the desk itself it changes nothing.
 - **Go to… Ctrl+K** (**Cmd+K** on a Mac), which opens the quick switcher (see below).
 - **Settings** (the gear icon), which opens the Settings page.
 - **Account** (the person icon), whose menu offers **Sign out**. Signing out ends the session and
@@ -743,12 +744,14 @@ tone so you can see where the page continues.
 
 ## The navigation drawer
 
-In a window 600 px or wider the home screen has a navigation drawer at its start edge, 300 px wide, on
-a slightly different tone from the page, with a thin line between them. From the top it holds:
+In a window 600 px or wider a page has a navigation drawer at its start edge, 300 px wide, on
+a slightly different tone from the page, with a thin line between them. On the coordinator desk it holds the
+[list of coordinators](coordinators.md#in-the-web-client). In **All sessions** it holds, from the top:
 
 - **New session**, a floating action button with a plus icon. It opens the New session dialog on its
   list, with the worktree selected in the tree picked if there is one. While no daemon is online it is greyed out and
   its tooltip says why.
+- **Coordinators**, which leads back to the coordinator desk.
 - **Overview**, which shows the Overview; it is highlighted while the Overview is shown.
 - A **filter** box: type part of a project's name, a worktree's name or branch, or a session's name, and
   the tree shows only the rows that match, with the rows above them opened so you can see where they
@@ -767,7 +770,8 @@ narrows it by 16 px (swapped in a right-to-left language), **Home** and **End** 
 and the widest. The client remembers the width in this browser.
 
 The navigation icon collapses the drawer to a rail 80 px wide holding, from the top, **New session**
-as a plus-only button, **Overview**, and an expand button (**Show navigation**) at its foot. The page
+as a plus-only button, **Coordinators**, **Overview**, and an expand button (**Show navigation**) at its foot. On the
+desk it holds an icon for each coordinator, with its badge, and **All sessions**. The page
 takes the room the drawer gave up. To reach the filter, the tree or **Add project**, expand the rail
 again with that button or the navigation icon: the drawer comes back at the width you left it.
 
@@ -807,15 +811,16 @@ open menu or dialog.
 
 ## On a phone
 
-Below 600 px the client shows one level at a time:
+Below 600 px the app opens on the [coordinator desk in one column](coordinators.md#on-a-phone-and-in-a-narrow-window). **All sessions**, in
+the drawer behind the navigation icon, shows one level at a time:
 
 - The **list level** is the Overview. **New session** floats at its bottom end corner; the list
   leaves room for it, so it never covers the last card.
 - Tapping a session or a worktree's changes opens the **detail level** in its place, its header at the
   top of the screen. The back arrow at the start of the header, or the browser's Back, returns to the
   list where you had scrolled to. The detail level has no New session button.
-- **The navigation icon** opens the drawer over a dimmed page: **Overview**, the tree and **Add
-  project**. The keyboard moves to **Overview** and stays in the drawer. Choosing **Overview**, a
+- **The navigation icon** opens the drawer over a dimmed page: **Coordinators**, **Overview**, the tree and **Add
+  project**. The keyboard moves to **Coordinators** and stays in the drawer. Choosing one of them, a
   session or a worktree's **Changes** closes it and shows that; **Esc**, a tap on the dimmed page or
   the browser's Back closes it without going anywhere and returns the keyboard to the navigation icon.
 
@@ -891,7 +896,7 @@ side swap: **Left** widens the drawer and opens a tree row, **Right** narrows it
 ## Moving between sessions
 
 - **Back and Forward.** Each session you open, and the Overview, is an entry in the browser's
-  history (the address shows `?session=<id>`), so the browser's Back and Forward buttons return to
+  history (the address shows `/sessions?session=<id>`; an older address without `/sessions` still works), so the browser's Back and Forward buttons return to
   the sessions you opened before. A session reached this way does
   not take the keyboard: press Tab or click the terminal to type in it. A copied address opens the
   same session, after sign-in if needed; one that has ended opens the Overview.
@@ -913,24 +918,18 @@ side swap: **Left** widens the drawer and opens a tree row, **Right** narrows it
 
 ## Coordinators
 
-The navigation drawer's **Coordinators** section lists your coordinators and offers **New
-coordinator**; a coordinator's page has its own address (`/coordinator?id=…`). See [Coordinators
-and their state area](coordinators.md#in-the-web-client). A project's repositories are in Settings
-› Projects ([Projects and their repositories](projects.md)).
-
-A coordinator's row carries a badge with the number of its questions waiting for you and of its tasks
-that wait too long in review; the status bar shows **Questions: N** and the Overview a **Questions for you** group, each line opening its
-coordinator. The page lists the coordinator's children and its **Needs you** inbox, where you
-answer ([Children](coordinators.md#children), [Needs you](coordinators.md#needs-you)), its
-[board](coordinators.md#board), which shows what comes back from its checks and what is blocked, and where you
-[approve a task, ask for changes or reject it](coordinators.md#approval-and-merge), and the [pull requests](coordinators.md#pull-requests) its workers opened, read only, each child that may
-be closed marked **Ready to close**.
+The app opens on the coordinator desk, and each coordinator has its own address (`/coordinator?id=…`). What the
+desk shows and how to work with it: [Coordinators in the web client](coordinators.md#in-the-web-client), with
+its [workers](coordinators.md#workers), its [board](coordinators.md#board), where you
+[approve a task, ask for changes or reject it](coordinators.md#approval-and-merge), the
+[pull requests](coordinators.md#pull-requests) and [what needs you](coordinators.md#needs-you). A project's
+repositories are in Settings › Projects ([Projects and their repositories](projects.md)).
 
 ## Settings
 
 **Settings** in the top app bar opens the Settings page. It fills the whole window: the navigation
 drawer and the top app bar are not shown. The arrow at the top left (**Close settings**) returns to
-the page you came from, or to the Overview when you opened Settings from its address; the browser's
+the page you came from, or to the coordinator desk when you opened Settings from its address; the browser's
 **Back** does the same. The page has its own address (`/settings`, with the section in `?section=`,
 for example `/settings?section=tokens`), so you can bookmark a section; opening it scrolls to that
 section.

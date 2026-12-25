@@ -42,3 +42,12 @@
   it was not seen failing, the section it opens did not exist before.
 - Green: client Jest 2762 passed; Playwright Chromium 90 passed (`default-models`, `settings-layout`,
   `pseudo`, `coordinator*`, `rtl`). Firefox and WebKit run in CI.
+
+## Cycle 7: the coordinator desk after #2990 (U25, A4, A17 to A21)
+
+- Red: on the merged desk with its own header, 2 of the 6 tests of `coordinatorModels.test.tsx` failed
+  (`model Default` where `model Default (Opus)` is due; a model of a session that no longer runs).
+- Green: `CoordinatorModels` in `DeskHeader.tsx`; Jest patterns `coordination settings` 368 passed.
+  Playwright Chromium 127 passed (`default-models`, `desk`, `settings-layout`, `pseudo`, `coordinator*`, `rtl`).
+- Row L26 of the kind stack picks both defaults in Settings and sees them in the desk's header. It was not
+  run here, for want of a cluster: CI runs it.
