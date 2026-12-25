@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::coordinator_pod::text_enum;
 use super::worker_pod::{WorkerRecord, WorkerState};
-use crate::fleet::daemon_instance::{DaemonInstanceStatus, EndReason, Reason};
+use crate::fleet::daemon_instance::{DaemonInstanceStatus, EndReason, Phase, Reason};
 use crate::fleet::facts::DaemonFacts;
 use crate::fleet::kube_settings::Quantity;
 use crate::platform::memory::{is_high, Measured};
@@ -214,9 +214,26 @@ pub struct Measurements {
     /// The newest end of its container that was looked at, in Unix seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_end: Option<i64>,
-    /// Why its pod does not start, since when, and whether that is counted.
+    /// Why its pod does not start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stuck: Option<(EvidenceKind, i64, bool)>,
+    pub stuck: Option<Stuck>,
+    /// The failures of the start that goes on, the last one of each kind: they are told once the
+    /// worker runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub untold: Vec<WorkerFailure>,
+}
+
+/// What keeps the pod of a worker from starting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stuck {
+    /// What the listener names.
+    pub reason: Reason,
+    /// Since when, in Unix seconds.
+    pub since: i64,
+    /// The attempt of the start whose pod it is.
+    pub attempt: u32,
+    /// Whether it is counted.
+    pub seen: bool,
 }
 
 /// What the row of a worker keeps of its size and failures, beside [`WorkerRecord`].
@@ -245,8 +262,11 @@ pub struct Sources<'a> {
     pub ended_at: Option<i64>,
     /// Unix seconds now.
     pub now: i64,
-    /// How long its daemon may be away before `worker_unreachable`.
-    pub relink: i64,
+    /// Whether its daemon is linked: whatever its pod's status names then does not keep it off.
+    pub linked: bool,
+    /// Since when a failure belongs to the absence that `worker_unreachable` tells in this look;
+    /// `None` when it tells none.
+    pub told_away: Option<i64>,
 }
 
 /// What one look came to.
@@ -286,7 +306,7 @@ fn memory_of(quantity: &str) -> Option<String> {
 /// left alone: its pod is on its way out.
 #[must_use]
 pub fn look(known: &Health, sources: &Sources<'_>) -> Option<Found> {
-    let Sources { row, now, .. } = *sources;
+    let Sources { row, .. } = *sources;
     if row.over.is_some() || row.state == WorkerState::Releasing {
         return None;
     }
@@ -302,26 +322,40 @@ pub fn look(known: &Health, sources: &Sources<'_>) -> Option<Found> {
     sightings.sort_by_key(|seen| seen.at);
 
     let failures = sightings.iter().filter(|seen| seen.kind.is_failure());
-    let mut failures: Vec<WorkerFailure> = failures.map(|seen| failure(seen, row)).collect();
-    if failures.is_empty() {
-        // One that happened while it started.
-        failures.extend(known.failure.clone().filter(|failure| !failure.told));
+    let failures: Vec<WorkerFailure> = failures.map(|seen| failure(seen, row)).collect();
+    if let Some(last) = failures.last() {
+        health.failure = Some(last.clone());
     }
+    // What happened while it started comes first.
+    let mut untold = std::mem::take(&mut health.measurements.untold);
     let mut tell = Vec::new();
-    if row.state != WorkerState::Starting {
-        let covered = row.state == WorkerState::Running
-            && row
-                .unlinked_since
-                .is_some_and(|since| now - since >= sources.relink);
-        for failure in &mut failures {
-            failure.told = true;
-            let own = failure.attempt == row.attempts && !covered;
-            if own && failure.has_message(known) {
-                tell.push(failure.clone());
+    if row.state == WorkerState::Starting {
+        for failure in failures {
+            untold.retain(|known| known.kind != failure.kind);
+            untold.push(failure);
+        }
+        untold.retain(|failure| failure.attempt == row.attempts);
+        health.measurements.untold = untold;
+    } else {
+        // A start that waited for its pod and got it has nothing to say.
+        untold.retain(|f| f.attempt == row.attempts && f.kind != EvidenceKind::CouldNotStart);
+        untold.extend(failures);
+        // No room is the matter of `worker_unreachable`, which names the last failure, too.
+        untold.retain(|failure| failure.kind != EvidenceKind::NoRoom);
+        for failure in untold {
+            let of_absence = sources.told_away.is_some_and(|since| failure.at >= since);
+            let last = health.failure.as_ref();
+            if !(of_absence && last.is_some_and(|last| last.source == failure.source)) {
+                tell.push(WorkerFailure {
+                    told: true,
+                    ..failure
+                });
             }
         }
+        if let Some(failure) = &mut health.failure {
+            failure.told = true;
+        }
     }
-    health.failure = failures.pop().or(health.failure);
     let found = health != *known || !sightings.is_empty() || !tell.is_empty();
     found.then_some(Found {
         health,
@@ -330,21 +364,10 @@ pub fn look(known: &Health, sources: &Sources<'_>) -> Option<Found> {
     })
 }
 
-impl WorkerFailure {
-    /// Whether `worker_failed` tells it once its worker runs. No room is the matter of
-    /// `worker_unreachable`, and a start that waited for its pod and got it has nothing to say;
-    /// `known` has the failure of such a start.
-    fn has_message(&self, known: &Health) -> bool {
-        let waited = known
-            .failure
-            .as_ref()
-            .is_some_and(|f| f.source == self.source);
-        match self.kind {
-            EvidenceKind::NoRoom => false,
-            EvidenceKind::CouldNotStart => !waited,
-            _ => true,
-        }
-    }
+/// The attempt whose pod `row` has: between two attempts still that of the one that is over.
+fn attempt_of(row: &WorkerRecord) -> u32 {
+    let over = row.state == WorkerState::Starting && row.step.is_none();
+    row.attempts.saturating_sub(u32::from(over))
 }
 
 fn failure(seen: &Sighting, row: &WorkerRecord) -> WorkerFailure {
@@ -354,7 +377,7 @@ fn failure(seen: &Sighting, row: &WorkerRecord) -> WorkerFailure {
         limit: Some(seen.value_in_force.clone()).filter(|value| !value.is_empty()),
         exit_code: seen.exit_code,
         source: seen.source.clone(),
-        attempt: row.attempts,
+        attempt: attempt_of(row),
         told: false,
     }
 }
@@ -472,6 +495,35 @@ fn ended(
     })
 }
 
+/// What evidence it is that `status` names a reason; `None` for one that keeps no pod off.
+fn keeps_off(status: &DaemonInstanceStatus) -> Option<(Reason, EvidenceKind)> {
+    let reason = status.reason?;
+    let kind = match reason {
+        Reason::TemplateFull | Reason::Unschedulable | Reason::QuotaExceeded => {
+            EvidenceKind::NoRoom
+        }
+        Reason::RolloutPending | Reason::StorageDrift => return None,
+        Reason::CrashLoop => {
+            // How the daemon's container ended is said by that end; one before it has none here.
+            let end = status.last_termination.as_ref();
+            if end.is_some_and(|end| status.pod_name.as_ref() == Some(&end.pod_name)) {
+                return None;
+            }
+            EvidenceKind::CouldNotStart
+        }
+        Reason::TemplateMissing
+        | Reason::TemplateInvalid
+        | Reason::Unsupported
+        | Reason::ImagePull
+        | Reason::StorageFailed
+        | Reason::EnrollmentTokenUnavailable
+        | Reason::NameClash
+        | Reason::Internal
+        | Reason::IdentityMissing => EvidenceKind::CouldNotStart,
+    };
+    Some((reason, kind))
+}
+
 /// Why its pod does not come up, when it lasts: at once while the worker starts, where the start
 /// itself waits.
 fn stuck(
@@ -479,24 +531,29 @@ fn stuck(
     status: &DaemonInstanceStatus,
     sources: &Sources<'_>,
 ) -> Option<Sighting> {
-    let kind = match status.reason {
-        Some(reason) if reason.is_room() => EvidenceKind::NoRoom,
-        Some(Reason::ImagePull | Reason::StorageFailed) => EvidenceKind::CouldNotStart,
-        _ => {
-            health.measurements.stuck = None;
-            return None;
+    let known = &mut health.measurements.stuck;
+    let Some((reason, kind)) = keeps_off(status).filter(|_| !sources.linked) else {
+        // Between two crashes the container runs, and nothing is named.
+        let between = !sources.linked && status.reason.is_none() && status.phase != Phase::Ready;
+        if !(between && known.is_some_and(|k| k.reason == Reason::CrashLoop)) {
+            *known = None;
         }
+        return None;
     };
     let bound = match sources.row.state {
         WorkerState::Starting => 0,
         _ => STUCK_SECS,
     };
-    let (since, seen) = match health.measurements.stuck {
-        Some((known, since, seen)) if known == kind => (since, seen),
-        _ => (sources.now, false),
-    };
+    let attempt = attempt_of(sources.row);
+    let same = known.filter(|k| k.attempt == attempt && k.reason.is_room() == reason.is_room());
+    let (since, seen) = same.map_or((sources.now, false), |k| (k.since, k.seen));
     let lasts = sources.now - since >= bound;
-    health.measurements.stuck = Some((kind, since, seen || lasts));
+    *known = Some(Stuck {
+        reason,
+        since,
+        attempt,
+        seen: seen || lasts,
+    });
     if seen || !lasts {
         return None;
     }
@@ -517,8 +574,8 @@ fn stuck(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::coordination::worker_pod::{Accepted, Over};
-    use crate::fleet::daemon_instance::{AppliedSettings, Phase, Termination};
+    use crate::coordination::worker_pod::{Accepted, Over, StartStep};
+    use crate::fleet::daemon_instance::{AppliedSettings, Termination};
     use crate::sessions::start_gate::MemoryFigures;
 
     const NOW: i64 = 1_000_000;
@@ -575,6 +632,8 @@ mod tests {
         row: WorkerRecord,
         health: Health,
         now: i64,
+        linked: bool,
+        told_away: Option<i64>,
     }
 
     impl Watched {
@@ -583,6 +642,8 @@ mod tests {
                 row: row(),
                 health: Health::default(),
                 now: NOW,
+                linked: false,
+                told_away: None,
             }
         }
 
@@ -600,7 +661,8 @@ mod tests {
                     status,
                     ended_at,
                     now: self.now,
-                    relink: 180,
+                    linked: self.linked,
+                    told_away: self.told_away,
                 },
             );
             let Some(found) = found else {
@@ -939,12 +1001,72 @@ mod tests {
         }
     }
 
+    /// FR-005: whatever keeps the pod from starting is told, and what does not is no failure.
+    #[test]
+    fn every_reason_that_keeps_a_worker_off_is_a_failure() {
+        let last = |w: &mut Watched, status: &DaemonInstanceStatus| {
+            let _ = w.look(None, Some(status), None);
+            w.now += STUCK_SECS;
+            w.look(None, Some(status), None)
+        };
+        for reason in Reason::ALL {
+            let expected = match reason {
+                Reason::RolloutPending | Reason::StorageDrift => NOTHING,
+                room if room.is_room() => (vec![NoRoom], vec![]),
+                _ => (vec![CouldNotStart], vec![CouldNotStart]),
+            };
+            let status = waiting(reason);
+            assert_eq!(last(&mut Watched::new(), &status), expected, "{reason:?}");
+            // The pod before a change that could not be written runs on.
+            let mut linked = Watched::new();
+            linked.linked = true;
+            assert_eq!(last(&mut linked, &status), NOTHING, "{reason:?}, linked");
+        }
+        // How the container itself ended is told by its end.
+        let mut own = waiting(Reason::CrashLoop);
+        own.pod_name = Some("micold-prov-1-a".into());
+        own.last_termination = end_of(EndReason::Error, 1).last_termination;
+        assert_eq!(last(&mut Watched::new(), &own), NOTHING);
+        own.pod_name = Some("micold-prov-1-b".into());
+        assert_eq!(last(&mut Watched::new(), &own).0, [CouldNotStart]);
+    }
+
+    /// A container before the daemon's runs again and again: in between nothing is wrong to see.
+    #[test]
+    fn a_crash_loop_lasts_while_its_container_runs_again() {
+        let mut w = Watched::new();
+        let crashed = waiting(Reason::CrashLoop);
+        let again = DaemonInstanceStatus::new(Phase::Starting);
+        for (after, status) in [(0, &crashed), (10, &again), (10, &crashed), (5, &again)] {
+            w.now += after;
+            assert_eq!(w.look(None, Some(status), None), NOTHING);
+        }
+        w.now += 5;
+        assert_eq!(w.look(None, Some(&crashed), None).1, [CouldNotStart]);
+        assert_eq!(w.look(None, Some(&again), None), NOTHING);
+        assert_eq!(w.look(None, Some(&crashed), None), NOTHING, "the same");
+    }
+
+    /// Each attempt of a start has its own pod.
+    #[test]
+    fn the_next_attempt_that_finds_no_room_is_another_failure() {
+        let mut w = Watched::new();
+        w.row.state = WorkerState::Starting;
+        w.row.step = Some(StartStep::Pod);
+        let full = waiting(Reason::Unschedulable);
+        assert_eq!(w.look(None, Some(&full), None).0, [NoRoom]);
+        assert_eq!(w.look(None, Some(&full), None), NOTHING);
+        w.row.attempts = 1;
+        assert_eq!(w.look(None, Some(&full), None).0, [NoRoom]);
+    }
+
     /// `worker_start_failed` tells of a start that ends in it (FR-005). A start that goes on has one
     /// message once its worker runs, when what happened was this attempt's.
     #[test]
     fn a_failure_while_it_starts_is_told_by_the_start_or_once_it_runs() {
         let mut w = Watched::new();
         w.row.state = WorkerState::Starting;
+        w.row.step = Some(StartStep::Session);
         let kill = facts(|m| m.oom_kills = Some(1));
         assert_eq!(w.measure(&kill), (vec![OutOfMemory], vec![]));
         assert!(!w.health.failure.as_ref().unwrap().told);
@@ -960,6 +1082,7 @@ mod tests {
         // Whatever a start waits for is its own message's matter.
         let mut w = Watched::new();
         w.row.state = WorkerState::Starting;
+        w.row.step = Some(StartStep::Pod);
         let full = waiting(Reason::Unschedulable);
         assert_eq!(
             w.look(None, Some(&full), None),
@@ -971,23 +1094,70 @@ mod tests {
         assert_eq!(w.look(None, Some(&up), None), NOTHING);
     }
 
-    /// `worker_unreachable` goes out in this look and carries the reason.
+    /// Every failure of a start that goes on is told: neither the wait for its next pod nor another
+    /// failure, in the start or in the first look at the running worker, takes its place.
+    #[test]
+    fn a_failure_while_it_starts_is_not_lost_to_a_later_one() {
+        let kill = facts(|m| m.oom_kills = Some(1));
+        let mut w = Watched::new();
+        w.row.state = WorkerState::Starting;
+        w.row.step = Some(StartStep::Pod);
+        assert_eq!(w.measure(&kill), (vec![OutOfMemory], vec![]));
+        let pull = waiting(Reason::ImagePull);
+        assert_eq!(w.look(None, Some(&pull), None).0, [CouldNotStart]);
+        let ended = end_of(EndReason::Error, 1);
+        assert_eq!(w.look(None, Some(&ended), Some(NOW)).0, [Error]);
+        w.row.state = WorkerState::Running;
+        let evicted = end_of(EndReason::Evicted, 137);
+        assert_eq!(
+            w.look(None, Some(&evicted), Some(NOW + 1)),
+            (vec![Evicted], vec![OutOfMemory, Error, Evicted])
+        );
+        assert_eq!(w.health.failure.as_ref().unwrap().kind, Evicted);
+        assert_eq!(w.look(None, Some(&evicted), Some(NOW + 1)), NOTHING);
+    }
+
+    /// Between two attempts there is still the pod of the one that is over.
+    #[test]
+    fn a_failure_between_two_attempts_is_the_earlier_ones() {
+        let mut w = Watched::new();
+        w.row.state = WorkerState::Starting;
+        w.row.attempts = 1;
+        let ended = end_of(EndReason::Error, 1);
+        let _ = w.look(None, Some(&ended), Some(NOW));
+        assert_eq!(w.health.failure.as_ref().unwrap().attempt, 0);
+        w.row.step = Some(StartStep::Pod);
+        let _ = w.look(None, Some(&ended), Some(NOW + 1));
+        assert_eq!(w.health.failure.as_ref().unwrap().attempt, 1);
+        w.row.state = WorkerState::Running;
+        w.row.step = None;
+        assert_eq!(w.look(None, Some(&ended), Some(NOW + 1)).1, [Error]);
+    }
+
+    /// `worker_unreachable` goes out in this look and carries the reason: the last one, when it
+    /// belongs to this absence. Every other failure has its own message.
     #[test]
     fn a_failure_seen_when_the_worker_is_told_as_unreachable_has_no_message_of_its_own() {
         let status = end_of(EndReason::OutOfMemory, 137);
-        for (away, told) in [(179, vec![OutOfMemory]), (180, vec![])] {
+        for (told_away, told) in [
+            (None, vec![OutOfMemory]),
+            (Some(NOW - 180), vec![]),
+            (Some(NOW - 179), vec![OutOfMemory]),
+        ] {
             let mut w = Watched::new();
-            w.row.unlinked_since = Some(NOW - away);
-            let seen = w.look(None, Some(&status), Some(NOW - away));
-            assert_eq!(seen, (vec![OutOfMemory], told), "{away}");
+            // As long as it may be away; whether that is told now is not for this look to guess.
+            w.row.unlinked_since = Some(NOW - 180);
+            w.told_away = told_away;
+            let seen = w.look(None, Some(&status), Some(NOW - 180));
+            assert_eq!(seen, (vec![OutOfMemory], told), "{told_away:?}");
             assert!(w.health.failure.unwrap().told);
         }
-        // It was told before the reason was known: the reason is news.
         let mut w = Watched::new();
-        w.row.unlinked_since = Some(NOW - 300);
-        w.row.state = WorkerState::Unreachable;
-        let seen = w.look(None, Some(&status), Some(NOW - 300));
-        assert_eq!(seen, (vec![OutOfMemory], vec![OutOfMemory]));
+        w.told_away = Some(NOW - 180);
+        let kill = facts(|m| m.oom_kills = Some(1));
+        let ended = end_of(EndReason::Error, 1);
+        let (seen, told) = w.look(Some(&kill), Some(&ended), Some(NOW + 1));
+        assert_eq!((seen.len(), told), (2, vec![OutOfMemory]));
     }
 
     #[test]

@@ -259,20 +259,25 @@ impl Stand {
         self.all_read().await;
     }
 
-    /// The daemon of `office` links again, and only then is its coordinator told to read its inbox.
-    async fn typed_when_it_links(&self, office: &Office) {
+    /// How often the coordinator of `office` is told to read its inbox. Its turns end from now on:
+    /// what is typed in one that does not is held back.
+    pub(super) fn typed_to(&self, office: &Office) -> impl Fn() -> usize {
         let areas = self.listener.home(&office.daemon).unwrap();
         let areas = areas.join("data/coordinator-areas");
         let area = areas
             .join(&office.coordinator)
             .join(".claude/worktrees/state");
-        // Its turns end: what is typed in one that does not is held back.
         let turn = crate::structured::fixture("text-turn.jsonl");
         crate::structured::stream_script(&area, &format!("on-message {}\n", turn.display()));
-        let typed = || {
+        move || {
             let lines = crate::structured::stdin_lines(&area);
             lines.iter().filter(|l| l.contains("read_inbox")).count()
-        };
+        }
+    }
+
+    /// The daemon of `office` links again, and only then is its coordinator told to read its inbox.
+    async fn typed_when_it_links(&self, office: &Office) {
+        let typed = self.typed_to(office);
         let before = typed();
         // The look's own delivery is over by the next tick.
         tokio::time::sleep(Duration::from_millis(2_500)).await;
@@ -282,7 +287,7 @@ impl Stand {
     }
 
     /// Every message is read, so that none holds back the next.
-    async fn all_read(&self) {
+    pub(super) async fn all_read(&self) {
         self.sql("UPDATE message_state SET acked_at = 1 WHERE acked_at IS NULL")
             .await;
     }

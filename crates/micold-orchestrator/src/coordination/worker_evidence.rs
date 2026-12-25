@@ -3,7 +3,7 @@
 //! stores the evidence, the row's columns and the message to the coordinator in one transaction.
 
 use micold_core::coordination::message::NewMessage;
-use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
+use micold_core::coordination::worker_pod::{step, Change, Seen, WorkerRecord, WorkerState};
 use micold_core::coordination::worker_tuning::{self, EvidenceKind, Sources, WorkerFailure};
 use micold_core::fleet::daemon_instance::names::instance_name;
 use micold_core::fleet::daemon_instance::DaemonInstanceStatus;
@@ -27,9 +27,9 @@ fn secs(at: u64) -> i64 {
 }
 
 impl WorkerPods {
-    /// Look at what `row`'s worker failed of and used, and tell its coordinator. `status_age` is
-    /// kept from look to look.
-    pub(super) async fn measure(&self, row: &WorkerRecord, status_age: &mut u32) {
+    /// Look at what `row`'s worker failed of and used, and tell its coordinator, before the change
+    /// is stored that what was `seen` of it makes. `status_age` is kept from look to look.
+    pub(super) async fn measure(&self, row: &WorkerRecord, seen: &Seen, status_age: &mut u32) {
         let Some(id) = row.instance.as_deref() else {
             return;
         };
@@ -37,7 +37,8 @@ impl WorkerPods {
             return;
         }
         let facts = self.shared.upgrade().and_then(|s| s.facts().of(id));
-        let away = row.state != WorkerState::Running || row.unlinked_since.is_some();
+        let linked = seen.linked == Some(true);
+        let away = !linked || row.state != WorkerState::Running || row.unlinked_since.is_some();
         let status = if away || *status_age == 0 {
             self.status(id).await
         } else {
@@ -47,12 +48,13 @@ impl WorkerPods {
         if facts.is_none() && status.is_none() {
             return;
         }
-        let (row, relink) = (row.clone(), self.bounds.relink);
+        let tells = step(row, seen, &self.bounds).change == Some(Change::Unreachable);
+        let row = row.clone();
         let unit = row.unit.clone();
         let stored = self
             .db(move |tokens| {
                 let Some(known) = tokens.worker_evidence.health(&row.unit).map_err(text)? else {
-                    return Ok(Vec::new());
+                    return Ok(None);
                 };
                 let ended = status.as_ref().and_then(|s| s.last_termination.as_ref());
                 let now = tokens.now();
@@ -64,10 +66,11 @@ impl WorkerPods {
                         .and_then(|end| parse_rfc3339(&end.finished_at))
                         .map(secs),
                     now,
-                    relink,
+                    linked,
+                    told_away: tells.then(|| absence_from(row.unlinked_since.unwrap_or(now))),
                 };
                 let Some(found) = worker_tuning::look(&known, &sources) else {
-                    return Ok(Vec::new());
+                    return Ok(None);
                 };
                 let tell: Vec<Tell> = found.tell.iter().map(|f| tell(tokens, &row, f)).collect();
                 let told_now = tokens
@@ -75,17 +78,17 @@ impl WorkerPods {
                     .record(&row, &found, &tell, now)
                     .map_err(text)?;
                 let env = tokens.queue_env();
-                let mut pointers = Vec::new();
-                for message in told_now.unwrap_or_default() {
-                    let pointer = super::messages::pointer_of(&env.message_env(), &message);
-                    pointers.push(pointer.map_err(told)?);
+                let messages = told_now.unwrap_or_default();
+                if messages.is_empty() {
+                    return Ok(None);
                 }
-                Ok(pointers)
+                let pointers = super::messages::pointers_of(&env.message_env(), &messages);
+                pointers.map(Some).map_err(told)
             })
             .await;
         match stored {
-            Ok(pointers) if pointers.is_empty() => {}
-            Ok(pointers) => self.tell(pointers.into_iter().flatten().collect()).await,
+            Ok(None) => {}
+            Ok(Some(pointers)) => self.tell(pointers).await,
             Err(error) => {
                 tracing::warn!(unit, %error, "worker pod: what it failed of was not stored");
             }
@@ -148,19 +151,26 @@ fn last_failure(tokens: &TokenService, row: &WorkerRecord) -> Option<WorkerFailu
     }
 }
 
-/// What the start of `row`'s worker failed of, for `worker_start_failed`, whose own cause names an
-/// image, a volume or no room already.
+/// When the first failure can have been that belongs to the absence that began at `since`.
+fn absence_from(since: i64) -> i64 {
+    since - CLOCKS_SECS
+}
+
+/// What the attempt that ends now failed of, `row` being the worker's row before its end, for
+/// `worker_start_failed`, whose own cause names what kept the pod from starting already. A start
+/// can also end between two attempts, by itself.
 pub(super) fn of_start(tokens: &TokenService, row: &WorkerRecord) -> Option<String> {
+    row.step?;
     let failure = last_failure(tokens, row)?;
     let named = matches!(
         failure.kind,
         EvidenceKind::NoRoom | EvidenceKind::CouldNotStart
     );
-    (!named).then(|| failure.words())
+    (!named && failure.attempt == row.attempts).then(|| failure.words())
 }
 
 /// Why `row`'s worker is away `since` then, for `worker_unreachable`.
 pub(super) fn of_absence(tokens: &TokenService, row: &WorkerRecord, since: i64) -> Option<String> {
     let failure = last_failure(tokens, row)?;
-    (failure.at >= since - CLOCKS_SECS).then(|| failure.words())
+    (failure.at >= absence_from(since)).then(|| failure.words())
 }

@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 
 use super::beside_store::Beside;
 use super::holds::Told;
-use super::messages::{ask_bounces, clipped, pointer_of, store_event, store_event_for, Pointer};
+use super::messages::{ask_bounces, clipped, pointers_of, store_event, store_event_for, Pointer};
 use super::queue::{internal, refusal, task_value, QueueEnv};
 use crate::coordination::board_store::{bounce_request, bounce_requests, Advanced, Loaded, Reads};
 use crate::coordination::queue_store::{Failure, StoredTask};
@@ -231,10 +231,8 @@ fn told(
 
 fn tell(env: &QueueEnv<'_>, done: &Advanced) -> Vec<Pointer> {
     let board = &done.after;
-    let stored = done.messages.iter();
-    let mut pointers: Vec<Pointer> = stored
-        .filter_map(|message| told(env, pointer_of(&env.message_env(), message)))
-        .collect();
+    let mut pointers = pointers_of(&env.message_env(), &done.messages)
+        .unwrap_or_else(|error| told(env, Err(error)).into_iter().collect());
     for (id, cause) in &done.blocked {
         if let Some(task) = board.task(id) {
             pointers.extend(told(env, tell_mark(env, board, task, *cause)));

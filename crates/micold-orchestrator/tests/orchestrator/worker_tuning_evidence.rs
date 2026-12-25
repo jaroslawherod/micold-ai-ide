@@ -20,6 +20,7 @@ fn ended(phase: Phase, reason: EndReason, code: i32, at: i64) -> DaemonInstanceS
             pod_name: "micold-prov-1-abc".into(),
             restart_count: 1,
         }),
+        pod_name: Some("micold-prov-1-abc".into()),
         ..DaemonInstanceStatus::new(phase)
     }
 }
@@ -63,6 +64,23 @@ impl Stand {
     fn listener_says(&self, row: &WorkerRecord, status: DaemonInstanceStatus) {
         let daemon = row.instance.as_ref().unwrap();
         self.listener.play_for(daemon, Play::Refuse(status.into()));
+    }
+
+    /// Each attempt of the one start fails in its turn, its container ended for its reason.
+    async fn attempts_end(&self, reasons: [Option<EndReason>; 3]) {
+        for (n, reason) in (0u32..).zip(reasons) {
+            let row = self
+                .worker_when("the attempt has its pod", |w| {
+                    w.attempts == n && w.step == Some(StartStep::Pod)
+                })
+                .await;
+            let status = match reason {
+                Some(reason) => ended(Phase::Failed, reason, 137, self.now() + i64::from(n))
+                    .with_reason(Reason::CrashLoop),
+                None => DaemonInstanceStatus::new(Phase::Failed),
+            };
+            self.listener_says(&row, status);
+        }
     }
 
     /// Wait until the evidence holds one record with `count` repeats.
@@ -231,16 +249,69 @@ async fn a_worker_that_is_away_without_a_known_reason_is_only_unreachable() {
     assert_eq!(stand.evidence().await, []);
 }
 
+/// Two failures of one look are two messages, and one pointer tells the coordinator of both.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_failures_of_one_look_type_one_pointer() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let _ = stand.briefed(&office).await;
+    let typed = stand.typed_to(&office);
+    stand.listener.kill(&office.daemon);
+    stand.goes_offline(&office.daemon).await;
+    stand.all_read().await;
+    stand.listener.revive(&office.daemon).await;
+    stand.settle().await;
+    let before = typed();
+    // As a start leaves them that lost a process and then its container.
+    stand
+        .sql(
+            r#"UPDATE worker_pods SET measurements = '{"untold":[
+            {"kind":"out_of_memory","at":1,"source":"kills:1:1","attempt":0,"told":false},
+            {"kind":"error","at":2,"source":"end:2","attempt":0,"told":false}]}'"#,
+        )
+        .await;
+    until("both are told", async || {
+        stand.failed_told(&office).await.len() == 2
+    })
+    .await;
+    until("a pointer is typed", async || typed() > before).await;
+    tokio::time::sleep(LOOK * 20).await;
+    assert_eq!(typed(), before + 1);
+}
+
+/// The first look after a restart of the orchestrator counts the absence anew, so it tells no
+/// `worker_unreachable`, and what it finds is told by itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failure_found_in_the_first_look_after_a_restart_is_told() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.briefed(&office).await;
+    stand.goes_away(&row).await;
+    let killed = ended(Phase::Starting, EndReason::OutOfMemory, 137, stand.now());
+    let (dir, listener, templates) = stand.stop().await;
+    let sql = "UPDATE worker_pods SET unlinked_since = unlinked_since - 1000";
+    run_sql(dir.path(), sql).await;
+    listener.play_for(
+        row.instance.as_ref().unwrap(),
+        Play::Refuse(killed.clone().into()),
+    );
+    let name =
+        micold_core::fleet::daemon_instance::names::instance_name(row.instance.as_ref().unwrap());
+    listener.instances.set_status(&name, killed);
+    let stand = Stand::on(dir, listener, templates).await;
+    until("it is seen", async || !stand.evidence().await.is_empty()).await;
+    assert_eq!(stand.events_since(&office).await, ["worker_failed"]);
+}
+
 /// FR-005: the one message of a start that failed carries the reason; there is no `worker_failed`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_that_ran_out_of_memory_says_so_in_its_own_message() {
     let (stand, office) = Stand::with_clean_office(Turns::End).await;
-    let status = ended(Phase::Failed, EndReason::OutOfMemory, 137, stand.now());
-    let status = status.with_reason(Reason::CrashLoop);
-    stand.listener.play(Play::Refuse(status.into()));
+    stand.listener.play(Play::HoldBack);
     let task = stand.enqueue(&office, "one").await;
     let start = json!({"task": task});
     stand.call(&office, "start_task", start).await.unwrap();
+    stand
+        .attempts_end([EndReason::Error, EndReason::Evicted, EndReason::OutOfMemory].map(Some))
+        .await;
     until("the start failed", async || {
         !stand.told(&office).await.is_empty()
     })
@@ -255,6 +326,30 @@ async fn a_start_that_ran_out_of_memory_says_so_in_its_own_message() {
     );
     stand.nothing_left(&office).await;
     let kept = stand.evidence().await;
-    assert_eq!(kept.len(), 1, "FR-040: it outlives the worker: {kept:?}");
-    assert_eq!(kept[0].last.kind, EvidenceKind::OutOfMemory);
+    assert_eq!(kept.len(), 3, "FR-040: it outlives the worker: {kept:?}");
+    assert!(
+        !cause.contains("evicted") && !cause.contains("an error"),
+        "{cause}"
+    );
+}
+
+/// An attempt that ended without a known reason has none, whatever ended the one before it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_does_not_name_the_reason_of_an_earlier_attempt() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    stand.listener.play(Play::HoldBack);
+    let task = stand.enqueue(&office, "one").await;
+    let start = json!({"task": task});
+    stand.call(&office, "start_task", start).await.unwrap();
+    let ends = [Some(EndReason::Error), Some(EndReason::OutOfMemory), None];
+    stand.attempts_end(ends).await;
+    until("the start failed", async || {
+        !stand.told(&office).await.is_empty()
+    })
+    .await;
+    let told = stand.told(&office).await;
+    assert_eq!((told.len(), told[0].0.as_str()), (1, "worker_start_failed"));
+    let cause = told[0].1["cause"].as_str().unwrap();
+    assert!(!cause.contains("out of memory"), "{cause}");
+    assert_eq!(stand.evidence().await.len(), 2);
 }

@@ -12,7 +12,7 @@ use super::spec::{
     settings_for, AppliedSettings, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec,
     Phase, Reason, Retention, Role,
 };
-use super::termination::{count, Termination};
+use super::termination::{count, CountedPod, Termination};
 use super::worker_settings::{pod_values, source_hash, PodValues, WorkerSettingsSpec};
 use super::workload::template_hash;
 pub use super::workload::Workload;
@@ -112,6 +112,8 @@ pub struct Observed<'a> {
     pub pod_name: Option<&'a str>,
     /// How often that pod's container started again.
     pub pod_restarts: u32,
+    /// When that pod was made, in Unix seconds.
+    pub pod_created: u64,
     /// The newest end of a container among all pods of the instance.
     pub last_end: Option<Termination>,
     /// A bare pod #2689 made (M7), which the Deployment replaces; a terminating one counts.
@@ -264,6 +266,22 @@ impl<'a> Made<'a> {
     }
 }
 
+impl DaemonInstanceStatus {
+    /// Take over what `prev` says of the ends and restarts of the instance's container, with what
+    /// is `observed` now: every status has it, also one that says that a write failed (#2996).
+    pub fn has_ended(&mut self, prev: Option<&Self>, observed: &Observed<'_>) {
+        let known = prev.and_then(|p| p.last_termination.clone());
+        self.last_termination = Termination::newest(known, observed.last_end.clone());
+        let pod = observed.pod_name.map(|name| CountedPod {
+            name: name.to_owned(),
+            restarts: observed.pod_restarts,
+            created: observed.pod_created,
+        });
+        let counted = prev.and_then(|p| p.counted_pod.clone());
+        (self.restarts, self.counted_pod) = count(prev.and_then(|p| p.restarts), counted, pod);
+    }
+}
+
 /// The actions for `spec` with last `status`, given `observed`.
 pub fn plan(
     spec: &DaemonInstanceSpec,
@@ -283,10 +301,7 @@ pub fn plan(
             .wanted
             .or_else(|| observed.wanted.clone())
             .filter(|_| waits);
-        let (ended, seen) = (prev.last_termination.clone(), observed.last_end.clone());
-        next.last_termination = Termination::newest(ended, seen);
-        let pod = observed.pod_name.map(|name| (name, observed.pod_restarts));
-        (next.restarts, next.counted_pod) = count(prev.restarts, prev.counted_pod.clone(), pod);
+        next.has_ended(Some(&prev), observed);
         if next.phase == prev.phase {
             next.last_transition_time = prev.last_transition_time.clone();
         }
@@ -619,7 +634,7 @@ fn carry(
 mod tests {
     use super::*;
     use crate::fleet::daemon_instance::spec::{ParentRef, TemplateRef};
-    use crate::fleet::daemon_instance::termination::{CountedPod, EndReason};
+    use crate::fleet::daemon_instance::termination::EndReason;
     use serde_json::json;
 
     fn template() -> DaemonTemplateSpec {
@@ -671,6 +686,7 @@ mod tests {
             pod_detail: None,
             pod_name: None,
             pod_restarts: 0,
+            pod_created: 0,
             last_end: None,
             bare_pod: false,
             bare_pod_deleting: false,
@@ -1402,6 +1418,7 @@ mod tests {
             counted_pod: o.pod_name.map(|name| CountedPod {
                 name: name.to_owned(),
                 restarts: 0,
+                created: o.pod_created,
             }),
             ..status(phase)
         }
@@ -1827,7 +1844,7 @@ mod tests {
         assert_eq!(off.last_termination.as_ref(), Some(&killed));
         assert_eq!(off.restarts, Some(1));
 
-        (o.pod, o.pod_name) = (PodState::Running, Some("b"));
+        (o.pod, o.pod_name, o.pod_created) = (PodState::Running, Some("b"), 1);
         let a = plan(&spec(), Some(&off), &o);
         let next = written(&a).unwrap();
         assert_eq!(next.last_termination.as_ref(), Some(&killed));

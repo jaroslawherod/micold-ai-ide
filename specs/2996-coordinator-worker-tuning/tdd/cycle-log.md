@@ -117,3 +117,12 @@ Compiles and is declared in `scripts/ci/ci-kind-checks.txt`, whose two faults we
 
 Main took migration 0037 (#2886), so the one of T024 is `0038_worker_tuning.sql` with the fixtures `v0038.sql`, which are main's `v0037.sql`
 and one row per new table. The whole suite `orchestrator` afterwards: 1184 passed, SQLite and PostgreSQL.
+
+### Cycle 13: findings of review A, round 1 (tests first)
+
+- red: `micold-core --lib -- worker_tuning daemon_instance` with the new fields and the old rules: `84 passed; 10 failed`; `micold-orchestrator
+  --test listener_reconcile`: `48 passed; 1 failed` (`an_end_that_is_seen_while_the_workload_cannot_be_written_is_told`); `--test orchestrator
+  worker_tuning`: `a_failure_found_in_the_first_look_after_a_restart_is_told` (no message), `a_start_does_not_name_the_reason_of_an_earlier_attempt`
+  ("ran out of memory" of the attempt before), `two_failures_of_one_look_type_one_pointer` (nothing typed within 20 s)
+- green: 94, 49 and, of `--test orchestrator`, every `worker_` test: 147
+- `a_start_that_ran_out_of_memory_says_so_in_its_own_message` now has an end for each of its three attempts: before, only the first had one

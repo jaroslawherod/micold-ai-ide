@@ -463,9 +463,9 @@ impl WorkerPods {
                 return Looked::Wait;
             }
         };
-        self.measure(&row, &mut memory.status_age).await;
         let mut started = None;
         let mut seen = self.observe(&row, memory, &mut started).await;
+        self.measure(&row, &seen, &mut memory.status_age).await;
         for _ in 0..STEPS {
             let stepped = step(&row, &seen, &self.bounds);
             if stepped.record != row || stepped.change.is_some() {
@@ -1534,7 +1534,7 @@ fn store_change(
                 NoWorker::Failed => {
                     beside.ended_start = ended(LastStart::Failed);
                     let mut cause = cause_text(&new);
-                    if let Some(failed) = super::worker_evidence::of_start(tokens, &new) {
+                    if let Some(failed) = super::worker_evidence::of_start(tokens, old) {
                         cause = format!("{cause}; its workspace {failed}");
                     }
                     let message = start_failed(tokens, &new, &cause);

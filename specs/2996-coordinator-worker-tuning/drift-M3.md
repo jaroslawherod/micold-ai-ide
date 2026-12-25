@@ -23,3 +23,9 @@ which T024 links.
 | `crates/micold-orchestrator/src/coordination/{beside_store,messages_store}.rs` | T027 | the insertion of a message into a transaction is one function now, which both stores use |
 | `crates/micold-orchestrator/src/coordination/{worker_evidence,worker_pods}.rs`, `src/fleet/facts.rs` | T027 | planned; the driver reads one daemon's last report |
 | `crates/micold-orchestrator/tests/orchestrator/worker_pods.rs`, `worker_pods/away.rs` | T027, T028 | the stand of the worker tests, which the two new files are modules of |
+| `crates/micold-orchestrator/src/coordination/{board,messages}.rs` | T027 | fix of review A, round 1: the messages of one transaction have one pointer for each reader |
+| `crates/micold-orchestrator/tests/orchestrator/worker_pods/room.rs` | T027 | the count of typed pointers is a helper that both use |
+| `crates/micold-core/src/fleet/daemon_instance/reconcile.rs` | T020 | one function keeps the ends and restarts, also for a write that failed |
+
+`worker_pods_store.rs`, which T027 named, is not touched: `worker_evidence_store.rs` (T026) holds the new columns of `worker_pods`. The task line
+says so now.

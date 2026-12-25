@@ -46,6 +46,8 @@ pub struct CountedPod {
     pub name: String,
     /// The restarts of its container that are counted.
     pub restarts: u32,
+    /// When it was made, in Unix seconds: only a pod made later follows it.
+    pub created: u64,
 }
 
 /// The pod builder's name of the daemon's container.
@@ -70,10 +72,12 @@ impl Termination {
         let container = daemon_in(&status["containerStatuses"]);
         let of = |key: &str| Some(&container?[key]["terminated"]).filter(|end| end.is_object());
         let (now, before) = (of("state"), of("lastState"));
-        let end = now.or(before);
-        let killed = end.is_some_and(|end| end["reason"] == "OOMKilled");
-        let exit_code = end.and_then(|end| i32::try_from(end["exitCode"].as_i64()?).ok());
         let evicted = status["reason"] == "Evicted";
+        // The end before an eviction is another one, which was seen in its turn.
+        let end = if evicted { now } else { now.or(before) };
+        let exit_code = end.and_then(|end| i32::try_from(end["exitCode"].as_i64()?).ok());
+        // The cluster says so also of a container that lost a process and ended otherwise later.
+        let killed = exit_code == Some(137) && end.is_some_and(|end| end["reason"] == "OOMKilled");
         let reason = match exit_code {
             _ if evicted => EndReason::Evicted,
             _ if killed => EndReason::OutOfMemory,
@@ -85,13 +89,16 @@ impl Termination {
         };
         let limit = daemon_in(&spec["containers"])
             .and_then(|c| c["resources"]["limits"]["memory"].as_str());
+        let finished = end.and_then(|end| end["finishedAt"].as_str());
+        let finished = if evicted {
+            finished.max(ended_by(status))
+        } else {
+            finished.or_else(|| ended_by(status))
+        };
         Some(Self {
             reason,
             exit_code,
-            finished_at: end
-                .and_then(|end| end["finishedAt"].as_str())
-                .or_else(|| ended_by(status))?
-                .to_owned(),
+            finished_at: finished?.to_owned(),
             memory_limit: limit.unwrap_or_default().to_owned(),
             pod_name: name.to_owned(),
             restart_count: container_restarts(status),
@@ -126,26 +133,24 @@ fn ended_by(status: &Value) -> Option<&str> {
 }
 
 /// The restarts of an instance once its current pod is `pod` with `restarts` of its container:
-/// `total` and the pod it `counted` last, before. A pod after the first counts as one too.
+/// `total` and the pod it `counted` last, before. A pod after the first counts as one too; an older
+/// one, which lingers evicted, is counted already.
 #[must_use]
 pub fn count(
     total: Option<u32>,
     counted: Option<CountedPod>,
-    pod: Option<(&str, u32)>,
+    pod: Option<CountedPod>,
 ) -> (Option<u32>, Option<CountedPod>) {
-    let Some((name, restarts)) = pod else {
+    let Some(pod) = pod else {
         return (total, counted);
     };
     let more = match counted {
-        Some(counted) if counted.name == name => restarts.saturating_sub(counted.restarts),
-        Some(_) => restarts.saturating_add(1),
-        None => restarts,
+        Some(counted) if counted.name == pod.name => pod.restarts.saturating_sub(counted.restarts),
+        Some(counted) if counted.created >= pod.created => return (total, Some(counted)),
+        Some(_) => pod.restarts.saturating_add(1),
+        None => pod.restarts,
     };
-    let counted = CountedPod {
-        name: name.to_owned(),
-        restarts,
-    };
-    (Some(total.unwrap_or(0).saturating_add(more)), Some(counted))
+    (Some(total.unwrap_or(0).saturating_add(more)), Some(pod))
 }
 
 #[cfg(test)]
@@ -190,6 +195,9 @@ mod tests {
         let running = json!({"running": {}});
         for (said, code, reason) in [
             ("OOMKilled", 137, OutOfMemory),
+            // One of its processes was, which its daemon counts.
+            ("OOMKilled", 1, Error),
+            ("OOMKilled", 0, Other),
             ("Error", 1, Error),
             ("StartError", 128, Error),
             ("Completed", 0, Other),
@@ -216,6 +224,12 @@ mod tests {
             killed,
             Some((EndReason::OutOfMemory, Some(137), ten.clone(), 0))
         );
+        // The kernel had killed one of its processes, and it went on: an ordinary stop.
+        for code in [0, 143] {
+            let stopped = end(&of("OOMKilled", code), true);
+            let other = (EndReason::Other, Some(code as i32), ten.clone(), 0);
+            assert_eq!(stopped, Some(other), "{code}");
+        }
         // The end before that one was not asked for.
         let earlier = container(json!({"running": {}}), terminated("Error", 1, TEN), 1);
         assert_eq!(
@@ -247,6 +261,32 @@ mod tests {
         status["containerStatuses"] = killed["containerStatuses"].clone();
         let later = "2026-12-25T10:00:05Z".to_owned();
         assert_eq!(at(&status), (EndReason::Evicted, Some(137), later, 1));
+    }
+
+    /// A pod in a crash loop is evicted: the eviction is a later end than the crash.
+    #[test]
+    fn an_eviction_after_a_crash_is_the_newer_end() {
+        let crashed = terminated("Error", 1, "2026-12-25T09:50:00Z");
+        for (state, last, code) in [
+            (json!({"waiting": {}}), crashed.clone(), None),
+            (crashed, json!({}), Some(1)),
+        ] {
+            let looping = container(state, last, 3);
+            let of = |status: &Value| Termination::of_pod("w1-a", &spec(), status, false);
+            let crash = of(&looping);
+            assert_eq!(crash.as_ref().unwrap().reason, EndReason::Error);
+            let mut status = looping.clone();
+            status["reason"] = json!("Evicted");
+            status["conditions"] = json!([
+                {"type": "DisruptionTarget", "status": "True", "lastTransitionTime": TEN}]);
+            let evicted = of(&status);
+            let end = evicted.clone().unwrap();
+            assert_eq!(
+                (end.reason, end.exit_code, end.finished_at.as_str()),
+                (EndReason::Evicted, code, TEN)
+            );
+            assert_eq!(Termination::newest(crash, evicted.clone()), evicted);
+        }
     }
 
     #[test]
@@ -283,22 +323,33 @@ mod tests {
 
     #[test]
     fn restarts_are_those_of_the_containers_and_the_pods_after_the_first() {
+        let pod = |name: &str, created, restarts| {
+            Some(CountedPod {
+                name: name.to_owned(),
+                restarts,
+                created,
+            })
+        };
         let mut seen = (None, None);
         for (pod, total) in [
             (None, None),
-            (Some(("a", 0)), Some(0)),
-            (Some(("a", 0)), Some(0)),
-            (Some(("a", 2)), Some(2)),
+            (pod("a", 1, 0), Some(0)),
+            (pod("a", 1, 0), Some(0)),
+            (pod("a", 1, 2), Some(2)),
             (None, Some(2)),
-            (Some(("a", 2)), Some(2)),
-            (Some(("b", 0)), Some(3)),
-            (Some(("b", 1)), Some(4)),
+            (pod("a", 1, 2), Some(2)),
+            (pod("b", 2, 0), Some(3)),
+            (pod("b", 2, 1), Some(4)),
             // The kubelet lost its count.
-            (Some(("b", 0)), Some(4)),
-            (Some(("b", 1)), Some(5)),
+            (pod("b", 2, 0), Some(4)),
+            (pod("b", 2, 1), Some(5)),
+            // The first one lingers, evicted, and is the only one until the next is made.
+            (pod("a", 1, 2), Some(5)),
+            (pod("c", 3, 0), Some(6)),
         ] {
+            let said = format!("{pod:?}");
             seen = count(seen.0, seen.1, pod);
-            assert_eq!(seen.0, total, "{pod:?}");
+            assert_eq!(seen.0, total, "{said}");
         }
         let status = container(json!({"running": {}}), json!({}), 2);
         assert_eq!(container_restarts(&status), 2);

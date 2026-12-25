@@ -172,22 +172,38 @@ fn store(
             ))
         }
     };
-    let pointer = pointer_of(env, &stored)?;
+    let pointer = pointers_of(env, std::slice::from_ref(&stored))?.pop();
     Ok((stored, pointer))
 }
 
-/// The pointer that tells the reader of the new message `stored`, marked outstanding; none while
-/// the reader has another one outstanding.
-pub(super) fn pointer_of(
+/// The pointers that tell of the messages `new`, which one transaction stored: one for each reader,
+/// marked outstanding, and none for a reader that has one outstanding for an earlier message.
+pub(super) fn pointers_of(
+    env: &MessageEnv<'_>,
+    new: &[StoredMessage],
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    let mut pointers = Vec::new();
+    let reader = |m: &StoredMessage| (m.message.coordinator.clone(), m.message.to_session.clone());
+    for (n, stored) in new.iter().enumerate() {
+        if !new[..n].iter().any(|m| reader(m) == reader(stored)) {
+            pointers.extend(pointer_of(env, stored, new)?);
+        }
+    }
+    Ok(pointers)
+}
+
+/// The pointer for `stored` and the others of `new` to its reader.
+fn pointer_of(
     env: &MessageEnv<'_>,
     stored: &StoredMessage,
+    new: &[StoredMessage],
 ) -> Result<Option<Pointer>, CoordinatorCallError> {
     let coordinator = stored.message.coordinator.clone();
     let reader = stored.message.to_session.clone();
     let all = env.messages.list(&coordinator).map_err(internal)?;
     let others: Vec<&MessageState> = all
         .iter()
-        .filter(|(m, _)| m.id != stored.id && m.message.to_session == reader)
+        .filter(|(m, _)| m.message.to_session == reader && new.iter().all(|n| n.id != m.id))
         .map(|(_, s)| s)
         .collect();
     if !needs_pointer(others) {

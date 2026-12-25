@@ -359,6 +359,7 @@ impl Executor {
             pod_detail: pod_detail.as_deref(),
             pod_name: current.map(|view| view.name.as_str()),
             pod_restarts: current.map_or(0, |view| container_restarts(&view.status)),
+            pod_created: current.map_or(0, |view| view.created),
             last_end: pods.iter().map(end_of).fold(None, Termination::newest),
             bare_pod: bare.is_some(),
             bare_pod_deleting: bare.is_some_and(|p| p.deleting),
@@ -415,7 +416,7 @@ impl Executor {
                     let target = Target::Create { pvc, replicas };
                     if let Err(reason) = self.apply(instance, &made, target).await {
                         return self
-                            .apply_failed(instance, Phase::Pending, reason, written)
+                            .apply_failed(instance, &observed, Phase::Pending, reason, written)
                             .await;
                     }
                 }
@@ -435,7 +436,9 @@ impl Executor {
                     };
                     let target = Target::Update(old);
                     if let Err(reason) = self.apply(instance, &made, target).await {
-                        return self.apply_failed(instance, phase, reason, written).await;
+                        return self
+                            .apply_failed(instance, &observed, phase, reason, written)
+                            .await;
                     }
                 }
                 Action::SetStatus(status) => {
@@ -479,13 +482,14 @@ impl Executor {
     async fn apply_failed(
         &self,
         instance: &InstanceObject,
+        observed: &Observed<'_>,
         phase: Phase,
         reason: Reason,
         written: &mut Option<DaemonInstanceStatus>,
     ) -> Result<Duration, String> {
         let prev = instance.status.as_ref();
         let attempts = prev.map_or(0, |s| s.attempts) + 1;
-        let failed = DaemonInstanceStatus {
+        let mut failed = DaemonInstanceStatus {
             attempts,
             observed_generation: Some(instance.generation),
             workload_name: prev.and_then(|s| s.workload_name.clone()),
@@ -493,11 +497,9 @@ impl Executor {
             template_hash: prev.and_then(|s| s.template_hash.clone()),
             applied: prev.and_then(|s| s.applied.clone()),
             wanted: prev.and_then(|s| s.wanted.clone()),
-            last_termination: prev.and_then(|s| s.last_termination.clone()),
-            restarts: prev.and_then(|s| s.restarts),
-            counted_pod: prev.and_then(|s| s.counted_pod.clone()),
             ..DaemonInstanceStatus::new(phase).with_reason(reason)
         };
+        failed.has_ended(prev, observed);
         self.write_status(instance, failed.clone()).await?;
         *written = Some(failed);
         Ok(retry::backoff(attempts))

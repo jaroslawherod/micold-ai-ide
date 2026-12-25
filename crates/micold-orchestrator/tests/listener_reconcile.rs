@@ -1745,3 +1745,24 @@ async fn an_eviction_is_told_also_when_another_pod_has_taken_its_place() {
     let end = status.last_termination.unwrap();
     assert_eq!((end.reason, end.pod_name), (EndReason::Evicted, pod));
 }
+
+/// What the pod says is kept also while the workload cannot be written.
+#[tokio::test]
+async fn an_end_that_is_seen_while_the_workload_cannot_be_written_is_told() {
+    let w = world(Retention::Delete);
+    w.store.put_settings(VALUES, memory("4Gi"));
+    let (name, pod) = w.runs("w1").await;
+    w.cluster.refuse_pods(Some("exceeded quota: pods"));
+    let evicted = json!({"phase": "Failed", "reason": "Evicted", "conditions": [
+        {"type": "DisruptionTarget", "status": "True", "lastTransitionTime": "2026-12-25T10:00:00Z"}],
+        "containerStatuses": [{"name": "daemon", "restartCount": 2, "state": {}}]});
+    w.cluster.set_status_of(&pod, evicted);
+    *w.tokens.down.lock().unwrap() = true;
+    w.store.put_settings(VALUES, memory("8Gi"));
+    w.passes(1).await;
+    let status = status_of(&w, &name);
+    assert_eq!(status.reason, Some(Reason::EnrollmentTokenUnavailable));
+    let end = status.last_termination.expect("the end is told");
+    assert_eq!((end.reason, end.pod_name), (EndReason::Evicted, pod));
+    assert_eq!(status.restarts, Some(2));
+}

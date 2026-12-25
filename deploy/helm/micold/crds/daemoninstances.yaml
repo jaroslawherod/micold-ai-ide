@@ -182,6 +182,12 @@
                     "description": "The pod that `restarts` counted last.",
                     "nullable": true,
                     "properties": {
+                      "created": {
+                        "description": "When it was made, in Unix seconds: only a pod made later follows it.",
+                        "format": "uint64",
+                        "minimum": 0,
+                        "type": "integer"
+                      },
                       "name": {
                         "description": "Its name.",
                         "type": "string"
@@ -195,7 +201,8 @@
                     },
                     "required": [
                       "name",
-                      "restarts"
+                      "restarts",
+                      "created"
                     ],
                     "type": "object"
                   },
