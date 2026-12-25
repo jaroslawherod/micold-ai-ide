@@ -5,16 +5,12 @@ pub mod access;
 pub mod classify;
 pub mod clone;
 pub mod credentials;
-#[cfg(any(test, feature = "kube-fake"))]
-pub mod fake;
-#[cfg(any(test, feature = "kube-fake"))]
-pub mod fake_host;
-pub mod kubeconfig;
-pub mod lifecycle;
 pub mod manifest;
 pub mod names;
 pub mod settings;
 pub mod start;
+#[cfg(test)]
+pub(crate) mod test_doubles;
 
 use std::collections::BTreeMap;
 use std::fmt;

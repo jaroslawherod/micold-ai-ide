@@ -34,34 +34,16 @@ shapes:
 
 Three jobs on a documentation-only run.
 
-`sandbox against a real runtime` builds the `:dev`
-sandbox image from the branch and then runs the `sandbox_real_*` tests, from the
-[real-runtime archive](#real-runtime-tests-run-from-one-archive), in **two** steps, one per
-crate — `micold-core` for the adapter layer, `micold-daemon` for what the isolation is for. The
-second step is not optional tidiness: it was missing until feature 027's T147, and its eleven tests
-carry the sandbox's headline claims. A `-p` that names one crate does not report the other as
-skipped; it produces no output about it at all, which is why the job looked complete for the whole
-of the feature it was written for.
-
-The multi-daemon end-to-end tests (feature 491) are `sandbox_real_multi_daemon*` in
-`crates/micold-daemon/tests/`, so the second step already runs them and needs no step of its own:
-a container daemon, the host daemon and both together (one stopped, the other checked), each
-driving a scripted stand-in for the AI CLI that sits first on `PATH`, so there is no sign-in,
-network or cost. Run them on demand with `mise run image && mise run test-sandbox`; add
-`MICOLD_RUNTIME=podman MICOLD_TEST_RUNTIME=podman` on a host with podman only. They are off by
-default, like every `sandbox_real_*` test.
-
-The provisioning end-to-end suite (feature 806, FR-025) is `sandbox_real_provision.rs` in the same
-directory, so that second step runs it too: fresh start, reuse without copying, an image without an
-SSH server, a failing install, a migrated daemon, a `NoOutbound` install through the relay, a stop
-during a long install that leaves no container or daemon, and two concurrent starts that give one
-container and one daemon. The 489 suite below runs on the shared provisioning. Locally:
-`mise run image && mise run test-sandbox`; neither runs by default.
+`sandbox against a real runtime` builds the `:dev` sandbox image from the branch and then runs the
+`sandbox_real_*` tests of `micold-core`, which check that image, from the
+[real-runtime archive](#real-runtime-tests-run-from-one-archive). The suites that brought a daemon
+up in a container went with the container lifecycle code (#2998). Locally:
+`mise run image && mise run test-sandbox`; off by default.
 
 The `container daemon end to end` job (#1281) drove the desktop client's container bring-up; it was
 retired with the desktop app (#1959).
 
-The remote-daemon-over-sshd job (feature 489) is gone (#2826): containers are the supported runtime. The `ssh_real_*` tests stay in the tree, off by default (`ssh-real-runtime`), and nothing in CI runs them.
+The remote-daemon-over-sshd job (feature 489) is gone (#2826), and its `ssh_real_*` tests went with the system SSH runner (#2998).
 
 `docs check` is deliberately unconditional: it is the one gate a documentation-only change can
 actually break, so skipping the build must not skip it. Delete a required document and the run
@@ -577,11 +559,10 @@ with one `mod <former file name>;` per file:
 | `sessions` | session start, supervision, activity and attention, mutation semantics |
 | `settings` | the `*_setting` and `settings_*` files, the catalog and pane layout |
 | `mcp` | the `mcp_*`, `worktree_*`, `env_include_*` and review files (not `hooks_receiver`, which installs a global `tracing` subscriber) |
-| `ssh_real` | the `ssh_real_*` suite (`--features ssh-real-runtime`) |
 
 - **Test names keep their file name**: `mutation_semantics::<test>` where it was `<test>` in the
-  `mutation_semantics` binary, so the `sandbox_real_` and `ssh_real_` name filters of `mise.toml`
-  and `ci.yml` still match, and `cargo test -p micold-daemon -- --list` lists the same tests.
+  `mutation_semantics` binary, so the `sandbox_real_` name filter of `mise.toml`
+  and `ci.yml` still matches, and `cargo test -p micold-daemon -- --list` lists the same tests.
 - **Support files** (`tests/support/*.rs`) are declared once per binary in its `main.rs`; the
   modules take them with `use crate::conn;`. File-level `#![cfg(...)]` attributes stay at the top
   of the module file, where they gate that module alone.
@@ -593,42 +574,10 @@ with one `mod <former file name>;` per file:
 ## Real-runtime tests run from one archive
 
 Since #2623 `sandbox against a real runtime (linux)` compiles nothing of the workspace. `build the real-runtime test archive`
-(`real-runtime-build`) builds the `sandbox_real_*` targets of both crates once, with `sandbox-real-runtime` on, into a nextest
+(`real-runtime-build`) builds the `sandbox_real_*` targets of `micold-core`, with `sandbox-real-runtime` on, into a nextest
 archive; the job downloads it and runs its name filter from it with
-`scripts/ci/ci-real-runtime-tests.sh` (one test at a time, no fail-fast, as `--test-threads=1` and
-`--no-fail-fast` did). Before, each job compiled the workspace crates itself, which rust-cache never
-caches: on main run 49654359833, 1m45 (core, debug) and 10m15 (daemon, release) of the sandbox job's
-19 minutes, and 5m43 of the sshd job's 14.
-
-- **No test lost.** The filters are the same names (`sandbox_real_`, `ssh_real_`; nextest's
-  `test()` matches a substring of the test path, as cargo's filter did), and the old runs over every
-  target of each crate matched nothing outside these targets.
-- **Profile `real-runtime`** (Cargo.toml): release-like, so `sandbox_real_session_start` (which
-  refuses a build with debug assertions) runs as under `--release`; the workspace crates at
-  opt-level 1, the dependencies at 3. It times the same daemon binary on the host and provisioned
-  into the container, so the optimisation level moves both arms alike. Its own name, not `release`,
-  keeps the sshd suite's stale-daemon fixture building its two extra daemons unoptimised, as the
-  debug job did.
-- **nextest, not `cargo test`.** Each test runs in its own process. The suites keep no state across
-  tests that a later test reads.
-
-### Before #2623: the daemon step built only its own targets
-
-The `sandbox against a real runtime (linux)` job's `Test (real runtime, daemon)` step used to run
-`cargo test --release -p micold-daemon ... sandbox_real_`, which compiles every test binary of the
-crate (149 in release) before the name filter selects 25 tests. A run measured 947 s for the step,
-928 s of it the compile and 16 s the tests. Splitting the tests across a `--partition` matrix did
-not help: each leg compiled everything again.
-
-The step now passes `--test 'sandbox_real_*'` (cargo accepts globs), so only the `sandbox_real_*`
-integration targets are built; the job is a single job again and its key, `if:` and `needs:` are
-unchanged.
-
-- **No test lost.** `cargo test --release -p micold-daemon --features sandbox-real-runtime
-  sandbox_real_ -- --list` lists 25 tests with and without the glob. The daemon has no
-  `sandbox_real_` doctests, so the old command ran none either.
-- **`--release` stays.** `sandbox_real_session_start` compares the release daemon in the image with
-  `CARGO_BIN_EXE_micold-daemon`; the profiles must match (see the comment in `ci.yml`).
+`scripts/ci/ci-real-runtime-tests.sh` (one test at a time, no fail-fast). The archive is built under
+the `real-runtime` profile (Cargo.toml).
 
 ## Reading a run
 

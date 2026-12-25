@@ -4,15 +4,9 @@
 //! search what the container would get — its arguments, environment, mounts, secrets and files —
 //! for any of it. Each item carries its own marker string, so a leak names what leaked.
 //!
-//! Compiled for tests only, as `kube::fake` is: the lib's unit tests reach it under `cfg(test)`,
-//! the integration tests through the `kube-fake` feature.
+//! Compiled for tests only.
 
 use std::path::{Path, PathBuf};
-
-use super::runtime::{
-    IdentityMapping, LimitSupport, NoOutboundSupport, RuntimeCapabilities, RuntimeKind,
-};
-use super::{CredentialLayout, MountSet, SandboxProfile, SandboxSpec, SecretMount};
 
 /// The content of the user's SSH private key.
 pub const SSH_KEY_MARKER: &str = "HOSTILE-SSH-PRIVATE-KEY-7c1e";
@@ -76,53 +70,6 @@ impl HostileHost {
         Ok(Self { home, agent_socket })
     }
 
-    /// The host's environment as a builder may see it: the personal tokens and the agent socket.
-    pub fn env(&self) -> Vec<(String, String)> {
-        vec![
-            ("GH_TOKEN".into(), GH_TOKEN_MARKER.into()),
-            ("GITHUB_TOKEN".into(), GITHUB_TOKEN_MARKER.into()),
-            (
-                "SSH_AUTH_SOCK".into(),
-                self.agent_socket.display().to_string(),
-            ),
-        ]
-    }
-
-    /// The conventional credential layout of this host, as the client builds it.
-    pub fn layout(&self) -> CredentialLayout {
-        CredentialLayout::conventional(&self.home, Some(&self.agent_socket))
-    }
-
-    /// The whole container start-up of a daemon with `profile` on this host, one project shared:
-    /// the spec `argv::create` renders, with the mount set the client builds from this host's
-    /// layout.
-    pub fn container_spec(&self, profile: SandboxProfile) -> SandboxSpec {
-        let state = self.home.join(".local").join("share").join("micold-ai-ide");
-        let mounts = MountSet::build(
-            &[self.home.join("code").join("thing")],
-            &profile,
-            &self.layout(),
-            state.clone(),
-            &self.home,
-            SecretMount {
-                host: state.join("token"),
-                container: PathBuf::from("/run/micold/token"),
-            },
-        );
-        SandboxSpec {
-            name: "micold-sandbox".into(),
-            profile,
-            mounts,
-            uid: 1000,
-            gid: 1000,
-            control_port: 7727,
-            published_ports: Vec::new(),
-            network_name: "micold-net".into(),
-            time_zone: Some("Europe/Berlin".into()),
-            home: self.home.clone(),
-        }
-    }
-
     /// Every string whose presence in a container's start-up is a leak: each marker, and the path of
     /// each item, in both the host's spelling and the container's.
     pub fn forbidden(&self) -> Vec<String> {
@@ -144,7 +91,11 @@ impl HostileHost {
         .collect();
         for path in paths {
             out.push(path.display().to_string());
-            out.push(super::pathmap::map_for(&path, false).display().to_string());
+            out.push(
+                crate::fleet::sandbox::pathmap::map_for(&path, false)
+                    .display()
+                    .to_string(),
+            );
         }
         out.push("SSH_AUTH_SOCK".into());
         out.push("GH_TOKEN".into());
@@ -160,20 +111,5 @@ impl HostileHost {
             .into_iter()
             .filter(|f| text.contains(f.as_str()))
             .collect()
-    }
-}
-
-/// A Docker runtime that enforces every limit, for rendering a start-up's argv.
-pub fn docker_caps() -> RuntimeCapabilities {
-    RuntimeCapabilities {
-        kind: RuntimeKind::Docker,
-        version: "29.5.1".into(),
-        cpus: LimitSupport::Supported,
-        memory: LimitSupport::Supported,
-        pids: LimitSupport::Supported,
-        storage: LimitSupport::Supported,
-        identity_mapping: IdentityMapping::ExplicitUidGid,
-        no_outbound: NoOutboundSupport::docker(),
-        selinux_enforcing: false,
     }
 }

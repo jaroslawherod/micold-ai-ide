@@ -53,20 +53,66 @@ pub fn rollback<R: ContainerRuntime + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fleet::sandbox::cli::CliRuntime;
-    use crate::fleet::sandbox::exec::RecordingRunner;
-    use crate::fleet::sandbox::runtime::RuntimeKind;
+    use crate::fleet::sandbox::image::ImageChoice;
+    use crate::fleet::sandbox::parse::{ContainerFacts, ImageFacts};
+    use crate::fleet::sandbox::runtime::{
+        ContainerRuntime, Progress, RuntimeCapabilities, RuntimeError, RuntimeVersion,
+    };
+    use crate::fleet::sandbox::SandboxSpec;
+    use std::cell::RefCell;
     use std::time::Duration;
 
-    /// The runtime commands `rollback` issued, as `verb args…` lines.
+    /// Records the two calls a rollback may make; any other call is a bug in `rollback`.
+    #[derive(Default)]
+    struct Recording(RefCell<Vec<String>>);
+
+    impl ContainerRuntime for Recording {
+        fn stop(&self, id: &ContainerId) -> Result<(), RuntimeError> {
+            self.0.borrow_mut().push(format!("stop {}", id.0));
+            Ok(())
+        }
+        fn remove(&self, id: &ContainerId) -> Result<(), RuntimeError> {
+            self.0.borrow_mut().push(format!("remove {}", id.0));
+            Ok(())
+        }
+        fn detect(&self) -> Result<RuntimeVersion, RuntimeError> {
+            unimplemented!()
+        }
+        fn probe(&self) -> Result<RuntimeCapabilities, RuntimeError> {
+            unimplemented!()
+        }
+        fn inspect_image(&self, _: &str) -> Result<Option<ImageFacts>, RuntimeError> {
+            unimplemented!()
+        }
+        fn acquire_image(
+            &self,
+            _: &ImageChoice,
+            _: &mut dyn FnMut(Progress),
+        ) -> Result<ImageFacts, RuntimeError> {
+            unimplemented!()
+        }
+        fn create(&self, _: &SandboxSpec) -> Result<ContainerId, RuntimeError> {
+            unimplemented!()
+        }
+        fn start(&self, _: &ContainerId) -> Result<(), RuntimeError> {
+            unimplemented!()
+        }
+        fn inspect(&self, _: &ContainerId) -> Result<ContainerFacts, RuntimeError> {
+            unimplemented!()
+        }
+        fn find(&self, _: &str) -> Result<Option<ContainerFacts>, RuntimeError> {
+            unimplemented!()
+        }
+        fn logs(&self, _: &ContainerId, _: usize) -> Result<Vec<String>, RuntimeError> {
+            unimplemented!()
+        }
+    }
+
+    /// The runtime calls `rollback` made, as `verb id` lines.
     fn rolled_back(ledger: &AttemptLedger) -> Vec<String> {
-        let runner = RecordingRunner::new();
-        rollback(ledger, &CliRuntime::new(RuntimeKind::Docker, &runner)).unwrap();
-        runner
-            .calls()
-            .iter()
-            .map(|c| c.args_lossy().join(" "))
-            .collect()
+        let runtime = Recording::default();
+        rollback(ledger, &runtime).unwrap();
+        runtime.0.into_inner()
     }
 
     fn id(s: &str) -> ContainerId {
@@ -77,7 +123,7 @@ mod tests {
     fn rollback_removes_a_container_created_in_this_attempt() {
         let mut ledger = AttemptLedger::new();
         ledger.record_created(id("c1"));
-        assert_eq!(rolled_back(&ledger), ["rm -f c1"]);
+        assert_eq!(rolled_back(&ledger), ["remove c1"]);
     }
 
     #[test]
@@ -92,7 +138,7 @@ mod tests {
         let mut ledger = AttemptLedger::new();
         ledger.record_created(id("c3"));
         ledger.record_daemon_started(id("c3"));
-        assert_eq!(rolled_back(&ledger), ["rm -f c3"]);
+        assert_eq!(rolled_back(&ledger), ["remove c3"]);
     }
 
     #[test]
