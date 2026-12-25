@@ -133,6 +133,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A | 2 | M6 | cd021178087acea0ec94a848cc55874a8c438542 | 7973784a3279bd79e7d918c36d068afba3187327:cd021178087acea0ec94a848cc55874a8c438542 | CHANGES: 1 MAJOR (retired settings checked before daemon.home is taken), 2 MINOR; all fixed |
 | B | 2 | M6 | cd021178087acea0ec94a848cc55874a8c438542 | 7973784a3279bd79e7d918c36d068afba3187327:cd021178087acea0ec94a848cc55874a8c438542 | CLEAN |
 | A | 3 | M6 | 0179b1c2e7b4fa0335447c5fc924585aa961ccdf | cd021178087acea0ec94a848cc55874a8c438542:0179b1c2e7b4fa0335447c5fc924585aa961ccdf | CLEAN (fix diff) |
+| B | 3 | M6 | 0179b1c2e7b4fa0335447c5fc924585aa961ccdf | cd021178087acea0ec94a848cc55874a8c438542:0179b1c2e7b4fa0335447c5fc924585aa961ccdf | MINOR-ONLY (drift row for main.rs, added) |
 
 ## Declined review findings
 

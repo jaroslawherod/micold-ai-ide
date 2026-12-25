@@ -114,3 +114,5 @@ The contract `contracts/daemon-startup.md` changed in review round 1 (the refusa
 "Subcommands" line belongs to M9.
 
 `MISSING crates/micold-daemon/src/main.rs`: start-up is `platform/cli.rs` since the restructure.
+
+Review round 2, comment only: `UNPLANNED crates/micold-orchestrator/src/main.rs`, a doc comment that named the removed `mise run daemon`.
