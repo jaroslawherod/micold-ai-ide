@@ -4,7 +4,7 @@
 // count: one column under 600 px, the navigation drawer beside it from 600 px (2174 FR-005).
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { createCoordinator, openDecision, openSettings, seedChildren, seedBoard, signIn } from "./helpers";
+import { createCoordinator, openDecision, openSettings, seedChildren, seedBoard, signIn, signInToDesk } from "./helpers";
 
 // 2174 T061 (SC-007): the top app bar at 1440 x 900 is at most 48 px tall; the Settings page and the
 // sign-in card are recorded beside the home route.
@@ -153,19 +153,19 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
-// #2778 T016: the coordinator page and a project's repositories in light and dark, with axe's
+// #2778 T016: the coordinator desk and a project's repositories in light and dark, with axe's
 // contrast, name and ARIA rules in each theme.
 for (const scheme of ["light", "dark"] as const) {
-  test(`coordinator page and repositories, ${scheme}`, async ({ page }) => {
+  test(`coordinator desk and repositories, ${scheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1280, height: 900 });
-    await signIn(page);
+    await signInToDesk(page);
     await createCoordinator(page, `shot-${scheme}`);
     // #2778 T053: the children and Needs-you panes with rows, a PR chip and a question.
     await seedChildren(page);
     const rules = ["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"];
     const checkPage = async () => {
-      const onPage = await new AxeBuilder({ page }).include('[data-testid="coordinator-page"]').withRules(rules).analyze();
+      const onPage = await new AxeBuilder({ page }).include('[data-testid="desk"]').withRules(rules).analyze();
       expect(onPage.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
     };
     await page.screenshot({ path: `e2e/screenshots-out/coordinator-children-1280-${scheme}.png` });
@@ -181,7 +181,6 @@ for (const scheme of ["light", "dark"] as const) {
     expect(inDialog.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
     await page.getByTestId("decision-cancel").click();
     await expect(page.getByTestId("decision-dialog")).toHaveCount(0);
-    await page.getByRole("button", { name: "Back" }).click();
     await openSettings(page, "projects");
     const group = page.getByTestId("project-group-repositories-remote:github.com/acme-org/app");
     await expect(group).toBeVisible();

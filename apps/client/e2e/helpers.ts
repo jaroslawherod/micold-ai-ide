@@ -98,14 +98,21 @@ export async function provisionMock<K extends keyof ProvisionMock>(page: Page, h
   await page.evaluate(([h, a]) => ((globalThis as unknown as { __micoldMock: Record<string, (...x: unknown[]) => void> }).__micoldMock[h as string]!)(...(a as unknown[])), [hook, args] as const);
 }
 
-/** Creates coordinator `name` over the mock's seeded project from the sidebar and lands on its page (#2778). */
+/** Shows a part of the selected coordinator, on any width: a tab, or on a phone its view from the overflow menu (#2989). */
+export async function openDeskPart(page: Page, part: "kanban" | "children"): Promise<void> {
+  if ((page.viewportSize()?.width ?? 1280) >= 600) return page.getByTestId(`coordinator-tab-${part}`).click();
+  await page.getByTestId("desk-menu").click();
+  await page.getByTestId(part === "kanban" ? "desk-open-board" : "desk-open-workers").click();
+}
+
+/** Creates coordinator `name` over the mock's seeded project from the desk's list and lands on it (#2778, #2989). */
 export async function createCoordinator(page: Page, name: string): Promise<void> {
   await page.getByTestId("new-coordinator-action").click();
   const dialog = page.getByTestId("new-coordinator-dialog");
   await dialog.getByTestId("new-coordinator-name").locator("input").or(dialog.getByRole("textbox").first()).first().fill(name);
   await dialog.getByRole("checkbox").first().click();
   await dialog.getByTestId("new-coordinator-submit").click();
-  await expect(page.getByTestId("coordinator-page")).toBeVisible();
+  await expect(page.getByTestId("desk-header")).toContainText(name);
   // The dialog's fade-out over the page would read as low contrast to axe.
   await expect(dialog).toHaveCount(0);
 }
@@ -115,7 +122,7 @@ export async function createCoordinator(page: Page, name: string): Promise<void>
  * and a question waiting for the user (#2778 T053), so the children and Needs-you panes show rows.
  */
 export async function seedChildren(page: Page): Promise<void> {
-  await page.getByTestId("coordinator-tab-children").click();
+  await openDeskPart(page, "children");
   const child = (unit: string, state: string, extra: Record<string, unknown> = {}) => ({
     kind: "upsert",
     entity: {
@@ -154,10 +161,8 @@ export async function seedChildren(page: Page): Promise<void> {
       },
     },
   });
-  // The question is on the Needs-you tab; the children stay shown.
-  await page.getByTestId("coordinator-tab-inbox").click();
-  await expect(page.getByTestId("question-rq-1")).toBeVisible();
-  await page.getByTestId("coordinator-tab-children").click();
+  // On a wide desk the question is at the side of the workers.
+  if ((page.viewportSize()?.width ?? 1280) >= 1100) await expect(page.getByTestId("question-rq-1")).toBeVisible();
   await expect(page.getByTestId("child-state-u1")).toBeVisible();
 }
 
@@ -187,7 +192,7 @@ export const boardPr = (number: number, unit: string, head: string): Record<stri
 
 /** Opens the reject dialog of a new item in REVIEW/SHIP: the one with every field (#2814 US4). */
 export async function openDecision(page: Page): Promise<void> {
-  await page.getByTestId("coordinator-tab-kanban").click();
+  await openDeskPart(page, "kanban");
   await pushChange(page, boardPr(90, "u-dlg", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"));
   await pushChange(page, boardTask("dlg", "review_ship", 90, { unit: "u-dlg", waiting: { cause: "decision" } }));
   await page.getByTestId("task-reject-dlg").click();
@@ -200,7 +205,7 @@ export async function openDecision(page: Page): Promise<void> {
  * rows are checked against the orchestrator (`ws_board_contract.rs`).
  */
 export async function seedBoard(page: Page): Promise<void> {
-  await page.getByTestId("coordinator-tab-kanban").click();
+  await openDeskPart(page, "kanban");
   const scenarios = JSON.parse(readFileSync(join(__dirname, "../../../packages/protocol/tests/vectors/board-scenarios.json"), "utf8")) as { name: string; steps: { push?: Record<string, unknown>[] }[] }[];
   const all = scenarios.find((s) => s.name.startsWith("the runtime pushes every phase"))!;
   // The hook takes the client's own change: its row types are written with a hyphen (`wire.ts`).

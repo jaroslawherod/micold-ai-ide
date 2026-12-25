@@ -4,7 +4,7 @@
 // and right-to-left text, and both themes.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { boardColumn, boardTask, createCoordinator, provisionMock, pushChange, signIn, startInLocale } from "./helpers";
+import { boardColumn, boardTask, createCoordinator, openDeskPart, provisionMock, pushChange, signInToDesk, startInLocale } from "./helpers";
 
 const RULES = ["color-contrast", "button-name", "label", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr", "scrollable-region-focusable"];
 const PLAN_FULL = [
@@ -17,10 +17,10 @@ const PLAN_FULL = [
 async function open(page: Page, width = 1280): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await signIn(page);
+  await signInToDesk(page);
   await createCoordinator(page, "board-c");
   await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
-  await page.getByTestId("coordinator-tab-kanban").click();
+  await openDeskPart(page, "kanban");
 }
 
 const seed = async (page: Page) => {
@@ -148,7 +148,12 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(dialog(page)).toBeVisible();
     expect(await violations(page, "run-first-dialog")).toEqual([]);
     await page.screenshot({ path: `e2e/screenshots-out/run-first-1280-${scheme}.png` });
+    // On a phone the Board is a view of its own.
+    await page.keyboard.press("Escape");
     await page.setViewportSize({ width: 390, height: 844 });
+    await openDeskPart(page, "kanban");
+    await page.getByTestId("task-first-x").click();
+    await expect(dialog(page)).toBeVisible();
     await page.screenshot({ path: `e2e/screenshots-out/run-first-390-${scheme}.png` });
   });
 }
