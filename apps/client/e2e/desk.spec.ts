@@ -141,6 +141,8 @@ test.describe("wide", () => {
     await page.getByTestId("child-back").click();
     await expect(page.getByTestId("coordinator-chat")).toBeVisible();
     await page.getByTestId("desk-worker-u1").click();
+    // The address follows the press a moment later: a reload before it would open the chat.
+    await expect(page).toHaveURL(/worker=u1/);
     await page.reload();
     await github(page);
     await worker(page, "u1");
@@ -369,6 +371,7 @@ test.describe("phone", () => {
     await page.getByTestId("coordinator-row-beta").click();
     await expect(page.getByTestId("desk-header")).toContainText("beta");
     await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
+    await expect(page).toHaveURL(/id=coord-2/);
     await page.reload();
     await github(page);
     await expect(page.getByTestId("desk-header")).toContainText("beta");
