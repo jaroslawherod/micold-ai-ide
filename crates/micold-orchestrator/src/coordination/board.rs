@@ -418,7 +418,7 @@ pub(super) fn tell_resumed(
     for phase in [Phase::Plan, Phase::Implement] {
         let entered = env.queue.entered(phase).map_err(internal)?;
         let mine = entered.into_iter().filter(|(_, of, _)| of == id);
-        last = last.max(mine.map(|(seq, _, cause)| (seq, cause)).last());
+        last = last.max(mine.map(|(seq, _, cause)| (seq, cause)).next_back());
     }
     let still = board.judged(id) == Judged::StillFailed;
     let cause = match last {

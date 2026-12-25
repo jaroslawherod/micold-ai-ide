@@ -126,7 +126,7 @@ test (`hold_and_first.rs`), it is written first in that step.
 
 **Independent test**: quickstart A, E3 and E4.
 
-- [ ] T025 [US2] Add the run-first part of E1, E3 and E4 to `tests/hold_and_first.rs`, red
+- [X] T025 [US2] Add the run-first part of E1, E3 and E4 to `tests/hold_and_first.rs`, red
 - [X] T026 [US2] Failing tests in `tests/orchestrator/{board,queue,ws_board_contract}.rs`: `run_task_first` is one transaction (FR-020; a
       crash injected in it), holds exactly the ids given with `on_hold_for`, passes over ended ones, refuses `held_dependency` and
       `invalid_argument` (the task itself, over 200 ids), resumes a held task, makes a first task the one marked last and clears a failed
@@ -138,14 +138,14 @@ test (`hold_and_first.rs`), it is written first in that step.
 - [X] T027 [US2] Implement `run_first`, `clear_first`, `task_first`, `task_first_removed` and `still_on_hold` in orch `holds.rs`, `board.rs`; `run_task_first`, `clear_task_first`,
       `get_first_room` (read) and `TaskRow.first` in core `platform/client_api/{messages,classify}.rs`, orch `platform/ws.rs`,
       `packages/protocol/src/generated` and, with the same rules, `packages/protocol/src/mock`
-- [ ] T028 [US2] Failing tests in `tests/orchestrator/queue.rs` and core `queue.rs`: `first_start_pick` takes the first task in TODO with
+- [X] T028 [US2] Failing tests in `tests/orchestrator/queue.rs` and core `queue.rs`: `first_start_pick` takes the first task in TODO with
       the highest order that `start_check` admits, with auto-start on or off, only while its coordinator runs, without
       `max_waiting_in_plan`; a failed start is told once and retried only after start or mark; a first task keeps its room until started;
       `create_worktree` and `start_capacity` of a coordinator refused `kept_for_first`, `start_task` likewise and counted as "no room" by
       auto-start; no message names kept room
-- [ ] T029 [US2] Implement `first_start_tick` before `auto_start_tick` in orch `coordinator_calls.rs`, the keepers asked at the claim
+- [X] T029 [US2] Implement `first_start_tick` before `auto_start_tick` in orch `coordinator_calls.rs`, the keepers asked at the claim
       (`queue.rs`, `placement.rs`, `places.rs`) and the event `auto_started` / `auto_start_failed` with `first: true`; rename `Candidate.held` to `passed_over` (research R8)
-- [ ] T030 [US2] Failing tests in `tests/orchestrator/worker_pods.rs` and core `worker_pod.rs` for research R10. **Plan review round 3
+- [X] T030 [US2] Failing tests in `tests/orchestrator/worker_pods.rs` and core `worker_pod.rs` for research R10. **Plan review round 3
       F3**: `on_node` is set when the cluster gives the pod its node (`AwaitLink` with no `waiting`, or `Running`, as `placed()` of
       `worker_pods_store.rs` reads it), whether the daemon links or not; it is set back to 0 when the instance is seen waiting for room and
       when the start ends `Failure::NoRoom` (`AwaitLink` with no `waiting` is also the state before the scheduler looked): after
@@ -153,9 +153,9 @@ test (`hold_and_first.rs`), it is written first in that step.
       deleted, or it is removed for a further attempt, which starts at `on_node` = 0 (a node freed by a pod that never linked: image pull,
       not online in time, held while starting); a pod without a node ends nothing; a first task whose pod found no space keeps no room, is
       in no count, and is tried again first
-- [ ] T031 [US2] Implement `on_node` and the end of the silence in core `worker_pod.rs` and orch `worker_pods.rs`,
+- [X] T031 [US2] Implement `on_node` and the end of the silence in core `worker_pod.rs` and orch `worker_pods.rs`,
       `worker_pods_store.rs`
-- [ ] T032 [US2] [US5] Failing tests in `tests/orchestrator/worker_pods.rs`, then implement: a held worker's pod stays and keeps its place
+- [X] T032 [US2] [US5] Failing tests in `tests/orchestrator/worker_pods.rs`, then implement: a held worker's pod stays and keeps its place
       and the same conversation goes on after the resume; a hold while the pod starts ends the start as `cancel_task` does, item in TODO,
       on hold, `HeldAtStart`, also in the clone (FR-031); on a shared machine the item is held in its phase, `link_start` types no brief and
       sets `brief_due`; a unit closed on hold with unsaved work follows #2915 FR-019

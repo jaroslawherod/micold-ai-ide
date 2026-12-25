@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use micold_core::coordination::board::{
     BlockCause, Full, HostNeed, ItemState, Outside, Phase, Pool, Rooms, Slot,
 };
+use micold_core::coordination::coordinator_pod::{Placement, PodState};
 use micold_core::coordination::kanban::KanbanDefaults;
 use micold_core::coordination::message::{
     AnsweredBy, Insert, MessageKind, MessageState, MessageStore, NewMessage, Outcome, PrRef,
@@ -30,6 +31,9 @@ use micold_orchestrator::coordination::board::{
     tell_missed, wall_ms, PlanOf, Projects,
 };
 use micold_orchestrator::coordination::board_store::{DuePlan, Loaded, Reads};
+use micold_orchestrator::coordination::coordinator_runtime_store::{
+    RuntimeRow, SqlCoordinatorRuntimeStore,
+};
 use micold_orchestrator::coordination::holds::{self, OrderedBy};
 use micold_orchestrator::coordination::host_room::{Look, Machine};
 use micold_orchestrator::coordination::messages::{
@@ -41,8 +45,9 @@ use micold_orchestrator::coordination::plan_comment::{marker, post_due, Target};
 use micold_orchestrator::coordination::pr_monitors_store::{Registered, SqlPrStore};
 use micold_orchestrator::coordination::pr_watch::{apply_read, check_watched, PrEnv, ProjectRepos};
 use micold_orchestrator::coordination::queue::{
-    admit, auto_start_next, boot, cancel, claim, close_coordinator, emit_capacity_free, link_start,
-    remove_dependency, serve, settle, task_branch, tell_auto_start, QueueEnv,
+    admit, auto_start_next, boot, cancel, claim, close_coordinator, emit_capacity_free,
+    first_start_next, kept_host_room, link_start, remove_dependency, serve, settle, task_branch,
+    tell_auto_start, QueueEnv,
 };
 use micold_orchestrator::coordination::queue_store::{SqlQueueStore, StoredTask};
 use micold_orchestrator::coordination::worker_pods_store::{Cluster, Inserted, SqlWorkerPodStore};
@@ -2616,4 +2621,172 @@ fn what_is_still_on_hold_for_a_first_task_is_told_once_it_is_over() {
             assert_eq!(removed, usize::from(lose == "clears"));
         });
     }
+}
+
+// Starting a first task, and the room kept for it (#2956 FR-016, FR-017).
+
+impl World {
+    /// `coordinator`'s session runs.
+    fn runs(&self, coordinator: &str) {
+        let sql = format!(
+            "INSERT INTO coordinators (tenant_id, id) SELECT tenant_id, '{coordinator}' \
+             FROM queue_tasks LIMIT 1"
+        );
+        let made = async { sqlx::query(&sql).execute(self.db.pool()).await };
+        self.db.block_on(made).unwrap().unwrap();
+        let row = RuntimeRow {
+            coordinator: coordinator.to_owned(),
+            placement: Placement::None,
+            state: PodState::Running,
+            cause: None,
+            cause_detail: None,
+            instance: None,
+            attempts: 0,
+            series_started_at: 100,
+            running_since: Some(101),
+            session: Some(format!("{coordinator}-session")),
+            last_briefing: None,
+            unlinked_since: None,
+            updated_at: 101,
+        };
+        let store = SqlCoordinatorRuntimeStore::new(self.db.clone(), TenantId::default());
+        store.put(&row).unwrap();
+    }
+
+    fn first(&self, task: &str) {
+        holds::run_first(&self.env(), &jaro(), task, &[]).unwrap();
+    }
+
+    fn next_first(&self) -> Option<String> {
+        let next = first_start_next(&self.env(), &running()).unwrap();
+        next.map(|start| start.task)
+    }
+}
+
+#[test]
+fn the_task_marked_last_starts_first_with_auto_start_off_and_past_its_wait_cap() {
+    each(|w| {
+        w.queue.set_kanban(limits(2, 2, 6, 10));
+        let [a, b, c] = ["A", "B", "C"].map(|t| w.add("a", t, None));
+        assert_eq!(w.next_first(), None, "none is marked");
+        w.first(&b);
+        w.first(&c);
+        assert_eq!(first_start_next(&w.env(), &[]).unwrap(), None);
+        assert_eq!(w.next_first().as_deref(), Some(&*c));
+        assert_eq!(next(&w), None, "auto-start is off, and leaves them out");
+        w.start(&c);
+        assert_eq!(w.next_first().as_deref(), Some(&*b));
+        // A cap on what waits in PLAN is auto-start's own rule.
+        let mut rules = auto(0);
+        rules.limits.plan = 2;
+        w.queue.set_kanban(rules);
+        assert_eq!(w.next_first().as_deref(), Some(&*b));
+        assert!(w.stored(&a).unit.is_none());
+    });
+}
+
+#[test]
+fn a_failed_start_of_a_first_task_is_told_once_and_tried_again_after_a_mark() {
+    each(|w| {
+        let a = w.add("a", "A", None);
+        w.first(&a);
+        let refused = CoordinatorCallError::new("internal", "no daemon took it");
+        for _ in 0..2 {
+            tell_auto_start(&w.env(), &w.stored(&a), Err(&refused)).unwrap();
+        }
+        let told = w.bodies("auto_start_failed", None);
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0]["first"], true);
+        assert_eq!(w.next_first(), None);
+        w.first(&a);
+        assert_eq!(w.next_first().as_deref(), Some(&*a));
+        tell_auto_start(&w.env(), &w.stored(&a), Err(&refused)).unwrap();
+        assert_eq!(w.bodies("auto_start_failed", None).len(), 2);
+        w.first(&a);
+        tell_auto_start(&w.env(), &w.stored(&a), Ok("unit-1")).unwrap();
+        assert_eq!(w.bodies("auto_started", None)[0]["first"], true);
+    });
+}
+
+/// Nobody else gets the place that a first task waits for, and nobody is told that there is one.
+#[test]
+fn a_place_that_is_kept_is_refused_and_announced_to_nobody() {
+    each(|w| {
+        w.queue.set_kanban(limits(1, 2, 6, 10));
+        w.saw(5, 0, 0);
+        let [has, first, other] = ["Has", "First", "Other"].map(|t| w.add("a", t, None));
+        w.runs("c1");
+        let unit = w.start(&has);
+        w.first(&first);
+        let start = |task: &str| claim(&w.env(), "c1", &["a".to_owned()], task, false);
+        assert_eq!(start(&other).unwrap_err().code, "no_capacity");
+        record_plan(&w.env(), &unit, "plan").unwrap();
+        let refused = start(&other).unwrap_err();
+        assert_eq!(refused.code, "kept_for_first");
+        assert!(refused.message.contains("First"), "{}", refused.message);
+        emit_capacity_free(&w.env(), &running(), true).unwrap();
+        let free = w.bodies("capacity_free", None);
+        let named = |b: &Value| {
+            b["tasks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["id"] == *other)
+        };
+        assert!(!free.iter().any(named), "{free:?}");
+        assert_eq!(
+            w.next_first().as_deref(),
+            Some(&*first),
+            "kept until it starts"
+        );
+        start(&first).unwrap();
+    });
+}
+
+#[test]
+fn the_last_place_of_a_machine_is_kept_for_a_first_task() {
+    each(|w| {
+        w.queue.set_kanban(limits(5, 5, 6, 10));
+        let [has, first] = ["Has", "First"].map(|t| w.add("a", t, None));
+        w.runs("c1");
+        w.start(&has);
+        w.saw(2, 1, 0);
+        let kept = |task: Option<&str>| kept_host_room(&w.env(), task).unwrap();
+        assert!(kept(None).is_empty());
+        w.first(&first);
+        let machine = Pool::Machine("d1".to_owned());
+        assert_eq!(kept(None).get(&machine).map(String::as_str), Some("First"));
+        assert!(kept(Some(&first)).is_empty(), "it is its own");
+        w.saw(3, 1, 0);
+        assert!(kept(None).is_empty(), "there is another place");
+    });
+}
+
+/// FR-031: the start in a pod ends with the hold, in the same transaction, and nothing else does.
+#[test]
+fn a_hold_ends_the_start_of_its_task_in_a_pod_and_of_no_other() {
+    each(|w| {
+        w.queue.set_kanban(limits(5, 5, 6, 10));
+        w.projects.ensure("a", "d1", "/a").unwrap();
+        let ids = ["A", "B"].map(|t| w.add("a", t, None));
+        let selection = ["a".to_owned()];
+        for (task, unit) in ids.iter().zip(["u1", "u2"]) {
+            claim(&w.env(), "c1", &selection, task, false).unwrap();
+            w.pod(unit, Some(task), WorkerState::Starting);
+        }
+        holds::hold(&w.env(), &jaro(), &ids[0]).unwrap();
+        let pods = SqlWorkerPodStore::new(w.db.clone(), TenantId::default());
+        let states = || ["u1", "u2"].map(|u| pods.get(u).unwrap().unwrap().state);
+        assert_eq!(states(), [WorkerState::Releasing, WorkerState::Starting]);
+        let held = w.stored(&ids[0]);
+        assert!(held.on_hold() && held.place_in(Phase::Todo));
+        let cause = "SELECT cause FROM board_moves ORDER BY seq";
+        let last = text_rows(&w.db, cause).pop().unwrap();
+        assert_eq!(last, ["held_at_start"]);
+        // On a shared machine the task keeps its phase: its start is over in seconds.
+        let c = w.add("a", "C", None);
+        claim(&w.env(), "c1", &selection, &c, false).unwrap();
+        holds::hold(&w.env(), &jaro(), &c).unwrap();
+        assert!(w.stored(&c).place_in(Phase::Plan));
+    });
 }

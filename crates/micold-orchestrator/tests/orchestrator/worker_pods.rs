@@ -55,6 +55,7 @@ use crate::support::within;
 use crate::ws_coordinators::register;
 use crate::ws_support::{fast, Api};
 
+mod hold;
 mod room;
 
 const TEMPLATE: &str = "default";

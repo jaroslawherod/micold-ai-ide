@@ -507,10 +507,35 @@ impl SqlQueueStore {
     }
 
     /// Link the unit a start created.
+    ///
+    /// The worker of a task that was put on hold while it started has not read its brief: it reads it
+    /// after the resume (#2956 FR-031).
     pub fn link_unit(&self, id: &str, unit: &str) -> Result<bool, StoreError> {
         self.db.run(async {
-            let mut conn = self.db.pool().acquire().await?;
-            link_unit_in(&mut conn, &self.tenant(), id, unit).await
+            let tenant = self.tenant();
+            let mut tx = self.db.begin_write().await?;
+            super::board_store::lock_board_in(&mut tx, &tenant).await?;
+            let linked = link_unit_in(&mut tx, &tenant, id, unit).await?;
+            let sql = "SELECT on_hold_at, on_hold_by FROM queue_tasks \
+                       WHERE tenant_id = $1 AND id = $2 AND on_hold_at IS NOT NULL";
+            let held = sqlx::query(sql).bind(tenant.clone()).bind(id.to_owned());
+            if let Some(row) = held.fetch_optional(&mut *tx).await?.filter(|_| linked) {
+                let note = HoldNote {
+                    held_at: row.try_get("on_hold_at")?,
+                    by: json_at(&row, "on_hold_by")?,
+                    resumed_at: None,
+                    cut_off: false,
+                    told: None,
+                };
+                self.set_hold_note(&mut tx, id, &note).await?;
+                sqlx::query("UPDATE units SET brief_due = 1 WHERE tenant_id = $1 AND id = $2")
+                    .bind(tenant)
+                    .bind(unit.to_owned())
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            tx.commit().await?;
+            Ok(linked)
         })
     }
 

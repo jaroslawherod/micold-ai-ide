@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use micold_core::access::enroll::EnrollmentService;
+use micold_core::coordination::board::Pool;
 use micold_core::coordination::board::{Ending, MoveCause, Phase};
 use micold_core::coordination::coordinator_pod::{PodState, TemplateSeen};
 use micold_core::coordination::message::NewMessage;
@@ -21,7 +22,7 @@ use micold_core::coordination::worker_pod::{
 };
 use micold_core::fleet::daemon_instance::names::instance_name;
 use micold_core::fleet::daemon_instance::spec::Role as InstanceRole;
-use micold_core::fleet::provisioning::{ProvisionState, Room, RoomWait};
+use micold_core::fleet::provisioning::{ProvisionState, Room, RoomWait, Step};
 use micold_core::fleet::store::{CoordinatorStore as _, UnitStore as _};
 use micold_core::platform::client_api::messages::{
     CloneReason, CloneState, Location, Project, SessionState, Snapshot,
@@ -271,6 +272,11 @@ impl WorkerPods {
             .db(move |tokens| {
                 if there_is_one(tokens, &row)? {
                     return Ok(None);
+                }
+                let env = tokens.queue_env();
+                let kept = super::queue::kept_host_room(&env, row.task.as_deref());
+                if let Some(title) = kept.map_err(|e| e.message)?.remove(&Pool::Pods) {
+                    return Ok(Some(Inserted::KeptForFirst(title)));
                 }
                 let inserted = tokens.worker_pods.insert(&row, &cluster);
                 inserted.map(Some).map_err(text)
@@ -1102,6 +1108,10 @@ fn instance_seen(row: &ProvisionedRow) -> InstanceSeen {
             waiting: Some(RoomWait { room, detail }),
             ..
         } => InstanceSeen::Waiting(room_cause(*room), detail.as_deref().and_then(clean)),
+        ProvisionState::Starting {
+            step: Step::AwaitLink,
+            ..
+        } => InstanceSeen::Placed,
         ProvisionState::Starting { .. } => InstanceSeen::Starting,
         ProvisionState::Running => InstanceSeen::Running,
         ProvisionState::Failed { failure } => {

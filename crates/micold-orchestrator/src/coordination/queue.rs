@@ -7,13 +7,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::coordination::board::{
-    start_check, wait_cause, BlockCause, Checks, DecisionKind, Ending, Gate, ItemState, MoveCause,
-    Occupancy, Phase, Ready, Slot, WaitCause,
+    kept_pools, start_check, wait_cause, BlockCause, Checks, DecisionKind, Ending, Gate, ItemState,
+    MoveCause, Occupancy, Phase, Pool, Ready, Slot, WaitCause,
 };
 use micold_core::coordination::message::{pointer_text, MessageStore};
 use micold_core::coordination::queue::{
-    auto_start_pick, capacity_free_for, edge_check, reorder, start_phase, state_refusal, AutoStart,
-    Candidate, Enqueue, StartRefusal, Task, TaskState, CAPACITY_FREE_EVENT,
+    auto_start_pick, capacity_free_for, edge_check, first_start_pick, reorder, start_phase,
+    state_refusal, AutoStart, Candidate, Enqueue, StartRefusal, Task, TaskState,
+    CAPACITY_FREE_EVENT,
 };
 use micold_core::coordination::unit::UnitState;
 use micold_core::coordination::worker_pod::WorkerRecord;
@@ -754,15 +755,53 @@ pub fn auto_start_next(
     Ok(auto_start_pick(running, &loaded.board, &candidates))
 }
 
-/// Tell the coordinator once per start of `task` that auto-start started it (`failed` is `None`,
-/// `unit` the unit) or could not (`failed` is the cause), and hold a failed one out of auto-start
-/// until the coordinator acts (#2910, FR-008). The pointers to deliver.
+/// The first task that the runtime starts next (#2956 FR-016), with auto-start on or off.
+pub fn first_start_next(
+    env: &QueueEnv<'_>,
+    running: &[String],
+) -> Result<Option<AutoStart>, CoordinatorCallError> {
+    Ok(first_start_pick(running, &loaded(env)?.board))
+}
+
+/// The pools of host room whose next place a first task keeps from `task`, or from a worker without a
+/// queued one, each with the title of that first task (#2956 FR-017). **Blocking.**
+pub fn kept_host_room(
+    env: &QueueEnv<'_>,
+    task: Option<&str>,
+) -> Result<BTreeMap<Pool, String>, CoordinatorCallError> {
+    if !env.queue.has_first().map_err(internal)? {
+        return Ok(BTreeMap::new());
+    }
+    let loaded = loaded(env)?;
+    let title = |id: String| {
+        loaded
+            .task(&id)
+            .map_or(id.clone(), |t| t.task.title.clone())
+    };
+    let kept = kept_pools(&loaded.board, task).into_iter();
+    Ok(kept.map(|(pool, first)| (pool, title(first))).collect())
+}
+
+/// The refusal of a worker whose host room is kept for the first task `title`.
+pub(super) fn kept_refusal(title: &str, of_task: bool) -> CoordinatorCallError {
+    let message = if of_task {
+        kept_for_first(title)
+    } else {
+        format!("this room is kept for \"{title}\", which runs first: try again later")
+    };
+    refusal("kept_for_first", message)
+}
+
+/// Tell the coordinator once per start of `task` that the runtime started it (`started` has the unit),
+/// by auto-start or as a first task, or could not (`started` has the cause), and pass over a failed one
+/// until the coordinator starts it, or a person marks it first again (#2910 FR-008, #2956 FR-016). The
+/// pointers to deliver.
 pub fn tell_auto_start(
     env: &QueueEnv<'_>,
     task: &StoredTask,
     started: Result<&str, &CoordinatorCallError>,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
-    let (kind, subject, body) = match started {
+    let (kind, subject, mut body) = match started {
         Ok(unit) => (
             AUTO_STARTED_EVENT,
             format!("auto-started: {}", task.task.title),
@@ -780,7 +819,12 @@ pub fn tell_auto_start(
             )
         }
     };
-    let key = format!("{kind}:{}:a{}", task.task.id, task.attempt);
+    let mut key = format!("{kind}:{}:a{}", task.task.id, task.attempt);
+    if task.first.is_some() {
+        body["first"] = json!(true);
+        // Marked again it is tried again, in the same attempt.
+        key.push_str(&format!(":{}", task.orders));
+    }
     Ok(store_event(
         &env.message_env(),
         &task.task.coordinator,

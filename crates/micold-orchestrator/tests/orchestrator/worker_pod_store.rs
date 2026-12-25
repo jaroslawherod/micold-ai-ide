@@ -506,7 +506,7 @@ fn the_end_of_a_start_is_kept_until_the_task_is_claimed_again() {
 }
 
 #[test]
-fn the_quiet_time_doubles_and_ends_with_the_place_of_a_worker_that_ran() {
+fn the_quiet_time_doubles_and_ends_with_a_pod_that_had_a_node() {
     each(|rig| {
         let with = |now: i64, beside: Beside| {
             rig.queue
@@ -536,10 +536,10 @@ fn the_quiet_time_doubles_and_ends_with_the_place_of_a_worker_that_ran() {
         };
         assert_eq!(with(now - 1, placed), Some(now), "it goes on");
         assert_eq!(quiet(now), Some(now + 300), "and the next one is short");
-        for (unit, ran, until) in [("u1", None, Some(now + 300)), ("u2", Some(now), None)] {
+        for (unit, on_node, until) in [("u1", false, Some(now + 300)), ("u2", true, None)] {
             rig.insert(unit, 9);
             let row = WorkerRecord {
-                running_since: ran,
+                on_node,
                 state: WorkerState::Releasing,
                 ..rig.row(unit, None)
             };
@@ -557,5 +557,33 @@ fn the_quiet_time_doubles_and_ends_with_the_place_of_a_worker_that_ran() {
             };
             assert_eq!(with(now + 1, gone), until);
         }
+        // The pod of an attempt that failed frees its node too, and its row stays for the next one.
+        assert_eq!(quiet(now + 2), Some(now + 2 + 600));
+        rig.insert("u3", 9);
+        let fresh = rig.row("u3", None);
+        let named = |instance: &str, on_node| WorkerRecord {
+            instance: Some(instance.to_owned()),
+            on_node,
+            ..fresh.clone()
+        };
+        let put = |old: &WorkerRecord, new: WorkerRecord| {
+            let pods = vec![PodWrite::put(old, new)];
+            with(
+                now + 3,
+                Beside {
+                    pods,
+                    ..Beside::default()
+                },
+            )
+        };
+        let (waits, placed) = (named("i1", false), named("i1", true));
+        for (old, new) in [
+            (&fresh, waits.clone()),
+            (&waits, placed.clone()),
+            (&placed, placed.clone()),
+        ] {
+            assert_eq!(put(old, new), Some(now + 2 + 600));
+        }
+        assert_eq!(put(&placed, named("i2", false)), None);
     });
 }

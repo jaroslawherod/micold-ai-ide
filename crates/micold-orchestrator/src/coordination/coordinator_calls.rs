@@ -4,6 +4,7 @@
 //! call is handled; any other call names one of its own units by `project / worktree`.
 
 use micold_core::access::worker_access::{ProjectAccess, RepositoryAccess};
+use micold_core::coordination::board::Pool;
 use micold_core::coordination::coordinator::CoordinatorRecord;
 use micold_core::coordination::placement::{choose_daemon, Candidate, PlacedRepository};
 use micold_core::coordination::unit::{
@@ -351,6 +352,34 @@ pub fn apply_room(
         (candidate.headroom, candidate.load) = (room.headroom, room.load);
     }
     Ok(())
+}
+
+/// Takes the machines whose next place is kept for a first task out of `candidates` (#2956 FR-017). The
+/// title of that task when there was room but for it.
+fn leave_kept(
+    candidates: &mut [Candidate],
+    kept: &std::collections::BTreeMap<Pool, String>,
+) -> Option<String> {
+    let mut first = None;
+    for candidate in candidates.iter_mut().filter(|c| c.headroom) {
+        if let Some(title) = kept.get(&Pool::Machine(candidate.daemon.clone())) {
+            candidate.headroom = false;
+            first = Some(title.clone());
+        }
+    }
+    first
+}
+
+/// `refused` for want of room is about the room that the task `first` keeps, when there is one.
+fn or_kept(
+    refused: CoordinatorCallError,
+    first: Option<&str>,
+    of_task: bool,
+) -> CoordinatorCallError {
+    match first {
+        Some(title) if refused.code == "no_capacity" => super::queue::kept_refusal(title, of_task),
+        _ => refused,
+    }
 }
 
 /// The daemons' facts that are not stale, by daemon id: what a start's room is read from.
@@ -852,6 +881,8 @@ fn project_capacity(
         Default::default(),
     );
     apply_room(&mut candidates, facts, &*tokens.units, &reservations, now).map_err(internal)?;
+    let kept = super::queue::kept_host_room(&tokens.queue_env(), None)?;
+    let first = leave_kept(&mut candidates, &kept);
     let placed = placed_of(row);
     let access = project_access::project(row, repositories, &candidates, &placed);
     let judged = project_access::admit(&access)
@@ -860,7 +891,7 @@ fn project_capacity(
             let offered = project_access::offered(&candidates, access.author);
             choose_daemon(&offered, &placed).map(drop).map_err(|none| {
                 let none = StartRefusal::from(none);
-                refusal(none.code(), none.cause())
+                or_kept(refusal(none.code(), none.cause()), first.as_deref(), false)
             })
         });
     answer(judged.as_ref().err(), &access)
@@ -887,7 +918,7 @@ fn access_value(access: &ProjectAccess) -> serde_json::Value {
 
 /// `create_worktree`'s start (contracts/mcp-tools.md) over `rows`, the registry's projects: place
 /// on a candidate daemon, create the workspace, record the unit. The answer and the unit's id.
-/// `checked` is the repositories' access when the caller has asked for this start already.
+/// `claimed` is the queued task it is for and the repositories' access, which the claim asked for.
 async fn start_worktree(
     shared: &std::sync::Arc<crate::platform::runtime::Shared>,
     tokens: std::sync::Arc<crate::trackers::tokens::TokenService>,
@@ -895,7 +926,7 @@ async fn start_worktree(
     rows: Vec<ProjectRow>,
     caller: CallerRole,
     args: String,
-    checked: Option<Vec<RepositoryAccess>>,
+    claimed: Option<(String, Vec<RepositoryAccess>)>,
 ) -> Result<(String, String), CoordinatorCallError> {
     use crate::fleet::directory::InProcess;
     // Repository ids are per project: only the named project's decide where a daemon is placed.
@@ -974,12 +1005,15 @@ async fn start_worktree(
         {
             return Err(internal(error));
         }
+        let task = claimed.as_ref().map(|(task, _)| task.as_str());
+        let kept = super::queue::kept_host_room(&tokens.queue_env(), task)?;
+        let first = leave_kept(&mut candidates, &kept);
         let repositories =
             |project: &str| row_of(&rows, project).map(placed_of).unwrap_or_default();
         let access = |project: &str| {
             let row = row_of(&rows, project).ok_or(CallRefusal::NotFound)?;
-            let checked = match &checked {
-                Some(checked) => checked.clone(),
+            let checked = match &claimed {
+                Some((_, checked)) => checked.clone(),
                 None => project_access::repositories(&tokens, &rows, row)?,
             };
             let placed = placed_of(row);
@@ -999,6 +1033,7 @@ async fn start_worktree(
             now,
         };
         create_worktree_unit(&env, &caller, &args)
+            .map_err(|refused| or_kept(refused, first.as_deref(), task.is_some()))
     })
     .await
     .map_err(internal)?
@@ -1097,7 +1132,11 @@ async fn serve_queue(
                 ))
             };
             let claimed = admit(&env, coordinator, &selection, &task, fast_path, &mut judge);
-            if template.is_some() && claimed.as_ref().is_err_and(|r| r.code == "no_capacity") {
+            if template.is_some()
+                && claimed
+                    .as_ref()
+                    .is_err_and(|r| matches!(&*r.code, "no_capacity" | "kept_for_first"))
+            {
                 super::worker_calls::untold(&tokens, &task)?;
             }
             tokens.messages_changed();
@@ -1154,7 +1193,7 @@ async fn serve_queue(
         rows,
         caller,
         start_args,
-        Some(checked),
+        Some((task.task.id.clone(), checked)),
     )
     .await;
     let handle = tokio::runtime::Handle::current();
@@ -1187,7 +1226,10 @@ async fn serve_queue(
             Some((unit, session))
         });
         if let Some((unit, session)) = placed {
-            if let Err(error) = handle.block_on(directory.send_prompt(
+            if unit.parking.brief_due {
+                // It was put on hold while it started: the look at the sessions stops it, and it reads
+                // its brief after the resume (#2956 FR-031).
+            } else if let Err(error) = handle.block_on(directory.send_prompt(
                 &unit.daemon,
                 &session,
                 &first_prompt(&task, tokens.queue.plan(id).ok().flatten().map(|(p, _)| p)),
@@ -1217,6 +1259,7 @@ const AUTO_START_PASS: usize = 50;
 /// Refusals that leave a task in TODO for the next tick; any other one is a failed start (#2910).
 const NO_ROOM: &[&str] = &[
     "no_capacity",
+    "kept_for_first",
     "task_waiting",
     "task_blocked",
     "task_running",
@@ -1231,7 +1274,10 @@ const NO_ROOM: &[&str] = &[
 /// coordinator's own call. Stops at the first pick that cannot start. A start that fails for a
 /// cause other than no room is told once and held until the coordinator acts. Only called while a
 /// daemon has room, or where a worker gets a pod of its own: the places are read here then.
-pub(super) async fn auto_start_tick(
+///
+/// `first`: the tasks marked to run first instead, with auto-start on or off (#2956 FR-016).
+pub(super) async fn start_tick(
+    first: bool,
     shared: &std::sync::Arc<crate::platform::runtime::Shared>,
     tokens: &std::sync::Arc<crate::trackers::tokens::TokenService>,
     directory: &std::sync::Arc<dyn crate::fleet::directory::LinkDirectory>,
@@ -1244,7 +1290,11 @@ pub(super) async fn auto_start_tick(
                 ..store.queue_env()
             };
             let running = super::queue::running_coordinators(&store)?;
-            let pick = super::queue::auto_start_next(&env, &running)?;
+            let pick = if first {
+                super::queue::first_start_next(&env, &running)?
+            } else {
+                super::queue::auto_start_next(&env, &running)?
+            };
             Ok::<_, CoordinatorCallError>((pick, store.projects.list().map_err(store_error)?))
         })
         .await;
@@ -2229,6 +2279,38 @@ pub fn serve_tool(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2956 FR-017: what is short because of a first task says so, and what is just full does not.
+    #[test]
+    fn a_kept_place_of_a_machine_is_no_candidate_and_its_refusal_names_the_first_task() {
+        let at = |daemon: &str, headroom| Candidate {
+            daemon: daemon.to_owned(),
+            healthy: true,
+            current_version: true,
+            headroom,
+            load: 0,
+            placements: Default::default(),
+            clonable: Default::default(),
+            git_author: Some(true),
+        };
+        let kept = |machine: &str| {
+            let machine = Pool::Machine(machine.to_owned());
+            std::collections::BTreeMap::from([(machine, "Fix the checks".to_owned())])
+        };
+        let mut both = [at("d1", true), at("d2", true)];
+        let first = leave_kept(&mut both, &kept("d1"));
+        assert_eq!(both.map(|c| c.headroom), [false, true]);
+        let refused = |first: Option<&str>| {
+            let full = CoordinatorCallError::new("no_capacity", "full");
+            or_kept(full, first, true)
+        };
+        let named = refused(first.as_deref());
+        assert_eq!(named.code, "kept_for_first");
+        assert!(named.message.contains("Fix the checks"));
+        assert!(NO_ROOM.contains(&named.code.as_str()));
+        let first = leave_kept(&mut [at("d1", false)], &kept("d1"));
+        assert_eq!(refused(first.as_deref()).code, "no_capacity");
+    }
 
     #[test]
     fn a_call_names_a_project_by_identity_name_or_the_label_the_client_shows() {

@@ -153,7 +153,7 @@ impl SqlQueueStore {
         })
     }
 
-    async fn set_hold_note(
+    pub(super) async fn set_hold_note(
         &self,
         tx: &mut sqlx::AnyConnection,
         task: &str,

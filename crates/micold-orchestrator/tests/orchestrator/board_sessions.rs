@@ -285,8 +285,8 @@ impl World {
         value
     }
 
-    /// A task of project `a` whose worker implements, live in its workspace.
-    fn implementing(&self) -> (String, String) {
+    /// A task of project `a` and its worker, which was just made.
+    fn starting(&self) -> (String, String) {
         let made = self.call(
             "enqueue_task",
             json!({"project": "a", "title": "one", "brief": "do the thing"}),
@@ -299,9 +299,20 @@ impl World {
             .for_coordinator(CoordinatorId::new(C))
             .with_session(&session);
         let unit = self.units.start_unit(new).unwrap().record.id;
-        self.queue.link_unit(&task, unit.as_str()).unwrap();
-        self.fake.place(&session, &task_branch(&task));
-        record_plan(&self.env(), unit.as_str(), "first this").unwrap();
+        (task, unit.as_str().to_owned())
+    }
+
+    /// The worker of `task` is there, live in its workspace.
+    fn link(&self, task: &str, unit: &str) {
+        self.queue.link_unit(task, unit).unwrap();
+        self.fake.place(&format!("s-{task}"), &task_branch(task));
+    }
+
+    /// A task of project `a` whose worker implements, live in its workspace.
+    fn implementing(&self) -> (String, String) {
+        let (task, unit) = self.starting();
+        self.link(&task, &unit);
+        record_plan(&self.env(), &unit, "first this").unwrap();
         // It read that IMPLEMENT is open.
         for (m, _) in self.messages.list(C).unwrap() {
             let read = StatePatch {
@@ -310,7 +321,7 @@ impl World {
             };
             self.messages.patch(&m.id, &read).unwrap();
         }
-        (task, unit.as_str().to_owned())
+        (task, unit)
     }
 
     fn report(&self, unit: &str) -> String {
@@ -1365,6 +1376,31 @@ fn a_held_worker_is_parked_and_stopped_in_the_middle_of_its_turn_and_goes_on_onc
         assert!(!w.unit(&unit).is_parked());
         w.look();
         assert!(w.fake.called().is_empty(), "one session runs");
+    });
+}
+
+/// FR-031: on a shared machine the start of a held task still ends in a worker, which reads its brief
+/// after the resume.
+#[test]
+fn a_task_held_while_its_worker_starts_gets_its_brief_after_the_resume() {
+    each(|w| {
+        let (task, unit) = w.starting();
+        w.hold(&task);
+        w.link(&task, &unit);
+        assert!(w.unit(&unit).parking.brief_due);
+        let session = format!("s-{task}");
+        w.look();
+        assert_eq!(w.fake.called(), [format!("stop {session}")]);
+        w.look();
+        w.resume(&task);
+        w.tick(1);
+        w.look();
+        assert_eq!(w.fake.called(), [format!("restart {session}")]);
+        let typed = w.looks();
+        let briefs = typed.iter().filter(|t| t.contains("do the thing"));
+        assert_eq!(briefs.count(), 1, "{typed:?}");
+        assert!(!w.unit(&unit).parking.brief_due);
+        assert!(w.looks().is_empty());
     });
 }
 

@@ -127,12 +127,19 @@ impl Rig {
             )
             .await;
         assert_eq!(saved["type"], "project_registry", "{saved}");
-        let made = ws
-            .ask(json!({"id": 1, "type": "create_coordinator", "name": "api", "projects": [PROJECT]}))
-            .await;
-        let coordinator = made["coordinator"]["id"].as_str().unwrap().to_owned();
         let rig = Self { api, daemon, home };
-        rig.stored(move |db| {
+        rig.coordinator("api", SESSION).await;
+        rig
+    }
+
+    /// Makes the coordinator `name`, which runs in `session`.
+    async fn coordinator(&self, name: &str, session: &str) {
+        let make = json!({"id": 1, "type": "create_coordinator", "name": name,
+            "projects": [PROJECT]});
+        let made = self.api.client().await.ask(make).await;
+        let coordinator = made["coordinator"]["id"].as_str().unwrap().to_owned();
+        let session = session.to_owned();
+        self.stored(move |db| {
             SqlCoordinatorRuntimeStore::new(db, TenantId::default())
                 .put(&RuntimeRow {
                     coordinator,
@@ -144,7 +151,7 @@ impl Rig {
                     attempts: 0,
                     series_started_at: 100,
                     running_since: Some(101),
-                    session: Some(SESSION.to_owned()),
+                    session: Some(session),
                     last_briefing: None,
                     unlinked_since: None,
                     updated_at: 101,
@@ -152,7 +159,33 @@ impl Rig {
                 .unwrap();
         })
         .await;
-        rig
+    }
+
+    /// Sets the project's own rules of the board.
+    async fn kanban(&self, own: Value) {
+        let mut ws = self.api.client().await;
+        let patch = json!({"id": 4, "type": "update_project", "project": PROJECT,
+            "patch": {"kanban": own}});
+        let saved = ws.ask(patch).await;
+        assert_eq!(saved["type"], "project_registry", "{saved}");
+    }
+
+    /// The user runs `task` first and holds `picks` for it.
+    async fn run_first(&self, task: &str, picks: &[&str]) {
+        let order = json!({"id": 5, "type": "run_task_first", "task": task, "hold": picks});
+        let answer = self.api.client().await.ask(order).await;
+        assert_eq!(answer["type"], "task", "{answer}");
+    }
+
+    /// The orchestrator ends and another one starts on the same data; the daemon links to it.
+    async fn restart(self) -> Self {
+        let Self { api, daemon, home } = self;
+        let state = Arc::clone(&daemon.state);
+        drop(daemon);
+        let dir = api.stop().await;
+        let api = Api::start_tokens_in(dir, fast(), |_, _| {}).await;
+        let daemon = link(&api, state).await;
+        Self { api, daemon, home }
     }
 
     /// `read` over the running orchestrator's database, off the async runtime.
@@ -184,8 +217,12 @@ impl Rig {
     }
 
     async fn enqueue(&self, title: &str) -> String {
+        self.enqueue_as(SESSION, title).await
+    }
+
+    async fn enqueue_as(&self, session: &str, title: &str) -> String {
         let args = json!({"project": PROJECT, "title": title, "brief": "go"});
-        let made = self.call("enqueue_task", args).await.unwrap();
+        let made = self.call_as(session, "enqueue_task", args).await.unwrap();
         made["id"].as_str().unwrap().to_owned()
     }
 
@@ -412,6 +449,129 @@ async fn a_held_worker_stops_and_the_same_conversation_goes_on_after_the_resume(
     let told = rig.told_once(&task).await;
     assert_eq!(told["cause"], "goes_on");
     assert_eq!(told["cut_off"], true);
+}
+
+/// US2, E1: the first task gets the room of the one that is held for it, before the others and without
+/// auto-start, and the held one waits for a person's resume.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_task_starts_in_the_place_of_the_held_one_which_stays_on_hold() {
+    let rig = Rig::start().await;
+    rig.kanban(json!({"limits": {"plan": 1, "implement": 1}}))
+        .await;
+    let a = rig.enqueue("Paging").await;
+    let dir = rig.start_worker(&a).await;
+    let before = at_work(&dir).await;
+    let b = rig.enqueue("Search").await;
+    let c = rig.enqueue("Fix the checks").await;
+
+    let ask = json!({"id": 8, "type": "get_first_room", "task": c});
+    let room = rig.api.client().await.ask(ask).await["room"].clone();
+    assert_eq!(room["full"][0]["room"]["phase"], "plan", "{room}");
+    assert_eq!(room["full"][0]["short"], 1, "{room}");
+    assert_eq!(room["takers"][0]["task"], *a, "{room}");
+    assert_eq!(room["takers"][0]["frees"], json!([0]), "{room}");
+
+    rig.run_first(&c, &[&a]).await;
+    until("the held worker's processes are gone", 30, async || {
+        !before.alive()
+    })
+    .await;
+    until("the first task's worker runs", 60, async || {
+        rig.item(&c).await.unit.is_some()
+    })
+    .await;
+    assert!(rig.item(&b).await.unit.is_none(), "it waits for its turn");
+    at_work(&rig.folder(&c).await).await;
+
+    rig.to_ci(&c, 72).await;
+    let held = rig.item(&a).await;
+    assert_eq!(held.hold.unwrap().for_task.as_deref(), Some(&*c));
+    assert_eq!(structured::starts(&dir), 1);
+    std::fs::remove_file(dir.join("child-record")).unwrap();
+    rig.order("resume_task", &a).await;
+    at_work(&dir).await;
+    assert!(holds_slot(&rig.item(&a).await));
+}
+
+/// US2, E3: a hold and a mark outlast the orchestrator, and the marked task starts once room frees.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hold_and_a_first_mark_survive_a_restart() {
+    let rig = Rig::start().await;
+    rig.kanban(json!({"limits": {"plan": 1}})).await;
+    let a = rig.enqueue("Paging").await;
+    let dir = rig.start_worker(&a).await;
+    let before = at_work(&dir).await;
+    rig.order("hold_task", &a).await;
+    let b = rig.enqueue("Search").await;
+    let taken = rig.start_worker(&b).await;
+    let working = at_work(&taken).await;
+    let c = rig.enqueue("Fix the checks").await;
+    rig.run_first(&c, &[]).await;
+    until("the held worker's processes are gone", 30, async || {
+        !before.alive()
+    })
+    .await;
+
+    let rig = rig.restart().await;
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    assert!(rig.item(&a).await.hold.is_some());
+    assert_eq!(structured::starts(&dir), 1, "nobody started it");
+    let first = rig.item(&c).await;
+    assert!(first.first.is_some() && first.unit.is_none());
+    assert!(working.alive());
+    rig.order("hold_task", &b).await;
+    until("the first task's worker runs", 60, async || {
+        rig.item(&c).await.unit.is_some()
+    })
+    .await;
+    assert!(rig.item(&a).await.hold.is_some());
+}
+
+/// US2, E4: two coordinators that ask all the time and auto-start never get the room of a first task.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_task_gets_the_room_before_every_coordinator_that_asks() {
+    const OTHER: &str = "7b1f3a52-0000-4000-8000-000000000002";
+    let rig = Rig::start().await;
+    rig.coordinator("web", OTHER).await;
+    rig.kanban(json!({"limits": {"plan": 1}, "rules": {"auto_start": true}}))
+        .await;
+    let mut has = rig.enqueue("Round 0").await;
+    until("auto-start starts the only task", 30, async || {
+        rig.item(&has).await.unit.is_some()
+    })
+    .await;
+    let mine = rig.enqueue("Mine").await;
+    let theirs = rig.enqueue_as(OTHER, "Theirs").await;
+    let codes = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let asks = async |session: &str, task: &str| loop {
+        let refused = rig.call_as(session, "start_task", json!({"task": task}));
+        let refused = refused.await.expect_err("the room is the first task's");
+        let code = refused.split(':').next().unwrap_or_default().to_owned();
+        codes.lock().unwrap().insert(code);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    };
+    let rounds = async {
+        for round in 1..=20 {
+            let first = rig.enqueue(&format!("Round {round}")).await;
+            rig.run_first(&first, &[&has]).await;
+            until("the first task has its worker", 60, async || {
+                rig.item(&first).await.unit.is_some()
+            })
+            .await;
+            has = first;
+        }
+    };
+    tokio::select! {
+        () = asks(SESSION, &mine) => unreachable!(),
+        () = asks(OTHER, &theirs) => unreachable!(),
+        () = rounds => {}
+    }
+    for task in [&mine, &theirs] {
+        assert!(rig.item(task).await.unit.is_none());
+    }
+    let codes = codes.into_inner().unwrap();
+    let known = ["kept_for_first", "no_capacity"].map(str::to_owned);
+    assert_eq!(codes, known.into());
 }
 
 /// US3, E2: checks that fail and a review that asks for changes during the hold start nobody and count

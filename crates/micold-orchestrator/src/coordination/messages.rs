@@ -823,7 +823,7 @@ pub(crate) fn watch_worker_exits(
             // The load of the daemons that exist says nothing about a pod that is not made yet.
             let own_pods = tokens.worker_service().cloned();
             let by_daemon = own_pods.is_none();
-            let (print, any, free) = tokio::task::spawn_blocking(move || {
+            let (print, any, free, has_first) = tokio::task::spawn_blocking(move || {
                 let free = by_daemon && super::coordinator_calls::slot_free(&gate, &store);
                 let print = by_daemon
                     .then(|| capacity_fingerprint(&store, &online, free))
@@ -833,10 +833,11 @@ pub(crate) fn watch_worker_exits(
                         .iter()
                         .any(|u| u.record.state == UnitState::Running && u.session_id.is_some())
                 });
-                (print, any, free)
+                let has_first = store.queue.has_first().unwrap_or(false);
+                (print, any, free, has_first)
             })
             .await
-            .unwrap_or((None, false, false));
+            .unwrap_or((None, false, false, false));
             if print.is_some() && print != last {
                 // The first look is a boot: a transition too, so a waiting coordinator hears.
                 last = print;
@@ -855,9 +856,7 @@ pub(crate) fn watch_worker_exits(
             let seen = capacity.clone();
             // The places for pods decide only about a task that runs first.
             let cluster = match &own_pods {
-                Some(pods) if tokens.queue.has_first().unwrap_or(false) => {
-                    pods.cluster().await.ok()
-                }
+                Some(pods) if has_first => pods.cluster().await.ok(),
                 _ => None,
             };
             let gate = std::sync::Arc::clone(&strong);
@@ -872,11 +871,15 @@ pub(crate) fn watch_worker_exits(
             })
             .await
             .unwrap_or(capacity);
+            // First tasks before all others (#2956 FR-016), whether or not their project has auto-start.
             // Auto-start (#2910): every tick, so a changed setting is seen; only while a daemon has
             // room. Where workers get pods of their own it goes before each look, which tells only
             // of what it leaves.
+            if has_first && (free || own_pods.is_some()) {
+                super::coordinator_calls::start_tick(true, &strong, &tokens, &directory).await;
+            }
             if free || (own_pods.is_some() && announced.due(tokens.now())) {
-                super::coordinator_calls::auto_start_tick(&strong, &tokens, &directory).await;
+                super::coordinator_calls::start_tick(false, &strong, &tokens, &directory).await;
             }
             if let Some(pods) = own_pods {
                 announced.look(&pods, &tokens, &directory).await;

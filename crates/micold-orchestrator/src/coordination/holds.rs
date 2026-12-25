@@ -4,9 +4,10 @@ use micold_core::access::audit::NewAuditEntry;
 use std::collections::BTreeMap;
 
 use micold_core::coordination::board::{
-    self, comes_after, FirstMark, Gate, Item, Kind, Lacks, Obstacle, Phase, Pool, Slot, StartState,
-    WaitCause,
+    self, comes_after, FirstMark, Gate, Item, Kind, Lacks, MoveCause, Obstacle, Phase, Pool, Slot,
+    StartState, WaitCause,
 };
+use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
 use micold_core::platform::client_api::messages::{
     FirstLacks, FirstRoom, FullRoom, OrderedBy as OrderedByRow, RequestBody, RoomKind,
@@ -22,6 +23,7 @@ use super::board_store::Loaded;
 use super::messages::{event, Pointer};
 use super::queue::{internal, phase_row, refusal, waiting, QueueEnv, Sessions};
 use super::queue_store::{SqlQueueStore, StoredTask};
+use super::worker_pods_store::PodWrite;
 use crate::trackers::tokens::TokenService;
 
 /// The event of a coordinator whose task a user put on hold (FR-023).
@@ -198,6 +200,14 @@ impl Loaded {
                 });
             }
         });
+        // Nothing in a pod that is still starting is anybody's work: the start ends as a cancelled one
+        // does, and the task keeps its position (FR-031).
+        if let Some(row) = self.starting.remove(id) {
+            if let Some(ended) = row.ended(Ended::Closed, now) {
+                self.pods.push(PodWrite::put(&row, ended));
+                self.enter(id, Phase::Todo, MoveCause::HeldAtStart, now);
+            }
+        }
         true
     }
 
@@ -625,7 +635,9 @@ impl TokenService {
         hold: &[String],
     ) -> Result<(TaskRow, Option<Pointer>), CoordinatorCallError> {
         let by = OrderedBy::of_user(by);
-        self.changed_by_user(task, run_first(&self.queue_env(), &by, task, hold))
+        let first = run_first(&self.queue_env(), &by, task, hold);
+        self.release_starts();
+        self.changed_by_user(task, first)
     }
 
     /// A user takes that mark away (`clear_task_first`). Wakes the feed. **Blocking.**
@@ -652,7 +664,23 @@ impl TokenService {
         task: &str,
     ) -> Result<(TaskRow, Option<Pointer>), CoordinatorCallError> {
         let by = OrderedBy::of_user(by);
-        self.changed_by_user(task, hold(&self.queue_env(), &by, task))
+        let held = hold(&self.queue_env(), &by, task);
+        self.release_starts();
+        self.changed_by_user(task, held)
+    }
+
+    /// The pods whose start a hold ended go now, and not with the next look at them. **Blocking.**
+    pub(super) fn release_starts(&self) {
+        let Some(pods) = self.worker_service() else {
+            return;
+        };
+        let rows = self.worker_pods.list().unwrap_or_default();
+        for row in rows.iter().filter(|r| r.state == WorkerState::Releasing) {
+            if let Some(instance) = &row.instance {
+                pods.cancel_start(instance);
+            }
+            pods.drive(&row.unit);
+        }
     }
 
     /// A user resumes `task` (`resume_task`). Wakes the feed. **Blocking.**

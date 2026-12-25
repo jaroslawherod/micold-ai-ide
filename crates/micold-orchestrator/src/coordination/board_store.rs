@@ -16,6 +16,7 @@ use micold_core::coordination::kanban::{KanbanDefaults, KanbanOverride, NO_CHECK
 use micold_core::coordination::message::{NewMessage, Outcome, StoredMessage};
 use micold_core::coordination::pr_monitor::{Ci, CiReason, Mergeable, PrState, ReviewLink};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
+use micold_core::coordination::worker_pod::{WorkerRecord, WorkerState};
 use micold_core::fleet::store::StoreError;
 use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
@@ -24,6 +25,7 @@ use super::beside_store::{Beside, LastStart, Wrote};
 use super::decisions_store::StoredDecision;
 use super::messages::BOUNCE_QUESTION;
 use super::queue_store::{Failure, SqlQueueStore, StoredTask, COLUMNS};
+use super::worker_pods_store::{rows_in, PodWrite};
 
 /// What a board run knows from outside the queue's tables.
 #[derive(Clone, Copy)]
@@ -142,6 +144,9 @@ pub struct Loaded {
     /// What a person's orders tell and leave in the audit log, stored with them (#2956).
     pub(super) told: Vec<NewMessage>,
     pub(super) audited: Vec<NewAuditEntry>,
+    /// The worker pods that are starting, by task, and what a hold makes of them (#2956 FR-031).
+    pub(super) starting: BTreeMap<String, WorkerRecord>,
+    pub(super) pods: Vec<PodWrite>,
 }
 
 impl Loaded {
@@ -825,10 +830,23 @@ impl SqlQueueStore {
         let rooms = self
             .rooms_in(&mut *conn, &tasks, &items, reads, now, quiet_until)
             .await?;
+        let starts = |t: &StoredTask| t.is_open() && t.unit.is_none() && !t.place_in(Phase::Todo);
+        let mut starting = BTreeMap::new();
+        if tasks.iter().any(starts) {
+            for row in rows_in(&mut *conn, &self.tenant()).await? {
+                if row.state != WorkerState::Starting {
+                    continue;
+                }
+                if let Some(task) = row.task.clone() {
+                    starting.insert(task, row);
+                }
+            }
+        }
         let unstopped = self.unstopped.read();
         let unstopped = unstopped.unwrap_or_else(|e| e.into_inner()).clone();
         Ok(Loaded {
             unstopped,
+            starting,
             approval_off,
             let_go,
             block_since,
@@ -1246,6 +1264,9 @@ impl SqlQueueStore {
                 if t.no_checks_told.is_some() && old.no_checks_told.is_none() {
                     done.no_checks.push(t.task.id.clone());
                 }
+            }
+            for write in &loaded.pods {
+                super::worker_pods_store::write_in(&mut tx, &tenant, write).await?;
             }
             self.store_decisions(&mut tx, &decided, &loaded.decisions)
                 .await?;
