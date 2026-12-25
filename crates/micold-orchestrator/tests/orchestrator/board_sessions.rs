@@ -45,7 +45,9 @@ use micold_orchestrator::coordination::pr_watch::{apply_read, PrEnv};
 use micold_orchestrator::coordination::queue::{claim, serve, task_branch, QueueEnv};
 use micold_orchestrator::coordination::queue_store::SqlQueueStore;
 use micold_orchestrator::coordination::reservations_store::SqlReservationStore;
-use micold_orchestrator::coordination::unit_supervision::{UnitAction, UnitSupervisor};
+use micold_orchestrator::coordination::unit_supervision::{
+    About, Telling, UnitAction, UnitSupervisor,
+};
 use micold_orchestrator::coordination::units_store::SqlUnitStore;
 use micold_orchestrator::fleet::directory::{ApiError, CreateOptions, LinkDirectory};
 use micold_orchestrator::platform::store::StoreHandle;
@@ -891,28 +893,36 @@ fn a_parked_unit_is_on_no_ladder_and_never_stuck() {
             .with_session(session.0.to_string());
         let unit = w.units.start_unit(new).unwrap().record.id;
         let supervisor = UnitSupervisor::new(3, 60);
-        let at = |now| MessageEnv {
-            now,
-            ..w.message_env()
+        let outbox = Outbox::default();
+        let see = |now, row: &micold_core::platform::protocol::messages::SessionSummary| {
+            let env = MessageEnv {
+                now,
+                ..w.message_env()
+            };
+            let telling = Telling {
+                outbox: &outbox,
+                about: &|_| Some(About::default()),
+            };
+            supervisor.observe(&env, &telling, "d1", row)
         };
         w.queue.park_unit(&unit, w.now).unwrap();
         let mut row = summary(session, 0);
         assert_eq!(
-            supervisor.observe(&at(1_000), "d1", &row),
+            see(1_000, &row),
             UnitAction::None,
             "silent for longer than the window"
         );
         row.lifecycle = WireLifecycle::Restarting { attempts: 2 };
-        assert_eq!(supervisor.observe(&at(1_000), "d1", &row), UnitAction::None);
+        assert_eq!(see(1_000, &row), UnitAction::None);
         assert_eq!(supervisor.ladder(unit.as_str()).failures, 0);
+        let mut cut_off = summary(session, 0);
+        cut_off.interrupted_at = Some(1);
+        assert_eq!(see(1_000, &cut_off), UnitAction::None, "told of nothing");
         // It runs again: the clock starts at that moment.
         w.queue.unpark_unit(&unit).unwrap();
         let row = summary(session, 0);
-        assert_eq!(supervisor.observe(&at(1_010), "d1", &row), UnitAction::None);
-        assert!(matches!(
-            supervisor.observe(&at(1_100), "d1", &row),
-            UnitAction::Emit(_)
-        ));
+        assert_eq!(see(1_010, &row), UnitAction::None);
+        assert!(matches!(see(1_100, &row), UnitAction::Emit(_)));
     });
 }
 

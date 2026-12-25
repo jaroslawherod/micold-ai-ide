@@ -254,6 +254,8 @@ pub struct TokenService {
     pub(crate) merging: std::sync::Mutex<()>,
     /// What the last look at the workers' sessions saw (#2814 FR-030).
     pub(crate) looks: crate::coordination::board_sessions::Looks,
+    /// What the last look at the coordinators' sessions saw (#2995 FR-038).
+    pub(crate) wakes: crate::coordination::coordinator_wakes::Wakes,
     /// The PR monitors (#2778 M6, migration 0025), on the same store.
     pub(crate) prs: Arc<crate::coordination::pr_monitors_store::SqlPrStore>,
     /// The approvals and unanswered drafts of the coordinators' issue writes (#2816, migration 0030).
@@ -323,6 +325,7 @@ impl TokenService {
             posting: Default::default(),
             merging: Default::default(),
             looks: Default::default(),
+            wakes: Default::default(),
             prs: Arc::new(crate::coordination::pr_monitors_store::SqlPrStore::new(
                 Arc::clone(&db),
                 tenant.clone(),

@@ -12,6 +12,7 @@ pub mod coordinator_hooks;
 pub mod coordinator_pods;
 pub mod coordinator_runtime;
 pub mod coordinator_runtime_store;
+pub(crate) mod coordinator_wakes;
 pub mod coordinators_store;
 pub mod decisions_store;
 pub mod holds;

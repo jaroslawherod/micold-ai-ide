@@ -176,6 +176,16 @@ fn store(
     Ok((stored, pointer))
 }
 
+/// Stores `event`, which asks for no reaction: it is in the inbox, and no pointer tells of it.
+pub(super) fn store_quiet(
+    env: &MessageEnv<'_>,
+    event: NewMessage,
+) -> Result<(), CoordinatorCallError> {
+    validate(&event).map_err(message_error)?;
+    env.messages.insert(event, env.now).map_err(internal)?;
+    Ok(())
+}
+
 /// The pointer that tells the reader of the new message `stored`, marked outstanding; none while
 /// the reader has another one outstanding.
 pub(super) fn pointer_of(

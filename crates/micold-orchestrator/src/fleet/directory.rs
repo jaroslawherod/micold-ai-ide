@@ -6481,6 +6481,8 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
                 _ => None,
             },
             process: process(&session.lifecycle),
+            interrupted_at: session.interrupted_at,
+            paused_on_user: session.paused_on_user,
         });
     }
 }
