@@ -455,6 +455,7 @@
   "settings.daemons.title": "Demony",
   "settings.daemons.none": "Żaden demon nie jest znany.",
   "settings.daemons.details": "{kind} · protokół {version}",
+  "settings.daemons.unsupportedKind": "{kind}: środowisko nie jest już obsługiwane",
   "settings.daemons.lastSeen": "Ostatnio widziany",
   "settings.daemons.neverSeen": "Nigdy nie widziany",
   "settings.daemons.reconnect": "Połącz ponownie",

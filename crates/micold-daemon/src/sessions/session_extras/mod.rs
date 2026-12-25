@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use micold_core::platform::daemon_config::{
-    session_file_refusal, DaemonConfig, Kind, SessionFile, DEFAULT_FILE_MODE,
+    session_file_refusal, DaemonConfig, SessionFile, DEFAULT_FILE_MODE,
 };
 
 use crate::sessions::supervisor::{shell_word, EnvEdit};
@@ -26,34 +26,32 @@ pub(crate) struct Extras {
     pub git: Vec<(String, String)>,
 }
 
-/// The extras of `config`. The git ones apply to a sandbox (container, Kubernetes) only: on a host
-/// the user's own git configuration and keys stand.
+/// The extras of `config`. The git ones are a pod's own: its sessions have no user's git
+/// configuration or keys to stand on.
 pub(crate) fn extras(config: &DaemonConfig) -> Extras {
     let mut out = Extras::default();
-    if matches!(config.daemon.kind, Kind::Container | Kind::Kubernetes) {
-        let git = &config.git;
-        if let (Some(key), Some(known)) = (&git.ssh_key_file, &git.known_hosts_file) {
-            out.env.push((
-                "GIT_SSH_COMMAND".into(),
-                format!(
-                    "ssh -i {} -o UserKnownHostsFile={} -o IdentitiesOnly=yes",
-                    shell_word(&key.path().to_string_lossy()),
-                    shell_word(&known.to_string_lossy())
-                ),
-            ));
-        }
-        match &git.signing_key_file {
-            Some(key) => out.git.push((
-                "user.signingkey".into(),
-                key.path().to_string_lossy().into(),
-            )),
-            // The shared copy of the user's configuration may ask for signing, and no key reached
-            // the sandbox: signing is off rather than every commit failing.
-            None => out.git.extend([
-                ("commit.gpgsign".to_string(), "false".to_string()),
-                ("tag.gpgsign".to_string(), "false".to_string()),
-            ]),
-        }
+    let git = &config.git;
+    if let (Some(key), Some(known)) = (&git.ssh_key_file, &git.known_hosts_file) {
+        out.env.push((
+            "GIT_SSH_COMMAND".into(),
+            format!(
+                "ssh -i {} -o UserKnownHostsFile={} -o IdentitiesOnly=yes",
+                shell_word(&key.path().to_string_lossy()),
+                shell_word(&known.to_string_lossy())
+            ),
+        ));
+    }
+    match &git.signing_key_file {
+        Some(key) => out.git.push((
+            "user.signingkey".into(),
+            key.path().to_string_lossy().into(),
+        )),
+        // The shared copy of the user's configuration may ask for signing, and no key reached
+        // the sandbox: signing is off rather than every commit failing.
+        None => out.git.extend([
+            ("commit.gpgsign".to_string(), "false".to_string()),
+            ("tag.gpgsign".to_string(), "false".to_string()),
+        ]),
     }
     if let Some(ca) = config.network.as_ref().and_then(|n| n.ca_file.as_ref()) {
         let ca = ca.to_string_lossy().into_owned();

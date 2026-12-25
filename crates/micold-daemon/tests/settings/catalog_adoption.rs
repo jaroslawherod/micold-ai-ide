@@ -414,8 +414,6 @@ fn nothing_in_the_catalog_erases_a_projects_memory() {
 /// at all then cleared both — measured, on a running client, before this test existed.
 #[test]
 fn a_service_settings_write_leaves_the_clients_own_fields_alone() {
-    use micold_core::fleet::sandbox::placement::PlacementKind;
-    use micold_core::fleet::sandbox::CredentialShare;
     use micold_core::platform::settings::Settings;
     use micold_core::platform::theme::ThemePreference;
 
@@ -429,16 +427,11 @@ fn a_service_settings_write_leaves_the_clients_own_fields_alone() {
     );
 
     // Then the user saves Settings. The client writes the whole document first — a theme and a
-    // shared credential the daemon has never heard of — and only then sends `SettingsSet`.
+    // setting the daemon has never heard of — and only then sends `SettingsSet`.
     let store = JsonFileSettingsStore::at(settings_path.clone());
     let mut written = store.load().settings;
     written.theme = ThemePreference::Dark;
-    written.daemon.placement = PlacementKind::LocalSandbox;
-    written
-        .daemon
-        .sandbox
-        .credentials
-        .insert(CredentialShare::AiCliAuth);
+    written.show_raw_events = true;
     store.save(&written).unwrap();
 
     catalog.set_scrollback(20_000).unwrap();
@@ -452,18 +445,9 @@ fn a_service_settings_write_leaves_the_clients_own_fields_alone() {
         ThemePreference::Dark,
         "the daemon reverted the theme the client had just saved"
     );
-    assert_eq!(
-        after.daemon.placement,
-        PlacementKind::LocalSandbox,
-        "the daemon reverted where the client had asked the service to run"
-    );
     assert!(
-        after
-            .daemon
-            .sandbox
-            .credentials
-            .contains(&CredentialShare::AiCliAuth),
-        "the daemon cleared a credential the user had explicitly shared"
+        after.show_raw_events,
+        "the daemon reverted a setting the client had just saved"
     );
 
     // And it did write its own fields, or the merge above would be preserving by doing nothing.

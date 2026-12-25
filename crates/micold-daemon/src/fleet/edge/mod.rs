@@ -93,7 +93,7 @@ impl EdgeArgs {
     pub fn config_text(&self) -> String {
         let enroll = self.enroll_args();
         format!(
-            "schema = 1\n[daemon]\nname = {name:?}\nid = {name:?}\nkind = \"host\"\n\
+            "schema = 1\n[daemon]\nname = {name:?}\nid = {name:?}\nkind = \"kubernetes\"\n\
              [orchestrator]\nurl = {url:?}\nca_file = {ca:?}\ncert_file = {cert:?}\nkey_file = {key:?}\n",
             name = self.name.as_str(),
             url = self.link_url,

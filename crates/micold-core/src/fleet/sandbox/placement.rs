@@ -79,24 +79,6 @@ impl Placement {
         }
     }
 
-    /// The placement a registry daemon's runtime stands for; `None` for a runtime this build
-    /// cannot start, and for a Kubernetes daemon, which the client reaches through its own dial
-    /// (feature 686) rather than a sandbox placement. Pure, like [`Self::resolve`], and
-    /// independent of the global placement choice.
-    pub fn from_runtime(runtime: &crate::fleet::daemons::DaemonRuntime) -> Option<Self> {
-        use crate::fleet::daemons::DaemonRuntime;
-        match runtime {
-            DaemonRuntime::Host => Some(Placement::HostProcess),
-            DaemonRuntime::Container(c) => {
-                Some(Placement::LocalSandbox(Box::new(c.profile.clone())))
-            }
-            DaemonRuntime::Ssh(s) => Some(Placement::Remote(RemotePlacement {
-                target: s.target.clone(),
-            })),
-            DaemonRuntime::Kubernetes(_) | DaemonRuntime::Unsupported { .. } => None,
-        }
-    }
-
     /// Which stored choice this placement came from.
     pub fn kind(&self) -> PlacementKind {
         match self {

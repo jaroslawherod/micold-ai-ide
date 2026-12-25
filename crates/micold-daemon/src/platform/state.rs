@@ -1093,30 +1093,26 @@ fn attempted(outcome: &micold_core::workspaces::env_include::EnvIncludeOutcome) 
     }
 }
 
-/// The image this service's sessions run in: `daemon.image`, empty on the host.
+/// The image this service's sessions run in, empty when unknown.
 pub(crate) fn image_reference() -> String {
     crate::platform::settings::current().image.clone()
 }
 
-/// The `HOME` a container daemon must run with: `daemon.home` when the daemon is in a container
-/// (`image` non-empty) and `HOME` is something else. sshd resets `HOME` to the image user's passwd
-/// home, so a daemon started through it sent every session's conversations, sign-ins and config
-/// into the image's ephemeral layer, lost with the container (#1459). `None`: nothing to change.
-pub fn container_home_fix(
-    image: &str,
-    micold_home: Option<&std::ffi::OsStr>,
+/// The `HOME` the daemon must run with: `daemon.home` when it is set and `HOME` is something else,
+/// so that sessions keep their conversations, sign-ins and config where the file says and not in
+/// the image's ephemeral layer (#1459). `None`: nothing to change.
+pub fn home_fix(
+    configured: Option<&std::ffi::OsStr>,
     home: Option<&std::ffi::OsStr>,
 ) -> Option<PathBuf> {
-    let wanted = micold_home.filter(|h| !h.is_empty())?;
-    (!image.is_empty() && home != Some(wanted)).then(|| PathBuf::from(wanted))
+    let wanted = configured.filter(|h| !h.is_empty())?;
+    (home != Some(wanted)).then(|| PathBuf::from(wanted))
 }
 
-/// Make this daemon's `HOME` the container's `daemon.home`, before anything reads it, so the
-/// sessions it spawns keep their data where the container mounts it ([`container_home_fix`]).
+/// Make this daemon's `HOME` the configured `daemon.home`, before anything reads it ([`home_fix`]).
 /// Call it once, at startup, before other threads exist.
-pub fn align_container_home() {
-    let fix = container_home_fix(
-        &image_reference(),
+pub fn align_home() {
+    let fix = home_fix(
         crate::platform::settings::current()
             .home
             .as_deref()
@@ -1124,7 +1120,7 @@ pub fn align_container_home() {
         std::env::var_os("HOME").as_deref(),
     );
     if let Some(home) = fix {
-        tracing::info!(home = %home.display(), "container HOME differs from daemon.home; using daemon.home");
+        tracing::info!(home = %home.display(), "HOME differs from daemon.home; using daemon.home");
         std::env::set_var("HOME", home);
     }
 }
@@ -1856,19 +1852,14 @@ impl DaemonState {
             })
     }
 
-    /// Which T065 mount shape this daemon's own sign-in relink should target, from
-    /// `daemon.kind`: `Some` only for a sandbox kind (`is_sandbox`, container or kubernetes) —
-    /// `None` on host and SSH, where [`Self::relink_ai_cli_sign_ins_before_launch`] must not run
-    /// at all (SC-008 forbids ever touching a host/SSH session's real sign-in file). `None` too
-    /// with no configuration file: a daemon that was never told its own kind cannot know which
+    /// Which T065 mount shape this daemon's own sign-in relink should target. `None` with no
+    /// configuration file: a daemon that was never told its own kind cannot know which
     /// mount shape to recompute, so it relinks nothing rather than guessing.
     fn ai_cli_secrets_base(&self) -> Option<micold_core::fleet::sandbox::SecretsBase> {
         use micold_core::fleet::sandbox::SecretsBase;
         use micold_core::platform::daemon_config::Kind;
         match self.config.get()?.current().daemon.kind {
-            Kind::Container => Some(SecretsBase::ContainerAuth),
             Kind::Kubernetes => Some(SecretsBase::PodSignIn),
-            Kind::Host | Kind::Ssh => None,
         }
     }
 
@@ -4621,65 +4612,9 @@ impl DaemonState {
         which: AiCli,
     ) -> Vec<(String, String)> {
         match self.configured_ai_cli(which) {
-            Some(cli) => {
-                let env = with_configured_env(env, &cli);
-                self.with_host_config_dir(env, which, &cli)
-            }
+            Some(cli) => with_configured_env(env, &cli),
             None => env,
         }
-    }
-
-    /// T065, host and SSH: a configured `sign_in_file` wins, so the session gets
-    /// `<data_dir>/ai/<id>/` as its config dir with the sign-in and the user's own settings linked
-    /// in ([`micold_core::platform::daemon_config::ai_cli::prepare_host_config_dir`]); the machine's own
-    /// sign-in file is never touched. A no-op on a sandbox kind (its sign-in arrives through the
-    /// read-only mount) and without a data directory; a failure is logged, never fatal (FR-019).
-    fn with_host_config_dir(
-        &self,
-        mut env: Vec<(String, String)>,
-        which: AiCli,
-        cli: &micold_core::platform::daemon_config::AiCli,
-    ) -> Vec<(String, String)> {
-        use micold_core::platform::daemon_config::{
-            ai_cli::prepare_host_config_dir,
-            ai_cli_seed::{seed_host_config_dir, uses_machine_sign_in},
-            Kind,
-        };
-        // `use_machine_sign_in` (T099): the CLI keeps the machine's own sign-in and config dir.
-        if uses_machine_sign_in(cli) {
-            return env;
-        }
-        let (Some(sign_in), Some(data_dir)) = (&cli.sign_in_file, self.pasted_data_dir.get())
-        else {
-            return env;
-        };
-        let on_host = matches!(
-            self.config.get().map(|c| c.current().daemon.kind),
-            Some(Kind::Host | Kind::Ssh)
-        );
-        if !on_host {
-            return env;
-        }
-        let live = which.provider().config_dir();
-        match prepare_host_config_dir(data_dir, cli.id, sign_in.path(), live.as_deref()) {
-            Ok(Some((name, dir))) => {
-                env.retain(|(existing, _)| existing != name);
-                env.push((name.to_string(), dir.display().to_string()));
-                // T096/T098: seeded copies beside the sign-in, never links, never copied back.
-                let user_claude_json =
-                    directories::UserDirs::new().map(|dirs| dirs.home_dir().join(".claude.json"));
-                if let Err(e) =
-                    seed_host_config_dir(data_dir, cli, user_claude_json.as_deref(), false)
-                {
-                    tracing::warn!(error = %e, cli = ?cli.id, "could not seed the config dir");
-                }
-            }
-            Ok(None) => {}
-            Err(e) => {
-                tracing::warn!(error = %e, cli = ?cli.id, "could not prepare the sign-in config dir")
-            }
-        }
-        env
     }
 
     /// The `PATH` a session spawned in `cwd` gets (feature 029, BUG-001, FR-003b): the one the
@@ -13573,63 +13508,36 @@ mod offered_tests {
         );
     }
 
-    /// T149 (#1531, Finding 4, MED, continued): `spawn_env_for` (and the `with_gh_shim_path` it
-    /// calls) takes no `daemon.kind` of any sort — unlike, say, `ai_cli_secrets_base` or
-    /// `with_host_config_dir` just above, which branch on `Kind::Container`/`Kind::Kubernetes`/
-    /// `Kind::Host`/`Kind::Ssh` explicitly, `with_gh_shim_path`'s only inputs are the settings'
-    /// `data_dir` and this process's own executable path. This test exercises that directly: a
-    /// `DaemonState` with each one of the four kinds loaded into `self.config` (the same
-    /// `ConfigRuntime` a real daemon installs at startup) still gets the shim directory first on
-    /// `spawn_env_for`'s `PATH`, proving the wiring does not depend on which kind is configured.
-    ///
-    /// This is the honest ceiling of what this sandbox can exercise: there is no real SSH host or
-    /// Kubernetes cluster here to spawn an actual remote or pod session through, so this does not
-    /// claim an end-to-end spawn for those kinds — only that the one function every session kind's
-    /// spawn goes through (`spawn_env_for`, called from exactly three non-test sites in this
-    /// file — `env_include_vars_for`, and two session-spawn call sites — none of them inside a
-    /// kind-conditional branch, confirmed by grep, not merely asserted here) is not
-    /// kind-gated at the unit level, for all four kinds the configuration can name.
+    /// #1531: the `gh` shim directory is first on the `PATH` of every spawn (`spawn_env_for`, the one
+    /// function each session's spawn goes through) of a daemon with a configuration file.
     #[test]
-    fn the_gh_shim_reaches_every_configured_daemon_kind() {
-        use micold_core::platform::daemon_config::Kind;
+    fn the_gh_shim_reaches_a_configured_daemon() {
+        let store = tempfile::tempdir().unwrap();
+        let (state, _dir) = daemon(store.path());
+        let config_dir = tempfile::tempdir().unwrap();
+        let file = config_dir.path().join("daemon.toml");
+        std::fs::write(
+            &file,
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n",
+        )
+        .unwrap();
+        state.set_config(std::sync::Arc::new(
+            crate::platform::config_watch::ConfigRuntime::open(&file).unwrap(),
+        ));
 
-        for kind in ["host", "ssh", "container", "kubernetes"] {
-            let store = tempfile::tempdir().unwrap();
-            let (state, _dir) = daemon(store.path());
-            let config_dir = tempfile::tempdir().unwrap();
-            let file = config_dir.path().join("daemon.toml");
-            std::fs::write(
-                &file,
-                format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"{kind}\"\n"),
-            )
-            .unwrap();
-            let runtime = std::sync::Arc::new(
-                crate::platform::config_watch::ConfigRuntime::open(&file).unwrap(),
-            );
-            assert!(
-                matches!(
-                    runtime.current().daemon.kind,
-                    Kind::Host | Kind::Ssh | Kind::Container | Kind::Kubernetes
-                ),
-                "{kind} parsed to a real Kind"
-            );
-            state.set_config(runtime);
-
-            let cwd = tempfile::tempdir().unwrap();
-            let shim_dir = gh_shim_bin_dir().expect("a data directory to put the shim in");
-            let resolved = state.spawn_env_for(cwd.path());
-            let path = resolved
-                .vars
-                .iter()
-                .find(|(k, _)| k == "PATH")
-                .map(|(_, v)| v.clone())
-                .expect("a PATH in the spawn environment");
-            let prefix = format!("{}{}", shim_dir.display(), ':');
-            assert!(
-                path.starts_with(&prefix),
-                "kind {kind}: PATH {path:?} does not start with the gh shim directory {shim_dir:?}"
-            );
-        }
+        let cwd = tempfile::tempdir().unwrap();
+        let shim_dir = gh_shim_bin_dir().expect("a data directory to put the shim in");
+        let resolved = state.spawn_env_for(cwd.path());
+        let path = resolved
+            .vars
+            .iter()
+            .find(|(k, _)| k == "PATH")
+            .map(|(_, v)| v.clone())
+            .expect("a PATH in the spawn environment");
+        assert!(
+            path.starts_with(&format!("{}:", shim_dir.display())),
+            "PATH {path:?} does not start with the gh shim directory {shim_dir:?}"
+        );
     }
 
     /// 1439 setup-turn S1: a daemon in its container with an `offered.json` of its own (an
@@ -14202,29 +14110,23 @@ mod setup_lock_tests {
 }
 
 #[cfg(test)]
-mod container_home_tests {
+mod home_fix_tests {
     use super::*;
     use std::ffi::OsStr;
 
-    /// #1459: a container daemon whose `HOME` is not `MICOLD_HOME` writes user data into the image
-    /// layer; it takes `MICOLD_HOME` instead, and only in a container.
+    /// #1459, #2492: `daemon.home` is the daemon's `HOME` whenever the file sets it; the image the
+    /// daemon runs in plays no part.
     #[test]
-    fn a_container_daemon_takes_micold_home_as_its_home() {
-        let fix = |image, micold: Option<&str>, home: Option<&str>| {
-            container_home_fix(image, micold.map(OsStr::new), home.map(OsStr::new))
+    fn a_daemon_takes_the_configured_home_as_its_home() {
+        let fix = |configured: Option<&str>, home: Option<&str>| {
+            home_fix(configured.map(OsStr::new), home.map(OsStr::new))
         };
-        assert_eq!(
-            fix("img", Some("/home/jaro"), Some("/home/node")),
-            Some(PathBuf::from("/home/jaro"))
-        );
-        assert_eq!(
-            fix("img", Some("/home/jaro"), None),
-            Some(PathBuf::from("/home/jaro"))
-        );
-        assert_eq!(fix("img", Some("/home/jaro"), Some("/home/jaro")), None);
-        assert_eq!(fix("img", None, Some("/home/node")), None);
-        assert_eq!(fix("img", Some(""), Some("/home/node")), None);
-        assert_eq!(fix("", Some("/home/jaro"), Some("/home/node")), None);
+        let wanted = Some(PathBuf::from("/home/jaro"));
+        assert_eq!(fix(Some("/home/jaro"), Some("/home/node")), wanted);
+        assert_eq!(fix(Some("/home/jaro"), None), wanted);
+        assert_eq!(fix(Some("/home/jaro"), Some("/home/jaro")), None);
+        assert_eq!(fix(None, Some("/home/node")), None);
+        assert_eq!(fix(Some(""), Some("/home/node")), None);
     }
 }
 

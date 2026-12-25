@@ -24,7 +24,6 @@ use serde_json::Value;
 const CONTRACTS: &[&str] = &[
     "specs/003-material-design-layout/contracts/settings-schema.md",
     "specs/006-real-terminal-emulator/contracts/settings-schema.md",
-    "specs/027-sandboxed-daemon-runtime/contracts/sandbox-settings-schema.md",
 ];
 
 fn repo_root() -> PathBuf {
