@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-42w8e0
 started: 2026-12-25
 phase: implement
-next_step: "M1: implement T012 onward (T001-T011 done and green)"
+next_step: "M1: the client view (T017 onward); all Rust and packages/protocol work is done and green"
 prs: []
 milestones:
   - id: M1
@@ -165,17 +165,19 @@ reviews:
     evidence: "owner 2026-12-20: fewer, larger PRs to cut CI round trips"
 declined: []
 handover: |
-  M1 is half through Phase 2. Done, committed locally, NOT pushed (wait until design PR 3028 is merged): T001-T011.
-  Next: T012-T014 (packages/protocol, mock hook, stream.ts), then the stories T015-T048 in order. No PR is open, no review has run.
-  Green so far: micold-core tests, micold-daemon structured_* suites, all ws_ cases of the orchestrator suite. Not run yet: clippy, Jest, Playwright.
-  Two micold-core tests fail in a cloud thread only because it runs as root: settings_refuses_save_over_failed_read, settings_write_is_logged.
+  M1: all Rust, packages/protocol and mock work of US1 to US4 is done, tested first, committed and pushed (draft PR 3028). Left: the client view, the guide, the browser cases, the reviews.
+  Done and ticked: T001-T016, T019-T021, T024, T028, T034, T037, T040, T043. E8 is in crates/micold-orchestrator/tests/hold_and_first.rs.
+  Half done, not ticked: T017, T026, T035 and T041 have their packages/protocol tests (tests/real/transcript.test.ts, tests/mockTurnQueue.test.ts), not their client tests. T029 lacks only apps/client/src/platform/api/errors.ts.
+  Next: T017 client tests and T018, then T022-T023; T025-T027, T029-T033; T035-T036, T038-T039; T041-T042, T044-T045; T046-T048. Then tasks/verify.md: review A and B prompts to /tmp/scratch-3001 (REVIEW-NEEDED), ui-review inline, m1-pr-title.txt and m1-pr-body.md.
+  Green: core lib and main (but the two root-only failures settings_refuses_save_over_failed_read and settings_write_is_logged), all ws_ cases, orchestrator lib, the hold_and_first case, clippy of the three crates, Jest transcript and protocol, tsc in both packages. Not run yet: Playwright, eslint, the whole Jest suite, the daemon suites after the change of tests/support/structured.rs (one stand-in directive added).
   Facts for the next unit:
-  - A targeted test names its target: cargo test -p micold-daemon --test structured_input; core integration tests are all under --test main.
-  - ws_turn_queue.rs has the rig: Rig::start(script), rig.window(), Window::{open,ask,send,sees}, rig.end_turn(n); rig.auth.set_role(Role::Viewer) turns every socket into a reader.
-  - The stand-in CLI (crates/micold-daemon/tests/support/structured.rs) has on-interrupt (only an interrupt ends a turn) and ignore-interrupt. E1 needs both in one process: add a directive whose turns end by interrupt or by turn-<n>.
-  - PromptImage's Debug prints the picture name, so queued_taken needs its own Debug.
-  - SessionInput::check(entry) was added: an edit looks for its entry before the command check.
-  - ServerBody::TranscriptOpened.stream is a plain u64 with serde default 0 (an orchestrator that sends none).
-  - pnpm install and scripts/dev/api-types.sh work here; build with CARGO_INCREMENTAL=0.
+  - Refusal keys to add in errors.ts: queue_gone -> queue.gone, queue_pictures_changed -> refusal.queue.picturesChanged, queue_edit_outdated -> refusal.queue.editOutdated, prompt_closed -> permission.closed; en and pl.
+  - stream.ts has input (null is unknown), stream, NO_INPUT, earlyInputs. TranscriptEvent has type input. ContentEntry.interrupted has empty text.
+  - Client API: stopTurn(ref, turn), stopSession(ref), editQueued(ref, entry, {text, keep, pictures}), removeQueued, takeQueued -> {text, images}, releaseQueue, readPermissionInput -> string.
+  - Mock (globalThis.__micoldMock in a page): setSessionInput(session, input), ignoreStops(), askPermission(session, {tool, input, cutAt}) -> id. A busy input makes sendPrompt queue; stopTurn ends the turn with an interrupted entry and a hold unless ignoreStops. The seeded structured session is d1-p1-l1-s1.
+  - AppTextField has autoFocus already; T031 only moves the chip row (Composer.tsx, testID composer-pictures) into PictureChips.tsx. T044 adds readOnly and maxHeight.
+  - Composer drafts are useDraft("prompt:<session>") and useDraft("prompt-pictures:<session>") (platform/drafts); composerDraft.ts shares them. Picture is {name, size, data}; terminalOnlyOf(text) returns {name, terminalOnly: MessageId}.
+  - The daemon's tool server takes at most 1 MiB, so E5 uses 1,000,000 characters.
+  - Jest runs from apps/client: npx jest <pattern>; Rust with CARGO_INCREMENTAL=0; types with bash scripts/dev/api-types.sh.
 escalation: None.
 followups: []

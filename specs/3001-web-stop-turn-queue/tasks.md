@@ -60,7 +60,7 @@ Short names: `core` = `crates/micold-core`, `daemon` = `crates/micold-daemon`, `
 
 - [X] T019 [US1] `Transcriber { stop_asked }` in `crates/micold-core/src/platform/client_api/content.rs`, held by `transcript::Cursor` in `crates/micold-orchestrator/src/sessions/transcript.rs` and made fresh for `read_session` (its caller in `crates/micold-orchestrator/src/fleet/directory.rs`)
 - [X] T020 [US1] The requests `stop_turn` and `stop_session` (access write) in `crates/micold-core/src/platform/client_api/{messages,classify}.rs`, types regenerated; `stop_turn` (`TurnInterrupt` then `Ping`) and `stop_session` (refuse terminal `not_structured`, then the existing stop) in `crates/micold-orchestrator/src/fleet/directory.rs`, `src/platform/ws.rs`, `src/sessions/lifecycle.rs` (a new `LifecycleCommand::HaltSession` audited `session.halt`, not the existing `StopSession`, which is `end_session` and audits `session.stop`) and `src/coordination/holds.rs` (`wakes` is `None` for both)
-- [ ] T021 [P] [US1] `stopTurn` and `stopSession` in `packages/protocol/src/{api,wire}.ts`, `src/real/RealOrchestratorApi.ts`, `src/mock/index.ts` (the mock can leave a stop overdue)
+- [X] T021 [P] [US1] `stopTurn` and `stopSession` in `packages/protocol/src/{api,wire}.ts`, `src/real/RealOrchestratorApi.ts`, `src/mock/index.ts` (the mock can leave a stop overdue)
 - [ ] T022 [US1] New `apps/client/src/features/sessions/transcript/TurnStrip.tsx`, placed between transcript and composer in `TranscriptView.tsx`; the interrupted `Marker` there; `turn.*` and `transcript.interrupted` in `apps/client/src/i18n/{en,pl}.json` (contracts/ui.md)
 - [ ] T023 [US1] Stopping a turn and the overdue notice in `docs/user-guide/web-client.md`; `session.halt` in `docs/user-guide/orchestrator-mode.md`
 
@@ -100,7 +100,7 @@ Short names: `core` = `crates/micold-core`, `daemon` = `crates/micold-daemon`, `
 
 ### Implementation
 
-- [ ] T037 [US3] The request `release_queue` (access write) in `crates/micold-core/src/platform/client_api/{messages,classify}.rs`, types regenerated; its operation in `crates/micold-orchestrator/src/fleet/directory.rs`, `src/platform/ws.rs`, `src/coordination/holds.rs`; `releaseQueue` in `packages/protocol/src/{api,wire}.ts`, `src/real/RealOrchestratorApi.ts`, `src/mock/index.ts`
+- [X] T037 [US3] The request `release_queue` (access write) in `crates/micold-core/src/platform/client_api/{messages,classify}.rs`, types regenerated; its operation in `crates/micold-orchestrator/src/fleet/directory.rs`, `src/platform/ws.rs`, `src/coordination/holds.rs`; `releaseQueue` in `packages/protocol/src/{api,wire}.ts`, `src/real/RealOrchestratorApi.ts`, `src/mock/index.ts`
 - [ ] T038 [US3] Hold wording and **Send queued**, disabled unless connected and `live`, in `apps/client/src/features/sessions/transcript/{queue.ts,QueueCard.tsx}` and `apps/client/src/i18n/{en,pl}.json`
 - [ ] T039 [US3] The hold, **Send queued** and the queue after a restart in `docs/user-guide/web-client.md`
 
@@ -118,7 +118,7 @@ Short names: `core` = `crates/micold-core`, `daemon` = `crates/micold-daemon`, `
 
 ### Implementation
 
-- [ ] T043 [US4] The request `read_permission_input` (access follow) and the answer `permission_input` with a redacted `Debug` in `crates/micold-core/src/platform/client_api/{messages,classify}.rs`, types regenerated; its operation (refusal → `prompt_closed`) in `crates/micold-orchestrator/src/fleet/directory.rs`, `src/platform/ws.rs`, `src/coordination/holds.rs` (`None`); `readPermissionInput` in `packages/protocol/src/{api,wire}.ts`, `src/real/RealOrchestratorApi.ts`, `src/mock/index.ts`
+- [X] T043 [US4] The request `read_permission_input` (access follow) and the answer `permission_input` with a redacted `Debug` in `crates/micold-core/src/platform/client_api/{messages,classify}.rs`, types regenerated; its operation (refusal → `prompt_closed`) in `crates/micold-orchestrator/src/fleet/directory.rs`, `src/platform/ws.rs`, `src/coordination/holds.rs` (`None`); `readPermissionInput` in `packages/protocol/src/{api,wire}.ts`, `src/real/RealOrchestratorApi.ts`, `src/mock/index.ts`
 - [ ] T044 [US4] `readOnly` and `maxHeight` in `apps/client/src/ui/AppTextField.tsx`; new `apps/client/src/features/sessions/transcript/FullInputDialog.tsx`, opened from `PermissionCard.tsx`; **Show all of it** and **Try again** disabled unless connected and `live`; `permission.*` in `apps/client/src/i18n/{en,pl}.json`
 - [ ] T045 [US4] Opening a cut permission request in `docs/user-guide/web-client.md`
 
