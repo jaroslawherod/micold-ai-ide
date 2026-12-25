@@ -81,6 +81,10 @@ A session that replaces another changes no schema: `units.session_id`, `messages
 unacknowledged messages, `messages.from_session` of its open questions and `message_state.pointer_pending` are updated in
 one transaction.
 
+## Migration 0037 (BUG-2886)
+
+- `units.stop_due` (bigint 0/1): the unit of a finished item is parked and its session is still to be stopped.
+
 ## Migration 0028 (M3)
 
 - `task_decisions (tenant_id, id, task_id, kind, by_user, by_name, note, heads, decided_at, void_at, void_cause,
