@@ -1195,8 +1195,12 @@ async fn serve_queue(
             tokens.release_starts();
         }
         tokens.messages_changed();
-        let (value, pointers) = served?;
-        deliver_pointers(&tokens, &*blocking_directory, &handle, &pointers);
+        let (mut value, pointers) = served?;
+        if tool_name == "list_queue" {
+            let snapshot = handle.block_on(blocking_directory.list());
+            super::worker_state::add_workers(&env, coordinator, &snapshot, &mut value)?;
+        }
+        deliver_or_park(&tokens, &*blocking_directory, &handle, &pointers);
         Ok((Some(value.to_string()), None))
     })
     .await
@@ -1506,7 +1510,7 @@ async fn serve_messages(
                 // The `done` and its links are stored also when the report is refused.
                 tokens.prs_wake.notify_one();
                 tokens.messages_changed();
-                deliver_pointers(&tokens, &*directory, &handle, &told?);
+                deliver_or_park(&tokens, &*directory, &handle, &told?);
             }
         }
         if matches!(tool.as_str(), "report_done" | "answer_question") {
@@ -1667,7 +1671,7 @@ async fn serve_prs(
         }
         if let (Some(unit), true) = (&unit, registered) {
             let pointers = super::pr_watch::reported_fresh(&tokens, &env, unit)?;
-            deliver_pointers(&tokens, &*directory, &handle, &pointers);
+            deliver_or_park(&tokens, &*directory, &handle, &pointers);
             if tool == "report_pr" {
                 // The report is stored: without its board the answer is only shorter.
                 let item = super::board::report_answer(&queue, unit).unwrap_or_else(|error| {
@@ -1754,7 +1758,7 @@ async fn serve_plan(
         let (value, pointers) =
             super::board::record_plan(&tokens.queue_env(), unit.record.id.as_str(), plan)?;
         tokens.messages_changed();
-        deliver_pointers(&tokens, &*directory, &handle, &pointers);
+        deliver_or_park(&tokens, &*directory, &handle, &pointers);
         Ok(value.to_string())
     })
     .await
@@ -1788,7 +1792,7 @@ async fn serve_plan_invalid(
         let reason = text_arg(&args, "reason")?;
         let (value, pointers) = super::board::plan_invalid(&tokens.queue_env(), item, reason)?;
         tokens.messages_changed();
-        deliver_pointers(&tokens, &*directory, &handle, &pointers);
+        deliver_or_park(&tokens, &*directory, &handle, &pointers);
         Ok(value.to_string())
     })
     .await
@@ -1811,7 +1815,8 @@ pub fn mark_delivery(value: &mut serde_json::Value, tool: &str, delivery: &str) 
 
 /// [`deliver_pointers`], then parks the pointers that were not typed so the next tick of the
 /// capacity watch types them again: a worker that was idle or not placed when its answer came
-/// still gets it (#2899). Says how it went. **Blocking.**
+/// still gets it (#2899), and no pointer that nobody typed keeps the next one from its reader (#2995).
+/// Says how it went. **Blocking.**
 pub fn deliver_or_park(
     tokens: &crate::trackers::tokens::TokenService,
     directory: &dyn crate::fleet::directory::LinkDirectory,

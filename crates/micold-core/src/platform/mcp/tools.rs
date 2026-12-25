@@ -1270,7 +1270,9 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "list_queue",
         description: "List your queue in position order (coordinators only): each task's phase, \
-            why it is blocked or waits, whether it is on hold or runs first, after, project and unit; and \
+            why it is blocked or waits, whether it is on hold or runs first, after, project and unit; \
+            worker, what its worker does now (working, waiting, idle, starting, unreachable, stopped \
+            or lost) and whether a restart cut off its turn (interrupted: send it on); and \
             boards: per project the places taken and the limit of every phase. The order is a priority hint; nothing starts by itself.",
         properties: || json!({}),
         required: &[],

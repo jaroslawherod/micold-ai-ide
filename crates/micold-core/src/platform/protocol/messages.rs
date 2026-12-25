@@ -3081,6 +3081,16 @@ pub struct SessionSummary {
     /// coordinator when it rises. Absent on an older frame means `0`.
     #[serde(default)]
     pub compactions: u32,
+    /// When a new process of the session found the turn of the one before it still open, in Unix
+    /// seconds (BUG-2995); `None` once a turn began since. Absent on an older frame, which reads
+    /// as not interrupted.
+    #[serde(default)]
+    pub interrupted_at: Option<i64>,
+    /// Since when the session shows its `activity` and `paused_on_user`, in Unix seconds
+    /// (BUG-2995). Live only, as they are; unlike `last_activity_at` no input moves it. `None`
+    /// from an older daemon.
+    #[serde(default)]
+    pub state_since: Option<i64>,
     /// The model the structured session's CLI last reported (#2811): live only; `None` before it
     /// has, and for a terminal session. Absent on an older frame means `None`.
     #[serde(default)]
@@ -4366,6 +4376,8 @@ mod attention_wire_tests {
             main: false,
             paused_on_user: false,
             hook_activity: None,
+            interrupted_at: None,
+            state_since: None,
         };
 
         assert_eq!(
@@ -4408,6 +4420,8 @@ mod attention_wire_tests {
             main: false,
             paused_on_user: false,
             hook_activity: None,
+            interrupted_at: None,
+            state_since: None,
         };
 
         assert!(

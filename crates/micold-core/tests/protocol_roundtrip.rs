@@ -764,6 +764,8 @@ fn sample_summary() -> SessionSummary {
         main: false,
         paused_on_user: false,
         hook_activity: None,
+        interrupted_at: None,
+        state_since: None,
     }
 }
 
@@ -1785,7 +1787,7 @@ fn the_minimum_compatible_version_stays_97() {
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
     assert_eq!(
         micold_core::platform::protocol::version::PROTOCOL_VERSION,
-        131
+        132
     );
 }
 
@@ -3289,6 +3291,8 @@ fn the_main_marker_and_set_main_round_trip() {
         main: true,
         paused_on_user: false,
         hook_activity: None,
+        interrupted_at: None,
+        state_since: None,
     };
     let json = serde_json::to_value(&summary).expect("encode");
     assert_eq!(json["main"], true);
@@ -3311,6 +3315,8 @@ fn paused_on_user_round_trips_and_defaults_to_false() {
         daemon: Default::default(),
         paused_on_user: true,
         hook_activity: None,
+        interrupted_at: None,
+        state_since: None,
         ..sample_summary()
     };
     json_roundtrip(&summary);

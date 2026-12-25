@@ -555,7 +555,7 @@ the phases of its project's [board](coordinators.md#board) by what happens to it
 | Tool | Who calls it | What it does |
 |---|---|---|
 | `enqueue_task` | the coordinator | Adds a task: `project`, `title`, and the `brief` the worker starts with; `after` names a task it comes after; `issue` (`number`, optional `repository`) the GitHub issue it works on. |
-| `list_queue` | the coordinator | Lists the queue top first, each task with its `phase`, `blocks`, what it is `waiting` for, `on_hold`, `waits_for_room`, `first`, `after`, project and unit; `boards` gives each project's count and limit per phase, its rules and the global cap. |
+| `list_queue` | the coordinator | Lists the queue top first, each task with its `phase`, what its [`worker` does now](#what-a-worker-does-now), `blocks`, what it is `waiting` for, `on_hold`, `waits_for_room`, `first`, `after`, project and unit; `boards` gives each project's count and limit per phase, its rules and the global cap. |
 | `start_task` | the coordinator | Starts a worker for a `task` in TODO with its brief as the first prompt; returns its `unit`, with the `state` `starting` when the worker gets a pod of its own. |
 | `reorder_task` | the coordinator | Moves a `task` in TODO to `position`; starts nothing. |
 | `set_task_after` | the coordinator | Sets or clears the task a `task` comes after, also when it already started; a task that was blocked by it goes on. |
@@ -630,19 +630,53 @@ A `worker_kept` event says that a worker that is over still has unsaved work, an
 pushed or a user discards it. `no_capacity` also comes when no place for a worker is free, or while a coordinator waits for one.
 `removed` says that the coordinator itself is being removed.
 
-What becomes of the pod of a running worker is told with one message each. A restart of the pod that ends in time is not told: the
-worker goes on with its files and its conversation.
+What becomes of the pod of a running worker is told with one message each. A restart of the pod that ends in time is told only when it cut off
+a turn, as `worker_interrupted`: else the worker goes on with its files and its conversation. A worker on a daemon that holds
+several is told as `worker_unreachable` and `worker_back` too.
 
 | Event | Means |
 |---|---|
 | `worker_unreachable` | the pod does not answer; the work is kept there and the worker goes on when it is back. Do not start its task again and do not close its unit |
-| `worker_back` | the pod answers again and the worker goes on |
+| `worker_back` | the pod answers again and the worker goes on, from where it was; `worker_interrupted` follows when its turn was cut off |
 | `worker_lost` | the pod's volume is gone, or a user discarded it: what was not pushed is lost, the unit is stopped and the task is blocked with `workspace_lost`. Look at what is on the `branch`, close the unit, and enqueue the rest again |
 
 After the loss of the coordinator's own pod, the first prompt of its new session lists the workers in pods of their own as running.
 
 A worker has none of the coordinator's tools
 (`worker_queue`), and a coordinator records no plan (`coordinator_record_plan`).
+
+#### What a worker does now
+
+`list_queue` shows `worker` for each open task that has one: its `state`, whether it is `parked` (its task waits for checks, a
+review or room, and no process runs), and whether it is `interrupted`, since `interrupted_at`.
+
+| `state` | Means |
+|---|---|
+| `working` | it is in a turn, or an agent run of it is running |
+| `waiting` | it waits for the answer to a question, or stands at a permission prompt |
+| `idle` | it is in no turn and asks nothing |
+| `starting` | its pod or its session starts |
+| `unreachable` | its pod or its daemon does not answer |
+| `stopped` | its session does not run: it is parked, was stopped or failed |
+| `lost` | its workspace is gone |
+
+`interrupted` means that a restart of its pod, its daemon or its CLI cut off a turn. The worker is back with its conversation but
+does nothing until it is sent a prompt; the runtime sends none by itself.
+
+The coordinator does not have to look: each change that needs it comes once in `read_inbox`, and wakes it when it is in no turn.
+Beside the messages above these are:
+
+| Event | Means |
+|---|---|
+| `worker_interrupted` | a restart cut off the worker's turn: send it on with `send_session_input` |
+| `worker_idle` | the worker ended its turn, its task in PLAN or IMPLEMENT is unfinished and it has no question open: read its last output, then answer it or send it on |
+| `worker_waiting` | the worker stands at a permission prompt or a question for the user |
+| `stuck` | the worker was silent in its turn for 15 minutes |
+| `context_full` | the worker's context is nearly full |
+| `escalated` | a worker without a task failed for good; with one, `item_blocked` says so |
+
+The first three come when the state lasted 30 seconds and nobody sent the worker anything meanwhile. `compacted`, which says that a worker
+shortened its context, wakes nobody.
 
 ### Pull requests the runtime watches
 

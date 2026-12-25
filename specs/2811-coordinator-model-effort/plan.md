@@ -317,7 +317,7 @@ One milestone, M1, one PR (ledger D1): every task of tasks.md.
 
 ## Risks
 
-- A daemon older than protocol 123 gets no picks: its sessions start on the CLI defaults. Accepted:
+- A daemon older than protocol 132 gets no picks: its sessions start on the CLI defaults. Accepted:
   FR-003a says a choice never fails a start; the user guide notes it.
 - `reported_model` is the transcript's model (a full id such as `claude-opus-…`), which differs from
   the shortcut the user picked; the row shows the reported one, per FR-008.

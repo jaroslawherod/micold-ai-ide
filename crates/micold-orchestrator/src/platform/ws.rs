@@ -2736,7 +2736,7 @@ impl Connection {
         let done = tokio::task::spawn_blocking(move || {
             let (body, pointer) = call(&store)?;
             if let Some(pointer) = pointer {
-                crate::coordination::coordinator_calls::deliver_pointers(
+                crate::coordination::coordinator_calls::deliver_or_park(
                     &store,
                     &*directory,
                     &handle,

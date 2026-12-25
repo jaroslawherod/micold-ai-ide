@@ -4367,6 +4367,16 @@ pub struct Session {
     #[serde(skip)]
     #[schemars(skip)]
     pub process: ProcessState,
+    /// Unix seconds when a restart cut off its turn, until the next turn (#2995 FR-037). For the
+    /// orchestrator's own rules: never on the wire.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub interrupted_at: Option<i64>,
+    /// Whether it stands at a permission prompt or a question for the user (#2995 FR-037). For the
+    /// orchestrator's own rules: never on the wire.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub paused_on_user: bool,
 }
 
 /// Whether a session's process runs: a session that starts, or that nothing runs yet, reads as

@@ -238,11 +238,17 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   in its place and do not close its unit. Tell the user when it stays away: only they can discard it. `worker_lost`: what was not
   pushed is gone. See what is on the `branch` it names, `close_unit`, then queue the rest again. A first prompt that lists units as
   running means that those workers go on: start none of them again.
+- **What a worker does (#2995).** `worker` of a task in `list_queue` has the `state` (`working`, `waiting`, `idle`, `starting`,
+  `unreachable`, `stopped`, `lost`), `parked` and `interrupted`. Each change that needs you comes as one event in `read_inbox`,
+  whose `next` says what to do. `worker_interrupted`: a restart cut off its turn and it does nothing: send it on with
+  `send_session_input`. `worker_idle`: it ended its turn with the task unfinished and no question: read its last output, then
+  answer or send it on. `worker_waiting`: it stands at a permission prompt or a question for the user: tell the user. On the first
+  `list_queue` after your own restart, send on every worker with `interrupted` true. A `parked` worker needs nothing.
 - **Phases (#2814).** A started task goes PLAN, IMPLEMENT, CI, REVIEW/SHIP by what its worker and
   GitHub report; you move none, and no tool changes a limit (the user does, in Settings). In PLAN the
   worker calls `record_plan`; before that `report_pr` is refused `wrong_phase`. A task without a free
   place ahead is paused and goes on by itself: do not start a second worker for it, and do not tell
-  its worker to go on. `list_queue` shows each task's `phase`, `blocks` and `waiting`, and each
+  its worker to go on unless it is `interrupted` or a `worker_idle` names it. `list_queue` shows each task's `phase`, `blocks` and `waiting`, and each
   board's `n` and `limit`. `no_checks` names a pull request that has no check after 10 minutes: find
   out why its workflow did not run.
 - **Returns and blocked items (#2814 M2).** A task whose checks fail, or whose review asks for changes,

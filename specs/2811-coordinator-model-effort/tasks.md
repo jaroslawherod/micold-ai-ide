@@ -60,7 +60,7 @@ Paths: core = `crates/micold-core/src`, daemon = `crates/micold-daemon/src`, cli
 
 ## Phase 7: Documentation and wrap-up (same PR, Constitution VII)
 
-- [ ] T024 [P] Update `docs/user-guide/coordinators.md` (choosing, changing, what is shown, a daemon older than protocol 123 gets no picks) and `docs/user-guide/agent-tools.md` (a coordinator's `create_worktree`/`create_session` model and effort, the worker default); add any new `docs/SUMMARY.md` entry if a page is new.
+- [ ] T024 [P] Update `docs/user-guide/coordinators.md` (choosing, changing, what is shown, a daemon older than protocol 132 gets no picks) and `docs/user-guide/agent-tools.md` (a coordinator's `create_worktree`/`create_session` model and effort, the worker default); add any new `docs/SUMMARY.md` entry if a page is new.
 - [ ] T025 Run `mise run check`, `cargo fmt --check`, `mise run test-core`, targeted daemon tests and the client Jest suite for `apps/client/tests/coordinators`; confirm existing suites unchanged (SC-004).
 
 ## Dependencies

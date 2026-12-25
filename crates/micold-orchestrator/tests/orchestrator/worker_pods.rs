@@ -275,6 +275,8 @@ impl PlayedListener {
         let mut pods = self.pods.lock().unwrap();
         let pod = pods.get_mut(daemon).expect("the daemon has a pod");
         if let Some(dead) = pod.daemon.take() {
+            // A daemon that serves writes the begin and the end of a turn at once (#2995).
+            dead.state.persist_attention();
             dead.drop_link();
         }
     }
@@ -525,7 +527,7 @@ async fn the_played_listener_runs_a_real_daemon_for_every_instance() {
 }
 
 /// GitHub that nobody answers for: what a token may do is not verified, and nothing leaves the test.
-fn no_github() {
+pub(crate) fn no_github() {
     static CLOSED: OnceLock<()> = OnceLock::new();
     CLOSED.get_or_init(|| std::env::set_var("MICOLD_GITHUB_API_URL", "http://127.0.0.1:9"));
 }

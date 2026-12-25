@@ -6514,6 +6514,8 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
                 _ => None,
             },
             process: process(&session.lifecycle),
+            interrupted_at: session.interrupted_at,
+            paused_on_user: session.paused_on_user,
         });
     }
 }
@@ -6732,6 +6734,8 @@ mod tests {
             main: false,
             paused_on_user: false,
             hook_activity: None,
+            interrupted_at: None,
+            state_since: None,
             auto_unavailable: false,
         };
         let reason = "Claude Code isn't in micold-daemon:dev.";
