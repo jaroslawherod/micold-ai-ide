@@ -78,6 +78,7 @@
   "session.content.label": "Treść sesji",
   "session.content.loading": "Wczytywanie sesji…",
   "session.content.empty": "Ta sesja nie ma jeszcze treści.",
+  "session.content.emptyHint": "Aby zacząć, napisz polecenie poniżej.",
   "session.content.failed": "Nie udało się wczytać treści sesji.",
   "session.content.truncated": "Skrócone: pełny tekst nie jest pokazany.",
   "session.role.user": "Ty",

@@ -110,8 +110,7 @@ for (const scheme of ["light", "dark"] as const) {
     await signIn(page);
     await page.evaluate(() => (globalThis as unknown as { __micoldMock: { seedToolEdgeCases(session: string): void } }).__micoldMock.seedToolEdgeCases("d1-p1-l1-s1"));
     await page.getByTestId("session-row").first().click();
-    await expect(page.getByRole("button", { name: "Bash, Failed" })).toBeVisible();
-    await page.getByRole("button", { name: "Bash, Failed" }).click();
+    await expect(page.getByRole("button", { name: "Bash, Failed" })).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByTestId("transcript-header")).toBeVisible();
     await page.screenshot({ path: `e2e/screenshots-out/transcript-1280-${scheme}.png` });
   });

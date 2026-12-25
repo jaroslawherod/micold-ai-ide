@@ -125,7 +125,7 @@ describe("PermissionCard question prompt", () => {
     await mount(question(single), { reject: true });
     await press(screen.getByLabelText("sqlite"));
     await press(answerButton());
-    expect(screen.getByText("The answer was not delivered.")).toBeTruthy();
+    expect(screen.getByRole("alert")).toHaveTextContent(/The answer was not delivered\. \S/);
     expect(isDisabled(answerButton())).toBe(false);
   });
 });
