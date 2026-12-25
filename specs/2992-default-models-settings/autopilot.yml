@@ -13,7 +13,8 @@ worktree_branch: claude/project-thread-80lu43
 started: 2026-12-25
 phase: milestones
 next_step: M1 round 2 of conformance review B (prompt in /tmp/scratch-2992/review-b2.md), then the PR
-prs: []
+prs:
+  - 3035
 milestones:
   - id: M1
     tasks: T001-T032
@@ -260,7 +261,7 @@ reviews:
     head: cbf80c3dab81b8778ca8b7cbaf9192ffdbec29dd
     verdict: CLEAN
 declined: []
-handover: "Done: T001-T032; the findings of round 1 of reviews A, B and UI are fixed or in followups. Next: round 2 of review B with /tmp/scratch-2992/review-b2.md, record its verdict with record-verdict.sh, put it in /tmp/scratch-2992/pr-body for its placeholder, then push and open the PR with the label visual-update and the screenshots of /tmp/scratch-2992/shots. Firefox, WebKit and row L26 run in CI."
+handover: "M1 is PR 3035 (design plus code). Next: merge when ci complete is green (API merge needs a card per PR), then the close unit (tasks/close.md) with its own PR."
 escalation: None.
 followups:
   - "UI review: ChoiceChip is under the 40 px touch target at every place that uses it (shared primitive, not of this diff)."
