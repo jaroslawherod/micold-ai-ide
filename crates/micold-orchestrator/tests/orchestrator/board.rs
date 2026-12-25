@@ -491,6 +491,20 @@ fn an_item_goes_through_every_phase_to_done_and_each_move_is_kept() {
     });
 }
 
+/// #2967: a merge read while the item is in CI, its checks never seen green, ends it.
+#[test]
+fn a_merge_read_in_ci_ends_the_item_and_it_waits_for_nothing() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        w.planned(&task);
+        let monitor = w.report(&task, 12);
+        assert_eq!(w.phase(&task), "ci");
+        w.read(&monitor, PrState::Merged, Ci::Pending);
+        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.row(&task)["waiting"], Value::Null);
+    });
+}
+
 #[test]
 fn a_result_read_before_the_report_moves_nothing() {
     each(|w| {

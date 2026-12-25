@@ -557,7 +557,9 @@ pub(crate) fn apply_read_since(
         }
     }
     let bump = changed || !events.is_empty();
-    env.prs
+    // `false`: another reader saved since `m` was read, and this read is not stored.
+    let saved = env
+        .prs
         .save(
             &m.id,
             m.version,
@@ -567,7 +569,9 @@ pub(crate) fn apply_read_since(
             (!matches!(read, PrRead::Unreadable(_))).then_some(started),
         )
         .map_err(internal)?;
+    // A monitor ends only on a stored end: ended on a lost save, it would stay `open` for good.
     let over = match next.state {
+        _ if !saved => false,
         PrState::Open => false,
         PrState::Merged => true,
         PrState::Closed => {

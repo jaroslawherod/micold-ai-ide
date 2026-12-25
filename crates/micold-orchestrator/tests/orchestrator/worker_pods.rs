@@ -58,6 +58,7 @@ use crate::ws_support::{fast, Api};
 mod away;
 mod done;
 mod hold;
+mod merged;
 mod room;
 
 const TEMPLATE: &str = "default";
