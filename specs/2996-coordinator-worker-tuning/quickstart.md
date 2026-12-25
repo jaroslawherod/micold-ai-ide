@@ -5,7 +5,7 @@ Prerequisites: the kind stack (`docs/development/kube-e2e.md`), `cargo` on `PATH
 ## Without a cluster
 
 ```bash
-cargo test -p micold-core daemon_instance worker_tuning
+cargo test -p micold-core -- daemon_instance worker_tuning
 cargo test -p micold-orchestrator --test listener_reconcile
 cargo test -p micold-orchestrator --test orchestrator worker_tuning
 ```
