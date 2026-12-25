@@ -10,7 +10,7 @@ supervised: false
 worktree_branch: claude/project-thread-ejvzl2
 started: 2026-12-25
 phase: milestones
-next_step: "Implement M1, then the diff reviews (A, B, ui-review). No design PR: the whole run ships as one PR opened after M1"
+next_step: "Run the diff reviews of M1 (A, B, ui-review); fix, then open the one PR from /tmp/scratch-3030/pr-title and pr-body"
 prs: []
 milestones:
   - id: M1
@@ -49,6 +49,37 @@ tasks:
       - gate: ui-design
         status: run
         result: "rule anchors and primitives in plan.md#design-rules-used; no deviation beyond the approved design"
+  - id: M1
+    unit: Milestone M1
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: "client: tsc, eslint, Jest"
+        status: run
+        result: "clean; 276 suites, 2912 tests"
+      - gate: "Playwright, Chromium, the whole suite"
+        status: run
+        result: "469 tests passed (two shards); desk-bottom.spec.ts on the old build: 22 failed, 3 passed (E8, which held before)"
+      - gate: "quickstart.md §B visual pass"
+        status: run
+        result: "19 screens and the coordinator dialogs, light, dark, Polish, right to left, 320 px, 1024x420; no change needed"
+      - gate: "scripts/tests: e2e-inventory, ui-rules-doc, documentation-set, links; check-doc-set-complete, check-criteria-observables, plan-drift"
+        status: run
+        result: "green; links skipped its link checks (no lychee)"
+      - gate: "Playwright, Firefox and WebKit"
+        status: excluded
+        reason: "browsers not installed in the cloud container; CI's client-e2e runs them"
+      - gate: "pixel spec (e2e/visual)"
+        status: excluded
+        reason: "baselines are made in CI; its new and changed screens need an update there"
+      - gate: "row L26 on kind"
+        status: excluded
+        reason: "no Docker or kind in the container; the row's new assertions are syntax-checked only and were written after the code, never seen failing; CI runs it"
+      - gate: "Rust gates and mise run duplication"
+        status: excluded
+        reason: "no Rust change; mise and similarity-rs are not in the container"
 decisions:
   - id: D1
     phase: spec
@@ -138,4 +169,6 @@ reviews:
 declined: []
 handover: None.
 escalation: None.
-followups: []
+followups:
+  - "The top bar at 320 px in Polish: the logo and the quick switcher's button overlap. It did before #3030 too."
+  - "ChoiceChip's menu does not say which option is current to a screen reader on the web: React Native Web drops accessibilityState. It did before #3030 too; the + menu's choices use aria props."
