@@ -417,9 +417,22 @@ reviews:
     snapshot: "048ddd8b08d6126a750ad6bead365b896f8959e0:d6971d177261416d1f45d57ca8afd2792da18282"
     head: 18fea442a351ff80ce06c907a0be52a20fa78678
     verdict: "CHANGES: F1 to F3 MAJOR; all 3 fixed, none declined"
+  - review: Review A M1 2956
+    round: 2
+    scope: M1
+    snapshot: "8d3097b3344833858ff9a22df454ccba3c77558d:fd0e58e85191a1d5a381e6171283616bfebb873e"
+    head: fd0e58e85191a1d5a381e6171283616bfebb873e
+    verdict: "CLEAN: F1 MINOR (link_unit stores no hold_note for a task resumed before its link), left as a follow-up"
+  - review: Review B M1 2956
+    round: 2
+    scope: M1
+    snapshot: "8d3097b3344833858ff9a22df454ccba3c77558d:fd0e58e85191a1d5a381e6171283616bfebb873e"
+    head: fd0e58e85191a1d5a381e6171283616bfebb873e
+    verdict: "CLEAN: F1 MINOR (link_unit stores no hold_note for a task resumed before its link), left as a follow-up"
 declined: []
 handover: "Review round 1 of M1 is fixed; round 2 comes next (review-rounds.md). Pull request text: written by the unit outside the repository, see its report. Tests with PostgreSQL: initdb in a new directory under /tmp as user postgres with -A trust, set MICOLD_TEST_POSTGRES_URL. tests/hold_and_first.rs drives real workers. After a change of the wire types run scripts/dev/api-types.sh. CARGO_INCREMENTAL=0; the LSP tool is not available in this session."
 escalation: None.
 followups:
+  - "Review round 2 F1 (MINOR): queue_store.rs link_unit stores no hold_note for a task resumed before its link; if stopped and the machine fills between tick and look, it keeps its slot with machine_wait instead of giving both back"
   - "#2968: free a held worker's pod and bring it back after its certificate expired (FR-028 to FR-030, FR-004 second sentence)"
   - "To check, read in the code and not tried: a provisioned daemon (also a coordinator's) that is stopped for longer than its certificate lives and started again is refused on its link, gets no token, and its instance is deleted when the bound to enrol passes (crates/micold-orchestrator/src/fleet/provisioning/crd.rs start_instance); with retention delete its volume goes too. Same cause as the open question on M2."
