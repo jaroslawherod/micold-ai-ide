@@ -14,23 +14,26 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "Round 2 of reviews A and B of M1, then M2 (cloud: no gh, no branch-start.sh, no Agent tool in units; orchestrator dispatches reviewers). Delivery 1 = M1-M10 in one PR."
+next_step: "M2 (cloud: no gh, no branch-start.sh, no Agent tool in units; orchestrator dispatches reviewers). Delivery 1 = M1-M10 in one PR, #3009, which needs the label run-e2e."
 prs:
   - pr: 2997
     purpose: Design
     state: merged
     sha: f84caf0d4c307b53fbaecfe89a8f09a2296be30c
+  - pr: 3009
+    purpose: "Delivery 1 (M1 to M10)"
+    state: draft
 milestones:
   - id: M1
     tasks: T001-T011
     tier: full
     deliverable: "the cluster has the `WorkerSettings` kind, worker instances refer to it, the chart renders the limits and rights."
-    state: in-review
+    state: done
   - id: M2
     tasks: T012-T019
     tier: full
     deliverable: "a worker pod is made with the project's values, waits at a gate until they match, and no running pod is touched by a value change."
-    state: queued
+    state: running
   - id: M3
     tasks: T020-T028
     tier: full
@@ -132,7 +135,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: fmt-clippy
         status: run
@@ -388,11 +391,110 @@ reviews:
     snapshot: "cc0bf7b9c2f1421903a9143680b16579e29bd6b0:2e1fded84f2b9ac26c1c46cb727933db96775757"
     head: 39ee80ba4955398da3e7fdeba14d85af88bd6a1f
     verdict: "CHANGES: 1 MAJOR 2 MINOR; B1 fixed (drift rows), B2 stated in the cycle log, B3 is the run-e2e label of the PR; round 2 on the fix diff"
+  - review: Review A M1
+    round: 2
+    scope: M1
+    snapshot: "fdcd4eeff0b81144165c1b02e93852daac47bdb6:a76a82303ff78c8382eaed4cb4b402b518e94b75"
+    head: a76a82303ff78c8382eaed4cb4b402b518e94b75
+    verdict: "CLEAN: MINOR only, fixed in M2's first commit"
+  - review: Review B M1
+    round: 2
+    scope: M1
+    snapshot: "fdcd4eeff0b81144165c1b02e93852daac47bdb6:a76a82303ff78c8382eaed4cb4b402b518e94b75"
+    head: a76a82303ff78c8382eaed4cb4b402b518e94b75
+    verdict: "CLEAN: MINOR only"
 declined: []
-handover: |
-  Round 1 of reviews A and B of M1 is fixed, recorded and pushed; no PR (delivery 1 is one PR of the orchestrator).
-  Next: the orchestrator dispatches round 2 (sonnet, the fix diff since snapshot cc0bf7b9:2e1fded8) for A and B. Clean or MINOR only:
-  record it with record-verdict.sh, set M1 (milestone and task) to done, start M2 with T012.
-  Open: T011 (tuning::t1) is unrun here; the PR needs the label run-e2e.
+tokens:
+  - phase: M1
+    kind: unit
+    unit: "implement (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 321746
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M1
+    kind: unit
+    unit: "review A round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 126082
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M1
+    kind: unit
+    unit: "review B round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 117070
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M1
+    kind: unit
+    unit: "fixes of round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 225121
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M1
+    kind: unit
+    unit: "review A round 2 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 97685
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M1
+    kind: unit
+    unit: "review B round 2 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 79380
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+handover: None.
 escalation: None.
 followups: []

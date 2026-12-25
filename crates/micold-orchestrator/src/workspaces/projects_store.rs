@@ -1160,8 +1160,9 @@ fn kept_json<T: serde::de::DeserializeOwned>(
 
 #[cfg(test)]
 mod tests {
-    use super::{allowlist_of, jira_of, tracker_of, SqlProjectStore};
+    use super::{allowlist_of, jira_of, tracker_of, Reconcile, SqlProjectStore};
     use crate::platform::store::StoreHandle;
+    use futures_util::FutureExt;
     use micold_core::fleet::record::TenantId;
 
     fn store(dir: &std::path::Path) -> SqlProjectStore {
@@ -1205,6 +1206,23 @@ mod tests {
         let (placements, rows) = kept(&store);
         assert_eq!(placements, [("remote:h/o/shared".into(), "live".into())]);
         assert_eq!(rows, ["remote:h/o/shared"]);
+    }
+
+    /// #2996: a daemon that links and no longer lists a project takes its row, and whoever keeps
+    /// something of it elsewhere is told; one that is still placed or listed is not.
+    #[test]
+    fn a_project_that_a_full_catalog_no_longer_lists_is_told_as_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path());
+        store.ensure("remote:h/o/unlisted", "d1", "/u").unwrap();
+        store.ensure("remote:h/o/elsewhere", "d1", "/e").unwrap();
+        store.ensure("remote:h/o/elsewhere", "d2", "/e").unwrap();
+        let listed = [("remote:h/o/listed".to_owned(), "/l".to_owned())];
+        store.reconcile("d1", &listed, Reconcile::AddOnly).unwrap();
+        assert_eq!(store.gone().next().now_or_never(), None);
+        store.reconcile("d1", &listed, Reconcile::Full).unwrap();
+        let gone = store.gone().next().now_or_never();
+        assert_eq!(gone, Some(vec!["remote:h/o/unlisted".to_owned()]));
     }
 
     #[test]

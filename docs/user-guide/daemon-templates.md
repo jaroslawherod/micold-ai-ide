@@ -42,8 +42,8 @@ settings.
   status `templateHash` and the phase `Updating`.
 - From #2996 the chart needs Kubernetes 1.30 and a new CRD, `workersettings.micold.dev`, and a `DaemonInstance` of a
   worker names its project's `WorkerSettings`. Re-apply the CRDs (step 1) before the upgrade: with the old ones the
-  cluster drops the new fields, and the orchestrator logs `apply the CRDs of this release` until they are there. No pod
-  is restarted by this.
+  cluster drops the new fields, and the workers' instances get no name of their project's values. If you applied the CRDs
+  after the upgrade, restart the orchestrator: it adds the name to the instances that lack it when it starts.
 
 ## Values
 
