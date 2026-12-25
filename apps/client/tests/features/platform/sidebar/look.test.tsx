@@ -9,9 +9,19 @@ import { SnapshotProvider } from "../../../../src/features/platform/sidebar/Snap
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { BUTTON_HEIGHT_COMPACT } from "../../../../src/ui/AppButton";
 import { LIST_ROW_MIN_HEIGHT } from "../../../../src/ui/AppListRow";
+import { COMPACT_TARGET } from "../../../../src/ui/IconAction";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 const styleOf = (testID: string) => StyleSheet.flatten(screen.getAllByTestId(testID)[0]!.props.style);
+
+/** The size an icon button ends up with: Paper puts it on a surface around the pressable. */
+function widthOf(testID: string): unknown {
+  for (let n: { props: { style?: unknown }; parent: unknown } | null = screen.getAllByTestId(testID)[0] as never; n; n = n.parent as typeof n) {
+    const width = (StyleSheet.flatten(n.props.style as object) as { width?: unknown } | undefined)?.width;
+    if (width !== undefined) return width;
+  }
+  return undefined;
+}
 
 async function sidebar() {
   const mock = createMockApi();
@@ -35,6 +45,16 @@ describe("sidebar look", () => {
   it("keeps attention rows at the list row height", async () => {
     await sidebar();
     expect(styleOf("attention-row").minHeight).toBe(LIST_ROW_MIN_HEIGHT);
+  });
+
+  it("uses compact icon buttons in the tree's rows", async () => {
+    await sidebar();
+    for (const id of ["new-worktree-action", "project-actions", "location-new-session"]) expect(widthOf(id)).toBe(COMPACT_TARGET);
+  });
+
+  it("ends the tree with the level legend", async () => {
+    await sidebar();
+    expect(screen.getByTestId("sidebar-legend")).toHaveTextContent("D daemon · P project · W worktree · rows under W are sessions");
   });
 
   it("uses compact buttons for Add project and New coordinator", async () => {

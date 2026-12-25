@@ -950,6 +950,7 @@
   "sidebar.noMatches": "Brak wyników",
   "sidebar.projectActions": "Więcej działań dla {name}",
   "sidebar.lastKnown": "ostatni znany stan",
+  "sidebar.legend": "D demon · P projekt · W worktree · wiersze pod W to sesje",
   "mode.label": "Tryb uprawnień",
   "mode.current": "Tryb: {mode}",
   "mode.auto": "Auto",

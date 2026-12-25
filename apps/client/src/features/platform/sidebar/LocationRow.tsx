@@ -206,6 +206,7 @@ export function WorktreeRowContent({
             onPress={() => onNewSession(row)}
             tabbable={false}
             testID="location-new-session"
+            compact
           />
         ) : null}
         {onOpenChanges && !stale ? (
@@ -215,6 +216,7 @@ export function WorktreeRowContent({
             onPress={() => onOpenChanges(row)}
             tabbable={false}
             testID="location-changes"
+            compact
           />
         ) : null}
         {onOpenRuns && !stale ? (

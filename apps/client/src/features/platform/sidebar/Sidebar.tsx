@@ -3,9 +3,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { CoordinatorsSection } from "../../coordination/CoordinatorsSection";
 import { View } from "react-native";
-import { TextInput } from "react-native-paper";
 import { AppButton } from "../../../ui/AppButton";
 import { AppText } from "../../../ui/AppText";
+import { AppTextField } from "../../../ui/AppTextField";
 import { type CloneReason, type DaemonStatus, type LocationId, type Project, type RowKey, type SessionId } from "@micold/protocol";
 import { SessionRowContent, WorktreeRowContent, sessionRowLabel, worktreeLabel } from "./LocationRow";
 import { IconAction } from "../../../ui/IconAction";
@@ -81,14 +81,14 @@ function CloneRow({ project, live, onDialog }: { project: Project; live: boolean
           {clone.state === "failed" ? (
             <IconAction
               icon="refresh"
-              testID="retry-clone-action"
+              testID="retry-clone-action" compact
               disabled={busy}
               tabbable={false}
               onPress={() => run(() => orchestrator.addProjectByUrl(project.daemonId, `https://github.com/${clone.repo}`), () => {})}
               label={t("project.clone.retryLabel", { name: project.name })}
             />
           ) : null}
-          <IconAction icon="delete-outline" testID="remove-project-action" disabled={busy} tabbable={false} onPress={() => onDialog({ kind: "forget-project", project })} label={t("project.clone.removeLabel", { name: project.name })} />
+          <IconAction icon="delete-outline" testID="remove-project-action" compact disabled={busy} tabbable={false} onPress={() => onDialog({ kind: "forget-project", project })} label={t("project.clone.removeLabel", { name: project.name })} />
         </View>
       ) : null}
       {failure ? (
@@ -175,11 +175,11 @@ function ProjectRowContent({ row, live, review, onDialog, onSetup }: { row: Proj
         </View>
         {onDialog && live && !project.clone ? (
           <>
-            <IconAction icon="source-branch-plus" label={t("worktree.new.label", { project: project.name })} onPress={() => onDialog({ kind: "new-worktree", project })} tabbable={false} testID="new-worktree-action" />
+            <IconAction icon="source-branch-plus" label={t("worktree.new.label", { project: project.name })} onPress={() => onDialog({ kind: "new-worktree", project })} tabbable={false} testID="new-worktree-action" compact />
             <OverflowMenu
               label={t("sidebar.projectActions", { name: project.name })}
               tabbable={false}
-              testID="project-actions"
+              testID="project-actions" compact
               items={[
                 // The project's worktrees are read when Setup is pressed: the row may be a memoised one.
                 { id: "project-setup-action", label: t("setup.open"), icon: "cog-play-outline", onPress: () => onSetup(project.id) },
@@ -217,15 +217,14 @@ function ProjectRowContent({ row, live, review, onDialog, onSetup }: { row: Proj
 export function SidebarFilter({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const t = useT();
   return (
-    <TextInput
+    <AppTextField
       testID="sidebar-filter"
-      mode="outlined"
       dense
       value={value}
       onChangeText={onChange}
+      label={t("sidebar.filter")}
       placeholder={t("sidebar.filter")}
-      accessibilityLabel={t("sidebar.filter")}
-      right={value ? <TextInput.Icon icon="close" accessibilityLabel={t("sidebar.filterClear")} onPress={() => onChange("")} /> : undefined}
+      trailing={value ? { icon: "close", label: t("sidebar.filterClear"), onPress: () => onChange("") } : undefined}
     />
   );
 }
@@ -490,6 +489,11 @@ export function Sidebar({
         <View style={{ alignSelf: "flex-start" }}>
           <AppButton compact icon="folder-plus-outline" testID="add-project-action" label={t("project.add.action")} onPress={() => setDialog({ kind: "add-project" })} />
         </View>
+      ) : null}
+      {items.length > 0 ? (
+        <AppText testID="sidebar-legend" role="caption" tone="muted">
+          {t("sidebar.legend")}
+        </AppText>
       ) : null}
     </View>
   );

@@ -249,16 +249,6 @@
       "count": 1
     }
   },
-  "src/features/platform/sidebar/Sidebar.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
-  "src/features/platform/sidebar/TreeView.tsx": {
-    "design-tokens/no-raw-radius": {
-      "count": 1
-    }
-  },
   "src/features/review/ChangedFileList.tsx": {
     "design-tokens/no-raw-radius": {
       "count": 1

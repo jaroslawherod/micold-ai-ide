@@ -108,6 +108,15 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       expect(screen.queryByText("Your name")).toBeNull();
     });
 
+    it("takes a placeholder instead of a floating label, a trailing action and a dense size", async () => {
+      const onPress = jest.fn();
+      await show(<AppTextField label="Filter" placeholder="Filter the tree" dense value="x" onChangeText={jest.fn()} trailing={{ icon: "close", label: "Clear", onPress }} />, scheme);
+      expect(screen.getByPlaceholderText("Filter the tree")).toBeTruthy();
+      expect(screen.queryByText("Filter")).toBeNull();
+      await act(async () => fireEvent.press(screen.getByLabelText("Clear")));
+      expect(onPress).toHaveBeenCalled();
+    });
+
     it("shows the helper when there is no error", async () => {
       await show(<AppTextField label="Name" value="" onChangeText={jest.fn()} helper="Your name" />, scheme);
       expect(screen.getByText("Your name")).toBeTruthy();
