@@ -46,7 +46,7 @@ pub async fn status_is(
     .await;
 }
 
-/// A host daemon's configuration with an `[orchestrator_link]` table, or none.
+/// A daemon's configuration with an `[orchestrator_link]` table, or none.
 pub fn config(link: Option<&str>) -> Arc<DaemonConfig> {
     let text = format!(
         "schema = 1\n[daemon]\nname = \"Test Host\"\nid = \"hostbox\"\nkind = \"kubernetes\"\n{}",
