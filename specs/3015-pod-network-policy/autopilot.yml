@@ -32,11 +32,11 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in_progress
+    state: in-review
     gates:
       - gate: plan-review
-        status: pending
-        result: "round 1 due"
+        status: run
+        result: "round 1 due, not returned yet"
 decisions:
   - id: D1
     phase: spec
@@ -85,7 +85,8 @@ reviews:
     round: 1
     scope: design
     snapshot: "4c70d72efd76ffc5e36a15a307e9404427e147aa:13b7306c7f9f29c3c421e7740536866502b93ca0"
-    verdict: "pending"
+    head: 45f102e3c2d3e21c0234d40487c260c428bb8e3a
+    verdict: "PENDING: reviewer not returned yet; record its verdict here"
 declined: []
 handover: None.
 escalation: None.
