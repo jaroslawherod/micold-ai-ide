@@ -138,7 +138,7 @@ when the test failed.
 
 ## Phase 9: Polish
 
-- [ ] T022 Run [quickstart.md](quickstart.md) §A, the changed scripts' suites, `cargo fmt --check` and
+- [X] T022 Run [quickstart.md](quickstart.md) §A, the changed scripts' suites, `cargo fmt --check` and
   `cargo test -p micold-e2e --no-run`; §B where Docker starts; §C and L26 are CI's.
 
 ## Dependencies

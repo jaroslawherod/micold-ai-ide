@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-zrqqdd
 started: 2026-12-25
 phase: milestones
-next_step: "Continue unit M1 from handover: T017-T022, then reviews A and B. One PR for the whole run, opened by the orchestrator after the close unit."
+next_step: "Unit M1: T001-T022 done and ticked. Reviews A and B of the diff are due; then their fixes, then the close unit. One PR for the whole run, opened by the orchestrator after the close unit."
 prs: []
 milestones:
   - id: M1
@@ -67,13 +67,16 @@ tasks:
     gates:
       - gate: render and stub suites
         status: run
-        result: "pending"
-      - gate: cargo check, clippy and unit tests of micold-e2e
+        result: "pass: chart-policy (218), chart-local, helmfile, e2e-inventory, the other chart suites, chart-check, ci-plan, local-stack-tools, local-stack-docs, e2e-kind-outside; local-stack-kind (151) from a copy with the system rm behind the session's rm wrapper on its isolated PATH"
+      - gate: red before green
         status: run
-        result: "pending"
+        result: "each render, script and stub case seen failing before its code: T017 38 failing conditions, all of the new cases; T021's search found the four statements"
+      - gate: cargo fmt, clippy, unit tests and build of micold-e2e
+        status: run
+        result: "pass (46 unit tests)"
       - gate: policy suite on Calico
         status: run
-        result: "d1 and d2 pass on a local Calico cluster with stand-in images, and fail with the policy deleted; egress and ingress not run there"
+        result: "d1 and d2 pass on a local Calico cluster with stand-in images after the merge of main, and fail with the policy deleted; local-stack-policy.sh says restricted there and warns with the policy deleted; egress and ingress not run there"
       - gate: workers suite and local stack row L26 on kind
         status: excluded
         reason: "kind's own network enforces nothing in a cloud session (R13); CI runs them"
@@ -117,6 +120,18 @@ decisions:
     answer: "One: the run ships as one PR, although it is over the usual 800 changed lines."
     by: agent-resolved
     evidence: "specs/3015-pod-network-policy/tasks.md#Milestones"
+  - id: D7
+    phase: M1
+    question: "When does a network-policy.yaml that is not valid stop the local stack's start?"
+    answer: "Before anything is built or a cluster is touched: the start renders the chart with the file once. At the install it would leave a new cluster without a database, which the next start refuses."
+    by: agent-resolved
+    evidence: "specs/3015-pod-network-policy/contracts/local-stack.md; scripts/local-stack/local-stack-kind.sh"
+  - id: D8
+    phase: M1
+    question: "What does the local stack's check say on a stack from before the setting?"
+    answer: "That it is not known, with the command that updates the stack: the four lines of the contract have no fifth case."
+    by: agent-resolved
+    evidence: "specs/3015-pod-network-policy/contracts/local-stack.md"
 reviews:
   - review: spec-review
     round: 1
@@ -149,20 +164,6 @@ reviews:
     head: 9c59a7b65cff96940386d4ffcedd82b1072119c6
     verdict: "CHANGES: 1 MAJOR (F1 placeholders in the check command), 3 MINOR (F2-F4), all fixed; the diff review covers them"
 declined: []
-handover: |
-  Unit M1 is over its context cap. Done, tested and ticked: T001-T016. Open: T017-T022, then the checks and reviews A and B.
-  Next step: T017. Already there from it: the owner's networkPolicyFile in deploy/helmfile.yaml.gotmpl with its cases in
-  scripts/tests/helmfile.test.sh, the policy in deploy/environments/local/micold.yaml with its case in chart-local.test.sh. Left of T017/T018:
-  local-stack-kind.test.sh and local-stack-docs.test.sh cases, scripts/local-stack/local-stack-policy.sh, the call and the path in
-  local-stack-kind.sh, the mise task, row L26 (e2e-kind-local.sh, e2e-inventory.txt, ci-kind-checks.txt).
-  chart-policy.test.sh fails 2 of 213 on purpose until T019 puts the command, for release micold in namespace micold, as one line into
-  docs/user-guide/kubernetes-install.md (anchor limit-coordinator-and-worker-pods, named by the notes) and deploy/helm/micold/README.md.
-  T019's node results: on both networks a daemon pod cannot open its own node, and a process of the node can open the pod's port
-  (research R10). T021: the statements in scripts/e2e/e2e-kind-policy.sh are done, the search in chart-policy.test.sh and the rest are not.
-  Seen on Calico in this session, with stand-in images for the daemon and the fake GitHub: d1 and d2 pass, and both fail with the policy
-  deleted. r1 to r3 compile and pass clippy, and have run nowhere: CI is their first run. The node's answers in r1 are read from the
-  engine's source.
-  Tools: PATH as in the cloud overrides plus /tmp/scratch-3015/bin; /tmp/scratch-3015/live.sh <filter> runs the policy suite on the kind
-  cluster "calico" that is still up there.
+handover: None.
 escalation: None.
 followups: []
