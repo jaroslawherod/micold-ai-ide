@@ -375,6 +375,32 @@ pub(crate) mod starts {
         assert_eq!(seen["snapshot"]["default_models"], pair);
     }
 
+    /// US2.2 (FR-007): a coordinator's session that runs already takes no changed default: a start
+    /// that finds it there is refused and starts nothing, and when its conversation is resumed it
+    /// goes on with the model it was started on.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn default_models_do_not_reach_a_coordinator_session_that_is_there_or_is_resumed() {
+        let mut rig = Rig::start().await;
+        rig.defaults("opus", "default").await;
+        let c = rig.coordinator("api", Value::Null).await;
+        assert_eq!(runs_on(&c.dir), on("opus"));
+
+        rig.defaults("haiku", "default").await;
+        rig.id += 1;
+        let refused = start(&mut rig.ws, rig.id, &c.id, "d1").await;
+        assert_eq!(refused["reason"], "occupied", "{refused}");
+        assert_eq!((starts(&c.dir), runs_on(&c.dir)), (1, on("opus")));
+
+        crate::ws_stateless_restart::leave_conversation(&c.dir, c.session.parse().unwrap());
+        crate::structured::clear_records(&c.dir);
+        let again = json!({"type":"restart_session","daemon":"d1","session":c.session});
+        rig.ask(again).await;
+        crate::ws_session_token::eventually("the CLI starts again", || starts(&c.dir) == 1).await;
+        let argv = record(&c.dir, "argv-record");
+        assert!(argv.lines().any(|a| a == "--resume"), "{argv}");
+        assert_eq!(runs_on(&c.dir), on("opus"), "{argv}");
+    }
+
     /// US3 (FR-004 to FR-006): what was chosen for the coordinator, for its workers or in the call
     /// wins over Settings, an explicit "default" too, and an effort is kept on the default model.
     #[tokio::test(flavor = "multi_thread")]
