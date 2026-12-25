@@ -5,9 +5,9 @@ import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 import { ApiError } from "@micold/protocol";
-import type { BlockCause, MissingItem, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
+import type { BlockCause, FirstLacks, FirstRoom, MissingItem, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
-import { BLOCK_KEY, boardOf, boardProjects, movesOf, PHASE_KEY, reachedCap, WAIT_KEY } from "../../../src/features/coordination/board";
+import { BLOCK_KEY, boardOf, boardProjects, LACKS_KEY, mayDecide, mayRetry, movesOf, OUTSIDE_KEY, PHASE_KEY, reachedCap, stillShort, WAIT_KEY } from "../../../src/features/coordination/board";
 import { CoordinatorPage } from "../../../src/features/coordination/CoordinatorPage";
 import { coordinatorTabKey } from "../../../src/features/coordination/useCoordinatorTab";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
@@ -88,7 +88,7 @@ describe("boardOf (#2814 FR-050)", () => {
 
   it("shows a count without a limit until the project's board is known", () => {
     const s = snap([row("a", "plan", 0)]);
-    expect(boardOf({ ...s, projectBoards: [] }, PROJECT, "c1")[1]).toEqual({ id: "plan", items: [expect.anything()], count: 1, paused: 0 });
+    expect(boardOf({ ...s, projectBoards: [] }, PROJECT, "c1")[1]).toEqual({ id: "plan", items: [expect.anything()], count: 1, paused: 0, onHold: 0 });
   });
 
   it("shows a board for a project that left the selection while it holds an unended item", () => {
@@ -402,7 +402,7 @@ describe("every phase, cause and wait has words in both languages (#2814 SC-007)
     ["en", en],
     ["pl", pl],
   ] as const)("%s", (_locale, catalog) => {
-    for (const key of [...Object.values(PHASE_KEY), ...Object.values(BLOCK_KEY), ...Object.values(WAIT_KEY)]) expect(catalog).toHaveProperty([key]);
+    for (const key of [...Object.values(PHASE_KEY), ...Object.values(BLOCK_KEY), ...Object.values(WAIT_KEY), ...Object.values(LACKS_KEY), ...Object.values(OUTSIDE_KEY)]) expect(catalog).toHaveProperty([key]);
   });
 
   it.each(["en", "pl"] as const)("shows each cause on an item in %s", async (locale) => {
@@ -414,5 +414,168 @@ describe("every phase, cause and wait has words in both languages (#2814 SC-007)
     );
     for (const cause of Object.keys(blocks)) expect(screen.getByTestId(`task-block-b-${cause}-${cause}`)).toHaveTextContent(locale === "en" ? /^.*Blocked: \w/ : /Zablokowane: \w/);
     for (const cause of Object.keys(waits)) expect(screen.getByTestId(`task-wait-w-${cause}`)).toHaveTextContent(/\w{3}/);
+  });
+});
+
+const held = (over: Partial<NonNullable<TaskRow["hold"]>> = {}): Partial<TaskRow> => ({ holds_slot: false, hold: { since: 1_700_000_000, by: { kind: "user", name: "jaro" }, ...over } });
+const marked = (place: number, lacks?: FirstLacks): Partial<TaskRow> => ({ first: { place, since: 1_700_000_000, by: { kind: "user", name: "jaro" }, ...(lacks ? { lacks } : {}) } });
+
+describe("tasks on hold and first tasks (#2956 US4)", () => {
+  beforeEach(() => {
+    width(1280);
+    localeStore.getState().setLocale("en");
+  });
+
+  it("counts them beside the paused ones and leaves only the rejection", () => {
+    const review = row("a", "review_ship", 0, held());
+    const s = snap([review, row("b", "review_ship", 1, { holds_slot: false }), row("c", "todo", 2, held())]);
+    const column = (id: string) => boardOf(s, PROJECT, "c1").find((c) => c.id === id)!;
+    expect(column("review_ship")).toMatchObject({ count: 0, paused: 1, onHold: 1 });
+    expect(column("todo")).toMatchObject({ count: 1, onHold: 1 });
+    expect([mayDecide(review), mayDecide(review, true)]).toEqual([false, true]);
+    const refused = { ...review, waiting: { cause: "merge_refused" as const }, decision: { kind: "approve" as const, at: 1, merging: false } };
+    expect([mayRetry(refused), mayRetry({ ...refused, hold: null })]).toEqual([false, true]);
+  });
+
+  it("says what is still short of each kind of room", () => {
+    const taker = (task: string, frees: number[]) => ({ task, title: task, project: PROJECT, coordinator: "c1", phase: "plan" as const, frees, pickable: true });
+    const plan = { room: { kind: "phase" as const, project: PROJECT, phase: "plan" as const }, count: 3, limit: 2, short: 2 };
+    const all = { room: { kind: "all_projects" as const }, count: 8, limit: 8, short: 1 };
+    const room = { full: [plan, all], takers: [taker("a", [0, 1]), taker("b", [0])] };
+    const short = (...picks: string[]) => stillShort(room, new Set(picks)).map((f) => [f.room.kind, f.short]);
+    expect(short()).toEqual([["phase", 2], ["all_projects", 1]]);
+    expect(short("b")).toEqual([["phase", 1], ["all_projects", 1]]);
+    expect(short("a", "b")).toEqual([]);
+  });
+
+  it("shows who put a task on hold and why it waits, and resumes it", async () => {
+    const { mock, task, push, press } = await mounted();
+    await push(
+      task("a", "implement", 0, held({ stopping: true, for_task: "b" })),
+      task("b", "implement", 1),
+      task("c", "ci", 2, { holds_slot: false, waits_since: 1_700_000_000 }),
+      task("d", "plan", 3, { ...held({ by: { kind: "coordinator" } }), pod: { state: "running" } }),
+    );
+    expect(screen.getByTestId(`${BOARD}-implement-on-hold`)).toHaveTextContent("1 on hold");
+    expect(screen.queryByTestId(`${BOARD}-implement-paused`)).toBeNull();
+    expect(screen.getByTestId("task-hold-mark-a")).toHaveTextContent(/On hold · jaro · so that Task b runs first$/);
+    expect(screen.getByTestId("task-hold-stopping-a")).toBeTruthy();
+    expect(screen.getByTestId("task-hold-mark-d")).toHaveTextContent(/the coordinator$/);
+    expect(screen.getByTestId("task-hold-pod-d")).toBeTruthy();
+    expect(screen.getByTestId("task-resumed-c")).toHaveTextContent(/waits for a free place$/);
+    // The column is not empty, though nothing counts in it.
+    expect(inColumn("plan").queryByText("No items")).toBeNull();
+    const resume = jest.spyOn(mock.api.orchestrator, "resumeTask");
+    await press("task-resume-a");
+    expect(resume).toHaveBeenCalledWith("a");
+    expect(screen.queryByTestId("task-hold-mark-a")).toBeNull();
+    await press("task-hold-b");
+    expect(screen.getByTestId("task-hold-mark-b")).toBeTruthy();
+  });
+
+  it("names what a first task lacks, and marks the holders that need a person", async () => {
+    const { id, task, push } = await mounted();
+    const full = [
+      { room: { kind: "phase" as const, project: PROJECT, phase: "implement" as const }, count: 2, limit: 2, short: 1 },
+      { room: { kind: "machine" as const }, count: 5, short: 1, outside: ["user_sessions" as const] },
+    ];
+    const takers = [{ task: "b", title: "Task b", project: PROJECT, coordinator: id, phase: "implement" as const, needs_person: true, frees: [0], pickable: true }];
+    await push(
+      task("a", "todo", 0, marked(1, { cause: "room", full, takers })),
+      task("b", "implement", 1),
+      task("c", "todo", 2, marked(2, { cause: "coordinator_stopped" })),
+      task("d", "todo", 3, { ...marked(3, { cause: "dependency", on_hold: true }), after: "b" }),
+      task("e", "todo", 4, marked(4, { cause: "no_space", next_try: 1_700_000_000 })),
+    );
+    expect(screen.getByTestId("task-first-mark-a")).toHaveTextContent(/First$/);
+    expect(screen.getByTestId("task-first-mark-c")).toHaveTextContent(/number 2 in order$/);
+    expect(screen.getByTestId("task-first-lacks-a")).toHaveTextContent(/Implement of .*\(2 of 2\); its machine, also taken by sessions of users$/);
+    expect(screen.getByTestId("task-first-holder-a-b")).toHaveTextContent(/^Task b: Implement .* waits for a person$/);
+    expect(screen.getByTestId("task-first-lacks-c")).toHaveTextContent(/coordinator does not run$/);
+    expect(screen.getByTestId("task-first-lacks-d")).toHaveTextContent(/on hold: Task b$/);
+    expect(screen.getByTestId("task-first-lacks-e")).toHaveTextContent(/Next try: .*2023/);
+  });
+
+  it("offers them on another coordinator's items too, and to no viewer or ended task", async () => {
+    const { mock, second, task, push } = await mounted();
+    await push(task("a", "implement", 0, { coordinator: second }), task("z", "done", 1));
+    for (const name of ["hold", "first"]) {
+      expect(screen.getByTestId(`task-${name}-a`)).toBeTruthy();
+      expect(screen.queryByTestId(`task-${name}-z`)).toBeNull();
+    }
+    await act(async () => mock.control.setRole("viewer"));
+    for (const name of ["hold", "first"]) expect(screen.queryByTestId(`task-${name}-a`)).toBeNull();
+  });
+
+  describe("the dialog", () => {
+    const open = async () => {
+      const page = await mounted();
+      await page.push(
+        page.task("a", "plan", 0),
+        page.task("b", "plan", 1),
+        page.task("c", "plan", 2, { blocks: [{ cause: "question" }] }),
+        page.task("first", "todo", 3, { after: "a", waiting: { cause: "dependency" } }),
+      );
+      return page;
+    };
+
+    it("asks which tasks go on hold, says when it is enough, and runs the task first", async () => {
+      const { mock, press } = await open();
+      await press("task-first-first");
+      expect(screen.getByTestId("run-first-before-a")).toHaveTextContent(/comes before this task and cannot be put on hold$/);
+      expect(screen.getByTestId("run-first-pick-c")).toHaveTextContent(/waits for a person$/);
+      expect(screen.getByTestId("run-first-after")).toHaveTextContent(/Task a$/);
+      expect(screen.getByTestId("run-first-enough")).toHaveTextContent(/Not enough yet.*1 more place of Plan/);
+      await press("run-first-pick-b");
+      expect(screen.getByTestId("run-first-enough")).toHaveTextContent(/Enough: 1 task goes on hold.$/);
+      const run = jest.spyOn(mock.api.orchestrator, "runTaskFirst");
+      await press("run-first-submit");
+      expect(run).toHaveBeenCalledWith("first", ["b"]);
+      expect(screen.queryByTestId("run-first-dialog")).toBeNull();
+      expect(screen.getByTestId("task-hold-mark-b")).toBeTruthy();
+      expect(screen.getByTestId("task-first-mark-first")).toBeTruthy();
+    });
+
+    it("says that there is room, and marks the task without a pick", async () => {
+      const { mock, task, push, press } = await mounted();
+      await push(task("first", "todo", 0));
+      await press("task-first-first");
+      expect(screen.getByTestId("run-first-enough")).toHaveTextContent(/nothing has to be put on hold/);
+      const run = jest.spyOn(mock.api.orchestrator, "runTaskFirst");
+      await press("run-first-submit");
+      expect(run).toHaveBeenCalledWith("first", []);
+      await press("task-unfirst-first");
+      expect(screen.queryByTestId("task-first-mark-first")).toBeNull();
+    });
+
+    it("shows a failed read with a retry, a refused order in words, and a task that ended", async () => {
+      const { mock, task, push, press } = await open();
+      const read = jest.spyOn(mock.api.orchestrator, "getFirstRoom").mockRejectedValue(new ApiError("internal"));
+      await press("task-first-first");
+      expect(screen.getByTestId("run-first-unread")).toBeTruthy();
+      expect(screen.getByTestId("run-first-submit")).toBeDisabled();
+      read.mockRestore();
+      await press("run-first-again");
+      expect(screen.queryByTestId("run-first-unread")).toBeNull();
+      jest.spyOn(mock.api.orchestrator, "runTaskFirst").mockRejectedValue(new ApiError("refused", "held_dependency"));
+      await press("run-first-submit");
+      expect(screen.getByTestId("run-first-failure")).toHaveTextContent(/Choose without that one/);
+      // Somebody else held one meanwhile: the list follows.
+      await push(task("b", "plan", 1, held()));
+      expect(screen.queryByTestId("run-first-pick-b")).toBeNull();
+      await push(task("first", "cancelled", 3));
+      expect(screen.getByTestId("run-first-gone")).toBeTruthy();
+      expect(screen.getByTestId("run-first-submit")).toBeDisabled();
+    });
+
+    it("says who has the room when no task does", async () => {
+      const { mock, task, push, press } = await mounted();
+      await push(task("first", "todo", 0));
+      const room: FirstRoom = { task: "first", full: [{ room: { kind: "pods" }, count: 2, limit: 2, short: 1, outside: ["kept_pods"] }], takers: [] };
+      jest.spyOn(mock.api.orchestrator, "getFirstRoom").mockResolvedValue(room);
+      await press("task-first-first");
+      expect(screen.getByTestId("run-first-none")).toBeTruthy();
+      expect(screen.getByTestId("run-first-dialog")).toHaveTextContent(/taken by kept pods/);
+    });
   });
 });

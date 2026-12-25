@@ -33,9 +33,11 @@ export interface BoardItemProps {
   onOpenChild(child: ChildRow): void;
   /** Asks for a decision about it. */
   onDecide(task: TaskRow, ask: DecisionAsk): void;
+  /** Asks which tasks to put on hold so that it runs before all others (#2956). */
+  onRunFirst(task: TaskRow): void;
 }
 
-export function BoardItem({ task, coordinator, onOpenChild, onDecide }: BoardItemProps) {
+export function BoardItem({ task, coordinator, onOpenChild, onDecide, onRunFirst }: BoardItemProps) {
   const t = useT();
   const theme = useTheme();
   const { orchestrator } = useApi();
@@ -50,7 +52,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide }: BoardIte
   const unit = task.unit ?? undefined;
   const child = unit === undefined ? undefined : snapshot?.children?.find((c) => c.unit === unit);
   const prs = unit === undefined ? [] : (snapshot?.prs ?? []).filter((p) => p.units?.includes(unit));
-  const { wait, decision, error } = useItemText()(task);
+  const { wait, decision, error, hold, first, lacks, holders } = useItemText()(task);
   const bounces = task.bounces ?? 0;
   const maxBounces = snapshot?.projectBoards?.find((b) => b.project === task.project)?.rules.max_ci_bounces;
   const bounceCount = maxBounces === undefined ? t("board.count", { count: bounces }) : t("board.countOfLimit", { count: bounces, limit: maxBounces });
@@ -61,8 +63,9 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide }: BoardIte
   const move = (position: number | undefined) => position !== undefined && run(() => orchestrator.reorderQueueTask(id, position), () => {});
   const noApproval = approvalObstacle(isOwner, openPrs(snapshot, task));
   const deciding = mayDecide(task);
+  const rejecting = mayDecide(task, true);
   const retrying = mayRetry(task);
-  const action = (name: "up" | "down" | "cancel" | "dependency" | "approve" | "changes" | "reject" | "retry", label: MessageId, full: MessageId, disabled: boolean, onPress: () => void) => (
+  const action = (name: "up" | "down" | "cancel" | "dependency" | "approve" | "changes" | "reject" | "retry" | "hold" | "resume" | "first" | "unfirst", label: MessageId, full: MessageId, disabled: boolean, onPress: () => void) => (
     <Button mode="outlined" compact disabled={busy || disabled} testID={`task-${name}-${id}`} accessibilityLabel={t(full, { title: task.title })} onPress={onPress}>
       {t(label)}
     </Button>
@@ -97,6 +100,21 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide }: BoardIte
         <Text variant="bodySmall">{t(isEnded(task) ? "board.ended" : "board.since")}</Text>
         <RelativeTime at={task.phase_since * 1000} testID={`task-since-${id}`} />
       </View>
+      {hold ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs }}>
+          <Mark testID={`task-hold-mark-${id}`} icon="pause-circle-outline" text={hold} />
+          <RelativeTime at={task.hold!.since * 1000} testID={`task-hold-since-${id}`} />
+        </View>
+      ) : null}
+      {task.hold?.stopping ? <Mark testID={`task-hold-stopping-${id}`} icon="timer-sand" text={t("board.hold.stopping")} /> : null}
+      {task.hold && task.pod ? <Mark testID={`task-hold-pod-${id}`} icon="server-outline" text={t("board.hold.pod")} /> : null}
+      {first ? <Mark testID={`task-first-mark-${id}`} icon="flag-outline" text={first} /> : null}
+      {lacks ? <Mark testID={`task-first-lacks-${id}`} icon="timer-sand" text={lacks} /> : null}
+      {holders.map((h) => (
+        <Text key={h.task} variant="bodySmall" testID={`task-first-holder-${id}-${h.task}`}>
+          {h.text}
+        </Text>
+      ))}
       {(task.blocks ?? []).map((b) => (
         <Mark
           key={b.cause}
@@ -114,7 +132,8 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide }: BoardIte
       {decision ? <Mark testID={`task-decision-${id}`} icon="account-check-outline" text={decision} /> : null}
       {task.decision?.merging ? <Mark testID={`task-merging-${id}`} icon="source-merge" text={t("board.merging")} /> : null}
       {task.phase === "review_ship" && task.review_overdue ? <Mark testID={`task-overdue-${id}`} icon="bell-outline" text={t("board.overdue")} /> : null}
-      {wait ? <Mark testID={`task-wait-${id}`} icon="timer-sand" text={wait} /> : null}
+      {task.waits_since != null && !lacks ? <Mark testID={`task-resumed-${id}`} icon="timer-sand" text={t("board.hold.waits")} /> : null}
+      {wait && !task.hold ? <Mark testID={`task-wait-${id}`} icon="timer-sand" text={wait} /> : null}
       {error ? <Mark testID={`task-decision-error-${id}`} icon="alert-circle-outline" text={error} /> : null}
       {task.parked ? <Mark testID={`task-parked-${id}`} icon="sleep" text={t("board.parked")} /> : null}
       {task.fast_path ? <Mark testID={`task-fast-path-${id}`} icon="fast-forward" text={t("board.fastPath")} /> : null}
@@ -134,7 +153,7 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide }: BoardIte
           </Button>
         ) : null}
       </View>
-      {mayChange && own && (task.phase === "todo" || blockedByDependency || deciding || retrying) ? (
+      {mayChange && own && (task.phase === "todo" || blockedByDependency || rejecting || retrying) ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
           {task.phase === "todo" ? (
             <>
@@ -146,12 +165,12 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide }: BoardIte
           {blockedByDependency
             ? action("dependency", "board.removeDependencyShort", "board.removeDependency", false, () => run(() => orchestrator.removeTaskDependency(id), () => {}))
             : null}
-          {deciding ? (
+          {rejecting ? (
             <>
-              {action("approve", "board.approve.short", "board.approve.full", noApproval !== null, () => onDecide(task, "approve"))}
-              {action("changes", "board.changes.short", "board.changes.full", false, () => onDecide(task, "changes"))}
+              {deciding ? action("approve", "board.approve.short", "board.approve.full", noApproval !== null, () => onDecide(task, "approve")) : null}
+              {deciding ? action("changes", "board.changes.short", "board.changes.full", false, () => onDecide(task, "changes")) : null}
               {action("reject", "board.reject.short", "board.reject.full", false, () => onDecide(task, "reject"))}
-              {noApproval ? (
+              {deciding && noApproval ? (
                 <Text variant="bodySmall" testID={`task-approve-why-${id}`}>
                   {t(noApproval)}
                 </Text>
@@ -159,6 +178,15 @@ export function BoardItem({ task, coordinator, onOpenChild, onDecide }: BoardIte
             </>
           ) : null}
           {retrying ? action("retry", "board.retry.short", "board.retry.full", false, () => run(() => orchestrator.retryMerge(id), () => {})) : null}
+        </View>
+      ) : null}
+      {mayChange && !isEnded(task) ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
+          {task.hold
+            ? action("resume", "board.hold.resume.short", "board.hold.resume.full", false, () => run(() => orchestrator.resumeTask(id), () => {}))
+            : action("hold", "board.hold.hold.short", "board.hold.hold.full", false, () => run(() => orchestrator.holdTask(id), () => {}))}
+          {task.first?.place === 1 && !task.first.lacks ? null : action("first", "board.first.run.short", "board.first.run.full", false, () => onRunFirst(task))}
+          {task.first ? action("unfirst", "board.first.clear.short", "board.first.clear.full", false, () => run(() => orchestrator.clearTaskFirst(id), () => {})) : null}
         </View>
       ) : null}
       {failure ? (
