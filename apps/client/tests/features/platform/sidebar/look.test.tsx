@@ -24,8 +24,7 @@ function widthOf(testID: string): unknown {
   return undefined;
 }
 
-async function sidebar() {
-  const mock = createMockApi();
+async function sidebar(mock = createMockApi()) {
   const { view } = renderWithApi(
     <SnapshotProvider>
       <Sidebar />
@@ -34,6 +33,7 @@ async function sidebar() {
   );
   await view;
   await act(async () => {});
+  return mock;
 }
 
 describe("sidebar look", () => {
@@ -56,6 +56,18 @@ describe("sidebar look", () => {
   it("marks each level with its badge", async () => {
     await sidebar();
     for (const level of ["daemon", "project", "worktree"]) expect(screen.getAllByTestId(`level-badge-${level}`, { includeHiddenElements: true }).length).toBeGreaterThan(0);
+  });
+
+  it("keeps about 20 sessions under one worktree as one-line rows, with the default root kept", async () => {
+    const mock = await sidebar();
+    const before = screen.getAllByTestId("session-row").length;
+    const session = (await mock.api.orchestrator.getSnapshot()).sessions.find((s) => s.name === "session 1")!;
+    await act(async () => {
+      for (let i = 0; i < 20; i += 1) mock.control.pushChange({ kind: "upsert", entity: { type: "session", value: { ...session, id: `extra-${i}` as typeof session.id, name: `extra ${i}` } } });
+    });
+    expect(screen.getAllByTestId("session-row")).toHaveLength(before + 20);
+    for (const name of screen.getAllByTestId("session-name")) expect(name.props.numberOfLines).toBe(1);
+    expect(screen.getAllByText("default worktree").length).toBeGreaterThan(0);
   });
 
   it("ends the tree with the level legend", async () => {

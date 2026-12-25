@@ -121,10 +121,10 @@ export function SessionRowContent({
       {session.lostToOom ? (
         <>
           <View style={{ flexShrink: 0 }}>
-          <AppText testID="session-lost-to-oom" role="caption" tone="danger">
-            {t("session.lostToOom")}
-          </AppText>
-        </View>
+            <AppText testID="session-lost-to-oom" role="caption" tone="danger">
+              {t("session.lostToOom")}
+            </AppText>
+          </View>
           {onDismissLostToOom ? (
             <IconAction
               icon="close"
@@ -145,10 +145,10 @@ export function SessionRowContent({
         </View>
       ) : null}
       <View style={{ flexShrink: 0 }}>
-          <AppText role="caption" tone="muted">
-            {t(session.kind === "terminal" ? "kind.terminal" : "kind.structured")}
-          </AppText>
-        </View>
+        <AppText role="caption" tone="muted">
+          {t(session.kind === "terminal" ? "kind.terminal" : "kind.structured")}
+        </AppText>
+      </View>
     </View>
   );
 }
@@ -195,11 +195,11 @@ export function WorktreeRowContent({
         </View>
         {location.status ? (
           <View style={{ flexShrink: 0 }}>
-          <AppText testID="location-status" role="caption" tone="danger">
-            {STATUS_GLYPH[location.status]}{" "}
-            {t(`worktree.status.${location.status}`)}
-          </AppText>
-        </View>
+            <AppText testID="location-status" role="caption" tone="danger">
+              {STATUS_GLYPH[location.status]}{" "}
+              {t(`worktree.status.${location.status}`)}
+            </AppText>
+          </View>
         ) : null}
         {onNewSession && !stale ? (
           <IconAction
