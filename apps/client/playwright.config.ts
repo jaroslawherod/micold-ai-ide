@@ -9,8 +9,8 @@ const channel = process.env.PW_CHROMIUM_CHANNEL;
 
 export default defineConfig({
   testDir: "e2e",
-  // The pixel spec has its own config and baselines (playwright.visual.config.ts, #2381 M4).
-  testIgnore: [/visual\//],
+  // The pixel spec has its own config and baselines (playwright.visual.config.ts, #2381 M4); a project
+  // testIgnore replaces this one, so each project lists `visual` itself.
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
@@ -21,8 +21,8 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
   },
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"], ...(channel ? { channel } : {}) } },
-    { name: "firefox", use: { ...devices["Desktop Firefox"] }, testIgnore: [/screenshots\.spec/] },
-    { name: "webkit", use: { ...devices["Desktop Safari"] }, testIgnore: [/screenshots\.spec/] },
+    { name: "chromium", use: { ...devices["Desktop Chrome"], ...(channel ? { channel } : {}) }, testIgnore: [/e2e\/visual\//] },
+    { name: "firefox", use: { ...devices["Desktop Firefox"] }, testIgnore: [/screenshots\.spec/, /e2e\/visual\//] },
+    { name: "webkit", use: { ...devices["Desktop Safari"] }, testIgnore: [/screenshots\.spec/, /e2e\/visual\//] },
   ],
 });
