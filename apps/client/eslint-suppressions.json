@@ -109,9 +109,6 @@
     }
   },
   "src/features/coordination/runs/RunCountBadge.tsx": {
-    "design-tokens/no-raw-spacing": {
-      "count": 1
-    },
     "no-restricted-imports": {
       "count": 1
     }

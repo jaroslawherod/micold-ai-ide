@@ -7,6 +7,7 @@ import { Text, useTheme } from "react-native-paper";
 import { PARALLEL_MIN } from "./runs";
 import { useT } from "../../../i18n/IntlProvider";
 import { useFocusRing } from "../../../platform/focusRing";
+import { shape, spacing } from "../../../theme/tokens.generated";
 
 export interface RunCountBadgeProps {
   count: number;
@@ -34,7 +35,7 @@ export function RunCountBadge({ count, onPress, tabbable = true, testID }: RunCo
       onBlur={ring.onBlur}
       onPress={onPress}
       style={[
-        { minWidth: SIZE, height: SIZE, paddingHorizontal: 6, borderRadius: SIZE / 2, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.primary },
+        { minWidth: SIZE, height: SIZE, paddingHorizontal: spacing.xs, borderRadius: shape.full, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.primary },
         ring.style,
       ]}
     >
