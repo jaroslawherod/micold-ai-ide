@@ -29,7 +29,7 @@ One milestone, one implementation pull request.
 **Storage**: none new. The queue and the transcript events are saved by the daemon as today (`saved_queue.rs`, `saved.rs`)
 
 **Testing**: `cargo test` (core, daemon, orchestrator with real daemons over sockets), Jest (`packages/protocol`,
-(`apps/client/tests`), Playwright on Chromium, Firefox and WebKit against the mock
+`apps/client/tests`), Playwright on Chromium, Firefox and WebKit against the mock
 
 **Target Platform**: daemons and orchestrator on Linux in pods; web client in current Chromium, Firefox and Safari
 
