@@ -110,11 +110,14 @@ answers a message, so no **Stop** is shown for it. Out of scope here; nothing ch
 
 ## R12. Room on the desk
 
-- **Decision**: `DESK_CHAT_HEIGHT` rises from 304 to 416; then the queue list gives way, then the item above. The transcript's
-  40 px floor stays (contracts/ui.md).
-- **Rationale**: spec.md says a long queue never pushes the composer or the transcript off the screen.
-- **Rejected**: the transcript shrinking to nothing: it breaks that sentence. **Rejected**: the queue in a dialog on the desk: a
-  second presentation of the same list, against spec FR-007 (by the composer).
+- **Decision**: `DESK_CHAT_HEIGHT` stays 304; a turn, its overdue notice, the folded card and an opened list each add their own
+  height, which the waiting item above gives, down to its least height. Then the queue list gives way. The transcript's 40 px floor
+  stays (contracts/ui.md *Height*).
+- **Rationale**: spec.md says a long queue never pushes the composer or the transcript off the screen, and a chat with nothing
+  running or waiting keeps the room it had.
+- **Rejected**: one raised `DESK_CHAT_HEIGHT` (416): it takes the item's room also while nothing runs. **Rejected**: the transcript
+  shrinking to nothing: it breaks that sentence. **Rejected**: the queue in a dialog on the desk: a second presentation of the same
+  list, against spec FR-007 (by the composer).
 
 ## R13. Unknown input and empty input
 

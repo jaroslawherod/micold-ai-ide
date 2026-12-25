@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-42w8e0
 started: 2026-12-25
 phase: milestones
-next_step: "M1: the guide (T023, T033, T039, T045), T046-T048, then the reviews"
+next_step: "M1: dispatch reviews A and B (prompts in /tmp/scratch-3001), fix, set PR 3028 title and body, mark ready"
 prs: []
 milestones:
   - id: M1
@@ -67,10 +67,10 @@ tasks:
     gates:
       - gate: scoped-gate
         status: run
-        result: pending
+        result: "fmt, workspace clippy, structured_input, ws_turn_queue, api-types green; core tests green but 2 settings tests that fail only as root; workspace tests left to CI"
       - gate: jest-and-playwright-mock
         status: run
-        result: pending
+        result: "Jest client and protocol green; Chromium turn-queue, desk, geometry, composer, transcript-state, coordinator-approval green"
       - gate: macos-cross-check
         status: excluded
         reason: no target_os arm changes
@@ -164,13 +164,6 @@ reviews:
     head: 9b08ff6ea8f562d68fcf71b2884d03685a14d4b0
     verdict: "CHANGES, all fixed, not re-reviewed"
 declined: []
-handover: |
-  M1: all code of US1 to US4 is done, Rust and client, tested first, committed and pushed (draft PR 3028). Left: the guide, T046 to T048, the reviews, the PR text.
-  Next: T023, T033, T039 and T045 in docs/user-guide/web-client.md (section Structured agent sessions, and As a viewer) and session.halt in docs/user-guide/orchestrator-mode.md. T046: check that each acceptance scenario of spec.md has a case (only Chromium can run here; CI runs the three engines). T047: add the new states to apps/client/e2e/visual/screens.ts, take screenshots at 1280 and 390 px, light and dark, and look at them (nobody has looked at one yet: the edit form in the 200 px list and the dialog with a long text need eyes). The visual spec has pixel baselines, see how other pull requests add them. T048: quickstart A and B, ui-review inline.
-  Then narrow the edge case "Very long messages and long queues" of spec.md and the desk claim of plan.md as contracts/ui.md (Height) now says: at 667 px height under a waiting item the opened list has no height, and the overdue notice stands in for the folded card. Say so in the PR body. plan.md and data-model.md may still name DESK_CHAT_HEIGHT 416; it stays 304 and the parts add their heights.
-  Then tasks/verify.md: review A and B prompts to /tmp/scratch-3001 (REVIEW-NEEDED), m1-pr-title.txt, m1-pr-body.md.
-  Green: whole Jest suite but fleet/daemons.test.tsx (reconnect), which passed on its own and is not touched here; eslint and tsc of apps/client; Playwright Chromium: turn-queue, desk, geometry, composer and transcript-state. Not run: the whole Playwright suite, the other daemon suites after one stand-in directive was added to tests/support/structured.rs.
-  Browser runs: /tmp/scratch-3001/e2e.sh <playwright args> exports the mock, probes the desk's heights (probe.spec.ts, screenshots desk-*.png there) and runs Chromium, printing failures only; /tmp/pwb is set up.
-  Facts: queue.ts holds the pure state machines; a take-back without an answer settles on a later open (TranscriptView opened) or, after a time-out, on the input shown now. The mock got resolvePermission(session, id, resolution). Save and Cancel reuse settings.save and common.cancel, as the catalog test refuses a repeated settings string.
+handover: None.
 escalation: None.
 followups: []

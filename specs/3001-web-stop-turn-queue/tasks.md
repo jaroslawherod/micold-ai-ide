@@ -62,7 +62,7 @@ Short names: `core` = `crates/micold-core`, `daemon` = `crates/micold-daemon`, `
 - [X] T020 [US1] The requests `stop_turn` and `stop_session` (access write) in `crates/micold-core/src/platform/client_api/{messages,classify}.rs`, types regenerated; `stop_turn` (`TurnInterrupt` then `Ping`) and `stop_session` (refuse terminal `not_structured`, then the existing stop) in `crates/micold-orchestrator/src/fleet/directory.rs`, `src/platform/ws.rs`, `src/sessions/lifecycle.rs` (a new `LifecycleCommand::HaltSession` audited `session.halt`, not the existing `StopSession`, which is `end_session` and audits `session.stop`) and `src/coordination/holds.rs` (`wakes` is `None` for both)
 - [X] T021 [P] [US1] `stopTurn` and `stopSession` in `packages/protocol/src/{api,wire}.ts`, `src/real/RealOrchestratorApi.ts`, `src/mock/index.ts` (the mock can leave a stop overdue)
 - [X] T022 [US1] New `apps/client/src/features/sessions/transcript/TurnStrip.tsx`, placed between transcript and composer in `TranscriptView.tsx`; the interrupted `Marker` there; `turn.*` and `transcript.interrupted` in `apps/client/src/i18n/{en,pl}.json` (contracts/ui.md)
-- [ ] T023 [US1] Stopping a turn and the overdue notice in `docs/user-guide/web-client.md`; `session.halt` in `docs/user-guide/orchestrator-mode.md`
+- [X] T023 [US1] Stopping a turn and the overdue notice in `docs/user-guide/web-client.md`; `session.halt` in `docs/user-guide/orchestrator-mode.md`
 
 ## Phase 4: User Story 2 - See and correct the messages that wait (P1)
 
@@ -83,8 +83,8 @@ Short names: `core` = `crates/micold-core`, `daemon` = `crates/micold-daemon`, `
 - [X] T029 [P] [US2] `editQueued`, `removeQueued`, `takeQueued` and the refusal reasons in `packages/protocol/src/{api,wire}.ts`, `src/real/RealOrchestratorApi.ts`, `src/mock/index.ts` and `apps/client/src/platform/api/errors.ts`
 - [X] T030 [US2] New `apps/client/src/features/sessions/transcript/queue.ts` (pure state machines) and `composerDraft.ts` (the composer's two draft keys, used by `Composer.tsx` too)
 - [X] T031 [US2] Move the picture chip row of `apps/client/src/features/sessions/transcript/Composer.tsx` into `PictureChips.tsx`; add `autoFocus` to `apps/client/src/ui/AppTextField.tsx`
-- [X] T032 [US2] New `apps/client/src/features/sessions/transcript/QueueCard.tsx` and `QueuedEdit.tsx`, placed above the turn strip in `TranscriptView.tsx`; the terminal-only check reuses `terminalOnlyOf` of `commands.ts`; `QUEUE_MAX_HEIGHT` = 200, `DESK_CHAT_HEIGHT` 304 → 416 with its comment in `apps/client/src/theme/layout.ts`; folded when `tight`; the list wrapper has `flexShrink: 1, minHeight: 0` and the transcript's floors stay (contracts/ui.md *Height*); `queue.*` in `apps/client/src/i18n/{en,pl}.json`
-- [ ] T033 [US2] The queue, edit, take back and remove in `docs/user-guide/web-client.md`, and under *As a viewer* that the queue shows without controls
+- [X] T032 [US2] New `apps/client/src/features/sessions/transcript/QueueCard.tsx` and `QueuedEdit.tsx`, placed above the turn strip in `TranscriptView.tsx`; the terminal-only check reuses `terminalOnlyOf` of `commands.ts`; `QUEUE_MAX_HEIGHT` = 200, `DESK_CHAT_HEIGHT` kept at 304, the heights a turn and a queue add to it, with their comment, in `apps/client/src/theme/layout.ts`; folded when `tight`; the list wrapper has `flexShrink: 1, minHeight: 0` and the transcript's floors stay (contracts/ui.md *Height*); `queue.*` in `apps/client/src/i18n/{en,pl}.json`
+- [X] T033 [US2] The queue, edit, take back and remove in `docs/user-guide/web-client.md`, and under *As a viewer* that the queue shows without controls
 
 ## Phase 5: User Story 3 - Release a queue that is on hold (P2)
 
@@ -102,7 +102,7 @@ Short names: `core` = `crates/micold-core`, `daemon` = `crates/micold-daemon`, `
 
 - [X] T037 [US3] The request `release_queue` (access write) in `crates/micold-core/src/platform/client_api/{messages,classify}.rs`, types regenerated; its operation in `crates/micold-orchestrator/src/fleet/directory.rs`, `src/platform/ws.rs`, `src/coordination/holds.rs`; `releaseQueue` in `packages/protocol/src/{api,wire}.ts`, `src/real/RealOrchestratorApi.ts`, `src/mock/index.ts`
 - [X] T038 [US3] Hold wording and **Send queued**, disabled unless connected and `live`, in `apps/client/src/features/sessions/transcript/{queue.ts,QueueCard.tsx}` and `apps/client/src/i18n/{en,pl}.json`
-- [ ] T039 [US3] The hold, **Send queued** and the queue after a restart in `docs/user-guide/web-client.md`
+- [X] T039 [US3] The hold, **Send queued** and the queue after a restart in `docs/user-guide/web-client.md`
 
 ## Phase 6: User Story 4 - Read a permission request in full (P2)
 
@@ -120,13 +120,13 @@ Short names: `core` = `crates/micold-core`, `daemon` = `crates/micold-daemon`, `
 
 - [X] T043 [US4] The request `read_permission_input` (access follow) and the answer `permission_input` with a redacted `Debug` in `crates/micold-core/src/platform/client_api/{messages,classify}.rs`, types regenerated; its operation (refusal → `prompt_closed`) in `crates/micold-orchestrator/src/fleet/directory.rs`, `src/platform/ws.rs`, `src/coordination/holds.rs` (`None`); `readPermissionInput` in `packages/protocol/src/{api,wire}.ts`, `src/real/RealOrchestratorApi.ts`, `src/mock/index.ts`
 - [X] T044 [US4] `readOnly` and `maxHeight` in `apps/client/src/ui/AppTextField.tsx`; new `apps/client/src/features/sessions/transcript/FullInputDialog.tsx`, opened from `PermissionCard.tsx`; **Show all of it** and **Try again** disabled unless connected and `live`; `permission.*` in `apps/client/src/i18n/{en,pl}.json`
-- [ ] T045 [US4] Opening a cut permission request in `docs/user-guide/web-client.md`
+- [X] T045 [US4] Opening a cut permission request in `docs/user-guide/web-client.md`
 
 ## Phase 7: Across the stories
 
-- [ ] T046 Run `apps/client/e2e/turn-queue.spec.ts` and `geometry.spec.ts` on the three engines and check that every acceptance scenario of spec.md has a case there or in a Jest or Rust task above; add the missing ones to `turn-queue.spec.ts` (SC-007)
-- [ ] T047 Add the new states to `apps/client/e2e/visual/screens.ts`; fix what T046 and the screenshots find under `apps/client/src/features/sessions/transcript/` and `apps/client/src/theme/layout.ts`; if 667 px height cannot hold a state of contracts/ui.md *Height*, narrow spec.md and plan.md as that section says
-- [ ] T048 Run quickstart.md §A and §B (`specs/3001-web-stop-turn-queue/quickstart.md`) and the `ui-review` skill; fix its findings under `apps/client/src`
+- [X] T046 Run `apps/client/e2e/turn-queue.spec.ts` and `geometry.spec.ts` on the three engines and check that every acceptance scenario of spec.md has a case there or in a Jest or Rust task above; add the missing ones to `turn-queue.spec.ts` (SC-007)
+- [X] T047 Add the new states to `apps/client/e2e/visual/screens.ts`; fix what T046 and the screenshots find under `apps/client/src/features/sessions/transcript/` and `apps/client/src/theme/layout.ts`; if 667 px height cannot hold a state of contracts/ui.md *Height*, narrow spec.md and plan.md as that section says
+- [X] T048 Run quickstart.md §A and §B (`specs/3001-web-stop-turn-queue/quickstart.md`) and the `ui-review` skill; fix its findings under `apps/client/src`
 
 ## Dependencies & Execution Order
 

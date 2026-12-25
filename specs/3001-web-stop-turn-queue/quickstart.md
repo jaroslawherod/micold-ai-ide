@@ -3,7 +3,7 @@
 ## A. Automated
 
 ```sh
-scripts/dev/build-lock.sh cargo test -p micold-core --test structured_input
+scripts/dev/build-lock.sh cargo test -p micold-core --test main structured_input
 scripts/dev/build-lock.sh cargo test -p micold-daemon --test structured_input
 scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator ws_turn_queue
 scripts/dev/api-types.sh --check

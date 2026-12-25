@@ -95,7 +95,7 @@ apps/client/src/
 │   ├── queue.ts                              # new, pure: hold wording, edit and take-back state machines
 │   ├── composerDraft.ts                      # new: the composer's two draft keys, shared with the queue
 │   └── {stream.ts,TranscriptView.tsx,Composer.tsx,PermissionCard.tsx}
-├── theme/layout.ts                           # QUEUE_MAX_HEIGHT; DESK_CHAT_HEIGHT 304 → 416
+├── theme/layout.ts                           # QUEUE_MAX_HEIGHT; heights a turn and a queue add to DESK_CHAT_HEIGHT
 ├── ui/AppTextField.tsx                       # autoFocus, readOnly, maxHeight
 ├── platform/api/errors.ts                    # new refusal reasons
 └── i18n/{en,pl}.json
@@ -222,7 +222,7 @@ lengths, as `PromptImage` does.
 | orchestrator, real daemon over sockets: `ws_turn_queue.rs` | E1 to E8 below |
 | protocol, Jest: `tests/real/transcript.test.ts`, `RealOrchestratorApi.test.ts` | decoding; a push of another `stream` is dropped; each request and refusal |
 | client, Jest: `queue.test.ts` (take-back settled after new ids, in the same run and with new ids, with an equal entry listed before and not; no `gone` on remount, `reset` or reconnect with an open edit), `TurnStrip`, `QueueCard`, `PermissionCard`, `TranscriptView`, `readOnly` tests | every acceptance scenario's view; edit and take-back state machines; reader has no control; disconnected disables; texts in both languages |
-| browser, Playwright (3 engines): `turn-queue.spec.ts`, `geometry.spec.ts`, `visual/screens.ts` | the four stories with keyboard only and at 390 px; a long queue keeps composer and transcript in view, on the desk too; a 1 MB input read to its last character |
+| browser, Playwright (3 engines): `turn-queue.spec.ts`, `geometry.spec.ts`, `visual/screens.ts` | the four stories with keyboard only and at 390 px; a long queue keeps composer and transcript in view, on the desk too (at 667 px height under a waiting item the opened list has no height); a 1 MB input read to its last character |
 
 End-to-end cases (FR-024). The stand-in CLI is the daemon suite's `fake_stream_cli`, which replays recorded Claude Code lines; that
 the real CLI is present and starts is covered by the image tests, which stay as they are.

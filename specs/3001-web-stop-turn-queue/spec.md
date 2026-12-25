@@ -193,6 +193,8 @@ check the end of the input is readable, then answer it.
   is not told.
 - **Very long messages and long queues**: a waiting message shows in shortened form in the list and in full
   while edited. A long queue scrolls and does not push the composer or the transcript off the screen.
+  Where a view is too short for the list beside what stays (the coordinator desk on a phone 667 px high,
+  under a waiting item), the card keeps its header and the list shows once the item is answered.
 - **Very large permission input**: it can be read to its end, and the page stays usable.
 - **The full input cannot be loaded**: the card says so, offers to try again, and still says that the
   preview is cut.

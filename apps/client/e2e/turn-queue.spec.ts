@@ -48,6 +48,7 @@ for (const width of [1280, 390]) {
       await byKeyboard(page, "Edit message: first");
       const field = page.getByLabel("Waiting message");
       await expect(field).toBeFocused();
+      await expect(button(page, "Save")).toBeInViewport({ ratio: 1 });
       await field.fill("better");
       await button(page, "Remove a.png").click();
       await byKeyboard(page, "Save");
@@ -63,6 +64,13 @@ for (const width of [1280, 390]) {
       await expect(prompt(page)).toBeFocused();
       await expect(page.getByTestId("composer-picture")).toHaveText(/b\.png/);
       await expect(button(page, "Take back into the prompt: third")).toBeDisabled();
+    });
+
+    test("brings the form of a message below the first one into view, with its Save", async ({ page }) => {
+      await open(page);
+      await push(page, busy(), false, waits(1, "first", "a.png"), waits(2, "second", "b.png"), waits(3, "third"));
+      await byKeyboard(page, "Edit message: second");
+      await expect(button(page, "Save")).toBeInViewport({ ratio: 1 });
     });
 
     test("says that a queue is on hold and sends it", async ({ page }) => {
@@ -84,6 +92,7 @@ for (const width of [1280, 390]) {
       await expect(whole).toHaveValue(input);
       await expect(whole).toBeFocused();
       await expect(whole).toHaveJSProperty("readOnly", true);
+      expect((await whole.boundingBox())!.height).toBeGreaterThan(200);
       await page.keyboard.press("Control+End");
       expect(await whole.evaluate((n) => n.scrollHeight > n.clientHeight)).toBe(true);
       await expect(page.getByTestId("permission-full-close")).toBeInViewport({ ratio: 1 });

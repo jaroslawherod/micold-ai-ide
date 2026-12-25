@@ -41,6 +41,8 @@ export const DESK_ITEM_MIN_HEIGHT = 128;
  * content (the phone's desk). A longer one scrolls. */
 export const QUEUE_MAX_HEIGHT = 200;
 export const QUEUE_MAX_HEIGHT_TIGHT = 96;
+/** The list's limit while a message is edited in it: the form with its Save and Cancel is in view. */
+export const QUEUE_EDIT_MAX_HEIGHT = 320;
 
 /** Cards per row in `width`: `clamp(floor((width + gap) / (min + gap)), 1, 5)`, one when narrow. */
 export function gridColumns(width: number, wide: boolean): number {

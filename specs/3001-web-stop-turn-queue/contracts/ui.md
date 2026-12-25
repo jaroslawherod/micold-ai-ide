@@ -22,7 +22,8 @@ One column of `COLUMN_WIDTH` under the transcript: queue card, turn strip, compo
 
 `PictureChips` is the composer's chip row, moved out of `Composer.tsx` and used by both (Principle VIII), with `shape.small`.
 
-**Height**: `QUEUE_MAX_HEIGHT` = 200 px in `theme/layout.ts`; the list scrolls inside the card. The card gives way before the composer
+**Height**: `QUEUE_MAX_HEIGHT` = 200 px in `theme/layout.ts`; the list scrolls inside the card. While a message is edited the limit is
+`QUEUE_EDIT_MAX_HEIGHT` = 320 px and the form is scrolled to the top of the list, so that Save and Cancel are in view. The card gives way before the composer
 does. When the view is `tight` (the desk on a phone) the card starts folded to its header; `FoldToggle` opens it, at most 96 px of list.
 The transcript keeps its floor in every state: `TRANSCRIPT_MIN_HEIGHT_TIGHT` (40) and `TRANSCRIPT_MIN_HEIGHT` (96) in
 `TranscriptView.tsx` do not change. What changes is that the queue list's wrapper takes `flexShrink: 1, minHeight: 0` and scrolls

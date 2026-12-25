@@ -13,8 +13,8 @@ import { AppBanner, AppButton, AppDialog, AppText, AppTextField } from "../../..
 type Load = { state: "loading" } | { state: "shown"; text: string } | { state: "closed" } | { state: "failed" };
 
 const ICON_SIZE = 16;
-/** The text's largest height: the dialog with its title and button stays in a phone's view. */
-const TEXT_MAX_HEIGHT = 360;
+/** The text's height: a cut input is long, and the dialog with its title and button stays in a phone's view. */
+const TEXT_HEIGHT = 360;
 
 export interface FullInputDialogProps {
   tool: string;
@@ -47,7 +47,7 @@ export function FullInputDialog({ tool, read, enabled, onClose }: FullInputDialo
           <AppText tone="muted">{t("permission.loading")}</AppText>
         </View>
       ) : load.state === "shown" ? (
-        <AppTextField testID="permission-full-input" label={t("permission.fullLabel")} multiline mono readOnly autoFocus maxHeight={TEXT_MAX_HEIGHT} value={load.text} onChangeText={() => undefined} />
+        <AppTextField testID="permission-full-input" label={t("permission.fullLabel")} multiline mono readOnly autoFocus height={TEXT_HEIGHT} value={load.text} onChangeText={() => undefined} />
       ) : load.state === "closed" ? (
         <AppBanner tone="info" testID="permission-full-closed" text={t("permission.closed")} />
       ) : (

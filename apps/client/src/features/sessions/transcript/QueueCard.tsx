@@ -3,7 +3,7 @@
 // on its way and a notice are drafts of the session (platform/drafts): they outlive a remount, and an
 // answer that comes while another session is shown reaches its own.
 import React, { useEffect, useRef, useState } from "react";
-import { ScrollView, View, type ViewStyle } from "react-native";
+import { ScrollView, type ScrollViewInstance, View, type ViewStyle } from "react-native";
 import type { DaemonId, QueuedView, SessionId, SessionInputView } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { errorKeyOf } from "../../../platform/api/errors";
@@ -11,7 +11,7 @@ import { useMayChange } from "../../../platform/api/useMayChange";
 import { useDraft } from "../../../platform/drafts";
 import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
-import { QUEUE_FOLDED_HEIGHT, QUEUE_MAX_HEIGHT, QUEUE_MAX_HEIGHT_TIGHT } from "../../../theme/layout";
+import { QUEUE_FOLDED_HEIGHT, QUEUE_EDIT_MAX_HEIGHT, QUEUE_MAX_HEIGHT, QUEUE_MAX_HEIGHT_TIGHT } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
 import { AppBanner, AppButton, AppCard, AppListRow, AppPill, AppText, type BannerTone } from "../../../ui";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
@@ -174,8 +174,12 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
 
   const drafting = draft.text !== "" || draft.pictures.length > 0;
   const open = !tight || unfolded || edit !== null;
+  // A form below the first rows is brought to the top of the list, its buttons with it.
+  const list = useRef<ScrollViewInstance>(null);
   const form = edit ? (
-    <QueuedEdit key="edit" edit={edit} enabled={enabled && input !== null} onChange={setEdit} onSave={save} onClose={closeEdit} />
+    <View key="edit" onLayout={(e) => list.current?.scrollTo({ y: e.nativeEvent.layout.y, animated: false })}>
+      <QueuedEdit edit={edit} enabled={enabled && input !== null} onChange={setEdit} onSave={save} onClose={closeEdit} />
+    </View>
   ) : null;
   const row = (q: QueuedView, at: number) => {
     if (form && edit?.entry === q.id) return form;
@@ -264,7 +268,7 @@ export function QueueCard({ daemon, sessionId, input, enabled, opened, tight = f
               ) : null}
             </View>
             {open ? (
-              <ScrollView testID="queue-list" style={{ flexGrow: 0, flexShrink: 1, minHeight: 0, maxHeight: tight ? QUEUE_MAX_HEIGHT_TIGHT : QUEUE_MAX_HEIGHT }}>
+              <ScrollView ref={list} testID="queue-list" style={{ flexGrow: 0, flexShrink: 1, minHeight: 0, maxHeight: tight ? QUEUE_MAX_HEIGHT_TIGHT : edit ? QUEUE_EDIT_MAX_HEIGHT : QUEUE_MAX_HEIGHT }}>
                 {tight ? holdHint : null}
                 {queue.map(row)}
                 {form && !queue.some((q) => q.id === edit?.entry) ? form : null}
