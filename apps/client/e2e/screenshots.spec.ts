@@ -232,6 +232,10 @@ for (const scheme of ["light", "dark"] as const) {
           await page.getByTestId("desk-menu").click();
           await page.getByTestId(`desk-open-${view}`).click();
           await expect(page.getByTestId("desk-view-back")).toBeVisible();
+          for (const chip of view === "workers" ? await page.getByTestId(/^child-(project|pr)-u/).all() : []) {
+            const box = (await chip.boundingBox())!;
+            expect(box.x + box.width).toBeLessThanOrEqual(width);
+          }
           await check(`view-${view}`);
         }
         await page.getByTestId("desk-view-back").click();

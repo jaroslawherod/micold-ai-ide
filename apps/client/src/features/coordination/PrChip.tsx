@@ -76,6 +76,8 @@ export function PrChip({ label, repository, number, pr, short = false, testID }:
   return (
     <Chip
       compact
+      // Its text is cut at the edge of a phone; the accessible name stays whole.
+      style={{ maxWidth: "100%" }}
       testID={testID}
       icon={url ? "open-in-new" : undefined}
       accessibilityRole={url ? "link" : "text"}

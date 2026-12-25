@@ -127,6 +127,7 @@ function ChildLine({
       >
         <Chip
           compact
+          style={{ maxWidth: "100%" }}
           testID={`child-project-${c.unit}`}
         >{`${label} · ${t("child.repositories", { count: c.workspace.length })}`}</Chip>
         <Text variant="labelMedium" testID={`child-state-${c.unit}`}>
