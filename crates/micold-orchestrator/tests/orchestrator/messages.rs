@@ -342,17 +342,20 @@ mod service {
         assert_eq!(got["answers"][0]["body"], "main");
     }
 
-    /// A store whose answer rows fail to insert.
-    struct FailingAnswers(MemoryMessageStore);
+    /// A store whose rows fail to insert when the function says so.
+    struct Failing(
+        MemoryMessageStore,
+        fn(&micold_core::coordination::message::NewMessage) -> bool,
+    );
 
-    impl MessageStore for FailingAnswers {
+    impl MessageStore for Failing {
         fn insert(
             &self,
             message: micold_core::coordination::message::NewMessage,
             now: i64,
         ) -> Result<micold_core::coordination::message::Insert, micold_core::fleet::store::StoreError>
         {
-            if message.kind == micold_core::coordination::message::MessageKind::Answer {
+            if self.1(&message) {
                 return Err(micold_core::fleet::store::StoreError::Unavailable {
                     target: "test".into(),
                     reason: "down".into(),
@@ -410,7 +413,9 @@ mod service {
     #[test]
     fn a_failed_answer_store_leaves_the_question_open() {
         let w = World::new();
-        let failing = FailingAnswers(MemoryMessageStore::default());
+        let failing = Failing(MemoryMessageStore::default(), |m| {
+            m.kind == micold_core::coordination::message::MessageKind::Answer
+        });
         let env = MessageEnv {
             messages: &failing,
             units: &w.units,
@@ -756,7 +761,7 @@ mod service {
                     needs_worker: false,
                 })
             };
-            tell_away(&w.env(now), watch, snapshot, &units, &elsewhere, &about).unwrap()
+            tell_away(&w.env(now), watch, snapshot, &units, &elsewhere, &about)
         };
         let told = || -> Vec<String> {
             let all = w.messages.list("c1").unwrap().into_iter();
@@ -798,6 +803,60 @@ mod service {
         look(&mut watch, &offline, 700);
         look(&mut watch, &offline, 881);
         assert_eq!(told().len(), 3);
+    }
+
+    /// #2995: a message whose pointer could not be made after it was stored gets it on the next look.
+    #[test]
+    fn a_worker_told_as_unreachable_without_a_pointer_gets_one() {
+        use micold_core::coordination::message::StatePatch;
+        use micold_core::platform::client_api::messages::DaemonStatus;
+        let w = World::new();
+        let units = w.units.units().unwrap();
+        let offline = seen(Some(DaemonStatus::Offline));
+        let mut watch = LostWatch::default();
+        watch.look(&offline, &units, &Answers::new(), 0);
+        let look = |now: i64| {
+            let about = |_: &_| Some(Default::default());
+            let first = &units[..1];
+            tell_away(&w.env(now), &watch, &offline, first, &|_| false, &about).len()
+        };
+        assert_eq!(look(181), 1);
+        let id = w.messages.list("c1").unwrap()[0].0.id.clone();
+        let lacks = StatePatch {
+            pointer_pending: Some(false),
+            ..Default::default()
+        };
+        w.messages.patch(&id, &lacks).unwrap();
+        assert_eq!((look(191), look(201)), (1, 0));
+        w.messages.patch(&id, &lacks).unwrap();
+        assert_eq!(look(241), 0, "one that its reader let go of is left");
+        assert_eq!(w.messages.list("c1").unwrap().len(), 1);
+    }
+
+    /// #2995: a unit that cannot be told of takes no pointer from the others.
+    #[test]
+    fn one_worker_that_cannot_be_told_of_silences_no_other() {
+        use micold_core::platform::client_api::messages::DaemonStatus;
+        let w = World::new();
+        let other = NewUnit::new("remote:github.com/octo/app", "last", "d1").unwrap();
+        let other = other.for_coordinator(CoordinatorId::new("c2"));
+        w.units.start_unit(other.with_session("w3")).unwrap();
+        let units = w.units.units().unwrap();
+        let failing = Failing(MemoryMessageStore::default(), |m| {
+            m.request_id.contains(":away:") && m.coordinator == "c2"
+        });
+        let offline = seen(Some(DaemonStatus::Offline));
+        let mut watch = LostWatch::default();
+        watch.look(&offline, &units, &Answers::new(), 0);
+        let env = MessageEnv {
+            messages: &failing,
+            units: &w.units,
+            now: 181,
+        };
+        let about = |_: &_| Some(Default::default());
+        let told = tell_away(&env, &watch, &offline, &units, &|_| false, &about);
+        let told: Vec<&str> = told.iter().map(|p| p.coordinator.as_str()).collect();
+        assert_eq!(told, ["c1"]);
     }
 
     /// BUG-2829: where unlinked daemons are kept, a unit is never ended for its daemon being offline,

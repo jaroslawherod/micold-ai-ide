@@ -35,7 +35,7 @@ use crate::ws_support::{fast, Api, Ws};
 
 const A: &str = "remote:github.com/acme/a";
 
-fn runtime_store(data: &Path) -> SqlCoordinatorRuntimeStore {
+pub(crate) fn runtime_store(data: &Path) -> SqlCoordinatorRuntimeStore {
     SqlCoordinatorRuntimeStore::new(StoreHandle::open_sqlite(data).unwrap(), TenantId::default())
 }
 

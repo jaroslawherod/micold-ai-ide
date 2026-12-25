@@ -19,13 +19,14 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use micold_core::coordination::message::{MessageKind, NewMessage, RUNTIME_SENDER};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::platform::protocol::messages::{
     ActivitySignal, CoordinatorCallError, SessionSummary, WireLifecycle,
 };
 use micold_core::sessions::structured::model::ModelChoice;
 
-use super::messages::{asks, event, store_event_for, store_quiet, MessageEnv};
+use super::messages::{asks, event, pointer_again, store_event_for, store_quiet, MessageEnv};
 use super::outbox::Outbox;
 use micold_core::coordination::unit_ladder::{
     assess, check_reset, ladder_step, refuse_restart_while_alive, stable, ActivityReport,
@@ -476,10 +477,15 @@ impl UnitSupervisor {
             _ => UnitAction::None,
         };
         if let UnitAction::Fail(e) | UnitAction::Emit(e) = &action {
-            let failed = matches!(action, UnitAction::Fail(_));
-            if failed {
-                let _ = env.units.set_state(&unit.record.id, UnitState::Failed);
-            }
+            // A unit that stays `running` in the store has no mark, so its event tells of it.
+            let failed = matches!(action, UnitAction::Fail(_))
+                && match env.units.set_state(&unit.record.id, UnitState::Failed) {
+                    Ok(()) => true,
+                    Err(error) => {
+                        tracing::warn!(unit = %key, "a failed worker was not stored as failed: {error}");
+                        false
+                    }
+                };
             let about = (telling.about)(unit);
             // The mark of its item tells of a failed worker that has one: `item_blocked`.
             if failed && about.as_ref().is_some_and(|a| a.task.is_some()) {
@@ -537,6 +543,17 @@ impl UnitSupervisor {
         };
         let idle = event.event_type == IDLE_EVENT;
         let all = env.messages.list(unit.record.coordinator.as_str()).ok()?;
+        // One told by an earlier process, with other words perhaps, or whose pointer could not be made.
+        let earlier = all
+            .iter()
+            .find(|(m, _)| is_event(&m.message, &event.request_id));
+        if let Some(earlier) = earlier {
+            telling
+                .outbox
+                .park(env.now, pointer_again(env, earlier).ok()?);
+            self.spell_told(key, &event);
+            return Some(event);
+        }
         let session = unit.session_id.as_deref();
         let sent_now = all.iter().any(|(m, _)| {
             m.message.to_session.as_deref() == session
@@ -549,14 +566,14 @@ impl UnitSupervisor {
         if idle && !about.needs_worker {
             return None;
         }
-        // One told by an earlier process, with other words perhaps, was told.
-        let told = tell(env, telling.outbox, unit, &event, &about);
-        if told.is_err_and(|error| error.code != "request_mismatch") {
-            return None;
-        }
-        let mut rows = self.rows();
-        rows.entry(key.to_owned()).or_default().spell_told = Some(event.request_id.clone());
+        tell(env, telling.outbox, unit, &event, &about).ok()?;
+        self.spell_told(key, &event);
         Some(event)
+    }
+
+    fn spell_told(&self, unit: &str, event: &UnitEvent) {
+        let mut rows = self.rows();
+        rows.entry(unit.to_owned()).or_default().spell_told = Some(event.request_id.clone());
     }
 
     /// Count the daemon's exits not yet on the ladder: `attempts` of them (all up to the breaker
@@ -631,6 +648,13 @@ fn tell(
     )?;
     outbox.park(env.now, pointer);
     Ok(())
+}
+
+/// Whether `message` is the runtime's event under `request_id`.
+fn is_event(message: &NewMessage, request_id: &str) -> bool {
+    message.kind == MessageKind::Event
+        && message.from_session == RUNTIME_SENDER
+        && message.request_id == request_id
 }
 
 fn is_live_unit_of(unit: &StoredUnit, daemon: &str, session: &str) -> bool {
@@ -845,10 +869,19 @@ mod tests {
                     units: &self.units,
                     now,
                 };
+                self.seen_in(&env, of)
+            }
+
+            /// [`Self::seen`] over the stores and at the time of `env`.
+            pub(super) fn seen_in(
+                &self,
+                env: &MessageEnv<'_>,
+                of: impl Fn(&mut SessionSummary),
+            ) -> UnitAction {
                 let mut s = summary(self.id, SessionLabel::Pending);
-                s.last_activity_at = Some(now);
+                s.last_activity_at = Some(env.now);
                 of(&mut s);
-                self.see(&env, "d1", &s)
+                self.see(env, "d1", &s)
             }
 
             /// The types of the events, with the coordinator's inbox taken as read.
@@ -1071,8 +1104,11 @@ mod tests {
         use super::*;
         use crate::coordination::messages::Pointer;
         use micold_core::coordination::message::{
-            AnsweredBy, MessageKind, MessageStore, NewMessage,
+            AnsweredBy, Insert, MemoryMessageStore, MessageState, MessageStore, StatePatch,
+            StoredMessage,
         };
+        use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitError, UnitId};
+        use micold_core::fleet::store::{MemoryUnitStore, StoreError, UnitStore};
         use micold_core::sessions::agent_run::AgentRun;
         use micold_core::sessions::session::AiCli;
 
@@ -1295,6 +1331,135 @@ mod tests {
             assert!(matches!(action, UnitAction::Fail(_)));
             assert_eq!(r.unit().record.state, UnitState::Failed);
             assert!(r.told().is_empty());
+        }
+
+        /// As after a turn that the CLI began itself.
+        #[test]
+        fn one_that_works_again_and_stops_is_told_as_idle_again() {
+            let r = at_work();
+            r.seen(130, idle(100));
+            r.seen(140, |s| {
+                s.activity = ActivitySignal::Working;
+                s.state_since = Some(140);
+            });
+            r.seen(150, idle(145));
+            assert_eq!(r.told(), [IDLE_EVENT]);
+            r.seen(175, idle(145));
+            assert_eq!(r.told(), [IDLE_EVENT, IDLE_EVENT]);
+        }
+
+        /// Stores that fail at one write while `down`.
+        struct Flaky<'a> {
+            messages: &'a MemoryMessageStore,
+            units: &'a MemoryUnitStore,
+            down: bool,
+        }
+
+        impl Flaky<'_> {
+            fn check(&self) -> Result<(), StoreError> {
+                let error = StoreError::Unavailable {
+                    target: "test".into(),
+                    reason: "down".into(),
+                };
+                if self.down {
+                    Err(error)
+                } else {
+                    Ok(())
+                }
+            }
+        }
+
+        impl MessageStore for Flaky<'_> {
+            fn insert(&self, message: NewMessage, now: i64) -> Result<Insert, StoreError> {
+                self.messages.insert(message, now)
+            }
+            fn list(&self, c: &str) -> Result<Vec<(StoredMessage, MessageState)>, StoreError> {
+                self.messages.list(c)
+            }
+            fn list_all(&self) -> Result<Vec<(StoredMessage, MessageState)>, StoreError> {
+                self.messages.list_all()
+            }
+            fn patch(&self, id: &str, patch: &StatePatch) -> Result<bool, StoreError> {
+                self.check()?;
+                self.messages.patch(id, patch)
+            }
+            fn claim_answer(&self, id: &str, by: &AnsweredBy, a: &str) -> Result<bool, StoreError> {
+                self.messages.claim_answer(id, by, a)
+            }
+            fn release_answer(&self, id: &str, answer: &str) -> Result<bool, StoreError> {
+                self.messages.release_answer(id, answer)
+            }
+        }
+
+        impl UnitStore for Flaky<'_> {
+            fn ensure_coordinator(&self) -> Result<CoordinatorId, UnitError> {
+                self.units.ensure_coordinator()
+            }
+            fn start_unit(&self, new: NewUnit) -> Result<StoredUnit, UnitError> {
+                self.units.start_unit(new)
+            }
+            fn live_unit(&self, p: &str, w: &str) -> Result<Option<StoredUnit>, UnitError> {
+                self.units.live_unit(p, w)
+            }
+            fn units(&self) -> Result<Vec<StoredUnit>, UnitError> {
+                self.units.units()
+            }
+            fn set_state(&self, id: &UnitId, state: UnitState) -> Result<(), UnitError> {
+                self.check()?;
+                self.units.set_state(id, state)
+            }
+            fn set_pr(&self, id: &UnitId, pr: u64) -> Result<(), UnitError> {
+                self.units.set_pr(id, pr)
+            }
+            fn raise_attempt(&self, id: &UnitId) -> Result<u32, UnitError> {
+                self.units.raise_attempt(id)
+            }
+        }
+
+        #[test]
+        fn a_failure_that_could_not_be_stored_is_told_by_its_own_event() {
+            let r = at_work();
+            let down = Flaky {
+                messages: &MemoryMessageStore::default(),
+                units: &r.units,
+                down: true,
+            };
+            let env = MessageEnv {
+                messages: &r.messages,
+                units: &down,
+                now: 200,
+            };
+            let failed = r.seen_in(&env, |s| {
+                s.lifecycle = WireLifecycle::Failed {
+                    reason: "x".into(),
+                    attempts: 3,
+                };
+            });
+            assert!(matches!(failed, UnitAction::Fail(_)));
+            assert_eq!(r.unit().record.state, UnitState::Running);
+            assert_eq!(r.told(), ["escalated"], "no mark of its item tells it");
+        }
+
+        #[test]
+        fn a_pointer_that_could_not_be_stored_is_made_on_the_next_look() {
+            let mut r = at_work();
+            for (now, down) in [(130, true), (132, false), (134, false)] {
+                let messages = Flaky {
+                    messages: &r.messages,
+                    units: &r.units,
+                    down,
+                };
+                let env = MessageEnv {
+                    messages: &messages,
+                    units: &r.units,
+                    now,
+                };
+                r.seen_in(&env, idle(100));
+                assert_eq!(r.told(), [IDLE_EVENT]);
+                assert_eq!(r.outbox.parked().len(), usize::from(!down), "at {now}");
+                // Its words may be others by then.
+                r.about.as_mut().unwrap().reference = "q / w".into();
+            }
         }
 
         #[test]

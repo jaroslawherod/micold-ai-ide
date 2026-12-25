@@ -559,6 +559,37 @@ async fn the_sessions_activity_follows_the_turn() {
     state.stop_session(id);
 }
 
+/// BUG-2995: the CLI begins a turn by itself, as when a background command ends. Its tools set the
+/// session to Working, and its `result`, which ends no turn of the daemon's, ends that too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_the_cli_began_itself_ends_with_its_result() {
+    let project = tempfile::tempdir().unwrap();
+    let turn = fixture("text-turn.jsonl");
+    let turn = turn.display();
+    let script =
+        format!("await-stdin\nreplay {turn}\nawait-file own\nreplay {turn}\nawait-stdin\n");
+    let (state, id) = started(project.path(), &script);
+    let mut window = Window::viewing(&state, project.path(), id).await;
+    window.sees(id, "idle", idle).await;
+    let sent = window.request(message(1, id, "work", vec![]), 1).await;
+    assert_ack(&sent, "the send");
+    activity_is(&state, id, ActivitySignal::AwaitingInput, "from the result").await;
+    let since = |state: &DaemonState| {
+        let projects = state.catalog_snapshot().projects;
+        let mut all = projects.into_iter().flat_map(|p| p.sessions);
+        all.find(|s| s.id == id).unwrap().state_since.unwrap()
+    };
+    let before = since(&state);
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+
+    state.note_activity(id, ActivityEvent::Hook(HookKind::PreToolUse));
+    assert_eq!(activity(&state, id), ActivitySignal::Working);
+    std::fs::write(project.path().join("own"), "").unwrap();
+    activity_is(&state, id, ActivitySignal::AwaitingInput, "from its result").await;
+    assert!(since(&state) > before, "a new spell");
+    state.stop_session(id);
+}
+
 /// FR-005: a write that fails is answered `IoFailed`, and nothing is queued.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_write_is_answered_io_failed_and_queues_nothing() {

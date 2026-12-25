@@ -216,6 +216,18 @@ pub(super) fn pointer_of(
     }))
 }
 
+/// The pointer that the event `stored` before still lacks while it is unread, as when the step that
+/// makes it failed after the event was stored.
+pub(super) fn pointer_again(
+    env: &MessageEnv<'_>,
+    (stored, state): &(StoredMessage, MessageState),
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    if state.pointer_pending || state.acked_at.is_some() {
+        return Ok(None);
+    }
+    pointer_of(env, stored)
+}
+
 /// Store a runtime `event` of `event_type` for `coordinator`'s own session under `request_id` (its
 /// transition key, so a replay stores nothing twice; #2778 M5, M6), and the pointer to type when it
 /// is new and the coordinator has none outstanding.
@@ -645,6 +657,9 @@ const AWAY_SECS: i64 = micold_core::fleet::resume::RESUME_WINDOW.as_secs() as i6
 /// told, in seconds (#2995 FR-038): as long as a worker in a pod of its own.
 const UNREACHABLE_SECS: i64 = 180;
 
+/// For how long after such a message its pointer is made again when that failed, in seconds.
+const POINT_AGAIN_SECS: i64 = 60;
+
 /// The sessions each daemon that was asked and answered holds, by daemon id.
 pub type Answers = std::collections::BTreeMap<String, std::collections::BTreeSet<String>>;
 
@@ -734,7 +749,8 @@ impl LostWatch {
 /// [`UNREACHABLE_SECS`], and of those that are back after they were told of (#2995 FR-038). By the
 /// last such message of each unit, so a new process tells nothing twice. `told_elsewhere` are the
 /// units that are not told here: those in pods of their own, whose driver tells, and those on their
-/// coordinator's own daemon. The pointers to deliver. **Blocking.**
+/// coordinator's own daemon. A unit that cannot be told of is logged and left to the next look. The
+/// pointers to deliver. **Blocking.**
 pub fn tell_away(
     env: &MessageEnv<'_>,
     watch: &LostWatch,
@@ -742,8 +758,7 @@ pub fn tell_away(
     units: &[StoredUnit],
     told_elsewhere: &dyn Fn(&StoredUnit) -> bool,
     about: &dyn Fn(&StoredUnit) -> Option<super::unit_supervision::About>,
-) -> Result<Vec<Pointer>, CoordinatorCallError> {
-    use super::worker_pods::{BACK_EVENT, UNREACHABLE_EVENT};
+) -> Vec<Pointer> {
     let mut pointers = Vec::new();
     let running = |u: &&StoredUnit| u.record.state == UnitState::Running && !u.is_parked();
     for unit in units.iter().filter(running) {
@@ -762,50 +777,74 @@ pub fn tell_away(
         if (away.is_none() && !answers) || told_elsewhere(unit) {
             continue;
         }
-        let coordinator = unit.record.coordinator.as_str();
-        let id = unit.record.id.as_str();
-        let all = env.messages.list(coordinator).map_err(internal)?;
-        let last = all
-            .iter()
-            .filter(|(m, _)| m.message.unit.as_deref() == Some(id))
-            .rfind(|(m, _)| {
-                matches!(
-                    m.message.event_type.as_deref(),
-                    Some(UNREACHABLE_EVENT | BACK_EVENT)
-                )
-            })
-            .map(|(m, _)| m)
-            .filter(|m| m.message.event_type.as_deref() == Some(UNREACHABLE_EVENT));
-        let (key, kind, subject, cause, next) = match (last, away) {
-            (None, Some(since)) => (
-                format!("{id}:away:{since}"),
-                UNREACHABLE_EVENT,
-                "a worker cannot be reached",
-                "the machine it runs on does not answer",
-                "wait: you are told when it is back, or that it stopped. Do not start its work again",
-            ),
-            (Some(told), None) => (
-                format!("{}:back", told.message.request_id),
-                BACK_EVENT,
-                "a worker is back",
-                "the machine it runs on answers again",
-                "its conversation goes on where it was; you are told when its turn was cut off",
-            ),
-            _ => continue,
-        };
-        // A board that cannot be read is asked again on the next look.
-        let Some(about) = about(unit) else {
-            continue;
-        };
-        let body = json!({
-            "task": about.task, "ref": about.reference, "cause": cause, "next": next,
-        });
-        let body = body.to_string();
-        let (_, pointer) =
-            store_event_for(env, coordinator, None, Some(id), &key, kind, subject, &body)?;
-        pointers.extend(pointer);
+        match tell_away_or_back(env, unit, away, about) {
+            Ok(pointer) => pointers.extend(pointer),
+            Err(error) => {
+                tracing::warn!(unit = %unit.record.id, code = %error.code, "a worker that is away was not told of: {}", error.message);
+            }
+        }
     }
-    Ok(pointers)
+    pointers
+}
+
+/// [`tell_away`] for one `unit`, whose daemon is `away` since then, or answers.
+fn tell_away_or_back(
+    env: &MessageEnv<'_>,
+    unit: &StoredUnit,
+    away: Option<i64>,
+    about: &dyn Fn(&StoredUnit) -> Option<super::unit_supervision::About>,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    use super::worker_pods::{BACK_EVENT, UNREACHABLE_EVENT};
+    let coordinator = unit.record.coordinator.as_str();
+    let id = unit.record.id.as_str();
+    let all = env.messages.list(coordinator).map_err(internal)?;
+    let last = all
+        .iter()
+        .filter(|(m, _)| m.message.unit.as_deref() == Some(id))
+        .rfind(|(m, _)| {
+            matches!(
+                m.message.event_type.as_deref(),
+                Some(UNREACHABLE_EVENT | BACK_EVENT)
+            )
+        });
+    if let Some(told) =
+        last.filter(|(m, _)| env.now.saturating_sub(m.created_at) < POINT_AGAIN_SECS)
+    {
+        if let Some(pointer) = pointer_again(env, told)? {
+            return Ok(Some(pointer));
+        }
+    }
+    let last = last
+        .map(|(m, _)| m)
+        .filter(|m| m.message.event_type.as_deref() == Some(UNREACHABLE_EVENT));
+    let (key, kind, subject, cause, next) = match (last, away) {
+        (None, Some(since)) => (
+            format!("{id}:away:{since}"),
+            UNREACHABLE_EVENT,
+            "a worker cannot be reached",
+            "the machine it runs on does not answer",
+            "wait: you are told when it is back, or that it stopped. Do not start its work again",
+        ),
+        (Some(told), None) => (
+            format!("{}:back", told.message.request_id),
+            BACK_EVENT,
+            "a worker is back",
+            "the machine it runs on answers again",
+            "its conversation goes on where it was; you are told when its turn was cut off",
+        ),
+        _ => return Ok(None),
+    };
+    // A board that cannot be read is asked again on the next look.
+    let Some(about) = about(unit) else {
+        return Ok(None);
+    };
+    let body = json!({
+        "task": about.task, "ref": about.reference, "cause": cause, "next": next,
+    });
+    let body = body.to_string();
+    let (_, pointer) =
+        store_event_for(env, coordinator, None, Some(id), &key, kind, subject, &body)?;
+    Ok(pointer)
 }
 
 /// Whether a question of `unit` waits for its answer.
@@ -1074,24 +1113,23 @@ fn workers_away(
         now: tokens.now(),
     };
     let own_pod = |u: &StoredUnit| pods.iter().any(|row| row.unit == u.record.id.as_str());
-    // A coordinator's state area is on the daemon that it runs on; one that is not read tells nothing.
+    // Where the coordinator runs is its row's `instance`, not where a state area of it is: a failed first
+    // start leaves one elsewhere. A row that is not read tells nothing.
     let with_its_coordinator = |u: &StoredUnit| {
-        let areas = tokens
+        let row = tokens
             .coordinator_runtime
-            .areas_of(u.record.coordinator.as_str());
-        areas.map_or(true, |areas| areas.iter().any(|a| a.daemon == u.daemon))
+            .get(u.record.coordinator.as_str());
+        row.map_or(true, |row| {
+            row.and_then(|row| row.instance)
+                .is_some_and(|instance| instance == u.daemon)
+        })
     };
     let elsewhere = |u: &StoredUnit| own_pod(u) || with_its_coordinator(u);
     let about = |u: &StoredUnit| super::queue::about(tokens, u);
-    match tell_away(&env, watch, snapshot, units, &elsewhere, &about) {
-        Ok(pointers) if pointers.is_empty() => {}
-        Ok(pointers) => {
-            tokens.messages_changed();
-            super::coordinator_calls::deliver_or_park(tokens, directory, handle, &pointers);
-        }
-        Err(error) => {
-            tracing::warn!(code = %error.code, "workers that are away were not told: {}", error.message);
-        }
+    let pointers = tell_away(&env, watch, snapshot, units, &elsewhere, &about);
+    if !pointers.is_empty() {
+        tokens.messages_changed();
+        super::coordinator_calls::deliver_or_park(tokens, directory, handle, &pointers);
     }
 }
 

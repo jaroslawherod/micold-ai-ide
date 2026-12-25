@@ -14,8 +14,8 @@ use serde_json::{json, Value};
 
 use crate::history::catalog;
 use crate::linked_daemon::Daemon;
-use crate::support::{children_quiet, Orchestrator};
-use crate::ws_coordinator_runtime::{area_of, create, start};
+use crate::support::{children_quiet, offline_after_drop, Orchestrator};
+use crate::ws_coordinator_runtime::{area_of, create, runtime_store, start};
 use crate::ws_support::{fast, Api};
 use crate::{mcp, structured};
 
@@ -291,4 +291,42 @@ async fn what_happens_to_workers_on_one_daemon_wakes_their_coordinator_once_each
     let body = crew.woken_once(3, "stuck", &cut, 30).await;
     assert!(body["next"].is_string(), "{body}");
     crew.d2.state.stop_session(cut_session);
+}
+
+/// FR-038: where the coordinator runs is what counts, not where a state area of it is: one that a
+/// failed first start left on the workers' daemon silences nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn workers_that_cannot_be_reached_are_told_beside_a_state_area_that_was_left() {
+    use micold_orchestrator::coordination::coordinator_runtime_store::{AreaRow, AreaState};
+    let _quiet = children_quiet().await;
+    let crew = Crew::start().await;
+    let (task, _, _) = crew.at_work("away").await;
+    let data = crew.api.orchestrator.dir.path().to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let store = runtime_store(&data);
+        let [row] = &store.live().unwrap()[..] else {
+            panic!("one coordinator")
+        };
+        let left = AreaRow {
+            coordinator: row.coordinator.clone(),
+            daemon: "d2".into(),
+            state: AreaState::Present,
+            created_at: 1,
+        };
+        store.put_area(&left).unwrap();
+    })
+    .await
+    .unwrap();
+
+    crew.d2.drop_link();
+    offline_after_drop(&crew.api.orchestrator, "d2").await;
+    until("it is told", async || {
+        crew.passes(30).await;
+        let told = crew.events().await;
+        told.iter().any(|e| {
+            let body: Value = serde_json::from_str(e["body"].as_str().unwrap()).unwrap();
+            e["type"] == "worker_unreachable" && body["task"] == task.as_str()
+        })
+    })
+    .await;
 }
