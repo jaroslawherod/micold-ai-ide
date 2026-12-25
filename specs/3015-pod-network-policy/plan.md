@@ -112,8 +112,8 @@ the end of the start.
 - `tests/policy/daemons.rs`, on Calico, `pr` rows:
   - `d1`: a labelled and an ordinary pod against 203.0.113.10 on 443 and 8443, the database, another pod and the node; one clone and one push.
   - `d2`: the check passes, and says `NOT RESTRICTED` once the policy is deleted.
-- `e2e-kind-local.sh`: row L26 in part a: the first start printed the success; the policy is deleted and `local-stack-policy.sh` warns; the
-  rerun of L08 brings it back and prints the success again.
+- `e2e-kind-local.sh`: row L26 in part a, just before L08 so that the other rows run with the policy: the first start printed the success; the
+  policy is deleted and `local-stack-policy.sh` warns; the rerun of L08 brings it back and prints the success again.
 
 ### D7. Documentation
 

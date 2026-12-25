@@ -232,7 +232,8 @@ otherwise pods in those ranges stay reachable on port 443. With `database.existi
 
 An agent reads issues, web pages and code that other people wrote, and a text in them can try to make it act against you. With
 `networkPolicy.daemons.enabled=true` such an agent cannot get from its pod to your private network, the cluster or the cloud's
-metadata address. The setting is off until you choose it, and the notes after an install or upgrade warn while it is off. It does
+metadata address. The setting is off until you choose it, and while it is off and the chart makes daemon pods (the
+provisioner is on), the notes after an install or upgrade warn. It does
 not need `networkPolicy.enabled`, and turning it on or off, or changing its exceptions, restarts no pod.
 
 It covers every daemon pod the orchestrator makes: coordinators, workers and daemons you add in the web client. All follow

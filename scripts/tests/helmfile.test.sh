@@ -171,6 +171,9 @@ print(json.dumps([p[0]["metadata"]["namespace"]] + [r for r in p[0]["spec"]["egr
   echo 'enabled: false' >"$own"
   render local --state-values-set "networkPolicyFile=$own,fakes=true"
   check "the owner's file turns the policy off" '[ "$rc" = 0 ] && [ "$(daemon_policy)" = off ]'
+  echo 'exceptions:' >"$own"
+  render local --state-values-set "networkPolicyFile=$own,fakes=true"
+  check "an empty list of exceptions keeps the fake GitHub" '[ "$rc" = 0 ] && [ "$(daemon_policy)" = "[\"micold\", $(fake_rule micold)]" ]'
   echo '# nothing chosen' >"$own"
   render local --state-values-set "networkPolicyFile=$own"
   check "a file with nothing in it leaves the policy on" '[ "$rc" = 0 ] && [ "$(daemon_policy)" = "[\"micold\"]" ]'

@@ -106,7 +106,7 @@ environments:
 {{- $daemonPolicy = merge (dict "enabled" true) $daemonPolicy }}
 {{- end }}
 {{- if and $fakes (or (eq .Environment.Name "local") ($v | get "daemonPolicy" false)) }}
-{{- $entries := $daemonPolicy | get "exceptions" list }}
+{{- $entries := $daemonPolicy | get "exceptions" list | default list }}
 {{- if kindIs "slice" $entries }}
 {{- $fake := dict "podLabels" (dict "app.kubernetes.io/name" "fake-github") "namespace" $ns "ports" (list 8080) }}
 {{- $daemonPolicy = merge (dict "exceptions" (append $entries $fake)) $daemonPolicy }}
