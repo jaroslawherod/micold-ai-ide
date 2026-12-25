@@ -10,7 +10,7 @@ supervised: false
 worktree_branch: claude/project-thread-ejvzl2
 started: 2026-12-25
 phase: plan
-next_step: "Run the plan review (prompt in /tmp/scratch-3030/plan-review-prompt.txt), act on it, then the tasks unit"
+next_step: "Run plan review round 2 (sonnet, prompt in /tmp/scratch-3030/plan-review-2-prompt.txt), act on it, then the tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -81,6 +81,18 @@ decisions:
     answer: "One (M1), one PR"
     by: agent-resolved
     evidence: "ledger D2; plan.md#milestones"
+  - id: D7
+    phase: plan
+    question: How wide is the message box
+    answer: "It fills its pane, less the pane's padding, on the main screen and in a session from All sessions; the transcript's text keeps its reading width"
+    by: user
+    evidence: "user, 2026-12-25 22:23Z: make the input wider to fill the whole space; spec.md FR-017, design/approved.md. That the text keeps its width is the agent's reading"
+  - id: D8
+    phase: plan
+    question: What yields so that a notice above the message box stays readable on a phone with an item waiting
+    answer: "The conversation's header and lines, only in a low view and only while there is a notice; the notes keep at least 96 px"
+    by: agent-resolved
+    evidence: "plan review round 1 F1; research.md R3"
 reviews:
   - review: Review spec
     round: 1
@@ -93,6 +105,12 @@ reviews:
     scope: design
     snapshot: "790d87ffc165630d7b6c7142fdc7e0d59c93e25b:87ed4d65633684ab11e5295f58bbea15d0333a0a"
     head: 87ed4d65633684ab11e5295f58bbea15d0333a0a
+    verdict: "CHANGES (1 MAJOR: composer-notes could shrink to nothing on a phone with an item waiting; 3 MINOR: full width and its tests, usePlanUsages ids, SessionChoicePickers; all fixed, none declined)"
+  - review: Review plan
+    round: 2
+    scope: design
+    snapshot: "e22cc52b7011e70061d8ec4f8cf2a02ac6ec90d4:aa4ebb912a671b906d921da5dde3843156d7625b"
+    head: aa4ebb912a671b906d921da5dde3843156d7625b
     verdict: "pending: to be dispatched by the orchestrator"
 declined: []
 handover: None.
