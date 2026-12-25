@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-7p7rd2
 - **Started**: 2026-12-13
 - **Phase**: milestone M6
-- **Next step**: M6 implementation from *Handover* (T032 first). G2 waived by the owner (decision 7)
+- **Next step**: reviews A and B of M6 round 1 (prompts in the unit's scratchpad), then the PR. Remaining: M8 to M13
 
 ## Pull requests
 
@@ -61,6 +61,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 | T038 | M7 unit | opus, high | unit | done | - | red then green: core `client_api_schema::the_schema_names_no_removed_runtime`, client `RunsView` scope note; core `client_api_` 11 ok; protocol jest daemons+enrollment 12 ok; client jest 2107 ok + 1 fixture fixed (daemons.test.tsx), 19 ok after | full gate, workspace tests: CI |
 | T039 | M7 unit | opus, high | unit | done | - | `scripts/api-types.sh` regenerated schema + TS; protocol and client typecheck green | full gate: CI |
 | T033a | M6 unit | opus, default | unit | done | - | decision 7 records the waiver | Rust build: ledger only |
+| T032 | M6 unit | opus, high | unit | done | - | `cargo test -p micold-daemon --test main config_load` 18 ok; with the refusals disabled in `cli.rs` the 2 real-binary tests fail (cycle 7); `idle_race`, `fatal_startup_is_logged` ok | full gate, workspace tests: CI |
+| T033 | M6 unit | opus, high | unit | done | - | core `runtime_variants` 3 ok; orchestrator `store_migrations` ok (a row of a removed runtime) | full gate, workspace tests: CI |
+| T034 | M6 unit | opus, high | unit | done | - | clippy workspace `-D warnings` 0; core lib 2734 ok, core main 2143 ok, then 1 fixed (`settings_contract_examples`), 2 failing only because this container is root; daemon lib 590 and main 127 ok; orchestrator targeted 58 ok; `retired-env-release.test.sh` ok on the release binary | full gate: CI; compose-example: no docker here; ssh_real*: feature-gated, PR #3002 deletes them |
+| T035 | M6 unit | opus, high | unit | done | - | core `settings_*` 103 ok (2 root-only failures); `documentation-set.test.sh` ok | full gate, workspace tests: CI |
+| T034a | M6 unit | opus, high | unit | done | - | core `runtime_variants::kubernetes_is_the_only_kind_and_runtime` ok, not ignored | full gate, workspace tests: CI |
+| T036 | M6 unit | opus, high | unit | done | - | page-set and documentation checks ok | Rust build: docs only |
 | T039a | M7 unit | opus, high | unit | done | - | `mise run client-e2e` here: 742 failed, every one `browserType.launch` (headless shell exit 127: no browser libraries on this host), not the diff; user guide Runs note updated | client-e2e: CI job `client-e2e` |
 
 ## Decisions
@@ -133,92 +139,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M6, unit 2 (over the context cap). `checkpoint.sh` cannot run here ("no transcript"). No PR, no
-review round yet. **The three libs compile; the tests of all three crates do not yet.**
-
-**Done in the source** (design points 1 to 6 below):
-- Core: `Kind { Kubernetes }`, `unsupported_runtime()`, `RUNTIME_RULE`, the check before the typed
-  parse (`validate.rs` `check_runtime`); a warning `R5` for `daemon.image`; `RecordKind` in
-  `fleet/record.rs` (announcement, record, Postgres row); `DaemonRuntime { Kubernetes, Unsupported }`;
-  the container, port, ssh-identity and state-dir helpers of `daemons.rs`; the `daemon` settings block
-  with `migrated_registry`, `set_single_daemon`, `sync_legacy_daemon`; `retired_settings_refusal()`.
-- Daemon: `config_load.rs` (`DefaultLocations { mounted, data_dir }`, `LoadError::NoRuntime`,
-  `Startup.file` no longer optional), `cli.rs` (`Fatal` with the exit code, `refuse_retired_settings`),
-  `idle_stop` asks the test-env variable first, `image` ignored, `with_host_config_dir` removed.
-- `crates/micold-core/tests/runtime_variants.rs` rewritten: T034a, T033 and "a save holds no retired
-  key". Not run yet (it is a module of `--test main`).
-
-**Next, in this order**
-1. Compile the tests. List: `cargo check --keep-going -p micold-core -p micold-daemon -p
-   micold-orchestrator --tests --message-format short`. Core: `daemon_config/tests.rs`,
-   `daemon_state`, `daemons_{bindings,isolation,migration,registry,ssh,ssh_duplicates}`,
-   `settings_{refuses_save_over_failed_read,released_image_migration,retired_image_namespace,roundtrip}`.
-   Delete only tests of removed code (dated table in the PR body). Daemon: `state.rs`,
-   `supervisor.rs` unit tests, `config_load`, `container_over_ssh_without_data_dir`,
-   `settings/{catalog_adoption,settings_service_write_refuses_failed_read}`. Orchestrator:
-   `tests/orchestrator/support.rs` and what it hides (`kind: Kind::Kubernetes.into()`).
-2. T032 tests on the real binary, then the *Tests* list below, then `clippy`.
-3. `startup_edit::editable` is now always false (a pod's file is provisioned): its write path has no
-   caller that can succeed. Its tests with `kind = "host"` go; record the path as a follow-up.
-4. Compose example, T036, tick the tasks, Gate rows, then REVIEW-NEEDED.
-
-**Paths since the restructure**: core `src/fleet/daemons.rs`, `src/platform/{settings.rs,daemon_config/}`,
-`src/fleet/{record,announce,registry,endpoint,store}.rs`; daemon `src/platform/{cli,config_load,
-config_check,config_migrate,settings,server,state}.rs`. `daemon.rs` start-up is `cli::start`, not `main.rs`.
-
-**Facts found**
-- No live code reads `Settings.daemon`, `Settings.daemons`, `registry()`, `set_single_daemon` or
-  `sync_legacy_daemon`: only core itself and tests do. So `DaemonRuntime` is core plus tests only.
-- Every settings save writes `daemon.sandbox` (`StoredSettings.daemon`). It must stop, or the daemon
-  refuses its own file at the next start. This needs its own test: save defaults, no retired key.
-- A stateless daemon (`fleet/stateless.rs`, both migration steps confirmed) deletes `settings.json` at
-  start (`server.rs` about line 312). The retired-key check must skip a file that `stateless::due` will
-  delete, and still run before anything binds.
-- `Kind` is also in `DaemonRecord` and `LinkAnnouncement`, stored in the orchestrator's registry file
-  and Postgres (`registry_store.rs` `from_name(&text("kind")?)`). One stored `"host"` record would make
-  the whole registry load fail as corrupt when `Kind` has one variant (breaks FR-008).
-
-**Design**
-1. Core `Kind { Kubernetes }`, `ALL: [Kind; 1]`. `FromStr` and the `[daemon] kind` read give
-   `unsupported runtime "<kind>": Kubernetes is the only runtime (see docs/user-guide/kubernetes-daemons.md)`,
-   `<missing>` when absent. Drop the dead kind branches (`is_sandbox`, resolved, validate, files, endpoint).
-2. Record and announcement kind: a separate string-backed type (`Kubernetes`, `Unsupported(String)`)
-   that round-trips verbatim; the wire JSON does not change. Test both stores with a `host` record.
-3. `load_startup`: no file is an error (`<missing>`), not a host. Exit 2 for an unsupported or missing
-   kind and for a retired key, 1 for other fatals, both still logged as `fatal:`. Keep the
-   `<data_dir>/daemon.toml` default beside `/run/micold/config/daemon.toml`: the client spawn tests
-   (autospawn, client_restart_input, version_mismatch_resolves, spawn_fd_hygiene) rely on it. Drop the
-   ssh location.
-4. `DaemonRuntime { Kubernetes, Unsupported { kind, raw } }`: `host`, `container` and `ssh` load as
-   `Unsupported` (raw kept). Remove `ContainerSettings`, `migrated_entry`, the ports, state dir, token
-   and ssh-identity helpers that lose their last caller, and `Placement::from_runtime`. `LABELS` becomes 2.
-5. Settings: drop `DaemonConfig`, `Settings.daemon`, `migrated_registry`, `set_single_daemon`,
-   `sync_legacy_daemon`; default registry is empty; `daemons`, `next_daemon_id` and
-   `legacy_default_daemon` stay (FR-008). Expose `retired_keys_in` for the start-up check:
-   `unsupported config: key "<k>" was removed; run micold-daemon config --migrate`.
-6. `daemon.image` on a pod config: a warning, value ignored (R5).
-
-**Tests**
-- `idle_race.rs`: in `daemon/src/platform/settings.rs` a kubernetes file without `idle_stop` becomes
-  "off" before the `test-env` variable is asked; ask the variable first (release builds ignore it) and
-  the 150 ms window works on kind=kubernetes with `write_for_client_spawn`.
-- `fatal_startup_is_logged.rs`: force the fatal start with `kind = "host"`; it then also covers FR-003.
-- `config_load.rs`: rewrite the kind and default-location cases; no-file is now exit 2.
-- About 35 more files name a removed kind: `grep -rlE 'kind = "(host|ssh|container)"|"--kind"' crates`,
-  plus `deploy/examples/compose/daemon.toml`: the orchestrator reads its file through the same
-  `config_load::load_file` (`orchestrator/src/platform/runtime.rs` about line 1013) and the example says
-  `kind = "container"`, so it stops working unless it becomes `kubernetes`. `fleet/remote.rs` about line
-  271 also calls `load_startup`.
-- `sandbox_real_*` (daemon) and `ssh_real*` (orchestrator) start daemons of a removed kind: they can no
-  longer compile or pass. Decide per file, deleting only what cannot run (pulls part of T041c and T044c
-  forward, with the removed-test table), and keep CI's `sandbox-runtime` and `real-runtime-build`
-  jobs able to run or remove them together with their `ci-complete` entries.
-
-**To say in the PR**: a daemon that is not yet stateless and has a saved `settings.json` refuses to start
-after the upgrade until it is migrated, and the older daemon writes `daemon.sandbox` again at its next
-save, so migrating before the upgrade does not hold. A crash-looping pod cannot be `exec`ed into: the
-user guide (T036) needs a step that works there (scale down, run `config --migrate` in a one-off pod on
-the same volume, scale up).
+None.
 
 ## Open escalation
 
@@ -229,8 +150,6 @@ None.
 - #2459 and #2457 are still open on GitHub although #2853 merged the sidecar removal: check and close them at the latest in M13 (T057).
 - M4 local only: orchestrator binary `restart::the_orchestrator_hosts_no_session_and_writes_only_its_registry`, `ws_review::an_unchanged_file_cannot_be_marked...`, `ws_review_pr::a_comment_is_anchored...` fail locally on the M4 base and branch alike, but PASS on origin/main in CI (run 49505676001, 70c51dcf7): a local-environment failure, not M4's and not main's. 4 client-spawn tests fail locally only with MICOLD_DAEMON_CONFIG set in the session env.
 
-- M6: `idle_race.rs` (150 ms window, file takes whole seconds) and `fatal_startup_is_logged.rs` (forces the fatal start through MICOLD_LISTEN_ADDR, never bound by a kubernetes daemon) are not on kind=kubernetes; `config_load.rs` real-binary runs test no-file start-up. Decide them with FR-003.
-- M6/M7: autospawn, client_restart_input, version_mismatch_resolves, spawn_fd_hygiene start the daemon through the client's spawn path (no arguments) and rely on a kubernetes `daemon.toml` in the data dir (host default location); they break if M6 stops reading that location.
 - M8/M10: `micold-daemon/src/state.rs` `with_sandbox_env` calls `sandbox::toolchain_path` and `provision::ai_cli` (not in K2); test `daemons_kube` still imports `kube::names::ResourceNames`, `sandbox::image::ImageRef`.
 - M11: pod_unreachable's rendered cases skip without helm; run `MICOLD_CHART_REQUIRED=1 cargo test -p micold-daemon --test main pod_unreachable` in a CI job that has helm (review A M2 F1, declined for M2).
 - Declined A M2 F3 (migration shares `settings.json.bak` with the corrupt-file recovery; no store lock) and F5 (FR-017 test goes through `canonicalize_best_effort` only): MINOR.
@@ -239,6 +158,11 @@ None.
 - Not in M5a's tasks (T028c-T028d), carried to M5b: the `pod` shard of `kube-e2e` installs pod mode with `daemons.count=0` (orchestrator side only). A daemon pod needs an enrollment token the orchestrator issued (client API `CreateEnrollmentToken`; a random Secret is refused, review A M3 F1). Mint one in `scripts/e2e-kind.sh`, create `micold-daemon-tokens`, scale to 1 and wait, so a session runs in a daemon pod (US2.4). T024 note: the relay posts only to loopback, pinned by `a_url_that_is_not_loopback_is_never_posted_to` (no red phase: pins existing behaviour).
 
 - M5a review A+B (one sonnet reviewer, snapshot 60873d2b:e26151e39): CLEAN; one MINOR (README whitespace) fixed.
+
+- M6: `sandbox_real_*` daemon suites deleted here, ahead of T041c: they start daemons of kind `container`. PR #3002 (#2998) deletes the same files; whichever merges second takes main and keeps the deletion. Left for it: core `sandbox_real_*`, orchestrator `ssh_real*` (no longer able to start a daemon), task `test-ssh`.
+- M8: the write path of `startup_edit` and `env_allowlist_edit` has no caller that can succeed (a pod's file is provisioned, so `editable` is always false), nor have the web client's edit forms for them. Remove both, or give pods a way to save.
+- M8: `ai_cli_seed` and `prepare_host_config_dir` have no caller at start-up any more; `[listen] tcp` is accepted and never served; the `MICOLD_IMAGE_REFERENCE` warning still names `daemon.image`, which is ignored.
+- M12: `sandboxed-daemon.md`, `remote-daemons.md` and `remote-daemon-tailscale.md` only carry a "Removed" note so far.
 
 ## Tokens
 

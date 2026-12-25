@@ -84,12 +84,12 @@ Done by issue #2838 (PR #2853), outside this run.
 ## Phase M6: Start only as kubernetes (US2, US5)
 
 - [x] T033a [US5] Gate G2 evidence first: record in the ledger the release tag containing M2 (or the owner's waiver). Waived: ledger decision 7.
-- [ ] T032 [US2] Tests in `crates/micold-daemon/tests/` (contracts/daemon-startup.md): other or missing `kind` exits 2 before bind with the message; retired settings key exits 2 naming key and `config --migrate`.
-- [ ] T033 [US5] Test: registry with `Host`, `Container`, `Ssh` entries loads as `Unsupported`, none started, saved bytes equal input (FR-008, SC-007).
-- [ ] T034 [US2] Reduce `daemon_config::Kind` to `Kubernetes`; start-up failure in `crates/micold-daemon/src/main.rs`; `daemons.rs` `DaemonRuntime` to `Kubernetes` + `Unsupported { original }`.
-- [ ] T035 [US5] Drop the read path of retired settings keys in `settings.rs`; `image` on a pod config follows R5.
-- [ ] T034a [US2] Un-ignore the T016 runtime-variant test (FR-005); it passes once `Kind` and `DaemonRuntime` are reduced.
-- [ ] T036 [US5] User guide: failure message and the migration steps in `docs/user-guide/daemon-configuration.md`.
+- [x] T032 [US2] Tests in `crates/micold-daemon/tests/` (contracts/daemon-startup.md): other or missing `kind` exits 2 before bind with the message; retired settings key exits 2 naming key and `config --migrate`.
+- [x] T033 [US5] Test: registry with `Host`, `Container`, `Ssh` entries loads as `Unsupported`, none started, saved bytes equal input (FR-008, SC-007).
+- [x] T034 [US2] Reduce `daemon_config::Kind` to `Kubernetes`; start-up failure in `crates/micold-daemon/src/platform/cli.rs` (was `crates/micold-daemon/src/main.rs`); `daemons.rs` `DaemonRuntime` to `Kubernetes` + `Unsupported { original }`.
+- [x] T035 [US5] Drop the read path of retired settings keys in `settings.rs`; `image` on a pod config follows R5.
+- [x] T034a [US2] Un-ignore the T016 runtime-variant test (FR-005); it passes once `Kind` and `DaemonRuntime` are reduced.
+- [x] T036 [US5] User guide: failure message and the migration steps in `docs/user-guide/daemon-configuration.md`.
 
 ## Phase M7: Client surface (US2)
 
@@ -227,7 +227,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tasks**: T032–T036 (T033a, T034a)
 - **Deliverable**: any other kind or a retired key exits 2 with a named message; unsupported registry entries round-trip.
 - **Satisfies**: US2 scenario 1; US5 scenarios 1–2; FR-003, FR-005, FR-008, FR-018, SC-007
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon startup`; registry round-trip test
+- **Verify**: `scripts/dev/build-lock.sh cargo test -p micold-daemon --test main config_load`; registry round-trip `scripts/dev/build-lock.sh cargo test -p micold-core --test main runtime_variants`
 - **Depends on**: M2, M4, G1, G2 (migration released)
 - **Tier**: full
 
