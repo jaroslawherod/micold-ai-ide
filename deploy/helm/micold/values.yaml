@@ -328,6 +328,13 @@ networkPolicy:
   # 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 and `clusterCIDRs`. Nobody may open one to it. Changing it restarts no pod.
   daemons:
     enabled: false
+    # Services they may reach besides, each a range of addresses or pods by their own labels, with the ports: a number (TCP), or
+    # {port, endPort, protocol} with TCP or UDP. A port is the pods' own, not that of the Service in front of them. For example:
+    #   - podLabels: {app.kubernetes.io/name: gitea}
+    #     namespace: tools          # left out: the namespace of the daemon pods
+    #     ports: [3000]
+    #   - cidr: 192.168.1.20/32
+    #     ports: [443, {port: 53, protocol: UDP}, {port: 8000, endPort: 8010}]
     exceptions: []
 
 # A Prometheus Operator ServiceMonitor scraping the ops Service's /metrics (#1740, FR-007). Needs

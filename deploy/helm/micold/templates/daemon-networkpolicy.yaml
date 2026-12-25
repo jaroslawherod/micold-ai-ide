@@ -1,3 +1,5 @@
+{{- /* Read with the policy off too, so a bad entry does not wait for the day it is turned on. */}}
+{{- $exceptions := include "micold.daemonPolicyExceptions" . }}
 {{- if include "micold.daemonPolicyOn" . }}
 {{- $np := .Values.networkPolicy }}
 {{- if not (or $np.dns.namespaceSelector $np.dns.podSelector) }}
@@ -59,4 +61,7 @@ spec:
       ports:
         - protocol: TCP
           port: 443
+    {{- with $exceptions }}
+    {{- . | nindent 4 }}
+    {{- end }}
 {{- end }}

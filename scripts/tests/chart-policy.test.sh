@@ -187,6 +187,73 @@ rejects "an empty networkPolicy.dns is refused with the policy on" dpnodns 'netw
 render dpnodnsoff --set networkPolicy.dns.namespaceSelector=null --set networkPolicy.dns.podSelector=null &&
   ok "an empty networkPolicy.dns is no matter with the policy off" || fail "an empty networkPolicy.dns is no matter with the policy off ($(cat "$work/dpnodnsoff.err"))"
 
+# FR-007 to FR-009: exceptions, one rule for each.
+values() { cat >"$work/$1.values"; }
+values dpex <<'YAML'
+networkPolicy:
+  daemons:
+    enabled: true
+    exceptions:
+      - podLabels: {app.kubernetes.io/name: gitea}
+        namespace: tools
+        ports: [3000]
+      - podLabels: {app: registry, tier: "1"}
+        ports: [{port: 5000}]
+      - cidr: 192.168.1.20/32
+        ports: [443, {port: 53, protocol: UDP}, {port: 8000, endPort: 8010, protocol: TCP}]
+      - cidr: fd00:1::/64
+        ports: [8443]
+      - cidr: 0.0.0.0/0
+        ports: [{port: 1, endPort: 65535}]
+YAML
+render dpex -f "$work/dpex.values"
+holds "pods by their labels in a named namespace, on the port alone" "$work/dpex.yaml" \
+  "rules[2] == {'to': [{'namespaceSelector': {'matchLabels': {'kubernetes.io/metadata.name': 'tools'}}, 'podSelector': {'matchLabels': {'app.kubernetes.io/name': 'gitea'}}}], 'ports': [{'protocol': 'TCP', 'port': 3000}]}"
+holds "pods with no namespace are those beside the daemon pods" "$work/dpex.yaml" \
+  "rules[3] == {'to': [{'podSelector': {'matchLabels': {'app': 'registry', 'tier': '1'}}}], 'ports': [{'protocol': 'TCP', 'port': 5000}]}"
+holds "an address range with TCP, UDP and a range of ports" "$work/dpex.yaml" \
+  "rules[4]['to'] == [{'ipBlock': {'cidr': '192.168.1.20/32'}}] and ports(rules[4]) == [('TCP', 443), ('UDP', 53), ('TCP', 8000, 8010)]"
+holds "an IPv6 range, and a very wide one, are the administrator's choice" "$work/dpex.yaml" \
+  "rules[5]['to'] == [{'ipBlock': {'cidr': 'fd00:1::/64'}}] and rules[6]['to'] == [{'ipBlock': {'cidr': '0.0.0.0/0'}}] and len(rules) == 7"
+holds "the fixed rules stay as they are beside exceptions" "$work/dpex.yaml" "block(rules[1])['except'] == $FIXED and ports(rules[1]) == [('TCP', 443)]"
+
+# FR-008: <name> <fault, a fixed string> <the entry after a good one, as YAML flow>. Refused with the policy off too.
+faulty() {
+  local on
+  for on in true false; do
+    values dpbad <<YAML
+networkPolicy: {daemons: {enabled: $on, exceptions: [{cidr: 192.0.2.1/32, ports: [1]}, $3]}}
+YAML
+    if render dpbad -f "$work/dpbad.values"; then fail "refused with the policy $on: $1"
+    elif grep -qF "networkPolicy.daemons.exceptions[1]: $2" "$work/dpbad.err"; then ok "refused with the policy $on: $1"
+    else fail "refused with the policy $on: $1 ($(tail -c 300 "$work/dpbad.err"))"; fi
+  done
+}
+faulty "no destination" "needs a destination: cidr or podLabels" '{ports: [443]}'
+faulty "a namespace alone" "needs a destination: cidr or podLabels" '{namespace: tools, ports: [443]}'
+faulty "empty labels" "needs a destination: cidr or podLabels" '{podLabels: {}, ports: [443]}'
+faulty "an empty range" "needs a destination: cidr or podLabels" '{cidr: "", ports: [443]}'
+faulty "two destinations" "cidr and podLabels do not go together" '{cidr: 192.0.2.1/32, podLabels: {a: b}, ports: [443]}'
+faulty "a namespace with a range" "namespace goes only with podLabels" '{cidr: 192.0.2.1/32, namespace: tools, ports: [443]}'
+faulty "no ports" "needs at least one port" '{cidr: 192.0.2.1/32}'
+faulty "empty ports" "needs at least one port" '{podLabels: {a: b}, ports: []}'
+for bad in 192.168.1.20 192.168.1.300/32 192.168.1.0/33 192.168.1/24 tools.example 1:2:3/64 fd00::/129 ::1::/64 012.1.1.1/8; do
+  faulty "the range $bad" "$bad is not an address range such as 192.168.1.20/32" "{cidr: \"$bad\", ports: [443]}"
+done
+faulty "port 0" "port 0 is not allowed: a port is 1 to 65535" '{podLabels: {a: b}, ports: [0]}'
+faulty "port 65536" "port 65536 is not allowed: a port is 1 to 65535" '{podLabels: {a: b}, ports: [443, {port: 65536}]}'
+faulty "no port in the entry of a port" "port 0 is not allowed: a port is 1 to 65535" '{podLabels: {a: b}, ports: [{protocol: UDP}]}'
+faulty "endPort below port" "endPort 79 is not allowed: it is port 80 to 65535" '{podLabels: {a: b}, ports: [{port: 80, endPort: 79}]}'
+faulty "endPort above 65535" "endPort 70000 is not allowed: it is port 80 to 65535" '{podLabels: {a: b}, ports: [{port: 80, endPort: 70000}]}'
+faulty "protocol SCTP" "protocol SCTP is not allowed: TCP or UDP" '{podLabels: {a: b}, ports: [{port: 80, protocol: SCTP}]}'
+for good in ::/0 ::1/128 fd00::/8 2001:db8:1:2:3:4:5:6/128 2001:db8::1:0/112 10.0.0.0/8 0.0.0.0/0; do
+  render dpgood "${ON[@]}" --set "networkPolicy.daemons.exceptions[0].cidr=$good" --set 'networkPolicy.daemons.exceptions[0].ports={443}'
+  holds "the range $good is taken" "$work/dpgood.yaml" "rules[2]['to'] == [{'ipBlock': {'cidr': '$good'}}]"
+done
+rejects "an unknown key of the setting is refused" dpkey1 "additional properties 'enable' not allowed" --set networkPolicy.daemons.enable=true
+rejects "an unknown key of an exception is refused" dpkey2 "additional properties 'port' not allowed" --set 'networkPolicy.daemons.exceptions[0].port=1'
+rejects "an unknown key of a port is refused" dpkey3 "additional properties 'proto' not allowed" --set 'networkPolicy.daemons.exceptions[0].ports[0].proto=UDP'
+
 # --- ServiceMonitor (FR-007, US4-4, R10) -------------------------------------------------------
 SMCRD=(--api-versions monitoring.coreos.com/v1/ServiceMonitor)
 render smoff "${SMCRD[@]}"
