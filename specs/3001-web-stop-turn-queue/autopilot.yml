@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-42w8e0
 started: 2026-12-25
 phase: plan
-next_step: "Plan unit"
+next_step: "Run the plan review (round 1), apply its findings, then the tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -26,6 +26,15 @@ tasks:
     gates:
       - gate: spec-review
         status: passed
+  - id: plan
+    unit: Plan unit
+    model: opus
+    effort: default
+    executes: unit
+    state: running
+    gates:
+      - gate: plan-review
+        status: pending
 decisions:
   - id: D1
     phase: spec
@@ -51,6 +60,18 @@ decisions:
     answer: "The text goes to the composer when the entry is gone from the queue; lost pictures are named. No new service rule"
     by: agent-resolved
     evidence: "crates/micold-daemon/src/platform/server.rs QueueTake"
+  - id: D5
+    phase: plan
+    question: "How many implementation milestones?"
+    answer: "One, with five hand-over steps inside it: the owner asked for as few pull requests and CI round trips as the plan allows"
+    by: agent-resolved
+    evidence: "orchestrator prompt of the plan unit; plan.md Complexity Tracking"
+  - id: D6
+    phase: plan
+    question: "Do Remove, Stop and Stop the session ask for confirmation (design rule R-BTN-2)?"
+    answer: "Remove does, as it cannot be undone. The stops do not: they delete nothing. No design-rule exception is needed"
+    by: agent-resolved
+    evidence: "docs/development/ui-design-rules.md R-BTN-2; spec.md Clarifications; research.md R8"
 reviews:
   - review: Review spec
     round: 1

@@ -1,0 +1,68 @@
+# Contract: the view
+
+Rules: [docs/development/ui-design-rules.md](../../../docs/development/ui-design-rules.md). Picture:
+[../mockups/turn-and-queue.html](../mockups/turn-and-queue.html). No deviation from the rules is needed (research R8).
+
+## Layout
+
+One column of `COLUMN_WIDTH` under the transcript: queue card, turn strip, composer (`#principles` R-PRIN-2), `spacing.md` apart
+(`#spacing-scale` R-SPACE-1 to 3). **Send** stays the one primary (R-PRIN-3).
+
+| Part | Primitives | Tokens and rules |
+|---|---|---|
+| Turn strip | a row: caption, `AppButton` tonal `stop-circle-outline` | gap `sm`; `#buttons` R-BTN-1; flat, R-ELEV-1 |
+| Overdue notice | `AppCard status="warning"`, `AppIcon alert-outline`, `AppText`, two `AppButton`s | not `AppBanner`: R-BANNER-1 allows one action. "Stop the session" text, then "Stop again" tonal (R-BTN-2) |
+| Queue card | `AppCard`, `AppText role="heading"`, `AppPill tone="warning"` with `pause`, `AppButton` tonal, `FoldToggle` | `#cards` R-CARD-1; `#colour-roles` R-COLOR-2, R-COLOR-4: a word with the colour |
+| Row | `AppListRow` title, `subtitle` = picture names, `trailing` = `IconAction` × 3: `pencil-outline`, `undo-variant`, `trash-can-outline` | `#lists` R-LIST-1; `#density` R-DENS-1; `#iconography` R-ICON-2 |
+| Edit | in the row's place: `AppTextField multiline autoFocus`, `PictureChips`, Cancel text, Save tonal | `#inputs` R-INPUT-1; `#chips` R-CHIP-1; no card in a card |
+| Interrupted | the existing `Marker` with `stop-circle-outline`, 16 px | neutral: it is not an error |
+| Cut input | `AppText` caption muted, `AppButton` text | below the preview |
+| Full input | `AppDialog`, `AppTextField multiline mono readOnly`, Close text | `#dialogs` R-DIALOG-1 |
+| Failures | `AppBanner tone="error"` above the block; notices `info` or `warning` | `#empty-loading-and-error-states` R-STATE-3 |
+
+`PictureChips` is the composer's chip row, moved out of `Composer.tsx` and used by both (Principle VIII), with `shape.small`.
+
+**Height**: `QUEUE_MAX_HEIGHT` = 200 px in `theme/layout.ts`; the list scrolls inside the card. The card gives way before the composer
+does. When the view is `tight` (the desk on a phone) the card starts folded to its header; `FoldToggle` opens it, at most 96 px of list.
+`geometry.spec.ts` pins: transcript and composer whole in view with 20 waiting messages at 1280 and 390 px and on the desk.
+
+**Narrow** (below `BREAKPOINT`): rows keep one line of text and all three actions; header and notice buttons wrap.
+
+## States and texts (English; `pl.json` gets the same keys)
+
+| Key | Text | Shown |
+|---|---|---|
+| `turn.stop` | Stop | a turn is in progress |
+| `turn.stopping` | Stopping… | from the press, and in every window while the stop is asked for |
+| `turn.stopOverdue` | The turn has not stopped yet. | overdue |
+| `turn.stopAgain` / `turn.stopSession` | Stop again / Stop the session | overdue |
+| `turn.stopSessionHint` | The conversation and the waiting messages are kept; your next message starts the agent again. | overdue |
+| `turn.stopFailed` | The turn was not stopped. | with the error's text |
+| `transcript.interrupted` | The turn was stopped before it finished. | an `interrupted` entry, in place of its text and of "The agent stopped…" |
+| `queue.title` | {count, plural, one {# message waits} other {# messages wait}} | queue not empty |
+| `queue.onHold` | On hold | on hold |
+| `queue.holdHint` | None of these is sent until you press Send queued. | on hold, agent running |
+| `queue.holdStopped` | The agent is not running, so these cannot be sent yet. Send a message to start it again. | on hold, agent not running |
+| `queue.send` | Send queued | on hold, agent running |
+| `queue.edit` / `queue.takeBack` / `queue.remove` | Edit message / Take back into the prompt / Remove message | each row; the label names the start of the text |
+| `queue.takeBackBlocked` | To take a message back, empty the prompt first. | the composer holds a draft; also as `disabledReason` |
+| `queue.removeConfirm` | Remove this message? It will not be sent. | dialog |
+| `queue.gone` | That message was already sent or removed. | a refused action |
+| `queue.editGone` | This message was already sent or removed, so it can no longer be edited. Your text is still here. | edit, gone |
+| `queue.taken` | No answer came, so the message was put back here. It may have been sent already. {pictures} | take-back settled; names the lost pictures |
+| `permission.cut` / `permission.showAll` | The input is cut. / Show all of it | `input_truncated`, not a question |
+| `permission.closed` / `permission.loadFailed` | the texts of `prompt_closed` / The whole input could not be loaded. The preview is cut. | dialog |
+
+An interrupted entry that also has `cli_exited` shows the interrupted text only.
+
+A reader sees the card with title, hold and rows, no controls and no sentence that names one (`queue.holdHint` is left out;
+`queue.holdStopped` becomes "The agent is not running."), the marks, and the cut request with **Show all of it**. While disconnected
+every control is disabled; the banner above the transcript says why.
+
+## Access (FR-021)
+
+- All controls are buttons in tab order: queue, then strip, then composer. No new shortcut.
+- "Stopping…", the overdue notice, the hold and the notices are polite live regions; failures are alerts.
+- Focus: **Edit** puts it in the field; Save and Cancel give it back to the row's **Edit**; after a removal it goes to the next row's
+  **Edit**, else to the composer; a closed dialog gives it back to what opened it (`useReturnFocus`).
+- Row labels name their message, so a screen reader can tell equal buttons apart. Message text is shown with its own direction.
