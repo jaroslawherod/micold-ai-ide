@@ -1,7 +1,8 @@
 // #2989 (row L26): the coordinator desk in a real browser against the local stack's web client, orchestrator
-// and coordinator pods. It signs in with the one-time link, creates two coordinators in the page, sees each
-// run with a composer, that a reload keeps the second one selected, that "All sessions" has a way back to it, and
-// removes both in the page.
+// and coordinator pods. It signs in with the one-time link, creates two coordinators in the page, sees that a
+// reload keeps the second one selected and that "All sessions" has a way back to it, sees each run with a
+// composer, and removes both in the page. The CI runner's memory holds one local coordinator pod at a time
+// (8Gi each), so the second one runs after the first is removed.
 // Usage: MICOLD_DESK_URL=<sign-in link> node e2e-desk-browser.mjs <timeout s>
 // The link is a credential: it comes in the environment and no message prints it.
 import { createRequire } from "node:module";
@@ -58,9 +59,8 @@ try {
   say("signed in; the app opens on the desk");
   await create(NAMES[0]);
   await runs();
+  say("the first coordinator runs and takes a goal");
   await create(NAMES[1]);
-  await runs();
-  say("both coordinators run and take a goal");
   await page.reload();
   await selected(NAMES[1]);
   say("a reload keeps the second one selected");
@@ -69,7 +69,12 @@ try {
   await id("coordinators-destination").click();
   await selected(NAMES[1]);
   say("All sessions leads back to it");
-  for (const name of NAMES) await remove(name);
+  await remove(NAMES[0]);
+  await id(`coordinator-row-${NAMES[1]}`).click();
+  await selected(NAMES[1]);
+  await runs();
+  say("the second one runs and takes a goal");
+  await remove(NAMES[1]);
   say("both are removed");
 } catch (err) {
   console.error(`e2e-desk-browser: ${clean(err?.message ?? err)}`);

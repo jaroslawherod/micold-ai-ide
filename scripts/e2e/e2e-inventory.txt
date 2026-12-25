@@ -23,7 +23,7 @@ L16|local-a|the provisioner (backend crd): the listener Ready, an added daemon's
 L19|local-a|the db-dump CronJob dumps: its Job completes, the dump exists, server and pg_dump are the same major, and the CronJob runs the Cluster's pinned image (#2824)
 L18|local-a|the stack has no fixed daemon pods, answers on the web port, a coordinator gets its own pod and runs a session, and TERM of an ephemeral stack deletes the cluster
 L17|local-a|a coordinator created through the client API: its own DaemonInstance (role coordinator) and pod, enrolled, running with a session, then removed and its instance released (#2460, #2722)
-L26|local-a|the coordinator desk in Chromium against the real stack: create two coordinators in the page, each runs with a composer, a reload keeps the second selected, All sessions and back, remove both (#2989)
+L26|local-a|the coordinator desk in Chromium against the real stack: create two coordinators in the page, a reload keeps the second selected, All sessions and back, each runs with a composer (the second once the first is removed: one pod fits the runner), remove both (#2989)
 L20|local-c|a rerun keeps a coordinator's daemon, claim, Claude login file, conversation and its worker's session record (BUG-2829)
 L21|local-c|the coordinator's pod stopped for three times relinkSeconds: the same daemon and claim, all of L20 kept
 L22|local-d|the node stopped and started: the same daemon and claim, all of L20 kept

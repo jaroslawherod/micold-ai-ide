@@ -206,8 +206,9 @@ keep their steps; desk specs use a new `signInToDesk`.
 
 **Row L26** (part a of `scripts/e2e/e2e-kind-local.sh`, after L17): `scripts/e2e/e2e-desk-browser.mjs`
 drives Chromium against the stack's real web client, orchestrator and coordinator pods: open the
-link of `local-stack-link.sh --url`, create two coordinators in the UI, see each running
-with a composer and the second selected, reload, still selected; open "All sessions" and go back; remove both. It
+link of `local-stack-link.sh --url`, create a coordinator in the UI and see it running with a composer, create a
+second, see it selected, reload, still selected; open "All sessions" and go back; remove the first, see the second
+running with a composer (the runner's memory holds one coordinator pod at a time), remove it. It
 adds the row to `e2e-inventory.txt`, the script to `scripts/ci/ci-e2e-map.txt`, and pnpm install and
 `playwright-install.sh` to the `local-a` leg in `ci.yml`. The PR carries the `run-e2e` label.
 Answering a question needs a signed-in CLI, which CI has not, so that flow is proven on the mock.
