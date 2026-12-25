@@ -569,6 +569,26 @@ fn a_lost_worker_blocks_its_item_and_does_not_end_it() {
 }
 
 #[test]
+fn a_worker_that_cannot_be_reached_blocks_its_item_beside_what_else_does() {
+    let facts = Facts {
+        unreachable: true,
+        open_question: true,
+        ..Facts::default()
+    };
+    let mut away = item("t", Phase::Implement);
+    let got = seen(&away, &facts);
+    assert_eq!(got.ending, None);
+    assert_eq!(
+        got.blocks,
+        [BlockCause::Unreachable, BlockCause::Question].into()
+    );
+    assert!(seen(&item("t", Phase::Todo), &facts).blocks.is_empty());
+    // Its session goes on when it is back, so it is not parked meanwhile.
+    away = away.blocked(BlockCause::Unreachable);
+    assert!(wants_session(&away, Judged::Accepted));
+}
+
+#[test]
 fn a_closed_pull_request_blocks_until_a_newer_one_replaces_it() {
     let closed = || pr("web", 1, PrState::Closed, Ci::None);
     let facts = reported(vec![closed()]);

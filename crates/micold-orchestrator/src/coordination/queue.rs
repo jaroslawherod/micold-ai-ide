@@ -1261,8 +1261,12 @@ pub fn task_row(
         .unwrap_or_default();
     // Until the first look after the hold it is as its unit says (#2956 FR-004).
     let blocks = t.blocks();
-    let over =
-        blocks.contains(&BlockCause::WorkerFailed) || blocks.contains(&BlockCause::WorkerStopped);
+    let ends = [
+        BlockCause::WorkerFailed,
+        BlockCause::WorkerStopped,
+        BlockCause::WorkspaceLost,
+    ];
+    let over = ends.iter().any(|cause| blocks.contains(cause));
     let unstopped = session.is_some() && !parked && !over || loaded.unstopped.contains(&t.task.id);
     TaskRow {
         id: t.task.id.clone(),

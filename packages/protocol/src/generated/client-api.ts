@@ -2765,7 +2765,7 @@ export type Role = "user" | "assistant" | "system";
 /**
  * How far a worker's pod is (#2915).
  */
-export type WorkerPodState = "starting" | "running" | "checking" | "kept" | "releasing";
+export type WorkerPodState = "starting" | "running" | "unreachable" | "checking" | "kept" | "releasing";
 /**
  * The six states of a child (FR-025).
  */
@@ -2843,7 +2843,8 @@ export type BlockCause =
   | "worker_failed"
   | "worker_stopped"
   | "workspace_lost"
-  | "pr_closed";
+  | "pr_closed"
+  | "unreachable";
 /**
  * What was decided about an item in REVIEW/SHIP.
  */

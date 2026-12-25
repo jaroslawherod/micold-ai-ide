@@ -81,3 +81,56 @@ The new assertions were not run on the code before the change; W1 to W4 and A5 o
 Second run (51576310183): A5, W1, W3 and W4 passed. W2 was red at its last start: it took the announcement made when the tasks
 were queued for the one after the release, and started before the place was free. The row now acknowledges the first one, which
 is also what lets the second be sent (research.md R7).
+
+# Red and green runs, M2
+
+As in M1, *seeded fault* means that the finished code was broken on purpose and the test failed: it shows that the test can fail,
+not that it came first. The tasks T050 to T055 ask for failing tests first. The tests of T050 and T051 in `micold-core` were written
+with the transitions and seen red with those switched off; those of T052 were written after the driver (T053 to T055). Only the
+client's tests (T056) were written and seen red before the code.
+
+| Tests | What was seen red | Kind | Green |
+|---|---|---|---|
+| T050 | 9 of 26 `worker_pod` tests, with the new transitions off | seeded fault | 26 pass |
+| T051 | `a_worker_is_made_again_on_its_claim_and_never_on_an_empty_one` with the rule off: `Ready`, expected `Failed (IdentityMissing)` | seeded fault | 35 of `listener_reconcile` pass |
+| T052 to T055, fault A: the exit watch does not keep absent workers, a loss's mark is not kept, the briefing names no running unit | 4 of 7: the briefing, the crash, the gone volume, the pod held back | seeded fault | 8 of `worker_pods::away` pass |
+| the same, fault B: the board tells the marks too, the first look after a restart is like any other | 3 of 7: the discard, the gone volume, the crash | seeded fault | as above |
+| the same, fault C: a loss is not told when the rows end, an emptied volume is not looked for | 4 of 7: the silent release, the discard, the gone volume, the crash | seeded fault | as above |
+| the same, fault D: `onUnlinked: replace` applied to workers | 3 of 7: the pod held back, the discard, the crash | seeded fault | as above |
+| the same, fault E: a worker whose daemon is not linked is lost | `a_restarted_pod_goes_on_with_its_files_and_its_conversation` | seeded fault | as above |
+| the same, fault F: a session that is not back with its pod is its end at once | **no test at first**: all 7 passed. `a_session_that_does_not_come_back_with_its_pod_ends_after_a_minute` was added for it and is red with the fault | seeded fault | as above |
+| T056 | 3 tests of `workerPod` and `board` | before the code | 2585 of the client pass; 7 of `coordinator-workers` in Chromium |
+| T048, T049 (kind) | the twins of each row, with the faults `scripts/ci/ci-kind-checks.txt` names: W5 E and F, W6 the rule off and C, W7 the coordinator's limits used for a worker (`listener_reconcile`), W8 A and D | seeded fault; no row was run on kind here | CI |
+
+The fault that tasks.md names for W5, the claim deleted with the pod, has no twin that can fail: the played listener has no pod
+without a claim. The row on kind would show it, since it reads a file in no commit. The fault that tasks.md names for W8,
+`onUnlinked: replace` applied to workers, has a twin and no row that can fail: `relinkSeconds` of the kind release is 900, and no
+worker is away that long there. That fault, and unreachable and back as a whole, are covered by `worker_pods/away.rs` only.
+
+## Review round 1 and T059
+
+| Tests | What was seen red | Kind | Green |
+|---|---|---|---|
+| T059 `the_unit_of_every_item_that_is_done_is_closed`, `worker_pods/done.rs` (3) | the unit stayed `running`; the pod was still there after 20 s | before the code | yes |
+| A F1 `a_worker_that_is_back_is_told_of_the_answer_it_waits_for` | nothing was typed in 20 s | before the code | yes |
+| A F2 `a_worker_that_was_away_before_or_after_the_sessions_were_listed_is_left_alone` (unit) | the rows read before the list left out | seeded fault | yes |
+| A F3 `a_workers_claim_that_is_gone_or_going_fails_the_instance_for_good` | no second `DeleteWorkload` | before the code | yes |
+| A F4 `a_release_after_a_loss_says_that_the_work_is_lost` (unit) | not red: written with the function it tests | — | yes |
+| A F5 `a_worker_back_without_its_session_is_told_so` | the message said that its conversation goes on | before the code | yes |
+
+The twin of the end of W2 is `worker_pods/done.rs`: the played stand has no GitHub, so its test writes what the poller would have
+read. The row on kind reads it from the fake GitHub. It uses the pod that W2 has at its end, about 90 s more and no pod more.
+
+## Success criteria (T058)
+
+| Criterion | Test |
+|---|---|
+| SC-001 | W1: both workers run within 180 s |
+| SC-002 | W1: one session on each worker's daemon and on the coordinator's |
+| SC-003 | W7, by a stand-in: `list_sessions` and `read_session_output` of the second worker are answered within 30 s. No message is sent, since the CLI is signed out on kind and answers none |
+| SC-004 | W2 (close), W3 (discard), W4 (failed start), W6 (loss), each within 60 s; the removal of a coordinator after every row, with a bound of 120 s that includes the coordinator's own pod, and `worker_pods.rs` on its workers alone |
+| SC-005 | `worker_pods.rs` and the daemon's `unsaved_work` tests; W2, W3 |
+| SC-006 | W4 |
+| SC-007 | W2: 240 s; the limit of places in `worker_pod_store.rs` and W1 |
+| SC-008 | W5: 240 s; held back: `a_pod_that_is_held_back_is_unreachable_once_and_back_once` (the clock leaps over 17 minutes); both deleted: W6, 300 s and exactly one message |
+| SC-009 | the shards without worker pods, in CI |

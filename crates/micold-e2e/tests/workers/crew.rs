@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use micold_e2e::fleet::cluster::{Cluster, PortForward};
 use micold_e2e::fleet::daemons::sessions;
-use micold_e2e::platform::mcp_tools::{binding_files_in, on_daemon, Tools, EACH_SESSION_CLI};
+use micold_e2e::platform::mcp_tools::{
+    binding_files_in, on_daemon, record_conversation, Tools, EACH_SESSION_CLI,
+};
 use serde_json::{json, Value};
 
 use crate::rig::{refusal, set_author, set_token, AUTHOR};
@@ -67,26 +69,7 @@ impl<'a> Crew<'a> {
             .as_str()
             .expect("an id")
             .to_owned();
-        let daemon = api.until(
-            "the coordinator's session in a pod of its own",
-            Duration::from_secs(240),
-            || {
-                let runtime = api
-                    .connect()
-                    .ask(json!({"type":"get_coordinator_runtime","coordinator":id}))
-                    .ok()?;
-                if runtime["runtime"]["state"] != "running" {
-                    return None;
-                }
-                daemons_of(api, &id, "coordinator").into_iter().next()
-            },
-        );
-        let binding = api.until(
-            "the coordinator's MCP binding file",
-            Duration::from_secs(60),
-            || binding_files_in(&api.cluster, &daemon).into_iter().next(),
-        );
-        let (tools, forward) = tools_in(&api.cluster, api, &daemon, &binding);
+        let (daemon, tools, forward) = office(api, &id, None);
         Self {
             api,
             tools,
@@ -94,6 +77,17 @@ impl<'a> Crew<'a> {
             id,
             daemon,
         }
+    }
+
+    /// Waits until the coordinator's session runs on another daemon than now and takes its tools.
+    pub(crate) fn moves(&mut self) {
+        let lost = self.daemon.clone();
+        (self.daemon, self.tools, self._forward) = office(self.api, &self.id, Some(&lost));
+    }
+
+    /// What `get_coordinator_runtime` says of the coordinator; null while nothing answers.
+    pub(crate) fn runtime(&self) -> Value {
+        runtime(self.api, &self.id)
     }
 
     /// The daemons of this coordinator's workers.
@@ -237,6 +231,48 @@ impl<'a> Crew<'a> {
             .collect()
     }
 
+    /// The pod of `daemon`, while it is the only one and is ready.
+    pub(crate) fn pod(&self, daemon: &str) -> Option<String> {
+        let selector = format!("micold.dev/daemon={daemon}");
+        let all = kubectl(
+            &self.api.cluster,
+            &["get", "pods", "-l", &selector, "-o", "json"],
+        );
+        let all: Value = serde_json::from_str(&all).ok()?;
+        let [pod] = all["items"].as_array()?.as_slice() else {
+            return None;
+        };
+        let ready = pod["status"]["conditions"]
+            .as_array()?
+            .iter()
+            .any(|c| c["type"] == "Ready" && c["status"] == "True");
+        (ready && pod["metadata"]["deletionTimestamp"].is_null())
+            .then(|| pod["metadata"]["name"].as_str().map(str::to_owned))?
+    }
+
+    /// Gives the one session on `daemon` a conversation that a restart resumes: its id.
+    pub(crate) fn conversation(&self, daemon: &str) -> String {
+        let cluster = &self.api.cluster;
+        self.api
+            .until("the session's record", Duration::from_secs(60), || {
+                let binding = binding_files_in(cluster, daemon).into_iter().next()?;
+                record_conversation(cluster, daemon, &binding)
+            })
+    }
+
+    /// Whether the one session on `daemon` was resumed with `conversation`.
+    pub(crate) fn resumed(&self, daemon: &str, conversation: &str) -> bool {
+        let script = format!("{EACH_SESSION_CLI}tr '\\0' '\\n' <$p/cmdline; fi; done");
+        on_daemon(&self.api.cluster, daemon, &script)
+            .contains(&format!("--resume\n{conversation}\n"))
+    }
+
+    /// The one row of the children list.
+    pub(crate) fn child(&self) -> Option<Value> {
+        let mut rows = self.children();
+        (rows.len() == 1).then(|| rows.remove(0))
+    }
+
     /// Runs `script` in the directory of the one session on `daemon`.
     pub(crate) fn in_worktree(&self, daemon: &str, script: &str) -> String {
         let script = format!(
@@ -244,6 +280,39 @@ impl<'a> Crew<'a> {
         );
         on_daemon(&self.api.cluster, daemon, &script)
     }
+}
+
+/// What `get_coordinator_runtime` says of coordinator `id`; null while nothing answers.
+fn runtime(api: &Api, id: &str) -> Value {
+    api.try_connect()
+        .and_then(|mut ws| {
+            ws.ask(json!({"type":"get_coordinator_runtime","coordinator":id}))
+                .ok()
+        })
+        .map_or(Value::Null, |reply| reply["runtime"].clone())
+}
+
+/// Waits until the session of coordinator `id` runs in a pod of its own, not on `lost`: its daemon
+/// and its tools.
+fn office(api: &Api, id: &str, lost: Option<&str>) -> (String, Tools, PortForward) {
+    let daemon = api.until(
+        "the coordinator's session in a pod of its own",
+        Duration::from_secs(240),
+        || {
+            if runtime(api, id)["state"] != "running" {
+                return None;
+            }
+            let mut daemons = daemons_of(api, id, "coordinator").into_iter();
+            daemons.find(|d| Some(d.as_str()) != lost)
+        },
+    );
+    let binding = api.until(
+        "the coordinator's MCP binding file",
+        Duration::from_secs(60),
+        || binding_files_in(&api.cluster, &daemon).into_iter().next(),
+    );
+    let (tools, forward) = tools_in(&api.cluster, api, &daemon, &binding);
+    (daemon, tools, forward)
 }
 
 /// The daemons in the owner's list that belong to `coordinator` in `role`.
@@ -259,6 +328,12 @@ fn daemons_of(api: &Api, coordinator: &str, role: &str) -> Vec<String> {
         .filter(|r| r["coordinator"]["id"] == json!(coordinator) && r["role"] == json!(role))
         .filter_map(|r| r["id"].as_str().map(str::to_owned))
         .collect()
+}
+
+/// Deletes what `daemon` has of `kinds` without waiting for it.
+pub(crate) fn delete(cluster: &Cluster, kinds: &str, daemon: &str) {
+    let selector = format!("micold.dev/daemon={daemon}");
+    kubectl(cluster, &["delete", kinds, "-l", &selector, "--wait=false"]);
 }
 
 /// `kubectl` in the sessions namespace; its output, trimmed. A command that fails panics.

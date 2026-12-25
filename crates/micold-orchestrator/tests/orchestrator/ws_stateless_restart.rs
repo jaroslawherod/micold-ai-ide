@@ -439,6 +439,22 @@ fn claude_home() -> &'static std::path::Path {
     .path()
 }
 
+/// The conversation `id` of a session at `project`, as the provider keeps it.
+pub(crate) fn leave_conversation(project: &std::path::Path, id: uuid::Uuid) {
+    let key: String = project
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let conversations = claude_home().join("projects").join(key);
+    std::fs::create_dir_all(&conversations).unwrap();
+    std::fs::write(
+        conversations.join(format!("{id}.jsonl")),
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}\n",
+    )
+    .unwrap();
+}
+
 /// What a stateless daemon that stopped with a structured session running at `project` leaves on
 /// its volume: the session's record, and its conversation in the provider's store. The CLI it is
 /// resumed with asks its task's socket, which answers only what descends from the session.
@@ -456,18 +472,7 @@ pub(crate) fn leave_running_session(
         "' gh-token --cwd \"$PWD\"\n"
     );
     crate::structured::stream_script(project, ask);
-    let key: String = project
-        .to_string_lossy()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect();
-    let conversations = claude_home().join("projects").join(key);
-    std::fs::create_dir_all(&conversations).unwrap();
-    std::fs::write(
-        conversations.join(format!("{id}.jsonl")),
-        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}\n",
-    )
-    .unwrap();
+    leave_conversation(project, id);
     let mut session = Session::restored_of_kind(
         SessionId::from_uuid(id),
         SessionLocation::Default,

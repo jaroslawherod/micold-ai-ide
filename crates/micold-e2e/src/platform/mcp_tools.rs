@@ -49,6 +49,34 @@ pub fn binding_files_in(cluster: &Cluster, daemon: &str) -> Vec<String> {
     files
 }
 
+/// Leaves the conversation an AI CLI would have recorded, once its daemon has recorded the session as
+/// running: a real CLI writes none before its first prompt is answered, and a session with no
+/// conversation is not resumed (`tests/tokens/resume.rs`). The CLI's arguments name its id.
+const RECORD_CONVERSATION: &str = r#"
+for p in /proc/[0-9]*; do
+  args=$(tr '\0' '\n' <$p/cmdline 2>/dev/null)
+  printf '%s\n' "$args" | grep -qxF -- "$BINDING" || continue
+  id=$(printf '%s\n' "$args" | grep -x -A1 -e '--session-id' | tail -n1)
+  key=$(readlink $p/cwd | sed 's/[^A-Za-z0-9]/-/g')
+  grep -l '"was_running": *true' "$DATA"/sessions/*.json 2>/dev/null | xargs grep -l "$id" >/dev/null || exit
+  dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$key"
+  mkdir -p "$dir"
+  printf '%s\n' '{"type":"user","message":{"role":"user","content":"hello"}}' >"$dir/$id.jsonl"
+  echo "$id"
+  exit
+done
+"#;
+
+/// Records a conversation of the session on `daemon` that was given the binding file `binding`, so
+/// that a restarted daemon resumes it: its id, or `None` while the daemon has not recorded the
+/// session as running.
+pub fn record_conversation(cluster: &Cluster, daemon: &str, binding: &str) -> Option<String> {
+    let data = daemons::data_dir(daemon);
+    let script = format!("BINDING='{binding}'; DATA={data}\n{RECORD_CONVERSATION}");
+    let id = on_daemon(cluster, daemon, &script).trim().to_owned();
+    (!id.is_empty()).then_some(id)
+}
+
 /// What a session's binding file says about one MCP server: its loopback port, path and token.
 pub struct Entry {
     pub port: u16,

@@ -251,7 +251,7 @@ A project that a `worker_pods` row names cannot be deleted from the registry, fr
 - *Restart*: the pod is made again by its Deployment on its claim. The daemon links, and the session is resumed by the path that
   exists for a restarted daemon. The exit is `LadderCause::Rollout`, so no attempt is spent.
 - *Unreachable*: `unlinked_since` older than the relink bound: `BlockCause::Unreachable` and one message; linked again: resumed, mark
-  cleared, one message. `Bounds.keep_unlinked` is true for every worker.
+  cleared, one message. There is no way from an absence to a loss, for any worker (ledger D38).
 - *Lost*: the instance is gone or its status is `Failed` with `IdentityMissing`: the unit is `stopped`, `BlockCause::WorkspaceLost`, one
   message, `releasing` without a check. A unit that is over: only the rest is released. `board_sessions` keeps the mark of a unit it skips.
 - Each of these three changes stores its message in the transaction that writes the row, the unit and the mark. It is the only one:
@@ -342,7 +342,7 @@ Two pull requests, in this order. Both close with a green `main` that can be rel
 | Milestone | Contents | Requirements | End-to-end proof |
 |---|---|---|---|
 | **M1 A pod per worker, from start to release** | the migration; listener runs `worker` instances with exact room reasons; places, waits of coordinators; accept, driver, cancel, `queue::boot` beside starting rows; `CheckUnsavedWork`; close, keep, discard; confirmed removal; guard; the changed kind checks; board, children, dialogs; 10 places; guide and skill | FR-001 to 021, 026 (starts, releases and running), 027 (without unreachable), 028, 029, 030, 031 (without restart and loss), 032, 033; US1 (but scenario 4), US2, US3, US4, US5.4, US6; SC-001, 002, 004 to 007, 009 | `worker_pods.rs`; W1 to W4 |
-| **M2 A worker survives a restart, and a loss is told** | resume on the claim, unreachable and back, lost, discard of an unreachable worker, the listener's rule for a gone claim, rollout, briefing after a coordinator's loss, memory isolation; guide | FR-022 to 025, 034, 027 and 031 (rest); US1.4, US5; SC-003, 008 | `worker_pods.rs`; W5 to W8 |
+| **M2 A worker survives a restart, and a loss is told** | resume on the claim, unreachable and back, lost, discard of an unreachable worker, the listener's rule for a gone claim, rollout, briefing after a coordinator's loss, memory isolation; guide | FR-022 to 025, 034, 027 and 031 (rest); US1.4, US5; SC-003, 008 | `worker_pods.rs`; W5 to W8; the unit of every item that is done is closed (T059): `merge_gate.rs`, `worker_pods/done.rs`, W2 |
 
 M1 cannot be cut along US1 to US4 without leaving `main` worse than before: pods that are never released fill the template after a
 few tasks, and a release without the check destroys work. It is large; `tasks.md` cuts it into tasks of at most a day, each with

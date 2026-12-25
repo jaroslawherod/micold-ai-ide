@@ -48,8 +48,8 @@ settings.
 | `provisioner.backend` | `crd` | `crd` (listener) or `pod` (the orchestrator creates pods itself) |
 | `provisioner.crd.template` | `default` | the `DaemonTemplate` the orchestrator's daemons use |
 | `provisioner.crd.enrolSeconds` | `120` | seconds from an instance's first status until its daemon must be online |
-| `provisioner.crd.relinkSeconds` | `180` | seconds a coordinator's daemon may stay unlinked before its pod counts as lost ([Coordinators](coordinators.md#when-its-pod-is-lost)) |
-| `provisioner.crd.onUnlinked` | `replace` | what follows `relinkSeconds`: `replace` makes the coordinator a new pod, `keep` waits for the same one however long it takes (the local stack sets `keep`) |
+| `provisioner.crd.relinkSeconds` | `180` | seconds a coordinator's daemon may stay unlinked before its pod counts as lost ([Coordinators](coordinators.md#when-its-pod-is-lost)), and a worker's before the worker is marked as one that cannot be reached ([A pod for each worker](coordinators.md#a-pod-for-each-worker)) |
+| `provisioner.crd.onUnlinked` | `replace` | what follows `relinkSeconds`: `replace` makes the coordinator a new pod, `keep` waits for the same one however long it takes (the local stack sets `keep`); a worker's pod is always waited for |
 | `listener.enabled` | `true` | the daemon listener Deployment; `crd` needs it |
 | `listener.replicas` | `2` | a Lease picks the one replica that reconciles |
 | `listener.caSecret` | `""` | Secret with `ca.crt`; empty uses `orchestrator.ca.secret` |

@@ -11,6 +11,7 @@ import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { childStateKey, isFinished, sortChildren } from "./child";
 import { projectLabel } from "./coordinatorCauseKey";
 import { KeptPod, WorkerPodState } from "./WorkerPod";
+import { isUsers } from "./worker";
 import { PrChip, PrsList, findPr } from "./PrChip";
 
 export interface ChildrenPaneProps {
@@ -139,7 +140,7 @@ function ChildLine({
         ) : null}
       </Pressable>
       <WorkerPodState pod={c.pod} testID={`child-pod-${c.unit}`} />
-      {c.pod?.state === "kept" ? <KeptPod unit={c.unit} pod={c.pod} project={label} /> : null}
+      {isUsers(c.pod) ? <KeptPod unit={c.unit} pod={c.pod} project={label} /> : null}
       {c.prs.length > 0 ? (
         <View
           style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}

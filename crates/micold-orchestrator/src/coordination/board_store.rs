@@ -873,6 +873,7 @@ impl SqlQueueStore {
 
     /// The worker `unit` of a task that goes on after a hold ([`goes_on`]) runs again, parked, whether
     /// it failed or was stopped before (#2956 research R6): the look at the sessions brings it back as any other.
+    /// One that was lost with its pod has nothing to go on in and stays stopped (#2915 FR-024).
     async fn revive(
         &self,
         conn: &mut AnyConnection,
@@ -884,11 +885,14 @@ impl SqlQueueStore {
              resume_failures = 0, replace_known = NULL \
              WHERE tenant_id = $1 AND id = $2 AND state IN ('failed', 'stopped') \
              AND NOT EXISTS (SELECT 1 FROM units o WHERE o.tenant_id = units.tenant_id \
-             AND o.project = units.project AND o.worktree = units.worktree AND o.state = 'running')",
+             AND o.project = units.project AND o.worktree = units.worktree AND o.state = 'running') \
+             AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.tenant_id = units.tenant_id \
+             AND m.coordinator_id = units.coordinator_id AND m.request_id = $4)",
         )
         .bind(self.tenant())
         .bind(unit.to_owned())
         .bind(now)
+        .bind(super::worker_pods::lost_key(unit))
         .execute(conn)
         .await?;
         Ok(())
@@ -966,6 +970,8 @@ impl SqlQueueStore {
         .iter()
         .map(|r| r.try_get("unit_id"))
         .collect::<Result<_, _>>()?;
+        // What is known of the workers in pods of their own (#2915 FR-024, FR-034).
+        let pods = super::worker_pods_store::rows_in(&mut *conn, &self.tenant()).await?;
         // The latest `done` of each unit, whether it named a pull request, and when it was stored.
         let mut done: BTreeMap<String, (Option<Outcome>, bool, i64)> = BTreeMap::new();
         for row in &sqlx::query(
@@ -1096,10 +1102,14 @@ impl SqlQueueStore {
                     Some(UnitState::Stopped) => Worker::Stopped,
                     Some(UnitState::Failed) => Worker::Failed,
                 };
-                let lost = reads.lost.map_or_else(
-                    || t.blocks().contains(&BlockCause::WorkspaceLost),
-                    |lost| lost.contains(unit),
-                );
+                let pod = pods.iter().find(|row| row.unit == *unit);
+                f.unreachable = pod.is_some_and(|row| row.state == WorkerState::Unreachable);
+                let lost = pod.is_some_and(|row| row.is_lost());
+                let lost = lost
+                    || reads.lost.map_or_else(
+                        || t.blocks().contains(&BlockCause::WorkspaceLost),
+                        |lost| lost.contains(unit),
+                    );
                 if lost && f.worker != Worker::Closed {
                     f.worker = Worker::WorkspaceLost;
                 }
