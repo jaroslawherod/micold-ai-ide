@@ -8,7 +8,7 @@
 
 1. **Gate G1**: no task from M4 on starts until #2502 is merged (`gh issue view 2502 --json state -q .state` is `CLOSED` and the amended Principle IV is on `origin/main`). M0-M3 are pure additions (new files, tests, re-exports).
 2. **K2 moves first**: M1 merges before any of M5-M11; old paths re-export, nothing is deleted.
-3. **Gate G2**: M6 starts only when M2's `config --migrate` is in a **release tag**. **Settled by the owner**: a real release tag is required (no waiver).
+3. **Gate G2**: M6 starts only when M2's `config --migrate` is in a **release tag**. **Waived by the owner** (2026-12-25, ledger decision 7): no release tag is needed; old config files are migrated by hand with `micold-daemon config --migrate`.
 4. **Settled by the owner (R8)**: the plan's earlier assumption was plan assumes no release is needed between flipping the pod default and deleting sidecar mode (M5). The owner chose: a release is required between the two, so M5 is two milestones: M5a flips the chart default to `pod`, gate G3 (a release tag containing M5a, recorded in the ledger) follows, then M5b deletes sidecar mode. If the owner waives it, M5a and M5b merge into one PR.
 5. Every removal PR lists removed paths, runs `scripts/check-removed-paths.sh` (from M2), states none is in K1/K2, and carries its removed-test table. `kube-chart`, `kube-e2e`, `local-stack-kind` green on each merge (SC-002). A removal PR that changes no user-visible behaviour uses a `refactor`/`chore` title or the `docs-not-needed` label; the user-guide gate fires on `feat`.
 6. **Docs travel with the milestone (Constitution documentation gate, same PR)**: M5b, M6, M7, M8, M9 each carry the doc edits for what they remove; M12 keeps the README, site, `docs/SUMMARY.md` and the upgrade note. **Milestone e2e (Principle I)**: for M5a-M12 the kind e2e shards (`kube-e2e`, `local-stack-kind`, `kube-chart`) are the milestone's e2e test; M7 adds a client e2e check (`mise run client-e2e`). Deletion milestones are not split by the 800-line rule: splitting would leave dead code on `main`; each is split into the task groups below instead.
@@ -71,17 +71,19 @@
 
 ## Phase M5b: #2459 and #2457 removal half (US2)
 
-- [ ] T028 [US2] Chart tests first: `helm lint`/`template` fail with `daemons.mode was removed; pods are the only runtime` (contracts/chart-values.md) in `scripts/tests/chart-*.test.sh`.
-- [ ] T028a [US2] Docs: remove sidecar-mode text from `docs/user-guide/kubernetes-daemons.md` and chart README in the same PR.
-- [ ] T029 [US2] Delete sidecar mode: `daemons.mode` in `deploy/helm/micold/values.yaml` and `values.schema.json`, the `range` in `templates/deployment.yaml`, shared `run` emptyDir, `daemon-<i>` dirs, socket-only branch of `files/seed-catalog.sh`, `test-daemon`.
-- [ ] T030 [US2] Rework `crates/micold-daemon/src/e2e_link.rs` and `crates/micold-e2e` to pod-only; drop the shared-pod e2e matrix entry and `hostData`.
-- [ ] T031 [US2] `scripts/chart-check.sh` and `scripts/tests/chart-*.test.sh` for every `ci/*.yaml`; removed-path and removed-test tables in the PR; note R8 decision outcome; closes #2459 and #2457 on merge.
+Done by issue #2838 (PR #2853), outside this run.
+
+- [x] T028 [US2] Chart tests first: `helm lint`/`template` fail with `daemons.mode was removed; pods are the only runtime` (contracts/chart-values.md) in `scripts/tests/chart-*.test.sh`.
+- [x] T028a [US2] Docs: remove sidecar-mode text from `docs/user-guide/kubernetes-daemons.md` and chart README in the same PR.
+- [x] T029 [US2] Delete sidecar mode: `daemons.mode` in `deploy/helm/micold/values.yaml` and `values.schema.json`, the `range` in `templates/deployment.yaml`, shared `run` emptyDir, `daemon-<i>` dirs, socket-only branch of `files/seed-catalog.sh`, `test-daemon`.
+- [x] T030 [US2] Rework `crates/micold-daemon/src/e2e_link.rs` and `crates/micold-e2e` to pod-only; drop the shared-pod e2e matrix entry and `hostData`.
+- [x] T031 [US2] `scripts/chart-check.sh` and `scripts/tests/chart-*.test.sh` for every `ci/*.yaml`; removed-path and removed-test tables in the PR; note R8 decision outcome; closes #2459 and #2457 on merge.
 
 ## Gate G2: M2's migration released (or owner waiver; default release tag)
 
 ## Phase M6: Start only as kubernetes (US2, US5)
 
-- [ ] T033a [US5] Gate G2 evidence first: record in the ledger the release tag containing M2 (or the owner's waiver).
+- [x] T033a [US5] Gate G2 evidence first: record in the ledger the release tag containing M2 (or the owner's waiver). Waived: ledger decision 7.
 - [ ] T032 [US2] Tests in `crates/micold-daemon/tests/` (contracts/daemon-startup.md): other or missing `kind` exits 2 before bind with the message; retired settings key exits 2 naming key and `config --migrate`.
 - [ ] T033 [US5] Test: registry with `Host`, `Container`, `Ssh` entries loads as `Unsupported`, none started, saved bytes equal input (FR-008, SC-007).
 - [ ] T034 [US2] Reduce `daemon_config::Kind` to `Kubernetes`; start-up failure in `crates/micold-daemon/src/main.rs`; `daemons.rs` `DaemonRuntime` to `Kubernetes` + `Unsupported { original }`.
@@ -147,7 +149,7 @@
 
 M0 none; M1 none; M2 after M1; M3 none; G1 before M4-M12; M4 after M1, M2, G1; M5a after M3, M4; G3 after M5a; M5b after G3; M6 after M4, G2; M7 after M4, G1; M8 after M1, M4, M6, M7; M9 after M1, M4, M6, M7; M10 after M8, M9; M11 after M8-M10; M12 after M5b, M6, M7, M11; M13 after M5b, M6, M7, M11, M12.
 
-**Blocking release tasks (owner decisions settled)**: (1) a release tag containing M2 (G2); (2) a release tag containing M5a (G3).
+**Blocking release tasks (owner decisions settled)**: (1) a release tag containing M2 (G2): waived, ledger decision 7; (2) a release tag containing M5a (G3).
 
 ## Implementation Strategy
 
