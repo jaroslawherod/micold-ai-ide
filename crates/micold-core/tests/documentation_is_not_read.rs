@@ -50,12 +50,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
          repository's README.",
     ),
     (
-        "crates/micold-core/src/fleet/sandbox/agent_guide.rs",
-        "CLAUDE.md",
-        "Claude Code's user-level instruction file in a sandbox home (`~/.claude/CLAUDE.md`), joined \
-         to a home path the daemon is given; never this repository's CLAUDE.md (#1439 FR-019).",
-    ),
-    (
         "crates/micold-core/src/platform/daemon_config/ai_cli.rs",
         "CLAUDE.md",
         "A file name in Claude Code's own config directory that the daemon links into the isolated \

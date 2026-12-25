@@ -86,13 +86,6 @@ pub fn link_endpoint(socket: Option<&std::path::Path>) -> io::Result<Endpoint> {
     resolve_pinned().map(|daemon| orchestrator_beside(&daemon))
 }
 
-/// The default loopback port the sandboxed daemon publishes its control channel on.
-///
-/// Fixed rather than ephemeral: the client has to know where to dial before the container exists,
-/// and a port chosen by the runtime would have to be read back out of `inspect` on every start.
-/// It is configurable for the case where something else already holds it.
-pub const DEFAULT_SANDBOX_PORT: u16 = 7727;
-
 /// Where a client dials to reach the daemon.
 ///
 /// Two shapes because there are two transports, and the reason is Principle VI rather than taste:
@@ -101,11 +94,8 @@ pub const DEFAULT_SANDBOX_PORT: u16 = 7727;
 pub enum DialAddress {
     /// The Unix socket or Windows named pipe. Authenticated by filesystem permission.
     Local(Endpoint),
-    /// Loopback TCP, for the sandbox. Authenticated by the shared secret, never by the transport.
+    /// Loopback TCP. Authenticated by the shared secret, never by the transport.
     Loopback { port: u16 },
-    /// A remote host reached through the user's own `ssh` (feature 489). Authenticated by SSH;
-    /// nothing is bound on either machine.
-    Ssh(crate::fleet::ssh::SshTarget),
 }
 
 impl DialAddress {
@@ -115,7 +105,7 @@ impl DialAddress {
     /// input and terminal output on the network, which no part of this feature asks for.
     pub fn socket_addr(&self) -> Option<SocketAddr> {
         match self {
-            DialAddress::Local(_) | DialAddress::Ssh(_) => None,
+            DialAddress::Local(_) => None,
             DialAddress::Loopback { port } => Some(SocketAddr::from((Ipv4Addr::LOCALHOST, *port))),
         }
     }
@@ -125,7 +115,6 @@ impl DialAddress {
         match self {
             DialAddress::Local(e) => e.socket_path.display().to_string(),
             DialAddress::Loopback { port } => format!("127.0.0.1:{port}"),
-            DialAddress::Ssh(target) => target.describe(),
         }
     }
 }

@@ -951,24 +951,7 @@ impl Binding {
     }
 }
 
-impl Binding {
-    /// [`Binding::resolve`] for a location of `project`: a worktree of a remote project (feature
-    /// 489) is always bound to the daemon whose host it is on, whatever is stored, so a location
-    /// discovered rather than created cannot fall to another daemon.
-    pub fn resolve_for(
-        project: &std::path::Path,
-        bindings: &BTreeMap<String, DaemonId>,
-        key: &str,
-        registry: &DaemonRegistry,
-        legacy_default: Option<DaemonId>,
-    ) -> Binding {
-        match crate::fleet::ssh::RemoteLocation::parse(project) {
-            Some(remote) if registry.get(remote.daemon).is_some() => Binding::Bound(remote.daemon),
-            Some(_) => Binding::NoDaemon,
-            None => Binding::resolve(bindings, key, registry, legacy_default),
-        }
-    }
-}
+impl Binding {}
 
 impl Serialize for DaemonRuntime {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {

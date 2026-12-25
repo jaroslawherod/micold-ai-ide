@@ -1,6 +1,5 @@
 //! The `status.json` a daemon writes beside its lock file, and the `link` object inside it
-//! (feature 489, #1725). Moved out of `ssh::status` (feature 2492, K2): the orchestrator link
-//! reports through it when `ssh` is removed; the old path re-exports it.
+//! (feature 489, #1725).
 
 use serde::{Deserialize, Serialize};
 
@@ -49,6 +48,46 @@ impl LinkStatusReport {
             carrier: Some(carrier.to_owned()),
             ..self
         }
+    }
+}
+
+/// The `status.json` shape.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteStatus {
+    /// [`STATUS_VERSION`].
+    pub status_version: u32,
+    /// The daemon's process id.
+    pub pid: u32,
+    /// The daemon's package version.
+    pub package_version: String,
+    /// The daemon's build fingerprint.
+    pub build: String,
+    /// The daemon's protocol version.
+    pub protocol_version: u32,
+    /// How many sessions run on it.
+    pub running_sessions: u32,
+    /// The endpoint it listens on.
+    pub endpoint: String,
+    /// Where its orchestrator link stands (#1725, FR-012); absent when `[orchestrator_link]` is
+    /// not enabled, and in a file an older build wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<LinkStatusReport>,
+}
+
+impl RemoteStatus {
+    /// Read a status file's text. `None` for text that is not JSON, lacks a field, or carries a
+    /// `status_version` this build does not know; fields it does not know are ignored.
+    pub fn parse(text: &str) -> Option<Self> {
+        let value: serde_json::Value = serde_json::from_str(text).ok()?;
+        if value.get("status_version")?.as_u64()? != u64::from(STATUS_VERSION) {
+            return None;
+        }
+        serde_json::from_value(value).ok()
+    }
+
+    /// The file's one-line JSON.
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
     }
 }
 

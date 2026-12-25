@@ -897,7 +897,7 @@ jobs:
       - name: Check the pinned basic image exists
         run: |
           set -e
-          pin="$(grep -o 'ghcr.io/jaroslawherod/micold-basic:[^"]*' crates/micold-core/src/fleet/sandbox/basic_image.rs | head -1)"
+          pin="$(grep -o 'ghcr.io/jaroslawherod/micold-basic:[^"]*' crates/micold-core/src/fleet/basic_image.rs | head -1)"
           echo "pin: $pin"
           docker manifest inspect "$pin" >/dev/null
       # `sandbox_real_` is a *test-name* filter, not a file filter: it matches the test function's

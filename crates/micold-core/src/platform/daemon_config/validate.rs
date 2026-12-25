@@ -514,7 +514,7 @@ const CLI_CONFIG_DIRS: &[&str] = &[
     ".local/share/opencode",
 ];
 
-pub(crate) fn version_ok(version: &str) -> bool {
+fn version_ok(version: &str) -> bool {
     let mut parts = version.splitn(3, '.');
     let (Some(major), Some(minor), Some(tail)) = (parts.next(), parts.next(), parts.next()) else {
         return false;

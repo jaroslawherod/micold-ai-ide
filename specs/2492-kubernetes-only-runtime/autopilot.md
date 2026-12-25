@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2492
 - **Worktree branch**: claude/project-thread-7p7rd2
 - **Started**: 2026-12-13
-- **Phase**: milestone M6
-- **Next step**: M6 PR #3013 open, red CI round 1 fixed (0644 `url_file` fixture in store_slow, V14): wait for CI and merge, then M8 to M10
+- **Phase**: milestone M8 to M10 (one PR)
+- **Next step**: M8 to M10, part 2: the daemon crate (see Handover)
 
 ## Pull requests
 
@@ -26,6 +26,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2595 | M5a | merged | 838fe99355b7bd4923dbbb5dde7476718d16f273 |
 | #2613 | M7 | merged | 35cf4f489d70fe0c76ad5b1c09066d1a054c0b17 |
 | #2853 | M5b (issue #2838) | merged | fadcc0e604c75e5d7881c10242927b06ac382b77 |
+| #3013 | M6 (owner approved the merge by card) | merged | cf7db6380cc663176de5efe22c46f2769955ba58 |
 
 ## Milestones
 
@@ -38,11 +39,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | #2590 | merged |
 | M5a | T028c-T028d | light | chart default flips to pod (needs G1) | #2595 | merged |
 | M5b | T028, T028a, T029-T031 | full | remove sidecar mode; done by issue #2838, not by this run | #2853 | merged |
-| M6 | T032-T036, T033a, T034a | full | start only as kubernetes (G2 waived, decision 7) | - | running |
+| M6 | T032-T036, T033a, T034a | full | start only as kubernetes (G2 waived, decision 7) | #3013 | merged |
 | M7 | T037-T039, T039a | full | client surface | #2613 | merged |
-| M8 | T040-T042, T041a-d, T042a | full | remove sandbox/ | - | todo |
-| M9 | T043-T045, T044a-d, T045a | full | remove ssh/ | - | todo |
-| M10 | T046-T048, T047a-b | full | remove provision/, kube/ | - | todo |
+| M8 | T040-T042, T041a-d, T042a | full | remove sandbox/ | - | running |
+| M9 | T043-T045, T044a-d, T045a | full | remove ssh/ | - | running |
+| M10 | T046-T048, T047a-b | full | remove provision/, kube/ | - | running |
 | M11 | T049-T051, T050a-b, T051a | full | packaging, scripts, CI | - | todo |
 | M12 | T052-T055 | docs | docs, upgrade note | - | todo |
 | M13 | T056-T057 | docs | close-out measurement (close unit) | - | todo |
@@ -147,7 +148,39 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M8, M9 and M10 are one PR. Part 1 (core crate) is committed; **the workspace does not build until part 2 is done**.
+
+**Done, `micold-core` (T041a, T041b, T044a, T047a, T047b, the core half of T044c).** `fleet/{sandbox,ssh,provision,kube}` and their tests are deleted. Lib and main tests pass, except `settings_refuses_save_over_failed_read` and `settings_write_is_logged`, which fail only because the container is root (known from M6).
+
+Moved or kept, to list in `drift-M8.md` (not written yet; format as `drift-M6.md`) with every path the tasks do not name:
+- `fleet/basic_image.rs` (from `sandbox/`): the basic image is still published and checked in CI. Path references in `.github`, `scripts`, `packaging`, `docs` are updated.
+- `fleet/image_ref.rs`: `ImageRef` only, a field of `KubeSettings`. `fleet/kube_credential.rs`: `KubeCredential` and the raw forms, used by `kube_settings.rs`. `pod_image`, `image_is_moving`, `endpoint` had no caller and are gone.
+- `RemoteStatus` moved to `fleet/link_status.rs` (the daemon still writes `status.json`).
+- `sessions/ai_cli_sign_in.rs`: `SecretsBase`, `CredentialLayout` are gone; `relink_ai_cli_sign_ins(home)` and `ai_cli_sign_in_links(home)` take no base. The three relink tests of `sandbox_credentials.rs` and the pod relink test of `kube/credentials.rs` cover K2 and moved here (FR-009).
+- `tests/daemons_kube.rs` is kept (T047b says delete): it covers the persisted `KubeSettings` registry entry, which stays.
+- `Transport::Loopback` and `DialAddress::Loopback` are kept: only `connect.rs` tests use them, and those pin the handshake timeout.
+- `sessions/link` and `path_insert::plan_insertion` have no production caller (desktop leftovers); simplified to the identity as R4 says, not deleted. Follow-up candidate.
+- Feature `sandbox-real-runtime`, CI jobs `real-runtime-build` and `sandbox-runtime`, `mise run image`/`test-sandbox` stay (T042, T042a): since #2998 they run only `sandbox_real_basic_image`, a kept image.
+
+**Next, `micold-daemon`:**
+1. `platform/state.rs`: delete `ai_clis_dir`, `set_ai_clis_dir`, `in_sandbox`, `set_in_sandbox`, `setup_turn` (field and fn), `offered_clis`, `with_sandbox_path`, `with_sandbox_env`, `write_agent_guide`, `write_if_changed` (check callers), `log_container_home` and its call. `only_offered` keeps just the `ai_cli_disabled` filter. `ai_cli_secrets_base` becomes a plain "has a configuration file" check used by `in_pod`, `relink_ai_cli_sign_ins_before_launch` and the `in_sandbox` local near line 10039. In `mod offered_tests` keep the tests of kept behaviour: the `gh` shim, `a_shell_in_a_tasks_location_...`, `a_fresh_daemon_waits_...`, plus helpers they use.
+2. `platform/server.rs`: delete `in_app_owned_container`, `set_ai_clis_dir`, `set_in_sandbox` and the guide write.
+3. `workspaces/setup.rs`: delete the turn (`TurnGuard`, `TurnLock`, `Queued`, `join_turn`, `Turn`, `take_turn`, `waiting`, `WAITING_LINE`) and the `setup_turn_*` tests; keep `setup_turn_on_a_host_daemon_runs_overlap` (renamed) and stopping or forgetting a run where no other test covers it. A pod never had a turn (T015 proof), so behaviour is unchanged.
+4. `sessions/supervisor.rs`: delete the container `LANG` branch, `CONTAINER_LANG` and the `data_dir`/`lang_inherited` arguments with their test; keep `container_git_edits` (a pod uses it).
+5. T043 red first (each subcommand exits 2 with usage, absent from `--help`), then delete `fleet/remote.rs`, its branch in `platform/cli.rs`, `tests/remote_hold_link.rs`, `tests/remote_prepare_link.rs`; check `connection/sandbox_transport.rs`. `fleet/runtime_status.rs` keeps the writer; `read` had only `remote status` as a caller.
+6. `ai_cli_seed` and the other M8 items in Follow-ups: `prepare_host_config_dir`/`seed_host_config_dir`, the unserved `[listen] tcp`, the start-script and env-allowlist edit path (daemon, protocol, web form). `config_watch.rs` still uses `ai_cli_seed::sign_in_expires_at_secs`. Remove what fits; leave the rest in Follow-ups.
+
+**Then:**
+- `micold-orchestrator/tests/pod_unreachable.rs` (imports `STATE_CONTAINER_DIR`, `set_in_sandbox`, `offered_clis`): drop the assertions on removed items, keep the rest. `tests/orchestrator_dial/status.rs`: import `RemoteStatus` from `fleet::link_status`.
+- `.github/workflows/release.yml` near line 139 greps the deleted `fleet/sandbox/image.rs`: **a release would fail**; delete that check.
+- `scripts/tests/image-smoke.test.sh` reads the Claude Code pin from the deleted `provision/ai_cli.rs`: compare the two Dockerfiles only (2 pins).
+- `scripts/ci/ci-e2e-map.txt` lines 80, 81, 102, `scripts/tests/ci-plan.test.sh` near 178 and `classify-change.test.sh` near 262 name deleted paths; the basic image source must still map to `sandbox`.
+- Stale comments: `grep -rnE '(sandbox|ssh|kube|provision)::' crates --include=*.rs`.
+- Docs: T041d, T044d (delete the three guide pages, fix links), T042a, T045a, `docs/daemon.md` near 804, 835, 1094 and `daemon-configuration.md` near 552 to 601 (`remote status`; the link state is in `status.json` beside the socket).
+- `check-removed-paths.sh`, T046 grep, T048 (T016 and the SC-001 grep), the removed-test table (`/tmp/scratch-2492/tests-before.json` holds the test names per file before the change), workspace clippy `-D warnings`, tests of all touched crates, tick the tasks, then review A and B.
+- e2e to cite in the PR body: the `pod` shard of `kube-e2e` and the daemon-pod session tests; confirm they cover a session start with the relinked sign-in.
+
+`/tmp/scratch-2492/rsdel.py FILE name...` deletes Rust items by name with their docs and attributes (`=<regex>` for a non-fn header).
 
 ## Open escalation
 

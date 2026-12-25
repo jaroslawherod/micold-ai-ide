@@ -12,7 +12,7 @@ failures=0
 fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 pass() { printf 'ok    %s\n' "$1"; }
 
-pinned="$(grep -o 'pub const BASIC_IMAGE: &str = "[^"@]*' crates/micold-core/src/fleet/sandbox/basic_image.rs | sed 's/.*"//')"
+pinned="$(grep -o 'pub const BASIC_IMAGE: &str = "[^"@]*' crates/micold-core/src/fleet/basic_image.rs | sed 's/.*"//')"
 from="$(scripts/checks/check-guide-own-image.sh --print | sed -n 's/^FROM //p' | head -n1)"
 if [ -n "$pinned" ] && [ "$from" = "$pinned" ]; then
   pass "the own-image example starts FROM the pinned basic image $pinned"

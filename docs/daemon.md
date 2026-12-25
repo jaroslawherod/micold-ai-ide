@@ -1143,7 +1143,7 @@ registry (`registry.npmjs.org:443`). If the relay cannot open, the cause is `Pos
 only), Node 24 and `npm`, `git`, and the tools a session needs. It carries **no** daemon, AI CLI or
 credential: the host and authorized keys are mounted read-only at run time. Because the daemon is
 copied in, one image serves every client version. `basic-image.yml` publishes it on merge;
-`BASIC_IMAGE` in `crates/micold-core/src/fleet/sandbox/basic_image.rs` pins it by digest and
+`BASIC_IMAGE` in `crates/micold-core/src/fleet/basic_image.rs` pins it by digest and
 `scripts/basic-image-hash.sh --check` reports `DRIFT` when the tree changed without a new pin. An
 image of the user's own works when it runs an SSH server on the same terms.
 

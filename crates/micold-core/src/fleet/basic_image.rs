@@ -10,8 +10,6 @@
 //! --check` compares it with `packaging/basic/` (`CURRENT` or `DRIFT <pinned> <tree>`). The digest
 //! pin the client pulls by is [`BASIC_IMAGE`]. See `specs/806-container-daemon-ssh-provisioning/contracts/basic-image.md`.
 
-use super::image::{ImageRef, DEFAULT_IMAGE_REPOSITORY, RETIRED_IMAGE_REPOSITORY};
-
 /// Where `basic-image.yml` publishes the basic image.
 pub const BASIC_IMAGE_REPOSITORY: &str = "ghcr.io/jaroslawherod/micold-basic";
 
@@ -35,69 +33,9 @@ pub const BASIC_IMAGE: &str = "ghcr.io/jaroslawherod/micold-basic:97e0b963519fe8
 /// one the real-runtime suite starts from by default.
 pub const DEV_BASIC_IMAGE: &str = "micold-basic:dev";
 
-/// The repositories of the released all-in-one daemon image (feature 027): the one the release
-/// publishes and the retired namespace nothing was ever published into. A stored image naming one
-/// of them is the app's old default, which the migration replaces with the basic image, and not a
-/// user's own image.
-pub const RELEASED_IMAGE_REPOSITORIES: [&str; 2] =
-    [DEFAULT_IMAGE_REPOSITORY, RETIRED_IMAGE_REPOSITORY];
-
-/// Whether `reference` names a released daemon image, under any tag or digest or none.
-///
-/// Matched on the parsed repository, so `ghcr.io/jaroslawherod/micold-daemon:0.30.0`,
-/// `…@sha256:…` and the bare name all count, and a local `micold-daemon:dev` or the basic image do
-/// not. An unparseable reference is not a released image.
-pub fn is_released_image(reference: &str) -> bool {
-    let Ok(parsed) = ImageRef::parse(reference) else {
-        return false;
-    };
-    let name = match &parsed.registry {
-        Some(registry) => format!("{registry}/{}", parsed.repository),
-        None => parsed.repository,
-    };
-    RELEASED_IMAGE_REPOSITORIES.contains(&name.as_str())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const DIGEST: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-
-    #[test]
-    fn a_released_repository_is_released_under_any_tag_or_digest_or_none() {
-        for repository in RELEASED_IMAGE_REPOSITORIES {
-            for reference in [
-                repository.to_string(),
-                format!("{repository}:0.30.0"),
-                format!("{repository}:latest"),
-                format!("{repository}@{DIGEST}"),
-                format!("{repository}:0.30.0@{DIGEST}"),
-            ] {
-                assert!(is_released_image(&reference), "{reference}");
-            }
-        }
-    }
-
-    #[test]
-    fn the_basic_image_a_local_build_and_another_image_are_not_released() {
-        for reference in [
-            format!("{BASIC_IMAGE_REPOSITORY}:0123456789abcdef"),
-            format!("{BASIC_IMAGE_REPOSITORY}@{DIGEST}"),
-            "micold-daemon:dev".to_string(),
-            DEV_BASIC_IMAGE.to_string(),
-            "docker.io/library/alpine:3".to_string(),
-            String::new(),
-        ] {
-            assert!(!is_released_image(&reference), "{reference}");
-        }
-    }
-
-    #[test]
-    fn the_released_repositories_are_the_published_and_the_retired_one() {
-        assert!(RELEASED_IMAGE_REPOSITORIES.contains(&"ghcr.io/jaroslawherod/micold-daemon"));
-        assert!(RELEASED_IMAGE_REPOSITORIES.contains(&"ghcr.io/micold/micold-daemon"));
-    }
 
     #[test]
     fn the_content_hash_is_sixteen_lowercase_hex() {
