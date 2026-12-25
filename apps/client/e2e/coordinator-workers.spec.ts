@@ -78,6 +78,46 @@ test("a kept pod is discarded by keyboard alone, asked again when its work chang
   await expect(page.getByTestId("kept-u1")).toHaveCount(0);
 });
 
+test("a worker that cannot be reached says so, is announced, and is discarded by keyboard or comes back", async ({ page }) => {
+  const away = { state: "unreachable", cause: "worker.pod.unreachable", can_discard: true };
+  const child = (pod: Record<string, unknown>) => {
+    const change = kept("u1", {});
+    return { ...change, entity: { ...change.entity, value: { ...change.entity.value, state: "working", pod } } };
+  };
+  await open(page, "kanban");
+  await pushChange(page, boardTask("a", "plan", 0, { pod: { state: "running" } }));
+  await pushChange(page, boardTask("a", "plan", 0, { pod: away, blocks: [{ cause: "unreachable" }] }));
+  await expect(page.getByTestId("task-pod-a")).toContainText("Its worker cannot be reached: its pod does not answer, its work is kept there");
+  await expect(page.locator('[aria-live="polite"]').filter({ has: page.getByTestId("task-pod-a") })).toHaveCount(1);
+  await expect(page.getByTestId("task-a")).toContainText("its worker cannot be reached for now");
+  expect(await violations(page, "task-a")).toEqual([]);
+  await pushChange(page, boardTask("a", "plan", 0, { pod: { state: "running" } }));
+  await expect(page.getByTestId("task-pod-a")).toHaveCount(0);
+
+  await page.getByTestId("coordinator-tab-children").click();
+  await pushChange(page, child(away));
+  await expect(page.getByTestId("child-pod-u1")).toContainText("Its worker cannot be reached");
+  await expect(page.getByTestId("kept-start-u1")).toHaveCount(0);
+  const discard = page.getByTestId("kept-discard-u1");
+  const dialog = page.getByTestId("discard-worker-dialog");
+  await discard.focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toContainText("What is unsaved could not be read: its daemon is offline.");
+  expect(await violations(page, "discard-worker-dialog")).toEqual([]);
+  // Back before the answer: there is nothing to discard any more.
+  await pushChange(page, child({ state: "running" }));
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("child-pod-u1")).toHaveCount(0);
+
+  await pushChange(page, child(away));
+  await discard.focus();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("discard-worker-dialog-confirm").focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("child-pod-u1")).toHaveCount(0);
+});
+
 test("a removal lists the work it takes, and asks before it takes it", async ({ page }) => {
   await open(page, "chat");
   await pushChange(page, kept("u1", work("src/a.rs")));

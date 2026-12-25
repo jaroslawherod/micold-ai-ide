@@ -18,6 +18,8 @@ const CAUSES: Readonly<Record<string, MessageId>> = {
   "worker.pod.no_node": "coordinator.worker.cause.noNode",
   "worker.pod.quota": "coordinator.worker.cause.quota",
   "worker.pod.listener_not_running": "coordinator.worker.cause.listenerNotRunning",
+  "worker.pod.unreachable": "coordinator.worker.cause.unreachable",
+  "worker.pod.lost": "coordinator.worker.cause.lost",
 };
 
 /** The catalog key of a cause; one this build does not know says so. */
@@ -27,10 +29,14 @@ export function podCauseKey(cause: string): MessageId {
 
 const STATES: Readonly<Record<Exclude<WorkerPodState, "running">, { icon: string; text: MessageId }>> = {
   starting: { icon: "progress-clock", text: "coordinator.worker.starting" },
+  unreachable: { icon: "lan-disconnect", text: "coordinator.worker.unreachable" },
   checking: { icon: "magnify", text: "coordinator.worker.checking" },
   kept: { icon: "content-save-alert-outline", text: "coordinator.worker.kept" },
   releasing: { icon: "delete-clock-outline", text: "coordinator.worker.releasing" },
 };
+
+/** Only the user can decide about it: it is kept for its unsaved work, or it cannot be reached. */
+export const isUsers = (pod: WorkerPodView | null | undefined): pod is WorkerPodView => pod?.state === "kept" || pod?.state === "unreachable";
 
 /** What a pod's state shows; nothing while its worker runs, or in a state this build does not know. */
 export function podMark(pod: WorkerPodView): { icon: string; text: MessageId; values?: { attempt: number } } | undefined {

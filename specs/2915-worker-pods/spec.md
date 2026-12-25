@@ -19,7 +19,7 @@ coordinator), #2778 (coordinators, workers, queue), #2814 (board, phases, parked
 - **Worker**: a session that a coordinator started for one unit of work, with `start_task` or `create_worktree`.
 - **Worker pod**: a pod made for one worker, with its own volume and its own daemon. Nobody else's session runs in it.
 - **Unit**: the orchestrator's record of one worker's piece of work. **Closing** a unit ends it: the coordinator calls
-  `close_unit`, or the board closes it (its item is merged or rejected, or its worker reported success without a pull request).
+  `close_unit`, or the runtime closes it (its item is done, by whatever route, or was rejected; FR-035).
 - **Over**: a unit is over when it was closed, when its coordinator ended it with `delete_worktree`, or when its coordinator
   was removed. A unit that is `failed` or `stopped` for another reason (its restarts are used up, its session was ended) is
   **not** over: its coordinator still closes it.
@@ -81,6 +81,8 @@ coordinator), #2778 (coordinators, workers, queue), #2814 (board, phases, parked
   unsaved work past the check of FR-017. Effect: FR-028.
   _(agent-resolved: docs/user-guide/web-client.md#Add a project by GitHub URL; issue #2915#Acceptance, unsaved work is
   reported and kept)_
+- Q: When should a worker's pod be removed? → A: when the task is Done, also after a merge on GitHub. A worker waiting for checks
+  or review keeps its pod and its conversation (jaro, decision card, 2026-12-24). Effect: US2.12, FR-035.
 - Q: May a user start a session, add a project or make a worktree of their own on a worker's daemon? → A: no. A worker pod
   is made for one worker and goes with it, and so would the user's work. Effect: FR-028.
   _(agent-resolved: this spec#Terms, *Worker pod*; SC-002; issue #2915#Goal)_
@@ -159,6 +161,9 @@ minute. Close one with a file that is not committed: the pod stays and the file 
     released.
 11. **Given** a kept pod whose work could not be read, **When** the owner discards it, **Then** the confirmation says that
     its content is unknown and may be lost, and after it the pod is released.
+12. **Given** a worker whose item waits for its checks or its review, **When** nobody acts, **Then** its pod and its conversation
+    stay; **When** somebody merges its pull request on GitHub, **Then** its unit is closed with no call of the coordinator, and
+    the pod is released or kept as in scenarios 1 and 3.
 
 ---
 
@@ -443,6 +448,10 @@ keyboard and with a screen reader.
   orchestrator or listener restart, so that no worker pod stays for ever unseen; a removal or a discard that was confirmed
   is finished without a new check. A pod with no unit that holds unsaved work is shown in the owner's list of daemons and
   can be removed there.
+- **FR-035**: The runtime MUST close the unit of every board item that ends as done, by whatever route: its own merge, a merge
+  by a person on GitHub, or a report of success without a pull request. FR-017 to FR-019 then hold for its pod: the last turn
+  ends first, and unsaved work keeps it. While its item is open, in CI and in REVIEW/SHIP too, the unit is not closed by this
+  rule, and its pod and conversation stay. Items that end as failed or cancelled are not touched by it.
 - **FR-033**: The pod of a unit that is `failed` or `stopped` but not over MUST stay, with its files, and take a place until
   the unit is over or its pod is lost (FR-024). `delete_worktree` for a worker in its own pod MUST end the session at once
   and check for unsaved work before any worktree is removed: without unsaved work the pod is released, otherwise the worktree
@@ -507,6 +516,7 @@ These hold where the orchestrator makes pods from a template (FR-001). Elsewhere
 | #2778 FR-062: `start_task` places the task before it answers; `no_capacity` leaves it queued | It answers that the worker is starting; the result comes as a message. A full template is still refused at once; a full cluster shows later and puts the item back (FR-007, FR-012, FR-013). A task starts at most once per stay in TODO, as #2814 has it. |
 | #2778 FR-065: `cancel` of a running task is refused `task_running` | Allowed while its worker is starting, for the user and with `cancel_task` for the coordinator (FR-011). |
 | #2778 FR-068: coordinator removal ends the running units as `done` | Unchanged for workers that run; an item whose worker is starting is `cancelled` (FR-011). |
+| #2778 FR-026, FR-076: a merged pull request does not make the unit `done`, only `close_unit` or the coordinator's removal does | The runtime closes the unit of an item that is done, also where workers have no pods of their own (FR-035). A unit without an item stays as it was: ready to close. |
 | #2814 FR-006: the moves are exactly its table | Two more, only while the worker is starting: PLAN or IMPLEMENT to TODO when the start fails or finds no room (FR-032), and PLAN or IMPLEMENT to cancelled when it is cancelled, its unit is closed or its coordinator is removed (FR-011). |
 | #2814 FR-016: `capacity_free` when a slot opens for a pull | Sent for a task that can be started and was not told so yet, instead of once per transition; a place in the template is part of "can be started". Not for a task whose last start failed (FR-010), not while FR-015 holds back worker pods, and not for 5 to 60 minutes after a start that found no room in the cluster (FR-014). |
 | #2814 FR-031: parking frees the machine slot | It frees the slot of the start gate, but the pod stays and takes a place (FR-012). |

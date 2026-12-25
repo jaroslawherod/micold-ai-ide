@@ -577,8 +577,10 @@ pub async fn answer(
         let pod = super::worker_calls::outcome(&pods, &tokens, &row.unit).await?;
         let mut answer: serde_json::Value = serde_json::from_str(answer).map_err(internal)?;
         answer["pod"] = pod["state"].clone();
-        if let Some(left) = pod.get("unsaved") {
-            answer["unsaved"] = left.clone();
+        for field in ["unsaved", "lost"] {
+            if let Some(said) = pod.get(field) {
+                answer[field] = said.clone();
+            }
         }
         return Ok(answer.to_string());
     }

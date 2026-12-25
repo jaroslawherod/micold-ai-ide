@@ -1,7 +1,8 @@
 // Where a worker with a pod of its own stands (#2915 FR-027, FR-029): starting and which attempt, closed
-// and kept for its unsaved work, or being removed; and why the last start of a task made none. Icon and
-// words, in a live region that is there before there is anything to say. A kept pod is discarded, or its
-// session started again to save the work, by who may change things.
+// and kept for its unsaved work, not to be reached, or being removed; and why the last start of a task made
+// none. Icon and words, in a live region that is there before there is anything to say. A kept pod is
+// discarded, or its session started again to save the work, by who may change things; one that cannot be
+// reached can only be discarded.
 import React, { useState } from "react";
 import { View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
@@ -38,7 +39,7 @@ export function WorkerPodState({ pod, ended, testID }: { pod?: WorkerPodView | n
   );
 }
 
-/** The kept pod of `unit`, a worker on the project shown as `project`: what is unsaved, and what to do. */
+/** The kept or unreachable pod of `unit`, a worker on the project shown as `project`: what is unsaved, and what to do. */
 export function KeptPod({ unit, pod, project }: { unit: string; pod: WorkerPodView; project: string }) {
   const t = useT();
   const { orchestrator } = useApi();
@@ -65,9 +66,11 @@ export function KeptPod({ unit, pod, project }: { unit: string; pod: WorkerPodVi
       {pod.unsaved ? <UnsavedWorkList work={pod.unsaved} testID={`kept-unsaved-${unit}`} /> : null}
       {mayChange && pod.can_discard ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
-          <Button mode="outlined" compact testID={`kept-start-${unit}`} accessibilityLabel={t("coordinator.worker.startSessionOf", { project })} onPress={start}>
-            {t("coordinator.worker.startSession")}
-          </Button>
+          {pod.state === "kept" ? (
+            <Button mode="outlined" compact testID={`kept-start-${unit}`} accessibilityLabel={t("coordinator.worker.startSessionOf", { project })} onPress={start}>
+              {t("coordinator.worker.startSession")}
+            </Button>
+          ) : null}
           <Button mode="outlined" compact testID={`kept-discard-${unit}`} accessibilityLabel={t("coordinator.worker.discardOf", { project })} onPress={() => discard("")}>
             {t("coordinator.worker.discard")}
           </Button>

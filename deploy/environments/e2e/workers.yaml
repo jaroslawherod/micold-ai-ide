@@ -1,4 +1,4 @@
-# Workers in pods of their own (#2915 W1 to W4), over deploy/environments/e2e/auth.yaml and listener.yaml: the helmfile environment
+# Workers in pods of their own (#2915 W1 to W8), over deploy/environments/e2e/auth.yaml and listener.yaml: the helmfile environment
 # `e2e-workers`, installed by scripts/e2e/e2e-kind-workers.sh. The token store and the fake GitHub are tokens.yaml's, without its
 # switch that keeps coordinators and workers on daemons there already are. Three places: a coordinator and two workers, so the
 # third start of W1 finds none. A start has a minute to come online once it is placed, which is also how long it waits for room,
@@ -24,7 +24,8 @@ listener:
 provisioner:
   crd:
     enrolSeconds: 60
-    # W4 leaves the coordinator without its daemon for some minutes; it must not be replaced meanwhile.
+    # W4 leaves the coordinator without its daemon for some minutes; it must not be replaced meanwhile. A worker is told as
+    # unreachable after the same time, so W5, W7 and W8, whose pods come back in a minute, tell nothing.
     relinkSeconds: 900
 daemons:
   env:
@@ -34,10 +35,10 @@ daemons:
       value: C.UTF-8
 daemonTemplates:
   default:
-    # Not the same for both, so that W1 tells which entry a pod got.
+    # Not the same for both, so that W1 and W7 tell which entry a pod got.
     roles:
       coordinator: {cpu: {requests: 250m, limits: 250m}, memory: {requests: 1Gi, limits: 1Gi}}
       worker: {cpu: {requests: 500m, limits: 500m}, memory: {requests: 1536Mi, limits: 1536Mi}}
     maxInstances: 3
-    # W4 changes the image: the coordinator's daemon and the worker's take it at once.
+    # W4 and W8 change the image: the coordinator's daemon and the worker's take it at once.
     rolloutConcurrency: 3

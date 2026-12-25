@@ -590,6 +590,48 @@ async fn a_worker_gets_a_pod_with_the_worker_limits_and_leaves_nothing() {
     }
 }
 
+/// #2915 FR-022, FR-024: a worker's pod that is deleted comes back on its claim; with the claim
+/// gone too nothing is made again, and the instance says that the volume is gone.
+#[tokio::test]
+async fn a_worker_is_made_again_on_its_claim_and_never_on_an_empty_one() {
+    let w = world(Retention::Delete);
+    let mut spec = coordinator("w1");
+    spec.role = Role::Worker;
+    let name = w.store.create(spec);
+    w.passes(3).await;
+    let claim_uid = |w: &World| {
+        futures_util::FutureExt::now_or_never(w.cluster.get(ObjectKind::Pvc, "micold-w1-data"))
+            .unwrap()
+            .unwrap()
+            .map(|v| v.uid)
+    };
+    let (old_claim, old_pods) = (claim_uid(&w), w.pods_of("micold-w1"));
+    let delete = |kind, name: String| {
+        let cluster = Arc::clone(&w.cluster);
+        async move { cluster.delete(kind, &name, None).await.unwrap() }
+    };
+    delete(ObjectKind::Pod, old_pods[0].clone()).await;
+    w.passes(3).await;
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    assert_eq!(claim_uid(&w), old_claim, "the same volume");
+    let pods = w.pods_of("micold-w1");
+    assert!(pods.len() == 1 && pods != old_pods, "{pods:?}");
+
+    delete(ObjectKind::Pod, pods[0].clone()).await;
+    delete(ObjectKind::Pvc, "micold-w1-data".into()).await;
+    w.passes(4).await;
+    assert_eq!(
+        w.phase(&name),
+        Some((Phase::Failed, Some(Reason::IdentityMissing)))
+    );
+    let status = status_of(&w, &name);
+    assert_eq!(status.message.as_deref(), Some("the volume is gone"));
+    assert!(!w.has(ObjectKind::Deployment, "micold-w1"));
+    assert!(w.pods_of("micold-w1").is_empty());
+    assert_ne!(claim_uid(&w), old_claim, "its claim is let go");
+    assert_eq!(w.count("create persistentvolumeclaims"), 1);
+}
+
 #[tokio::test]
 async fn two_listeners_over_one_store_make_one_deployment() {
     let w = world(Retention::Delete);

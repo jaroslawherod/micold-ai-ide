@@ -13,7 +13,9 @@ use micold_core::coordination::coordinator_pod::TemplateSeen;
 use micold_core::coordination::placement::Candidate;
 use micold_core::coordination::places::{Asks, Book, Refused};
 use micold_core::coordination::unit::{StoredUnit, UnitState};
-use micold_core::coordination::worker_pod::{Accepted, Ended, WorkerRecord, WorkerState};
+use micold_core::coordination::worker_pod::{
+    Accepted, Ended, WorkerCause, WorkerRecord, WorkerState,
+};
 use micold_core::fleet::store::UnitStore as _;
 use micold_core::platform::client_api::messages::{ChildRow, WorkerPodState, WorkerPodView};
 use micold_core::platform::mcp::peer::split_project_ref;
@@ -651,9 +653,7 @@ pub(super) async fn outcome(
             .map_err(internal)?;
         match row {
             None => return Ok(json!({ "state": "released" })),
-            Some(row) if row.state == WorkerState::Releasing => {
-                return Ok(json!({ "state": "released" }))
-            }
+            Some(row) if row.state == WorkerState::Releasing => return Ok(released(&row)),
             Some(WorkerRecord {
                 state: WorkerState::Kept,
                 unsaved: Some(left),
@@ -670,25 +670,40 @@ pub(super) async fn outcome(
     }
 }
 
+/// What is told of the pod of `row`, which is on its way out: also that its work went with its
+/// volume, which no message tells of a unit that is over.
+fn released(row: &WorkerRecord) -> serde_json::Value {
+    let mut answer = json!({ "state": "released" });
+    if row.cause.as_deref() == Some(WorkerCause::Lost.key()) {
+        answer["lost"] = json!("its workspace is gone: its work that was not pushed is lost");
+    }
+    answer
+}
+
 /// The pod of `row` as the client sees it.
 pub(super) fn pod_view(row: &WorkerRecord) -> WorkerPodView {
     let state = match row.state {
         WorkerState::Starting => WorkerPodState::Starting,
         WorkerState::Running => WorkerPodState::Running,
+        WorkerState::Unreachable => WorkerPodState::Unreachable,
         WorkerState::Checking => WorkerPodState::Checking,
         WorkerState::Kept => WorkerPodState::Kept,
         WorkerState::Releasing => WorkerPodState::Releasing,
     };
     let starting = row.state == WorkerState::Starting;
     let kept = row.state == WorkerState::Kept;
+    let unreachable = row.state == WorkerState::Unreachable;
+    // Of a unit that is over too: its row says that the work is gone (FR-024).
+    let lost = row.cause.as_deref() == Some(WorkerCause::Lost.key());
+    let says = starting || unreachable || lost;
     let unsaved = row.unsaved.as_deref().filter(|_| kept);
     WorkerPodView {
         state,
         attempt: (starting && row.attempts > 0).then_some(row.attempts + 1),
-        cause: row.cause.clone().filter(|_| starting),
-        cause_detail: row.cause_detail.clone().filter(|_| starting),
+        cause: row.cause.clone().filter(|_| says),
+        cause_detail: row.cause_detail.clone().filter(|_| says),
         unsaved: unsaved.and_then(|text| serde_json::from_str(text).ok()),
-        can_discard: kept,
+        can_discard: kept || unreachable,
     }
 }
 
@@ -714,6 +729,33 @@ pub(super) fn starting_child(row: &WorkerRecord) -> ChildRow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// FR-024, FR-033: the answer of a close or a deletion does not call lost work saved.
+    #[test]
+    fn a_release_after_a_loss_says_that_the_work_is_lost() {
+        let start = Accepted {
+            unit: "u1".into(),
+            coordinator: "c1".into(),
+            project: "remote:github.com/acme/a".into(),
+            branch: "feat/one".into(),
+            worktree: "/w".into(),
+            task: None,
+            start_id: "s1".into(),
+            has_prompt: false,
+        };
+        let row = WorkerRecord {
+            state: WorkerState::Releasing,
+            ..WorkerRecord::accepted(start, 1)
+        };
+        assert_eq!(released(&row), json!({ "state": "released" }));
+        let lost = WorkerRecord {
+            cause: Some(WorkerCause::Lost.key().to_owned()),
+            ..row
+        };
+        let said = released(&lost);
+        assert_eq!(said["state"], "released");
+        assert!(said["lost"].as_str().unwrap().contains("not pushed"));
+    }
 
     /// Review A round 2, FR-012: a wait has its own limit while there is time, and none of them
     /// goes past the bound of the call.

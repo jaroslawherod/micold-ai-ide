@@ -285,6 +285,7 @@ impl Executor {
             secrets,
             pvc: claim_view.is_some(),
             pvc_deleting: claim_view.as_ref().is_some_and(|v| v.deleting),
+            volumes_persist: self.volumes_persist,
         };
         let mut wait = RESYNC;
         for action in plan(&instance.spec, instance.status.as_ref(), &observed) {
