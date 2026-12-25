@@ -198,7 +198,7 @@ tasks:
         result: "green: --lib, --test sampler. The other suites of the crate are left to CI"
       - gate: orchestrator-tests
         status: run
-        result: "green, SQLite and PostgreSQL: --lib (327; one test of access::auth_http fails now and then by itself, see followups), listener_reconcile (48), crd_provisioner (21), and the whole suite orchestrator (1184), after the merge of main. After the fixes of review A round 1: listener_reconcile (49) and, of suite orchestrator, the tests of workers (147), boards, messages, coordinators and queues (283)"
+        result: "green, SQLite and PostgreSQL: --lib (327; one test of access::auth_http fails now and then by itself, see followups), listener_reconcile (48), crd_provisioner (21), and the whole suite orchestrator (1184), after the merge of main. After the fixes of review A round 1: listener_reconcile (49) and, of suite orchestrator, the tests of workers (155, after the merge of #2995), boards, messages, coordinators and queues (283)"
       - gate: script-tests
         status: run
         result: "green: chart-listener, chart-defaults, e2e-inventory, ci-plan, ci-plan-select, check-ci-paths"
@@ -574,19 +574,19 @@ reviews:
     round: 1
     scope: M3
     snapshot: "2cd04fe1eb29de2696847f1cd9429494c18558b4:6c54b223b730364e1e02f9c949a2116082a91a20"
-    head: d10b9e8a745df71aa1bab261189621a8a710617f
+    head: e2fbb58a77747f3db431c42be02184a26075ac74
     verdict: "CHANGES: 8 MAJOR (A1 to A8), all fixed with tests; round 2 on the fix diff"
   - review: Review B M3
     round: 1
     scope: M3
     snapshot: "2cd04fe1eb29de2696847f1cd9429494c18558b4:6c54b223b730364e1e02f9c949a2116082a91a20"
-    head: d10b9e8a745df71aa1bab261189621a8a710617f
+    head: e2fbb58a77747f3db431c42be02184a26075ac74
     verdict: "CLEAN: 2 MINOR (B1 drift and task line of T027, B2 deletion of a project's rows in T037 and T046), fixed, prose only"
   - review: Review A M3
     round: 2
     scope: M3
-    snapshot: "c153202fe1bf4bdb664da400aab45691207c9b7b:d10b9e8a745df71aa1bab261189621a8a710617f"
-    head: d10b9e8a745df71aa1bab261189621a8a710617f
+    snapshot: "102b0342bc0f9f28a0dc1293703cff01143d8014:e2fbb58a77747f3db431c42be02184a26075ac74"
+    head: e2fbb58a77747f3db431c42be02184a26075ac74
     verdict: pending
 declined: []
 tokens:
@@ -805,3 +805,4 @@ escalation: None.
 followups:
   - "worker_pods::the_worker_of_a_deleted_worktree_is_not_revived_by_its_session can fail under load (seen once in 3 whole runs): it moves the clock by up to 10 s with `later`, and a daemon is offline after 9 s; `passes` is made for that. Older than #2996."
   - "access::auth_http::tests::a_refused_local_link_and_a_refused_origin_are_logged_without_the_token fails in 17 of 40 runs of its module alone (one log line is missing when another test of the module logs first). Not touched by #2996; it can turn the PR's CI red."
+  - "#2995 is on main since 2026-12-25 (#3012) and merged here: M10 (D21) can connect its status, notices and interrupted mark now; until then worker_failed and the notices of #2995 are not matched with each other."
