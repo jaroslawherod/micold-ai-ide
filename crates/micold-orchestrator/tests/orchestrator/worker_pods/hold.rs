@@ -247,3 +247,65 @@ async fn a_held_worker_that_is_lost_stays_lost_after_the_resume() {
     })
     .await;
 }
+
+impl Stand {
+    /// The unit of `row`, whose worktree was deleted, stays stopped through the looks of the board that
+    /// follow the resume of `task`.
+    async fn stays_stopped_after_the_resume(
+        &self,
+        office: &Office,
+        row: &WorkerRecord,
+        task: &str,
+    ) {
+        assert_eq!(self.unit(row).await.record.state, UnitState::Stopped);
+        // Its driver stops a unit that runs again, so that it ran is seen in the store alone.
+        self.sql(COUNT_REVIVED).await;
+        self.order("resume_task", task).await;
+        for _ in 0..3 {
+            self.later(10);
+            tokio::time::sleep(Duration::from_millis(2_100)).await;
+        }
+        assert_eq!(self.revived().await, 0, "it is stopped for good");
+        assert_eq!(self.unit(row).await.record.state, UnitState::Stopped);
+        let item = self.task(office, task).await;
+        assert_eq!(blocks(&item), ["worker_stopped"], "{item}");
+    }
+}
+
+/// #2915 FR-033: a held worker whose worktree was deleted is stopped for good: a resume does not make
+/// its unit run again in the pod that its unsaved work keeps.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_worker_of_a_deleted_worktree_stays_stopped_after_the_resume() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.at_work(&office).await;
+    stand.order("hold_task", &task).await;
+    until("it is parked", async || stand.unit(&row).await.is_parked()).await;
+    let draft = stand.worktree(&row).join("draft");
+    std::fs::write(&draft, "").unwrap();
+    let args = json!({"session": row.unit});
+    let kept = stand.call(&office, "delete_worktree", args).await.unwrap();
+    assert_eq!(kept["state"], "kept", "{kept}");
+
+    stand
+        .stays_stopped_after_the_resume(&office, &row, &task)
+        .await;
+    assert_eq!(stand.workers().await[0].state, WorkerState::Kept);
+    assert!(draft.exists());
+}
+
+/// The same once the pod is gone, with all that its worker could go on in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_worker_whose_pod_was_deleted_stays_stopped_after_the_resume() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.at_work(&office).await;
+    stand.order("hold_task", &task).await;
+    until("it is parked", async || stand.unit(&row).await.is_parked()).await;
+    let args = json!({"session": row.unit});
+    let gone = stand.call(&office, "delete_worktree", args).await.unwrap();
+    assert_eq!(gone["state"], "released", "{gone}");
+    stand.nothing_left(&office).await;
+
+    stand
+        .stays_stopped_after_the_resume(&office, &row, &task)
+        .await;
+}

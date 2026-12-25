@@ -1785,6 +1785,25 @@ async fn a_worker_daemon_that_lists_nothing_is_kept() {
     assert_eq!(stand.listener.up(), ["p1"]);
 }
 
+/// Counts every stopped unit that runs again, for [`Stand::revived`].
+const COUNT_REVIVED: &str = "CREATE TABLE revived (id TEXT); \
+     CREATE TRIGGER revived AFTER UPDATE ON units \
+     WHEN OLD.state = 'stopped' AND NEW.state = 'running' \
+     BEGIN INSERT INTO revived VALUES (NEW.id); END";
+
+impl Stand {
+    /// How many stopped units ran again since [`COUNT_REVIVED`].
+    async fn revived(&self) -> i64 {
+        read(self.dir(), |db| {
+            let count = sqlx::query_scalar("SELECT COUNT(*) FROM revived");
+            db.block_on(async { count.fetch_one(db.pool()).await })
+                .unwrap()
+                .unwrap()
+        })
+        .await
+    }
+}
+
 /// FR-033 (review A F4): the worker of a deleted worktree stays stopped, also when a user starts its
 /// session in the kept pod to save the work.
 #[tokio::test(flavor = "multi_thread")]
@@ -1799,14 +1818,7 @@ async fn the_worker_of_a_deleted_worktree_is_not_revived_by_its_session() {
     let args = json!({"session": row.unit});
     let kept = stand.call(&office, "delete_worktree", args).await.unwrap();
     assert_eq!(kept["state"], "kept", "{kept}");
-    stand
-        .sql(
-            "CREATE TABLE revived (id TEXT); \
-             CREATE TRIGGER revived AFTER UPDATE ON units \
-             WHEN OLD.state = 'stopped' AND NEW.state = 'running' \
-             BEGIN INSERT INTO revived VALUES (NEW.id); END",
-        )
-        .await;
+    stand.sql(COUNT_REVIVED).await;
     // At such a second every tick of the capacity watch looks at the sessions of ended workers.
     stand.later(10 - u64::try_from(stand.now() % 10).unwrap());
     let mut ws = stand.api.client().await;
@@ -1816,14 +1828,7 @@ async fn the_worker_of_a_deleted_worktree_is_not_revived_by_its_session() {
     assert_eq!(started["type"], "ok", "{started}");
     // Two looks at a session that runs take back a worker that was started again.
     tokio::time::sleep(Duration::from_secs(9)).await;
-    let revived: i64 = read(stand.dir(), |db| {
-        let count = sqlx::query_scalar("SELECT COUNT(*) FROM revived");
-        db.block_on(async { count.fetch_one(db.pool()).await })
-            .unwrap()
-            .unwrap()
-    })
-    .await;
-    assert_eq!(revived, 0, "it is stopped for good");
+    assert_eq!(stand.revived().await, 0, "it is stopped for good");
     assert_eq!(stand.workers().await[0].state, WorkerState::Kept);
 }
 
