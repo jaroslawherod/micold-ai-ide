@@ -1,0 +1,53 @@
+flow: feature
+issue: 3015
+slug: pod-network-policy
+input: "Issue #3015: M1: Limit what daemon pods can reach on the network, a task of epic #3014. The epic's Plan section (M1, Decisions, Risks, defaults for Q1 and Q2) is binding and already reviewed. The whole run ships as one PR at the end."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:k8s"
+  - in-progress
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-zrqqdd
+started: 2026-12-25
+phase: spec
+next_step: "Spec review round 1 on snapshot 8f7fb9fffedf37a2e5f59a1a8fa19c7136be9d34:e27b9c8f30791f5b27322f101c8d42506e837639 (prompt: /tmp/scratch-3015/spec-review-prompt.txt); act on its findings, record the verdict; then clarify."
+prs: []
+milestones: []
+tasks:
+  - id: spec
+    unit: Spec 3015
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: spec-review
+        status: run
+        result: "round 1 dispatched, no verdict yet"
+decisions:
+  - id: D1
+    phase: spec
+    question: "Which ranges does the policy block when the administrator narrowed networkPolicy.clusterCIDRs, as the install guide advises?"
+    answer: "The five fixed ranges of the plan always, plus the ranges the administrator named (FR-005)."
+    by: agent-resolved
+    evidence: "docs/user-guide/kubernetes-install.md#Restrict the network"
+  - id: D2
+    phase: spec
+    question: "Which protocols may an exception open?"
+    answer: "TCP by default, UDP when the entry says so: the plan's node-local DNS case needs UDP 53 (FR-007)."
+    by: agent-resolved
+    evidence: "issue 3014, Decisions, Blocked on 443"
+  - id: D3
+    phase: spec
+    question: "Does the local stack's owner repeat the choice (off, exceptions) at every start?"
+    answer: "No, it stays in effect at later starts (FR-016)."
+    by: agent-resolved
+    evidence: "specs/3015-pod-network-policy/spec.md#Assumptions"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
