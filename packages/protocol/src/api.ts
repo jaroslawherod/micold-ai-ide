@@ -1,6 +1,6 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
-import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TurnUsage, TurnView } from "./generated/client-api";
+import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TakenMessage, TurnUsage, TurnView } from "./generated/client-api";
 import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
 import type { CoordinatorChoicesWire, ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
@@ -89,6 +89,20 @@ export interface OrchestratorApi {
   sendPrompt(ref: TerminalRef, text: string, images?: PromptImage[]): Promise<void>;
   /** Answers a pending permission prompt; resolves once the agent got it (#2061 M3c). */
   answerPermission(ref: TerminalRef, prompt: number, choice: PermissionChoice): Promise<void>;
+  /** Stops turn `turn` of a structured session (#3001); resolves once the daemon read it, also when that turn is over. */
+  stopTurn(ref: TerminalRef, turn: number): Promise<void>;
+  /** Stops a structured session's agent; its conversation and queue are kept, unlike with `endSession` (#3001). */
+  stopSession(ref: TerminalRef): Promise<void>;
+  /** Changes a message that waits (#3001); refused `queue_gone`, `queue_pictures_changed`, `queue_edit_outdated`, or as `sendPrompt` is. */
+  editQueued(ref: TerminalRef, entry: number, edit: QueuedEdit): Promise<void>;
+  /** Removes a message that waits; refused `queue_gone` (#3001). */
+  removeQueued(ref: TerminalRef, entry: number): Promise<void>;
+  /** Takes a message out of the queue, with its pictures; refused `queue_gone` (#3001). */
+  takeQueued(ref: TerminalRef, entry: number): Promise<TakenMessage>;
+  /** Sends the messages of a queue on hold; resolves too when nothing was held (#3001). */
+  releaseQueue(ref: TerminalRef): Promise<void>;
+  /** A pending permission prompt's whole input, whose preview may be cut; refused `prompt_closed` once it is answered or withdrawn (#3001). */
+  readPermissionInput(ref: TerminalRef, prompt: number): Promise<string>;
   /** The agent requests waiting for the user's answer (#2284): the whole list now and whenever it changes; empty when the connection drops. */
   onConfirmations(cb: (items: PendingConfirmation[]) => void): Unsubscribe;
   /** Answers an agent's pending confirmation: `allow` performs the operation, else it is refused (#2284). */
@@ -952,6 +966,13 @@ export interface ReportedModel {
   description?: string;
 }
 
+/** A new text for a message that waits, and the indexes of its pictures that stay. `pictures`: how many it had when the edit began (#3001). */
+export interface QueuedEdit {
+  text: string;
+  keep: number[];
+  pictures: number;
+}
+
 /** What one open transcript delivers, in order (#2061 M3b, contracts/structured-ws.md). */
 export type TranscriptEvent =
   /** The history so far and the prompts pending now; they replace whatever the view held. */
@@ -1062,7 +1083,7 @@ export interface TerminalHandle {
   onOutput(cb: (event: TerminalEvent) => void): Unsubscribe;
 }
 
-export type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, MemorySnapshot, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TurnUsage, TurnView };
+export type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, MemorySnapshot, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, QueuedView, ReviewDecision, SessionInputView, TakenMessage, TurnUsage, TurnView };
 
 /** What a transcript shows (#2061 T266). `raw`: also thinking and the CLI lines no other entry
  * shows (kinds `thinking` and `raw`); entries are numbered within what is shown. */

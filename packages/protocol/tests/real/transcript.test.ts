@@ -233,6 +233,55 @@ describe("RealOrchestratorApi transcript (#2061 M3b)", () => {
   });
 });
 
+describe("RealOrchestratorApi turn and queue (#3001)", () => {
+  const at = { daemon: d1, session: s9 };
+  type Api = Awaited<ReturnType<typeof connected>>["api"];
+  const cases: [string, (api: Api) => Promise<void>, object][] = [
+    ["stop_turn", (api) => api.stopTurn(at, 7), { turn: 7 }],
+    ["stop_session", (api) => api.stopSession(at), {}],
+    ["edit_queued", (api) => api.editQueued(at, 4, { text: "new", keep: [1], pictures: 2 }), { entry: 4, text: "new", keep: [1], pictures: 2 }],
+    ["remove_queued", (api) => api.removeQueued(at, 4), { entry: 4 }],
+    ["release_queue", (api) => api.releaseQueue(at), {}],
+  ];
+
+  it.each(cases)("%s resolves on ok and rejects with the refusal", async (type, ask, fields) => {
+    const { api, transport, lastId } = await connected();
+    const done = ask(api);
+    expect(transport.sent.at(-1)).toEqual({ id: lastId(), type, daemon: "d1", session: "s9", ...fields });
+    transport.deliver({ id: lastId(), type: "ok" });
+    await expect(done).resolves.toBeUndefined();
+    const refused = ask(api);
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "queue_gone", message: "x" });
+    await expect(refused).rejects.toEqual(new ApiError("refused", "queue_gone"));
+    const odd = ask(api);
+    transport.deliver({ id: lastId(), type: "queued_taken", text: "", images: [] });
+    await expect(odd).rejects.toEqual(new ApiError("internal"));
+  });
+
+  it("takes a message back with its pictures", async () => {
+    const { api, transport, lastId } = await connected();
+    const taken = api.takeQueued(at, 4);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "take_queued", daemon: "d1", session: "s9", entry: 4 });
+    const images = [{ name: "a.png", data: "iVBORw==" }];
+    transport.deliver({ id: lastId(), type: "queued_taken", text: "later", images });
+    await expect(taken).resolves.toEqual({ text: "later", images });
+    const refused = api.takeQueued(at, 4);
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "queue_gone", message: "x" });
+    await expect(refused).rejects.toEqual(new ApiError("refused", "queue_gone"));
+  });
+
+  it("reads a permission request's whole input", async () => {
+    const { api, transport, lastId } = await connected();
+    const read = api.readPermissionInput(at, 7);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "read_permission_input", daemon: "d1", session: "s9", prompt: 7 });
+    transport.deliver({ id: lastId(), type: "permission_input", text: "{}" });
+    await expect(read).resolves.toBe("{}");
+    const closed = api.readPermissionInput(at, 7);
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "prompt_closed", message: "x" });
+    await expect(closed).rejects.toEqual(new ApiError("refused", "prompt_closed"));
+  });
+});
+
 describe("RealOrchestratorApi report_view (#2061 M5g1)", () => {
   it("reports the session in view, or none, each resolving on ok", async () => {
     const { api, transport, lastId } = await connected();

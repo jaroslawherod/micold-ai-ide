@@ -119,6 +119,10 @@ export interface MockControl {
   clearTranscript(session: SessionId): void;
   /** Sets a session's turn, hold and waiting messages, and tells its open transcripts (#3001). */
   setSessionInput(session: SessionId, input: SessionInputView): void;
+  /** Leaves every later stop of a turn asked for, as an agent that does not stop: the test sets `overdue` itself (#3001). */
+  ignoreStops(): void;
+  /** Asks permission for a tool with this input, its preview cut after `cutAt` characters; the prompt's id (#3001). */
+  askPermission(session: SessionId, ask: { tool: string; input: string; cutAt: number }): number;
   /** Refuses the next prompt of any session: it is not in the transcript (2376). */
   refuseNextPrompt(): void;
   /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
@@ -142,6 +146,9 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 ];
 
 let tokenCounter = 0;
+
+/** A transparent one-pixel PNG. */
+const MOCK_PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 /** What the mock's daemon details report (#2061 M5g3a). */
 export const MOCK_PROTOCOL_VERSION = 116;
@@ -626,6 +633,17 @@ export function createMockApi(): { api: Api; control: MockControl } {
   /** Each session's turn, hold and queue (#3001), once a test set one or a turn runs. */
   const inputs = new Map<SessionId, SessionInputView>();
   let opens = 0;
+  let stopsIgnored = false;
+  let nextQueued = 1;
+  /** The whole input of each prompt `askPermission` made. */
+  const wholeInputs = new Map<number, string>();
+  /** A waiting message and its session's input, or `queue_gone`. */
+  const queuedOf = (id: SessionId, entry: number) => {
+    const input = inputs.get(id);
+    const found = input?.queue.find((q) => q.id === entry);
+    if (!input || !found) throw new ApiError("refused", "queue_gone");
+    return { input, found, without: { ...input, queue: input.queue.filter((q) => q.id !== entry) } };
+  };
   const tell = (id: SessionId, e: TranscriptEvent) => {
     for (const cb of [...(followers.get(id) ?? [])]) cb(e);
   };
@@ -857,11 +875,17 @@ export function createMockApi(): { api: Api; control: MockControl } {
           onEvent: (cb) => listen(listeners, cb),
         };
       },
-      async sendPrompt(ref, text) {
+      async sendPrompt(ref, text, images) {
         awake((t) => t.session === ref.session);
         if (promptRefused) {
           promptRefused = false;
           throw new ApiError("refused", "mock");
+        }
+        const input = inputs.get(ref.session);
+        if (input?.turn.phase === "busy") {
+          const pictures = (images ?? []).map((i) => ({ name: i.name, size: Math.floor((i.data.length * 3) / 4) }));
+          setInput(ref.session, { ...input, queue: [...input.queue, { id: 1000 + nextQueued++, text, pictures }] });
+          return;
         }
         const said = addEntry(ref.session, "user", "text", text);
         if (/subagent permission/i.test(text)) {
@@ -975,6 +999,51 @@ export function createMockApi(): { api: Api; control: MockControl } {
             if (found) pushBatch([{ kind: "upsert", entity: { type: "session", value: { ...found, state: "waiting", attention: true } } }]);
           }, 1500);
         }
+      },
+      async stopTurn(ref, turn) {
+        const input = inputs.get(ref.session);
+        if (input?.turn.phase !== "busy" || input.turn.turn !== turn) return;
+        setInput(ref.session, { ...input, turn: { ...input.turn, stop: "asked" } });
+        if (stopsIgnored) return;
+        queueMicrotask(() => {
+          const now = inputs.get(ref.session) ?? input;
+          const end = addEntry(ref.session, "system", "status", "");
+          end.turn_end = true;
+          end.interrupted = true;
+          tell(ref.session, { type: "entries", entries: [end] });
+          setInput(ref.session, { turn: { phase: "idle" }, hold: now.queue.length > 0, queue: now.queue });
+        });
+      },
+      async stopSession(ref) {
+        const queue = inputs.get(ref.session)?.queue ?? [];
+        setInput(ref.session, { turn: { phase: "not_running" }, hold: queue.length > 0, queue });
+      },
+      async editQueued(ref, entry, edit) {
+        const { input, found } = queuedOf(ref.session, entry);
+        if (found.pictures.length !== edit.pictures) throw new ApiError("refused", "queue_pictures_changed");
+        const changed = { ...found, text: edit.text, pictures: found.pictures.filter((_, i) => edit.keep.includes(i)) };
+        setInput(ref.session, { ...input, queue: input.queue.map((q) => (q.id === entry ? changed : q)) });
+      },
+      async removeQueued(ref, entry) {
+        setInput(ref.session, queuedOf(ref.session, entry).without);
+      },
+      async takeQueued(ref, entry) {
+        const { found, without } = queuedOf(ref.session, entry);
+        setInput(ref.session, without);
+        // A one-pixel picture under each name: the mock keeps no bytes.
+        return { text: found.text, images: found.pictures.map((p) => ({ name: p.name, data: MOCK_PIXEL })) };
+      },
+      async releaseQueue(ref) {
+        const input = inputs.get(ref.session);
+        if (!input?.hold) return;
+        const said = input.queue.flatMap((q) => [addEntry(ref.session, "user", "text", q.text), addEntry(ref.session, "assistant", "text", `Echo: ${q.text}`)]);
+        setInput(ref.session, { ...input, hold: false, queue: [] });
+        tell(ref.session, { type: "entries", entries: said });
+      },
+      async readPermissionInput(ref, id) {
+        const prompt = (prompts.get(ref.session) ?? []).find((p) => p.id === id);
+        if (!prompt) throw new ApiError("refused", "prompt_closed");
+        return wholeInputs.get(id) ?? prompt.input_preview;
       },
       onConfirmations(cb) {
         confirmationListeners.add(cb);
@@ -2090,6 +2159,17 @@ export function createMockApi(): { api: Api; control: MockControl } {
       transcripts.set(session, []);
     },
     setSessionInput: (session, input) => setInput(session, input),
+    ignoreStops: () => {
+      stopsIgnored = true;
+    },
+    askPermission: (session, { tool, input, cutAt }) => {
+      const id = nextPrompt++;
+      const prompt: PermissionPrompt = { id, tool_name: tool, input_preview: input.slice(0, cutAt), input_truncated: input.length > cutAt, ask: { kind: "tool" } };
+      wholeInputs.set(id, input);
+      prompts.set(session, [...(prompts.get(session) ?? []), prompt]);
+      tell(session, { type: "permission_requested", prompt });
+      return id;
+    },
     refuseNextPrompt: () => {
       promptRefused = true;
     },
