@@ -69,7 +69,13 @@ decisions:
     answer: Yes, as a P2 story, on the coordinator page and dialog only
     by: agent-resolved
     evidence: "specs/2811-coordinator-model-effort/spec.md SC-005, on the 2811 branch; the main screen belongs to issue 2989"
-reviews: []
+reviews:
+  - review: Spec review
+    round: 1
+    scope: spec
+    snapshot: "8609320fe9fa0057933d107a007c0c5d89e41aeb:e99db310def1eea516dc9552773bcd8a46642799"
+    head: 531d9d06b337d67e278254acccf5f32e050f77e3
+    verdict: "CLEAN (3 MINOR fixed, prose only)"
 declined: []
 handover: "Spec reviewed (round 1 CLEAN, 3 MINOR fixed). Wait for #2811 (PR #2813) to merge, re-check the spec against it, then clarify and plan."
 escalation: None.
