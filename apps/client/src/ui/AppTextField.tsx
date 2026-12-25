@@ -16,13 +16,17 @@ export interface AppTextFieldProps {
   multiline?: boolean;
   mono?: boolean;
   disabled?: boolean;
+  /** Its text can be read, selected and scrolled, not changed. */
+  readOnly?: boolean;
+  /** The field's largest height, in px: a longer text scrolls in it. */
+  maxHeight?: number;
   testID?: string;
   autoFocus?: boolean;
   onKeyPress?: TextInputProps["onKeyPress"];
   onSubmitEditing?: TextInputProps["onSubmitEditing"];
 }
 
-export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, testID, autoFocus, onKeyPress, onSubmitEditing }: AppTextFieldProps) {
+export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, readOnly, maxHeight, testID, autoFocus, onKeyPress, onSubmitEditing }: AppTextFieldProps) {
   const { colors } = useTheme();
   const note = error ?? helper;
   return (
@@ -36,6 +40,7 @@ export function AppTextField({ label, value, onChangeText, error, helper, secure
         secureTextEntry={secure}
         multiline={multiline}
         disabled={disabled}
+        {...(readOnly ? { editable: false } : {})}
         testID={testID}
         autoFocus={autoFocus}
         onKeyPress={onKeyPress}
@@ -44,7 +49,7 @@ export function AppTextField({ label, value, onChangeText, error, helper, secure
         outlineStyle={{ borderRadius: shape.small }}
         outlineColor={colors.outline}
         activeOutlineColor={colors.primary}
-        style={{ backgroundColor: colors.surface }}
+        style={{ backgroundColor: colors.surface, ...(maxHeight === undefined ? {} : { maxHeight }) }}
         contentStyle={{
           fontFamily: mono ? monoFamily : sansFamily,
           fontSize: typeScale.bodyMedium.size,

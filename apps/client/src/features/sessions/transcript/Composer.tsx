@@ -10,7 +10,7 @@
 // Up and Down step through the messages sent to the session (2376, useInputHistory).
 import React, { useEffect, useRef, useState } from "react";
 import { View, type TextInputKeyPressEvent } from "react-native";
-import { Chip, Text, TextInput, useTheme } from "react-native-paper";
+import { Text, TextInput, useTheme } from "react-native-paper";
 import type { ContentEntry, DaemonId, PermissionMode, ReportedModel, SessionId } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { useT } from "../../../i18n/IntlProvider";
@@ -25,10 +25,12 @@ import { useDraft } from "../../../platform/drafts";
 import { isMac } from "../../../platform/keyboard";
 import { errorKeyOf } from "../../../platform/api/errors";
 import { onFileDrop, pickFiles as browserPick, type PickedFile } from "../../../platform/files";
-import { admitPicture, promptImages, type Picture } from "./attachments";
+import { admitPicture, promptImages } from "./attachments";
+import { NO_PICTURES, useComposerDraft } from "./composerDraft";
 import { narrow, paletteQuery, terminalOnlyOf, type SlashCommand } from "./commands";
 import { CommandPalette } from "./CommandPalette";
 import { LargeEditor } from "./LargeEditor";
+import { PictureChips } from "./PictureChips";
 import { EffortChip, ModeChip, ModelChip } from "./SessionChoiceChips";
 import { useInputHistory } from "./useInputHistory";
 
@@ -43,7 +45,6 @@ type Refused = { name: string; why: MessageId };
 type Caret = { start: number; end: number };
 
 const NO_ENTRIES: readonly ContentEntry[] = [];
-const NO_PICTURES: Picture[] = [];
 
 export interface ComposerProps {
   daemon: DaemonId;
@@ -70,15 +71,16 @@ export interface ComposerProps {
   pickFiles?: () => Promise<PickedFile[]>;
   /** Called when a prompt is sent, before the orchestrator answers. */
   onSend?: () => void;
+  /** The prompt field, for what gives it the focus. */
+  fieldRef?: React.RefObject<{ focus(): void } | null>;
 }
 
-export function Composer({ daemon, sessionId, model, models, resolvedModel, provider, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend }: ComposerProps) {
+export function Composer({ daemon, sessionId, model, models, resolvedModel, provider, effort, permissionMode, autoUnavailable, enabled, connected, entries = NO_ENTRIES, pickFiles = browserPick, onSend, fieldRef }: ComposerProps) {
   const t = useT();
   const theme = useTheme();
   const { orchestrator } = useApi();
   // The message being written outlives a remount of the page (#2989).
-  const [text, setText] = useDraft(`prompt:${sessionId}`, "");
-  const [pictures, setPictures] = useDraft(`prompt-pictures:${sessionId}`, NO_PICTURES);
+  const { text, setText, pictures, setPictures } = useComposerDraft(sessionId);
   const [refusal, setRefusal] = useState<{ id: MessageId; name: string } | null>(null);
   // A send in flight follows its draft, so that a remount does not send the message a second time (#2989).
   const [busy, setBusy] = useDraft(`prompt-busy:${sessionId}`, false);
@@ -256,6 +258,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
         />
         <View testID="composer-pill" style={{ flex: 1, flexDirection: "row", alignItems: "center", minHeight: 48, borderRadius: shape.full, borderWidth: 1, borderColor: focused ? theme.colors.primary : theme.colors.outline, backgroundColor: theme.colors.surfaceVariant, paddingStart: spacing.md, paddingEnd: spacing.xs, gap: spacing.xs }}>
           <TextInput
+            {...(fieldRef ? { ref: fieldRef as never } : {})}
             testID="composer-input"
             mode="flat"
             multiline
@@ -284,21 +287,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
         <SplitSendButton options={[{ id: "send", label: t("composer.send") }]} onSend={send} label={t("composer.send")} optionsLabel={t("composer.sendOptions")} busy={busy} disabled={!canSend} />
       </View>
       {query !== null ? <CommandPalette rows={rows} highlighted={Math.min(highlight, Math.max(rows.length - 1, 0))} onPick={pick} /> : null}
-      {pictures.length > 0 ? (
-        <View testID="composer-pictures" style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
-          {pictures.map((p, i) => (
-            <Chip
-              key={`${i}-${p.name}`}
-              testID="composer-picture"
-              compact
-              onClose={() => drop(i)}
-              closeIconAccessibilityLabel={t("attach.remove", { name: p.name })}
-            >
-              {p.name}
-            </Chip>
-          ))}
-        </View>
-      ) : null}
+      <PictureChips testID="composer-pictures" chipTestID="composer-picture" names={pictures.map((p) => p.name)} onDrop={drop} />
       {refusal ? (
         <View accessible accessibilityRole="alert">
           <Text testID="composer-attach-refused" variant="bodySmall">

@@ -1,0 +1,108 @@
+// The waiting messages of a session as the view reasons about them (#3001, data-model.md *In the client*).
+// Pure: the shown hold, an edit from its start to its end, and a take-back whose answer may never come.
+// Nothing is concluded from an input that is unknown or of a transcript that is not live.
+import { ApiError, type QueuedView, type SessionInputView } from "@micold/protocol";
+import type { MessageId } from "../../../i18n/catalog";
+import { errorKeyOf } from "../../../platform/api/errors";
+import { terminalOnlyOf, type SlashCommand } from "./commands";
+
+const isRefusal = (err: unknown, reason: string): boolean => err instanceof ApiError && err.code === "refused" && err.reason === reason;
+
+/** Whether the message was sent or removed before the request reached it. */
+export const isGone = (err: unknown): boolean => isRefusal(err, "queue_gone");
+
+const names = (entry: QueuedView): string[] => entry.pictures.map((p) => p.name);
+
+/** `held`: Send queued releases it. `stopped`: only a message that starts the agent again does. */
+export type Hold = "none" | "held" | "stopped";
+
+export function holdOf(input: SessionInputView | null, live: boolean): Hold {
+  if (!input || !live || input.queue.length === 0) return "none";
+  if (input.turn.phase === "not_running") return "stopped";
+  return input.hold ? "held" : "none";
+}
+
+/** An edit of a waiting message: the form as typed, against the pictures it was opened with. */
+export interface QueueEdit {
+  entry: number;
+  text: string;
+  pictures: string[];
+  /** Which of `pictures` stay, by index. */
+  kept: boolean[];
+  phase: "editing" | "saving" | "gone";
+  /** Why the last save changed nothing. */
+  failure: MessageId | null;
+}
+
+export function startEdit(entry: QueuedView): QueueEdit {
+  const pictures = names(entry);
+  return { entry: entry.id, text: entry.text, pictures, kept: pictures.map(() => true), phase: "editing", failure: null };
+}
+
+export const editRequest = ({ text, kept, pictures }: QueueEdit) => ({ text, keep: kept.flatMap((k, i) => (k ? [i] : [])), pictures: pictures.length });
+
+/** Why the form cannot be saved as it is, or null. */
+export function editBlock({ text, kept }: QueueEdit): { why: "empty" } | { why: "terminal"; command: SlashCommand } | null {
+  if (text.trim() === "" && !kept.includes(true)) return { why: "empty" };
+  const command = terminalOnlyOf(text);
+  return command ? { why: "terminal", command } : null;
+}
+
+/** The edit as shown: gone once the queue is known not to hold its message. A save on its way answers that itself. */
+export function shownEdit(edit: QueueEdit, input: SessionInputView | null, live: boolean): QueueEdit {
+  if (edit.phase !== "editing" || !input || !live || input.queue.some((q) => q.id === edit.entry)) return edit;
+  return { ...edit, phase: "gone" };
+}
+
+/** The edit after a save that changed nothing: its text always stays. */
+export function editRefused(edit: QueueEdit, err: unknown, input: SessionInputView | null): QueueEdit {
+  if (isGone(err)) return { ...edit, phase: "gone", failure: null };
+  const failed: QueueEdit = { ...edit, phase: "editing", failure: errorKeyOf(err) };
+  const listed = input?.queue.find((q) => q.id === edit.entry);
+  if (!isRefusal(err, "queue_pictures_changed") || !listed) return failed;
+  const pictures = names(listed);
+  return { ...failed, pictures, kept: pictures.map(() => true) };
+}
+
+/** A message being taken back, held until it is known where the message is. */
+export interface QueueTake {
+  entry: number;
+  text: string;
+  pictures: string[];
+  /** How many listed messages read the same at the press, this one included. */
+  equal: number;
+  /** Which open of a transcript was shown at the press. */
+  opened: number;
+  /** No answer came, and why; with `reopen`, only a later open tells where the message is. */
+  lost: { reason: MessageId; reopen: boolean } | null;
+}
+
+const reads = (entry: QueuedView, text: string, pictures: readonly string[]): boolean =>
+  entry.text === text && entry.pictures.length === pictures.length && entry.pictures.every((p, i) => p.name === pictures[i]);
+
+export function startTake(entry: QueuedView, queue: readonly QueuedView[], opened: number): QueueTake {
+  const pictures = names(entry);
+  return { entry: entry.id, text: entry.text, pictures, equal: queue.filter((q) => reads(q, entry.text, pictures)).length, opened, lost: null };
+}
+
+const NO_ANSWER: readonly string[] = ["timeout", "unavailable", "daemon_unreachable"];
+
+/** The take after its request failed: null when the service said no, so that the message still waits. */
+export function takeLost(take: QueueTake, err: unknown): QueueTake | null {
+  if (!(err instanceof ApiError) || !NO_ANSWER.includes(err.code)) return null;
+  return { ...take, lost: { reason: errorKeyOf(err), reopen: err.code !== "timeout" } };
+}
+
+/** By its id, or by as many messages that read the same: a daemon that started again gives them new ids. */
+export function stillQueued(take: QueueTake, queue: readonly QueuedView[]): boolean {
+  return queue.some((q) => q.id === take.entry) || queue.filter((q) => reads(q, take.text, take.pictures)).length >= take.equal;
+}
+
+/** Where a message whose take-back got no answer is: still in the queue, out of it, or not known yet. */
+export function settled(take: QueueTake, input: SessionInputView | null, live: boolean, opened: number): "wait" | "queued" | "taken" {
+  if (!take.lost || !input || !live || (take.lost.reopen && opened <= take.opened)) return "wait";
+  return stillQueued(take, input.queue) ? "queued" : "taken";
+}
+
+/** `text` put after what the prompt already holds. */
+export const appended = (draft: string, text: string): string => (draft === "" ? text : text === "" ? draft : `${draft}\n\n${text}`);

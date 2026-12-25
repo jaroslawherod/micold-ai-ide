@@ -129,3 +129,97 @@ describe("PermissionCard question prompt", () => {
     expect(isDisabled(answerButton())).toBe(false);
   });
 });
+
+// #3001 US4: a cut input is read whole before the answer, and nothing the card holds is lost by it.
+describe("PermissionCard with a cut input", () => {
+  const cut: PermissionPrompt = { id: 5, tool_name: "Bash", input_preview: '{"command":"long', input_truncated: true, ask: { kind: "tool" } };
+  const WHOLE = '{"command":"long and whole"}';
+  beforeEach(() => localeStore.getState().setLocale("en"));
+
+  async function mountCut(prompt: PermissionPrompt = cut, props: { enabled?: boolean; resolution?: PermissionResolution | null; role?: "owner" | "viewer" } = {}) {
+    const mock = createMockApi();
+    mock.control.setRole(props.role ?? "owner");
+    const reads: { id: number; resolve(text: string): Promise<void>; reject(e: ApiError): Promise<void> }[] = [];
+    mock.api.orchestrator.readPermissionInput = (_ref, id) =>
+      new Promise((resolve, reject) => reads.push({ id, resolve: (text) => act(async () => resolve(text)), reject: (e) => act(async () => reject(e)) }));
+    const card = (p: { enabled?: boolean; resolution?: PermissionResolution | null }) => (
+      <PermissionCard daemon={daemonId("d1")} sessionId={sessionId("s1")} held={{ prompt, resolution: p.resolution ?? null }} enabled={p.enabled ?? true} />
+    );
+    const { view, rerender } = renderWithApi(card(props), mock);
+    await view;
+    await act(async () => {});
+    return { reads, update: (p: Parameters<typeof card>[0]) => act(async () => void rerender(card(p))) };
+  }
+  const showAll = () => screen.queryByRole("button", { name: "Show all of it" });
+
+  it("says that the input is cut only when it is, waits and is no question", async () => {
+    await mountCut();
+    expect(screen.getByText("The input is cut.")).toBeTruthy();
+    expect(showAll()).toBeTruthy();
+  });
+
+  it.each([
+    [{ ...cut, input_truncated: false }, {}],
+    [cut, { resolution: "allowed" as const }],
+    [{ ...question(single), input_truncated: true }, {}],
+  ])("offers no whole input when there is none to read %#", async (prompt, props) => {
+    await mountCut(prompt, props);
+    expect(showAll()).toBeNull();
+    expect(screen.queryByText("The input is cut.")).toBeNull();
+  });
+
+  it("loads and shows the whole input, and closing keeps the note and the answers", async () => {
+    const s = await mountCut();
+    await act(async () => fireEvent.changeText(screen.getByTestId("permission-message"), "my note"));
+    await press(showAll()!);
+    expect(s.reads[0]?.id).toBe(5);
+    expect(screen.getByText("Loading the whole input…")).toBeTruthy();
+    await s.reads[0]!.resolve(WHOLE);
+    const field = screen.getByTestId("permission-full-input");
+    expect(field.props.value).toBe(WHOLE);
+    expect(field.props.editable).toBe(false);
+    await press(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByTestId("permission-full-input")).toBeNull();
+    expect(screen.getByTestId("permission-message").props.value).toBe("my note");
+    expect(isDisabled(screen.getByRole("button", { name: "Allow" }))).toBe(false);
+  });
+
+  it("keeps the loaded text when the request is answered elsewhere", async () => {
+    const s = await mountCut();
+    await press(showAll()!);
+    await s.reads[0]!.resolve(WHOLE);
+    await s.update({ resolution: "allowed" });
+    expect(screen.getByTestId("permission-full-input").props.value).toBe(WHOLE);
+  });
+
+  it("tells a request that no longer waits from an input that could not be loaded", async () => {
+    const s = await mountCut();
+    await press(showAll()!);
+    await s.reads[0]!.reject(new ApiError("timeout"));
+    expect(screen.getByText("The whole input could not be loaded. The preview is cut.")).toBeTruthy();
+    await s.update({ enabled: false });
+    expect(isDisabled(screen.getByRole("button", { name: "Try again" }))).toBe(true);
+    await s.update({ enabled: true });
+    await press(screen.getByRole("button", { name: "Try again" }));
+    await s.reads[1]!.reject(new ApiError("refused", "prompt_closed"));
+    expect(screen.getByText("The request no longer waits for an answer, so its whole input is gone.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("lets a reader open it, and nobody while disconnected", async () => {
+    const s = await mountCut(cut, { role: "viewer" });
+    await press(showAll()!);
+    await s.reads[0]!.resolve(WHOLE);
+    expect(screen.getByTestId("permission-full-input").props.value).toBe(WHOLE);
+    expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+    await press(screen.getByRole("button", { name: "Close" }));
+    await s.update({ enabled: false });
+    expect(isDisabled(showAll()!)).toBe(true);
+  });
+
+  it("speaks Polish", async () => {
+    localeStore.getState().setLocale("pl");
+    await mountCut();
+    expect(screen.getByRole("button", { name: "Pokaż całość" })).toBeTruthy();
+  });
+});

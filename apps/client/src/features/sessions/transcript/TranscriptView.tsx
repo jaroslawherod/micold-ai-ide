@@ -25,6 +25,7 @@ import { streamRefusalMessage } from "../../../platform/api/errors";
 import { Composer } from "./Composer";
 import { useFollowBottom } from "./followBottom";
 import { PermissionCard } from "./PermissionCard";
+import { QueueCard } from "./QueueCard";
 import { formatModelId } from "./modelName";
 import { Markdown } from "./markdown";
 import { SubagentList, TranscriptHeader } from "./TranscriptHeader";
@@ -292,6 +293,9 @@ export interface TranscriptViewProps {
 
 const NO_AGENTS: readonly AgentRow[] = [];
 
+/** How many transcripts were opened: each open's number, also across mounts (#3001). */
+let opens = 0;
+
 /** How many of the newest main-flow entries are drawn, and how many more one press of "Show earlier
  * entries" adds (#2249): drawing the whole history made opening a long transcript take seconds. */
 export const ENTRY_PAGE = 200;
@@ -305,6 +309,8 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
+  const [opened, setOpened] = useState(0);
+  const composer = useRef<{ focus(): void } | null>(null);
   const [connected, setConnected] = useState(() => orchestrator.connection.get().kind === "connected");
   const [showRaw, setShowRaw] = useState(false);
   // How many pages of older entries are open, and the seq of the first main-flow entry drawn: the
@@ -330,6 +336,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
         if (handle !== h) return;
         const step = onTranscriptEvent(current, event);
         apply(step.state);
+        if (event.type === "opened") setOpened(++opens);
         if (step.reopen) open();
       });
     };
@@ -467,6 +474,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
         </View>
       ) : null}
       </View>
+      <QueueCard column={COLUMN} key={sessionId} daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} opened={opened} tight={tight} focusComposer={() => composer.current?.focus()} />
       {state.input?.turn.phase === "busy" ? (
         <View style={COLUMN}>
           <TurnStrip daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} />
@@ -476,7 +484,7 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
           shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
       <WhenMayChange>
         <ScrollView testID="composer-scroll" style={{ ...COLUMN, flexGrow: 0, flexShrink: 1 }}>
-          <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} />
+          <Composer daemon={daemon} sessionId={sessionId} model={model} models={state.models} resolvedModel={state.resolvedModel} provider={provider} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} entries={state.entries} onSend={bottom.follow} fieldRef={composer} />
         </ScrollView>
       </WhenMayChange>
     </View>

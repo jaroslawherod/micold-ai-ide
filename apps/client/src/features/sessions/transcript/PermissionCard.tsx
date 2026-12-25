@@ -9,6 +9,7 @@ import { useT } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
 import { spacing } from "../../../theme/tokens.generated";
 import { errorKeyOf } from "../../../platform/api/errors";
+import { FullInputDialog } from "./FullInputDialog";
 import { Markdown } from "./markdown";
 import { QuestionList } from "./QuestionList";
 import { AppBanner, AppButton, AppCard, AppPill, AppText, AppTextField, type Emphasis } from "../../../ui";
@@ -44,6 +45,7 @@ export function PermissionCard({ daemon, sessionId, held, enabled }: PermissionC
   const [failure, setFailure] = useState<MessageId | null>(null);
   const [message, setMessage] = useState("");
   const [answers, setAnswers] = useState<string[][]>(() => (prompt.ask.kind === "question" ? prompt.ask.questions.map(() => []) : []));
+  const [whole, setWhole] = useState(false);
   const can = enabled && !busy && !delivered && resolution === null;
 
   const answer = (choice: PermissionChoice) => {
@@ -151,6 +153,15 @@ export function PermissionCard({ daemon, sessionId, held, enabled }: PermissionC
           {prompt.input_truncated ? "…" : ""}
         </AppText>
       )}
+      {waiting && prompt.input_truncated && prompt.ask.kind !== "question" ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm }}>
+          <AppText role="caption" tone="muted">
+            {t("permission.cut")}
+          </AppText>
+          <AppButton testID="permission-show-all" label={t("permission.showAll")} disabled={!enabled} onPress={() => setWhole(true)} />
+        </View>
+      ) : null}
+      {whole ? <FullInputDialog tool={prompt.tool_name} enabled={enabled} read={() => orchestrator.readPermissionInput({ daemon, session: sessionId }, prompt.id)} onClose={() => setWhole(false)} /> : null}
       {waiting ? (
         <WhenMayChange fallback={readOnly()}>{actions()}</WhenMayChange>
       ) : (

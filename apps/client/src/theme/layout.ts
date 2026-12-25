@@ -28,10 +28,15 @@ export const SIDEBAR_WIDTH = 300;
 export const DESK_MIN_PANE = 360;
 export const DESK_SIDE_MIN_PANE = 800;
 export const DESK_SIDE_WIDTH = 340;
-/** The height the desk's chat needs for its headers, a line and the whole composer: under a waiting
- * item the item gives way first, down to its own least height. */
-export const DESK_CHAT_HEIGHT = 304;
+/** The height the desk's chat needs for its headers, a line, the folded queue card, the turn strip and
+ * the whole composer (#3001): under a waiting item the item gives way first, down to its own least height. */
+export const DESK_CHAT_HEIGHT = 416;
 export const DESK_ITEM_MIN_HEIGHT = 128;
+
+/** The most the list of a session's waiting messages takes above its composer; the second under other
+ * content (the phone's desk). A longer one scrolls. */
+export const QUEUE_MAX_HEIGHT = 200;
+export const QUEUE_MAX_HEIGHT_TIGHT = 96;
 
 /** Cards per row in `width`: `clamp(floor((width + gap) / (min + gap)), 1, 5)`, one when narrow. */
 export function gridColumns(width: number, wide: boolean): number {
