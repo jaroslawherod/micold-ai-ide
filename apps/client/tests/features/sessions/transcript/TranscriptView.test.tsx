@@ -10,7 +10,6 @@ import { CLAUDE_SETUP_DOCS_URL } from "../../../../src/platform/docs";
 import { openExternalLink } from "../../../../src/platform/openLink";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { enterSends } from "../../../../src/platform/composerKeys";
-import { revealChips } from "../../../support/composerMenu";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 // Components run as native, where Enter is a new line; the web rule is the default under test.
@@ -229,13 +228,18 @@ describe("TranscriptView", () => {
     expect(screen.getByText("broken")).toBeTruthy();
   });
 
-  it("centres the conversation and the composer in one readable column", async () => {
+  it("centres the conversation at a readable width and gives the composer the whole width", async () => {
     const { mock, send } = scripted();
     await show(mock);
     await send({ type: "opened", entries: [e(1, "text", "hello")] });
     const column = { width: "100%", maxWidth: 720, alignSelf: "center" };
     expect(StyleSheet.flatten(screen.getByTestId("transcript-scroll").props.contentContainerStyle)).toMatchObject(column);
-    expect(StyleSheet.flatten(screen.getByTestId("composer-scroll").props.style)).toMatchObject(column);
+    for (const id of ["composer", "composer-notes", "composer-scroll", "composer-box"]) {
+      const style = StyleSheet.flatten(screen.getByTestId(id).props.style) as Record<string, unknown>;
+      expect(style.maxWidth).toBeUndefined();
+      expect(style.alignSelf).toBeUndefined();
+      expect(style.width ?? "100%").toBe("100%");
+    }
   });
 
   it("says a lost connection in a banner above the conversation", async () => {
@@ -367,7 +371,7 @@ describe("TranscriptView", () => {
     await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "late"));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Send" })));
     await settle();
-    expect(screen.getByText("The prompt was not sent.")).toBeTruthy();
+    expect(screen.getByText(/^The prompt was not sent\. /)).toBeTruthy();
     expect(screen.getByLabelText("Prompt").props.value).toBe("late");
   });
 
@@ -381,7 +385,7 @@ describe("TranscriptView", () => {
     await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "after the restart"));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Send" })));
     await settle();
-    expect(screen.getByText("The session did not start, so the prompt was not sent. The session shows why.")).toBeTruthy();
+    expect(screen.getByText(/The session did not start, so the prompt was not sent\. The session shows why\./)).toBeTruthy();
     expect(screen.queryByText("The daemon refused the request.")).toBeNull();
   });
 
@@ -638,7 +642,6 @@ describe("TranscriptView", () => {
     await view;
     await act(async () => {});
     await send({ type: "opened", entries: [] });
-    await revealChips();
     // The effort chip opens the levels (2174 FR-028).
     const pick = async (level: string) => {
       await act(async () => fireEvent.press(screen.getByTestId("effort-chip")));
@@ -720,7 +723,6 @@ describe("TranscriptView", () => {
     await send({ type: "opened", entries: [], prompts: [toolPrompt(7, "toolu_x")] });
     expect(screen.getByRole("button", { name: "Zezwól" })).toBeTruthy();
     expect(screen.getByText("Bash prosi o pozwolenie")).toBeTruthy();
-    await revealChips();
     expect(screen.getByRole("button", { name: "Wysiłek: Domyślny" })).toBeTruthy();
   });
 });

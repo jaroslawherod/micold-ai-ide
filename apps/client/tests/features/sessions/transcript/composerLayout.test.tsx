@@ -1,16 +1,17 @@
 // 2174 T024 (US8 scenarios 2-3, FR-027, FR-028): the composer sits below the transcript's scroll view,
-// not in it, so it stays at the pane's bottom; the effort chip sits beside Send; a hint names the
-// send shortcut with the platform's modifier.
+// not in it, so it stays at the pane's bottom; a hint names the send shortcut with the platform's modifier.
+// 3030 US1: one box with one row of controls, whose form follows the box's width, and its notes above it.
 import React from "react";
 import { StyleSheet } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
-import { daemonId, projectId, sessionId, type TranscriptEvent } from "@micold/protocol";
+import { ApiError, daemonId, projectId, sessionId, type TranscriptEvent } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../../../src/features/sessions/transcript/TranscriptView";
 import { localeStore } from "../../../../src/i18n/localeStore";
+import { COMPOSER_ROW_MIN, TRANSCRIPT_LOW_HEIGHT } from "../../../../src/theme/layout";
 import { enterSends } from "../../../../src/platform/composerKeys";
 import { isMac } from "../../../../src/platform/keyboard";
-import { focusPrompt, revealChips } from "../../../support/composerMenu";
+import { boxWidth, focusPrompt, pickFromComposerMenu } from "../../../support/composerMenu";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 jest.mock("../../../../src/platform/keyboard", () => {
@@ -21,19 +22,18 @@ jest.mock("../../../../src/platform/composerKeys", () => ({ enterSends: jest.fn(
 
 const ref = { daemon: daemonId("d1"), project: projectId("p1"), session: sessionId("s9") };
 
-async function show(effort?: string, reveal = true) {
+async function show(effort?: string, props: Partial<React.ComponentProps<typeof TranscriptView>> = {}) {
   const mock = createMockApi();
   const efforts: (string | null)[] = [];
   let emit: (e: TranscriptEvent) => void = () => undefined;
   mock.api.orchestrator.openTranscript = () => ({ close: () => undefined, onEvent: (cb) => ((emit = cb), () => undefined) });
   mock.api.orchestrator.setEffort = async (_ref, e) => void efforts.push(e);
-  const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} {...(effort ? { effort } : {})} />, mock);
+  const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} {...(effort ? { effort } : {})} {...props} />, mock);
   await view;
   await act(async () => {});
   await act(async () => emit({ type: "opened", entries: [{ seq: 1, role: "assistant", kind: "text", text: "hello" }] }));
-  if (reveal) await revealChips();
   await focusPrompt();
-  return { efforts };
+  return { efforts, mock, emit: (e: TranscriptEvent) => act(async () => emit(e)) };
 }
 
 describe("composer layout", () => {
@@ -51,36 +51,141 @@ describe("composer layout", () => {
     expect(screen.getByTestId("composer")).toBeTruthy();
   });
 
-  it("keeps the in-pill icon buttons compact and the pill's controls inside it (#2340)", async () => {
-    await show();
-    const pill = screen.getByTestId("composer-pill");
-    for (const id of ["composer-attach", "composer-commands", "composer-expand"]) {
-      // The testID lands on the inner pressable: the sized wrapper is an ancestor.
-      let node = within(pill).getByTestId(id) as { props: { style?: unknown }; parent: unknown };
-      while (StyleSheet.flatten(node.props.style as never)?.width === undefined && node.parent) node = node.parent as typeof node;
-      const style = StyleSheet.flatten(node.props.style as never);
-      expect(style.width).toBeLessThanOrEqual(36);
-      expect(style.height).toBeLessThanOrEqual(36);
-    }
-    const pillStyle = StyleSheet.flatten(pill.props.style);
-    expect(pillStyle.alignItems).toBe("center");
-    expect(pillStyle.paddingEnd).toBeGreaterThan(0);
-    expect(pillStyle.minHeight).toBeGreaterThanOrEqual(48);
-  });
+  const buttons = () => within(screen.getByTestId("composer-actions")).getAllByRole("button").map((b) => b.props.testID);
 
-  it("shows the model chip first under the bar with no menu opened (#2344 US1-1, FR-001)", async () => {
-    await show(undefined, false);
-    const row = screen.getByTestId("composer-actions");
-    const first = row.children[0];
-    expect(typeof first === "string" ? null : within(first!).queryByTestId("model-chip")).toBe(within(row).getByTestId("model-chip"));
-  });
-
-  it("opens the effort chip from the + menu, naming the current level", async () => {
+  it("holds the field and, under it, one row with every control in one box (3030 FR-001, FR-002)", async () => {
     await show("high");
-    expect(within(screen.getByTestId("composer-actions")).getByTestId("effort-chip")).toBeTruthy();
-    expect(within(screen.getByTestId("composer-bar")).getByTestId("composer-send")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Effort: High" })).toBeTruthy();
-    expect(screen.queryByTestId("effort-picker")).toBeNull();
+    await boxWidth(770);
+    const box = within(screen.getByTestId("composer-box"));
+    expect(box.getByTestId("composer-input")).toBeTruthy();
+    expect(buttons()).toEqual(["composer-attach", "composer-commands", "mode-chip", "effort-chip", "model-chip", "composer-expand", "composer-send"]);
+    expect(screen.getByRole("button", { name: "Effort: High" })).toHaveTextContent("Effort: High");
+    expect(screen.getByTestId("composer-attach")).toHaveTextContent("Attach");
+    expect(screen.getByTestId("composer-commands")).toHaveTextContent("Commands");
+    expect(screen.queryByTestId("composer-menu")).toBeNull();
+  });
+
+  it("keeps +, the model and Send in a narrow box, and the rest in + (3030 FR-002, FR-003)", async () => {
+    const { efforts } = await show("high");
+    await boxWidth(360);
+    expect(buttons()).toEqual(["composer-menu", "model-chip", "composer-send"]);
+    expect(screen.getByRole("button", { name: "Model: Default" })).toHaveTextContent(/^Default$/);
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu")));
+    for (const [id, text] of [["attach", "Attach pictures"], ["commands", "Slash commands"], ["mode", "Mode: Default"], ["effort", "Effort: High"], ["expand", "Large editor"]] as const)
+      expect(screen.getByTestId(`composer-menu-${id}`)).toHaveTextContent(new RegExp(text));
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu-effort")));
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu-effort-max")));
+    expect(efforts).toEqual(["max"]);
+  });
+
+  it("has the row from the width in which it fits, by the box and not by the window (3030)", async () => {
+    await show();
+    await boxWidth(COMPOSER_ROW_MIN - 1);
+    expect(screen.queryByTestId("composer-menu")).toBeTruthy();
+    await boxWidth(COMPOSER_ROW_MIN);
+    expect(screen.queryByTestId("composer-menu")).toBeNull();
+  });
+
+  it("keeps the same field when the form changes (3030)", async () => {
+    await show();
+    await act(async () => fireEvent.changeText(screen.getByTestId("composer-input"), "half"));
+    const field = screen.getByTestId("composer-input");
+    await boxWidth(360);
+    expect(screen.getByTestId("composer-input")).toBe(field);
+    expect(screen.getByTestId("composer-input").props.value).toBe("half");
+  });
+
+  it("opens the commands and the editor from + (3030)", async () => {
+    await show();
+    await boxWidth(360);
+    await pickFromComposerMenu("composer-menu-commands");
+    expect(screen.getByTestId("composer-input").props.value).toBe("/");
+    expect(within(screen.getByTestId("composer-notes")).getByTestId("command-palette")).toBeTruthy();
+    await pickFromComposerMenu("composer-menu-expand");
+    expect(screen.getByTestId("large-editor")).toBeTruthy();
+  });
+
+  it("says everything above the box, in one order (3030 FR-005)", async () => {
+    const { mock } = await show(undefined, { autoUnavailable: true });
+    mock.api.orchestrator.sendPrompt = async () => {
+      throw new ApiError("refused");
+    };
+    await act(async () => fireEvent.changeText(screen.getByTestId("composer-input"), "hello"));
+    await act(async () => fireEvent.press(screen.getByTestId("composer-send")));
+    await act(async () => fireEvent.changeText(screen.getByTestId("composer-input"), "/"));
+    const notes = within(screen.getByTestId("composer-notes"));
+    const order = notes.getAllByTestId(/^(composer-failed|mode-auto-unavailable|command-palette|composer-hint)$/).map((n) => n.props.testID);
+    expect(order).toEqual(["composer-failed", "mode-auto-unavailable", "command-palette", "composer-hint"]);
+    expect(notes.getByTestId("composer-failed").props.accessibilityRole).toBe("alert");
+    expect(notes.getByTestId("composer-failed")).toHaveTextContent(/The prompt was not sent\..+/);
+    const ids = screen.getAllByTestId(/^composer-(notes|box)$/).map((n) => n.props.testID);
+    expect(ids).toEqual(["composer-notes", "composer-box"]);
+    expect(notes.queryByTestId("composer-input")).toBeNull();
+  });
+
+  it("names the coordinator in the empty field's prompt, and only a coordinator's (3030 FR-006)", async () => {
+    await show(undefined, { coordinator: "alpha" });
+    expect(screen.getByTestId("composer-input").props.placeholder).toBe("Tell alpha what to do next…");
+    await act(async () => localeStore.getState().setLocale("pl"));
+    expect(screen.getByTestId("composer-input").props.placeholder).toBe("Napisz, co alpha ma teraz zrobić…");
+    await screen.unmount();
+    localeStore.getState().setLocale("en");
+    await show();
+    expect(screen.getByTestId("composer-input").props.placeholder).toBe("Write a prompt.");
+  });
+
+  describe("in little height (3030 FR-005)", () => {
+    const styleOf = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style) as Record<string, number>;
+    const viewHeight = (height: number) => act(async () => fireEvent(screen.getByTestId("transcript-view"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 700, height } } }));
+    const notesHeight = (height: number) => act(async () => fireEvent(screen.getByTestId("composer-notes"), "contentSizeChange", 700, height));
+    const palette = () => act(async () => fireEvent.changeText(screen.getByTestId("composer-input"), "/"));
+
+    it("keeps the notes at their content's height or 96 px, and at most half of the view", async () => {
+      await show();
+      await viewHeight(800);
+      await notesHeight(16);
+      expect(styleOf("composer-notes").minHeight).toBe(16);
+      await notesHeight(300);
+      expect(styleOf("composer-notes")).toMatchObject({ minHeight: 96, maxHeight: 400 });
+      expect(styleOf("composer-notes").flexShrink).toBeGreaterThan(styleOf("composer-scroll").flexShrink!);
+      await viewHeight(150);
+      expect(styleOf("composer-notes")).toMatchObject({ minHeight: 96, maxHeight: 96 });
+    });
+
+    it("the transcript keeps its least height at rest, and gives it up for notes at any height", async () => {
+      await show();
+      await viewHeight(800);
+      expect(styleOf("transcript-area").minHeight).toBe(96);
+      await palette();
+      expect(styleOf("transcript-area").minHeight).toBe(0);
+      expect(screen.getByTestId("transcript-header")).toBeTruthy();
+      await act(async () => fireEvent.changeText(screen.getByTestId("composer-input"), ""));
+      expect(styleOf("transcript-area").minHeight).toBe(96);
+    });
+
+    it("a low view has no header and no least transcript, with or without notes", async () => {
+      await show();
+      await viewHeight(TRANSCRIPT_LOW_HEIGHT - 1);
+      expect(screen.queryByTestId("transcript-header")).toBeNull();
+      expect(styleOf("transcript-area").minHeight).toBe(0);
+      await palette();
+      expect(screen.queryByTestId("transcript-header")).toBeNull();
+      await viewHeight(TRANSCRIPT_LOW_HEIGHT);
+      expect(screen.getByTestId("transcript-header")).toBeTruthy();
+    });
+
+    it("a low view leaves the lost connection to the app's own banner, and keeps any other trouble", async () => {
+      const { mock, emit } = await show();
+      await viewHeight(TRANSCRIPT_LOW_HEIGHT);
+      await act(async () => mock.control.dropConnection());
+      await emit({ type: "disconnected" });
+      expect(screen.getByTestId("transcript-banner")).toBeTruthy();
+      expect(styleOf("transcript-area").minHeight).toBe(0);
+      await viewHeight(TRANSCRIPT_LOW_HEIGHT - 1);
+      expect(screen.queryByTestId("transcript-banner")).toBeNull();
+      await emit({ type: "refused", code: "refused" } as TranscriptEvent);
+      expect(screen.getByTestId("transcript-banner")).toBeTruthy();
+    });
   });
 
   it("changes the effort from the chip's menu", async () => {

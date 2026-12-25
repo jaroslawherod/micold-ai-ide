@@ -3,8 +3,19 @@ import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { daemonId, sessionId } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
-import { ModelChip } from "../../../../src/features/sessions/transcript/SessionChoiceChips";
+import { ChoiceChip } from "../../../../src/features/sessions/transcript/ChoiceChip";
+import { useModelChoice, type ModelChoiceInput } from "../../../../src/features/sessions/transcript/SessionChoiceChips";
 import { renderWithApi } from "../../../support/renderWithApi";
+
+function ModelChip(props: ModelChoiceInput) {
+  const { refusal: _refusal, dialog, ...choice } = useModelChoice(props);
+  return (
+    <>
+      <ChoiceChip testID="model-chip" {...choice} />
+      {dialog}
+    </>
+  );
+}
 
 describe("ModelChip with a resolved id", () => {
   it("shows the version of the resolved model, also when the pick is Default", async () => {

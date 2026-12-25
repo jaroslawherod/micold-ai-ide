@@ -7,7 +7,7 @@ import { ApiError, daemonId, projectId, sessionId, type PermissionMode, type Tra
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../../../src/features/sessions/transcript/TranscriptView";
 import { localeStore } from "../../../../src/i18n/localeStore";
-import { revealChips } from "../../../support/composerMenu";
+import { boxWidth, pickFromComposerMenu } from "../../../support/composerMenu";
 import { renderWithApi } from "../../../support/renderWithApi";
 
 jest.mock("../../../../src/platform/composerKeys", () => ({ enterSends: jest.fn(() => true) }));
@@ -27,7 +27,6 @@ async function show(props: { permissionMode?: PermissionMode; autoUnavailable?: 
   await view;
   await act(async () => {});
   await act(async () => emit({ type: "opened", entries: [{ seq: 1, role: "assistant", kind: "text", text: "hello" }] }));
-  await revealChips();
   return { modes };
 }
 
@@ -45,6 +44,36 @@ describe("mode chip", () => {
   it("shows Default for a session row that reports no mode", async () => {
     await show();
     expect(screen.getByRole("button", { name: "Mode: Default" })).toBeTruthy();
+  });
+
+  it("sends a mode picked from the + menu of a narrow box, whose entry names the current one (3030)", async () => {
+    const { modes } = await show({ permissionMode: "auto" });
+    await boxWidth(360);
+    expect(screen.queryByTestId("mode-chip")).toBeNull();
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu")));
+    expect(screen.getByTestId("composer-menu-mode")).toHaveTextContent(/Mode: Auto/);
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu-mode")));
+    expect(screen.getByTestId("composer-menu-mode-auto")).toBeSelected();
+    await act(async () => fireEvent.press(screen.getByTestId("composer-menu-mode-plan")));
+    expect(modes).toEqual(["plan"]);
+  });
+
+  it("asks before Bypass from the + menu too, and keeps the question when the box gets wide (3030)", async () => {
+    const { modes } = await show({ permissionMode: "auto" });
+    await boxWidth(360);
+    await pickFromComposerMenu("composer-menu-mode", "bypass");
+    await boxWidth(900);
+    await act(async () => fireEvent.press(screen.getByTestId("bypass-confirm-use")));
+    expect(modes).toEqual(["bypass"]);
+  });
+
+  it("says a refused change above the box, from either form (3030)", async () => {
+    await show({ permissionMode: "default" }, new ApiError("refused", "daemon_needs_upgrade"));
+    await boxWidth(360);
+    await pickFromComposerMenu("composer-menu-mode", "auto");
+    expect(within(screen.getByTestId("composer-notes")).getByText("The mode was not changed.")).toBeTruthy();
+    await boxWidth(900);
+    expect(within(screen.getByTestId("composer-notes")).getByText("The mode was not changed.")).toBeTruthy();
   });
 
   it("sends the chosen mode", async () => {
@@ -111,7 +140,6 @@ describe("mode chip", () => {
     const { view, rerender } = renderWithApi(el({ permissionMode: "default", autoUnavailable: true }), mock);
     await view;
     await act(async () => {});
-    await revealChips();
     await act(async () => fireEvent.press(screen.getByTestId("mode-chip")));
     await act(async () => fireEvent.press(screen.getByText("Auto")));
     expect(screen.getByText("The mode was not changed.")).toBeTruthy();
