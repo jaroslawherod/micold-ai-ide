@@ -66,10 +66,11 @@ release's namespace, so one and two namespaces render the same rule. `networkpol
 ### D2. The check (`templates/tests/daemon-policy-check.yaml`)
 
 As [contracts/policy-check.md](contracts/policy-check.md). The three pods come from one loop, so "the same connection" is the same text.
+The hooks render in every installation, so with the policy off the command fails and never passes for want of a test.
 
 ### D3. Notes, values and schema
 
-`NOTES.txt` gets the warning and, with the policy on, the check's command. `values.yaml` gets `networkPolicy.daemons` with its comment, and
+`NOTES.txt` gets the warning and, with the policy on, the check's command ([contracts/policy-check.md](contracts/policy-check.md)). `values.yaml` gets `networkPolicy.daemons` with its comment, and
 loses the sentence that kind's network does not enforce policies (FR-020). `values.schema.json` gets the closed shape.
 
 ### D4. The helmfile and the environments
@@ -90,6 +91,13 @@ the end of the start.
 ### D6. Stand-ins and suites
 
 - `scripts/e2e/e2e-kind-outside.sh` (new, sourced): `outside_up` and `outside_down` (R8), used by the policy and the workers scripts.
+  `outside_up` makes a throwaway CA and the certificate for 203.0.113.10 with `openssl` and exports the CA's path as
+  `MICOLD_E2E_OUTSIDE_CA`.
+- Images: `e2e-kind-policy.sh` gets `daemon` and `fake-github` the way the workers runs do, through `build_image` and `e2e_image` (in CI
+  the prebuilt ones of the `e2e-images` artifact, which the job loads already). The daemon image, which has `git`, runs the client pods
+  that clone and push (with `sleep` as command); the fake GitHub image runs in the stand-in container, outside kind.
+- Trust: a suite writes the CA into the pod with `kubectl exec -i` (a worker's pod takes no extra volume) and runs
+  `git -c http.sslCAInfo=<that file>`. Connection tries from a real daemon pod use bash's `/dev/tcp` under `timeout`.
 - `crates/micold-e2e/src/fleet/probe.rs`: the probe pods of `tests/policy/probe.rs`, moved so both suites use them.
   `crates/micold-e2e/src/fleet/outside.rs`: the stand-ins' addresses, and one clone and one push from a pod.
 - `tests/workers/reach.rs`, on kind's own network:
@@ -126,9 +134,9 @@ the end of the start.
 | FR-005 | R3 | chart-policy: narrowed, extended and IPv6 `clusterCIDRs` |
 | FR-006 | D1 | W1 to W9 and r1 (clone, push), d1 (clone, push) |
 | FR-007, FR-008, FR-009 | R4 | chart-policy: each shape and each refusal; r1 (named port, other port, other service) |
-| FR-010, FR-011 | D2 | chart-policy: the pods' script with a stand-in `nc`, four cases; r3, d2 |
+| FR-010, FR-011 | D2, D3, D7 | chart-policy: the pods' script with a stand-in `nc`, four cases; the command taken from the notes with a stand-in `helm` (passes; `NOT RESTRICTED`; a test pod does not start; does not finish: both say `THE TEST DID NOT WORK`), the same text in guide and README; hooks rendered with the policy and the provisioner off; r3, d2 |
 | FR-012 | D2, R2 | chart-policy: hook annotations, labels; r3: a second run, the daemons unchanged |
-| FR-013 | R2 | chart-policy: on and off differ only in the policy and the hooks; r2 |
+| FR-013 | R2 | chart-policy: on and off differ only in the policy; r2 |
 | FR-014 | R6, D3 | chart-policy: defaults, values of an old release, the notes |
 | FR-015, FR-016 | D5 | chart-local, helmfile and local-stack-kind suites; L26 |
 | FR-017 | D4 | helmfile suite: both entries; every row of part a runs with it |
@@ -141,15 +149,19 @@ the end of the start.
 1. **Render and stub tests** (no cluster) carry the rules, the refusals, the notes, the check's logic and the local stack's order. They run on
    every pull request that touches these files and are written first, red, for each piece.
 2. **Calico** on pull requests proves enforcement, the open 443 and the check in both directions.
-3. **kind's own network** in the full set, and on a pull request that changes the workers files, proves the same from real daemon pods.
-   This PR changes them, so it runs them all.
+3. **kind's own network** in the full set, and on a pull request that changes the workers files or a twin of their rows, proves the same
+   from real daemon pods. This PR changes them, so it runs them all.
 4. **Local stack** row L26.
 5. No core unit, client, geometry or visual test: no such code changes.
 
 The rows of the new tests: `pr|policy|daemons::d1…`, `pr|policy|daemons::d2…`, `pr|e2e-kind-local.sh|L26`, and `full|workers|reach::r1…` to `r3…`
 with renders of chart-policy.test.sh as twins, each seen failing on its seeded fault: a fixed range left out, a label that changes the
-template with the switch, and a check that passes after one failed try. `scripts/ci/ci-e2e-map.txt` gets the new files, and the two
-new templates also select `workers`.
+template with the switch, and a check that passes after one failed try.
+
+`scripts/ci/ci-e2e-map.txt` gets three lines, each `policy,workers`: `crates/micold-e2e/src/fleet/probe.rs`,
+`crates/micold-e2e/src/fleet/outside.rs` and `scripts/e2e/e2e-kind-outside.sh`. The new templates get no line: product code may not
+select a shard of the full set (`scripts/tests/ci-plan.test.sh`). `deploy/helm/*` already selects `policy`, which proves enforcement on
+Calico, and a change to `chart-policy.test.sh`, the rows' twin, already runs `workers`.
 
 ## Risks
 

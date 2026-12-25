@@ -134,8 +134,9 @@ own script with a stand-in for `nc`, so the logic of the four cases is tested wi
 ## R12. Overlap with PR #3009 (#2996)
 
 Both change `values.yaml`, `values.schema.json`, `README.md` of the chart, `ci-kind-checks.txt`, `tests/workers/main.rs` and
-`e2e-kind-workers.sh`, in different places. To keep it small: the helpers go in their own file `templates/_daemon-policy.tpl` and not in
-`_helpers.tpl`, no listener, pod or provisioning code changes, no CRD, and the shard's description in `ci-kube-shards.json` stays. Expected
+`e2e-kind-workers.sh`, in different places, and #3009 one line of `scripts/ci/ci-kube-shards.json`, which this feature changes only if
+the `reach` shard split is used (plan, Risks). To keep it small: the helpers go in their own file `templates/_daemon-policy.tpl` and not in
+`_helpers.tpl`, no listener, pod or provisioning code changes, no CRD, and `ci-kube-shards.json` stays as it is. Expected
 conflicts: the last lines of the workers block in `ci-kind-checks.txt` and the `mod` lines of `tests/workers/main.rs`; keep both sides.
 
 ## R13. What can be tried in a cloud session

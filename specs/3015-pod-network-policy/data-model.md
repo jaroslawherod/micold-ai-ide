@@ -25,7 +25,7 @@ A missing `networkPolicy.daemons` counts as off (R6).
 | Object | Namespace | When |
 |---|---|---|
 | NetworkPolicy `<release>-daemons` | sessions | `daemons.enabled` |
-| Test hooks: Service and Deployment `<release>-policy-target`, Pods `<release>-policy-check-before`, `-daemon`, `-after` | sessions | the provisioner is on, or `daemons.enabled` |
+| Test hooks: Service and Deployment `<release>-policy-target`, Pods `<release>-policy-check-before`, `-daemon`, `-after` | sessions | always (FR-011: with the policy off the check fails) |
 | Warning in the notes | - | the provisioner is on and `daemons.enabled` is not |
 
 The hooks exist in the cluster only while the check runs.
