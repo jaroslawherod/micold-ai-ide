@@ -284,7 +284,8 @@ impl FakeCluster {
                 Self::remove_pod(inner, &(ObjectKind::Pod, outdated));
             }
             let recreate = body["spec"]["strategy"]["type"] == "Recreate";
-            let held = recreate && !owned(inner, &|_, b| !of_it(b)).is_empty();
+            let holds = |v: &ObjectView, b: &Value| !of_it(b) && (v.deleting || active(v));
+            let held = recreate && !owned(inner, &holds).is_empty();
             let mut pods = owned(inner, &|v, _| active(v));
             while pods.len() > want {
                 let gone = pods.pop().unwrap_or_default();
