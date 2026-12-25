@@ -37,6 +37,8 @@ this spec. This spec does not reopen it. Q1 and Q2 stay open for the owner; a la
 - The existing policies' list of private ranges can be narrowed: the install guide tells the administrator to replace it by the real pod and
   service ranges (`docs/user-guide/kubernetes-install.md`, *Restrict the network*). It has neither 100.64.0.0/10 nor 169.254.0.0/16.
 - The orchestrator has separate ports for daemon links (8443 by default), enrolment (8444), the client API and monitoring.
+- Where the client API is on, it listens on the orchestrator pod's loopback by default: other pods reach it only where the installation
+  binds it to every address or publishes it on a node port. The workers end-to-end suite does neither today.
 - The repository says in several places that kind's own network does not enforce policies. It does since kind v0.24; the project uses v0.33.
 - The workers end-to-end suite uses a fake GitHub inside the cluster over plain HTTP on port 8080, so it needs an exception.
 
@@ -56,7 +58,7 @@ ordinary pod, then run a worker's task to a pushed commit.
 **Acceptance Scenarios**:
 
 1. **Given** the policy is on and a worker is running, **When** a process in its pod tries the database, another pod, the orchestrator's client
-   API, an address in each blocked range or the cloud metadata address, **Then** no connection opens, while an ordinary pod opens a connection to the same targets.
+   API (where the installation exposes it to pods), an address in each blocked range or the cloud metadata address, **Then** no connection opens, while an ordinary pod opens a connection to the same targets.
 2. **Given** the policy is on, **When** another pod, a second daemon pod included, tries a port on which a process in a daemon pod listens, **Then** no connection opens.
 3. **Given** the policy is on, **When** a new worker starts, **Then** its pod enrols, links, and its session answers a prompt.
 4. **Given** the policy is on and no exception is named, **When** a process in a daemon pod clones from and pushes to a Git server on a public
@@ -99,7 +101,7 @@ whether forbidden connections really fail.
 1. **Given** the policy is on and enforced, **When** the administrator runs the check, **Then** it succeeds and says that the forbidden connection failed and the same connection from an ordinary pod worked.
 2. **Given** the policy is off or was deleted, **When** the check runs, **Then** it fails and says that a daemon pod reached what it must not.
 3. **Given** the policy is present but the cluster's network does not enforce it, **When** the check runs, **Then** it fails in the same way.
-4. **Given** the check's target is down or unreachable for everybody, **When** the check runs, **Then** it fails and says that the test itself did not work, not that the policy does.
+4. **Given** the check's target is down or unreachable for everybody, **When** the check runs, or one of its test pods does not start or finish, **Then** it fails and says that the test itself did not work, not that the policy does.
 5. **Given** the check ran, with any result, **When** the administrator looks at Micold, **Then** no daemon was added or changed, and a second run gives the result of the state at that time.
 
 ---
@@ -119,6 +121,8 @@ and no worker is interrupted by a restart.
 2. **Given** running coordinators and workers, **When** the policy is turned on, turned off, or its list of exceptions changed, **Then** none of their pods restarts.
 3. **Given** the policy was just turned on, **When** a running daemon pod starts a new forbidden connection, **Then** it is refused, as in a pod made later.
 4. **Given** the policy is on, **When** the administrator upgrades or reads the notes, **Then** the warning is not shown.
+5. **Given** only the user guide, **When** the administrator follows it, **Then** they can turn the policy on, name a service and run the check, and they
+   find what the policy allows, what it blocks and what it does not stop (FR-018, FR-019), with no statement left that kind's own network does not enforce policies (FR-020).
 
 ---
 
@@ -149,7 +153,7 @@ service of the home network or turn the policy off without touching the reposito
 - **The sessions namespace is the installation's own, or another one**: both work. In the first case the policy does not touch the database, orchestrator, web and listener pods beside the daemon pods.
 - **The cluster's ranges were narrowed**: when the administrator set the existing list to the real pod and service ranges, the five fixed ranges stay blocked for daemon pods.
 - **The cluster uses public-looking addresses for pods or services**: they count as blocked once the administrator named them as the cluster's ranges. The guide says so.
-- **DNS on a node-local address** in 169.254.0.0/16, and **a public name for the orchestrator that leads to a private address**: both need an exception. The guide names both. An exception can therefore open UDP as well as TCP.
+- **DNS on a node-local address** in 169.254.0.0/16, and **an orchestrator address outside the cluster** that is private or has a port other than 443 (a public name that leads to a private address included): each needs an exception. The guide names both cases. An exception can therefore open UDP as well as TCP.
 - **An exception by pods is told by the pods' own port**, which can differ from the port of the service in front of them. The guide says so.
 - **A very wide exception** (for example every address on every port) is accepted: it is the administrator's choice.
 - **IPv6**: closed, except for a range that an exception names.
@@ -180,7 +184,7 @@ service of the home network or turn the policy off without touching the reposito
   | IPv6 addresses | nothing | blocked |
 
 - **FR-005**: The five fixed blocked ranges MUST NOT be removable or narrowed by any setting; ranges the administrator names as the cluster's own MUST be blocked in addition. Only an exception opens a part of them.
-- **FR-006**: With the policy on, a coordinator's and a worker's session MUST still start, link, reach the Claude API, and clone and push over HTTPS on port 443 to a public address, with no exception.
+- **FR-006**: With the policy on, a coordinator's and a worker's session MUST still start, link, reach the Claude API, and clone and push over HTTPS on port 443 to a public address, with no exception, where DNS and the orchestrator are reached at their in-cluster addresses.
 
 **Exceptions**
 
@@ -191,7 +195,7 @@ service of the home network or turn the policy off without touching the reposito
 **The check**
 
 - **FR-010**: One command, usable at any time after an install, MUST tell whether a forbidden connection from a pod with the daemon label fails while the same connection from an ordinary pod succeeds. It MUST succeed only when both are true.
-- **FR-011**: The check MUST fail when the policy is off, missing or not enforced, and when the ordinary pod cannot reach the target. Its message MUST tell these two cases apart: *the pod is not restricted* and *the test did not work*.
+- **FR-011**: The check MUST fail when the policy is off, missing or not enforced, and when the test did not work: the ordinary pod cannot reach the target, or either test pod does not start or finish. Its message MUST tell these two cases apart: *the pod is not restricted* and *the test did not work*.
 - **FR-012**: The check MUST NOT add, change or stop a daemon, restart a pod or need any access to the internet beyond fetching images, and a run MUST NOT be prevented by an earlier one.
 
 **On, off and upgrade**
@@ -209,18 +213,22 @@ service of the home network or turn the policy off without touching the reposito
 
 - **FR-018**: The user guide MUST say how to turn the policy on, what is allowed and blocked (among it Git over SSH, plain HTTP on port 80, DNS servers outside the cluster, and IPv6), how to name a service, how to run the check and read its result, and how to do all of this in the local stack. The values that the guide's section *Restrict the network* tells the administrator to copy MUST have the policy on.
 - **FR-019**: The user guide MUST say what the policy does not stop: data sent to any public site on 443, to GitHub or through DNS lookups; names, because it filters addresses; the pod's own node, as far as the tests show; connections already open; the first moments of a pod; and daemon pods outside the sessions namespace.
-- **FR-020**: The statements in the repository that kind's own network does not enforce policies MUST be corrected.
+- **FR-020**: The statements in the repository that kind's own network does not enforce policies MUST be corrected: in `deploy/helm/micold/values.yaml`,
+  `deploy/helm/micold/README.md`, `docs/user-guide/kubernetes-install.md`, `deploy/kind/policy.yaml` and `scripts/e2e/e2e-kind-policy.sh`.
 
 ### Verification required by the plan of #3014
 
 These come from the issue's *Tests*. The plan and the tasks must cover each.
 
-- **V-001** (kind's own network): the `workers` suite runs with the policy on and the fake GitHub as a named service. A new test tries each forbidden target from a real worker's pod, and from an ordinary pod that must succeed. A container outside the node plays the metadata address.
+- **V-001** (kind's own network): the `workers` suite runs with the policy on and the fake GitHub as a named service. A new test tries each forbidden target from a real worker's pod, and from an ordinary pod that must succeed. For the test, the installation exposes the client API to pods. Every forbidden target has a stand-in
+  that the ordinary pod reaches: the database and another pod stand for 10.0.0.0/8, and containers outside the node hold one address in each of
+  172.16.0.0/12, 192.168.0.0/16 and 100.64.0.0/10 and play the metadata address for 169.254.0.0/16.
 - **V-002** (kind's own network and Calico): a pod with the daemon label reaches a stand-in on a 203.0.113.x address, in a container beside the node, on 443 and is refused on another port there, while an ordinary pod reaches both. One clone and one push over TLS on 443 go to that stand-in with no exception named.
 - **V-003** (Calico): a new case of the `policy` suite with pods that carry the daemon label, in a sessions namespace of its own.
 - **V-004**: every new check has a row in `scripts/ci/ci-kind-checks.txt`; the Calico ones run on pull requests.
 - **V-005**: `scripts/tests/chart-policy.test.sh` and `chart-local.test.sh` cover on and off, the ranges, the exceptions, one and two namespaces.
-- **V-006**: one local stack end-to-end row: the check passes at start, and warns after the policy is deleted.
+- **V-006**: one local stack end-to-end row, in the test mode with the fake GitHub (FR-017): the check passes at start, the stack's existing flows
+  pass with the policy on, and the check warns after the policy is deleted.
 
 ### Key Entities
 
@@ -231,7 +239,7 @@ These come from the issue's *Tests*. The plan and the tasks must cover each.
 
 ### Measurable Outcomes
 
-- **SC-001**: On both networks used in CI, every forbidden destination that an ordinary pod reaches (the database, another pod, the client API, a private address, the metadata address, another port of a public address) gives 0 connections from a daemon pod.
+- **SC-001**: On both networks used in CI, every forbidden destination that an ordinary pod reaches (the database, another pod, the client API exposed to pods, an address in each blocked range, the metadata address, another port of a public address) gives 0 connections from a daemon pod.
 - **SC-002**: With the policy on, the whole existing workers suite passes with exactly one exception, its fake GitHub, and a clone and a push over HTTPS to a public address pass with none.
 - **SC-003**: Turning the policy on and off again with running workers restarts 0 pods, and a new forbidden connection from a running pod is refused at most 1 minute after the setting was applied.
 - **SC-004**: The check gives its result within 3 minutes and is right in all four cases: enforced, missing, not enforced, target down.
