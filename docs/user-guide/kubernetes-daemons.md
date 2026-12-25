@@ -113,7 +113,9 @@ command** (Settings › Project) to
 mise trust && mise install
 ```
 
-Each new worktree on the daemon then runs it before you build. Everything it
+Each new worktree on the daemon then runs it before you build. The tools are not on a
+session's `PATH` by themselves: run them through `mise exec --`, for example `mise exec -- cargo
+build`, or through `mise run <task>`. Everything it
 installs — Rust with its components, Node, uv, Go and the rest — lands in the pod's home, not in
 the image, and needs no root. It stays there when the pod restarts, and every worktree on that
 daemon shares it: a second worktree of the same project finds the toolchain already installed and
@@ -124,21 +126,24 @@ The basic image does not carry any project's language toolchain (that is what `m
 for), nor system libraries beyond the ones above: a crate that links PostgreSQL's `libpq`, OpenSSL
 or SQLite through `pkg-config`, for example, does not build on it as it is. A session cannot install
 those itself either, because it does not run as root. For such a project, build an image of your
-own `FROM` the basic image with the packages it needs, and give it to
-a daemon as its image. This one adds `libpq`'s development files:
+own `FROM` the basic image with the packages it needs. A pod the orchestrator creates runs
+`/micold-daemon` from its image, so copy it in from the published daemon image. This one does that
+and adds `libpq`'s development files:
 
 ```dockerfile
 FROM ghcr.io/jaroslawherod/micold-basic:97e0b963519fe8d8
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libpq-dev \
  && rm -rf /var/lib/apt/lists/*
+COPY --from=ghcr.io/jaroslawherod/micold-daemon:0.18.0 /usr/local/bin/micold-daemon /micold-daemon
 ```
 
 Save it as `Containerfile` in an empty folder, and build it there with `docker build -t
-my-project-image -f Containerfile .` or `podman build -t my-project-image -f Containerfile .`. Give
-`my-project-image` as the daemon's image. In a session there, `pkg-config --libs libpq` prints
-`-lpq`, and the setup command above works as on the basic image. Keep the `FROM` line on the tag
-this page names when you update the application, so your image has what the application expects.
+my-project-image -f Containerfile .` or `podman build -t my-project-image -f Containerfile .`. Push it to
+a registry your cluster pulls from and give that reference as the daemon's image. In a session there,
+`pkg-config --libs libpq` prints `-lpq`, and the setup command above works as on the basic image.
+Keep the `FROM` line on the tag this page names, and change `0.18.0` to the version of your
+orchestrator, then rebuild, each time you upgrade it.
 
 ## What happens when it starts
 

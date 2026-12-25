@@ -26,6 +26,14 @@ else
   fail "the own-image example does not install libpq-dev"
 fi
 
+# The orchestrator's pod runs /micold-daemon from the image it is given.
+if scripts/checks/check-guide-own-image.sh --print |
+  grep '^COPY --from=ghcr\.io/jaroslawherod/micold-daemon:[0-9.]* /usr/local/bin/micold-daemon /micold-daemon$' >/dev/null; then
+  pass "the own-image example copies the published daemon to /micold-daemon"
+else
+  fail "the own-image example does not put the daemon at /micold-daemon"
+fi
+
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 sed '/^```dockerfile$/,/^```$/d' docs/user-guide/kubernetes-daemons.md >"$tmp/page.md"

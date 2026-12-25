@@ -951,8 +951,6 @@ impl Binding {
     }
 }
 
-impl Binding {}
-
 impl Serialize for DaemonRuntime {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::Error;
