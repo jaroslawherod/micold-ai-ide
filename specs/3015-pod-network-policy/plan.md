@@ -36,7 +36,7 @@ end-to-end tests only
 
 **Scale/Scope**: about 15 tasks; one PR at the end of the whole run
 
-No NEEDS CLARIFICATION is left. One fact is settled by the tests and not by this plan: whether kind's network lets a pod reach its own node (R10).
+No NEEDS CLARIFICATION is left. One fact is settled by the tests: whether kind's network lets a pod reach its own node (R10 expects not).
 
 ## Constitution Check
 

@@ -121,9 +121,11 @@ the pod's address and on the node port, while the API stays on loopback.
 
 ## R10. The pod's own node
 
-Probe on Calico: a daemon pod cannot open the node's kubelet, API server or a node port; the node can open the pod's port. On kind's network
-this is *open*: its rules sit after routing, so traffic to the node itself is probably not filtered. The new tests print what they find on
-both networks, then pin it, and the guide states it. A difference later fails the test and so asks for a new sentence in the guide.
+On Calico (`d1`, run in this session): a daemon pod cannot open its node's kubelet, and a process on the node opens the pod's port. On kind's
+network the source of its policy engine says the same (kindnetd v20260820 has kube-network-policies v1.0.1-0.20260528073847-f67f0fb35e2b,
+`pkg/dataplane/controller.go`): a chain at the input hook puts new connections from a pod to its own node through the policies, and
+connections that a root process of the node makes are accepted unseen. `r1` pins both; no run has shown it yet, CI's is the first. The guide
+states it. A difference later fails the test and so asks for a new sentence in the guide.
 
 ## R11. Which checks run on a pull request
 

@@ -58,7 +58,7 @@ CONF
 }
 
 outside_up() {
-  local cluster="$1" git_image="$2" name="micold-e2e-outside-$1" git_name="micold-e2e-outside-git-$1" ip a add="" i
+  local cluster="$1" git_image="$2" name="micold-outside-$1" git_name="micold-outside-git-$1" ip a add="" i
   outside_down "$cluster"
   OUTSIDE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/micold-outside-XXXXXX")" || return 1
   outside_files "$OUTSIDE_DIR" || { say "the stand-in's certificates could not be made" >&2; return 1; }
@@ -86,7 +86,7 @@ outside_up() {
 
 outside_down() {
   local cluster="$1" a
-  "$CONTAINER_RT" rm -f "micold-e2e-outside-git-$cluster" "micold-e2e-outside-$cluster" >/dev/null 2>&1 || true
+  "$CONTAINER_RT" rm -f "micold-outside-git-$cluster" "micold-outside-$cluster" >/dev/null 2>&1 || true
   for a in "${OUTSIDE_ADDRESSES[@]}"; do
     "$CONTAINER_RT" exec "$cluster-control-plane" ip route del "$a/32" >/dev/null 2>&1 || true
   done

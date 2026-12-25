@@ -69,6 +69,36 @@ pub fn check(cluster: &Cluster) -> Checked {
     }
 }
 
+/// `networkPolicy.daemons` of the release `micold`, as its values have it.
+pub fn setting(cluster: &Cluster) -> Value {
+    let out = Command::new("helm")
+        .args(["get", "values", "micold", "-a", "-o", "json"])
+        .args(["-n", &cluster.namespace, "--kube-context", &cluster.context])
+        .output()
+        .expect("helm get values");
+    let values: Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stderr)));
+    values["networkPolicy"]["daemons"].clone()
+}
+
+/// Upgrades the release `micold` with its own values and `networkPolicy.daemons` as `daemons` says, from the chart of
+/// `MICOLD_E2E_CHART`. A suite that patched one of its objects does not hold the upgrade up.
+pub fn upgrade(cluster: &Cluster, daemons: &Value) {
+    let chart = std::env::var("MICOLD_E2E_CHART").expect("MICOLD_E2E_CHART names the chart");
+    let out = Command::new("helm")
+        .args(["upgrade", "micold", &chart, "--reuse-values"])
+        .args(["--set-json", &format!("networkPolicy.daemons={daemons}")])
+        .args(["--force-conflicts", "-n", &cluster.namespace])
+        .args(["--kube-context", &cluster.context])
+        .output()
+        .expect("helm upgrade");
+    assert!(
+        out.status.success(),
+        "helm upgrade: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 /// What a new object may not have: the server fills it in.
 fn as_new(mut object: Value) -> Value {
     if let Some(meta) = object["metadata"].as_object_mut() {

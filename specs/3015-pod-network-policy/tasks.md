@@ -67,7 +67,7 @@ reaches the rest.
   {app.kubernetes.io/name: fake-github}, namespace: <release namespace>, ports: [8080]}` after the other entries, and `policy` renders
   no exception (a case of its own); `deploy/environments/e2e/workers.yaml` sets `orchestrator.api.nodePort`
   (R9); the other suites' environments stay off.
-- [ ] T009 [US2] kind's network: `scripts/e2e/e2e-kind-workers.sh` calls `outside_up`/`outside_down`;
+- [X] T009 [US2] kind's network: `scripts/e2e/e2e-kind-workers.sh` calls `outside_up`/`outside_down`;
   `e2e/tests/workers/reach.rs` (+ `mod` in `main.rs`) test `r1`: from a worker's, a coordinator's and a user-added daemon's pod every row
   of FR-004, each beside an ordinary pod that gets through (`/dev/tcp` under `timeout`); the named fake GitHub on 8080 and no other port,
   a second service not named; nothing opens a port of a worker's pod; clone and push over TLS to 203.0.113.10; pin the node's answer
@@ -90,7 +90,7 @@ when the test failed.
   contract, with `{{ .Release.Name }}` and `{{ .Release.Namespace }}` for its two names, in `chart/templates/NOTES.txt` (target on port 8080); no `--hide-notes` (Helm 4.3.2 has none).
 - [X] T012 [US3] `d2` in `e2e/tests/policy/daemons.rs`: the check passes; with the policy deleted it prints
   `NOT RESTRICTED: a daemon pod`. Row `pr|policy|daemons::d2…`.
-- [ ] T013 [US3] `r3` in `e2e/tests/workers/reach.rs`: the check with the policy on, deleted, not enforced (kind's network pods away,
+- [X] T013 [US3] `r3` in `e2e/tests/workers/reach.rs`: the check with the policy on, deleted, not enforced (kind's network pods away,
   put back by a guard) and target unreachable (a policy that lets nobody in); each time the message, the exit status and the unchanged
   list of daemons. Row `full|workers|reach::r3…`, twin seen failing on a check that passes after one failed try.
 
@@ -102,7 +102,7 @@ when the test failed.
   is on and `daemons.enabled` is not, none when on; values of an old release (no `networkPolicy.daemons`) render as off; on and off
   differ only in the policy object, and so do no exception and one exception (FR-013).
 - [X] T015 [US4] The warning with the guide's section in `chart/templates/NOTES.txt`.
-- [ ] T016 [US4] `r2` in `e2e/tests/workers/reach.rs`: off and on through `helm upgrade --reuse-values` with a coordinator and a worker
+- [X] T016 [US4] `r2` in `e2e/tests/workers/reach.rs`: off and on through `helm upgrade --reuse-values` with a coordinator and a worker
   running: same pods and restart counts, open while off, a new connection refused within 1 minute after on (SC-003); then an
   exception for a service of the test, added by the same `helm upgrade`: its named port opens within a minute, and again the same pods and
   restart counts. Row
