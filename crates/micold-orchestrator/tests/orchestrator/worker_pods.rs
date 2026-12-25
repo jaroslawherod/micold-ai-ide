@@ -402,17 +402,31 @@ impl Stand {
         }
     }
 
+    /// The orchestrator stopped as a process stops: no start of it goes on or writes any more.
+    async fn stop(
+        self,
+    ) -> (
+        Arc<tempfile::TempDir>,
+        Arc<PlayedListener>,
+        Arc<FakeTemplates>,
+    ) {
+        let dir = self.api.stop().await;
+        let ended = self.service.supervisor().ended();
+        within("its starts end with it", ended).await;
+        (dir, self.listener, self.templates)
+    }
+
     /// [`Self::restart`] with `sql` run on the store in between.
     async fn restart_after(self, sql: &'static str) -> Self {
-        let dir = self.api.stop().await;
+        let (dir, listener, templates) = self.stop().await;
         run_sql(dir.path(), sql).await;
-        Self::on(dir, self.listener, self.templates).await
+        Self::on(dir, listener, templates).await
     }
 
     /// The orchestrator stopped and started again on its data; the pods live on.
     async fn restart(self) -> Self {
-        let dir = self.api.stop().await;
-        Self::on(dir, self.listener, self.templates).await
+        let (dir, listener, templates) = self.stop().await;
+        Self::on(dir, listener, templates).await
     }
 }
 
@@ -1074,15 +1088,14 @@ async fn a_start_goes_on_after_a_restart_at_every_step() {
         "DELETE FROM provision_attempts; DELETE FROM provisioned_daemons \
          WHERE id = (SELECT instance FROM worker_pods)",
     ] {
-        let listener = Arc::clone(&stand.listener);
-        let dir = stand.api.stop().await;
+        let (dir, listener, templates) = stand.stop().await;
         if sql.starts_with("DELETE") {
             let name = instance_name(first.instance.as_ref().unwrap());
             // The row can be stored before its instance is made: then there is nothing to delete.
             let _ = listener.instances.delete(&name).await;
         }
         run_sql(dir.path(), sql).await;
-        stand = Stand::on(dir, listener, stand.templates).await;
+        stand = Stand::on(dir, listener, templates).await;
         assert_eq!(stand.workers().await[0].instance, first.instance);
     }
     stand.listener.play(Play::Run);
@@ -1786,6 +1799,25 @@ async fn a_worker_daemon_that_lists_nothing_is_kept() {
     assert_eq!(stand.listener.up(), ["p1"]);
 }
 
+/// Counts every stopped unit that runs again, for [`Stand::revived`].
+const COUNT_REVIVED: &str = "CREATE TABLE revived (id TEXT); \
+     CREATE TRIGGER revived AFTER UPDATE ON units \
+     WHEN OLD.state = 'stopped' AND NEW.state = 'running' \
+     BEGIN INSERT INTO revived VALUES (NEW.id); END";
+
+impl Stand {
+    /// How many stopped units ran again since [`COUNT_REVIVED`].
+    async fn revived(&self) -> i64 {
+        read(self.dir(), |db| {
+            let count = sqlx::query_scalar("SELECT COUNT(*) FROM revived");
+            db.block_on(async { count.fetch_one(db.pool()).await })
+                .unwrap()
+                .unwrap()
+        })
+        .await
+    }
+}
+
 /// FR-033 (review A F4): the worker of a deleted worktree stays stopped, also when a user starts its
 /// session in the kept pod to save the work.
 #[tokio::test(flavor = "multi_thread")]
@@ -1800,14 +1832,7 @@ async fn the_worker_of_a_deleted_worktree_is_not_revived_by_its_session() {
     let args = json!({"session": row.unit});
     let kept = stand.call(&office, "delete_worktree", args).await.unwrap();
     assert_eq!(kept["state"], "kept", "{kept}");
-    stand
-        .sql(
-            "CREATE TABLE revived (id TEXT); \
-             CREATE TRIGGER revived AFTER UPDATE ON units \
-             WHEN OLD.state = 'stopped' AND NEW.state = 'running' \
-             BEGIN INSERT INTO revived VALUES (NEW.id); END",
-        )
-        .await;
+    stand.sql(COUNT_REVIVED).await;
     // At such a second every tick of the capacity watch looks at the sessions of ended workers.
     stand.later(10 - u64::try_from(stand.now() % 10).unwrap());
     let mut ws = stand.api.client().await;
@@ -1817,14 +1842,7 @@ async fn the_worker_of_a_deleted_worktree_is_not_revived_by_its_session() {
     assert_eq!(started["type"], "ok", "{started}");
     // Two looks at a session that runs take back a worker that was started again.
     tokio::time::sleep(Duration::from_secs(9)).await;
-    let revived: i64 = read(stand.dir(), |db| {
-        let count = sqlx::query_scalar("SELECT COUNT(*) FROM revived");
-        db.block_on(async { count.fetch_one(db.pool()).await })
-            .unwrap()
-            .unwrap()
-    })
-    .await;
-    assert_eq!(revived, 0, "it is stopped for good");
+    assert_eq!(stand.revived().await, 0, "it is stopped for good");
     assert_eq!(stand.workers().await[0].state, WorkerState::Kept);
 }
 

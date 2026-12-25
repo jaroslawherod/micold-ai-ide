@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use micold_core::fleet::daemon_instance::names::instance_name;
+use micold_core::fleet::daemon_instance::{DaemonInstanceStatus, Phase};
 use micold_core::fleet::provisioning::{
     FailureCause, FailureRecord, KindSettings, KubernetesSettings, ProvisionFailure, ProvisionKind,
     ProvisionState, StateKind, Step, TransitionError,
@@ -179,6 +180,45 @@ fn concurrent_starts_give_one_run() {
     gate.add_permits(1);
     rig.idle("d1");
     assert_eq!(rig.fake.start_count(), 1);
+    assert_eq!(rig.state("d1"), ProvisionState::Running);
+}
+
+/// #2915: the next orchestrator finds the row as the stopped one left it, and nothing of the
+/// stopped one writes to it or makes an instance after that.
+#[test]
+fn a_start_ends_with_its_orchestrator_and_writes_nothing_after_it() {
+    let instances = Arc::new(FakeInstances::new());
+    let bounds = CrdBounds {
+        poll: Duration::from_millis(5),
+        ..CrdBounds::default()
+    };
+    let rig = rig_with(Arc::new(CrdProvisioner::new(
+        instances.clone(),
+        Arc::new(MemoryLease::default()),
+        "default",
+        bounds,
+        Arc::new(|| 1_000),
+    )));
+    let serving = rig.supervisor.serving_guard();
+    rig.add("d1", ProvisionState::Stopped, 0);
+    rig.start("d1").unwrap();
+    let name = instance_name("d1");
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while instances.instance(&name).is_none() {
+        assert!(std::time::Instant::now() < deadline, "no instance");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    drop(serving);
+    // At once, not when the start is given up.
+    let ended =
+        async { tokio::time::timeout(Duration::from_secs(10), rig.supervisor.ended()).await };
+    rig.block(ended).expect("the start ends");
+    // What the next orchestrator makes of it while the pod of the instance comes up.
+    rig.store
+        .set_state("d1", &ProvisionState::Running, None, 1_000)
+        .unwrap();
+    instances.set_status(&name, DaemonInstanceStatus::new(Phase::Starting));
+    std::thread::sleep(Duration::from_millis(200));
     assert_eq!(rig.state("d1"), ProvisionState::Running);
 }
 

@@ -380,7 +380,6 @@ fn parse_permission_mode(name: &str) -> Result<PermissionMode, OpError> {
 
 /// `model`, `effort`, `permission_mode` and `confirm_bypass` of a create call (#2226,
 /// FR-002..FR-005). A refusal comes before anything is created.
-/// The session parameters of a call's arguments.
 pub fn session_parameters(args: &Map<String, Value>) -> Result<SessionParameters, OpError> {
     let model = optional_string(args, "model")?
         .map(|name| {
@@ -841,8 +840,9 @@ const TOOLS: &[Tool] = &[
         name: "create_worktree",
         description: "Create a worktree exactly as the app's create-worktree dialog does: under \
             the project's .claude/worktrees/, recorded as created by the app, shown in every \
-            window. A coordinator's worker starts on its workers' default \
-            model and effort unless the call names its own. Two alternatives. (1) A literal branch: branch, with mode new_branch (default, \
+            window. A coordinator's worker starts on its workers' default model and effort \
+            unless the call names its own. Two alternatives. (1) A literal branch: branch, with \
+            mode new_branch (default, \
             starts a new branch at HEAD), existing_local (checks out a local branch no worktree \
             holds) or track_remote (starts a local branch from <remote>/<branch>), and name as the \
             directory name (default: derived from the branch). (2) The form's inputs: type (feat, \

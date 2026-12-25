@@ -26,6 +26,7 @@ use super::decisions_store::StoredDecision;
 use super::messages::BOUNCE_QUESTION;
 use super::queue_store::{Failure, SqlQueueStore, StoredTask, COLUMNS};
 use super::worker_pods_store::{rows_in, PodWrite};
+use crate::fleet::provisioning::PROVISIONED_ID_PREFIX;
 
 /// What a board run knows from outside the queue's tables.
 #[derive(Clone, Copy)]
@@ -873,7 +874,8 @@ impl SqlQueueStore {
 
     /// The worker `unit` of a task that goes on after a hold ([`goes_on`]) runs again, parked, whether
     /// it failed or was stopped before (#2956 research R6): the look at the sessions brings it back as any other.
-    /// One that was lost with its pod has nothing to go on in and stays stopped (#2915 FR-024).
+    /// One that was lost with its pod, or whose provisioned daemon is gone, has nothing to go on in and stays stopped
+    /// (#2915 FR-024), and so does one whose worktree was deleted, in a pod kept for its work (FR-033).
     async fn revive(
         &self,
         conn: &mut AnyConnection,
@@ -887,12 +889,17 @@ impl SqlQueueStore {
              AND NOT EXISTS (SELECT 1 FROM units o WHERE o.tenant_id = units.tenant_id \
              AND o.project = units.project AND o.worktree = units.worktree AND o.state = 'running') \
              AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.tenant_id = units.tenant_id \
-             AND m.coordinator_id = units.coordinator_id AND m.request_id = $4)",
+             AND m.coordinator_id = units.coordinator_id AND m.request_id = $4) \
+             AND NOT EXISTS (SELECT 1 FROM worker_pods w WHERE w.tenant_id = units.tenant_id \
+             AND w.unit_id = units.id AND w.over IS NOT NULL) \
+             AND (units.daemon_id NOT LIKE $5 OR EXISTS (SELECT 1 FROM provisioned_daemons p \
+             WHERE p.tenant_id = units.tenant_id AND p.id = units.daemon_id))",
         )
         .bind(self.tenant())
         .bind(unit.to_owned())
         .bind(now)
         .bind(super::worker_pods::lost_key(unit))
+        .bind(format!("{PROVISIONED_ID_PREFIX}%"))
         .execute(conn)
         .await?;
         Ok(())

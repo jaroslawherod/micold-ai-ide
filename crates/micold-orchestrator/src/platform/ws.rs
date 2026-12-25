@@ -1251,6 +1251,7 @@ impl Connection {
                             prompt: prompt.as_deref(),
                             permission_mode,
                             model: model.as_deref(),
+                            picks: None,
                         },
                     )
                     .await;

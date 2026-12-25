@@ -49,7 +49,7 @@ use crate::fleet::directory::{InProcess, LinkDirectory};
 use crate::fleet::link_start::{project_holding, LinkStartOps};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::fleet::provisioning::crd::read_template;
-use crate::fleet::provisioning::ProvisioningService;
+use crate::fleet::provisioning::{ProvisioningService, PROVISIONED_ID_PREFIX};
 use crate::platform::runtime::Shared;
 use crate::trackers::tokens::TokenService;
 use crate::workspaces::projects_store::{ProjectRow, Reconcile};
@@ -431,7 +431,7 @@ impl WorkerPods {
         started: &mut Option<StartedAs>,
     ) -> Seen {
         let now = self.hands.tokens().map_or(row.updated_at, |t| t.now());
-        let next = format!("prov-{}", uuid::Uuid::new_v4().simple());
+        let next = format!("{PROVISIONED_ID_PREFIX}{}", uuid::Uuid::new_v4().simple());
         let mut seen = Seen::nothing(now, &next);
         let coordinator = row.coordinator.clone();
         let unit = row.unit.clone();
@@ -1148,7 +1148,7 @@ fn daemon_name(row: &WorkerRecord, id: &str) -> String {
         .filter(|c| !c.is_control())
         .take(70)
         .collect();
-    let end = id.strip_prefix("prov-").unwrap_or(id);
+    let end = id.strip_prefix(PROVISIONED_ID_PREFIX).unwrap_or(id);
     format!("{clean} {}", end.get(..8).unwrap_or(end))
 }
 
