@@ -13,8 +13,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-256ucw
 started: 2026-12-25
-phase: clarify
-next_step: "Plan unit. Before the design PR: the answer of the user to the card on model and effort per start (D12, D13)."
+phase: plan
+next_step: "Plan review round 1 (the plan unit has no Agent tool): prompt /tmp/scratch-2996/plan-review-prompt.txt; fix, then tasks unit. Before the design PR: the answer of the user to the card on model and effort per start (D12, D13)."
 prs: []
 milestones: []
 tasks:
@@ -34,6 +34,16 @@ tasks:
     effort: default
     executes: unit
     state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: PLAN
+    unit: Plan 2996
+    model: opus
+    effort: default
+    executes: unit
+    state: in_progress
     gates:
       - gate: local-gate
         status: excluded
@@ -135,6 +145,36 @@ decisions:
     answer: "Only when the administrator lowers the limit after the confirmation: the newer act counts (FR-019)."
     by: agent-resolved
     evidence: spec.md FR-019
+  - id: D17
+    phase: plan
+    question: "Which custom resource holds the values?"
+    answer: "A new kind WorkerSettings, one per project; DaemonInstance gets one optional reference."
+    by: agent-resolved
+    evidence: "research.md R1"
+  - id: D18
+    phase: plan
+    question: "How does a value wait for the next pod?"
+    answer: "A scheduling gate on worker pods, opened by the listener once the values match. A second hash keeps values out of the template rollout. Needs Kubernetes 1.30 and patch on pods for the listener; no replacement worker pod starts while the listener is down."
+    by: agent-resolved
+    evidence: "research.md R2, R3"
+  - id: D19
+    phase: plan
+    question: "How is a worker started again after an out-of-memory kill?"
+    answer: "The orchestrator sets the instance suspended and back after the turn; the daemon holds its resume after a container restart until the orchestrator answers."
+    by: agent-resolved
+    evidence: "research.md R4, R5"
+  - id: D20
+    phase: plan
+    question: "Where do the limits live?"
+    answer: "In the DaemonTemplate, written by the chart, outside the template hash."
+    by: agent-resolved
+    evidence: "research.md R9"
+  - id: D21
+    phase: plan
+    question: "What of delivery 1 waits for #2995?"
+    answer: "Only M4: status, notice and interrupted mark, behind one seam. M1 to M3 are built first."
+    by: agent-resolved
+    evidence: "research.md R13; nothing of #2995 is on the remote on 2026-12-25"
 reviews:
   - review: Spec review
     round: 1
@@ -149,6 +189,6 @@ reviews:
     head: d3743187b2ccd9768e514861df15ac05670fd85d
     verdict: "CHANGES: 1 MAJOR 2 MINOR, all fixed; mechanical fixes, no third round"
 declined: []
-handover: None.
+handover: "Plan, research, data model, contracts and quickstart are written. Next: plan review round 1, its fixes, then PLAN done and the tasks unit."
 escalation: None.
 followups: []

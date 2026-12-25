@@ -1,0 +1,90 @@
+# Data model: coordinator worker tuning (#2996)
+
+## In the cluster
+
+### `WorkerSettings` (new kind, one per project)
+
+Name: `project-` and the first 16 hex digits of SHA-256 over tenant and project id. Written by the orchestrator, or an administrator.
+
+| Field | Meaning | Rule |
+|---|---|---|
+| `spec.project` | project id | immutable |
+| `spec.memory`, `spec.cpu` | `{value, aboveLimit?, change?}`; quantities | `aboveLimit` is the largest limit it was confirmed against (FR-018, FR-019) |
+| `spec.model`, `spec.effort` | `{value, change?}` | |
+| `spec.startupScript`, `spec.instructions` | `{value, change?}` | up to 64 KiB each, delivery 2 |
+| `spec.env[]` | `{name, value, change?}` | unique name, delivery 2 |
+| `spec.skills[]`, `spec.hooks[]`, `spec.mcpServers[]` | `{name, content, change?}` | unique name, up to 64 KiB each, delivery 2 |
+| `metadata.annotations["micold.dev/fence"]` | last fence (research R8) | |
+
+`change` is the id of the confirmed change that wrote the value. A value with no `change`, or that differs from what that change wrote, reads as "changed in the cluster". All values together: at most
+512 KiB (FR-039), checked by the orchestrator. An invalid value written in the cluster (not a quantity, for example) is ignored for the pod and shown with that reason; the default applies.
+
+### `DaemonInstance` (additions)
+
+- `spec.workerSettingsRef.name?`: worker only, may be set once.
+- `status.lastTermination?`: `{reason: OutOfMemory|Error|Evicted, exitCode?, finishedAt, memoryLimit}`; the newest, kept over pods.
+- `status.restarts?`: container restarts and replaced pods since the instance was made.
+- `status.applied?`: `{settingsHash, memory, cpu}` of the pod bound to a node; `status.wanted?` the same for a pod that is not placed.
+
+No new phase. A pod that waits at the gate is `Starting` without a reason.
+
+### `DaemonTemplate` (addition)
+
+`spec.workerLimits?`: `{memory: {min, max}, cpu: {min, max}}`, default 1Gi to 12Gi and 500m to 8. `refusal()` checks min ≤ max. Not in the template hash.
+
+### Effective value (pure, `micold-core/src/fleet/daemon_instance/worker_settings.rs`)
+
+1. No project value: the template's.
+2. Within the limits: the value.
+3. Below the smallest: the smallest, marked *cut*.
+4. Above the largest: the value, marked *above the limit*, when `aboveLimit` is set and the largest limit now is not lower than it; else the largest, marked *cut*.
+
+## In the database (migration `0037_worker_tuning.sql`, SQLite and PostgreSQL; all rows carry `tenant_id`)
+
+### `worker_evidence`
+
+`id`, `project`, `coordinator`, `unit`, `task`, `kind` (`out_of_memory`, `error`, `evicted`, `no_room`, `script_failed`, `could_not_start`, `unknown`, `memory_use`, `cpu_use`), `measured`, `value_in_force`,
+`exit_code?`, `count`, `first_at`, `last_at`, `last_source`. Unique on `(tenant_id, unit, kind, value_in_force)`: a repeat raises `count` and `last_at`. `last_source` (the end's time, or daemon start and kill counter) makes the same event count once.
+Deleted 30 days after `last_at`, or with the project (FR-040).
+
+### `worker_proposals`
+
+`id` (also the id of its question), `project`, `setting` (`memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`, `skill:<name>`, `hook:<name>`, `mcp_server:<name>`), `old_value?`, `new_value?` (none: remove), `reason`, `evidence` (JSON copy),
+`user_asked`, `above_limit?`, `limits` (at creation), `coordinator`, `replaces?`, `state`, `change_id?`, `answered_by?`, `answered_at?`, `note?`, `created_at`.
+Unique partial index on `(tenant_id, project, setting)` where the state is `open` or `applying` (FR-011).
+
+```text
+open ──confirm──▶ applying ──value is in the resource──▶ confirmed
+  ▲                  │
+  └──not written─────┘
+open ──▶ declined | withdrawn | outdated | replaced      (all final; so is confirmed)
+```
+
+- A newer proposal in the same transaction sets the old one to `replaced`, closes its question and inserts its own. While the old one is `applying`, the call waits up to 10 seconds for the outcome and then checks itself
+  against the new value; after that it is refused with "a confirmation is being stored, try again".
+- `outdated`: at a confirmation, and when a change, a revert, or a new limit or template value is seen (FR-016).
+
+### `worker_changes`
+
+`id`, `project`, `setting`, `old_value?`, `old_above_limit?`, `new_value?`, `new_above_limit?`, `proposal?`, `reverts?`, `coordinator?`, `user`, `reason`, `at`. A revert uses the same `applying` steps with a row in `worker_reverts_pending` (`change_id`, `project`, `setting`, `user`, `at`), which the change replaces.
+Never read to decide a value in force (FR-026). A change can be reverted when the value in force still has its id.
+
+### Columns
+
+- `worker_pods`: `resize` (`none`, `holding`, `suspending`, `starting`, `waiting_for_room`), `resize_memory?`, `resize_cpu?`, `failure` (last failure, JSON), `memory_peak?`, `memory_peak_at?`, `script_told?` (hash of the script whose failure was told).
+- `coordinators`: `last_user_prompt_at` (R11).
+
+## On the link (`DaemonFacts`, all optional, additive)
+
+`memory_peak_mib`, `memory_peak_at`, `oom_kills`, `cpu_use_milli`, `cpu_limit_milli`, `cpu_high_since?`, `disk_free_mib`, `process_started_at`, `pod_restarted` (R5), `script` (`{hash, result: ok|failed|timed_out, exit_code?, duration_ms, tail}`; masked, 4 KiB; delivery 2), `not_in_effect[]` (`{setting, because}`; delivery 2).
+
+## Checks of a proposal (pure, `micold-core/src/coordination/worker_tuning.rs`), in order
+
+1. The project is in the coordinator's selection; the orchestrator makes worker pods here.
+2. The setting can be changed (FR-025) and is supported by this delivery.
+3. Form of the value: quantity, model and effort known to the CLI, size, total size, name; no credential, no reserved variable, no permission rule (FR-020 to FR-024, FR-039).
+4. It differs from the value in force.
+5. Memory and CPU: not below the smallest limit, at most double the value in force; above the largest: marked (FR-018).
+6. Same value, reason and evidence as the coordinator's own open one: answered with that one (FR-011).
+7. After a decline: newer evidence or `user_asked` (FR-012).
+8. A raise: evidence under the value in force (FR-013) or `user_asked` (FR-014).
