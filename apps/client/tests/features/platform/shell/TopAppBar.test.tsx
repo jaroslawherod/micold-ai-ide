@@ -61,4 +61,15 @@ describe("TopAppBar", () => {
     await show(true);
     expect(bg()).toBe(theme.extraColors.surfaceContainer);
   });
+
+  it("carries a mark on the navigation icon only when asked to, hidden from screen readers (#3030)", async () => {
+    await show();
+    expect(screen.queryByTestId("nav-toggle-mark")).toBeNull();
+    await screen.unmount();
+    await renderWithApi(<TopAppBar navigation={{ label: "Open navigation, something waits for you", onPress: () => {}, mark: true }} title="Micold" home={{ label: "Micold home", onPress: onHome }} />).view;
+    const mark = screen.getByTestId("nav-toggle-mark", { includeHiddenElements: true });
+    expect(mark).toHaveTextContent(/^$/);
+    expect(screen.queryByTestId("nav-toggle-mark")).toBeNull();
+    expect(screen.getByRole("button", { name: "Open navigation, something waits for you" })).toBeTruthy();
+  });
 });
