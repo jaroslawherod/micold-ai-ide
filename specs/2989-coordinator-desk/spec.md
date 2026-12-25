@@ -272,10 +272,12 @@ summary row, switch coordinator through the menu and open "All sessions".
 **States**
 
 - **FR-015**: With no coordinator the desk MUST show an empty state with the next step; with a coordinator
-  that cannot take messages it MUST show the state and cause and the start action in place.
+  that cannot take messages it MUST show the state and, when there is one, the cause; for a stopped
+  coordinator (not started or failed) it MUST also offer Start or Start again in place to a user who may
+  change things.
 - **FR-016**: The desk's own texts and the coordinator's state and cause texts MUST NOT name a daemon, pod
-  or node. The status bar, the worker texts in the Workers and Board views and "All sessions" keep today's
-  wording.
+  or node. The status bar, the worker texts in the Workers and Board views, the reasons shown for a refused
+  action and "All sessions" keep today's wording.
 - **FR-017**: A user who may not change things MUST get a read-only desk, stated as such.
 
 **Phone**
