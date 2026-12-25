@@ -1,10 +1,12 @@
 // A plain tooltip (2174 FR-017, FR-039, contracts/client-ui.md): shows `title` beside its child on
 // hover, on keyboard focus and on a long press, in the Paper portal above everything else. Paper's own
 // Tooltip shows on hover and long press only, not on focus. The child must take Pressable's
-// `onHoverIn`/`onHoverOut`, `onFocus`/`onBlur` and `onLongPress`; its own handlers still run.
+// `onHoverIn`/`onHoverOut`, `onFocus`/`onBlur` and `onLongPress`; its own handlers still run. With `press`
+// (#3030) a press keeps the tip until a second press, a press elsewhere or Escape: it is how a touch user reads it.
 import React, { cloneElement, useEffect, useRef, useState, type ReactElement } from "react";
 import { useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
 import { Portal, Text, useTheme } from "react-native-paper";
+import { push, type OverlayEntry } from "../platform/dialogStack";
 import { shape, spacing } from "../theme/tokens.generated";
 
 type Handler = ((e: unknown) => void) | undefined;
@@ -14,11 +16,16 @@ interface AnchorProps {
   onFocus?: Handler;
   onBlur?: Handler;
   onLongPress?: Handler;
+  onPress?: Handler;
 }
 
 export interface TooltipProps {
   title: string;
   children: ReactElement<AnchorProps>;
+  /** A press on the child shows the tip and keeps it. */
+  press?: boolean;
+  /** The child may be narrower than its content: it is cut at the width its row leaves. */
+  fit?: boolean;
 }
 
 /** How long a tooltip shown by a long press stays, in ms (MD3 plain tooltip). */
@@ -33,14 +40,27 @@ interface Box {
   height: number;
 }
 
-export function Tooltip({ title, children }: TooltipProps) {
+/** Below the anchor, centred on it, kept inside the window; above it when there is no room below. */
+export function tipPlace(anchor: Box, tip: { width: number; height: number }, win: { width: number; height: number }): { top: number; start: number } {
+  const below = anchor.y + anchor.height + GAP;
+  return {
+    top: below + tip.height > win.height ? anchor.y - GAP - tip.height : below,
+    start: Math.max(EDGE, Math.min(anchor.x + anchor.width / 2 - tip.width / 2, win.width - tip.width - EDGE)),
+  };
+}
+
+const FIT = { flexShrink: 1, minWidth: 0, maxWidth: "100%" } as const;
+
+export function Tooltip({ title, children, press = false, fit = false }: TooltipProps) {
   const theme = useTheme();
   const win = useWindowDimensions();
   const anchor = useRef<React.ComponentRef<typeof View>>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [shown, setShown] = useState(false);
   const [box, setBox] = useState<Box | null>(null);
-  const [tipWidth, setTipWidth] = useState(0);
+  const [tip, setTip] = useState({ width: 0, height: 0 });
+  // Kept by a press: neither the pointer nor the focus leaving takes it.
+  const [kept, setKept] = useState(false);
   useEffect(() => () => clearTimeout(timer.current), []);
   const show = () => {
     clearTimeout(timer.current);
@@ -51,6 +71,27 @@ export function Tooltip({ title, children }: TooltipProps) {
     clearTimeout(timer.current);
     setShown(false);
   };
+  const leave = () => {
+    if (!kept) hide();
+  };
+  const release = () => {
+    setKept(false);
+    hide();
+  };
+  const entry = useRef<OverlayEntry>({ onDismiss: release });
+  entry.current.onDismiss = release;
+  useEffect(() => {
+    if (!kept) return undefined;
+    const remove = push(entry.current);
+    const elsewhere = (e: Event) => {
+      if (!(anchor.current as unknown as Node | null)?.contains?.(e.target as Node)) entry.current.onDismiss();
+    };
+    if (typeof document !== "undefined") document.addEventListener("pointerdown", elsewhere, true);
+    return () => {
+      remove();
+      if (typeof document !== "undefined") document.removeEventListener("pointerdown", elsewhere, true);
+    };
+  }, [kept]);
   const chain = (own: Handler, mine: () => void) => (e: unknown) => {
     mine();
     own?.(e);
@@ -58,23 +99,28 @@ export function Tooltip({ title, children }: TooltipProps) {
   const p = children.props;
   const child = cloneElement(children, {
     onHoverIn: chain(p.onHoverIn, show),
-    onHoverOut: chain(p.onHoverOut, hide),
+    onHoverOut: chain(p.onHoverOut, leave),
     onFocus: chain(p.onFocus, show),
-    onBlur: chain(p.onBlur, hide),
+    onBlur: chain(p.onBlur, leave),
     onLongPress: chain(p.onLongPress, () => {
       show();
-      timer.current = setTimeout(hide, TOUCH_SHOW_MS);
+      if (!kept) timer.current = setTimeout(hide, TOUCH_SHOW_MS);
     }),
+    ...(press
+      ? {
+          onPress: chain(p.onPress, () => {
+            if (kept) return release();
+            setKept(true);
+            show();
+          }),
+        }
+      : {}),
   });
-  // Below the anchor, centred on it, kept inside the window; above it when there is no room below.
-  const placed = box !== null && tipWidth > 0;
-  const centre = box ? box.x + box.width / 2 - tipWidth / 2 : 0;
-  const start = Math.max(EDGE, Math.min(centre, win.width - tipWidth - EDGE));
-  const below = box ? box.y + box.height + GAP : 0;
-  const top = box && below + 32 > win.height ? box.y - GAP - 32 : below;
+  const placed = box !== null && tip.width > 0;
+  const { top, start } = box ? tipPlace(box, tip, win) : { top: 0, start: EDGE };
   return (
     <>
-      <View ref={anchor} collapsable={false}>
+      <View ref={anchor} collapsable={false} style={fit ? FIT : undefined}>
         {child}
       </View>
       {shown ? (
@@ -82,7 +128,7 @@ export function Tooltip({ title, children }: TooltipProps) {
           <View
             testID="tooltip"
             pointerEvents="none"
-            onLayout={(e: LayoutChangeEvent) => setTipWidth(e.nativeEvent.layout.width)}
+            onLayout={(e: LayoutChangeEvent) => setTip({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
             style={{
               position: "absolute",
               top,
