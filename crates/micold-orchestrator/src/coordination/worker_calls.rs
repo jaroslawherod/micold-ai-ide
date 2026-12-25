@@ -746,6 +746,7 @@ mod tests {
             task: None,
             start_id: "s1".into(),
             has_prompt: false,
+            session: Default::default(),
         };
         let row = WorkerRecord {
             state: WorkerState::Releasing,

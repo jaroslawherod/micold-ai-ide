@@ -21,6 +21,7 @@ fn accepted() -> WorkerRecord {
             task: Some("t1".into()),
             start_id: "s1".into(),
             has_prompt: true,
+            session: Default::default(),
         },
         T0,
     )

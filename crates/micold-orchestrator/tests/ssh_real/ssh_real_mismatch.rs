@@ -245,6 +245,7 @@ async fn ssh_real_mismatch_replace_is_withheld_while_a_session_runs() {
                 first_prompt: None,
                 allow_additional_session: true,
                 model: Default::default(),
+                effort: Default::default(),
             },
             2,
             &mut seen,

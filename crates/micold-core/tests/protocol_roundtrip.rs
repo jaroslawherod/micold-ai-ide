@@ -575,6 +575,7 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             first_prompt: None,
             allow_additional_session: false,
             model: Default::default(),
+            effort: Default::default(),
         },
         // The same message on the second provider (feature 026, T021). Both variants ride the
         // wire, not just the default one — an encoding that only ever saw `ClaudeCode` would
@@ -589,6 +590,7 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             first_prompt: None,
             allow_additional_session: true,
             model: Default::default(),
+            effort: Default::default(),
         },
         ClientMsg::SessionDelete {
             req: 8,
@@ -1912,6 +1914,7 @@ fn the_permission_mode_rides_the_summary_and_the_create_and_defaults_when_absent
             permission_mode: mode,
             first_prompt: None,
             model: Default::default(),
+            effort: Default::default(),
         };
         json_roundtrip(&create);
         postcard_roundtrip(&create);
@@ -1957,6 +1960,7 @@ fn the_model_rides_the_session_create_and_defaults_when_absent() {
             permission_mode: PermissionMode::Default,
             first_prompt: None,
             model,
+            effort: Default::default(),
         };
         json_roundtrip(&create);
         postcard_roundtrip(&create);

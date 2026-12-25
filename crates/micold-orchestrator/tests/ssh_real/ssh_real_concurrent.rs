@@ -87,6 +87,7 @@ async fn create_session(
             first_prompt: None,
             allow_additional_session: true,
             model: Default::default(),
+            effort: Default::default(),
         },
         req + 1,
         seen,

@@ -158,6 +158,7 @@ async fn ssh_real_repository_worktree_session_and_terminal_work_on_the_host() {
             first_prompt: None,
             allow_additional_session: true,
             model: Default::default(),
+            effort: Default::default(),
         },
         3,
         &mut seen,

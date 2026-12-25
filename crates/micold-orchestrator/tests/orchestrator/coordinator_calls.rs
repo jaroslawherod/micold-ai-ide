@@ -622,6 +622,7 @@ fn a_workspace_ask_is_the_provision_message_with_its_request_id() {
         first_prompt: "hi".to_owned(),
         worktrees: vec![("api".to_owned(), "/w/api".to_owned())],
         harness: "api".to_owned(),
+        picks: Default::default(),
     };
     let ClientMsg::WorkspaceProvision {
         req,

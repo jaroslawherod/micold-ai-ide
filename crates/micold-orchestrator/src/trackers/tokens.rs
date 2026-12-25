@@ -1155,7 +1155,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (_db, service, trail) = coordinator_service(tmp.path(), &[A, B]);
         let row = service
-            .create_coordinator("client:owner", "api", strings(&[B, A]))
+            .create_coordinator("client:owner", "api", strings(&[B, A]), &Default::default())
             .unwrap();
         assert_eq!(
             (row.name.as_str(), row.projects.clone()),
@@ -1173,6 +1173,7 @@ mod tests {
             "client:owner",
             "other",
             strings(&[A, "remote:github.com/acme/unknown"]),
+            &Default::default(),
         );
         assert_eq!(
             refused.unwrap_err(),
@@ -1194,10 +1195,10 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (_db, service, trail) = coordinator_service(tmp.path(), &[A]);
         service
-            .create_coordinator("client:owner", "api", vec![])
+            .create_coordinator("client:owner", "api", vec![], &Default::default())
             .unwrap();
         let reason = |name: &str, projects: Vec<String>| match service
-            .create_coordinator("client:owner", name, projects)
+            .create_coordinator("client:owner", name, projects, &Default::default())
             .unwrap_err()
         {
             TokenFailure::ProjectRefused { reason, .. } => reason,
@@ -1219,7 +1220,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (_db, service, trail) = coordinator_service(tmp.path(), &[A, B, C]);
         let made = service
-            .create_coordinator("client:owner", "api", strings(&[A]))
+            .create_coordinator("client:owner", "api", strings(&[A]), &Default::default())
             .unwrap();
         service
             .set_coordinator_projects("client:operator", &made.id, strings(&[B, A]))
@@ -1284,7 +1285,7 @@ mod tests {
         let (db, service, trail) = coordinator_service(tmp.path(), &[A]);
         exec(&db, "ALTER TABLE audit_log RENAME TO audit_log_gone");
         let made = service
-            .create_coordinator("client:owner", "api", strings(&[A]))
+            .create_coordinator("client:owner", "api", strings(&[A]), &Default::default())
             .expect("the audit failure does not fail the request");
         assert_eq!(service.coordinators.list().unwrap().len(), 1);
         exec(&db, "ALTER TABLE audit_log_gone RENAME TO audit_log");
@@ -1294,7 +1295,8 @@ mod tests {
         );
         let failed = service.set_coordinator_projects("client:owner", &made.id, vec![]);
         assert!(matches!(failed, Err(TokenFailure::Store(_))), "{failed:?}");
-        let created = service.create_coordinator("client:owner", "two", strings(&[A]));
+        let created =
+            service.create_coordinator("client:owner", "two", strings(&[A]), &Default::default());
         assert!(
             matches!(created, Err(TokenFailure::Store(_))),
             "{created:?}"

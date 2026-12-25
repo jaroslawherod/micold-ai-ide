@@ -43,7 +43,7 @@ use super::messages::event;
 use super::pod_ports::{NewInstance, PodHands};
 use super::queue::QueueEnv;
 use super::reservations_store::SqlReservationStore;
-use super::start_flow::{start_unit, StartRefusal};
+use super::start_flow::{start_unit, StartOps as _, StartRefusal};
 use super::worker_pods_store::{Inserted, PodWrite};
 use crate::fleet::directory::{InProcess, LinkDirectory};
 use crate::fleet::link_start::{project_holding, LinkStartOps};
@@ -1671,6 +1671,7 @@ mod tests {
                 task: None,
                 start_id: "s".into(),
                 has_prompt: false,
+                session: Default::default(),
             };
             WorkerRecord {
                 state: WorkerState::Running,

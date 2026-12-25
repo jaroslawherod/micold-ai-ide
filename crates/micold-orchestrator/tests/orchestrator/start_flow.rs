@@ -241,6 +241,7 @@ mod service {
     }
 
     impl StartOps for Fake {
+        fn prepare_session(&self, _: &micold_core::coordination::coordinator::WorkerSession) {}
         fn create_worktree(
             &self,
             daemon: &str,
