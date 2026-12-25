@@ -1277,6 +1277,31 @@ mod tests {
         assert_eq!(actions(&trail).len(), 3);
     }
 
+    /// #2811 FR-005, FR-010: changed choices are stored and audited once; the same values and a
+    /// refused value append nothing.
+    #[test]
+    fn changed_choices_are_stored_and_audited_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_db, service, trail) = coordinator_service(tmp.path(), &[A]);
+        let made = service
+            .create_coordinator("client:owner", "api", strings(&[A]), &Default::default())
+            .unwrap();
+        let wire = micold_core::platform::client_api::messages::CoordinatorChoicesWire {
+            model: Some("opus".to_owned()),
+            worker_effort: Some("low".to_owned()),
+            ..Default::default()
+        };
+        let set = |wire| service.set_coordinator_choices("client:owner", &made.id, wire);
+        assert_eq!(set(&wire).unwrap().choices, wire);
+        assert_eq!(actions(&trail).len(), 2);
+        assert_eq!(set(&wire).unwrap().choices, wire);
+        let mut refused = wire.clone();
+        refused.effort = Some("most".to_owned());
+        assert!(set(&refused).is_err());
+        assert_eq!(actions(&trail).len(), 2);
+        assert_eq!(service.coordinator_views().unwrap()[0].choices, wire);
+    }
+
     /// FR-007: a failed audit append does not fail the request; a failing store gives the
     /// store-failure variant and appends no entry.
     #[test]
