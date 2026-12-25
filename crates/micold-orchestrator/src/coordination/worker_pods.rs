@@ -53,7 +53,7 @@ use crate::fleet::provisioning::worker_settings::{refer_to_settings, SettingsErr
 use crate::fleet::provisioning::{ProvisioningService, PROVISIONED_ID_PREFIX};
 use crate::platform::runtime::Shared;
 use crate::trackers::tokens::TokenService;
-use crate::workspaces::projects_store::{ProjectRow, Reconcile};
+use crate::workspaces::projects_store::{GoneProjects, ProjectRow, Reconcile};
 
 /// The event of a start whose worker runs.
 pub const STARTED_EVENT: &str = "worker_started";
@@ -162,6 +162,7 @@ impl WorkerPods {
         let guard = pods.stopped.clone().drop_guard();
         tokens.set_worker_service(Arc::clone(&pods));
         pods.boot();
+        pods.drop_settings(tokens.projects.gone());
         Some(guard)
     }
 
@@ -228,30 +229,45 @@ impl WorkerPods {
         refer_to_settings(&*self.hands.template.instances, &workers).await
     }
 
-    /// Delete the values of the deleted `project` in the cluster, tried again until it is done or
-    /// the orchestrator stops. A project that is added again meanwhile cannot lose new values: a
-    /// confirmation needs the cluster that does not answer yet.
-    pub(crate) fn drop_settings(self: &Arc<Self>, tokens: &TokenService, project: &str) {
-        let name = tokens.worker_pods.settings_name(project);
+    /// Delete in the cluster the values of every project that left the registry, deleted or empty
+    /// and unplaced (`gone`), each tried again until it is done or the orchestrator stops. The
+    /// object is named by the project's identity, so until then a project that was added again has
+    /// the old values, and loses new ones: a confirmation has to wait while its project is in `gone`
+    /// (ledger D27).
+    fn drop_settings(self: &Arc<Self>, gone: Arc<GoneProjects>) {
         let pods = Arc::clone(self);
         let dropping = async move {
             loop {
-                match pods.hands.template.settings.delete(&name).await {
-                    Ok(()) | Err(SettingsError::NotFound) => break,
-                    Err(error) => {
-                        tracing::warn!(
-                            name,
-                            ?error,
-                            "worker settings of a deleted project are not deleted yet"
-                        );
-                        tokio::time::sleep(pods.poll).await;
+                let mut left = false;
+                for project in gone.next().await {
+                    match pods.settings_deleted(&project).await {
+                        Ok(()) => gone.done(&project),
+                        Err(error) => {
+                            left = true;
+                            tracing::warn!(
+                                project,
+                                error,
+                                "worker settings of a removed project are not deleted yet"
+                            );
+                        }
                     }
+                }
+                if left {
+                    tokio::time::sleep(pods.poll).await;
                 }
             }
         };
         let stopped = self.stopped.clone();
         self.runtime
             .spawn(async move { stopped.run_until_cancelled_owned(dropping).await });
+    }
+
+    async fn settings_deleted(&self, project: &str) -> Result<(), String> {
+        let name = self.hands.tokens()?.worker_pods.settings_name(project);
+        match self.hands.template.settings.delete(&name).await {
+            Ok(()) | Err(SettingsError::NotFound) => Ok(()),
+            Err(error) => Err(format!("{error:?}")),
+        }
     }
 
     /// Give `unit`'s row its task, or wake the one it has.

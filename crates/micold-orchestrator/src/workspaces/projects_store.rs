@@ -2,7 +2,8 @@
 //! 0004): one row per project identity, its placements, and its token mapping (kept in
 //! `project_tokens`, migration 0002); its Jira settings since #2126 M8 (migration 0011) and its default prompt since #2277 (0012).
 
-use std::sync::Arc;
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use micold_core::fleet::record::{TenantId, UNOWNED};
 use micold_core::fleet::store::StoreError;
@@ -88,11 +89,49 @@ pub enum RowUpdate {
 /// its row is not empty whatever its columns say.
 type Holds = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
+/// The projects whose rows went since the start, however they went, for whoever keeps something of
+/// them outside the database (#2996: their workers' values in the cluster). In memory only.
+#[derive(Default)]
+pub struct GoneProjects {
+    waiting: Mutex<BTreeSet<String>>,
+    added: tokio::sync::Notify,
+}
+
+impl GoneProjects {
+    fn waiting(&self) -> std::sync::MutexGuard<'_, BTreeSet<String>> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn add(&self, identities: Vec<String>) {
+        if !identities.is_empty() {
+            self.waiting().extend(identities);
+            self.added.notify_one();
+        }
+    }
+
+    /// Those that are not [`Self::done`], once there are any. For one caller at a time.
+    pub async fn next(&self) -> Vec<String> {
+        loop {
+            let waiting: Vec<String> = self.waiting().iter().cloned().collect();
+            if !waiting.is_empty() {
+                return waiting;
+            }
+            self.added.notified().await;
+        }
+    }
+
+    /// Nothing of `identity` is left.
+    pub fn done(&self, identity: &str) {
+        self.waiting().remove(identity);
+    }
+}
+
 /// The registry rows of one tenant.
 pub struct SqlProjectStore {
     db: Arc<StoreHandle>,
     tenant: TenantId,
     holds: Holds,
+    gone: Arc<GoneProjects>,
 }
 
 impl SqlProjectStore {
@@ -102,7 +141,13 @@ impl SqlProjectStore {
             db,
             tenant,
             holds: Arc::new(|_| false),
+            gone: Arc::default(),
         }
+    }
+
+    /// The projects whose rows went.
+    pub fn gone(&self) -> Arc<GoneProjects> {
+        Arc::clone(&self.gone)
     }
 
     /// The same store, keeping every row for which `holds` answers `true` when it would otherwise
@@ -469,6 +514,9 @@ impl SqlProjectStore {
             )
             .await?;
             tx.commit().await?;
+            if gone {
+                self.gone.add(vec![identity.to_owned()]);
+            }
             Ok(gone)
         })
     }
@@ -490,6 +538,7 @@ impl SqlProjectStore {
             for (identity, path) in listed {
                 ensure_in(&mut tx, &tenant, identity, daemon, path).await?;
             }
+            let mut gone = Vec::new();
             if mode == Reconcile::Full {
                 let placed = sqlx::query(
                     "SELECT identity, path FROM project_placements \
@@ -503,12 +552,15 @@ impl SqlProjectStore {
                     let (identity, path): (String, String) =
                         (row.try_get("identity")?, row.try_get("path")?);
                     let kept = listed.iter().any(|(i, p)| *i == identity && *p == path);
-                    if !kept {
-                        drop_in(&mut tx, &tenant, &identity, daemon, &path, &*self.holds).await?;
+                    if !kept
+                        && drop_in(&mut tx, &tenant, &identity, daemon, &path, &*self.holds).await?
+                    {
+                        gone.push(identity);
                     }
                 }
             }
             tx.commit().await?;
+            self.gone.add(gone);
             Ok(())
         })
     }
@@ -547,13 +599,17 @@ impl SqlProjectStore {
                 query = query.bind(daemon.to_owned());
             }
             let found = query.fetch_all(&mut *tx).await?;
+            let mut gone = Vec::new();
             for row in &found {
                 let identity: String = row.try_get("identity")?;
                 let daemon: String = row.try_get("daemon_id")?;
                 let path: String = row.try_get("path")?;
-                drop_in(&mut tx, &tenant, &identity, &daemon, &path, &*self.holds).await?;
+                if drop_in(&mut tx, &tenant, &identity, &daemon, &path, &*self.holds).await? {
+                    gone.push(identity);
+                }
             }
             tx.commit().await?;
+            self.gone.add(gone);
             Ok(found.len() as u64)
         })
     }
@@ -569,15 +625,19 @@ impl SqlProjectStore {
             .bind(self.tenant())
             .fetch_all(&mut *tx)
             .await?;
-            let mut gone = 0;
+            let mut gone = Vec::new();
             for row in empty {
                 let identity: String = row.try_get("identity")?;
-                if !(self.holds)(&identity) {
-                    gone += delete_row(&mut tx, &self.tenant(), &identity).await?;
+                if !(self.holds)(&identity)
+                    && delete_row(&mut tx, &self.tenant(), &identity).await? > 0
+                {
+                    gone.push(identity);
                 }
             }
             tx.commit().await?;
-            Ok(gone)
+            let count = gone.len() as u64;
+            self.gone.add(gone);
+            Ok(count)
         })
     }
 
@@ -624,6 +684,7 @@ impl SqlProjectStore {
                     .await?;
             }
             tx.commit().await?;
+            self.gone.add(vec![identity]);
             Ok(RowDelete::Done)
         })
     }

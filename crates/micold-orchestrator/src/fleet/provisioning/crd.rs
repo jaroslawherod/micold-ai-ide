@@ -116,7 +116,12 @@ impl KubeInstances {
 }
 
 impl KubeInstances {
-    async fn merge_spec(&self, name: &str, spec: serde_json::Value) -> Result<(), InstanceError> {
+    /// Merge `spec` into the spec of `name`; the instance as the API server has it after that.
+    async fn merge_spec(
+        &self,
+        name: &str,
+        spec: serde_json::Value,
+    ) -> Result<kube::api::DynamicObject, InstanceError> {
         let body = serde_json::json!({ "spec": spec });
         self.api
             .patch(
@@ -125,7 +130,6 @@ impl KubeInstances {
                 &kube::api::Patch::Merge(&body),
             )
             .await
-            .map(|_| ())
             .map_err(instance_error)
     }
 }
@@ -190,7 +194,10 @@ impl InstanceApi for KubeInstances {
         name: &'a str,
         suspended: bool,
     ) -> BoxFuture<'a, Result<(), InstanceError>> {
-        Box::pin(self.merge_spec(name, serde_json::json!({ "suspended": suspended })))
+        Box::pin(async move {
+            let spec = serde_json::json!({ "suspended": suspended });
+            self.merge_spec(name, spec).await.map(|_| ())
+        })
     }
 
     fn set_worker_settings<'a>(
@@ -198,7 +205,19 @@ impl InstanceApi for KubeInstances {
         name: &'a str,
         settings: &'a WorkerSettingsRef,
     ) -> BoxFuture<'a, Result<(), InstanceError>> {
-        Box::pin(self.merge_spec(name, serde_json::json!({ "workerSettingsRef": settings })))
+        Box::pin(async move {
+            let reference = serde_json::json!(settings);
+            let spec = serde_json::json!({ "workerSettingsRef": &reference });
+            let patched = self.merge_spec(name, spec).await?;
+            // The API server drops a field that the CRD does not have, and answers as for any patch.
+            if patched.data["spec"]["workerSettingsRef"] != reference {
+                return Err(InstanceError::Other(
+                    "the DaemonInstance CRD has no workerSettingsRef: apply the CRDs of this release"
+                        .to_owned(),
+                ));
+            }
+            Ok(())
+        })
     }
 
     fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<(), InstanceError>> {
@@ -338,11 +357,14 @@ fn room_wait(status: &DaemonInstanceStatus) -> Option<RoomWait> {
     })
 }
 
-/// The status, unless it answers an earlier generation (a `Failed` left from before a resume).
+/// The status, unless it answers an earlier generation (a `Failed` left from before a resume). A
+/// worker's lost volume holds for every generation: the listener writes no status after it, also
+/// when [`InstanceApi::set_worker_settings`] made a newer one (#2996).
 fn current_status(view: InstanceView) -> Option<DaemonInstanceStatus> {
     let status = view.status?;
+    let lost = status.phase == Phase::Failed && status.reason == Some(Reason::IdentityMissing);
     match status.observed_generation {
-        Some(observed) if observed < view.generation => None,
+        Some(observed) if observed < view.generation && !lost => None,
         _ => Some(status),
     }
 }

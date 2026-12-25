@@ -577,3 +577,27 @@ async fn an_existing_worker_instance_is_given_the_reference_once() {
     }
     assert_eq!(instances.referred(), [name()], "patched once");
 }
+
+/// #2996: the reference makes a new generation of the instance, and the listener writes no other
+/// status on a worker whose volume is gone. The loss is still told, whether it was found before the
+/// reference was given or between the read and the write.
+#[tokio::test]
+async fn a_lost_volume_is_still_told_after_the_instance_got_the_reference() {
+    let instances = Arc::new(FakeInstances::new());
+    let made = provisioner_of(&instances, OfWorker(Ok(None)));
+    let worker = ProvisionedRow {
+        made_for: worker(),
+        ..row()
+    };
+    assert_eq!(made.reinstate(&worker).await, Ok(true));
+    let lost = DaemonInstanceStatus {
+        observed_generation: Some(1),
+        ..DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::IdentityMissing)
+    };
+    instances.set_status(&name(), lost);
+    assert_eq!(made.state(&worker).await, TargetState::Emptied);
+    let workers = [(name(), "project-1".to_owned())];
+    assert_eq!(refer_to_settings(&*instances, &workers).await, Ok(()));
+    assert_eq!(instances.instance(&name()).unwrap().generation, 2);
+    assert_eq!(made.state(&worker).await, TargetState::Emptied);
+}

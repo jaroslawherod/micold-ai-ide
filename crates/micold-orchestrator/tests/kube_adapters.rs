@@ -510,12 +510,12 @@ async fn crd_state_is_present_only_for_its_own_daemon_id() {
 
 #[tokio::test]
 async fn kube_instances_are_given_the_reference_with_a_patch_of_that_field_alone() {
-    let one = object(
-        "DaemonInstance",
-        "micold-d1",
-        json!({"spec": spec_json("d1")}),
-    );
-    let api = FakeApi::new(move |_, _, _| (200, one.clone()));
+    let api = FakeApi::new(|_, _, patch| {
+        let mut spec = spec_json("d1");
+        spec["workerSettingsRef"] = patch["spec"]["workerSettingsRef"].clone();
+        let done = object("DaemonInstance", "micold-d1", json!({"spec": spec}));
+        (200, done)
+    });
     let instances = KubeInstances::new(api.client.clone(), "sessions");
     let settings = WorkerSettingsRef {
         name: "project-1".into(),
@@ -529,6 +529,26 @@ async fn kube_instances_are_given_the_reference_with_a_patch_of_that_field_alone
     assert_eq!(
         body,
         json!({"spec": {"workerSettingsRef": {"name": "project-1"}}})
+    );
+}
+
+/// An API server with the CRD of before #2996 drops the field and answers 200.
+#[tokio::test]
+async fn kube_instances_report_a_reference_that_an_old_crd_dropped() {
+    let one = object(
+        "DaemonInstance",
+        "micold-d1",
+        json!({"spec": spec_json("d1")}),
+    );
+    let api = FakeApi::new(move |_, _, _| (200, one.clone()));
+    let instances = KubeInstances::new(api.client.clone(), "sessions");
+    let settings = WorkerSettingsRef {
+        name: "project-1".into(),
+    };
+    let done = instances.set_worker_settings("micold-d1", &settings).await;
+    assert!(
+        matches!(&done, Err(InstanceError::Other(why)) if why.contains("CRD")),
+        "{done:?}"
     );
 }
 

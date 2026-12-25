@@ -4,7 +4,10 @@
 use micold_core::fleet::daemon_instance::worker_settings::settings_name;
 use micold_core::fleet::daemon_instance::WorkerSettingsSpec;
 
+use micold_core::platform::protocol::keepalive::LIVENESS_DEADLINE;
+
 use super::*;
+use crate::support::{announcement as announced, record_when, FakeDaemon};
 
 fn values(project: &str) -> (String, WorkerSettingsSpec) {
     let spec = WorkerSettingsSpec {
@@ -82,6 +85,56 @@ async fn a_deleted_project_takes_its_values_along() {
     settings.set_down(false);
     until("its values are gone", async || {
         !settings.names().contains(&gone_name)
+    })
+    .await;
+    assert_eq!(settings.names(), [kept]);
+}
+
+/// A project that goes by itself, as empty and placed nowhere, takes its values along like one that
+/// is deleted, so that one added again under its identity starts without them: when its daemon is
+/// forgotten, and when the sweep at a start finds it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_that_goes_by_itself_takes_its_values_along() {
+    let stand = Stand::start().await;
+    let settings = Arc::clone(&stand.listener.settings);
+    let (kept, spec) = values(A);
+    settings.put(&kept, spec);
+    let orchestrator = &stand.api.orchestrator;
+    drop(FakeDaemon::link(orchestrator, &announced("a")).await);
+    let later = LIVENESS_DEADLINE + Duration::from_secs(1);
+    orchestrator.clock.advance(later);
+    record_when(orchestrator, "a", |r| r["health"] == "offline").await;
+    let mut ws = stand.api.client().await;
+    let placed = ws
+        .ask(
+            json!({"id":1,"type":"update_project","project":"remote:h/o/placed",
+            "patch":{"placements":[{"daemon":"a","path":"/placed"}]}}),
+        )
+        .await;
+    assert_eq!(placed["projects"][0]["identity"], "remote:h/o/placed");
+    let (name, spec) = values("remote:h/o/placed");
+    settings.put(&name, spec);
+
+    let forgotten = ws
+        .ask(json!({"id":2,"type":"forget_daemon","daemon":"a"}))
+        .await;
+    assert_eq!(forgotten["type"], "ok", "{forgotten}");
+    until("the values of the unplaced project are gone", async || {
+        !settings.names().contains(&name)
+    })
+    .await;
+
+    let (name, spec) = values("remote:h/o/swept");
+    settings.put(&name, spec);
+    drop(ws);
+    let _stand = stand
+        .restart_after(
+            "INSERT INTO project_registry (tenant_id, identity, owner_user_id) \
+             VALUES ('default', 'remote:h/o/swept', 'owner')",
+        )
+        .await;
+    until("the values of the swept project are gone", async || {
+        !settings.names().contains(&name)
     })
     .await;
     assert_eq!(settings.names(), [kept]);
