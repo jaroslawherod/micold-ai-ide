@@ -222,6 +222,9 @@ leave the user guessing; the feature works without it.
   named for that worker (an explicit `"default"` means the CLI's default); else its coordinator's worker
   default if named; else the worker default in Settings if named; else the CLI's default. A session that
   replaces a worker's session starts on the model of the replaced one where that is known.
+  For a replacement whose replaced session is no longer known, "worker default" here means the
+  model only; its effort is as before this feature, and a model named only at the original start is
+  not recovered.
 - **FR-006**: Only the model is resolved through the Settings defaults. The effort MUST be resolved as
   #2811 defines, independently of where the model came from.
 - **FR-007**: A changed default MUST apply to every start handled after it is stored, without a
@@ -244,7 +247,8 @@ leave the user guessing; the feature works without it.
   follow changes without a reload. While the coordinator's session runs, the coordinator view MUST show
   what that session runs on: its reported model, else the model it was started on or switched to, else
   plain "Default". While none runs, it MUST show what the next start uses. This holds for every user who
-  may open the view, and on whichever page the view is. Worker rows are unchanged from #2811.
+  may open the view, and on whichever page the view is. Worker rows are unchanged from #2811. Unlike #2811 as merged, an ended session's model is not shown while no
+  session runs.
 - **FR-014**: Every new text MUST be translatable and present in every shipped language, and every new
   visual MUST use the theme's tokens only, in light and dark. No new text may name a daemon, pod or
   node.
