@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-43moxk
 started: 2026-12-25
 phase: implement
-next_step: M1, finish T003 (P4.2), then T005
+next_step: "M1, finish T006 (framer cases), then the rest of T007 and T008, T009"
 prs: []
 milestones:
   - id: M1
@@ -136,13 +136,20 @@ reviews:
     verdict: "CHANGES: 3 MAJOR, 3 MINOR (all fixed)"
 declined: []
 handover: |
-  Done: plan review round 1 applied (6 findings). T001 (fixtures written by running the code of 132), T002 (old_settings_file.rs,
-  one case green, three seen red and ignored until T014), T004 (protocol_senders.rs; the scan was seen red naming exactly the 35
-  messages of P1 and the 4 never sent of P2, ignored until T021). Of T003: P4.3, P4.4 and scenario 6 are in and green.
-  Next: T003's last part, P4.2: a conversation skips SettingsChanged, AttentionGranted and SessionErrorNotice sent as raw JSON
-  (Conversation::recv in orchestrator src/fleet/list.rs; the frame has to be raw, the test doubles only send typed DaemonMsg).
-  Then T005 and Phase 3. No product code has changed yet.
-  Notes: the client API names the fixed agent "claude_code". No LSP tool here: use grep and the compiler. A restarted daemon stays
-  listed "online" because the tests' clock stands still, so old_settings_file.rs waits for an answer instead.
+  Done: T001 to T005; T006 but its last bullet; parts of T007 and T008. No product code has changed yet.
+  T006 left: the framer cases of connection/{two_viewers,reattach_snapshot}.rs into connection/session_history.rs.
+  T007 done: busy_session_start, daemon_lifecycle, mutation_atomicity, mutation_semantics (Attach only), config_section.rs.
+  T007 left: attention_events, attention_write_retry, shell_open_refused_reported, shell_instances, one_session_per_worktree,
+  refused_mutations_are_logged, the 11 removed messages still in mutation_semantics.rs, the attention_claims cases.
+  T008 done: review_edit, setup_run (its Attach), worktree_discovery.rs (was worktree_refresh.rs), structured_lifecycle's log.
+  T008 left: structured_input, structured_effort, structured_permission, one message in structured_lifecycle, setup_run
+  (SetupOutputUnwatch), env_include_restart_refresh, mcp_confirmations. grep "ClientMsg::<name of P1>" lists what is left.
+  Helpers: conn::{open_log,output_showing}; structured::viewer follows with ReadStructuredEvents; mutation_semantics::listed
+  refreshes the worktrees, which Attach did before. attach_apply.rs has its own connect_and_attach until T019 deletes it.
+  For T017: only the Attach handler calls prune_empty_sessions (server.rs prune_empty_off_runtime), so by the Rule it goes, with
+  the test pruning_drops_empty_sessions_but_keeps_live_ones. The output log does not hold lines loaded from saved history;
+  tests of those read snapshot(). A worktree folder left on disk stays listed when .git is gone (as before).
+  Build: CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0, else target-shared fills the disk (59 GB).
+  Two daemon tests fail as root: worktree_delete_blocked_by_an_unremovable_path..., a_service_write_over_an_unreadable_settings_file...
 escalation: None.
 followups: []

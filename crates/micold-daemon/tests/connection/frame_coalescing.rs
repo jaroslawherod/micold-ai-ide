@@ -11,7 +11,7 @@
 //! protocol-layer count that owes nothing to the renderer. That is why this is measurable headless
 //! where SC-008's *perceived* latency is not.
 //!
-//! Both tests flood a real PTY. A synthetic feed (`support::DrivenTerm`, used by `slow_client.rs`)
+//! The test floods a real PTY. A synthetic feed (`support::DrivenTerm`, used by `slow_client.rs`)
 //! proves the framer's arithmetic; only a real child writing as fast as it can proves the tick
 //! survives contact with a process that never pauses.
 
@@ -24,7 +24,6 @@ use micold_core::platform::protocol::messages::ClientMsg;
 use micold_core::sessions::session::SessionId;
 use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::state::DaemonState;
-use micold_daemon::sessions::framer::Framer;
 use micold_daemon::sessions::supervisor::PtySession;
 use portable_pty::CommandBuilder;
 
@@ -38,23 +37,7 @@ const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 const ROWS: u16 = 24;
 const COLS: u16 = 80;
 
-/// A shell that prints `<marker>_1 … <marker>_<count>` as fast as it can, then idles so the PTY
-/// stays open (EOF would end the stream and stop the clock early).
-fn flood(marker: &str, count: usize) -> CommandBuilder {
-    #[cfg(unix)]
-    let mut cmd = {
-        let mut cmd = CommandBuilder::new("sh");
-        cmd.arg("-c");
-        cmd.arg(format!(
-            "i=1; while [ $i -le {count} ]; do echo {marker}_$i; i=$((i+1)); done; sleep 60"
-        ));
-        cmd
-    };
-    cmd.cwd(std::env::temp_dir());
-    cmd
-}
-
-/// Like [`flood`] but never stops: the coalescing test measures a fixed window of sustained output,
+/// A shell that never stops printing: the coalescing test measures a fixed window of sustained output,
 /// so it cannot depend on how long a counted flood happens to outlast the first tick.
 fn endless_flood(marker: &str) -> CommandBuilder {
     #[cfg(unix)]
@@ -134,86 +117,4 @@ async fn a_flood_is_coalesced_to_at_most_one_frame_per_frame_interval() {
         "{frames} frames in {elapsed:?} exceeds one per {FRAME_INTERVAL:?} (budget {budget}) — \
          output is not being coalesced"
     );
-}
-
-#[test]
-fn each_session_keeps_its_own_capped_history_under_a_flood() {
-    // A small cap so the flood blows past it by two orders of magnitude, and a second session that
-    // does nothing but sit on its own output while the first is hammered.
-    const CAP: usize = 100;
-    const LINES: usize = 5_000;
-
-    let noisy = SessionId::new();
-    let quiet = SessionId::new();
-    let noisy = PtySession::spawn(noisy, flood("noisy", LINES), CAP, Some((COLS, ROWS)))
-        .expect("spawn noisy");
-    let quiet =
-        PtySession::spawn(quiet, flood("quiet", 3), CAP, Some((COLS, ROWS))).expect("spawn quiet");
-
-    // Wait for the flood to finish (its last line on screen), framing as we go so evictions are
-    // observed the way a viewing client would observe them.
-    let mut noisy_framer = Framer::new(SessionId::new());
-    let mut quiet_framer = Framer::new(SessionId::new());
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let mut done = false;
-    while Instant::now() < deadline && !done {
-        std::thread::sleep(FRAME_INTERVAL);
-        let f = noisy_framer.frame(noisy.term(), false, None);
-        done = f
-            .lines
-            .iter()
-            .any(|l| l.text.contains(&format!("noisy_{LINES}")));
-        let _ = quiet_framer.frame(quiet.term(), false, None);
-    }
-    assert!(done, "the flood never reached its last line");
-
-    let n = noisy_framer.frame(noisy.term(), true, None);
-    let retained = n.viewport_top.0 - n.oldest_available.0 + ROWS as i64;
-    assert!(
-        retained <= (CAP + ROWS as usize) as i64,
-        "the flooded session retained {retained} lines, past its cap+screen ({})",
-        CAP + ROWS as usize
-    );
-    // The flood really did overrun the cap: its last line is on screen (asserted above, so all
-    // `LINES` of them were emitted, in order) while the retained window is two orders of magnitude
-    // smaller — at least `LINES - retained` lines were discarded oldest-first.
-    assert!(
-        (retained as usize) < LINES,
-        "retained {retained} of {LINES} — the flood never exceeded the cap"
-    );
-    // Deliberately *not* asserted: that `oldest_available` has advanced past 0. The watermark only
-    // moves as evictions are observed between frames, and a 5k-line burst can land entirely inside
-    // one 16 ms window — in which case every eviction happened before the first frame and is
-    // unobservable by construction (`slow_client.rs` says the same). Asserting it made this test
-    // pass under `cargo test`'s default parallelism, which slowed the flood enough to spread it
-    // over several frames, and fail under `--test-threads=1`. Retention is the property; the
-    // watermark is the framer's bookkeeping about it.
-
-    // The quiet session is untouched by its neighbour: its own three lines, none of the flood, and
-    // a history nowhere near the cap.
-    let q = quiet_framer.frame(quiet.term(), true, None);
-    let text: String = q.lines.iter().map(|l| l.text.as_str()).collect::<String>();
-    // Printed so the evidence note quotes measurements rather than the assertion's mere absence.
-    println!(
-        "cap: {LINES} lines flooded into a {CAP}-line cap retained {retained} lines \
-         (cap+screen = {}), oldest surviving id {}; the untouched neighbour's oldest is still {}",
-        CAP + ROWS as usize,
-        n.oldest_available.0,
-        q.oldest_available.0
-    );
-    assert!(
-        text.contains("quiet_3"),
-        "the quiet session lost its output"
-    );
-    assert!(
-        !text.contains("noisy_"),
-        "the flood leaked into the other session"
-    );
-    assert_eq!(
-        q.oldest_available.0, 0,
-        "the quiet session evicted history it never produced — the cap is not per-session"
-    );
-
-    let _ = noisy.kill();
-    let _ = quiet.kill();
 }

@@ -30,6 +30,6 @@ mod ops_extraction;
 mod remote_list;
 mod review_edit;
 mod setup_run;
+mod worktree_discovery;
 mod worktree_guard_sessions;
 mod worktree_guard_setting;
-mod worktree_refresh;

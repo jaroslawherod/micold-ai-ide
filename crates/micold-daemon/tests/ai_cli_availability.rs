@@ -23,6 +23,8 @@ use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
 use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
 use micold_core::sessions::cli_reason::SpawnEnv;
 use micold_core::sessions::session::AiCli;
+use micold_core::workspaces::depth::{Depth, Standing};
+use micold_core::workspaces::fs_scan::StdFolderScanner;
 use micold_core::workspaces::store::JsonFileStore;
 use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::state::DaemonState;
@@ -747,5 +749,64 @@ fn turning_env_include_on_changes_the_next_answer_for_the_same_directory() {
         (vec![AiCli::Pi], SpawnEnv::Applied),
         "the same service, the same directory: the answer after the save carries the new state \
          and the CLI the script adds (FR-013, SC-002)"
+    );
+}
+
+fn catalog_at(dir: &std::path::Path) -> Catalog {
+    Catalog::load(
+        Box::new(JsonFileStore::at(dir.join("projects.json"))),
+        Box::new(JsonFileSettingsStore::at(dir.join("settings.json"))),
+    )
+}
+
+#[test]
+fn a_session_started_on_the_third_cli_records_it_and_keeps_it_across_a_restart() {
+    // Feature 029, T016 (FR-008, SC-002): what a session carries is its own, and it is what a resume
+    // reads: the record taken at creation is found again by a daemon that booted afresh.
+    //
+    // Pi rather than Copilot on purpose. A provider added after the persisted form was fixed is
+    // where a serde round-trip would break quietly — the session would come back on whatever
+    // `AiCli::default()` is, which is a different CLI's conversation store, and the row would look
+    // plausible while resuming nothing.
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    let mut catalog = catalog_at(dir.path());
+
+    // Sessions are persisted per *known* project, so an unregistered path would round-trip
+    // nothing and fail below for a reason that has nothing to do with the CLI.
+    std::fs::create_dir_all(&project).unwrap();
+    catalog.add_project(&project, &StdFolderScanner).unwrap();
+
+    let id = catalog
+        .create_session(
+            &project,
+            "",
+            AiCli::Pi,
+            Some(false),
+            micold_core::sessions::occupancy::Additional::No,
+            Standing::worker(Depth(0)),
+        )
+        .unwrap();
+    assert_eq!(
+        catalog
+            .sessions_for(&project)
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.provider),
+        Some(AiCli::Pi),
+        "the session records the CLI it was started on"
+    );
+
+    // A whole new daemon over the same files — the only test of persistence that means anything.
+    drop(catalog);
+    let restarted = catalog_at(dir.path());
+    assert_eq!(
+        restarted
+            .sessions_for(&project)
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.provider),
+        Some(AiCli::Pi),
+        "and still records it after a restart, so a resume reaches Pi's own store"
     );
 }

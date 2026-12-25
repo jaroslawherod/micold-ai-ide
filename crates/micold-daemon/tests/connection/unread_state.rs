@@ -243,6 +243,23 @@ async fn an_unread_session_that_works_again_stays_unread() {
     );
 }
 
+/// U106, U107, A44 (US4 scenario 2, FR-017): of two sessions that finish a turn, the one not in view
+/// is unread and the one in view is not.
+#[tokio::test]
+async fn only_the_session_not_in_view_becomes_unread() {
+    let (a, b) = (session_id(A), session_id(B));
+    let service = Service::with_sessions(&[a, b]);
+    let mut window = connect(&service.state, "window").await;
+    reports(&mut window, true, Some(a)).await;
+
+    service.finishes_a_turn(a);
+    service.finishes_a_turn(b);
+
+    assert_eq!(service.attention_seq(b), 1, "the change is counted");
+    assert!(service.unread(b), "the session not in view is unread");
+    assert!(!service.unread(a), "the session in view is not");
+}
+
 /// U89, U90, A31, A35 (FR-008, US2 scenarios 18 and 22): with no window open the change sets
 /// `unread`, it stays set when the session works again, and the first snapshot a later window
 /// receives carries it.

@@ -10,6 +10,7 @@ mod attention_claims;
 mod attention_events;
 mod attention_write_retry;
 mod busy_session_start;
+mod config_section;
 mod copilot_activity;
 mod daemon_lifecycle;
 mod daemon_singleton;
