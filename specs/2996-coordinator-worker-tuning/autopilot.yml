@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-256ucw
 started: 2026-12-25
 phase: spec
-next_step: "Review round 1 of spec.md with a fresh opus reviewer (rubrics/spec.md), then act on it (tasks/review-rounds.md), record the verdict and go to clarify."
+next_step: "Review round 2 of spec.md: fresh sonnet reviewer with the prompt the orchestrator got, then record the verdict and go to clarify."
 prs: []
 milestones: []
 tasks:
@@ -71,8 +71,38 @@ decisions:
     answer: No. It waits for the next pod, except for a worker that ran out of memory, after its turn. Template changes by the administrator still roll out as in 2794 (FR-028).
     by: agent-resolved
     evidence: "spec.md FR-028; specs/2794-listener-workloads/spec.md"
-reviews: []
+  - id: D8
+    phase: spec
+    question: What of a worker that was busy at the confirmation and runs out of memory afterwards?
+    answer: It starts again with the confirmed value, without another proposal, after a turn that still runs (FR-028).
+    by: agent-resolved
+    evidence: "review round 1 F1; spec.md FR-028"
+  - id: D9
+    phase: spec
+    question: How long does the evidence for a proposal live?
+    answer: 30 days per project, also after the unit is over. A proposal keeps its own copy (FR-040).
+    by: agent-resolved
+    evidence: "review round 1 F5; spec.md FR-040"
+  - id: D10
+    phase: spec
+    question: How is a worker shown that waits for room for its bigger pod?
+    answer: BLOCKED with the cause waiting for room and its size, one message, instead of the unreachable report of 2915 FR-034 (FR-030).
+    by: agent-resolved
+    evidence: "review round 1 F3; spec.md FR-030"
+  - id: D11
+    phase: spec
+    question: Where do harness additions and variables stand among the sources of a session?
+    answer: Last, after managed settings, the harness repository and other repositories. The repository's value wins (FR-022, FR-023).
+    by: agent-resolved
+    evidence: "review round 1 F4 and F7; specs/2778-coordinator-web/spec.md FR-091"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "af262da9dda63752a1195b195c2a546582fa080b:81286048f387af6c931bae8cf53923e72ba28bb2"
+    head: 46b0ba127a0af51a6839f03b94748a8adf9cfb7f
+    verdict: "CHANGES: 5 MAJOR 3 MINOR, all fixed"
 declined: []
-handover: "Done: spec.md amended with the user requirements D4 to D7, checklist, ledger, issue 2996 body. Not done: review round 1 of the amended spec; no round has run, snapshot af262da9dda63752a1195b195c2a546582fa080b:81286048f387af6c931bae8cf53923e72ba28bb2. No Agent tool in this unit, so the orchestrator dispatches the reviewer. One open marker (FR-020: does the coordinator choice of model and effort per start stay free) is for clarify. Issue 2995 is open and the first delivery needs it merged."
+handover: "Done: round 1 (CHANGES, 5 MAJOR 3 MINOR) verified, all 8 fixed, verdict recorded. Next: round 2 of the spec review, a scoped re-review on sonnet of the fix diff since snapshot af262da9dda63752a1195b195c2a546582fa080b:81286048f387af6c931bae8cf53923e72ba28bb2; this unit has no Agent tool, so the orchestrator dispatches it. For clarify: the FR-020 marker, and that the spec refuses a second proposal and a value above a limit where the design doc shown to the user replaces and allows them. Issue 2995 is open and the first delivery needs it merged."
 escalation: None.
 followups: []
