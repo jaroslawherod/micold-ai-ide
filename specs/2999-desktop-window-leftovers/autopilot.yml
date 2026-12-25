@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-43moxk
 started: 2026-12-25
 phase: implement
-next_step: M1, tasks T001 onward
+next_step: M1, finish T003 (P4.2), then T005
 prs: []
 milestones:
   - id: M1
@@ -41,6 +41,19 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: plan and tasks change no code; their review is the check
+  - id: M1
+    unit: Milestone M1 2999
+    model: opus
+    effort: high
+    executes: unit
+    state: handover
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: targeted tests of T001 to T004 green; the scoped gate runs when the milestone is done
+      - gate: kind and kube_real suites
+        status: excluded
+        reason: no cluster in this environment
 decisions:
   - id: D1
     phase: spec
@@ -122,6 +135,14 @@ reviews:
     head: 104abc3
     verdict: "CHANGES: 3 MAJOR, 3 MINOR (all fixed)"
 declined: []
-handover: None.
+handover: |
+  Done: plan review round 1 applied (6 findings). T001 (fixtures written by running the code of 132), T002 (old_settings_file.rs,
+  one case green, three seen red and ignored until T014), T004 (protocol_senders.rs; the scan was seen red naming exactly the 35
+  messages of P1 and the 4 never sent of P2, ignored until T021). Of T003: P4.3, P4.4 and scenario 6 are in and green.
+  Next: T003's last part, P4.2: a conversation skips SettingsChanged, AttentionGranted and SessionErrorNotice sent as raw JSON
+  (Conversation::recv in orchestrator src/fleet/list.rs; the frame has to be raw, the test doubles only send typed DaemonMsg).
+  Then T005 and Phase 3. No product code has changed yet.
+  Notes: the client API names the fixed agent "claude_code". No LSP tool here: use grep and the compiler. A restarted daemon stays
+  listed "online" because the tests' clock stands still, so old_settings_file.rs waits for an answer instead.
 escalation: None.
 followups: []

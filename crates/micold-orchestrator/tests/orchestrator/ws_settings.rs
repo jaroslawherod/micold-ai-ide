@@ -605,3 +605,48 @@ fn a_github_token_is_never_logged_or_put_in_a_refusal() {
     assert!(!logged.contains(TOKEN), "{logged}");
     assert!(!format!("{refusals:?}").contains(TOKEN), "{refusals:?}");
 }
+
+/// #2999 (P4.3): what a daemon of protocol 132 reports about itself is read with its extra fields,
+/// and the three settings the web client uses keep the daemon's own values.
+#[test]
+fn the_settings_a_daemon_of_132_reports_are_read() {
+    let sent = include_str!("../fixtures/daemon_v132/welcome_settings.json");
+    let read: micold_core::platform::protocol::messages::DaemonSettings =
+        serde_json::from_str(sent).unwrap();
+    let kept = serde_json::to_value(read).unwrap();
+    assert_eq!(kept["default_ai_cli"], "Codex");
+    assert_eq!(kept["plan_usage_enabled"], false);
+    assert_eq!(kept["plan_usage_warn_percent"], 65);
+}
+
+/// #2999 (US2 scenario 6): each remaining setting of an older daemon is read and changed.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_remaining_setting_of_an_older_daemon_can_be_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = api.older_daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let read = ws
+        .ask(json!({"id":1,"type":"get_settings","daemon":"d1"}))
+        .await;
+    assert_eq!(read["type"], "settings", "{read}");
+    let mut want = read["settings"].clone();
+    for (id, name, value) in [
+        (2, "pull_requests", json!(true)),
+        (3, "github_issues", json!(false)),
+        (4, "jira", json!(true)),
+        (5, "worktree_guard", json!(false)),
+        (6, "save_terminal_history", json!(false)),
+        (7, "default_prompt_template", json!("Fix {issue}")),
+        (8, "env_include_enabled", json!(false)),
+        (9, "env_include_script_path", json!("/srv/env.sh")),
+        (10, "env_include_timeout_secs", json!(20)),
+    ] {
+        assert_ne!(want[name], value, "{name} is already changed");
+        want[name] = value.clone();
+        let mut ask = json!({"id":id,"type":"update_settings","daemon":"d1"});
+        ask[name] = value;
+        let changed = ws.ask(ask).await;
+        assert_eq!(changed["settings"], want, "{name}: {changed}");
+    }
+}

@@ -4242,3 +4242,40 @@ fn the_binding_notice_rides_the_summary_and_is_none_when_absent() {
     let back: SessionSummary = serde_json::from_value(old).expect("an older summary decodes");
     assert_eq!(back.binding_notice, None);
 }
+
+/// #2999 (P4.4): a `SettingsSet` carries only what a daemon of the oldest supported version (97)
+/// knows, so every daemon in range accepts it.
+#[test]
+fn a_settings_change_holds_only_names_that_version_97_knew() {
+    const KNOWN_TO_97: [&str; 23] = [
+        "req",
+        "scrollback_lines",
+        "env_include_enabled",
+        "env_include_script_path",
+        "env_include_timeout_secs",
+        "default_ai_cli",
+        "default_prompt_template",
+        "pi_activity_component",
+        "save_terminal_history",
+        "tool_server_enabled",
+        "cross_session_access",
+        "pr_status_enabled",
+        "worktree_guard_enabled",
+        "jira_enabled",
+        "jira_connection",
+        "github_issues_enabled",
+        "jira_base_url",
+        "desktop_notifications",
+        "notification_kinds",
+        "long_task_threshold_secs",
+        "diff_layout",
+        "plan_usage_enabled",
+        "plan_usage_warn_percent",
+    ];
+    // Every field but `req` is optional, on both sides.
+    let empty: ClientMsg = serde_json::from_str(r#"{"SettingsSet":{"req":1}}"#).unwrap();
+    let sent = serde_json::to_value(&empty).unwrap();
+    for name in sent["SettingsSet"].as_object().unwrap().keys() {
+        assert!(KNOWN_TO_97.contains(&name.as_str()), "{name}");
+    }
+}
