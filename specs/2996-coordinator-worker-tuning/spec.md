@@ -263,7 +263,7 @@ width, by keyboard and with a screen reader. An answer given in one window shows
 - **FR-003**: Measured values of a reachable worker MUST be at most 30 seconds old and carry their time. The peak and the last
   failure MUST outlive the pod they were measured in, while the unit is not over. What supports a proposal is kept longer (FR-040).
 - **FR-040**: The runtime MUST keep an evidence record per project for each failure of FR-002, each peak of memory above 90% of the limit and each use of CPU
-  above 90% of the limit over one minute or longer: what was measured, when, the value in force on that worker, and the task. It MUST be kept for 30 days,
+  above 90% of the limit over one minute or longer: what was measured, when, the value in force on that worker, and the task. It MUST be kept for 30 days after its last time,
   also after the unit is over, its pod is released or its coordinator is removed, and over a restart of the orchestrator; it goes with the project. Repeats
   of one kind on one worker under the same value are one record with a count and the last time.
   A coordinator MUST be able to read the records of the projects in its selection;
@@ -366,7 +366,8 @@ width, by keyboard and with a screen reader. An answer given in one window shows
   *Choice for the plan*: how a new value waits for a worker's next pod while the resource already holds it.
 - **FR-029**: That restart MUST NOT count as a failed attempt. The coordinator MUST be told when the worker runs again, and a worker that was cut
   off in its work is marked and reported as #2995 says.
-- **FR-030**: When the new pod of FR-028 is not placed for want of room within the relink bound of #2915 FR-034 (default 180 seconds), the unit,
+- **FR-030**: When a new pod of a worker that asks for more than the pod it replaces, because of a confirmed memory or CPU value, is
+  not placed for want of room within the relink bound of #2915 FR-034 (default 180 seconds), the unit,
   the volume and the conversation MUST stay, and the worker MUST show as waiting for room with the size asked for. Its board item MUST be BLOCKED
   with the cause "waiting for room for a worker with <size>", and the coordinator MUST get one message with that cause. This replaces the report of
   #2915 FR-034 for this worker: it MUST NOT be reported as unreachable for the same wait, in the item, the status or a message. When the pod is placed and the
@@ -436,7 +437,7 @@ Rules without an issue number are those of #2915 and of the user guide.
 | #2778 FR-092: the runtime provides the harness repository's files at the workspace root and "merges nothing" | Still so for the repository's files. The additions are given to the session beside them, outside every worktree, and change none of them (FR-023). |
 | User guide, *A restart*: after an end for want of memory "nobody is told" | The coordinator is told (FR-005). The pod still comes back by itself and no attempt is spent. |
 | FR-013: a start that finds no room is put back in TODO | Unchanged for a start. A worker that has run and waits for a bigger pod stays (FR-030). |
-| FR-034: a worker whose pod is not placed again is reported once as unreachable, its item BLOCKED with that cause | Not when its new pod with a confirmed memory value finds no room: then the item is BLOCKED with the cause "waiting for room" and its size, and that one message replaces the unreachable one (FR-030). Unchanged for every other cause. |
+| FR-034: a worker whose pod is not placed again is reported once as unreachable, its item BLOCKED with that cause | Not when a new pod of it that asks for more because of a confirmed memory or CPU value finds no room: then the item is BLOCKED with the cause "waiting for room" and its size, and that one message replaces the unreachable one (FR-030). Unchanged for every other cause. |
 | #2814 FR-036: causes of BLOCKED | One more: the worker waits for room for a bigger pod (FR-030). |
 
 ### Key Entities
