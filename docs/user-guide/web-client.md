@@ -422,6 +422,12 @@ the card's count, right after the card itself.
 
 Rows move between the groups as soon as a session changes state, without a reload.
 
+## The sidebar tree
+
+The sidebar lists each daemon, its projects, their worktrees and the sessions in each. A **D**, **P** or
+**W** badge marks a daemon, a project or a worktree, and the line under the tree says so; the rows
+under a worktree are its sessions.
+
 ## Sessions that need you
 
 A session needs you when it is waiting for you (a permission prompt, a question, a finished turn) or

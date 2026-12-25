@@ -139,6 +139,13 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
     });
   });
 
+  describe("AppText on an accent fill", () => {
+    it("takes the onPrimary colour", async () => {
+      await show(<AppText tone="onAccent">on</AppText>, scheme);
+      expect(styleOf(screen.getByText("on"), "color")).toBe(c.onPrimary);
+    });
+  });
+
   describe("a chosen AppButton", () => {
     it("fills a filled one with primaryContainer (R-CHIP-1)", async () => {
       await show(<><AppButton label="on" emphasis="tonal" selected onPress={jest.fn()} /><AppButton label="off" emphasis="tonal" selected={false} onPress={jest.fn()} /></>, scheme);
@@ -163,9 +170,30 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       expect(screen.queryByText("Your name")).toBeNull();
     });
 
+    it("takes a placeholder instead of a floating label, a trailing action and a dense size", async () => {
+      const onPress = jest.fn();
+      await show(<AppTextField label="Filter" placeholder="Filter the tree" dense value="x" onChangeText={jest.fn()} trailing={{ icon: "close", label: "Clear", onPress }} />, scheme);
+      expect(screen.getByPlaceholderText("Filter the tree")).toBeTruthy();
+      expect(screen.queryByText("Filter")).toBeNull();
+      await act(async () => fireEvent.press(screen.getByLabelText("Clear")));
+      expect(onPress).toHaveBeenCalled();
+    });
+
     it("shows the helper when there is no error", async () => {
       await show(<AppTextField label="Name" value="" onChangeText={jest.fn()} helper="Your name" />, scheme);
       expect(screen.getByText("Your name")).toBeTruthy();
+    });
+
+    it("passes autoFocus, key presses and submit through to the input", async () => {
+      const onKeyPress = jest.fn();
+      const onSubmitEditing = jest.fn();
+      await show(<AppTextField label="Name" value="" onChangeText={jest.fn()} autoFocus onKeyPress={onKeyPress} onSubmitEditing={onSubmitEditing} />, scheme);
+      const input = screen.getByLabelText("Name");
+      expect(input.props.autoFocus).toBe(true);
+      await act(async () => fireEvent(input, "keyPress", { nativeEvent: { key: "ArrowDown" } }));
+      await act(async () => fireEvent(input, "submitEditing"));
+      expect(onKeyPress).toHaveBeenCalledWith({ nativeEvent: { key: "ArrowDown" } });
+      expect(onSubmitEditing).toHaveBeenCalled();
     });
   });
 
