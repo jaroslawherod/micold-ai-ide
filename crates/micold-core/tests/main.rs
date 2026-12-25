@@ -104,6 +104,7 @@ mod prompt_text_is_never_logged;
 mod protocol_auth;
 mod protocol_roundtrip;
 mod provider_store_dirs;
+mod provision_rollback;
 mod pull_request_checks;
 mod pull_request_counts;
 mod pull_request_diff;
