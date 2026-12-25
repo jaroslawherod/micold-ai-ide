@@ -1,7 +1,7 @@
 // #2989 (row L26): the coordinator desk in a real browser against the local stack's web client, orchestrator
 // and coordinator pods. It signs in with the one-time link, creates two coordinators in the page, sees that a
 // reload keeps the second one selected and that "All sessions" has a way back to it, sees each run with a
-// composer, and removes both in the page. The CI runner's memory holds one local coordinator pod at a time
+// composer that names it, and with the status under the list and no strip (#3030), and removes both in the page. The CI runner's memory holds one local coordinator pod at a time
 // (8Gi each), so the second one runs after the first is removed.
 // Usage: MICOLD_DESK_URL=<sign-in link> node e2e-desk-browser.mjs <timeout s>
 // The link is a credential: it comes in the environment and no message prints it.
@@ -37,9 +37,21 @@ async function create(name) {
   await see(id(`coordinator-row-${name}`));
 }
 
-async function runs() {
+async function runs(name) {
   await expect(id("coordinator-state")).toHaveText("running", { timeout });
-  await expect(page.getByLabel("Prompt", { exact: true })).toBeEditable({ timeout: 60_000 });
+  const field = id("composer-box").getByLabel("Prompt", { exact: true });
+  await expect(field).toBeEditable({ timeout: 60_000 });
+  await expect(field).toHaveAttribute("placeholder", `Tell ${name} what to do next…`);
+  await field.fill("a goal");
+  await expect(field).toHaveValue("a goal");
+  await field.fill("");
+}
+
+/** The status under the list (#3030): connected, with the running coordinator's daemon online; no strip. */
+async function status() {
+  await expect(id("desk-status-connection")).toHaveText("Connected");
+  await expect(id("desk-status-daemons")).toHaveText(/^[1-9]\d* of \d+ daemons?$/, { timeout: 60_000 });
+  await expect(id("status-bar")).toHaveCount(0);
 }
 
 async function remove(name) {
@@ -58,8 +70,9 @@ try {
   await see(id("desk"), 60_000);
   say("signed in; the app opens on the desk");
   await create(NAMES[0]);
-  await runs();
-  say("the first coordinator runs and takes a goal");
+  await runs(NAMES[0]);
+  await status();
+  say("the first coordinator runs and takes a goal, and the list says the status");
   await create(NAMES[1]);
   await page.reload();
   await selected(NAMES[1]);
@@ -72,7 +85,7 @@ try {
   await remove(NAMES[0]);
   await id(`coordinator-row-${NAMES[1]}`).click();
   await selected(NAMES[1]);
-  await runs();
+  await runs(NAMES[1]);
   say("the second one runs and takes a goal");
   await remove(NAMES[1]);
   say("both are removed");
