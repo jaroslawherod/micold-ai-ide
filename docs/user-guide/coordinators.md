@@ -181,9 +181,9 @@ The app opens on the **coordinator desk**: one coordinator, the chat with it and
   of its workers are not finished, and a badge with the number of things that need you. Press a row to work with
   that coordinator. The desk remembers it: a reload keeps it, two windows can each show their own, and a new
   window opens the one you used last.
-- **The header** names the coordinator, its state and its projects. Its tabs are **Chat**, **Board** and
+- **The header** names the coordinator, its state, its projects and [the models](#choosing-the-model-and-effort) it and its new workers use. Its tabs are **Chat**, **Board** and
   **Workers**; each coordinator keeps the tab you chose. The **⋮** menu holds **Start** (never started) or **Start
-  again** (after a failure), **Edit projects** and **Remove**.
+  again** (after a failure), **Edit projects and models** and **Remove**.
 - **The chat** is the coordinator's own session: give it a goal there. After a recovery it notes that the earlier
   conversation is not restored.
 - **The right column** shows [**Needs you**](#needs-you), the workers in short and the queue: the tasks still in **To do**, in the
@@ -200,6 +200,22 @@ While the coordinator is not running, the chat's place says its state and the ca
 ended*, with **Start** or **Start again**; it becomes the chat by itself once the coordinator runs. With no coordinator yet, the desk
 offers **New coordinator**. The desk never names the daemon the coordinator runs on. A viewer sees the same desk
 with a line that says it is read only, and no action. Everything follows the orchestrator's live feed.
+
+### Choosing the model and effort
+
+**New coordinator** also offers a model and an effort level for the coordinator's own session, and a
+default for its workers. **Edit projects and models** in the **⋮** menu changes them later. Each is
+**Default** (the AI CLI's own) until you pick one: the models are `sonnet`, `opus` and `haiku`, the
+levels `low`, `medium`, `high`, `xhigh` and `max`. A change applies to sessions started afterwards;
+no running session is restarted or switched (the model and effort chips in its chat do that).
+
+A worker the coordinator starts takes the workers' default for whatever the start does not name
+itself. A worker started without the structured interface takes neither. A daemon that is too old to
+take them starts the session on the defaults instead.
+
+The header shows what the coordinator runs on and what new workers start on; on a phone the chat leaves
+it out while something needs you, and every other view has it. Each row under **Workers** shows its
+worker's model and effort. The model is the one the CLI last reported.
 
 ### On a phone and in a narrow window
 

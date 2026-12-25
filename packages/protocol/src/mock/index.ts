@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type QuestionRow, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -1628,7 +1628,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async listCoordinators() {
         return (snap.coordinators ?? []).map((c) => JSON.parse(JSON.stringify(c)) as CoordinatorView);
       },
-      async createCoordinator(name, projects) {
+      async createCoordinator(name, projects, choices) {
         if (!isOwner) throw new ApiError("forbidden");
         const trimmed = name.trim();
         if (trimmed === "" || trimmed.length > 64) throw new ApiError("refused", "invalid_name");
@@ -1636,11 +1636,17 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if ((snap.coordinators ?? []).some((c) => c.name === trimmed)) throw new ApiError("refused", "duplicate_name");
         const selection = mockSelection(projects);
         const id = `coord-${++coordinatorSerial}`;
-        const view: CoordinatorView = { id, name: trimmed, projects: selection, runtime: { attempts: 0, state: "not_started" } };
+        const view: CoordinatorView = { id, name: trimmed, projects: selection, runtime: { attempts: 0, state: "not_started" }, ...(choices ? { choices } : {}) };
         const all = [...(snap.coordinators ?? []), view].sort((a, b) => a.name.localeCompare(b.name));
         const at = all.indexOf(view);
         pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: view }, ...(at > 0 ? { afterKey: all[at - 1]!.id } : {}) } as ChangeInput]);
-        return { id, name: trimmed, projects: selection };
+        return { id, name: trimmed, projects: selection, ...(choices ? { choices } : {}) };
+      },
+      async setCoordinatorChoices(coordinator, choices) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const next: CoordinatorView = { ...coordinatorOf(coordinator), choices };
+        pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: next } }]);
+        return { id: next.id, name: next.name, projects: next.projects, choices };
       },
       async setCoordinatorProjects(coordinator, projects) {
         if (!isOwner) throw new ApiError("forbidden");

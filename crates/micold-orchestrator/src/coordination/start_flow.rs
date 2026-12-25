@@ -5,6 +5,7 @@
 //! removal, session start on a daemon) is [`StartOps`], so the flow is tested without daemons.
 //! No refusal names a daemon (FR-013).
 
+use micold_core::coordination::coordinator::WorkerSession;
 use micold_core::coordination::placement::{
     choose_daemon, Candidate, NoCandidate, PlacedRepository,
 };
@@ -27,6 +28,8 @@ pub trait StartOps {
     fn stop_session(&self, daemon: &str, session: &str);
     /// Start the session over the workspace's worktrees: its session id.
     fn start_session(&self, daemon: &str, worktrees: &[String]) -> Result<String, String>;
+    /// Before every start: how its session starts (#2811 FR-004).
+    fn prepare_session(&self, session: &WorkerSession);
     /// Before a start over several repositories: the unit's key, the repositories' labels in
     /// label order (the order of the worktrees `start_session` gets) and the harness label, so
     /// the session starts at a workspace root (FR-090). Ops with no link keep the default.

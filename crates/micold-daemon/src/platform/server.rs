@@ -454,6 +454,7 @@ pub async fn run() -> io::Result<()> {
     spawn_model_answers(Arc::clone(&state));
     spawn_effort_answers(Arc::clone(&state));
     spawn_conversation_reports(Arc::clone(&state));
+    spawn_model_reports(Arc::clone(&state));
     spawn_input_driver(Arc::clone(&state));
 
     // The loopback activity-hook receiver (US2, T045/T046): bind an ephemeral 127.0.0.1 port and
@@ -849,6 +850,18 @@ pub fn spawn_conversation_reports(state: Arc<DaemonState>) {
         tokio::spawn(async move {
             while let Some((session, handle)) = reports.recv().await {
                 let _ = state.follow_reported_conversation(session, handle);
+            }
+        });
+    }
+}
+
+/// Spawn the task that keeps the models structured sessions' CLIs report (#2811). Once per service:
+/// a second call finds the feed taken and does nothing.
+pub fn spawn_model_reports(state: Arc<DaemonState>) {
+    if let Some(mut reports) = state.model_reports().take_receiver() {
+        tokio::spawn(async move {
+            while let Some((session, model)) = reports.recv().await {
+                state.follow_reported_model(session, model);
             }
         });
     }
@@ -2003,6 +2016,7 @@ where
                 permission_mode,
                 first_prompt,
                 model,
+                effort,
             } => {
                 let location =
                     crate::coordination::work_orders::location_cwd(&project, &worktree_dir);
@@ -2025,13 +2039,8 @@ where
                     state.location_standing(&project, &worktree_dir),
                 ) {
                     Ok(session) => {
-                        // #1737 M2: the chosen model is stored before the launch, so the first
-                        // prompt runs on it.
-                        if !model.is_default() {
-                            if let Err(why) = state.keep_model(session, &model) {
-                                tracing::warn!(%why, "could not store the model of a new session");
-                            }
-                        }
+                        // #1737 M2, #2811: before the launch, so the first prompt runs on them.
+                        state.keep_picks(session, &model, &effort);
                         // A brand-new session starts fresh (`claude --session-id`), never `--resume`
                         // against a conversation that does not exist yet.
                         //
@@ -3753,6 +3762,8 @@ where
                 worktrees,
                 harness,
                 access,
+                model,
+                effort,
             } => {
                 let preparing = Arc::clone(state);
                 let started = tokio::task::spawn_blocking(move || {
@@ -3765,6 +3776,7 @@ where
                 .await;
                 match started {
                     Ok(Ok((session, plan))) => {
+                        state.keep_picks(session, &model, &effort);
                         state.broadcast_catalog();
                         state.begin_start(session);
                         spawn_session_start(
@@ -3799,6 +3811,8 @@ where
                 provider,
                 first_prompt,
                 require_existing_area,
+                model,
+                effort,
             } => {
                 let preparing = Arc::clone(state);
                 let started = tokio::task::spawn_blocking(move || {
@@ -3815,6 +3829,7 @@ where
                         session,
                         area_created,
                     })) => {
+                        state.keep_picks(session, &model, &effort);
                         state.broadcast_catalog();
                         state.begin_start(session);
                         spawn_session_start(

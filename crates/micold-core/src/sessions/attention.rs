@@ -512,6 +512,7 @@ mod tests {
             context_tokens: None,
             last_activity_at: None,
             compactions: 0,
+            reported_model: None,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: seq,

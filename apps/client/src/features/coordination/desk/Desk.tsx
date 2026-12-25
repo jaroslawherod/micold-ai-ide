@@ -205,6 +205,7 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
         tab={phone ? undefined : tab}
         onTab={openTab}
         onOpenNeeds={full ? undefined : () => openView("needs")}
+        sharesHeight={phone && chat}
         menu={[...VIEWS[layout].map((v) => ({ id: `desk-open-${v}`, label: t(VIEW[v].label), icon: VIEW[v].icon, onPress: () => openView(v) })), ...actions.items]}
         // The chat says it beside its own Start.
         failure={chat && !composerState(c.runtime).enabled ? null : actions.failure}

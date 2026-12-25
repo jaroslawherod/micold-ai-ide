@@ -119,6 +119,7 @@ const REASONS = [
   "already_answered",
   "question_closed",
   "invalid_answer",
+  "invalid_choice",
   "too_large",
   "no_capacity",
   "unknown_project",

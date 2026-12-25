@@ -1,4 +1,4 @@
-// What a user who may change things does with a coordinator (#2989 FR-006): start it, edit its projects,
+// What a user who may change things does with a coordinator (#2989 FR-006): start it, edit its projects and models (#2811 FR-005),
 // remove it after a confirmation that names the work a removal would lose (#2915 FR-020).
 import React, { useState, type ReactNode } from "react";
 import { View } from "react-native";

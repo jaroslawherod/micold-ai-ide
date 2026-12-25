@@ -24,7 +24,8 @@ the page until it is sent, a reload or a sign-out. A press on the coordinator al
 
 `desk`, `desk-loading`, `desk-empty`, `coordinator-list`, `coordinator-row-<name>` (with
 `coordinator-row-state-<name>`, `coordinator-row-badge-<name>`), `new-coordinator-action`,
-`all-sessions-entry`, `desk-header`, `coordinator-state`, `coordinator-projects`, `desk-menu`,
+`all-sessions-entry`, `desk-header`, `coordinator-state`, `coordinator-projects`, `coordinator-choices`,
+`coordinator-worker-choices-shown` (#2811 FR-008, at every width; not above a phone's chat while something waits, SC-002), `desk-menu`,
 `desk-needs-badge`, `coordinator-tab-chat|kanban|children`, `coordinator-chat`,
 `coordinator-composer-disabled`, `coordinator-read-only`, `desk-side`, `coordinator-needs-you`,
 `needs-you-position`, `desk-workers`, `desk-workers-summary`, `desk-queue`, `desk-view-back`,

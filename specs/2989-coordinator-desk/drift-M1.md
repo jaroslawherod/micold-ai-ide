@@ -40,6 +40,7 @@ check does not expand. The files that no task names, with their reasons:
 | `apps/client/src/features/platform/navigation/history.ts` | Review 1: the back arrow of a session does not lead to the desk. |
 | `apps/client/src/ui/AppBanner.tsx` | Its action takes an icon, a disabled state and a test id, for the failed coordinator (R-STATE-3). |
 | `apps/client/eslint-suppressions.json`, `apps/client/e2e/visual/screens.ts` | The merge of #2987: fewer raw values are left, and its screens start from "All sessions". |
+| `apps/client/tests/features/coordination/coordinatorChoices.test.tsx`, `docs/user-guide/coordinators.md` | The merge of #2811 (PR #2813): what a coordinator and its new workers run on moves from the removed page to the desk's header (at every width, #2811 FR-008; above a phone's chat only while nothing waits, or the question no longer fits 390 px whole, SC-002), its pickers to the menu's **Edit projects and models**, its page test to the desk. |
 | `scripts/ci/ci-kind-checks.txt` | Declares row L26 (T034); the registry's test asks for it. |
 
 Named by a task under its short name, or a test of such a file (T-number in tasks.md):

@@ -2372,6 +2372,7 @@ impl World {
             task: task.map(str::to_owned),
             start_id: format!("start-{unit}"),
             has_prompt: true,
+            session: Default::default(),
         };
         let row = WorkerRecord {
             state,

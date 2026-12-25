@@ -1004,6 +1004,10 @@ pub enum RequestBody {
         /// A template (M16): accepted and not interpreted.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         template: Option<String>,
+        /// What its session and its workers start on (#2811); absent, all "Default". Refused
+        /// `invalid_choice` naming the field.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        choices: Option<CoordinatorChoicesWire>,
     },
     /// Replace a coordinator's project selection in one step; answered `coordinator`. The same set
     /// succeeds and is not audited (#2451, FR-004). User-only, as `create_coordinator`; an unknown
@@ -1013,6 +1017,15 @@ pub enum RequestBody {
         coordinator: String,
         /// The projects it may use: registry identities, each once.
         projects: Vec<String>,
+    },
+    /// Replace what a coordinator's session and its workers start on, all four values in one step
+    /// (#2811); answered `coordinator`. A running session is not changed. User-only, as
+    /// `create_coordinator`; refused `invalid_choice` naming the field, or `not_found`.
+    SetCoordinatorChoices {
+        /// The coordinator's id.
+        coordinator: String,
+        /// The values.
+        choices: CoordinatorChoicesWire,
     },
     /// Start a coordinator's session in its state area on `daemon`, creating the area there when
     /// it is not (#2460 M1, FR-017, FR-021); answered `coordinator_runtime`. For a coordinator
@@ -2010,6 +2023,7 @@ impl RequestBody {
             | Self::DismissTrackerNotice { .. }
             | Self::CreateCoordinator { .. }
             | Self::SetCoordinatorProjects { .. }
+            | Self::SetCoordinatorChoices { .. }
             | Self::StartCoordinator { .. }
             | Self::RemoveCoordinator { .. }
             | Self::DiscardWorkerPod { .. }
@@ -2851,6 +2865,24 @@ pub struct UpstreamCredentialRow {
     pub mapped_projects: Vec<String>,
 }
 
+/// The model and effort a coordinator's own session starts on, and the default of its workers
+/// (#2811). Absent or `null` is "Default".
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorChoicesWire {
+    /// Its own model, one of the session pickers' names.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Its own effort level.
+    #[serde(default)]
+    pub effort: Option<String>,
+    /// The model of a worker whose start names none.
+    #[serde(default)]
+    pub worker_model: Option<String>,
+    /// The effort level of a worker whose start names none.
+    #[serde(default)]
+    pub worker_effort: Option<String>,
+}
+
 /// A coordinator as a client sees it (#2451, contracts/coordinator-api.md).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CoordinatorRow {
@@ -2860,6 +2892,9 @@ pub struct CoordinatorRow {
     pub name: String,
     /// The projects it may use, sorted.
     pub projects: Vec<String>,
+    /// What its session and its workers start on (#2811).
+    #[serde(default)]
+    pub choices: CoordinatorChoicesWire,
 }
 
 /// A coordinator in the client's list and feed (#2778, FR-001, FR-007): its row and runtime, and no
@@ -2872,6 +2907,9 @@ pub struct CoordinatorView {
     pub name: String,
     /// The projects it may use, sorted.
     pub projects: Vec<String>,
+    /// What its session and its workers start on (#2811).
+    #[serde(default)]
+    pub choices: CoordinatorChoicesWire,
     /// Its runtime, daemon-free.
     pub runtime: CoordinatorRuntime,
 }
@@ -4317,6 +4355,9 @@ pub struct Session {
     /// files only, never a credential value; absent after a fully bound start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binding_notice: Option<ClientBindingNotice>,
+    /// The model its CLI last reported (#2811); absent before it has. `model` stays the choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reported_model: Option<String>,
     /// Why its last start failed, in the daemon's words, while `state` is `error`: the AI CLI not
     /// installed, its folder gone, the spawn refused. Without it a failed start showed only
     /// "Error" (#2205).
@@ -5719,7 +5760,8 @@ mod coordinator_wire_tests {
             RequestBody::CreateCoordinator {
                 name: "api".into(),
                 projects: vec!["a".into(), "b".into()],
-                template: None
+                template: None,
+                choices: None,
             }
         );
         assert_eq!(create.body.daemon(), None);
@@ -5758,13 +5800,16 @@ mod coordinator_wire_tests {
                     id: "c1".into(),
                     name: "api".into(),
                     projects: vec!["a".into(), "b".into()],
+                    choices: Default::default(),
                 },
             },
         );
         assert_eq!(
             serde_json::to_value(&answer).unwrap(),
             json!({"id": 1, "type": "coordinator",
-                "coordinator": {"id": "c1", "name": "api", "projects": ["a", "b"]}})
+                "coordinator": {"id": "c1", "name": "api", "projects": ["a", "b"],
+                    "choices": {"model": null, "effort": null, "worker_model": null,
+                        "worker_effort": null}}})
         );
     }
 

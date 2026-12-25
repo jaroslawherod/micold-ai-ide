@@ -43,7 +43,7 @@ use super::messages::event;
 use super::pod_ports::{NewInstance, PodHands};
 use super::queue::QueueEnv;
 use super::reservations_store::SqlReservationStore;
-use super::start_flow::{start_unit, StartRefusal};
+use super::start_flow::{start_unit, StartOps as _, StartRefusal};
 use super::worker_pods_store::{Inserted, PodWrite};
 use crate::fleet::directory::{InProcess, LinkDirectory};
 use crate::fleet::link_start::{project_holding, LinkStartOps};
@@ -862,7 +862,7 @@ impl WorkerPods {
             row.branch.clone(),
             format!("{} / {}", row.project, row.worktree),
         );
-        let asked = daemon.clone();
+        let (asked, session) = (daemon.clone(), row.session.clone());
         let made = self
             .db(move |tokens| {
                 let reservations = SqlReservationStore::new(
@@ -878,6 +878,7 @@ impl WorkerPods {
                     ),
                     None,
                 );
+                ops.prepare_session(&session);
                 let only = [alone(asked, &placed)];
                 Ok(start_unit(
                     &reservations,
@@ -1675,6 +1676,7 @@ mod tests {
                 task: None,
                 start_id: "s".into(),
                 has_prompt: false,
+                session: Default::default(),
             };
             WorkerRecord {
                 state: WorkerState::Running,
