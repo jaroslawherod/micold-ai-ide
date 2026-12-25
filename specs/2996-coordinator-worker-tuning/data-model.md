@@ -83,7 +83,7 @@ The write that is under way (R8), of a confirmation or a revert: `project`, `set
 
 ### Columns
 
-- `worker_pods`: `resize` (`none`, `holding`, `suspending`, `starting`, `waiting_for_room`), `resize_memory?`, `resize_cpu?`, `failure` (last failure, JSON), `memory_peak?`, `memory_peak_at?`, `script_told?` (hash of the script whose failure was told).
+- `worker_pods`: `resize` (`none`, `holding`, `suspending`, `starting`, `waiting_for_room`), `resize_memory?`, `resize_cpu?`, `failure` (last failure, JSON), `memory_peak?`, `memory_peak_at?`, `script_told?` (hash of the script whose failure was told), `measurements?` (the last measured values with their time, JSON, so that a gone or unreachable worker still shows them, FR-003). Delivery 2, migration `0038`: `script_result?`, `not_in_effect?` (the daemon's last report, JSON); the project's worker settings show the newest report of its workers, and a report that no longer lists a setting, or a change of that setting, clears it.
 - `coordinators`: `last_user_prompt_at` (R11).
 
 ## On the link (`DaemonFacts`, all optional, additive)
@@ -98,5 +98,5 @@ The write that is under way (R8), of a confirmation or a revert: `project`, `set
 4. It differs from the value in force.
 5. Memory and CPU: not below the smallest limit, at most double the value in force; above the largest: marked (FR-018).
 6. Same value, reason and evidence as the coordinator's own open one: answered with that one (FR-011).
-7. After a decline: newer evidence or `user_asked` (FR-012).
+7. After a decline, for the same value, or for memory and CPU a value in the same direction: newer evidence or `user_asked` (FR-012). Another value passes. For settings other than memory and CPU, evidence is any failure record.
 8. A raise: evidence under the value in force (FR-013) or `user_asked` (FR-014).

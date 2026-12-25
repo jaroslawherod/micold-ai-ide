@@ -13,10 +13,75 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-256ucw
 started: 2026-12-25
-phase: plan
-next_step: "Tasks unit in progress. Was: Plan review round 2 (the plan unit has no Agent tool): prompt /tmp/scratch-2996/plan-review2-prompt.txt, model sonnet; then PLAN done and the tasks unit. Before the design PR: the answer of the user to the card on model and effort per start (D12, D13)."
+phase: tasks
+next_step: "Tasks review (prompt /tmp/scratch-2996/tasks-review-prompt.txt, model opus); then fix findings, record the verdict and open the design PR. Before the design PR: the answer of the user to the card on model and effort per start (D12, D13)."
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T011
+    tier: full
+    deliverable: "the cluster has the `WorkerSettings` kind, worker instances refer to it, the chart renders the limits and rights."
+    state: queued
+  - id: M2
+    tasks: T012-T019
+    tier: full
+    deliverable: "a worker pod is made with the project's values, waits at a gate until they match, and no running pod is touched by a value change."
+    state: queued
+  - id: M3
+    tasks: T020-T028
+    tier: full
+    deliverable: "an out-of-memory kill reaches the coordinator as one `worker_failed` message and as a stored evidence record."
+    state: queued
+  - id: M4
+    tasks: T029-T034
+    tier: full
+    deliverable: "a coordinator reads a worker's diagnostics and the project's worker settings."
+    state: queued
+  - id: M5
+    tasks: T035-T043
+    tier: full
+    deliverable: "a coordinator proposes a change, it appears as a question the user can decline, and nothing changes."
+    state: queued
+  - id: M6
+    tasks: T044-T048
+    tier: full
+    deliverable: "a confirmed proposal is in the custom resource, listed once, and the next worker pod has it."
+    state: queued
+  - id: M7
+    tasks: T049-T057
+    tier: full
+    deliverable: "the changes of a project are listed and revertible; a confirmed model or effort binds new workers."
+    state: queued
+  - id: M8
+    tasks: T058-T064
+    tier: full
+    deliverable: "a worker killed for want of memory starts again with the confirmed value after its turn; a pod that finds no room shows as waiting for room."
+    state: queued
+  - id: M9
+    tasks: T065-T073
+    tier: full
+    deliverable: "a user confirms, declines and reverts in the web client, and the guide describes it."
+    state: queued
+  - id: M10
+    tasks: T074-T079
+    tier: full
+    deliverable: "the end-to-end test of delivery 1 passes on kind, with #2995's status and interrupted notice."
+    state: queued
+  - id: M11
+    tasks: T080-T088
+    tier: full
+    deliverable: "a confirmed script runs before each worker session and a confirmed variable reaches it."
+    state: queued
+  - id: M12
+    tasks: T089-T093
+    tier: full
+    deliverable: "confirmed instructions, skills, hooks and MCP servers are in the next worker's session, beside the repository's own."
+    state: queued
+  - id: M13
+    tasks: T094-T097
+    tier: full
+    deliverable: "the end-to-end test of delivery 2 passes on kind; the pages and guide cover script, variables and additions."
+    state: queued
 tasks:
   - id: SPEC
     unit: Spec 2996
@@ -44,6 +109,16 @@ tasks:
     effort: default
     executes: unit
     state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: TASKS
+    unit: Tasks 2996
+    model: sonnet
+    effort: default
+    executes: unit
+    state: running
     gates:
       - gate: local-gate
         status: excluded
@@ -187,6 +262,24 @@ decisions:
     answer: "Ten milestones of one session each, still one pull request; delivery 2 has three."
     by: agent-resolved
     evidence: "plan review round 1 F5; constitution, task size gate"
+  - id: D24
+    phase: tasks
+    question: "How are the milestones cut?"
+    answer: "Thirteen, as the plan has them: session-sized units, delivery 1 (M1 to M10) in one pull request, delivery 2 (M11 to M13) in one. This departs from milestones.md rules 1 and 9 (M1 does not hold the whole P1 story), because the units are not merged alone."
+    by: agent-resolved
+    evidence: "plan.md#Milestones; orchestrator prompt: one PR per delivery, milestones as units of work"
+  - id: D25
+    phase: tasks
+    question: "Where does the daemon read hold_resume?"
+    answer: "From worker.toml, a second file in the config Secret, not from daemon.toml: DaemonConfig refuses unknown keys, so an older daemon image would not start."
+    by: agent-resolved
+    evidence: "speckit-analyze C2; crates/micold-core/src/platform/daemon_config/mod.rs"
+  - id: D26
+    phase: tasks
+    question: "How does each milestone meet the end-to-end rule?"
+    answer: "Each milestone has its own end-to-end task, over a real orchestrator and daemon on sockets or on kind."
+    by: agent-resolved
+    evidence: "speckit-analyze C1; constitution I"
 reviews:
   - review: Spec review
     round: 1
@@ -213,6 +306,6 @@ reviews:
     head: f6a8dc59be4f6988a5eff754ced8a142a81ed699
     verdict: "CLEAN: 3 MINOR (m1 lastTermination.reason, m2 others_rolling, m3 step 3), all fixed, prose only"
 declined: []
-handover: "Plan, research, data model, contracts and quickstart are written. The findings of plan review round 1 are fixed. Next: plan review round 2 on the fix diff, then PLAN done and the tasks unit."
+handover: "Tasks unit: tasks.md (97 tasks, 13 milestones) written and speckit-analyze findings (2 CRITICAL, 2 HIGH, 8 MEDIUM) fixed; checklist requirements.md all ticked. Next: fresh tasks review, fix, record the verdict, local docs check, design PR (Refs #2996)."
 escalation: None.
 followups: []

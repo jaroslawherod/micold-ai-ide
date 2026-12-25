@@ -38,4 +38,4 @@ A worker whose pod is not placed is `Starting` or `Updating`. It counts in `othe
 
 - Daemon to orchestrator: the facts of data-model.md. A worker that starts again in the same pod reports `pod_starts` above 1 and holds its startup resume until it gets `WorkerResume`, without a time limit (research R5).
 - Orchestrator to daemon: `WorkerResume {go}`: the startup resume may run. `WorkerHold`: answered `held` (no turn runs and none starts until `WorkerResume` or the end of the process) or `busy`.
-- Neither request has a field for a setting (FR-037). The daemon holds only when `daemon.toml` says so (`[worker] hold_resume = true`), which only the new builder writes, so an older pair does not wait.
+- Neither request has a field for a setting (FR-037). The daemon holds only when `worker.toml`, a second file beside `daemon.toml` in the config Secret, says so (`hold_resume = true`). Only the new builder writes it, so an older pair does not wait, and an older daemon image ignores the file (`daemon.toml` refuses unknown keys, so nothing is added there).

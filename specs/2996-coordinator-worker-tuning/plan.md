@@ -46,7 +46,7 @@ Checked again after the design: no change.
 crates/micold-core/src/
 ├── fleet/daemon_instance/{spec,crd,reconcile,workload}.rs   # reference, limits, status fields, gate, hashes, worker strategy
 ├── fleet/daemon_instance/worker_settings.rs                 # NEW: kind, effective values, settings hash
-├── fleet/provisioning/pod.rs                                # gate, [worker] in daemon.toml, files (delivery 2)
+├── fleet/provisioning/pod.rs                                # gate, worker.toml beside daemon.toml, files (delivery 2)
 ├── fleet/facts.rs, platform/memory.rs                       # more measurements, CPU
 ├── coordination/worker_tuning.rs                            # NEW: checks and states of a proposal, evidence rules
 ├── coordination/board.rs                                    # BlockCause::WaitingForRoom
@@ -166,6 +166,7 @@ repository has and reports them as `not_in_effect`. The hook guard is a subcomma
   a reason from an earlier restart does not count. The fake cluster learns `RollingUpdate` without surge and a pod that stays `Terminating`.
 - **Daemon**: sampler, held resume, hold against a turn that starts at the same moment; script and additions.
 - **Client**: vitest and Playwright; the visual pass is `ui-review` at its four variants.
+- **End to end per milestone** (constitution I): each milestone has its own case, over a real orchestrator and daemon on sockets, or on kind where the behaviour is Kubernetes' or the chart's.
 - **kind**: [quickstart.md](quickstart.md). Each e2e must fail without the change (FR-035).
 - Upgrade: a worker made before this change gets the reference, the gate and the values at its next pod.
 
@@ -188,7 +189,7 @@ A delivery is one pull request that collects its milestones. The tasks unit spli
 | M5 Proposals | checks, store, tools, the question, decline, withdraw, replace | core rules, store tests on both databases | M4 |
 | M6 Confirmation | the write of R8 with fence and settling, `worker_changes`, audit, answers to the coordinator | fault tests for a value and a removal | M5 |
 | M7 Changes, revert, model and effort | list of changes, revert, "changed in the cluster", outdated proposals, `choice` | fault tests for both kinds of revert, orchestrator tests | M6 |
-| M8 Resize and room | held resume, `WorkerHold`, resize driver, `WaitingForRoom`, `worker_back` | driver restarted at each step; listener-down test | M6 |
+| M8 Resize and room | held resume, `WorkerHold`, resize driver, `WaitingForRoom`, `worker_back` | driver restarted at each step; listener-down test | M7 |
 | M9 Client and docs | mockup, `ProposalBody`, `WorkerSettingsGroup`, catalogues, user guide, coordinator skill | vitest, Playwright, `ui-review` | M7, M8 |
 | M10 #2995 and the proof | `worker_status` and the notice on #2995, *interrupted* after a resize, e2e steps 1 to 11 | e2e on kind | M9, **#2995** |
 | **Delivery 2** | one pull request, after delivery 1 | | |

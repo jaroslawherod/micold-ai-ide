@@ -136,7 +136,7 @@ runtime types do not count. FR-014 compares it with the last proposal on that gr
 
 ## R12. Delivery 2: how script, variables and additions reach the session
 
-**Decision**: the listener writes them into the config Secret of the pod, which exists (`daemon.toml`, built by `config_toml`), as a `[worker]` table and files beside it.
+**Decision**: the listener writes them into the config Secret of the pod, which exists (`daemon.toml`, built by `config_toml`), as `worker.toml` and files beside it (an older daemon image ignores them; `daemon.toml` refuses unknown keys).
 The Secret of a worker is written only when its pod is made or replaced, so a container restart in the same pod finds the same content.
 - *Script*: the daemon runs it once per process start, before it resumes or accepts a session, in its own process group.
 - *Variables*: in the environment of the session and the script, not of the pod, so that the repository's `settings.json` wins (FR-022).
