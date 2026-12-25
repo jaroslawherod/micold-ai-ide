@@ -1,0 +1,44 @@
+flow: feature
+issue: 2989
+slug: coordinator-desk
+input: "Spec 2989: Coordinator desk, the app opens on a coordinator-first main screen (issue #2989)"
+labels:
+  - "flow:feature"
+effort: high
+model: sonnet
+supervised: false
+worktree_branch: claude/project-thread-y3jcu8
+started: 2026-12-25
+phase: spec
+next_step: "Run the spec review (round 1, opus) from /tmp/run/spec-review-prompt.txt, act on findings, then the clarify unit (one marker, US6 s4)"
+prs: []
+milestones: []
+tasks:
+  - id: spec
+    unit: Spec unit
+    model: sonnet
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: spec-review
+        status: excluded
+        reason: reviewer is dispatched by the parent (no Agent tool in this unit)
+decisions:
+  - id: D1
+    phase: spec
+    question: Which main screen design
+    answer: "Option A, coordinator desk"
+    by: user
+    evidence: "specs/2989-coordinator-desk/design/Main.dc.html; issue #2989"
+  - id: D2
+    phase: spec
+    question: PR slicing
+    answer: Fewer, larger PRs
+    by: user
+    evidence: "unit prompt for #2989"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
