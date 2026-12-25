@@ -44,12 +44,12 @@ reaches the rest.
   `networkPolicy.daemons`, the blocked list) and `chart/templates/daemon-networkpolicy.yaml`; `networkPolicy.daemons.enabled: false` and
   `exceptions: []` with comment in `chart/values.yaml`, closed shape in `chart/values.schema.json`, the case in `chart/ci/policy.yaml`.
   `templates/networkpolicy.yaml` and `micold.nodePortChecks` stay unchanged.
-- [ ] T005 [US1] Calico: `policy` environment of `deploy/helmfile.yaml.gotmpl` gets `sessions: true` and `daemonPolicy: true` (red case
+- [X] T005 [US1] Calico: `policy` environment of `deploy/helmfile.yaml.gotmpl` gets `sessions: true` and `daemonPolicy: true` (red case
   first in `scripts/tests/helmfile.test.sh`); `scripts/e2e/e2e-kind-policy.sh` builds the `daemon` and `fake-github` images
   (`build_image`, `e2e_image`) and calls `outside_up`/`outside_down`; `e2e/tests/policy/daemons.rs` (+ `mod` in `main.rs`) test `d1`: a
   labelled and an ordinary pod against 203.0.113.10:443 and :8443, the database, another pod and the node; one clone and one push; pin
   what the node answers (R10). Rows `pr|policy|daemons::d1…`. `scripts/ci/ci-e2e-map.txt`: `crates/micold-e2e/src/fleet/probe.rs`,
-  `.../outside.rs` and `scripts/e2e/e2e-kind-outside.sh`, each `policy,workers` (no line for the templates).
+  `.../outside.rs`, `.../network_policy.rs` and `scripts/e2e/e2e-kind-outside.sh`, each `policy,workers` (no line for the templates).
 
 ## Phase 4: User Story 2 - The administrator names a service (P2)
 
@@ -88,7 +88,7 @@ when the test failed.
   the command in `docs/user-guide/kubernetes-install.md` and `chart/README.md` is the same text (green with T019).
 - [X] T011 [US3] `chart/templates/tests/daemon-policy-check.yaml` (three pods from one loop) and the check's command from the
   contract, with `{{ .Release.Name }}` and `{{ .Release.Namespace }}` for its two names, in `chart/templates/NOTES.txt` (target on port 8080); no `--hide-notes` (Helm 4.3.2 has none).
-- [ ] T012 [US3] `d2` in `e2e/tests/policy/daemons.rs`: the check passes; with the policy deleted it prints
+- [X] T012 [US3] `d2` in `e2e/tests/policy/daemons.rs`: the check passes; with the policy deleted it prints
   `NOT RESTRICTED: a daemon pod`. Row `pr|policy|daemons::d2…`.
 - [ ] T013 [US3] `r3` in `e2e/tests/workers/reach.rs`: the check with the policy on, deleted, not enforced (kind's network pods away,
   put back by a guard) and target unreachable (a policy that lets nobody in); each time the message, the exit status and the unchanged

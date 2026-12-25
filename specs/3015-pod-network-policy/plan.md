@@ -100,6 +100,7 @@ the end of the start.
   `git -c http.sslCAInfo=<that file>`. Connection tries from a real daemon pod use bash's `/dev/tcp` under `timeout`.
 - `crates/micold-e2e/src/fleet/probe.rs`: the probe pods of `tests/policy/probe.rs`, moved so both suites use them.
   `crates/micold-e2e/src/fleet/outside.rs`: the stand-ins' addresses, and one clone and one push from a pod.
+  `crates/micold-e2e/src/fleet/network_policy.rs`: the check's command as the release's notes print it, and the policy deleted and put back.
 - `tests/workers/reach.rs`, on kind's own network:
   - `r1`: from the pod of a worker, of its coordinator and of a daemon a user added, every row of FR-004's table, each beside an ordinary pod that gets through; the
     named fake GitHub on its port and not on another, a second service not named; nothing opens a port of a worker's pod; clone and push over TLS
@@ -159,8 +160,8 @@ The rows of the new tests: `pr|policy|daemons::d1…`, `pr|policy|daemons::d2…
 with renders of chart-policy.test.sh as twins, each seen failing on its seeded fault: a fixed range left out, a label that changes the
 template with the switch, and a check that passes after one failed try.
 
-`scripts/ci/ci-e2e-map.txt` gets three lines, each `policy,workers`: `crates/micold-e2e/src/fleet/probe.rs`,
-`crates/micold-e2e/src/fleet/outside.rs` and `scripts/e2e/e2e-kind-outside.sh`. The new templates get no line: product code may not
+`scripts/ci/ci-e2e-map.txt` gets four lines, each `policy,workers`: `crates/micold-e2e/src/fleet/probe.rs`, `.../network_policy.rs`,
+`.../outside.rs` and `scripts/e2e/e2e-kind-outside.sh`. The new templates get no line: product code may not
 select a shard of the full set (`scripts/tests/ci-plan.test.sh`). `deploy/helm/*` already selects `policy`, which proves enforcement on
 Calico, and a change to `chart-policy.test.sh`, the rows' twin, already runs `workers`.
 
@@ -208,7 +209,7 @@ scripts/e2e/e2e-kind-outside.sh                new
 scripts/e2e/{e2e-kind-policy.sh, e2e-kind-workers.sh, e2e-kind-local.sh, e2e-inventory.txt}
 scripts/ci/{ci-kind-checks.txt, ci-e2e-map.txt}
 scripts/tests/{chart-policy, chart-local, helmfile, local-stack-kind, local-stack-docs}.test.sh
-crates/micold-e2e/src/fleet/{probe.rs (moved), outside.rs (new), mod.rs}
+crates/micold-e2e/src/fleet/{probe.rs (moved), outside.rs (new), network_policy.rs (new), mod.rs}
 crates/micold-e2e/tests/policy/{daemons.rs (new), main.rs, egress.rs, ingress.rs}
 crates/micold-e2e/tests/workers/{reach.rs (new), main.rs}
 docs/user-guide/{kubernetes-install.md, web-client.md}, docs/development/kube-e2e.md

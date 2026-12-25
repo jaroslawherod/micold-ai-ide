@@ -46,6 +46,18 @@ impl Probe {
         host_network: bool,
         command: &str,
     ) -> Probe {
+        Probe::of_image(cluster, namespace, labels, host_network, IMAGE, command)
+    }
+
+    /// [`Probe::start`] from another image, which the node has or can pull.
+    pub fn of_image(
+        cluster: &Cluster,
+        namespace: &str,
+        labels: &[(&str, &str)],
+        host_network: bool,
+        image: &str,
+        command: &str,
+    ) -> Probe {
         let name = format!(
             "probe-{}-{}",
             std::process::id(),
@@ -56,7 +68,7 @@ impl Probe {
             .map(|(k, v)| format!("    {k}: {v}\n"))
             .collect();
         let manifest = format!(
-            "apiVersion: v1\nkind: Pod\nmetadata:\n  name: {name}\n  namespace: {namespace}\n  labels:\n    micold-e2e: probe\n{label_lines}spec:\n  hostNetwork: {host_network}\n  terminationGracePeriodSeconds: 0\n  containers:\n    - name: probe\n      image: {IMAGE}\n      command: [\"sh\", \"-c\", {command:?}]\n      readinessProbe:\n        exec:\n          command: [\"true\"]\n"
+            "apiVersion: v1\nkind: Pod\nmetadata:\n  name: {name}\n  namespace: {namespace}\n  labels:\n    micold-e2e: probe\n{label_lines}spec:\n  hostNetwork: {host_network}\n  terminationGracePeriodSeconds: 0\n  containers:\n    - name: probe\n      image: {image}\n      command: [\"sh\", \"-c\", {command:?}]\n      readinessProbe:\n        exec:\n          command: [\"true\"]\n"
         );
         let mut child = kubectl(cluster, &["apply", "-f", "-"])
             .stdin(Stdio::piped())
@@ -156,6 +168,28 @@ impl Probe {
             std::thread::sleep(Duration::from_secs(2));
         }
     }
+
+    /// Whether three tries in a row at `host:port` fail before `within` passes: a policy may need a moment to reach a new pod.
+    /// Only a pod that opens the same port shows that this is not a dead server.
+    pub fn closed_within(&self, host: &str, port: u16, within: Duration) -> bool {
+        closed_within(within, || self.reaches(host, port))
+    }
+}
+
+/// Whether `open` answers false three times in a row before `within` passes.
+pub fn closed_within(within: Duration, open: impl Fn() -> bool) -> bool {
+    let end = std::time::Instant::now() + within;
+    let mut failed = 0;
+    loop {
+        failed = if open() { 0 } else { failed + 1 };
+        if failed == 3 {
+            return true;
+        }
+        if std::time::Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
 }
 
 impl Drop for Probe {
@@ -210,5 +244,24 @@ pub fn ensure_namespace(cluster: &Cluster, namespace: &str) {
             &mut kubectl(cluster, &["create", "namespace", namespace]),
             "create namespace",
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn a_port_is_closed_after_three_failed_tries_in_a_row() {
+        let tries = Cell::new(0);
+        let answers = [true, false, false, true, false, false, false];
+        assert!(closed_within(Duration::from_secs(30), || {
+            tries.set(tries.get() + 1);
+            answers[tries.get() - 1]
+        }));
+        assert_eq!(tries.get(), answers.len());
+        assert!(!closed_within(Duration::ZERO, || true));
+        assert!(!closed_within(Duration::ZERO, || false));
     }
 }
