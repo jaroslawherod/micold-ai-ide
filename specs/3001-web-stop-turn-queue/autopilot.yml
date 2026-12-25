@@ -25,7 +25,8 @@ tasks:
     state: done
     gates:
       - gate: spec-review
-        status: passed
+        status: run
+        result: round 2 changes fixed, wording only
   - id: plan
     unit: Plan unit
     model: opus
@@ -33,8 +34,9 @@ tasks:
     executes: unit
     state: running
     gates:
-      - gate: plan-review
-        status: pending
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
 decisions:
   - id: D1
     phase: spec
