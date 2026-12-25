@@ -1,0 +1,70 @@
+flow: feature
+issue: 2999
+slug: desktop-window-leftovers
+input: "#2999 Remove settings, messages and daemon state left from desktop windows"
+labels:
+  - "enhancement"
+  - "flow:feature"
+  - "area:daemon"
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-43moxk
+started: 2026-12-25
+phase: spec
+next_step: run the spec review (round 1), then the plan unit
+prs: []
+milestones: []
+tasks:
+  - id: S
+    unit: spec unit
+    model: opus
+    effort: medium
+    executes: unit
+    state: handover
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: spec unit changes no code; the spec review is its check
+decisions:
+  - id: D1
+    phase: spec
+    question: "What happens to settings that have an effect but no control?"
+    answer: "Each is fixed at today's default; none becomes an orchestrator setting (FR-006)"
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/fleet/directory.rs:4229 sends None for all of them"
+  - id: D2
+    phase: spec
+    question: "Does fixing cross-session access at Auto widen a file that says Off?"
+    answer: "Yes, accepted and named in the release notes; only the removed desktop app could write Off"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/platform/mcp/policy.rs:45; issue #2999 Scope"
+  - id: D3
+    phase: spec
+    question: "Is the long-task time a fixed value?"
+    answer: "No, removed: it only picks a desktop notification kind"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/sessions/attention.rs:309; state.rs:11436"
+  - id: D4
+    phase: spec
+    question: "Do the stored setup commands go too?"
+    answer: "Yes, nothing reads them from the settings file"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/platform/server.rs:4039; issue #2999 Scope"
+  - id: D5
+    phase: spec
+    question: "What of OrchList, which nothing sends and the review does not group?"
+    answer: It stays on the allow list with the route for direct clients
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/fleet/client.rs:184"
+  - id: D6
+    phase: spec
+    question: "How many pull requests?"
+    answer: One for design and code
+    by: user
+    evidence: "owner's wish, passed on by the orchestrator"
+reviews: []
+declined: []
+handover: spec.md, checklist and ledger are written and pushed. Next the spec review round 1, then its fixes, then the plan unit. No clarify unit is needed.
+escalation: None.
+followups: []
