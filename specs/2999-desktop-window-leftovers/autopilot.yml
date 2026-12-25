@@ -6,26 +6,41 @@ labels:
   - "enhancement"
   - "flow:feature"
   - "area:daemon"
-effort: default
+effort: high
 model: opus
 supervised: false
 worktree_branch: claude/project-thread-43moxk
 started: 2026-12-25
-phase: spec
-next_step: run the spec review (round 1), then the plan unit
+phase: plan
+next_step: run the plan and tasks review (round 1), fix, then milestone M1
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T024
+    tier: full
+    deliverable: "No Notifications switch, a daemon starts on its old settings file, and a message that nothing sends fails a required check by name"
+    state: queued
 tasks:
   - id: S
     unit: spec unit
     model: opus
     effort: medium
     executes: unit
-    state: handover
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
         reason: spec unit changes no code; the spec review is its check
+  - id: P
+    unit: Plan 2999
+    model: opus
+    effort: high
+    executes: unit
+    state: handover
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: plan and tasks change no code; their review is the check
 decisions:
   - id: D1
     phase: spec
@@ -63,8 +78,44 @@ decisions:
     answer: One for design and code
     by: user
     evidence: "owner's wish, passed on by the orchestrator"
-reviews: []
+  - id: D7
+    phase: spec
+    question: "Is agents' access to other sessions always Auto, whatever the file says?"
+    answer: "Yes, for Off, Confirm each send, unrecognised and hand-edited values"
+    by: user
+    evidence: "decision card answered 2026-12-25 20:06 UTC, passed on by the orchestrator with the spec findings"
+  - id: D8
+    phase: spec
+    question: "What happens to removed keys in an existing settings file?"
+    answer: "The first save drops them; unknown keys and those of #2492 stay (FR-007)"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/platform/settings.rs merged_with_existing keeps unknown top-level keys"
+  - id: D9
+    phase: plan
+    question: "Goodbye has no sender either; the spec counted 42"
+    answer: "Allow list with OrchList; FR-009 and SC-003 now say 43 to at most 8"
+    by: agent-resolved
+    evidence: "AST scan of the three product crates; crates/micold-orchestrator/src/fleet/client.rs only recognises it"
+  - id: D10
+    phase: plan
+    question: "PeerHidden has no sender but belongs to the queued M2 of #1727"
+    answer: "Removed by FR-010; that milestone adds it back with its sender"
+    by: agent-resolved
+    evidence: "specs/1727-mcp-across-daemons/autopilot.yml M2 queued; no daemon sends it"
+  - id: D11
+    phase: plan
+    question: "One milestone past the size rule?"
+    answer: "Yes, 24 tasks in one PR: owner's wish, mostly deletion, one protocol number"
+    by: user
+    evidence: "D6; research.md D9"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "968a42b61440345338bfce5e3acc817e81527d68:9585af477b1564bf677c9331fb5aa167dabc0828"
+    head: a2489f6b88d6001e46be2f55ceab995bdd6976ef
+    verdict: "CHANGES: 2 MAJOR, 2 MINOR (all fixed; the fixes are re-reviewed with the plan)"
 declined: []
-handover: spec.md, checklist and ledger are written and pushed. Next the spec review round 1, then its fixes, then the plan unit. No clarify unit is needed.
+handover: Spec findings applied; plan.md, research.md, data-model.md, contracts, quickstart.md and tasks.md written; speckit-analyze run, its one CRITICAL (T017 too large) and four MEDIUM fixed. Next a fresh reviewer with the prompt the plan unit wrote for the orchestrator (plan and tasks, spec findings checked), then its fixes, then M1.
 escalation: None.
 followups: []
