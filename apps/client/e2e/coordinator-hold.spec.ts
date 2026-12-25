@@ -39,6 +39,9 @@ test("a task is run first in the place of one the user picks, which is resumed l
   await page.getByRole("button", { name: "Run first: Fix the checks on main" }).click();
   await expect(page.getByTestId("run-first-enough")).toContainText("Not enough yet");
   await expect(page.getByTestId("run-first-before-c")).toContainText("cannot be put on hold");
+  // A task that cannot be picked has no box, and its title is in line with the others.
+  const left = async (title: string) => (await dialog(page).getByText(title, { exact: true }).boundingBox())!.x;
+  expect(await left("Login form")).toBeCloseTo(await left("Paging bug"), 0);
   await page.getByRole("checkbox", { name: /^Paging bug/ }).click();
   await expect(page.getByTestId("run-first-enough")).toContainText("Enough: 1 task goes on hold.");
   await dialog(page).getByRole("button", { name: "Run first" }).click();
@@ -79,6 +82,30 @@ test("it is done with the keyboard alone on a phone, and the dialog fits", async
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.getByTestId("task-first-mark-a")).toHaveCount(0);
+});
+
+test("on a short window the dialog keeps its title and buttons in view and its list scrolls", async ({ page }) => {
+  await open(page);
+  await seed(page);
+  for (const at of [4, 5, 6, 7, 8]) await pushChange(page, boardTask(`m${at}`, "plan", at, { title: `More work ${at}` }));
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.getByTestId("task-first-x").click();
+  const inView = async () => {
+    await expect(dialog(page).getByText("Run Fix the checks on main first", { exact: true })).toBeInViewport({ ratio: 1 });
+    for (const id of ["run-first-dialog", "run-first-enough", "run-first-cancel", "run-first-submit"]) await expect(page.getByTestId(id), id).toBeInViewport({ ratio: 1 });
+  };
+  const last = page.getByRole("checkbox", { name: /^More work 8/ });
+  await expect(last).toBeAttached();
+  await inView();
+  await expect(last).not.toBeInViewport();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await inView();
+  expect(await violations(page, "run-first-dialog")).toEqual([]);
+  await last.click();
+  await page.getByTestId("run-first-submit").click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByTestId("task-hold-mark-m8")).toHaveCount(1);
 });
 
 test("a hold in one window shows in the other within 5 s, and a viewer sees it without an action", async ({ page, context }) => {
