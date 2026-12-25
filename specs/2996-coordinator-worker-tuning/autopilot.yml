@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-256ucw
 started: 2026-12-25
 phase: tasks
-next_step: "Tasks review (prompt /tmp/scratch-2996/tasks-review-prompt.txt, model opus); then fix findings, record the verdict and open the design PR. Before the design PR: the answer of the user to the card on model and effort per start (D12, D13)."
+next_step: "Tasks review round 2 (prompt /tmp/scratch-2996/tasks-review2-prompt.txt, model sonnet); then record the verdict, local docs check, design PR. Before the design PR: the answer of the user to the card on model and effort per start (D12, D13)."
 prs: []
 milestones:
   - id: M1
@@ -309,9 +309,15 @@ reviews:
     round: 1
     scope: design
     snapshot: "68ca7551279941635c74e1a4fad88923b40c7e60:e777fcad410cb5a60d076f24a38725595127bfd8"
-    head: e777fcad410cb5a60d076f24a38725595127bfd8
+    head: 8e6327c6a5fa2a76f583430d17d8e72610ba3ad7
+    verdict: "CHANGES: 5 MAJOR 3 MINOR (F1 to F8), all fixed"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "0cb107a742e7b532211f9c5aa713956fc9f23e27:8e6327c6a5fa2a76f583430d17d8e72610ba3ad7"
+    head: 8e6327c6a5fa2a76f583430d17d8e72610ba3ad7
     verdict: pending
 declined: []
-handover: "Tasks unit: tasks.md (97 tasks, 13 milestones) written and speckit-analyze findings (2 CRITICAL, 2 HIGH, 8 MEDIUM) fixed; checklist requirements.md all ticked. Next: fresh tasks review, fix, record the verdict, local docs check, design PR (Refs #2996)."
+handover: "Tasks unit: tasks review round 1 findings F1 to F8 fixed and committed. Next: re-review round 2, record its verdict, local docs check, design PR (Refs #2996)."
 escalation: None.
 followups: []
