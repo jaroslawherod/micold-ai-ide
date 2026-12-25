@@ -12,7 +12,7 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-tdnb7t
 started: 2026-12-25
-phase: implement
+phase: milestones
 next_step: "milestone M6 from T075; see handover"
 prs: []
 milestones:
@@ -76,13 +76,13 @@ decisions:
     by: agent-resolved
     evidence: "review round 1 F2, F3; coordination/queue.rs untyped, outbox.rs PARKED_SECS, micold-core coordination/message.rs needs_pointer"
   - id: D7
-    phase: implement
+    phase: milestones
     question: What wakes a coordinator whose turn ended before it read its inbox?
     answer: "One more pointer after 30 seconds in no turn with a typed, unacknowledged message, at most once per message id"
     by: agent-resolved
     evidence: "review round 2 F1; bugs/BUG-2995.md Decision"
   - id: D8
-    phase: implement
+    phase: milestones
     question: How is a turn's begin and end written at once, off the state lock?
     answer: "Inner::write_soon sets attention_unsaved and wakes a task of spawn_supervisor that runs persist_attention on a blocking hop; the tick is the retry"
     by: agent-resolved
