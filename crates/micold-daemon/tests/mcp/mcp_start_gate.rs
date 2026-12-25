@@ -46,7 +46,7 @@ fn assert_no_capacity(error: &serde_json::Value) {
 async fn a_daemon_short_of_memory_refuses_to_start_a_session_and_creates_nothing() {
     let f = Fixture::unconfigured().await;
     set_session_config(&f.state, BLOCK);
-    f.state.memory().replace(&Some(sample(6144, 500)));
+    f.state.memory().replace(&Some(sample(13824, 500)));
     let error = f
         .err(DEFAULT, "create_session", json!({"worktree": "default"}))
         .await;
@@ -63,7 +63,7 @@ async fn a_daemon_short_of_memory_refuses_to_start_a_session_and_creates_nothing
 async fn with_no_setting_the_default_mode_is_warn_and_a_short_daemon_starts_the_session() {
     let f = Fixture::unconfigured().await;
     f.state.set_config(host_config(""));
-    f.state.memory().replace(&Some(sample(6144, 500)));
+    f.state.memory().replace(&Some(sample(13824, 500)));
     let result = f.attempt(DEFAULT, "g0", json!({"prompt": "go"})).await;
     assert_passed_the_gate(&result);
 }
@@ -80,7 +80,7 @@ fn assert_passed_the_gate(result: &serde_json::Value) {
 async fn an_explicit_warn_lets_a_short_daemon_start_the_session() {
     let f = Fixture::unconfigured().await;
     set_session_config(&f.state, "[session.start_gate]\nmode = \"warn\"\n");
-    f.state.memory().replace(&Some(sample(6144, 500)));
+    f.state.memory().replace(&Some(sample(13824, 500)));
     let result = f.attempt(DEFAULT, "g2", json!({"prompt": "go"})).await;
     assert_passed_the_gate(&result);
 }
@@ -90,19 +90,19 @@ async fn an_explicit_warn_lets_a_short_daemon_start_the_session() {
 async fn block_mode_with_room_lets_the_start_through() {
     let f = Fixture::unconfigured().await;
     set_session_config(&f.state, BLOCK);
-    f.state.memory().replace(&Some(sample(6144, 5000)));
+    f.state.memory().replace(&Some(sample(13824, 5000)));
     let result = f.attempt(DEFAULT, "g3", json!({"prompt": "go"})).await;
     assert_passed_the_gate(&result);
 }
 
-/// FR-005, FR-007: three live workers fill a 6144 MiB daemon's cap of 3 though memory is free:
+/// FR-005, FR-007: three live workers fill a 13824 MiB daemon's cap of 3 though memory is free:
 /// `create_session` is refused naming the cap, and `start_capacity` shows the same count, no free
 /// slot and the same reason. The sessions are seeded as starting, which counts as live.
 #[tokio::test]
 async fn three_live_workers_fill_the_cap_and_the_view_and_the_refusal_agree() {
     let f = Fixture::unconfigured().await;
     set_session_config(&f.state, BLOCK);
-    f.state.memory().replace(&Some(sample(6144, 5000)));
+    f.state.memory().replace(&Some(sample(13824, 5000)));
     for id in [DEFAULT, IN_A, IN_B] {
         f.state.begin_start(sid(id));
     }

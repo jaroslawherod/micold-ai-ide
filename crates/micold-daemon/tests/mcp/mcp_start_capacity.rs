@@ -21,7 +21,7 @@ use super::mcp_support::host_config;
 async fn a_daemon_with_room_reports_its_cap_and_admits() {
     let f = Fixture::unconfigured().await;
     set_session_config(&f.state, BLOCK);
-    f.state.memory().replace(&Some(sample(6144, 5000)));
+    f.state.memory().replace(&Some(sample(13824, 5000)));
     let out = f.call(DEFAULT, "start_capacity", json!({})).await;
     assert_eq!(out["mode"], "block", "{out}");
     assert_eq!(out["cap"], 3, "{out}");
@@ -38,7 +38,7 @@ async fn a_daemon_with_room_reports_its_cap_and_admits() {
 async fn the_view_agrees_with_a_refusal_and_creates_nothing() {
     let f = Fixture::unconfigured().await;
     set_session_config(&f.state, BLOCK);
-    f.state.memory().replace(&Some(sample(6144, 500)));
+    f.state.memory().replace(&Some(sample(13824, 500)));
     let out = f.call(IN_A, "start_capacity", json!({})).await;
     assert_eq!(out["admit"], false, "{out}");
     let reason = out["reason"].as_str().unwrap_or_default().to_string();
@@ -59,7 +59,7 @@ async fn the_view_agrees_with_a_refusal_and_creates_nothing() {
 async fn with_no_setting_the_view_reports_the_default_mode_warn() {
     let f = Fixture::unconfigured().await;
     f.state.set_config(host_config(""));
-    f.state.memory().replace(&Some(sample(6144, 5000)));
+    f.state.memory().replace(&Some(sample(13824, 5000)));
     let out = f.call(DEFAULT, "start_capacity", json!({})).await;
     assert_eq!(out["mode"], "warn", "{out}");
     assert_eq!(out["admit"], true, "{out}");
@@ -70,7 +70,7 @@ async fn with_no_setting_the_view_reports_the_default_mode_warn() {
 async fn warn_mode_reports_the_mode_and_the_verdict_a_start_would_get() {
     let f = Fixture::unconfigured().await;
     set_session_config(&f.state, "[session.start_gate]\nmode = \"warn\"\n");
-    f.state.memory().replace(&Some(sample(6144, 500)));
+    f.state.memory().replace(&Some(sample(13824, 500)));
     let out = f.call(DEFAULT, "start_capacity", json!({})).await;
     assert_eq!(out["mode"], "warn", "{out}");
     assert_eq!(out["admit"], false, "{out}");
@@ -137,7 +137,7 @@ impl PeerGateway for Answers {
 async fn a_coordinators_question_about_a_project_is_the_orchestrators_to_answer() {
     let f = Fixture::with_a_coordinator().await;
     set_session_config(&f.state, BLOCK);
-    f.state.memory().replace(&Some(sample(6144, 5000)));
+    f.state.memory().replace(&Some(sample(13824, 5000)));
     let verdict = json!({"admit":false,"reason":"access_missing","message":"no git author",
         "access":{"repositories":[{"repository":"app","token":"present"}],"author":"missing"}});
     let orchestrator = Answers::with(Ok(verdict.to_string()));

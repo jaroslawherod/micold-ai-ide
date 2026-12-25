@@ -102,7 +102,7 @@ mod tests {
     fn the_readings_are_the_ones_the_start_gate_reads() {
         let state = DaemonState::new(Catalog::ephemeral());
         state.memory().replace(&Some(MemorySnapshot {
-            limit_mib: 6144,
+            limit_mib: 13824,
             current_mib: 2000,
             reclaimable_mib: 100,
             available_mib: 4244,
@@ -114,7 +114,7 @@ mod tests {
         assert_eq!(
             got.memory,
             Some(MemoryFigures {
-                limit_mib: 6144,
+                limit_mib: 13824,
                 available_mib: 4244
             })
         );
