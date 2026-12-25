@@ -2,7 +2,8 @@
 // runs and "Setup failed" after a failed run; a run that fails while the page
 // follows it raises one browser notification, which opens the project's Setup dialog.
 import React, { useEffect, useRef } from "react";
-import { Text, useTheme } from "react-native-paper";
+import { View } from "react-native";
+import { AppText } from "../../../ui/AppText";
 import type { LocationRowModel } from "../../platform/sidebar/store";
 import { useT } from "../../../i18n/IntlProvider";
 import { showNotification } from "../../../platform/notify";
@@ -13,7 +14,6 @@ import { useSetupRun } from "./useSetupRun";
 
 export function SetupTag({ row, onOpen }: { row: LocationRowModel; onOpen: (row: LocationRowModel) => void }) {
   const t = useT();
-  const theme = useTheme();
   const { project, location } = row;
   const view = useSetupRun({ daemon: project.daemonId, project: project.id, location: location.id });
   const seen = useRef<SeenFailures>(null);
@@ -30,13 +30,10 @@ export function SetupTag({ row, onOpen }: { row: LocationRowModel; onOpen: (row:
   if (state !== "running" && state !== "failed") return null;
   const failed = state === "failed";
   return (
-    <Text
-      testID="location-setup"
-      variant="labelSmall"
-      accessibilityRole={failed ? "alert" : "text"}
-      style={{ color: failed ? theme.colors.error : theme.colors.onSurfaceVariant, paddingStart: spacing.sm }}
-    >
-      {t(failed ? "setup.state.failed" : "setup.state.running")}
-    </Text>
+    <View testID="location-setup" accessible accessibilityRole={failed ? "alert" : "text"} style={{ paddingStart: spacing.sm }}>
+      <AppText role="caption" tone={failed ? "danger" : "muted"}>
+        {t(failed ? "setup.state.failed" : "setup.state.running")}
+      </AppText>
+    </View>
   );
 }

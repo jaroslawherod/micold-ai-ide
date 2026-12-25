@@ -3,7 +3,10 @@
 // change things, also when the list is empty. A row opens the coordinator's page.
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
-import { Badge, Button, Text } from "react-native-paper";
+import { Badge } from "react-native-paper";
+import { AppButton } from "../../ui/AppButton";
+import { LIST_ROW_MIN_HEIGHT } from "../../ui/AppListRow";
+import { AppText } from "../../ui/AppText";
 import { useMayChange } from "../../platform/api/useMayChange";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
@@ -41,11 +44,11 @@ export function CoordinatorsSection() {
       accessibilityLabel={t("coordinator.section.title")}
       style={{ gap: spacing.xs }}
     >
-      <Text variant="titleSmall" role="heading" aria-level={2}>
-        {t("coordinator.section.title")}
-      </Text>
+      <View accessible role="heading" aria-level={2}>
+        <AppText role="bodyStrong">{t("coordinator.section.title")}</AppText>
+      </View>
       {coordinators.length === 0 ? (
-        <Text variant="bodySmall">{t("coordinator.empty")}</Text>
+        <AppText role="caption" tone="muted">{t("coordinator.empty")}</AppText>
       ) : null}
       {coordinators.map((c) => (
         <Pressable
@@ -57,17 +60,15 @@ export function CoordinatorsSection() {
           style={{
             flexDirection: "row",
             justifyContent: "space-between",
+            alignItems: "center",
             gap: spacing.sm,
-            paddingVertical: spacing.xs,
+            minHeight: LIST_ROW_MIN_HEIGHT,
           }}
         >
-          <Text variant="bodyMedium">{c.name}</Text>
-          <Text
-            variant="labelMedium"
-            testID={`coordinator-row-state-${c.name}`}
-          >
+          <AppText>{c.name}</AppText>
+          <AppText role="caption" tone="muted" testID={`coordinator-row-state-${c.name}`}>
             {t(coordinatorStateKey(c.runtime.state))}
-          </Text>
+          </AppText>
           {counts.get(c.id) ? (
             <Badge
               testID={`coordinator-row-badge-${c.name}`}
@@ -81,16 +82,15 @@ export function CoordinatorsSection() {
         </Pressable>
       ))}
       {mayChange ? (
-        <Button
-          mode="text"
-          icon="account-tie-outline"
-          testID="new-coordinator-action"
-          onPress={() => setCreating(true)}
-          accessibilityLabel={t("coordinator.new.action")}
-          style={{ alignSelf: "flex-start" }}
-        >
-          {t("coordinator.new.action")}
-        </Button>
+        <View style={{ alignSelf: "flex-start" }}>
+          <AppButton
+            compact
+            icon="account-tie-outline"
+            testID="new-coordinator-action"
+            label={t("coordinator.new.action")}
+            onPress={() => setCreating(true)}
+          />
+        </View>
       ) : null}
       {creating ? (
         <NewCoordinatorDialog
