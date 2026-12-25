@@ -46,13 +46,13 @@ decisions:
     phase: clarify
     question: "How a phone reaches Board, Queue and the coordinator actions (US6 s4)"
     answer: "An overflow menu in the phone header; other doubts answered in spec.md, Clarifications"
-    by: agent
+    by: agent-resolved
     evidence: "specs/2989-coordinator-desk/spec.md#clarifications"
   - id: D4
     phase: tasks
     question: "M1 has 36 tasks, above the split size; split it?"
     answer: "No: one milestone. A main screen moved in part is half-wired UI on main (milestones rule 6), and D2 asks for fewer PRs"
-    by: agent
+    by: agent-resolved
     evidence: "specs/2989-coordinator-desk/tasks.md#milestones"
 reviews:
   - review: Review spec
