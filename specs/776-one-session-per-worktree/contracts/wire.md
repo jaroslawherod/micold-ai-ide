@@ -36,7 +36,7 @@ SessionDefinition { ai_cli: AiCli, prompt: Option<String> }
 ```
 
 - `None`: the worktree is created with no session (FR-010), as today.
-- `Some`: `ops::create_worktree_with_session`: CLI check at the worktree's future cwd, then create,
+- `Some`: `ops::create_worktree_with_session`: CLI check in the project root (#2879), then create,
   then the session started fresh with the prompt typed once the CLI is ready. A missing CLI
   answers `OperationError { kind: Refused }` with `cli_reason`'s text and creates nothing.
 - Reply `OperationResult::WorktreeCreated { dir_name, session: Option<SessionId> }`;
