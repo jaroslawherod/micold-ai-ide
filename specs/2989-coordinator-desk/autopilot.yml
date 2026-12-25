@@ -85,6 +85,12 @@ reviews:
     snapshot: "4e614327656e447e627baa4cde0750acd50ffd62:6869cabe15c260a59b77d4cc7b598872d6d5038f"
     head: 6869cabe15c260a59b77d4cc7b598872d6d5038f
     verdict: "CHANGES (F1 to F3 MAJOR, F4 MINOR, all fixed in the next commit; re-review pending)"
+  - review: Review tasks
+    round: 2
+    scope: design
+    snapshot: "4155e037594e516cf11cc28ed855507435f8994f:916ad6298d3366dc1eae059ee395b5057de1953c"
+    head: 916ad6298d3366dc1eae059ee395b5057de1953c
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
