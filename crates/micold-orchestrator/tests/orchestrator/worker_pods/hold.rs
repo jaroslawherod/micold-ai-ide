@@ -220,9 +220,12 @@ async fn a_held_worker_that_is_lost_stays_lost_after_the_resume() {
     stand.goes_offline(&daemon).await;
     stand.nothing_left(&office).await;
     assert_eq!(stand.events_since(&office).await, ["worker_lost"]);
+    // One socket, asked gently: a socket per look passes the limit of 60 upgrades a minute.
+    let ws = tokio::sync::Mutex::new(stand.api.client().await);
     until("nothing is left to stop", async || {
+        tokio::time::sleep(Duration::from_millis(100)).await;
         let queue = json!({"id": 1, "type": "list_queue", "coordinator": office.coordinator});
-        let shown = stand.api.client().await.ask(queue).await;
+        let shown = ws.lock().await.ask(queue).await;
         let shown = &shown["tasks"][0];
         assert_eq!(shown["blocks"][0]["cause"], "workspace_lost", "{shown}");
         shown["hold"].is_object() && shown["hold"]["stopping"].is_null()
