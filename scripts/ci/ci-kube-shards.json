@@ -59,7 +59,7 @@
       "suites": "workers",
       "matrix": "0",
       "set": "full",
-      "about": "#2915: a pod for each worker, W1 to W8 (crates/micold-e2e/tests/workers) on a release with three places and the fake GitHub (scripts/e2e/e2e-kind-workers.sh). #2996: T1, the values of a project."
+      "about": "#2915: a pod for each worker, W1 to W8 (crates/micold-e2e/tests/workers) on a release with three places and the fake GitHub (scripts/e2e/e2e-kind-workers.sh). #2996: T1 and T2, the values of a project."
     }
   ],
   "kube-prod-e2e": [

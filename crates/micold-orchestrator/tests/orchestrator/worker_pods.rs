@@ -82,7 +82,7 @@ enum Play {
     /// The listener does not run: no status.
     Silent,
     /// The status that the listener writes instead of making the pod.
-    Refuse(DaemonInstanceStatus),
+    Refuse(Box<DaemonInstanceStatus>),
 }
 
 /// The status of an instance that waits for `reason`.
@@ -192,7 +192,7 @@ impl PlayedListener {
                 plays.1.get(&daemon).unwrap_or(&plays.0).clone()
             };
             let status = match play {
-                Play::Refuse(status) => status,
+                Play::Refuse(status) => *status,
                 Play::Silent => continue,
                 Play::HoldBack => DaemonInstanceStatus::new(Phase::Starting),
                 // An instance that was made again over a pod that is up has no status yet.
@@ -517,7 +517,7 @@ async fn the_played_listener_runs_a_real_daemon_for_every_instance() {
     assert!(!home.exists());
 
     let failed = DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::StorageFailed);
-    stand.listener.play(Play::Refuse(failed));
+    stand.listener.play(Play::Refuse(failed.into()));
     stand.service.insert(provisioned("p3")).await.unwrap();
     stand.service.supervisor().start("p3").await.unwrap();
     until("p3 fails", async || state("p3").await == StateKind::Failed).await;
@@ -1180,7 +1180,7 @@ async fn a_start_fails_after_three_pods_and_leaves_nothing() {
     );
     let creates = stand.listener.instances.creates();
     let failed = DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::StorageFailed);
-    stand.listener.play(Play::Refuse(failed));
+    stand.listener.play(Play::Refuse(failed.into()));
     let start = json!({"task": first});
     stand
         .call(&office, "start_task", start.clone())
@@ -2144,7 +2144,7 @@ async fn a_client_sees_how_far_a_workers_pod_is() {
     stand
         .listener
         .play_for(row.instance.as_ref().unwrap(), Play::Run);
-    stand.listener.play(Play::Refuse(failed));
+    stand.listener.play(Play::Refuse(failed.into()));
     let second = stand.enqueue(&office, "two").await;
     let start = json!({"task": second});
     stand.call(&office, "start_task", start).await.unwrap();

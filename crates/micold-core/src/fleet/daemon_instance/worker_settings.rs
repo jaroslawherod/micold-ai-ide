@@ -4,6 +4,7 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 
 use super::spec::{memory_bytes, parse_cpu_milli, DaemonTemplateSpec};
 use crate::platform::protocol::hashing::sha256_hex;
@@ -209,10 +210,70 @@ pub fn effective_cpu(
     ))
 }
 
+/// What a worker's pod is made from besides its template.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PodValues {
+    /// Memory, in bytes.
+    pub memory_bytes: u64,
+    /// Processor, in millicpus.
+    pub cpu_milli: u32,
+    /// The hash of the values in force, after the cut to the limits.
+    pub settings_hash: String,
+    /// [`source_hash`] of the same values.
+    pub source_hash: String,
+}
+
+/// The hash of the project's values as they are written, before the cut to the limits: with it a
+/// waiting pod can be told from an outdated one also without a template. No object and one without
+/// a value are the same. Model and effort are not in it: a session's start reads them, not a pod.
+pub fn source_hash(settings: Option<&WorkerSettingsSpec>) -> String {
+    let settings = settings.cloned().unwrap_or_default();
+    short_hash(&json!(of_a_pod(settings)))
+}
+
+/// `settings` with only what a pod is made from.
+fn of_a_pod(settings: WorkerSettingsSpec) -> WorkerSettingsSpec {
+    WorkerSettingsSpec {
+        project: String::new(),
+        model: None,
+        effort: None,
+        changes: Vec::new(),
+        ..settings
+    }
+}
+
+/// The first 16 hex digits of the hash of `inputs`.
+pub(super) fn short_hash(inputs: &Value) -> String {
+    let mut digest = sha256_hex(inputs.to_string().as_bytes());
+    digest.truncate(16);
+    digest
+}
+
+/// The values in force for a worker's pod of `template`. `None` when the template's own sizes are
+/// not valid.
+pub fn pod_values(
+    settings: Option<&WorkerSettingsSpec>,
+    template: &DaemonTemplateSpec,
+) -> Option<PodValues> {
+    let memory_bytes = effective_memory(settings, template)?.size;
+    let cpu_milli = u32::try_from(effective_cpu(settings, template)?.size).unwrap_or(u32::MAX);
+    let beside_sizes = WorkerSettingsSpec {
+        memory: None,
+        cpu: None,
+        ..of_a_pod(settings.cloned().unwrap_or_default())
+    };
+    let in_force = json!({"memory": memory_bytes, "cpu": cpu_milli, "others": beside_sizes});
+    Some(PodValues {
+        memory_bytes,
+        cpu_milli,
+        settings_hash: short_hash(&in_force),
+        source_hash: source_hash(settings),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     const GIB: u64 = 1 << 30;
 
@@ -350,5 +411,70 @@ mod tests {
         assert_ne!(name, settings_name("default", "github.com/octo/other"));
         assert_ne!(name, settings_name("other", "github.com/octo/repo"));
         assert_ne!(settings_name("ab", "c"), settings_name("a", "bc"));
+    }
+
+    /// The hashes of `settings` (the JSON of a spec without its project).
+    fn hashes(settings: serde_json::Value, template: &DaemonTemplateSpec) -> (String, String) {
+        let mut settings = settings;
+        settings["project"] = json!("p");
+        let spec = serde_json::from_value(settings).unwrap();
+        let made = pod_values(Some(&spec), template).unwrap();
+        (made.settings_hash, made.source_hash)
+    }
+
+    #[test]
+    fn a_pods_values_are_those_in_force() {
+        let made = pod_values(Some(&of("memory", "16Gi", None)), &template()).unwrap();
+        assert_eq!((made.memory_bytes, made.cpu_milli), (12 * GIB, 4000));
+    }
+
+    #[test]
+    fn both_hashes_follow_what_a_pod_is_made_from_and_nothing_else() {
+        let t = template();
+        let none = pod_values(None, &t).unwrap();
+        assert_eq!(none.settings_hash.len(), 16);
+        assert_eq!(none.source_hash.len(), 16);
+        let base = (none.settings_hash, none.source_hash);
+        assert_eq!(hashes(json!({}), &t), base, "no value is no object");
+        let at_start = json!({"model": {"value": "opus"}, "effort": {"value": "high"},
+            "changes": [{"setting": "model", "id": "c1"}]});
+        assert_eq!(hashes(at_start, &t), base, "read at a start, not by a pod");
+        for value in [
+            json!({"memory": {"value": "8Gi"}}),
+            json!({"cpu": {"value": "2"}}),
+            json!({"startupScript": {"value": "true"}}),
+            json!({"instructions": {"value": "be short"}}),
+            json!({"env": [{"name": "A", "value": "1"}]}),
+            json!({"skills": [{"name": "a", "content": "b"}]}),
+            json!({"hooks": [{"name": "a", "content": "b"}]}),
+            json!({"mcpServers": [{"name": "a", "content": "b"}]}),
+        ] {
+            let got = hashes(value.clone(), &t);
+            assert!(got.0 != base.0 && got.1 != base.1, "{value}");
+        }
+    }
+
+    /// Research R3: the first hash is of the values after the cut, the second of those before it.
+    #[test]
+    fn a_limit_changes_the_hash_of_what_it_cuts_and_never_the_source() {
+        let mut lower = template();
+        lower.worker_limits = serde_json::from_value(json!({
+            "memory": {"min": "1Gi", "max": "7Gi"}
+        }))
+        .unwrap();
+        let cut = json!({"memory": {"value": "8Gi"}});
+        let (before, after) = (hashes(cut.clone(), &template()), hashes(cut, &lower));
+        assert_ne!(before.0, after.0);
+        assert_eq!(before.1, after.1);
+        let within = json!({"memory": {"value": "6Gi"}});
+        let kept = hashes(within.clone(), &template());
+        assert_eq!(kept, hashes(within, &lower));
+        let (a, b) = (
+            json!({"memory": {"value": "13Gi"}}),
+            json!({"memory": {"value": "14Gi"}}),
+        );
+        let (a, b) = (hashes(a, &template()), hashes(b, &template()));
+        assert_eq!(a.0, b.0, "both are cut to the largest");
+        assert_ne!(a.1, b.1);
     }
 }

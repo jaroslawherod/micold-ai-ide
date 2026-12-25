@@ -59,7 +59,7 @@ impl ObjectKind {
 }
 
 /// What the cluster says about one object: never its data.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ObjectView {
     /// Its name.
     pub name: String,
@@ -67,6 +67,10 @@ pub struct ObjectView {
     pub uid: String,
     /// Its labels.
     pub labels: BTreeMap<String, String>,
+    /// Its annotations.
+    pub annotations: BTreeMap<String, String>,
+    /// When it was made, Unix seconds.
+    pub created: u64,
     /// Its `status`, as the cluster reports it (`null` when it has none).
     pub status: Value,
     /// Its `metadata.generation`, when the kind has one.
@@ -77,6 +81,8 @@ pub struct ObjectView {
     pub spec: Value,
     /// Whether `metadata.deletionTimestamp` is set: a claim a pod still uses stays, `Terminating`.
     pub deleting: bool,
+    /// When it has to be gone, Unix seconds: that timestamp, which has a pod's grace period in it.
+    pub gone_by: Option<u64>,
 }
 
 /// Why a cluster call failed.

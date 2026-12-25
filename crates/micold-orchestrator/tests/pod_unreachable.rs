@@ -35,6 +35,7 @@ fn built() -> PodEnv {
         advertise_url: "https://link:8443",
         helper_image: "helper:1",
         enrollment: None,
+        worker: false,
     });
     let container = &manifest.pod["spec"]["containers"][0];
     let command = container["command"].as_array().expect("command");

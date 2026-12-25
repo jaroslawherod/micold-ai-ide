@@ -100,7 +100,7 @@ impl Stand {
             ..DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::IdentityMissing)
         };
         let daemon = row.instance.as_ref().unwrap();
-        self.listener.play_for(daemon, Play::Refuse(gone));
+        self.listener.play_for(daemon, Play::Refuse(gone.into()));
     }
 }
 

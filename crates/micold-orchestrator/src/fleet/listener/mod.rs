@@ -12,6 +12,7 @@ pub mod token_client;
 use std::sync::Arc;
 
 use futures_util::StreamExt;
+use kube::runtime::WatchStreamExt;
 
 /// The listener's settings, from the environment the chart sets.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,16 +108,20 @@ async fn serve(config: ListenerConfig) -> std::io::Result<()> {
         ca.as_deref(),
     );
     let wake = Arc::new(tokio::sync::Notify::new());
-    // An instance or a template event wakes a pass; a pass reconciles every instance, so a
-    // template edit reaches every instance that names it.
+    // An instance, a template or a project's values wake a pass; a pass reconciles every instance, so
+    // an edit reaches every instance that names it. A kind that cannot be watched (its CRD is not
+    // applied yet) is asked for again more and more slowly, not at once for ever.
     for watched in [
         store::instances_api(client.clone(), &config.namespace),
         store::templates_api(client.clone(), &config.namespace),
+        store::settings_api(client.clone(), &config.namespace),
     ] {
         let notify = wake.clone();
         tokio::spawn(async move {
             let mut events =
-                kube::runtime::watcher(watched, kube::runtime::watcher::Config::default()).boxed();
+                kube::runtime::watcher(watched, kube::runtime::watcher::Config::default())
+                    .default_backoff()
+                    .boxed();
             while let Some(event) = events.next().await {
                 if event.is_ok() {
                     notify.notify_one();

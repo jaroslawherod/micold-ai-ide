@@ -333,3 +333,21 @@ async fn an_unreadable_token_or_an_unreachable_cluster_is_an_error_not_a_panic()
         Err(ClusterError::Other(_))
     ));
 }
+
+/// #2996: which pod is the newest, what it is made from, and by when it had to be gone.
+#[tokio::test]
+async fn a_pod_is_read_with_its_age_its_annotations_and_its_time_to_go() {
+    let (_dir, token) = token_file("t1");
+    let stub = stub(Box::new(|_| {
+        let mut pod = object("p", "u1");
+        pod["metadata"]["creationTimestamp"] = json!("2026-12-25T10:00:00Z");
+        pod["metadata"]["deletionTimestamp"] = json!("2026-12-25T10:00:30Z");
+        pod["metadata"]["annotations"] = json!({"micold.dev/worker-settings-hash": "abc"});
+        (200, pod)
+    }));
+    let pod = adapter(&stub, &token).get(ObjectKind::Pod, "p").await;
+    let pod = pod.unwrap().unwrap();
+    assert_eq!(pod.created, 1_798_192_800);
+    assert_eq!(pod.gone_by, Some(pod.created + 30));
+    assert_eq!(pod.annotations["micold.dev/worker-settings-hash"], "abc");
+}

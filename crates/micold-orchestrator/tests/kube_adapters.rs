@@ -552,6 +552,33 @@ async fn kube_instances_report_a_reference_that_an_old_crd_dropped() {
     );
 }
 
+/// #2996: only an object that is not there is no value; the listener holds a worker's pod for one
+/// that cannot be read or understood.
+#[tokio::test]
+async fn kube_store_tells_no_values_from_values_that_are_not_read() {
+    let one = object(
+        "WorkerSettings",
+        "project-1",
+        json!({"spec": {"project": "p", "memory": {"value": "8Gi"}}}),
+    );
+    let bad = object("WorkerSettings", "project-1", json!({"spec": {}}));
+    let answers = [
+        (200, one),
+        api_error(404, "NotFound"),
+        api_error(500, "InternalError"),
+        (200, bad),
+    ];
+    let mut read = Vec::new();
+    for answer in answers {
+        let api = FakeApi::new(move |_, _, _| answer.clone());
+        let store = KubeStore::new(api.client.clone(), "sessions");
+        let values = store.worker_settings("project-1").await;
+        read.push(values.map(|v| v.and_then(|v| v.memory).map(|m| m.value)));
+    }
+    assert_eq!(read[..2], [Ok(Some("8Gi".to_owned())), Ok(None)]);
+    assert!(read[2].is_err() && read[3].is_err(), "{read:?}");
+}
+
 #[tokio::test]
 async fn kube_worker_settings_are_read_made_patched_at_a_version_and_deleted() {
     let one = object(

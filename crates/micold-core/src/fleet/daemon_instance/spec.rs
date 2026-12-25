@@ -603,6 +603,18 @@ impl Reason {
     }
 }
 
+/// The project's values that a worker's pod is made from (#2996).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AppliedSettings {
+    /// The hash of the values, as the pod carries it.
+    pub settings_hash: String,
+    /// The pod's memory, a quantity.
+    pub memory: String,
+    /// The pod's processor, a quantity.
+    pub cpu: String,
+}
+
 /// What the listener last did with an instance; written only by the listener.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -627,6 +639,12 @@ pub struct DaemonInstanceStatus {
     /// The hash of the template inputs the Deployment's pod template was built from (#2794).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template_hash: Option<String>,
+    /// Worker only: what the pod last bound to a node was made from; kept while there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied: Option<AppliedSettings>,
+    /// Worker only: what the next pod is made from, while no pod is bound to a node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wanted: Option<AppliedSettings>,
     /// Failed attempts so far.
     #[serde(default)]
     pub attempts: u32,
@@ -649,6 +667,8 @@ impl DaemonInstanceStatus {
             workload_name: None,
             template_generation: None,
             template_hash: None,
+            applied: None,
+            wanted: None,
             attempts: 0,
             last_transition_time: None,
             observed_generation: None,

@@ -22,7 +22,7 @@ prs:
     sha: f84caf0d4c307b53fbaecfe89a8f09a2296be30c
   - pr: 3009
     purpose: "Delivery 1 (M1 to M10)"
-    state: draft
+    state: open
 milestones:
   - id: M1
     tasks: T001-T011

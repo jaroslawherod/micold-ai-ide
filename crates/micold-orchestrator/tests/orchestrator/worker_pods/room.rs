@@ -139,7 +139,7 @@ async fn a_replaced_coordinator_without_a_node_waits_and_holds_the_workers_back(
         message: Some("0/3 nodes: insufficient cpu".into()),
         ..waits(Reason::Unschedulable)
     };
-    stand.lose(&lost, Play::Refuse(no_node)).await;
+    stand.lose(&lost, Play::Refuse(no_node.into())).await;
     let told = runtime_when(&mut ws, &second, |v| {
         v["cause"] == "coordinator.pod.unschedulable"
     })
@@ -178,7 +178,7 @@ async fn a_waiting_coordinator_can_be_removed() {
     let (stand, _office) = Stand::with_office().await;
     let mut ws = stand.api.client().await;
     let quota = waits(Reason::QuotaExceeded);
-    stand.listener.play(Play::Refuse(quota));
+    stand.listener.play(Play::Refuse(quota.into()));
     for (id, places, cause) in [(1, 1, "no_place"), (2, 4, "quota_exceeded")] {
         stand.places(places);
         let waiting = create(&mut ws, id, cause, &[A]).await;
@@ -347,7 +347,7 @@ impl Stand {
 pub(super) const ENROL: Duration = Duration::from_secs(4);
 
 pub(super) fn no_node() -> Play {
-    Play::Refuse(waits(Reason::Unschedulable))
+    Play::Refuse(waits(Reason::Unschedulable).into())
 }
 
 /// US3.1, FR-012: without a free place a start is refused and nothing is made; `start_capacity`
@@ -542,7 +542,7 @@ async fn a_start_makes_no_further_attempt_while_a_coordinator_waits() {
     let failed = DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::StorageFailed);
     stand
         .listener
-        .play_for(&row.instance.unwrap(), Play::Refuse(failed));
+        .play_for(&row.instance.unwrap(), Play::Refuse(failed.into()));
     stand.listener.play(Play::Run);
     let (event, body) = stand.ended(&office, 1).await;
     assert_eq!(event, "worker_no_room", "{body}");
@@ -678,7 +678,7 @@ async fn a_prompt_that_waited_when_the_orchestrator_stopped_is_typed_after_the_r
 async fn a_failed_start_that_left_nothing_is_typed_after_a_restart() {
     let (stand, office) = Stand::with_office().await;
     let failed = DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::StorageFailed);
-    stand.listener.play(Play::Refuse(failed));
+    stand.listener.play(Play::Refuse(failed.into()));
     let args = json!({"project": A, "branch": "x"});
     stand.call(&office, "create_worktree", args).await.unwrap();
     stand.listener.kill(&office.daemon);
@@ -841,7 +841,7 @@ async fn auto_start_waits_out_the_quiet_time_and_leaves_a_failed_start_alone() {
     assert_eq!(stand.listener.instances.creates(), creates, "quiet");
 
     let failed = DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::StorageFailed);
-    stand.listener.play(Play::Refuse(failed));
+    stand.listener.play(Play::Refuse(failed.into()));
     stand.rests(&[&office], 2).await;
     stand.passes(10).await;
     assert_eq!(stand.ended(&office, 2).await.0, "worker_start_failed");

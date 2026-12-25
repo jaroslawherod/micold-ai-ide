@@ -147,6 +147,30 @@
               },
               "status": {
                 "properties": {
+                  "applied": {
+                    "description": "Worker only: what the pod last bound to a node was made from; kept while there is none.",
+                    "nullable": true,
+                    "properties": {
+                      "cpu": {
+                        "description": "The pod's processor, a quantity.",
+                        "type": "string"
+                      },
+                      "memory": {
+                        "description": "The pod's memory, a quantity.",
+                        "type": "string"
+                      },
+                      "settingsHash": {
+                        "description": "The hash of the values, as the pod carries it.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "settingsHash",
+                      "memory",
+                      "cpu"
+                    ],
+                    "type": "object"
+                  },
                   "attempts": {
                     "default": 0,
                     "description": "Failed attempts so far.",
@@ -221,6 +245,30 @@
                     "description": "The hash of the template inputs the Deployment's pod template was built from (#2794).",
                     "nullable": true,
                     "type": "string"
+                  },
+                  "wanted": {
+                    "description": "Worker only: what the next pod is made from, while no pod is bound to a node.",
+                    "nullable": true,
+                    "properties": {
+                      "cpu": {
+                        "description": "The pod's processor, a quantity.",
+                        "type": "string"
+                      },
+                      "memory": {
+                        "description": "The pod's memory, a quantity.",
+                        "type": "string"
+                      },
+                      "settingsHash": {
+                        "description": "The hash of the values, as the pod carries it.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "settingsHash",
+                      "memory",
+                      "cpu"
+                    ],
+                    "type": "object"
                   },
                   "workloadName": {
                     "description": "The instance's Deployment (#2794), once applied.",

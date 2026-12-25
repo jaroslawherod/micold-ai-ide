@@ -12,7 +12,7 @@ pub mod worker_settings;
 pub mod workload;
 
 pub use spec::{
-    settings_for, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec,
+    settings_for, AppliedSettings, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec,
     DaemonTemplateStatus, ParentRef, Phase, Reason, ResourceQuantities, Resources, Retention, Role,
     Roles, Storage, TemplateEnv, TemplateRef, TemplateSecret, WorkerLimits, WorkerSettingsRef,
 };
