@@ -47,6 +47,26 @@ async fn settings_are_read_and_only_the_named_ones_changed() {
     assert_eq!(again["settings"], want, "{again}");
 }
 
+/// #2999 (FR-001): no Notifications switch is reported, and a page of an earlier version that sends
+/// one changes nothing and is answered with the settings.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_pages_notifications_switch_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = Api::start().await;
+    let _daemon = api.daemon("d1", catalog(dir.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let read = ws
+        .ask(json!({"id":1,"type":"get_settings","daemon":"d1"}))
+        .await;
+    assert_eq!(read["type"], "settings", "{read}");
+    assert!(read["settings"].get("notifications").is_none(), "{read}");
+    let asked = ws
+        .ask(json!({"id":2,"type":"update_settings","daemon":"d1","notifications":false}))
+        .await;
+    assert_eq!(asked["type"], "settings", "{asked}");
+    assert_eq!(asked["settings"], read["settings"], "{asked}");
+}
+
 /// #2061 M6c (T238): the default prompt template is read, saved as written and kept apart from the
 /// switches.
 #[tokio::test(flavor = "multi_thread")]

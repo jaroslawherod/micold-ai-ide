@@ -506,7 +506,6 @@ export interface DaemonSettings {
   githubIssues: boolean;
   jira: boolean;
   worktreeGuard: boolean;
-  notifications: boolean;
   saveTerminalHistory: boolean;
   /** Read only here. */
   defaultProvider: string;

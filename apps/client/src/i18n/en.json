@@ -445,7 +445,6 @@
   "settings.githubIssues": "GitHub issues",
   "settings.jira": "Jira",
   "settings.worktreeGuard": "Worktree guard",
-  "settings.notifications": "Notifications",
   "settings.saveTerminalHistory": "Save terminal history",
   "settings.defaultProvider": "New sessions run {provider} unless you choose another.",
   "settings.template.label": "Default first prompt",

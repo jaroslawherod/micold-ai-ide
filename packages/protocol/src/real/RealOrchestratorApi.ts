@@ -893,7 +893,6 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (change.githubIssues !== undefined) ask.github_issues = change.githubIssues;
     if (change.jira !== undefined) ask.jira = change.jira;
     if (change.worktreeGuard !== undefined) ask.worktree_guard = change.worktreeGuard;
-    if (change.notifications !== undefined) ask.notifications = change.notifications;
     if (change.saveTerminalHistory !== undefined) ask.save_terminal_history = change.saveTerminalHistory;
     if (change.defaultPromptTemplate !== undefined) ask.default_prompt_template = change.defaultPromptTemplate;
     if (change.envIncludeEnabled !== undefined) ask.env_include_enabled = change.envIncludeEnabled;
@@ -1677,7 +1676,6 @@ function settingsFromWire(s: Wire.Settings): DaemonSettings {
     githubIssues: s.github_issues,
     jira: s.jira,
     worktreeGuard: s.worktree_guard,
-    notifications: s.notifications,
     saveTerminalHistory: s.save_terminal_history,
     defaultProvider: s.default_provider,
     defaultPromptTemplate: s.default_prompt_template,

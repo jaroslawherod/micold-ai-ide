@@ -445,7 +445,6 @@
   "settings.githubIssues": "Zgłoszenia GitHub",
   "settings.jira": "Jira",
   "settings.worktreeGuard": "Ochrona worktree",
-  "settings.notifications": "Powiadomienia",
   "settings.saveTerminalHistory": "Zapisuj historię terminala",
   "settings.defaultProvider": "Nowe sesje uruchamiają {provider}, o ile nie wybierzesz innego.",
   "settings.template.label": "Domyślny pierwszy prompt",
