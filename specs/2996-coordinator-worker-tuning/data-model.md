@@ -26,6 +26,7 @@ adds, edits or removes shows, and a confirmed removal does not. This compares fo
 - `spec.workerSettingsRef.name?`: worker only, may be set once.
 - `status.lastTermination?`: `{reason: OutOfMemory|Error|Evicted|Other, exitCode?, finishedAt, memoryLimit, podName, restartCount}`; the newest, kept over pods. The last two say which restart it explains (R5). The listener records every container end, also exit code 0 (`Other`). Only a failure (FR-002) becomes the unit's last failure and evidence. When the daemon started again and `restartCount` did not rise far enough to explain it (the kubelet lost the count, or the status is not yet written), no record explains this start: rule 3 of R5 holds until a newer status does, or the values in force are no larger than the pod's limit (rule 1).
 - `status.restarts?`: container restarts and replaced pods since the instance was made.
+- `status.countedPod?`: `{name, restarts}`: the pod that `restarts` counts now, and its container restarts that are counted already. Without it a replaced pod could not be told from a restarted container.
 - `status.applied?`: `{settingsHash, memory, cpu}` of the pod that was last bound to a node, kept while there is none.
 - `status.wanted?`: the same, read from the Deployment's pod template, whenever no pod of the instance is bound to a node: the pod waits at the gate, finds no room, or does not exist because the quota refused it. Absent once a pod is bound, and while suspended.
 
@@ -50,7 +51,7 @@ No new phase. A pod that waits at the gate is `Starting` (`Updating` in a rollou
 
 `id`, `project`, `coordinator`, `unit`, `task`, `kind` (`out_of_memory`, `error`, `evicted`, `no_room`, `script_failed`, `could_not_start`, `unknown`, `memory_use`, `cpu_use`), `measured`, `value_in_force`,
 `exit_code?`, `count`, `first_at`, `last_at`, `last_source`. Unique on `(tenant_id, unit, kind, value_in_force)`: a repeat raises `count` and `last_at`. `last_source` (the end's time, or daemon start and kill counter) makes the same event count once.
-Deleted 30 days after `last_at`, or with the project (FR-040).
+Deleted 30 days after `last_at`, or with the project (FR-040). `value_in_force` is in whole MiB (`worker_tuning::memory_value`), which is all a daemon can tell of its limit, so that the listener and the daemon name one limit alike.
 
 ### `worker_proposals`
 
@@ -72,13 +73,13 @@ open ──▶ declined | withdrawn | outdated | replaced      (all final; so is
 
 ### `worker_changes`
 
-`id`, `project`, `setting`, `old_value?`, `old_above_limit?`, `new_value?`, `new_above_limit?`, `proposal?`, `reverts?`, `coordinator?`, `user`, `reason`, `at`. `old_value` and `new_value` are empty for "no value".
+`id`, `project`, `setting`, `old_value?`, `old_above_limit?`, `new_value?`, `new_above_limit?`, `proposal?`, `reverts?`, `coordinator?`, `by_user`, `reason`, `at`. `old_value` and `new_value` are empty for "no value".
 Never read to decide a value in force (FR-026). A change can be reverted when `spec.changes` still names it for its setting and the resource has what it wrote. This holds for a removal too: its revert puts `old_value` back,
 and the revert of a first value removes it. Else the answer is `not_in_force`.
 
 ### `worker_settings_writes`
 
-The write that is under way (R8), of a confirmation or a revert: `project`, `setting`, `change_id`, `proposal?`, `reverts?`, `user`, `at`. Primary key `(tenant_id, project, setting)`: a second one is refused with
+The write that is under way (R8), of a confirmation or a revert: `project`, `setting`, `change_id`, `proposal?`, `reverts?`, `by_user`, `at`. Primary key `(tenant_id, project, setting)`: a second one is refused with
 `settling`. The row goes in the transaction that stores the change, or that gives the write up.
 
 ### Columns

@@ -82,3 +82,33 @@ Compiles and is declared in `scripts/ci/ci-kind-checks.txt`, whose two faults we
 ### M1, round 2
 
 `a_project_that_a_full_catalog_no_longer_lists_is_told_as_gone` passed at once: the code was right, the test was missing.
+
+## M3
+
+### Cycle 9: the end of a container (T020, T021)
+
+- red: `cargo test -p micold-core --lib -- daemon_instance` on stubs: `63 passed; 10 failed`; `-p micold-orchestrator --test
+  listener_reconcile`: `46 passed; 2 failed`
+- green: 73 and 48; `--test main daemon_instance_crd` 13, with the CRD generated again
+
+### Cycle 10: what a daemon measures (T022, T023)
+
+- red: `micold-core --lib -- platform::memory fleet::facts protocol::messages`: `42 passed; 4 failed`; `micold-daemon --test sampler`:
+  `7 passed; 2 failed`
+- green: 46 and 9
+
+### Cycle 11: evidence and its store (T024 to T026)
+
+- red: `--test orchestrator store_migrations`: `37 passed; 1 failed`: `the migration is shipped`
+- red: `micold-core --lib -- worker_tuning`: `4 passed; 11 failed`. green: 15
+- red: the four tests of `worker_pod_store::evidence`: all failed. green, on SQLite and on PostgreSQL: `worker_pod_store`,
+  `store_migrations`, `projects_store`, `project_registry`: 60
+
+### Cycle 12: the coordinator is told (T027, T028)
+
+- red, with the driver's look at evidence switched off: `--test orchestrator worker_tuning`: 5 failed, 2 passed. One of the two is the
+  migration's; the other, `a_worker_that_is_away_without_a_known_reason_is_only_unreachable`, passes both ways: it holds the old text
+- green: 7
+- afterwards `a_worker_that_stays_away_after_a_kill_is_unreachable_with_the_reason` failed when it ran beside others: the played listener's
+  next look put `Ready` over the status that the test had written. The test now lets the played listener itself say the status; four runs
+  of the seven tests in a row are green
