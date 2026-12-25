@@ -23,6 +23,12 @@ export const MAX_COLUMNS = 5;
 /** The sidebar's width in the wide arrangement. */
 export const SIDEBAR_WIDTH = 300;
 
+/** The coordinator desk (#2989): the least width its pane keeps beside the drawer, the pane width from
+ * which it has a right column, and that column's width. */
+export const DESK_MIN_PANE = 360;
+export const DESK_SIDE_MIN_PANE = 800;
+export const DESK_SIDE_WIDTH = 340;
+
 /** Cards per row in `width`: `clamp(floor((width + gap) / (min + gap)), 1, 5)`, one when narrow. */
 export function gridColumns(width: number, wide: boolean): number {
   if (!wide) return 1;

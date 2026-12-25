@@ -8,6 +8,7 @@ import { Animated, Pressable, ScrollView, StyleSheet, View } from "react-native"
 import { useTheme } from "react-native-paper";
 import { isTop, push } from "../../../platform/dialogStack";
 import type { AppTheme } from "../../../theme/buildTheme";
+import { spacing } from "../../../theme/tokens.generated";
 import { useIsRtl } from "../../../platform/direction";
 
 /** The drawer's width, in px (MD3 modal drawer: 360 at most, short of the window's width). */
@@ -27,6 +28,8 @@ export interface ModalDrawerProps {
   returnFocusTo: RefObject<unknown>;
   /** The dialog's name. */
   label: string;
+  /** Stays put under the scrolling contents. */
+  footer?: ReactNode;
   children: ReactNode;
 }
 
@@ -41,7 +44,7 @@ function focusOf(target: unknown): Focusable | null {
   return node.querySelector?.("[tabindex]") ?? node;
 }
 
-export function ModalDrawer({ open, onClose, returnFocusTo, label, children }: ModalDrawerProps) {
+export function ModalDrawer({ open, onClose, returnFocusTo, label, footer, children }: ModalDrawerProps) {
   const theme = useTheme() as AppTheme;
   const rtl = useIsRtl();
   const panel = useRef<React.ComponentRef<typeof View>>(null);
@@ -120,6 +123,7 @@ export function ModalDrawer({ open, onClose, returnFocusTo, label, children }: M
         <ScrollView testID="modal-drawer-body" style={{ flex: 1 }}>
           {children}
         </ScrollView>
+        {footer ? <View style={{ padding: spacing.md }}>{footer}</View> : null}
       </Animated.View>
     </View>
   );

@@ -9,15 +9,15 @@ model: sonnet
 supervised: false
 worktree_branch: claude/project-thread-y3jcu8
 started: 2026-12-25
-phase: tasks
-next_step: "Review of tasks round 2, dispatched by the parent (prompt in /tmp/run/tasks-review2-prompt.txt); then the design PR (title /tmp/run/pr-title, body /tmp/run/pr-body.md)"
+phase: implement
+next_step: "M1 from T011 (Phase 3, US1), see handover"
 prs: []
 milestones:
   - id: M1
     tasks: T001-T037
     tier: full
     deliverable: "The web client opens on the coordinator desk (chat, Needs you, Workers, Queue, coordinator list; one column on a phone), with the former main screen one press away at All sessions."
-    state: queued
+    state: running
 tasks:
   - id: spec
     unit: Spec unit
@@ -92,6 +92,22 @@ reviews:
     head: 916ad6298d3366dc1eae059ee395b5057de1953c
     verdict: CLEAN
 declined: []
-handover: None.
+handover: |
+  Done: T001 to T010 (Phases 1 and 2), pushed. main had no new commits at the start.
+  Next: T011 (Phase 3, US1). Then every phase to T037, verify.md, review prompts, pr.md.
+  Built: desk/selection.ts (resolveSelection, rememberShown, lastShown for "/", windowChoice for the way
+  back), desk/address.ts (deskHref, windowDesk, openCoordinator), desk/derive.ts (needsYouItems, queueOf,
+  workersSummary, unfinishedWorkers, workerTitle), ui/StateMark, ui/EmptyState, coordinatorMark,
+  ShellDrawer.footer and maxWidth, RailDestination.badge, DESK_* in theme/layout.ts,
+  shell/useSessionActions.tsx (online, newSession, shell props, dialogs), app/(app)/sessions.tsx.
+  "/" always redirects to /sessions until T015. e2e has not been run since the move.
+  AppShell's home link does nothing on "/" and "/coordinator", else pushes windowDesk().
+  Known limits: AppListRow names itself by its title only and is under 40 px with one line, so a coordinator
+  row needs an accessibilityLabel prop. AppText has no style or aria-level.
+  Jest: tests in *.test.tsx run without a DOM; nativeSetup.js gives local and session storage.
+  Red evidence: each test file was run before its code; the missing modules and functions failed first.
+  There is no tdd/test-list.md, so speckit-tdd-run (which stops without one) was not used: test-first came
+  from tasks.md. The full client Jest suite takes over 2 minutes: run it with timeout 600000.
+  Open findings: none. PR 2990 is open as draft and holds this branch.
 escalation: None.
 followups: []

@@ -46,19 +46,19 @@ so tasks that add texts are not `[P]`. Colours, sizes and spacing come from the 
       state and an unknown one
 - [X] T006 Extract `src/ui/StateMark.tsx` from `src/ui/StateIndicator.tsx`, add `src/ui/EmptyState.tsx`, export
       both in `src/ui/index.ts`, add `coordinatorMark` to *coord* `coordinatorCauseKey.ts` until T005 is green
-- [ ] T007 [P] Failing tests in `client/tests/features/platform/shell/` (`AppShell`, `NavigationDrawer`,
+- [X] T007 [P] Failing tests in `client/tests/features/platform/shell/` (`AppShell`, `NavigationDrawer`,
       `ModalDrawer`, `NavigationRail`): `ShellDrawer.footer` pinned under the scrolling body in both drawers;
       `maxWidth` limits the shown width and the drag and keys of the resize handle and leaves the
       remembered width unchanged; a rail destination's `badge` with its accessible name; the rail scrolls when its
       destinations do not fit and keeps the expand control; the home link opens `windowDesk()` and does nothing on the desk
-- [ ] T008 Implement T007 in *shell* `AppShell.tsx`, `NavigationDrawer.tsx`, `ModalDrawer.tsx`,
+- [X] T008 Implement T007 in *shell* `AppShell.tsx`, `NavigationDrawer.tsx`, `ModalDrawer.tsx`,
       `NavigationRail.tsx`, and add `DESK_MIN_PANE` (360), `DESK_SIDE_MIN_PANE` (800) and `DESK_SIDE_WIDTH`
       (340) to `src/theme/layout.ts`
-- [ ] T009 Failing tests: `client/tests/app/sessions.test.tsx` (new; `/sessions` shows the Overview and tree, a
+- [X] T009 Failing tests: `client/tests/app/sessions.test.tsx` (new; `/sessions` shows the Overview and tree, a
       session, Changes, Runs, a file, each with its way back) and `client/tests/app/index.test.tsx` (new; `/` with
       `session`, `changes`, `runs` or `file` is replaced by `/sessions` with the same query, other
       parameters kept); point `tests/features/platform/navigation/home.test.tsx` at the new route
-- [ ] T010 Move `Home` from `app/(app)/index.tsx` to `app/(app)/sessions.tsx` with
+- [X] T010 Move `Home` from `app/(app)/index.tsx` to `app/(app)/sessions.tsx` with
       `useSessionHistory("/sessions")`; extract New session, its no-daemon toast, the quick switcher and
       Alt+Up/Down into *shell* `useSessionActions.tsx` and use it there; make `index.tsx` redirect as T009
       says (without a query it still goes to `/sessions` until T015)

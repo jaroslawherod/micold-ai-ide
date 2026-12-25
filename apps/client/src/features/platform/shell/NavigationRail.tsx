@@ -1,9 +1,10 @@
 // The MD3 navigation rail (2174 FR-026, FR-042, US7 scenario 3, contracts/client-ui.md NavigationRail):
 // what the drawer collapses to on a wide screen, at most 80 px wide, on the drawer's tone, holding in
 // order the icon-only New session FAB, the destinations (an icon over its label) and the expand control.
+// The destinations scroll when they do not fit; the FAB and the expand control stay (#2989).
 import React, { type ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import { Icon, Text, useTheme } from "react-native-paper";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Badge, Icon, Text, useTheme } from "react-native-paper";
 import { useFocusRing } from "../../../platform/focusRing";
 import type { AppTheme } from "../../../theme/buildTheme";
 import { spacing } from "../../../theme/tokens.generated";
@@ -19,6 +20,8 @@ export interface RailDestination {
   icon: string;
   label: string;
   selected?: boolean;
+  /** A number at the icon's corner, with its words for screen readers. */
+  badge?: { count: number; label: string };
   onPress(): void;
 }
 
@@ -52,10 +55,12 @@ export function NavigationRail({ label, expandLabel, fab, destinations, onExpand
       }}
     >
       {fab}
-      {destinations.map((d) => (
-        <Destination key={d.id} destination={d} />
-      ))}
-      <View style={{ marginTop: "auto" }}>
+      <ScrollView testID="rail-body" style={{ flex: 1, alignSelf: "stretch" }} contentContainerStyle={{ alignItems: "center", gap: spacing.md }}>
+        {destinations.map((d) => (
+          <Destination key={d.id} destination={d} />
+        ))}
+      </ScrollView>
+      <View>
         <IconAction icon={rtl ? "chevron-double-left" : "chevron-double-right"} label={expandLabel} onPress={onExpand} expanded={false} testID="rail-expand" />
       </View>
     </View>
@@ -69,7 +74,7 @@ function Destination({ destination: d }: { destination: RailDestination }) {
     <Pressable
       testID={`rail-destination-${d.id}`}
       accessibilityRole="button"
-      accessibilityLabel={d.label}
+      accessibilityLabel={d.badge ? `${d.label}, ${d.badge.label}` : d.label}
       aria-current={d.selected ? "page" : undefined}
       onPress={d.onPress}
       onFocus={ring.onFocus}
@@ -78,6 +83,11 @@ function Destination({ destination: d }: { destination: RailDestination }) {
     >
       <View style={{ width: 56, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: d.selected ? theme.colors.secondaryContainer : "transparent" }}>
         <Icon source={d.icon} size={24} color={d.selected ? theme.colors.onSecondaryContainer : theme.colors.onSurfaceVariant} />
+        {d.badge ? (
+          <Badge testID={`rail-badge-${d.id}`} style={{ position: "absolute", top: 0, end: 0 }}>
+            {d.badge.count}
+          </Badge>
+        ) : null}
       </View>
       <Text variant="labelMedium" numberOfLines={1} style={{ color: d.selected ? theme.colors.onSurface : theme.colors.onSurfaceVariant }}>
         {d.label}
