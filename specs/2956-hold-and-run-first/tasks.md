@@ -238,9 +238,9 @@ resume and run first, and the user asked for few, large pull requests ([plan.md]
 From [tdd/verification.md](tdd/verification.md) (FAIL): the feature is not done until these are cleared. Each new test is
 seen red with the named mutant in place, then green without it.
 
-- [ ] T043 Finding 1: in `tests/orchestrator/board_sessions.rs`, a hold given again before `resumed` was told keeps
+- [X] T043 Finding 1: in `tests/orchestrator/board_sessions.rs`, a hold given again before `resumed` was told keeps
       `cut_off` (orch `holds.rs:196`); `scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator board_sessions`
-- [ ] T044 Finding 2: in `tests/orchestrator/board.rs`, a resumed task with `machine_wait` asks for room again and is no
+- [X] T044 Finding 2: in `tests/orchestrator/board_sessions.rs` (the units of `board.rs` cannot be parked), a resumed task with `machine_wait` asks for room again and is no
       holder of its machine (orch `host_room.rs:348`); `scripts/dev/build-lock.sh cargo test -p micold-orchestrator --test orchestrator board`
-- [ ] T045 Finding 3: in `tests/orchestrator/board.rs`, the place of a held task's pod that is still starting is being given
+- [X] T045 Finding 3: in `tests/orchestrator/board.rs`, the place of a held task's pod that is still starting is being given
       back, so a first task keeps room (orch `host_room.rs:320`); same command as T044
