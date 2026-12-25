@@ -35,3 +35,12 @@ that it came first.
 ### T011
 
 Compiles and is declared in `scripts/ci/ci-kind-checks.txt`. Unrun: no kind here.
+
+### Cycle 5: findings of review A, round 1 (tests first)
+
+- red: `scripts/tests/chart-listener.test.sh`: 9 of 71 failed: numbers from a values file came out as `1.073741824e+09`, and eight refused
+  limits rendered. green: all 71
+- red: `--test crd_provisioner a_lost_volume_is_still_told`: after the reference `Present` instead of `Emptied`. green: 21
+- red: `--test orchestrator worker_pods::settings`: `a_project_that_goes_by_itself_takes_its_values_along`: nothing within 20 s at the
+  first of its two removals. green: 3
+- red: `--test main kube_instances_report`: `Ok(())` for a patch whose field the API server dropped. green
