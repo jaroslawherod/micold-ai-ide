@@ -30,6 +30,12 @@ pub(crate) enum LifecycleCommand {
         daemon: String,
         session: String,
     },
+    /// `stop_session`: the agent stops and the session is kept (#3001). [`Self::StopSession`] is
+    /// `end_session`, which removes it; the log tells the two apart.
+    HaltSession {
+        daemon: String,
+        session: String,
+    },
     RestartTask {
         daemon: String,
         task: String,
@@ -88,6 +94,10 @@ impl LifecycleCommand {
                 daemon: daemon.clone(),
                 session: session.clone(),
             },
+            RequestBody::StopSession { daemon, session } => Self::HaltSession {
+                daemon: daemon.clone(),
+                session: session.clone(),
+            },
             RequestBody::RestartTask { daemon, task } => Self::RestartTask {
                 daemon: daemon.clone(),
                 task: task.clone(),
@@ -102,6 +112,7 @@ impl LifecycleCommand {
             Self::CreateWorktree { .. } => "worktree.create",
             Self::StartSession { .. } => "session.start",
             Self::StopSession { .. } => "session.stop",
+            Self::HaltSession { .. } => "session.halt",
             Self::RestartTask { .. } => "task.restart",
         }
     }
@@ -137,7 +148,7 @@ impl LifecycleCommand {
                 }
                 target
             }
-            Self::StopSession { daemon, session } => {
+            Self::StopSession { daemon, session } | Self::HaltSession { daemon, session } => {
                 format!("daemon={} session={}", token(daemon), token(session))
             }
             Self::RestartTask { daemon, task } => {
@@ -319,6 +330,14 @@ mod tests {
                     session: "s".into(),
                 },
                 "session.stop",
+            ),
+            (
+                body(json!({"type":"stop_session","daemon":"d1","session":"s"})),
+                LifecycleCommand::HaltSession {
+                    daemon: "d1".into(),
+                    session: "s".into(),
+                },
+                "session.halt",
             ),
             (
                 body(json!({"type":"restart_task","daemon":"d1","task":"t"})),

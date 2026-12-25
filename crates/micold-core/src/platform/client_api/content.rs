@@ -9,197 +9,239 @@ use crate::sessions::structured::{ContentBlock, SequencedEvent, StructuredEvent,
 /// The `error` of an assistant message Claude Code writes when it is not signed in (#943 R9).
 const AUTH_FAILED: &str = "authentication_failed";
 
-/// The entries of `events`, numbered from 1. With `raw`, also the ones the transcript leaves out
-/// by default: thinking, and the CLI's other lines, as written (#2061 T266). Status changes and
-/// control answers are never shown: an `initialize` answer carries the signed-in
-/// account.
-pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
-    let mut out: Vec<ContentEntry> = Vec::new();
-    fn push(
-        out: &mut Vec<ContentEntry>,
-        role: Role,
-        kind: EntryKind,
-        (text, tool_use_id): (String, Option<String>),
-        parent: Option<&String>,
-    ) {
-        let seq = out.len() as u64 + 1;
-        out.push(ContentEntry {
-            tool_use_id,
-            parent_tool_use_id: parent.cloned(),
-            ..ContentEntry::new(seq, role, kind, text)
-        });
-    }
-    for sequenced in events {
-        match &sequenced.event {
-            StructuredEvent::UserSent { text, .. } => push(
-                &mut out,
-                Role::User,
-                EntryKind::Text,
-                (text.clone(), None),
-                None,
-            ),
-            StructuredEvent::User {
-                blocks,
-                parent_tool_use_id,
-                raw: line,
-                ..
-            } => {
-                for b in blocks {
-                    let Some((kind, text)) = block(b, raw) else {
-                        continue;
-                    };
-                    let role = if kind == EntryKind::Text {
-                        Role::User
-                    } else {
-                        Role::System
-                    };
-                    push(&mut out, role, kind, text, parent_tool_use_id.as_ref());
-                    // A refused call: the client ends its run as failed (#2232 FR-002).
-                    if let (ContentBlock::ToolResult { is_error: true, .. }, Some(last)) =
-                        (b, out.last_mut())
-                    {
-                        last.is_error = true;
+/// The CLI's own words for a turn the user stopped, as the user message it writes; the second while
+/// a tool ran (#941 P-4).
+const INTERRUPTED: [&str; 2] = [
+    "[Request interrupted by user]",
+    "[Request interrupted by user for tool use]",
+];
+
+/// Reads a history batch by batch: a turn outcome alone does not say that a stop made it, an
+/// earlier event does (#3001 FR-004).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Transcriber {
+    /// A stop was asked for the turn in progress.
+    stop_asked: bool,
+}
+
+impl Transcriber {
+    /// The entries of `events`, numbered from 1. With `raw`, also the ones the transcript leaves out
+    /// by default: thinking, and the CLI's other lines, as written (#2061 T266). Status changes and
+    /// control answers are never shown: an `initialize` answer carries the signed-in
+    /// account.
+    pub fn entries(&mut self, events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
+        let mut out: Vec<ContentEntry> = Vec::new();
+        fn push(
+            out: &mut Vec<ContentEntry>,
+            role: Role,
+            kind: EntryKind,
+            (text, tool_use_id): (String, Option<String>),
+            parent: Option<&String>,
+        ) {
+            let seq = out.len() as u64 + 1;
+            out.push(ContentEntry {
+                tool_use_id,
+                parent_tool_use_id: parent.cloned(),
+                ..ContentEntry::new(seq, role, kind, text)
+            });
+        }
+        for sequenced in events {
+            match &sequenced.event {
+                // The daemon's note of a stop: kept with the history, so a reload shows the same.
+                StructuredEvent::InterruptAsked => self.stop_asked = true,
+                StructuredEvent::User {
+                    blocks,
+                    parent_tool_use_id: None,
+                    ..
+                } if says_interrupted(blocks) => self.stop_asked = true,
+                StructuredEvent::UserSent { text, .. } => {
+                    self.stop_asked = false;
+                    push(
+                        &mut out,
+                        Role::User,
+                        EntryKind::Text,
+                        (text.clone(), None),
+                        None,
+                    )
+                }
+                StructuredEvent::User {
+                    blocks,
+                    parent_tool_use_id,
+                    raw: line,
+                    ..
+                } => {
+                    for b in blocks {
+                        let Some((kind, text)) = block(b, raw) else {
+                            continue;
+                        };
+                        let role = if kind == EntryKind::Text {
+                            Role::User
+                        } else {
+                            Role::System
+                        };
+                        push(&mut out, role, kind, text, parent_tool_use_id.as_ref());
+                        // A refused call: the client ends its run as failed (#2232 FR-002).
+                        if let (ContentBlock::ToolResult { is_error: true, .. }, Some(last)) =
+                            (b, out.last_mut())
+                        {
+                            last.is_error = true;
+                        }
+                    }
+                    if raw && blocks.is_empty() {
+                        push(
+                            &mut out,
+                            Role::System,
+                            EntryKind::Raw,
+                            (line.clone(), None),
+                            parent_tool_use_id.as_ref(),
+                        );
                     }
                 }
-                if raw && blocks.is_empty() {
+                StructuredEvent::Assistant {
+                    blocks,
+                    parent_tool_use_id,
+                    error,
+                    raw: line,
+                    ..
+                } => {
+                    let before = out.len();
+                    for (kind, text) in blocks.iter().filter_map(|b| block(b, raw)) {
+                        push(
+                            &mut out,
+                            Role::Assistant,
+                            kind,
+                            text,
+                            parent_tool_use_id.as_ref(),
+                        );
+                    }
+                    if error.as_deref() == Some(AUTH_FAILED) {
+                        for entry in &mut out[before..] {
+                            entry.sign_in_needed = true;
+                        }
+                    }
+                    // A message without blocks, or with an `error` and nothing else shown, is its line.
+                    if raw && (blocks.is_empty() || (error.is_some() && out.len() == before)) {
+                        push(
+                            &mut out,
+                            Role::Assistant,
+                            EntryKind::Raw,
+                            (line.clone(), None),
+                            parent_tool_use_id.as_ref(),
+                        );
+                    }
+                }
+                StructuredEvent::Result {
+                    subtype,
+                    is_error,
+                    result,
+                    usage,
+                    total_cost_usd,
+                    ..
+                } => {
+                    // A success was answered, whatever was asked meanwhile.
+                    let interrupted = std::mem::take(&mut self.stop_asked) && *is_error;
+                    let text = if interrupted {
+                        String::new()
+                    } else {
+                        result.clone().unwrap_or_else(|| subtype.clone())
+                    };
+                    push(
+                        &mut out,
+                        Role::System,
+                        EntryKind::Status,
+                        (text, None),
+                        None,
+                    );
+                    if let Some(last) = out.last_mut() {
+                        last.interrupted = interrupted;
+                        last.usage = turn_usage(usage.as_ref(), *total_cost_usd);
+                        last.turn_end = true;
+                    }
+                }
+                // The CLI exited mid-turn: a turn outcome with no text of its own; the client says so in
+                // its language, and ends every subagent run, a background one too (#2198 FR-010).
+                StructuredEvent::TurnEndedWithoutResult => {
+                    push(
+                        &mut out,
+                        Role::System,
+                        EntryKind::Status,
+                        (String::new(), None),
+                        None,
+                    );
+                    if let Some(last) = out.last_mut() {
+                        last.turn_end = true;
+                        last.cli_exited = true;
+                        last.interrupted = std::mem::take(&mut self.stop_asked);
+                    }
+                }
+                // #1737 M2: the model answering from here on, and Claude Code's reason for keeping
+                // the one it had.
+                StructuredEvent::ModelChanged { model } => push(
+                    &mut out,
+                    Role::System,
+                    EntryKind::ModelChanged,
+                    (model.clone(), None),
+                    None,
+                ),
+                StructuredEvent::ModelRefused { model, message } => {
+                    push(
+                        &mut out,
+                        Role::System,
+                        EntryKind::ModelRefused,
+                        (message.clone(), None),
+                        None,
+                    );
+                    if let Some(last) = out.last_mut() {
+                        last.model = Some(model.clone());
+                    }
+                }
+                StructuredEvent::Unreadable { text } => push(
+                    &mut out,
+                    Role::System,
+                    EntryKind::Status,
+                    (text.clone(), None),
+                    None,
+                ),
+                // Not `Status` or `ControlResponse`: the
+                // `initialize` answer carries the signed-in account (email, organization). An answer
+                // that failed to parse stays out too.
+                StructuredEvent::Unrecognised { raw: line } if is_control_response(line) => {}
+                // A background task's end (`task_notification`): a second result for its agent call,
+                // so the client ends the background run (#2198 FR-010).
+                StructuredEvent::Unrecognised { raw: line } if task_ended(line).is_some() => {
+                    let (id, summary) = task_ended(line).unwrap_or_default();
+                    push(
+                        &mut out,
+                        Role::System,
+                        EntryKind::ToolResult,
+                        (summary, Some(id)),
+                        None,
+                    );
+                }
+                StructuredEvent::Init { raw: line, .. }
+                | StructuredEvent::CompactBoundary { raw: line, .. }
+                | StructuredEvent::ConversationReset { raw: line, .. }
+                | StructuredEvent::Unrecognised { raw: line }
+                    if raw =>
+                {
                     push(
                         &mut out,
                         Role::System,
                         EntryKind::Raw,
                         (line.clone(), None),
-                        parent_tool_use_id.as_ref(),
-                    );
+                        None,
+                    )
                 }
+                _ => {}
             }
-            StructuredEvent::Assistant {
-                blocks,
-                parent_tool_use_id,
-                error,
-                raw: line,
-                ..
-            } => {
-                let before = out.len();
-                for (kind, text) in blocks.iter().filter_map(|b| block(b, raw)) {
-                    push(
-                        &mut out,
-                        Role::Assistant,
-                        kind,
-                        text,
-                        parent_tool_use_id.as_ref(),
-                    );
-                }
-                if error.as_deref() == Some(AUTH_FAILED) {
-                    for entry in &mut out[before..] {
-                        entry.sign_in_needed = true;
-                    }
-                }
-                // A message without blocks, or with an `error` and nothing else shown, is its line.
-                if raw && (blocks.is_empty() || (error.is_some() && out.len() == before)) {
-                    push(
-                        &mut out,
-                        Role::Assistant,
-                        EntryKind::Raw,
-                        (line.clone(), None),
-                        parent_tool_use_id.as_ref(),
-                    );
-                }
-            }
-            StructuredEvent::Result {
-                subtype,
-                result,
-                usage,
-                total_cost_usd,
-                ..
-            } => {
-                push(
-                    &mut out,
-                    Role::System,
-                    EntryKind::Status,
-                    (result.clone().unwrap_or_else(|| subtype.clone()), None),
-                    None,
-                );
-                if let Some(last) = out.last_mut() {
-                    last.usage = turn_usage(usage.as_ref(), *total_cost_usd);
-                    last.turn_end = true;
-                }
-            }
-            // The CLI exited mid-turn: a turn outcome with no text of its own; the client says so in
-            // its language, and ends every subagent run, a background one too (#2198 FR-010).
-            StructuredEvent::TurnEndedWithoutResult => {
-                push(
-                    &mut out,
-                    Role::System,
-                    EntryKind::Status,
-                    (String::new(), None),
-                    None,
-                );
-                if let Some(last) = out.last_mut() {
-                    last.turn_end = true;
-                    last.cli_exited = true;
-                }
-            }
-            // #1737 M2: the model answering from here on, and Claude Code's reason for keeping
-            // the one it had.
-            StructuredEvent::ModelChanged { model } => push(
-                &mut out,
-                Role::System,
-                EntryKind::ModelChanged,
-                (model.clone(), None),
-                None,
-            ),
-            StructuredEvent::ModelRefused { model, message } => {
-                push(
-                    &mut out,
-                    Role::System,
-                    EntryKind::ModelRefused,
-                    (message.clone(), None),
-                    None,
-                );
-                if let Some(last) = out.last_mut() {
-                    last.model = Some(model.clone());
-                }
-            }
-            StructuredEvent::Unreadable { text } => push(
-                &mut out,
-                Role::System,
-                EntryKind::Status,
-                (text.clone(), None),
-                None,
-            ),
-            // Not `Status` or `ControlResponse`: the
-            // `initialize` answer carries the signed-in account (email, organization). An answer
-            // that failed to parse stays out too.
-            StructuredEvent::Unrecognised { raw: line } if is_control_response(line) => {}
-            // A background task's end (`task_notification`): a second result for its agent call,
-            // so the client ends the background run (#2198 FR-010).
-            StructuredEvent::Unrecognised { raw: line } if task_ended(line).is_some() => {
-                let (id, summary) = task_ended(line).unwrap_or_default();
-                push(
-                    &mut out,
-                    Role::System,
-                    EntryKind::ToolResult,
-                    (summary, Some(id)),
-                    None,
-                );
-            }
-            StructuredEvent::Init { raw: line, .. }
-            | StructuredEvent::CompactBoundary { raw: line, .. }
-            | StructuredEvent::ConversationReset { raw: line, .. }
-            | StructuredEvent::Unrecognised { raw: line }
-                if raw =>
-            {
-                push(
-                    &mut out,
-                    Role::System,
-                    EntryKind::Raw,
-                    (line.clone(), None),
-                    None,
-                )
-            }
-            _ => {}
         }
+        out
     }
-    out
+}
+
+/// Whether a user message is the CLI's own note that the turn was stopped.
+fn says_interrupted(blocks: &[ContentBlock]) -> bool {
+    matches!(blocks, [ContentBlock::Text { text }] if INTERRUPTED.contains(&text.as_str()))
 }
 
 /// The agent call id and summary of a `{"type":"system","subtype":"task_notification"}` line that
@@ -270,6 +312,10 @@ fn block(block: &ContentBlock, raw: bool) -> Option<(EntryKind, (String, Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
+        Transcriber::default().entries(events, raw)
+    }
 
     fn at(seq: u64, event: StructuredEvent) -> SequencedEvent {
         SequencedEvent { seq, event }
@@ -853,5 +899,117 @@ mod tests {
         ];
         let shown: Vec<String> = entries(&events, true).into_iter().map(|e| e.text).collect();
         assert_eq!(shown, vec![r#"{"type":"something_new"}"#.to_string()]);
+    }
+
+    // #3001 T015 (FR-004): which turn outcome a stop made.
+
+    fn result(is_error: bool, text: &str) -> StructuredEvent {
+        StructuredEvent::Result {
+            subtype: if is_error {
+                "error_during_execution"
+            } else {
+                "success"
+            }
+            .into(),
+            is_error,
+            duration_ms: None,
+            num_turns: None,
+            total_cost_usd: Some(0.1),
+            usage: None,
+            result: (!text.is_empty()).then(|| text.to_owned()),
+            session_id: None,
+            raw: String::new(),
+        }
+    }
+
+    fn user_line(text: &str, parent: Option<&str>) -> StructuredEvent {
+        StructuredEvent::User {
+            blocks: vec![ContentBlock::Text { text: text.into() }],
+            parent_tool_use_id: parent.map(str::to_owned),
+            is_synthetic: false,
+            raw: String::new(),
+        }
+    }
+
+    fn sent(text: &str) -> StructuredEvent {
+        StructuredEvent::UserSent {
+            text: text.into(),
+            attachments: vec![],
+        }
+    }
+
+    /// Each batch's entries as (text, interrupted, turn_end, cli_exited), by one transcriber.
+    fn transcribed(batches: &[&[StructuredEvent]]) -> Vec<(String, bool, bool, bool)> {
+        let mut transcriber = Transcriber::default();
+        let mut out = Vec::new();
+        for batch in batches {
+            let events: Vec<_> = batch.iter().map(|e| at(1, e.clone())).collect();
+            let entries = transcriber.entries(&events, false);
+            out.extend(
+                entries
+                    .into_iter()
+                    .map(|e| (e.text, e.interrupted, e.turn_end, e.cli_exited)),
+            );
+        }
+        out
+    }
+
+    #[test]
+    fn a_stop_marks_the_error_result_after_it_across_batches() {
+        let asked = StructuredEvent::InterruptAsked;
+        assert_eq!(
+            transcribed(&[&[asked], &[result(true, "aborted")]]),
+            [(String::new(), true, true, false)]
+        );
+    }
+
+    #[test]
+    fn the_clis_own_line_is_the_mark_and_no_entry() {
+        for line in [
+            "[Request interrupted by user]",
+            "[Request interrupted by user for tool use]",
+        ] {
+            assert_eq!(
+                transcribed(&[&[user_line(line, None)], &[result(true, "")]]),
+                [(String::new(), true, true, false)],
+                "{line}"
+            );
+        }
+        // A subagent's, or one somebody wrote about, is text.
+        let nested = user_line("[Request interrupted by user]", Some("toolu_1"));
+        let about = user_line("[Request interrupted by user] is what it said", None);
+        let shown = transcribed(&[&[nested, about, result(true, "failed")]]);
+        assert_eq!(shown.len(), 3);
+        assert_eq!(shown[2], ("failed".to_owned(), false, true, false));
+    }
+
+    #[test]
+    fn a_stop_marks_an_exit_in_its_turn() {
+        assert_eq!(
+            transcribed(&[&[
+                StructuredEvent::InterruptAsked,
+                StructuredEvent::TurnEndedWithoutResult
+            ]]),
+            [(String::new(), true, true, true)]
+        );
+    }
+
+    #[test]
+    fn an_answered_turn_and_the_next_one_are_not_stopped() {
+        let asked = StructuredEvent::InterruptAsked;
+        let shown = transcribed(&[
+            &[asked.clone(), result(false, "done")],
+            &[sent("next"), result(true, "failed")],
+            &[asked, sent("again"), result(true, "failed too")],
+        ]);
+        let outcomes: Vec<_> = shown.into_iter().filter(|e| e.2).collect();
+        assert_eq!(
+            outcomes,
+            [
+                ("done".to_owned(), false, true, false),
+                ("failed".to_owned(), false, true, false),
+                ("failed too".to_owned(), false, true, false),
+            ]
+        );
     }
 }

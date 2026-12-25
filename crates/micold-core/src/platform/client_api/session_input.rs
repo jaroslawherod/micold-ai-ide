@@ -8,6 +8,7 @@ use std::fmt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::messages::PromptImage;
 use crate::platform::protocol::messages::{InterruptAsk, QueuedSummary, TurnPhase};
 
 /// What a structured session's windows show of its input.
@@ -68,6 +69,48 @@ pub struct QueuedPicture {
     pub name: String,
     /// Its size in bytes.
     pub size: u64,
+}
+
+/// A waiting message taken back into the prompt: its text and pictures, no longer in the queue.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TakenMessage {
+    /// Its whole text.
+    pub text: String,
+    /// Its pictures, in order, as `send_prompt` takes them.
+    pub images: Vec<PromptImage>,
+}
+
+/// The whole input of a permission request that waits, its JSON as text.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WholeInput {
+    /// The input.
+    pub text: String,
+}
+
+impl fmt::Debug for TakenMessage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Not `PromptImage`'s own `Debug`: it prints the picture's name.
+        let images: Vec<_> = self
+            .images
+            .iter()
+            .map(|image| QueuedPicture {
+                name: image.name.clone(),
+                size: image.data.len() as u64,
+            })
+            .collect();
+        f.debug_struct("TakenMessage")
+            .field("text_len", &self.text.len())
+            .field("images", &images)
+            .finish()
+    }
+}
+
+impl fmt::Debug for WholeInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WholeInput")
+            .field("text_len", &self.text.len())
+            .finish()
+    }
 }
 
 impl fmt::Debug for QueuedView {

@@ -423,6 +423,115 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The session's id.
+       */
+      session: string;
+      /**
+       * The turn, from the session's input.
+       */
+      turn: number;
+      type: "stop_turn";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "stop_session";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The entry, from the session's input.
+       */
+      entry: number;
+      /**
+       * The indexes of the pictures that stay.
+       */
+      keep: number[];
+      /**
+       * How many pictures it had when the edit began.
+       */
+      pictures: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      /**
+       * Its new text.
+       */
+      text: string;
+      type: "edit_queued";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The entry, from the session's input.
+       */
+      entry: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "remove_queued";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The entry, from the session's input.
+       */
+      entry: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "take_queued";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "release_queue";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The prompt's id, from `permission_requested`.
+       */
+      prompt: number;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "read_permission_input";
+    }
+  | {
+      /**
        * The answer.
        */
       choice: PermissionChoice;
@@ -2144,7 +2253,7 @@ export type ServerMessage1 =
       session: string;
       /**
        * This open's number, as its `session_input` pushes carry it: a client drops one of an
-       * earlier open (#3001 R2). `0` from an orchestrator that sends none.
+       * earlier open (#3001 R2). `0`, from an orchestrator that sends none, is left out.
        */
       stream?: number;
       type: "transcript_opened";
@@ -2164,6 +2273,12 @@ export type ServerMessage1 =
       stream: number;
       type: "session_input";
     }
+  | (TakenMessage & {
+      type: "queued_taken";
+    })
+  | (WholeInput & {
+      type: "permission_input";
+    })
   | {
       /**
        * The entries, oldest first.
@@ -5641,6 +5756,28 @@ export interface PromptOption {
    * The label, sent back as the answer.
    */
   label: string;
+}
+/**
+ * A waiting message taken back into the prompt: its text and pictures, no longer in the queue.
+ */
+export interface TakenMessage {
+  /**
+   * Its pictures, in order, as `send_prompt` takes them.
+   */
+  images: PromptImage[];
+  /**
+   * Its whole text.
+   */
+  text: string;
+}
+/**
+ * The whole input of a permission request that waits, its JSON as text.
+ */
+export interface WholeInput {
+  /**
+   * The input.
+   */
+  text: string;
 }
 /**
  * One branch a worktree can be created on (#2061 M4a).

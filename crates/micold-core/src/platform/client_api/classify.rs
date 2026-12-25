@@ -45,6 +45,13 @@ pub const KINDS: &[&str] = &[
     "open_transcript",
     "close_transcript",
     "send_prompt",
+    "stop_turn",
+    "stop_session",
+    "edit_queued",
+    "remove_queued",
+    "take_queued",
+    "release_queue",
+    "read_permission_input",
     "answer_permission",
     "answer_confirmation",
     "set_effort",
@@ -208,6 +215,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         // streams, report its own view. None of them changes a session's content; a reported view
         // does mark the session read, as any focused window does (a follow-up of #1736).
         RequestBody::OpenTranscript { .. }
+        | RequestBody::ReadPermissionInput { .. }
         | RequestBody::CloseTranscript { .. }
         | RequestBody::CloseTerminal { .. }
         | RequestBody::CloseSetup { .. }
@@ -231,6 +239,12 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::TerminalInput { .. }
         | RequestBody::TerminalResize { .. }
         | RequestBody::SendPrompt { .. }
+        | RequestBody::StopTurn { .. }
+        | RequestBody::StopSession { .. }
+        | RequestBody::EditQueued { .. }
+        | RequestBody::RemoveQueued { .. }
+        | RequestBody::TakeQueued { .. }
+        | RequestBody::ReleaseQueue { .. }
         | RequestBody::AnswerPermission { .. }
         | RequestBody::AnswerConfirmation { .. }
         | RequestBody::SetEffort { .. }
@@ -383,6 +397,13 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::OpenTranscript { .. }
         | RequestBody::CloseTranscript { .. }
         | RequestBody::SendPrompt { .. }
+        | RequestBody::StopTurn { .. }
+        | RequestBody::StopSession { .. }
+        | RequestBody::EditQueued { .. }
+        | RequestBody::RemoveQueued { .. }
+        | RequestBody::TakeQueued { .. }
+        | RequestBody::ReleaseQueue { .. }
+        | RequestBody::ReadPermissionInput { .. }
         | RequestBody::AnswerPermission { .. }
         | RequestBody::AnswerConfirmation { .. }
         | RequestBody::SetPermissionMode { .. }
@@ -485,6 +506,13 @@ pub fn sample(kind: &str) -> ClientRequest {
         "answer_permission" => {
             r#","daemon":"d","session":"s","prompt":1,"choice":{"kind":"allow"}"#
         }
+        "stop_turn" => r#","daemon":"d","session":"s","turn":1"#,
+        "edit_queued" => {
+            r#","daemon":"d","session":"s","entry":1,"text":"t","keep":[],"pictures":0"#
+        }
+        "remove_queued" | "take_queued" => r#","daemon":"d","session":"s","entry":1"#,
+        "read_permission_input" => r#","daemon":"d","session":"s","prompt":1"#,
+        "stop_session" | "release_queue" => r#","daemon":"d","session":"s""#,
         "answer_confirmation" => r#","daemon":"d","prompt":1,"allow":true"#,
         "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
         "set_model" => r#","daemon":"d","session":"s","model":"opus""#,
@@ -641,6 +669,7 @@ mod tests {
     /// view. The one list US2, FR-006, FR-007 and SC-002 use.
     const FOLLOW: &[&str] = &[
         "open_transcript",
+        "read_permission_input",
         "close_transcript",
         "close_terminal",
         "close_setup",
@@ -920,5 +949,24 @@ mod tests {
                 "set_model needs what {kind} needs"
             );
         }
+    }
+
+    /// #3001 (contracts/client-api.md): what changes a turn or its queue is a write; the whole
+    /// permission input is read by whoever follows the transcript.
+    #[test]
+    fn a_reader_reads_a_permission_input_and_changes_no_turn_or_queue() {
+        for kind in [
+            "stop_turn",
+            "stop_session",
+            "edit_queued",
+            "remove_queued",
+            "take_queued",
+            "release_queue",
+        ] {
+            assert!(KINDS.contains(&kind), "{kind} is a known request kind");
+            assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
+        }
+        assert!(KINDS.contains(&"read_permission_input"));
+        assert_eq!(classify(&sample("read_permission_input")), Access::Follow);
     }
 }

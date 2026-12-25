@@ -11,8 +11,9 @@ use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::fleet::record::{DaemonRecord, Health};
 use micold_core::fleet::registry::Forgotten;
 use micold_core::fleet::store::UnitStore;
+use micold_core::platform::client_api::attach::prompt_image;
 use micold_core::platform::client_api::commands::CommandTracker;
-use micold_core::platform::client_api::content::entries;
+use micold_core::platform::client_api::content::Transcriber;
 use micold_core::platform::client_api::messages::{
     AgentRow, Branch, BranchSource, ChangeBase, ChangeBaseUnknown, ChangedFile, ChangedFileStatus,
     ChecksState, ClientPermissionMode, ContentEntry, Daemon, DaemonDetail, DaemonStatus, DiffLine,
@@ -25,6 +26,7 @@ use micold_core::platform::client_api::messages::{
 };
 use micold_core::platform::client_api::models::ModelTracker;
 use micold_core::platform::client_api::permission::PermissionChoice;
+use micold_core::platform::client_api::session_input::{TakenMessage, WholeInput};
 use micold_core::sessions::agent_run::{AgentRun, AgentRunState};
 use micold_core::sessions::plan_usage::UsageReading;
 use micold_core::trackers::issue_types::LabelTypeEntry;
@@ -38,11 +40,12 @@ use micold_core::coordination::work_order::{
 };
 use micold_core::platform::protocol::messages::{
     ActivitySignal, CatalogSnapshot, ClientMsg, DaemonMsg, DaemonSettings, ErrorKind, HeldToken,
-    ListRows, OperationResult, ProjectSnapshot, PromptId, SecretText, SessionProcess,
-    SessionSummary, StartupScriptForm, StructuredReadRefusal, TerminalLogCursor, WireLifecycle,
-    WorktreeSnapshot, WorktreeStatus,
+    ListRows, OperationResult, ProjectSnapshot, PromptId, QueueEntryId, SecretText, SessionProcess,
+    SessionSummary, StartupScriptForm, StructuredReadRefusal, TerminalLogCursor, TurnId,
+    WireLifecycle, WorktreeSnapshot, WorktreeStatus,
 };
 use micold_core::platform::protocol::routing::{ListKind, MissingReason, WireDaemonId};
+use micold_core::platform::protocol::version::QUEUE_EDIT_CHECK_PROTOCOL_VERSION;
 use micold_core::sessions::prompt_template::{render_text, WorktreeFacts};
 use micold_core::sessions::session::ModeRefusal;
 use micold_core::sessions::session::{AiCli, SessionId, ShellInstanceId};
@@ -368,6 +371,48 @@ pub trait LinkDirectory: Send + Sync {
         choice: PermissionChoice,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         let _ = (daemon, session, prompt, choice);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Stop turn `turn` of a structured session; `Ok` once the daemon read it, also when that turn
+    /// is over (#3001).
+    fn stop_turn<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        turn: u64,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session, turn);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// [`Self::stop_session`] for a structured session only: a terminal one is `not_structured`
+    /// (#3001).
+    fn halt_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Change a structured session's waiting messages; the message [`QueueChange::Take`] took
+    /// (#3001).
+    fn change_queue<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        change: QueueChange,
+    ) -> BoxFuture<'a, Result<Option<TakenMessage>, ApiError>> {
+        let _ = (daemon, session, change);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// The whole input of a pending permission prompt (#3001).
+    fn permission_input<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        prompt: u64,
+    ) -> BoxFuture<'a, Result<WholeInput, ApiError>> {
+        let _ = (daemon, session, prompt);
         async { Err(unsupported()) }.boxed()
     }
     /// Switch a structured session's permission mode (#2206, FR-003).
@@ -1042,6 +1087,39 @@ fn prompt_refusal(kind: ErrorKind, detail: Option<String>) -> String {
         Some("needs_terminal") => "needs_terminal".into(),
         _ => refusal_reason(kind),
     }
+}
+
+/// A refused queue change's reason (#3001): the daemon's own name for why (`detail`), which a
+/// daemon before protocol 133 does not send.
+fn queue_refusal(kind: ErrorKind, detail: Option<String>) -> String {
+    match detail.as_deref() {
+        Some("gone") => "queue_gone".into(),
+        Some("pictures_changed") => "queue_pictures_changed".into(),
+        _ => prompt_refusal(kind, detail),
+    }
+}
+
+/// One change of a session's waiting messages (#3001).
+#[derive(Clone, PartialEq, Eq)]
+pub enum QueueChange {
+    /// Replace a message's text and keep the pictures at the indexes `keep`, unless it has not
+    /// `pictures` of them any more.
+    Edit {
+        /// The message.
+        entry: u64,
+        /// Its new text.
+        text: String,
+        /// The pictures that stay.
+        keep: Vec<u32>,
+        /// How many it had when the edit began.
+        pictures: u32,
+    },
+    /// Remove a message.
+    Remove(u64),
+    /// Take a message back into the prompt.
+    Take(u64),
+    /// Send the messages of a queue on hold.
+    Release,
 }
 
 fn snake(name: &str) -> String {
@@ -2152,14 +2230,30 @@ impl InProcess {
 
     /// Stop a session's process; its record, conversation and worktree stay (#2814 FR-031).
     async fn stop(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
+        self.tell(daemon, session, false, |session| ClientMsg::SessionStop {
+            session,
+        })
+        .await
+    }
+
+    /// Send the message `request` builds for session `session`, which the daemon does not answer,
+    /// and wait until it read it. With `structured_only`, a terminal session is refused
+    /// `not_structured` without asking.
+    async fn tell(
+        &self,
+        daemon: &str,
+        session: &str,
+        structured_only: bool,
+        request: impl FnOnce(SessionId) -> ClientMsg,
+    ) -> Result<(), ApiError> {
         let (mut conversation, catalog) = self.welcome(daemon).await?;
-        let (_, summary) = find_session(&catalog, session).ok_or_else(|| no_session(session))?;
-        conversation
-            .send(&ClientMsg::SessionStop {
-                session: summary.id,
-            })
-            .map_err(missing)?;
-        // Leaving drops the link: wait until the daemon has read the stop.
+        let (_, summary) = if structured_only {
+            structured_session(&catalog, session)?
+        } else {
+            find_session(&catalog, session).ok_or_else(|| no_session(session))?
+        };
+        conversation.send(&request(summary.id)).map_err(missing)?;
+        // Leaving drops the link: wait until the daemon has read it.
         conversation
             .send(&ClientMsg::Ping { nonce: 1 })
             .map_err(missing)?;
@@ -2503,7 +2597,8 @@ impl InProcess {
             |kind, _| refusal_reason(kind),
             request,
         )
-        .await
+        .await?;
+        Ok(())
     }
 
     /// [`Self::operate`], naming a refusal with `reason` (its kind and its `detail`).
@@ -2515,15 +2610,103 @@ impl InProcess {
         deadline: std::time::Duration,
         reason: fn(ErrorKind, Option<String>) -> String,
         request: impl FnOnce(SessionId) -> ClientMsg,
-    ) -> Result<(), ApiError> {
+    ) -> Result<OperationResult, ApiError> {
         let (mut conversation, catalog) = self.welcome(daemon).await?;
         let (_, summary) = if structured_only {
             structured_session(&catalog, session)?
         } else {
             find_session(&catalog, session).ok_or_else(|| no_session(session))?
         };
-        Self::operation_with(&mut conversation, &request(summary.id), deadline, reason).await?;
-        Ok(())
+        Self::operation_with(&mut conversation, &request(summary.id), deadline, reason).await
+    }
+
+    /// One change of a structured session's waiting messages; the message a take took (#3001).
+    async fn queue_change(
+        &self,
+        daemon: &str,
+        session: &str,
+        change: QueueChange,
+    ) -> Result<Option<TakenMessage>, ApiError> {
+        // An older daemon ignores the number and would keep pictures the user never saw.
+        let with_pictures = matches!(&change, QueueChange::Edit { pictures, .. } if *pictures > 0);
+        if with_pictures && self.predates(daemon, QUEUE_EDIT_CHECK_PROTOCOL_VERSION) {
+            return Err(ApiError::refused(
+                "queue_edit_outdated",
+                "the daemon is too old to edit a message with pictures",
+            ));
+        }
+        let done = self
+            .operate_with(
+                daemon,
+                session,
+                true,
+                LIST_DEADLINE,
+                queue_refusal,
+                |session| match change {
+                    QueueChange::Edit {
+                        entry,
+                        text,
+                        keep,
+                        pictures,
+                    } => ClientMsg::QueueEdit {
+                        req: REQ,
+                        session,
+                        entry: QueueEntryId(entry),
+                        text,
+                        keep,
+                        pictures: Some(pictures),
+                    },
+                    QueueChange::Remove(entry) => ClientMsg::QueueRemove {
+                        req: REQ,
+                        session,
+                        entry: QueueEntryId(entry),
+                    },
+                    QueueChange::Take(entry) => ClientMsg::QueueTake {
+                        req: REQ,
+                        session,
+                        entry: QueueEntryId(entry),
+                    },
+                    QueueChange::Release => ClientMsg::QueueRelease { req: REQ, session },
+                },
+            )
+            .await?;
+        Ok(match done {
+            OperationResult::Taken { text, images } => Some(TakenMessage {
+                text,
+                images: images.iter().map(prompt_image).collect(),
+            }),
+            _ => None,
+        })
+    }
+
+    /// The whole input of pending prompt `prompt`; `prompt_closed` once it is answered or
+    /// withdrawn (#3001).
+    async fn whole_input(
+        &self,
+        daemon: &str,
+        session: &str,
+        prompt: u64,
+    ) -> Result<WholeInput, ApiError> {
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (_, summary) = structured_session(&catalog, session)?;
+        conversation
+            .send(&ClientMsg::PermissionInput {
+                req: REQ,
+                session: summary.id,
+                id: PromptId(prompt),
+            })
+            .map_err(missing)?;
+        within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |msg| match msg {
+                DaemonMsg::PermissionInputText { req: REQ, text } => Some(Ok(WholeInput { text })),
+                DaemonMsg::OperationError {
+                    req: REQ, message, ..
+                } => Some(Err(ApiError::refused("prompt_closed", message))),
+                _ => None,
+            }),
+        )
+        .await?
     }
 
     /// Send `request` on `conversation` and wait up to `deadline` for its `OperationOk`; an
@@ -5214,7 +5397,7 @@ impl InProcess {
             Ok(Err(reason)) => Err(missing(reason)),
             Ok(Ok(Err(StructuredReadRefusal::TerminalSession))) => Err(terminal()),
             Ok(Ok(Err(StructuredReadRefusal::NotFound))) => Err(not_found()),
-            Ok(Ok(Ok(events))) => Ok(entries(&events, raw)),
+            Ok(Ok(Ok(events))) => Ok(Transcriber::default().entries(&events, raw)),
         }
     }
 }
@@ -5667,6 +5850,50 @@ impl LinkDirectory for InProcess {
         choice: PermissionChoice,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         self.permission(daemon, session, prompt, choice).boxed()
+    }
+
+    fn stop_turn<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        turn: u64,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.tell(daemon, session, true, move |session| {
+            ClientMsg::TurnInterrupt {
+                session,
+                turn: TurnId(turn),
+            }
+        })
+        .boxed()
+    }
+
+    fn halt_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.tell(daemon, session, true, |session| ClientMsg::SessionStop {
+            session,
+        })
+        .boxed()
+    }
+
+    fn change_queue<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        change: QueueChange,
+    ) -> BoxFuture<'a, Result<Option<TakenMessage>, ApiError>> {
+        self.queue_change(daemon, session, change).boxed()
+    }
+
+    fn permission_input<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        prompt: u64,
+    ) -> BoxFuture<'a, Result<WholeInput, ApiError>> {
+        self.whole_input(daemon, session, prompt).boxed()
     }
 
     fn set_permission_mode<'a>(

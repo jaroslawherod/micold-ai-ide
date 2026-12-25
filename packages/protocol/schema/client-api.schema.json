@@ -2009,6 +2009,224 @@
           "type": "object"
         },
         {
+          "description": "Stop turn `turn` of a structured session; answered `ok` once the daemon read it, also when\nthat turn is over: nothing is interrupted then (#3001 FR-002).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "turn": {
+              "description": "The turn, from the session's input.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "stop_turn",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session",
+            "turn"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Stop a structured session's agent; its conversation and queue are kept, unlike with\n`end_session` (#3001 FR-003). Answered `ok`, `not_structured` for a terminal session.",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "stop_session",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Change a message that waits: its text, and which of its pictures stay. Answered `ok`, or\n`refused`: `queue_gone`, `queue_pictures_changed`, `queue_edit_outdated`, `blank_prompt`,\n`app_handled`, `needs_terminal` (#3001 FR-009, FR-012, FR-013).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "entry": {
+              "description": "The entry, from the session's input.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "keep": {
+              "description": "The indexes of the pictures that stay.",
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "pictures": {
+              "description": "How many pictures it had when the edit began.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "text": {
+              "description": "Its new text.",
+              "type": "string"
+            },
+            "type": {
+              "const": "edit_queued",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session",
+            "entry",
+            "text",
+            "keep",
+            "pictures"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Remove a message that waits; answered `ok`, or refused `queue_gone` (#3001 FR-010).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "entry": {
+              "description": "The entry, from the session's input.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "remove_queued",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session",
+            "entry"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Take a message that waits out of the queue; answered `queued_taken`, or refused\n`queue_gone` (#3001 FR-011).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "entry": {
+              "description": "The entry, from the session's input.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "take_queued",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session",
+            "entry"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Send the messages of a queue on hold; answered `ok`, also when nothing was held (#3001\nFR-015).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "release_queue",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The whole input of a pending permission prompt, whose preview may be cut; answered\n`permission_input`, or refused `prompt_closed` (#3001 FR-016, FR-017).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "prompt": {
+              "description": "The prompt's id, from `permission_requested`.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "read_permission_input",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session",
+            "prompt"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Answer a pending permission prompt; answered `ok` once it reached the agent, or `refused`\nwhen it is no longer pending or the choice does not fit it (#2061 M3c).",
           "properties": {
             "choice": {
@@ -10742,8 +10960,7 @@
               "type": "string"
             },
             "stream": {
-              "default": 0,
-              "description": "This open's number, as its `session_input` pushes carry it: a client drops one of an\nearlier open (#3001 R2). `0` from an orchestrator that sends none.",
+              "description": "This open's number, as its `session_input` pushes carry it: a client drops one of an\nearlier open (#3001 R2). `0`, from an orchestrator that sends none, is left out.",
               "format": "uint64",
               "minimum": 0,
               "type": "integer"
@@ -10791,6 +11008,42 @@
             "session",
             "stream",
             "input"
+          ],
+          "type": "object"
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TakenMessage"
+            }
+          ],
+          "description": "The answer to `take_queued` (#3001).",
+          "properties": {
+            "type": {
+              "const": "queued_taken",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/WholeInput"
+            }
+          ],
+          "description": "The answer to `read_permission_input` (#3001).",
+          "properties": {
+            "type": {
+              "const": "permission_input",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
           ],
           "type": "object"
         },
@@ -13129,6 +13382,27 @@
         }
       ]
     },
+    "TakenMessage": {
+      "description": "A waiting message taken back into the prompt: its text and pictures, no longer in the queue.",
+      "properties": {
+        "images": {
+          "description": "Its pictures, in order, as `send_prompt` takes them.",
+          "items": {
+            "$ref": "#/definitions/PromptImage"
+          },
+          "type": "array"
+        },
+        "text": {
+          "description": "Its whole text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "images"
+      ],
+      "type": "object"
+    },
     "Taker": {
       "description": "A task with a place of a full kind of room (#2956 FR-019).",
       "properties": {
@@ -14300,6 +14574,19 @@
           "type": "object"
         }
       ]
+    },
+    "WholeInput": {
+      "description": "The whole input of a permission request that waits, its JSON as text.",
+      "properties": {
+        "text": {
+          "description": "The input.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
     },
     "Why": {
       "description": "Why unsaved work could not be read.",

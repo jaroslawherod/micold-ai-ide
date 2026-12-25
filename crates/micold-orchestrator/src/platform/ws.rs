@@ -43,7 +43,7 @@ use crate::coordination::coordinator_runtime::Removal;
 use crate::coordination::worker_loss::Accept;
 use crate::fleet::directory::{
     ApiError, CreateOptions, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest,
-    ReviewedFile,
+    QueueChange, ReviewedFile,
 };
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::sessions::lifecycle::{
@@ -1364,6 +1364,96 @@ impl Connection {
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
+            }
+            RequestBody::StopTurn {
+                daemon,
+                session,
+                turn,
+            } => {
+                self.directory
+                    .stop_turn(&daemon, &session, turn)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::StopSession { daemon, session } => {
+                let halted = self.directory.halt_session(&daemon, &session).await;
+                record(&lifecycle, None, Outcome::of(&halted)).await;
+                halted.map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::EditQueued {
+                daemon,
+                session,
+                entry,
+                text,
+                keep,
+                pictures,
+            } => {
+                self.directory
+                    .change_queue(
+                        &daemon,
+                        &session,
+                        QueueChange::Edit {
+                            entry,
+                            text,
+                            keep,
+                            pictures,
+                        },
+                    )
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::RemoveQueued {
+                daemon,
+                session,
+                entry,
+            } => {
+                self.directory
+                    .change_queue(&daemon, &session, QueueChange::Remove(entry))
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::ReleaseQueue { daemon, session } => {
+                self.directory
+                    .change_queue(&daemon, &session, QueueChange::Release)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::TakeQueued {
+                daemon,
+                session,
+                entry,
+            } => {
+                let taken = self
+                    .directory
+                    .change_queue(&daemon, &session, QueueChange::Take(entry))
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                match taken {
+                    Some(taken) => ServerBody::QueuedTaken(taken),
+                    None => {
+                        let why = "the daemon took no message";
+                        return Err(Box::new(
+                            ApiError::new(ErrorCode::Internal, why).to_message(id),
+                        ));
+                    }
+                }
+            }
+            RequestBody::ReadPermissionInput {
+                daemon,
+                session,
+                prompt,
+            } => {
+                let input = self
+                    .directory
+                    .permission_input(&daemon, &session, prompt)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::PermissionInput(input)
             }
             RequestBody::AnswerPermission {
                 daemon,

@@ -324,6 +324,78 @@ pub enum RequestBody {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         images: Vec<PromptImage>,
     },
+    /// Stop turn `turn` of a structured session; answered `ok` once the daemon read it, also when
+    /// that turn is over: nothing is interrupted then (#3001 FR-002).
+    StopTurn {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The turn, from the session's input.
+        turn: u64,
+    },
+    /// Stop a structured session's agent; its conversation and queue are kept, unlike with
+    /// `end_session` (#3001 FR-003). Answered `ok`, `not_structured` for a terminal session.
+    StopSession {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+    },
+    /// Change a message that waits: its text, and which of its pictures stay. Answered `ok`, or
+    /// `refused`: `queue_gone`, `queue_pictures_changed`, `queue_edit_outdated`, `blank_prompt`,
+    /// `app_handled`, `needs_terminal` (#3001 FR-009, FR-012, FR-013).
+    EditQueued {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The entry, from the session's input.
+        entry: u64,
+        /// Its new text.
+        text: String,
+        /// The indexes of the pictures that stay.
+        keep: Vec<u32>,
+        /// How many pictures it had when the edit began.
+        pictures: u32,
+    },
+    /// Remove a message that waits; answered `ok`, or refused `queue_gone` (#3001 FR-010).
+    RemoveQueued {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The entry, from the session's input.
+        entry: u64,
+    },
+    /// Take a message that waits out of the queue; answered `queued_taken`, or refused
+    /// `queue_gone` (#3001 FR-011).
+    TakeQueued {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The entry, from the session's input.
+        entry: u64,
+    },
+    /// Send the messages of a queue on hold; answered `ok`, also when nothing was held (#3001
+    /// FR-015).
+    ReleaseQueue {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+    },
+    /// The whole input of a pending permission prompt, whose preview may be cut; answered
+    /// `permission_input`, or refused `prompt_closed` (#3001 FR-016, FR-017).
+    ReadPermissionInput {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The prompt's id, from `permission_requested`.
+        prompt: u64,
+    },
     /// Answer a pending permission prompt; answered `ok` once it reached the agent, or `refused`
     /// when it is no longer pending or the choice does not fit it (#2061 M3c).
     AnswerPermission {
@@ -1935,6 +2007,13 @@ impl RequestBody {
             | Self::AnswerConfirmation { daemon, .. }
             | Self::SendPrompt { daemon, .. }
             | Self::AnswerPermission { daemon, .. }
+            | Self::StopTurn { daemon, .. }
+            | Self::StopSession { daemon, .. }
+            | Self::EditQueued { daemon, .. }
+            | Self::RemoveQueued { daemon, .. }
+            | Self::TakeQueued { daemon, .. }
+            | Self::ReleaseQueue { daemon, .. }
+            | Self::ReadPermissionInput { daemon, .. }
             | Self::SetEffort { daemon, .. }
             | Self::SetModel { daemon, .. }
             | Self::SetPermissionMode { daemon, .. }
@@ -2388,8 +2467,8 @@ pub enum ServerBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resolved_model: Option<String>,
         /// This open's number, as its `session_input` pushes carry it: a client drops one of an
-        /// earlier open (#3001 R2). `0` from an orchestrator that sends none.
-        #[serde(default)]
+        /// earlier open (#3001 R2). `0`, from an orchestrator that sends none, is left out.
+        #[serde(default, skip_serializing_if = "no_stream")]
         stream: u64,
         /// Its turn, hold and waiting messages (#3001); absent when the daemon holds none, which
         /// is an agent that is not running and nothing that waits.
@@ -2405,6 +2484,10 @@ pub enum ServerBody {
         /// The state.
         input: super::session_input::SessionInputView,
     },
+    /// The answer to `take_queued` (#3001).
+    QueuedTaken(super::session_input::TakenMessage),
+    /// The answer to `read_permission_input` (#3001).
+    PermissionInput(super::session_input::WholeInput),
     /// New transcript entries, unsolicited, in `seq` order (#2061).
     TranscriptEntries {
         /// The session.
@@ -3547,6 +3630,12 @@ pub struct TaskDecisionRow {
     /// Why it could not be carried out yet, in GitHub's words or as a reason code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+/// Whether an open has no number.
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference.
+fn no_stream(stream: &u64) -> bool {
+    *stream == 0
 }
 
 /// Whether `n` is left out of a row.
@@ -5208,6 +5297,42 @@ mod tests {
             "prompts":[{"id":7,"tool_name":"ExitPlanMode","input_preview":"{}",
             "ask":{"kind":"plan_approval","plan":"1. fix"}}]}),
         );
+    }
+
+    /// #3001 (contracts/client-api.md): the turn and queue requests and their answers round-trip,
+    /// and no answer's `Debug` holds a message, a picture's name or a permission input.
+    #[test]
+    fn the_turn_and_queue_contract_round_trips_and_is_never_printed() {
+        for value in [
+            json!({"id":1,"type":"stop_turn","daemon":"d1","session":"s9","turn":7}),
+            json!({"id":2,"type":"stop_session","daemon":"d1","session":"s9"}),
+            json!({"id":3,"type":"edit_queued","daemon":"d1","session":"s9","entry":4,
+                "text":"secret","keep":[0,2],"pictures":3}),
+            json!({"id":4,"type":"remove_queued","daemon":"d1","session":"s9","entry":4}),
+            json!({"id":5,"type":"take_queued","daemon":"d1","session":"s9","entry":4}),
+            json!({"id":6,"type":"release_queue","daemon":"d1","session":"s9"}),
+            json!({"id":7,"type":"read_permission_input","daemon":"d1","session":"s9","prompt":7}),
+        ] {
+            let request: ClientRequest =
+                serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(serde_json::to_value(&request).unwrap(), value);
+            assert_eq!(request.body.daemon(), Some("d1"), "{value}");
+        }
+        let taken = json!({"id":5,"type":"queued_taken","text":"secret",
+            "images":[{"name":"secret.png","data":"c2VjcmV0"}]});
+        let input = json!({"id":7,"type":"permission_input","text":"{\"command\":\"secret\"}"});
+        for (value, lengths) in [
+            (taken, ["text_len: 6", "name_len: 10"]),
+            (input, ["text_len: 20"; 2]),
+        ] {
+            round_trips_server(value.clone());
+            let message: ServerMessage = serde_json::from_value(value).unwrap();
+            let printed = format!("{message:?}");
+            assert!(!printed.contains("secret"), "{printed}");
+            for length in lengths {
+                assert!(printed.contains(length), "{printed}");
+            }
+        }
     }
 
     /// #2344 T001: `set_model` names a model, or none for the CLI's default (FR-009).

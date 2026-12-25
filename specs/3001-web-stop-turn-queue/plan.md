@@ -236,7 +236,7 @@ the real CLI is present and starts is covered by the image tests, which stay as 
 | E5 | a cut permission request (input over the preview's 64 KiB) is read whole and equals the input, then is answered; after that it is `prompt_closed`; a reader may read it and is `forbidden` every change |
 | E6 | with an ignored stop: overdue on both sockets (the daemon's bound shortened as its own tests do), stop again, then `stop_session` keeps the queue on hold, and the next message resumes the session |
 | E7 | two sessions: a stop, an edit and a release in one leave the other's state and stdin untouched |
-| E8 | on a worker whose task is on hold, `release_queue` and `edit_queued` are `on_hold`, nothing reaches stdin and the queue is unchanged; `remove_queued` works |
+| E8 | on a worker whose task is on hold, `release_queue` and `edit_queued` are `on_hold`, nothing reaches stdin and the queue is unchanged; `remove_queued` works (in `hold_and_first.rs`, whose rig holds a worker's task) |
 
 SC-001 and SC-004 are asserted in Playwright and in E2 with a 1 s bound.
 

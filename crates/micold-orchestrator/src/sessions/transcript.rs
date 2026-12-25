@@ -10,7 +10,7 @@
 //! `session_input` that carries the number of the open it belongs to (#3001).
 
 use micold_core::platform::client_api::commands::CommandTracker;
-use micold_core::platform::client_api::content::entries;
+use micold_core::platform::client_api::content::Transcriber;
 use micold_core::platform::client_api::models::ModelTracker;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -71,6 +71,7 @@ pub struct Cursor {
     last_event: Option<u64>,
     sent: u64,
     raw: bool,
+    transcriber: Transcriber,
 }
 
 impl Cursor {
@@ -94,7 +95,7 @@ impl Cursor {
         if let Some(last) = events.last() {
             self.last_event = Some(last.seq);
         }
-        let mut out = entries(events, self.raw);
+        let mut out = self.transcriber.entries(events, self.raw);
         for entry in &mut out {
             entry.seq += self.sent;
         }
