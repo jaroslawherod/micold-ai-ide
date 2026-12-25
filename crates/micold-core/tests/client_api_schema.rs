@@ -53,6 +53,18 @@ fn a_location_has_an_optional_parent_id() {
     );
 }
 
+/// #3001: a session's input and the interrupted mark are in the schema.
+#[test]
+fn the_schema_names_the_session_input_types_and_its_push() {
+    let value = schema::value();
+    let definitions = value["definitions"].as_object().expect("definitions");
+    for name in ["SessionInputView", "TurnView", "StopView", "QueuedView"] {
+        assert!(definitions.contains_key(name), "missing definition {name}");
+    }
+    assert!(definitions["ContentEntry"]["properties"]["interrupted"].is_object());
+    assert!(value.to_string().contains("\"session_input\""));
+}
+
 /// #2351 T005: a session's commands are in the schema, and so their generated TypeScript types.
 #[test]
 fn the_schema_names_the_session_command_types_and_the_commands_push() {

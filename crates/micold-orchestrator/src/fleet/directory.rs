@@ -2274,8 +2274,8 @@ impl InProcess {
         sink: mpsc::Sender<ServerMessage>,
     ) -> Result<OpenedTranscript, ApiError> {
         let not_found = || ApiError::new(ErrorCode::NotFound, format!("no session {session}"));
-        // The daemon replays its pending permission requests before the welcome; each one
-        // seen before the history is answered is kept, and later ones are the relay's.
+        // The daemon replays its pending permission requests and its sessions' input before the
+        // welcome; what is seen before the history is answered is kept, and later is the relay's.
         let mut seen = Vec::new();
         let id = self.online(daemon)?;
         let mut conversation = Conversation::open(&self.shared, &id).map_err(missing)?;
@@ -2305,7 +2305,8 @@ impl InProcess {
                     session: s, events, ..
                 } if s == id => Some(Ok(events)),
                 msg @ (DaemonMsg::PermissionRequested { .. }
-                | DaemonMsg::PermissionResolved { .. }) => {
+                | DaemonMsg::PermissionResolved { .. }
+                | DaemonMsg::StructuredInput { .. }) => {
                     seen.push(msg);
                     None
                 }
@@ -2331,9 +2332,15 @@ impl InProcess {
         for msg in &seen {
             prompts.apply(id, msg);
         }
+        let input = seen
+            .iter()
+            .rev()
+            .find_map(|msg| transcript::input_of(id, msg));
+        let stream = transcript::next_stream();
         let handle = transcript::Relay {
             conversation,
             session: id,
+            stream,
             cursor,
             commands,
             models,
@@ -2349,6 +2356,8 @@ impl InProcess {
             commands_seq,
             models: model_state.models,
             resolved_model: model_state.resolved,
+            stream,
+            input,
         };
         Ok((opened, handle))
     }

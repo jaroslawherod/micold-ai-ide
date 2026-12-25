@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-42w8e0
 started: 2026-12-25
 phase: implement
-next_step: "M1: implement T008 onward"
+next_step: "M1: implement T012 onward (T001-T011 done and green)"
 prs: []
 milestones:
   - id: M1
@@ -158,6 +158,18 @@ reviews:
     head: 9b08ff6ea8f562d68fcf71b2884d03685a14d4b0
     verdict: "CHANGES, all fixed, not re-reviewed"
 declined: []
-handover: None.
+handover: |
+  M1 is half through Phase 2. Done, committed locally, NOT pushed (wait until design PR 3028 is merged): T001-T011.
+  Next: T012-T014 (packages/protocol, mock hook, stream.ts), then the stories T015-T048 in order. No PR is open, no review has run.
+  Green so far: micold-core tests, micold-daemon structured_* suites, all ws_ cases of the orchestrator suite. Not run yet: clippy, Jest, Playwright.
+  Two micold-core tests fail in a cloud thread only because it runs as root: settings_refuses_save_over_failed_read, settings_write_is_logged.
+  Facts for the next unit:
+  - A targeted test names its target: cargo test -p micold-daemon --test structured_input; core integration tests are all under --test main.
+  - ws_turn_queue.rs has the rig: Rig::start(script), rig.window(), Window::{open,ask,send,sees}, rig.end_turn(n); rig.auth.set_role(Role::Viewer) turns every socket into a reader.
+  - The stand-in CLI (crates/micold-daemon/tests/support/structured.rs) has on-interrupt (only an interrupt ends a turn) and ignore-interrupt. E1 needs both in one process: add a directive whose turns end by interrupt or by turn-<n>.
+  - PromptImage's Debug prints the picture name, so queued_taken needs its own Debug.
+  - SessionInput::check(entry) was added: an edit looks for its entry before the command check.
+  - ServerBody::TranscriptOpened.stream is a plain u64 with serde default 0 (an orchestrator that sends none).
+  - pnpm install and scripts/dev/api-types.sh work here; build with CARGO_INCREMENTAL=0.
 escalation: None.
 followups: []

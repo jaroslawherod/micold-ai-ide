@@ -2387,6 +2387,23 @@ pub enum ServerBody {
         /// FR-015); absent before it has.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resolved_model: Option<String>,
+        /// This open's number, as its `session_input` pushes carry it: a client drops one of an
+        /// earlier open (#3001 R2). `0` from an orchestrator that sends none.
+        #[serde(default)]
+        stream: u64,
+        /// Its turn, hold and waiting messages (#3001); absent when the daemon holds none, which
+        /// is an agent that is not running and nothing that waits.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        input: Option<super::session_input::SessionInputView>,
+    },
+    /// A followed session's turn, hold or queue changed, unsolicited: the whole new state (#3001).
+    SessionInput {
+        /// The session.
+        session: String,
+        /// The `stream` of the open whose relay sent it.
+        stream: u64,
+        /// The state.
+        input: super::session_input::SessionInputView,
     },
     /// New transcript entries, unsolicited, in `seq` order (#2061).
     TranscriptEntries {
@@ -4719,6 +4736,10 @@ pub struct ContentEntry {
     /// started, a background one included, ended with it (#2198 FR-010).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cli_exited: bool,
+    /// The turn ended because it was stopped (#3001 FR-004): `text` is empty, the client says so
+    /// in its user's language. Only with `turn_end`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub interrupted: bool,
     /// A tool result the agent marked as an error, such as a refused call: the client ends the
     /// call's subagent run as failed (#2232 FR-002).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -4751,6 +4772,7 @@ impl ContentEntry {
             usage: None,
             sign_in_needed: false,
             cli_exited: false,
+            interrupted: false,
             is_error: false,
             model: None,
         }

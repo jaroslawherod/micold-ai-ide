@@ -4718,6 +4718,10 @@
           "description": "The agent's CLI exited mid-turn (a turn outcome with no `result`): every subagent run it\nstarted, a background one included, ended with it (#2198 FR-010).",
           "type": "boolean"
         },
+        "interrupted": {
+          "description": "The turn ended because it was stopped (#3001 FR-004): `text` is empty, the client says so\nin its user's language. Only with `turn_end`.",
+          "type": "boolean"
+        },
         "is_error": {
           "description": "A tool result the agent marked as an error, such as a refused call: the client ends the\ncall's subagent run as failed (#2232 FR-002).",
           "type": "boolean"
@@ -9029,6 +9033,54 @@
         }
       ]
     },
+    "QueuedPicture": {
+      "description": "A picture of a message that waits.",
+      "properties": {
+        "name": {
+          "description": "Its file name.",
+          "type": "string"
+        },
+        "size": {
+          "description": "Its size in bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "size"
+      ],
+      "type": "object"
+    },
+    "QueuedView": {
+      "description": "One message that waits.",
+      "properties": {
+        "id": {
+          "description": "The entry, as the queue requests name it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pictures": {
+          "description": "Its pictures, in order, without their bytes.",
+          "items": {
+            "$ref": "#/definitions/QueuedPicture"
+          },
+          "type": "array"
+        },
+        "text": {
+          "description": "Its whole text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "pictures"
+      ],
+      "type": "object"
+    },
     "ReadState": {
       "description": "Whether the work could be read.",
       "oneOf": [
@@ -10649,6 +10701,17 @@
               },
               "type": "array"
             },
+            "input": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/SessionInputView"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Its turn, hold and waiting messages (#3001); absent when the daemon holds none, which\nis an agent that is not running and nothing that waits."
+            },
             "models": {
               "description": "The models the agent reported it accepts, when it has (#1737 FR-002); absent means\nthe client offers its fixed shortcuts.",
               "items": {
@@ -10678,6 +10741,13 @@
               "description": "The session.",
               "type": "string"
             },
+            "stream": {
+              "default": 0,
+              "description": "This open's number, as its `session_input` pushes carry it: a client drops one of an\nearlier open (#3001 R2). `0` from an orchestrator that sends none.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
             "type": {
               "const": "transcript_opened",
               "type": "string"
@@ -10687,6 +10757,40 @@
             "type",
             "session",
             "entries"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A followed session's turn, hold or queue changed, unsolicited: the whole new state (#3001).",
+          "properties": {
+            "input": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionInputView"
+                }
+              ],
+              "description": "The state."
+            },
+            "session": {
+              "description": "The session.",
+              "type": "string"
+            },
+            "stream": {
+              "description": "The `stream` of the open whose relay sent it.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "session_input",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session",
+            "stream",
+            "input"
           ],
           "type": "object"
         },
@@ -12271,6 +12375,36 @@
       ],
       "type": "object"
     },
+    "SessionInputView": {
+      "description": "What a structured session's windows show of its input.",
+      "properties": {
+        "hold": {
+          "description": "The daemon holds the queue: none of it is sent until it is released.",
+          "type": "boolean"
+        },
+        "queue": {
+          "description": "The messages that wait, in delivery order.",
+          "items": {
+            "$ref": "#/definitions/QueuedView"
+          },
+          "type": "array"
+        },
+        "turn": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/TurnView"
+            }
+          ],
+          "description": "The turn in progress, if any."
+        }
+      },
+      "required": [
+        "turn",
+        "hold",
+        "queue"
+      ],
+      "type": "object"
+    },
     "SessionKind": {
       "description": "How a session runs.",
       "oneOf": [
@@ -12971,6 +13105,26 @@
         {
           "const": "version_check",
           "description": "Check the daemon's version.",
+          "type": "string"
+        }
+      ]
+    },
+    "StopView": {
+      "description": "Where a stop of a turn stands.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "None was asked.",
+          "type": "string"
+        },
+        {
+          "const": "asked",
+          "description": "Asked; the turn has not ended yet.",
+          "type": "string"
+        },
+        {
+          "const": "overdue",
+          "description": "Asked, and the turn did not end in time.",
           "type": "string"
         }
       ]
@@ -13714,6 +13868,66 @@
         }
       },
       "type": "object"
+    },
+    "TurnView": {
+      "description": "Where a session's turn stands.",
+      "oneOf": [
+        {
+          "description": "The agent is not running.",
+          "properties": {
+            "phase": {
+              "const": "not_running",
+              "type": "string"
+            }
+          },
+          "required": [
+            "phase"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The agent runs and answers nothing.",
+          "properties": {
+            "phase": {
+              "const": "idle",
+              "type": "string"
+            }
+          },
+          "required": [
+            "phase"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The agent answers a message.",
+          "properties": {
+            "phase": {
+              "const": "busy",
+              "type": "string"
+            },
+            "stop": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/StopView"
+                }
+              ],
+              "description": "Whether a stop was asked for it."
+            },
+            "turn": {
+              "description": "The turn, as `stop_turn` names it.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "phase",
+            "turn",
+            "stop"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "UnsavedFile": {
       "description": "One unsaved file.",
