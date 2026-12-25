@@ -1160,8 +1160,8 @@ pub async fn create_worktree_with_session(
     let cwd = repo.join(".claude/worktrees").join(&names.dir_name);
     // Looked for in the project root, which the new worktree is a checkout of: the worktree does
     // not exist yet, and no startup script can run in a directory that is not there (#2879). The
-    // cached resolution is dropped first, so each create looks with the script as it is now.
-    state.invalidate_env_include(&repo);
+    // root's cached environment is shared with the sessions running there, so it is left as it is
+    // unless the CLI is missing from it.
     let unavailable = cli_unavailable(state, &repo, definition.cli).await;
     // Whatever an earlier worktree of this name resolved is forgotten, so the session's own start
     // looks again.
