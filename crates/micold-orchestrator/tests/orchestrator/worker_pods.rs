@@ -275,6 +275,8 @@ impl PlayedListener {
         let mut pods = self.pods.lock().unwrap();
         let pod = pods.get_mut(daemon).expect("the daemon has a pod");
         if let Some(dead) = pod.daemon.take() {
+            // A daemon that serves writes the begin and the end of a turn at once (#2995).
+            dead.state.persist_attention();
             dead.drop_link();
         }
     }

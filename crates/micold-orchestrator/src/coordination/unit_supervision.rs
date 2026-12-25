@@ -220,6 +220,8 @@ struct Row {
     unparked_at: Option<i64>,
     /// Unix seconds when an agent run of it was last seen running.
     agent_ran_at: Option<i64>,
+    /// The key of the spell last seen, and when it was seen first: the clock of a daemon may be ahead.
+    spell_seen: Option<(String, i64)>,
     /// The key of the spell last told, so that the store is asked once.
     spell_told: Option<String>,
 }
@@ -518,8 +520,14 @@ impl UnitSupervisor {
             }
             let spell = spell?;
             let event = spell.event(key);
-            let since = [Some(spell.began), row.agent_ran_at, row.unparked_at];
-            let since = since.into_iter().flatten().max().unwrap_or(spell.began);
+            let seen = match &row.spell_seen {
+                Some((id, at)) if *id == event.request_id => *at,
+                _ => env.now,
+            };
+            row.spell_seen = Some((event.request_id.clone(), seen));
+            let began = spell.began.min(seen);
+            let since = [Some(began), row.agent_ran_at, row.unparked_at];
+            let since = since.into_iter().flatten().max().unwrap_or(began);
             if env.now.saturating_sub(since) < SETTLE_SECS
                 || row.spell_told.as_ref() == Some(&event.request_id)
             {
@@ -1123,7 +1131,8 @@ mod tests {
         #[test]
         fn each_is_told_once_after_thirty_seconds_and_wakes_the_coordinator() {
             type Of = Box<dyn Fn(&mut SessionSummary)>;
-            let of: [(&str, fn(i64) -> Of); 3] = [
+            type Case = (&'static str, fn(i64) -> Of);
+            let of: [Case; 3] = [
                 (INTERRUPTED_EVENT, |at| Box::new(cut_off(at))),
                 (IDLE_EVENT, |at| Box::new(idle(at))),
                 (WAITING_EVENT, |at| Box::new(at_prompt(at))),
@@ -1255,6 +1264,16 @@ mod tests {
                 r.seen(now, idle(100));
             }
             assert_eq!(r.told(), [IDLE_EVENT]);
+        }
+
+        #[test]
+        fn a_daemon_whose_clock_is_ahead_is_told_of_in_time() {
+            let r = at_work();
+            r.seen(100, cut_off(9_000));
+            r.seen(129, cut_off(9_000));
+            assert!(r.told().is_empty());
+            r.seen(130, cut_off(9_000));
+            assert_eq!(r.told(), [INTERRUPTED_EVENT]);
         }
 
         #[test]
