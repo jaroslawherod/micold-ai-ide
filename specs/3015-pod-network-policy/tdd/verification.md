@@ -6,7 +6,7 @@ verified_at: 47e6c492a
 test_list: none # audited against spec.md, by functional requirement
 criteria_total: 20
 criteria_covered: 20
-criteria_waiting_for_ci: 4 # FR-002, FR-006, FR-013, FR-017: their cluster half
+criteria_waiting_for_ci: 6 # FR-002, FR-006, FR-007, FR-013, FR-015, FR-017: their cluster half
 high_smells: 0
 mutation_score: 14/15 # deliberate mutants, sampled; the survivor's case was added afterwards
 suite: every suite of quickstart part A passes; micold-e2e unit tests 46 passed
@@ -14,7 +14,7 @@ suite: every suite of quickstart part A passes; micold-e2e unit tests 46 passed
 
 # TDD verification: Limit what daemon pods can reach on the network
 
-**Verdict: PASS_WITH_GAPS.** No high smell, no weakened test and no requirement without a test. The gaps: `r1` to `r3` and the local
+**Verdict: PASS_WITH_GAPS.** No high smell, two checks widened on purpose and no requirement without a test. The gaps: `r1` to `r3` and the local
 stack's row L27 had not run on a cluster when this was written, and the red runs are recorded by the ledger's words, not by a cycle log.
 
 The audit was made by the close unit, from the files, and not by the unit that wrote the tests. It was not a session apart from the
@@ -34,8 +34,11 @@ There is no test list and no cycle log, so nothing is `PROVEN`. The history show
 | Probe pods moved (T001) | NOT_APPLICABLE | behaviour unchanged |
 
 **Changed existing tests.** `chart-conformance`, `chart-defaults`, `chart-provisioner` and the comparison with the base in `chart-local`
-now render with `--skip-tests`. That takes the hooks of `helm test` out of what they compare, and nothing else; `chart-policy.test.sh` checks
-those hooks, their security context and image included. No assertion was removed or loosened.
+now render with `--skip-tests`. That takes the hooks of `helm test` out of what they compare, and in `chart-conformance` out of its
+rules too; `chart-policy.test.sh` checks those hooks, their image, `readOnlyRootFilesystem` and `runAsNonRoot` (not the rest of their
+security context). Two checks were widened on purpose: `local-stack-kind.test.sh` now lets the stack call `helm get values` and
+`helm test` (held by the new `helm test` call and order case), and `chart-local.test.sh` allows `NetworkPolicy/micold-daemons` as a
+difference (held by the case that the switch changes that one object). No assertion was removed.
 
 ## Findings
 
@@ -70,14 +73,16 @@ One at a time in a separate worktree, which was removed. No mutation tool covers
 
 | Requirement | Without a cluster | On a cluster |
 |---|---|---|
-| FR-001, FR-005, FR-007 to FR-009 | chart-policy | `d1` (Calico), `r1` |
+| FR-001, FR-005 | chart-policy | `d1` (Calico), `r1` |
+| FR-007, FR-009 (exceptions) | chart-policy | `r1`, `r2` (waiting for CI) |
+| FR-008 | chart-policy | — |
 | FR-002, FR-003, FR-004 | chart-policy | `d1`, `r1` |
 | FR-006 | — | `d1` (clone and push); `W1` to `W9`, `r1` |
 | FR-010 to FR-012 | chart-policy (the pods' script and the printed command) | `d2`, `r3` |
 | FR-013 | chart-policy (only the policy object differs) | `r2` |
 | FR-014 | chart-policy (notes, old values) | — |
 | FR-015, FR-016 | chart-local, helmfile, local-stack-kind | L27, S2 |
-| FR-017 | helmfile (the fake GitHub's exception) | L16 to L18, L26, before L27 deletes the policy |
+| FR-017 | helmfile (the fake GitHub's exception) | L16, L17, L26 before L27 deletes the policy; L18 on a new stack |
 | FR-018, FR-019 | chart-policy (the guide's command is the notes'), local-stack-docs; the wording by review | — |
 | FR-020 | chart-policy (search over the repository) | — |
 
