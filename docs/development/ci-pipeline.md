@@ -432,6 +432,36 @@ coverage job. Each hand-over waited for a runner again, and a shard spent about 
 on tests, the rest on setting up, unpacking and reporting. The core's tests also ran twice; now they run once, in
 `test`. That the render-free core compiles alone (Principle I) is checked by the core clippy step of `fmt + clippy`.
 
+## What the tests depend on
+
+**Tools.** `git`, `bash` and `sh`, and the usual process tools (`ps`, `pgrep`, `fuser`, `mkfifo`,
+`perl`); `ssh-keygen` for the session-files key tests; `strace` and unprivileged user namespaces for
+the orchestrator's network proof (`MICOLD_ALLOW_NETNS_SKIP=1` skips it). `cargo-nextest` runs the
+suite in CI and `mise run test`. Run as a normal user: as root the permission tests fail
+(`scripts/dev/run-unprivileged.sh`).
+
+**Variables that add tests.** `MICOLD_TEST_POSTGRES_URL` runs the store suite on PostgreSQL
+(`MICOLD_REQUIRE_POSTGRES=1` fails without it); `MICOLD_REQUIRE_SHELLS=1` requires fish and zsh;
+`MICOLD_E2E` and `MICOLD_E2E_*` belong to the [kind suites](kube-e2e.md).
+
+**Variables the tests never see (#2395).** A Micold session hands its programs credentials and the
+daemon's own settings. Cargo's runner for Unix, `scripts/dev/test-env.sh` (`.cargo/config.toml`),
+removes them from test executables and doctests, so a run inside a session gives CI's result and a failing
+assertion cannot print a live token:
+
+- git credentials: `GH_TOKEN`, `GITHUB_TOKEN`, `GH_HOST`, `GH_ENTERPRISE_TOKEN`,
+  `GITHUB_ENTERPRISE_TOKEN`, `GIT_ASKPASS`, `GIT_SSH_COMMAND`, `GIT_SSL_CAINFO`, `GIT_TERMINAL_PROMPT`;
+- git configuration and author: `GIT_CONFIG*`, `GIT_AUTHOR_*`, `GIT_COMMITTER_*`;
+- daemon and task: `MICOLD_TASK_*`, `MICOLD_DAEMON_CONFIG`, `MICOLD_GIT_FALLBACK_HELPERS`,
+  `MICOLD_GIT_CREDENTIAL_ROOT`, `MICOLD_GIT_IDENTITY_MISSING`,
+  `MICOLD_STATUS_RELAY`, `MICOLD_ORCHESTRATOR_SOCKET`, `MICOLD_KUBERNETES_POD`.
+
+`MICOLD_SESSION_CWD` is kept, so deleting a worktree still ends a process a test run left behind. A
+test that needs a removed variable sets it itself. Programs started by `cargo run` keep them. A test executable
+started by hand, without cargo, gets no such protection. CI sets marker values for the main ones on its
+test step, and `micold-core`'s `session_env_hidden` tests fail if a test process sees one, or if the daemon
+builds a git variable in `git_env.rs` that the runner does not remove.
+
 ## No test left out without a word
 
 A test can disappear while every check stays green: the `listener2` shard was in the workflow's matrix

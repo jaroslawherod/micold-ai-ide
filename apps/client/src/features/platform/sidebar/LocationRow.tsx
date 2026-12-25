@@ -5,7 +5,8 @@
 // order (TreeView: Shift+F10 reaches them).
 import React from "react";
 import { View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { LevelBadge } from "./LevelBadge";
+import { AppText } from "../../../ui/AppText";
 import type { LocationReviewRow, LocationStatus } from "@micold/protocol";
 import type {
   LocationRowModel,
@@ -85,7 +86,6 @@ export function SessionRowContent({
   onDismissLostToOom?: (row: SessionRowModel) => void;
 }) {
   const t = useT();
-  const theme = useTheme();
   const { session } = row;
   return (
     <View
@@ -99,41 +99,32 @@ export function SessionRowContent({
       }}
     >
       <StateIndicator state={session.state} />
-      <Text
-        testID="session-name"
-        variant="bodySmall"
-        numberOfLines={1}
-        style={{ flex: 1, minWidth: 0 }}
-      >
-        {sessionLabel(session, t)}
-      </Text>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <AppText testID="session-name" role="caption" numberOfLines={1}>
+          {sessionLabel(session, t)}
+        </AppText>
+      </View>
       {session.attention ? (
-        <Text
-          testID="session-attention"
-          variant="labelSmall"
-          style={{ color: theme.colors.error, flexShrink: 0 }}
-        >
-          {t("attention.flag")}
-        </Text>
+        <View style={{ flexShrink: 0 }}>
+          <AppText testID="session-attention" role="caption" tone="danger">
+            {t("attention.flag")}
+          </AppText>
+        </View>
       ) : null}
       {session.waitingForMemory ? (
-        <Text
-          testID="session-waiting-memory"
-          variant="labelSmall"
-          style={{ color: theme.colors.onSurfaceVariant, flexShrink: 0 }}
-        >
-          {t("session.waitingForMemory")}
-        </Text>
+        <View style={{ flexShrink: 0 }}>
+          <AppText testID="session-waiting-memory" role="caption" tone="muted">
+            {t("session.waitingForMemory")}
+          </AppText>
+        </View>
       ) : null}
       {session.lostToOom ? (
         <>
-          <Text
-            testID="session-lost-to-oom"
-            variant="labelSmall"
-            style={{ color: theme.colors.error, flexShrink: 0 }}
-          >
-            {t("session.lostToOom")}
-          </Text>
+          <View style={{ flexShrink: 0 }}>
+            <AppText testID="session-lost-to-oom" role="caption" tone="danger">
+              {t("session.lostToOom")}
+            </AppText>
+          </View>
           {onDismissLostToOom ? (
             <IconAction
               icon="close"
@@ -147,20 +138,17 @@ export function SessionRowContent({
         </>
       ) : null}
       {session.reachable === false ? (
-        <Text
-          testID="session-unreachable"
-          variant="labelSmall"
-          style={{ color: theme.colors.error, flexShrink: 0 }}
-        >
-          {t("session.unreachable")}
-        </Text>
+        <View style={{ flexShrink: 0 }}>
+          <AppText testID="session-unreachable" role="caption" tone="danger">
+            {t("session.unreachable")}
+          </AppText>
+        </View>
       ) : null}
-      <Text
-        variant="labelSmall"
-        style={{ color: theme.colors.onSurfaceVariant, flexShrink: 0 }}
-      >
-        {t(session.kind === "terminal" ? "kind.terminal" : "kind.structured")}
-      </Text>
+      <View style={{ flexShrink: 0 }}>
+        <AppText role="caption" tone="muted">
+          {t(session.kind === "terminal" ? "kind.terminal" : "kind.structured")}
+        </AppText>
+      </View>
     </View>
   );
 }
@@ -193,31 +181,25 @@ export function WorktreeRowContent({
   onOpenRuns,
 }: WorktreeRowContentProps) {
   const t = useT();
-  const theme = useTheme();
   const { location } = row;
   return (
     <View style={{ flex: 1, minWidth: 0 }}>
       <View
         style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}
       >
-        <Text
-          testID="location-name"
-          variant="bodyMedium"
-          numberOfLines={1}
-          ellipsizeMode="tail"
-          style={{ flex: 1, minWidth: 0 }}
-        >
-          {locationTitle(location, t)}
-        </Text>
+        <LevelBadge level="worktree" />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <AppText testID="location-name" role="code" numberOfLines={1} ellipsizeMode="tail">
+            {locationTitle(location, t)}
+          </AppText>
+        </View>
         {location.status ? (
-          <Text
-            testID="location-status"
-            variant="labelSmall"
-            style={{ color: theme.colors.error, flexShrink: 0 }}
-          >
-            {STATUS_GLYPH[location.status]}{" "}
-            {t(`worktree.status.${location.status}`)}
-          </Text>
+          <View style={{ flexShrink: 0 }}>
+            <AppText testID="location-status" role="caption" tone="danger">
+              {STATUS_GLYPH[location.status]}{" "}
+              {t(`worktree.status.${location.status}`)}
+            </AppText>
+          </View>
         ) : null}
         {onNewSession && !stale ? (
           <IconAction
@@ -226,6 +208,7 @@ export function WorktreeRowContent({
             onPress={() => onNewSession(row)}
             tabbable={false}
             testID="location-new-session"
+            compact
           />
         ) : null}
         {onOpenChanges && !stale ? (
@@ -235,6 +218,7 @@ export function WorktreeRowContent({
             onPress={() => onOpenChanges(row)}
             tabbable={false}
             testID="location-changes"
+            compact
           />
         ) : null}
         {onOpenRuns && !stale ? (
