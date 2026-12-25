@@ -155,6 +155,24 @@ reviews:
     snapshot: "d479849e863e6de8c2f3f6ed7856f80d70a7f773:1933b813e5561152577f81d550c7d2ac928975d6"
     head: 1933b813e5561152577f81d550c7d2ac928975d6
     verdict: "CHANGES (F1 MAJOR drift row, F2 MINOR tests, both fixed in 86bd40fd142ab8a593db03faf163e9979d9d53ee; re-review pending)"
+  - review: Review B
+    round: 4
+    scope: M1
+    snapshot: "6b203f2d68d6c1c7606a07ab3543054c98b18652:4e09c296ad113997fe418536dba05ac39b0cf00b"
+    head: 4e09c296ad113997fe418536dba05ac39b0cf00b
+    verdict: "CLEAN (fix diff 86bd40fd..head, one reviewer)"
+  - review: Review A
+    round: 3
+    scope: M1
+    snapshot: "6b203f2d68d6c1c7606a07ab3543054c98b18652:4e09c296ad113997fe418536dba05ac39b0cf00b"
+    head: 4e09c296ad113997fe418536dba05ac39b0cf00b
+    verdict: "CLEAN (fix diff 86bd40fd..head, one reviewer)"
+  - review: ui-review
+    round: 3
+    scope: M1
+    snapshot: "6b203f2d68d6c1c7606a07ab3543054c98b18652:4e09c296ad113997fe418536dba05ac39b0cf00b"
+    head: 4e09c296ad113997fe418536dba05ac39b0cf00b
+    verdict: "CLEAN (fix diff 86bd40fd..head, one reviewer)"
 declined: []
 handover: |
   Review round 2 findings are fixed. CI on 1933b813: Firefox, WebKit (in progress at push) and the rest green; local-a failed on row
