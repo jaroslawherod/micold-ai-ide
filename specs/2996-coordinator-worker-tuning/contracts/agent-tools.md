@@ -15,6 +15,7 @@ Refusal codes: `out_of_range` (with the allowed range), `needs_evidence`, `decli
 `already_open` (with the proposal), `no_worker_pods`, `busy`.
 
 `create_session` and `create_worktree` for a worker: when the project has a value for the model or effort and the call asks for another, the refusal `project_value` names it and `propose_worker_setting`; no unit is made (FR-020).
+A call that names none gets the project value, before the worker default of the coordinator (#2811), which counts only without a project value. A session that takes no model or effort (#2811 FR-004a) skips both and is not refused.
 
 ## Messages to the coordinator (stored, once)
 

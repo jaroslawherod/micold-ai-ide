@@ -217,8 +217,8 @@ pub struct Measurements {
     /// Why its pod does not start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stuck: Option<Stuck>,
-    /// The failures of the start that goes on, the last one of each kind: they are told once the
-    /// worker runs.
+    /// The failures of the start that goes on, the last one of each kind over all its attempts: they
+    /// are told once the worker runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub untold: Vec<WorkerFailure>,
 }
@@ -334,11 +334,13 @@ pub fn look(known: &Health, sources: &Sources<'_>) -> Option<Found> {
             untold.retain(|known| known.kind != failure.kind);
             untold.push(failure);
         }
-        untold.retain(|failure| failure.attempt == row.attempts);
+        // A pod that did not come up is the matter of its own attempt; any other failure is told
+        // whichever attempt it ended.
+        untold.retain(|f| f.kind != EvidenceKind::CouldNotStart || f.attempt == row.attempts);
         health.measurements.untold = untold;
     } else {
         // A start that waited for its pod and got it has nothing to say.
-        untold.retain(|f| f.attempt == row.attempts && f.kind != EvidenceKind::CouldNotStart);
+        untold.retain(|f| f.kind != EvidenceKind::CouldNotStart);
         untold.extend(failures);
         // No room is the matter of `worker_unreachable`, which names the last failure, too.
         untold.retain(|failure| failure.kind != EvidenceKind::NoRoom);
@@ -504,9 +506,12 @@ fn keeps_off(status: &DaemonInstanceStatus) -> Option<(Reason, EvidenceKind)> {
         }
         Reason::RolloutPending | Reason::StorageDrift => return None,
         Reason::CrashLoop => {
-            // How the daemon's container ended is said by that end; one before it has none here.
+            // A failure of the daemon's container in this pod is told by its end. One that ended
+            // well again and again has none, and neither has a container before it.
             let end = status.last_termination.as_ref();
-            if end.is_some_and(|end| status.pod_name.as_ref() == Some(&end.pod_name)) {
+            if end.is_some_and(|end| {
+                status.pod_name.as_ref() == Some(&end.pod_name) && end.reason != EndReason::Other
+            }) {
                 return None;
             }
             EvidenceKind::CouldNotStart
@@ -1030,6 +1035,10 @@ mod tests {
         assert_eq!(last(&mut Watched::new(), &own), NOTHING);
         own.pod_name = Some("micold-prov-1-b".into());
         assert_eq!(last(&mut Watched::new(), &own).0, [CouldNotStart]);
+        // An end without a failure tells nothing, so the loop does.
+        own.pod_name = Some("micold-prov-1-a".into());
+        own.last_termination = end_of(EndReason::Other, 0).last_termination;
+        assert_eq!(last(&mut Watched::new(), &own).1, [CouldNotStart]);
     }
 
     /// A container before the daemon's runs again and again: in between nothing is wrong to see.
@@ -1062,7 +1071,7 @@ mod tests {
     }
 
     /// `worker_start_failed` tells of a start that ends in it (FR-005). A start that goes on has one
-    /// message once its worker runs, when what happened was this attempt's.
+    /// message once its worker runs, whichever attempt it happened to.
     #[test]
     fn a_failure_while_it_starts_is_told_by_the_start_or_once_it_runs() {
         let mut w = Watched::new();
@@ -1076,9 +1085,22 @@ mod tests {
         assert_eq!(w.measure(&kill), (vec![], vec![OutOfMemory]));
         assert_eq!(w.measure(&kill), NOTHING, "told once");
 
+        // The attempt failed of it and the next one runs: it is still told, once.
         w.health = held;
-        w.row.attempts += 1;
-        assert_eq!(w.measure(&kill), NOTHING, "an attempt that is over");
+        w.row.state = WorkerState::Starting;
+        w.row.step = None;
+        w.row.attempts = 1;
+        assert_eq!(w.measure(&kill), NOTHING, "between the attempts");
+        w.row.step = Some(StartStep::Pod);
+        let pull = waiting(Reason::ImagePull);
+        assert_eq!(
+            w.look(None, Some(&pull), None),
+            (vec![CouldNotStart], vec![])
+        );
+        w.row.state = WorkerState::Running;
+        w.row.step = None;
+        assert_eq!(w.measure(&kill), (vec![], vec![OutOfMemory]));
+        assert_eq!(w.measure(&kill), NOTHING, "told once");
 
         // Whatever a start waits for is its own message's matter.
         let mut w = Watched::new();

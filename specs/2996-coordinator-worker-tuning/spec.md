@@ -72,6 +72,8 @@ way of passing the configuration".
 - Q: What waits for the confirmation when a coordinator wants another model or effort than the project value for one worker? → A: A proposal to change
   the project value. The start with the other choice is refused; there is no value for one worker only.
   _(user, the same card; spec.md#Out of scope, FR-037)_ Effect: FR-020.
+- Q: Which wins when the worker default of a coordinator (#2811) differs from the confirmed project value? → A: The confirmed project value. The start is not
+  refused, since it named nothing. _(user, card of 2026-12-25: "Confirmed project value")_ Effect: FR-020.
 - Q: What happens to an open proposal when a newer one for the same setting arrives? → A: The newer one replaces it, whichever coordinator of the project made it.
   An answer to the replaced one changes nothing. _(agent-resolved: design doc shown to the user, "One open proposal per setting; a newer one replaces
   it")_ Effect: US3.2, US3.9, FR-011, FR-015, FR-016, FR-033.
@@ -365,7 +367,9 @@ width, by keyboard and with a screen reader. An answer given in one window shows
 - **FR-020**: Memory, CPU, model and effort MUST be possible settings. A model or effort that the worker's CLI does not accept MUST be
   refused. While the project has no project value for the model, a coordinator MAY choose the model of each worker it starts, as today, without a confirmation. Once
   it has one, a worker's start with another model MUST be refused, naming the project value and that a change can be proposed; no worker is started by that call.
-  Without a choice the worker gets the project value. The same holds for effort, on its own. An open proposal is no project value. Workers already running keep what they have (FR-027).
+  Without a choice the worker gets the project value, also when its coordinator has another worker default (#2811 FR-004); that default counts only while the
+  project has no value. A session that takes no model or effort (#2811 FR-004a, a terminal session) starts as today: the project value is skipped for it and
+  refuses nothing. The same holds for effort, on its own. An open proposal is no project value. Workers already running keep what they have (FR-027).
 - **FR-021**: The start-up script MUST be a setting of up to 64 KiB. It MUST run at every start of a worker's environment, also when
   the container restarts inside the same pod, before the session starts or resumes, with the worker's rights and no more, for at most 10 minutes. A failure or a timeout MUST NOT keep the
   session from starting; it MUST be told to the coordinator once per change of the script and shown in the diagnostics.

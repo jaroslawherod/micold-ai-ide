@@ -342,6 +342,37 @@ async fn a_start_that_ran_out_of_memory_says_so_in_its_own_message() {
     );
 }
 
+/// FR-005: what ended an attempt is told once the next one runs, by one message.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kill_that_ended_an_attempt_is_told_once_the_next_one_runs() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    stand.listener.play(Play::HoldBack);
+    let task = stand.enqueue(&office, "one").await;
+    let start = json!({"task": task});
+    stand.call(&office, "start_task", start).await.unwrap();
+    let first = stand
+        .worker_when("the attempt has its pod", |w| {
+            w.step == Some(StartStep::Pod)
+        })
+        .await;
+    let killed = ended(Phase::Failed, EndReason::OutOfMemory, 137, stand.now());
+    stand.listener_says(&first, killed.with_reason(Reason::CrashLoop));
+    stand.listener.play(Play::Run);
+    let row = stand.worker_when("it has its brief", |w| w.briefed).await;
+    assert_eq!(row.attempts, 1);
+    until("it is told", async || {
+        !stand.failed_told(&office).await.is_empty()
+    })
+    .await;
+    stand.passes(8).await;
+    let told = stand.told_since(&office).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(
+        (told[0].0.as_str(), &told[0].1["reason"]),
+        ("worker_failed", &json!("out_of_memory"))
+    );
+}
+
 /// An attempt that ended without a known reason has none, whatever ended the one before it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_does_not_name_the_reason_of_an_earlier_attempt() {

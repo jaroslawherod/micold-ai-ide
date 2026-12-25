@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "M3: review A, round 2, on the fix diff (B is CLEAN), then M4 (cloud: no gh, no branch-start.sh, no Agent tool in units; orchestrator dispatches reviewers). Delivery 1 = M1-M10 in one PR, #3009, which needs the label run-e2e."
+next_step: "M3: review A, round 3 (the last counted one), on the fix diff of round 2 (B is CLEAN), then M4 (cloud: no gh, no branch-start.sh, no Agent tool in units; orchestrator dispatches reviewers). Delivery 1 = M1-M10 in one PR, #3009, which needs the label run-e2e."
 prs:
   - pr: 2997
     purpose: Design
@@ -198,7 +198,7 @@ tasks:
         result: "green: --lib, --test sampler. The other suites of the crate are left to CI"
       - gate: orchestrator-tests
         status: run
-        result: "green, SQLite and PostgreSQL: --lib (327; one test of access::auth_http fails now and then by itself, see followups), listener_reconcile (48), crd_provisioner (21), and the whole suite orchestrator (1184), after the merge of main. After the fixes of review A round 1: listener_reconcile (49) and, of suite orchestrator, the tests of workers (155, after the merge of #2995), boards, messages, coordinators and queues (283)"
+        result: "green, SQLite and PostgreSQL: --lib (327; one test of access::auth_http fails now and then by itself, see followups), listener_reconcile (48), crd_provisioner (21), and the whole suite orchestrator (1184), after the merge of main. After the fixes of review A round 1: listener_reconcile (49) and, of suite orchestrator, the tests of workers (155, after the merge of #2995), boards, messages, coordinators and queues (283). After the fixes of round 2: every worker_ test of suite orchestrator (157); clippy and fmt again"
       - gate: script-tests
         status: run
         result: "green: chart-listener, chart-defaults, e2e-inventory, ci-plan, ci-plan-select, check-ci-paths"
@@ -416,13 +416,13 @@ decisions:
   - id: D35
     phase: milestones
     question: "Which message tells a failure of a worker that does not come back?"
-    answer: "worker_failed at once, because worker_unreachable comes after 180 s and FR-005 allows 60. The later worker_unreachable is another fact and names the reason too. When worker_unreachable goes out in the same look, it tells the last failure of that absence and every other one has its worker_failed. Failures of a start that goes on are kept (measurements.untold) and told once the worker runs. A start that fails has worker_start_failed alone; no room has never a worker_failed (worker_waiting_for_room in M8)."
+    answer: "worker_failed at once, because worker_unreachable comes after 180 s and FR-005 allows 60. The later worker_unreachable is another fact and names the reason too. When worker_unreachable goes out in the same look, it tells the last failure of that absence and every other one has its worker_failed. Failures of a start that goes on are kept over its attempts (measurements.untold) and told once the worker runs; only a pod that did not come up is not told then. A start that fails has worker_start_failed alone; no room has never a worker_failed (worker_waiting_for_room in M8)."
     by: agent-resolved
     evidence: "spec.md FR-005; worker_tuning.rs look"
   - id: D36
     phase: milestones
     question: "When is a new pod that finds no image or no room a failure?"
-    answer: "After 30 s for a worker that ran, at once while it starts: a pull that is tried again and a node that is being made are none. The same for every reason of the listener except RolloutPending, StorageDrift and a crash loop whose container has its own end, and never while the daemon is linked: a failed change of the workload leaves its pod running."
+    answer: "After 30 s for a worker that ran, at once while it starts: a pull that is tried again and a node that is being made are none. The same for every reason of the listener except RolloutPending, StorageDrift and a crash loop whose container failed by itself (one that ends well again and again has no other word), and never while the daemon is linked: a failed change of the workload leaves its pod running."
     by: agent-resolved
     evidence: "worker_tuning.rs STUCK_SECS"
   - id: D37
@@ -449,6 +449,12 @@ decisions:
     answer: "script_failed (delivery 2) and unknown (M4, M8). A cluster with cgroup v1 has no processor values."
     by: agent-resolved
     evidence: "worker_tuning.rs EvidenceKind; platform/memory.rs cpu_of"
+  - id: D41
+    phase: milestones
+    question: "Which wins when a coordinator's worker default of model or effort (#2811) differs from the confirmed project value?"
+    answer: "The confirmed project value. Nothing is refused, since the start named nothing; the default counts only without a project value. Sessions that take no such choice (#2811 FR-004a) skip both. T053 and T054 implement it."
+    by: user
+    evidence: "jaro's card of 2026-12-25: Confirmed project value; spec.md FR-020, research.md R10"
 reviews:
   - review: Spec review
     round: 1
@@ -800,9 +806,55 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
+  - phase: M3
+    kind: unit
+    unit: "fixes of round 1, part 2 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 271023
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M3
+    kind: unit
+    unit: "merge of main by a worker (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 69812
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M3
+    kind: unit
+    unit: "review A round 2 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 122402
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
 handover: None.
 escalation: None.
 followups:
   - "worker_pods::the_worker_of_a_deleted_worktree_is_not_revived_by_its_session can fail under load (seen once in 3 whole runs): it moves the clock by up to 10 s with `later`, and a daemon is offline after 9 s; `passes` is made for that. Older than #2996."
   - "access::auth_http::tests::a_refused_local_link_and_a_refused_origin_are_logged_without_the_token fails in 17 of 40 runs of its module alone (one log line is missing when another test of the module logs first). Not touched by #2996; it can turn the PR's CI red."
+  - "M4 has to say which source the diagnostics name for a model or effort that came from the coordinator's worker default (#2811): the contract's list of sources has none for it."
   - "#2995 is on main since 2026-12-25 (#3012) and merged here: M10 (D21) can connect its status, notices and interrupted mark now; until then worker_failed and the notices of #2995 are not matched with each other."

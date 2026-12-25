@@ -129,3 +129,10 @@ and one row per new table. The whole suite `orchestrator` afterwards: 1184 passe
 
 Main then took migration 0038 (#2811), so T024's is `0039_worker_tuning.sql` with the fixtures `v0039.sql` (main's `v0038.sql` and the
 rows of the workers' tables); delivery 2 has `0040`.
+
+### Cycle 14: findings of review A, round 2 (tests first)
+
+- red: `micold-core --lib -- worker_tuning`: `18 passed; 2 failed`: `a_failure_while_it_starts_is_told_by_the_start_or_once_it_runs` (a kill in
+  attempt 0 was not told when attempt 1 ran), `every_reason_that_keeps_a_worker_off_is_a_failure` (a crash loop whose container ends with 0)
+- red, with the first of the two old rules: `--test orchestrator a_kill_that_ended_an_attempt_is_told_once_the_next_one_runs`: `nothing within 20s`
+- green: 20 and, of `--test orchestrator`, every `worker_` test: 157

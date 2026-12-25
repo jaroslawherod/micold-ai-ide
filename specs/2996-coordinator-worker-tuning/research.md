@@ -129,6 +129,9 @@ already, so they cannot disagree and nothing new passes configuration. It is not
 
 **Decision**: read from the custom resource when a worker is accepted, as the model and effort of its session. With a project value, a start that asks for another one is refused
 before the unit exists. The user confirmed this (ledger D12, D13). The check is one function, `worker_settings::choice`.
+In order: what the start names (with a project value, only that value), the confirmed project value, the worker default of its coordinator (#2811), the CLI's default; for model and effort each on
+its own. The user decided that the project value goes before the coordinator's default (ledger D41); a default that differs refuses nothing. A session that takes no such choice
+(#2811 FR-004a) skips the project value as it skips the default.
 
 ## R11. "The user asked for it"
 
