@@ -18,6 +18,16 @@
 
 This feature rearranges what those already show. It changes nothing in what coordinators or workers do.
 
+## Clarifications
+
+### Session 2026-12-25
+
+- Q: How does a phone reach Board, Queue and the coordinator actions? → A: The phone header gets the same overflow menu as the wide header, holding "Needs you", "Board", "Workers", "Queue" and the coordinator actions; each view has a way back. _(agent-resolved: design/Phone.dc.html has no tab row, so the menu keeps that column as drawn)_
+- Q: Which coordinator states does the issue's "stopped" cover? → A: "not started" and "failed", the two that today offer a start action; there is no separate stopped state. _(agent-resolved: apps/client/src/features/coordination/coordinatorCauseKey.ts#composerState)_
+- Q: With two windows, which coordinator does a reload show? → A: The window's own: the desk's address names the selected coordinator. Only the main address uses the one last shown in the browser. _(agent-resolved: issue #2989 "a reload keeps the choice"; apps/client/app/(app)/coordinator.tsx)_
+- Q: In what order do waiting items appear, and what do the counts include? → A: Questions the user can answer, then overdue review items, each oldest first; these are counted. Questions whose asker has stopped follow and are not counted. _(agent-resolved: apps/client/src/features/coordination/child.ts#needsYouCounts)_
+- Q: Which tasks are in "Queue"? → A: The coordinator's tasks still in To do, including on hold and blocked ones; run-first tasks come first. _(agent-resolved: specs/2956-hold-and-run-first/spec.md; apps/client/src/features/coordination/board.ts)_
+
 ## Terms
 
 - **Desk**: the new main screen, built around one selected coordinator.
@@ -25,6 +35,10 @@ This feature rearranges what those already show. It changes nothing in what coor
 - **All sessions**: the screen with today's Overview and projects and worktrees tree.
 - **Waiting question**: a coordinator's pending question that only the user will answer now, as today's
   "Needs you" badge counts it.
+- **Waiting item**: a waiting question, or a task overdue in review. The needs-you badge and the "Needs you"
+  count are the number of waiting items.
+- **Stopped coordinator** (the issue's wording): one whose state is "not started" or "failed". The screen uses
+  today's state words.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -45,9 +59,10 @@ selected and its chat takes a goal.
    desk shows `B` selected, with its name, state, projects, chat and composer.
 2. **Given** the desk shows `A`, **When** the user picks `B` in the coordinator list, **Then** header,
    chat, tabs, "Needs you", "Workers" and "Queue" all show `B` and nothing of `A`.
-3. **Given** `B` is selected, **When** the user reloads, **Then** `B` is still selected.
-4. **Given** the remembered coordinator was removed, **When** the user opens the app, **Then** the desk
-   selects the first coordinator in the list.
+3. **Given** `B` is selected, **When** the user reloads, **Then** `B` is still selected, also when another
+   window has picked a different coordinator since.
+4. **Given** the remembered coordinator was removed, or an address names one that does not exist, **When**
+   it is opened, **Then** the desk selects the first coordinator in the list.
 5. **Given** a list of coordinators, **Then** each row shows name, a state dot with the state in words,
    the number of its workers that are not finished, and a needs-you badge when it has waiting questions.
 6. **Given** the user may change things, **When** they press "New coordinator" and create one, **Then**
@@ -75,10 +90,12 @@ desk; the card leaves and the badge count drops.
 3. **Given** another window answered first, **When** the user presses an option, **Then** they are told it
    was already answered and by whom, and no second answer is stored.
 4. **Given** a coordinator with workers, **Then** "Workers" lists each with title, state in words and, for
-   each of its pull requests, a chip with number and CI state; workers needing the user come first.
+   each of its pull requests, a chip with number and CI state; workers needing the user come first. The title
+   is that of the worker's task; a worker without a task shows its project's name.
 5. **Given** a worker in the list, **When** the user opens it, **Then** its session is shown with a way
    back to the desk, on the same coordinator.
-6. **Given** queued tasks, **Then** "Queue" lists their titles in queue order; an empty queue says so.
+6. **Given** tasks not yet started, **Then** "Queue" lists their titles in the order they are to be taken,
+   marking those that run first, are on hold or are blocked; an empty queue says so.
 7. **Given** a user who may not change things, **Then** questions and workers are readable and no answer,
    start, edit, remove or create control is offered; the desk says it is read only.
 
@@ -135,24 +152,27 @@ With no coordinator, or a stopped one, the desk says what the situation is and o
 
 **Why this priority**: it is the first screen a new user sees.
 
-**Independent Test**: open the app with no coordinators; create one; stop it and check the state.
+**Independent Test**: open the app with no coordinators and create one; then open a coordinator that is
+failed (for example after its session ended) or not started, and start it from the centre.
 
 **Acceptance Scenarios**:
 
 1. **Given** no coordinators, **When** the app opens, **Then** the desk says so, offers "New coordinator"
    (to a user who may change things) and keeps "All sessions" reachable.
 2. **Given** a coordinator that is not started or failed, **Then** the centre says its state and the cause
-   when there is one, the composer is not offered, and Start or Start again is offered in place (not only
-   in the menu) to a user who may change things.
+   when there is one, the composer is not offered, and Start (not started) or Start again (failed) is offered
+   in place, not only in the menu, to a user who may change things.
 3. **Given** a coordinator that is starting or recovering, **Then** the centre says so and the chat appears
    without a reload once it runs.
+4. **Given** a coordinator that is being removed or in an unknown state, **Then** the centre says so with the
+   cause when there is one, and offers neither composer nor start action.
 
 ---
 
 ### User Story 6 - The desk on a phone (Priority: P2)
 
-On a narrow screen the desk is one column: a header with a menu and the needs-you badge, the first waiting
-question, a workers summary row, the chat and the composer.
+On a narrow screen the desk is one column: a header with a menu, the needs-you badge and an overflow menu,
+then the first waiting item, a workers summary row, the chat and the composer.
 
 **Why this priority**: answering a question from a phone is a common case.
 
@@ -162,15 +182,16 @@ summary row, switch coordinator through the menu and open "All sessions".
 **Acceptance Scenarios**:
 
 1. **Given** phone width, **Then** the header shows the menu button, the selected coordinator's name and
-   state, and the needs-you badge; the menu lists the coordinators, "New coordinator" and "All sessions".
-2. **Given** two waiting questions, **Then** only the first is shown, marked "1 of 2"; answering it shows
-   the next, and no card is shown when none waits.
+   state, the needs-you badge and the overflow button; the menu lists the coordinators, "New coordinator" and
+   "All sessions".
+2. **Given** two waiting items, **Then** only the first is shown, marked "1 of 2"; answering it shows the
+   next, and no card is shown when none waits. Pressing the mark or the badge opens the whole "Needs you"
+   list, with a way back, so every item is reachable without answering the ones before it.
 3. **Given** workers, **Then** one row gives their number and how many are ready, waiting and working, and
    opens the worker list with a way back; with no workers the row is not shown.
-4. **Given** phone width, **Then** Board, Queue, Edit projects, Remove and Start are reachable as follows:
-   [NEEDS CLARIFICATION: the phone mock shows no tabs, overflow menu or queue. Should the phone header get an
-   overflow menu holding Board, Workers, Queue and the coordinator actions, or should the phone keep the tab
-   row, or are Board and Queue wide-screen only?]
+4. **Given** phone width, **When** the user opens the overflow menu, **Then** it offers "Needs you",
+   "Board", "Workers" and "Queue", each opening that view with a way back to the chat, and Edit projects,
+   Remove and Start or Start again as on a wide screen.
 
 ---
 
@@ -182,14 +203,15 @@ summary row, switch coordinator through the menu and open "All sessions".
 - **Failure**: a refused answer, start, edit or removal shows its reason where it was asked; a lost
   connection shows the existing connection banner and keeps the last data with no false "empty" states;
   before the first data arrives the desk shows loading, not "no coordinators".
-- **Concurrency (Principle II)**: two windows with different selected coordinators keep their own until
-  reloaded, after which both open the one picked last in that browser; a question answered or a coordinator
-  removed elsewhere updates the desk without a reload; a question arriving for an unselected coordinator
+- **Concurrency (Principle II)**: two windows with different selected coordinators each keep their own,
+  also across a reload; a later visit to the main address opens the one shown last in that browser; a question
+  answered or a coordinator removed elsewhere updates the desk without a reload; a question arriving for an unselected coordinator
   raises that row's badge and does not change the selection; a half-typed message or answer for one
   coordinator is never sent to another after switching.
-- **Items that wait without a question**: overdue review items appear in "Needs you" and count in the badge
-  as today; a question whose asker has stopped appears there with its Dismiss action; answered questions are
-  no longer shown as cards.
+- **Items that wait without an answer on the card**: an overdue review item appears in "Needs you" and
+  counts in the badge as today, and is decided on the Board; a question whose asker has stopped appears after
+  the counted items with its Dismiss action and is not counted (on a phone with no counted item it is reached
+  through "Needs you" in the overflow menu); answered questions are no longer shown as cards.
 - **Long content**: many coordinators or a long list scroll on their own while "All sessions" and the
   composer stay in view; long names and titles are cut with the full text available.
 - **Browser differences (Principle VI)**: the same behaviour in Chromium, Firefox and WebKit, by keyboard
@@ -205,10 +227,11 @@ summary row, switch coordinator through the menu and open "All sessions".
 **Main screen and selection**
 
 - **FR-001**: The app's main address MUST open the desk.
-- **FR-002**: The desk MUST select the coordinator last used in this browser, and the first one in the list
-  when there is no usable memory of one.
+- **FR-002**: The desk's address MUST name the selected coordinator, so that a reload keeps that window's
+  choice. The main address MUST select the coordinator last shown in this browser (whether picked, created or
+  opened by its address), and the first one in the list when there is no usable memory of one.
 - **FR-003**: Picking a coordinator MUST change the header, chat, tabs' content, "Needs you", "Workers" and
-  "Queue" together, and MUST survive a reload.
+  "Queue" together.
 - **FR-004**: The coordinator list MUST show, per coordinator: name, state dot and state word, number of
   unfinished workers, and a needs-you badge when the count is above zero; the selected row is marked.
 - **FR-005**: The list MUST offer "New coordinator" to users who may change things; a created coordinator
@@ -221,17 +244,19 @@ summary row, switch coordinator through the menu and open "All sessions".
   projects and Remove.
 - **FR-007**: The Chat tab MUST show that coordinator's conversation, centred, with a composer, and MUST be
   the tab shown when nothing else was chosen for that coordinator.
-- **FR-008**: Each coordinator MUST reopen on the tab last used for it.
+- **FR-008**: On a wide screen each coordinator MUST reopen on the tab last used for it.
 
 **Right side**
 
-- **FR-009**: "Needs you" MUST list the selected coordinator's waiting items oldest first, with a count;
-  question cards show who asked, when, the question, its option buttons and "Answer in your own words" where
-  text answers are accepted.
+- **FR-009**: "Needs you" MUST list, for the selected coordinator, its waiting questions oldest first, then
+  its overdue review items oldest first, with the number of both as its count, then questions whose asker has
+  stopped. Question cards show who asked, when, the question, its option buttons and "Answer in your own
+  words" where text answers are accepted. A question MUST NOT also be shown a second time above the chat.
 - **FR-010**: "Workers" MUST list title, state in words and a chip per pull request (number and CI state),
   those needing the user first, finished ones collapsed; each opens its session with a way back.
-- **FR-011**: "Queue" MUST list the coordinator's queued and blocked tasks, numbered in queue order; a
-  blocked one is marked as such.
+- **FR-011**: "Queue" MUST list the coordinator's tasks that are still in To do, numbered in the order they
+  are to be taken: run-first tasks in their run-first order, then the rest in queue order. On-hold, blocked
+  and run-first tasks are marked as such. A task that has started is not listed, also when it is blocked.
 
 **All sessions**
 
@@ -240,22 +265,28 @@ summary row, switch coordinator through the menu and open "All sessions".
 - **FR-013**: "All sessions" MUST show the previous Overview and projects and worktrees tree with all their
   actions, have its own address, and offer a way back to the desk.
 - **FR-014**: Existing addresses of sessions, Changes, Runs and coordinator pages MUST keep leading to the
-  same content, and existing keyboard shortcuts and the "Go to" switcher MUST keep working on the desk.
+  same content, existing keyboard shortcuts and the "Go to" switcher MUST keep working on the desk, and browser
+  notifications for new questions MUST keep arriving on the desk and "All sessions", opening the desk on
+  that coordinator.
 
 **States**
 
 - **FR-015**: With no coordinator the desk MUST show an empty state with the next step; with a coordinator
   that cannot take messages it MUST show the state and cause and the start action in place.
-- **FR-016**: The desk MUST NOT name a daemon, pod or node anywhere.
+- **FR-016**: The desk's own texts and the coordinator's state and cause texts MUST NOT name a daemon, pod
+  or node. The status bar, the worker texts in the Workers and Board views and "All sessions" keep today's
+  wording.
 - **FR-017**: A user who may not change things MUST get a read-only desk, stated as such.
 
 **Phone**
 
 - **FR-018**: Below the phone breakpoint the desk MUST be one column in this order: header (menu, name,
-  state, needs-you badge), first waiting item with its position, workers summary row, chat, composer; the
-  menu holds the coordinator list, "New coordinator" and "All sessions".
-- **FR-019**: Every action the wide desk offers MUST be reachable on a phone, except as answered under
-  User Story 6, scenario 4.
+  state, needs-you badge, overflow), first item of "Needs you" in the order of FR-009 among the counted ones,
+  with its position, workers summary row, chat, composer; the menu holds the coordinator list, "New
+  coordinator" and "All sessions".
+- **FR-019**: Every action the wide desk offers MUST be reachable on a phone: the overflow menu opens the
+  whole "Needs you" list, "Board", "Workers" and "Queue", each with a way back, and holds Edit projects,
+  Remove and Start or Start again.
 
 **Cross-cutting**
 
@@ -265,13 +296,15 @@ summary row, switch coordinator through the menu and open "All sessions".
 - **FR-022**: Changes made elsewhere (questions, workers, queue, states) MUST appear without a reload.
 - **FR-023**: An end-to-end test MUST cover: opening on the desk, switching coordinator and reloading,
   answering a question, and reaching a session through "All sessions", on wide and phone widths.
+- **FR-024**: The user guide (coordinators and web client pages) MUST describe the desk, "All sessions", the
+  phone layout and the changed names in the same change.
 
 ### Key Entities
 
 - **Coordinator**: name, state (and cause), selected projects, chat, workers, queue, waiting items.
 - **Waiting item**: a question (asker, time, text, options) or an overdue review item.
 - **Worker**: title, state, pull requests, session.
-- **Queued task**: title, position, blocked or not.
+- **Queued task**: title, position, run first, on hold, blocked.
 - **Last-used coordinator**: remembered per browser.
 
 ## Success Criteria *(mandatory)*
@@ -283,7 +316,7 @@ summary row, switch coordinator through the menu and open "All sessions".
 - **SC-002**: A waiting question of the selected coordinator is visible without scrolling or switching tabs
   at 1440x900 and 390x844, and one with options is answered in one press.
 - **SC-003**: Any coordinator's chat, questions and workers are reachable in one press on a wide screen and
-  two on a phone.
+  in at most three on a phone (menu, coordinator, then the list wanted).
 - **SC-004**: 100% of sessions openable from the previous main screen are openable from "All sessions",
   in two presses from the desk plus those needed before.
 - **SC-005**: The desk passes the product's automated accessibility, translation-completeness,
@@ -293,11 +326,12 @@ summary row, switch coordinator through the menu and open "All sessions".
 
 - "Used last" is remembered per browser, not synced between devices.
 - No coordinator or worker behaviour, stored data or server request changes; everything shown is already
-  available to the web client.
+  available to the web client (a worker's title comes from its task).
 - The top bar (brand, "Go to", Settings, account) and the existing status information stay.
 - Reorder and cancel of queued tasks stay on the Board; the right-side "Queue" is a read list.
 - The separate coordinator page is replaced by the desk; its address stays valid (FR-014).
-- "Children" is called "Workers" on screen, and the former "Needs you" tab is replaced by the right side.
+- "Children" is called "Workers" on screen, and the former "Needs you" tab is replaced by the right side. The
+  questions today shown above the chat move there too.
 - How the right side is arranged between phone and wide widths is a layout decision for planning, within
   the edge case above.
 
