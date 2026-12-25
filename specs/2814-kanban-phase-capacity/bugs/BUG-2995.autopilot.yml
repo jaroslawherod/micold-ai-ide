@@ -12,15 +12,15 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-tdnb7t
 started: 2026-12-25
-phase: bugfix
-next_step: "review round 2 of the bug patch, the fixes of F2 to F7 only (prompt in /tmp/scratch-2995/review-prompt.txt), then milestone M6"
+phase: implement
+next_step: "milestone M6 from T075; see handover"
 prs: []
 milestones:
   - id: M6
     tasks: T065-T077
     tier: full
     deliverable: list_queue shows what each worker does now, and a worker that a restart cut off in a turn is marked interrupted and told once; every change of a worker that needs a reaction wakes its coordinator
-    state: queued
+    state: running
 tasks:
   - id: Bugfix 2995
     unit: Bugfix 2995
@@ -75,6 +75,18 @@ decisions:
     answer: "One pointer parked when its session is seen back (relinked, another session, or a new interrupted_at) with messages outstanding; not a rule on being idle with unread messages, which would never end for one that does not acknowledge"
     by: agent-resolved
     evidence: "review round 1 F2, F3; coordination/queue.rs untyped, outbox.rs PARKED_SECS, micold-core coordination/message.rs needs_pointer"
+  - id: D7
+    phase: implement
+    question: What wakes a coordinator whose turn ended before it read its inbox?
+    answer: "One more pointer after 30 seconds in no turn with a typed, unacknowledged message, at most once per message id"
+    by: agent-resolved
+    evidence: "review round 2 F1; bugs/BUG-2995.md Decision"
+  - id: D8
+    phase: implement
+    question: How is a turn's begin and end written at once, off the state lock?
+    answer: "Inner::write_soon sets attention_unsaved and wakes a task of spawn_supervisor that runs persist_attention on a blocking hop; the tick is the retry"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/platform/{state,server}.rs"
 reviews:
   - review: Review bug patch
     round: 1
@@ -87,9 +99,21 @@ reviews:
     scope: M6
     snapshot: "2ede8e5121c063beb2f718346982142954ddd4b6:f0c1503eed9427ade98fab27f72aeebf274198a5"
     head: f0c1503eed9427ade98fab27f72aeebf274198a5
-    verdict: pending
+    verdict: "CHANGES F1 MAJOR (a turn that ends before read_inbox leaves the coordinator asleep), F2 to F4 MINOR; all fixed in the BUG record, spec.md FR-038 and T075; the final code review covers them"
 declined: []
-handover: None.
+handover: |
+  Done and committed: origin/main merged (PR #2988 and #2994 are in); the round 2 findings F1 to F4 in the record, spec.md and T075;
+  T067 and T068 with the daemon half of T066 (tests/sessions/interrupted_turn.rs, supervision_restart.rs, core store.rs), protocol 131.
+  SessionSummary has interrupted_at and state_since. Tests run green: micold-core --lib, --test main schema_hash and protocol_roundtrip,
+  micold-daemon --test sessions, auto_resume, session_records_restore, structured_switch. mutation_semantics::worktree_delete_blocked_by_an_unremovable_path
+  fails here in the cloud container only (missing tool, not this change).
+  Next, all in crates/micold-orchestrator/src/coordination, order T075, T069, T076, T077, T070, T071, T072, T073, T074, with the
+  orchestrator half of T066 and T065. Nothing of the orchestrator is written yet but the two new fields in its test summaries.
+  T075: outbox.rs take_parked drops after PARKED_SECS (a worker's only from now on); queue.rs deliver_parked, board_tick, untyped (add a coordinator filter),
+  callers that drop what deliver_pointers leaves: queue.rs capacity_changed, board_changed and the end of board_tick, pr_watch.rs 921,
+  coordinator_calls.rs 1164, 1472, 1633, 1720, 1754, platform/ws.rs 2722. observe drops the pointer of store_event_for; observe_unit in
+  platform/runtime.rs has tokens.outbox for it. LSP is not available in this session: use grep.
+  No PR is open and nothing is pushed since 0721f4d.
 escalation: None.
 followups:
   - "2915-worker-pods: its US5 scenario 1 and FR-034 say a restart that ends in time is not told; refer to BUG-2995 FR-037 once PR #2988 has merged"
