@@ -441,6 +441,9 @@ pub async fn run() -> io::Result<()> {
     // #2915: only a pod's daemon is asked for unsaved work before its pod is deleted, so nothing is
     // written to the repositories of a user's own machine.
     if state.in_pod() {
+        // #2996: before the link tells its first facts.
+        let starts = crate::platform::memory::count_start(&std::env::temp_dir());
+        state.memory().started_in_pod(starts);
         tokio::spawn(crate::workspaces::unsaved_work::keep(Arc::clone(&state)));
     }
     spawn_history_saver(Arc::clone(&state));

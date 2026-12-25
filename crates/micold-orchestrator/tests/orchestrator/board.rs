@@ -2332,6 +2332,7 @@ fn facts(workers: u64, live: u64) -> DaemonFacts {
         load1: None,
         cores: 1,
         git_author: false,
+        measured: Default::default(),
     }
 }
 

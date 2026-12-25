@@ -1376,6 +1376,7 @@ impl World {
             load1: None,
             cores: 1,
             git_author: false,
+            measured: Default::default(),
         };
         let machine = Machine {
             facts: Some(facts),

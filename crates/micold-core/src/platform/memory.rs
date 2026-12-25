@@ -86,6 +86,118 @@ pub trait MemorySource: Send + Sync {
     /// # Errors
     /// [`MemoryError`] naming the file that could not be read, or `Unavailable`.
     fn snapshot(&self) -> Result<MemorySnapshot, MemoryError>;
+
+    /// The processor time of the same cgroup, when it tells one.
+    fn cpu(&self) -> Option<CpuCounters> {
+        None
+    }
+}
+
+/// The processor time a cgroup used, and how much it may use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CpuCounters {
+    /// `usage_usec` of `cpu.stat`: since the cgroup was made.
+    pub usage_usec: u64,
+    /// `cpu.max` in thousandths of a core; `None` without a limit.
+    pub limit_milli: Option<u64>,
+}
+
+/// What a daemon measured of the cgroup it runs in since its process began (#2996, FR-001). On the
+/// wire each value is optional: an older daemon, or a host without cgroup files, has none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Measured {
+    /// The highest memory in use of any sample, without the page cache that the kernel can take
+    /// back: `memory.peak` counts that too, so every build would reach the limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_peak_mib: Option<u64>,
+    /// When that was, in Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_peak_at: Option<u64>,
+    /// Processes killed for want of memory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oom_kills: Option<u64>,
+    /// The processor use over the last sampling interval, in thousandths of a core.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_use_milli: Option<u64>,
+    /// The processor limit, in thousandths of a core.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_limit_milli: Option<u64>,
+    /// Since when that use is above [`HIGH_PERCENT`] of the limit without a break, in Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_high_since: Option<u64>,
+    /// The free space of the daemon's volume.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_free_mib: Option<u64>,
+    /// When the daemon's process began, in Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_started_at: Option<u64>,
+    /// How many times a daemon started in this pod, this one included; only in a pod.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pod_starts: Option<u64>,
+}
+
+/// The use of a limit, in percent, above which it counts as too small (#2996, FR-040).
+pub const HIGH_PERCENT: u64 = 90;
+
+/// Whether `used` is above [`HIGH_PERCENT`] of `limit`.
+#[must_use]
+pub fn is_high(used: u64, limit: u64) -> bool {
+    used.saturating_mul(100) > limit.saturating_mul(HIGH_PERCENT)
+}
+
+/// Turns the samples of one process into its [`Measured`] values.
+#[derive(Debug, Default)]
+pub struct Meter {
+    measured: Measured,
+    /// The last processor time, with the moment it was read: monotonic, and in Unix seconds.
+    last_cpu: Option<(CpuCounters, Duration, u64)>,
+}
+
+impl Meter {
+    /// Take one sample at `at`, any monotonic time, which is `wall` in Unix seconds.
+    pub fn record(
+        &mut self,
+        memory: Option<&MemorySnapshot>,
+        cpu: Option<CpuCounters>,
+        at: Duration,
+        wall: u64,
+    ) -> Measured {
+        let now = &mut self.measured;
+        if let Some(memory) = memory {
+            let used = memory.current_mib.saturating_sub(memory.reclaimable_mib);
+            if now.memory_peak_mib.is_none_or(|peak| used > peak) {
+                (now.memory_peak_mib, now.memory_peak_at) = (Some(used), Some(wall));
+            }
+            now.oom_kills = Some(memory.events.oom_kill);
+        }
+        self.record_cpu(cpu, at, wall);
+        self.measured
+    }
+
+    fn record_cpu(&mut self, cpu: Option<CpuCounters>, at: Duration, wall: u64) {
+        let now = &mut self.measured;
+        now.cpu_limit_milli = cpu.and_then(|cpu| cpu.limit_milli);
+        let last = self.last_cpu;
+        if let (Some(cpu), Some((_, before, _))) = (cpu, last) {
+            if at <= before {
+                self.last_cpu = Some((cpu, at, wall));
+                return;
+            }
+        }
+        self.last_cpu = cpu.map(|cpu| (cpu, at, wall));
+        // Less than before: the cgroup is another one.
+        let used = cpu.zip(last).and_then(|(cpu, (before, since, began))| {
+            let used = cpu.usage_usec.checked_sub(before.usage_usec)?;
+            let took = u64::try_from((at - since).as_micros()).unwrap_or(u64::MAX);
+            Some((used.saturating_mul(1000) / took.max(1), began))
+        });
+        now.cpu_use_milli = used.map(|(milli, _)| milli);
+        let high = used
+            .zip(now.cpu_limit_milli)
+            .filter(|((milli, _), limit)| is_high(*milli, *limit))
+            .map(|((_, began), _)| began);
+        now.cpu_high_since = high.map(|began| now.cpu_high_since.unwrap_or(began));
+    }
 }
 
 /// The cgroup under `root` (`/sys/fs/cgroup` on a host).
@@ -128,6 +240,24 @@ impl MemorySource for CgroupSource {
     fn snapshot(&self) -> Result<MemorySnapshot, MemoryError> {
         read(&self.root)
     }
+
+    fn cpu(&self) -> Option<CpuCounters> {
+        cpu_of(&self.root)
+    }
+}
+
+fn cpu_of(root: &Path) -> Option<CpuCounters> {
+    let stat = std::fs::read_to_string(root.join("cpu.stat")).ok()?;
+    let max = std::fs::read_to_string(root.join("cpu.max")).unwrap_or_default();
+    let mut max = max.split_whitespace().map(str::parse::<u64>);
+    let limit_milli = match (max.next(), max.next()) {
+        (Some(Ok(quota)), Some(Ok(period))) => quota.saturating_mul(1000).checked_div(period),
+        _ => None,
+    };
+    Some(CpuCounters {
+        usage_usec: stat_key(&stat, "usage_usec")?,
+        limit_milli,
+    })
 }
 
 /// A source that has nothing: macOS, or a host without cgroup files.
@@ -544,5 +674,123 @@ mod tests {
         std::fs::write(dir.path().join("memory.current"), "9663676416\n").unwrap();
         assert_eq!(read_row(dir.path()).unwrap().percent_used, 100);
         assert_eq!(read_row(dir.path()).unwrap().available_mib, 0);
+    }
+
+    #[test]
+    fn the_processor_time_and_its_limit_are_read_from_the_cgroup() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = CgroupSource::new(dir.path());
+        assert_eq!(source.cpu(), None);
+        let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+        write(
+            "cpu.stat",
+            "usage_usec 1500000\nuser_usec 1\nsystem_usec 2\n",
+        );
+        let of = |limit_milli| {
+            Some(CpuCounters {
+                usage_usec: 1_500_000,
+                limit_milli,
+            })
+        };
+        assert_eq!(source.cpu(), of(None), "the root cgroup has no limit file");
+        for (text, limit) in [
+            ("max 100000\n", None),
+            ("250000 100000\n", Some(2500)),
+            ("50000 100000\n", Some(500)),
+            ("50000 0\n", None),
+            ("odd\n", None),
+        ] {
+            write("cpu.max", text);
+            assert_eq!(source.cpu(), of(limit), "{text}");
+        }
+        write("cpu.stat", "nr_periods 0\n");
+        assert_eq!(source.cpu(), None);
+    }
+
+    fn used(current_mib: u64, reclaimable_mib: u64, oom_kill: u64) -> MemorySnapshot {
+        MemorySnapshot {
+            limit_mib: 4096,
+            current_mib,
+            reclaimable_mib,
+            available_mib: 4096 + reclaimable_mib - current_mib,
+            percent_used: 0,
+            events: MemoryEvents {
+                oom_kill,
+                ..MemoryEvents::default()
+            },
+            taken_at: 0,
+        }
+    }
+
+    /// #2996 FR-001: a build that fills the page cache does not reach the limit.
+    #[test]
+    fn the_peak_is_the_highest_use_without_the_page_cache() {
+        let mut meter = Meter::default();
+        let mut sample = |memory: Option<MemorySnapshot>, wall| {
+            let got = meter.record(memory.as_ref(), None, Duration::from_secs(wall), wall);
+            (got.memory_peak_mib, got.memory_peak_at, got.oom_kills)
+        };
+        assert_eq!(sample(None, 1), (None, None, None));
+        assert_eq!(
+            sample(Some(used(4000, 3000, 0)), 2),
+            (Some(1000), Some(2), Some(0))
+        );
+        assert_eq!(
+            sample(Some(used(3000, 500, 0)), 3),
+            (Some(2500), Some(3), Some(0))
+        );
+        assert_eq!(
+            sample(Some(used(4096, 1700, 1)), 4),
+            (Some(2500), Some(3), Some(1))
+        );
+        assert_eq!(sample(None, 5), (Some(2500), Some(3), Some(1)), "kept");
+    }
+
+    #[test]
+    fn the_processor_use_is_that_of_the_last_interval_and_says_since_when_it_is_high() {
+        let mut meter = Meter::default();
+        let mut sample = |usage_msec: u64, limit_milli, secs: u64| {
+            let cpu = CpuCounters {
+                usage_usec: usage_msec * 1000,
+                limit_milli,
+            };
+            let got = meter.record(None, Some(cpu), Duration::from_secs(secs), 1000 + secs);
+            (got.cpu_use_milli, got.cpu_limit_milli, got.cpu_high_since)
+        };
+        let two = Some(2000);
+        assert_eq!(
+            sample(9_000, two, 0),
+            (None, two, None),
+            "one sample is no use"
+        );
+        assert_eq!(sample(24_000, two, 10), (Some(1500), two, None));
+        assert_eq!(
+            sample(42_000, two, 20),
+            (Some(1800), two, None),
+            "90% is not above it"
+        );
+        assert_eq!(sample(61_000, two, 30), (Some(1900), two, Some(1020)));
+        assert_eq!(
+            sample(80_000, two, 40),
+            (Some(1900), two, Some(1020)),
+            "the start is kept"
+        );
+        assert_eq!(
+            sample(80_000, two, 40),
+            (Some(1900), two, Some(1020)),
+            "no time went by"
+        );
+        assert_eq!(sample(81_000, two, 50), (Some(100), two, None));
+        assert_eq!(
+            sample(100_000, two, 60),
+            (Some(1900), two, Some(1050)),
+            "it begins again"
+        );
+        assert_eq!(
+            sample(119_000, None, 70),
+            (Some(1900), None, None),
+            "no limit, no share"
+        );
+        assert_eq!(sample(5, two, 80), (None, two, None), "another cgroup");
     }
 }

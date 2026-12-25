@@ -43,6 +43,7 @@ fn figures(workers: u64, available_mib: u64) -> DaemonFacts {
         load1: Some(0.5),
         cores: 4,
         git_author: false,
+        measured: Default::default(),
     }
 }
 
