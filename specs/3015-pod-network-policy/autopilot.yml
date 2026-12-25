@@ -87,6 +87,12 @@ reviews:
     snapshot: "4c70d72efd76ffc5e36a15a307e9404427e147aa:13b7306c7f9f29c3c421e7740536866502b93ca0"
     head: 530d96f3173ca2ac22405a5aa6df2c6ed6ec2a06
     verdict: "CHANGES: 2 MAJOR (F1 ci map, F2 verdict when a pod does not start), 3 MINOR (F3-F5), all fixed; re-review due"
+  - review: plan-review
+    round: 2
+    scope: design
+    snapshot: "17c13bd151ef07394c3f12d539438f6e17be32cb:eba9dafd0a60d008359c05bcab3e5e7405f4b07d"
+    head: 530d96f3173ca2ac22405a5aa6df2c6ed6ec2a06
+    verdict: "pending: reviewer not returned yet"
 declined: []
 handover: None.
 escalation: None.
