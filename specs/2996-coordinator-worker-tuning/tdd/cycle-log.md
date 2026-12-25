@@ -44,3 +44,31 @@ Compiles and is declared in `scripts/ci/ci-kind-checks.txt`. Unrun: no kind here
 - red: `--test orchestrator worker_pods::settings`: `a_project_that_goes_by_itself_takes_its_values_along`: nothing within 20 s at the
   first of its two removals. green: 3
 - red: `--test main kube_instances_report`: `Ok(())` for a patch whose field the API server dropped. green
+
+## M2
+
+### Cycle 6: hashes, gate, strategy and the listener's table (T012 to T015, the types of T018)
+
+- red: `cargo test -p micold-core --lib -- daemon_instance fleet::provisioning::pod` on stubs: 17 failed: nine of `reconcile::tests` (a row
+  of the table each), two of the hashes, three of `workload::tests`, one of `room::tests`, two of `provisioning::pod::tests`
+- red, on the way: `the_template_patch_carries_the_strategy`: `no entry found for key` in `merge_patch`, which panicked on a key that the old
+  pod template lacks, as every worker's lacks `schedulingGates` at the upgrade
+- green: `ok. 81 passed`
+
+### Cycle 7: the listener (T016 to T018)
+
+- red: `cargo test -p micold-orchestrator --test listener_reconcile` with the fake cluster's gate and the executor on constants:
+  `FAILED. 33 passed; 12 failed`: the ten new tests and the two older ones of a worker, whose pod stayed at its gate; and
+  `--lib listener::executor`: `the_current_pod_is_the_newest`, `a_pod_holds_the_volume_until_it_ended_or_its_time_is_well_over`
+- green: 45 and 5
+- no red: `a_pod_is_read_with_its_age_its_annotations_and_its_time_to_go`, `kube_store_tells_no_values_from_values_that_are_not_read`
+- checked afterwards, one fault at a time: the values in the template hash (4 and 2 tests failed), the gate opened without a look at the
+  values (3 and 1), other pods not looked at (0 and 2), a pod that is not placed waits its turn (1 and 1)
+
+### T019
+
+Compiles and is declared in `scripts/ci/ci-kind-checks.txt`, whose two faults were seeded above. Unrun: no kind here.
+
+### M1, round 2
+
+`a_project_that_a_full_catalog_no_longer_lists_is_told_as_gone` passed at once: the code was right, the test was missing.

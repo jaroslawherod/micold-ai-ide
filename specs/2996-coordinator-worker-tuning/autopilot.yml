@@ -33,7 +33,7 @@ milestones:
     tasks: T012-T019
     tier: full
     deliverable: "a worker pod is made with the project's values, waits at a gate until they match, and no running pod is touched by a value change."
-    state: running
+    state: in-review
   - id: M3
     tasks: T020-T028
     tier: full
@@ -152,6 +152,31 @@ tasks:
       - gate: kind-e2e
         status: excluded
         reason: "no kind or kubectl here: tuning::t1 (T011) compiles and is unrun; it is in the full set, so the PR needs the label run-e2e"
+      - gate: client
+        status: excluded
+        reason: no client file and nothing visible changed
+  - id: M2
+    unit: Milestone M2 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all --check; clippy -D warnings on micold-core, micold-orchestrator, micold-e2e, all targets"
+      - gate: core-tests
+        status: run
+        result: "green: --lib fleet:: (820), --test main daemon_instance_crd (13). The rest of the crate is left to CI: nothing there uses the changed code"
+      - gate: orchestrator-tests
+        status: run
+        result: "green: lib, main, listener_reconcile, listener_enrollment, crd_provisioner, every provisioning_* suite, and of the suite orchestrator worker_pods, coordinator_pods, project"
+      - gate: script-tests
+        status: run
+        result: "green: e2e-inventory, ci-plan, ci-plan-select, ci-plan-miss, check-ci-paths, chart-listener, chart-defaults"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind or kubectl here: tuning::t2 (T019) compiles and is unrun; it is in the full set, so the PR needs the label run-e2e"
       - gate: client
         status: excluded
         reason: no client file and nothing visible changed
@@ -330,6 +355,24 @@ decisions:
     answer: "In M2 with its reader (T017). M1 has the orchestrator's fake in fake_instances.rs only; the chart's rights are asserted in chart-listener.test.sh, where the others are."
     by: agent-resolved
     evidence: "tasks.md T007, T010, T017"
+  - id: D30
+    phase: milestones
+    question: "Which phase has a worker whose pod is not placed, once its pod template is replaced?"
+    answer: "Updating when it was in a rollout already, else Starting. So a start that fails afterwards does not hold the rollout queue of the template, as today."
+    by: agent-resolved
+    evidence: "contracts/daemon-and-cluster.md, below the listener's table; reconcile.rs plan"
+  - id: D31
+    phase: milestones
+    question: "When are the project's values read?"
+    answer: "Once per worker and pass, after its pods were listed, not once per pass: a pod that is seen and was made after a confirmation is so held against the confirmed value (FR-027). An object that does not parse counts as not read, not as absent."
+    by: agent-resolved
+    evidence: "spec.md FR-027; executor.rs reconcile"
+  - id: D32
+    phase: milestones
+    question: "What does the settings hash cover in delivery 1?"
+    answer: "The two sizes in force and, as they are written, script, instructions, variables and additions. The pod does not have the latter yet; when delivery 2 brings them, POD_BUILDER_VERSION goes up."
+    by: agent-resolved
+    evidence: "research.md R3; worker_settings.rs pod_values"
 reviews:
   - review: Spec review
     round: 1
