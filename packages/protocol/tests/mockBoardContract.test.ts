@@ -40,6 +40,16 @@ function call(api: Api["orchestrator"], send: Json): Promise<unknown> {
       return api.reorderQueueTask(send.task as string, send.position as number);
     case "cancel_queue_task":
       return api.cancelQueueTask(send.task as string);
+    case "hold_task":
+      return api.holdTask(send.task as string);
+    case "resume_task":
+      return api.resumeTask(send.task as string);
+    case "get_first_room":
+      return api.getFirstRoom(send.task as string);
+    case "run_task_first":
+      return api.runTaskFirst(send.task as string, send.hold as string[]);
+    case "clear_task_first":
+      return api.clearTaskFirst(send.task as string);
     case "remove_task_dependency":
       return api.removeTaskDependency(send.task as string);
     case "decide_task":
@@ -86,7 +96,7 @@ async function seededMock(scenario: Scenario) {
   const { api, control } = createMockApi();
   const project = (await api.orchestrator.listProjectRegistry())[0]!.identity;
   const coordinator = (await api.orchestrator.createCoordinator("api", [project])).id;
-  const bound = { $project: project, $coordinator: coordinator, $cancelled_at: NOW, $decided_at: NOW, $decided_by: "you" };
+  const bound = { $project: project, $coordinator: coordinator, $cancelled_at: NOW, $decided_at: NOW, $decided_by: "you", $held_at: NOW, $held_again_at: NOW, $resumed_at: NOW, $first_at: NOW, $first_again_at: NOW };
   const rows = fill(scenario.seed.tasks, bound) as unknown as TaskRow[];
   control.pushBatch(rows.map((value) => ({ kind: "upsert", entity: { type: "task", value } })));
   for (const { task, body, recorded_at } of scenario.seed.plans ?? []) control.setTaskPlan(task, { body, recordedAt: recorded_at });

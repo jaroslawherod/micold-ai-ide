@@ -254,6 +254,44 @@ and **Implement** of all projects together (8 at first): it stops new starts onl
 You change a project's limits in Settings › Projects
 ([The limits of a project's board](projects.md#the-limits-of-a-projects-board)).
 
+### Put a task on hold, or run one first
+
+You can stop the work on a task for a while, and you can say which task gets room before all others. Both work on
+every unfinished task of the board, in each column, also on a task of another coordinator and while its
+coordinator is stopped. A viewer sees the marks and cannot give these orders. You can also ask the coordinator
+for them; it does neither on its own.
+
+**Put on hold** stops the task's worker, also in the middle of its turn, and gives its place in the column and its
+room on the machine to other work. The task keeps its column, branch, worktree with every change, pull request and
+conversation. Until you press **Resume** nothing starts, moves or merges it, and nobody is told that it is stuck or
+lost. The column's header counts such tasks beside the others, for example *1 on hold*.
+
+- When you hold a task whose worker is still starting in a pod of its own, the start ends and the task is back in
+  **To do**, on hold, where it was.
+- A question of a held worker stays open and you can answer it. The worker reads the answer when the task goes on.
+- A held task in **Review and ship** can be rejected, not approved.
+- When checks fail or a review asks for changes meanwhile, the task goes back to **Implement** after you
+  resume it, with one message about what happened.
+- Where workers have pods of their own, the pod of a held worker stays, and keeps its place, until its unit is closed.
+
+**Resume** lets the task go on as soon as there is room, before new tasks. Until then it says *Resumed: waits for a
+free place*. Its worker goes on in the same conversation, and is told that it was stopped.
+
+**Run first** opens a list of what is full and which tasks have that room. Tick those to put on hold for
+it; the dialog says when it is enough. You need not tick any: the task then gets the next place that is free. A task
+that it comes after cannot be ticked. The task is marked **First** and:
+
+- it starts by itself, also in a project without auto-start, and goes before every other task in each
+  column;
+- the room that it needs is kept for it as it gets free: no other start gets it, and the coordinators are told so;
+- it says on the board what it still waits for: room and who has it, with the tasks that wait for a person
+  marked; the task it comes after; a coordinator that does not run; a start that failed (press
+  **Run first** again to try once more); or a cluster without space, with the time of the next try.
+
+When several tasks are first, the one you marked last goes before the others. **Not first any more** takes the mark
+away, and it goes by itself when the task ends. The tasks you put on hold for it stay on hold until you resume
+them; their coordinator is told to ask you.
+
 ### Approval and merge
 
 The runtime merges the pull requests of a task in **Review and ship** itself. It does that only while
@@ -602,7 +640,8 @@ not ask you for each command. It runs without a prompt:
 
 - every Micold read tool (`list_*`, `get_*`, `read_inbox`, `read_session_output`, `whoami`,
   `neighbourhood`) and the queue and messaging tools (`enqueue_task`, `start_task`,
-  `answer_question`, `send_session_input`, `reorder_task`, `set_task_after`, `record_plan`,
+  `answer_question`, `send_session_input`, `reorder_task`, `set_task_after`, `hold_task`,
+  `resume_task`, `run_task_first`, `clear_task_first`, `record_plan`,
   `watch_pr`), and `create_issue` and `comment_on_issue`, for which
   [the runtime asks you itself](#you-confirm-what-is-written);
 - reading files inside its state area, and writing its own state files there: appending to

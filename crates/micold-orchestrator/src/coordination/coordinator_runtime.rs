@@ -224,7 +224,7 @@ pub async fn start_in_area(
     briefing: Option<String>,
 ) -> Result<AreaSession, ApiError> {
     let coordinator = record.id.to_string();
-    blocking({
+    let orders = blocking({
         let (coordinator, daemon) = (coordinator.clone(), daemon.to_owned());
         move || {
             let store = &tokens.coordinator_runtime;
@@ -232,19 +232,21 @@ pub async fn start_in_area(
             if !recorded.iter().any(|area| area.daemon == daemon) {
                 store
                     .put_area(&AreaRow {
-                        coordinator,
+                        coordinator: coordinator.clone(),
                         daemon,
                         state: AreaState::Present,
                         created_at: tokens.now(),
                     })
                     .map_err(internal)?;
             }
-            Ok(())
+            super::holds::briefed_orders(&tokens.queue_env(), &coordinator)
+                .map_err(|e| ApiError::new(ErrorCode::Internal, e.message))
         }
     })
     .await?;
     let briefing = briefing
-        .unwrap_or_else(|| Briefing::first(record.name.clone(), record.projects.clone()).render());
+        .unwrap_or_else(|| Briefing::first(record.name.clone(), record.projects.clone()).render())
+        + &orders;
     let started = directory
         .coordinator_area(
             daemon,

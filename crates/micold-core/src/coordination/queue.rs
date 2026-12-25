@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub use super::board::StartRefusal;
-use super::board::{start_check, Board, Item, Phase};
+use super::board::{host_room, start_check, Board, Item, Phase, StartState};
 
 /// The most unfinished tasks a queue holds (FR-060); the next enqueue is `queue_full`.
 pub const MAX_UNFINISHED_TASKS: usize = 200;
@@ -258,8 +258,8 @@ pub struct TaskSummary {
 
 /// The tasks of each `running` coordinator it could start now (#2814 FR-016), in queue order, each
 /// with the phase it would enter: those [`start_check`] admits on `board`. The board does not know
-/// a selection that was not read yet; such a task is refused at its start. Coordinators with none
-/// are left out.
+/// a selection that was not read yet; such a task is refused at its start. A task that runs first is
+/// not named: the runtime starts it (#2956). Coordinators with none are left out.
 pub fn capacity_free_for(
     running_coordinators: &[String],
     board: &Board,
@@ -270,7 +270,7 @@ pub fn capacity_free_for(
         .filter_map(|c| {
             let mut startable: Vec<(u32, TaskSummary)> = tasks
                 .iter()
-                .filter(|(t, _)| &t.coordinator == c)
+                .filter(|(t, _)| &t.coordinator == c && !runs_first(board, &t.id))
                 .filter_map(|(t, fast_path)| {
                     let target = start_phase(*fast_path);
                     let selection = std::slice::from_ref(&t.project);
@@ -363,8 +363,9 @@ pub struct Candidate<'a> {
     pub fast_path: bool,
     /// When it was enqueued, Unix seconds: breaks ties of position.
     pub created_at: i64,
-    /// Whether an earlier auto-start failed and the coordinator has not acted since.
-    pub held: bool,
+    /// Whether an earlier auto-start failed and the coordinator has not acted since: auto-start
+    /// passes over it.
+    pub passed_over: bool,
 }
 
 /// The task auto-start picks (#2910).
@@ -380,20 +381,22 @@ pub struct AutoStart {
     pub target: Phase,
 }
 
-/// Open items of `project` in PLAN that are ready for IMPLEMENT and wait for a place there.
+/// Items of `project` with a slot in PLAN that are ready for IMPLEMENT and wait for a place there.
 pub fn waiting_in_plan(board: &Board, project: &str) -> u32 {
     let waiting = board
         .items
         .iter()
         .filter(|i| i.project == project)
         .filter_map(Item::open)
-        .filter(|o| o.phase == Phase::Plan && o.want.is_some_and(|w| w.to == Phase::Implement))
+        .filter(|o| o.phase == Phase::Plan && o.holds_slot())
+        .filter(|o| o.want.is_some_and(|w| w.to == Phase::Implement))
         .count();
     u32::try_from(waiting).unwrap_or(u32::MAX)
 }
 
 /// The phase that `c` enters when auto-start starts it, or `None` when it does not: its project has
-/// `auto_start`, its coordinator is one of `running_coordinators`, it is not held, [`start_check`]
+/// `auto_start`, its coordinator is one of `running_coordinators`, it is not passed over, does not run first (then
+/// [`first_start_pick`] takes it), [`start_check`]
 /// admits it, and fewer than `max_waiting_in_plan` items of the project wait in PLAN for IMPLEMENT
 /// (a fast-path task skips that count).
 pub fn auto_start_target(
@@ -403,7 +406,11 @@ pub fn auto_start_target(
 ) -> Option<Phase> {
     let t = c.task;
     let rules = board.limits.get(&t.project).cloned().unwrap_or_default();
-    if c.held || !rules.auto_start || !running_coordinators.contains(&t.coordinator) {
+    if c.passed_over
+        || runs_first(board, &t.id)
+        || !rules.auto_start
+        || !running_coordinators.contains(&t.coordinator)
+    {
         return None;
     }
     if !c.fast_path && waiting_in_plan(board, &t.project) >= rules.max_waiting_in_plan {
@@ -442,6 +449,35 @@ pub fn auto_start_pick(
         })
 }
 
+fn runs_first(board: &Board, task: &str) -> bool {
+    board.item(task).is_some_and(|i| i.first.is_some())
+}
+
+/// The first task the runtime starts next (#2956 FR-016): the one marked last of those in TODO that
+/// [`start_check`] admits and that have host room, whose coordinator is one of `running_coordinators`,
+/// whose last start did not fail and for which no try is pending. Neither auto-start nor `max_waiting_in_plan` is asked.
+pub fn first_start_pick(running_coordinators: &[String], board: &Board) -> Option<AutoStart> {
+    let marked = board.items.iter().filter_map(|i| Some((i.first?.order, i)));
+    marked
+        .filter(|(_, i)| i.start == StartState::Ready)
+        .filter(|(_, i)| running_coordinators.contains(&i.coordinator))
+        .filter(|(_, i)| host_room(board, i))
+        .filter_map(|(order, i)| {
+            let selection = std::slice::from_ref(&i.project);
+            let target = start_phase(i.fast_path);
+            let target = start_check(board, &i.coordinator, &i.id, selection, target).ok()?;
+            let start = AutoStart {
+                coordinator: i.coordinator.clone(),
+                task: i.id.clone(),
+                project: i.project.clone(),
+                target,
+            };
+            Some((order, start))
+        })
+        .max_by_key(|(order, _)| *order)
+        .map(|(_, start)| start)
+}
+
 /// The phase a task starts in: a fast-path one skips PLAN (FR-024).
 pub fn start_phase(fast_path: bool) -> Phase {
     if fast_path {
@@ -475,7 +511,9 @@ pub fn reorder(tasks: &[Task], task: &str, position: usize) -> Option<Vec<(Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::coordination::board::{BlockCause, ItemState, Limits, MoveCause, Open, Want};
+    use crate::coordination::board::{
+        BlockCause, FirstMark, ItemState, Limits, MoveCause, Open, Slot, Want,
+    };
 
     fn task(id: &str, state: TaskState) -> Task {
         Task {
@@ -517,27 +555,28 @@ mod tests {
             other,
         ];
         let item = |t: &Task| Item {
-            bounces: 0,
-            id: t.id.clone(),
-            coordinator: t.coordinator.clone(),
-            project: t.project.clone(),
             after: t.after.clone(),
             position: t.position,
-            state: ItemState::Open(Open {
-                phase: match t.state {
-                    TaskState::Running => Phase::Plan,
-                    _ => Phase::Todo,
-                },
-                since: 0,
-                holds_slot: true,
-                want: None,
-                blocks: Default::default(),
-            }),
+            ..Item::new(
+                &t.id,
+                &t.coordinator,
+                &t.project,
+                ItemState::Open(Open {
+                    phase: match t.state {
+                        TaskState::Running => Phase::Plan,
+                        _ => Phase::Todo,
+                    },
+                    since: 0,
+                    slot: Slot::Taken,
+                    want: None,
+                    blocks: Default::default(),
+                }),
+            )
         };
         let mut board = Board {
             items: tasks.iter().map(item).collect(),
-            limits: Default::default(),
             global_cap: 8,
+            ..Board::default()
         };
         let named = |fast: bool| tasks.iter().map(move |t| (t, fast)).collect::<Vec<_>>();
         let got = capacity_free_for(&sel(&["c1"]), &board, &named(false));
@@ -561,8 +600,8 @@ mod tests {
     fn auto_board(tasks: &[Task], plan_waiting: usize, rules: Limits) -> Board {
         let mut board = Board {
             items: tasks.iter().map(todo_item).collect(),
-            limits: Default::default(),
             global_cap: 8,
+            ..Board::default()
         };
         for n in 0..plan_waiting {
             let mut waiting = todo_item(&at(
@@ -585,19 +624,20 @@ mod tests {
 
     fn todo_item(t: &Task) -> Item {
         Item {
-            bounces: 0,
-            id: t.id.clone(),
-            coordinator: t.coordinator.clone(),
-            project: t.project.clone(),
             after: t.after.clone(),
             position: t.position,
-            state: ItemState::Open(Open {
-                phase: Phase::Todo,
-                since: 0,
-                holds_slot: true,
-                want: None,
-                blocks: Default::default(),
-            }),
+            ..Item::new(
+                &t.id,
+                &t.coordinator,
+                &t.project,
+                ItemState::Open(Open {
+                    phase: Phase::Todo,
+                    since: 0,
+                    slot: Slot::Taken,
+                    want: None,
+                    blocks: Default::default(),
+                }),
+            )
         }
     }
 
@@ -616,7 +656,7 @@ mod tests {
                 task: t,
                 fast_path: false,
                 created_at: i64::try_from(i).unwrap(),
-                held: held.contains(&t.id.as_str()),
+                passed_over: held.contains(&t.id.as_str()),
             })
             .collect();
         auto_start_pick(&sel(&["c1"]), board, &c).map(|p| p.task)
@@ -652,7 +692,7 @@ mod tests {
             task: &tasks[0],
             fast_path: false,
             created_at: 0,
-            held: false,
+            passed_over: false,
         }];
         assert_eq!(auto_start_pick(&sel(&["c2"]), &board, &c), None);
         assert_eq!(auto_start_pick(&[], &board, &c), None);
@@ -726,7 +766,7 @@ mod tests {
             task: &tasks[0],
             fast_path: true,
             created_at: 0,
-            held: false,
+            passed_over: false,
         }];
         let got = auto_start_pick(&sel(&["c1"]), &board, &c).expect("a pick");
         assert_eq!((got.task.as_str(), got.target), ("t", Phase::Implement));
@@ -824,5 +864,95 @@ mod tests {
             None,
             "a finished task has no place"
         );
+    }
+
+    // Tasks that run first (#2956 FR-016).
+
+    fn first_board(marks: &[(&str, u64)]) -> (Vec<Task>, Board) {
+        let named = |(i, (id, _)): (usize, &(&str, u64))| {
+            at(task(id, TaskState::Queued), u32::try_from(i).unwrap())
+        };
+        let tasks: Vec<Task> = marks.iter().enumerate().map(named).collect();
+        let mut board = auto_board(&tasks, 0, on_rules());
+        for (item, (_, order)) in board.items.iter_mut().zip(marks) {
+            item.first = (*order > 0).then_some(FirstMark { order: *order });
+        }
+        (tasks, board)
+    }
+
+    fn first_pick(board: &Board) -> Option<String> {
+        first_start_pick(&sel(&["c1"]), board).map(|p| p.task)
+    }
+
+    #[test]
+    fn the_first_task_marked_last_starts_without_auto_start_and_without_the_cap() {
+        let (_, mut board) = first_board(&[("a", 0), ("b", 1), ("c", 2)]);
+        let rules = Limits {
+            auto_start: false,
+            max_waiting_in_plan: 0,
+            ..Limits::default()
+        };
+        board.limits.insert("a".to_owned(), rules);
+        assert_eq!(first_pick(&board).as_deref(), Some("c"));
+        assert_eq!(
+            first_start_pick(&[], &board),
+            None,
+            "its coordinator stopped"
+        );
+        for start in [StartState::Failed, StartState::NoSpace { next_try: 9 }] {
+            board.items[2].start = start;
+            assert_eq!(first_pick(&board).as_deref(), Some("b"));
+        }
+        board.items[1].hold();
+        assert_eq!(first_pick(&board), None);
+    }
+
+    /// FR-016: a first task whose machine is full, or that has no machine, does not stop one that has room.
+    #[test]
+    fn a_first_task_without_host_room_does_not_hold_up_another() {
+        use crate::coordination::board::{HostNeed, Pool, PoolRoom, Rooms};
+        let (_, mut board) = first_board(&[("a", 1), ("b", 2), ("c", 3)]);
+        let machine = |name: &str| Pool::Machine(name.to_owned());
+        let on = |name: &str| HostNeed::OneOf([machine(name)].into());
+        let room = |free| PoolRoom {
+            free,
+            ..PoolRoom::default()
+        };
+        let mut rooms = Rooms {
+            running: ["c1".to_owned()].into(),
+            pools: [(machine("d1"), room(0)), (machine("d2"), room(1))].into(),
+            ..Rooms::default()
+        };
+        rooms.needs.insert("a".to_owned(), on("d2"));
+        rooms.needs.insert("b".to_owned(), HostNeed::Unreachable);
+        rooms.needs.insert("c".to_owned(), on("d1"));
+        board.rooms = Some(rooms.clone());
+        assert_eq!(first_pick(&board).as_deref(), Some("a"));
+        rooms.pools.insert(machine("d2"), room(0));
+        board.rooms = Some(rooms);
+        assert_eq!(first_pick(&board), None, "no start is tried");
+    }
+
+    #[test]
+    fn a_first_task_is_neither_announced_nor_auto_started_and_the_others_wait_behind_it() {
+        let (tasks, mut board) = first_board(&[("a", 0), ("b", 1)]);
+        let named = |board: &Board| {
+            let tasks: Vec<_> = tasks.iter().map(|t| (t, false)).collect();
+            let free = capacity_free_for(&sel(&["c1"]), board, &tasks).into_iter();
+            free.flat_map(|(_, l)| l).map(|t| t.id).collect::<Vec<_>>()
+        };
+        assert_eq!(named(&board), ["a"]);
+        assert_eq!(pick(&board, &tasks, &[]).as_deref(), Some("a"));
+        let one = Limits {
+            plan: 1,
+            ..on_rules()
+        };
+        board.limits.insert("a".to_owned(), one);
+        assert_eq!(named(&board), [""; 0], "the only place is kept");
+        assert_eq!(pick(&board, &tasks, &[]), None);
+        board.items[1].start = StartState::Failed;
+        assert_eq!(named(&board), ["a"]);
+        board.items[0].hold();
+        assert_eq!(named(&board), [""; 0], "nothing names a held task");
     }
 }

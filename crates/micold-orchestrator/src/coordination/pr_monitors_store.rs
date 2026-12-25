@@ -193,6 +193,11 @@ impl SqlPrStore {
         self.units_of_items(" AND phase IN ('todo', 'plan', 'implement', 'ci', 'review_ship')")
     }
 
+    /// The units of the items on hold (#2956).
+    pub fn held_item_units(&self) -> Result<std::collections::BTreeSet<String>, StoreError> {
+        self.units_of_items(" AND on_hold_at IS NOT NULL")
+    }
+
     fn units_of_items(
         &self,
         which: &str,

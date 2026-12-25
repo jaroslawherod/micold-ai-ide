@@ -1267,8 +1267,8 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "list_queue",
         description: "List your queue in position order (coordinators only): each task's phase, \
-            why it is blocked or waits, after, project and unit; and boards: per project the \
-            places taken and the limit of every phase. The order is a priority hint; nothing starts by itself.",
+            why it is blocked or waits, whether it is on hold or runs first, after, project and unit; and \
+            boards: per project the places taken and the limit of every phase. The order is a priority hint; nothing starts by itself.",
         properties: || json!({}),
         required: &[],
         read_only: true,
@@ -1327,6 +1327,58 @@ const TOOLS: &[Tool] = &[
         description: "Cancel a queued or blocked task of your queue (coordinators only), or one \
             whose worker is still starting. A task whose worker runs is not cancelled: close its \
             unit.",
+        properties: || json!({"task": {"type": "string", "minLength": 1}}),
+        required: &["task"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "hold_task",
+        description: "Put a task of your queue on hold (coordinators only), only when the user asked \
+            for it: its worker stops, also in the middle of its turn, its room is free, and nothing \
+            starts or moves it until resume_task. Its work, branch and conversation stay.",
+        properties: || json!({"task": {"type": "string", "minLength": 1}}),
+        required: &["task"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "resume_task",
+        description: "Take a task of your queue off hold (coordinators only), only when the user asked \
+            for it. Its worker goes on in the same conversation once there is room, and is told so by \
+            the runtime: send it nothing.",
+        properties: || json!({"task": {"type": "string", "minLength": 1}}),
+        required: &["task"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "run_task_first",
+        description: "Run a task of your queue before all others (coordinators only), only when the \
+            user asked for it. Free room is kept for it, and it starts without start_task. Without \
+            hold and without room nothing changes: the answer has needs_choice and, in room, what is \
+            full and which tasks have it. Then ask the user which tasks to put on hold and call again \
+            with their ids in hold; hold [] marks the task, which waits until room is free.",
+        properties: || {
+            json!({
+                "task": {"type": "string", "minLength": 1},
+                "hold": {"type": "array", "items": {"type": "string"},
+                    "description": "The tasks of your queue that the user chose to put on hold."},
+            })
+        },
+        required: &["task"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "clear_task_first",
+        description: "Take the mark away that a task of your queue runs before all others \
+            (coordinators only), only when the user asked for it. Tasks that were put on hold for it \
+            stay on hold.",
         properties: || json!({"task": {"type": "string", "minLength": 1}}),
         required: &["task"],
         read_only: false,
@@ -1779,6 +1831,10 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         | "reorder_task"
         | "set_task_after"
         | "cancel_task"
+        | "hold_task"
+        | "resume_task"
+        | "run_task_first"
+        | "clear_task_first"
         | "report_pr"
         | "record_plan"
         | "report_plan_invalid"

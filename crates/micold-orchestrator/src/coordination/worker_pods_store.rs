@@ -24,7 +24,7 @@ use crate::platform::store::StoreHandle;
 
 const COLUMNS: &str = "unit_id, coordinator, project, branch, worktree, task_id, start_id, state, \
      step, instance, attempts, cause, cause_detail, online_at, briefed, running_since, \
-     unlinked_since, over, over_at, confirmed_by, unsaved, checked_at, created_at, updated_at";
+     on_node, unlinked_since, over, over_at, confirmed_by, unsaved, checked_at, created_at, updated_at";
 
 /// The minutes without an announcement after a start that found no room, by step (research R7).
 const QUIET_MINUTES: [i64; 5] = [5, 10, 20, 40, 60];
@@ -45,6 +45,8 @@ pub enum Inserted {
     Done,
     /// There is no place.
     NoPlace(Refused),
+    /// The next place is kept for the task with this title, which runs first (#2956).
+    KeptForFirst(String),
     /// The project left the registry.
     UnknownProject,
     /// Its coordinator is being removed, or was.
@@ -162,7 +164,7 @@ impl SqlWorkerPodStore {
             if let Err(refused) = book.judge(Asks::Worker) {
                 return Ok(Inserted::NoPlace(refused));
             }
-            let places: Vec<String> = (1..=25).map(|n| format!("${n}")).collect();
+            let places: Vec<String> = (1..=26).map(|n| format!("${n}")).collect();
             let sql = format!(
                 "INSERT INTO worker_pods (tenant_id, {COLUMNS}) VALUES ({})",
                 places.join(", ")
@@ -192,10 +194,15 @@ impl SqlWorkerPodStore {
     ) -> Result<Book, sqlx::Error> {
         let workers = rows_in(conn, &self.tenant()).await?;
         let coordinators = runtime_rows_in(conn, &self.tenant()).await?;
-        let provisioned = SqlProvisionedStore::new(Arc::clone(&self.db), self.tenant.clone())
-            .list_in(conn)
-            .await?;
-        Ok(book_of(&workers, &coordinators, &provisioned, cluster))
+        book_from(
+            conn,
+            &self.db,
+            &self.tenant,
+            &workers,
+            &coordinators,
+            cluster,
+        )
+        .await
     }
 
     /// Until when nothing is announced (research R7).
@@ -215,6 +222,21 @@ impl super::queue_store::SqlQueueStore {
     pub fn worker_rows(&self) -> Result<Vec<WorkerRecord>, StoreError> {
         SqlWorkerPodStore::new(Arc::clone(&self.db), self.tenant.clone()).list()
     }
+}
+
+/// The places of the template, of the rows that the caller read in its transaction.
+pub(super) async fn book_from(
+    conn: &mut AnyConnection,
+    db: &Arc<StoreHandle>,
+    tenant: &TenantId,
+    workers: &[WorkerRecord],
+    coordinators: &[RuntimeRow],
+    cluster: &Cluster,
+) -> Result<Book, sqlx::Error> {
+    let provisioned = SqlProvisionedStore::new(Arc::clone(db), tenant.clone())
+        .list_in(conn)
+        .await?;
+    Ok(book_of(workers, coordinators, &provisioned, cluster))
 }
 
 /// The places as the records and the `cluster` say (data-model.md *Places*).
@@ -314,14 +336,16 @@ pub(super) async fn write_in(
             let sets: Vec<String> = COLUMNS
                 .split(", ")
                 .skip(1)
-                .take(21)
+                .take(22)
                 .zip(3..)
                 .map(|(column, n)| format!("{} = ${n}", column.trim()))
                 .collect();
+            // The pod of the last attempt is gone.
+            node_free_in(&mut *conn, tenant, &row.unit, Some(row.instance.as_deref())).await?;
             let sql = format!(
-                "UPDATE worker_pods SET {}, updated_at = $24 \
-                 WHERE tenant_id = $1 AND unit_id = $2 AND state = $25 \
-                 AND COALESCE(instance, '') = $26",
+                "UPDATE worker_pods SET {}, updated_at = $25 \
+                 WHERE tenant_id = $1 AND unit_id = $2 AND state = $26 \
+                 AND COALESCE(instance, '') = $27",
                 sets.join(", ")
             );
             let done = bound(sqlx::query(&sql), tenant, row)
@@ -333,16 +357,7 @@ pub(super) async fn write_in(
             Ok(done.rows_affected() == 1)
         }
         PodWrite::Delete(unit) => {
-            // The place of a worker that has run is news (research R7).
-            sqlx::query(
-                "UPDATE room_backoff SET quiet_until = NULL WHERE tenant_id = $1 \
-                 AND EXISTS (SELECT 1 FROM worker_pods p WHERE p.tenant_id = $1 \
-                 AND p.unit_id = $2 AND p.running_since IS NOT NULL)",
-            )
-            .bind(tenant.to_owned())
-            .bind(unit.clone())
-            .execute(&mut *conn)
-            .await?;
+            node_free_in(&mut *conn, tenant, unit, None).await?;
             let done = sqlx::query(
                 "DELETE FROM worker_pods \
                  WHERE tenant_id = $1 AND unit_id = $2 AND state = 'releasing'",
@@ -354,6 +369,29 @@ pub(super) async fn write_in(
             Ok(done.rows_affected() == 1)
         }
     }
+}
+
+/// End the quiet time when the pod of `unit` had a node, which its end frees: that is news (research R7
+/// of #2915, #2956 FR-016). `kept`: the instance that the row names from now on; one that it named
+/// already is not gone.
+async fn node_free_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    unit: &str,
+    kept: Option<Option<&str>>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE room_backoff SET quiet_until = NULL WHERE tenant_id = $1 \
+         AND EXISTS (SELECT 1 FROM worker_pods p WHERE p.tenant_id = $1 AND p.unit_id = $2 \
+         AND p.on_node = 1 AND ($3 = 0 OR COALESCE(p.instance, '') <> $4))",
+    )
+    .bind(tenant.to_owned())
+    .bind(unit.to_owned())
+    .bind(i64::from(kept.is_some()))
+    .bind(kept.flatten().unwrap_or_default().to_owned())
+    .execute(conn)
+    .await
+    .map(|_| ())
 }
 
 /// Begin the next quiet time at `now`, unless one is running.
@@ -395,7 +433,7 @@ pub(super) async fn placed_in(conn: &mut AnyConnection, tenant: &str) -> Result<
         .map(|_| ())
 }
 
-/// `query` with the tenant and the fields of `row` as `$1` to `$23`: [`COLUMNS`] without the two
+/// `query` with the tenant and the fields of `row` as `$1` to `$24`: [`COLUMNS`] without the two
 /// times of the row itself.
 fn bound<'q>(
     query: sqlx::query::Query<'q, sqlx::Any, sqlx::any::AnyArguments<'q>>,
@@ -420,6 +458,7 @@ fn bound<'q>(
         .bind(row.online_at)
         .bind(i64::from(row.briefed))
         .bind(row.running_since)
+        .bind(i64::from(row.on_node))
         .bind(row.unlinked_since)
         .bind(row.over.map(|over| over.as_str().to_owned()))
         .bind(row.over_at)
@@ -456,6 +495,7 @@ fn decode(row: &AnyRow) -> Result<WorkerRecord, sqlx::Error> {
         online_at: row.try_get("online_at")?,
         briefed: row.try_get::<i64, _>("briefed")? != 0,
         running_since: row.try_get("running_since")?,
+        on_node: row.try_get::<i64, _>("on_node")? != 0,
         unlinked_since: row.try_get("unlinked_since")?,
         over: known(row.try_get("over")?, Over::parse)?,
         over_at: row.try_get("over_at")?,

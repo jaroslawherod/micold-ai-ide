@@ -19,6 +19,8 @@ Your task moves through PLAN, IMPLEMENT, CI, then REVIEW or SHIP. It can move ba
 
 `watch_pr` is a coordinator tool: you do not call it.
 
+The user can put your task on hold. Your session is then stopped, also in the middle of a turn, and nothing you call counts: when a call answers `on_hold`, stop at once. When the task goes on, one `resumed` event says why it stands where it does, what is `next` and, with `cut_off`, that the turn of then did not finish: look at the workspace before you go on.
+
 ## Questions and scope
 
 - Ask your coordinator with `ask_coordinator(subject, body, options?, request_id?)`. It returns at once; the answer is not in the result.

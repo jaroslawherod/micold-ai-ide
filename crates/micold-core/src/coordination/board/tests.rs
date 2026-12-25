@@ -8,15 +8,7 @@ pub(super) const NOW: i64 = 1_000;
 
 /// An open item `id` of coordinator `c1` in `phase` of project [`A`].
 pub(super) fn item(id: &str, phase: Phase) -> Item {
-    let mut item = Item {
-        id: id.into(),
-        coordinator: "c1".into(),
-        project: A.into(),
-        after: None,
-        position: 0,
-        bounces: 0,
-        state: ItemState::Ended(Ending::Done),
-    };
+    let mut item = Item::new(id, "c1", A, ItemState::Ended(Ending::Done));
     item.enter(phase, 1);
     item
 }
@@ -35,6 +27,8 @@ pub(super) trait With: Sized {
     fn wants(self, to: Phase, since: i64) -> Self;
     fn blocked(self, cause: BlockCause) -> Self;
     fn slotless(self) -> Self;
+    fn slot(self, slot: Slot) -> Self;
+    fn first(self, order: u64) -> Self;
 }
 
 impl With for Item {
@@ -61,7 +55,15 @@ impl With for Item {
         self
     }
     fn slotless(mut self) -> Self {
-        self.open_mut().unwrap().holds_slot = false;
+        self.open_mut().unwrap().slot = Slot::Paused;
+        self
+    }
+    fn slot(mut self, slot: Slot) -> Self {
+        self.open_mut().unwrap().slot = slot;
+        self
+    }
+    fn first(mut self, order: u64) -> Self {
+        self.first = Some(FirstMark { order });
         self
     }
 }
@@ -79,6 +81,7 @@ pub(super) fn tight(items: Vec<Item>, cap: u32) -> Board {
         items,
         limits: [(A.to_owned(), one.clone()), (B.to_owned(), one)].into(),
         global_cap: cap,
+        rooms: None,
     }
 }
 
@@ -90,7 +93,7 @@ fn phases(board: &Board) -> Vec<(&str, Phase, bool)> {
     board
         .items
         .iter()
-        .filter_map(|i| i.open().map(|o| (i.id.as_str(), o.phase, o.holds_slot)))
+        .filter_map(|i| i.open().map(|o| (i.id.as_str(), o.phase, o.holds_slot())))
         .collect()
 }
 
