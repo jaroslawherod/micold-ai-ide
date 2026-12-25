@@ -53,6 +53,12 @@ reviews:
     snapshot: "8f7fb9fffedf37a2e5f59a1a8fa19c7136be9d34:e27b9c8f30791f5b27322f101c8d42506e837639"
     head: 6f7912e9cc4fe6889fc0191e48d8dd99b020f2cf
     verdict: "CHANGES: 1 MAJOR (F1), 3 MINOR, all fixed; re-review due"
+  - review: spec-review
+    round: 2
+    scope: design
+    snapshot: "e491ac2d17cab2c05aa2a30bd1e1eba1e2d115d8:e65f3e25b56cdea220914aa6e25c1fb9669dadf6"
+    head: e65f3e25b56cdea220914aa6e25c1fb9669dadf6
+    verdict: "CLEAN: 3 MINOR (SC-001/V-003 targets, US3 scenario 4, checklist FR-020), all fixed after the review"
 declined: []
 handover: None.
 escalation: None.

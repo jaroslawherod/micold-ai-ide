@@ -33,5 +33,5 @@
 
 - The stakeholder is a cluster administrator. Pods, labels, ports, address ranges and network policies are what that person sets and sees, so they are the
   feature's subject, not its implementation.
-- File names appear in *Background* and *Assumptions* as evidence, and in *Verification required by the plan of #3014*, which repeats the binding tests of the issue.
+- File names appear in *Background* and *Assumptions* as evidence, in *FR-020*, which lists the places to correct, and in *Verification required by the plan of #3014*, which repeats the binding tests of the issue.
 - The plan of #3014 decided how the check runs (`helm test`) and what it selects by; the spec states the outcome and leaves the rest to plan.md.

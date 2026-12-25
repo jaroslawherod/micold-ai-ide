@@ -101,7 +101,7 @@ whether forbidden connections really fail.
 1. **Given** the policy is on and enforced, **When** the administrator runs the check, **Then** it succeeds and says that the forbidden connection failed and the same connection from an ordinary pod worked.
 2. **Given** the policy is off or was deleted, **When** the check runs, **Then** it fails and says that a daemon pod reached what it must not.
 3. **Given** the policy is present but the cluster's network does not enforce it, **When** the check runs, **Then** it fails in the same way.
-4. **Given** the check's target is down or unreachable for everybody, **When** the check runs, or one of its test pods does not start or finish, **Then** it fails and says that the test itself did not work, not that the policy does.
+4. **Given** the check's target is down or unreachable for everybody, or one of its test pods cannot start or finish, **When** the check runs, **Then** it fails and says that the test itself did not work, not that the policy does.
 5. **Given** the check ran, with any result, **When** the administrator looks at Micold, **Then** no daemon was added or changed, and a second run gives the result of the state at that time.
 
 ---
@@ -224,7 +224,8 @@ These come from the issue's *Tests*. The plan and the tasks must cover each.
   that the ordinary pod reaches: the database and another pod stand for 10.0.0.0/8, and containers outside the node hold one address in each of
   172.16.0.0/12, 192.168.0.0/16 and 100.64.0.0/10 and play the metadata address for 169.254.0.0/16.
 - **V-002** (kind's own network and Calico): a pod with the daemon label reaches a stand-in on a 203.0.113.x address, in a container beside the node, on 443 and is refused on another port there, while an ordinary pod reaches both. One clone and one push over TLS on 443 go to that stand-in with no exception named.
-- **V-003** (Calico): a new case of the `policy` suite with pods that carry the daemon label, in a sessions namespace of its own.
+- **V-003** (Calico): a new case of the `policy` suite with pods that carry the daemon label, in a sessions namespace of its own. It tries the database and another pod;
+  the stand-ins of V-001 for the other blocked ranges, the metadata address and the client API are not repeated there.
 - **V-004**: every new check has a row in `scripts/ci/ci-kind-checks.txt`; the Calico ones run on pull requests.
 - **V-005**: `scripts/tests/chart-policy.test.sh` and `chart-local.test.sh` cover on and off, the ranges, the exceptions, one and two namespaces.
 - **V-006**: one local stack end-to-end row, in the test mode with the fake GitHub (FR-017): the check passes at start, the stack's existing flows
@@ -239,7 +240,8 @@ These come from the issue's *Tests*. The plan and the tasks must cover each.
 
 ### Measurable Outcomes
 
-- **SC-001**: On both networks used in CI, every forbidden destination that an ordinary pod reaches (the database, another pod, the client API exposed to pods, an address in each blocked range, the metadata address, another port of a public address) gives 0 connections from a daemon pod.
+- **SC-001**: Every forbidden destination that an ordinary pod reaches gives 0 connections from a daemon pod: on both networks used in CI the database, another pod and another port
+  of a public address; on kind's own network also the client API exposed to pods, an address in each blocked range and the metadata address.
 - **SC-002**: With the policy on, the whole existing workers suite passes with exactly one exception, its fake GitHub, and a clone and a push over HTTPS to a public address pass with none.
 - **SC-003**: Turning the policy on and off again with running workers restarts 0 pods, and a new forbidden connection from a running pod is refused at most 1 minute after the setting was applied.
 - **SC-004**: The check gives its result within 3 minutes and is right in all four cases: enforced, missing, not enforced, target down.
