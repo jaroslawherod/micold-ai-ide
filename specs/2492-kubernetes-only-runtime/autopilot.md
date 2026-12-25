@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-7p7rd2
 - **Started**: 2026-12-13
 - **Phase**: milestone M6
-- **Next step**: review round 2 of M6 (fix diff, A and B; prompt in the unit's scratchpad), then the PR. Remaining: M8 to M13
+- **Next step**: M6 PR open: wait for CI and merge, then M8 to M10
 
 ## Pull requests
 
@@ -132,6 +132,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 1 | M6 | fbc6a1a1f02669246be5fa1e876805996d05cad0 | 026f6f08edfc20d39c6c087884309d8dc82c9045:fbc6a1a1f02669246be5fa1e876805996d05cad0 | CHANGES: 1 MAJOR (US5 scenario 1: removed kind not shown as unsupported), 3 MINOR; all fixed |
 | A | 2 | M6 | cd021178087acea0ec94a848cc55874a8c438542 | 7973784a3279bd79e7d918c36d068afba3187327:cd021178087acea0ec94a848cc55874a8c438542 | CHANGES: 1 MAJOR (retired settings checked before daemon.home is taken), 2 MINOR; all fixed |
 | B | 2 | M6 | cd021178087acea0ec94a848cc55874a8c438542 | 7973784a3279bd79e7d918c36d068afba3187327:cd021178087acea0ec94a848cc55874a8c438542 | CLEAN |
+| A | 3 | M6 | 0179b1c2e7b4fa0335447c5fc924585aa961ccdf | cd021178087acea0ec94a848cc55874a8c438542:0179b1c2e7b4fa0335447c5fc924585aa961ccdf | CLEAN (fix diff) |
 
 ## Declined review findings
 
