@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-42w8e0
 started: 2026-12-25
 phase: plan
-next_step: "Run the plan review (round 1), apply its findings, then the tasks unit"
+next_step: "Run the plan re-review (round 2, sonnet), act on it, then the tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -98,6 +98,18 @@ reviews:
     scope: design
     snapshot: "2910113c32f23159e0510bb06ab2ade5500b49c3:6c1ca0f45f4b17107796951829f6d3eb07020753"
     head: 6c1ca0f45f4b17107796951829f6d3eb07020753
+    verdict: pending
+  - review: Review plan
+    round: 1
+    scope: design
+    snapshot: "2910113c32f23159e0510bb06ab2ade5500b49c3:6c1ca0f45f4b17107796951829f6d3eb07020753"
+    head: f538e0b1b17c665a08507edf1877491bb58f707f
+    verdict: "CHANGES: 3 MAJOR, 3 MINOR, all six fixed"
+  - review: Review plan
+    round: 2
+    scope: design
+    snapshot: "1f5d319793949705169fb182d731face489e4eaa:f538e0b1b17c665a08507edf1877491bb58f707f"
+    head: f538e0b1b17c665a08507edf1877491bb58f707f
     verdict: pending
 declined: []
 handover: None.
