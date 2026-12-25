@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "M3 is built and pushed: reviews A and B, round 1, then M4 (cloud: no gh, no branch-start.sh, no Agent tool in units; orchestrator dispatches reviewers). Delivery 1 = M1-M10 in one PR, #3009, which needs the label run-e2e."
+next_step: "M3: review A, round 2, on the fix diff (B is CLEAN), then M4 (cloud: no gh, no branch-start.sh, no Agent tool in units; orchestrator dispatches reviewers). Delivery 1 = M1-M10 in one PR, #3009, which needs the label run-e2e."
 prs:
   - pr: 2997
     purpose: Design
@@ -198,7 +198,7 @@ tasks:
         result: "green: --lib, --test sampler. The other suites of the crate are left to CI"
       - gate: orchestrator-tests
         status: run
-        result: "green, SQLite and PostgreSQL: --lib (327; one test of access::auth_http fails now and then by itself, see followups), listener_reconcile (48), crd_provisioner (21), and the whole suite orchestrator (1184), after the merge of main"
+        result: "green, SQLite and PostgreSQL: --lib (327; one test of access::auth_http fails now and then by itself, see followups), listener_reconcile (48), crd_provisioner (21), and the whole suite orchestrator (1184), after the merge of main. After the fixes of review A round 1: listener_reconcile (49) and, of suite orchestrator, the tests of workers (147), boards, messages, coordinators and queues (283)"
       - gate: script-tests
         status: run
         result: "green: chart-listener, chart-defaults, e2e-inventory, ci-plan, ci-plan-select, check-ci-paths"
@@ -404,25 +404,25 @@ decisions:
   - id: D33
     phase: milestones
     question: "How is a restart counted once a pod is replaced?"
-    answer: "status.countedPod {name, restarts} beside status.restarts says what is counted. FR-038 limits the fields of the spec, not of the status."
+    answer: "status.countedPod {name, restarts, created} beside status.restarts says what is counted; only a pod made later is counted next, since an evicted one can be the current pod again. FR-038 limits the fields of the spec, not of the status."
     by: agent-resolved
     evidence: "fleet/daemon_instance/termination.rs count; data-model.md"
   - id: D34
     phase: milestones
     question: "What is the end of a pod that is being deleted?"
-    answer: "Other, unless it was OOMKilled: a rollout, a suspension and a drain end a pod too, and are no failure."
+    answer: "Other, unless it was OOMKilled with exit code 137 (the cluster says OOMKilled also of a container that only lost a process): a rollout, a suspension and a drain end a pod too, and are no failure."
     by: agent-resolved
     evidence: "termination.rs Termination::of_pod"
   - id: D35
     phase: milestones
     question: "Which message tells a failure of a worker that does not come back?"
-    answer: "worker_failed at once, because worker_unreachable comes after 180 s and FR-005 allows 60. The later worker_unreachable is another fact and names the reason too. Seen in the same look, only worker_unreachable tells. A start that fails has worker_start_failed alone; no room has never a worker_failed (worker_waiting_for_room in M8)."
+    answer: "worker_failed at once, because worker_unreachable comes after 180 s and FR-005 allows 60. The later worker_unreachable is another fact and names the reason too. When worker_unreachable goes out in the same look, it tells the last failure of that absence and every other one has its worker_failed. Failures of a start that goes on are kept (measurements.untold) and told once the worker runs. A start that fails has worker_start_failed alone; no room has never a worker_failed (worker_waiting_for_room in M8)."
     by: agent-resolved
     evidence: "spec.md FR-005; worker_tuning.rs look"
   - id: D36
     phase: milestones
     question: "When is a new pod that finds no image or no room a failure?"
-    answer: "After 30 s for a worker that ran, at once while it starts: a pull that is tried again and a node that is being made are none."
+    answer: "After 30 s for a worker that ran, at once while it starts: a pull that is tried again and a node that is being made are none. The same for every reason of the listener except RolloutPending, StorageDrift and a crash loop whose container has its own end, and never while the daemon is linked: a failed change of the workload leaves its pod running."
     by: agent-resolved
     evidence: "worker_tuning.rs STUCK_SECS"
   - id: D37
@@ -569,6 +569,24 @@ reviews:
     scope: M3
     snapshot: "2cd04fe1eb29de2696847f1cd9429494c18558b4:6c54b223b730364e1e02f9c949a2116082a91a20"
     head: 6c54b223b730364e1e02f9c949a2116082a91a20
+    verdict: pending
+  - review: Review A M3
+    round: 1
+    scope: M3
+    snapshot: "2cd04fe1eb29de2696847f1cd9429494c18558b4:6c54b223b730364e1e02f9c949a2116082a91a20"
+    head: d10b9e8a745df71aa1bab261189621a8a710617f
+    verdict: "CHANGES: 8 MAJOR (A1 to A8), all fixed with tests; round 2 on the fix diff"
+  - review: Review B M3
+    round: 1
+    scope: M3
+    snapshot: "2cd04fe1eb29de2696847f1cd9429494c18558b4:6c54b223b730364e1e02f9c949a2116082a91a20"
+    head: d10b9e8a745df71aa1bab261189621a8a710617f
+    verdict: "CLEAN: 2 MINOR (B1 drift and task line of T027, B2 deletion of a project's rows in T037 and T046), fixed, prose only"
+  - review: Review A M3
+    round: 2
+    scope: M3
+    snapshot: "c153202fe1bf4bdb664da400aab45691207c9b7b:d10b9e8a745df71aa1bab261189621a8a710617f"
+    head: d10b9e8a745df71aa1bab261189621a8a710617f
     verdict: pending
 declined: []
 tokens:
@@ -729,6 +747,51 @@ tokens:
     effort_level: high
     executes: unit
     input: 86712
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M3
+    kind: unit
+    unit: "implement (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 176381
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M3
+    kind: unit
+    unit: "review A round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 122515
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M3
+    kind: unit
+    unit: "review B round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 142973
     cache_read: 0
     cache_write: 0
     output: 0
