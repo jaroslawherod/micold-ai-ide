@@ -394,6 +394,38 @@ fn merge_ends_the_monitor_and_readiness_counts_the_latest_pr_per_repository() {
 }
 
 #[test]
+fn a_merge_whose_save_was_lost_is_read_again() {
+    let w = world();
+    let u = worker(&w, "b1");
+    call(
+        &w,
+        &as_worker(&u),
+        "report_pr",
+        serde_json::json!({"number": 1}),
+    )
+    .unwrap();
+    let stale = w.prs.open().unwrap().remove(0);
+    // Another reader saves first, so the version the merge was read at is gone.
+    apply_read(&env(&w), &stale, &failing("h1")).unwrap();
+    let merged = PrRead::Read {
+        state: PrState::Merged,
+        ci: Ci::Passing,
+        failing_checks: vec![],
+        review: Review::None,
+        head: Some("h2".to_owned()),
+        url: None,
+        details: Default::default(),
+    };
+    apply_read(&env(&w), &stale, &merged).unwrap();
+    let open = w.prs.open().unwrap();
+    assert_eq!(open.len(), 1, "the merge was not stored: it is read again");
+    assert_eq!(open[0].record.state, PrState::Open);
+    apply_read(&env(&w), &open[0], &merged).unwrap();
+    assert!(w.prs.open().unwrap().is_empty(), "stored, and so over");
+    assert_eq!(w.prs.list(None).unwrap()[0].record.state, PrState::Merged);
+}
+
+#[test]
 fn a_pr_registered_again_after_its_monitor_ended_is_not_reported_merged_twice() {
     let w = world();
     let u = worker(&w, "b1");
