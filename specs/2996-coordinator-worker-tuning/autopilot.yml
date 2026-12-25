@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "Reviews A and B of M1, then its fixes and M2 (cloud: no gh, no branch-start.sh, no Agent tool in units; orchestrator dispatches reviewers). Delivery 1 = M1-M10 in one PR."
+next_step: "Round 2 of reviews A and B of M1, then M2 (cloud: no gh, no branch-start.sh, no Agent tool in units; orchestrator dispatches reviewers). Delivery 1 = M1-M10 in one PR."
 prs:
   - pr: 2997
     purpose: Design
@@ -312,9 +312,9 @@ decisions:
   - id: D27
     phase: milestones
     question: "When does the object of a deleted project go?"
-    answer: "After the project's row is deleted, tried again until the cluster took it. It is not swept by comparing the cluster with the registry: a restored or empty database would then delete confirmed values (FR-026). An orchestrator that stops between the two leaves the object behind."
+    answer: "After the project's row is gone, by a deletion or by itself (empty and placed nowhere), tried again until the cluster took it. A project added again under its identity before that has the old values, and would lose new ones: from M6 on a confirmation waits while its project is in GoneProjects (T046), and a project with confirmed changes does not go by itself. It is not swept by comparing the cluster with the registry: a restored or empty database would then delete confirmed values (FR-026). An orchestrator that stops between the two leaves the object behind."
     by: agent-resolved
-    evidence: "spec.md Edge Cases; crates/micold-orchestrator/src/coordination/worker_pods.rs drop_settings"
+    evidence: "spec.md Edge Cases; review A of M1, findings A3 and A5; crates/micold-orchestrator/src/coordination/worker_pods.rs drop_settings"
   - id: D28
     phase: milestones
     question: "What of a worker whose project cannot be read when its instance is made?"
@@ -376,11 +376,23 @@ reviews:
     snapshot: "cc0bf7b9c2f1421903a9143680b16579e29bd6b0:2e1fded84f2b9ac26c1c46cb727933db96775757"
     head: 2e1fded84f2b9ac26c1c46cb727933db96775757
     verdict: pending
+  - review: Review A M1
+    round: 1
+    scope: M1
+    snapshot: "cc0bf7b9c2f1421903a9143680b16579e29bd6b0:2e1fded84f2b9ac26c1c46cb727933db96775757"
+    head: 39ee80ba4955398da3e7fdeba14d85af88bd6a1f
+    verdict: "CHANGES: 4 MAJOR 2 MINOR (A1 to A6), all fixed; round 2 on the fix diff"
+  - review: Review B M1
+    round: 1
+    scope: M1
+    snapshot: "cc0bf7b9c2f1421903a9143680b16579e29bd6b0:2e1fded84f2b9ac26c1c46cb727933db96775757"
+    head: 39ee80ba4955398da3e7fdeba14d85af88bd6a1f
+    verdict: "CHANGES: 1 MAJOR 2 MINOR; B1 fixed (drift rows), B2 stated in the cycle log, B3 is the run-e2e label of the PR; round 2 on the fix diff"
 declined: []
 handover: |
-  M1 is implemented (T001-T011 ticked), committed and pushed; no PR (delivery 1 is one PR of the orchestrator).
-  Next: the orchestrator dispatches review A (code-review, high) and review B (conformance, sonnet) of M1 on the snapshot
-  under `reviews`, then a fresh part fixes the findings, records the verdicts and closes M1 (state done).
-  Open: nothing known. T011 is unrun (no kind). M2 starts with T012.
+  Round 1 of reviews A and B of M1 is fixed, recorded and pushed; no PR (delivery 1 is one PR of the orchestrator).
+  Next: the orchestrator dispatches round 2 (sonnet, the fix diff since snapshot cc0bf7b9:2e1fded8) for A and B. Clean or MINOR only:
+  record it with record-verdict.sh, set M1 (milestone and task) to done, start M2 with T012.
+  Open: T011 (tuning::t1) is unrun here; the PR needs the label run-e2e.
 escalation: None.
 followups: []
