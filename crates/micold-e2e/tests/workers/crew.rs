@@ -166,6 +166,13 @@ impl<'a> Crew<'a> {
             .cloned()
     }
 
+    /// What `list_queue` says of the worker of `task`; `None` while it has none.
+    pub(crate) fn worker(&self, task: &str) -> Option<Value> {
+        let listed = self.tools.call("list_queue", json!({}));
+        let row = listed["tasks"].as_array()?.iter().find(|t| t["id"] == task);
+        Some(row?["worker"].clone()).filter(|worker| !worker.is_null())
+    }
+
     /// Waits until `task` is in TODO again with why its start made no worker.
     pub(crate) fn sent_back(&self, task: &str, within: Duration) -> Value {
         self.api.until("the task in TODO with a cause", within, || {
