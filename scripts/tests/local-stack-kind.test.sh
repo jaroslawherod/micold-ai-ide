@@ -47,6 +47,9 @@ case "$tool \$*" in
   kubectl*"get deployment -l micold.dev/instance"*) echo deployment.apps/micold-d1 ;;
   kubectl*"get pv "*) [ -n "\${STUB_NO_PATH:-}" ] || echo "/var/local-path-provisioner/\$5" ;;
   "docker exec"*"cp -a"*) [ -z "\${STUB_COPY_FAIL:-}" ] || exit 1; [ -z "\${STUB_COPY_WAIT:-}" ] || sleep 3 ;;
+  # image-smoke pipes its initialize request to the daemon image (#2981): read it, as docker does, or a stub that
+  # leaves first breaks the writer's pipe and fails the whole run.
+  "docker run --rm -i "*) cat >/dev/null ;;
   "docker run"*) [ -z "\${STUB_RM_FAIL:-}" ] || [ -n "\${STUB_KEEP:-}" ] || unlink "\$STUB_RM_FAIL" ;;
   # The daemon data directories as they are when kind is called (#2317 FR-004).
   "kind create cluster"*) cp "\${@: -1}" "\$STUB_LOG.kind-config"
