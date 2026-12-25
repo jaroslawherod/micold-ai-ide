@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
 use micold_core::fleet::daemon_instance::{
-    AppliedSettings, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, ParentRef,
-    Phase, Reason, Retention, Role, TemplateEnv, TemplateRef, WorkerSettingsRef,
+    AppliedSettings, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, EndReason,
+    ParentRef, Phase, Reason, Retention, Role, TemplateEnv, TemplateRef, WorkerSettingsRef,
     WorkerSettingsSpec,
 };
 use micold_orchestrator::fleet::listener::executor::Executor;
@@ -1672,4 +1672,76 @@ async fn a_failed_replacement_of_a_waiting_pod_is_told_as_a_start() {
     w.passes(3).await;
     assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
     assert_eq!(memory_of(&w.live(&name).await.1), 8 * GIB);
+}
+
+/// The status of a pod whose daemon was killed for want of memory and, unless `down`, runs again.
+fn killed(restarts: u32, at: &str, down: bool) -> Value {
+    let end = json!({"terminated": {"reason": "OOMKilled", "exitCode": 137, "finishedAt": at}});
+    let (state, last) = if down {
+        (end, json!({}))
+    } else {
+        (json!({"running": {}}), end)
+    };
+    json!({"phase": "Running", "containerStatuses": [
+        {"name": "daemon", "restartCount": restarts, "state": state, "lastState": last}]})
+}
+
+/// #2996 FR-002, T021: the end of a worker's container is in the instance's status with the limit
+/// it ran with, also after its pod and a pod after it.
+#[tokio::test]
+async fn the_status_says_how_the_container_ended_and_how_often_it_started_again() {
+    let w = world(Retention::Delete);
+    w.store.put_settings(VALUES, memory("4Gi"));
+    let (name, pod) = w.runs("w1").await;
+    assert_eq!(status_of(&w, &name).last_termination, None);
+    assert_eq!(status_of(&w, &name).restarts, Some(0));
+
+    let ten = "2026-12-25T10:00:00Z";
+    w.cluster.set_status_of(&pod, killed(1, ten, false));
+    w.passes(1).await;
+    let status = status_of(&w, &name);
+    let end = status.last_termination.clone().unwrap();
+    assert_eq!(
+        (end.reason, end.exit_code),
+        (EndReason::OutOfMemory, Some(137))
+    );
+    assert_eq!((end.finished_at.as_str(), end.restart_count), (ten, 1));
+    assert_eq!(
+        (&end.pod_name, end.memory_limit.as_str()),
+        (&pod, "4294967296")
+    );
+    assert_eq!(status.restarts, Some(1));
+
+    w.kill(&pod).await;
+    w.passes(3).await;
+    let next = status_of(&w, &name);
+    assert_ne!(next.pod_name.as_ref(), Some(&pod));
+    assert_eq!(next.last_termination, Some(end.clone()));
+    assert_eq!(next.restarts, Some(2), "the replaced pod counts too");
+
+    // A start that fails keeps them.
+    *w.tokens.down.lock().unwrap() = true;
+    w.store.put_settings(VALUES, memory("8Gi"));
+    w.kill(&next.pod_name.unwrap()).await;
+    w.passes(1).await;
+    let failed = status_of(&w, &name);
+    assert_eq!(failed.reason, Some(Reason::EnrollmentTokenUnavailable));
+    assert_eq!(
+        (failed.last_termination, failed.restarts.is_some()),
+        (Some(end), true)
+    );
+}
+
+/// The pod that was evicted is no current pod any more, and how it ended is told all the same.
+#[tokio::test]
+async fn an_eviction_is_told_also_when_another_pod_has_taken_its_place() {
+    let w = world(Retention::Delete);
+    let (name, pod) = w.runs("w1").await;
+    let evicted = json!({"phase": "Failed", "reason": "Evicted", "conditions": [
+        {"type": "DisruptionTarget", "status": "True", "lastTransitionTime": "2026-12-25T10:00:00Z"}]});
+    w.cluster.set_status_of(&pod, evicted);
+    w.passes(3).await;
+    let status = status_of(&w, &name);
+    let end = status.last_termination.unwrap();
+    assert_eq!((end.reason, end.pod_name), (EndReason::Evicted, pod));
 }

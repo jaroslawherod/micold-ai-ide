@@ -5,6 +5,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::termination::{CountedPod, Termination};
 use crate::fleet::provisioning::settings::is_quantity;
 use crate::fleet::provisioning::{AllowedSecret, KubernetesSettings};
 
@@ -645,6 +646,15 @@ pub struct DaemonInstanceStatus {
     /// Worker only: what the next pod is made from, while no pod is bound to a node.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wanted: Option<AppliedSettings>,
+    /// How the daemon's container ended last (#2996), kept over its pods.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_termination: Option<Termination>,
+    /// How often the container started again or the pod was replaced since the instance was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restarts: Option<u32>,
+    /// The pod that `restarts` counted last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counted_pod: Option<CountedPod>,
     /// Failed attempts so far.
     #[serde(default)]
     pub attempts: u32,
@@ -669,6 +679,9 @@ impl DaemonInstanceStatus {
             template_hash: None,
             applied: None,
             wanted: None,
+            last_termination: None,
+            restarts: None,
+            counted_pod: None,
             attempts: 0,
             last_transition_time: None,
             observed_generation: None,

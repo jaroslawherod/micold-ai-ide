@@ -178,6 +178,75 @@
                     "minimum": 0,
                     "type": "integer"
                   },
+                  "countedPod": {
+                    "description": "The pod that `restarts` counted last.",
+                    "nullable": true,
+                    "properties": {
+                      "name": {
+                        "description": "Its name.",
+                        "type": "string"
+                      },
+                      "restarts": {
+                        "description": "The restarts of its container that are counted.",
+                        "format": "uint32",
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "restarts"
+                    ],
+                    "type": "object"
+                  },
+                  "lastTermination": {
+                    "description": "How the daemon's container ended last (#2996), kept over its pods.",
+                    "nullable": true,
+                    "properties": {
+                      "exitCode": {
+                        "description": "Its exit code, when the cluster told one.",
+                        "format": "int32",
+                        "nullable": true,
+                        "type": "integer"
+                      },
+                      "finishedAt": {
+                        "description": "When, RFC 3339.",
+                        "type": "string"
+                      },
+                      "memoryLimit": {
+                        "description": "The memory limit it ran with, a quantity.",
+                        "type": "string"
+                      },
+                      "podName": {
+                        "description": "Its pod.",
+                        "type": "string"
+                      },
+                      "reason": {
+                        "description": "Why.",
+                        "enum": [
+                          "OutOfMemory",
+                          "Error",
+                          "Evicted",
+                          "Other"
+                        ],
+                        "type": "string"
+                      },
+                      "restartCount": {
+                        "description": "The restarts of the container in that pod by then: the start this end explains.",
+                        "format": "uint32",
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "reason",
+                      "finishedAt",
+                      "memoryLimit",
+                      "podName",
+                      "restartCount"
+                    ],
+                    "type": "object"
+                  },
                   "lastTransitionTime": {
                     "description": "When the phase last changed, RFC 3339.",
                     "nullable": true,
@@ -234,6 +303,13 @@
                     ],
                     "nullable": true,
                     "type": "string"
+                  },
+                  "restarts": {
+                    "description": "How often the container started again or the pod was replaced since the instance was made.",
+                    "format": "uint32",
+                    "minimum": 0,
+                    "nullable": true,
+                    "type": "integer"
                   },
                   "templateGeneration": {
                     "description": "The template generation the pod was built from.",

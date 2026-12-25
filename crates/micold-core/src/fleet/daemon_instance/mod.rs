@@ -8,6 +8,7 @@ pub mod reconcile;
 pub mod retry;
 pub mod room;
 pub mod spec;
+pub mod termination;
 pub mod worker_settings;
 pub mod workload;
 
@@ -16,4 +17,5 @@ pub use spec::{
     DaemonTemplateStatus, ParentRef, Phase, Reason, ResourceQuantities, Resources, Retention, Role,
     Roles, Storage, TemplateEnv, TemplateRef, TemplateSecret, WorkerLimits, WorkerSettingsRef,
 };
+pub use termination::{EndReason, Termination};
 pub use worker_settings::WorkerSettingsSpec;

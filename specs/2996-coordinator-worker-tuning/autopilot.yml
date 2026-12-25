@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "M2 (cloud: no gh, no branch-start.sh, no Agent tool in units; orchestrator dispatches reviewers). Delivery 1 = M1-M10 in one PR, #3009, which needs the label run-e2e."
+next_step: "M3 (cloud: no gh, no branch-start.sh, no Agent tool in units; orchestrator dispatches reviewers). Delivery 1 = M1-M10 in one PR, #3009, which needs the label run-e2e."
 prs:
   - pr: 2997
     purpose: Design
@@ -33,12 +33,12 @@ milestones:
     tasks: T012-T019
     tier: full
     deliverable: "a worker pod is made with the project's values, waits at a gate until they match, and no running pod is touched by a value change."
-    state: in-review
+    state: done
   - id: M3
     tasks: T020-T028
     tier: full
     deliverable: "an out-of-memory kill reaches the coordinator as one `worker_failed` message and as a stored evidence record."
-    state: queued
+    state: running
   - id: M4
     tasks: T029-T034
     tier: full
@@ -160,7 +160,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: fmt-clippy
         status: run
@@ -476,6 +476,12 @@ reviews:
     snapshot: "3e98e2cf19dfb5110a0cb42d290b7202288f3942:b30f90d9d87981bccc589ee76e1bf7fb4c0edc1d"
     head: b30f90d9d87981bccc589ee76e1bf7fb4c0edc1d
     verdict: pending
+  - review: Review A M2
+    round: 2
+    scope: M2
+    snapshot: "3e98e2cf19dfb5110a0cb42d290b7202288f3942:b30f90d9d87981bccc589ee76e1bf7fb4c0edc1d"
+    head: 317ef5a5d5d0058fc92129bddd59c1c9655a5144
+    verdict: "CLEAN: 1 MINOR (the fake cluster's Recreate counted an ended pod), fixed with it; test fake only"
 declined: []
 tokens:
   - phase: M1
@@ -613,10 +619,36 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
-handover: |
-  M2 (T012 to T019): round 1 of the reviews is fixed and recorded (A: A1 to A3 fixed; B was CLEAN), pushed. M1 is done.
-  Next: the orchestrator dispatches round 2 of review A (sonnet) over 4c52f57f..b30f90d9. CLEAN: record it, set M2 (milestone and task)
-  to done, start M3 with T020. Else fix what it finds first.
-  Open: T011 and T019 (tuning::t1, t2) are unrun here; the PR needs the label run-e2e.
+  - phase: M2
+    kind: unit
+    unit: "fixes of round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 158169
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M2
+    kind: unit
+    unit: "review A round 2 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 86712
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+handover: None.
 escalation: None.
 followups: []

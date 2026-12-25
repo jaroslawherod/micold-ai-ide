@@ -14,10 +14,11 @@ use micold_core::fleet::daemon_instance::reconcile::{
     plan, Action, Claim, Observed, Place, PodStamp, PodState, ProjectValues,
 };
 use micold_core::fleet::daemon_instance::spec::Role;
+use micold_core::fleet::daemon_instance::termination::container_restarts;
 use micold_core::fleet::daemon_instance::worker_settings::PodValues;
 use micold_core::fleet::daemon_instance::{names, retry, room, workload};
 use micold_core::fleet::daemon_instance::{
-    DaemonInstanceStatus, Phase, Reason, TemplateEnv, WorkerSettingsSpec,
+    DaemonInstanceStatus, Phase, Reason, TemplateEnv, Termination, WorkerSettingsSpec,
 };
 use micold_core::fleet::provisioning::pod::{self, EnrollInputs, PodInputs};
 use micold_core::fleet::provisioning::{FailureCause, KubernetesSettings};
@@ -170,6 +171,10 @@ fn place_of(pod: Option<&ObjectView>) -> Place {
         Some(pod) if gates(pod).iter().any(has_gate) => Place::Gated,
         _ => Place::Nowhere,
     }
+}
+
+fn end_of(pod: &ObjectView) -> Option<Termination> {
+    Termination::of_pod(&pod.name, &pod.spec, &pod.status, pod.deleting)
 }
 
 fn stamp_of(pod: &ObjectView) -> PodStamp<'_> {
@@ -353,6 +358,8 @@ impl Executor {
             pod,
             pod_detail: pod_detail.as_deref(),
             pod_name: current.map(|view| view.name.as_str()),
+            pod_restarts: current.map_or(0, |view| container_restarts(&view.status)),
+            last_end: pods.iter().map(end_of).fold(None, Termination::newest),
             bare_pod: bare.is_some(),
             bare_pod_deleting: bare.is_some_and(|p| p.deleting),
             secrets,
@@ -486,6 +493,9 @@ impl Executor {
             template_hash: prev.and_then(|s| s.template_hash.clone()),
             applied: prev.and_then(|s| s.applied.clone()),
             wanted: prev.and_then(|s| s.wanted.clone()),
+            last_termination: prev.and_then(|s| s.last_termination.clone()),
+            restarts: prev.and_then(|s| s.restarts),
+            counted_pod: prev.and_then(|s| s.counted_pod.clone()),
             ..DaemonInstanceStatus::new(phase).with_reason(reason)
         };
         self.write_status(instance, failed.clone()).await?;

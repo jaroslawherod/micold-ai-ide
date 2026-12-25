@@ -12,6 +12,7 @@ use super::spec::{
     settings_for, AppliedSettings, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec,
     Phase, Reason, Retention, Role,
 };
+use super::termination::{count, Termination};
 use super::worker_settings::{pod_values, source_hash, PodValues, WorkerSettingsSpec};
 use super::workload::template_hash;
 pub use super::workload::Workload;
@@ -109,6 +110,10 @@ pub struct Observed<'a> {
     pub pod_detail: Option<&'a str>,
     /// That pod's name.
     pub pod_name: Option<&'a str>,
+    /// How often that pod's container started again.
+    pub pod_restarts: u32,
+    /// The newest end of a container among all pods of the instance.
+    pub last_end: Option<Termination>,
     /// A bare pod #2689 made (M7), which the Deployment replaces; a terminating one counts.
     pub bare_pod: bool,
     /// Whether that bare pod is already terminating.
@@ -278,6 +283,10 @@ pub fn plan(
             .wanted
             .or_else(|| observed.wanted.clone())
             .filter(|_| waits);
+        let (ended, seen) = (prev.last_termination.clone(), observed.last_end.clone());
+        next.last_termination = Termination::newest(ended, seen);
+        let pod = observed.pod_name.map(|name| (name, observed.pod_restarts));
+        (next.restarts, next.counted_pod) = count(prev.restarts, prev.counted_pod.clone(), pod);
         if next.phase == prev.phase {
             next.last_transition_time = prev.last_transition_time.clone();
         }
@@ -610,6 +619,7 @@ fn carry(
 mod tests {
     use super::*;
     use crate::fleet::daemon_instance::spec::{ParentRef, TemplateRef};
+    use crate::fleet::daemon_instance::termination::{CountedPod, EndReason};
     use serde_json::json;
 
     fn template() -> DaemonTemplateSpec {
@@ -660,6 +670,8 @@ mod tests {
             pod: PodState::Absent,
             pod_detail: None,
             pod_name: None,
+            pod_restarts: 0,
+            last_end: None,
             bare_pod: false,
             bare_pod_deleting: false,
             secrets: false,
@@ -1386,6 +1398,11 @@ mod tests {
             pod_name: o.pod_name.map(str::to_owned),
             applied: o.applied.clone(),
             wanted: o.wanted.clone().filter(|_| o.place != Place::Bound),
+            restarts: o.pod_name.map(|_| 0),
+            counted_pod: o.pod_name.map(|name| CountedPod {
+                name: name.to_owned(),
+                restarts: 0,
+            }),
             ..status(phase)
         }
     }
@@ -1777,5 +1794,43 @@ mod tests {
         let a = plan(&worker(), Some(&waits), &o);
         let runs = written(&a).unwrap();
         assert_eq!((&runs.applied, &runs.wanted), (&gets, &None));
+    }
+
+    /// #2996 FR-002: how the last container ended and how often it started again outlive the pod,
+    /// a suspension and a start that fails.
+    #[test]
+    fn the_last_end_and_the_restarts_are_kept_over_pods() {
+        let t = template();
+        let mut o = observed(&t);
+        (o.workload, o.pod) = (workload(1, true), PodState::Running);
+        (o.pod_name, o.pod_restarts) = (Some("a"), 1);
+        let killed = Termination {
+            reason: EndReason::OutOfMemory,
+            exit_code: Some(137),
+            finished_at: "2026-12-25T10:00:00Z".into(),
+            memory_limit: "4Gi".into(),
+            pod_name: "a".into(),
+            restart_count: 1,
+        };
+        o.last_end = Some(killed.clone());
+        let a = plan(&spec(), Some(&status(Phase::Ready)), &o);
+        let first = written(&a).unwrap().clone();
+        assert_eq!(first.last_termination.as_ref(), Some(&killed));
+        assert_eq!(first.restarts, Some(1));
+
+        let mut off = spec();
+        off.suspended = true;
+        (o.pod, o.pod_name, o.pod_restarts, o.last_end) = (PodState::Absent, None, 0, None);
+        let a = plan(&off, Some(&first), &o);
+        let off = written(&a).unwrap().clone();
+        assert_eq!((off.phase, off.pod_name.as_ref()), (Phase::Suspended, None));
+        assert_eq!(off.last_termination.as_ref(), Some(&killed));
+        assert_eq!(off.restarts, Some(1));
+
+        (o.pod, o.pod_name) = (PodState::Running, Some("b"));
+        let a = plan(&spec(), Some(&off), &o);
+        let next = written(&a).unwrap();
+        assert_eq!(next.last_termination.as_ref(), Some(&killed));
+        assert_eq!(next.restarts, Some(2), "the replaced pod counts too");
     }
 }
