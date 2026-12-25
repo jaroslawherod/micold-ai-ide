@@ -112,7 +112,7 @@ describe("CoordinatorPage actions", () => {
     );
 
     const edit = jest.spyOn(mock.api.orchestrator, "setCoordinatorProjects");
-    await press("Edit projects");
+    await press("Edit projects and models");
     await waitFor(() =>
       expect(screen.getByRole("checkbox", { checked: true })).toBeTruthy(),
     );

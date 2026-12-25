@@ -6,10 +6,12 @@ import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, Dialog, Text, TextInput } from "react-native-paper";
 import type {
+  CoordinatorChoicesWire,
   CoordinatorRow,
   CoordinatorView,
   RegistryProjectEntry,
 } from "@micold/protocol";
+import { SessionChoicePickers } from "../sessions/transcript/SessionChoicePickers";
 import { useApi } from "../../platform/api/ApiProvider";
 import { AppDialog } from "../../ui/AppDialog";
 import { Choice } from "../../ui/Choice";
@@ -17,6 +19,8 @@ import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../../platform/api/useRequest";
+
+const CHOICES = ["model", "effort", "worker_model", "worker_effort"] as const;
 
 export interface NewCoordinatorDialogProps {
   /** Editing an existing coordinator's selection; absent: a new one. */
@@ -38,6 +42,9 @@ export function NewCoordinatorDialog({
   const [name, setName] = useState(editing?.name ?? "");
   const [ticked, setTicked] = useState<Set<string>>(
     () => new Set(editing?.projects ?? []),
+  );
+  const [choices, setChoices] = useState<CoordinatorChoicesWire>(
+    () => editing?.choices ?? {},
   );
   const [local, setLocal] = useState<MessageId | null>(null);
   const { busy, failure, run } = useRequest();
@@ -72,14 +79,29 @@ export function NewCoordinatorDialog({
     if (ticked.size === 0) return setLocal("coordinator.form.noProject");
     setLocal(null);
     const selection = [...ticked].sort();
-    run(
-      () =>
-        editing
-          ? orchestrator.setCoordinatorProjects(editing.id, selection)
-          : orchestrator.createCoordinator(name.trim(), selection),
-      onDone,
-    );
+    run(() => (editing ? save(editing, selection) : create(selection)), onDone);
   };
+  const create = (selection: string[]) =>
+    CHOICES.some((k) => choices[k])
+      ? orchestrator.createCoordinator(name.trim(), selection, choices)
+      : orchestrator.createCoordinator(name.trim(), selection);
+  // Only what changed is sent; a save that changed nothing sends the projects, as before (#2811).
+  const save = async (of: CoordinatorView, selection: string[]) => {
+    const picked = CHOICES.some((k) => (choices[k] ?? null) !== (of.choices?.[k] ?? null));
+    const moved = selection.join("\n") !== of.projects.join("\n");
+    const projected = moved || !picked ? await orchestrator.setCoordinatorProjects(of.id, selection) : null;
+    return picked ? orchestrator.setCoordinatorChoices(of.id, choices) : projected!;
+  };
+  const pickers = (testID: string, model: "model" | "worker_model", effort: "effort" | "worker_effort") => (
+    <SessionChoicePickers
+      testID={testID}
+      model={choices[model]}
+      effort={choices[effort]}
+      onModel={(v) => setChoices((old) => ({ ...old, [model]: v }))}
+      onEffort={(v) => setChoices((old) => ({ ...old, [effort]: v }))}
+      disabled={busy}
+    />
+  );
   const dismiss = () => {
     if (!busy) onDismiss();
   };
@@ -144,6 +166,10 @@ export function NewCoordinatorDialog({
             </View>
           </>
         ) : null}
+        <Text variant="labelLarge">{t("coordinator.form.ownChoices")}</Text>
+        {pickers("coordinator-own-choices", "model", "effort")}
+        <Text variant="labelLarge">{t("coordinator.form.workerChoices")}</Text>
+        {pickers("coordinator-worker-choices", "worker_model", "worker_effort")}
         {shown ? (
           <Text
             accessibilityRole="alert"

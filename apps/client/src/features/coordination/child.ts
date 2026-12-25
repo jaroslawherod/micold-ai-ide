@@ -7,6 +7,7 @@ import type {
   ChildState,
   CoordinatorView,
   QuestionRow,
+  Session,
   Snapshot,
 } from "@micold/protocol";
 import { overdueItems } from "./board";
@@ -54,6 +55,21 @@ const STATE_KEY: Record<ChildState, MessageId> = {
 };
 
 export const childStateKey = (state: ChildState): MessageId => STATE_KEY[state];
+
+/**
+ * What a session runs on, `default` where nothing says otherwise (#2811 FR-008): the model its CLI last
+ * reported, else the one chosen for it, and its effort. With no session yet, what `stored` says it will start on.
+ */
+export function shownChoice(
+  session: Session | undefined,
+  stored: { model?: string | null; effort?: string | null } = {},
+): { model: string; effort: string } {
+  const on = session ? (session.kind === "structured" ? session : {}) : stored;
+  return {
+    model: (session?.kind === "structured" ? session.reported_model : undefined) ?? on.model ?? "default",
+    effort: on.effort ?? "default",
+  };
+}
 
 /** A child's pull request as its chip reads: `<project label>/<repository> #<n>`. */
 export function prLabel(
