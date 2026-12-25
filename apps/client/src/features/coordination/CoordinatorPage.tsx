@@ -26,8 +26,7 @@ import {
   projectLabel,
 } from "./coordinatorCauseKey";
 import { NewCoordinatorDialog } from "./NewCoordinatorDialog";
-import { shownChoice } from "./child";
-import { effortLabel, modelLabel } from "../sessions/transcript/sessionChoices";
+import { CoordinatorModels } from "./CoordinatorModels";
 import { useCoordinatorTab, type CoordinatorTab } from "./useCoordinatorTab";
 
 export function CoordinatorPage({
@@ -97,8 +96,6 @@ function Coordinator({
       ? s.snapshot?.sessions.find((x) => x.id === c.runtime.session)
       : undefined,
   );
-  const own = shownChoice(session, c.choices);
-  const workers = shownChoice(undefined, { model: c.choices?.worker_model, effort: c.choices?.worker_effort });
   if (child)
     return (
       <ChildTranscript
@@ -123,12 +120,7 @@ function Coordinator({
             .map((identity) => projectLabel(identity, projects))
             .join(", ")}
         </Text>
-        <Text variant="bodySmall" testID="coordinator-choices">
-          {t("coordinator.page.choices", { model: modelLabel(t, own.model), effort: effortLabel(t, own.effort) })}
-        </Text>
-        <Text variant="bodySmall" testID="coordinator-worker-choices-shown">
-          {t("coordinator.page.workerChoices", { model: modelLabel(t, workers.model), effort: effortLabel(t, workers.effort) })}
-        </Text>
+        <CoordinatorModels coordinator={c} />
       </View>
       {mayChange ? (
         <View

@@ -190,16 +190,30 @@ list, the states and the chat follow the orchestrator's live feed; nothing on th
 
 **New coordinator** also offers a model and an effort level for the coordinator's own session, and a
 default for its workers. **Edit projects and models** on its page changes them later. Each is
-**Default** (the AI CLI's own) until you pick one: the models are `sonnet`, `opus` and `haiku`, the
+**Default** until you pick one: the models are `sonnet`, `opus` and `haiku`, the
 levels `low`, `medium`, `high`, `xhigh` and `max`. A change applies to sessions started afterwards;
 no running session is restarted or switched (the model and effort chips in its chat do that).
+
+**Settings** > **Coordinators** has the default models for every coordinator and every worker. An owner
+or an operator picks one of the same models for each, and it is stored at once. While one is set,
+**Default** names it, as in *Default (Opus)*. Settings has no default for the effort. A session takes the
+first model that is named:
+
+| Session | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|
+| A coordinator's | chosen for the coordinator | **Settings**, coordinators | the AI CLI's own | |
+| A worker's | named when it is started | chosen for the coordinator's workers | **Settings**, workers | the AI CLI's own |
+
+A default in Settings holds for the sessions started after you changed it, also of coordinators and
+queued tasks that were there before. Sessions that run or are resumed keep their model.
 
 A worker the coordinator starts takes the workers' default for whatever the start does not name
 itself. A worker started without the structured interface takes neither. A daemon that is too old to
 take them starts the session on the defaults instead.
 
-The page shows what the coordinator runs on and what new workers start on, and each row under
-**Children** shows its worker's model and effort. The model is the one the CLI last reported.
+The page shows what the coordinator runs on, or what its next session starts on while none runs, and
+what new workers start on. Each row under **Children** shows its worker's model and effort. The model
+is the one the CLI last reported.
 
 ### Children
 

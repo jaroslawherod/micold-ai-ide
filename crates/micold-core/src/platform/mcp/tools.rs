@@ -841,7 +841,7 @@ const TOOLS: &[Tool] = &[
         description: "Create a worktree exactly as the app's create-worktree dialog does: under \
             the project's .claude/worktrees/, recorded as created by the app, shown in every \
             window. A coordinator's worker starts on its workers' default model and effort \
-            unless the call names its own. Two alternatives. (1) A literal branch: branch, with \
+            unless the call names its own; with no such model, on the default model of Settings. Two alternatives. (1) A literal branch: branch, with \
             mode new_branch (default, \
             starts a new branch at HEAD), existing_local (checks out a local branch no worktree \
             holds) or track_remote (starts a local branch from <remote>/<branch>), and name as the \
@@ -1290,7 +1290,7 @@ const TOOLS: &[Tool] = &[
             comes before the worker runs: a worker_started, worker_start_failed or worker_no_room \
             event tells you how the start went, so go on with other work and do not start the \
             task again before it. The worker starts on the model and effort you were given as your \
-            workers' default.",
+            workers' default; with no such model, on the default model of Settings.",
         properties: || json!({"task": {"type": "string", "minLength": 1}}),
         required: &["task"],
         read_only: false,
@@ -2386,6 +2386,21 @@ mod tests {
         }
     }
 
+    /// #2992 FR-015: both tools that start a coordinator's worker say which model it runs on when
+    /// nothing names one.
+    #[test]
+    fn default_models_are_named_by_the_tools_that_start_a_worker() {
+        for name in ["create_worktree", "start_task"] {
+            let tool = TOOLS.iter().find(|t| t.name == name).unwrap();
+            let words: Vec<_> = tool.description.split_whitespace().collect();
+            let text = words.join(" ");
+            assert!(
+                text.contains("the default model of Settings"),
+                "{name}: {text}"
+            );
+        }
+    }
+
     /// #2451 (FR-006, SC-004) and #2460: the coordinator requests are user-only. No tool carries
     /// them, so the catalog lists none and a call by any of their names is the unknown-tool answer.
     #[test]
@@ -2397,6 +2412,7 @@ mod tests {
             "start_coordinator_session",
             "remove_coordinator",
             "get_coordinator_runtime",
+            "set_default_model",
         ] {
             assert!(!listed.contains(name), "{name} is in the catalog");
             for parsed in [

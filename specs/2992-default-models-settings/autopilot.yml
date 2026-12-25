@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-80lu43
 started: 2026-12-25
 phase: milestones
-next_step: M1 T007 and T013 (client package), then the start paths
+next_step: M1 T032 checks, then code review A and B and ui-review
 prs: []
 milestones:
   - id: M1
@@ -206,6 +206,6 @@ reviews:
     head: 159de3e7c8763644d4b752b329fe6f2f0a0bf89e
     verdict: "CLEAN (3 MINOR noted in tasks.md)"
 declined: []
-handover: "Done: T001-T006, T008-T012 (core, vectors, migration 0039, store, service, route, snapshot and feed); tests green on SQLite and PostgreSQL. Generated TypeScript types are current (pnpm install is done). Next: 1. T007 and T013, the client package: proto/tests/real/defaultModels.test.ts (pattern: connected() and ask() in real/coordinators.test.ts) and mockContract.test.ts replay vectors/default-models-frames.json; then types.ts (Snapshot.defaultModels, Change), wire.ts (snapshot line 124, change switch line 137), order.ts applyOne, api.ts beside setCoordinatorChoices, RealOrchestratorApi.ts line 1096, mock/index.ts line 1637 (pushBatch, isOwner). With them T026: the mock's startCoordinatorSession/startCoordinator go through coordinatorState and set no runtime.session yet. 2. T014-T019, then T022, T023: argv of the stand-in CLI is structured::record(dir, 'argv-record'); the rig with a real daemon is Coordinating/coordinating()/tool_call in ws_coordinator_runtime.rs and tests/hold_and_first.rs line 410; extend tests/orchestrator/ws_default_models.rs, which has set(), exec(), pushed_pair(). TokenService::default_models_for_start() (a failed read warns and counts as Default) is written for T022/T023 and unused until then, so clippy -D warnings is red now. 3. T020, T021, T024, T025, T027-T032 per tasks.md, with its Tasks review notes. CoordinatorPage.tsx shows the two model lines (testIDs coordinator-choices, coordinator-worker-choices-shown). Local PostgreSQL: initdb from /usr/lib/postgresql/*/bin as user postgres, URL with sslmode=disable. Then reviews: write the prompts to /tmp/scratch-2992/ and return REVIEW-NEEDED; PR text to /tmp/scratch-2992/pr-title and pr-body. Repeat the check of PR 2990 (plan D8) before the PR."
+handover: None.
 escalation: None.
 followups: []

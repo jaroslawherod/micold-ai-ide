@@ -18,3 +18,27 @@
 - Green: 6 tests of `--test orchestrator` (`default_models`, `every_shipped_version`) and 2 of `--lib`
   pass, on SQLite and on PostgreSQL 54329 (`MICOLD_TEST_POSTGRES_URL`).
 - Refactor: the store uses `StoreHandle::run` instead of a helper of its own.
+
+## Cycle 3: client package and mock (U16, U26)
+
+- Red: 17 failures (`setDefaultModel is not a function`, the snapshot's pair undefined).
+- Green: protocol suite 475 passed.
+
+## Cycle 4: start paths (A1 to A3, A5, A9 to A16, U17 to U21)
+
+- Red: with the request in place and the start paths untouched, 7 tests of `--test orchestrator` and one
+  of `--lib` failed on the model a start was given (`left: None, right: "opus"` and the like).
+- Green: all of `default_models_` pass. Three tests were corrected on the way for how they set the scene
+  (one stand holds one worker at a time, how a session is ended, the name of the auto-start rule).
+- Refactor: none needed.
+
+## Cycle 5: tool descriptions (U8)
+
+- Red: `default_models_are_named_by_the_tools_that_start_a_worker` failed. Green: 9 passed.
+
+## Cycle 6: Settings, view and dialog (U22 to U25, A4, A17 to A21)
+
+- Red: 10 of the Jest tests failed. The browser spec was written before its first run but after the code:
+  it was not seen failing, the section it opens did not exist before.
+- Green: client Jest 2762 passed; Playwright Chromium 90 passed (`default-models`, `settings-layout`,
+  `pseudo`, `coordinator*`, `rtl`). Firefox and WebKit run in CI.
