@@ -12,10 +12,15 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-42w8e0
 started: 2026-12-25
-phase: plan
-next_step: "Run the plan re-review (round 2, sonnet), act on it, then the tasks unit"
+phase: tasks
+next_step: "Run the tasks review (/tmp/scratch-3001/tasks-review-prompt.txt), act on it, then open the design PR"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T048
+    tier: full
+    deliverable: "Stop a turn, edit, take back, remove and release queued messages, and read a cut permission request in the web client"
+    state: queued
 tasks:
   - id: spec
     unit: Spec unit
@@ -32,11 +37,24 @@ tasks:
     model: opus
     effort: default
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: local-gate
         status: excluded
         reason: documents only, no code to build or test
+  - id: tasks
+    unit: Tasks unit
+    model: sonnet
+    effort: default
+    executes: unit
+    state: running
+    gates:
+      - gate: local-gate
+        status: run
+        result: doc-set and criteria checks green
+      - gate: rust-and-jest
+        status: excluded
+        reason: documents only
 decisions:
   - id: D1
     phase: spec
@@ -65,7 +83,7 @@ decisions:
   - id: D5
     phase: plan
     question: "How many implementation milestones?"
-    answer: "One, with five hand-over steps inside it: the owner asked for as few pull requests and CI round trips as the plan allows"
+    answer: "One, with hand-over points inside it: the owner asked for as few pull requests and CI round trips as the plan allows"
     by: agent-resolved
     evidence: "orchestrator prompt of the plan unit; plan.md Complexity Tracking"
   - id: D6
@@ -110,7 +128,7 @@ reviews:
     scope: design
     snapshot: "1f5d319793949705169fb182d731face489e4eaa:f538e0b1b17c665a08507edf1877491bb58f707f"
     head: f538e0b1b17c665a08507edf1877491bb58f707f
-    verdict: pending
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR, all fixed; no further plan re-review (orchestrator scope)"
 declined: []
 handover: None.
 escalation: None.

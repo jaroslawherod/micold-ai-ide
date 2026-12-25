@@ -54,12 +54,12 @@ on hold, not empty, and the phase is not `not_running`.
 
 A change made in another window while editing changes the list, never the form.
 
-**Take back** (draft `queue-take:<session>`): `none` → `asking { entry, text, pictures: name[], listed: id[] }` (`listed`: the queue's ids at the press) → answered: into the composer, `none`;
+**Take back** (draft `queue-take:<session>`): `none` → `asking { entry, text, pictures: name[], equal: number }` (`equal`: how many listed entries had this text and these picture names at the press, the taken one included) → answered: into the composer, `none`;
 refused `queue_gone`: notice, `none`; no answer: `unsettled` → first input of the next open: still queued: `none`; else: text
 into the composer, notice naming `pictures`, `none`.
 
-*Still queued*: an entry has the id `entry`, or an entry whose id is not in `listed` has the same text and the same picture names
-in order. The second form finds the message after a daemon restart, which gives restored messages new ids (R5).
+*Still queued*: an entry has the id `entry`, or at least `equal` entries have the same text and the same picture names in order.
+The second form finds the message after a daemon restart, which gives restored messages new ids (R5, R6).
 
 Into the composer: text appended to the draft (after a blank line when there is one), pictures appended. The limits are checked by
 **Send**, as today. Available only when both drafts are empty and no take-back is in progress.

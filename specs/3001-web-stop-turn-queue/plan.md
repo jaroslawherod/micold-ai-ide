@@ -221,7 +221,7 @@ lengths, as `PromptImage` does.
 | daemon: `tests/structured_input.rs`, `structured_input_saved.rs` | `detail` of each refusal over the socket; a gone entry edited to `/model` says gone; ids of a restarted daemon do not repeat |
 | orchestrator, real daemon over sockets: `ws_turn_queue.rs` | E1 to E8 below |
 | protocol, Jest: `tests/real/transcript.test.ts`, `RealOrchestratorApi.test.ts` | decoding; a push of another `stream` is dropped; each request and refusal |
-| client, Jest: `queue.test.ts` (take-back settled after new ids, with an equal entry listed before and not; no `gone` on remount, `reset` or reconnect with an open edit), `TurnStrip`, `QueueCard`, `PermissionCard`, `TranscriptView`, `readOnly` tests | every acceptance scenario's view; edit and take-back state machines; reader has no control; disconnected disables; texts in both languages |
+| client, Jest: `queue.test.ts` (take-back settled after new ids, in the same run and with new ids, with an equal entry listed before and not; no `gone` on remount, `reset` or reconnect with an open edit), `TurnStrip`, `QueueCard`, `PermissionCard`, `TranscriptView`, `readOnly` tests | every acceptance scenario's view; edit and take-back state machines; reader has no control; disconnected disables; texts in both languages |
 | browser, Playwright (3 engines): `turn-queue.spec.ts`, `geometry.spec.ts`, `visual/screens.ts` | the four stories with keyboard only and at 390 px; a long queue keeps composer and transcript in view, on the desk too; a 1 MB input read to its last character |
 
 End-to-end cases (FR-024). The stand-in CLI is the daemon suite's `fake_stream_cli`, which replays recorded Claude Code lines; that
@@ -251,16 +251,15 @@ the queue is shown without its controls.
 ## Delivery
 
 One milestone **M1**, one pull request titled `#3001: <issue title>`, with the `run-e2e` label so that the three browser engines run
-before the merge (a pull request otherwise runs Chromium only). Work inside it goes in this order, each step green on its own:
+before the merge (a pull request otherwise runs Chromium only). Work inside it goes by the phases of [tasks.md](tasks.md), each green on its own:
 
-1. core and daemon: the three gaps, the wire change, the mark;
-2. client API types, orchestrator requests and relay, E1 to E8;
-3. protocol package and mock;
-4. client: turn strip and interrupted mark (US1), queue (US2, US3), permission input (US4);
-5. Playwright, guide.
+1. core and daemon: the three gaps, the wire change;
+2. the input relay: client API types, orchestrator, protocol package, view state;
+3. to 6. one user story each, from its failing tests through orchestrator, protocol package, client and guide;
+7. the three browser engines, screenshots, review.
 
 ## Complexity Tracking
 
 | Violation | Why needed | Simpler alternative rejected because |
 |---|---|---|
-| Task-size gate: M1 is larger than one working day | The project owner asked for as few pull requests and CI round trips as the plan allows. The five steps above are the hand-over points: each ends with a commit and a ledger entry, so a fresh session can take the next one | Two milestones (stop and permission input; then the queue): stopping a turn puts messages on hold, and without the queue and its release a user could not see or send them. A server-only first milestone ships nothing a user can use |
+| Task-size gate: M1 is larger than one working day | The project owner asked for as few pull requests and CI round trips as the plan allows. The phases above are the hand-over points: each ends with a commit and a ledger entry, so a fresh session can take the next one | Two milestones (stop and permission input; then the queue): stopping a turn puts messages on hold, and without the queue and its release a user could not see or send them. A server-only first milestone ships nothing a user can use |

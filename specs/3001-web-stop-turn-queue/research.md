@@ -60,8 +60,10 @@ All paths are in this repository as of `849cc14`.
   daemon handles a take as it reads it, while an open first needs a handshake and the history. So the first input of the later open
   shows the outcome of the take. Decision D4 of the ledger excludes a new service rule.
 - **Across a daemon restart**: restored messages have new ids (R5), so the id alone would read "gone" and the next **Send** would
-  repeat the message. An entry with an id that was not listed at the press and with the same text and picture names counts as still
-  queued. An equal message that was already listed does not. If another window queued an equal one meanwhile, the composer is left
+  repeat the message. The client remembers how many listed messages had the same text and picture names at the press, the taken one
+  included. It counts as still queued when its id is listed, or when at least that many equal messages are listed. So an equal
+  message that was already waiting does not stand in for the taken one.
+- **Residual of the count**: when another window queued an equal message meanwhile, the count is reached, the composer is left
   unchanged and that message is in the list.
 - **Residual**: the two are served by different tasks of the daemon, so the order is not a guarantee. An entry delivered in just that
   moment is put in the composer too; the notice says that it may have been sent.
@@ -90,3 +92,33 @@ The card's preview holds up to 64 KiB (`PREVIEW_BYTES`), so only a larger input 
 
 A turn the CLI begins on its own, as when a background command ends (#2995), is `Idle` for the daemon. By the spec's definition a turn
 answers a message, so no **Stop** is shown for it. Out of scope here; nothing changes for it.
+
+## R10. Which requests a held task refuses (#2956)
+
+- **Decision**: `release_queue` and `edit_queued` are refused `on_hold` / `waits_for_room`; the other five requests are not.
+- **Rationale**: the rule of #2956 is that such a worker is given no input. These two put messages or new text into the session.
+  Stopping, removing, taking back and reading give the agent nothing to do.
+- **Rejected**: refusing all seven: the user could not stop a turn or clear the queue of a held worker. **Rejected**: refusing only
+  `release_queue`: an edit changes what the worker will be told while it is held.
+
+## R11. The audit action of **Stop the session**
+
+- **Decision**: a new action `session.halt`.
+- **Rationale**: `end_session` records `session.stop` today. The log must tell a session that was kept from one that was removed.
+- **Rejected**: reuse of `session.stop`: the two read the same. **Rejected**: renaming what `end_session` records: it changes the
+  meaning of entries already written.
+
+## R12. Room on the desk
+
+- **Decision**: `DESK_CHAT_HEIGHT` rises from 304 to 416; then the queue list gives way, then the item above. The transcript's
+  40 px floor stays (contracts/ui.md).
+- **Rationale**: spec.md says a long queue never pushes the composer or the transcript off the screen.
+- **Rejected**: the transcript shrinking to nothing: it breaks that sentence. **Rejected**: the queue in a dialog on the desk: a
+  second presentation of the same list, against spec FR-007 (by the composer).
+
+## R13. Unknown input and empty input
+
+- **Decision**: the client holds `SessionInputView | null`; `null` until the first `opened` of a mount and after a `reset`.
+- **Rationale**: an empty queue that only means "not heard yet" would mark an open edit `gone` and settle a take-back wrongly.
+- **Rejected**: starting from the empty view: exactly that error. **Rejected**: a separate `loaded` flag: it can disagree with the
+  value it describes.

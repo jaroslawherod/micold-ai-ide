@@ -327,4 +327,6 @@ check the end of the input is readable, then answer it.
 - Reordering waiting messages, or sending one ahead of the others.
 - The coordinator's queue of tasks, which is a different queue with its own actions.
 - Stopping a single background subagent.
+- Stopping work the agent starts by itself, as when a background command ends: it answers no message, so it is
+  not a turn (Terms).
 - Showing the whole text of other content the transcript cuts, such as tool results.

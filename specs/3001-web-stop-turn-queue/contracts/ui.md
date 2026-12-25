@@ -24,13 +24,17 @@ One column of `COLUMN_WIDTH` under the transcript: queue card, turn strip, compo
 
 **Height**: `QUEUE_MAX_HEIGHT` = 200 px in `theme/layout.ts`; the list scrolls inside the card. The card gives way before the composer
 does. When the view is `tight` (the desk on a phone) the card starts folded to its header; `FoldToggle` opens it, at most 96 px of list.
-On the desk under a waiting item, the chat's `DESK_CHAT_HEIGHT` (304) has no room for the strip and the folded card. It rises to
-416 (304, plus 40 strip, 42 card header, 2 × `spacing.md`), and the item above gives way, down to `DESK_ITEM_MIN_HEIGHT`; the
-constant's comment says what it holds. With the overdue notice in the strip's place, or with the card opened, the transcript's line
-gives way (to 0). The composer never does.
+The transcript keeps its floor in every state: `TRANSCRIPT_MIN_HEIGHT_TIGHT` (40) and `TRANSCRIPT_MIN_HEIGHT` (96) in
+`TranscriptView.tsx` do not change. What changes is that the queue list's wrapper takes `flexShrink: 1, minHeight: 0` and scrolls
+in what is left. On the desk under a waiting item, the chat's `DESK_CHAT_HEIGHT` (304) has no room for the strip and the folded
+card. It rises to 416 (304, plus 40 strip, 42 card header, 2 × `spacing.md`); the constant's comment says what it holds. With the
+overdue notice in the strip's place, or with the card opened, the order of giving way is: the queue list (down to nothing), then the
+item above (down to `DESK_ITEM_MIN_HEIGHT`). The transcript's line and the composer never do.
 
 `geometry.spec.ts` pins: transcript and composer whole in view with 20 waiting messages at 1280 and 390 px; on the desk at 390 px,
-also at 667 px height, the composer whole in view with the strip and the folded card, and with the overdue notice.
+also at 667 px height, the composer and at least 40 px of transcript in view with the strip and the folded card, with the card
+opened, and with the overdue notice. Should 667 px not hold one of these, the same pull request narrows the *Very long messages and
+long queues* edge case of spec.md and the desk claim of plan.md to what holds, and the pull request body says so.
 
 **Narrow** (below `BREAKPOINT`): rows keep one line of text and all three actions; header and notice buttons wrap.
 
