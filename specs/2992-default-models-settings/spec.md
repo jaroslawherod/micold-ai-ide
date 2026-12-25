@@ -290,8 +290,9 @@ leave the user guessing; the feature works without it.
   same values there after a restart.
 - **SC-006**: 0 models outside the offered list can be stored as a default.
 - **SC-007**: End-to-end tests cover the chain from a pick in Settings to a session started on it: a
-  browser test in every supported browser against the mock API; shared request, push and resolution
-  vectors checked against both the mock and the real orchestrator; and a test with a real orchestrator
+  browser test in every supported browser against the mock API; shared request and push vectors checked
+  against both the mock and the real orchestrator; shared resolution vectors checked against the core's
+  resolution and the mock; and a test with a real orchestrator
   and daemon that observes the model the session was started with.
 
 ## Assumptions

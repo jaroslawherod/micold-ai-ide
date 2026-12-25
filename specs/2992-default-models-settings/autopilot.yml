@@ -11,11 +11,29 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-en96qp
 started: 2026-12-25
-phase: plan
-next_step: tasks unit
+phase: tasks
+next_step: tasks review by the orchestrator, then milestone M1 (design and code in one PR)
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T032
+    tier: full
+    deliverable: default models of coordinators and workers chosen in Settings, used by later starts and named in the coordinator view
+    state: queued
 tasks:
+  - id: T
+    unit: tasks unit
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: doc-set-complete
+        status: run
+        result: green
+      - gate: scoped-gate
+        status: excluded
+        reason: tasks unit changes only specs
   - id: C
     unit: clarify unit
     model: opus
@@ -131,6 +149,12 @@ decisions:
     answer: Whichever PR merges second; the lines are one component, CoordinatorModels, so only its placement moves
     by: agent-resolved
     evidence: "plan.md#D8; PR 2990 at 3c2f17c24 deletes CoordinatorPage.tsx"
+  - id: D15
+    phase: tasks
+    question: Is the design shipped in its own PR before M1?
+    answer: No, design and implementation go in ONE pull request, one milestone M1 covering the whole plan, not split although above 15 tasks and 800 lines
+    by: user
+    evidence: "orchestrator's tasks unit prompt: the user asked for fewer, larger PRs"
 reviews:
   - review: Spec review
     round: 1
@@ -151,6 +175,6 @@ reviews:
     head: e38a99214620c711a50fecee19ec63db73a2a35b
     verdict: "CLEAN (round 1: 3 MAJOR; round 2: 1 MAJOR fixed by dropping the chip gate)"
 declined: []
-handover: "Spec and plan reviewed. Next: tasks unit, one milestone, one PR."
+handover: "Tasks cut (T001-T032, M1) and analyzed. No design PR: design and code ship together. Next: tasks review, then M1 by the brief in tasks.md, Milestones (run speckit-tdd-plan before speckit-implement)."
 escalation: None.
 followups: []
