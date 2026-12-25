@@ -458,6 +458,24 @@ reviews:
     snapshot: "6ee6ef113c2fb29203a177a0f9389bd4a4601113:2a5a54a0e7aa34673e20d757326657964d986293"
     head: 2a5a54a0e7aa34673e20d757326657964d986293
     verdict: pending
+  - review: Review A M2
+    round: 1
+    scope: M2
+    snapshot: "6ee6ef113c2fb29203a177a0f9389bd4a4601113:2a5a54a0e7aa34673e20d757326657964d986293"
+    head: b30f90d9d87981bccc589ee76e1bf7fb4c0edc1d
+    verdict: "CHANGES: 1 MAJOR 2 MINOR; A1 and A2 fixed with tests, A3 fixed, prose only (clock assumption, research R2); round 2 on the fix diff"
+  - review: Review B M2
+    round: 1
+    scope: M2
+    snapshot: "6ee6ef113c2fb29203a177a0f9389bd4a4601113:2a5a54a0e7aa34673e20d757326657964d986293"
+    head: b30f90d9d87981bccc589ee76e1bf7fb4c0edc1d
+    verdict: "CLEAN: 2 MINOR; B1 done (both tests seen red, cycle log), B2 is the run-e2e label of the PR"
+  - review: Review A M2
+    round: 2
+    scope: M2
+    snapshot: "3e98e2cf19dfb5110a0cb42d290b7202288f3942:b30f90d9d87981bccc589ee76e1bf7fb4c0edc1d"
+    head: b30f90d9d87981bccc589ee76e1bf7fb4c0edc1d
+    verdict: pending
 declined: []
 tokens:
   - phase: M1
@@ -550,10 +568,55 @@ tokens:
     tool_calls: 0
     rebuilds: 0
     review_rounds: "-"
+  - phase: M2
+    kind: unit
+    unit: "implement (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 342042
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M2
+    kind: unit
+    unit: "review A round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 115232
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
+  - phase: M2
+    kind: unit
+    unit: "review B round 1 (harness total under input, not split)"
+    model_name: not given
+    effort_level: high
+    executes: unit
+    input: 127859
+    cache_read: 0
+    cache_write: 0
+    output: 0
+    cost_eq: 0
+    wall_s: 0
+    tool_calls: 0
+    rebuilds: 0
+    review_rounds: "-"
 handover: |
-  M2 (T012 to T019) is written, checked locally and pushed. M1 is done.
-  Next: the orchestrator dispatches round 1 of reviews A (opus) and B (sonnet) of M2 over a76a8230..HEAD. Fix what they find, record it with
-  record-verdict.sh, set M2 (milestone and task) to done, start M3 with T020.
+  M2 (T012 to T019): round 1 of the reviews is fixed and recorded (A: A1 to A3 fixed; B was CLEAN), pushed. M1 is done.
+  Next: the orchestrator dispatches round 2 of review A (sonnet) over 4c52f57f..b30f90d9. CLEAN: record it, set M2 (milestone and task)
+  to done, start M3 with T020. Else fix what it finds first.
   Open: T011 and T019 (tuning::t1, t2) are unrun here; the PR needs the label run-e2e.
 escalation: None.
 followups: []
