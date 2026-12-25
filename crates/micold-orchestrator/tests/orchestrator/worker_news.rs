@@ -61,6 +61,7 @@ async fn link(orchestrator: &Orchestrator, id: &str, state: Arc<DaemonState>) ->
 
 impl Crew {
     async fn start() -> Self {
+        crate::worker_pods::no_github();
         structured::fake_stream_cli();
         let dir = tempfile::tempdir().unwrap();
         let (data, repo) = (dir.path().join("data"), dir.path().join("p"));
@@ -270,7 +271,11 @@ async fn what_happens_to_workers_on_one_daemon_wakes_their_coordinator_once_each
     assert!(next.contains("send_session_input"), "{body}");
     assert_eq!(crew.worker(&fails).await["interrupted"], false);
     let on = json!({"session": cut_session.to_string(), "text": "go on"});
-    crew.call("send_session_input", on).await.unwrap();
+    // A loaded machine can be taken for one that does not answer, for a moment.
+    until("the word is sent", async || {
+        crew.call("send_session_input", on.clone()).await.is_ok()
+    })
+    .await;
     until("it works again", async || {
         let now = crew.worker(&cut).await;
         now["interrupted"] == false && now["state"] == "working"

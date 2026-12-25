@@ -527,7 +527,7 @@ async fn the_played_listener_runs_a_real_daemon_for_every_instance() {
 }
 
 /// GitHub that nobody answers for: what a token may do is not verified, and nothing leaves the test.
-fn no_github() {
+pub(crate) fn no_github() {
     static CLOSED: OnceLock<()> = OnceLock::new();
     CLOSED.get_or_init(|| std::env::set_var("MICOLD_GITHUB_API_URL", "http://127.0.0.1:9"));
 }
