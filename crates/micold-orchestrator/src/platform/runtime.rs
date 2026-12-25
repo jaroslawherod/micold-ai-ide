@@ -1522,6 +1522,7 @@ async fn serve_all(
             .await
             .map_err(io::Error::other)?;
     }
+    let mut _exits = None;
     if let Some(tokens) = &tokens {
         shared.keep_env_notices_in(Arc::clone(tokens));
         // A worker whose process exits by itself settles its unit and questions (#2778 FR-036).
@@ -1540,11 +1541,11 @@ async fn serve_all(
                 .coordinator_template()
                 .is_some_and(|template| template.on_unlinked == config::OnUnlinked::Keep)
         });
-        messages::watch_worker_exits(
+        _exits = Some(AbortOnDrop(messages::watch_worker_exits(
             Arc::downgrade(&shared),
             Arc::clone(tokens),
             keeping.map(Arc::downgrade),
-        );
+        )));
         // The shared PR poller (#2778 M6): its first cycle reconciles every open monitor once.
         pr_watch::watch(Arc::downgrade(&shared), Arc::clone(tokens));
         // The task book is read back before any link is served (#2309, FR-006); the store blocks
