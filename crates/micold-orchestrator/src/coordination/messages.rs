@@ -779,12 +779,13 @@ fn capacity_fingerprint(
 /// is a capacity transition. While a `running` unit has a session, every [`EXIT_EVERY`] ticks the
 /// directory is listed and the stopped or lost ones ([`LostWatch`]) are [`settle_exited`]; their
 /// tasks settle and `capacity_free` goes out. The units of an offline daemon that has an instance in
-/// `keeping` are never ended (BUG-2829). Ends when `shared` is dropped.
+/// `keeping` are never ended (BUG-2829). Ends when `shared` is dropped, or when the caller aborts
+/// it: an orchestrator that stopped must not look again, for a pointer it parks dies with it.
 pub(crate) fn watch_worker_exits(
     shared: std::sync::Weak<crate::platform::runtime::Shared>,
     tokens: std::sync::Arc<crate::trackers::tokens::TokenService>,
     keeping: Option<std::sync::Weak<crate::fleet::provisioning::ProvisioningService>>,
-) {
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut every = tokio::time::interval(CAPACITY_WATCH);
         let mut tick: u32 = 0;
@@ -932,7 +933,7 @@ pub(crate) fn watch_worker_exits(
                 tracing::warn!(code = %error.code, "settling exited workers failed: {}", error.message);
             }
         }
-    });
+    })
 }
 
 /// Close every open question of `unit`, whose worker is gone.
