@@ -141,6 +141,44 @@ else
   check "the local stack runs the orchestrator, and daemons with no sign-in" '! grep -q "replicas: 0" <<<"$out" && ! grep -q "signIn" <<<"$out"'
   render local --state-values-set claudeSignIn=true,fakes=true
   check "a saved sign-in and the fake GitHub reach the daemons" 'grep -q "signIn" <<<"$out" && grep -q "http://fake-github:8080" <<<"$out"'
+  # The policy of the daemon pods (#3015). daemon_policy: its rules besides DNS, the orchestrator and public 443, as JSON; "off" with none.
+  daemon_policy() { python3 -Ic 'import sys, json, yaml
+p = [d for d in yaml.safe_load_all(sys.stdin) if d and d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "micold-daemons"]
+def fixed(r): return r["ports"][0]["port"] in (53, 8443) or r["to"][0].get("ipBlock", {}).get("cidr") == "0.0.0.0/0"
+print(json.dumps([p[0]["metadata"]["namespace"]] + [r for r in p[0]["spec"]["egress"] if not fixed(r)]) if p else "off")' <<<"$out"; }
+  fake_rule() { printf '{"to": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "%s"}}, "podSelector": {"matchLabels": {"app.kubernetes.io/name": "fake-github"}}}], "ports": [{"protocol": "TCP", "port": 8080}]}' "$1"; }
+  render e2e-workers --state-values-set namespace=n1,sessionsNamespace=s1
+  check "the workers release limits its daemon pods, with the fake GitHub as the one exception" '[ "$rc" = 0 ] && [ "$(daemon_policy)" = "[\"s1\", $(fake_rule n1)]" ]'
+  check "and its client API is on a node port, so that pods can try it" 'grep -q "nodePort: 30730" <<<"$out"'
+  render policy
+  check "the policy release limits the pods of a sessions namespace of its own, with no exception" '[ "$rc" = 0 ] && [ "$(daemon_policy)" = "[\"micold-e2e-sessions\"]" ]'
+  for e in e2e-tokens e2e-listener e2e-coordinator e2e-provisioner prod; do
+    render "$e"
+    check "$e leaves the policy of the daemon pods off" '[ "$rc" = 0 ] && [ "$(daemon_policy)" = off ]'
+  done
+  # The local stack: on from the start, the owner's file over it, the fake GitHub after the owner's entries.
+  render local
+  check "the local stack limits its daemon pods, with no exception" '[ "$rc" = 0 ] && [ "$(daemon_policy)" = "[\"micold\"]" ]'
+  render local --state-values-set fakes=true
+  check "with the fake GitHub it is the one exception" '[ "$rc" = 0 ] && [ "$(daemon_policy)" = "[\"micold\", $(fake_rule micold)]" ]'
+  own="$work/network-policy.yaml"
+  printf 'exceptions:\n  - cidr: 192.168.1.20/32\n    ports: [443]\n' >"$own"
+  own_rule='{"to": [{"ipBlock": {"cidr": "192.168.1.20/32"}}], "ports": [{"protocol": "TCP", "port": 443}]}'
+  render local --state-values-set "networkPolicyFile=$own"
+  check "the owner's file adds a service and leaves the policy on" '[ "$rc" = 0 ] && [ "$(daemon_policy)" = "[\"micold\", $own_rule]" ]'
+  render local --state-values-set "networkPolicyFile=$own,fakes=true"
+  check "the fake GitHub comes after the owner's service" '[ "$rc" = 0 ] && [ "$(daemon_policy)" = "[\"micold\", $own_rule, $(fake_rule micold)]" ]'
+  echo 'enabled: false' >"$own"
+  render local --state-values-set "networkPolicyFile=$own,fakes=true"
+  check "the owner's file turns the policy off" '[ "$rc" = 0 ] && [ "$(daemon_policy)" = off ]'
+  echo '# nothing chosen' >"$own"
+  render local --state-values-set "networkPolicyFile=$own"
+  check "a file with nothing in it leaves the policy on" '[ "$rc" = 0 ] && [ "$(daemon_policy)" = "[\"micold\"]" ]'
+  for bad in 'exceptions: [{cidr: 192.168.1.20, ports: [443]}]|exceptions[0]: 192.168.1.20 is not an address range' 'exceptions: gitea|got string, want array' 'enable: false|additional properties'; do
+    echo "${bad%%|*}" >"$own"
+    render local --state-values-set "networkPolicyFile=$own,fakes=true"
+    check "refused with the chart's message: ${bad%%|*}" '[ "$rc" != 0 ] && grep -qF -- "${bad##*|}" <<<"$out"'
+  done
   # state <environment> <release> <key>: a setting of the release in the resolved helmfile.
   state() { helmfile -q -f "$HELMFILE" -e "$1" build 2>/dev/null | python3 -Ic 'import sys, yaml
 r = [r for d in yaml.safe_load_all(sys.stdin) for r in (d or {}).get("releases", []) if r["name"] == sys.argv[1]]

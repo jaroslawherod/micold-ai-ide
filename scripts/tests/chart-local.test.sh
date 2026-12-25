@@ -3,7 +3,7 @@
 # overlay. Renders deploy/environments/prod/micold.yaml (A) and deploy/environments/prod/micold.yaml + deploy/environments/local/micold.yaml (B, B' with the fakes)
 # and fails on any difference outside the allowed groups of
 # specs/2657-local-stack-prod-chart/contracts/chart-values.md: (a) images and pull policy, (b) test
-# fakes, (c) access, (d) the data binding, and (f) #2689's provisioner and listener (FR-020). Negative controls
+# fakes, (c) access, (d) the data binding, (f) #2689's provisioner and listener (FR-020), and (g) #3015's policy of the daemon pods. Negative controls
 # (a state mode, a resource, a probe-bearing ops switch, a Service type) must each fail it. Needs `helm`
 # (scripts/dev/install-kube-tools.sh); skips without it.
 
@@ -49,6 +49,7 @@ d	^CronJob/micold-db-dump
 d	^PersistentVolumeClaim/micold-data:.*storageClassName$
 f	^(DaemonTemplate/default|Deployment/micold-listener|Role/micold-listener|RoleBinding/micold-listener|Secret/micold-listener-credential|ServiceAccount/micold-listener|ServiceAccount/micold-provisioner|Role/micold-orchestrator-instances|RoleBinding/micold-orchestrator-instances)$
 f	^Deployment/micold-orchestrator:.*\.(automountServiceAccountToken|serviceAccountName|volumes\[listener-credential\]|volumeMounts\[listener-credential\])$
+g	^NetworkPolicy/micold-daemons$
 ALLOWED
 
 # diffrender <A.yaml> <B.yaml>: print every difference as "<Kind>/<name>:<path>" (a document only in one
@@ -110,6 +111,11 @@ for b in B B2; do
   extra="$(disallowed "$tmp/A.yaml" "$tmp/$b.yaml")"
   [ -z "$extra" ] && pass "$b: every difference from production is in an allowed group" || fail "$b: not in an allowed group: $(printf '%s' "$extra" | head -20 | tr '\n' ' ')"
 done
+
+# #3015 (FR-015): the overlay limits what daemon pods can reach, and the switch changes that one object.
+render "${PROD[@]}" "${OVERLAY[@]}" --set networkPolicy.daemons.enabled=false >"$tmp/Boff.yaml"
+extra="$(diffrender "$tmp/Boff.yaml" "$tmp/B.yaml")"
+[ "$extra" = NetworkPolicy/micold-daemons ] && pass "the overlay turns the daemon pods' policy on, and nothing else comes with it" || fail "the daemon pods' policy in the overlay: $(tr '\n' ' ' <<<"$extra" | head -c 300)"
 
 # Negative controls: each must produce a difference (or a render error) the allow-list refuses.
 negative() { # <label> <helm args...>

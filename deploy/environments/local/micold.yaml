@@ -76,3 +76,8 @@ daemonTemplates:
     storage: {size: 2Gi, className: micold-instances, retention: delete}
     allowedSecrets: []
     maxInstances: 8
+# (g) #3015 (FR-015): daemon pods reach DNS, the orchestrator and public addresses on 443 only. The owner adds a service or turns it
+# off in <data directory>/network-policy.yaml (the helmfile's networkPolicyFile), never here.
+networkPolicy:
+  daemons:
+    enabled: true

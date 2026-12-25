@@ -55,14 +55,14 @@ reaches the rest.
 
 **Independent test**: two services, one named; only that one, on that port, answers a daemon pod.
 
-- [ ] T006 [US2] Red cases in `scripts/tests/chart-policy.test.sh` for exceptions (FR-007 to FR-009): `cidr` (IPv4, IPv6), `podLabels`
+- [X] T006 [US2] Red cases in `scripts/tests/chart-policy.test.sh` for exceptions (FR-007 to FR-009): `cidr` (IPv4, IPv6), `podLabels`
   with and without `namespace`, ports as numbers and `{port, endPort?, protocol?}`; each refusal of
   [contracts/chart-values.md](contracts/chart-values.md) with the exact text `networkPolicy.daemons.exceptions[<n>]: <fault>` (no
   destination, both, `namespace` with `cidr`, no or empty `ports`, not a range, port outside 1 to 65535, `endPort` below `port`,
   protocol not `TCP`/`UDP`), refused with the policy off too; unknown key refused by the schema.
-- [ ] T007 [US2] Validation and one egress rule per entry in `chart/templates/_daemon-policy.tpl` and `daemon-networkpolicy.yaml`; the
+- [X] T007 [US2] Validation and one egress rule per entry in `chart/templates/_daemon-policy.tpl` and `daemon-networkpolicy.yaml`; the
   entry's shape in `chart/values.schema.json`; example in the comment of `chart/values.yaml`.
-- [ ] T008 [US2] Red cases in `scripts/tests/helmfile.test.sh`, then `deploy/helmfile.yaml.gotmpl`: state value `daemonPolicy: true` of
+- [X] T008 [US2] Red cases in `scripts/tests/helmfile.test.sh`, then `deploy/helmfile.yaml.gotmpl`: state value `daemonPolicy: true` of
   `e2e-workers` only turns the policy on; with `fakes` on (as in `e2e-workers`) the helmfile **adds** `{podLabels:
   {app.kubernetes.io/name: fake-github}, namespace: <release namespace>, ports: [8080]}` after the other entries, and `policy` renders
   no exception (a case of its own); `deploy/environments/e2e/workers.yaml` sets `orchestrator.api.nodePort`
