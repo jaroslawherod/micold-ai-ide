@@ -24,7 +24,8 @@ coordinators and workers in Settings).
 **Terms**: a *worker* is a session that a coordinator starts, by creating a session or worktree or by
 starting a queued task, whether the coordinator or the runtime on its behalf starts that task. A
 *Settings default* is one of the two values this feature adds. The *CLI's default* is the model the
-AI CLI runs when no model is named.
+AI CLI runs when no model is named. The *installation* is the scope in which users share
+coordinators (a tenant).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -52,6 +53,12 @@ and the worker on the second.
    "Default" and only the models that the AI CLI of those sessions accepts.
 5. **Given** both defaults are set, **When** the installation is restarted, **Then** Settings shows the
    same two values, and sessions started afterwards run on them.
+6. **Given** a viewer, or a coordinator or worker, **When** it requests a change of a default, **Then**
+   the request is refused, nothing changes and no audit entry is added.
+7. **Given** an owner or operator, **When** they change a default, **Then** one audit entry records
+   the actor, the default and the values before and after.
+8. **Given** a change request naming a model the picker does not offer, **When** it is handled,
+   **Then** it is refused with a reason and nothing changes.
 
 ---
 
@@ -119,8 +126,12 @@ leave the user guessing; the feature works without it.
    "Default", or opens the coordinator dialog, **Then** the value reads as "Default" with M named.
 2. **Given** both Settings defaults are at "Default", **When** the same places are viewed, **Then**
    they read as #2811 shows them.
-3. **Given** a coordinator page is open, **When** the default is changed in Settings by anyone,
-   **Then** the page shows the new value without a reload.
+3. **Given** a coordinator page is open, **When** the worker default is changed in Settings by
+   anyone, or the coordinator default while its session is not running, **Then** the page shows the
+   new value without a reload.
+4. **Given** a running coordinator that started on M1, **When** the coordinator default becomes M2,
+   **Then** the page still shows what the session runs on, and the dialog shows "Default" with M2
+   for the next start.
 
 ---
 
@@ -159,7 +170,8 @@ leave the user guessing; the feature works without it.
 
 - **FR-001**: The installation MUST hold two values: a default model for coordinators and a default
   model for workers, each "Default" (none) or a named model. Both start at "Default", are independent
-  of each other, and survive a restart and an upgrade.
+  of each other, and survive a restart and an upgrade. One installation's defaults MUST NOT
+  apply to, or be shown in, another.
 - **FR-002**: Settings MUST show both values, each labelled for what it applies to, and let the user
   change each on its own. A short text MUST say that a change applies to sessions started afterwards
   and that a choice made for a coordinator or worker wins.
@@ -189,7 +201,8 @@ leave the user guessing; the feature works without it.
   could not be stored MUST be reported there, and the value in force shown.
 - **FR-013**: Where #2811 shows a coordinator's or its workers' model as "Default" (coordinator page and
   dialog), the named Settings default, if any, MUST be shown with it, and follow changes without a
-  reload. A model the running session has reported still takes precedence there, as in #2811.
+  reload. A model the running session has reported still takes precedence there, as in #2811. Child
+  rows are unchanged from #2811.
 - **FR-014**: Every new text MUST be translatable and present in every shipped language, and every new
   visual MUST use the theme's tokens only, in light and dark. No new text may name a daemon, pod or
   node.

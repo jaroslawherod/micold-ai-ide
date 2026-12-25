@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-en96qp
 started: 2026-12-25
 phase: spec
-next_step: dispatch the fresh spec review (rubrics/spec.md, opus, round 1), then clarify; implement only after 2811 has merged
+next_step: wait for 2811 to merge, then re-check the spec, clarify, plan
 prs: []
 milestones: []
 tasks:
@@ -71,6 +71,6 @@ decisions:
     evidence: "specs/2811-coordinator-model-effort/spec.md SC-005, on the 2811 branch; the main screen belongs to issue 2989"
 reviews: []
 declined: []
-handover: "Spec written. The spec unit had no Agent tool, so no reviewer has read spec.md yet: run round 1 of the spec review, act on it, then clarify."
+handover: "Spec reviewed (round 1 CLEAN, 3 MINOR fixed). Wait for #2811 (PR #2813) to merge, re-check the spec against it, then clarify and plan."
 escalation: None.
 followups: []
