@@ -112,3 +112,8 @@ Compiles and is declared in `scripts/ci/ci-kind-checks.txt`, whose two faults we
 - afterwards `a_worker_that_stays_away_after_a_kill_is_unreachable_with_the_reason` failed when it ran beside others: the played listener's
   next look put `Ready` over the status that the test had written. The test now lets the played listener itself say the status; four runs
   of the seven tests in a row are green
+
+### Merge of main
+
+Main took migration 0037 (#2886), so the one of T024 is `0038_worker_tuning.sql` with the fixtures `v0038.sql`, which are main's `v0037.sql`
+and one row per new table. The whole suite `orchestrator` afterwards: 1184 passed, SQLite and PostgreSQL.

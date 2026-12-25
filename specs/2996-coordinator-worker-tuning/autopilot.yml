@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
 phase: milestones
-next_step: "M3 (cloud: no gh, no branch-start.sh, no Agent tool in units; orchestrator dispatches reviewers). Delivery 1 = M1-M10 in one PR, #3009, which needs the label run-e2e."
+next_step: "M3 is built and pushed: reviews A and B, round 1, then M4 (cloud: no gh, no branch-start.sh, no Agent tool in units; orchestrator dispatches reviewers). Delivery 1 = M1-M10 in one PR, #3009, which needs the label run-e2e."
 prs:
   - pr: 2997
     purpose: Design
@@ -38,7 +38,7 @@ milestones:
     tasks: T020-T028
     tier: full
     deliverable: "an out-of-memory kill reaches the coordinator as one `worker_failed` message and as a stored evidence record."
-    state: running
+    state: in-review
   - id: M4
     tasks: T029-T034
     tier: full
@@ -177,6 +177,34 @@ tasks:
       - gate: kind-e2e
         status: excluded
         reason: "no kind or kubectl here: tuning::t2 (T019) compiles and is unrun; it is in the full set, so the PR needs the label run-e2e"
+      - gate: client
+        status: excluded
+        reason: no client file and nothing visible changed
+  - id: M3
+    unit: Milestone M3 2996
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: fmt-clippy
+        status: run
+        result: "green: cargo fmt --all --check; clippy -D warnings on micold-core, micold-daemon, micold-orchestrator, micold-e2e, all targets"
+      - gate: core-tests
+        status: run
+        result: "green: --lib coordination, fleet, platform; --test main daemon_instance_crd"
+      - gate: daemon-tests
+        status: run
+        result: "green: --lib, --test sampler. The other suites of the crate are left to CI"
+      - gate: orchestrator-tests
+        status: run
+        result: "green, SQLite and PostgreSQL: --lib (327; one test of access::auth_http fails now and then by itself, see followups), listener_reconcile (48), crd_provisioner (21), and the whole suite orchestrator (1184), after the merge of main"
+      - gate: script-tests
+        status: run
+        result: "green: chart-listener, chart-defaults, e2e-inventory, ci-plan, ci-plan-select, check-ci-paths"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind here, and M3 has no kind test: T028 is a real orchestrator and a real daemon over sockets. The PR needs the label run-e2e for M1 and M2"
       - gate: client
         status: excluded
         reason: no client file and nothing visible changed
@@ -373,6 +401,54 @@ decisions:
     answer: "The two sizes in force and, as they are written, script, instructions, variables and additions. The pod does not have the latter yet; when delivery 2 brings them, POD_BUILDER_VERSION goes up."
     by: agent-resolved
     evidence: "research.md R3; worker_settings.rs pod_values"
+  - id: D33
+    phase: milestones
+    question: "How is a restart counted once a pod is replaced?"
+    answer: "status.countedPod {name, restarts} beside status.restarts says what is counted. FR-038 limits the fields of the spec, not of the status."
+    by: agent-resolved
+    evidence: "fleet/daemon_instance/termination.rs count; data-model.md"
+  - id: D34
+    phase: milestones
+    question: "What is the end of a pod that is being deleted?"
+    answer: "Other, unless it was OOMKilled: a rollout, a suspension and a drain end a pod too, and are no failure."
+    by: agent-resolved
+    evidence: "termination.rs Termination::of_pod"
+  - id: D35
+    phase: milestones
+    question: "Which message tells a failure of a worker that does not come back?"
+    answer: "worker_failed at once, because worker_unreachable comes after 180 s and FR-005 allows 60. The later worker_unreachable is another fact and names the reason too. Seen in the same look, only worker_unreachable tells. A start that fails has worker_start_failed alone; no room has never a worker_failed (worker_waiting_for_room in M8)."
+    by: agent-resolved
+    evidence: "spec.md FR-005; worker_tuning.rs look"
+  - id: D36
+    phase: milestones
+    question: "When is a new pod that finds no image or no room a failure?"
+    answer: "After 30 s for a worker that ran, at once while it starts: a pull that is tried again and a node that is being made are none."
+    by: agent-resolved
+    evidence: "worker_tuning.rs STUCK_SECS"
+  - id: D37
+    phase: milestones
+    question: "How do the daemon and the listener name one limit alike?"
+    answer: "In whole MiB, all that a daemon can tell. M5 has to compare values in force with the same function."
+    by: agent-resolved
+    evidence: "worker_tuning.rs memory_value, cpu_value"
+  - id: D38
+    phase: milestones
+    question: "Where are the failure and the measured values of a worker kept?"
+    answer: "In columns of worker_pods outside WorkerRecord, so that the driver's write of the row leaves them alone. Measured values are stored every 30 s and at an event."
+    by: agent-resolved
+    evidence: "worker_evidence_store.rs; worker_tuning.rs MEASURED_SECS"
+  - id: D39
+    phase: milestones
+    question: "Which names of the data model changed?"
+    answer: "The column user is by_user, since user is a reserved word of PostgreSQL. The migration is 0038, since main took 0037; delivery 2 has 0039."
+    by: agent-resolved
+    evidence: "migrations/postgres/0038_worker_tuning.sql"
+  - id: D40
+    phase: milestones
+    question: "Which kinds of evidence does nothing produce yet?"
+    answer: "script_failed (delivery 2) and unknown (M4, M8). A cluster with cgroup v1 has no processor values."
+    by: agent-resolved
+    evidence: "worker_tuning.rs EvidenceKind; platform/memory.rs cpu_of"
 reviews:
   - review: Spec review
     round: 1
@@ -651,4 +727,6 @@ tokens:
     review_rounds: "-"
 handover: None.
 escalation: None.
-followups: []
+followups:
+  - "worker_pods::the_worker_of_a_deleted_worktree_is_not_revived_by_its_session can fail under load (seen once in 3 whole runs): it moves the clock by up to 10 s with `later`, and a daemon is offline after 9 s; `passes` is made for that. Older than #2996."
+  - "access::auth_http::tests::a_refused_local_link_and_a_refused_origin_are_logged_without_the_token fails in 17 of 40 runs of its module alone (one log line is missing when another test of the module logs first). Not touched by #2996; it can turn the PR's CI red."
