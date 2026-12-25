@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, PoisonError};
 
 use micold_core::coordination::board::{host_order, BlockCause, Ending, ItemState, Phase};
+use micold_core::coordination::coordinator::SessionPicks;
 use micold_core::coordination::unit::{StoredUnit, UnitState};
 use micold_core::coordination::worker_pod::WorkerState;
 use micold_core::platform::client_api::messages::{
@@ -136,6 +137,12 @@ fn held<'a>(board: &'a Loaded, units: &'a [StoredUnit]) -> Vec<Held<'a>> {
         .collect()
 }
 
+/// Whether the worker of a finished item is still to be stopped: not parked yet, or parked with the
+/// stop not seen to be made (#2886).
+fn to_stop(unit: &StoredUnit) -> bool {
+    !unit.is_parked() || unit.parking.stop_due
+}
+
 /// The units whose worker is needed no more and was not stopped yet: those of the items that are
 /// DONE, and of every item that ended once its coordinator, or the runtime, closed the unit.
 fn unclosed<'a>(
@@ -151,12 +158,12 @@ fn unclosed<'a>(
             UnitState::Running => t.place == ItemState::Ended(Ending::Done),
             UnitState::Failed | UnitState::Stopped => false,
         };
-        (stops && !unit.is_parked()).then_some(unit)
+        (stops && to_stop(unit)).then_some(unit)
     })
 }
 
 /// Where the snapshot shows a session.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Seen {
     /// Its process runs; `idle` when it is in no turn.
     Live { idle: bool },
@@ -168,7 +175,7 @@ pub(super) enum Seen {
     Unknown,
 }
 
-fn seen(snapshot: &Snapshot, unit: &StoredUnit, session: Option<&Session>) -> Seen {
+pub(super) fn seen(snapshot: &Snapshot, unit: &StoredUnit, session: Option<&Session>) -> Seen {
     let online = |d: &micold_core::platform::client_api::messages::Daemon| {
         d.id == unit.daemon && d.status == DaemonStatus::Online
     };
@@ -278,7 +285,7 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
     let decided = carried_out(&board, &units)
         .into_iter()
         .filter_map(|over| over.unit)
-        .filter(|u| u.record.state == UnitState::Done && !u.is_parked());
+        .filter(|u| u.record.state == UnitState::Done && to_stop(u));
     // The driver of a worker's pod ends its session, after its last turn and before its check (#2915).
     let in_pods: BTreeSet<&str> = rows.iter().map(|row| row.unit.as_str()).collect();
     let closed: BTreeMap<&str, &StoredUnit> = decided
@@ -596,7 +603,7 @@ fn leave(
 /// The session of a unit whose item is over is stopped once its turn is over (FR-030): it would
 /// hold a slot of its daemon for ever. The unit is parked first, so the exit counts as none; that also
 /// notes the stop, so a session a user starts again runs on. A stop that fails takes the note back,
-/// and a later look makes it again.
+/// and a later look makes it again. One this process did not get to make stays due (#2886).
 fn stop_closed(
     env: &SessionsEnv<'_>,
     unit: &StoredUnit,
@@ -616,14 +623,18 @@ fn stop_closed(
             Seen::Live { .. } | Seen::Starting | Seen::Unknown => return Ok(()),
         }
     }
-    // A unit that is not closed yet is parked like any other: its coordinator still closes it.
-    let parked = if unit.record.state == UnitState::Done {
-        queue.queue.park_closed(id, queue.now).map_err(internal)?
-    } else {
-        queue.queue.park_unit(id, queue.now).map_err(internal)?
-    };
-    // One that was closed or parked meanwhile is for the next look.
-    let Some(session) = stop.filter(|_| parked) else {
+    // A unit that is not closed yet is parked like any other: its coordinator still closes it. One
+    // that was closed or parked meanwhile is for the next look.
+    if !unit.is_parked()
+        && !queue
+            .queue
+            .park_over(id, stop.is_some(), queue.now)
+            .map_err(internal)?
+    {
+        return Ok(());
+    }
+    let Some(session) = stop else {
+        queue.queue.clear_stop_due(id).map_err(internal)?;
         return Ok(());
     };
     let stopped = env.directory.stop_session(&unit.daemon, session);
@@ -632,6 +643,7 @@ fn stop_closed(
         queue.queue.unpark_unit(id).map_err(internal)?;
         return Ok(());
     }
+    queue.queue.clear_stop_due(id).map_err(internal)?;
     tracing::info!(
         unit = id.as_str(),
         "board: worker of an item that is over stopped"
@@ -806,12 +818,19 @@ fn replace(
             let provider = crate::fleet::directory::provider_id(
                 micold_core::sessions::session::AiCli::ClaudeCode,
             );
+            // The new session starts on what the replaced one was on (#2811, FR-004).
+            let picks = session
+                .map(|s| SessionPicks::stored(s.model.clone(), s.effort.clone()))
+                .unwrap_or_default();
             let made = env.handle.block_on(env.directory.create_session(
                 &h.unit.daemon,
                 &location.project_id,
                 &location.id,
                 &NewSessionKind::Provider(provider),
-                CreateOptions::default(),
+                CreateOptions {
+                    picks: Some(&picks),
+                    ..CreateOptions::default()
+                },
             ));
             match made {
                 Ok(id) => id,

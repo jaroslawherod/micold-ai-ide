@@ -15,6 +15,8 @@ export interface AppButtonProps {
   onPress(): void;
   emphasis?: Emphasis;
   icon?: string;
+  /** For an icon that says something of its own, such as an unread mark. */
+  iconTestID?: string;
   disabled?: boolean;
   loading?: boolean;
   /** The sidebar's slim button: a smaller target, same look. */
@@ -30,16 +32,18 @@ export const BUTTON_HEIGHT = 40;
 export const BUTTON_HEIGHT_COMPACT = 30;
 const ICON_SIZE = 20;
 
-export function AppButton({ label, onPress, emphasis = "text", icon, disabled = false, loading = false, compact = false, selected, testID, accessibilityLabel }: AppButtonProps) {
+export function AppButton({ label, onPress, emphasis = "text", icon, iconTestID, disabled = false, loading = false, compact = false, selected, testID, accessibilityLabel }: AppButtonProps) {
   const { colors } = useTheme();
   const inert = disabled || loading;
-  const [fill, ink] = {
+  const [fill, own] = {
     primary: [colors.primary, colors.onPrimary],
     tonal: [colors.secondaryContainer, colors.onSecondaryContainer],
     destructive: [colors.error, colors.onError],
     text: ["transparent", colors.primary],
   }[emphasis];
   const filled = emphasis !== "text";
+  const chosen = selected && filled; // R-CHIP-1
+  const ink = chosen ? colors.onPrimaryContainer : own;
   const height = compact ? BUTTON_HEIGHT_COMPACT : BUTTON_HEIGHT;
   return (
     <TouchableRipple
@@ -54,15 +58,16 @@ export function AppButton({ label, onPress, emphasis = "text", icon, disabled = 
         minHeight: height,
         borderRadius: shape.medium,
         justifyContent: "center",
-        backgroundColor: disabled ? (filled ? colors.surfaceDisabled : "transparent") : fill,
+        backgroundColor: disabled ? (filled ? colors.surfaceDisabled : "transparent") : chosen ? colors.primaryContainer : fill,
         borderWidth: selected && !filled ? 1 : 0,
         borderColor: colors.primary,
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.xs, paddingHorizontal: compact ? spacing.xs : spacing.sm }}>
-        {loading ? <ActivityIndicator size={16} color={ink} /> : icon ? <AppIcon name={icon} size={ICON_SIZE} color={disabled ? colors.onSurfaceDisabled : ink} /> : null}
+        {loading ? <ActivityIndicator size={16} color={ink} /> : icon ? <AppIcon testID={iconTestID} name={icon} size={ICON_SIZE} color={disabled ? colors.onSurfaceDisabled : ink} /> : null}
         <Text
           style={{
+            flexShrink: 1,
             color: disabled ? colors.onSurfaceDisabled : ink,
             fontFamily: sansFamilyForWeight(typeScale.labelLarge.weight),
             fontSize: typeScale.labelLarge.size,

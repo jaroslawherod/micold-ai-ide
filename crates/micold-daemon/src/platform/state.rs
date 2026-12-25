@@ -307,6 +307,9 @@ pub struct DaemonState {
     /// launched, on their way to [`Self::follow_reported_conversation`] (#943 FR-005a,
     /// provisional): a reader never takes the state's lock.
     conversation_reports: crate::sessions::plan_usage::Feed<(SessionId, uuid::Uuid)>,
+    /// The models structured sessions' CLIs report (#2811), kept by
+    /// [`DaemonState::follow_reported_model`].
+    model_reports: crate::sessions::plan_usage::Feed<(SessionId, String)>,
     /// The ends of structured sessions' turns and processes, for their waiting prompt calls (#942
     /// FR-011). Outside `Inner`: a session's stdout reader signals it, and never takes that lock.
     prompt_endings: Arc<crate::sessions::permission::Endings>,
@@ -373,6 +376,8 @@ struct Inner {
     context_tokens: Arc<Mutex<HashMap<SessionId, u64>>>,
     /// Compactions the CLI reported per session (#2891), from its `compact_boundary` events.
     compactions: Arc<Mutex<HashMap<SessionId, u32>>>,
+    /// The model each session's CLI last reported (#2811).
+    reported_models: HashMap<SessionId, String>,
     /// How many `set_permission_mode` requests per session are sent to the CLI and not yet answered
     /// (#2206 R5): a `default` report landing meanwhile is not an Auto fallback. A count, not a
     /// set, so one of two overlapping switches finishing does not open the guard for the other.
@@ -489,6 +494,9 @@ struct Inner {
     /// An attention event was counted in memory and is not written yet (feature 039, FR-008a);
     /// [`DaemonState::persist_attention`] writes it off the async runtime.
     attention_unsaved: bool,
+    /// Wakes the writer of the catalog for a change that must not wait for the supervisor's tick
+    /// ([`Inner::write_soon`], BUG-2995).
+    write_wanted: Arc<tokio::sync::Notify>,
     /// Review comments per project and entry (feature 482), read on first use.
     reviews: crate::review::comments::Reviews,
     /// Run groups per project (feature 483), read on first use.
@@ -512,6 +520,30 @@ struct Inner {
 }
 
 impl Inner {
+    /// The catalog holds a change that must not wait for the supervisor's tick (BUG-2995):
+    /// [`DaemonState::persist_attention`] writes it as soon as the lock is released, off the async
+    /// runtime. The tick stays the retry.
+    fn write_soon(&mut self) {
+        self.attention_unsaved = true;
+        self.write_wanted.notify_one();
+    }
+
+    /// A process of `id` is reachable from this lock section on: a turn that is still open was cut
+    /// off with the one before it (BUG-2995). First in that section, before a turn of the new
+    /// process can begin. Written whatever `was_running` says: after a restart it is true already.
+    fn note_process_started(&mut self, id: SessionId) {
+        if self.catalog.process_started(id, unix_secs()) {
+            tracing::info!(session = %id.0, "the session's process was replaced in a turn");
+            // The new process is in no turn, and no hook will say that the old one's is over.
+            if let Some(live) = self.sessions.get_mut(&id) {
+                live.activity = Activity::new();
+                live.turn = TurnClock::default();
+                live.state_since = unix_secs();
+            }
+            self.write_soon();
+        }
+    }
+
     /// The turn duration from which a finished turn is **Long task finished**: a test's override,
     /// else the stored setting (feature 613, C2, FR-025). Read on every event, so a change applies
     /// to the next turn end, one already running included (FR-013).
@@ -818,6 +850,10 @@ struct LiveSession {
     /// of its activity (feature 482, research R5). A review send goes to the entry's running
     /// session with the latest reading.
     last_active: micold_core::platform::clock::Uptime,
+    /// Since when `activity` and the pause on the user are what they are, in Unix seconds
+    /// (BUG-2995): what tells one spell of a session from the next. Input and output do not move
+    /// it, nor does a shell tab or a respawn between two turns.
+    state_since: i64,
 }
 
 /// A respawn waiting for its backoff: when it is due, and the plan `respawn_primary` takes.
@@ -1062,30 +1098,26 @@ fn attempted(outcome: &micold_core::workspaces::env_include::EnvIncludeOutcome) 
     }
 }
 
-/// The image this service's sessions run in: `daemon.image`, empty on the host.
+/// The image this service's sessions run in, empty when unknown.
 pub(crate) fn image_reference() -> String {
     crate::platform::settings::current().image.clone()
 }
 
-/// The `HOME` a container daemon must run with: `daemon.home` when the daemon is in a container
-/// (`image` non-empty) and `HOME` is something else. sshd resets `HOME` to the image user's passwd
-/// home, so a daemon started through it sent every session's conversations, sign-ins and config
-/// into the image's ephemeral layer, lost with the container (#1459). `None`: nothing to change.
-pub fn container_home_fix(
-    image: &str,
-    micold_home: Option<&std::ffi::OsStr>,
+/// The `HOME` the daemon must run with: `daemon.home` when it is set and `HOME` is something else,
+/// so that sessions keep their conversations, sign-ins and config where the file says and not in
+/// the image's ephemeral layer (#1459). `None`: nothing to change.
+pub fn home_fix(
+    configured: Option<&std::ffi::OsStr>,
     home: Option<&std::ffi::OsStr>,
 ) -> Option<PathBuf> {
-    let wanted = micold_home.filter(|h| !h.is_empty())?;
-    (!image.is_empty() && home != Some(wanted)).then(|| PathBuf::from(wanted))
+    let wanted = configured.filter(|h| !h.is_empty())?;
+    (home != Some(wanted)).then(|| PathBuf::from(wanted))
 }
 
-/// Make this daemon's `HOME` the container's `daemon.home`, before anything reads it, so the
-/// sessions it spawns keep their data where the container mounts it ([`container_home_fix`]).
+/// Make this daemon's `HOME` the configured `daemon.home`, before anything reads it ([`home_fix`]).
 /// Call it once, at startup, before other threads exist.
-pub fn align_container_home() {
-    let fix = container_home_fix(
-        &image_reference(),
+pub fn align_home() {
+    let fix = home_fix(
         crate::platform::settings::current()
             .home
             .as_deref()
@@ -1093,7 +1125,7 @@ pub fn align_container_home() {
         std::env::var_os("HOME").as_deref(),
     );
     if let Some(home) = fix {
-        tracing::info!(home = %home.display(), "container HOME differs from daemon.home; using daemon.home");
+        tracing::info!(home = %home.display(), "HOME differs from daemon.home; using daemon.home");
         std::env::set_var("HOME", home);
     }
 }
@@ -1528,6 +1560,7 @@ impl DaemonState {
                 binding_notices: HashMap::new(),
                 context_tokens: Arc::default(),
                 compactions: Arc::default(),
+                reported_models: HashMap::new(),
                 mode_switching: HashMap::new(),
                 resumed: std::collections::HashSet::new(),
                 event_streams: HashMap::new(),
@@ -1550,6 +1583,7 @@ impl DaemonState {
                 switching: HashMap::new(),
                 views: Views::default(),
                 attention_unsaved: false,
+                write_wanted: Arc::default(),
                 long_task_threshold_override: None,
                 turn_clock_ahead: std::time::Duration::ZERO,
                 reviews: crate::review::comments::Reviews::default(),
@@ -1620,6 +1654,7 @@ impl DaemonState {
             model_answers: crate::sessions::plan_usage::Feed::default(),
             effort_answers: crate::sessions::plan_usage::Feed::default(),
             conversation_reports: crate::sessions::plan_usage::Feed::default(),
+            model_reports: crate::sessions::plan_usage::Feed::default(),
             prompt_endings: Arc::default(),
             input_feed: crate::sessions::plan_usage::Feed::default(),
             plan_usage_offer: Mutex::new(()),
@@ -1824,19 +1859,14 @@ impl DaemonState {
             })
     }
 
-    /// Which T065 mount shape this daemon's own sign-in relink should target, from
-    /// `daemon.kind`: `Some` only for a sandbox kind (`is_sandbox`, container or kubernetes) —
-    /// `None` on host and SSH, where [`Self::relink_ai_cli_sign_ins_before_launch`] must not run
-    /// at all (SC-008 forbids ever touching a host/SSH session's real sign-in file). `None` too
-    /// with no configuration file: a daemon that was never told its own kind cannot know which
+    /// Which T065 mount shape this daemon's own sign-in relink should target. `None` with no
+    /// configuration file: a daemon that was never told its own kind cannot know which
     /// mount shape to recompute, so it relinks nothing rather than guessing.
     fn ai_cli_secrets_base(&self) -> Option<micold_core::fleet::sandbox::SecretsBase> {
         use micold_core::fleet::sandbox::SecretsBase;
         use micold_core::platform::daemon_config::Kind;
         match self.config.get()?.current().daemon.kind {
-            Kind::Container => Some(SecretsBase::ContainerAuth),
             Kind::Kubernetes => Some(SecretsBase::PodSignIn),
-            Kind::Host | Kind::Ssh => None,
         }
     }
 
@@ -4589,65 +4619,9 @@ impl DaemonState {
         which: AiCli,
     ) -> Vec<(String, String)> {
         match self.configured_ai_cli(which) {
-            Some(cli) => {
-                let env = with_configured_env(env, &cli);
-                self.with_host_config_dir(env, which, &cli)
-            }
+            Some(cli) => with_configured_env(env, &cli),
             None => env,
         }
-    }
-
-    /// T065, host and SSH: a configured `sign_in_file` wins, so the session gets
-    /// `<data_dir>/ai/<id>/` as its config dir with the sign-in and the user's own settings linked
-    /// in ([`micold_core::platform::daemon_config::ai_cli::prepare_host_config_dir`]); the machine's own
-    /// sign-in file is never touched. A no-op on a sandbox kind (its sign-in arrives through the
-    /// read-only mount) and without a data directory; a failure is logged, never fatal (FR-019).
-    fn with_host_config_dir(
-        &self,
-        mut env: Vec<(String, String)>,
-        which: AiCli,
-        cli: &micold_core::platform::daemon_config::AiCli,
-    ) -> Vec<(String, String)> {
-        use micold_core::platform::daemon_config::{
-            ai_cli::prepare_host_config_dir,
-            ai_cli_seed::{seed_host_config_dir, uses_machine_sign_in},
-            Kind,
-        };
-        // `use_machine_sign_in` (T099): the CLI keeps the machine's own sign-in and config dir.
-        if uses_machine_sign_in(cli) {
-            return env;
-        }
-        let (Some(sign_in), Some(data_dir)) = (&cli.sign_in_file, self.pasted_data_dir.get())
-        else {
-            return env;
-        };
-        let on_host = matches!(
-            self.config.get().map(|c| c.current().daemon.kind),
-            Some(Kind::Host | Kind::Ssh)
-        );
-        if !on_host {
-            return env;
-        }
-        let live = which.provider().config_dir();
-        match prepare_host_config_dir(data_dir, cli.id, sign_in.path(), live.as_deref()) {
-            Ok(Some((name, dir))) => {
-                env.retain(|(existing, _)| existing != name);
-                env.push((name.to_string(), dir.display().to_string()));
-                // T096/T098: seeded copies beside the sign-in, never links, never copied back.
-                let user_claude_json =
-                    directories::UserDirs::new().map(|dirs| dirs.home_dir().join(".claude.json"));
-                if let Err(e) =
-                    seed_host_config_dir(data_dir, cli, user_claude_json.as_deref(), false)
-                {
-                    tracing::warn!(error = %e, cli = ?cli.id, "could not seed the config dir");
-                }
-            }
-            Ok(None) => {}
-            Err(e) => {
-                tracing::warn!(error = %e, cli = ?cli.id, "could not prepare the sign-in config dir")
-            }
-        }
-        env
     }
 
     /// The `PATH` a session spawned in `cwd` gets (feature 029, BUG-001, FR-003b): the one the
@@ -5152,6 +5126,11 @@ impl DaemonState {
                 .ok()
                 .and_then(|m| m.get(&summary.id).copied())
                 .unwrap_or(0);
+            summary.reported_model = inner
+                .reported_models
+                .get(&summary.id)
+                .filter(|_| summary.kind == SessionKind::Structured)
+                .cloned();
             if let Some(live) = inner.sessions.get(&summary.id) {
                 // Unix seconds of the last activity change or input (#2286 M9): what the stuck
                 // rule reads. Output frames alone do not move it.
@@ -5161,6 +5140,7 @@ impl DaemonState {
                 );
                 summary.activity = live.activity.signal().clone();
                 summary.paused_on_user = live.turn.paused_on_user();
+                summary.state_since = Some(live.state_since);
                 summary.input_serial = live.input.expected();
                 summary.hook_activity =
                     (!live.hook_activity.is_empty()).then(|| live.hook_activity.clone());
@@ -5386,6 +5366,12 @@ impl DaemonState {
     pub fn has_unsaved_attention(&self) -> bool {
         let inner = self.lock();
         inner.attention_unsaved && inner.attention_retry.due(Instant::now())
+    }
+
+    /// Wakes when a change is to be written at once by [`Self::persist_attention`] rather than with
+    /// the supervisor's tick, which stays its retry (BUG-2995).
+    pub fn write_wanted(&self) -> Arc<tokio::sync::Notify> {
+        Arc::clone(&self.lock().write_wanted)
     }
 
     /// Write the attention events counted since the last write (feature 039, FR-008a).
@@ -7621,6 +7607,49 @@ impl DaemonState {
         Ok(())
     }
 
+    /// Store what a new structured session starts on, before its first launch (#2811): `Default`
+    /// adds nothing. One that cannot be stored is logged and the session starts without it, and a
+    /// terminal session takes none (FR-003a, FR-004a).
+    pub fn keep_picks(&self, session: SessionId, model: &ModelChoice, effort: &EffortChoice) {
+        let structured = self
+            .lock()
+            .catalog
+            .workspace()
+            .find_session(session)
+            .is_some_and(|(_, s)| s.kind == SessionKind::Structured);
+        if !structured {
+            return;
+        }
+        if !model.is_default() {
+            if let Err(why) = self.keep_model(session, model) {
+                tracing::warn!(session = %session.0, %why, "could not store the model of a new session");
+            }
+        }
+        if !effort.is_default() {
+            if let Err(why) = self.keep_effort(session, effort) {
+                tracing::warn!(session = %session.0, %why, "could not store the effort of a new session");
+            }
+        }
+    }
+
+    /// The models CLIs report, for [`crate::platform::server::spawn_model_reports`].
+    pub fn model_reports(&self) -> &crate::sessions::plan_usage::Feed<(SessionId, String)> {
+        &self.model_reports
+    }
+
+    /// `session`'s CLI reported that it runs `model` (#2811 FR-008): every window is told when that
+    /// is another one than before.
+    pub fn follow_reported_model(&self, session: SessionId, model: String) {
+        let changed = {
+            let mut inner = self.lock();
+            inner.catalog.workspace().find_session(session).is_some()
+                && inner.reported_models.insert(session, model.clone()) != Some(model)
+        };
+        if changed {
+            self.broadcast_catalog();
+        }
+    }
+
     /// `session`'s permission mode, model and effort as the catalog holds them (#2226, FR-010).
     pub fn session_picks(
         &self,
@@ -9362,6 +9391,7 @@ impl DaemonState {
             inner.sizes.remove(&id);
             inner.env_received.remove(&id);
             inner.binding_notices.remove(&id);
+            inner.reported_models.remove(&id);
             // Same reasoning for how it ended (BUG-018): an archived session has no row to badge.
             inner.ended.remove(&id);
             // And the history its last process left (feature 041, R4).
@@ -10298,6 +10328,7 @@ impl DaemonState {
         // The conversation this run continues; an `init` naming another one (after a `/clear`) is
         // kept for every later launch (#943 FR-005a).
         let conversations = self.conversation_reports.sender();
+        let model_reports = self.model_reports.sender();
         let mut conversation = spec.resume_handle;
         let mut unknown_mode_logged = false;
         // A start the CLI answers with `authentication_failed` asks for a sign-in check; the
@@ -10356,6 +10387,13 @@ impl DaemonState {
                     }
                     _ => {}
                 }
+            }
+            if let StructuredEvent::Init {
+                model: Some(model), ..
+            }
+            | StructuredEvent::ModelChanged { model } = &event
+            {
+                let _ = model_reports.send((id, model.clone()));
             }
             // A send fails only once the service is stopping.
             match &event {
@@ -10735,12 +10773,14 @@ impl DaemonState {
                 respawned_at: None,
                 ready: tokio::sync::watch::Sender::new(false),
                 last_active: micold_core::platform::clock::now(),
+                state_since: unix_secs(),
             },
         );
         // A fresh FSM starts at `Unknown`, so a retained `Ended` from the previous run would be
         // shadowed anyway — but only for as long as this entry lives. Dropping it here is what
         // stops the next stop-then-start from re-showing the *old* run's ending (BUG-018).
         inner.ended.remove(&id);
+        inner.note_process_started(id);
         if structured {
             Self::structured_process_started(&mut inner, id);
             // The CLI can call the prompt tool before its process is registered here: that
@@ -11272,6 +11312,7 @@ impl DaemonState {
             reason: reason.to_string(),
             error: false,
         });
+        live.state_since = unix_secs();
         let signal = live.activity.signal().clone();
         inner.ended.insert(id, signal);
     }
@@ -11362,6 +11403,14 @@ impl DaemonState {
             ActivityEvent::Hook(HookKind::UserPromptSubmit) | ActivityEvent::TurnBegan
         );
         let reported_error = matches!(event, ActivityEvent::Ended { error: true, .. });
+        // Not `Ended`: a process that goes in the middle of a turn is the cut itself.
+        let turn_open = match event {
+            ActivityEvent::Hook(HookKind::UserPromptSubmit) | ActivityEvent::TurnBegan => {
+                Some(true)
+            }
+            ActivityEvent::Hook(HookKind::Stop) | ActivityEvent::TurnEnded => Some(false),
+            _ => None,
+        };
         let before = live.activity.signal().clone();
         let event_for_turn = event.clone();
         live.activity.apply(event);
@@ -11377,6 +11426,9 @@ impl DaemonState {
         let paused_changed = live.turn.paused_on_user() != paused_before;
         if changed {
             live.last_active = micold_core::platform::clock::now();
+        }
+        if changed || paused_changed {
+            live.state_since = unix_secs();
         }
         // An attention event (feature 039, FR-001, FR-004): the session came to await input from
         // another signal while no window had it in view. Counted here, by the service, so it is
@@ -11398,6 +11450,11 @@ impl DaemonState {
                 inner.views.note_event(session, seq, kind, notify);
             }
         }
+        // Written now, not with the next tick: a stale value would report a worker that had
+        // finished as cut off by a restart, or miss one that was (BUG-2995).
+        if turn_open.is_some_and(|open| inner.catalog.note_turn(session, open)) {
+            inner.write_soon();
+        }
         // An error ending (feature 613, C8): the CLI reported an error, and the session had not
         // already ended. Sent to one window under the lock, as the grant above is decided.
         let notice = if reported_error && !matches!(before, ActivitySignal::Ended { .. }) {
@@ -11418,7 +11475,7 @@ impl DaemonState {
     ///
     /// **Never reaches the activity state machine** (FR-007): a sub-agent finishing is not the end
     /// of the origin's turn, so `note_activity` is not called. The change is written by
-    /// [`Self::persist_attention`] from the supervisor tick, as attention events are.
+    /// [`Self::persist_attention`], at once ([`Self::write_wanted`]).
     pub fn note_agent_signal(
         &self,
         session: SessionId,
@@ -11427,7 +11484,10 @@ impl DaemonState {
         let mut guard = self.lock();
         let inner = &mut *guard;
         let changed = inner.catalog.record_agent_signal(session, signal);
-        inner.attention_unsaved |= changed;
+        if changed {
+            // A run that is running is an open turn when a restart cuts it off (BUG-2995).
+            inner.write_soon();
+        }
         changed
     }
 
@@ -11602,6 +11662,7 @@ impl DaemonState {
                         // promises.
                         live.name_stale = true;
                         live.last_active = micold_core::platform::clock::now();
+                        live.state_since = unix_secs();
                     }
                 }
             }
@@ -12133,6 +12194,7 @@ impl DaemonState {
         live.respawned_at = Some(respawned_at);
         let structured = matches!(session, Proc::Structured(_));
         let old = live.procs.insert(SessionProcess::Primary, session);
+        inner.note_process_started(id);
         if structured {
             Self::structured_process_started(&mut inner, id);
         }
@@ -12975,6 +13037,7 @@ impl DaemonState {
                         respawned_at: None,
                         ready: tokio::sync::watch::Sender::new(false),
                         last_active: micold_core::platform::clock::now(),
+                        state_since: unix_secs(),
                     },
                 );
             }
@@ -13509,63 +13572,36 @@ mod offered_tests {
         );
     }
 
-    /// T149 (#1531, Finding 4, MED, continued): `spawn_env_for` (and the `with_gh_shim_path` it
-    /// calls) takes no `daemon.kind` of any sort — unlike, say, `ai_cli_secrets_base` or
-    /// `with_host_config_dir` just above, which branch on `Kind::Container`/`Kind::Kubernetes`/
-    /// `Kind::Host`/`Kind::Ssh` explicitly, `with_gh_shim_path`'s only inputs are the settings'
-    /// `data_dir` and this process's own executable path. This test exercises that directly: a
-    /// `DaemonState` with each one of the four kinds loaded into `self.config` (the same
-    /// `ConfigRuntime` a real daemon installs at startup) still gets the shim directory first on
-    /// `spawn_env_for`'s `PATH`, proving the wiring does not depend on which kind is configured.
-    ///
-    /// This is the honest ceiling of what this sandbox can exercise: there is no real SSH host or
-    /// Kubernetes cluster here to spawn an actual remote or pod session through, so this does not
-    /// claim an end-to-end spawn for those kinds — only that the one function every session kind's
-    /// spawn goes through (`spawn_env_for`, called from exactly three non-test sites in this
-    /// file — `env_include_vars_for`, and two session-spawn call sites — none of them inside a
-    /// kind-conditional branch, confirmed by grep, not merely asserted here) is not
-    /// kind-gated at the unit level, for all four kinds the configuration can name.
+    /// #1531: the `gh` shim directory is first on the `PATH` of every spawn (`spawn_env_for`, the one
+    /// function each session's spawn goes through) of a daemon with a configuration file.
     #[test]
-    fn the_gh_shim_reaches_every_configured_daemon_kind() {
-        use micold_core::platform::daemon_config::Kind;
+    fn the_gh_shim_reaches_a_configured_daemon() {
+        let store = tempfile::tempdir().unwrap();
+        let (state, _dir) = daemon(store.path());
+        let config_dir = tempfile::tempdir().unwrap();
+        let file = config_dir.path().join("daemon.toml");
+        std::fs::write(
+            &file,
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n",
+        )
+        .unwrap();
+        state.set_config(std::sync::Arc::new(
+            crate::platform::config_watch::ConfigRuntime::open(&file).unwrap(),
+        ));
 
-        for kind in ["host", "ssh", "container", "kubernetes"] {
-            let store = tempfile::tempdir().unwrap();
-            let (state, _dir) = daemon(store.path());
-            let config_dir = tempfile::tempdir().unwrap();
-            let file = config_dir.path().join("daemon.toml");
-            std::fs::write(
-                &file,
-                format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"{kind}\"\n"),
-            )
-            .unwrap();
-            let runtime = std::sync::Arc::new(
-                crate::platform::config_watch::ConfigRuntime::open(&file).unwrap(),
-            );
-            assert!(
-                matches!(
-                    runtime.current().daemon.kind,
-                    Kind::Host | Kind::Ssh | Kind::Container | Kind::Kubernetes
-                ),
-                "{kind} parsed to a real Kind"
-            );
-            state.set_config(runtime);
-
-            let cwd = tempfile::tempdir().unwrap();
-            let shim_dir = gh_shim_bin_dir().expect("a data directory to put the shim in");
-            let resolved = state.spawn_env_for(cwd.path());
-            let path = resolved
-                .vars
-                .iter()
-                .find(|(k, _)| k == "PATH")
-                .map(|(_, v)| v.clone())
-                .expect("a PATH in the spawn environment");
-            let prefix = format!("{}{}", shim_dir.display(), ':');
-            assert!(
-                path.starts_with(&prefix),
-                "kind {kind}: PATH {path:?} does not start with the gh shim directory {shim_dir:?}"
-            );
-        }
+        let cwd = tempfile::tempdir().unwrap();
+        let shim_dir = gh_shim_bin_dir().expect("a data directory to put the shim in");
+        let resolved = state.spawn_env_for(cwd.path());
+        let path = resolved
+            .vars
+            .iter()
+            .find(|(k, _)| k == "PATH")
+            .map(|(_, v)| v.clone())
+            .expect("a PATH in the spawn environment");
+        assert!(
+            path.starts_with(&format!("{}:", shim_dir.display())),
+            "PATH {path:?} does not start with the gh shim directory {shim_dir:?}"
+        );
     }
 
     /// 1439 setup-turn S1: a daemon in its container with an `offered.json` of its own (an
@@ -14138,29 +14174,23 @@ mod setup_lock_tests {
 }
 
 #[cfg(test)]
-mod container_home_tests {
+mod home_fix_tests {
     use super::*;
     use std::ffi::OsStr;
 
-    /// #1459: a container daemon whose `HOME` is not `MICOLD_HOME` writes user data into the image
-    /// layer; it takes `MICOLD_HOME` instead, and only in a container.
+    /// #1459, #2492: `daemon.home` is the daemon's `HOME` whenever the file sets it; the image the
+    /// daemon runs in plays no part.
     #[test]
-    fn a_container_daemon_takes_micold_home_as_its_home() {
-        let fix = |image, micold: Option<&str>, home: Option<&str>| {
-            container_home_fix(image, micold.map(OsStr::new), home.map(OsStr::new))
+    fn a_daemon_takes_the_configured_home_as_its_home() {
+        let fix = |configured: Option<&str>, home: Option<&str>| {
+            home_fix(configured.map(OsStr::new), home.map(OsStr::new))
         };
-        assert_eq!(
-            fix("img", Some("/home/jaro"), Some("/home/node")),
-            Some(PathBuf::from("/home/jaro"))
-        );
-        assert_eq!(
-            fix("img", Some("/home/jaro"), None),
-            Some(PathBuf::from("/home/jaro"))
-        );
-        assert_eq!(fix("img", Some("/home/jaro"), Some("/home/jaro")), None);
-        assert_eq!(fix("img", None, Some("/home/node")), None);
-        assert_eq!(fix("img", Some(""), Some("/home/node")), None);
-        assert_eq!(fix("", Some("/home/jaro"), Some("/home/node")), None);
+        let wanted = Some(PathBuf::from("/home/jaro"));
+        assert_eq!(fix(Some("/home/jaro"), Some("/home/node")), wanted);
+        assert_eq!(fix(Some("/home/jaro"), None), wanted);
+        assert_eq!(fix(Some("/home/jaro"), Some("/home/jaro")), None);
+        assert_eq!(fix(None, Some("/home/node")), None);
+        assert_eq!(fix(Some(""), Some("/home/node")), None);
     }
 }
 

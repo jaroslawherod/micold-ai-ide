@@ -9,8 +9,8 @@ use tokio::time::Instant;
 
 use super::*;
 use crate::fleet::kube::access::AccessSecret;
-use crate::fleet::kube::fake::{running, FakeCluster, FakeKeyGen};
 use crate::fleet::kube::manifest::POD_STAMP_ANNOTATION;
+use crate::fleet::kube::test_doubles::cluster::{running, FakeCluster, FakeKeyGen};
 use crate::fleet::kube::ApiFailure;
 use crate::fleet::kube::{EventView, PodStatusView};
 
@@ -1414,7 +1414,9 @@ mod connect {
     use crate::fleet::ssh::argv::{ClientPlatform, PinnedReach};
     use crate::fleet::ssh::provision::ProvisionOptions;
 
-    use crate::fleet::kube::fake_host::{closed_bridge, refusing_bridge, welcoming_bridge, Host};
+    use crate::fleet::kube::test_doubles::host::{
+        closed_bridge, refusing_bridge, welcoming_bridge, Host,
+    };
 
     fn opts() -> ProvisionOptions {
         ProvisionOptions {
@@ -1589,7 +1591,7 @@ mod connect {
     fn missing_cli() -> Host {
         Host::default()
             .say("", 0, "")
-            .say(crate::fleet::kube::fake_host::PROBE_HAVE, 0, "")
+            .say(crate::fleet::kube::test_doubles::host::PROBE_HAVE, 0, "")
             .say("", 0, "")
     }
 
@@ -1624,7 +1626,7 @@ mod connect {
     async fn a_cli_already_installed_is_not_installed_again() {
         let host = Host::default()
             .say("", 0, "")
-            .say(crate::fleet::kube::fake_host::PROBE_HAVE, 0, "")
+            .say(crate::fleet::kube::test_doubles::host::PROBE_HAVE, 0, "")
             .say("MICOLD_HAVE_CLI ClaudeCode\n", 0, "")
             .say("", 0, "")
             .bridge(welcoming_bridge());
@@ -1694,7 +1696,7 @@ mod connect {
 /// mount or environment variable carries any of it.
 #[tokio::test(start_paused = true)]
 async fn a_kubernetes_start_up_carries_no_user_git_credential_whatever_the_saved_settings_say() {
-    use crate::fleet::sandbox::hostile_host::HostileHost;
+    use crate::fleet::kube::test_doubles::hostile_host::HostileHost;
 
     let tmp = tempfile::tempdir().unwrap();
     let host = HostileHost::create(tmp.path()).unwrap();

@@ -166,7 +166,7 @@ async fn a_cli_disabled_in_the_configuration_is_hidden_even_though_it_is_on_path
 
     let store = tempfile::tempdir().unwrap();
     let state = service_with(store.path(), None);
-    let text = "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[[ai.cli]]\nid = \"claude_code\"\nenabled = false\n";
+    let text = "schema = 1\n[daemon]\nname = \"d\"\nkind = \"kubernetes\"\n\n[[ai.cli]]\nid = \"claude_code\"\nenabled = false\n";
     let config =
         micold_core::platform::daemon_config::parse(text, "test.toml").expect("a valid config");
     state.set_config(Arc::new(

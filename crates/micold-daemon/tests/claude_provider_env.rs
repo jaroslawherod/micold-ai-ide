@@ -147,7 +147,7 @@ fn state_with_cli(
     );
     let state = DaemonState::new(catalog);
     let text = format!(
-        "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[[ai.cli]]\nid = \"claude_code\"\n{entry}"
+        "schema = 1\n[daemon]\nname = \"d\"\nkind = \"kubernetes\"\n\n[[ai.cli]]\nid = \"claude_code\"\n{entry}"
     );
     let config =
         micold_core::platform::daemon_config::parse(&text, "test.toml").expect("a valid config");

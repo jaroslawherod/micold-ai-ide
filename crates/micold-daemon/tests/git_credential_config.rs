@@ -133,12 +133,17 @@ impl Setup {
 
     fn token(&self, name: &str, content: &str) {
         std::fs::write(self.path(name), content).unwrap();
+        std::fs::set_permissions(
+            self.path(name),
+            std::os::unix::fs::PermissionsExt::from_mode(0o600),
+        )
+        .unwrap();
     }
 
     /// A host daemon's file with `tokens` as `(name, repos filter)`, each reading `<name>.tok`.
     fn config(&self, tokens: &[(&str, &[&str])]) -> PathBuf {
         let mut text = format!(
-            "schema = 1\n\n[daemon]\nname = \"t\"\nkind = \"host\"\ndata_dir = '{}'\n",
+            "schema = 1\n\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\ndata_dir = '{}'\n",
             self.path("data").display()
         );
         for (name, repos) in tokens {

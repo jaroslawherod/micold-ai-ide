@@ -203,7 +203,8 @@ pub fn open_gate_config(
 pub fn host_config(
     session_tables: &str,
 ) -> Arc<micold_daemon::platform::config_watch::ConfigRuntime> {
-    let text = format!("schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n{session_tables}");
+    let text =
+        format!("schema = 1\n[daemon]\nname = \"d\"\nkind = \"kubernetes\"\n\n{session_tables}");
     let config =
         micold_core::platform::daemon_config::parse(&text, "test.toml").expect("a valid config");
     Arc::new(micold_daemon::platform::config_watch::ConfigRuntime::new(

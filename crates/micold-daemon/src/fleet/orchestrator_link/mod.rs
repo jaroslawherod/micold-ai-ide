@@ -77,6 +77,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::coordination::work_order::CAP_WORKSPACE_ACCESS,
     // It tells what of a worker's work is saved nowhere else (#2915).
     micold_core::coordination::work_order::CAP_UNSAVED_WORK,
+    // It stores the model and effort a session starts on before its first launch (#2811).
+    micold_core::coordination::work_order::CAP_SESSION_PICKS,
 ];
 
 /// The project identities a link announces: every catalog project's but a coordinator state
@@ -400,7 +402,7 @@ fn carrier_of(config: &DaemonConfig) -> Option<Carrier> {
     {
         return None;
     }
-    let endpoint = link_endpoint(config.daemon.kind, link.socket.as_deref())
+    let endpoint = link_endpoint(link.socket.as_deref())
         .inspect_err(|e| {
             tracing::warn!(error = %e, "orchestrator link enabled but its endpoint cannot be resolved");
         })
@@ -425,7 +427,7 @@ pub fn announcement(config: &DaemonConfig) -> LinkAnnouncement {
     LinkAnnouncement {
         format: micold_core::fleet::announce::ANNOUNCEMENT_FORMAT,
         id: config.wire_id(),
-        kind: config.daemon.kind,
+        kind: config.daemon.kind.into(),
         name: config.daemon.name.clone(),
         protocol_version: PROTOCOL_VERSION,
         capabilities: announced_from_env(),

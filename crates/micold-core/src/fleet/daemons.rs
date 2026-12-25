@@ -8,46 +8,6 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::fleet::sandbox::SandboxProfile;
-
-/// The longest container name [`default_container_name`] returns.
-pub const DEFAULT_CONTAINER_NAME_MAX: usize = 63;
-
-/// The fewest characters a container name may have: Docker and Podman refuse a one-character name
-/// (feature 1422).
-pub const CONTAINER_NAME_MIN: usize = 2;
-
-/// Whether `name`, trimmed, has at least [`CONTAINER_NAME_MIN`] characters (characters, not bytes).
-pub fn container_name_long_enough(name: &str) -> bool {
-    name.trim().chars().count() >= CONTAINER_NAME_MIN
-}
-
-/// The container name a daemon named `name` gets when none is typed (feature 1116): the name
-/// trimmed, each run of characters outside `[A-Za-z0-9_.-]` replaced by one `-`, cut to
-/// [`DEFAULT_CONTAINER_NAME_MAX`], then stripped of leading non-alphanumerics and trailing
-/// `-`, `_` and `.`. `None` when nothing usable is left.
-pub fn default_container_name(name: &str) -> Option<String> {
-    let mut mapped = String::new();
-    let mut replaced = false;
-    for c in name.trim().chars() {
-        if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-') {
-            mapped.push(c);
-            replaced = false;
-        } else if !replaced {
-            mapped.push('-');
-            replaced = true;
-        }
-    }
-    mapped.truncate(DEFAULT_CONTAINER_NAME_MAX);
-    let kept = mapped
-        .trim_start_matches(|c: char| !c.is_ascii_alphanumeric())
-        .trim_end_matches(['-', '_', '.']);
-    (!kept.is_empty()).then(|| kept.to_string())
-}
-
-/// What a remote-over-SSH daemon's runtime is called wherever a row shows it.
-pub const SSH_RUNTIME_LABEL: &str = "Remote over SSH";
-
 /// Stable key of a daemon. Allocated from the registry's counter and never reused, so removing a
 /// daemon and adding another of the same name cannot inherit its bindings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -59,30 +19,10 @@ pub struct DaemonId(pub u32);
 #[serde(transparent)]
 pub struct DaemonName(String);
 
-/// The container runtime's settings.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "RawContainerSettings")]
-pub struct ContainerSettings {
-    /// What the container may reach and run.
-    #[serde(default)]
-    pub profile: SandboxProfile,
-    /// The container's name, which is also how an existing one is found and adopted.
-    pub container_name: String,
-    /// The loopback port the container's SSH server is published on.
-    pub port: u16,
-    /// A one-time notice from the read-repair, kept until a start on the basic image succeeds
-    /// (FR-016). Omitted from the file when there is none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub migration: Option<MigrationNotice>,
-}
-
 /// What the read-repair did to a stored daemon that the user should be told (FR-016).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MigrationNotice {
-    /// The stored image was the released daemon image; the daemon moves to the basic image on its
-    /// next start.
-    MovedOffReleasedImage,
     /// The saved settings named an item #1002 removed — the SSH agent or the git credential store of
     /// a container daemon, the git credentials or SSH key of a Kubernetes one (FR-003). Kept on the
     /// [`DaemonEntry`] until the user dismisses it.
@@ -105,9 +45,6 @@ impl MigrationNotice {
     /// The row text (contracts/daemon-settings.md).
     pub fn message(self) -> &'static str {
         match self {
-            MigrationNotice::MovedOffReleasedImage => {
-                "Moved off the released daemon image; it moves to the basic image on its next start."
-            }
             MigrationNotice::RemovedGitCredentials => concat!(
                 "The SSH agent, SSH key and git credentials items were removed: they handed the ",
                 "sandbox your whole git identity. A sandbox started before this change is replaced ",
@@ -119,45 +56,16 @@ impl MigrationNotice {
     }
 }
 
-/// The stored shape of [`ContainerSettings`]: the profile's read may have moved it off the released
-/// image, which becomes the stored [`MigrationNotice`].
-#[derive(Deserialize)]
-struct RawContainerSettings {
-    #[serde(default)]
-    profile: SandboxProfile,
-    container_name: String,
-    port: u16,
-    #[serde(default)]
-    migration: Option<MigrationNotice>,
-}
-
-impl From<RawContainerSettings> for ContainerSettings {
-    fn from(mut raw: RawContainerSettings) -> Self {
-        if raw.profile.take_moved_off_released() {
-            raw.migration = Some(MigrationNotice::MovedOffReleasedImage);
-        }
-        Self {
-            profile: raw.profile,
-            container_name: raw.container_name,
-            port: raw.port,
-            migration: raw.migration,
-        }
-    }
-}
-
-/// What a daemon runs in. Runtime is data, so later runtimes add a variant, not a surface.
+/// What a daemon runs in. Kubernetes is the only runtime (#2492, FR-003).
+// A registry holds a handful of entries, nearly all of the large variant: a box would save nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DaemonRuntime {
-    /// A detached process on this machine.
-    Host,
-    /// A container on this machine.
-    Container(ContainerSettings),
-    /// A host reached through the user's own `ssh` (feature 489).
-    Ssh(crate::fleet::ssh::SshSettings),
     /// A pod in a Kubernetes cluster reached through the API server's port-forward (feature 686).
     Kubernetes(crate::fleet::kube_settings::KubeSettings),
-    /// A runtime this build does not know: kept verbatim on save, never started.
+    /// A removed runtime (`host`, `container`, `ssh`) or one this build does not know: kept verbatim
+    /// on save, never started (FR-008).
     Unsupported {
         /// The `kind` the file named.
         kind: String,
@@ -180,9 +88,7 @@ pub struct DaemonEntry {
     #[serde(default)]
     pub auto_start: bool,
     /// A one-time notice about this daemon's saved settings, kept until the user dismisses it
-    /// ([`DaemonRegistry::dismiss_notice`]). Today only [`MigrationNotice::RemovedGitCredentials`]:
-    /// [`ContainerSettings::migration`] is cleared by a start, which this must survive. Omitted from
-    /// the file when there is none.
+    /// ([`DaemonRegistry::dismiss_notice`]). Omitted from the file when there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notice: Option<MigrationNotice>,
     /// The settings the daemon's `daemon.toml` is rendered from beyond what the runtime holds
@@ -373,18 +279,6 @@ impl StartupSettings {
     }
 }
 
-/// Whether the application delivers a start script to a daemon of `kind` (#1533). Settings offers
-/// the Start script group only for a kind that does, so no savable group sits on main without
-/// delivery. Each delivery milestone turns its kind on: host and SSH (#1526), container (#1527,
-/// delivered by #1533 M5), pod (#1528, delivered by #1533 M6): every kind delivers now.
-pub fn start_script_delivered(kind: crate::platform::daemon_config::Kind) -> bool {
-    use crate::platform::daemon_config::Kind;
-    matches!(
-        kind,
-        Kind::Host | Kind::Ssh | Kind::Container | Kind::Kubernetes
-    )
-}
-
 impl FileSettings {
     /// Whether nothing is set.
     pub fn is_empty(&self) -> bool {
@@ -427,7 +321,6 @@ impl From<RawDaemonEntry> for DaemonEntry {
 /// notice is raised once per read and, after the next save drops the names, never again.
 fn take_removed_git_credentials(runtime: &mut DaemonRuntime) -> bool {
     match runtime {
-        DaemonRuntime::Container(c) => c.profile.take_removed_git_credentials(),
         DaemonRuntime::Kubernetes(k) => k.take_removed_git_credentials(),
         _ => false,
     }
@@ -440,23 +333,11 @@ pub enum RegistryError {
     DuplicateName,
     /// The name is empty after trimming.
     BlankName,
-    /// Another daemon already uses this container name or port.
-    ContainerInUse {
-        /// The daemon that holds it.
-        other: DaemonId,
-    },
-    /// Another remote daemon already reaches this host, user and port (FR-016).
-    SshDuplicate {
-        /// The daemon that holds it.
-        other: DaemonId,
-    },
     /// A field is missing or out of range.
     InvalidField {
         /// Which field.
         field: &'static str,
     },
-    /// A host daemon exists already.
-    HostExists,
     /// No daemon has this id.
     UnknownDaemon,
 }
@@ -494,22 +375,12 @@ impl DaemonName {
 }
 
 impl DaemonRuntime {
-    /// The [`Self::label`] of every variant, for the one test that lists them (#2492, FR-003): M6
-    /// reduces it to `["Kubernetes", "Unsupported"]`.
-    pub const LABELS: [&'static str; 5] = [
-        "Host",
-        "Container",
-        SSH_RUNTIME_LABEL,
-        "Kubernetes",
-        "Unsupported",
-    ];
+    /// The [`Self::label`] of every variant, for the one test that lists them (#2492, FR-003).
+    pub const LABELS: [&'static str; 2] = ["Kubernetes", "Unsupported"];
 
     /// The plain value shown in lists.
     pub fn label(&self) -> &'static str {
         match self {
-            DaemonRuntime::Host => "Host",
-            DaemonRuntime::Container(_) => "Container",
-            DaemonRuntime::Ssh(_) => SSH_RUNTIME_LABEL,
             DaemonRuntime::Kubernetes(_) => "Kubernetes",
             DaemonRuntime::Unsupported { .. } => "Unsupported",
         }
@@ -521,60 +392,18 @@ impl DaemonRuntime {
     }
 }
 
-/// Why no port could be picked for a container daemon.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PortPickError {
-    /// The source gave only taken or zero ports, or failed.
-    NoFreePort,
-}
-
-/// How many ports `pick_free_port` asks for before it gives up.
-const PORT_PICK_ATTEMPTS: usize = 16;
-
-/// The first port `next` yields that is non-zero and not in `taken`; gives up after 16 misses or
-/// on an error from `next`.
-pub fn pick_free_port(
-    taken: &[u16],
-    next: &mut dyn FnMut() -> std::io::Result<u16>,
-) -> Result<u16, PortPickError> {
-    for _ in 0..PORT_PICK_ATTEMPTS {
-        let port = next().map_err(|_| PortPickError::NoFreePort)?;
-        if port != 0 && !taken.contains(&port) {
-            return Ok(port);
-        }
-    }
-    Err(PortPickError::NoFreePort)
-}
-
-/// A port the OS hands out on the loopback interface: bindable at this instant.
-pub fn os_free_loopback_port() -> std::io::Result<u16> {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
-    Ok(listener.local_addr()?.port())
-}
-
 impl DaemonRegistry {
-    /// Give every daemon but the host a wire id it lacks (#1726, R6): entries saved before ids
+    /// Give every daemon this build runs a wire id it lacks (#1726, R6): entries saved before ids
     /// existed get one the next time the app loads them. `true` when one was added.
     pub fn ensure_wire_ids(&mut self) -> bool {
         let mut added = false;
         for entry in &mut self.entries {
-            if !matches!(entry.runtime, DaemonRuntime::Host) && entry.file.wire_id.is_none() {
+            if entry.runtime.is_startable() && entry.file.wire_id.is_none() {
                 entry.file.wire_id = Some(new_wire_id(entry.name.as_str()));
                 added = true;
             }
         }
         added
-    }
-
-    /// Every stored container port.
-    pub fn container_ports(&self) -> Vec<u16> {
-        self.entries
-            .iter()
-            .filter_map(|e| match &e.runtime {
-                DaemonRuntime::Container(c) => Some(c.port),
-                _ => None,
-            })
-            .collect()
     }
 
     /// A registry over stored entries and the stored counter.
@@ -585,20 +414,6 @@ impl DaemonRegistry {
     /// The entries in order.
     pub fn entries(&self) -> &[DaemonEntry] {
         &self.entries
-    }
-
-    /// Clear the migration notice of a container daemon that started on the basic image (FR-016).
-    /// Whether there was one to clear.
-    pub fn clear_migration(&mut self, id: DaemonId) -> bool {
-        let Some(DaemonRuntime::Container(c)) = self
-            .entries
-            .iter_mut()
-            .find(|e| e.id == id)
-            .map(|e| &mut e.runtime)
-        else {
-            return false;
-        };
-        c.migration.take().is_some()
     }
 
     /// The id the next added daemon receives.
@@ -618,25 +433,8 @@ impl DaemonRegistry {
         runtime: DaemonRuntime,
         auto_start: bool,
     ) -> Result<DaemonId, RegistryError> {
-        self.add_resolved(
-            name,
-            runtime,
-            auto_start,
-            &crate::fleet::ssh::config_hosts::literal_identity,
-        )
-    }
-
-    /// [`Self::add`], judging "the same remote machine" by `identity` (what `ssh -G` resolved)
-    /// instead of the host as typed, so two aliases of one machine are one daemon (R12).
-    pub fn add_resolved(
-        &mut self,
-        name: &str,
-        runtime: DaemonRuntime,
-        auto_start: bool,
-        identity: &dyn Fn(&crate::fleet::ssh::SshTarget) -> crate::fleet::ssh::SshIdentity,
-    ) -> Result<DaemonId, RegistryError> {
         let name = DaemonName::new(name)?;
-        self.check(None, &name, &runtime, identity)?;
+        self.check(None, &name, &runtime)?;
         let id = DaemonId(self.next_id.max(1));
         self.next_id = id.0 + 1;
         self.entries.push(DaemonEntry {
@@ -659,29 +457,11 @@ impl DaemonRegistry {
         runtime: DaemonRuntime,
         auto_start: bool,
     ) -> Result<(), RegistryError> {
-        self.edit_resolved(
-            id,
-            name,
-            runtime,
-            auto_start,
-            &crate::fleet::ssh::config_hosts::literal_identity,
-        )
-    }
-
-    /// [`Self::edit`], judging the remote machine by `identity` as [`Self::add_resolved`] does.
-    pub fn edit_resolved(
-        &mut self,
-        id: DaemonId,
-        name: &str,
-        runtime: DaemonRuntime,
-        auto_start: bool,
-        identity: &dyn Fn(&crate::fleet::ssh::SshTarget) -> crate::fleet::ssh::SshIdentity,
-    ) -> Result<(), RegistryError> {
         let name = DaemonName::new(name)?;
         if self.get(id).is_none() {
             return Err(RegistryError::UnknownDaemon);
         }
-        self.check(Some(id), &name, &runtime, identity)?;
+        self.check(Some(id), &name, &runtime)?;
         if let Some(entry) = self.entries.iter_mut().find(|e| e.id == id) {
             entry.name = name;
             entry.runtime = runtime;
@@ -709,60 +489,12 @@ impl DaemonRegistry {
         editing: Option<DaemonId>,
         name: &DaemonName,
         runtime: &DaemonRuntime,
-        identity: &dyn Fn(&crate::fleet::ssh::SshTarget) -> crate::fleet::ssh::SshIdentity,
     ) -> Result<(), RegistryError> {
         let others = || self.entries.iter().filter(|e| Some(e.id) != editing);
         if others().any(|e| e.name.0.to_lowercase() == name.0.to_lowercase()) {
             return Err(RegistryError::DuplicateName);
         }
         match runtime {
-            DaemonRuntime::Host => {
-                if others().any(|e| e.runtime == DaemonRuntime::Host) {
-                    return Err(RegistryError::HostExists);
-                }
-            }
-            DaemonRuntime::Container(c) => {
-                if c.container_name.trim().is_empty() {
-                    return Err(RegistryError::InvalidField {
-                        field: "container_name",
-                    });
-                }
-                if c.port == 0 {
-                    return Err(RegistryError::InvalidField { field: "port" });
-                }
-                if c.profile.image.validate().iter().any(|p| p.is_fatal()) {
-                    return Err(RegistryError::InvalidField { field: "image" });
-                }
-                let holder = others().find_map(|e| match &e.runtime {
-                    DaemonRuntime::Container(o)
-                        if o.container_name == c.container_name || o.port == c.port =>
-                    {
-                        Some(e.id)
-                    }
-                    _ => None,
-                });
-                if let Some(other) = holder {
-                    return Err(RegistryError::ContainerInUse { other });
-                }
-            }
-            // The entry's fields were validated when its target was built; a deserialized one is
-            // re-checked here so a hand-edited file cannot add a blank host.
-            DaemonRuntime::Ssh(settings) => {
-                crate::fleet::ssh::SshTarget::new(
-                    &settings.target.host,
-                    settings.target.user.as_deref(),
-                    settings.target.port,
-                    settings.target.key_file.clone(),
-                )?;
-                let wanted = identity(&settings.target);
-                let holder = others().find_map(|e| match &e.runtime {
-                    DaemonRuntime::Ssh(o) if identity(&o.target) == wanted => Some(e.id),
-                    _ => None,
-                });
-                if let Some(other) = holder {
-                    return Err(RegistryError::SshDuplicate { other });
-                }
-            }
             // Whether the kube context exists is a start-time question (FR-018).
             DaemonRuntime::Kubernetes(settings) => settings.validate()?,
             // A runtime this build cannot run is only ever loaded, never added.
@@ -1202,97 +934,6 @@ impl DaemonDiagnostics {
     }
 }
 
-/// The single daemon a pre-feature `daemon` block stands for (R5): id 1, named by its runtime,
-/// carrying the legacy container name and port so a running container is adopted, not recreated.
-pub fn migrated_entry(config: &crate::platform::settings::DaemonConfig) -> DaemonEntry {
-    use crate::fleet::sandbox::placement::PlacementKind;
-    let (name, runtime) = match config.placement {
-        PlacementKind::HostProcess => ("Host", DaemonRuntime::Host),
-        PlacementKind::LocalSandbox => (
-            "Container",
-            DaemonRuntime::Container({
-                let mut profile = config.sandbox.clone();
-                let moved = profile.take_moved_off_released();
-                ContainerSettings {
-                    profile,
-                    container_name: crate::fleet::sandbox::CONTAINER_NAME.to_string(),
-                    port: crate::fleet::endpoint::DEFAULT_SANDBOX_PORT,
-                    migration: moved.then_some(MigrationNotice::MovedOffReleasedImage),
-                }
-            }),
-        ),
-    };
-    let mut runtime = runtime;
-    let removed = take_removed_git_credentials(&mut runtime);
-    DaemonEntry {
-        id: DaemonId(1),
-        name: DaemonName(name.to_string()),
-        runtime,
-        // Today's daemon is always brought up at launch.
-        auto_start: true,
-        notice: removed.then_some(MigrationNotice::RemovedGitCredentials),
-        file: FileSettings::default(),
-    }
-}
-
-impl DaemonEntry {
-    /// The container's name, when this daemon runs in one.
-    pub fn container_name(&self) -> Option<&str> {
-        match &self.runtime {
-            DaemonRuntime::Container(c) => Some(&c.container_name),
-            _ => None,
-        }
-    }
-
-    /// The daemon's own state directory under `base` (the per-user state directory): the legacy
-    /// default daemon keeps `base` itself so its running container is adopted, every other
-    /// container daemon gets `base/daemons/<slug>`.
-    pub fn state_dir(
-        &self,
-        base: &std::path::Path,
-        legacy_default: Option<DaemonId>,
-    ) -> Option<std::path::PathBuf> {
-        let DaemonRuntime::Container(c) = &self.runtime else {
-            return None;
-        };
-        if legacy_default == Some(self.id) {
-            return Some(base.to_path_buf());
-        }
-        let slug: String = c
-            .container_name
-            .chars()
-            .map(|ch| {
-                if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-                    ch.to_ascii_lowercase()
-                } else {
-                    '-'
-                }
-            })
-            .collect();
-        Some(base.join("daemons").join(slug))
-    }
-
-    /// Where this daemon's SSH keys live on the host (`<state dir>/ssh`).
-    pub fn keys_dir(
-        &self,
-        base: &std::path::Path,
-        legacy_default: Option<DaemonId>,
-    ) -> Option<std::path::PathBuf> {
-        self.state_dir(base, legacy_default)
-            .map(|dir| dir.join(crate::fleet::provision::keys::KEYS_DIR))
-    }
-
-    /// Where this daemon's token lives on the host.
-    pub fn token_path(
-        &self,
-        base: &std::path::Path,
-        legacy_default: Option<DaemonId>,
-    ) -> Option<std::path::PathBuf> {
-        self.state_dir(base, legacy_default)
-            .map(|dir| crate::platform::protocol::auth::host_token_path(&dir))
-    }
-}
-
 impl Binding {
     /// Resolve a worktree's binding from the project's stored map, keyed by worktree `dir_name`
     /// with `""` for the Default location.
@@ -1333,17 +974,6 @@ impl Serialize for DaemonRuntime {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::Error;
         let value = match self {
-            DaemonRuntime::Host => serde_json::json!({ "kind": "host" }),
-            DaemonRuntime::Container(c) => {
-                let mut value = serde_json::to_value(c).map_err(S::Error::custom)?;
-                value["kind"] = "container".into();
-                value
-            }
-            DaemonRuntime::Ssh(c) => {
-                let mut value = serde_json::to_value(c).map_err(S::Error::custom)?;
-                value["kind"] = "ssh".into();
-                value
-            }
             DaemonRuntime::Kubernetes(c) => {
                 let mut value = serde_json::to_value(c).map_err(S::Error::custom)?;
                 value["kind"] = "kubernetes".into();
@@ -1364,16 +994,6 @@ impl<'de> Deserialize<'de> for DaemonRuntime {
             .unwrap_or("")
             .to_string();
         Ok(match kind.as_str() {
-            "host" => DaemonRuntime::Host,
-            "container" => match serde_json::from_value::<ContainerSettings>(raw.clone()) {
-                Ok(c) => DaemonRuntime::Container(c),
-                // A container entry this build cannot read is kept, not repaired.
-                Err(_) => DaemonRuntime::Unsupported { kind, raw },
-            },
-            "ssh" => match serde_json::from_value::<crate::fleet::ssh::SshSettings>(raw.clone()) {
-                Ok(c) => DaemonRuntime::Ssh(c),
-                Err(_) => DaemonRuntime::Unsupported { kind, raw },
-            },
             "kubernetes" => {
                 match serde_json::from_value::<crate::fleet::kube_settings::KubeSettings>(
                     raw.clone(),

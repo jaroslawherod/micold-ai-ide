@@ -1,4 +1,5 @@
-//! W1 to W8 of specs/2915-worker-pods/quickstart.md B.
+//! W1 to W8 of specs/2915-worker-pods/quickstart.md B, and W9 of BUG-2995
+//! (specs/2814-kanban-phase-capacity/bugs/BUG-2995.md).
 
 use std::collections::BTreeSet;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -403,7 +404,12 @@ fn w5_a_worker_whose_pod_is_deleted_goes_on_with_its_files_and_its_conversation(
     untouched(&crew, &worker);
     untold(
         &crew,
-        &["worker_lost", "worker_unreachable", "worker_start_failed"],
+        &[
+            "worker_lost",
+            "worker_unreachable",
+            "worker_start_failed",
+            "worker_interrupted",
+        ],
     );
 }
 
@@ -541,4 +547,46 @@ fn lost_coordinator_then_new_image(api: &Api, image: &str) {
         .map_or_else(|| format!("docker.io/library/{image}"), str::to_owned);
     patch_template(api, json!({"image":renamed}));
     goes_on(&crew, &worker);
+}
+
+/// #2995 FR-037, SC-012: a pod that is deleted in the middle of its worker's turn. The CLI here is signed
+/// out and ends every turn at once, so it is stopped in its tracks before it reads the prompt.
+#[test]
+fn w9_a_worker_that_a_restart_cuts_off_in_its_turn_is_shown_and_told_once() {
+    let Some(cluster) = cluster_or_skip("workers::w9") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    let crew = Crew::start(&api, "e2e-w9");
+    let worker = at_work(&crew);
+    let shown = |what: &str, within, holds: &dyn Fn(&Value) -> bool| {
+        api.until(what, within, || {
+            holds(&crew.worker(&worker.task)?).then_some(())
+        });
+    };
+    let told = || crew.events("worker_interrupted");
+    let send = || {
+        let on = json!({"session":worker.child["session"],"text":"go on"});
+        crew.tools.call("send_session_input", on);
+    };
+    let soon = Duration::from_secs(60);
+
+    crew.in_worktree(&worker.daemon, "kill -STOP ${p#/proc/}");
+    send();
+    shown("the worker in its turn", soon, &|w| w["state"] == "working");
+    assert_eq!(told(), 0);
+    delete(&cluster, "pods", &worker.daemon);
+    goes_on(&crew, &worker);
+    shown("the worker cut off", soon, &|w| {
+        w["interrupted"] == true && w["state"] == "idle"
+    });
+    api.until("the event", soon, || (told() > 0).then_some(()));
+    std::thread::sleep(SETTLED);
+    assert_eq!(told(), 1);
+    untouched(&crew, &worker);
+    untold(&crew, &["worker_lost", "worker_unreachable"]);
+
+    send();
+    shown("the worker sent on", soon, &|w| w["interrupted"] == false);
 }

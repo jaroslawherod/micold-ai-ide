@@ -375,6 +375,13 @@ pub struct StoredSession {
     /// defaulted, not written when false.
     #[serde(default, skip_serializing_if = "is_false")]
     lost_to_oom: bool,
+    /// A turn of the session was open (BUG-2995). Additive and defaulted, not written when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    in_turn: bool,
+    /// When its open turn was cut off, in Unix seconds (BUG-2995). Additive and defaulted, not
+    /// written when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    interrupted_at: Option<i64>,
     /// The location the session's task was shared from (BUG-2626). Additive and defaulted, not
     /// written when absent: a record from before it reads as it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -524,6 +531,8 @@ impl StoredSession {
             was_running: session.was_running,
             resume_attempts: session.resume_attempts,
             lost_to_oom: session.lost_to_oom,
+            in_turn: session.in_turn,
+            interrupted_at: session.interrupted_at,
             task_from: session.task_from.clone(),
         }
     }
@@ -567,7 +576,9 @@ impl StoredSession {
         session.agents = self.agents;
         // The daemon that recorded a run as running is gone, so its stop report cannot arrive
         // (feature 552, FR-005).
-        crate::sessions::agent_run::stop_running(&mut session.agents);
+        session.in_turn = self.in_turn;
+        session.interrupted_at = self.interrupted_at;
+        session.stop_agent_runs();
         session.main = self.main;
         session.permission_mode = self.permission_mode;
         session.auto_unavailable = self.auto_unavailable;
@@ -2091,6 +2102,39 @@ mod attention_seq_tests {
             0,
             "a session stored before the feature has had no attention event"
         );
+    }
+
+    /// BUG-2995: a record without the fields was cut off in nothing, and one with an open turn or
+    /// a running agent run loads with the turn open.
+    #[test]
+    fn an_open_turn_is_read_back_and_an_older_record_has_none() {
+        let read = |fields: &str| {
+            let json = format!(r#"{{ "id": "00000000-0000-0000-0000-000000000039"{fields} }}"#);
+            serde_json::from_str::<StoredSession>(&json)
+                .expect("the record loads")
+                .into_session()
+        };
+        let old = read("");
+        assert_eq!((old.in_turn, old.interrupted_at), (false, None));
+
+        let mut session = session_with(0);
+        let plain = serde_json::to_value(StoredSession::from_session(&session)).unwrap();
+        assert!(plain.get("in_turn").is_none() && plain.get("interrupted_at").is_none());
+        session.in_turn = true;
+        session.interrupted_at = Some(7);
+        let back = StoredSession::from_session(&session).into_session();
+        assert_eq!((back.in_turn, back.interrupted_at), (true, Some(7)));
+
+        let run = crate::sessions::agent_run::AgentRun {
+            agent_id: "one".into(),
+            agent_type: None,
+            transcript: None,
+            state: crate::sessions::agent_run::AgentRunState::Running,
+            provider: AiCli::ClaudeCode,
+        };
+        session.in_turn = false;
+        session.agents = vec![run];
+        assert!(StoredSession::from_session(&session).into_session().in_turn);
     }
 
     #[test]

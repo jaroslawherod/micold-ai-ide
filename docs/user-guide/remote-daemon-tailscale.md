@@ -1,5 +1,9 @@
 # A cheap remote daemon on a private Tailscale network
 
+> **Removed.** Kubernetes is the only runtime a daemon starts in: a daemon set up as this page describes
+> refuses to start. See [Running the session service in a Kubernetes cluster](kubernetes-daemons.md) and
+> [When the daemon refuses to start](daemon-configuration.md#when-the-daemon-refuses-to-start).
+
 To run the session service on a VPS (a small Hetzner or Contabo VM is enough) without exposing any
 public port, put the VPS on a [Tailscale](https://tailscale.com) network (a *tailnet*) and add it
 to Micold as a [daemon over SSH](remote-daemons.md). Micold's remote daemon already listens on no

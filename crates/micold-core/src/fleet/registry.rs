@@ -325,7 +325,7 @@ impl Registry {
     fn record_needs_update(&mut self, announced: &LinkAnnouncement) {
         let mut record = DaemonRecord::new(
             announced.id.clone(),
-            announced.kind,
+            announced.kind.clone(),
             &announced.name,
             announced.protocol_version,
             announced.capabilities.clone(),
@@ -388,7 +388,7 @@ impl Registry {
         let identities = merged_identities(&announced.project_identities, self.records.get(&id));
         let mut record = DaemonRecord::new(
             announced.id,
-            announced.kind,
+            announced.kind.clone(),
             &announced.name,
             announced.protocol_version,
             announced.capabilities,
@@ -636,7 +636,7 @@ mod tests {
         LinkAnnouncement {
             format: 1,
             id: WireDaemonId::new(id).unwrap(),
-            kind: Kind::Host,
+            kind: Kind::Kubernetes.into(),
             name: name.to_owned(),
             protocol_version: PROTOCOL_VERSION,
             capabilities: BTreeSet::new(),

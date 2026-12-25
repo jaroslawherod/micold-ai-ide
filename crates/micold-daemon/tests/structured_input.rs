@@ -23,7 +23,6 @@ use micold_core::platform::protocol::messages::{
 use micold_core::sessions::session::{SessionId, SessionLocation};
 use micold_core::sessions::structured::attachment::{admit, ImageAttachment};
 use micold_core::sessions::structured::control::encode_interrupt;
-use micold_core::sessions::structured::transcript::{EntryKind, Transcript};
 use micold_core::sessions::structured::{
     encode_user_message, SequencedEvent, StructuredEvent, TurnId, UserMessageRefusal,
 };
@@ -250,6 +249,24 @@ impl Window {
             .map(|(_, at)| *at)
             .collect()
     }
+}
+
+/// For each turn that ended, in order: whether an `InterruptAsked` note was written while it ran,
+/// which is what a client draws as an interrupted turn.
+fn closed_interrupted(events: &[SequencedEvent]) -> Vec<bool> {
+    let mut closed = Vec::new();
+    let mut asked = false;
+    for e in events {
+        match e.event {
+            StructuredEvent::InterruptAsked => asked = true,
+            StructuredEvent::Result { .. } | StructuredEvent::TurnEndedWithoutResult => {
+                closed.push(asked);
+                asked = false;
+            }
+            _ => {}
+        }
+    }
+    closed
 }
 
 fn assert_ack(answer: &DaemonMsg, what: &str) {
@@ -556,6 +573,37 @@ async fn the_sessions_activity_follows_the_turn() {
         "from the second result",
     )
     .await;
+    state.stop_session(id);
+}
+
+/// BUG-2995: the CLI begins a turn by itself, as when a background command ends. Its tools set the
+/// session to Working, and its `result`, which ends no turn of the daemon's, ends that too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_the_cli_began_itself_ends_with_its_result() {
+    let project = tempfile::tempdir().unwrap();
+    let turn = fixture("text-turn.jsonl");
+    let turn = turn.display();
+    let script =
+        format!("await-stdin\nreplay {turn}\nawait-file own\nreplay {turn}\nawait-stdin\n");
+    let (state, id) = started(project.path(), &script);
+    let mut window = Window::viewing(&state, project.path(), id).await;
+    window.sees(id, "idle", idle).await;
+    let sent = window.request(message(1, id, "work", vec![]), 1).await;
+    assert_ack(&sent, "the send");
+    activity_is(&state, id, ActivitySignal::AwaitingInput, "from the result").await;
+    let since = |state: &DaemonState| {
+        let projects = state.catalog_snapshot().projects;
+        let mut all = projects.into_iter().flat_map(|p| p.sessions);
+        all.find(|s| s.id == id).unwrap().state_since.unwrap()
+    };
+    let before = since(&state);
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+
+    state.note_activity(id, ActivityEvent::Hook(HookKind::PreToolUse));
+    assert_eq!(activity(&state, id), ActivitySignal::Working);
+    std::fs::write(project.path().join("own"), "").unwrap();
+    activity_is(&state, id, ActivitySignal::AwaitingInput, "from its result").await;
+    assert!(since(&state) > before, "a new spell");
     state.stop_session(id);
 }
 
@@ -1123,19 +1171,10 @@ async fn an_interrupt_ends_the_turn_and_the_same_process_runs_on() {
         .filter(|e| e.event == StructuredEvent::InterruptAsked)
         .count();
     assert_eq!(notes, 20, "one InterruptAsked note per interrupt");
-    let mut transcript = Transcript::new();
-    transcript.apply(0, &events, false);
-    let interrupted = transcript
-        .entries()
-        .filter(|e| matches!(e.kind(), EntryKind::Interrupted))
-        .count();
-    assert_eq!(interrupted, 20, "each turn closes Interrupted");
-    assert!(
-        matches!(
-            transcript.entries().last().map(|e| e.kind()),
-            Some(EntryKind::Interrupted)
-        ),
-        "the transcript ends Interrupted"
+    assert_eq!(
+        closed_interrupted(&events),
+        vec![true; 20],
+        "each turn closes interrupted"
     );
     state.stop_session(id);
 }
@@ -1464,14 +1503,10 @@ async fn an_interrupt_withdraws_the_turns_pending_permission_request() {
     );
 
     let events: Vec<SequencedEvent> = one.events.iter().map(|(e, _)| e.clone()).collect();
-    let mut transcript = Transcript::new();
-    transcript.apply(0, &events, false);
-    assert!(
-        matches!(
-            transcript.entries().last().map(|e| e.kind()),
-            Some(EntryKind::Interrupted)
-        ),
-        "the turn closes Interrupted"
+    assert_eq!(
+        closed_interrupted(&events).last(),
+        Some(&true),
+        "the turn closes interrupted"
     );
     assert_eq!(stand_in_pid(dir), pid, "the same process runs on");
     assert_eq!(structured::starts(dir), 1, "never restarted");

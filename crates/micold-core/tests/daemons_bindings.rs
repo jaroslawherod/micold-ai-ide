@@ -23,7 +23,7 @@ fn kube() -> DaemonRuntime {
 
 fn one_daemon() -> (DaemonRegistry, DaemonId) {
     let mut r = DaemonRegistry::new(Vec::new(), 1);
-    let id = r.add("Host", DaemonRuntime::Host, true).unwrap();
+    let id = r.add("Host", kube(), true).unwrap();
     (r, id)
 }
 
@@ -152,7 +152,7 @@ fn removing_a_daemon_and_adding_one_of_the_same_name_does_not_rebind() {
 fn renaming_and_adding_daemons_keep_legacy_worktrees_bound() {
     let (mut r, id) = one_daemon();
     let none = bindings(&[]);
-    r.edit(id, "Renamed", DaemonRuntime::Host, true).unwrap();
+    r.edit(id, "Renamed", kube(), true).unwrap();
     r.add("Second", kube(), false).unwrap();
     assert_eq!(
         Binding::resolve(&none, "legacy", &r, Some(id)),

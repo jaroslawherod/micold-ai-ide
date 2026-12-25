@@ -99,7 +99,11 @@ test("a call without a result, a result without a call, a failed and a truncated
   await expect(running).toHaveCount(1);
   await expect(running).toHaveAttribute("aria-busy", "true");
   await expect(page.getByRole("button", { name: "Tool result, Done" })).toHaveCount(1);
+  // The failed call is open, the others are folded (#2381 M5.3, US4 scenario 3).
   await expect(page.getByRole("button", { name: "Bash, Failed" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Bash, Failed" })).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("transcript-scroll")).toContainText("exit status 1");
+  await expect(running).toHaveAttribute("aria-expanded", "false");
   await page.getByRole("button", { name: "Tool result, Done" }).click();
   await expect(page.getByTestId("transcript-scroll")).toContainText("orphan output");
   const cut = page.getByRole("button", { name: "Read, Done" });
@@ -142,6 +146,17 @@ test("the pill reads Needs your answer during a held permission prompt", async (
   await expect(page.getByTestId("status-pill")).toContainText("Needs your answer");
 });
 
+// #2381 M5.3: the banner shrinks the view, which must not push the newest lines out of it.
+test("a reader at the bottom stays there when the connection banner appears", async ({ page }) => {
+  await openSeeded(page, "seedLongTranscript");
+  const scroll = page.getByTestId("transcript-scroll");
+  const below = () => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  await expect.poll(below).toBeLessThanOrEqual(1);
+  await page.evaluate(() => (globalThis as unknown as { __micoldMock: { dropConnection(): void } }).__micoldMock.dropConnection());
+  await expect(page.getByTestId("transcript-banner")).toBeVisible();
+  await expect.poll(below).toBeLessThanOrEqual(1);
+});
+
 // 2296 M2 follow-up: the Disconnected and Ended pills, which the mock reaches through its connection and end hooks.
 test("the pill reads Disconnected while the connection is down and Ended once the transcript ends", async ({ page }) => {
   await openSeeded(page, "seedToolRun");
@@ -149,8 +164,13 @@ test("the pill reads Disconnected while the connection is down and Ended once th
   await expect(pill).toContainText("Running");
   await page.evaluate(() => (globalThis as unknown as { __micoldMock: { dropConnection(): void } }).__micoldMock.dropConnection());
   await expect(pill).toContainText("Disconnected");
+  // The lost connection is a banner above the conversation, which stays readable (#2381 M5.3).
+  const banner = page.getByTestId("transcript-banner");
+  await expect(banner).toContainText("Connection lost.");
+  expect((await banner.boundingBox())!.y).toBeLessThan((await page.getByTestId("transcript-scroll").boundingBox())!.y);
   await page.evaluate(() => (globalThis as unknown as { __micoldMock: { restoreConnection(): void } }).__micoldMock.restoreConnection());
   await expect(pill).toContainText("Running");
+  await expect(banner).toHaveCount(0);
   await page.evaluate(() => (globalThis as unknown as { __micoldMock: { endTranscript(s: string): void } }).__micoldMock.endTranscript("d1-p1-l1-s1"));
   await expect(pill).toContainText("Ended");
 });

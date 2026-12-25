@@ -1,8 +1,7 @@
 //! The `micold-daemon` binary entry point (feature 010).
 //!
-//! Started by the client (feature 028 US1); can also be run directly (`mise run daemon`) when you
-//! want it in the foreground. All logic lives in the libraries so it is testable headlessly: this file
-//! picks the orchestrator's modes, and `micold_daemon::platform::cli` does the rest.
+//! All logic lives in the libraries so it is testable headlessly: this file picks the
+//! orchestrator's modes, and `micold_daemon::platform::cli` does the rest.
 //!
 //! # The process ends by returning, never by exiting
 //!

@@ -376,6 +376,9 @@ volume), Start creates a new, empty volume and pod, and its worktrees are gone.
 | `the cluster answered <status>: <message>` | The cluster's own error. |
 | `Kubernetes daemons need the shared SSH image (#806), which this build does not include` | This build cannot start Kubernetes daemons. |
 
+A daemon that exits with status 2 and logs `unsupported runtime` or `unsupported config` refused its
+configuration: see [When the daemon refuses to start](daemon-configuration.md#when-the-daemon-refuses-to-start).
+
 A copy, start or install failure names the step and, for an AI CLI, the CLI and its error.
 
 ## Your other daemons are not affected

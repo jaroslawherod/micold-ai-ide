@@ -8,10 +8,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Effort**: default
 - **Supervised**: no
 - **Issue**: #2492
-- **Worktree branch**: chore/2492_kubernetes-is-the-only-runtime-remove-the
+- **Worktree branch**: claude/project-thread-7p7rd2
 - **Started**: 2026-12-13
-- **Phase**: milestone M7
-- **Next step**: M7 PR open: orchestrator waits CI and merges. M5b waits on release G3; M6 waits on release G2
+- **Phase**: milestone M6
+- **Next step**: M6 PR #3013 open, red CI round 1 fixed (0644 `url_file` fixture in store_slow, V14): wait for CI and merge, then M8 to M10
 
 ## Pull requests
 
@@ -24,7 +24,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2512 | M3 | merged | b571e0025d38616c1dba6d86b62de45640d13fb8 |
 | #2590 | M4 | merged | 2e6edd6d20a441d17b70bc5f222fcba2e7f0078d |
 | #2595 | M5a | merged | 838fe99355b7bd4923dbbb5dde7476718d16f273 |
-| #2613 | M7 | open | - |
+| #2613 | M7 | merged | 35cf4f489d70fe0c76ad5b1c09066d1a054c0b17 |
+| #2853 | M5b (issue #2838) | merged | fadcc0e604c75e5d7881c10242927b06ac382b77 |
 
 ## Milestones
 
@@ -36,9 +37,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M3 | T022-T024 | full | pod-mode e2e beside shared-pod | #2512 | merged |
 | M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | #2590 | merged |
 | M5a | T028c-T028d | light | chart default flips to pod (needs G1) | #2595 | merged |
-| M5b | T028, T028a, T029-T031 | full | remove sidecar mode (needs G3) | - | todo |
-| M6 | T032-T036, T033a, T034a | full | start only as kubernetes (needs G2) | - | todo |
-| M7 | T037-T039, T039a | full | client surface | #2613 | pr open |
+| M5b | T028, T028a, T029-T031 | full | remove sidecar mode; done by issue #2838, not by this run | #2853 | merged |
+| M6 | T032-T036, T033a, T034a | full | start only as kubernetes (G2 waived, decision 7) | - | running |
+| M7 | T037-T039, T039a | full | client surface | #2613 | merged |
 | M8 | T040-T042, T041a-d, T042a | full | remove sandbox/ | - | todo |
 | M9 | T043-T045, T044a-d, T045a | full | remove ssh/ | - | todo |
 | M10 | T046-T048, T047a-b | full | remove provision/, kube/ | - | todo |
@@ -59,6 +60,13 @@ finds this file by its **Worktree branch** line. Keep it true.
 | T037 | M7 unit | opus, high | unit | done | - | `grep -rn` over client_api, orchestrator, apps/client/src, packages/protocol: no sandbox, container/SSH creation, image choice or remote-host message; runtime words left only in `DaemonDetail.kind` and `editable` docs, fixtures, `runs.scope` (list in the PR) | Rust build: inventory only |
 | T038 | M7 unit | opus, high | unit | done | - | red then green: core `client_api_schema::the_schema_names_no_removed_runtime`, client `RunsView` scope note; core `client_api_` 11 ok; protocol jest daemons+enrollment 12 ok; client jest 2107 ok + 1 fixture fixed (daemons.test.tsx), 19 ok after | full gate, workspace tests: CI |
 | T039 | M7 unit | opus, high | unit | done | - | `scripts/api-types.sh` regenerated schema + TS; protocol and client typecheck green | full gate: CI |
+| T033a | M6 unit | opus, default | unit | done | - | decision 7 records the waiver | Rust build: ledger only |
+| T032 | M6 unit | opus, high | unit | done | - | `cargo test -p micold-daemon --test main config_load` 18 ok; with the refusals disabled in `cli.rs` the 2 real-binary tests fail (cycle 7); `idle_race`, `fatal_startup_is_logged` ok | full gate, workspace tests: CI |
+| T033 | M6 unit | opus, high | unit | done | - | core `runtime_variants` 3 ok; orchestrator `store_migrations` ok (a row of a removed runtime) | full gate, workspace tests: CI |
+| T034 | M6 unit | opus, high | unit | done | - | clippy workspace `-D warnings` 0; core lib 2734 ok, core main 2143 ok, then 1 fixed (`settings_contract_examples`), 2 failing only because this container is root; daemon lib 590 and main 127 ok; orchestrator targeted 58 ok; `retired-env-release.test.sh` ok on the release binary | full gate: CI; compose-example: no docker here; ssh_real*: feature-gated, PR #3002 deletes them |
+| T035 | M6 unit | opus, high | unit | done | - | core `settings_*` 103 ok (2 root-only failures); `documentation-set.test.sh` ok | full gate, workspace tests: CI |
+| T034a | M6 unit | opus, high | unit | done | - | core `runtime_variants::kubernetes_is_the_only_kind_and_runtime` ok, not ignored | full gate, workspace tests: CI |
+| T036 | M6 unit | opus, high | unit | done | - | page-set and documentation checks ok | Rust build: docs only |
 | T039a | M7 unit | opus, high | unit | done | - | `mise run client-e2e` here: 742 failed, every one `browserType.launch` (headless shell exit 127: no browser libraries on this host), not the diff; user guide Runs note updated | client-e2e: CI job `client-e2e` |
 
 ## Decisions
@@ -70,6 +78,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | 4 | plan | #2459/#2457 | Take over ("yes take over"): FR-006, FR-019, A2, M5 | user | spec.md Q4 |
 | 5 | tasks | G2 release tag vs owner waiver | real release tag (conservative default) | owner | owner answer to orchestrator, 2026-12-13 | tasks.md rule 3 |
 | 6 | tasks | R8 release between pod default flip and sidecar deletion | release required between M5a and M5b (G3) | owner | owner answer to orchestrator, 2026-12-13 | tasks.md rule 4 |
+| 7 | M6 | G2: release tag before M6 | Waived: the owner picked "Clean up, then pilot use cases" on the architecture review card, 2026-12-25 13:58 UTC. No release tag needed; old config files are migrated by hand with `micold-daemon config --migrate`. Replaces decision 5 and tasks.md rule 3 | owner | https://claude.ai/artifact/5E2mGUK9bBBvtQd6Vu1FZs, relayed by the orchestrator |
+| 8 | M5b | T028-T031 | Done by issue #2838 (PR #2853), which also removed the fixed daemons and the static-pod mode | orchestrator | merge fadcc0e604 |
 | 3 | clarify | constitution | Separate issue #2502; first removal milestone waits for it (FR-016, A6) | user | Q3 |
 
 ## Review rounds
@@ -118,6 +128,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A | 1 | 2613 | 882bf6f4320be4551cdfe3d37e2a9aa197babf5e | f3485d53c169b112adf490f72011fb973603356a:67a538278a7b2b1cad525b4ce68dc964ab86afcd | CHANGES: F1 MAJOR e2e host kind fixed; F2, F3 MINOR fixed |
 | A | 2 | 2613 | c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | a42353afa6618e99d9b34e073036c50096de3a57:c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | CLEAN (fix diff, sonnet) |
 | B | 1 | 2613 | c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | a42353afa6618e99d9b34e073036c50096de3a57:c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | CLEAN (Verify green; no plan drift) |
+| A | 1 | M6 | fbc6a1a1f02669246be5fa1e876805996d05cad0 | 026f6f08edfc20d39c6c087884309d8dc82c9045:fbc6a1a1f02669246be5fa1e876805996d05cad0 | CHANGES: 3 MAJOR (orchestrator store moved without data_dir; migration command without the file; daemon.home ignored), 3 MINOR; all fixed |
+| B | 1 | M6 | fbc6a1a1f02669246be5fa1e876805996d05cad0 | 026f6f08edfc20d39c6c087884309d8dc82c9045:fbc6a1a1f02669246be5fa1e876805996d05cad0 | CHANGES: 1 MAJOR (US5 scenario 1: removed kind not shown as unsupported), 3 MINOR; all fixed |
+| A | 2 | M6 | cd021178087acea0ec94a848cc55874a8c438542 | 7973784a3279bd79e7d918c36d068afba3187327:cd021178087acea0ec94a848cc55874a8c438542 | CHANGES: 1 MAJOR (retired settings checked before daemon.home is taken), 2 MINOR; all fixed |
+| B | 2 | M6 | cd021178087acea0ec94a848cc55874a8c438542 | 7973784a3279bd79e7d918c36d068afba3187327:cd021178087acea0ec94a848cc55874a8c438542 | CLEAN |
+| A | 3 | M6 | 0179b1c2e7b4fa0335447c5fc924585aa961ccdf | cd021178087acea0ec94a848cc55874a8c438542:0179b1c2e7b4fa0335447c5fc924585aa961ccdf | CLEAN (fix diff) |
+| B | 3 | M6 | 0179b1c2e7b4fa0335447c5fc924585aa961ccdf | cd021178087acea0ec94a848cc55874a8c438542:0179b1c2e7b4fa0335447c5fc924585aa961ccdf | MINOR-ONLY (drift row for main.rs, added) |
 
 ## Declined review findings
 
@@ -137,10 +153,9 @@ None.
 
 ## Follow-ups not done
 
+- #2459 and #2457 are still open on GitHub although #2853 merged the sidecar removal: check and close them at the latest in M13 (T057).
 - M4 local only: orchestrator binary `restart::the_orchestrator_hosts_no_session_and_writes_only_its_registry`, `ws_review::an_unchanged_file_cannot_be_marked...`, `ws_review_pr::a_comment_is_anchored...` fail locally on the M4 base and branch alike, but PASS on origin/main in CI (run 49505676001, 70c51dcf7): a local-environment failure, not M4's and not main's. 4 client-spawn tests fail locally only with MICOLD_DAEMON_CONFIG set in the session env.
 
-- M6: `idle_race.rs` (150 ms window, file takes whole seconds) and `fatal_startup_is_logged.rs` (forces the fatal start through MICOLD_LISTEN_ADDR, never bound by a kubernetes daemon) are not on kind=kubernetes; `config_load.rs` real-binary runs test no-file start-up. Decide them with FR-003.
-- M6/M7: autospawn, client_restart_input, version_mismatch_resolves, spawn_fd_hygiene start the daemon through the client's spawn path (no arguments) and rely on a kubernetes `daemon.toml` in the data dir (host default location); they break if M6 stops reading that location.
 - M8/M10: `micold-daemon/src/state.rs` `with_sandbox_env` calls `sandbox::toolchain_path` and `provision::ai_cli` (not in K2); test `daemons_kube` still imports `kube::names::ResourceNames`, `sandbox::image::ImageRef`.
 - M11: pod_unreachable's rendered cases skip without helm; run `MICOLD_CHART_REQUIRED=1 cargo test -p micold-daemon --test main pod_unreachable` in a CI job that has helm (review A M2 F1, declined for M2).
 - Declined A M2 F3 (migration shares `settings.json.bak` with the corrupt-file recovery; no store lock) and F5 (FR-017 test goes through `canonicalize_best_effort` only): MINOR.
@@ -149,6 +164,11 @@ None.
 - Not in M5a's tasks (T028c-T028d), carried to M5b: the `pod` shard of `kube-e2e` installs pod mode with `daemons.count=0` (orchestrator side only). A daemon pod needs an enrollment token the orchestrator issued (client API `CreateEnrollmentToken`; a random Secret is refused, review A M3 F1). Mint one in `scripts/e2e-kind.sh`, create `micold-daemon-tokens`, scale to 1 and wait, so a session runs in a daemon pod (US2.4). T024 note: the relay posts only to loopback, pinned by `a_url_that_is_not_loopback_is_never_posted_to` (no red phase: pins existing behaviour).
 
 - M5a review A+B (one sonnet reviewer, snapshot 60873d2b:e26151e39): CLEAN; one MINOR (README whitespace) fixed.
+
+- M6: PR #3002 (#2998) merged before this one and deleted the `sandbox_real_*` daemon suites, `ssh_real*` and `test-ssh`; part of T041c is done there.
+- M8: the write path of `startup_edit` and `env_allowlist_edit` has no caller that can succeed (a pod's file is provisioned, so `editable` is always false), nor have the web client's edit forms for them. Remove both, or give pods a way to save.
+- M8: `ai_cli_seed` and `prepare_host_config_dir` have no caller at start-up any more; `[listen] tcp` is accepted and never served; the `MICOLD_IMAGE_REFERENCE` warning still names `daemon.image`, which is ignored.
+- M12: `sandboxed-daemon.md`, `remote-daemons.md` and `remote-daemon-tailscale.md` only carry a "Removed" note so far.
 
 ## Tokens
 

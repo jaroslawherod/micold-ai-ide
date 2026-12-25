@@ -918,7 +918,7 @@ fn cycle(
             if changed || !pointers.is_empty() {
                 tokens.messages_changed();
             }
-            super::coordinator_calls::deliver_pointers(tokens, directory, handle, &pointers);
+            super::coordinator_calls::deliver_or_park(tokens, directory, handle, &pointers);
         }
         Err(error) => tracing::warn!(error = %error.message, "PR poller: a cycle failed"),
     }

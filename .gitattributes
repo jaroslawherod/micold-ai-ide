@@ -91,7 +91,6 @@ specs/**      micold-docs
 # edit it never sees. Must stay after `specs/**`, which sets the attribute.
 /specs/003-material-design-layout/contracts/settings-schema.md -micold-docs
 /specs/006-real-terminal-emulator/contracts/settings-schema.md -micold-docs
-/specs/027-sandboxed-daemon-runtime/contracts/sandbox-settings-schema.md -micold-docs
 
 # Read by a test, so a test input rather than documentation: `crates/micold-core/tests/contract_example.rs` (#1723): its worked example frame must decode.
 /specs/orchestrator/contracts/routed-envelope.md -micold-docs
@@ -268,7 +267,6 @@ packages/protocol/**                  micold-rust
 /specs/028-client-managed-daemon/quickstart.md             micold-rust
 /specs/003-material-design-layout/contracts/settings-schema.md micold-rust
 /specs/006-real-terminal-emulator/contracts/settings-schema.md micold-rust
-/specs/027-sandboxed-daemon-runtime/contracts/sandbox-settings-schema.md micold-rust
 /specs/orchestrator/contracts/routed-envelope.md           micold-rust
 /specs/orchestrator/contracts/client-routing.md            micold-rust
 /specs/010-daemon-session-persistence/spec.md             micold-rust
