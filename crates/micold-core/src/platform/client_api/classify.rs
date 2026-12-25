@@ -129,6 +129,7 @@ pub const KINDS: &[&str] = &[
     "dismiss_tracker_notice",
     "create_coordinator",
     "set_coordinator_choices",
+    "set_default_model",
     "set_coordinator_projects",
     "start_coordinator_session",
     "start_coordinator",
@@ -263,6 +264,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::CreateCoordinator { .. }
         | RequestBody::SetCoordinatorProjects { .. }
         | RequestBody::SetCoordinatorChoices { .. }
+        | RequestBody::SetDefaultModel { .. }
         // The coordinator runtime (#2460): starting a session and removing are user-only writes.
         | RequestBody::StartCoordinatorSession { .. }
         | RequestBody::StartCoordinator { .. }
@@ -458,6 +460,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::CreateCoordinator { .. }
         | RequestBody::SetCoordinatorProjects { .. }
         | RequestBody::SetCoordinatorChoices { .. }
+        | RequestBody::SetDefaultModel { .. }
         | RequestBody::StartCoordinator { .. }
         | RequestBody::RemoveCoordinator { .. }
         | RequestBody::DiscardWorkerPod { .. }
@@ -569,6 +572,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "dismiss_question" => r#","request_id":"q""#,
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
         "set_coordinator_choices" => r#","coordinator":"c1","choices":{"model":"opus"}"#,
+        "set_default_model" => r#","role":"worker","model":"haiku""#,
         "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
         "start_coordinator_session" => r#","coordinator":"c","daemon":"d""#,
         "discard_worker_pod" | "start_worker_session" => r#","unit":"u""#,
@@ -806,10 +810,28 @@ mod tests {
             "create_coordinator",
             "set_coordinator_projects",
             "set_coordinator_choices",
+            "set_default_model",
         ] {
             let request = sample(kind);
             assert_eq!(classify(&request), Access::Write, "{kind}");
             assert_eq!(request.body.daemon(), None, "{kind}");
+        }
+    }
+
+    /// #2992 FR-010 (T004): changing a default is a write, so a viewer is refused `forbidden` before
+    /// the handler; it names no daemon. Both fields are required and the role is one of two.
+    #[test]
+    fn default_models_are_changed_by_a_write_with_both_fields() {
+        let request = sample("set_default_model");
+        assert_eq!(classify(&request), Access::Write);
+        assert_eq!(request.body.daemon(), None);
+        for bad in [
+            r#"{"id":1,"type":"set_default_model","role":"worker"}"#,
+            r#"{"id":1,"type":"set_default_model","model":"opus"}"#,
+            r#"{"id":1,"type":"set_default_model","role":"boss","model":"opus"}"#,
+            r#"{"id":1,"type":"set_default_model","role":"worker","model":null}"#,
+        ] {
+            assert!(serde_json::from_str::<ClientRequest>(bad).is_err(), "{bad}");
         }
     }
 
