@@ -2,3 +2,5 @@
 
 pub mod cluster;
 pub mod daemons;
+pub mod outside;
+pub mod probe;

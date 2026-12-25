@@ -19,9 +19,9 @@ No task: no new project, dependency or tool.
 
 ## Phase 2: Foundational
 
-- [ ] T001 Move the probe pods of `e2e/tests/policy/probe.rs` to `e2e/src/fleet/probe.rs` (export in `e2e/src/fleet/mod.rs`; adapt
+- [X] T001 Move the probe pods of `e2e/tests/policy/probe.rs` to `e2e/src/fleet/probe.rs` (export in `e2e/src/fleet/mod.rs`; adapt
   `e2e/tests/policy/main.rs`, `egress.rs`, `ingress.rs`); behaviour unchanged, the existing `policy` tests are the check (plan D6).
-- [ ] T002 Red case first: `scripts/tests/e2e-kind-outside.test.sh` runs `outside_up` and `outside_down` with a stand-in container runtime
+- [X] T002 Red case first: `scripts/tests/e2e-kind-outside.test.sh` runs `outside_up` and `outside_down` with a stand-in container runtime
   (every address and its route, TLS and the two plain ports in the server's configuration, the certificate for 203.0.113.10 signed by the
   exported CA, nothing left after `outside_down`), and unit tests in `outside.rs` for the commands it sends into a pod. Then the
   stand-ins outside the cluster (research R8): `scripts/e2e/e2e-kind-outside.sh` (sourced; `outside_up`, `outside_down`; one

@@ -12,7 +12,7 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-zrqqdd
 started: 2026-12-25
-phase: implement
+phase: milestones
 next_step: "Unit M1: T001-T022 in order, then reviews A and B. One PR for the whole run, opened by the orchestrator after the close unit."
 prs: []
 milestones:

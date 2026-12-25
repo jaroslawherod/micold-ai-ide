@@ -8,4 +8,3 @@
 
 mod egress;
 mod ingress;
-mod probe;
