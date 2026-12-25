@@ -134,6 +134,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 2 | M6 | cd021178087acea0ec94a848cc55874a8c438542 | 7973784a3279bd79e7d918c36d068afba3187327:cd021178087acea0ec94a848cc55874a8c438542 | CLEAN |
 | A | 3 | M6 | 0179b1c2e7b4fa0335447c5fc924585aa961ccdf | cd021178087acea0ec94a848cc55874a8c438542:0179b1c2e7b4fa0335447c5fc924585aa961ccdf | CLEAN (fix diff) |
 | B | 3 | M6 | 0179b1c2e7b4fa0335447c5fc924585aa961ccdf | cd021178087acea0ec94a848cc55874a8c438542:0179b1c2e7b4fa0335447c5fc924585aa961ccdf | MINOR-ONLY (drift row for main.rs, added) |
+| A | 4 | M6 | 5cc273bd51d07fbf68a70ac58ac0b3922d41b5f1 | 35a46b9c97705a0ab3a7905a1a4e0c6d8ef095cb:5cc273bd51d07fbf68a70ac58ac0b3922d41b5f1 | CLEAN (CI fix: test fixture, one test, one doc sentence) |
+| B | 4 | M6 | 5cc273bd51d07fbf68a70ac58ac0b3922d41b5f1 | 35a46b9c97705a0ab3a7905a1a4e0c6d8ef095cb:5cc273bd51d07fbf68a70ac58ac0b3922d41b5f1 | CLEAN (CI fix: test fixture, one test, one doc sentence) |
 
 ## Declined review findings
 
