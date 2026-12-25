@@ -37,7 +37,13 @@ decisions:
     answer: Fewer, larger PRs
     by: user
     evidence: "unit prompt for #2989"
-reviews: []
+reviews:
+  - review: Review spec
+    round: 1
+    scope: design
+    snapshot: "77e6959f5dcac4c0d14c150daae74b7dda74ad9d:4cd868a800d60b28d6c5f6e129fbcd3ef1015279"
+    head: 4cd868a800d60b28d6c5f6e129fbcd3ef1015279
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
