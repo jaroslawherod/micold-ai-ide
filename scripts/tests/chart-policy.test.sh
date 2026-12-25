@@ -110,6 +110,83 @@ rejects "enabled without networkPolicy.monitoring names it (ops in use)" npnomon
 render npnoops --set networkPolicy.enabled=true --set ops.enabled=false \
   && ok "no monitoring namespace is needed when ops is off" || fail "no monitoring namespace is needed when ops is off ($(cat "$work/npnoops.err"))"
 
+# --- What daemon pods reach (#3015, specs/3015-pod-network-policy/contracts/chart-values.md) -----
+# policy <file>: the daemon policy of a render as compact JSON, empty when there is none.
+policy() {
+  python3 -I - "$1" <<'PY'
+import json, sys, yaml
+for d in yaml.safe_load_all(open(sys.argv[1])):
+    if d and d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "micold-daemons":
+        print(json.dumps(d))
+PY
+}
+# holds <description> <file> <python expression over p, the policy, and s, its spec>
+holds() {
+  if policy "$2" | python3 -I -c '
+import json, sys
+p = json.load(sys.stdin); s = p["spec"]
+rules = s["egress"]
+def ports(r): return [(x.get("protocol"), x["port"]) + ((x["endPort"],) if "endPort" in x else ()) for x in r["ports"]]
+def block(r): return r["to"][0].get("ipBlock")
+public = [r for r in rules if block(r) and block(r)["cidr"] == "0.0.0.0/0"]
+assert eval(sys.argv[1]), json.dumps(s)' "$3" 2>"$work/holds.err"; then ok "$1"; else fail "$1 ($(tail -n 1 "$work/holds.err" | cut -c1-700))"; fi
+}
+ON=(--set networkPolicy.daemons.enabled=true)
+LINK=(--set link.enabled=true --set link.tls.secret=lt --set orchestrator.ca.secret=ca --set orchestrator.enroll.enabled=true)
+FIXED='["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16"]'
+
+# FR-001, FR-014: a switch of its own, off by default.
+render dpoff "${NP[@]}"
+[ -s "$work/dpoff.yaml" ] && [ -z "$(policy "$work/dpoff.yaml")" ] && ok "networkPolicy.enabled alone renders no daemon policy" || fail "networkPolicy.enabled alone renders no daemon policy"
+render dpnone && [ -z "$(policy "$work/dpnone.yaml")" ] && ok "no daemon policy under the defaults" || fail "no daemon policy under the defaults"
+render dpon "${ON[@]}"
+[ -n "$(policy "$work/dpon.yaml")" ] && ok "networkPolicy.daemons.enabled alone renders the daemon policy" || fail "networkPolicy.daemons.enabled alone renders the daemon policy ($(cat "$work/dpon.err"))"
+[ "$(grep -c '^kind: NetworkPolicy$' "$work/dpon.yaml")" = 1 ] && ok "one policy with the daemon switch alone" || fail "one policy with the daemon switch alone"
+render dpboth "${NP[@]}" "${ON[@]}"
+[ "$(grep -c '^kind: NetworkPolicy$' "$work/dpboth.yaml")" = "$(($(grep -c '^kind: NetworkPolicy$' "$work/dpoff.yaml") + 1))" ] &&
+  ok "both switches render the existing policies and the daemon one" || fail "both switches render the existing policies and the daemon one ($(cat "$work/dpboth.err"))"
+render dpport "${ON[@]}" --set orchestrator.api.enabled=true --set orchestrator.api.nodePort=30730 --set web.enabled=true --set web.service.nodePort=30731
+[ -n "$(policy "$work/dpport.yaml")" ] && ok "the daemon policy goes with published node ports" || fail "the daemon policy goes with published node ports ($(cat "$work/dpport.err"))"
+
+# FR-002, FR-003.
+holds "it selects every pod with the daemon label and no other" "$work/dpon.yaml" \
+  's["podSelector"] == {"matchExpressions": [{"key": "micold.dev/daemon", "operator": "Exists"}]}'
+holds "nobody may open a connection to a daemon pod" "$work/dpon.yaml" 's["policyTypes"] == ["Ingress", "Egress"] and s["ingress"] == []'
+holds "it is in the installation's namespace by default" "$work/dpon.yaml" 'p["metadata"]["namespace"] == "micold"'
+render dptwo "${ON[@]}" "${LINK[@]}" --set provisioner.namespace=sess
+holds "it is in the sessions namespace when there is one" "$work/dptwo.yaml" 'p["metadata"]["namespace"] == "sess"'
+
+# FR-004: exactly these rules. The seeded fault of reach::r1's twin is a fixed range left out.
+ORCH='{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "micold"}}, "podSelector": {"matchLabels": {"app.kubernetes.io/name": "micold", "app.kubernetes.io/instance": "micold", "app.kubernetes.io/component": "orchestrator"}}}'
+render dplink "${ON[@]}" "${LINK[@]}"
+for f in dplink dptwo; do
+  holds "a daemon pod may reach exactly DNS, the orchestrator and public 443 ($f)" "$work/$f.yaml" "len(rules) == 3 \
+    and rules[0] == {'to': [{'namespaceSelector': {'matchLabels': {'kubernetes.io/metadata.name': 'kube-system'}}, 'podSelector': {'matchLabels': {'k8s-app': 'kube-dns'}}}], 'ports': [{'protocol': 'UDP', 'port': 53}, {'protocol': 'TCP', 'port': 53}]} \
+    and rules[1]['to'] == [$ORCH] and ports(rules[1]) == [('TCP', 8443), ('TCP', 8444)] \
+    and rules[2]['to'] == [{'ipBlock': {'cidr': '0.0.0.0/0', 'except': public and block(public[0])['except']}}] and ports(rules[2]) == [('TCP', 443)]"
+done
+holds "the five fixed ranges are blocked" "$work/dplink.yaml" "block(public[0])['except'] == $FIXED"
+holds "no rule names the orchestrator when it takes no daemon link" "$work/dpon.yaml" 'len(rules) == 2'
+render dplonly "${ON[@]}" --set link.enabled=true --set link.tls.secret=lt --set orchestrator.ca.secret=ca --set link.port=9443
+holds "the link port alone, at its own number, without the enrolment listener" "$work/dplonly.yaml" "rules[1]['to'] == [$ORCH] and ports(rules[1]) == [('TCP', 9443)]"
+render dpeonly "${ON[@]}" --set orchestrator.ca.secret=ca --set orchestrator.enroll.enabled=true
+holds "the enrolment port alone without the link listener" "$work/dpeonly.yaml" "ports(rules[1]) == [('TCP', 8444)]"
+holds "no IPv6 range and no UDP beside DNS" "$work/dplink.yaml" "'::' not in json.dumps(s) and [q for r in rules for q in ports(r) if q[0] != 'TCP'] == [('UDP', 53)]"
+
+# FR-005: the administrator's ranges come on top of the fixed ones.
+render dpnarrow "${ON[@]}" --set 'networkPolicy.clusterCIDRs={10.244.0.0/16,10.96.0.0/12}'
+holds "narrowed clusterCIDRs do not open a fixed range" "$work/dpnarrow.yaml" "block(public[0])['except'] == $FIXED + ['10.244.0.0/16', '10.96.0.0/12']"
+render dpextend "${ON[@]}" --set 'networkPolicy.clusterCIDRs={10.0.0.0/8,198.51.100.0/24,100.64.0.0/10}'
+holds "further clusterCIDRs are blocked too, none twice" "$work/dpextend.yaml" "block(public[0])['except'] == $FIXED + ['198.51.100.0/24']"
+render dpsix "${ON[@]}" --set 'networkPolicy.clusterCIDRs={10.244.0.0/16,fd00:10:244::/56}'
+holds "an IPv6 range is left out of the IPv4 rule" "$work/dpsix.yaml" "block(public[0])['except'] == $FIXED + ['10.244.0.0/16']"
+render dpempty "${ON[@]}" --set networkPolicy.clusterCIDRs=null
+holds "with no clusterCIDRs the fixed ranges stay" "$work/dpempty.yaml" "block(public[0])['except'] == $FIXED"
+rejects "an empty networkPolicy.dns is refused with the policy on" dpnodns 'networkPolicy\.daemons\.enabled needs networkPolicy\.dns' "${ON[@]}" \
+  --set networkPolicy.dns.namespaceSelector=null --set networkPolicy.dns.podSelector=null
+render dpnodnsoff --set networkPolicy.dns.namespaceSelector=null --set networkPolicy.dns.podSelector=null &&
+  ok "an empty networkPolicy.dns is no matter with the policy off" || fail "an empty networkPolicy.dns is no matter with the policy off ($(cat "$work/dpnodnsoff.err"))"
+
 # --- ServiceMonitor (FR-007, US4-4, R10) -------------------------------------------------------
 SMCRD=(--api-versions monitoring.coreos.com/v1/ServiceMonitor)
 render smoff "${SMCRD[@]}"

@@ -1,0 +1,62 @@
+{{- if include "micold.daemonPolicyOn" . }}
+{{- $np := .Values.networkPolicy }}
+{{- if not (or $np.dns.namespaceSelector $np.dns.podSelector) }}
+{{- fail "networkPolicy.daemons.enabled needs networkPolicy.dns (a namespaceSelector or podSelector of the DNS pods): a rule without a peer would open port 53 to every address" }}
+{{- end }}
+{{- /*
+#3015: what a daemon pod (a coordinator's, a worker's, one a user added) may open, and nobody may open a connection to it. The
+label is on every pod Micold makes for a daemon (crates/micold-core/src/fleet/provisioning/pod.rs), so turning this on or off changes
+no pod.
+*/}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "micold.fullname" . }}-daemons
+  namespace: {{ include "micold.provisionerNamespace" . }}
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: daemons
+spec:
+  podSelector:
+    matchExpressions:
+      - key: micold.dev/daemon
+        operator: Exists
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []
+  egress:
+    - to:
+        {{- include "micold.npPeer" $np.dns | nindent 8 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- if or .Values.link.enabled .Values.orchestrator.enroll.enabled }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "micold.selectorLabels" (list . "orchestrator") | nindent 14 }}
+      ports:
+        {{- if .Values.link.enabled }}
+        - protocol: TCP
+          port: {{ .Values.link.port }}
+        {{- end }}
+        {{- if .Values.orchestrator.enroll.enabled }}
+        - protocol: TCP
+          port: 8444
+        {{- end }}
+    {{- end }}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              {{- include "micold.daemonPolicyBlocked" . | fromJsonArray | toYaml | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 443
+{{- end }}

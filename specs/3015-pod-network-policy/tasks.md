@@ -35,12 +35,12 @@ No task: no new project, dependency or tool.
 **Independent test**: with the policy on, a daemon-labelled pod reaches only DNS, the orchestrator and public 443; an ordinary pod
 reaches the rest.
 
-- [ ] T003 [US1] Red render cases in `scripts/tests/chart-policy.test.sh`: each switch alone, both, with node ports; off by default;
+- [X] T003 [US1] Red render cases in `scripts/tests/chart-policy.test.sh`: each switch alone, both, with node ports; off by default;
   selector `micold.dev/daemon`, no ingress rule, one and two namespaces; exactly the rules of
   [contracts/chart-values.md](contracts/chart-values.md) (DNS 53 UDP+TCP, `link.port` and 8444 only when enabled, no orchestrator rule
   when neither; 443 TCP only, no UDP 443, no IPv6 range); `clusterCIDRs` narrowed, extended (no duplicate) and IPv6 (left out of
   `except`); empty `networkPolicy.dns` refused (FR-001 to FR-005).
-- [ ] T004 [US1] `chart/templates/_daemon-policy.tpl` (the five fixed ranges, the value read that survives a release without
+- [X] T004 [US1] `chart/templates/_daemon-policy.tpl` (the five fixed ranges, the value read that survives a release without
   `networkPolicy.daemons`, the blocked list) and `chart/templates/daemon-networkpolicy.yaml`; `networkPolicy.daemons.enabled: false` and
   `exceptions: []` with comment in `chart/values.yaml`, closed shape in `chart/values.schema.json`, the case in `chart/ci/policy.yaml`.
   `templates/networkpolicy.yaml` and `micold.nodePortChecks` stay unchanged.
