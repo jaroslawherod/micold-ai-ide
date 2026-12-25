@@ -15,16 +15,16 @@ const worker = (page: Page, unit: string, over: Row = {}) => push(page, "child",
 const task = (page: Page, id: string, over: Row = {}) => push(page, "task", { id, coordinator: "coord-1", title: `task ${id}`, project: PROJECT, phase: "todo", phase_since: 1_700_000_000, holds_slot: false, position: 1, ...over });
 /** Presses q1's "main" just after someone else answered it: both in one turn of the page, so that the press
  * lands before the feed's answer is drawn. */
-const answeredFirst = (page: Page) =>
+const answeredFirst = (page: Page, answer = "next") =>
   page
     .getByTestId("question-q1")
     .getByRole("button", { name: "Answer main" })
-    .evaluate((button) => {
+    .evaluate((button, answer) => {
       const mock = (globalThis as unknown as { __micoldMock: { pushChange(c: unknown): void } }).__micoldMock;
-      const value = { request_id: "q1", coordinator: "coord-1", asker_session: "u1-s", asker_unit: "u1", subject: "Base q1?", body: "", options: ["main", "next"], escalated: true, status: "answered", answered_by: { kind: "user", name: "Ola" }, answer: "next", created_at: 1_700_000_000 };
+      const value = { request_id: "q1", coordinator: "coord-1", asker_session: "u1-s", asker_unit: "u1", subject: "Base q1?", body: "", options: ["main", "next"], escalated: true, status: "answered", answered_by: { kind: "user", name: "Ola" }, answer, created_at: 1_700_000_000 };
       mock.pushChange({ kind: "upsert", entity: { type: "question", value } });
       (button as HTMLElement).click();
-    });
+    }, answer);
 
 test.describe("wide", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
@@ -553,4 +553,15 @@ test("the session header's back arrow leads to the Overview after a visit to the
   await page.getByTestId("session-back").click();
   await expect(page.getByTestId("overview-session").first()).toBeVisible();
   await expect(page).toHaveURL(/\/sessions(\?(?!.*session=).*)?$/);
+});
+
+test("on a phone a long answer given first leaves the next question its place", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInToDesk(page, TWO);
+  await ask(page, "q1");
+  await ask(page, "q2", { created_at: 1_700_000_100 });
+  await expect(page.getByTestId("question-q1")).toBeVisible();
+  await answeredFirst(page, "a long answer line\n".repeat(60));
+  await expect(page.getByTestId("desk-answered-first")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("question-q2")).toBeInViewport();
 });

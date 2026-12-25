@@ -82,7 +82,7 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const [refusal, setRefusal] = useState<{ id: MessageId; name: string } | null>(null);
   // A send in flight follows its draft, so that a remount does not send the message a second time (#2989).
   const [busy, setBusy] = useDraft(`prompt-busy:${sessionId}`, false);
-  const [failure, setFailure] = useState<MessageId | null>(null);
+  const [failure, setFailure] = useDraft<MessageId | null>(`prompt-failure:${sessionId}`, null);
   const [editing, setEditing] = useState(false);
   const [focused, setFocused] = useState(false);
   // Which of the "+" menu's mode and effort chips is open below the bar.

@@ -53,7 +53,7 @@ export function ItemArea({ coordinator, onOpenAll, onOpenBoard }: { coordinator:
       ) : null}
       {first?.kind === "question" ? (
         <View accessibilityLiveRegion="polite">
-          <AppText role="caption" tone="muted" testID="desk-answered-first">
+          <AppText role="caption" tone="muted" testID="desk-answered-first" numberOfLines={2}>
             {answeredBy(t, first.question)}
           </AppText>
         </View>
