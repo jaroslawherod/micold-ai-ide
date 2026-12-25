@@ -101,6 +101,7 @@ export function NewCoordinatorDialog({
   };
   const pickers = (testID: string, model: "model" | "worker_model", effort: "effort" | "worker_effort") => (
     <SessionChoicePickers
+      t={t}
       testID={testID}
       model={choices[model]}
       effort={choices[effort]}

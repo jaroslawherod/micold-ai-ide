@@ -3,12 +3,14 @@
 import React from "react";
 import { View } from "react-native";
 import { modelValues } from "@micold/protocol";
-import { useT } from "../../../i18n/IntlProvider";
+import type { Translator } from "../../../i18n/translator";
 import { spacing } from "../../../theme/tokens.generated";
 import { ChoiceChip } from "./ChoiceChip";
 import { DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LEVELS, effortLabel, modelLabel } from "./sessionChoices";
 
 export interface SessionChoicePickersProps {
+  /** The caller's translator: a dialog renders through a portal, outside the intl provider. */
+  t: Translator["t"];
   /** Absent: Default. */
   model: string | null | undefined;
   effort: string | null | undefined;
@@ -19,8 +21,7 @@ export interface SessionChoicePickersProps {
   testID: string;
 }
 
-export function SessionChoicePickers({ model, effort, onModel, onEffort, disabled = false, testID }: SessionChoicePickersProps) {
-  const t = useT();
+export function SessionChoicePickers({ t, model, effort, onModel, onEffort, disabled = false, testID }: SessionChoicePickersProps) {
   const currentModel = model ?? DEFAULT_MODEL;
   const currentEffort = effort ?? DEFAULT_EFFORT;
   return (
