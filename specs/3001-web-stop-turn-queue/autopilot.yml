@@ -40,7 +40,13 @@ decisions:
     answer: "Yes: it is information of a session they already read, as the preview is; every change stays refused"
     by: agent-resolved
     evidence: "specs/1736-web-viewer-read-only/spec.md FR-004, FR-006, FR-007"
-reviews: []
+reviews:
+  - review: Review spec
+    round: 1
+    scope: design
+    snapshot: "0f7ee5f2d06b56f56c39b53d5597a1c41529eb83:0f74910fc3b312d0b661311ab06e2ff78a79a444"
+    head: 0f74910fc3b312d0b661311ab06e2ff78a79a444
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
