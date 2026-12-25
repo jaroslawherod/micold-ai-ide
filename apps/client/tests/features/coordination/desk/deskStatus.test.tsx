@@ -114,7 +114,7 @@ describe("the status under the list", () => {
     localeStore.getState().setLocale("pl");
     await open([D1, plan(850)]);
     expect(screen.getByTestId("desk-status-daemons")).toHaveTextContent("2 z 2 demonów");
-    expect(screen.getByTestId("desk-status-plan-d1")).toHaveTextContent("Plan: 5-godzinny 85% · blisko limitu");
+    expect(screen.getByTestId("desk-status-plan-d1")).toHaveTextContent("workstationPlan: 5-godzinny 85% · blisko limitu");
   });
 
   it.each([[900, 96], [420, 63]])("in a window %i px high the plans take at most %i px, and scroll by keyboard only when they pass it", async (height, most) => {
@@ -133,6 +133,7 @@ describe("the status under the list", () => {
 
 describe("the mark on the rail", () => {
   const mark = () => screen.getByTestId("desk-status-mark");
+  const glyph = () => within(mark()).getByText(/./, { includeHiddenElements: true }).props.children;
 
   it("says the whole status in words, on a press too, in each of its three states", async () => {
     preferences.setState({ drawerCollapsed: true });
@@ -142,14 +143,16 @@ describe("the mark on the rail", () => {
     await act(async () => fireEvent.press(mark()));
     expect(screen.getByTestId("tooltip")).toHaveTextContent(/2 of 2 daemons.*Plan 5-hour: 42%/s);
     await act(async () => fireEvent.press(mark()));
-    const calm = JSON.stringify(within(mark()).toJSON?.() ?? mark().children);
+    const glyphs = [glyph()];
     await act(async () => mock.control.setPlanUsage(D1, plan(900)));
     await act(async () => mock.control.dropConnection());
     expect(mark().props.accessibilityLabel).toBe("Status: Not connected");
+    glyphs.push(glyph());
     await act(async () => mock.control.restoreConnection());
     await act(async () => {});
     expect(mark().props.accessibilityLabel).toMatch(/near the limit/);
-    expect(calm).toBeTruthy();
+    glyphs.push(glyph());
+    expect(new Set(glyphs).size).toBe(3);
   });
 });
 

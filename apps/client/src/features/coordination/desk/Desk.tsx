@@ -13,7 +13,6 @@ import { usePreferences } from "../../../platform/preferences";
 import { DESK_MIN_PANE, DESK_SIDE_MIN_PANE, DESK_SIDE_WIDTH, useLayout } from "../../../theme/layout";
 import { spacing } from "../../../theme/tokens.generated";
 import { EmptyState } from "../../../ui";
-import { StatusBar } from "../../platform/navigation/StatusBar";
 import { AppShell } from "../../platform/shell/AppShell";
 import { RAIL_WIDTH } from "../../platform/shell/NavigationRail";
 import { useSessionActions } from "../../platform/shell/useSessionActions";
@@ -109,7 +108,6 @@ export function Desk() {
             </View>
           )}
         </View>
-        <StatusBar open={undefined} onOpenSession={openSession} />
       </AppShell>
       {creating ? <NewCoordinatorDialog onDismiss={() => setCreating(false)} onDone={onCreated} /> : null}
       {dialogs}

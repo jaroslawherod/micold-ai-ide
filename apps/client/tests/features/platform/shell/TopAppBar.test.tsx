@@ -57,7 +57,7 @@ describe("TopAppBar", () => {
     const theme = buildTheme("light");
     await show(false);
     expect(bg()).toBe(theme.colors.surface);
-    screen.unmount();
+    await screen.unmount();
     await show(true);
     expect(bg()).toBe(theme.extraColors.surfaceContainer);
   });

@@ -1,7 +1,7 @@
 // The MD3 navigation rail (2174 FR-026, FR-042, US7 scenario 3, contracts/client-ui.md NavigationRail):
 // what the drawer collapses to on a wide screen, at most 80 px wide, on the drawer's tone, holding in
-// order the icon-only New session FAB, the destinations (an icon over its label) and the expand control.
-// The destinations scroll when they do not fit; the FAB and the expand control stay (#2989).
+// order the icon-only New session FAB, the destinations (an icon over its label), what `foot` holds (#3030)
+// and the expand control. The destinations scroll when they do not fit; the rest stays (#2989).
 import React, { type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Badge, Icon, Text, useTheme } from "react-native-paper";
@@ -33,10 +33,12 @@ export interface NavigationRailProps {
   expandLabel: string;
   fab: ReactNode;
   destinations: readonly RailDestination[];
+  /** Stays put under the destinations. */
+  foot?: ReactNode;
   onExpand(): void;
 }
 
-export function NavigationRail({ label, expandLabel, fab, destinations, onExpand }: NavigationRailProps) {
+export function NavigationRail({ label, expandLabel, fab, destinations, foot, onExpand }: NavigationRailProps) {
   const theme = useTheme() as AppTheme;
   const rtl = useIsRtl();
   return (
@@ -61,6 +63,7 @@ export function NavigationRail({ label, expandLabel, fab, destinations, onExpand
           <Destination key={d.id} destination={d} />
         ))}
       </ScrollView>
+      {foot}
       <View>
         <IconAction icon={rtl ? "chevron-double-left" : "chevron-double-right"} label={expandLabel} onPress={onExpand} expanded={false} testID="rail-expand" />
       </View>

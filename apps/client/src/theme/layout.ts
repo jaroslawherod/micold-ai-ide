@@ -45,6 +45,11 @@ export const COMPOSER_NOTES_MAX_SHARE = 0.5;
  * and the gaps (50). */
 export const TRANSCRIPT_LOW_HEIGHT = 380;
 
+/** The plan usage under the coordinator list (#3030): its most height, and its most share of the window's, before
+ * it scrolls. */
+export const DESK_PLAN_MAX_HEIGHT = 96;
+export const DESK_PLAN_MAX_SHARE = 0.15;
+
 /** Cards per row in `width`: `clamp(floor((width + gap) / (min + gap)), 1, 5)`, one when narrow. */
 export function gridColumns(width: number, wide: boolean): number {
   if (!wide) return 1;

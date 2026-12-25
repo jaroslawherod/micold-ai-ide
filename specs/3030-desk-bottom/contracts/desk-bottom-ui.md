@@ -43,9 +43,9 @@ view down to the height of research.md R3; in a lower view it scrolls in its own
 | Part | Test id | English | Polish |
 |---|---|---|---|
 | connection | `desk-status-connection` | `status.connected`, `status.disconnected` | |
-| daemons | `desk-status-daemons` | `desk.status.daemons`: "2 of 2 daemons", "1 of 1 daemon" | "2 z 2 demonów", "1 z 1 demona" |
+| daemons | `desk-status-daemons` | `status.list.daemons`: "2 of 2 daemons", "1 of 1 daemon" | "2 z 2 demonów", "1 z 1 demona" |
 | plan area | `desk-status-plans`, region named `status.plan.label` | | |
-| a daemon's plan | `desk-status-plan-<id>` | `desk.status.plan`: "Plan: 5-hour 42%", then " · near the limit" and " · resets 14:00" from `status.plan.*` | "Plan: 5-godzinny 42%" |
+| a daemon's plan | `desk-status-plan-<id>` | `status.list.plan`: "Plan: 5-hour 42%", then " · near the limit" and " · resets 14:00" from `status.plan.*` | "Plan: 5-godzinny 42%" |
 
 ## Mark (`desk-status-mark`, at the rail's foot above `rail-expand`)
 
