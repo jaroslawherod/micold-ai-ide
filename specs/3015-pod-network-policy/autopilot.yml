@@ -14,7 +14,10 @@ worktree_branch: claude/project-thread-zrqqdd
 started: 2026-12-25
 phase: done
 next_step: handoff
-prs: []
+prs:
+  - pr: 3029
+    purpose: Feature
+    state: open
 milestones:
   - id: M1
     deliverable: "Daemon pods are limited on the network"
