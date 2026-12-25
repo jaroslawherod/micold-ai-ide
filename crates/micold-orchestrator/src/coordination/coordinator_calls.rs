@@ -1160,7 +1160,11 @@ async fn serve_queue(
             tokens.release_starts();
         }
         tokens.messages_changed();
-        let (value, pointers) = served?;
+        let (mut value, pointers) = served?;
+        if tool_name == "list_queue" {
+            let snapshot = handle.block_on(blocking_directory.list());
+            super::worker_state::add_workers(&env, coordinator, &snapshot, &mut value)?;
+        }
         deliver_or_park(&tokens, &*blocking_directory, &handle, &pointers);
         Ok((Some(value.to_string()), None))
     })

@@ -187,7 +187,7 @@ mod service {
     use micold_core::fleet::store::{MemoryUnitStore, UnitStore};
     use micold_orchestrator::coordination::messages::{
         ask_each, child_page, child_rows, close_coordinator, mark_lost, mark_prompting, serve,
-        session_ended, settle_exited, Answers, Caller, LostWatch, MessageEnv, Pointer,
+        session_ended, settle_exited, tell_away, Answers, Caller, LostWatch, MessageEnv, Pointer,
         PARENT_INPUT, PARENT_INPUT_EVENT,
     };
     use serde_json::{json, Value};
@@ -721,6 +721,83 @@ mod service {
         assert!(watch.look(&offline, &units, &silent, 2_900).is_empty());
         let lost = watch.look(&offline, &units, &silent, 2_901);
         assert_eq!(lost, sessions(&["w1", "w2"]));
+    }
+
+    /// #2995 FR-038: the workers on a daemon that holds several are told as unreachable once it is
+    /// away for longer than a restart takes, and as back when it answers, over a restart of the
+    /// orchestrator too; those of their own pod, or on their coordinator's daemon, are not told here.
+    #[test]
+    fn workers_on_a_shared_daemon_are_told_as_unreachable_and_back_once() {
+        use micold_core::platform::client_api::messages::{DaemonStatus, Session, Snapshot};
+        use micold_orchestrator::coordination::unit_supervision::About;
+        let w = World::new();
+        let units = w.units.units().unwrap();
+        let offline = seen(Some(DaemonStatus::Offline));
+        let mut online = seen(Some(DaemonStatus::Online));
+        online.sessions = ["w1", "w2"]
+            .into_iter()
+            .map(|id| -> Session {
+                serde_json::from_value(json!({
+                    "id": id, "location_id": "l", "name": "n", "kind": "structured",
+                    "state": "idle", "reachable": true,
+                }))
+                .unwrap()
+            })
+            .collect();
+        let look = |watch: &mut LostWatch, snapshot: &Snapshot, now: i64| {
+            watch.look(snapshot, &units, &Answers::new(), now);
+            let elsewhere = |u: &micold_core::coordination::unit::StoredUnit| {
+                u.session_id.as_deref() == Some("w2")
+            };
+            let about = |_: &_| {
+                Some(About {
+                    reference: "app / feat".into(),
+                    task: Some("t".into()),
+                    needs_worker: false,
+                })
+            };
+            tell_away(&w.env(now), watch, snapshot, &units, &elsewhere, &about).unwrap()
+        };
+        let told = || -> Vec<String> {
+            let all = w.messages.list("c1").unwrap().into_iter();
+            all.map(|(m, _)| m.message.event_type.unwrap()).collect()
+        };
+        let mut watch = LostWatch::default();
+        // A restart that ends within the bound is not told.
+        assert!(look(&mut watch, &offline, 0).is_empty());
+        assert!(look(&mut watch, &offline, 180).is_empty());
+        assert!(look(&mut watch, &online, 190).is_empty());
+        look(&mut watch, &offline, 200);
+        assert!(look(&mut watch, &offline, 380).is_empty());
+        assert!(told().is_empty());
+        let pointers = look(&mut watch, &offline, 381);
+        assert_eq!(pointers.len(), 1, "it wakes the coordinator");
+        assert_eq!(pointers[0].session, None);
+        look(&mut watch, &offline, 391);
+        assert_eq!(
+            told(),
+            ["worker_unreachable"],
+            "only the one that is told here"
+        );
+        // A new orchestrator starts its clock again.
+        let mut watch = LostWatch::default();
+        look(&mut watch, &offline, 400);
+        look(&mut watch, &offline, 600);
+        assert_eq!(told().len(), 1);
+        let mut watch = LostWatch::default();
+        look(&mut watch, &online, 610);
+        look(&mut watch, &online, 620);
+        assert_eq!(told(), ["worker_unreachable", "worker_back"]);
+        let (message, _) = w.messages.list("c1").unwrap().remove(1);
+        let body: Value = serde_json::from_str(&message.message.body).unwrap();
+        assert_eq!(
+            (&body["task"], &body["ref"]),
+            (&json!("t"), &json!("app / feat"))
+        );
+        // Away again: told again.
+        look(&mut watch, &offline, 700);
+        look(&mut watch, &offline, 881);
+        assert_eq!(told().len(), 3);
     }
 
     /// BUG-2829: where unlinked daemons are kept, a unit is never ended for its daemon being offline,

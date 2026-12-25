@@ -37,3 +37,4 @@ pub(crate) mod worker_calls;
 pub mod worker_loss;
 pub mod worker_pods;
 pub mod worker_pods_store;
+mod worker_state;

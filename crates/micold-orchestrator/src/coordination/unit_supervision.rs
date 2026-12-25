@@ -25,14 +25,12 @@ use micold_core::platform::protocol::messages::{
 };
 use micold_core::sessions::structured::model::ModelChoice;
 
-use super::messages::{event, store_event_for, store_quiet, MessageEnv};
+use super::messages::{asks, event, store_event_for, store_quiet, MessageEnv};
 use super::outbox::Outbox;
-use micold_core::coordination::message::{question_status, MessageKind};
 use micold_core::coordination::unit_ladder::{
     assess, check_reset, ladder_step, refuse_restart_while_alive, stable, ActivityReport,
     ActivityVerdict, Ladder, LadderCause, LadderStep, ResetFacts, BREAKER, STUCK_AFTER_SECS,
 };
-use micold_core::platform::client_api::messages::QuestionStatus;
 use micold_core::sessions::agent_run::AgentRunState;
 use serde_json::json;
 
@@ -536,12 +534,7 @@ impl UnitSupervisor {
             m.message.to_session.as_deref() == session
                 && env.now.saturating_sub(m.created_at) < SETTLE_SECS
         });
-        let asks = all.iter().any(|(m, s)| {
-            m.message.kind == MessageKind::Question
-                && m.message.unit.as_deref() == Some(key)
-                && question_status(s) == QuestionStatus::Pending
-        });
-        if sent_now || (idle && asks) {
+        if sent_now || (idle && asks(&all, key)) {
             return None;
         }
         let about = (telling.about)(unit)?;
@@ -1069,7 +1062,9 @@ mod tests {
         use super::live::{rig, Rig};
         use super::*;
         use crate::coordination::messages::Pointer;
-        use micold_core::coordination::message::{AnsweredBy, MessageStore, NewMessage};
+        use micold_core::coordination::message::{
+            AnsweredBy, MessageKind, MessageStore, NewMessage,
+        };
         use micold_core::sessions::agent_run::AgentRun;
         use micold_core::sessions::session::AiCli;
 
