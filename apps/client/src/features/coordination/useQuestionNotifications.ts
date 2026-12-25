@@ -6,7 +6,7 @@ import { useT } from "../../i18n/IntlProvider";
 import { pageHidden, showNotification } from "../../platform/notify";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { needsYouQuestions, questionsToNotify } from "./child";
-import { openCoordinator } from "./CoordinatorsSection";
+import { openCoordinator } from "./desk/address";
 
 export function useQuestionNotifications(): void {
   const t = useT();

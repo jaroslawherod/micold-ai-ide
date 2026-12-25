@@ -18,7 +18,7 @@ describe("ConnectionBanner", () => {
     await view;
     await act(async () => mock.control.dropConnection());
     await act(async () => mock.control.dropConnection());
-    expect(screen.getByRole("alert")).toHaveTextContent("Connection lost. Reconnecting (attempt 2)…");
+    expect(screen.getByRole("alert")).toHaveTextContent(/Connection lost\. Reconnecting \(attempt 2\)…$/);
     await act(async () => mock.control.goOffline());
     expect(screen.getByRole("alert")).toHaveTextContent(/Cannot reach the orchestrator/);
     expect(screen.getByRole("alert")).toHaveTextContent(/Check that it is running, then try again\./);
@@ -65,7 +65,7 @@ describe("ConnectionBanner", () => {
     const states = { kind: "connecting" } as const;
     const connecting = { ...api, orchestrator: { ...api.orchestrator, connection: { get: () => states, subscribe: () => () => undefined } } };
     await renderWithApi(<ConnectionBanner />, { api: connecting, control: undefined as never }).view;
-    expect(screen.getByRole("alert")).toHaveTextContent("Connecting to the orchestrator…");
+    expect(screen.getByRole("alert")).toHaveTextContent(/Connecting to the orchestrator…$/);
   });
 
   it("speaks Polish", async () => {
@@ -73,6 +73,6 @@ describe("ConnectionBanner", () => {
     const { mock, view } = renderWithApi(<ConnectionBanner />);
     await view;
     await act(async () => mock.control.dropConnection());
-    expect(screen.getByRole("alert")).toHaveTextContent("Utracono połączenie. Ponowne łączenie (próba 1)…");
+    expect(screen.getByRole("alert")).toHaveTextContent(/Utracono połączenie\. Ponowne łączenie \(próba 1\)…$/);
   });
 });

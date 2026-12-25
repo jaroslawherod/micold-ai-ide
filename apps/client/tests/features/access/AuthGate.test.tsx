@@ -8,6 +8,7 @@ const mockReplace = jest.fn();
 let mockPathname = "/";
 jest.mock("expo-router", () => ({
   usePathname: () => mockPathname,
+  useRouter: () => ({ replace: jest.fn() }),
   Redirect: ({ href }: { href: string }) => {
     mockReplace(href);
     return null;
@@ -17,10 +18,16 @@ jest.mock("expo-router", () => ({
 import { ApiProvider } from "../../../src/platform/api/ApiProvider";
 import { AuthGate } from "../../../src/features/access/AuthGate";
 import { SessionProvider, useSession } from "../../../src/features/access/SessionProvider";
+import { useSignOut } from "../../../src/features/access/signOut";
+import { useDraft } from "../../../src/platform/drafts";
 import { IntlProvider } from "../../../src/i18n/IntlProvider";
 
 let setSession: ((s: never) => void) | undefined;
+let signOut: () => Promise<void>;
+let draft: ReturnType<typeof useDraft<string>>;
 function Setter() {
+  signOut = useSignOut();
+  draft = useDraft("prompt:s1", "");
   setSession = useSession((s) => s.setSession) as never;
   return null;
 }
@@ -124,6 +131,25 @@ describe("AuthGate", () => {
     await act(async () => mock.control.expireSession());
     expect(usePickedWorktree.getState().location).toBeUndefined();
     expect(seenSessions.size).toBe(0);
+  });
+});
+
+// #2989: what one person half typed is not there for the next to sign in.
+describe("drafts", () => {
+  it.each([
+    ["a sign-out", async () => signOut()],
+    ["a lost session", async (mock: ReturnType<typeof createMockApi>) => mock.control.expireSession()],
+  ] as const)("are forgotten after %s", async (_, leave) => {
+    mockPathname = "/sessions/s1";
+    const { mock, view } = mount();
+    await view;
+    const signIn = async () => act(async () => setSession!((await mock.api.auth.signIn("github")) as never));
+    await signIn();
+    await act(async () => draft[1]("half a goal"));
+    expect(draft[0]).toBe("half a goal");
+    await act(async () => void (await leave(mock)));
+    await signIn();
+    expect(draft[0]).toBe("");
   });
 });
 

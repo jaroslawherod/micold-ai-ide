@@ -4,10 +4,11 @@
 // 64 px and rewrites its children's colours and spacing, which the 48 px bar and IconAction do not want.
 import React, { type ReactNode, type Ref } from "react";
 import { Pressable, View } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import type { AppTheme } from "../../../theme/buildTheme";
-import { spacing } from "../../../theme/tokens.generated";
+import { shape, spacing } from "../../../theme/tokens.generated";
 import { useFocusRing } from "../../../platform/focusRing";
+import { AppText } from "../../../ui/AppText";
 import { IconAction } from "../../../ui/IconAction";
 import { MicoldMark } from "../../../ui/MicoldMark";
 
@@ -50,15 +51,17 @@ export function TopAppBar({ navigation, title, home, children, scrolled = false 
           onFocus={ring.onFocus}
           onBlur={ring.onBlur}
           style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-            { height: TOP_APP_BAR_HEIGHT, minWidth: 0, flexShrink: 1, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.xs, borderRadius: 8 },
+            { height: TOP_APP_BAR_HEIGHT, minWidth: 0, flexShrink: 1, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.xs, borderRadius: shape.medium },
             pressed || hovered ? { backgroundColor: theme.colors.surfaceVariant } : null,
             ring.style,
           ]}
         >
           <MicoldMark />
-          <Text variant="titleLarge" numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.onSurface }}>
-            {title}
-          </Text>
+          <View style={{ flexShrink: 1, minWidth: 0 }}>
+            <AppText role="bodyStrong" numberOfLines={1}>
+              {title}
+            </AppText>
+          </View>
         </Pressable>
       </View>
       {children}

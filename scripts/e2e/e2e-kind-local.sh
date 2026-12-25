@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Shards `local-a` to `local-d` of CI's `kube-prod-e2e` (#2657 M1, FR-014..FR-017, contracts/e2e-inventory.md): the kind-mode local stack
 # (scripts/local-stack/local-stack.sh) on the production chart, the database as CloudNativePG and daemons only as provisioned pods (#2838: no fixed daemons).
-# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e/e2e-inventory.txt): S1..S4 the script suites, L01..L25 the live
+# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e/e2e-inventory.txt): S1..S4 the script suites, L01..L26 the live
 # run, B3 seeded breakage that must make the state assertion fail. Each prints `check: <ID> ok|skip|FAILED`; the end
 # compares them with the registry rows of the part that ran. The run is split in four parts, one CI shard each, so that each
 # stays within SC-008's 25 minutes:
 #   part a (shard local-a): S1..S4, then on one cluster
-#   1. up on a new cluster (L01, SC-004 within 300 s), probe (L02), the provisioner and a coordinator (L16, L17), the db dump (L19),
+#   1. up on a new cluster (L01, SC-004 within 300 s), probe (L02), the provisioner and a coordinator (L16, L17), the desk in a browser (L26), the db dump (L19),
 #      the log collection (L13)
 #   2. a marker row, the orchestrator, web and database pods deleted, then a probe on the published ports (L07)
 #   3. a rerun reuses the cluster (L08), a stopped node (L09)
@@ -231,6 +231,15 @@ coordinator_runs() {
   [ -n "$session" ] || { say "coordinator local-c1 runs no session" >&2; return 1; }
 }
 row a L17 coordinator_runs || note_rc 1
+
+# L26 (#2989): the coordinator desk in Chromium against this stack (scripts/e2e/e2e-desk-browser.mjs). The project it ticks is
+# the one L16 left in the registry. The one-time link goes through the environment, so no argument list or log holds it.
+desk_browser() {
+  local url
+  url="$(MICOLD_LOCAL_CONTEXT="$CTX" MICOLD_LOCAL_NAMESPACE="$NS" "$ROOT/scripts/local-stack/local-stack-link.sh" --url)" || return 1
+  MICOLD_DESK_URL="$url" node "$ROOT/scripts/e2e/e2e-desk-browser.mjs" 240 || { k -n "$NS" get daemoninstances -o yaml >&2 || true; return 1; }
+}
+row a L26 phase desk-browser desk_browser || note_rc 1
 
 # L19 (#2824): the db-dump CronJob really dumps. One Job from the CronJob completes (pg_dump refuses a server of another
 # major, which is how the stack broke when the operator's default image moved to Postgres 19 under an 18.7 client), the dump
