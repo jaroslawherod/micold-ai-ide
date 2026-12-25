@@ -1,0 +1,74 @@
+//! Milestone M3 of #2996 end to end (T028): a real orchestrator, and the worker's real daemon whose
+//! sampler reads a cgroup, over their real link.
+
+use micold_core::coordination::worker_tuning::EvidenceKind;
+use micold_core::platform::memory::CgroupSource;
+use micold_daemon::platform::memory::Sampler;
+
+use super::*;
+
+/// SC: a process in the worker's pod is killed for want of memory. Its coordinator gets one
+/// message, the project has the evidence, and the worker goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kill_that_the_workers_daemon_counts_reaches_its_coordinator_as_one_message() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.briefed(&office).await;
+    let cgroup = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| std::fs::write(cgroup.path().join(name), text).unwrap();
+    write("memory.max", "4294967296\n");
+    write("memory.current", "4080218931\n");
+    write("memory.stat", "inactive_file 0\n");
+    write("memory.events", "oom 0\noom_kill 0\n");
+    let state = stand.state_of(row.instance.as_ref().unwrap());
+    let mut sampler = Sampler::new(Box::new(CgroupSource::new(cgroup.path())), state, None);
+    sampler.tick();
+    write("memory.events", "oom 1\noom_kill 1\n");
+    sampler.tick();
+    let failed = |told: &[(String, Value)]| {
+        let of_it = told.iter().filter(|(event, _)| event == "worker_failed");
+        of_it.map(|(_, body)| body.clone()).collect::<Vec<_>>()
+    };
+    until("its coordinator is told", async || {
+        !failed(&stand.told(&office).await).is_empty()
+    })
+    .await;
+    sampler.tick();
+    stand.leaps(60).await;
+    tokio::time::sleep(LOOK * 20).await;
+
+    let told = failed(&stand.told(&office).await);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(
+        (&told[0]["task"], &told[0]["unit"]),
+        (&json!(task), &json!(row.unit))
+    );
+    assert_eq!(
+        (&told[0]["reason"], &told[0]["limit"]),
+        (&json!("out_of_memory"), &json!("4Gi"))
+    );
+    let evidence = stand.evidence().await;
+    let of = |kind| {
+        let mut of_kind = evidence.iter().filter(|r| r.last.kind == kind);
+        let record = of_kind.next().unwrap_or_else(|| panic!("{evidence:?}"));
+        (
+            record.count,
+            record.unit.clone(),
+            record.last.value_in_force.clone(),
+        )
+    };
+    let once = (1, row.unit.clone(), "4Gi".to_owned());
+    assert_eq!(of(EvidenceKind::OutOfMemory), once);
+    assert_eq!(
+        of(EvidenceKind::MemoryUse),
+        once,
+        "its peak is above 90% of the limit"
+    );
+    assert_eq!(evidence.len(), 2);
+    let health = stand.health(&row).await;
+    assert_eq!(health.memory_peak_mib, Some(3891));
+    let now = stand.worker_when("it is there", |_| true).await;
+    assert_eq!(
+        (now.state, now.unlinked_since),
+        (WorkerState::Running, None)
+    );
+}

@@ -81,6 +81,12 @@ impl FactsBook {
         self.held_map().remove(daemon);
     }
 
+    /// What `daemon` reported last; also of one that is away, until it links again.
+    #[must_use]
+    pub fn of(&self, daemon: &str) -> Option<StoredFacts> {
+        self.held_map().get(daemon).copied()
+    }
+
     /// The ids that hold a report.
     #[must_use]
     pub fn held(&self) -> Vec<String> {

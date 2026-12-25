@@ -62,7 +62,7 @@ impl Stand {
     }
 
     /// The worker events after its start: each one's type and body.
-    async fn told_since(&self, office: &Office) -> Vec<(String, Value)> {
+    pub(super) async fn told_since(&self, office: &Office) -> Vec<(String, Value)> {
         let mut told = self.told(office).await;
         assert_eq!(told.remove(0).0, "worker_started");
         for (_, body) in &told {

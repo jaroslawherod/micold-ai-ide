@@ -1,0 +1,259 @@
+//! What a worker failed of, as its coordinator is told and as the project's evidence keeps it
+//! (#2996 T027): the listener's words come from the played one, the worker's daemon is a real one.
+
+use micold_core::coordination::message::{MessageState, StatePatch, StoredMessage};
+use micold_core::coordination::worker_tuning::{EvidenceKind, EvidenceRecord, Health};
+use micold_core::fleet::daemon_instance::{EndReason, Termination};
+use micold_core::platform::local_time::rfc3339_utc;
+use micold_orchestrator::coordination::worker_evidence_store::SqlWorkerEvidenceStore;
+
+use super::*;
+
+/// A status in `phase` whose container ended for `reason` at `at`, under a limit of 4Gi.
+fn ended(phase: Phase, reason: EndReason, code: i32, at: i64) -> DaemonInstanceStatus {
+    DaemonInstanceStatus {
+        last_termination: Some(Termination {
+            reason,
+            exit_code: Some(code),
+            finished_at: rfc3339_utc(at),
+            memory_limit: "4294967296".into(),
+            pod_name: "micold-prov-1-abc".into(),
+            restart_count: 1,
+        }),
+        ..DaemonInstanceStatus::new(phase)
+    }
+}
+
+impl Stand {
+    pub(super) async fn evidence(&self) -> Vec<EvidenceRecord> {
+        let now = self.now();
+        read(self.dir(), move |db| {
+            let store = SqlWorkerEvidenceStore::new(db, TenantId::default());
+            store.of_project(A, now).unwrap()
+        })
+        .await
+    }
+
+    pub(super) async fn health(&self, row: &WorkerRecord) -> Health {
+        let unit = row.unit.clone();
+        read(self.dir(), move |db| {
+            let store = SqlWorkerEvidenceStore::new(db, TenantId::default());
+            store
+                .health(&unit)
+                .unwrap()
+                .expect("the worker has its row")
+        })
+        .await
+    }
+
+    /// The `worker_failed` messages, each with its state.
+    async fn failed_told(&self, office: &Office) -> Vec<(StoredMessage, MessageState)> {
+        let id = office.coordinator.clone();
+        let mut all = read(self.dir(), move |db| {
+            let store = SqlMessageStore::new(db, TenantId::default());
+            store.list(&id).unwrap()
+        })
+        .await;
+        all.retain(|(m, _)| m.message.event_type.as_deref() == Some("worker_failed"));
+        all
+    }
+
+    /// The listener says `status` of `row`'s instance.
+    fn listener_says(&self, row: &WorkerRecord, status: DaemonInstanceStatus) {
+        let name = instance_name(row.instance.as_ref().unwrap());
+        self.listener.instances.set_status(&name, status);
+    }
+
+    /// Wait until the evidence holds one record with `count` repeats.
+    async fn counted(&self, count: u32) -> EvidenceRecord {
+        until("it is counted", async || {
+            self.evidence().await.iter().any(|r| r.count == count)
+        })
+        .await;
+        let mut all = self.evidence().await;
+        assert_eq!(all.len(), 1, "{all:?}");
+        all.remove(0)
+    }
+}
+
+/// US1.1, FR-005, FR-040: one message that names the task and says "out of memory" with the limit;
+/// a repeat only counts while it is unread, and is told once it was read. A restart tells nothing
+/// again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_killed_for_want_of_memory_is_told_once_and_kept_as_evidence() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, task) = stand.briefed(&office).await;
+    let first = stand.now();
+    let killed = |at| ended(Phase::Ready, EndReason::OutOfMemory, 137, at);
+    stand.listener_says(&row, killed(first));
+    let record = stand.counted(1).await;
+    assert_eq!(record.last.kind, EvidenceKind::OutOfMemory);
+    assert_eq!(
+        (record.last.value_in_force.as_str(), record.last.at),
+        ("4Gi", first)
+    );
+    assert_eq!(
+        (&record.unit, record.task.as_ref()),
+        (&row.unit, Some(&task))
+    );
+    assert_eq!(record.coordinator, office.coordinator);
+
+    let told = stand.failed_told(&office).await;
+    assert_eq!(told.len(), 1, "in the transaction of the evidence");
+    assert_eq!(told[0].0.message.unit.as_ref(), Some(&row.unit));
+    let body = stand.told_since(&office).await.remove(0).1;
+    assert_eq!(body["unit"], *row.unit);
+    assert_eq!(body["task"], *task);
+    assert_eq!(
+        (&body["reason"], &body["limit"]),
+        (&json!("out_of_memory"), &json!("4Gi"))
+    );
+    assert_eq!(body["exit_code"], 137);
+    let text = body.to_string();
+    assert!(text.contains("out of memory"), "{text}");
+    assert!(text.contains("get_worker_diagnostics"), "{text}");
+
+    stand.leaps(5).await;
+    stand.listener_says(&row, killed(first + 5));
+    assert_eq!(stand.counted(2).await.last.at, first + 5);
+    assert_eq!(stand.failed_told(&office).await.len(), 1, "it is unread");
+
+    let read_it = told[0].0.id.clone();
+    read(stand.dir(), move |db| {
+        let store = SqlMessageStore::new(db, TenantId::default());
+        let patch = StatePatch {
+            acked_at: Some(1),
+            ..StatePatch::default()
+        };
+        assert!(store.patch(&read_it, &patch).unwrap());
+    })
+    .await;
+    stand.leaps(5).await;
+    stand.listener_says(&row, killed(first + 10));
+    stand.counted(3).await;
+    assert_eq!(stand.failed_told(&office).await.len(), 2);
+
+    let stand = stand.restart().await;
+    stand.settle().await;
+    tokio::time::sleep(LOOK * 20).await;
+    assert_eq!(stand.counted(3).await.count, 3);
+    assert_eq!(stand.failed_told(&office).await.len(), 2);
+}
+
+/// US1.2: an error and an eviction are told too; an end without an error is none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_good_end_is_no_failure_and_an_error_and_an_eviction_are() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.briefed(&office).await;
+    let at = stand.now();
+    stand.listener_says(&row, ended(Phase::Ready, EndReason::Other, 0, at));
+    until("the end is seen", async || {
+        stand.health(&row).await.measurements.last_end == Some(at)
+    })
+    .await;
+    assert_eq!(stand.health(&row).await.failure, None);
+    assert_eq!(stand.evidence().await, []);
+    for (n, (reason, code, said)) in [
+        (EndReason::Error, 3, "error"),
+        (EndReason::Evicted, 137, "evicted"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        stand.leaps(5).await;
+        stand.listener_says(&row, ended(Phase::Ready, reason, code, stand.now()));
+        until("it is told", async || {
+            stand.failed_told(&office).await.len() == n + 1
+        })
+        .await;
+        let body = stand.told_since(&office).await.remove(n).1;
+        assert_eq!(
+            (&body["reason"], &body["exit_code"]),
+            (&json!(said), &json!(code))
+        );
+        let failure = stand.health(&row).await.failure.unwrap();
+        assert_eq!(
+            (failure.kind.as_str(), failure.exit_code),
+            (said, Some(code))
+        );
+    }
+}
+
+/// A pod that is killed and does not come back: its end is told at once, and `worker_unreachable`,
+/// which follows after the relink bound, carries the reason. The last measured values stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_stays_away_after_a_kill_is_unreachable_with_the_reason() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.briefed(&office).await;
+    stand.leaps(31).await;
+    let started = |health: &Health| health.measurements.measured.process_started_at;
+    until("its values are stored", async || {
+        started(&stand.health(&row).await).is_some()
+    })
+    .await;
+    stand.goes_away(&row).await;
+    let had = started(&stand.health(&row).await);
+    let killed = ended(Phase::Starting, EndReason::OutOfMemory, 137, stand.now());
+    stand.listener_says(&row, killed);
+    until("it is told", async || {
+        !stand.failed_told(&office).await.is_empty()
+    })
+    .await;
+    stand.leaps(181).await;
+    stand
+        .worker_when("it is unreachable", |w| w.state == WorkerState::Unreachable)
+        .await;
+    let told = stand.told_since(&office).await;
+    let events: Vec<&str> = told.iter().map(|(event, _)| event.as_str()).collect();
+    assert_eq!(events, ["worker_failed", "worker_unreachable"]);
+    let cause = told[1].1["cause"].as_str().unwrap();
+    assert!(
+        cause.contains("ran out of memory") && cause.contains("4Gi"),
+        "{cause}"
+    );
+    assert_eq!(started(&stand.health(&row).await), had, "FR-003");
+}
+
+/// Without a reason the text of `worker_unreachable` is what it was, and nobody is told a failure.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_is_away_without_a_known_reason_is_only_unreachable() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let (row, _) = stand.briefed(&office).await;
+    stand.stays_away(&row).await;
+    let told = stand.told_since(&office).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    let cause = "its workspace does not answer; nothing in it is lost";
+    assert_eq!(
+        (told[0].0.as_str(), &told[0].1["cause"]),
+        ("worker_unreachable", &json!(cause))
+    );
+    assert_eq!(stand.evidence().await, []);
+}
+
+/// FR-005: the one message of a start that failed carries the reason; there is no `worker_failed`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_ran_out_of_memory_says_so_in_its_own_message() {
+    let (stand, office) = Stand::with_clean_office(Turns::End).await;
+    let status = ended(Phase::Failed, EndReason::OutOfMemory, 137, stand.now());
+    let status = status.with_reason(Reason::CrashLoop);
+    stand.listener.play(Play::Refuse(status.into()));
+    let task = stand.enqueue(&office, "one").await;
+    let start = json!({"task": task});
+    stand.call(&office, "start_task", start).await.unwrap();
+    until("the start failed", async || {
+        !stand.told(&office).await.is_empty()
+    })
+    .await;
+    let told = stand.told(&office).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].0, "worker_start_failed");
+    let cause = told[0].1["cause"].as_str().unwrap();
+    assert!(
+        cause.contains("ran out of memory") && cause.contains("4Gi"),
+        "{cause}"
+    );
+    stand.nothing_left(&office).await;
+    let kept = stand.evidence().await;
+    assert_eq!(kept.len(), 1, "FR-040: it outlives the worker: {kept:?}");
+    assert_eq!(kept[0].last.kind, EvidenceKind::OutOfMemory);
+}

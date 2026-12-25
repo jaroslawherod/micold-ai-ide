@@ -240,6 +240,8 @@ pub struct TokenService {
     pub(crate) messages: Arc<crate::coordination::messages_store::SqlMessageStore>,
     /// The rows of workers' pods (#2915, migration 0032), on the same store.
     pub(crate) worker_pods: crate::coordination::worker_pods_store::SqlWorkerPodStore,
+    /// What they failed of and used (#2996, migration 0037), on the same store.
+    pub(crate) worker_evidence: crate::coordination::worker_evidence_store::SqlWorkerEvidenceStore,
     /// What makes them, where the backend does.
     worker_service: std::sync::OnceLock<Arc<crate::coordination::worker_pods::WorkerPods>>,
     /// The coordinators' task queues (#2778 M5, migration 0024), on the same store.
@@ -313,6 +315,11 @@ impl TokenService {
                 Arc::clone(&db),
                 tenant.clone(),
             ),
+            worker_evidence:
+                crate::coordination::worker_evidence_store::SqlWorkerEvidenceStore::new(
+                    Arc::clone(&db),
+                    tenant.clone(),
+                ),
             worker_service: std::sync::OnceLock::new(),
             queue: Arc::new(crate::coordination::queue_store::SqlQueueStore::new(
                 Arc::clone(&db),

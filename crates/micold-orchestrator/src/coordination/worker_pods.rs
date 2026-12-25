@@ -68,6 +68,8 @@ pub const KEPT_EVENT: &str = "worker_kept";
 pub const UNREACHABLE_EVENT: &str = "worker_unreachable";
 /// The event of an unreachable worker that is back.
 pub const BACK_EVENT: &str = "worker_back";
+/// The event of a worker that ran and failed (#2996 FR-005).
+pub const FAILED_EVENT: &str = "worker_failed";
 /// The event of a worker whose work is gone.
 pub const LOST_EVENT: &str = "worker_lost";
 
@@ -94,10 +96,10 @@ pub(super) fn lost_key(unit: &str) -> String {
 
 /// The pods of workers, where the backend makes them. Not installed anywhere else (FR-006).
 pub struct WorkerPods {
-    hands: Arc<PodHands>,
-    shared: Weak<Shared>,
+    pub(super) hands: Arc<PodHands>,
+    pub(super) shared: Weak<Shared>,
     runtime: tokio::runtime::Handle,
-    bounds: Bounds,
+    pub(super) bounds: Bounds,
     poll: Duration,
     /// Held while places are counted and taken (plan *Design* 2 and 6).
     place: tokio::sync::Mutex<()>,
@@ -130,6 +132,8 @@ struct Memory {
     in_turn: bool,
     /// Whether an earlier look could tell if its daemon is linked.
     looked: bool,
+    /// How many looks ago the instance's status was read (#2996).
+    status_age: u32,
 }
 
 impl WorkerPods {
@@ -205,6 +209,7 @@ impl WorkerPods {
                         tracing::warn!(%error, "worker pods: those without a worker were not read");
                     }
                 }
+                pods.expire_evidence().await;
                 tokio::time::sleep(pods.poll * ORPHAN_LOOKS).await;
             }
         };
@@ -303,7 +308,7 @@ impl WorkerPods {
     }
 
     /// Run `work` on the stores, off the runtime.
-    async fn db<T: Send + 'static>(
+    pub(super) async fn db<T: Send + 'static>(
         &self,
         work: impl FnOnce(&Arc<TokenService>) -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
@@ -458,6 +463,7 @@ impl WorkerPods {
                 return Looked::Wait;
             }
         };
+        self.measure(&row, &mut memory.status_age).await;
         let mut started = None;
         let mut seen = self.observe(&row, memory, &mut started).await;
         for _ in 0..STEPS {
@@ -1167,11 +1173,11 @@ fn there_is_one(tokens: &TokenService, row: &WorkerRecord) -> Result<bool, Strin
     }))
 }
 
-fn text(error: impl std::fmt::Display) -> String {
+pub(super) fn text(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
-fn told(error: CoordinatorCallError) -> String {
+pub(super) fn told(error: CoordinatorCallError) -> String {
     format!("{}: {}", error.code, error.message)
 }
 
@@ -1457,7 +1463,13 @@ pub(super) fn tell_lost(tokens: &TokenService, beside: &mut Beside, row: &Worker
 }
 
 /// The message `kind` about the worker of `row`, stored once under `key`.
-fn of_worker(row: &WorkerRecord, key: &str, kind: &str, subject: &str, body: &Value) -> NewMessage {
+pub(super) fn of_worker(
+    row: &WorkerRecord,
+    key: &str,
+    kind: &str,
+    subject: &str,
+    body: &Value,
+) -> NewMessage {
     let unit = Some(row.unit.as_str());
     event(
         &row.coordinator,
@@ -1521,7 +1533,11 @@ fn store_change(
             match kind {
                 NoWorker::Failed => {
                     beside.ended_start = ended(LastStart::Failed);
-                    let message = start_failed(tokens, &new, &cause_text(&new));
+                    let mut cause = cause_text(&new);
+                    if let Some(failed) = super::worker_evidence::of_start(tokens, &new) {
+                        cause = format!("{cause}; its workspace {failed}");
+                    }
+                    let message = start_failed(tokens, &new, &cause);
                     beside.messages.push(message);
                 }
                 NoWorker::NoRoom { quiet } => {
@@ -1552,12 +1568,18 @@ fn store_change(
             // Both name the same absence: a worker that goes away again is told again.
             let since = old.unlinked_since.unwrap_or(new.updated_at);
             let absence = format!("{UNREACHABLE_EVENT}:{}:{since}", new.unit);
+            let away = match super::worker_evidence::of_absence(tokens, &new, since) {
+                Some(failed) => {
+                    format!("its workspace {failed} and does not answer; nothing in it is lost")
+                }
+                None => "its workspace does not answer; nothing in it is lost".to_owned(),
+            };
             let (key, event, subject, cause, next) = if kind == Change::Unreachable {
                 (
                     absence,
                     UNREACHABLE_EVENT,
                     "a worker cannot be reached",
-                    "its workspace does not answer; nothing in it is lost",
+                    away.as_str(),
                     "wait: you are told when it is back, and its conversation goes on then. Do not \
                      start its work again; tell the user, who can discard it",
                 )

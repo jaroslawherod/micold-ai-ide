@@ -63,6 +63,10 @@ mod hold;
 mod merged;
 mod room;
 mod settings;
+#[path = "worker_tuning_e2e.rs"]
+mod worker_tuning_e2e;
+#[path = "worker_tuning_evidence.rs"]
+mod worker_tuning_evidence;
 
 const TEMPLATE: &str = "default";
 /// The project that workers work on; the played remotes have it.
