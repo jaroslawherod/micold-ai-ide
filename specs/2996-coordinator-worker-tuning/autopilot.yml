@@ -188,6 +188,12 @@ reviews:
     snapshot: "6bf2c4367e462b831b495684f428c4d49b13388e:75e558d6a9c352c58a5c976b85a788acde63b9ef"
     head: d3743187b2ccd9768e514861df15ac05670fd85d
     verdict: "CHANGES: 1 MAJOR 2 MINOR, all fixed; mechanical fixes, no third round"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "51e752f950b64fc12cbf97693cc5685c5d4d1ff9:73906f1d12c9ceaf6160367836cefd8da0397e6a"
+    head: 73906f1d12c9ceaf6160367836cefd8da0397e6a
+    verdict: "dispatched"
 declined: []
 handover: "Plan, research, data model, contracts and quickstart are written. Next: plan review round 1, its fixes, then PLAN done and the tasks unit."
 escalation: None.
