@@ -11,14 +11,15 @@ labels:
 effort: default
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-256ucw
+worktree_branch: claude/project-thread-dq1rxk
 started: 2026-12-25
-phase: tasks
-next_step: "Design PR open as draft; then M1. The user's card on FR-020 (D12, D13) is still open: the recommended answer is provisional (orchestrator, 2026-12-25)."
+phase: milestones
+next_step: "M1 milestone unit (cloud: no gh, no branch-start.sh, no Agent tool in units; orchestrator dispatches reviewers). Delivery 1 = M1-M10 in one PR."
 prs:
   - pr: 2997
     purpose: Design
-    state: open
+    state: merged
+    sha: f84caf0d4c307b53fbaecfe89a8f09a2296be30c
 milestones:
   - id: M1
     tasks: T001-T011
@@ -196,15 +197,15 @@ decisions:
   - id: D12
     phase: clarify
     question: "May a coordinator still choose model and effort per start without asking?"
-    answer: "PROVISIONAL, the card of 2026-12-25 is not answered: freely as today while the project has no confirmed value; once it has one, another choice waits for a confirmation (FR-020)."
-    by: agent-resolved
-    evidence: "recommended option of the card in the thread, 2026-12-25; spec.md FR-020"
+    answer: "freely as today while the project has no confirmed value; once it has one, another choice waits for a confirmation (FR-020)."
+    by: user
+    evidence: "confirmed by jaro on the card of 2026-12-25 (relayed by the coordinator): a per-start model needs confirmation only if it differs from the confirmed project value"
   - id: D13
     phase: clarify
     question: "What waits when a worker start asks for another model than the confirmed one?"
-    answer: "PROVISIONAL with D12: the start is refused and the coordinator can propose a new project value. No value for one worker only (FR-020)."
-    by: agent-resolved
-    evidence: "spec.md Out of scope, FR-037"
+    answer: "the start is refused and the coordinator can propose a new project value. No value for one worker only (FR-020)."
+    by: user
+    evidence: "confirmed by jaro on the card of 2026-12-25 (relayed by the coordinator): a per-start model needs confirmation only if it differs from the confirmed project value"
   - id: D14
     phase: clarify
     question: "What happens to an open proposal when a newer one for the same setting arrives?"
@@ -266,19 +267,19 @@ decisions:
     by: agent-resolved
     evidence: "plan review round 1 F5; constitution, task size gate"
   - id: D24
-    phase: tasks
+    phase: milestones
     question: "How are the milestones cut?"
     answer: "Thirteen, as the plan has them: session-sized units, delivery 1 (M1 to M10) in one pull request, delivery 2 (M11 to M13) in one. This departs from milestones.md rules 1 and 9 (M1 does not hold the whole P1 story), because the units are not merged alone."
     by: agent-resolved
     evidence: "plan.md#Milestones; orchestrator prompt: one PR per delivery, milestones as units of work"
   - id: D25
-    phase: tasks
+    phase: milestones
     question: "Where does the daemon read hold_resume?"
     answer: "From worker.toml, a second file in the config Secret, not from daemon.toml: DaemonConfig refuses unknown keys, so an older daemon image would not start."
     by: agent-resolved
     evidence: "speckit-analyze C2; crates/micold-core/src/platform/daemon_config/mod.rs"
   - id: D26
-    phase: tasks
+    phase: milestones
     question: "How does each milestone meet the end-to-end rule?"
     answer: "Each milestone has its own end-to-end task, over a real orchestrator and daemon on sockets or on kind."
     by: agent-resolved
