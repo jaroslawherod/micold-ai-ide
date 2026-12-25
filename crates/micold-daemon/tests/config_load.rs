@@ -179,6 +179,62 @@ fn the_real_binary_refuses_a_retired_settings_key_with_exit_2_naming_it_and_the_
     }
 }
 
+/// The settings file is the one of `daemon.home`, which the daemon takes as its `HOME` before it
+/// looks, not the one of the `HOME` it was started with.
+#[test]
+fn the_real_binary_refuses_a_retired_settings_key_under_daemon_home() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let started_in = dir.path().join("started-in");
+    std::fs::create_dir_all(&started_in).unwrap();
+    let data = if cfg!(target_os = "macos") {
+        "Library/Application Support/micold-ai-ide"
+    } else {
+        ".local/share/micold-ai-ide"
+    };
+    let settings = put(
+        &home,
+        &format!("{data}/settings.json"),
+        r#"{"settings_version":4,"daemon":{"sandbox":{}}}"#,
+    );
+    let config = put(
+        dir.path(),
+        "daemon.toml",
+        &config_text("t", &format!("home = \"{}\"", home.display()), ""),
+    );
+    let run = dir.path().join("run");
+    std::fs::create_dir_all(&run).unwrap();
+    let mut child = Command::new(DAEMON_BIN)
+        .arg("--config")
+        .arg(&config)
+        .env("HOME", &started_in)
+        .env("XDG_RUNTIME_DIR", &run)
+        .env_remove("MICOLD_DATA_DIR")
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("MICOLD_DAEMON_CONFIG")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while child.try_wait().unwrap().is_none() {
+        if std::time::Instant::now() > deadline {
+            child.kill().unwrap();
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        std::fs::read_dir(&run).unwrap().next().is_none(),
+        "the refused daemon bound its socket"
+    );
+    assert!(stderr.contains(&settings.display().to_string()), "{stderr}");
+}
+
 /// A daemon about to go stateless deletes its settings file, so a retired key in it stops nothing
 /// (`refuse_retired_settings`). The same file without the confirmations is refused.
 #[test]
@@ -191,11 +247,12 @@ fn the_real_binary_starts_on_a_retired_settings_key_when_it_is_about_to_go_state
         "settings.json",
         r#"{"settings_version":4,"daemon":{"sandbox":{}}}"#,
     );
-    let config = put(
-        dir.path(),
-        "daemon.toml",
-        &config_text("t", "", "[orchestrator_link]\nenabled = true"),
+    // An absent socket, so the daemon never reaches a real orchestrator.
+    let link = format!(
+        "[orchestrator_link]\nenabled = true\nsocket = \"{}\"",
+        dir.path().join("no-orchestrator.sock").display()
     );
+    let config = put(dir.path(), "daemon.toml", &config_text("t", "", &link));
     let run = dir.path().join("run");
     std::fs::create_dir_all(&run).unwrap();
     let (code, stderr) = refused_start(dir.path(), None);

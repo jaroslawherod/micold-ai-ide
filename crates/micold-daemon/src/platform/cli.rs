@@ -165,7 +165,6 @@ fn start() -> Result<(), Fatal> {
     })?;
     startup.settings.apply_to_process();
     crate::platform::settings::install(startup.settings);
-    refuse_retired_settings(&startup.file.config)?;
     let file = startup.file;
     let script = {
         file.config.startup.as_ref().map(|table| {
@@ -176,9 +175,11 @@ fn start() -> Result<(), Fatal> {
             )
         })
     };
-    crate::platform::config_watch::keep_startup_file(file);
     // Before the runtime has threads: the daemon runs with `daemon.home` (#1459).
     crate::platform::state::align_home();
+    // After the home is settled: with no `data_dir`, the settings file is found under it.
+    refuse_retired_settings(&file.config)?;
+    crate::platform::config_watch::keep_startup_file(file);
     // The start script (#1533) runs here: after the home is settled, before the runtime exists (so
     // `set_var` is sound) and so before anything listens (SC-004).
     if let Some((plan, time_zone_configured, home_configured)) = script {
