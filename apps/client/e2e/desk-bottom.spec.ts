@@ -1,0 +1,522 @@
+// #3030: the bottom of the main screen, against the mock: one message box as wide as its pane with nothing
+// below it, the status under the coordinator list, and what waits elsewhere. The rows E1 to E14 are those of
+// specs/3030-desk-bottom/plan.md. The mock holds two daemons and thirteen waiting sessions.
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openAllSessions, openDeskPart, pushChange, signInToDesk, startInLocale } from "./helpers";
+
+const TWO = "/?mock-coordinators=alpha,beta";
+const WIDE = { width: 1440, height: 900 };
+const PHONE = { width: 390, height: 844 };
+const PROJECT = "remote:github.com/acme-org/app";
+const LONG_QUESTION = { body: "a long line of the question that wraps on a small screen\n".repeat(40), options: Array.from({ length: 12 }, (_, n) => `option ${n}`) };
+
+type Row = Record<string, unknown>;
+type Hook = "dropConnection" | "restoreConnection" | "refuseNextPrompt" | "setPlanUsage";
+const push = (page: Page, type: string, value: Row) => pushChange(page, { kind: "upsert", entity: { type, value } });
+const remove = (page: Page, type: string, id: string) => pushChange(page, { kind: "remove", entity: { type, id } });
+const ask = (page: Page, request_id: string, over: Row = {}) =>
+  push(page, "question", { request_id, coordinator: "coord-1", asker_session: "u1-s", asker_unit: "u1", subject: `Base ${request_id}?`, body: "main or next", options: ["main", "next"], escalated: true, status: "pending", created_at: 1_700_000_000, ...over });
+const worker = (page: Page, unit: string, over: Row = {}) => push(page, "child", { unit, coordinator: "coord-1", session: "d1-p1-l2-s1", project: PROJECT, workspace: ["app"], state: "working", last_activity: 1_700_000_000, prs: [], ready_to_close: false, ...over });
+const daemon = (page: Page, id: string, status: string, name = id === "d1" ? "workstation" : "build-box") => push(page, "daemon", { id, name, status });
+const mock = (page: Page, hook: Hook, ...args: unknown[]) =>
+  page.evaluate(([h, a]) => ((globalThis as unknown as { __micoldMock: Record<string, (...x: unknown[]) => void> }).__micoldMock[h as string]!)(...(a as unknown[])), [hook, args] as const);
+const plan = (usedTenths: number) => ({ windows: [{ key: "five_hour", name: "5-hour", usedTenths, resetsAt: Math.floor(Date.now() / 1000) + 7200 }, { key: "seven_day", name: "weekly", usedTenths: 100 }], headline: 0, warnPercent: 80, obtainedAt: 1 });
+/** The fixture's sessions that wait for the user: every fifth of the sixty, and one more of the Runs worktree. */
+const WAITING = [...Array.from({ length: 12 }, (_, i) => i * 5 + 1).map((n) => `d${Math.floor(n / 30) + 1}-p${(Math.floor(n / 10) % 3) + 1}-l${(Math.floor(n / 2) % 5) + 1}-s${(n % 2) + 1}`), "d1-p1-l2-s5"];
+
+/** Opens the desk on alpha, with what `before` sets in the mock before the first read. */
+async function desk(page: Page, before: (page: Page) => Promise<void> = async () => undefined, address = TWO): Promise<void> {
+  await page.goto(address);
+  await expect(page.getByRole("button", { name: /GitHub/ })).toBeVisible();
+  await before(page);
+  await page.getByRole("button", { name: /GitHub/ }).click();
+  await expect(page.getByTestId("desk")).toBeVisible();
+}
+
+const field = (page: Page) => page.getByTestId("composer-input");
+const box = async (l: Locator) => (await l.boundingBox())!;
+const whole = (l: Locator) => expect(l).toBeInViewport({ ratio: 1 });
+const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+const phone = (page: Page) => page.viewportSize()!.width < 600;
+const openMenu = async (page: Page) => {
+  await page.getByTestId("nav-toggle").click();
+  await expect(page.getByTestId("modal-drawer")).toBeVisible();
+};
+const picture = { name: "a.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") };
+/** Drops files on the message box, as the user would from a folder. */
+const dropFile = (page: Page, name: string, base64: string, type: string) =>
+  page.getByTestId("composer").evaluate(
+    (node, [name, base64, type]) => {
+      const data = new DataTransfer();
+      data.items.add(new File([Uint8Array.from(atob(base64!), (c) => c.charCodeAt(0))], name!, { type: type! }));
+      node.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }));
+    },
+    [name, base64, type],
+  );
+
+/** What a pane shows below the message box: the test ids or texts of anything with content under its lower edge, beside it excluded. */
+const below = (page: Page) =>
+  page.getByTestId("composer-box").evaluate((node) => {
+    const edge = node.getBoundingClientRect();
+    return Array.from(document.querySelectorAll<HTMLElement>("[data-testid], [role=button], input, textarea"))
+      .filter((el) => !el.contains(node))
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.height > 0 && r.width > 0 && r.top >= edge.bottom - 1 && r.top < window.innerHeight && r.left < edge.right && r.right > edge.left;
+      })
+      .map((el) => el.getAttribute("data-testid") ?? el.tagName);
+  });
+
+for (const size of [WIDE, PHONE])
+  test.describe(`the message box at ${size.width}x${size.height}`, () => {
+    test.use({ viewport: size });
+
+    test("E1 nothing is below the message box, and no view of the desk has the strip", async ({ page }) => {
+      await desk(page);
+      await whole(page.getByTestId("composer-box"));
+      expect(await below(page)).toEqual([]);
+      const edge = await box(page.getByTestId("composer-box"));
+      expect(edge.y + edge.height).toBeGreaterThan(size.height - 20);
+      const strip = page.getByTestId("status-bar");
+      await expect(strip).toHaveCount(0);
+      await openDeskPart(page, "kanban");
+      await expect(page.getByTestId("coordinator-board")).toBeVisible();
+      await expect(strip).toHaveCount(0);
+      if (phone(page)) {
+        await page.getByTestId("desk-view-back").click();
+        for (const view of ["needs", "queue"]) {
+          await page.getByTestId("desk-menu").click();
+          await page.getByTestId(`desk-open-${view}`).click();
+          await expect(page.getByTestId("desk-view-back")).toBeVisible();
+          await expect(strip).toHaveCount(0);
+          await page.getByTestId("desk-view-back").click();
+        }
+      }
+      await openDeskPart(page, "children");
+      await expect(page.getByTestId("coordinator-children")).toBeVisible();
+      await expect(strip).toHaveCount(0);
+      await worker(page, "u1");
+      await page.getByTestId("child-row-u1").click();
+      await expect(page.getByTestId("child-transcript")).toBeVisible();
+      await whole(page.getByTestId("composer-box"));
+      expect(await below(page)).toEqual([]);
+      await expect(strip).toHaveCount(0);
+      // All sessions keeps it.
+      await openAllSessions(page);
+      await expect(strip).toBeVisible();
+    });
+
+    test("E2 attach, commands, mode, effort, model, expand and send work by pointer, each within two presses", async ({ page }) => {
+      await desk(page);
+      const small = phone(page);
+      const row = page.getByTestId("composer-actions");
+      await expect(page.getByTestId("composer-box").getByTestId("composer-actions")).toBeVisible();
+      await expect(row.getByRole("button")).toHaveCount(small ? 3 : 7);
+      await expect(field(page)).toHaveAttribute("placeholder", "Tell alpha what to do next…");
+      const press = async (id: string) => {
+        if (small) await page.getByTestId("composer-menu").click();
+        await page.getByTestId(small ? `composer-menu-${id}` : `composer-${id}`).click();
+      };
+      const chooser = page.waitForEvent("filechooser");
+      await press("attach");
+      await (await chooser).setFiles(picture);
+      await expect(page.getByTestId("composer-notes").getByTestId("composer-picture")).toHaveCount(1);
+      await page.getByRole("button", { name: "Remove a.png" }).click();
+      await expect(page.getByTestId("composer-picture")).toHaveCount(0);
+      await press("commands");
+      await expect(page.getByTestId("composer-notes").getByTestId("command-palette")).toBeVisible();
+      await field(page).fill("");
+      if (small) {
+        await page.getByTestId("composer-menu").click();
+        await page.getByTestId("composer-menu-mode").click();
+        await page.getByTestId("composer-menu-mode-plan").click();
+        await page.getByTestId("composer-menu").click();
+        await expect(page.getByTestId("composer-menu-mode")).toContainText("Mode: Plan");
+        await page.getByTestId("composer-menu-effort").click();
+        await page.getByTestId("composer-menu-effort-high").click();
+        await page.getByTestId("composer-menu").click();
+        await expect(page.getByTestId("composer-menu-effort")).toContainText("Effort: High");
+        await page.keyboard.press("Escape");
+      } else {
+        for (const [chip, value, name] of [["mode", "plan", "Mode: Plan"], ["effort", "high", "Effort: High"]] as const) {
+          await page.getByTestId(`${chip}-chip`).click();
+          await page.getByTestId(`${chip}-chip-${value}`).click();
+          await expect(page.getByTestId(`${chip}-chip`)).toHaveAccessibleName(name);
+        }
+      }
+      await expect(page.getByTestId("model-chip")).toHaveText(small ? "Default" : "Model: Default");
+      await page.getByTestId("model-chip").click();
+      await page.getByTestId("model-chip-opus").click();
+      await expect(page.getByTestId("model-chip")).toHaveAccessibleName("Model: Opus");
+      await press("expand");
+      await page.getByTestId("large-editor").getByRole("textbox").fill("from the editor");
+      await page.getByTestId("large-editor-done").click();
+      await expect(field(page)).toHaveValue("from the editor");
+      await page.getByTestId("composer-send").click();
+      await expect(field(page)).toHaveValue("");
+      await expect(page.getByTestId("transcript-scroll")).toContainText("from the editor");
+      expect(await fits(page)).toBe(true);
+    });
+
+    test("E3 the same seven work by keyboard alone", async ({ page, browserName }) => {
+      // Safari leaves buttons out of the Tab order unless the user turns it on.
+      const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
+      await desk(page);
+      const small = phone(page);
+      const to = async (id: string) => {
+        await field(page).focus();
+        for (let i = 0; i < 10 && !(await page.getByTestId(id).evaluate((n) => n === document.activeElement || n.contains(document.activeElement))); i += 1) await page.keyboard.press(tab);
+        await expect(page.getByTestId(id)).toBeFocused();
+      };
+      const item = async (id: string) => {
+        for (let i = 0; i < 10 && !(await page.getByTestId(id).evaluate((n) => n === document.activeElement || n.contains(document.activeElement))); i += 1) await page.keyboard.press(tab);
+        await page.keyboard.press("Enter");
+      };
+      const press = async (id: string) => {
+        await to(small ? "composer-menu" : `composer-${id}`);
+        await page.keyboard.press("Enter");
+        if (small) await item(`composer-menu-${id}`);
+      };
+      const chooser = page.waitForEvent("filechooser");
+      await press("attach");
+      await (await chooser).setFiles(picture);
+      await expect(page.getByTestId("composer-picture")).toHaveCount(1);
+      await press("commands");
+      await expect(page.getByTestId("command-palette")).toBeVisible();
+      await field(page).focus();
+      await page.keyboard.press("Backspace");
+      for (const [kind, value, name] of [["mode", "plan", "Mode: Plan"], ["effort", "high", "Effort: High"]] as const) {
+        await to(small ? "composer-menu" : `${kind}-chip`);
+        await page.keyboard.press("Enter");
+        if (small) await item(`composer-menu-${kind}`);
+        await item(small ? `composer-menu-${kind}-${value}` : `${kind}-chip-${value}`);
+        if (small) {
+          // The keyboard is back on "+", which says the new choice.
+          await expect(page.getByTestId("composer-menu")).toBeFocused();
+          await page.keyboard.press("Enter");
+          await expect(page.getByTestId(`composer-menu-${kind}`)).toContainText(name);
+          await page.keyboard.press("Escape");
+          await expect(page.getByTestId("composer-menu")).toBeFocused();
+        } else await expect(page.getByTestId(`${kind}-chip`)).toHaveAccessibleName(name);
+      }
+      await to("model-chip");
+      await page.keyboard.press("Enter");
+      await item("model-chip-opus");
+      await expect(page.getByTestId("model-chip")).toHaveAccessibleName("Model: Opus");
+      await press("expand");
+      await expect(page.getByTestId("large-editor")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("large-editor")).toHaveCount(0);
+      await field(page).focus();
+      await page.keyboard.type("by keyboard");
+      await to("composer-send");
+      await page.keyboard.press("Enter");
+      await expect(field(page)).toHaveValue("");
+      await expect(page.getByTestId("transcript-scroll")).toContainText("by keyboard");
+    });
+  });
+
+for (const size of [WIDE, PHONE])
+  test(`E4 the list says the connection, the daemons online and each plan with its reset, and warns in words, at ${size.width}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await desk(page, async (p) => {
+      await mock(p, "setPlanUsage", "d1", plan(420));
+      await mock(p, "setPlanUsage", "d2", plan(850));
+      await daemon(p, "d2", "offline");
+    });
+    if (phone(page)) {
+      await expect(page.getByTestId("desk-status")).toHaveCount(0);
+      await openMenu(page);
+    }
+    const status = page.getByTestId("desk-status");
+    await whole(status);
+    await expect(page.getByTestId("desk-status-connection")).toHaveText("Connected");
+    await expect(page.getByTestId("desk-status-daemons")).toHaveText("1 of 2 daemons");
+    await expect(page.getByTestId("desk-status-plan-d1")).toHaveText(/^Plan: 5-hour 42% · resets .+/);
+    await expect(page.getByTestId("desk-status-plan-d2")).toHaveCount(0);
+    const entry = await box(page.getByTestId("all-sessions-entry"));
+    expect((await box(status)).y).toBeGreaterThanOrEqual(entry.y + entry.height);
+    await daemon(page, "d2", "online");
+    await expect(page.getByTestId("desk-status-daemons")).toHaveText("2 of 2 daemons");
+    await expect(page.getByTestId("desk-status-plan-d1")).toContainText("workstation");
+    await expect(page.getByTestId("desk-status-plan-d2")).toContainText(/build-box.*Plan: 5-hour 85% · near the limit · resets/);
+    await expect(page.getByTestId("desk-status-plan-d2")).toHaveAccessibleName(/weekly/);
+    await whole(status);
+    expect(await fits(page)).toBe(true);
+  });
+
+test("E5 many daemons in a low window scroll the plan lines; the connection, All sessions and a coordinator stay in view", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 420 });
+  const ids = Array.from({ length: 8 }, (_, i) => `x${i}`);
+  await desk(page, async (p) => {
+    for (const id of ids) {
+      await daemon(p, id, "online", `daemon number ${id} with a long name`);
+      await mock(p, "setPlanUsage", id, plan(420));
+    }
+  });
+  const plans = page.getByTestId("desk-status-plans");
+  await expect(page.getByTestId("desk-status-plan-x7")).toBeAttached();
+  expect(await plans.evaluate((n) => n.scrollHeight > n.clientHeight)).toBe(true);
+  expect((await box(plans)).height).toBeLessThanOrEqual(420 * 0.15 + 1);
+  for (const id of ["desk-status-connection", "desk-status-daemons", "all-sessions-entry", "coordinator-row-alpha"]) await whole(page.getByTestId(id));
+  await plans.focus();
+  await page.keyboard.press("End");
+  await expect(page.getByTestId("desk-status-plan-x7")).toBeInViewport();
+  await whole(page.getByTestId("desk-status-connection"));
+});
+
+test("E6 a lost connection says only Not connected, and the rest returns without a reload", async ({ page }) => {
+  await page.setViewportSize(WIDE);
+  await desk(page, (p) => mock(p, "setPlanUsage", "d1", plan(420)));
+  await expect(page.getByTestId("desk-status-plan-d1")).toBeVisible();
+  await mock(page, "dropConnection");
+  await expect(page.getByTestId("desk-status")).toHaveText(/^\W*Not connected$/);
+  await expect(page.getByTestId("desk-status-daemons")).toHaveCount(0);
+  await expect(page.getByTestId("desk-status-plan-d1")).toHaveCount(0);
+  await field(page).fill("written while away");
+  await expect(page.getByTestId("composer-send")).toBeDisabled();
+  await expect(page.getByTestId("composer-notes")).toContainText("Prompts cannot be sent while disconnected.");
+  await mock(page, "restoreConnection");
+  await expect(page.getByTestId("desk-status-daemons")).toHaveText("2 of 2 daemons");
+  await expect(page.getByTestId("desk-status-plan-d1")).toBeVisible();
+  await expect(field(page)).toHaveValue("written while away");
+});
+
+test("E7 the collapsed list has a mark that tells its state on hover, focus and press, and All sessions keeps its count", async ({ page }) => {
+  await page.setViewportSize(WIDE);
+  await desk(page, (p) => mock(p, "setPlanUsage", "d1", plan(420)));
+  await page.getByTestId("nav-toggle").click();
+  const mark = page.getByTestId("desk-status-mark");
+  const tip = page.getByTestId("tooltip");
+  await whole(mark);
+  await expect(page.getByTestId("rail-badge-all-sessions")).toHaveText("13");
+  await expect(page.getByTestId("rail-destination-all-sessions")).toHaveAccessibleName("All sessions, 13 wait for you");
+  await expect(mark).toHaveAccessibleName(/Connected.*2 of 2 daemons[\s\S]*Plan.*42%/);
+  await mark.hover();
+  await expect(tip).toContainText("2 of 2 daemons");
+  await expect(tip).toContainText("42%");
+  await whole(tip);
+  await page.mouse.move(700, 300);
+  await expect(tip).toHaveCount(0);
+  await mark.focus();
+  await expect(tip).toContainText("Connected");
+  await mark.evaluate((n) => (n as HTMLElement).blur());
+  await expect(tip).toHaveCount(0);
+  // A press keeps it until the next one, a press elsewhere, or Escape.
+  await mark.click();
+  await page.mouse.move(700, 300);
+  await expect(tip).toBeVisible();
+  await mark.click();
+  await page.mouse.move(700, 300);
+  await expect(tip).toHaveCount(0);
+  await mark.click();
+  await page.mouse.click(700, 300);
+  await expect(tip).toHaveCount(0);
+  await mark.click();
+  await page.keyboard.press("Escape");
+  await expect(tip).toHaveCount(0);
+  await mock(page, "setPlanUsage", "d1", plan(850));
+  await mock(page, "dropConnection");
+  await expect(mark).toHaveAccessibleName(/Not connected$/);
+  await mock(page, "restoreConnection");
+  await expect(mark).toHaveAccessibleName(/near the limit/);
+});
+
+for (const [size, presses] of [[WIDE, 1], [{ width: 1024, height: 800 }, 2], [PHONE, 2]] as const)
+  test(`E8 another coordinator's question and the waiting sessions open within ${presses} at ${size.width}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await desk(page);
+    await ask(page, "q9", { coordinator: "coord-2" });
+    if (phone(page)) await openMenu(page);
+    await expect(page.getByTestId("coordinator-row-badge-beta")).toHaveText("1");
+    await expect(page.getByTestId("all-sessions-entry")).toContainText("13 wait for you");
+    await page.getByTestId("coordinator-row-beta").click();
+    await expect(page.getByTestId("question-q9")).toBeInViewport({ ratio: 1 });
+    if (phone(page)) await openMenu(page);
+    await page.getByTestId("all-sessions-entry").click();
+    await expect(page.getByTestId("triage-counts")).toContainText("Needs you: 13");
+    await expect(page.getByTestId("overview-session").first()).toBeInViewport();
+  });
+
+test("E9 the phone's menu button is marked while something waits elsewhere, and not for the selected coordinator", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await desk(page);
+  const mark = page.getByTestId("nav-toggle-mark");
+  const button = page.getByTestId("nav-toggle");
+  await expect(mark).toBeVisible();
+  await expect(button).toHaveAccessibleName("Open navigation, something waits for you");
+  for (const id of WAITING) await remove(page, "session", id);
+  await expect(mark).toHaveCount(0);
+  await expect(button).toHaveAccessibleName("Open navigation");
+  await ask(page, "q1");
+  await expect(page.getByTestId("desk-needs-badge")).toHaveText("1");
+  await expect(mark).toHaveCount(0);
+  await ask(page, "q2", { coordinator: "coord-2" });
+  await expect(mark).toBeVisible();
+  await ask(page, "q2", { coordinator: "coord-2", status: "answered", answered_by: { kind: "coordinator" }, answer: "next" });
+  await expect(mark).toHaveCount(0);
+});
+
+for (const locale of ["en", "pl"])
+  test(`E10 at 320 px nothing scrolls sideways, with long coordinator, model and daemon names (${locale})`, async ({ page }) => {
+    const long = "a coordinator whose name is much longer than the row it is in";
+    await page.setViewportSize({ width: 320, height: 700 });
+    await startInLocale(page, locale);
+    await desk(page, async (p) => {
+      for (const id of ["d1", "d2"]) {
+        await daemon(p, id, "online", "a daemon whose name is much longer than the list");
+        await mock(p, "setPlanUsage", id, plan(850));
+      }
+    }, `/?mock-coordinators=${encodeURIComponent(long)},beta`);
+    await push(page, "session", { id: "d1-p1-l1-s1", locationId: "d1-p1-l1", name: "session 1", kind: "structured", state: "working", model: "claude-a-model-with-a-very-long-name-20991231" });
+    await expect(page.getByTestId("model-chip")).toHaveAccessibleName(/very-long-name/);
+    const inside = await box(page.getByTestId("composer-box"));
+    for (const id of ["composer-menu", "model-chip", "composer-send"]) {
+      const at = await box(page.getByTestId(id));
+      expect(at.x, id).toBeGreaterThanOrEqual(inside.x);
+      expect(at.x + at.width, id).toBeLessThanOrEqual(inside.x + inside.width);
+    }
+    expect(await page.getByTestId("composer-actions").evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+    expect(await fits(page)).toBe(true);
+    await openMenu(page);
+    await whole(page.getByTestId("desk-status-connection"));
+    const drawer = await box(page.getByTestId("modal-drawer"));
+    const status = await box(page.getByTestId("desk-status"));
+    expect(status.x + status.width).toBeLessThanOrEqual(drawer.x + drawer.width);
+    expect(await fits(page)).toBe(true);
+  });
+
+test("E11 a half-written message keeps its text and focus when the box changes form", async ({ page }) => {
+  await page.setViewportSize(WIDE);
+  await desk(page);
+  await field(page).click();
+  await page.keyboard.type("half a messge");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByTestId("mode-chip")).toBeVisible();
+  // Less the list beside it: the narrow form.
+  await page.setViewportSize({ width: 760, height: 900 });
+  await expect(page.getByTestId("composer-menu")).toBeVisible();
+  await expect(page.getByTestId("mode-chip")).toHaveCount(0);
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.type("a");
+  await expect(field(page)).toHaveValue("half a message");
+  await page.setViewportSize(WIDE);
+  await expect(page.getByTestId("mode-chip")).toBeVisible();
+  await expect(field(page)).toBeFocused();
+  await expect(field(page)).toHaveValue("half a message");
+});
+
+for (const size of [{ width: 375, height: 667 }, PHONE])
+  test(`E12 with a question waiting on a phone, what the message box has to say is in view, at ${size.width}x${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await desk(page);
+    await ask(page, "q1", LONG_QUESTION);
+    await worker(page, "u1");
+    const area = page.getByTestId("desk-item-area");
+    await expect(area).toBeVisible();
+    const boxed = page.getByTestId("composer-box");
+    await whole(boxed);
+    const item = await box(area);
+    const settled = async () => {
+      await whole(boxed);
+      expect(await box(area)).toEqual(item);
+    };
+    await mock(page, "refuseNextPrompt");
+    await field(page).fill("refused");
+    await page.getByTestId("composer-send").click();
+    await whole(page.getByTestId("composer-failed"));
+    await expect(field(page)).toHaveValue("refused");
+    await settled();
+    await page.getByTestId("composer-send").click();
+    await expect(page.getByTestId("composer-failed")).toHaveCount(0);
+    await dropFile(page, "notes.txt", "aGVsbG8=", "text/plain");
+    await whole(page.getByTestId("composer-attach-refused"));
+    await settled();
+    await dropFile(page, picture.name, picture.buffer.toString("base64"), picture.mimeType);
+    await whole(page.getByTestId("composer-picture"));
+    await settled();
+    await page.getByRole("button", { name: "Remove a.png" }).click();
+    await field(page).fill("/");
+    const rows = page.getByTestId("command-palette").getByRole("menuitem");
+    await expect(rows.first()).toBeVisible();
+    await field(page).press("ArrowUp");
+    await expect(rows.last()).toHaveAttribute("aria-selected", "true");
+    await whole(rows.last());
+    await settled();
+    await field(page).press("ArrowDown");
+    await whole(rows.first());
+    await field(page).fill("");
+    await settled();
+    expect(await fits(page)).toBe(true);
+  });
+
+for (const size of [WIDE, { width: 1920, height: 1080 }, PHONE])
+  test(`E13 the message box fills its pane, the text keeps its reading width, at ${size.width}x${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await desk(page);
+    const filled = async (pane: string) => {
+      const view = await box(page.getByTestId("transcript-view"));
+      const around = await box(page.getByTestId(pane));
+      for (const id of ["composer-notes", "composer-box"]) {
+        const at = await box(page.getByTestId(id));
+        expect(Math.abs(at.x - view.x), id).toBeLessThanOrEqual(1);
+        expect(Math.abs(at.width - view.width), id).toBeLessThanOrEqual(1);
+      }
+      // The pane less its padding, 15 px at each side.
+      expect(Math.abs(view.width - (around.width - 30))).toBeLessThanOrEqual(1);
+      expect(await page.getByTestId("transcript-scroll").evaluate((n) => n.firstElementChild!.getBoundingClientRect().width)).toBeLessThanOrEqual(720);
+      return view.width;
+    };
+    const open = await filled("coordinator-chat");
+    if (!phone(page)) {
+      await page.getByTestId("nav-toggle").click();
+      await expect.poll(async () => (await box(page.getByTestId("transcript-view"))).width).toBeGreaterThan(open);
+      await filled("coordinator-chat");
+    }
+    await worker(page, "u1");
+    await openDeskPart(page, "children");
+    await page.getByTestId("child-row-u1").click();
+    await expect(page.getByTestId("child-transcript")).toBeVisible();
+    await filled("child-transcript");
+    await openAllSessions(page);
+    await page.getByTestId("overview-session").first().click();
+    await expect(page.getByTestId("composer-box")).toBeVisible();
+    const view = await box(page.getByTestId("transcript-view"));
+    expect(Math.abs((await box(page.getByTestId("composer-box"))).width - view.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(view.width - ((await box(page.getByTestId("content-pane"))).width - 30))).toBeLessThanOrEqual(11);
+  });
+
+test("E14 a full desk in a low window keeps the whole message box in view", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await desk(page);
+  const boxed = page.getByTestId("composer-box");
+  await expect(page.getByTestId("desk-side")).toBeVisible();
+  // At rest.
+  await whole(boxed);
+  // Only the connection lost.
+  await mock(page, "dropConnection");
+  await expect(page.getByTestId("connection-banner")).toBeVisible();
+  await whole(boxed);
+  await expect(page.getByTestId("transcript-banner")).toHaveCount(0);
+  await mock(page, "restoreConnection");
+  await expect(page.getByTestId("connection-banner")).toHaveCount(0);
+  // A send refused, then the connection lost too.
+  await mock(page, "refuseNextPrompt");
+  await field(page).fill("refused");
+  await page.getByTestId("composer-send").click();
+  await expect(page.getByTestId("composer-failed")).toBeInViewport();
+  await whole(boxed);
+  await mock(page, "dropConnection");
+  await expect(page.getByTestId("connection-banner")).toBeVisible();
+  await whole(boxed);
+  await expect(page.getByTestId("composer-failed")).toBeInViewport();
+});
+
+test("the seven controls show in the row at 1280x800, with the list and the right column", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await desk(page);
+  await expect(page.getByTestId("desk-side")).toBeVisible();
+  await expect(page.getByTestId("composer-menu")).toHaveCount(0);
+  await expect(page.getByTestId("composer-actions").getByRole("button")).toHaveCount(7);
+});

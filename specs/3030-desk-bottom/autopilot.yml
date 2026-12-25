@@ -9,12 +9,12 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-ejvzl2
 started: 2026-12-25
-phase: implement
+phase: milestones
 next_step: "Implement M1, then the diff reviews (A, B, ui-review). No design PR: the whole run ships as one PR opened after M1"
 prs: []
 milestones:
   - id: M1
-    name: "One message box, status under the list"
+    deliverable: "One message box, status under the list"
     tasks: T001-T015
     tier: full
     state: running
@@ -99,13 +99,13 @@ decisions:
     by: agent-resolved
     evidence: "plan review rounds 1 and 2; research.md R3"
   - id: D9
-    phase: implement
+    phase: milestones
     question: What keeps the message box whole in a low window
     answer: "Below TRANSCRIPT_LOW_HEIGHT, by the view's height alone, the transcript header goes and the transcript has no least height; its Connection lost banner goes there too while the app-wide banner says it; the notes take at most half of the view and scroll"
     by: agent-resolved
     evidence: "tasks review round 1, F1 and F2; research.md R3"
   - id: D10
-    phase: implement
+    phase: milestones
     question: When do the controls show inline
     answer: "From the measured width in which the usual English values fit in one row; longer values wrap to a second line instead of going into +"
     by: agent-resolved
