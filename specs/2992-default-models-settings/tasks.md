@@ -123,3 +123,12 @@ separate design PR. Spec and plan are reviewed. `tdd/test-list.md` does not exis
 `speckit-tdd-plan` before `speckit-implement` (its `speckit-tdd-run` hook is mandatory). The size
 (about 1,200 changed lines, 32 tasks) is above the usual split; do not split it, hand over between
 phases when context requires (commit and push at each checkpoint).
+
+## Tasks review notes (round 1, apply while implementing)
+
+- T020: the new `coordinators` section breaks the exact list in `apps/client/tests/features/platform/settings/SettingsPage.test.tsx`;
+  update it first (seen failing) and add `coordinators` to the lists in `apps/client/e2e/settings-layout.spec.ts` and `e2e/pseudo.spec.ts`.
+- T032 / quickstart A: also run `cargo test -p micold-orchestrator --lib default_model` and the Jest patterns
+  `defaultModels coordinatorModels SettingsPage coordinatorChoices`; name the T006 and T017-T019 tests `default_models_*`.
+- `[P]`: T005 declares both new test modules in `main.rs` before T007; T019 runs after T018.
+
