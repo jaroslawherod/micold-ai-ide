@@ -13,18 +13,22 @@ supervised: false
 worktree_branch: claude/project-thread-avo4h7
 started: 2026-12-24
 phase: milestones
-next_step: "M1: the findings of review round 1 are fixed. Next: round 2 of review A and B over the fix diff, then the pull request and the gate."
+next_step: "The close is stopped by an open ui-review MAJOR. Fix it, clear T043 to T045, then run a new close unit (handover)."
 prs:
   - pr: 2969
     purpose: design
     state: merged
     sha: 72f3aeec2
+  - pr: 2980
+    purpose: M1
+    state: merged
+    sha: cf8037a8b34da2b2f4592bb30a2cb28495dd4c4f
 milestones:
   - id: M1
     tasks: T001-T042
     tier: full
     deliverable: "A user puts a task on hold, resumes it and runs one task first, on the web board and through the coordinator. Starts after PR #2961 merges; code reviews check the three fixes of plan review round 3 (tasks.md, M1 Acceptance)."
-    state: running
+    state: done
 tasks:
   - id: SPEC
     unit: Spec 2956
@@ -71,7 +75,7 @@ tasks:
     model: opus
     effort: default
     executes: self
-    state: running
+    state: done
     gates:
       - gate: core-tests
         status: run
@@ -429,8 +433,14 @@ reviews:
     snapshot: "8d3097b3344833858ff9a22df454ccba3c77558d:fd0e58e85191a1d5a381e6171283616bfebb873e"
     head: fd0e58e85191a1d5a381e6171283616bfebb873e
     verdict: "CLEAN: F1 MINOR (link_unit stores no hold_note for a task resumed before its link), left as a follow-up"
+  - review: ui-review M1 2956
+    round: 1
+    scope: M1
+    snapshot: "b79454ba31b609200dc18488c4ce39db7b569030:cf8037a8b34da2b2f4592bb30a2cb28495dd4c4f"
+    head: cf8037a8b34da2b2f4592bb30a2cb28495dd4c4f
+    verdict: "CHANGES: F1 MAJOR (RunFirstDialog.tsx:74, the dialog is cut off on a short window), F2 and F3 MINOR; all open"
 declined: []
-handover: "Review round 1 of M1 is fixed; round 2 comes next (review-rounds.md). Pull request text: written by the unit outside the repository, see its report. Tests with PostgreSQL: initdb in a new directory under /tmp as user postgres with -A trust, set MICOLD_TEST_POSTGRES_URL. tests/hold_and_first.rs drives real workers. After a change of the wire types run scripts/dev/api-types.sh. CARGO_INCREMENTAL=0; the LSP tool is not available in this session."
+handover: "Close unit, no PR open. Done: merge of PR 2980 recorded; plan-drift M1 clean; converge skipped (review B M1 round 2 is CLEAN); ui-review and speckit-tdd-verify run on cf8037a. Open: (1) ui-review F1 MAJOR, RunFirstDialog.tsx:74, the dialog is cut off on a short window (844x390), against contracts/client-api.md User interface, Narrow; F2 and F3 MINOR, lines 99 and 79. (2) tdd-verify FAIL, tdd/verification.md: T043 to T045 (HIGH, each a missing test, code correct today), findings 5 to 8 MED. Then: re-run ui-review on the fix (base b0f03d7 or the fix diff, visual-change.sh sees nothing of merged work), set the spec Status to Closed, a fresh subagent reviews the close diff, close PR. Tests with PostgreSQL: initdb in a new directory under /tmp as user postgres with -A trust, set MICOLD_TEST_POSTGRES_URL. CARGO_INCREMENTAL=0."
 escalation: None.
 followups:
   - "Review round 2 F1 (MINOR): queue_store.rs link_unit stores no hold_note for a task resumed before its link; if stopped and the machine fills between tick and look, it keeps its slot with machine_wait instead of giving both back"
