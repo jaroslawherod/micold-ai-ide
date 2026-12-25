@@ -367,12 +367,14 @@ reviews:
   - review: Review A M1
     round: 1
     scope: M1
-    snapshot: "0f6c9cdc9b9a40ccbf7a52e61cae1e6817c1b514:0500321d495ba6dbf500cc3a2d7f1beb91dec3a4"
+    snapshot: "cc0bf7b9c2f1421903a9143680b16579e29bd6b0:2e1fded84f2b9ac26c1c46cb727933db96775757"
+    head: 2e1fded84f2b9ac26c1c46cb727933db96775757
     verdict: pending
   - review: Review B M1
     round: 1
     scope: M1
-    snapshot: "0f6c9cdc9b9a40ccbf7a52e61cae1e6817c1b514:0500321d495ba6dbf500cc3a2d7f1beb91dec3a4"
+    snapshot: "cc0bf7b9c2f1421903a9143680b16579e29bd6b0:2e1fded84f2b9ac26c1c46cb727933db96775757"
+    head: 2e1fded84f2b9ac26c1c46cb727933db96775757
     verdict: pending
 declined: []
 handover: |
