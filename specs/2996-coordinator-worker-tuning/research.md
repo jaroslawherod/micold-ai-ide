@@ -21,20 +21,34 @@ it into worker instances that exist at the upgrade.
 
 ## R2. How a value waits for the next pod
 
-Kubernetes, not the listener, makes a replacement pod, from the Deployment's pod template (`fleet/daemon_instance/workload.rs`, strategy `Recreate`).
+Kubernetes, not the listener, makes a replacement pod, from the Deployment's pod template (`fleet/daemon_instance/workload.rs`, strategy `Recreate` today).
 Patching that template replaces the running pod at once. Not patching it gives the replacement the old values. Both break the spec (FR-027, FR-028).
 
 **Decision**: worker pod templates carry a scheduling gate, `micold.dev/worker-settings`. Every new worker pod so waits, unscheduled, until the
 listener has looked at it. The listener compares the *settings hash* on the pod with the one of the values in force: equal, it removes the gate; not
 equal, it patches the Deployment, which replaces a pod that never ran, and then opens the gate of the new one. While a pod is bound to a node, a
 difference only in the settings hash is no action and changes no phase.
+
+**A lost node.** Its pod stays `Terminating` for as long as the node object is there. The ReplicaSet makes a replacement at once, because it does not
+count a pod that is being deleted. A `Recreate` Deployment whose template was patched does not: it makes no pod of the new template while a pod of an older one
+exists that has not ended. With `Recreate`, a waiting value would so keep a worker away that comes back today.
+**Decision**: a worker's Deployment uses `RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1`. It scales the old ReplicaSet to 0 and then makes the new pod
+without waiting for a `Terminating` one. What `Recreate` gave, one pod at a time on the volume, the gate now gives: the listener opens it only when every other
+pod of the instance is gone, has ended (`Succeeded`, `Failed`), or is more than 10 seconds past its `deletionTimestamp` (which has the grace period in it). A pod
+of a live node is gone by then; one of a lost node is not waited for, as today. This is also stricter than today for a deleted or evicted pod, whose replacement is not held back at all.
+The first patch after the upgrade changes the strategy together with the pod template (`template_patch` leaves the strategy alone now). Coordinators have no gate and keep `Recreate`.
+"The pod" of an instance is from now on its newest pod that is not being deleted (`current_pod` in the listener's executor).
+Whether the new pod gets the volume of a lost node depends on the storage, as today; #2915 FR-034 (reported as unreachable, discard by the user) is unchanged.
 **Consequences**: the listener needs `patch` on pods. While the listener is down no replacement worker pod starts; today one does. Accepted, because a pod with old
-values must not resume its session (FR-027); the listener is a Deployment with a lease and comes back by itself. Scheduling gates are stable since
+values must not resume its session (FR-027); the listener is a Deployment with a lease and comes back by itself.
+In a rollout under a used-up quota the new pod can be refused until the old one is gone; the ReplicaSet tries again when that one is deleted, and the bound of 180 seconds covers it. Scheduling gates are stable since
 Kubernetes 1.30; the chart's minimum version is raised to that and the kind stack runs 1.37.
 **Rejected**:
+- *`Recreate` kept, the wait on a lost node accepted*: a confirmed value would make a worker stay away that returns today; the user would have to delete the pod or the node by hand.
+- *The listener force-deletes the stuck pod*: Kubernetes then forgets a pod that may still run on the lost node.
 - *A paused Deployment*: the paused template is not used for replacements, the old ReplicaSet makes them.
 - *A bare ReplicaSet* (a template patch reaches only later pods): fits, but the listener's readiness, rollout, quota and migration code is built on
-  Deployments, and `Recreate` would have to be written by hand to keep two pods off one volume.
+  Deployments, and the rollout would have to be written by hand.
 - *A StatefulSet with `OnDelete`*: does not replace the pod of a lost node until the node object goes, which changes #2915 FR-034.
 - *Putting the values in a separate mounted object that is updated live*: the kubelet would change files under a running pod, and memory and CPU
   cannot travel that way.
@@ -42,7 +56,9 @@ Kubernetes 1.30; the chart's minimum version is raised to that and the kind stac
 ## R3. Two hashes
 
 **Decision**: `template_hash` stays as it is, computed from the template alone, and so stays the only thing that starts a rollout. A second
-annotation, `micold.dev/worker-settings-hash`, covers the effective project values (after the cut to the limits). A template rollout builds the pod
+annotation, `micold.dev/worker-settings-hash`, covers the effective project values that the pod is made from (after the cut to the limits; not model and effort, which
+are read at a start). A third, `micold.dev/worker-settings-source`, covers the same values before the cut. It is needed only when the template is missing or invalid: then no limits and
+no pod can be computed, and the listener opens the gate only if the project's values are still those that the waiting pod was made from. Else the pod waits until the template is repaired. A template rollout builds the pod
 from both, so it also brings waiting values. `POD_BUILDER_VERSION` goes up once, so that workers from before the upgrade get the gate in the rollout which
 the upgrade's new image makes anyway.
 **Rejected**: one hash over both, which would roll out a confirmed value to every worker.
@@ -60,12 +76,17 @@ in-place resize of a running pod (feature support differs per cluster, no path f
 After a kill the kubelet restarts the container inside the same pod with the old limit, and `resume_after_restart` in
 `micold-daemon/src/platform/server.rs` resumes at once, before the link is up.
 **Decision**: a worker daemon that starts a second time in the same pod (a marker file in the pod's `tmp` volume) holds its startup resume until the
-orchestrator answers over the link with *go* or *hold*. A first start in a pod does not wait: the gate has made sure of its values. The orchestrator answers *go*, unless the
-project's memory in force is larger than the pod's limit and the container ended out of memory. If only the reason is missing yet, it waits up to 30 seconds for
-the listener's status and then answers *go*. The same pair of link requests stops new turns before R4's suspend: *hold* is answered `busy` while a turn runs.
-**Consequence**: a worker whose container restarts while the orchestrator is down resumes only when it is back.
+orchestrator answers over the link with *go* or *hold*. It reports how many times it has started in this pod. A first start in a pod does not wait: the gate has made sure of its values. The orchestrator decides in this order:
+1. The project's memory in force is not larger than the pod's limit: *go*, whatever the reason was.
+2. The reason for *this* restart is known (`lastTermination` is of this pod, with a restart count of at least the daemon's starts less one): *hold* after an out-of-memory kill, then R4; else *go*.
+3. The reason is not known, or the values in force cannot be read: the hold stays, **without a time limit**. A *go* here could resume a session in the pod that just killed it (FR-028).
+
+Each new status of the instance, each change of the values and each new link decides again, so a revert to a value that is not larger ends the hold too. While it lasts, the diagnostics show `starting` with
+`resume_held`, so the coordinator sees that the worker waits and is not lost.
+ The same pair of link requests stops new turns before R4's suspend: *hold* is answered `busy` while a turn runs.
+**Consequence**: a worker whose container restarts while the orchestrator is down resumes only when it is back. One for which a larger value waits also needs the listener to be up.
 This is a control signal; it carries no setting, so FR-037 holds.
-**Rejected**: resume and then replace (forbidden by FR-028); the daemon reading the custom resource (no cluster credentials in a worker).
+**Rejected**: *go* after 30 seconds without a reason (an out-of-memory session resumes in the old pod while the listener is down); resume and then replace (forbidden by FR-028); the daemon reading the custom resource (no cluster credentials in a worker).
 
 ## R6. Where failures are measured
 
@@ -88,11 +109,13 @@ shows questions. The answer has its own client request, because free text is no 
 ## R8. A confirmation over two stores
 
 The value is in the cluster, the proposal in the database. **Decision**: the proposal goes `open` → `applying` with a new change id (this decides who was first), the custom resource is
-written with its `resourceVersion` as a precondition and the change id beside the value, then one transaction stores `confirmed`, the change, the audit entry and the message.
-An unclear write is settled by reading: the id is there, so finish; it is not, so *fence* the object (write an annotation under the version just read, or create the
-empty object), which makes a late write fail, and go back to `open`. The same runs at boot and every 30 seconds for rows in `applying`. A decline is refused
+written with its `resourceVersion` as a precondition and the change id, then one transaction stores `confirmed`, the change, the audit entry and the message.
+The change id does not stand in the value but in `spec.changes`, a map from the setting to the id of its last change. A removal, and a revert to "no value", so leave a trace too: the value is gone,
+the entry names the change that took it away. An unclear write is settled by reading that entry: the id is there, so finish; it is not, so *fence* the object (write an annotation under the version just read, or create the
+empty object), which makes a late write fail, and go back to `open`. The same runs at boot and every 30 seconds for writes that are under way.
+A setting has at most one write under way, confirmation or revert (primary key of `worker_settings_writes`), so no later write of this product can cover the entry of one that is not settled. A decline is refused
 while the state is `applying`, so no declined value can appear later.
-**Rejected**: write first and record afterwards (a crash leaves a value without a user's name, SC-008); record first (FR-016).
+**Rejected**: the change id beside the value (a removal has no place for it: a landed one reads as not written and could not be reverted); write first and record afterwards (a crash leaves a value without a user's name, SC-008); record first (FR-016).
 
 ## R9. The limits
 
@@ -128,8 +151,8 @@ their decisions. If it does not, the additions go into the generated managed fil
 ## R13. #2995 is open
 
 No branch, commit or spec of #2995 is on the remote on 2026-12-25; only the issue. What it will bring: a worker's status, the *interrupted* mark and one notice per change.
-**Decision**: everything that does not need it is built first (M1 to M3). The two places that need it are behind one seam, `worker_status` in the orchestrator: what the status
-is, and who sends the notice for a failure. On main today the seam reads the unit's state and pod phase, and the failure notice is sent by this feature. M4 connects both to #2995.
+**Decision**: everything that does not need it is built first (M1 to M9). The two places that need it are behind one seam, `worker_status` in the orchestrator: what the status
+is, and who sends the notice for a failure. On main today the seam reads the unit's state and pod phase, and the failure notice is sent by this feature. M10 connects both to #2995.
 The delivery merges after #2995, as the spec says. If only #2995 is missing, the orchestrator of the run asks the user whether delivery 1 goes first
 without the *interrupted* mark.
 **Rejected**: building a status here (the spec forbids a second one); waiting with the whole delivery.

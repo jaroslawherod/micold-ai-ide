@@ -4,7 +4,7 @@ A worker or a plain session that calls one is refused as with the other coordina
 
 | Tool | Arguments | Answer |
 |---|---|---|
-| `get_worker_diagnostics` | `unit` | `status` (#2995), `last_failure?` `{reason, exit_code?, cause?, at}`, `restarts`, `memory` `{now, peak, peak_at, limit, at}`, `cpu` `{use, limit, at}`, `disk_free`, `startup_script?`, `settings[]` `{setting, value, source, waiting_value?, mark?, allowed?}`, `waiting_for_room?`. A value never measured is `"unknown"`. A unit of another coordinator: `not_found` |
+| `get_worker_diagnostics` | `unit` | `status` (#2995), `last_failure?` `{reason, exit_code?, cause?, at}`, `restarts`, `memory` `{now, peak, peak_at, limit, at}`, `cpu` `{use, limit, at}`, `disk_free`, `startup_script?`, `settings[]` `{setting, value, source, waiting_value?, mark?, allowed?}`, `waiting_for_room?`, `resume_held?` (with `because`). A value never measured is `"unknown"`. A unit of another coordinator: `not_found` |
 | `propose_worker_setting` | `project`, `setting`, `value` or `remove: true`, `reason` (1 to 2,000), `evidence?` (record ids), `user_asked?` | `{proposal, state: "open", above_limit?, replaced?}` or a refusal |
 | `withdraw_worker_proposal` | `proposal` | `{state}`; only its own |
 | `list_worker_settings` | `project` | values in force with source and mark, limits, open proposals, evidence records, changes (newest first, 50 per page) |

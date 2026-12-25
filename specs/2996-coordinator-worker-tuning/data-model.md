@@ -9,24 +9,29 @@ Name: `project-` and the first 16 hex digits of SHA-256 over tenant and project 
 | Field | Meaning | Rule |
 |---|---|---|
 | `spec.project` | project id | immutable |
-| `spec.memory`, `spec.cpu` | `{value, aboveLimit?, change?}`; quantities | `aboveLimit` is the largest limit it was confirmed against (FR-018, FR-019) |
-| `spec.model`, `spec.effort` | `{value, change?}` | |
-| `spec.startupScript`, `spec.instructions` | `{value, change?}` | up to 64 KiB each, delivery 2 |
-| `spec.env[]` | `{name, value, change?}` | unique name, delivery 2 |
-| `spec.skills[]`, `spec.hooks[]`, `spec.mcpServers[]` | `{name, content, change?}` | unique name, up to 64 KiB each, delivery 2 |
+| `spec.memory`, `spec.cpu` | `{value, aboveLimit?}`; quantities | `aboveLimit` is the largest limit it was confirmed against (FR-018, FR-019) |
+| `spec.model`, `spec.effort` | `{value}` | |
+| `spec.startupScript`, `spec.instructions` | `{value}` | up to 64 KiB each, delivery 2 |
+| `spec.env[]` | `{name, value}` | unique name, delivery 2 |
+| `spec.skills[]`, `spec.hooks[]`, `spec.mcpServers[]` | `{name, content}` | unique name, up to 64 KiB each, delivery 2 |
+| `spec.changes[]` | `{setting, id}`: the last confirmed change of each setting, also of one that has no value now | unique `setting` (list map), in the same write as the value; kept when the value is removed |
 | `metadata.annotations["micold.dev/fence"]` | last fence (research R8) | |
 
-`change` is the id of the confirmed change that wrote the value. A value with no `change`, or that differs from what that change wrote, reads as "changed in the cluster". All values together: at most
+A setting reads as "changed in the cluster" when its entry in `spec.changes` is not its newest row in `worker_changes`, or when the value (or its absence) is not what that row wrote. So a value that an administrator
+adds, edits or removes shows, and a confirmed removal does not. This compares for the display only; the resource alone decides the value. All values and entries together: at most
 512 KiB (FR-039), checked by the orchestrator. An invalid value written in the cluster (not a quantity, for example) is ignored for the pod and shown with that reason; the default applies.
 
 ### `DaemonInstance` (additions)
 
 - `spec.workerSettingsRef.name?`: worker only, may be set once.
-- `status.lastTermination?`: `{reason: OutOfMemory|Error|Evicted, exitCode?, finishedAt, memoryLimit}`; the newest, kept over pods.
+- `status.lastTermination?`: `{reason: OutOfMemory|Error|Evicted, exitCode?, finishedAt, memoryLimit, podName, restartCount}`; the newest, kept over pods. The last two say which restart it explains (R5).
 - `status.restarts?`: container restarts and replaced pods since the instance was made.
-- `status.applied?`: `{settingsHash, memory, cpu}` of the pod bound to a node; `status.wanted?` the same for a pod that is not placed.
+- `status.applied?`: `{settingsHash, memory, cpu}` of the pod that was last bound to a node, kept while there is none.
+- `status.wanted?`: the same, read from the Deployment's pod template, whenever no pod of the instance is bound to a node: the pod waits at the gate, finds no room, or does not exist because the quota refused it. Absent once a pod is bound, and while suspended.
 
-No new phase. A pod that waits at the gate is `Starting` without a reason.
+"Bound" looks at the instance's newest pod that is not being deleted (R2).
+
+No new phase. A pod that waits at the gate is `Starting` (`Updating` in a rollout) without a reason; with `TemplateMissing` or `TemplateInvalid` when it waits for the template.
 
 ### `DaemonTemplate` (addition)
 
@@ -50,7 +55,7 @@ Deleted 30 days after `last_at`, or with the project (FR-040).
 ### `worker_proposals`
 
 `id` (also the id of its question), `project`, `setting` (`memory`, `cpu`, `model`, `effort`, `startup_script`, `instructions`, `env:<name>`, `skill:<name>`, `hook:<name>`, `mcp_server:<name>`), `old_value?`, `new_value?` (none: remove), `reason`, `evidence` (JSON copy),
-`user_asked`, `above_limit?`, `limits` (at creation), `coordinator`, `replaces?`, `state`, `change_id?`, `answered_by?`, `answered_at?`, `note?`, `created_at`.
+`user_asked`, `above_limit?`, `limits` (at creation), `coordinator`, `replaces?`, `state`, `answered_by?`, `answered_at?`, `note?`, `created_at`.
 Unique partial index on `(tenant_id, project, setting)` where the state is `open` or `applying` (FR-011).
 
 ```text
@@ -62,12 +67,19 @@ open ──▶ declined | withdrawn | outdated | replaced      (all final; so is
 
 - A newer proposal in the same transaction sets the old one to `replaced`, closes its question and inserts its own. While the old one is `applying`, the call waits up to 10 seconds for the outcome and then checks itself
   against the new value; after that it is refused with "a confirmation is being stored, try again".
+- `applying` exists exactly while the proposal has its row in `worker_settings_writes`.
 - `outdated`: at a confirmation, and when a change, a revert, or a new limit or template value is seen (FR-016).
 
 ### `worker_changes`
 
-`id`, `project`, `setting`, `old_value?`, `old_above_limit?`, `new_value?`, `new_above_limit?`, `proposal?`, `reverts?`, `coordinator?`, `user`, `reason`, `at`. A revert uses the same `applying` steps with a row in `worker_reverts_pending` (`change_id`, `project`, `setting`, `user`, `at`), which the change replaces.
-Never read to decide a value in force (FR-026). A change can be reverted when the value in force still has its id.
+`id`, `project`, `setting`, `old_value?`, `old_above_limit?`, `new_value?`, `new_above_limit?`, `proposal?`, `reverts?`, `coordinator?`, `user`, `reason`, `at`. `old_value` and `new_value` are empty for "no value".
+Never read to decide a value in force (FR-026). A change can be reverted when `spec.changes` still names it for its setting and the resource has what it wrote. This holds for a removal too: its revert puts `old_value` back,
+and the revert of a first value removes it. Else the answer is `not_in_force`.
+
+### `worker_settings_writes`
+
+The write that is under way (R8), of a confirmation or a revert: `project`, `setting`, `change_id`, `proposal?`, `reverts?`, `user`, `at`. Primary key `(tenant_id, project, setting)`: a second one is refused with
+`settling`. The row goes in the transaction that stores the change, or that gives the write up.
 
 ### Columns
 
@@ -76,7 +88,7 @@ Never read to decide a value in force (FR-026). A change can be reverted when th
 
 ## On the link (`DaemonFacts`, all optional, additive)
 
-`memory_peak_mib`, `memory_peak_at`, `oom_kills`, `cpu_use_milli`, `cpu_limit_milli`, `cpu_high_since?`, `disk_free_mib`, `process_started_at`, `pod_restarted` (R5), `script` (`{hash, result: ok|failed|timed_out, exit_code?, duration_ms, tail}`; masked, 4 KiB; delivery 2), `not_in_effect[]` (`{setting, because}`; delivery 2).
+`memory_peak_mib`, `memory_peak_at`, `oom_kills`, `cpu_use_milli`, `cpu_limit_milli`, `cpu_high_since?`, `disk_free_mib`, `process_started_at`, `pod_starts` (starts of the daemon in this pod, R5), `script` (`{hash, result: ok|failed|timed_out, exit_code?, duration_ms, tail}`; masked, 4 KiB; delivery 2), `not_in_effect[]` (`{setting, because}`; delivery 2).
 
 ## Checks of a proposal (pure, `micold-core/src/coordination/worker_tuning.rs`), in order
 

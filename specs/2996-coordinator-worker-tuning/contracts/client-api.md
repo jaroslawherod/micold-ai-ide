@@ -7,7 +7,7 @@ Generated types (`docs/development/api-types.md`); additive.
   `settling` (the write is unclear; it shows as being stored until settled).
 - `answer_question` on a proposal: refused with `use_the_proposal`.
 - `worker_settings {project}`: values, sources, marks, limits, changes (paged). Every role.
-- `revert_worker_change {change}`: owner or operator. Outcomes: `reverted`, `not_in_force`, `not_written`, `settling`.
+- `revert_worker_change {change}`: owner or operator. Also for a change that removed a value. Outcomes: `reverted`, `not_in_force`, `not_written`, `settling`.
 - The feed carries every change of these, so other windows follow without a reload.
 
 Each request is classified in `micold-core/src/platform/client_api/classify.rs` and `permission.rs`: both writes need the operator role; `worker_settings` is a read.

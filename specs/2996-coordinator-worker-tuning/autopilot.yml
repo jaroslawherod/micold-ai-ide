@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-256ucw
 started: 2026-12-25
 phase: plan
-next_step: "Plan review round 1 (the plan unit has no Agent tool): prompt /tmp/scratch-2996/plan-review-prompt.txt; fix, then tasks unit. Before the design PR: the answer of the user to the card on model and effort per start (D12, D13)."
+next_step: "Plan review round 2 (the plan unit has no Agent tool): prompt /tmp/scratch-2996/plan-review2-prompt.txt, model sonnet; then PLAN done and the tasks unit. Before the design PR: the answer of the user to the card on model and effort per start (D12, D13)."
 prs: []
 milestones: []
 tasks:
@@ -154,13 +154,13 @@ decisions:
   - id: D18
     phase: plan
     question: "How does a value wait for the next pod?"
-    answer: "A scheduling gate on worker pods, opened by the listener once the values match. A second hash keeps values out of the template rollout. Needs Kubernetes 1.30 and patch on pods for the listener; no replacement worker pod starts while the listener is down."
+    answer: "A scheduling gate on worker pods, opened by the listener once the values match. A second hash keeps values out of the template rollout. Worker Deployments use RollingUpdate without surge, the gate keeps two pods off one volume, so a pod stuck Terminating on a lost node is not waited for. Needs Kubernetes 1.30 and patch on pods for the listener; no replacement worker pod starts while the listener is down."
     by: agent-resolved
     evidence: "research.md R2, R3"
   - id: D19
     phase: plan
     question: "How is a worker started again after an out-of-memory kill?"
-    answer: "The orchestrator sets the instance suspended and back after the turn; the daemon holds its resume after a container restart until the orchestrator answers."
+    answer: "The orchestrator sets the instance suspended and back after the turn; the daemon holds its resume after a container restart until the orchestrator answers. While a larger value waits and the reason is unknown there is no answer and no time limit."
     by: agent-resolved
     evidence: "research.md R4, R5"
   - id: D20
@@ -172,9 +172,21 @@ decisions:
   - id: D21
     phase: plan
     question: "What of delivery 1 waits for #2995?"
-    answer: "Only M4: status, notice and interrupted mark, behind one seam. M1 to M3 are built first."
+    answer: "Only M10: status, notice and interrupted mark, behind one seam. M1 to M9 are built first."
     by: agent-resolved
     evidence: "research.md R13; nothing of #2995 is on the remote on 2026-12-25"
+  - id: D22
+    phase: plan
+    question: "How is a removed value traced and reverted?"
+    answer: "spec.changes in WorkerSettings holds the last change id per setting, apart from the value; one write under way per setting."
+    by: agent-resolved
+    evidence: "plan review round 1 F1; research.md R8"
+  - id: D23
+    phase: plan
+    question: "How is delivery 1 cut?"
+    answer: "Ten milestones of one session each, still one pull request; delivery 2 has three."
+    by: agent-resolved
+    evidence: "plan review round 1 F5; constitution, task size gate"
 reviews:
   - review: Spec review
     round: 1
@@ -193,8 +205,8 @@ reviews:
     scope: design
     snapshot: "51e752f950b64fc12cbf97693cc5685c5d4d1ff9:73906f1d12c9ceaf6160367836cefd8da0397e6a"
     head: 73906f1d12c9ceaf6160367836cefd8da0397e6a
-    verdict: "dispatched"
+    verdict: "CHANGES: 5 MAJOR 2 MINOR, all fixed"
 declined: []
-handover: "Plan, research, data model, contracts and quickstart are written. Next: plan review round 1, its fixes, then PLAN done and the tasks unit."
+handover: "Plan, research, data model, contracts and quickstart are written. The findings of plan review round 1 are fixed. Next: plan review round 2 on the fix diff, then PLAN done and the tasks unit."
 escalation: None.
 followups: []
