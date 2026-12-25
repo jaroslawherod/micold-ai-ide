@@ -241,6 +241,7 @@ mod service {
     }
 
     impl StartOps for Fake {
+        fn prepare_session(&self, _: &micold_core::coordination::coordinator::WorkerSession) {}
         fn create_worktree(
             &self,
             daemon: &str,
@@ -572,6 +573,7 @@ mod calls {
 
     struct Ops(std::sync::Mutex<Vec<String>>);
     impl micold_orchestrator::coordination::start_flow::StartOps for Ops {
+        fn prepare_session(&self, _: &micold_core::coordination::coordinator::WorkerSession) {}
         fn create_worktree(
             &self,
             daemon: &str,

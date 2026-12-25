@@ -448,6 +448,7 @@ fn create(req: u64, project: &Path, provider: AiCli, kind: Option<SessionKind>) 
         permission_mode: Default::default(),
         first_prompt: None,
         model: Default::default(),
+        effort: Default::default(),
     }
 }
 

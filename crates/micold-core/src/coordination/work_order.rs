@@ -113,6 +113,11 @@ pub const CAP_UNSAVED_WORK: &str = "unsaved-work/1";
 /// in [`ORCHESTRATOR_CAPABILITIES`].
 pub const CAP_WORKSPACE_ACCESS: &str = "workspace-access/1";
 
+/// A daemon that stores the model and effort of a session it is asked to create before its first
+/// launch (#2811): the orchestrator sends them only to one that announced it. Daemon-announced
+/// only: not in [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_SESSION_PICKS: &str = "session-picks/1";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
 pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
     CAP_COORDINATOR_CALL,

@@ -17,7 +17,8 @@ use super::record::{DaemonRecord, OwnerId, TenantId};
 use super::registry::Snapshot;
 use crate::access::auth::UserId;
 use crate::coordination::coordinator::{
-    unix_now, validate_set, CoordinatorError, CoordinatorRecord, NewCoordinator, ProjectChange,
+    unix_now, validate_set, ChoicesChange, CoordinatorChoices, CoordinatorError, CoordinatorRecord,
+    NewCoordinator, ProjectChange,
 };
 use crate::coordination::unit::{
     CoordinatorId, NewUnit, StoredUnit, UnitError, UnitId, UnitRecord, UnitState,
@@ -605,6 +606,14 @@ pub trait CoordinatorStore: Send + Sync {
         projects: Vec<String>,
     ) -> Result<ProjectChange, CoordinatorError>;
 
+    /// Replace what a coordinator's sessions start on, all four values in one step, and return them
+    /// before and after (#2811). The last write wins.
+    fn set_choices(
+        &self,
+        id: &CoordinatorId,
+        choices: CoordinatorChoices,
+    ) -> Result<ChoicesChange, CoordinatorError>;
+
     /// A coordinator with its selection.
     fn get(&self, id: &CoordinatorId) -> Result<Option<CoordinatorRecord>, CoordinatorError>;
 
@@ -640,6 +649,7 @@ impl CoordinatorStore for MemoryCoordinatorStore {
             creator: Some(creator.to_owned()),
             created_at: unix_now(),
             projects: new.projects().to_vec(),
+            choices: new.choices().clone(),
         };
         rows.push(record.clone());
         Ok(record)
@@ -661,6 +671,24 @@ impl CoordinatorStore for MemoryCoordinatorStore {
             name: row.name.clone(),
             before,
             after,
+        })
+    }
+
+    fn set_choices(
+        &self,
+        id: &CoordinatorId,
+        choices: CoordinatorChoices,
+    ) -> Result<ChoicesChange, CoordinatorError> {
+        let mut rows = self.lock();
+        let row = rows
+            .iter_mut()
+            .find(|r| &r.id == id)
+            .ok_or(CoordinatorError::NotFound)?;
+        let before = std::mem::replace(&mut row.choices, choices.clone());
+        Ok(ChoicesChange {
+            name: row.name.clone(),
+            before,
+            after: choices,
         })
     }
 

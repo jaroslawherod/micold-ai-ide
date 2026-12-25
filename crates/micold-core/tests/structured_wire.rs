@@ -53,6 +53,7 @@ fn a_session_create_without_a_kind_decodes_as_a_terminal_session() {
         permission_mode: Default::default(),
         first_prompt: None,
         model: Default::default(),
+        effort: Default::default(),
     };
     json_roundtrip(&msg);
     let old = without(

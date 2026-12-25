@@ -139,7 +139,7 @@ fn world() -> World {
 fn coordinator(tokens: &TokenService, db: &Arc<StoreHandle>, name: &str, session: &str) -> String {
     let selected = vec![APP.to_owned(), SHOP.to_owned()];
     let made = tokens
-        .create_coordinator("client:o", name, selected)
+        .create_coordinator("client:o", name, selected, &Default::default())
         .unwrap();
     in_session(db, &made.id, session);
     made.id
