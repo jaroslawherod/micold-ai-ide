@@ -129,9 +129,27 @@ Root cause, decision and files: [bugs/BUG-2936.md](bugs/BUG-2936.md). Tests firs
 
 **Bugfix**: 2026-12-24 — BUG-2936 Updated from bugfix patch
 
+## Phase 6: BUG-2995 (a worker that a restart cut off stands idle and nobody is told)
+
+Root cause, decision and files: [bugs/BUG-2995.md](bugs/BUG-2995.md). Tests first.
+
+- [ ] T065 [US2] (BUG-2995) Regression journeys, red on main, in `crates/micold-orchestrator/tests/orchestrator/worker_pods/away.rs` and, for a daemon with several workers, `ws_coordinator_runtime.rs`: a worker restarted in a turn is `interrupted` in `list_queue` and told once; not told again after a second restart or an orchestrator restart; unmarked after `send_session_input`; told within 60 s of being back (SC-012); a coordinator restarted meanwhile reads the event, and its new session's briefing names the unit (T071), beside `a_lost_coordinator_is_briefed_on_the_workers_that_go_on`; one restarted between turns is neither. The two tests of `away.rs` that assert no event keep doing so. Verify: they fail on the missing event, as in the record
+- [ ] T066 [P] [US2] (BUG-2995) Failing unit tests: the stored fields and `mark_session_running` in `crates/micold-core/src/{sessions/session.rs,workspaces/store.rs}` and `crates/micold-daemon/src/platform/catalog.rs` (open turn, running agent run, second restart, requested stop, clean exit, crash respawn, kind switch, a record without the fields); the table of worker states in `crates/micold-orchestrator/src/coordination/queue.rs`; `observe` in `unit_supervision.rs` (once per `interrupted_at`, never for a parked unit, pointer parked)
+- [ ] T067 [US2] (BUG-2995) `in_turn` and `interrupted_at` in the stored session, `apply_activity` in `crates/micold-daemon/src/platform/state.rs`, `mark_session_running`, `respawn_primary` and `end_run`; written at once, off the state lock. Verify: the daemon cases of T066 green, `auto_resume` and `session_records_restore` still green
+- [ ] T068 [US2] (BUG-2995) `SessionSummary.interrupted_at` in `crates/micold-core/src/platform/protocol/messages.rs`, `PROTOCOL_VERSION` and its history in `version.rs`, the schema hash and the round trip. Verify: `cargo test -p micold-core --test schema_hash --test protocol_roundtrip`
+- [ ] T069 [US2] (BUG-2995) `worker_interrupted` from `observe` in `crates/micold-orchestrator/src/coordination/unit_supervision.rs`, its pointer parked in the outbox (`platform/runtime.rs`); the `next` of `worker_back` in `worker_pods.rs`. Verify: the event cases of T066 green; the journeys of T065 get past the event
+- [ ] T070 [US2] (BUG-2995) `worker` in `list_queue`: the state function in `coordination/queue.rs`, the snapshot handed to it by `coordinator_calls.rs`, `interrupted_at` and the pause on the user from `fleet/directory.rs`; the description of `list_queue` in `crates/micold-core/src/platform/mcp/tools.rs`. The client API does not change. Verify: T065 green, `client_api_schema` unchanged
+- [ ] T071 [US2] (BUG-2995) The briefing of a coordinator's new session names its interrupted units: `crates/micold-core/src/coordination/briefing.rs`, `crates/micold-orchestrator/src/coordination/coordinator_hooks.rs`. Verify: the briefing case of T065 green
+- [ ] T072 [US2] (BUG-2995) Kind test W9 in `crates/micold-e2e/tests/workers/rows.rs` as the record says, W5 asserts no `worker_interrupted`; its line with twin and fault in `scripts/ci/ci-kind-checks.txt`, its row in the headers of `scripts/e2e/e2e-kind-workers.sh` and `e2e-kind.sh`. Verify: the `workers` shard in the CI of the PR; `scripts/tests/e2e-images.test.sh`
+- [ ] T073 [P] [US2] (BUG-2995) `crates/micold-core/prompts/coordinator.md`, `.claude/skills/coordinator/SKILL.md`: on `worker_interrupted`, and on the first `list_queue` after its own restart, send each interrupted worker on. Verify: `cargo test -p micold-core --test role_prompt_contract`
+- [ ] T074 [P] [US2] (BUG-2995) `docs/user-guide/agent-tools.md`: the worker states, the event, and that a restart is told when it cut off a turn. Verify: `scripts/checks/check-user-guide-updated.sh`
+
+**Bugfix**: 2026-12-25 — BUG-2995 Updated from bugfix patch
+
 ## Dependencies & Execution Order
 
 - BUG-2936: T057 and T058 before T059 → T060 → T061; T062 → T063; T064 last.
+- BUG-2995: T065 and T066 before T067 → T068 → T069 → T070 → T071 → T072; T073 and T074 beside them, after T070.
 
 - M1 → M2 → M3 → M4. M2 also needs PR #2812 on main (T025).
 - In M1: T001 → T002; T003 to T010 before their code; T011 and T012 → T013, then two lanes: backend T014 → T015 → T016 → T017 →
@@ -198,4 +216,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Satisfies**: US3 scenarios 4 to 6; FR-035, FR-036
 - **Verify**: `cargo test -p micold-orchestrator --test bounce_limit`; `cargo test -p micold-orchestrator --test orchestrator board`; `pnpm --filter @micold/client e2e coordinator-ci-loop`
 - **Depends on**: M2
+- **Tier**: full
+
+### M6 — BUG-2995: the coordinator sees its workers and resumes one that was cut off
+
+- **Tasks**: T065–T074
+- **Deliverable**: `list_queue` shows what each worker does now, and a worker that a restart cut off in a turn is marked interrupted and told to its coordinator once
+- **Satisfies**: US2 scenario 8; FR-037, SC-012
+- **Verify**: `cargo test -p micold-orchestrator --test orchestrator worker_pods::away`, the same with `ws_coordinator_runtime`; the tests of `micold-core` and `micold-daemon`; the `workers` shard of `kube-e2e` (W5, W9)
+- **Depends on**: M5
 - **Tier**: full

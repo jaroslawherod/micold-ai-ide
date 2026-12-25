@@ -1,0 +1,68 @@
+# schema: ledger
+flow: bugfix
+issue: 2995
+slug: worker-status
+input: "#2995 A coordinator sees each worker's status and is told to resume work a restart cut off"
+labels:
+  - "bug"
+  - "flow:bugfix"
+  - "area:coordinator"
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-tdnb7t
+started: 2026-12-25
+phase: bugfix
+next_step: review of the bug patch (rubrics/bug.md), then milestone M6
+prs: []
+milestones:
+  - id: M6
+    tasks: T065-T074
+    tier: full
+    deliverable: list_queue shows what each worker does now, and a worker that a restart cut off in a turn is marked interrupted and told to its coordinator once
+    state: queued
+tasks:
+  - id: Bugfix 2995
+    unit: Bugfix 2995
+    model: opus
+    effort: default
+    executes: unit
+    state: in-review
+    gates:
+      - gate: reproduction on 58684171c (cargo test -p micold-orchestrator --test orchestrator repro_2995)
+        status: run
+        result: "red as reported: resumed once, in no turn, no event, no field about the worker in list_queue"
+      - gate: speckit-bugfix-verify
+        status: run
+        result: "traceable, nothing falsely ticked; seven warnings on wording and coverage, all fixed"
+decisions:
+  - id: D1
+    phase: bugfix
+    question: Which spec owns the defect?
+    answer: "2814-kanban-phase-capacity: it is closed, and its contract replaced the rows of list_queue. 2778 (tools) and 2915 (pods) are in flight; 2915 is closed by PR #2988 and is not edited"
+    by: agent-resolved
+    evidence: "specs/2814-kanban-phase-capacity/contracts/mcp-tools.md list_queue; spec.md SC-007, FR-036"
+  - id: D2
+    phase: bugfix
+    question: Who decides that a worker was cut off?
+    answer: "Its daemon, which stores that a turn is open and marks the session when its next process starts; the orchestrator only reads and tells"
+    by: agent-resolved
+    evidence: "bugs/BUG-2995.md Decision; crates/micold-daemon/src/sessions/structured.rs turn"
+  - id: D3
+    phase: bugfix
+    question: Is the interrupted worker a mark of blocks?
+    answer: "No: a field of list_queue. A mark of blocks would hold the item in its phase and change the web client"
+    by: agent-resolved
+    evidence: "issue #2995 Scope (no web UI change); spec.md FR-036"
+  - id: D4
+    phase: bugfix
+    question: Is this a feature?
+    answer: "No: SC-007 already wants every item that does not move to say why, and the issue is flow:bugfix; ten tasks, not more"
+    by: agent-resolved
+    evidence: "tasks/bugfix.md step 5"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups:
+  - "2915-worker-pods: its US5 scenario 1 and FR-034 say a restart that ends in time is not told; refer to BUG-2995 FR-037 once PR #2988 has merged"

@@ -140,6 +140,8 @@ An ended item has no `want` and no blocks by construction. `WaitCause` is derive
 | an approval is void on a new head and on every move out of REVIEW/SHIP; its results stay | `db/board.rs` |
 | a merged PR is "without approval" when no decision, void or not, has `merged` for that PR and head, no claim is open, and the project requires an approval | `observe` |
 | `review_reminded_at` is cleared on entering REVIEW/SHIP | `db/board.rs` |
+| a session's `in_turn` (stored by its daemon) is set when a turn begins, and when its process ends or its record is loaded with an agent run still running; it is cleared when the turn ends and by a switch between terminal and structured. A process that starts while it is set, also a respawn after a crash, turns it into `interrupted_at`, unless that is set; a new turn, a requested stop and a clean exit clear `interrupted_at` (BUG-2995) | daemon catalog |
+| one `worker_interrupted` for each unit and `interrupted_at` (BUG-2995) | `unit_supervision.rs` |
 
 ## Configuration
 
