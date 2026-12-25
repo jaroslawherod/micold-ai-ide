@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::{BoxFuture, FutureExt};
 use micold_core::access::worker_access::{AuthorAccess, ProjectAccess};
-use micold_core::coordination::coordinator::NewCoordinator;
+use micold_core::coordination::coordinator::{CoordinatorChoices, NewCoordinator};
 use micold_core::coordination::placement::{Candidate, PlacedRepository};
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitState, UnitWorkspace};
 use micold_core::fleet::record::TenantId;
@@ -15,7 +15,8 @@ use micold_core::fleet::store::{
     CoordinatorStore, MemoryCoordinatorStore, MemoryUnitStore, UnitStore,
 };
 use micold_core::platform::client_api::messages::{
-    BranchSource, ContentEntry, ErrorCode, Location, NewSessionKind, Project, Snapshot,
+    BranchSource, ContentEntry, CoordinatorChoicesWire, ErrorCode, Location, NewSessionKind,
+    Project, Snapshot,
 };
 use micold_core::platform::protocol::messages::{ClientMsg, CoordinatorCallError, OperationResult};
 use micold_core::workspaces::multi_repository::{Warning, WorkspacePlan};
@@ -159,6 +160,16 @@ impl LinkDirectory for Fake {
         self.note(format!("end_session {daemon} {session}"));
         let out = self.check("end_session");
         async move { out }.boxed()
+    }
+
+    fn set_effort<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+        effort: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.note(format!("set_effort {daemon} {session} {effort:?}"));
+        async { Ok(()) }.boxed()
     }
 
     fn set_model<'a>(
@@ -622,6 +633,7 @@ fn a_workspace_ask_is_the_provision_message_with_its_request_id() {
         first_prompt: "hi".to_owned(),
         worktrees: vec![("api".to_owned(), "/w/api".to_owned())],
         harness: "api".to_owned(),
+        picks: Default::default(),
     };
     let ClientMsg::WorkspaceProvision {
         req,
@@ -1219,5 +1231,45 @@ fn deleting_a_workspace_unit_removes_each_of_its_worktrees() {
             "remove_worktree d1 p-web loc-w"
         ],
         "a source the directory no longer lists is skipped"
+    );
+}
+
+/// #2811 FR-004: per value, what the call names wins over the coordinator's worker default.
+#[test]
+fn a_worker_starts_on_the_default_for_what_its_call_does_not_name() {
+    let w = World::new();
+    let wire = CoordinatorChoicesWire {
+        worker_model: Some("sonnet".to_owned()),
+        worker_effort: Some("low".to_owned()),
+        ..Default::default()
+    };
+    let choices = CoordinatorChoices::parse(&wire).unwrap();
+    w.coordinators.set_choices(&w.coordinator, choices).unwrap();
+    w.create(
+        &w.caller(),
+        r#"{"project":"shop","branch":"feat","model":"opus"}"#,
+        vec![web(), api()],
+    )
+    .unwrap();
+    let asks = w.dir.asks.lock().unwrap();
+    let (model, effort) = asks[0].picks.to_stored();
+    assert_eq!(model.as_deref(), Some("opus"));
+    assert_eq!(effort.as_deref(), Some("low"));
+}
+
+/// #2811 US2.2: an effort named for an existing worker's session is applied, not dropped.
+#[test]
+fn a_new_prompt_with_an_effort_reaches_the_units_session() {
+    let w = World::new();
+    w.running_unit();
+    w.tool(
+        &w.caller(),
+        "create_session",
+        r#"{"ref":"shop / feat","prompt":"next","effort":"high"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        w.dir.log(),
+        ["set_effort d1 s1 Some(\"high\")", "send_prompt d1 s1 next"]
     );
 }

@@ -17,7 +17,9 @@ Running `micold-daemon` without the argument starts the ordinary daemon, exactly
 
 A daemon links under its `[daemon] id`, such as `build-box-1a2b3c4d` (or `local` when it sets
 none). A daemon on the orchestrator's host links over the local socket when its `daemon.toml` has
-`[orchestrator_link] enabled = true`. A remote or pod daemon links over TLS with `[orchestrator]`
+`[orchestrator_link] enabled = true`. Without `socket` in that table it dials
+`/tmp/micold-<uid>/orchestrator.sock`; the orchestrator listens there only when it runs without
+`XDG_RUNTIME_DIR`, else on `$XDG_RUNTIME_DIR/micold/orchestrator.sock`, which `socket` must then name. A remote or pod daemon links over TLS with `[orchestrator]`
 after `micold-daemon enroll` (see *Enroll daemons with certificates* and *Accept daemon links over
 TLS*). The web client reaches every linked daemon through the orchestrator (see *Let a
 web page use it*).
@@ -38,7 +40,7 @@ A daemon that links to the orchestrator is listed with:
 | Field | Meaning |
 |---|---|
 | `id` | the daemon's stable id |
-| `kind` | `host`, `ssh`, `container` or `kubernetes` |
+| `kind` | `kubernetes`; an entry of a removed runtime keeps its old kind (`host`, `ssh`, `container`), which the web client shows as "runtime no longer supported" |
 | `name` | its display name (the id when it has none) |
 | `protocol_version` | the protocol version it announced |
 | `capabilities` | what it says it can do |

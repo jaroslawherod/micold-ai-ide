@@ -189,7 +189,7 @@ mod tests {
         LinkAnnouncement {
             format: 1,
             id: WireDaemonId::new(id).unwrap(),
-            kind: Kind::Host,
+            kind: Kind::Kubernetes.into(),
             name: id.to_owned(),
             protocol_version: PROTOCOL_VERSION,
             capabilities: if facts_cap {

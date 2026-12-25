@@ -1,5 +1,9 @@
 # Running the session service in a container
 
+> **Removed.** Kubernetes is the only runtime a daemon starts in: a daemon set up as this page describes
+> refuses to start. See [Running the session service in a Kubernetes cluster](kubernetes-daemons.md) and
+> [When the daemon refuses to start](daemon-configuration.md#when-the-daemon-refuses-to-start).
+
 To run it on another computer instead, see [over SSH](remote-daemons.md).
 
 The session service — the process that owns your terminals and worktrees — normally runs directly on

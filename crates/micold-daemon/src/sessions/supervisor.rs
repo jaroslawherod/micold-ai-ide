@@ -366,7 +366,6 @@ pub(crate) fn config_git_edits(
 ) -> Vec<EnvEdit> {
     use micold_core::access::scoped_credential::git_env::{session_git_env, SessionGit};
     use micold_core::access::scoped_credential::reach::forge_base;
-    use micold_core::platform::daemon_config::Kind;
     let (Some(path), Some(exe)) = (
         settings.config_path.as_deref(),
         exe.and_then(std::path::Path::to_str),
@@ -390,10 +389,7 @@ pub(crate) fn config_git_edits(
             bases.push(base);
         }
     }
-    let isolate = config.git.isolate_host_helpers.unwrap_or(matches!(
-        config.daemon.kind,
-        Kind::Container | Kind::Kubernetes
-    ));
+    let isolate = config.git.isolate_host_helpers.unwrap_or(true);
     let fallback = if isolate || bases.is_empty() {
         Vec::new()
     } else {
@@ -496,10 +492,10 @@ pub(crate) struct GitFacts<'a> {
 /// Chosen by `daemon.kind`, not by the data directory's value, so a daemon started over SSH and
 /// the one the entrypoint starts both get it. The credential helper, the reset and the HTTPS
 /// rewrite come from the file's tokens ([`config_git_edits`]); this adds the identity: `[git]
-/// config_file` only. Empty on host and SSH.
+/// config_file` only. Empty without a configuration file.
 pub(crate) fn container_git_edits(git: &GitFacts<'_>) -> Vec<EnvEdit> {
     use micold_core::platform::daemon_config::Kind;
-    if !matches!(git.kind, Some(Kind::Container | Kind::Kubernetes)) {
+    if !matches!(git.kind, Some(Kind::Kubernetes)) {
         return Vec::new();
     }
     // No file, no identity: an older app's copy in the state directory is not read any more.
@@ -1102,25 +1098,15 @@ mod container_git_tests {
     }
 
     #[test]
-    fn a_container_or_pod_session_reads_the_configured_git_file() {
-        for kind in [Kind::Container, Kind::Kubernetes] {
-            let git = facts(Some(kind), Some(SHARED));
-            assert_eq!(global(&git).as_deref(), Some(SHARED), "{kind:?}");
-        }
+    fn a_pod_session_reads_the_configured_git_file_and_a_daemon_with_no_file_gets_nothing() {
+        let git = facts(Some(Kind::Kubernetes), Some(SHARED));
+        assert_eq!(global(&git).as_deref(), Some(SHARED));
+        assert!(container_git_edits(&facts(None, Some(SHARED))).is_empty());
     }
 
     #[test]
     fn without_a_git_file_a_session_gets_no_identity_even_if_an_older_copy_is_in_the_state_dir() {
-        for kind in [Kind::Container, Kind::Kubernetes] {
-            assert_eq!(global(&facts(Some(kind), None)), None, "{kind:?}");
-        }
-    }
-
-    #[test]
-    fn host_ssh_and_a_daemon_with_no_file_get_nothing_whatever_the_data_dir() {
-        for kind in [None, Some(Kind::Host), Some(Kind::Ssh)] {
-            assert!(container_git_edits(&facts(kind, Some(SHARED))).is_empty());
-        }
+        assert_eq!(global(&facts(Some(Kind::Kubernetes), None)), None);
     }
 
     #[test]
@@ -1135,10 +1121,10 @@ mod container_git_tests {
         };
         // The start path that passes no `MICOLD_DATA_DIR` (SSH-started) and the one that does.
         for data_dir in [None, Some(DATA)] {
-            let env = wire(Some(Kind::Container), data_dir);
+            let env = wire(Some(Kind::Kubernetes), data_dir);
             assert_eq!(env["GIT_CONFIG_GLOBAL"], SHARED, "{data_dir:?}");
         }
-        assert!(!wire(Some(Kind::Host), Some(DATA)).contains_key("GIT_CONFIG_GLOBAL"));
+        assert!(!wire(None, Some(DATA)).contains_key("GIT_CONFIG_GLOBAL"));
     }
 
     #[test]
@@ -1464,32 +1450,19 @@ mod config_git_tests {
             .collect()
     }
 
-    /// The edits of a daemon whose file has kind `kind` and `tokens` tokens, plus `git` lines.
-    fn edits(kind: &str, tokens: usize, git: &str) -> (tempfile::TempDir, Vec<EnvEdit>) {
-        edits_with(kind, tokens, git, |_| {})
+    /// The edits of a pod daemon whose file has `tokens` tokens, plus `git` lines.
+    fn edits(tokens: usize, git: &str) -> (tempfile::TempDir, Vec<EnvEdit>) {
+        edits_with(tokens, git, |_| {})
     }
 
     /// [`edits`] with `patch` applied to the daemon settings first.
     fn edits_with(
-        kind: &str,
         tokens: usize,
         git: &str,
         patch: impl FnOnce(&mut crate::platform::settings::DaemonSettings),
     ) -> (tempfile::TempDir, Vec<EnvEdit>) {
         let dir = tempfile::tempdir().unwrap();
-        let mut text = format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"{kind}\"\n");
-        if kind == "container" || kind == "kubernetes" {
-            text.push_str("image = \"img\"\n[listen]\ntcp = \"127.0.0.1:7000\"\n");
-            let client = dir.path().join("client");
-            std::fs::write(&client, "x").unwrap();
-            #[cfg(unix)]
-            std::fs::set_permissions(&client, std::os::unix::fs::PermissionsExt::from_mode(0o600))
-                .unwrap();
-            text.push_str(&format!(
-                "[auth]\nclient_token_file = '{}/client'\n",
-                dir.path().display()
-            ));
-        }
+        let mut text = "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n".to_string();
         text.push_str(&format!("[git]\n{git}\n"));
         for i in 0..tokens {
             text.push_str(&format!(
@@ -1514,8 +1487,8 @@ mod config_git_tests {
     #[test]
     fn a_sandbox_session_without_an_identity_is_told_and_one_with_a_shared_copy_is_not() {
         let home = tempfile::tempdir().unwrap();
-        let (_dir, bare) = edits_with("container", 0, "", |s| {
-            s.kind = Some(micold_core::platform::daemon_config::Kind::Container);
+        let (_dir, bare) = edits_with(0, "", |s| {
+            s.kind = Some(micold_core::platform::daemon_config::Kind::Kubernetes);
             s.home = Some(home.path().to_path_buf());
         });
         let env = set(&bare);
@@ -1527,22 +1500,15 @@ mod config_git_tests {
         );
         let copy = home.path().join("shared.gitconfig");
         std::fs::write(&copy, "[user]\n\tname = S\n\temail = s@e.test\n").unwrap();
-        let (_dir, shared) = edits_with("container", 0, "", |s| {
-            s.kind = Some(micold_core::platform::daemon_config::Kind::Container);
+        let (_dir, shared) = edits_with(0, "", |s| {
+            s.kind = Some(micold_core::platform::daemon_config::Kind::Kubernetes);
             s.home = Some(home.path().to_path_buf());
             s.git_config_file = Some(copy.clone());
         });
         assert!(!set(&shared).contains_key(crate::access::git_identity::MISSING_ENV));
     }
 
-    /// #2248: a host daemon with no token leaves the user's git alone, notice included.
-    #[test]
-    fn a_host_session_with_no_token_gets_no_identity_notice() {
-        let (_dir, host) = edits("host", 0, "");
-        assert!(host.is_empty(), "{host:?}");
-    }
-
-    /// #2061 M5d2: a host daemon with no `[[github.tokens]]` gets the git helper for github.com in
+    /// #2061 M5d2: a daemon with no `[[github.tokens]]` gets the git helper for github.com in
     /// its sessions once a web client stored a token and turned the opt-in on, and not before.
     #[test]
     fn a_stored_github_token_adds_the_git_helper_only_while_the_opt_in_is_on() {
@@ -1551,7 +1517,7 @@ mod config_git_tests {
         std::fs::write(
             &file,
             format!(
-                "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\ndata_dir = '{}'\n",
+                "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\ndata_dir = '{}'\n",
                 dir.path().display()
             ),
         )
@@ -1562,7 +1528,9 @@ mod config_git_tests {
         };
         let tokens = micold_core::trackers::github_tokens::dir_in(dir.path());
         micold_core::trackers::github_tokens::save_token(&tokens, Some("github_pat_x")).unwrap();
-        assert!(config_git_edits(&settings, Some(Path::new(EXE)), None).is_empty());
+        let ours = format!("!{EXE} git-credential");
+        let before = set(&config_git_edits(&settings, Some(Path::new(EXE)), None));
+        assert!(before.values().all(|v| *v != ours), "{before:?}");
 
         micold_core::trackers::github_tokens::set_enabled(&tokens, true).unwrap();
         let env = set(&config_git_edits(&settings, Some(Path::new(EXE)), None));
@@ -1571,23 +1539,18 @@ mod config_git_tests {
             .filter(|(k, _)| k.starts_with("GIT_CONFIG_VALUE_"))
             .map(|(_, v)| v)
             .collect();
-        assert!(
-            values
-                .iter()
-                .any(|v| **v == format!("!{EXE} git-credential")),
-            "{env:?}"
-        );
+        assert!(values.iter().any(|v| **v == ours), "{env:?}");
         assert!(env.values().all(|v| !v.contains("github_pat_x")), "{env:?}");
     }
 
-    /// #1536, I16-3: `config_extra_edits` with a configuration file of `kind` carrying an SSH key, a
+    /// #1536, I16-3: `config_extra_edits` with a configuration file carrying an SSH key, a
     /// CA file and a session file; returns the dir (the home is `home` in it) and the edits.
-    fn extra_edits(kind: &str) -> (tempfile::TempDir, Vec<EnvEdit>) {
-        extra_edits_with_home(kind, true)
+    fn extra_edits() -> (tempfile::TempDir, Vec<EnvEdit>) {
+        extra_edits_with_home(true)
     }
 
     /// As `extra_edits`; `set_home` false leaves `DaemonSettings::home` unset (the `HOME` fallback).
-    fn extra_edits_with_home(kind: &str, set_home: bool) -> (tempfile::TempDir, Vec<EnvEdit>) {
+    fn extra_edits_with_home(set_home: bool) -> (tempfile::TempDir, Vec<EnvEdit>) {
         let dir = tempfile::tempdir().unwrap();
         let p = |name: &str, mode: u32| {
             let path = dir.path().join(name);
@@ -1605,7 +1568,7 @@ mod config_git_tests {
             p("client", 0o600),
         );
         let text = format!(
-            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"{kind}\"\nimage = \"img\"\n\
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n\
              [listen]\ntcp = \"127.0.0.1:7000\"\n[auth]\nclient_token_file = '{client}'\n\
              [git]\nssh_key_file = '{key}'\nknown_hosts_file = '{hosts}'\n\
              [network]\nca_file = '{ca}'\n\
@@ -1623,29 +1586,23 @@ mod config_git_tests {
     }
 
     #[test]
-    fn a_container_and_a_pod_session_carry_the_ssh_command_ca_and_git_config_and_the_session_file()
-    {
-        for kind in ["container", "kubernetes"] {
-            let (dir, edits) = extra_edits(kind);
-            let env = set(&edits);
-            assert!(
-                env["GIT_SSH_COMMAND"].contains("IdentitiesOnly=yes"),
-                "{kind}"
-            );
-            let ca = dir.path().join("ca.pem");
-            for name in crate::sessions::session_extras::CA_VARIABLES {
-                assert_eq!(env[name], ca.to_string_lossy(), "{kind} {name}");
-            }
-            // No signing key: signing is switched off through the GIT_CONFIG block.
-            assert_eq!(env["GIT_CONFIG_COUNT"], "2", "{kind}");
-            assert_eq!(env["GIT_CONFIG_KEY_0"], "commit.gpgsign", "{kind}");
-            assert_eq!(env["GIT_CONFIG_VALUE_1"], "false", "{kind}");
-            assert_eq!(
-                std::fs::read_to_string(dir.path().join("home/.npmrc")).unwrap(),
-                "x",
-                "{kind}: the session file was not delivered"
-            );
+    fn a_pod_session_carries_the_ssh_command_ca_and_git_config_and_the_session_file() {
+        let (dir, edits) = extra_edits();
+        let env = set(&edits);
+        assert!(env["GIT_SSH_COMMAND"].contains("IdentitiesOnly=yes"));
+        let ca = dir.path().join("ca.pem");
+        for name in crate::sessions::session_extras::CA_VARIABLES {
+            assert_eq!(env[name], ca.to_string_lossy(), "{name}");
         }
+        // No signing key: signing is switched off through the GIT_CONFIG block.
+        assert_eq!(env["GIT_CONFIG_COUNT"], "2");
+        assert_eq!(env["GIT_CONFIG_KEY_0"], "commit.gpgsign");
+        assert_eq!(env["GIT_CONFIG_VALUE_1"], "false");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("home/.npmrc")).unwrap(),
+            "x",
+            "the session file was not delivered"
+        );
     }
 
     /// I16-16: with no `home` setting the session files land under the daemon's `HOME`.
@@ -1658,7 +1615,7 @@ mod config_git_tests {
         let home = dir.path().join("env-home");
         std::fs::create_dir_all(&home).unwrap();
         std::env::set_var("HOME", &home);
-        let _ = extra_edits_with_home("container", false);
+        let _ = extra_edits_with_home(false);
         match saved {
             Some(v) => std::env::set_var("HOME", v),
             None => std::env::remove_var("HOME"),
@@ -1667,13 +1624,8 @@ mod config_git_tests {
     }
 
     #[test]
-    fn a_host_daemon_with_no_token_leaves_the_sessions_git_untouched() {
-        assert!(edits("host", 0, "").1.is_empty());
-    }
-
-    #[test]
-    fn a_host_daemon_with_a_token_resets_adds_its_helper_and_names_the_file() {
-        let (dir, edits) = edits("host", 1, "");
+    fn without_isolation_a_token_resets_adds_its_helper_and_names_the_file() {
+        let (dir, edits) = edits(1, "isolate_host_helpers = false");
         let env = set(&edits);
         // Only the token forge's list is reset: the session's helpers for other hosts keep working.
         assert_eq!(
@@ -1686,14 +1638,14 @@ mod config_git_tests {
             env["MICOLD_DAEMON_CONFIG"],
             dir.path().join("daemon.toml").to_string_lossy()
         );
-        // The host's own helpers stay available to ours as the fallback.
+        // The inherited helpers stay available to ours as the fallback.
         assert!(!env.contains_key("GIT_TERMINAL_PROMPT"));
     }
 
     #[test]
     fn a_sandbox_clears_inherited_helpers_with_or_without_a_token() {
         for tokens in [0, 1] {
-            let env = set(&edits("container", tokens, "").1);
+            let env = set(&edits(tokens, "").1);
             assert_eq!(env["GIT_CONFIG_KEY_0"], "credential.helper", "{tokens}");
             assert_eq!(env["GIT_CONFIG_VALUE_0"], "");
             assert_eq!(env["GIT_TERMINAL_PROMPT"], "0");
@@ -1703,15 +1655,10 @@ mod config_git_tests {
 
     #[test]
     fn the_git_table_overrides_isolation_and_the_rewrite() {
-        let env = set(&edits(
-            "host",
-            1,
-            "isolate_host_helpers = true\nssh_to_https = false",
-        )
-        .1);
+        let env = set(&edits(1, "isolate_host_helpers = true\nssh_to_https = false").1);
         assert_eq!(env["GIT_TERMINAL_PROMPT"], "0");
         assert!(!env.values().any(|v| v == "git@github.com:"));
-        let env = set(&edits("host", 1, "").1);
+        let env = set(&edits(1, "").1);
         assert!(env.values().any(|v| v == "git@github.com:"));
     }
 

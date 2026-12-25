@@ -88,6 +88,7 @@ impl Rig {
             task: task.map(str::to_owned),
             start_id: format!("start-{unit}"),
             has_prompt: true,
+            session: Default::default(),
         };
         WorkerRecord::accepted(start, 200)
     }

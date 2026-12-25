@@ -236,6 +236,25 @@ fn a_violated_constraint_is_refused_and_a_lost_table_is_unavailable_naming_the_t
     }
 }
 
+/// #2492, FR-008: a row a daemon of a removed runtime left behind loads, and is saved with its kind.
+#[test]
+fn a_row_of_a_removed_runtime_loads_and_keeps_its_kind() {
+    let dir = tempfile::tempdir().unwrap();
+    let handle = StoreHandle::open_sqlite(dir.path()).unwrap();
+    let registry = SqlRegistryStore::new(Arc::clone(&handle));
+    exec(
+        &handle,
+        "INSERT INTO daemons (tenant_id, id, kind, name, protocol_version, capabilities, health, last_seen, owner_user_id) \
+         VALUES ('default','a','host','a',81,'[]','offline',1,'unowned')",
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let records = registry.load().unwrap();
+        assert_eq!(serde_json::to_value(&records[0].kind).unwrap(), "host");
+        registry.save(&records).unwrap();
+    }
+}
+
 #[test]
 fn a_registry_over_a_dropped_table_is_unavailable_and_a_bad_row_is_corrupt() {
     let dir = tempfile::tempdir().unwrap();
@@ -244,13 +263,13 @@ fn a_registry_over_a_dropped_table_is_unavailable_and_a_bad_row_is_corrupt() {
     exec(
         &handle,
         "INSERT INTO daemons (tenant_id, id, kind, name, protocol_version, capabilities, health, last_seen, owner_user_id) \
-         VALUES ('default','a','no-such-kind','a',81,'[]','online',1,'unowned')",
+         VALUES ('default','a','kubernetes','a',81,'not-json','online',1,'unowned')",
     )
     .unwrap();
     match registry.load() {
         Err(StoreError::Corrupt { path, reason }) => {
             assert!(path.ends_with("orchestrator.db"));
-            assert!(reason.contains("no-such-kind"), "reason: {reason}");
+            assert!(reason.contains("capabilities"), "reason: {reason}");
         }
         other => panic!("got {other:?}"),
     }

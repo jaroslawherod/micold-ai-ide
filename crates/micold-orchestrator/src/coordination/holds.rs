@@ -939,6 +939,7 @@ pub fn wakes(request: &RequestBody) -> Option<Named<'_>> {
         | RequestBody::SetProjectJiraToken { .. }
         | RequestBody::CreateCoordinator { .. }
         | RequestBody::SetCoordinatorProjects { .. }
+        | RequestBody::SetCoordinatorChoices { .. }
         | RequestBody::StartCoordinatorSession { .. }
         | RequestBody::StartCoordinator { .. }
         | RequestBody::RemoveCoordinator { .. }

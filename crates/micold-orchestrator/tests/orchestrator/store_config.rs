@@ -6,8 +6,7 @@ use std::path::Path;
 
 use micold_daemon::platform::config_check;
 
-const HEAD: &str =
-    "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n[listen]\nsocket = \"auto\"\n";
+const HEAD: &str = "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n";
 
 /// Runs `config check <file> --files` on `HEAD` + `body`: the status, stdout and stderr.
 fn check(dir: &Path, body: &str) -> (i32, String, String) {
@@ -23,7 +22,8 @@ fn check(dir: &Path, body: &str) -> (i32, String, String) {
     )
 }
 
-fn url_file(dir: &Path, content: Option<&str>) -> String {
+/// The owner-only file `<dir>/db-url`, written when there is `content`: its path.
+pub(crate) fn url_file(dir: &Path, content: Option<&str>) -> String {
     let path = dir.join("db-url");
     if let Some(content) = content {
         std::fs::write(&path, content).unwrap();
@@ -58,6 +58,23 @@ fn a_readable_url_file_passes_and_the_view_never_shows_the_url() {
     for secret in ["hunter2", "db.internal", "user:"] {
         assert!(!out.contains(secret), "{out}");
     }
+}
+
+/// The orchestrator's own start loads the file through the same check, so it refuses this too.
+#[test]
+fn a_url_file_others_can_read_fails_naming_key_and_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = url_file(dir.path(), Some("postgres://u:hunter2@db.internal/x"));
+    std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
+    let (status, out, err) = check(dir.path(), &format!("[database]\nurl_file = \"{path}\"\n"));
+    assert_ne!(status, 0, "{out}");
+    assert!(
+        err.contains(&format!(
+            "`database.url_file`: secret file {path} has mode 0644"
+        )),
+        "{err}"
+    );
+    assert!(!format!("{out}{err}").contains("hunter2"), "{out}{err}");
 }
 
 #[test]

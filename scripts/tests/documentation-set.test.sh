@@ -81,7 +81,7 @@ expect specs/028-client-managed-daemon/tasks.md    set
 # show one; a sibling contract stays documentation.
 expect specs/003-material-design-layout/contracts/settings-schema.md         unset
 expect specs/006-real-terminal-emulator/contracts/settings-schema.md         unset
-expect specs/027-sandboxed-daemon-runtime/contracts/sandbox-settings-schema.md unset
+expect specs/027-sandboxed-daemon-runtime/contracts/sandbox-settings-schema.md   set
 expect specs/027-sandboxed-daemon-runtime/contracts/container-runtime.md       set
 
 echo

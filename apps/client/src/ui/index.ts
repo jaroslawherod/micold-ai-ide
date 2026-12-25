@@ -4,5 +4,7 @@ export { AppButton, type AppButtonProps, type Emphasis } from "./AppButton";
 export { AppCard, type AppCardProps, type CardTone } from "./AppCard";
 export { AppDialog, type AppDialogProps } from "./AppDialog";
 export { AppListRow, type AppListRowProps } from "./AppListRow";
+export { AppPill, type AppPillProps, type PillTone } from "./AppPill";
+export { AppSpan, type AppSpanProps } from "./AppSpan";
 export { AppText, type AppTextProps, type TextRole, type TextTone } from "./AppText";
 export { AppTextField, type AppTextFieldProps } from "./AppTextField";

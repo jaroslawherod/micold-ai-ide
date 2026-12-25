@@ -575,6 +575,7 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             first_prompt: None,
             allow_additional_session: false,
             model: Default::default(),
+            effort: Default::default(),
         },
         // The same message on the second provider (feature 026, T021). Both variants ride the
         // wire, not just the default one — an encoding that only ever saw `ClaudeCode` would
@@ -589,6 +590,7 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             first_prompt: None,
             allow_additional_session: true,
             model: Default::default(),
+            effort: Default::default(),
         },
         ClientMsg::SessionDelete {
             req: 8,
@@ -729,6 +731,7 @@ fn sample_summary() -> SessionSummary {
         context_tokens: None,
         last_activity_at: None,
         compactions: 0,
+        reported_model: None,
         title: SessionLabel::Named("Fix login".into()),
         lifecycle: WireLifecycle::Failed {
             reason: "crash loop".into(),
@@ -1784,7 +1787,7 @@ fn the_minimum_compatible_version_stays_97() {
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
     assert_eq!(
         micold_core::platform::protocol::version::PROTOCOL_VERSION,
-        131
+        132
     );
 }
 
@@ -1913,6 +1916,7 @@ fn the_permission_mode_rides_the_summary_and_the_create_and_defaults_when_absent
             permission_mode: mode,
             first_prompt: None,
             model: Default::default(),
+            effort: Default::default(),
         };
         json_roundtrip(&create);
         postcard_roundtrip(&create);
@@ -1958,6 +1962,7 @@ fn the_model_rides_the_session_create_and_defaults_when_absent() {
             permission_mode: PermissionMode::Default,
             first_prompt: None,
             model,
+            effort: Default::default(),
         };
         json_roundtrip(&create);
         postcard_roundtrip(&create);
@@ -3276,6 +3281,7 @@ fn the_main_marker_and_set_main_round_trip() {
         context_tokens: None,
         last_activity_at: None,
         compactions: 0,
+        reported_model: None,
         input_serial: 0,
         live_shells: Vec::new(),
         attention_seq: 0,

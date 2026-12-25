@@ -146,6 +146,7 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   invalid_name: "refusal.coordinator.invalidName",
   invalid_project: "refusal.coordinator.invalidProject",
   too_many_projects: "refusal.coordinator.tooManyProjects",
+  invalid_choice: "refusal.coordinator.invalidChoice",
   // A question's answer (#2778 M3, FR-033, FR-036).
   already_answered: "refusal.question.alreadyAnswered",
   question_closed: "refusal.question.closed",

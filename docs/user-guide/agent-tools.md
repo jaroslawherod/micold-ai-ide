@@ -391,6 +391,9 @@ choose how the new session starts, as the new-session dialog does:
 
 - `model`: a model name its CLI accepts (such as `haiku`), or `default` for the CLI's own.
 - `effort`: `low`, `medium`, `high`, `xhigh`, `max`, or `default`.
+
+In a coordinator's `create_worktree` and `start_task`, a `model` or `effort` that is not given is the
+[workers' default](coordinators.md#choosing-the-model-and-effort) chosen for that coordinator.
 - `permission_mode`: `auto`, `default`, `accept_edits`, `plan` or `bypass`.
 - `confirm_bypass`: must be `true` with `permission_mode: "bypass"`, which never asks before using a
   tool; the call is refused without it. With any other mode it has no effect.

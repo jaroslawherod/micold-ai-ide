@@ -1,5 +1,5 @@
-//! #1537, T086a (research D15 row 2): a container daemon started over SSH is passed no
-//! `MICOLD_DATA_DIR`, and the image sets none. Its sessions still get the credential helper, the
+//! #1537, T086a (research D15 row 2): a daemon passed no `MICOLD_DATA_DIR`, whose image
+//! sets none. Its sessions still get the credential helper, the
 //! HTTPS rewrite and `GIT_CONFIG_GLOBAL`, because the git setup follows `daemon.kind`, not the data
 //! directory's value.
 
@@ -22,7 +22,7 @@ fn put(dir: &Path, name: &str, text: &str) -> std::path::PathBuf {
 }
 
 #[test]
-fn a_container_session_started_over_ssh_keeps_its_git_setup_without_a_data_dir_variable() {
+fn a_pod_session_keeps_its_git_setup_without_a_data_dir_variable() {
     // The test is about a daemon that was passed no `MICOLD_DATA_DIR`, whatever the shell exports.
     std::env::remove_var("MICOLD_DATA_DIR");
     let dir = tempfile::tempdir().unwrap();
@@ -33,16 +33,16 @@ fn a_container_session_started_over_ssh_keeps_its_git_setup_without_a_data_dir_v
         dir.path(),
         "daemon.toml",
         &format!(
-            "schema = 1\n[daemon]\nname = \"c\"\nkind = \"container\"\n\
+            "schema = 1\n[daemon]\nname = \"c\"\nkind = \"kubernetes\"\n\
              [listen]\ntcp = \"127.0.0.1:7000\"\n[auth]\nclient_token_file = '{}'\n\
              [[github.tokens]]\nname = \"gh\"\ntoken_file = '{}'\n",
             client_token.display(),
             api_token.display()
         ),
     );
-    // What `DaemonSettings::resolve` yields for a file read over SSH with no variable in sight.
+    // What `DaemonSettings::resolve` yields for a file read with no variable in sight.
     install(DaemonSettings {
-        kind: Some(Kind::Container),
+        kind: Some(Kind::Kubernetes),
         config_path: Some(config),
         git_config_file: Some(identity.clone()),
         ..DaemonSettings::default()

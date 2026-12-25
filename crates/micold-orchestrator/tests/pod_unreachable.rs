@@ -9,7 +9,7 @@ use micold_core::fleet::provisioning::pod::{build, PodInputs};
 use micold_core::fleet::provisioning::settings::KubernetesSettings;
 use micold_core::fleet::sandbox::STATE_CONTAINER_DIR;
 use micold_daemon::platform::server::in_app_owned_container;
-use micold_daemon::platform::state::{container_home_fix, DaemonState};
+use micold_daemon::platform::state::{home_fix, DaemonState};
 
 /// The daemon container's data directory and `HOME`, as the provisioner builds them.
 struct PodEnv {
@@ -95,8 +95,8 @@ fn probe(root: &Path, data_dir: &Path, offered: bool) -> Probe {
     }
 }
 
-/// (a) to (e) for one pod, with `image` and `daemon.home` as given (f).
-fn assert_unreachable(pod: &PodEnv, image: &str, daemon_home: Option<&Path>) {
+/// (a) to (e) for one pod, with `daemon.home` as given (f).
+fn assert_unreachable(pod: &PodEnv, daemon_home: Option<&Path>) {
     let root = tempfile::tempdir().unwrap();
     let p = probe(root.path(), &pod.data_dir, false);
     assert!(!p.in_container, "(a) set_in_sandbox stays false");
@@ -111,40 +111,30 @@ fn assert_unreachable(pod: &PodEnv, image: &str, daemon_home: Option<&Path>) {
         "(e) the pod's data dir is not STATE_CONTAINER_DIR"
     );
     assert_eq!(
-        container_home_fix(
-            image,
-            daemon_home.map(Path::as_os_str),
-            Some(pod.home.as_os_str())
-        ),
+        home_fix(daemon_home.map(Path::as_os_str), Some(pod.home.as_os_str())),
         None,
-        "(c) align_container_home changes nothing: HOME already is the pod's"
+        "(c) align_home changes nothing: HOME already is the pod's"
     );
 }
 
 #[test]
 fn the_provisioned_pod_reaches_no_container_only_path() {
-    assert_unreachable(&built(), "", None);
+    assert_unreachable(&built(), None);
 }
 
 #[test]
-fn a_pod_with_an_image_and_a_daemon_home_reaches_none_either() {
+fn a_pod_with_its_own_home_as_daemon_home_reaches_none_either() {
     let pod = built();
-    assert_unreachable(&pod, "example/daemon:1", Some(&pod.home));
+    assert_unreachable(&pod, Some(&pod.home));
 }
 
-/// What a pod still reaches today, pinned so M6 changes it on purpose: `main` calls
-/// `align_container_home` for every kind, so an `image` with a `daemon.home` that differs from the
-/// pod's `HOME` does rewrite `HOME`. The provisioner sets neither, so a provisioned pod never gets here;
-/// M6 ignores `image` on a pod and this assertion goes with it.
+/// `daemon.home` is `HOME` wherever the daemon runs, with or without an image (#2492 M6): a pod
+/// whose file sets another home than its `HOME` runs with the file's.
 #[test]
-fn an_image_with_a_foreign_daemon_home_is_still_reachable_until_m6() {
+fn a_pod_runs_with_the_daemon_home_its_file_sets() {
     let home = Path::new("/elsewhere");
     assert_eq!(
-        container_home_fix(
-            "example/daemon:1",
-            Some(home.as_os_str()),
-            Some(Path::new("/var/lib/micold-daemon/home").as_os_str())
-        ),
+        home_fix(Some(home.as_os_str()), Some(built().home.as_os_str())),
         Some(home.to_path_buf())
     );
 }
@@ -157,11 +147,7 @@ fn the_same_probes_see_a_container_daemon() {
     assert!(p.in_container && p.offered && p.setup_turn);
     let home = Path::new("/home/box");
     assert_eq!(
-        container_home_fix(
-            "img",
-            Some(home.as_os_str()),
-            Some(Path::new("/root").as_os_str())
-        ),
+        home_fix(Some(home.as_os_str()), Some(Path::new("/root").as_os_str())),
         Some(home.to_path_buf())
     );
 }

@@ -644,7 +644,7 @@ pub(crate) mod tests {
         let announcement = LinkAnnouncement {
             format: 1,
             id: daemon.clone(),
-            kind: Kind::Host,
+            kind: Kind::Kubernetes.into(),
             name: "d1".to_owned(),
             protocol_version: PROTOCOL_VERSION,
             capabilities: Default::default(),
@@ -863,6 +863,7 @@ pub(crate) mod tests {
             context_tokens: None,
             last_activity_at: None,
             compactions: 0,
+            reported_model: None,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 0,

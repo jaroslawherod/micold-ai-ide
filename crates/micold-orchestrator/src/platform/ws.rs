@@ -1251,6 +1251,7 @@ impl Connection {
                             prompt: prompt.as_deref(),
                             permission_mode,
                             model: model.as_deref(),
+                            picks: None,
                         },
                     )
                     .await;
@@ -2016,10 +2017,15 @@ impl Connection {
             }
             // User-only coordinator requests (#2451): the role check is `classify`'s above; the
             // registry check and the audit entry are the service's.
-            RequestBody::CreateCoordinator { name, projects, .. } => {
+            RequestBody::CreateCoordinator {
+                name,
+                projects,
+                choices,
+                ..
+            } => {
                 let actor = self.actor();
                 self.token_store(id, move |s| {
-                    s.create_coordinator(&actor, &name, projects)
+                    s.create_coordinator(&actor, &name, projects, &choices.unwrap_or_default())
                         .map(|coordinator| ServerBody::Coordinator { coordinator })
                 })
                 .await?
@@ -2031,6 +2037,17 @@ impl Connection {
                 let actor = self.actor();
                 self.token_store(id, move |s| {
                     s.set_coordinator_projects(&actor, &coordinator, projects)
+                        .map(|coordinator| ServerBody::Coordinator { coordinator })
+                })
+                .await?
+            }
+            RequestBody::SetCoordinatorChoices {
+                coordinator,
+                choices,
+            } => {
+                let actor = self.actor();
+                self.token_store(id, move |s| {
+                    s.set_coordinator_choices(&actor, &coordinator, &choices)
                         .map(|coordinator| ServerBody::Coordinator { coordinator })
                 })
                 .await?

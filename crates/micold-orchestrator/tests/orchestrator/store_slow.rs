@@ -19,10 +19,9 @@ use micold_orchestrator::platform::store::StoreHandle;
 use crate::store_support::{through_port, FlakyProxy, PostgresDatabase};
 use crate::support::{announcement, record_when, FakeDaemon, Orchestrator};
 
-/// A `[database]` table whose `url_file` (in `dir`) holds `url` with a trailing newline.
+/// A `[database]` table whose owner-only `url_file` (in `dir`) holds `url` with a trailing newline.
 fn database(dir: &std::path::Path, url: &str) -> DatabaseConfig {
-    let path = dir.join("db-url");
-    std::fs::write(&path, format!("  {url}\n")).unwrap();
+    let path = crate::store_config::url_file(dir, Some(&format!("  {url}\n")));
     DatabaseConfig {
         url_file: Some(SecretPath::new(path)),
         ca_file: None,
@@ -225,7 +224,7 @@ async fn save_lost_on_stderr(database_on_server: &PostgresDatabase) {
     std::fs::write(
         &config,
         format!(
-            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n[listen]\nsocket = \"auto\"\n\
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n\
              [database]\nurl_file = \"{}\"\n",
             dir.path().join("db-url").display()
         ),

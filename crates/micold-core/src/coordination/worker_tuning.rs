@@ -590,6 +590,7 @@ mod tests {
             task: Some("t1".into()),
             start_id: "s".into(),
             has_prompt: false,
+            session: Default::default(),
         };
         WorkerRecord {
             state: WorkerState::Running,

@@ -202,8 +202,9 @@ already had keep the kind they were created with.
 - **Transcript**: the session reads as a conversation, shown as the messages arrive, without a reload.
   Your prompts sit in a bubble at the end of the line; the agent's replies start at the other end
   beside one Micold avatar for each run of replies, with no "You" or "Assistant" caption lines
-  (screen readers still hear whose message it is). Status lines are muted. A long entry may be
-  shortened, and the client says so.
+  (screen readers still hear whose message it is). In a wide window the conversation and the prompt
+  box share one centered column of a readable width; in a narrow one they use the full width. Status
+  lines are muted. A long entry may be shortened, and the client says so.
 - **Formatting**: the agent's replies, your own prompts and the plan on a permission card render
   markdown: headings, bold, italic, strikethrough, inline code, code blocks, quotes, nested and
   numbered lists, task lists with their checked state, and tables. A wide table or a long code line
@@ -226,8 +227,9 @@ already had keep the kind they were created with.
 - **Tool cards**: each tool call and its result are one card with the tool's name, a one-line summary
   of what it was asked to do, and a status: **Running** while the result has not arrived, **Done**, or
   **Failed** when the result is an error (an icon and the word, not colour alone). Cards start
-  collapsed; select a card, or focus it and press **Enter**, to read the input and the result as
-  written. A result whose call is not shown, such as one older than the entries drawn, is a card of
+  folded, except a failed one: it opens itself, so you see what went wrong. Select a card, or focus it
+  and press **Enter**, to open it and read the input and the result as written, or to fold it again; a
+  card you opened or folded yourself stays that way. A result whose call is not shown, such as one older than the entries drawn, is a card of
   its own, and a call that never gets a result stays visible.
 - **Prompt**: write in the **Prompt** box under the transcript and press **Enter** or choose
   **Send**; **Alt+Enter** (**Option+Enter** on a Mac) or **Shift+Enter** adds a new line, and the hint
@@ -257,7 +259,9 @@ already had keep the kind they were created with.
   does not know a session's own command list, so only these are offered, and any other text is sent
   as written. Commands that need Claude Code's terminal (`/config`, `/mcp`, `/agents`, `/login`,
   `/logout`) are listed with the reason, fill nothing, and are not sent.
-- **Lost connection**: prompts cannot be sent while disconnected, and the client says so. Once the
+- **Lost connection**: prompts cannot be sent while disconnected, and a banner above the conversation
+  says so; what was already shown stays readable. The same banner says why a transcript could not be
+  opened. Once the
   connection is back, the transcript is read again from the daemon and continues live.
 - **Daemon gone, session ended**: when the session's daemon goes offline the transcript says it has
   ended; it opens again when the daemon is back. A session ended elsewhere leaves the list.
@@ -267,8 +271,9 @@ already had keep the kind they were created with.
   offers **Approve and accept edits**, **Approve** or **Keep planning**; questions take one choice
   each, then **Answer**, or **Decline**. Once answered, here or in another window, the card says how
   it ended and the agent continues. A prompt the agent no longer needs says so.
-  A card that waits for you is marked **Needs your answer** with a tinted fill and a thick edge on
-  its start side; it keeps the same buttons.
+  A card that waits for you is marked **Needs your answer** and has a colored edge, thicker on its
+  start side. Its buttons sit at the end of the card, with **Allow**, **Approve and accept
+  edits** or **Answer** last.
 - **Subagent runs in the transcript**: a subagent the agent starts shows as one group line under its
   call: its type, how many entries it has and its state (running, finished, failed, or ended when
   the CLI exited). **Show the run** opens its entries; **Hide the run** folds them. A permission
@@ -1014,7 +1019,8 @@ save.
   configuration file, cannot be changed here: its script is set where it is provisioned.
 - **Daemons.** The **Connections** card at the top of the section lists every daemon the orchestrator knows, online or not, with
   its kind, protocol version and when it last answered, as a relative time ("Last seen 3 hours
-  ago"); point at it or reach it with Tab for the full date and time. **Reconnect** ends a linked daemon's link;
+  ago"); point at it or reach it with Tab for the full date and time. An entry whose kind was removed
+  (`host`, `ssh`, `container`) stays in the list and reads "runtime no longer supported". **Reconnect** ends a linked daemon's link;
   the daemon dials again by itself within a few seconds, and the row shows it offline and online
   again. **Forget** is for a daemon that is not linked: after you confirm it leaves the list and its
   projects and sessions disappear from the web client. Nothing on the daemon's machine is removed,

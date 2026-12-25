@@ -126,3 +126,6 @@ and one row per new table. The whole suite `orchestrator` afterwards: 1184 passe
   ("ran out of memory" of the attempt before), `two_failures_of_one_look_type_one_pointer` (nothing typed within 20 s)
 - green: 94, 49 and, of `--test orchestrator`, every `worker_` test: 147
 - `a_start_that_ran_out_of_memory_says_so_in_its_own_message` now has an end for each of its three attempts: before, only the first had one
+
+Main then took migration 0038 (#2811), so T024's is `0039_worker_tuning.sql` with the fixtures `v0039.sql` (main's `v0038.sql` and the
+rows of the workers' tables); delivery 2 has `0040`.

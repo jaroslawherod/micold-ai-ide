@@ -73,24 +73,17 @@ pub fn orchestrator_endpoint() -> io::Result<Endpoint> {
     resolve().map(|daemon| orchestrator_beside(&daemon))
 }
 
-/// The socket a daemon of `kind` dials to reach the orchestrator (#1725, data-model.md): `socket`
-/// when `[orchestrator_link]` sets it; else, for a host daemon, [`orchestrator_endpoint`]; else
-/// `orchestrator.sock` beside the daemon socket of [`resolve_pinned`], where the holder of the SSH
-/// connection puts the remote end of the reverse forward (`ssh`, `container`, `kubernetes`).
-pub fn link_endpoint(
-    kind: crate::platform::daemon_config::Kind,
-    socket: Option<&std::path::Path>,
-) -> io::Result<Endpoint> {
+/// The socket a daemon dials to reach the orchestrator (#1725, data-model.md): `socket`
+/// when `[orchestrator_link]` sets it; else `orchestrator.sock` beside the daemon socket of
+/// [`resolve_pinned`].
+pub fn link_endpoint(socket: Option<&std::path::Path>) -> io::Result<Endpoint> {
     if let Some(socket) = socket {
         return Ok(Endpoint {
             socket_path: socket.to_path_buf(),
             lock_path: socket.with_file_name("orchestrator.lock"),
         });
     }
-    match kind {
-        crate::platform::daemon_config::Kind::Host => orchestrator_endpoint(),
-        _ => resolve_pinned().map(|daemon| orchestrator_beside(&daemon)),
-    }
+    resolve_pinned().map(|daemon| orchestrator_beside(&daemon))
 }
 
 /// The default loopback port the sandboxed daemon publishes its control channel on.
@@ -273,7 +266,6 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::platform::daemon_config::Kind;
 
     fn daemon_at(dir: &str) -> Endpoint {
         Endpoint {
@@ -296,26 +288,16 @@ mod tests {
     }
 
     #[test]
-    fn a_configured_socket_wins_for_every_kind() {
+    fn a_configured_socket_wins() {
         let socket = std::path::Path::new("/x/o.sock");
-        for kind in [Kind::Host, Kind::Ssh, Kind::Container, Kind::Kubernetes] {
-            assert_eq!(
-                link_endpoint(kind, Some(socket)).unwrap().socket_path,
-                socket
-            );
-        }
+        assert_eq!(link_endpoint(Some(socket)).unwrap().socket_path, socket);
     }
 
     #[cfg(unix)]
     #[test]
-    fn without_a_socket_a_host_dials_the_orchestrator_and_the_rest_the_pinned_dir() {
-        // `resolve()` follows `XDG_RUNTIME_DIR`, which another test sets: assert the name only.
-        let host = link_endpoint(Kind::Host, None).unwrap();
-        assert!(host.socket_path.ends_with("orchestrator.sock"), "{host:?}");
+    fn without_a_socket_a_daemon_dials_the_pinned_dir() {
         let pinned = orchestrator_beside(&resolve_pinned().unwrap());
-        for kind in [Kind::Ssh, Kind::Container, Kind::Kubernetes] {
-            assert_eq!(link_endpoint(kind, None).unwrap(), pinned, "{kind:?}");
-        }
+        assert_eq!(link_endpoint(None).unwrap(), pinned);
     }
 
     #[cfg(unix)]
