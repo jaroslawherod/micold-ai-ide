@@ -23,7 +23,7 @@ const PROJECT: &str = "remote:github.com/acme/a";
 /// A worker's turn, which does not end.
 const TURN: &str = "initialize\nawait-stdin\npause 3000000\n";
 /// The silent window of these workers, in seconds: longer than all that goes before the last one.
-const SILENT: u64 = 900;
+const SILENT: u64 = 150;
 
 /// A coordinator on `d1`, in no turn, and its workers on `d2`.
 struct Crew {
@@ -143,7 +143,19 @@ impl Crew {
         for _ in 0..seconds / 3 {
             clock.advance(Duration::from_secs(3));
             tokio::time::sleep(Duration::from_millis(150)).await;
+            // A busy machine answers late: an unheard daemon would be told as unreachable.
+            until("the daemons answer", async || self.heard(5).await).await;
         }
+    }
+
+    /// Whether every online daemon was heard within the last `seconds`.
+    async fn heard(&self, seconds: i64) -> bool {
+        let orchestrator = &self.api.orchestrator;
+        use micold_orchestrator::platform::runtime::Clock as _;
+        let now = i64::try_from(orchestrator.clock.wall_secs()).unwrap();
+        let daemons = orchestrator.daemons().await;
+        let mut online = daemons.iter().filter(|d| d["health"] == "online");
+        online.all(|d| d["last_seen"].as_i64().unwrap() >= now - seconds)
     }
 
     /// A new task whose worker is in its turn: the task, the worker's session and its folder.
