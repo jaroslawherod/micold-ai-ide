@@ -675,6 +675,7 @@ impl SqlProjectStore {
                 "DELETE FROM project_tokens WHERE tenant_id = $1 AND project_identity = $2",
                 "DELETE FROM project_upstreams WHERE tenant_id = $1 AND project_identity = $2",
                 "DELETE FROM project_repositories WHERE tenant_id = $1 AND project = $2",
+                EVIDENCE_DELETE,
                 "DELETE FROM project_registry WHERE tenant_id = $1 AND identity = $2",
             ] {
                 sqlx::query(statement)
@@ -759,8 +760,16 @@ async fn drop_in(
     Ok(delete_row(tx, tenant, identity).await? > 0)
 }
 
+/// What its workers failed of goes with the project (#2996 FR-040).
+const EVIDENCE_DELETE: &str = "DELETE FROM worker_evidence WHERE tenant_id = $1 AND project = $2";
+
 /// Delete row `identity` of `tenant`; how many went (0 or 1).
 async fn delete_row(tx: &mut WriteTx, tenant: &str, identity: &str) -> Result<u64, sqlx::Error> {
+    sqlx::query(EVIDENCE_DELETE)
+        .bind(tenant.to_owned())
+        .bind(identity.to_owned())
+        .execute(&mut **tx)
+        .await?;
     sqlx::query("DELETE FROM project_repositories WHERE tenant_id = $1 AND project = $2")
         .bind(tenant.to_owned())
         .bind(identity.to_owned())

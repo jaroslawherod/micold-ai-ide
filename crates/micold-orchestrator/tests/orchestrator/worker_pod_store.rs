@@ -587,3 +587,254 @@ fn the_quiet_time_doubles_and_ends_with_a_pod_that_had_a_node() {
         assert_eq!(put(&placed, named("i2", false)), None);
     });
 }
+
+mod evidence {
+    //! #2996 T026: the evidence of the workers and what their rows keep of it.
+
+    use micold_core::coordination::message::StatePatch;
+    use micold_core::coordination::worker_tuning::{
+        EvidenceKind, Found, Health, Measurements, Sighting, WorkerFailure, KEPT_SECS,
+    };
+    use micold_orchestrator::coordination::worker_evidence_store::{SqlWorkerEvidenceStore, Tell};
+
+    use super::*;
+
+    impl Rig {
+        fn evidence(&self) -> SqlWorkerEvidenceStore {
+            SqlWorkerEvidenceStore::new(Arc::clone(&self.db), TenantId::default())
+        }
+
+        fn worker(&self, unit: &str) -> WorkerRecord {
+            let row = self.row(unit, Some("t1"));
+            assert_eq!(self.pods.insert(&row, &places(9)).unwrap(), Inserted::Done);
+            row
+        }
+
+        fn write(&self, pod: PodWrite) {
+            let beside = Beside {
+                pods: vec![pod],
+                ..Beside::default()
+            };
+            let wrote = self.queue.change_beside(reads(300), &beside, |_| {});
+            assert!(wrote.unwrap().is_some());
+        }
+
+        fn release(&self, row: &WorkerRecord) {
+            let going = WorkerRecord {
+                state: WorkerState::Releasing,
+                ..row.clone()
+            };
+            self.write(PodWrite::put(row, going));
+            self.write(PodWrite::Delete(row.unit.clone()));
+        }
+
+        fn failed(&self, row: &WorkerRecord, source: &str) -> Tell {
+            Tell {
+                message: NewMessage {
+                    coordinator: self.coordinator.clone(),
+                    kind: MessageKind::Event,
+                    from_session: "runtime".into(),
+                    to_session: None,
+                    unit: Some(row.unit.clone()),
+                    request_id: format!("worker_failed:{}:{source}", row.unit),
+                    reply_to: None,
+                    subject: "s".into(),
+                    body: "{}".into(),
+                    options: vec![],
+                    outcome: None,
+                    prs: vec![],
+                    event_type: Some("worker_failed".into()),
+                },
+                same: format!("worker_failed:{}:", row.unit),
+            }
+        }
+    }
+
+    fn killed(value: &str, at: i64, source: &str) -> Sighting {
+        Sighting {
+            kind: EvidenceKind::OutOfMemory,
+            measured: "1 killed".into(),
+            value_in_force: value.into(),
+            exit_code: Some(137),
+            at,
+            source: source.into(),
+        }
+    }
+
+    fn found(sightings: Vec<Sighting>) -> Found {
+        let last = sightings.last().cloned();
+        Found {
+            health: Health {
+                failure: last.map(|seen| WorkerFailure {
+                    kind: seen.kind,
+                    at: seen.at,
+                    limit: Some(seen.value_in_force),
+                    exit_code: seen.exit_code,
+                    source: seen.source,
+                    attempt: 0,
+                    told: true,
+                }),
+                memory_peak_mib: Some(3900),
+                memory_peak_at: Some(90),
+                measurements: Measurements {
+                    at: Some(95),
+                    memory_mib: Some(3000),
+                    ..Measurements::default()
+                },
+            },
+            sightings,
+            tell: vec![],
+        }
+    }
+
+    #[test]
+    fn repeats_are_one_record_and_another_value_kind_or_worker_is_another() {
+        each(|rig| {
+            let (one, two) = (rig.worker("u1"), rig.worker("u2"));
+            let store = rig.evidence();
+            let see = |row: &WorkerRecord, sighting: Sighting| {
+                let stored = store.record(row, &found(vec![sighting]), &[], 200).unwrap();
+                assert_eq!(stored, Some(vec![]));
+            };
+            see(&one, killed("4Gi", 100, "a"));
+            see(&one, killed("4Gi", 100, "a"));
+            see(&one, killed("4Gi", 150, "b"));
+            see(&one, killed("8Gi", 160, "c"));
+            see(&two, killed("4Gi", 170, "d"));
+            let used = Sighting {
+                kind: EvidenceKind::MemoryUse,
+                exit_code: None,
+                ..killed("4Gi", 180, "e")
+            };
+            see(&one, used.clone());
+            let all = store.of_project(PROJECT, 200).unwrap();
+            let shown: Vec<_> = all
+                .iter()
+                .map(|r| {
+                    (
+                        r.unit.as_str(),
+                        r.last.value_in_force.as_str(),
+                        r.count,
+                        r.first_at,
+                        r.last.at,
+                    )
+                })
+                .collect();
+            assert_eq!(
+                shown,
+                [
+                    ("u1", "4Gi", 1, 180, 180),
+                    ("u2", "4Gi", 1, 170, 170),
+                    ("u1", "8Gi", 1, 160, 160),
+                    ("u1", "4Gi", 2, 100, 150)
+                ]
+            );
+            assert_eq!(all[0].last, used);
+            assert_eq!(all[3].last, killed("4Gi", 150, "b"));
+            assert_eq!(all[3].coordinator, rig.coordinator);
+            assert_eq!(all[3].task.as_deref(), Some("t1"));
+            assert_eq!(store.of_project("other", 200).unwrap(), []);
+        });
+    }
+
+    #[test]
+    fn the_row_keeps_the_failure_the_peak_and_the_measured_values() {
+        each(|rig| {
+            let row = rig.worker("u1");
+            let store = rig.evidence();
+            assert_eq!(store.health("u1").unwrap(), Some(Health::default()));
+            assert_eq!(store.health("u9").unwrap(), None);
+            let found = found(vec![killed("4Gi", 100, "a")]);
+            store.record(&row, &found, &[], 200).unwrap();
+            assert_eq!(store.health("u1").unwrap(), Some(found.health.clone()));
+            // The driver's own write of the row leaves them.
+            let mut next = row.clone();
+            next.attempts = 1;
+            rig.write(PodWrite::put(&row, next));
+            assert_eq!(store.health("u1").unwrap(), Some(found.health));
+        });
+    }
+
+    /// FR-040: kept over the unit's release, deleted after its time and with the project.
+    #[test]
+    fn a_record_outlives_its_worker_and_goes_after_thirty_days_or_with_the_project() {
+        each(|rig| {
+            let row = rig.worker("u1");
+            let store = rig.evidence();
+            store
+                .record(&row, &found(vec![killed("4Gi", 100, "a")]), &[], 200)
+                .unwrap();
+            rig.release(&row);
+            assert_eq!(rig.pods.get("u1").unwrap(), None);
+            let late = found(vec![killed("4Gi", 190, "b")]);
+            assert_eq!(
+                store.record(&row, &late, &[], 200).unwrap(),
+                None,
+                "no row, no write"
+            );
+            let over = 100 + KEPT_SECS;
+            assert_eq!(store.of_project(PROJECT, over - 1).unwrap().len(), 1);
+            assert_eq!(
+                store.of_project(PROJECT, over).unwrap(),
+                [],
+                "not read, deleted or not"
+            );
+            assert_eq!(store.expire(over - 1).unwrap(), 0);
+            assert_eq!(store.expire(over).unwrap(), 1);
+
+            let row = rig.worker("u2");
+            store
+                .record(&row, &found(vec![killed("4Gi", 100, "a")]), &[], 200)
+                .unwrap();
+            assert!(!rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
+            rig.release(&row);
+            assert_eq!(rig.projects.delete(PROJECT).unwrap(), RowDelete::Done);
+            assert_eq!(store.of_project(PROJECT, 200).unwrap(), []);
+
+            // One that goes by itself.
+            rig.projects.ensure(PROJECT, "d1", "/web").unwrap();
+            let row = rig.worker("u3");
+            store
+                .record(&row, &found(vec![killed("4Gi", 100, "a")]), &[], 200)
+                .unwrap();
+            rig.release(&row);
+            assert!(rig.projects.drop_placement(PROJECT, "d1", "/web").unwrap());
+            assert_eq!(store.of_project(PROJECT, 200).unwrap(), []);
+        });
+    }
+
+    /// FR-005: while a message is unread, a repeat only counts.
+    #[test]
+    fn a_repeat_is_told_only_once_the_last_message_is_read() {
+        each(|rig| {
+            let row = rig.worker("u1");
+            let store = rig.evidence();
+            let messages = SqlMessageStore::new(Arc::clone(&rig.db), TenantId::default());
+            let see = |at: i64, source: &str| {
+                let told = store.record(
+                    &row,
+                    &found(vec![killed("4Gi", at, source)]),
+                    &[rig.failed(&row, source)],
+                    at,
+                );
+                told.unwrap().unwrap()
+            };
+            let first = see(100, "a");
+            assert_eq!(first.len(), 1);
+            assert_eq!(see(110, "b"), []);
+            let all = messages.list(&rig.coordinator).unwrap();
+            assert_eq!(all.len(), 1);
+            assert!(all[0].1.pointer_pending);
+            assert_eq!(store.of_project(PROJECT, 200).unwrap()[0].count, 2);
+            let read = StatePatch {
+                acked_at: Some(120),
+                ..StatePatch::default()
+            };
+            messages.patch(&first[0].id, &read).unwrap();
+            assert_eq!(see(130, "c").len(), 1);
+            // The same event, stored once whatever became of the message.
+            messages.patch(&first[0].id, &read).unwrap();
+            assert_eq!(see(130, "a"), []);
+        });
+    }
+}

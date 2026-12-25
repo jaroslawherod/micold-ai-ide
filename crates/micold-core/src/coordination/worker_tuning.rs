@@ -1,0 +1,1003 @@
+//! What the runtime learns from its workers about the size they need (#2996, FR-002, FR-005,
+//! FR-040): the failures and the high uses of a limit, as evidence that outlives the worker, and
+//! which failure its coordinator is told. Pure: [`look`] judges what the listener and the worker's
+//! own daemon said, against what was known before.
+
+use serde::{Deserialize, Serialize};
+
+use super::coordinator_pod::text_enum;
+use super::worker_pod::{WorkerRecord, WorkerState};
+use crate::fleet::daemon_instance::{DaemonInstanceStatus, EndReason, Reason};
+use crate::fleet::facts::DaemonFacts;
+use crate::fleet::kube_settings::Quantity;
+use crate::platform::memory::{is_high, Measured};
+
+/// How long a record is kept after its last time (FR-040).
+pub const KEPT_SECS: i64 = 30 * 24 * 60 * 60;
+/// How long the processor has to be at its limit without a break to be evidence (FR-040).
+pub const CPU_HIGH_SECS: i64 = 60;
+/// How old the stored measured values of a worker that is there may be: what a worker that is gone
+/// had is known to this.
+pub const MEASURED_SECS: i64 = 30;
+/// How long the new pod of a worker that ran may find no node or no image before that is a failure:
+/// a pull that is tried again and a node that is being made are none.
+pub const STUCK_SECS: i64 = 30;
+
+/// What a record is evidence of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EvidenceKind {
+    /// A process of the worker, or all of it, was killed for want of memory.
+    OutOfMemory,
+    /// The worker's container ended with an error.
+    Error,
+    /// The cluster evicted it.
+    Evicted,
+    /// The cluster has no room for it.
+    NoRoom,
+    /// The project's start-up script failed.
+    ScriptFailed,
+    /// It could not start for another reason.
+    CouldNotStart,
+    /// It failed and nothing says why.
+    Unknown,
+    /// Its memory was above 90% of the limit.
+    MemoryUse,
+    /// Its processor use was above 90% of the limit over [`CPU_HIGH_SECS`] or longer.
+    CpuUse,
+}
+
+text_enum!(EvidenceKind {
+    OutOfMemory => "out_of_memory",
+    Error => "error",
+    Evicted => "evicted",
+    NoRoom => "no_room",
+    ScriptFailed => "script_failed",
+    CouldNotStart => "could_not_start",
+    Unknown => "unknown",
+    MemoryUse => "memory_use",
+    CpuUse => "cpu_use",
+});
+
+impl EvidenceKind {
+    /// Whether it is a failure (FR-002), not a use of a limit.
+    #[must_use]
+    pub fn is_failure(self) -> bool {
+        !matches!(self, Self::MemoryUse | Self::CpuUse)
+    }
+
+    /// What happened to the worker, in plain words after "it" or "its workspace".
+    #[must_use]
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::OutOfMemory => "ran out of memory",
+            Self::Error => "ended with an error",
+            Self::Evicted => "was evicted by the cluster",
+            Self::NoRoom => "finds no room in the cluster",
+            Self::ScriptFailed => "had a start-up script that failed",
+            Self::CouldNotStart => "could not start",
+            Self::Unknown => "failed for an unknown reason",
+            Self::MemoryUse => "used nearly all its memory",
+            Self::CpuUse => "used nearly all its processor time",
+        }
+    }
+}
+
+/// One thing that was seen of a worker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sighting {
+    /// What it is.
+    pub kind: EvidenceKind,
+    /// What was measured.
+    pub measured: String,
+    /// The limit that the worker had, a quantity as [`memory_value`] and [`cpu_value`] write it;
+    /// empty when nobody said.
+    pub value_in_force: String,
+    /// The exit code, when there is one.
+    pub exit_code: Option<i32>,
+    /// When, in Unix seconds.
+    pub at: i64,
+    /// What it was read from: the same event has the same source.
+    pub source: String,
+}
+
+/// A row of `worker_evidence`: one for all repeats of a kind on one worker under one value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EvidenceRecord {
+    /// Its id.
+    pub id: String,
+    /// The project's id.
+    pub project: String,
+    /// The coordinator that started the worker.
+    pub coordinator: String,
+    /// The worker's unit.
+    pub unit: String,
+    /// The queue task, when there was one.
+    pub task: Option<String>,
+    /// How often it was seen.
+    pub count: u32,
+    /// When it was seen first.
+    pub first_at: i64,
+    /// What was seen last.
+    pub last: Sighting,
+}
+
+impl EvidenceRecord {
+    /// The record of `row`'s worker for its first `sighting`.
+    #[must_use]
+    pub fn first(id: String, row: &WorkerRecord, sighting: Sighting) -> Self {
+        Self {
+            id,
+            project: row.project.clone(),
+            coordinator: row.coordinator.clone(),
+            unit: row.unit.clone(),
+            task: row.task.clone(),
+            count: 1,
+            first_at: sighting.at,
+            last: sighting,
+        }
+    }
+
+    /// The record once `sighting` was seen too; `None` when it says nothing new.
+    #[must_use]
+    pub fn repeated(&self, sighting: &Sighting) -> Option<Self> {
+        let same = self.last.source == sighting.source;
+        if same && sighting.at <= self.last.at {
+            return None;
+        }
+        Some(Self {
+            count: self.count.saturating_add(u32::from(!same)),
+            last: Sighting {
+                at: self.last.at.max(sighting.at),
+                ..sighting.clone()
+            },
+            ..self.clone()
+        })
+    }
+
+    /// Whether it is no longer kept at `now`.
+    #[must_use]
+    pub fn is_over(&self, now: i64) -> bool {
+        now.saturating_sub(self.last.at) >= KEPT_SECS
+    }
+}
+
+/// The last failure of a worker, as its row keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkerFailure {
+    /// What it was.
+    pub kind: EvidenceKind,
+    /// When, in Unix seconds.
+    pub at: i64,
+    /// The limit that it was under: a quantity of memory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<String>,
+    /// The exit code, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// What it was read from.
+    pub source: String,
+    /// The failed attempts of the worker's start before it.
+    pub attempt: u32,
+    /// Whether its coordinator was told, or another message tells it.
+    pub told: bool,
+}
+
+impl WorkerFailure {
+    /// It in plain words, after "it" or "its workspace".
+    #[must_use]
+    pub fn words(&self) -> String {
+        let kind = self.kind.words();
+        match (self.kind, &self.limit, self.exit_code) {
+            (EvidenceKind::OutOfMemory, Some(limit), _) => format!("{kind} (its limit is {limit})"),
+            (EvidenceKind::Error, _, Some(code)) => format!("{kind} (exit code {code})"),
+            _ => kind.to_owned(),
+        }
+    }
+}
+
+/// The last measured values of a worker, and what of it is counted already.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Measurements {
+    /// When they were received, in Unix seconds; `None` before the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
+    /// The memory in use without the page cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_mib: Option<u64>,
+    /// The memory limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_limit_mib: Option<u64>,
+    /// The other values.
+    #[serde(flatten)]
+    pub measured: Measured,
+    /// The newest end of its container that was looked at, in Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_end: Option<i64>,
+    /// Why its pod does not start, since when, and whether that is counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stuck: Option<(EvidenceKind, i64, bool)>,
+}
+
+/// What the row of a worker keeps of its size and failures, beside [`WorkerRecord`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Health {
+    /// Its last failure.
+    pub failure: Option<WorkerFailure>,
+    /// The highest memory in use over all its pods, in MiB.
+    pub memory_peak_mib: Option<u64>,
+    /// When that was.
+    pub memory_peak_at: Option<i64>,
+    /// The last measured values.
+    pub measurements: Measurements,
+}
+
+/// What is there to look at.
+#[derive(Debug, Clone, Copy)]
+pub struct Sources<'a> {
+    /// The worker.
+    pub row: &'a WorkerRecord,
+    /// What its daemon reported last, and when that was received.
+    pub facts: Option<(&'a DaemonFacts, i64)>,
+    /// What the listener says of its pod, when it was read.
+    pub status: Option<&'a DaemonInstanceStatus>,
+    /// `status.lastTermination.finishedAt` in Unix seconds.
+    pub ended_at: Option<i64>,
+    /// Unix seconds now.
+    pub now: i64,
+    /// How long its daemon may be away before `worker_unreachable`.
+    pub relink: i64,
+}
+
+/// What one look came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// What the row keeps from now on.
+    pub health: Health,
+    /// The evidence, oldest first.
+    pub sightings: Vec<Sighting>,
+    /// The failures that `worker_failed` tells, as far as no message of the kind is unread.
+    pub tell: Vec<WorkerFailure>,
+}
+
+/// A size of memory as evidence names it: in whole MiB, which is all that a daemon can tell of its
+/// limit, so that a limit is the same value whoever read it.
+#[must_use]
+pub fn memory_value(mib: u64) -> String {
+    Quantity(mib.saturating_mul(1 << 20)).to_k8s()
+}
+
+/// A processor size as evidence names it.
+#[must_use]
+pub fn cpu_value(milli: u64) -> String {
+    if milli.is_multiple_of(1000) {
+        (milli / 1000).to_string()
+    } else {
+        format!("{milli}m")
+    }
+}
+
+/// `quantity` of memory, as the cluster writes it, as [`memory_value`] does.
+fn memory_of(quantity: &str) -> Option<String> {
+    Quantity::parse_k8s(quantity.trim()).map(|q| memory_value(q.0 >> 20))
+}
+
+/// What the `sources` say that `known` does not have; `None` for nothing. A unit that is over is
+/// left alone: its pod is on its way out.
+#[must_use]
+pub fn look(known: &Health, sources: &Sources<'_>) -> Option<Found> {
+    let Sources { row, now, .. } = *sources;
+    if row.over.is_some() || row.state == WorkerState::Releasing {
+        return None;
+    }
+    let mut health = known.clone();
+    let mut sightings = Vec::new();
+    if let Some((facts, at)) = sources.facts {
+        sightings.extend(measured(&mut health, facts, at));
+    }
+    if let Some(status) = sources.status {
+        sightings.extend(ended(&mut health, status, sources));
+        sightings.extend(stuck(&mut health, status, sources));
+    }
+    sightings.sort_by_key(|seen| seen.at);
+
+    let failures = sightings.iter().filter(|seen| seen.kind.is_failure());
+    let mut failures: Vec<WorkerFailure> = failures.map(|seen| failure(seen, row)).collect();
+    if failures.is_empty() {
+        // One that happened while it started.
+        failures.extend(known.failure.clone().filter(|failure| !failure.told));
+    }
+    let mut tell = Vec::new();
+    if row.state != WorkerState::Starting {
+        let covered = row.state == WorkerState::Running
+            && row
+                .unlinked_since
+                .is_some_and(|since| now - since >= sources.relink);
+        for failure in &mut failures {
+            failure.told = true;
+            let own = failure.attempt == row.attempts && !covered;
+            if own && failure.has_message(known) {
+                tell.push(failure.clone());
+            }
+        }
+    }
+    health.failure = failures.pop().or(health.failure);
+    let found = health != *known || !sightings.is_empty() || !tell.is_empty();
+    found.then_some(Found {
+        health,
+        sightings,
+        tell,
+    })
+}
+
+impl WorkerFailure {
+    /// Whether `worker_failed` tells it once its worker runs. No room is the matter of
+    /// `worker_unreachable`, and a start that waited for its pod and got it has nothing to say;
+    /// `known` has the failure of such a start.
+    fn has_message(&self, known: &Health) -> bool {
+        let waited = known
+            .failure
+            .as_ref()
+            .is_some_and(|f| f.source == self.source);
+        match self.kind {
+            EvidenceKind::NoRoom => false,
+            EvidenceKind::CouldNotStart => !waited,
+            _ => true,
+        }
+    }
+}
+
+fn failure(seen: &Sighting, row: &WorkerRecord) -> WorkerFailure {
+    WorkerFailure {
+        kind: seen.kind,
+        at: seen.at,
+        limit: Some(seen.value_in_force.clone()).filter(|value| !value.is_empty()),
+        exit_code: seen.exit_code,
+        source: seen.source.clone(),
+        attempt: row.attempts,
+        told: false,
+    }
+}
+
+fn secs(at: u64) -> i64 {
+    i64::try_from(at).unwrap_or(i64::MAX)
+}
+
+/// Whether the processor was at its limit for long enough at `at`.
+fn is_long(measured: &Measured, at: i64) -> bool {
+    let since = measured.cpu_high_since;
+    since.is_some_and(|since| at - secs(since) >= CPU_HIGH_SECS)
+}
+
+/// What the report `facts`, received at `at`, says.
+fn measured(health: &mut Health, facts: &DaemonFacts, at: i64) -> Vec<Sighting> {
+    let (new, had) = (&facts.measured, health.measurements.measured);
+    let of_process = format!("{}", new.process_started_at.unwrap_or(0));
+    let same = new.process_started_at == had.process_started_at;
+    let limit = facts.memory.map(|memory| memory.limit_mib);
+    let value = limit.map(memory_value).unwrap_or_default();
+    let mut seen = Vec::new();
+    let mut see = |kind, measured, value_in_force, at, source| {
+        seen.push(Sighting {
+            kind,
+            measured,
+            value_in_force,
+            exit_code: None,
+            at,
+            source,
+        });
+    };
+    let kills = new.oom_kills.unwrap_or(0);
+    let counted = had.oom_kills.filter(|_| same).unwrap_or(0);
+    if kills > counted {
+        let source = format!("kills:{of_process}:{kills}");
+        let text = format!("{} killed", kills - counted);
+        see(EvidenceKind::OutOfMemory, text, value.clone(), at, source);
+    }
+    if let (Some(peak), Some(peak_at)) = (new.memory_peak_mib, new.memory_peak_at) {
+        if health.memory_peak_mib.is_none_or(|known| peak > known) {
+            health.memory_peak_mib = Some(peak);
+            health.memory_peak_at = Some(secs(peak_at));
+        }
+        let other = !same || had.memory_peak_at != new.memory_peak_at;
+        if other && limit.is_some_and(|limit| is_high(peak, limit)) {
+            let source = format!("peak:{of_process}");
+            see(
+                EvidenceKind::MemoryUse,
+                memory_value(peak),
+                value,
+                secs(peak_at),
+                source,
+            );
+        }
+    }
+    let last = health.measurements.at;
+    let late = last.is_none_or(|last| at - last >= MEASURED_SECS);
+    let long = is_long(new, at);
+    let began = long && !last.is_some_and(|last| same && is_long(&had, last));
+    if let (true, Some(used), Some(limit)) = (
+        long && (late || began),
+        new.cpu_use_milli,
+        new.cpu_limit_milli,
+    ) {
+        let source = format!("cpu:{of_process}:{}", new.cpu_high_since.unwrap_or(0));
+        see(
+            EvidenceKind::CpuUse,
+            cpu_value(used),
+            cpu_value(limit),
+            at,
+            source,
+        );
+    }
+    if late || !seen.is_empty() {
+        health.measurements = Measurements {
+            at: Some(at),
+            memory_mib: facts
+                .memory
+                .map(|m| m.limit_mib.saturating_sub(m.available_mib)),
+            memory_limit_mib: limit,
+            measured: *new,
+            ..health.measurements.clone()
+        };
+    }
+    seen
+}
+
+/// How its container ended, when that is news.
+fn ended(
+    health: &mut Health,
+    status: &DaemonInstanceStatus,
+    sources: &Sources<'_>,
+) -> Option<Sighting> {
+    let (end, at) = (status.last_termination.as_ref()?, sources.ended_at?);
+    let seen = health.measurements.last_end.is_some_and(|last| at <= last);
+    if seen || at < sources.row.created_at || sources.now - at >= KEPT_SECS {
+        return None;
+    }
+    health.measurements.last_end = Some(at);
+    let (kind, measured) = match (end.reason, end.exit_code) {
+        (EndReason::OutOfMemory, _) => (EvidenceKind::OutOfMemory, "all of it killed".to_owned()),
+        (EndReason::Error, Some(code)) => (EvidenceKind::Error, format!("exit code {code}")),
+        (EndReason::Error, None) => (EvidenceKind::Error, "an error".to_owned()),
+        (EndReason::Evicted, _) => (EvidenceKind::Evicted, "evicted".to_owned()),
+        (EndReason::Other, _) => return None,
+    };
+    Some(Sighting {
+        kind,
+        measured,
+        value_in_force: memory_of(&end.memory_limit).unwrap_or_default(),
+        exit_code: end.exit_code,
+        at,
+        source: format!("end:{at}"),
+    })
+}
+
+/// Why its pod does not come up, when it lasts: at once while the worker starts, where the start
+/// itself waits.
+fn stuck(
+    health: &mut Health,
+    status: &DaemonInstanceStatus,
+    sources: &Sources<'_>,
+) -> Option<Sighting> {
+    let kind = match status.reason {
+        Some(reason) if reason.is_room() => EvidenceKind::NoRoom,
+        Some(Reason::ImagePull | Reason::StorageFailed) => EvidenceKind::CouldNotStart,
+        _ => {
+            health.measurements.stuck = None;
+            return None;
+        }
+    };
+    let bound = match sources.row.state {
+        WorkerState::Starting => 0,
+        _ => STUCK_SECS,
+    };
+    let (since, seen) = match health.measurements.stuck {
+        Some((known, since, seen)) if known == kind => (since, seen),
+        _ => (sources.now, false),
+    };
+    let lasts = sources.now - since >= bound;
+    health.measurements.stuck = Some((kind, since, seen || lasts));
+    if seen || !lasts {
+        return None;
+    }
+    let size = status.wanted.as_ref().or(status.applied.as_ref());
+    Some(Sighting {
+        kind,
+        // Not the cluster's own words, which name the pod.
+        measured: status.reason.map(|r| format!("{r:?}")).unwrap_or_default(),
+        value_in_force: size
+            .and_then(|size| memory_of(&size.memory))
+            .unwrap_or_default(),
+        exit_code: None,
+        at: sources.now,
+        source: format!("stuck:{since}"),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::coordination::worker_pod::{Accepted, Over};
+    use crate::fleet::daemon_instance::{AppliedSettings, Phase, Termination};
+    use crate::sessions::start_gate::MemoryFigures;
+
+    const NOW: i64 = 1_000_000;
+
+    fn row() -> WorkerRecord {
+        let start = Accepted {
+            unit: "u1".into(),
+            coordinator: "c1".into(),
+            project: "p".into(),
+            branch: "b".into(),
+            worktree: "w".into(),
+            task: Some("t1".into()),
+            start_id: "s".into(),
+            has_prompt: false,
+        };
+        WorkerRecord {
+            state: WorkerState::Running,
+            step: None,
+            instance: Some("prov-1".into()),
+            ..WorkerRecord::accepted(start, 1)
+        }
+    }
+
+    fn facts(edit: impl FnOnce(&mut Measured)) -> DaemonFacts {
+        let mut measured = Measured {
+            memory_peak_mib: Some(2000),
+            memory_peak_at: Some(900_000),
+            oom_kills: Some(0),
+            cpu_use_milli: Some(100),
+            cpu_limit_milli: Some(2000),
+            process_started_at: Some(800_000),
+            ..Measured::default()
+        };
+        edit(&mut measured);
+        DaemonFacts {
+            memory: Some(MemoryFigures {
+                limit_mib: 4096,
+                available_mib: 3000,
+            }),
+            live_workers: 1,
+            live_coordinators: 0,
+            worker_cap: None,
+            memory_floor_mib: None,
+            load_limit: 1.0,
+            load1: None,
+            cores: 1,
+            git_author: false,
+            measured,
+        }
+    }
+
+    /// One worker, looked at again and again.
+    struct Watched {
+        row: WorkerRecord,
+        health: Health,
+        now: i64,
+    }
+
+    impl Watched {
+        fn new() -> Self {
+            Self {
+                row: row(),
+                health: Health::default(),
+                now: NOW,
+            }
+        }
+
+        fn look(
+            &mut self,
+            facts: Option<&DaemonFacts>,
+            status: Option<&DaemonInstanceStatus>,
+            ended_at: Option<i64>,
+        ) -> (Vec<EvidenceKind>, Vec<EvidenceKind>) {
+            let found = look(
+                &self.health,
+                &Sources {
+                    row: &self.row,
+                    facts: facts.map(|facts| (facts, self.now)),
+                    status,
+                    ended_at,
+                    now: self.now,
+                    relink: 180,
+                },
+            );
+            let Some(found) = found else {
+                return Default::default();
+            };
+            self.health = found.health;
+            (
+                found.sightings.iter().map(|s| s.kind).collect(),
+                found.tell.iter().map(|f| f.kind).collect(),
+            )
+        }
+
+        fn measure(&mut self, facts: &DaemonFacts) -> (Vec<EvidenceKind>, Vec<EvidenceKind>) {
+            self.look(Some(facts), None, None)
+        }
+    }
+
+    fn end_of(reason: EndReason, exit_code: i32) -> DaemonInstanceStatus {
+        DaemonInstanceStatus {
+            last_termination: Some(Termination {
+                reason,
+                exit_code: Some(exit_code),
+                finished_at: "x".into(),
+                memory_limit: "4294967296".into(),
+                pod_name: "micold-prov-1-a".into(),
+                restart_count: 1,
+            }),
+            ..DaemonInstanceStatus::new(Phase::Ready)
+        }
+    }
+
+    use EvidenceKind::{CouldNotStart, CpuUse, Error, Evicted, MemoryUse, NoRoom, OutOfMemory};
+    const NOTHING: (Vec<EvidenceKind>, Vec<EvidenceKind>) = (vec![], vec![]);
+
+    #[test]
+    fn a_kind_is_stored_as_its_word() {
+        for kind in [
+            OutOfMemory,
+            Error,
+            Evicted,
+            NoRoom,
+            EvidenceKind::ScriptFailed,
+            CouldNotStart,
+            EvidenceKind::Unknown,
+            MemoryUse,
+            CpuUse,
+        ] {
+            assert_eq!(EvidenceKind::parse(kind.as_str()), Some(kind));
+            assert_eq!(serde_json::to_value(kind).unwrap(), kind.as_str());
+            assert_eq!(kind.is_failure(), !matches!(kind, MemoryUse | CpuUse));
+        }
+        assert_eq!(EvidenceKind::parse("odd"), None);
+    }
+
+    #[test]
+    fn a_limit_is_the_same_value_whoever_read_it() {
+        assert_eq!(memory_value(4096), "4Gi");
+        assert_eq!(memory_value(4608), "4608Mi");
+        assert_eq!(memory_of("4294967296").as_deref(), Some("4Gi"));
+        assert_eq!(memory_of("4Gi").as_deref(), Some("4Gi"));
+        // A daemon reads this limit as 3814 MiB.
+        assert_eq!(memory_of("4G").as_deref(), Some("3814Mi"));
+        assert_eq!(memory_of("odd"), None);
+        assert_eq!(
+            (cpu_value(2000), cpu_value(2500)),
+            ("2".into(), "2500m".into())
+        );
+    }
+
+    fn killed(at: i64, source: &str) -> Sighting {
+        Sighting {
+            kind: OutOfMemory,
+            measured: "1".into(),
+            value_in_force: "4Gi".into(),
+            exit_code: Some(137),
+            at,
+            source: source.into(),
+        }
+    }
+
+    /// FR-040: one record with a count and the last time; the same event counts once.
+    #[test]
+    fn a_repeat_raises_the_count_and_the_same_source_does_not() {
+        let first = EvidenceRecord::first("e".into(), &row(), killed(100, "a"));
+        assert_eq!((first.count, first.first_at, first.last.at), (1, 100, 100));
+        assert_eq!(
+            (first.unit.as_str(), first.task.as_deref()),
+            ("u1", Some("t1"))
+        );
+        assert_eq!(first.repeated(&killed(100, "a")), None);
+        let twice = first.repeated(&killed(160, "b")).unwrap();
+        assert_eq!((twice.count, twice.first_at, twice.last.at), (2, 100, 160));
+        // A use that goes on is the same one, and lasts longer.
+        let on = twice.repeated(&killed(190, "b")).unwrap();
+        assert_eq!((on.count, on.last.at), (2, 190));
+        assert_eq!(on.repeated(&killed(180, "b")), None);
+    }
+
+    #[test]
+    fn a_record_is_kept_for_thirty_days_after_its_last_time() {
+        let record = EvidenceRecord::first("e".into(), &row(), killed(100, "a"));
+        let last = record.repeated(&killed(500, "b")).unwrap();
+        let days = 30 * 86_400;
+        assert!(!last.is_over(500 + days - 1));
+        assert!(last.is_over(500 + days));
+    }
+
+    /// US1.1: the counter of killed processes.
+    #[test]
+    fn each_kill_that_the_daemon_counts_is_one_failure() {
+        let mut w = Watched::new();
+        assert_eq!(w.measure(&facts(|_| {})), NOTHING);
+        w.now += 10;
+        let one = facts(|m| m.oom_kills = Some(1));
+        assert_eq!(w.measure(&one), (vec![OutOfMemory], vec![OutOfMemory]));
+        let failure = w.health.failure.clone().unwrap();
+        assert_eq!(
+            (failure.kind, failure.at, failure.told),
+            (OutOfMemory, NOW + 10, true)
+        );
+        assert_eq!(failure.limit.as_deref(), Some("4Gi"));
+        assert!(failure.words().contains("4Gi"), "{}", failure.words());
+        for _ in 0..10 {
+            w.now += 10;
+            assert_eq!(w.measure(&one), NOTHING, "the same kill");
+        }
+        w.now += 10;
+        let more = facts(|m| m.oom_kills = Some(3));
+        assert_eq!(w.measure(&more).0, [OutOfMemory]);
+        // The container started again: its counter begins at zero, so one is a new one.
+        w.now += 10;
+        let again = facts(|m| {
+            m.oom_kills = Some(1);
+            m.process_started_at = Some(NOW as u64);
+        });
+        assert_eq!(w.measure(&again).0, [OutOfMemory]);
+        w.now += 10;
+        assert_eq!(w.measure(&again), NOTHING);
+    }
+
+    /// The end of the whole container, which only the listener sees.
+    #[test]
+    fn each_failed_end_of_the_container_is_one_failure_and_a_good_end_is_none() {
+        for (reason, code, kind) in [
+            (EndReason::OutOfMemory, 137, Some(OutOfMemory)),
+            (EndReason::Error, 1, Some(Error)),
+            (EndReason::Evicted, 137, Some(Evicted)),
+            (EndReason::Other, 0, None),
+        ] {
+            let mut w = Watched::new();
+            let status = end_of(reason, code);
+            let seen = w.look(None, Some(&status), Some(NOW - 5));
+            let kinds: Vec<_> = kind.into_iter().collect();
+            assert_eq!(seen, (kinds.clone(), kinds), "{reason:?}");
+            assert_eq!(w.health.failure.is_some(), kind.is_some(), "{reason:?}");
+            assert_eq!(w.look(None, Some(&status), Some(NOW - 5)), NOTHING, "seen");
+            if let Some(failure) = &w.health.failure {
+                assert_eq!((failure.at, failure.exit_code), (NOW - 5, Some(code)));
+                assert_eq!(failure.limit.as_deref(), Some("4Gi"));
+            }
+            w.now += 60;
+            let next = w.look(None, Some(&status), Some(NOW + 50));
+            assert_eq!(next.0.len(), usize::from(kind.is_some()), "a later one");
+        }
+    }
+
+    /// One look finds a kill of a child and the end of its container: two events, each once, and
+    /// both looks after it find nothing.
+    #[test]
+    fn two_sources_do_not_make_each_other_new_again() {
+        let mut w = Watched::new();
+        let facts = facts(|m| m.oom_kills = Some(1));
+        let status = end_of(EndReason::Error, 1);
+        let (seen, told) = w.look(Some(&facts), Some(&status), Some(NOW + 1));
+        assert_eq!((seen.len(), told.len()), (2, 2));
+        assert_eq!(
+            w.health.failure.as_ref().unwrap().kind,
+            Error,
+            "the last one"
+        );
+        assert_eq!(w.look(Some(&facts), Some(&status), Some(NOW + 1)), NOTHING);
+        assert_eq!(w.look(Some(&facts), Some(&status), Some(NOW + 1)), NOTHING);
+    }
+
+    /// An end from before the row, or one whose record is over, is not told anew.
+    #[test]
+    fn an_old_end_is_no_news() {
+        let status = end_of(EndReason::OutOfMemory, 137);
+        let mut w = Watched::new();
+        w.now = NOW + KEPT_SECS;
+        assert_eq!(w.look(None, Some(&status), Some(NOW)), NOTHING);
+        let mut w = Watched::new();
+        w.row.created_at = NOW - 100;
+        assert_eq!(w.look(None, Some(&status), Some(NOW - 101)), NOTHING);
+    }
+
+    #[test]
+    fn a_peak_above_ninety_percent_of_the_limit_is_evidence_and_nobody_is_told() {
+        let mut w = Watched::new();
+        let peak =
+            |mib, at| facts(|m| (m.memory_peak_mib, m.memory_peak_at) = (Some(mib), Some(at)));
+        assert_eq!(
+            w.measure(&peak(3686, 900_001)),
+            NOTHING,
+            "90% is not above it"
+        );
+        w.now += 10;
+        assert_eq!(w.measure(&peak(3687, 900_002)), (vec![MemoryUse], vec![]));
+        assert_eq!(
+            (w.health.memory_peak_mib, w.health.memory_peak_at),
+            (Some(3687), Some(900_002))
+        );
+        w.now += 10;
+        assert_eq!(w.measure(&peak(3687, 900_002)), NOTHING);
+        w.now += 40;
+        assert_eq!(
+            w.measure(&peak(3687, 900_002)),
+            NOTHING,
+            "stored again, no other event"
+        );
+        assert!(w.health.failure.is_none());
+        // A new pod has a peak of its own; the worker's stays.
+        w.now += 40;
+        let fresh = facts(|m| {
+            (m.memory_peak_mib, m.memory_peak_at) = (Some(100), Some(950_000));
+            m.process_started_at = Some(940_000);
+        });
+        assert_eq!(w.measure(&fresh), NOTHING);
+        assert_eq!(w.health.memory_peak_mib, Some(3687));
+    }
+
+    #[test]
+    fn the_processor_at_its_limit_for_a_minute_is_evidence() {
+        let mut w = Watched::new();
+        let busy = facts(|m| {
+            m.cpu_use_milli = Some(1900);
+            m.cpu_high_since = Some(NOW as u64);
+        });
+        w.now = NOW + 59;
+        assert_eq!(w.measure(&busy), NOTHING);
+        w.now = NOW + 60;
+        assert_eq!(w.measure(&busy), (vec![CpuUse], vec![]));
+        w.now = NOW + 61;
+        assert_eq!(w.measure(&busy), NOTHING);
+        w.now = NOW + 60 + MEASURED_SECS;
+        assert_eq!(w.measure(&busy), (vec![CpuUse], vec![]), "it goes on");
+    }
+
+    /// FR-003: a worker that is gone has values no older than the last ones of that time.
+    #[test]
+    fn the_measured_values_are_stored_every_thirty_seconds() {
+        let mut w = Watched::new();
+        let _ = w.measure(&facts(|_| {}));
+        let had = w.health.measurements.clone();
+        assert_eq!(
+            (had.at, had.memory_mib, had.memory_limit_mib),
+            (Some(NOW), Some(1096), Some(4096))
+        );
+        w.now += MEASURED_SECS - 1;
+        let next = facts(|m| m.cpu_use_milli = Some(700));
+        let _ = w.measure(&next);
+        assert_eq!(w.health.measurements, had);
+        w.now += 1;
+        let _ = w.measure(&next);
+        assert_eq!(w.health.measurements.measured.cpu_use_milli, Some(700));
+        let had = w.health.clone();
+        w.now += 1000;
+        assert_eq!(w.look(None, None, None), NOTHING);
+        assert_eq!(w.health, had, "kept while it says nothing");
+    }
+
+    fn waiting(reason: Reason) -> DaemonInstanceStatus {
+        DaemonInstanceStatus {
+            wanted: Some(AppliedSettings {
+                settings_hash: "h".into(),
+                memory: "8Gi".into(),
+                cpu: "1".into(),
+            }),
+            ..DaemonInstanceStatus::new(Phase::Starting).with_reason(reason)
+        }
+    }
+
+    /// The pod of a worker that ran is made again and does not come up.
+    #[test]
+    fn a_new_pod_that_does_not_start_is_a_failure_once_it_lasts() {
+        for (reason, kind, told) in [
+            (Reason::ImagePull, CouldNotStart, vec![CouldNotStart]),
+            (Reason::StorageFailed, CouldNotStart, vec![CouldNotStart]),
+            // `worker_unreachable` says it.
+            (Reason::Unschedulable, NoRoom, vec![]),
+            (Reason::QuotaExceeded, NoRoom, vec![]),
+        ] {
+            let mut w = Watched::new();
+            w.row.unlinked_since = Some(NOW);
+            let status = waiting(reason);
+            assert_eq!(
+                w.look(None, Some(&status), None),
+                NOTHING,
+                "{reason:?}: at once"
+            );
+            w.now = NOW + STUCK_SECS;
+            assert_eq!(
+                w.look(None, Some(&status), None),
+                (vec![kind], told),
+                "{reason:?}"
+            );
+            assert_eq!(
+                w.health.failure.as_ref().unwrap().limit.as_deref(),
+                Some("8Gi")
+            );
+            w.now += 100;
+            assert_eq!(
+                w.look(None, Some(&status), None),
+                NOTHING,
+                "{reason:?}: the same"
+            );
+            let up = DaemonInstanceStatus::new(Phase::Ready);
+            assert_eq!(w.look(None, Some(&up), None), NOTHING);
+            assert_eq!(
+                w.look(None, Some(&status), None),
+                NOTHING,
+                "{reason:?}: anew"
+            );
+            w.now += STUCK_SECS;
+            assert_eq!(
+                w.look(None, Some(&status), None).0,
+                [kind],
+                "{reason:?}: again"
+            );
+        }
+        let mut w = Watched::new();
+        for _ in 0..3 {
+            w.now += 100;
+            let slow = waiting(Reason::RolloutPending);
+            assert_eq!(w.look(None, Some(&slow), None), NOTHING);
+        }
+    }
+
+    /// `worker_start_failed` tells of a start that ends in it (FR-005). A start that goes on has one
+    /// message once its worker runs, when what happened was this attempt's.
+    #[test]
+    fn a_failure_while_it_starts_is_told_by_the_start_or_once_it_runs() {
+        let mut w = Watched::new();
+        w.row.state = WorkerState::Starting;
+        let kill = facts(|m| m.oom_kills = Some(1));
+        assert_eq!(w.measure(&kill), (vec![OutOfMemory], vec![]));
+        assert!(!w.health.failure.as_ref().unwrap().told);
+        let held = w.health.clone();
+        w.row.state = WorkerState::Running;
+        assert_eq!(w.measure(&kill), (vec![], vec![OutOfMemory]));
+        assert_eq!(w.measure(&kill), NOTHING, "told once");
+
+        w.health = held;
+        w.row.attempts += 1;
+        assert_eq!(w.measure(&kill), NOTHING, "an attempt that is over");
+
+        // Whatever a start waits for is its own message's matter.
+        let mut w = Watched::new();
+        w.row.state = WorkerState::Starting;
+        let full = waiting(Reason::Unschedulable);
+        assert_eq!(
+            w.look(None, Some(&full), None),
+            (vec![NoRoom], vec![]),
+            "at once"
+        );
+        w.row.state = WorkerState::Running;
+        let up = DaemonInstanceStatus::new(Phase::Ready);
+        assert_eq!(w.look(None, Some(&up), None), NOTHING);
+    }
+
+    /// `worker_unreachable` goes out in this look and carries the reason.
+    #[test]
+    fn a_failure_seen_when_the_worker_is_told_as_unreachable_has_no_message_of_its_own() {
+        let status = end_of(EndReason::OutOfMemory, 137);
+        for (away, told) in [(179, vec![OutOfMemory]), (180, vec![])] {
+            let mut w = Watched::new();
+            w.row.unlinked_since = Some(NOW - away);
+            let seen = w.look(None, Some(&status), Some(NOW - away));
+            assert_eq!(seen, (vec![OutOfMemory], told), "{away}");
+            assert!(w.health.failure.unwrap().told);
+        }
+        // It was told before the reason was known: the reason is news.
+        let mut w = Watched::new();
+        w.row.unlinked_since = Some(NOW - 300);
+        w.row.state = WorkerState::Unreachable;
+        let seen = w.look(None, Some(&status), Some(NOW - 300));
+        assert_eq!(seen, (vec![OutOfMemory], vec![OutOfMemory]));
+    }
+
+    #[test]
+    fn a_unit_that_is_over_is_left_alone() {
+        let kill = facts(|m| m.oom_kills = Some(1));
+        let mut w = Watched::new();
+        w.row.over = Some(Over::Closed);
+        assert_eq!(w.measure(&kill), NOTHING);
+        let mut w = Watched::new();
+        w.row.state = WorkerState::Releasing;
+        assert_eq!(w.measure(&kill), NOTHING);
+    }
+}
