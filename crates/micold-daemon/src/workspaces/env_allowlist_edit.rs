@@ -132,44 +132,13 @@ mod tests {
     }
 
     #[test]
-    fn names_are_written_sorted_into_the_session_table_and_read_back() {
+    fn a_pods_allowlist_is_read_and_not_edited_here() {
         let dir = tempfile::tempdir().unwrap();
-        let (path, config) = config_in(dir.path(), BASE);
-        let written = write(
-            &path,
-            &config,
-            &["Z_VAR".into(), " A_VAR ".into(), "Z_VAR".into()],
-        )
-        .unwrap();
-        assert_eq!(written, vec!["A_VAR", "Z_VAR"]);
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(
-            text.contains("# kept comment"),
-            "other content kept: {text}"
-        );
-        assert_eq!(read(&path, &config), (true, written));
-    }
-
-    #[test]
-    fn a_reserved_or_malformed_name_refuses_and_leaves_the_file_alone() {
-        let dir = tempfile::tempdir().unwrap();
-        let (path, config) = config_in(dir.path(), BASE);
-        let reserved = write(&path, &config, &["GITHUB_TOKEN".into()]).unwrap_err();
-        assert_eq!(reserved.code, "env_reserved");
-        let malformed = write(&path, &config, &["1BAD".into()]).unwrap_err();
-        assert_eq!(malformed.code, "env_name_invalid");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), BASE);
-    }
-
-    #[test]
-    fn an_empty_list_removes_the_key() {
-        let dir = tempfile::tempdir().unwrap();
-        let (path, config) = config_in(dir.path(), BASE);
-        write(&path, &config, &["A_VAR".into()]).unwrap();
-        write(&path, &config, &[]).unwrap();
-        assert_eq!(read(&path, &config), (true, Vec::new()));
-        assert!(!std::fs::read_to_string(&path)
-            .unwrap()
-            .contains("env_allowlist"));
+        let text = format!("{BASE}[session]\nenv_allowlist = [\"A_VAR\"]\n");
+        let (path, config) = config_in(dir.path(), &text);
+        assert_eq!(read(&path, &config), (false, vec!["A_VAR".to_string()]));
+        let refusal = write(&path, &config, &["B_VAR".into()]).unwrap_err();
+        assert_eq!(refusal.code, "not_editable");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     }
 }

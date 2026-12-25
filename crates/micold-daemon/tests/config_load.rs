@@ -222,7 +222,11 @@ fn a_config_flag_naming_a_missing_file_is_fatal() {
 #[test]
 fn an_invalid_file_is_fatal_and_the_message_has_file_line_and_column() {
     let dir = tempfile::tempdir().unwrap();
-    let file = put(dir.path(), "bad.toml", "schema = 1\n[daemon]\nname = 3\n");
+    let file = put(
+        dir.path(),
+        "bad.toml",
+        "schema = 1\n[daemon]\nname = 3\nkind = \"kubernetes\"\n",
+    );
     let error = load_startup(
         &args(&["--config", file.to_str().unwrap()]),
         &env_of(&[]),

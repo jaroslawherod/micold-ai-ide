@@ -21,6 +21,8 @@ fn host(env_value: &str, log: &str, extra: &str) -> String {
 fn replace(path: &Path, text: &str) {
     let part = path.with_extension("part");
     std::fs::write(&part, text).unwrap();
+    #[cfg(unix)]
+    mode(&part, 0o600);
     std::fs::rename(&part, path).unwrap();
 }
 
@@ -103,6 +105,7 @@ fn every_restart_key_changed_alone_sets_restart_needed_and_names_itself() {
     let (token, _) = secret_fixture(tmp.path(), "client-token", "t\n");
     let script = tmp.path().join("setup.sh");
     std::fs::write(&script, "#!/bin/sh\n").unwrap();
+    let auth = format!("[auth]\nclient_token_file = '{}'", token.display());
     let t = tmp.path().display();
     let cases: Vec<(&str, String)> = vec![
         (
@@ -110,7 +113,6 @@ fn every_restart_key_changed_alone_sets_restart_needed_and_names_itself() {
             file_with("t", "kubernetes", "id = \"edge-1\"", ""),
         ),
         ("daemon.name", file_with("other", "kubernetes", "", "")),
-        ("daemon.kind", file_with("t", "ssh", "", "")),
         (
             "daemon.data_dir",
             file_with("t", "kubernetes", "data_dir = \"/tmp/d\"", ""),
@@ -129,7 +131,7 @@ fn every_restart_key_changed_alone_sets_restart_needed_and_names_itself() {
         ),
         (
             "daemon.idle_stop",
-            file_with("t", "kubernetes", "idle_stop = \"off\"", ""),
+            file_with("t", "kubernetes", "idle_stop = 90", ""),
         ),
         (
             "daemon.log",
@@ -141,18 +143,10 @@ fn every_restart_key_changed_alone_sets_restart_needed_and_names_itself() {
                 "t",
                 "kubernetes",
                 "",
-                &format!("[listen]\nsocket = '{t}/l.sock'"),
+                &format!("[listen]\ntcp = \"127.0.0.1:7000\"\n{auth}"),
             ),
         ),
-        (
-            "auth",
-            file_with(
-                "t",
-                "host",
-                "",
-                &format!("[auth]\nclient_token_file = '{}'", token.display()),
-            ),
-        ),
+        ("auth", file_with("t", "kubernetes", "", &auth)),
         (
             "ssh",
             file_with("t", "kubernetes", "", &format!("[ssh]\ndir = '{t}'")),
@@ -165,14 +159,18 @@ fn every_restart_key_changed_alone_sets_restart_needed_and_names_itself() {
             "startup",
             file_with(
                 "t",
-                "host",
+                "kubernetes",
                 "",
                 &format!("[startup]\nscript_file = '{}'", script.display()),
             ),
         ),
     ];
     for (key, changed) in cases {
-        let base = file_with("t", "kubernetes", "", "");
+        // A `tcp` address needs the token file, so that case has it on both sides.
+        let base = match key {
+            "listen" => file_with("t", "kubernetes", "", &auth),
+            _ => file_with("t", "kubernetes", "", ""),
+        };
         let (_dir, file, runtime) = setup(&base);
         replace(&file, &changed);
         assert_eq!(
@@ -425,11 +423,11 @@ fn the_status_carries_the_file_the_hash_and_never_a_secret() {
     let runtime = ConfigRuntime::open(&file).unwrap();
     let status = runtime.status();
     assert_eq!(status.path, file);
-    assert_eq!((status.schema, status.kind.as_str()), (1, "host"));
+    assert_eq!((status.schema, status.kind.as_str()), (1, "kubernetes"));
     assert_eq!(status.applied_hash.len(), 64);
     assert!(status.applied_hash.bytes().all(|b| b.is_ascii_hexdigit()));
     assert!(
-        status.resolved.contains("daemon: t (host)"),
+        status.resolved.contains("daemon: t (kubernetes)"),
         "{}",
         status.resolved
     );
@@ -620,6 +618,7 @@ fn applying_a_changed_file_and_secret_never_opens_either_for_writing() {
     let next_secret = dir.path().join("token.next");
     let next_file = dir.path().join("daemon.toml.next");
     std::fs::write(&next_secret, "two\n").unwrap();
+    mode(&next_secret, 0o600);
     std::fs::write(&next_file, host("2", "info", &named)).unwrap();
 
     let (tx, rx) = std::sync::mpsc::channel();

@@ -133,6 +133,11 @@ impl Setup {
 
     fn token(&self, name: &str, content: &str) {
         std::fs::write(self.path(name), content).unwrap();
+        std::fs::set_permissions(
+            self.path(name),
+            std::os::unix::fs::PermissionsExt::from_mode(0o600),
+        )
+        .unwrap();
     }
 
     /// A host daemon's file with `tokens` as `(name, repos filter)`, each reading `<name>.tok`.

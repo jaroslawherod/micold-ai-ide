@@ -7,7 +7,7 @@ use std::path::Path;
 use micold_daemon::platform::config_check;
 
 const HEAD: &str =
-    "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n[listen]\nsocket = \"auto\"\n";
+    "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n";
 
 /// Runs `config check <file> --files` on `HEAD` + `body`: the status, stdout and stderr.
 fn check(dir: &Path, body: &str) -> (i32, String, String) {

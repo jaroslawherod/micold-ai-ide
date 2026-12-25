@@ -517,6 +517,11 @@ mod tests {
         fn new(token: &str) -> Self {
             let dir = tempfile::tempdir().unwrap();
             std::fs::write(dir.path().join("any.tok"), token).unwrap();
+            std::fs::set_permissions(
+                dir.path().join("any.tok"),
+                std::os::unix::fs::PermissionsExt::from_mode(0o600),
+            )
+            .unwrap();
             std::fs::write(
                 dir.path().join("daemon.toml"),
                 format!(
