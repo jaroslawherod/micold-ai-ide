@@ -8,14 +8,14 @@
 
 Two changes in `apps/client`, in one milestone and one PR:
 
-1. `Composer.tsx` becomes one bordered box: the field on top, one control row inside it, a "+" menu when the
-   box is narrow, and everything it has to say above it. Every session uses it, as today.
+1. `Composer.tsx` becomes one bordered box as wide as its pane: the field on top, one control row inside it, a "+"
+   menu when the box is narrow, and everything it has to say above it. Every session uses it, as today.
 2. The desk drops `StatusBar`. Connection, daemons and plan usage move to the foot of the coordinator list
    (drawer and phone menu), to a mark on the collapsed rail, and what waits elsewhere marks the phone's menu
    button. `/sessions` keeps `StatusBar` as it is.
 
 No Rust, protocol, storage or chart change. Names, states and wording: [contracts/desk-bottom-ui.md](contracts/desk-bottom-ui.md).
-Decisions with their alternatives: [research.md](research.md) (R1 to R12).
+Decisions with their alternatives: [research.md](research.md) (R1 to R13).
 
 ## Technical Context
 
@@ -31,7 +31,7 @@ Chromium, Firefox, WebKit), one browser check against the real stack (row L26, `
 **Target Platform**: current Chromium, Firefox and Safari; widths from 320 px.
 
 **Constraints**: theme tokens only; English and Polish; no new request, and plan usage read once a minute per
-online daemon as today; the whole message box in view at 390x844 with an item waiting.
+online daemon as today; the whole message box, and what it has to say, in view at 375x667 and 390x844 with an item waiting.
 
 **Scale/Scope**: 3 new source files, about 17 changed.
 
@@ -59,12 +59,13 @@ R-MENU-1 (#menus), R-BTN-1/2 (#buttons), R-INPUT-1 (#inputs), R-SHAPE-1 and R-EL
 (#iconography), R-STATE-3 (#empty-loading-and-error-states), R-BANNER-1 (#banners), R-THEME-1 (#light-and-dark), #coordinator-desk.
 
 **Deviations**: none that the approved design does not carry. R-COMP-1 (no "+" menu, no commands or expand) and the round Send
-contradict the approved mock, so the rules page changes in this PR (FR-016, *Documentation*). The plan warning keeps
+contradict the approved mock, and its place in the centred conversation the user's later wish (FR-017), so the rules page
+changes in this PR (FR-016, *Documentation*). R-PRIN-2 and R-TCARD-1 hold: the conversation's text stays centred at 720 px. The plan warning keeps
 the strip's colour (`error` role, 4.5:1) with "near the limit" (R12), so no new text colour is needed.
 
 ## Design
 
-### Message box (FR-001 to FR-006)
+### Message box (FR-001 to FR-006, FR-017)
 
 All in `features/sessions/transcript/` unless named.
 
@@ -76,6 +77,10 @@ All in `features/sessions/transcript/` unless named.
   - *Box* (`composer-box`): `surfaceContainerLow`, 1 px `outlineVariant`, `shape.large`, no shadow; the border is
     `primary` while the field has the focus. The field has no outline of its own and keeps its input, keys,
     history and height; a longer text scrolls in it. Under it the row `composer-actions`.
+- **Width** (FR-017): in `TranscriptView.tsx`, `composer-scroll` loses `COLUMN` (width, `COLUMN_WIDTH` cap, centring) and
+  takes `width: "100%"`, so the notes and the box span `transcript-view`, which is the pane less its padding, on the desk,
+  in a worker's transcript and on `/sessions`. `COLUMN` stays on the `contentContainerStyle` of `transcript-scroll` only. The
+  jump button stays centred over the text.
 - **Row** (contract, *Row*): wide form from `COMPOSER_ROW_MIN` (680, new in `theme/layout.ts`) of the box's own
   measured width (`onLayout`; before the first layout, the window's width stands in). Below it the narrow form: "+",
   model, Send. The field is the same element in both, so a resize keeps the text, caret and focus. Chips shrink with
@@ -89,14 +94,26 @@ All in `features/sessions/transcript/` unless named.
   under its own key, so that it is measured and placed anew. Escape closes it and "+" gets the keyboard back.
 - **`src/ui/ActionChip.tsx`** (new, exported): the one chip look of R-CHIP-1 (`shape.small`, `labelMedium`,
   `surfaceContainer`, 40 px target), with an optional icon, a visible `text` beside the full accessible `label`, and the label in a
-  tooltip. Attach and Commands are `ActionChip`s, and `ChoiceChip` draws its anchor with it. The phone's model chip shows
+  tooltip. Attach and Commands are `ActionChip`s, and `ChoiceChip` draws its anchor with it. That also changes how
+  `SessionChoicePickers` looks (model and effort in `NewCoordinatorDialog`, new and edit): it gives no `text`, so its chips keep showing
+  the full label, wrap as today and shorten at the dialog's width. The phone's model chip shows
   "Default" and is named "Model: Default".
 - **`SplitSendButton`, `LargeEditor`, `attachments`, `commands`, `useInputHistory`**: unchanged.
-- **Heights** (`TranscriptView.tsx`): the notes and the box are two scroll areas in one column, `composer-notes` with
-  `flexShrink: 1000` and `composer-scroll` (around the box) with `flexShrink: 1`. In a low window the notes give way first and
-  scroll, the box stays whole, and only a window too low for the box itself scrolls the box. `CommandPalette` scrolls its
-  highlighted row into view. `DESK_CHAT_HEIGHT` rises from 304 by the box's growth (about 40, set from the measured
-  height); the removed strip gives that height back. `MIN_SESSION_HEIGHT` rises by the same.
+- **Heights** (`TranscriptView.tsx`; numbers in R3): the notes and the box are two scroll areas in one column, `composer-notes`
+  with `flexShrink: 1000` and `composer-scroll` (around the box) with `flexShrink: 1`. In a low window the notes give way first and
+  scroll, the box stays whole, and only a window too low for the box itself scrolls the box. `DESK_CHAT_HEIGHT` rises from
+  304 by the box's growth (about 40, set from the measured height); the removed strip gives that height back.
+  `MIN_SESSION_HEIGHT` rises by the same.
+- **Least height of the notes** (FR-005, SC-007): `composer-notes` has `minHeight` = the smaller of its measured content height
+  and **`COMPOSER_NOTES_MIN` (96, new in `theme/layout.ts`)**: a failed send with a three-line text, or two commands, and the
+  status line. With only the status line that is the line itself, so nothing is reserved. **What yields for it** is the
+  conversation above, not the waiting item and not the box: while the notes hold more than the status line and
+  `transcript-view` is lower than **`TRANSCRIPT_LOW_HEIGHT` (336, new)**, `TranscriptHeader` is not drawn and the transcript's
+  own least height is 0. The view's height comes from its parent, so this cannot flip back and forth. The header (title,
+  running state, raw switch) returns with the last note; the desk's header still says the coordinator's state.
+  `Composer` tells `TranscriptView` through `onNotes(shown)`.
+- **What is in view in the notes**: a notice, picture or refusal that appears is scrolled into view, and `CommandPalette` keeps its
+  highlighted row in view.
 - **Coordinator's name** (FR-006): `SessionContent` finds the coordinator whose `runtime.session` is this session in the
   snapshot and passes its name through `TranscriptView` as `coordinator`; the placeholder is then
   `composer.placeholderCoordinator`. It therefore also holds for that session opened from All sessions.
@@ -104,8 +121,9 @@ All in `features/sessions/transcript/` unless named.
 ### Status in the list (FR-007 to FR-009)
 
 - **`features/platform/navigation/PlanUsageStatus.tsx`**: its reading and wording are split from its drawing. `usePlanUsages(ids)`
-  reads every given daemon now and each minute, drops a reading that fails, and clears all when an id goes;
-  `planReading(...)` gives the headline line, every window's line and whether one warns. `PlanUsageStatus` uses both and
+  keeps a reading and a one-minute timer per id. An added id is read at once; a removed id loses only its own reading and
+  timer, and a reply still on its way for it is ignored; the other ids keep their reading and are not asked again early.
+  A reading that fails drops that daemon's only. An empty list (not connected) clears all. `planReading(...)` gives the headline line, every window's line and whether one warns. `PlanUsageStatus` uses both and
   renders as today, so `/sessions` does not change.
 - **`features/coordination/desk/DeskStatus.tsx`** (new): `useDeskStatus()` derives [the status](data-model.md#desk-status)
   once, in `useCoordinatorDrawer`; `DeskStatus` draws it. The drawer's `footer` becomes "All sessions", a 1 px `outlineVariant`
@@ -150,13 +168,14 @@ New ids in `en.json` and `pl.json`, listed in the contract. Existing ids and the
 
 | Requirement | Where |
 |---|---|
-| FR-001 to FR-005 | *Message box*; contract *Row*, *Notes*, *"+" menu* |
+| FR-001 to FR-005 | *Message box*, with *Least height of the notes* for FR-005; contract *Row*, *Notes*, *"+" menu* |
 | FR-006 | *Message box*, coordinator's name |
+| FR-017 | *Message box*, *Width*; R13 |
 | FR-007 to FR-009 | *Status in the list*; data model |
 | FR-010, FR-011 | *Collapsed list*; badges and rows of 2989 unchanged |
 | FR-012 | *Phone's menu button* |
 | FR-013, FR-014 | *Texts*; *Design rules used* |
-| FR-015 | *Test strategy*, E1 to E11 |
+| FR-015 | *Test strategy*, E1 to E13 |
 | FR-016 | *Documentation* |
 
 ## Test strategy
@@ -166,12 +185,13 @@ Each row is written first and seen failing. No Rust changes, so no core unit tes
 | Layer | What | Covers |
 |---|---|---|
 | Jest `tests/ui/` | `ActionChip` text against name; `OverflowMenu` choices (two presses, repick, Escape, focus back); `Tooltip` press, second press, Escape, placed by height | FR-002, FR-004, FR-010 |
-| Jest `sessions/transcript/` | `composerLayout`: both forms by measured width, field kept on change of form, notes above the box, coordinator's prompt; `modeChip`, `modelChip`, `attachments`, `commandPalette`, `largeEditor`, `readOnly` adapted, each choice also from "+" | FR-001 to FR-006 |
-| Jest `coordination/desk/` | `deskStatus` (new): every state of the data model, several daemons, warning, failed reading, reconnect; `coordinatorList`: footer, rail badge, `waits` rule | FR-007 to FR-012 |
+| Jest `sessions/transcript/` | `composerLayout`: both forms by measured width, field kept on change of form, notes above the box, coordinator's prompt; `modeChip`, `modelChip`, `attachments`, `commandPalette`, `largeEditor`, `readOnly` adapted, each choice also from "+"; notes' least height and what is not drawn for it in a low view, only then; `TranscriptView`: "centres the conversation and the composer in one readable column" becomes "centres the conversation at a readable width and gives the composer the whole width" | FR-001 to FR-006, FR-017 |
+| Jest `coordination/` | `coordinatorChoices`, `coordinatorFlows`: the model and effort pickers of the coordinator's dialogs (`SessionChoicePickers`, which draw `ChoiceChip`) keep their names, options, disabled state and picks with the new anchor, and show the full label, as they give no short `text` | FR-004 |
+| Jest `coordination/desk/` | `deskStatus` (new): every state of the data model, several daemons, warning, failed reading, reconnect; `usePlanUsages`: with d1 and d2 read, d2 going keeps d1's reading and timer without a new request and a late reply for d2 changes nothing, d3 coming is read at once and alone, an empty list clears all; `coordinatorList`: footer, rail badge, `waits` rule | FR-007 to FR-012 |
 | Jest `platform/` | `planUsage`, `statusBar`, `home` unchanged and green; `NavigationRail` foot; `TopAppBar` mark | FR-007, FR-010, FR-012 |
 | Jest `i18n/` | catalogue completeness | FR-013 |
-| Playwright, mock, 3 engines | E1 to E11 below | FR-015, SC-001 to SC-005 |
-| Pixel (`e2e/visual/screens.ts`) | new screens `desk`, `desk-menu`, `desk-status-warning`, `desk-rail`; `composer-menu` opens "+" narrow and the mode chip wide; four variants each | FR-014, SC-005 |
+| Playwright, mock, 3 engines | E1 to E13 below | FR-015, SC-001 to SC-007 |
+| Pixel (`e2e/visual/screens.ts`) | new screens `desk`, `desk-menu`, `desk-status-warning`, `desk-rail`; `composer-menu` opens "+" narrow and the mode chip wide; `desk-edit` opens a coordinator's dialog with its two pickers; four variants each. The present screens that show a composer (`session-transcript`, `session-offline-banner`, `session-menu`) change with it | FR-014, SC-005 |
 | Real stack, row L26 | in `e2e-desk-browser.mjs`: with a real daemon connected, `desk-status` says Connected and counts it online, the desk has no `status-bar`, and the running coordinator's `composer-box` names it and takes text | Principle I |
 | Quickstart §B | visual pass | FR-014 |
 
@@ -191,20 +211,30 @@ E1 to E3 run at 1440x900 and 390x844.
 - **E9** "the phone's menu button is marked while something waits elsewhere, and not for the selected coordinator"
 - **E10** "at 320 px and in Polish nothing scrolls sideways, with long coordinator, model and daemon names"
 - **E11** "a half-written message keeps its text and focus when the box changes form"
+- **E12** "with a question waiting on a phone, what the message box has to say is in view", at 375x667 and 390x844 with a long
+  question: in turn a failed send (`refuseNextPrompt`), a refused file, a picture and the command list with its last command
+  highlighted by the arrow keys; each is wholly in view (`toBeInViewport({ ratio: 1 })`), so is `composer-box`, and the waiting item
+  keeps its place and height; with the notes gone, `transcript-header` is back
+- **E13** "the message box fills its pane, the text keeps its reading width", at 1440x900, 1920x1080 and 390x844, on the desk, in a
+  worker's transcript and in a session from All sessions; also after the list is collapsed
 
 Extended: `rtl.spec.ts` "the coordinator desk mirrors and passes axe" (box, status, rail mark), `pseudo.spec.ts` "…the coordinator
 list, its dialog and the desk", `desk.spec.ts` "a long question at …" (the whole `composer-box` in view, no longer only the
 prompt). Adapted to the new layout, same assertions of behaviour: `composer.spec.ts`, `composer-enter.spec.ts`,
 `composer-history.spec.ts`, `phone.spec.ts` (two composer tests), `new-session-picker.spec.ts`, `helpers.ts` (`pickFromComposerMenu`),
-`tests/support/composerMenu.ts`. `navigation.spec.ts` and `overview.spec.ts` keep testing the strip on `/sessions`, untouched (FR-007).
+`tests/support/composerMenu.ts`, `geometry.spec.ts` (line 47 expects a composer 720 px wide: "the conversation is a centred column
+at …" keeps the column's 720 and centring, and expects the composer as wide as `transcript-view`). `navigation.spec.ts` and `overview.spec.ts` keep testing the strip on `/sessions`, untouched (FR-007).
 
 ## Documentation (FR-016)
 
-- `docs/user-guide/web-client.md`: "The composer", "Effort", "Model" and "Changing it later" where they name the bar or the + menu, "Status bar" and "Claude plan usage" (on All
+- `docs/user-guide/web-client.md`: "The composer", "Effort", "Model" and "Changing it later" where they name the bar or the + menu, "Transcript" where it says that the conversation and the prompt box share one centred column, "Status bar" and "Claude plan usage" (on All
   sessions; on the desk under the list), "Need you: N", the rail's paragraph.
 - `docs/user-guide/coordinators.md`: the list's status and its mark when collapsed, "On a phone" (menu, mark), the badge paragraph
   that names "Questions: N".
-- `docs/development/ui-design-rules.md`: R-COMP-1 rewritten (box, row, "+" below `COMPOSER_ROW_MIN`, nothing below it, the round Send as its one
+- `docs/development/client.md`, *Transcript and tool cards* (line 99): only the conversation is in the `COLUMN_WIDTH` column; the
+  composer spans the pane; the notes' least height and what yields for it.
+- `docs/development/ui-design-rules.md`: R-COMP-1 rewritten (at the foot of the session's pane and as wide as it, no longer in the
+  conversation's column; box, row, "+" below `COMPOSER_ROW_MIN`, nothing below it, the round Send as its one
   exception to R-SHAPE-1 and R-BTN-1, the box as the field's outline for R-INPUT-1); the intro names `design/approved.md` as the
   reference for the composer in place of `layout-1.html`; *Coordinator desk* gets the status, its cap, the rail mark and the menu mark; the kit table gets `ActionChip`.
 
@@ -221,9 +251,11 @@ specs/3030-desk-bottom/   plan.md research.md data-model.md quickstart.md contra
 
 apps/client/
 ├── src/ui/                                  ActionChip.tsx (new), OverflowMenu, Tooltip, IconAction, index.ts
-├── src/theme/layout.ts                      COMPOSER_ROW_MIN, DESK_PLAN_MAX_HEIGHT, DESK_PLAN_MAX_SHARE, DESK_CHAT_HEIGHT
+├── src/theme/layout.ts                      COMPOSER_ROW_MIN, COMPOSER_NOTES_MIN, TRANSCRIPT_LOW_HEIGHT, DESK_PLAN_MAX_HEIGHT,
+│                                            DESK_PLAN_MAX_SHARE, DESK_CHAT_HEIGHT
 ├── src/features/sessions/                   SessionContent; transcript/: Composer, TranscriptView, ChoiceChip,
-│                                            SessionChoiceChips, CommandPalette
+│                                            SessionChoiceChips, CommandPalette (SessionChoicePickers: looks only,
+│                                            through ChoiceChip; used by NewCoordinatorDialog)
 ├── src/features/coordination/desk/          DeskStatus.tsx (new), CoordinatorList, Desk
 ├── src/features/platform/                   navigation/PlanUsageStatus; shell/: AppShell, NavigationRail, TopAppBar
 ├── app/(app)/sessions.tsx                   MIN_SESSION_HEIGHT

@@ -24,6 +24,8 @@ No server or stored data changes. Everything is derived in the client.
 | Connected, no daemon | "Connected", "0 of 0 daemons" |
 | Daemon offline or needing an update | counted in the total only; no plan |
 | Reading fails or is `null` | that daemon's plan goes |
+| A daemon goes offline or is removed | its plan goes; the others keep theirs and their minute |
+| A daemon comes online | it is read at once; the others are not asked again |
 | Connection lost | "Not connected" only; readings are dropped, and read again at once when it is back |
 
 ## What waits elsewhere
@@ -41,3 +43,11 @@ What `useModeChoice`, `useEffortChoice` and `useModelChoice` return: `label` ("M
 ## Form of the message box
 
 `wide` when the box's measured width is at least `COMPOSER_ROW_MIN` (680), else `narrow`; until it is measured, the window's width decides.
+
+## Notes of the message box
+
+| Value | Rule |
+|---|---|
+| `notes shown` | anything of the contract's *Notes* other than the status line |
+| least height | `min(content height, COMPOSER_NOTES_MIN)` (96) |
+| `low` | `notes shown` and `transcript-view` is lower than `TRANSCRIPT_LOW_HEIGHT` (336): no transcript header, transcript's least height 0 |

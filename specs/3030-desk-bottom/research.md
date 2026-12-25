@@ -3,9 +3,17 @@
 ## R1. Which controls show in the row
 
 - **Decision**: two forms, chosen by the box's own measured width: the whole row from 680 px, else "+", model and Send.
-- **Rationale**: FR-002 names exactly two forms. The box is 720 px wide at 1440x900 with the list open and the right column shown
-  (1440 − 300 − 340 − 30, capped at `COLUMN_WIDTH`), where the approved design draws the wide form. The seven controls with their usual
-  values need about 650 px in English and slightly more in Polish; longer values shorten with an ellipsis.
+- **Rationale**: FR-002 names exactly two forms. The seven controls with their usual values need about 650 px in English and slightly
+  more in Polish; longer values shorten with an ellipsis. The box is as wide as its pane less 30 px of padding (R13). With the
+  list at its 300 px, on the desk:
+
+  | Window | Pane, less the right column | Box | Form |
+  |---|---|---|---|
+  | 1920x1080 | 1620 − 340 | 1250 | wide |
+  | 1440x900 | 1140 − 340 | 770 | wide, as the approved design draws it |
+  | 1280x800 | 980 − 340 | 610 | narrow; wide with the list collapsed |
+  | 1024x800 | 724, no right column | 694 | wide |
+  | 390x844 | 390 | 360 | narrow |
 - **Rejected**: moving controls out one by one (a different row at every width, hard to learn and to test); measuring the chips'
   natural width (flips when a model's name changes); the window's breakpoint (wrong beside the drawer and the right column).
 
@@ -18,11 +26,26 @@
 
 ## R3. Where the box says things
 
-- **Decision**: all of it above the box, in one scroll area that gives way before the box does.
+- **Decision**: all of it above the box, in one scroll area that gives way before the box does, but not below 96 px (or its content, if
+  less). For that least height the conversation's header and lines yield, only in a view lower than 336 px.
 - **Rationale**: the box is anchored to the bottom, so what grows above it never moves the row under the pointer, and the control row
   cannot be pushed out of view by pictures or the command list. FR-005 allows inside or above.
+- **Height with an item waiting** (estimates from the styles; the constants are set from the measured heights in M1). The chat has 344 px,
+  of which 20 are padding and 45 the session's header: `transcript-view` is about 279 px.
+
+  | Part | Header drawn | Low view with notes |
+  |---|---|---|
+  | transcript header and gap | 71 | 0 |
+  | box | 104 | 104 |
+  | gaps around the notes | 20 | 20 |
+  | least transcript | 40 | 0 |
+  | left for the notes | 44: less than one banner | 155: 96 kept, 59 to the conversation |
+
+  All parts at their least with the header need 331 px, hence 336. With the "Connection lost" banner (about 51 px) the 96 px still fit.
 - **Rejected**: pictures and the command list inside the box (then the box needs its own inner scrolling to keep the row); a fixed
-  cap on the notes (flex order does it without a number).
+  cap on the notes (flex order does it without a number); no least height (the notes shrink to a sliver on a phone with an item
+  waiting, and a failed send goes unseen); taking the room from the waiting item (at 375x667 it is already at its least, 128 px); a higher
+  `DESK_CHAT_HEIGHT` at all times (takes the item's room for notes that are rarely there).
 
 ## R4. The choices' state
 
@@ -91,3 +114,12 @@
 - **Decision**: the strip's: `error` role with "near the limit".
 - **Rationale**: the spec says "as in today's strip"; the `warning` role is about 4:1 on white in the light theme, under R-COLOR-3 for text.
 - **Rejected**: `warning` for the text; a new token.
+
+## R13. Width of the message box
+
+- **Decision**: the pane's full width less its padding, for every session, at every size; no upper limit. The transcript's text keeps
+  `COLUMN_WIDTH`.
+- **Rationale**: the user's words, "make the input wider to fill the whole space" (FR-017). The composer is shared (FR-006), so one
+  rule holds on the desk and on All sessions. The padding is what the headers above keep too, so the edges line up.
+- **Rejected**: the desk only (two looks of one box, against FR-006); edge to edge without the padding (the border would touch the
+  dividers); widening the text as well (not asked, and against R-TCARD-1); a larger cap (leaves space unfilled on a large screen).

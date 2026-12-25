@@ -2,6 +2,11 @@
 
 Test ids are the tests' interface; texts are ids in `en.json` and `pl.json`.
 
+## Width
+
+`composer-scroll`, `composer-notes` and `composer-box` are as wide as `transcript-view`; the content of `transcript-scroll` is at most 720 px
+wide and centred.
+
 ## Row (`composer-actions`, inside `composer-box`)
 
 | Form | Start | End |
@@ -25,6 +30,9 @@ the current one selected and ticked.
 In this order, each only when it applies: failed send (`composer-failed`, alert), `composer-attach-refused` (alert), refused command (alert),
 `mode-auto-unavailable` (alert), refused choice (alert), `composer-pictures`, `command-palette`, status line (disconnected text; `composer-hint`
 while the field has the focus and Enter sends).
+
+The area scrolls. It is never lower than its content or 96 px, whichever is less; what appears, and the highlighted command, is scrolled into
+view. While it holds more than the status line in a low view, `transcript-header` is not drawn.
 
 ## Status in the list (`desk-status`, `role="group"`, named `status.label`)
 

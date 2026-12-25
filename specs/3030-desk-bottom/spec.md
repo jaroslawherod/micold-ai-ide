@@ -28,6 +28,8 @@ This feature rearranges those. It changes nothing in what the controls do.
 - Q: What gives way when a low window or many daemons leave too little height for the status? → A: The plan usage lines, which scroll in an area of limited height; the connection and the daemon count stay in view. _(agent-resolved: spec review round 1)_
 - Q: How does a touch user read the status while the list is collapsed? → A: Pressing the mark shows the same words as hover and focus. _(agent-resolved: spec review round 1; .specify/memory/constitution.md#VI. Linux Daemons, Web Client Reach)_
 - Q: At which sizes do the press counts to another coordinator's question hold? → A: At 1440x900 and 390x844; a wide screen without the right column may take 2. _(agent-resolved: spec review round 1; docs/development/ui-design-rules.md#Coordinator desk)_
+- Q: How wide is the message box on a wide screen? → A: "make the input wider to fill the whole space": it spans its pane, less the pane's own padding, instead of the transcript's column. _(user, 2026-12-25)_
+- Q: Does the transcript's text get wider too? → A: No, it keeps its centred reading width: the user asked for the input only, and long lines are hard to read. _(agent-resolved: docs/development/ui-design-rules.md#Transcript cards)_
 
 ## Terms
 
@@ -63,6 +65,10 @@ message; then open a session from All sessions and find the same box.
    works the same.
 6. **Given** a coordinator's chat, **Then** the empty field's prompt names the coordinator; in any other
    session it keeps today's text.
+7. **Given** a wide screen, **Then** the message box fills the width of its pane, on the main screen (between the
+   coordinator list and the right column, where there is one) and in a session opened from All sessions, while
+   the transcript's text keeps its reading width; **When** the window or the list changes width, **Then** the box
+   follows.
 
 ---
 
@@ -134,7 +140,8 @@ select coordinator A and open both, on a wide screen (list open and collapsed) a
 - **Widths**: the box follows its own width, not the window's: from 320 px up, controls that do not fit move
   into "+", and neither the row nor the page scrolls sideways, also with the longer Polish texts.
 - **Phone with something waiting**: the first waiting item and the whole message box are both in view at
-  390x844, as before this change.
+  390x844, as before this change. A failed send, a refused file, attached pictures or the command list are then
+  in view too, scrolling in their own area if they are long; the conversation above gives them the room (FR-005).
 - **Read only**: a user who may not change things has no message box, as today, and sees the same status.
 - **Browser differences (Principle VI)**: the same in Chromium, Firefox and WebKit, by keyboard and with a
   screen reader; right-to-left mirrors the box and the status.
@@ -155,9 +162,13 @@ select coordinator A and open both, on a wide screen (list open and collapsed) a
 - **FR-004**: Every control MUST do what it does today, by pointer, touch and keyboard, including the send,
   new-line and message-history keys, dropping a picture, and the states in which a control is unavailable.
 - **FR-005**: Everything the message box shows for a message (pictures, command list, hint, notices, errors)
-  MUST be inside or above the box.
+  MUST be inside or above the box, and MUST stay readable in a low window and on a phone with an item waiting:
+  at least one whole notice, row of pictures or command is in view, and the rest is reached by scrolling.
 - **FR-006**: The same message box MUST be used for every session that has one, on the main screen and from
   All sessions. In a coordinator's chat the empty field's prompt MUST name the coordinator.
+- **FR-017**: The message box, with what it shows above itself, MUST span the full width of its pane, less the
+  pane's own padding, at every window width, on the main screen and in a session opened from All sessions. The
+  transcript's text MUST keep its reading width.
 
 **Status**
 
@@ -191,7 +202,8 @@ select coordinator A and open both, on a wide screen (list open and collapsed) a
   dark and light themes.
 - **FR-015**: End-to-end tests MUST cover, wide and at phone width: nothing below the message box, each
   control of FR-002 used from the box, the status in the list and in the phone's menu including the plan
-  warning, opening another coordinator's question, and the mark on the phone's menu button.
+  warning, opening another coordinator's question, the mark on the phone's menu button, the width of the message
+  box (FR-017), and on a phone with a question waiting what the box has to say (FR-005).
 - **FR-016**: The user guide (web client and coordinators pages) and the project's UI design rules for the
   message box and the main screen MUST describe the new layout in the same change.
 
@@ -209,6 +221,10 @@ select coordinator A and open both, on a wide screen (list open and collapsed) a
   within 1 press at 1440x900 and 2 at 390x844.
 - **SC-005**: The changed screens pass the product's automated accessibility, translation-completeness,
   right-to-left and dark/light screenshot checks with no findings.
+- **SC-006**: At 1440x900, 1920x1080 and 390x844, on the main screen and in a session from All sessions, the message
+  box is as wide as its pane's content area (within 1 px), and the transcript's text column is at most 720 px wide.
+- **SC-007**: At 375x667 and 390x844 with a question waiting, each of a failed send, a refused file, an attached
+  picture and the selected command is wholly in view together with the whole message box.
 
 ## Assumptions
 

@@ -16,3 +16,7 @@ status is in the menu that holds the coordinator list.
 
 The frames draw no permission mode or effort control, and the phone frame no commands or expand control; the
 issue requires that all of them still work.
+
+**Changed by the user after the approval (2026-12-25):** "make the input wider to fill the whole space". The
+message box fills the width of its pane on every screen that has it; the transcript's text keeps its reading
+width. Where the frames show the box as wide as the transcript, this note wins (spec FR-017).
