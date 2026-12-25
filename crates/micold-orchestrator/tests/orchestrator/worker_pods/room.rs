@@ -259,6 +259,28 @@ impl Stand {
         self.all_read().await;
     }
 
+    /// The daemon of `office` links again, and only then is its coordinator told to read its inbox.
+    async fn typed_when_it_links(&self, office: &Office) {
+        let areas = self.listener.home(&office.daemon).unwrap();
+        let areas = areas.join("data/coordinator-areas");
+        let area = areas
+            .join(&office.coordinator)
+            .join(".claude/worktrees/state");
+        // Its turns end: what is typed in one that does not is held back.
+        let turn = crate::structured::fixture("text-turn.jsonl");
+        crate::structured::stream_script(&area, &format!("on-message {}\n", turn.display()));
+        let typed = || {
+            let lines = crate::structured::stdin_lines(&area);
+            lines.iter().filter(|l| l.contains("read_inbox")).count()
+        };
+        let before = typed();
+        // The look's own delivery is over by the next tick.
+        tokio::time::sleep(Duration::from_millis(2_500)).await;
+        assert_eq!(typed(), before);
+        self.listener.revive(&office.daemon);
+        until("the message is typed", async || typed() > before).await;
+    }
+
     /// Every message is read, so that none holds back the next.
     async fn all_read(&self) {
         self.sql("UPDATE message_state SET acked_at = 1 WHERE acked_at IS NULL")
@@ -626,24 +648,48 @@ async fn room_announced_before_the_daemon_links_is_typed_when_it_does() {
         stand.announced(&office).await == [[task.clone()]]
     })
     .await;
-    let areas = stand.listener.home(&office.daemon).unwrap();
-    let areas = areas.join("data/coordinator-areas");
-    let area = areas
-        .join(&office.coordinator)
-        .join(".claude/worktrees/state");
-    // Its turns end: what is typed in one that does not is held back.
-    let turn = crate::structured::fixture("text-turn.jsonl");
-    crate::structured::stream_script(&area, &format!("on-message {}\n", turn.display()));
-    let typed = || {
-        let lines = crate::structured::stdin_lines(&area);
-        lines.iter().filter(|l| l.contains("read_inbox")).count()
-    };
-    let before = typed();
-    // The look's own delivery is over by the next tick.
-    tokio::time::sleep(Duration::from_millis(2_500)).await;
-    assert_eq!(typed(), before);
-    stand.listener.revive(&office.daemon);
-    until("the message is typed", async || typed() > before).await;
+    stand.typed_when_it_links(&office).await;
+}
+
+/// #2977: the prompt that waits for a daemon is not only in the memory of one orchestrator. One that
+/// was stored before a restart is typed by the next, once the daemon is there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_that_waited_when_the_orchestrator_stopped_is_typed_after_the_restart() {
+    let (stand, office) = Stand::with_office().await;
+    stand.places(1);
+    let task = stand.enqueue(&office, "one").await;
+    stand.rests(&[&office], 1).await;
+    stand.listener.kill(&office.daemon);
+    stand.goes_offline(&office.daemon).await;
+    stand.places(2);
+    // Past the pause between two looks. Nobody reads it: `told_of` would mark it read.
+    stand.later(10);
+    until("the look told it", async || {
+        stand.announced(&office).await == [[task.clone()]]
+    })
+    .await;
+    let stand = stand.restart().await;
+    stand.typed_when_it_links(&office).await;
+}
+
+/// #2977: also a coordinator with no item and no worker left, here after a `create_worktree` of its
+/// own that failed, is told after the restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_start_that_left_nothing_is_typed_after_a_restart() {
+    let (stand, office) = Stand::with_office().await;
+    let failed = DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::StorageFailed);
+    stand.listener.play(Play::Refuse(failed));
+    let args = json!({"project": A, "branch": "x"});
+    stand.call(&office, "create_worktree", args).await.unwrap();
+    stand.listener.kill(&office.daemon);
+    stand.goes_offline(&office.daemon).await;
+    until("the start failed", async || {
+        !stand.told(&office).await.is_empty() && stand.workers().await.is_empty()
+    })
+    .await;
+    assert_eq!(stand.told(&office).await[0].0, "worker_start_failed");
+    let stand = stand.restart().await;
+    stand.typed_when_it_links(&office).await;
 }
 
 /// Review A F3, FR-033: a cluster that does not answer is one that cannot be read. The start is

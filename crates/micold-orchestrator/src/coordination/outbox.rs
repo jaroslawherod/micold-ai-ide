@@ -85,10 +85,10 @@ impl Outbox {
 /// The unread messages of the reader `session` (`None`: the coordinator) that have a pointer
 /// outstanding.
 pub(crate) fn outstanding<'a>(
-    all: &'a [(StoredMessage, MessageState)],
+    all: impl IntoIterator<Item = &'a (StoredMessage, MessageState)>,
     session: Option<&str>,
 ) -> Vec<&'a str> {
-    all.iter()
+    all.into_iter()
         .filter(|(m, s)| {
             m.message.to_session.as_deref() == session && s.pointer_pending && s.acked_at.is_none()
         })
