@@ -43,7 +43,13 @@ decisions:
     answer: "A mark at the bar's foot with the whole status in words on hover, focus and for screen readers (FR-010)"
     by: agent-resolved
     evidence: "apps/client/src/features/platform/shell/NavigationRail.tsx has no footer; without it the strip's content would be lost"
-reviews: []
+reviews:
+  - review: Review spec
+    round: 1
+    scope: design
+    snapshot: "7eef5f6f71105b83f39d83c65a7ba7138bb449da:6ea9e3ea4c0de659d83499ebf54c721609f611ab"
+    head: 6ea9e3ea4c0de659d83499ebf54c721609f611ab
+    verdict: "PENDING (prompt written, the orchestrator dispatches the reviewer)"
 declined: []
 handover: None.
 escalation: None.
