@@ -7,7 +7,6 @@ daemon start-up out of `main.rs`. These are the other files.
 | Path | Reason |
 |---|---|
 | .gitattributes | the 027 settings contract shows the removed `daemon` block, so it is no longer a test input but documentation (T035) |
-| .github/workflows/ci.yml | the CI job, task, map row, page and Cargo targets of the deleted `sandbox_real_*` daemon suites, as PR #3002 has them; Cargo.toml also has the renamed `pod_git_setup_without_data_dir` (T034) |
 | README.md | the removed `daemon` task is replaced by `local-stack` (review A round 1, F5) |
 | apps/client/src/features/fleet/DaemonConnections.tsx | a removed kind is shown as "runtime no longer supported" (US5 scenario 1, review B round 1, F1) |
 | apps/client/src/i18n/en.json | the text of that line (US5 scenario 1) |
@@ -49,7 +48,7 @@ daemon start-up out of `main.rs`. These are the other files.
 | crates/micold-core/tests/settings_released_image_migration.rs | tests only the removed read path of the retired image key, deleted (T035) |
 | crates/micold-core/tests/settings_retired_image_namespace.rs | tests only the removed read path of the retired image key, deleted (T035) |
 | crates/micold-core/tests/settings_roundtrip.rs | module list or tests on the kubernetes-only `Kind`, `DaemonRuntime` and settings (T033, T034, T034a, T035) |
-| crates/micold-daemon/Cargo.toml | the CI job, task, map row, page and Cargo targets of the deleted `sandbox_real_*` daemon suites, as PR #3002 has them; Cargo.toml also has the renamed `pod_git_setup_without_data_dir` (T034) |
+| crates/micold-daemon/Cargo.toml | the renamed test `pod_git_setup_without_data_dir` (T034) |
 | crates/micold-daemon/src/access/credential_config.rs | branches, comments or unit tests on the removed kinds; a pod's provisioned file is not edited from the web (T034) |
 | crates/micold-daemon/src/access/git_credential.rs | branches, comments or unit tests on the removed kinds; a pod's provisioned file is not edited from the web (T034) |
 | crates/micold-daemon/src/access/git_identity.rs | branches, comments or unit tests on the removed kinds; a pod's provisioned file is not edited from the web (T034) |
@@ -58,7 +57,6 @@ daemon start-up out of `main.rs`. These are the other files.
 | crates/micold-daemon/src/platform/cli.rs | start-up moved here from `main.rs` in the restructure; the refusals and exit 2 (T032, T034, T035) |
 | crates/micold-daemon/src/platform/config_check.rs | start-up moved here from `main.rs` in the restructure; the refusals and exit 2 (T032, T034, T035) |
 | crates/micold-daemon/src/platform/config_load.rs | start-up moved here from `main.rs` in the restructure; the refusals and exit 2 (T032, T034, T035) |
-| crates/micold-daemon/src/platform/os/unix.rs | branches, comments or unit tests on the removed kinds; a pod's provisioned file is not edited from the web (T034) |
 | crates/micold-daemon/src/platform/startup_edit.rs | branches, comments or unit tests on the removed kinds; a pod's provisioned file is not edited from the web (T034) |
 | crates/micold-daemon/src/platform/startup_script.rs | branches, comments or unit tests on the removed kinds; a pod's provisioned file is not edited from the web (T034) |
 | crates/micold-daemon/src/platform/state.rs | branches, comments or unit tests on the removed kinds; a pod's provisioned file is not edited from the web (T034) |
@@ -74,45 +72,11 @@ daemon start-up out of `main.rs`. These are the other files.
 | crates/micold-daemon/tests/config_projects.rs | test configured or expected a removed kind; now `kubernetes` (T034) |
 | crates/micold-daemon/tests/config_reload.rs | test configured or expected a removed kind; now `kubernetes` (T034) |
 | crates/micold-daemon/tests/fatal_startup_is_logged.rs | the two tests M4 left for this milestone, now on kind `kubernetes` (T032, T025a exception) |
-| crates/micold-daemon/tests/fixtures/mise-c-crate/Cargo.toml | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/fixtures/mise-c-crate/build.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/fixtures/mise-c-crate/hello.c | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/fixtures/mise-c-crate/mise.toml | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/fixtures/mise-c-crate/src/main.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
 | crates/micold-daemon/tests/gh_shim.rs | test configured or expected a removed kind; now `kubernetes` (T034) |
 | crates/micold-daemon/tests/git_credential_config.rs | test configured or expected a removed kind; now `kubernetes` (T034) |
 | crates/micold-daemon/tests/idle_race.rs | the two tests M4 left for this milestone, now on kind `kubernetes` (T032, T025a exception) |
 | crates/micold-daemon/tests/mcp/mcp_depth_limit.rs | test configured or expected a removed kind; now `kubernetes` (T034) |
 | crates/micold-daemon/tests/pod_git_setup_without_data_dir.rs | test configured or expected a removed kind; now `kubernetes` (T034) |
-| crates/micold-daemon/tests/sandbox_real_ai_cli.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_ai_cli_sessions.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_boundary.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_fingerprint.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_history.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_idle.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_limits.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_mcp.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_mise_setup.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_multi_daemon.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_multi_daemon_container.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_multi_daemon_host.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_no_user_credentials.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_parity.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_provision.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_self_install.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_session_start.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_staleness.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_startup.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_support/daemon_config_delivery.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_support/daemon_config_render.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_support/mod.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_support/standin-cli/failing/bin/cli.sh | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_support/standin-cli/failing/package.json | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_support/standin-cli/good/bin/cli.sh | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_support/standin-cli/good/package.json | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_support/standin-cli/slow/bin/cli.sh | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_support/standin-cli/slow/package.json | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
-| crates/micold-daemon/tests/sandbox_real_toolchain_path.rs | starts a daemon of kind `container`, which no longer starts, so it cannot pass; deleted whole (part of T041c pulled forward; PR #3002 for #2998 deletes the same files) |
 | crates/micold-daemon/tests/sessions/diagnostics.rs | test configured or expected a removed kind; now `kubernetes` (T034) |
 | crates/micold-daemon/tests/settings/catalog_adoption.rs | test configured or expected a removed kind; now `kubernetes` (T034) |
 | crates/micold-daemon/tests/settings/settings_service_write_refuses_failed_read.rs | test configured or expected a removed kind; now `kubernetes` (T034) |
@@ -138,13 +102,11 @@ daemon start-up out of `main.rs`. These are the other files.
 | crates/micold-orchestrator/tests/orchestrator_tls/tls_support.rs | test configured or expected a removed kind; now `kubernetes` (T034) |
 | crates/micold-orchestrator/tests/support/linked_daemon.rs | test configured or expected a removed kind; now `kubernetes` (T034) |
 | deploy/examples/compose/daemon.toml | the orchestrator reads this file and would refuse kind `container` (T034) |
-| docs/development/ci-pipeline.md | the CI job, task, map row, page and Cargo targets of the deleted `sandbox_real_*` daemon suites, as PR #3002 has them; Cargo.toml also has the renamed `pod_git_setup_without_data_dir` (T034) |
 | docs/user-guide/kubernetes-daemons.md | pointer to the refusal section, or a note that the page describes a removed runtime (T036); the pages go in M12 |
 | docs/user-guide/remote-daemon-tailscale.md | pointer to the refusal section, or a note that the page describes a removed runtime (T036); the pages go in M12 |
 | docs/user-guide/remote-daemons.md | pointer to the refusal section, or a note that the page describes a removed runtime (T036); the pages go in M12 |
 | docs/user-guide/sandboxed-daemon.md | pointer to the refusal section, or a note that the page describes a removed runtime (T036); the pages go in M12 |
-| mise.toml | the CI job, task, map row, page and Cargo targets of the deleted `sandbox_real_*` daemon suites, as PR #3002 has them; Cargo.toml also has the renamed `pod_git_setup_without_data_dir` (T034) |
-| scripts/ci/ci-e2e-map.txt | the CI job, task, map row, page and Cargo targets of the deleted `sandbox_real_*` daemon suites, as PR #3002 has them; Cargo.toml also has the renamed `pod_git_setup_without_data_dir` (T034) |
+| mise.toml | the `daemon` task, which ran a daemon without a file and now only gets the refusal, is removed (review A round 1, F5) |
 | scripts/tests/documentation-set.test.sh | the 027 settings contract shows the removed `daemon` block, so it is no longer a test input but documentation (T035) |
 | scripts/tests/retired-env-release.test.sh | starts the release daemon, now with a kubernetes file (T034) |
 

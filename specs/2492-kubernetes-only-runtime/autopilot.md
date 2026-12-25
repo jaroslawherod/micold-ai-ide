@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-7p7rd2
 - **Started**: 2026-12-13
 - **Phase**: milestone M6
-- **Next step**: reviews A and B of M6 round 1 (prompts in the unit's scratchpad), then the PR. Remaining: M8 to M13
+- **Next step**: review round 2 of M6 (fix diff, A and B; prompt in the unit's scratchpad), then the PR. Remaining: M8 to M13
 
 ## Pull requests
 
@@ -128,6 +128,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A | 1 | 2613 | 882bf6f4320be4551cdfe3d37e2a9aa197babf5e | f3485d53c169b112adf490f72011fb973603356a:67a538278a7b2b1cad525b4ce68dc964ab86afcd | CHANGES: F1 MAJOR e2e host kind fixed; F2, F3 MINOR fixed |
 | A | 2 | 2613 | c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | a42353afa6618e99d9b34e073036c50096de3a57:c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | CLEAN (fix diff, sonnet) |
 | B | 1 | 2613 | c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | a42353afa6618e99d9b34e073036c50096de3a57:c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | CLEAN (Verify green; no plan drift) |
+| A | 1 | M6 | fbc6a1a1f02669246be5fa1e876805996d05cad0 | 026f6f08edfc20d39c6c087884309d8dc82c9045:fbc6a1a1f02669246be5fa1e876805996d05cad0 | CHANGES: 3 MAJOR (orchestrator store moved without data_dir; migration command without the file; daemon.home ignored), 3 MINOR; all fixed |
+| B | 1 | M6 | fbc6a1a1f02669246be5fa1e876805996d05cad0 | 026f6f08edfc20d39c6c087884309d8dc82c9045:fbc6a1a1f02669246be5fa1e876805996d05cad0 | CHANGES: 1 MAJOR (US5 scenario 1: removed kind not shown as unsupported), 3 MINOR; all fixed |
 
 ## Declined review findings
 
@@ -159,7 +161,7 @@ None.
 
 - M5a review A+B (one sonnet reviewer, snapshot 60873d2b:e26151e39): CLEAN; one MINOR (README whitespace) fixed.
 
-- M6: `sandbox_real_*` daemon suites deleted here, ahead of T041c: they start daemons of kind `container`. PR #3002 (#2998) deletes the same files; whichever merges second takes main and keeps the deletion. Left for it: core `sandbox_real_*`, orchestrator `ssh_real*` (no longer able to start a daemon), task `test-ssh`.
+- M6: PR #3002 (#2998) merged before this one and deleted the `sandbox_real_*` daemon suites, `ssh_real*` and `test-ssh`; part of T041c is done there.
 - M8: the write path of `startup_edit` and `env_allowlist_edit` has no caller that can succeed (a pod's file is provisioned, so `editable` is always false), nor have the web client's edit forms for them. Remove both, or give pods a way to save.
 - M8: `ai_cli_seed` and `prepare_host_config_dir` have no caller at start-up any more; `[listen] tcp` is accepted and never served; the `MICOLD_IMAGE_REFERENCE` warning still names `daemon.image`, which is ignored.
 - M12: `sandboxed-daemon.md`, `remote-daemons.md` and `remote-daemon-tailscale.md` only carry a "Removed" note so far.
