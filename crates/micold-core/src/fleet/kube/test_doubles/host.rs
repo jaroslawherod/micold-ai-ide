@@ -1,5 +1,5 @@
 //! A scripted SSH host and daemon ends for the Kubernetes start tests (feature 686): the pod's
-//! SSH answers `run`s in order and hands out one bridge. Shared by the core and client tests.
+//! SSH answers `run`s in order and hands out one bridge.
 
 use std::collections::VecDeque;
 use std::io;

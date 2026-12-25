@@ -11,7 +11,6 @@ pub mod effort;
 mod event;
 mod history;
 pub mod input;
-pub mod insights;
 mod lines;
 pub mod model;
 mod parse;
@@ -19,8 +18,6 @@ pub mod permission;
 pub mod plain;
 mod saved;
 mod saved_queue;
-pub(crate) mod sync;
-pub mod transcript;
 mod turn;
 mod user_message;
 

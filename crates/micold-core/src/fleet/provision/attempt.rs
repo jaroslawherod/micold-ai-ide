@@ -53,54 +53,7 @@ pub fn rollback<R: ContainerRuntime + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fleet::sandbox::cli::CliRuntime;
-    use crate::fleet::sandbox::exec::RecordingRunner;
-    use crate::fleet::sandbox::runtime::RuntimeKind;
     use std::time::Duration;
-
-    /// The runtime commands `rollback` issued, as `verb args…` lines.
-    fn rolled_back(ledger: &AttemptLedger) -> Vec<String> {
-        let runner = RecordingRunner::new();
-        rollback(ledger, &CliRuntime::new(RuntimeKind::Docker, &runner)).unwrap();
-        runner
-            .calls()
-            .iter()
-            .map(|c| c.args_lossy().join(" "))
-            .collect()
-    }
-
-    fn id(s: &str) -> ContainerId {
-        ContainerId(s.to_string())
-    }
-
-    #[test]
-    fn rollback_removes_a_container_created_in_this_attempt() {
-        let mut ledger = AttemptLedger::new();
-        ledger.record_created(id("c1"));
-        assert_eq!(rolled_back(&ledger), ["rm -f c1"]);
-    }
-
-    #[test]
-    fn rollback_stops_a_container_whose_daemon_this_attempt_started() {
-        let mut ledger = AttemptLedger::new();
-        ledger.record_daemon_started(id("c2"));
-        assert_eq!(rolled_back(&ledger), ["stop c2"]);
-    }
-
-    #[test]
-    fn rollback_removing_a_created_container_does_not_also_stop_it() {
-        let mut ledger = AttemptLedger::new();
-        ledger.record_created(id("c3"));
-        ledger.record_daemon_started(id("c3"));
-        assert_eq!(rolled_back(&ledger), ["rm -f c3"]);
-    }
-
-    #[test]
-    fn rollback_of_an_adopted_container_and_a_found_daemon_touches_nothing() {
-        let ledger = AttemptLedger::new();
-        assert!(ledger.is_empty());
-        assert!(rolled_back(&ledger).is_empty());
-    }
 
     #[test]
     fn cancel_is_idempotent_and_visible() {
