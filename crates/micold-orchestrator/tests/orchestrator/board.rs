@@ -619,7 +619,7 @@ fn a_dependent_waits_without_a_place_until_its_dependency_is_in_review() {
         let listed = w.call("c1", "list_queue", json!({})).unwrap();
         assert_eq!(
             listed["boards"][0]["phases"]["ci"],
-            json!({"n": 1, "limit": 6, "paused": 1})
+            json!({"n": 1, "limit": 6, "on_hold": 0, "paused": 1})
         );
         w.read(&one, PrState::Open, Ci::Passing);
         assert_eq!(
