@@ -16,6 +16,7 @@
 #   W7  one worker fills its memory up to the worker limit: the coordinator and the other worker answer meanwhile and keep their pods.
 #   W8  the coordinator's pod and claim deleted: the next session is told that the worker runs, and the worker is not touched; then
 #       another image name in the template: the worker goes on in its own pod.
+#   T1  the values of a project (#2996): the CRD and its rules, the limits in the template, and the reference on a worker's instance.
 #
 # A worker's CLI is signed out here and records no conversation, and without one nothing is resumed: W5 to W8 write the one it would
 # have recorded (record_conversation of crates/micold-e2e/src/platform/mcp_tools.rs).
