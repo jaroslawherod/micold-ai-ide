@@ -4954,10 +4954,10 @@
             }
           ],
           "default": {
-            "model": null,
             "effort": null,
-            "worker_model": null,
-            "worker_effort": null
+            "model": null,
+            "worker_effort": null,
+            "worker_model": null
           },
           "description": "What its session and its workers start on (#2811)."
         },
@@ -5106,10 +5106,10 @@
             }
           ],
           "default": {
-            "model": null,
             "effort": null,
-            "worker_model": null,
-            "worker_effort": null
+            "model": null,
+            "worker_effort": null,
+            "worker_model": null
           },
           "description": "What its session and its workers start on (#2811)."
         },

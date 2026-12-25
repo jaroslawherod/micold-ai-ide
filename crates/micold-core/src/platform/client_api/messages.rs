@@ -5797,7 +5797,9 @@ mod coordinator_wire_tests {
         assert_eq!(
             serde_json::to_value(&answer).unwrap(),
             json!({"id": 1, "type": "coordinator",
-                "coordinator": {"id": "c1", "name": "api", "projects": ["a", "b"]}})
+                "coordinator": {"id": "c1", "name": "api", "projects": ["a", "b"],
+                    "choices": {"model": null, "effort": null, "worker_model": null,
+                        "worker_effort": null}}})
         );
     }
 
