@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-hy29le
 started: 2026-12-23
-phase: close
-next_step: "Close: one fresh review of the close diff (prompt /tmp/s/reviews/close-review.md), then record its verdict, set phase done and next_step handoff, open the close PR (title and body in /tmp/s). T047 stays open: its visual pass C needs a person with the local stack."
+phase: done
+next_step: handoff
 prs:
   - pr: 2918
     purpose: Design
@@ -826,7 +826,7 @@ tasks:
     model: opus
     effort: default
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: held-task-fix
         status: run
@@ -1333,7 +1333,7 @@ reviews:
     scope: close
     snapshot: "623d4cffd89d315a6b366e01275bb74095ad6bc0:1726cb9640ed59d45879d213863f687ab36b8741"
     head: 1726cb9640ed59d45879d213863f687ab36b8741
-    verdict: pending
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
