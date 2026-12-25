@@ -12,9 +12,9 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-tdnb7t
 started: 2026-12-25
-phase: milestones
-next_step: "review A round 2, of the fixes only, then CI on the pull request"
-prs: []
+phase: done
+next_step: "handoff once PR #3012 has merged"
+prs: [3012]
 milestones:
   - id: M6
     tasks: T065-T077
@@ -140,6 +140,12 @@ reviews:
     snapshot: "6b2b0e7b93f5873a5df041a7102efa5c9aadaaf4:10f958985afa8f285cd21e6ceb599690727f2c11"
     head: 47e3fdd14a328648dedc100011ca9cef960d6803
     verdict: "CHANGES F1, F2 MAJOR, F3 to F5 MINOR; all fixed in 47e3fdd14, each with a test that was red; round 2 checks the fixes"
+  - review: Review A
+    round: 2
+    scope: M6
+    snapshot: "6b2b0e7b93f5873a5df041a7102efa5c9aadaaf4:10f958985afa8f285cd21e6ceb599690727f2c11"
+    head: 10f958985afa8f285cd21e6ceb599690727f2c11
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
