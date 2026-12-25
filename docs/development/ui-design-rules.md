@@ -108,7 +108,7 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 
 ## Density
 
-- **R-DENS-1** Relaxed. A list row is at least 30 px tall; a touch target at least 40 px.
+- **R-DENS-1** Relaxed. A list row is at least 30 px tall; a touch target at least 40 px (the icon buttons in tree rows are 32 px).
 - **R-DENS-2** The tree (sidebar) is the only compact surface; it keeps the `bodySmall` size and
   `spacing.xs` row gaps, and keeps its level cues (daemon, project, worktree) when text is truncated.
 
@@ -222,10 +222,10 @@ from the caller (i18n). `tests/ui/kit.test.tsx` renders every variant in light a
 
 | Primitive | Use | Rules |
 |---|---|---|
-| `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`, `bodyLarge` for message text, `labelMedium`) and `tone` (`default`, `muted`, `danger`, `accent`) | R-TYPE-1..4 |
+| `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`, `bodyLarge` for message text, `labelMedium`) and `tone` (`default`, `muted`, `danger`, `accent`, `onAccent` for text on an accent fill) | R-TYPE-1..4 |
 | `AppSpan` | a run inside an `AppText`: `bold`, `italic`, `strike`, `code` or a `link`; keeps the size and colour around it | R-TYPE-3 |
 | `AppButton` | `emphasis` `primary` / `tonal` / `text` (default) / `destructive`; `compact` for the sidebar; `selected` for chip use; `loading`, `disabled` | R-BTN-1/2, R-DENS-1 |
-| `AppTextField` | the one outlined field; `error` shows as text under it, replacing `helper` | R-INPUT-1 |
+| `AppTextField` | the one outlined field; `error` shows as text under it, replacing `helper`; `placeholder` (in place of the floating label), a `trailing` icon button and `dense` for the sidebar filter | R-INPUT-1 |
 | `AppCard` | flat surface; `padding` `none`/`sm`/`md`/`lg`, `gap`; `status` `error`/`warning` colours the edge of a failed or waiting item; `raised` only for floating things (menus) | R-CARD-1, R-ELEV-1/2 |
 | `AppPill` | a state in one word, with an optional icon; `tone` `neutral`/`success`/`warning`/`error` | R-SHAPE-1, R-COLOR-2/4 |
 | `AppListRow` | title, optional second line, `level` 0-3 for tree depth (indent and guide stay put when the title truncates), `selected` | R-LIST-1, R-DENS-2 |
