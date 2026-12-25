@@ -1,9 +1,10 @@
 // A coordinator's question to the user (#2778 M4, #2989 FR-009): who asked and when, the question, and the
 // answer by an option or in the user's own words. A question only the user answers takes words beside its
 // options (BUG-2936); the field opens on its action there, and shows at once when there are no options.
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { View } from "react-native";
 import type { QuestionRow } from "@micold/protocol";
+import { useDraft } from "../../platform/drafts";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useMayChange } from "../../platform/api/useMayChange";
 import { useRequest } from "../../platform/api/useRequest";
@@ -23,21 +24,24 @@ export interface QuestionCardProps {
   /** An answer is on its way, and it was taken. */
   onTry?(): void;
   onTaken?(): void;
+  /** Lets go of an answered question that is shown only to say who answered first. */
+  onSeen?(): void;
 }
 
-export function QuestionCard({ question: q, asker, focus, onTry, onTaken }: QuestionCardProps) {
+export function QuestionCard({ question: q, asker, focus, onTry, onTaken, onSeen }: QuestionCardProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
   const coordinators = useSnapshot((s) => s.snapshot?.coordinators);
   const { busy, failure, run } = useRequest();
-  const [text, setText] = useState("");
-  const [own, setOwn] = useState(false);
   const card = useRef<React.ComponentRef<typeof View>>(null);
   useEffect(() => {
     if (focus) (card.current as unknown as { focus?(): void } | null)?.focus?.();
   }, [focus]);
   const id = q.request_id;
+  // A half-typed answer outlives a remount of the page (#2989).
+  const [text, setText] = useDraft(`answer:${id}`, "");
+  const [own, setOwn] = useDraft(`answer-own:${id}`, false);
   const options = q.options.length > 0;
   const takesText = !options || q.user_only === true;
   const answer = (value: { text: string } | { option: string }) => {
@@ -46,6 +50,7 @@ export function QuestionCard({ question: q, asker, focus, onTry, onTaken }: Ques
       () => orchestrator.answerQuestion(id, value),
       () => {
         setText("");
+        setOwn(false);
         onTaken?.();
       },
     );
@@ -111,6 +116,11 @@ export function QuestionCard({ question: q, asker, focus, onTry, onTaken }: Ques
                 {t(failure)}
               </AppText>
             </View>
+          ) : null}
+          {q.status === "answered" && onSeen && !busy ? (
+            <Row>
+              <AppButton label={t("desk.question.seen")} testID={`question-seen-${id}`} onPress={onSeen} />
+            </Row>
           ) : null}
         </View>
       </AppCard>

@@ -21,6 +21,7 @@ import { OverflowMenu } from "../../../ui/OverflowMenu";
 import { SplitSendButton } from "./SplitSendButton";
 import { fieldCaret } from "../../../platform/caretLines";
 import { enterSends } from "../../../platform/composerKeys";
+import { useDraft } from "../../../platform/drafts";
 import { isMac } from "../../../platform/keyboard";
 import { errorKeyOf } from "../../../platform/api/errors";
 import { onFileDrop, pickFiles as browserPick, type PickedFile } from "../../../platform/files";
@@ -42,7 +43,7 @@ type Refused = { name: string; why: MessageId };
 type Caret = { start: number; end: number };
 
 const NO_ENTRIES: readonly ContentEntry[] = [];
-
+const NO_PICTURES: Picture[] = [];
 
 export interface ComposerProps {
   daemon: DaemonId;
@@ -75,10 +76,11 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const t = useT();
   const theme = useTheme();
   const { orchestrator } = useApi();
-  const [text, setText] = useState("");
-  const [pictures, setPictures] = useState<Picture[]>([]);
+  // The message being written outlives a remount of the page (#2989).
+  const [text, setText] = useDraft(`prompt:${sessionId}`, "");
+  const [pictures, setPictures] = useDraft(`prompt-pictures:${sessionId}`, NO_PICTURES);
   // Mirrors `pictures` synchronously so two picks/drops before a render each see the other's files.
-  const held = useRef<Picture[]>([]);
+  const held = useRef<Picture[]>(pictures);
   const [refusal, setRefusal] = useState<{ id: MessageId; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<MessageId | null>(null);
@@ -170,8 +172,8 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
         recorded.accepted();
         setText((now) => (now === prompt ? "" : now));
         place(null);
-        if (held.current === sent) held.current = [];
-        setPictures((now) => (now === sent ? [] : now));
+        if (held.current === sent) held.current = NO_PICTURES;
+        setPictures((now) => (now === sent ? NO_PICTURES : now));
         setRefusal(null);
       },
       (err: unknown) => {

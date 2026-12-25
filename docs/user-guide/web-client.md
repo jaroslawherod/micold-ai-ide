@@ -426,8 +426,8 @@ session open in your pane is never one of them. Press **Need you: N** to open th
 the **Needs you** group; it does nothing when no session needs you.
 
 Flagged sessions also carry a **Needs you** flag on their sidebar row. Choose **Allow notifications**
-once to get a browser notification when a session is flagged while the page is hidden; clicking it
-opens that session.
+(there, or at the end of "Needs you" on the coordinator desk) once to get a browser notification when a
+session that is not in view is flagged; clicking it opens that session.
 
 The web client tells the orchestrator which session it shows, so the daemon reads it: the flag
 clears when the session is open in a browser window that has focus, and no new **Needs you** is

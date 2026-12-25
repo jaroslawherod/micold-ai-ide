@@ -1,5 +1,7 @@
 // #2989 US6, FR-018, FR-019: the desk's phone and compact layouts, the item area and the views named in the address.
+import { ApiError } from "@micold/protocol";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
 import en from "../../../../src/i18n/en.json";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { preferences } from "../../../../src/platform/preferences";
@@ -70,6 +72,40 @@ it("shows the first waiting item in a region of its own, its mark outside it, an
   expect(has("needs-you-position")).toBe(false);
 });
 
+it("an answer that comes second leaves the place to the next question, and goes when it was seen", async () => {
+  const { mock, id } = await desk(390);
+  await two(mock, id);
+  jest.spyOn(mock.api.orchestrator, "answerQuestion").mockImplementationOnce(async () => {
+    mock.control.pushBatch([{ kind: "upsert", entity: { type: "question", value: questionRow(id, "q1", { options: ["main"], status: "answered", answered_by: { kind: "user", name: "Ola" }, answer: "next" }) } }]);
+    throw new ApiError("refused", "already_answered");
+  });
+  await act(async () => void fireEvent.press(within(screen.getByTestId("question-q1")).getByLabelText("Answer main")));
+  const cards = () => within(screen.getByTestId("desk-item-area")).queryAllByTestId(/^question-q\d$/).map((n) => n.props.testID as string);
+  expect(cards()).toEqual(["question-q2", "question-q1"]);
+  expect(screen.getByTestId("question-failure-q1")).toHaveTextContent(en["refusal.question.alreadyAnswered"]);
+  expect(screen.getByTestId("needs-you-position")).toHaveTextContent(/1 of 1$/);
+  await act(async () => void fireEvent.press(within(screen.getByTestId("question-q2")).getByLabelText("Answer main")));
+  expect(cards()).toEqual(["question-q1"]);
+  expect(has("needs-you-position")).toBe(false);
+  await press("question-seen-q1");
+  expect(has("desk-item-area")).toBe(false);
+});
+
+it("a line ends the item's area while there is more of it below", async () => {
+  const { mock, id } = await desk(390);
+  await two(mock, id);
+  const area = () => screen.getByTestId("desk-item-area");
+  const line = () => (StyleSheet.flatten(area().props.style) as { borderColor: string }).borderColor;
+  expect(line()).toBe("transparent");
+  await act(async () => {
+    fireEvent(area(), "layout", { nativeEvent: { layout: { height: 100 } } });
+    fireEvent(area(), "contentSizeChange", 300, 240);
+  });
+  expect(line()).not.toBe("transparent");
+  await act(async () => void fireEvent.scroll(area(), { nativeEvent: { contentOffset: { y: 140 } } }));
+  expect(line()).toBe("transparent");
+});
+
 it("sums the workers up in one row, and shows none without a worker", async () => {
   const { mock, id } = await desk(390);
   expect(has("desk-workers-summary")).toBe(false);
@@ -112,7 +148,7 @@ it("a second view takes the first one's place, so one Back is the chat", async (
   const { mock, id } = await desk(390, { view: "workers" });
   await push(mock, { type: "child", value: childRow(id, "u1", { state: "waiting_on_user", question: "q1" }) }, { type: "question", value: questionRow(id, "q1") });
   await press("child-question-u1");
-  expect(routerCalls.replace).toHaveBeenLastCalledWith({ pathname: "/coordinator", params: { id, view: "needs" } });
+  expect(routerCalls.replace).toHaveBeenLastCalledWith({ pathname: "/coordinator", params: { id, view: "needs", question: "q1" } });
   expect(has("question-q1")).toBe(true);
 });
 

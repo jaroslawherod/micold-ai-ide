@@ -1,7 +1,7 @@
 // The coordinator desk (#2989 US1, FR-001 to FR-005): the app's main screen, built around the coordinator
 // its address names. The list is the shell's drawer; everything else is keyed by the coordinator, so a
 // half-typed message never reaches another one. It waits for the first snapshot before it says anything.
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { ActivityIndicator, useTheme } from "react-native-paper";
 import { useRouter } from "expo-router";
@@ -22,11 +22,11 @@ import { BoardPane } from "../BoardPane";
 import { ChildrenPane } from "../ChildrenPane";
 import { composerState } from "../coordinatorCauseKey";
 import { NewCoordinatorDialog } from "../NewCoordinatorDialog";
-import { QuestionNotifier } from "../QuestionNotifier";
 import { useCoordinatorTab, type CoordinatorTab } from "../useCoordinatorTab";
 import { useCoordinatorDrawer } from "./CoordinatorList";
 import { DeskChat } from "./DeskChat";
 import { DeskHeader } from "./DeskHeader";
+import { DeskNotifiers } from "./DeskNotifiers";
 import { DeskView } from "./DeskView";
 import { ItemArea } from "./ItemArea";
 import { NeedsYou, type QuestionFocus } from "./NeedsYou";
@@ -86,7 +86,7 @@ export function Desk() {
   });
   return (
     <>
-      <QuestionNotifier />
+      <DeskNotifiers shown={coordinator} onOpenSession={openSession} />
       <AppShell {...shell} drawer={list}>
         <View testID="desk" style={{ flex: 1, minHeight: 0 }}>
           {coordinator ? (
@@ -151,7 +151,10 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
   const full = layout === "full";
   const phone = layout === "phone";
   const [tab, setTab] = useCoordinatorTab(c.id);
-  const [focus, setFocus] = useState<QuestionFocus>();
+  // The question to bring into view: beside the chat by a press here, in the view "needs" by the address.
+  const [pressed, setPressed] = useState<QuestionFocus>();
+  const { question } = address;
+  const addressed = useMemo(() => (question ? { question } : undefined), [question]);
   const actions = useCoordinatorActions(c);
   const worker = useSnapshot((s) => (address.worker ? s.snapshot?.children?.find((x) => x.unit === address.worker && x.coordinator === c.id) : undefined));
   const view = VIEWS[layout].find((v) => v === address.view);
@@ -159,23 +162,17 @@ function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView
     if (worker || view) address.closeAll();
     setTab(next);
   };
-  const openView = (next: DeskViewId) => {
-    setFocus(undefined);
-    address.openView(next);
-  };
+  const { openView } = address;
   const openWorker = (child: ChildRow) => address.openWorker(child.unit);
   const openBoard = () => (phone ? openView("board") : openTab("kanban"));
-  const needs = <NeedsYou coordinator={c.id} focus={focus} onOpenBoard={openBoard} />;
+  const needs = <NeedsYou coordinator={c.id} focus={full ? pressed : view === "needs" ? addressed : undefined} onOpenBoard={openBoard} />;
   const queue = <QueueList coordinator={c.id} />;
   const board = <BoardPane coordinator={c.id} projects={c.projects} onOpenChild={openWorker} />;
   const workers = (
     <ChildrenPane
       coordinator={c.id}
       onOpenChild={openWorker}
-      onOpenQuestion={(question) => {
-        if (!full) address.openView("needs");
-        setFocus({ question });
-      }}
+      onOpenQuestion={(id) => (full ? setPressed({ question: id }) : openView("needs", id))}
     />
   );
   // A phone has no tabs: what is not a view is the chat.

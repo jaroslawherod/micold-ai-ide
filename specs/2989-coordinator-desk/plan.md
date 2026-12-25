@@ -96,7 +96,8 @@ focus return and RTL come with it.
 - Collapsed rail: one destination per coordinator (`RailDestination` gains `badge`), then "All
   sessions"; the rail scrolls when they do not fit.
 - `useQuestionNotifications` moves from the sidebar to a `QuestionNotifier` mounted by the desk,
-  sessions and Settings screens. The sidebar tree no longer lists coordinators.
+  sessions and Settings screens. The desk also notifies of sessions that need the user and of failed
+  setups (`DeskNotifiers.tsx`), as the sidebar does on "All sessions". The sidebar tree no longer lists coordinators.
 - The home link goes to the desk on this window's coordinator, and does nothing on the desk.
 
 ### Desk layouts (FR-006 to FR-011, FR-018, FR-019)
@@ -132,12 +133,13 @@ Components in `features/coordination/desk/`:
 - `DeskHeader.tsx`: name, state, project names, tabs, `OverflowMenu` (Start or Start again, Edit
   projects, Remove); the dialogs and refusals move here from `CoordinatorPage.tsx`, which is removed.
 - `DeskChat.tsx`: `SessionContent` for a running coordinator, else the state panel (FR-015, US5):
-  `EmptyState` with state, cause and Start or Start again; a progress mark while starting or
+  `EmptyState` with state, cause and Start, or for a failure `AppBanner` with Start again (R-STATE-3); a progress mark while starting or
   recovering; no action when removing or unknown. `ChatQuestions.tsx` is replaced by `ItemArea.tsx`
   (*Scrolling*).
 - `NeedsYou.tsx` (replaces `InboxPane.tsx`): the order of FR-009 from `needsYouItems`. No answered
-  cards, with one exception: a card this window tried to answer stays until the request succeeds, so
-  a refusal shows "someone answered first" and `answered_by` (US2 s3).
+  cards, with one exception: a card this window tried to answer stays, uncounted and behind the
+  counted ones, until the request succeeds or the user hides it, so a refusal shows "someone answered
+  first" and `answered_by` (US2 s3).
 - `QuestionCard.tsx` (changed, moved to the kit's primitives): asker (worker title or
   "coordinator") and time, options as `tonal`, "Answer in your own words" opens the field; the field
   shows directly when there are no options; "Dismiss" when the asker stopped.

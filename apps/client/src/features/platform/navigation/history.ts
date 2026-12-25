@@ -69,6 +69,13 @@ export const trail = {
     this.pos = 0;
     this.pending = false;
   },
+  /** The page was left for one that keeps no trail (the coordinator desk): what is below its next entry is
+   * not known, so the back arrow replaces that entry instead of going back to the other page (#2989). */
+  leave() {
+    this.keys = [];
+    this.pos = 0;
+    this.pending = false;
+  },
   push(key: string) {
     this.keys = [...this.keys.slice(0, this.pos + 1), key];
     this.pos = this.keys.length - 1;

@@ -53,24 +53,9 @@
       "count": 2
     }
   },
-  "src/features/coordination/CoordinatorPage.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
-  "src/features/coordination/CoordinatorsSection.tsx": {
-    "no-restricted-imports": {
-      "count": 2
-    }
-  },
   "src/features/coordination/DecisionDialog.tsx": {
     "no-restricted-imports": {
       "count": 4
-    }
-  },
-  "src/features/coordination/InboxPane.tsx": {
-    "no-restricted-imports": {
-      "count": 1
     }
   },
   "src/features/coordination/Mark.tsx": {
@@ -89,11 +74,6 @@
     }
   },
   "src/features/coordination/ProjectKanbanGroup.tsx": {
-    "no-restricted-imports": {
-      "count": 3
-    }
-  },
-  "src/features/coordination/QuestionCard.tsx": {
     "no-restricted-imports": {
       "count": 3
     }
@@ -408,7 +388,7 @@
   },
   "src/features/sessions/attention/AttentionList.tsx": {
     "no-restricted-imports": {
-      "count": 2
+      "count": 1
     }
   },
   "src/features/sessions/terminal/TerminalView.tsx": {

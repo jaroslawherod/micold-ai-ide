@@ -49,6 +49,8 @@ export interface MockControl {
   /** What the next removal could not clean up, as its `leftovers` (#1957 FR-021). */
   setProvisionedLeftovers(leftovers: string[]): void;
   pushChange(change: ChangeInput): void;
+  /** A question as the orchestrator holds it now: what its answer became (#2989). */
+  question(requestId: string): QuestionRow | undefined;
   pushBatch(changes: ChangeInput[]): void;
   setProviders(providers: AuthProvider[]): void;
   /** What the next sign-in ends in (FR-023): a session, or any failure the real sign-in can report. */
@@ -1900,6 +1902,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
 
   const control: MockControl = {
     pushChange: (c) => pushBatch([c]),
+    question: (requestId) => snap.questions?.find((q) => q.request_id === requestId),
     endTranscript: (session) => tell(session, { type: "closed" }),
     seedToolRun: (session) => {
       addEntry(session, "user", "text", "Run the ten checks");

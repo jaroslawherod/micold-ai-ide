@@ -47,7 +47,16 @@ for (const scheme of ["light", "dark"] as const) {
       if (width < 600) {
         // The phone's modal drawer over the list (2174 FR-005).
         await page.getByTestId("nav-toggle").click();
-        await expect(page.getByTestId("modal-drawer")).toBeVisible();
+        // It slides in, over the page mounted for its entry: the picture is of the drawer at rest in its place.
+        const drawer = page.getByTestId("modal-drawer");
+        await expect
+          .poll(async () => {
+            const at = async () => (await drawer.boundingBox())?.x;
+            const before = await at();
+            await page.waitForTimeout(250);
+            return [before, await at()];
+          })
+          .toEqual([0, 0]);
         await page.screenshot({ path: `e2e/screenshots-out/home-${width}-${scheme}-drawer.png` });
       }
     });
@@ -235,6 +244,11 @@ for (const scheme of ["light", "dark"] as const) {
           for (const chip of view === "workers" ? await page.getByTestId(/^child-(project|pr)-u/).all() : []) {
             const box = (await chip.boundingBox())!;
             expect(box.x + box.width).toBeLessThanOrEqual(width);
+            // The CI state is the chip's last word: it is not cut (R-COLOR-4).
+            if (/^child-pr-/.test((await chip.getAttribute("data-testid"))!)) {
+              await expect(chip).toContainText(/CI \w+$/);
+              expect(await chip.evaluate((n) => Array.from(n.querySelectorAll("*")).every((e) => getComputedStyle(e).textOverflow !== "ellipsis" || e.scrollWidth <= e.clientWidth))).toBe(true);
+            }
           }
           await check(`view-${view}`);
         }
@@ -243,6 +257,14 @@ for (const scheme of ["light", "dark"] as const) {
         await expect(page.getByTestId("modal-drawer")).toBeVisible();
         await page.screenshot({ path: `e2e/screenshots-out/desk-drawer-${width}-${scheme}.png` });
         await page.keyboard.press("Escape");
+      }
+      if (width === 1440) {
+        await page.getByTestId("nav-toggle").click();
+        await page.getByTestId("rail-destination-coord-1").hover();
+        await expect(page.getByTestId("tooltip")).toHaveText("a-coordinator-with-a-rather-long-name-that-is-cut");
+        await check("rail");
+        await page.mouse.move(700, 450);
+        await page.getByTestId("rail-expand").click();
       }
       await provisionMock(page, "setRole", "viewer");
       await expect(page.getByTestId("coordinator-read-only")).toHaveCount(1);

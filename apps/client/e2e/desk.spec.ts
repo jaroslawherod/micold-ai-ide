@@ -1,7 +1,7 @@
 // #2989 FR-023: the coordinator desk, wide, on a phone and between, against the mock. `?mock-coordinators=` seeds running coordinators
 // (`coord-1`, ...) that a reload finds again; the mock's sign-in is in memory, so a reload signs in again.
 import { expect, test, type Page } from "@playwright/test";
-import { openAllSessions, pushChange, signInToDesk } from "./helpers";
+import { openAllSessions, openDeskPart, pushChange, signInToDesk } from "./helpers";
 
 const github = (page: Page) => page.getByRole("button", { name: /GitHub/ }).click();
 const TWO = "/?mock-coordinators=alpha,beta";
@@ -13,6 +13,18 @@ const ask = (page: Page, request_id: string, over: Row = {}) =>
   push(page, "question", { request_id, coordinator: "coord-1", asker_session: "u1-s", asker_unit: "u1", subject: `Base ${request_id}?`, body: "main or next", options: ["main", "next"], escalated: true, status: "pending", created_at: 1_700_000_000, ...over });
 const worker = (page: Page, unit: string, over: Row = {}) => push(page, "child", { unit, coordinator: "coord-1", project: PROJECT, workspace: ["app"], state: "working", last_activity: 1_700_000_000, prs: [], ready_to_close: false, ...over });
 const task = (page: Page, id: string, over: Row = {}) => push(page, "task", { id, coordinator: "coord-1", title: `task ${id}`, project: PROJECT, phase: "todo", phase_since: 1_700_000_000, holds_slot: false, position: 1, ...over });
+/** Presses q1's "main" just after someone else answered it: both in one turn of the page, so that the press
+ * lands before the feed's answer is drawn. */
+const answeredFirst = (page: Page) =>
+  page
+    .getByTestId("question-q1")
+    .getByRole("button", { name: "Answer main" })
+    .evaluate((button) => {
+      const mock = (globalThis as unknown as { __micoldMock: { pushChange(c: unknown): void } }).__micoldMock;
+      const value = { request_id: "q1", coordinator: "coord-1", asker_session: "u1-s", asker_unit: "u1", subject: "Base q1?", body: "", options: ["main", "next"], escalated: true, status: "answered", answered_by: { kind: "user", name: "Ola" }, answer: "next", created_at: 1_700_000_000 };
+      mock.pushChange({ kind: "upsert", entity: { type: "question", value } });
+      (button as HTMLElement).click();
+    });
 
 test.describe("wide", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
@@ -107,17 +119,12 @@ test.describe("wide", () => {
   test("an answer that comes second says who answered first", async ({ page }) => {
     await signInToDesk(page, TWO);
     await ask(page, "q1");
-    const answer = page.getByTestId("question-q1").getByRole("button", { name: "Answer main" });
-    // Both in one turn of the page: the press lands before the feed's answer is drawn.
-    await answer.evaluate((button) => {
-      const mock = (globalThis as unknown as { __micoldMock: { pushChange(c: unknown): void } }).__micoldMock;
-      const value = { request_id: "q1", coordinator: "coord-1", asker_session: "u1-s", asker_unit: "u1", subject: "Base q1?", body: "", options: ["main", "next"], escalated: true, status: "answered", answered_by: { kind: "user", name: "Ola" }, answer: "next", created_at: 1_700_000_000 };
-      mock.pushChange({ kind: "upsert", entity: { type: "question", value } });
-      (button as HTMLElement).click();
-    });
+    await answeredFirst(page);
     await expect(page.getByTestId("question-answered-q1")).toContainText("Ola");
     await expect(page.getByTestId("question-failure-q1")).toBeVisible();
     await expect(page.getByTestId("needs-you-count")).toHaveCount(0);
+    await page.getByTestId("question-seen-q1").click();
+    await expect(page.getByTestId("question-q1")).toHaveCount(0);
   });
 
   test("a worker, a queued task and a state from the feed show; a worker's session opens, survives a reload and has a way back", async ({ page }) => {
@@ -420,4 +427,123 @@ test("between the phone and the wide desk: tabs, and the first item above the ch
   await page.getByTestId("desk-workers-summary").click();
   await expect(page.getByTestId("coordinator-children")).toBeVisible();
   expect(await fits(page)).toBe(true);
+});
+
+// The router mounts the desk afresh for each history entry, which a component test's router does not.
+test.describe("what an opened drawer, view or worker keeps", () => {
+  const type = (page: Page, text: string) => prompt(page).fill(text);
+
+  test("the chat's half-typed message stays through a press on its own row, a worker and a visit to another coordinator", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signInToDesk(page, TWO);
+    await expect(page).toHaveURL(/id=coord-1/);
+    await worker(page, "u1");
+    await type(page, "a long goal");
+    const entries = await page.evaluate(() => window.history.length);
+    await page.getByTestId("coordinator-row-alpha").click();
+    await expect(prompt(page)).toHaveValue("a long goal");
+    expect(await page.evaluate(() => window.history.length)).toBe(entries);
+    await page.getByTestId("desk-worker-u1").click();
+    await expect(page.getByTestId("child-transcript")).toBeVisible();
+    await page.getByTestId("child-back").click();
+    await expect(prompt(page)).toHaveValue("a long goal");
+    await page.getByTestId("coordinator-row-beta").click();
+    await expect(page.getByTestId("desk-header")).toContainText("beta");
+    await page.getByTestId("coordinator-row-alpha").click();
+    await expect(page.getByTestId("desk-header")).toContainText("alpha");
+    await expect(prompt(page)).toHaveValue("a long goal");
+  });
+
+  test("the phone's drawer and a view keep it too, and a press on the shown coordinator closes the drawer", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signInToDesk(page, TWO);
+    await type(page, "a long goal");
+    await page.getByTestId("nav-toggle").click();
+    await expect(page.getByTestId("modal-drawer")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
+    await expect(prompt(page)).toHaveValue("a long goal");
+    await page.getByTestId("nav-toggle").click();
+    await page.getByTestId("coordinator-row-alpha").click();
+    await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
+    await expect(page).not.toHaveURL(/drawer/);
+    await page.getByTestId("desk-menu").click();
+    await page.getByTestId("desk-open-queue").click();
+    await page.getByTestId("desk-view-back").click();
+    await expect(prompt(page)).toHaveValue("a long goal");
+  });
+
+  test("a half-typed answer stays when a worker opens", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signInToDesk(page, TWO);
+    await ask(page, "q1", { options: ["main"], user_only: true });
+    await worker(page, "u1");
+    await page.getByTestId("question-own-q1").click();
+    const answer = page.getByTestId("question-q1").getByRole("textbox", { name: "Your answer" });
+    await answer.fill("my answer");
+    await page.getByTestId("desk-worker-u1").click();
+    await expect(page.getByTestId("child-transcript")).toBeVisible();
+    await expect(answer).toHaveValue("my answer");
+  });
+});
+
+for (const [width, height] of [[390, 844], [1024, 800], [1440, 900]] as const)
+  test(`"Go to its question" brings the question into view with the keyboard on it at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await signInToDesk(page, TWO);
+    for (let n = 1; n <= 6; n++) await ask(page, `q${n}`, { created_at: 1_700_000_000 + n, body: "a line of it\n".repeat(8) });
+    await worker(page, "u1", { state: "waiting_on_user", question: "q6" });
+    await openDeskPart(page, "children");
+    await page.getByTestId("child-question-u1").click();
+    await expect(page.getByTestId("question-q6")).toBeFocused();
+    await expect(page.getByTestId("question-q6")).toBeInViewport({ ratio: 0.9 });
+  });
+
+test("on a phone an answer that comes second leaves the place to the next question, and goes once seen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInToDesk(page, TWO);
+  await ask(page, "q1");
+  await ask(page, "q2", { created_at: 1_700_000_100 });
+  await expect(page.getByTestId("question-q1")).toBeVisible();
+  await answeredFirst(page);
+  await expect(page.getByTestId("question-q2")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("needs-you-position")).toContainText("1 of 1");
+  await expect(page.getByTestId("question-answered-q1")).toContainText("Ola");
+  await page.getByTestId("question-seen-q1").click();
+  await expect(page.getByTestId("question-q1")).toHaveCount(0);
+  await expect(page.getByTestId("question-q2")).toBeVisible();
+});
+
+test("the desk notifies of a session that needs the user while the page is hidden", async ({ page }) => {
+  await page.addInitScript(() => {
+    const shown: string[] = [];
+    Object.assign(window, { __shown: shown });
+    window.Notification = class {
+      static permission = "granted";
+      constructor(title: string) {
+        shown.push(title);
+      }
+    } as unknown as typeof Notification;
+    Object.defineProperty(document, "visibilityState", { get: () => "hidden" });
+  });
+  await signInToDesk(page, TWO);
+  await expect(prompt(page)).toBeVisible();
+  await push(page, "session", { id: "d1-p1-l1-s2", locationId: "d1-p1-l1", name: "s2", kind: "structured", state: "working", attention: true });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __shown: string[] }).__shown)).toEqual(["A session needs you"]);
+});
+
+test("the session header's back arrow leads to the Overview after a visit to the desk", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInToDesk(page, TWO);
+  await openAllSessions(page);
+  await page.getByTestId("session-row").first().click();
+  await expect(page).toHaveURL(/\/sessions\?session=/);
+  await page.getByTestId("coordinators-destination").click();
+  await expect(page.getByTestId("desk-header")).toBeVisible();
+  await page.getByTestId("coordinator-row-alpha").focus();
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(page).toHaveURL(/\/sessions\?session=/);
+  await page.getByTestId("session-back").click();
+  await expect(page.getByTestId("overview-session").first()).toBeVisible();
+  await expect(page).toHaveURL(/\/sessions(\?(?!.*session=).*)?$/);
 });

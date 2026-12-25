@@ -150,6 +150,7 @@ function ChildLine({
             <PrChip
               key={`${pr.repository}#${pr.number}`}
               testID={`child-pr-${c.unit}`}
+              short="state"
               label={label}
               repository={pr.repository}
               number={pr.number}

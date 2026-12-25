@@ -22,6 +22,11 @@ check does not expand. The files that no task names, with their reasons:
 | `apps/client/src/ui/AppListRow.tsx` | `meta`, `tooltip` and an accessible name for the list's rows (T014). |
 | `apps/client/src/ui/CutText.tsx` | Cut text with its full text at hand (T012, T018). |
 | `packages/protocol/src/mock/index.ts` | `?mock-coordinators=`: coordinators that a reload of the mock finds again, for `e2e/desk.spec.ts`. |
+| `apps/client/src/platform/drafts.ts`, `Composer.tsx`, `signOut.ts` | Review 1: half-typed text outlives the page the router mounts afresh for each entry. |
+| `desk/DeskNotifiers.tsx`, `sessions/attention/useAttentionNotifications.ts`, `AllowNotifications.tsx`, `workspaces/setup/SetupNotifier.tsx` | Review 1: the main screen keeps notifying of sessions and failed setups, which the sidebar did. |
+| `platform/navigation/history.ts` | Review 1: the back arrow of a session does not lead to the desk. |
+| `apps/client/src/ui/AppBanner.tsx` | Its action takes an icon, a disabled state and a test id, for the failed coordinator (R-STATE-3). |
+| `apps/client/eslint-suppressions.json`, `apps/client/e2e/visual/screens.ts` | The merge of #2987: fewer raw values are left, and its screens start from "All sessions". |
 | `scripts/ci/ci-kind-checks.txt` | Declares row L26 (T034); the registry's test asks for it. |
 
 Named by a task under its short name, or a test of such a file (T-number in tasks.md):

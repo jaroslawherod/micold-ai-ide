@@ -8,6 +8,7 @@ import { Badge, Icon, Text, useTheme } from "react-native-paper";
 import { useFocusRing } from "../../../platform/focusRing";
 import type { AppTheme } from "../../../theme/buildTheme";
 import { spacing } from "../../../theme/tokens.generated";
+import { Tooltip } from "../../../ui/Tooltip";
 import { IconAction } from "../../../ui/IconAction";
 import { useIsRtl } from "../../../platform/direction";
 
@@ -71,27 +72,30 @@ function Destination({ destination: d }: { destination: RailDestination }) {
   const theme = useTheme();
   const ring = useFocusRing(theme.colors.primary);
   return (
-    <Pressable
-      testID={`rail-destination-${d.id}`}
-      accessibilityRole="button"
-      accessibilityLabel={d.badge ? `${d.label}, ${d.badge.label}` : d.label}
-      aria-current={d.selected ? "page" : undefined}
-      onPress={d.onPress}
-      onFocus={ring.onFocus}
-      onBlur={ring.onBlur}
-      style={[{ alignItems: "center", gap: spacing.xs, width: RAIL_WIDTH - 2 * spacing.xs, borderRadius: 16 }, ring.style]}
-    >
-      <View style={{ width: 56, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: d.selected ? theme.colors.secondaryContainer : "transparent" }}>
-        <Icon source={d.icon} size={24} color={d.selected ? theme.colors.onSecondaryContainer : theme.colors.onSurfaceVariant} />
-        {d.badge ? (
-          <Badge testID={`rail-badge-${d.id}`} style={{ position: "absolute", top: 0, end: 0 }}>
-            {d.badge.count}
-          </Badge>
-        ) : null}
-      </View>
-      <Text variant="labelMedium" numberOfLines={1} style={{ color: d.selected ? theme.colors.onSurface : theme.colors.onSurfaceVariant }}>
-        {d.label}
-      </Text>
-    </Pressable>
+    // Its label is one short line: the whole of it shows on hover and focus.
+    <Tooltip title={d.label}>
+      <Pressable
+        testID={`rail-destination-${d.id}`}
+        accessibilityRole="button"
+        accessibilityLabel={d.badge ? `${d.label}, ${d.badge.label}` : d.label}
+        aria-current={d.selected ? "page" : undefined}
+        onPress={d.onPress}
+        onFocus={ring.onFocus}
+        onBlur={ring.onBlur}
+        style={[{ alignItems: "center", gap: spacing.xs, width: RAIL_WIDTH - 2 * spacing.xs, borderRadius: 16 }, ring.style]}
+      >
+        <View style={{ width: 56, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: d.selected ? theme.colors.secondaryContainer : "transparent" }}>
+          <Icon source={d.icon} size={24} color={d.selected ? theme.colors.onSecondaryContainer : theme.colors.onSurfaceVariant} />
+          {d.badge ? (
+            <Badge testID={`rail-badge-${d.id}`} style={{ position: "absolute", top: 0, end: 0 }}>
+              {d.badge.count}
+            </Badge>
+          ) : null}
+        </View>
+        <Text variant="labelMedium" numberOfLines={1} style={{ color: d.selected ? theme.colors.onSurface : theme.colors.onSurfaceVariant }}>
+          {d.label}
+        </Text>
+      </Pressable>
+    </Tooltip>
   );
 }

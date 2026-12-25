@@ -312,6 +312,18 @@ test("the pseudo-locale transforms the coordinator list, its dialog and the desk
   await expect(page.getByTestId("desk-workers-summary")).toBeVisible();
   expect(await plainTextIn(page, "desk")).toEqual([]);
   await expect(page.getByTestId("coordinator-composer-disabled")).toBeVisible();
+  for (const view of ["needs", "board", "workers", "queue"]) {
+    await page.getByTestId("desk-menu").click();
+    await expect(page.getByTestId("coordinator-remove")).toBeVisible();
+    // Drawn over the page: a catalog string has an accented letter.
+    const items = await page.getByRole("menuitem").allInnerTexts();
+    expect(items.length).toBeGreaterThanOrEqual(6);
+    expect(items.filter((text) => /^[\x20-\x7e\s]*$/.test(text))).toEqual([]);
+    await page.getByTestId(`desk-open-${view}`).click();
+    await expect(page.getByTestId("desk-view-back")).toBeVisible();
+    expect(await plainTextIn(page, "desk")).toEqual([]);
+  }
+  await page.getByTestId("desk-view-back").click();
   await page.setViewportSize(wide);
   // #2814: the board with an item per phase, every mark, a full column and one over its limit.
   await seedBoard(page);

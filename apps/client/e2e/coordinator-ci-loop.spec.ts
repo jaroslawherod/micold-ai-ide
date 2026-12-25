@@ -110,6 +110,8 @@ test("the user answers the bounce limit's question on the chat, in their own wor
   await card.getByRole("textbox", { name: "Your answer" }).fill("Go on, but raise the timeout");
   await card.getByRole("button", { name: "Send answer" }).click();
   await expect(card).toHaveCount(0);
+  const stored = await page.evaluate(() => (globalThis as unknown as { __micoldMock: { question(id: string): { answer?: string } } }).__micoldMock.question("rq-limit").answer);
+  expect(stored).toBe("Go on, but raise the timeout");
   await expect(page.getByTestId("question-rq-other")).toBeVisible();
   await page.getByTestId("coordinator-tab-kanban").click();
   await expect(item(page, "implement", "a")).toBeVisible();
@@ -138,7 +140,10 @@ for (const [width, height] of [[1280, 900], [390, 700]] as const) {
     const region = page.getByTestId(wide ? "desk-side" : "desk-item-area");
     await expect(region).toBeVisible();
     const box = await region.evaluate((e) => ({ shown: e.clientHeight, all: e.scrollHeight, page: document.documentElement.scrollHeight }));
-    expect(box.shown).toBeLessThanOrEqual(wide ? height : height * 0.35 + 1);
+    // Wide: what is left under the desk's bar, and no more.
+    const top = (await region.boundingBox())!.y;
+    if (wide) expect(top).toBeGreaterThan(0);
+    expect(box.shown).toBeLessThanOrEqual(wide ? height - top : height * 0.35 + 1);
     await expect(page.getByTestId("coordinator-composer-disabled").or(page.getByLabel("Prompt", { exact: true }))).toBeInViewport();
     expect(box.all).toBeGreaterThan(box.shown);
     expect(box.page).toBeLessThanOrEqual(height);

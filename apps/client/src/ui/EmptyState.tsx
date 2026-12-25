@@ -23,7 +23,7 @@ export function EmptyState({ title, text, icon, action, children, testID }: Empt
     <View testID={testID} style={{ alignItems: "center", gap: spacing.sm, padding: spacing.lg }}>
       {icon ? <Icon source={icon} size={24} color={colors.onSurfaceVariant} /> : null}
       <AppText role="heading">{title}</AppText>
-      {text ? <AppText tone="muted">{text}</AppText> : null}
+      {text ? <AppText role="caption" tone="muted">{text}</AppText> : null}
       {children}
       {action ? <AppButton emphasis="tonal" {...action} /> : null}
     </View>

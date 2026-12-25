@@ -429,13 +429,14 @@ merged; it becomes *done* when the coordinator closes it.
 - **Questions whose asker has stopped**, which can only be dismissed and are not counted.
 
 An answer reaches the asking session once, even if that session was resumed or restarted, and the card goes. The
-first answer wins: if someone answered before you, the card says who and what, and yours is not sent. A viewer
+first answer wins: if someone answered before you, the card says who and what, and yours is not sent; **Hide
+question** puts the card away. A viewer
 reads the list but cannot answer.
 
 The badge on the coordinator's row counts the questions and the tasks. The status bar's **Questions: N** and the
 Overview's **Questions for you** count the questions of all coordinators. A browser notification fires once per
 newly waiting question when the page is hidden or another coordinator or page is open, and pressing it opens that
-coordinator. An answer clears the badge in every open window of yours.
+coordinator. While the browser has not been asked, **Allow notifications** is at the end of "Needs you". An answer clears the badge in every open window of yours.
 
 ## Starting a coordinator's session
 

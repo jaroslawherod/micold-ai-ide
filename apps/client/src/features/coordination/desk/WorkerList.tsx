@@ -71,7 +71,7 @@ function Worker({ worker: c, onOpen }: { worker: ChildRow; onOpen(): void }) {
       {c.prs.length > 0 ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, paddingStart: spacing.sm }}>
           {c.prs.map((pr) => (
-            <PrChip key={`${pr.repository}#${pr.number}`} short label={projectLabel(c.project, projects)} repository={pr.repository} number={pr.number} pr={findPr(prs, c.project, pr.repository, pr.number)} />
+            <PrChip key={`${pr.repository}#${pr.number}`} short="ci" label={projectLabel(c.project, projects)} repository={pr.repository} number={pr.number} pr={findPr(prs, c.project, pr.repository, pr.number)} />
           ))}
         </View>
       ) : null}

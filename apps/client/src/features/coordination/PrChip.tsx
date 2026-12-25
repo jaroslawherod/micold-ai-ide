@@ -8,6 +8,7 @@ import type { PrRow } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
+import { CutText } from "../../ui";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { prLabel } from "./child";
 import { projectLabel } from "./coordinatorCauseKey";
@@ -59,19 +60,22 @@ export interface PrChipProps {
   number: number;
   /** The monitor's row; absent before the runtime registered one. */
   pr?: PrRow;
-  /** Only the number and CI on the chip; its accessible name stays whole. */
-  short?: boolean;
+  /** Without the project and repository, which a row beside it names: the number and CI, or its state too.
+   * So a narrow screen does not cut the CI; the accessible name stays whole. */
+  short?: "ci" | "state";
   testID?: string;
 }
 
 /** `<label>/<repository> #<n> · <state> · CI <ci>`; a link to GitHub when the record has a url. */
-export function PrChip({ label, repository, number, pr, short = false, testID }: PrChipProps) {
+export function PrChip({ label, repository, number, pr, short, testID }: PrChipProps) {
   const t = useT();
   const name = prLabel(label, repository, number);
   const ci = pr ? t(CI_KEY[pr.ci]) : t("pr.ci.unknown");
-  const text = pr
-    ? t("pr.chip", { pr: name, state: t(STATE_KEY[pr.state]), ci })
-    : t("pr.chipUnwatched", { pr: name, ci });
+  const say = (named: string) =>
+    pr
+      ? t("pr.chip", { pr: named, state: t(STATE_KEY[pr.state]), ci })
+      : t("pr.chipUnwatched", { pr: named, ci });
+  const text = say(name);
   const url = pr?.url;
   return (
     <Chip
@@ -84,7 +88,7 @@ export function PrChip({ label, repository, number, pr, short = false, testID }:
       accessibilityLabel={url ? t("pr.openOnGithub", { pr: text }) : text}
       onPress={url ? () => void Linking.openURL(url) : undefined}
     >
-      {short ? t("desk.pr", { number: String(number), ci }) : text}
+      {short === "ci" ? t("desk.pr", { number: String(number), ci }) : short ? say(`#${number}`) : text}
     </Chip>
   );
 }
@@ -103,7 +107,11 @@ export function PrsList({ coordinator }: { coordinator: string }) {
       </Text>
       {mine.map((p) => (
         <View key={p.key} style={{ gap: spacing.xs }}>
+          <CutText role="caption" tone="muted">
+            {`${projectLabel(p.project, projects)}/${p.repository}`}
+          </CutText>
           <PrChip
+            short="state"
             label={projectLabel(p.project, projects)}
             repository={p.repository}
             number={p.number}

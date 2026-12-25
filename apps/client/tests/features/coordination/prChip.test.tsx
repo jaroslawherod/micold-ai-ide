@@ -70,7 +70,9 @@ describe("the PR chip (#2778 M6)", () => {
   it("shows number, repository and unknown CI with its reason, and no link without a url", async () => {
     const { child, pr, push } = await mounted();
     await push([{ type: "child", value: child }, { type: "pr", value: pr() }]);
-    expect(screen.getByTestId("child-pr-u1")).toHaveTextContent(/\/app #12 · open · CI unknown/);
+    expect(screen.getByTestId("child-pr-u1")).toHaveTextContent(/#12 · open · CI unknown$/);
+    expect(screen.getByTestId("child-pr-u1").props.accessibilityLabel).toMatch(/\/app #12 · open · CI unknown/);
+    expect(screen.getByTestId("coordinator-prs")).toHaveTextContent(/\/app/);
     expect(screen.getByTestId("coordinator-prs")).toHaveTextContent(/the project has no GitHub token/);
     expect(screen.getByTestId("pr-app-12").props.accessibilityRole).not.toBe("link");
     expect(screen.queryByTestId("child-ready-u1")).toBeNull();
@@ -84,7 +86,7 @@ describe("the PR chip (#2778 M6)", () => {
       { type: "child", value: { ...child, ready_to_close: true } },
       { type: "pr", value: pr({ state: "merged", ci: "passing", ci_reason: undefined, url }) },
     ]);
-    expect(screen.getByTestId("child-pr-u1")).toHaveTextContent(/\/app #12 · merged · CI passing/);
+    expect(screen.getByTestId("child-pr-u1")).toHaveTextContent(/#12 · merged · CI passing$/);
     expect(screen.getByTestId("child-ready-u1")).toHaveTextContent("Ready to close");
     await act(async () => {
       fireEvent.press(screen.getByTestId("child-pr-u1"));
