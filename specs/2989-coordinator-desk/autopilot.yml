@@ -139,7 +139,10 @@ reviews:
     verdict: "CHANGES (F1, F2 MAJOR, F3-F5 MINOR, all fixed in e7554be6; re-review pending)"
 declined: []
 handover: |
-  Review 1's findings are fixed in e7554be6, with main merged (3d54c474, no conflict). Next: review A, review B and the ui-review,
+  Review 1's findings are fixed in e7554be6, with main merged. CI on f02b6bb9: Firefox and WebKit green; Chromium had one race in
+  desk.spec.ts (a reload before the press reached the address), fixed since; row L26 failed on ef797bbb since the page redeems the link
+  only when its sign-in is pressed (fixed), then signed in on f02b6bb9, where the 25-minute job limit cut it off after a 14-minute
+  checkout: L26 has not passed yet. Next: review A, review B and the ui-review,
   round 2, from /tmp/run/review-a2-prompt.txt, review-b2-prompt.txt and ui-review2-prompt.txt; fix, record the verdicts, tick T037
   when CI is green (Firefox, WebKit and row L26, label run-e2e), mark PR 2990 ready.
   For the reviewers: needsYou, workerList and queueList tests were written before their code but the run that should show them red
