@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-zrqqdd
 started: 2026-12-25
 phase: plan
-next_step: "Plan written, plan review round 1 due (prompt in /tmp/scratch-3015/plan-review-prompt.txt; rebuild it from tasks/review.md if it is gone). After a clean review: tasks unit."
+next_step: "Plan review round 2 (sonnet) due: prompt in /tmp/scratch-3015/plan-review-prompt.txt (rebuild from tasks/review.md and review-rounds.md if gone). After a clean review: tasks unit."
 prs: []
 milestones: []
 tasks:
@@ -36,7 +36,7 @@ tasks:
     gates:
       - gate: plan-review
         status: run
-        result: "round 1 due, not returned yet"
+        result: "round 1 CHANGES (2 MAJOR, 3 MINOR) fixed; round 2 due"
 decisions:
   - id: D1
     phase: spec
@@ -85,8 +85,8 @@ reviews:
     round: 1
     scope: design
     snapshot: "4c70d72efd76ffc5e36a15a307e9404427e147aa:13b7306c7f9f29c3c421e7740536866502b93ca0"
-    head: 45f102e3c2d3e21c0234d40487c260c428bb8e3a
-    verdict: "PENDING: reviewer not returned yet; record its verdict here"
+    head: 530d96f3173ca2ac22405a5aa6df2c6ed6ec2a06
+    verdict: "CHANGES: 2 MAJOR (F1 ci map, F2 verdict when a pod does not start), 3 MINOR (F3-F5), all fixed; re-review due"
 declined: []
 handover: None.
 escalation: None.
