@@ -21,7 +21,7 @@ Two pull requests: (1) diagnostics, proposals, persistence, memory, CPU, model a
 **Performance Goals**: message within 60 s of a kill; confirmed worker back within 240 s; measurements at most 30 s old.
 **Constraints**: no right on pods for the orchestrator; one added field on DaemonInstance; 512 KiB of values per project.
 **Scale/Scope**: 10 places by default, tens of projects.
-No open clarification blocks the design. FR-020 is provisional (R10).
+No open clarification blocks the design.
 
 ## Constitution Check
 
@@ -197,7 +197,7 @@ A delivery is one pull request that collects its milestones. The tasks unit spli
 | M12 Additions | instructions, skills, hooks with their guard, MCP servers, `not_in_effect` | daemon tests | M11 |
 | M13 Client, docs, proof | texts and diffs of the new settings, docs, e2e | e2e on kind, Playwright | M12 |
 
-M1 to M9 are built and reviewed on the branch while #2995 is open. FR-020 is provisional (ledger D12, D13); another answer changes one function (R10).
+M1 to M9 are built and reviewed on the branch while #2995 is open. FR-020 is decided by the user (ledger D12, D13) and sits in one function (R10).
 
 ## Risks
 

@@ -67,11 +67,11 @@ way of passing the configuration".
 ### Session 2026-12-25
 
 - Q: May a coordinator still choose the model and effort of each worker it starts without asking? → A: Yes, as today, while the project has no
-  confirmed value for that setting. Once it has one, using another waits for the user's confirmation. _(provisional: the recommended option of the
-  card shown to the user on 2026-12-25, not answered yet)_ Effect: FR-020, US4.5.
+  confirmed value for that setting. Once it has one, using another waits for the user's confirmation. _(user, card of
+  2026-12-25: a model or effort for one start needs a confirmation only when it differs from the confirmed project value)_ Effect: FR-020, US4.5.
 - Q: What waits for the confirmation when a coordinator wants another model or effort than the project value for one worker? → A: A proposal to change
   the project value. The start with the other choice is refused; there is no value for one worker only.
-  _(agent-resolved: spec.md#Out of scope, FR-037; provisional with the answer above)_ Effect: FR-020.
+  _(user, the same card; spec.md#Out of scope, FR-037)_ Effect: FR-020.
 - Q: What happens to an open proposal when a newer one for the same setting arrives? → A: The newer one replaces it, whichever coordinator of the project made it.
   An answer to the replaced one changes nothing. _(agent-resolved: design doc shown to the user, "One open proposal per setting; a newer one replaces
   it")_ Effect: US3.2, US3.9, FR-011, FR-015, FR-016, FR-033.
@@ -366,7 +366,6 @@ width, by keyboard and with a screen reader. An answer given in one window shows
   refused. While the project has no project value for the model, a coordinator MAY choose the model of each worker it starts, as today, without a confirmation. Once
   it has one, a worker's start with another model MUST be refused, naming the project value and that a change can be proposed; no worker is started by that call.
   Without a choice the worker gets the project value. The same holds for effort, on its own. An open proposal is no project value. Workers already running keep what they have (FR-027).
-  *Provisional*: the user has not answered this question yet (*Clarifications*).
 - **FR-021**: The start-up script MUST be a setting of up to 64 KiB. It MUST run at every start of a worker's environment, also when
   the container restarts inside the same pod, before the session starts or resumes, with the worker's rights and no more, for at most 10 minutes. A failure or a timeout MUST NOT keep the
   session from starting; it MUST be told to the coordinator once per change of the script and shown in the diagnostics.

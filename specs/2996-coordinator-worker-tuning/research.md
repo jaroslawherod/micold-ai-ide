@@ -126,7 +126,7 @@ already, so they cannot disagree and nothing new passes configuration. It is not
 ## R10. Model and effort
 
 **Decision**: read from the custom resource when a worker is accepted, as the model and effort of its session. With a project value, a start that asks for another one is refused
-before the unit exists. *Provisional* (ledger D12, D13): the check is one function, `worker_settings::choice`, so that another answer of the user changes one place.
+before the unit exists. The user confirmed this (ledger D12, D13). The check is one function, `worker_settings::choice`.
 
 ## R11. "The user asked for it"
 
