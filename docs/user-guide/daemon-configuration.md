@@ -36,7 +36,8 @@ delivery issues; until then the app only renders and checks it.
 - Paths are absolute, in the daemon's own filesystem (inside the pod). `~` is
   not expanded. On Windows write paths as TOML literal strings: `'C:\Users\me\src'`.
 - A key ending in `_file` that is a secret names a file holding exactly that secret. Keep it
-  owner-only (`0600`, its directory `0700`).
+  owner-only (`0600`, its directory `0700`). The daemon and the orchestrator refuse to start while
+  other users can read it, naming the key and the file; a Secret mounted `0440` is accepted.
 - The daemon and its sessions only read these files. Only the application writes them.
 
 Kubernetes is the only runtime: `daemon.kind` is `"kubernetes"`, a pod. A file with another `kind`, or

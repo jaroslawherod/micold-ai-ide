@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-7p7rd2
 - **Started**: 2026-12-13
 - **Phase**: milestone M6
-- **Next step**: M6 PR open: wait for CI and merge, then M8 to M10
+- **Next step**: M6 PR #3013 open, red CI round 1 fixed (0644 `url_file` fixture in store_slow, V14): wait for CI and merge, then M8 to M10
 
 ## Pull requests
 
