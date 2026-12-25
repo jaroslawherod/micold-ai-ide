@@ -10,7 +10,7 @@ The TypeScript types are generated (`packages/protocol`). Every request below is
 | `hold_task { task }` | write | `task` | `forbidden`, `not_found`, `task_finished` |
 | `resume_task { task }` | write | `task` | the same |
 | `get_first_room { task }` | read | `first_room` | `not_found`, `task_finished` |
-| `run_task_first { task, hold: [task] }` | write | `task` | the same, `held_dependency` (a picked task is one the chosen task comes after), `invalid_argument` (the task itself, over 200 ids) |
+| `run_task_first { task, hold: [task] }` | write | `task` | the same, `held_dependency` (a picked task is one the chosen task comes after, directly or by way of others), `invalid_argument` (the task itself, over 200 ids) |
 | `clear_task_first { task }` | write | `task` | `forbidden`, `not_found`, `task_finished` |
 
 - Any task of the install's boards, of every coordinator, also while its coordinator is stopped (FR-026).
@@ -26,7 +26,7 @@ The TypeScript types are generated (`packages/protocol`). Every request below is
 |---|---|---|
 | `decide_task` approve, request changes; `retry_merge` | refused `on_hold` | as in REVIEW/SHIP today |
 | `decide_task` reject | as today; `reject_todo` leaves it on hold in TODO | as today |
-| every request that starts a session of the task's worker or puts input into it: `send_prompt`, `restart_session`, `start_worker_session`, `open_terminal`, `terminal_input`, `answer_permission` | refused `on_hold`: resume the task | refused `waits_for_room`, naming the room |
+| every request that starts a session of the task's worker or puts input into it: `send_prompt`, `restart_session`, `start_worker_session`, `open_terminal`, `terminal_input`, `answer_permission`, `send_review` (by the worker of its location) | refused `on_hold`: resume the task | refused `waits_for_room`, naming the room |
 | `answer_question` | accepted, kept | accepted, kept |
 | `cancel_queue_task`, `reorder_queue_task`, `remove_task_dependency` | as today | as today |
 
@@ -45,7 +45,7 @@ pub enum OrderedBy { User { name: String }, Coordinator }
 pub struct TaskFirst { place: u32 /* 1 goes first */, since: i64, by: OrderedBy, lacks: Option<FirstLacks> }
 pub enum FirstLacks {
     Room { full: Vec<FullRoom>, takers: Vec<Taker> },   // takers as in `first_room`: the card names them, those that need a person marked (FR-018)
-    Dependency { on_hold: bool }, Blocked, CoordinatorStopped, StartFailed, NoSpace { next_try: Option<i64> },
+    Dependency { on_hold: bool }, Blocked, CoordinatorStopped, StartFailed, NoSpace { next_try: i64 },
     CoordinatorFirst, Unreachable,
 }
 ```
@@ -64,7 +64,7 @@ pub struct FirstRoom {
     after: Option<TaskName>,        // the task it comes after; `on_hold` when it is
 }
 pub struct FullRoom {
-    kind: RoomKind,                 // Phase { project, phase } | AllProjects | Machine | Pods
+    room: RoomKind,                 // tagged `kind`: Phase { project, phase } | AllProjects | Machine | Pods
     count: u32, limit: Option<u32>,
     short: u32,                     // how many places have to be given back
     outside: Vec<Outside>,          // user_sessions | coordinators | other_workers | kept_pods | unreachable
@@ -72,7 +72,7 @@ pub struct FullRoom {
 pub struct Taker {
     task: String, title: String, project: String, coordinator: String, phase: TaskPhase,
     busy: bool, first: bool, needs_person: bool,
-    frees: Vec<usize>,              // indices into `full`; a `Pods` room only while its worker is still starting
+    frees: Vec<u32>,                // indices into `full`; a `Pods` room only while its worker is still starting
     pickable: bool,                 // false for the task the chosen one comes after
 }
 ```
@@ -80,7 +80,9 @@ pub struct Taker {
 The picks free enough when for every `full[i]` at least `short` picked takers have `i` in `frees`. No daemon and no pod is named.
 A taker frees a `Pods` room only while its worker is still starting (M1 gives back no pod of a worker that has run); when too few do, the
 picks are not enough and the dialog says so; "Run first" can still be confirmed.
-Scenario `all_pods_taken` of `board-scenarios.json`: all places for pods are held by running workers, takers are ticked, the line stays not enough.
+Scenario `all_pods_taken` of `board-scenarios.json` holds the shape of what the board shows then. That such takers free no place is the
+orchestrator's reckoning (`tests/orchestrator/board.rs` `no_worker_that_runs_makes_room_for_a_pod`), and that the line stays not enough with
+all of them ticked is the dialog's (`board.test.tsx`).
 
 ## User interface
 
@@ -93,7 +95,7 @@ IMPLEMENT  2/2  Full  · 1 on hold            Run "Fix the checks on main" first
 ┌──────────────────────────────┐             No free place: IMPLEMENT of api (2 of 2)
 │ Paging bug                   │             ☐ Paging bug        IMPLEMENT · api-crew · working
 │ ⏸ On hold · jaro · 5 min ago │             ☑ Search filter     IMPLEMENT · api-crew · waits for an answer
-│ ⚠ Checks failed              │             Login form          IMPLEMENT · comes before this task, cannot be picked
+│ ⏳ The checks failed          │             Login form          IMPLEMENT · comes before this task, cannot be picked
 │ [Resume] [Run first]         │             ✓ Enough: 1 of 1 place is freed
 └──────────────────────────────┘                                              [Cancel] [Run first]
 ```
@@ -109,5 +111,10 @@ IMPLEMENT  2/2  Full  · 1 on hold            Run "Fix the checks on main" first
   says who has the room (R-STATE-1). It opens also when there is room, says so, and confirms at once.
 - **Narrow**: the dialog's list scrolls inside, the actions stay visible; the item's buttons wrap. RTL by logical layout, as the board today.
 - **Themes**: roles only (R-THEME-1). **Deviations**: none.
+- **`ui-design`** (run in the build): adds R-PRIN-3 and R-BTN-1 (the one filled button is "Run first" in the dialog), R-TYPE-2 (two roles in
+  the dialog's body, `bodyMedium` and `bodySmall`) and R-DIALOG-1 for a phone (the same dialog at full width). It found no deviation. The
+  pictures of the four states and the dialog, in both themes and at 1280 and 390 px, go with the pull request (no screenshot is committed); they were taken of the
+  built screens and not before the code, as this section's sketch was the plan.
+- **Names of the buttons**: what is spoken begins with what is written ("Put on hold: Paging bug"), so that a voice command finds it.
 - **Texts**: keys `board.hold.*`, `board.first.*` in `en.json` and `pl.json`, with ICU plurals for counts (en: one, other; pl: one, few,
   many, other). `board.columnEmpty` is shown when the column has no item, no longer when its counts are 0.

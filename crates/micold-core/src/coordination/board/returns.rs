@@ -2,6 +2,7 @@
 //! parked sessions, and generated boards that must never lock up (SC-001, SC-008).
 
 use super::approval::decided;
+use super::room::tests::check_settled;
 use super::tests::{item, pr, reported, tight, With, A, B, NOW};
 use super::*;
 
@@ -36,7 +37,7 @@ fn wants_for(mut item: Item, to: Phase, cause: MoveCause, since: i64) -> Item {
 
 fn place(board: &Board, id: &str) -> (Phase, bool) {
     let open = board.item(id).unwrap().open().unwrap();
-    (open.phase, open.holds_slot)
+    (open.phase, open.holds_slot())
 }
 
 // The return rows of FR-006.
@@ -319,6 +320,7 @@ fn items_that_wait_for_each_other_over_their_bound_change_places() {
         items,
         limits: [(A.to_owned(), limits)].into(),
         global_cap: 8,
+        rooms: None,
     };
     settle(&mut board, NOW);
     let held = Occupancy::of(&board);
@@ -625,11 +627,11 @@ fn a_session_is_wanted_only_while_the_worker_has_work() {
 
 // Generated boards (SC-001, SC-008).
 
-struct Rng(u64);
+pub(super) struct Rng(u64);
 
 impl Rng {
     /// A number below `n` (xorshift; no crate for it, research R10).
-    fn below(&mut self, n: usize) -> usize {
+    pub(super) fn below(&mut self, n: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -653,18 +655,122 @@ enum Pending {
     Allow,
     Merge,
     Answer,
+    NoSpace,
+    Hold,
+    Resume,
+    First,
+    NoFirst,
+    OutsideGoes,
+    CoordinatorWaits,
+    CoordinatorServed,
+    QuietEnds,
 }
 
-struct World {
+pub(super) struct World {
     board: Board,
     facts: BTreeMap<String, Facts>,
     clock: i64,
     trouble: usize,
+    /// How many holds and marks still come (#2956).
+    orders: usize,
+    host: Option<Host>,
+}
+
+/// The host room of a [`World`]: one pool, sessions of a machine or pods.
+#[derive(Debug, Clone)]
+struct Host {
+    pool: Pool,
+    cap: u32,
+    /// The tasks with a place.
+    live: BTreeSet<String>,
+    /// The places that something outside the board has, and whether it ever gives them back.
+    outside: u32,
+    stays: bool,
+    coordinator_waits: bool,
+    quiet: bool,
+    /// How many starts still find no space in the cluster.
+    no_space: usize,
+}
+
+impl Host {
+    fn new(rng: &mut Rng) -> Self {
+        let cap = 1 + u32::try_from(rng.below(4)).unwrap();
+        let stays = rng.below(2) == 0;
+        let most = if stays { cap } else { cap + 1 };
+        Self {
+            pool: if rng.below(2) == 0 {
+                Pool::Pods
+            } else {
+                Pool::Machine("m".into())
+            },
+            cap,
+            live: BTreeSet::new(),
+            outside: u32::try_from(rng.below(most as usize)).unwrap(),
+            stays,
+            coordinator_waits: false,
+            quiet: false,
+            no_space: rng.below(4),
+        }
+    }
+
+    fn pods(&self) -> bool {
+        self.pool == Pool::Pods
+    }
+
+    fn free(&self) -> u32 {
+        let live = u32::try_from(self.live.len()).unwrap();
+        self.cap.saturating_sub(live + self.outside)
+    }
+
+    /// Whether a worker gets a place now.
+    fn open(&self) -> bool {
+        self.free() > 0 && !(self.pods() && (self.quiet || self.coordinator_waits))
+    }
+
+    fn rooms(&self, board: &Board) -> Rooms {
+        let held = |id: &str| {
+            let open = board.item(id).and_then(Item::open);
+            open.is_some_and(Open::on_hold)
+        };
+        // The pod of a held worker stays; its session on a shared machine is over at once.
+        let kept = self.live.iter().any(|id| held(id));
+        let outside = [
+            (self.outside > 0, Outside::UserSessions),
+            (kept, Outside::KeptPods),
+        ];
+        let room = PoolRoom {
+            free: self.free(),
+            holders: self.live.iter().filter(|id| !held(id)).cloned().collect(),
+            outside: outside
+                .into_iter()
+                .filter_map(|(has, what)| has.then_some(what))
+                .collect(),
+            ..PoolRoom::default()
+        };
+        let open = board.items.iter().filter(|i| i.open().is_some());
+        Rooms {
+            fresh: true,
+            pools: [(self.pool.clone(), room)].into(),
+            needs: open
+                .map(|i| {
+                    let need = if self.live.contains(&i.id) {
+                        HostNeed::Has
+                    } else {
+                        HostNeed::OneOf([self.pool.clone()].into())
+                    };
+                    (i.id.clone(), need)
+                })
+                .collect(),
+            coordinator_waits: self.coordinator_waits,
+            quiet_until: self.quiet.then_some(9),
+            running: ["c1".to_owned(), "c2".to_owned()].into(),
+        }
+    }
 }
 
 impl World {
     /// `count` items with random edges, all in TODO.
-    fn new(rng: &mut Rng, count: usize, limits: impl Fn(&mut Rng) -> Limits) -> Self {
+    pub(super) fn new(rng: &mut Rng, count: usize, limits: impl Fn(&mut Rng) -> Limits) -> Self {
         let projects = [A, B];
         let items = (0..count)
             .map(|n| {
@@ -693,14 +799,84 @@ impl World {
                 items,
                 limits: projects.map(|p| (p.to_owned(), limits(rng))).into(),
                 global_cap: 1 + u32::try_from(rng.below(8)).unwrap(),
+                rooms: None,
             },
             clock: 100,
             trouble: 15,
+            orders: 0,
+            host: None,
+        }
+    }
+
+    /// Holds, marks and host room come in too (#2956).
+    pub(super) fn with_orders(mut self, rng: &mut Rng) -> Self {
+        self.orders = 12;
+        self.host = Some(Host::new(rng));
+        for item in &mut self.board.items {
+            item.fast_path = rng.below(3) == 0;
+        }
+        self
+    }
+
+    /// The board service and the look at the sessions, until nothing changes by itself.
+    fn advance(&mut self) {
+        for _ in 0..100 {
+            let before = (
+                self.board.items.clone(),
+                self.host.as_ref().map(|h| h.live.clone()),
+            );
+            if let Some(host) = &self.host {
+                self.board.rooms = Some(host.rooms(&self.board));
+            }
+            self.look();
+            self.sessions();
+            let live = self.host.as_ref().map(|h| h.live.clone());
+            if self.host.is_none() || before == (self.board.items.clone(), live) {
+                return;
+            }
+        }
+        panic!("it never rests: {:#?}", self.board);
+    }
+
+    /// Stops the sessions that are not needed, then brings back those that are, in their order.
+    fn sessions(&mut self) {
+        let Some(host) = &mut self.host else { return };
+        let board = &mut self.board;
+        let wants = |i: &Item| wants_session(i, i.judged);
+        let admitted: BTreeSet<String> = board
+            .rooms
+            .iter()
+            .flat_map(|r| r.pools.values().flat_map(|p| p.holders.clone()))
+            .collect();
+        let pods = host.pods();
+        let stays = |i: &Item| {
+            if pods {
+                i.phase().is_some_and(|p| p != Phase::Todo)
+            } else {
+                wants(i)
+            }
+        };
+        host.live.retain(|id| board.item(id).is_some_and(stays));
+        for item in &mut board.items {
+            let live = host.live.contains(&item.id);
+            if wants(item) && !live && admitted.contains(&item.id) && host.free() > 0 {
+                host.live.insert(item.id.clone());
+            }
+            item.machine_wait = wants(item) && !host.live.contains(&item.id);
+        }
+        loop {
+            board.rooms = Some(host.rooms(board));
+            let next = host_order(board).into_iter().find(|(_, goes)| *goes);
+            let Some((id, _)) = next else { return };
+            assert!(host.free() > 0, "no place for {id}");
+            host.live.insert(id.clone());
+            let item = board.items.iter_mut().find(|i| i.id == id).unwrap();
+            item.machine_wait = false;
         }
     }
 
     /// One run of the board service, with what it checks after each `settle`.
-    fn advance(&mut self) {
+    fn look(&mut self) {
         let before = Occupancy::of(&self.board);
         let ids: Vec<String> = self.board.items.iter().map(|i| i.id.clone()).collect();
         let mut seen = BTreeMap::new();
@@ -748,6 +924,47 @@ impl World {
                 assert!(is <= bound.max(was), "{phase:?} {was} -> {is}/{bound}");
             }
         }
+        if self.host.is_some() {
+            check_settled(&self.board);
+        }
+    }
+
+    /// Whether the worker of `id` works: in a world without host room it always does.
+    fn works(&self, id: &str) -> bool {
+        self.host.as_ref().is_none_or(|h| h.live.contains(id))
+    }
+
+    /// Whether the start of `id` gets its host room, as the claim judges it.
+    fn places(&self, id: &str) -> bool {
+        let Some(host) = &self.host else { return true };
+        host.open() && !kept_pools(&self.board, Some(id)).contains_key(&host.pool)
+    }
+
+    /// What happens to the host room, and what people order.
+    fn ordered(&self, found: &mut Vec<(String, Pending)>) {
+        let Some(host) = &self.host else { return };
+        let mut world = |on: bool, what| {
+            if on {
+                found.push((String::new(), what));
+            }
+        };
+        world(host.outside > 0 && !host.stays, Pending::OutsideGoes);
+        world(host.quiet, Pending::QuietEnds);
+        world(host.coordinator_waits, Pending::CoordinatorServed);
+        let more = self.orders > 0;
+        world(more && !host.coordinator_waits, Pending::CoordinatorWaits);
+        for i in &self.board.items {
+            let Some(open) = i.open() else { continue };
+            let mut add = |on: bool, what| {
+                if on {
+                    found.push((i.id.clone(), what));
+                }
+            };
+            add(open.on_hold(), Pending::Resume);
+            add(more && !open.on_hold(), Pending::Hold);
+            add(more && i.first.is_none(), Pending::First);
+            add(more && i.first.is_some(), Pending::NoFirst);
+        }
     }
 
     fn pending(&self) -> Vec<(String, Pending)> {
@@ -763,12 +980,21 @@ impl World {
             let idle = open.want.is_none();
             match open.phase {
                 Phase::Todo => {
-                    if start_check(&self.board, &i.coordinator, &i.id, &selection, Phase::Plan)
+                    if start_check(&self.board, &i.coordinator, &i.id, &selection, target(i))
                         .is_ok()
+                        && self.places(&i.id)
                     {
                         add(Pending::Start);
+                        if self
+                            .host
+                            .as_ref()
+                            .is_some_and(|h| h.pods() && h.no_space > 0)
+                        {
+                            add(Pending::NoSpace);
+                        }
                     }
                 }
+                Phase::Plan | Phase::Implement if !self.works(&i.id) => {}
                 Phase::Plan if idle => add(Pending::Plan),
                 Phase::Implement if idle => {
                     add(Pending::Report);
@@ -803,12 +1029,16 @@ impl World {
                 _ => {}
             }
         }
+        self.ordered(&mut found);
         found
     }
 
     fn happen(&mut self, id: &str, what: Pending) {
         self.clock += 1;
         let clock = self.clock;
+        if self.order(id, what) {
+            return;
+        }
         let at = self.board.items.iter().position(|i| i.id == id).unwrap();
         let facts = self.facts.get_mut(id).unwrap();
         let fresh = |facts: &mut Facts| {
@@ -829,7 +1059,13 @@ impl World {
             self.trouble -= 1;
         }
         match what {
-            Pending::Start => self.board.items[at].enter(Phase::Plan, clock),
+            Pending::Start => {
+                let to = target(&self.board.items[at]);
+                self.board.items[at].enter(to, clock);
+                if let Some(host) = &mut self.host {
+                    host.live.insert(id.to_owned());
+                }
+            }
             Pending::Plan => facts.plan = true,
             Pending::Invalid => facts.plan_invalid = true,
             Pending::Report => {
@@ -867,18 +1103,79 @@ impl World {
             Pending::Allow => facts.prs[0].review_required = false,
             Pending::Merge => facts.prs[0].state = PrState::Merged,
             Pending::Answer => self.board.items[at].bounces = 0,
+            other => panic!("{other:?} is an order"),
         }
     }
 
+    /// Makes `what` happen when it is an order of a person or concerns the host room.
+    fn order(&mut self, id: &str, what: Pending) -> bool {
+        let Some(host) = &mut self.host else {
+            return false;
+        };
+        let now = self.clock;
+        let item = self.board.items.iter_mut().find(|i| i.id == id);
+        let mut spend = || self.orders -= 1;
+        match (what, item) {
+            (Pending::OutsideGoes, _) => host.outside -= 1,
+            (Pending::QuietEnds, _) => host.quiet = false,
+            (Pending::CoordinatorServed, _) => host.coordinator_waits = false,
+            (Pending::CoordinatorWaits, _) => {
+                spend();
+                host.coordinator_waits = true;
+            }
+            (Pending::NoSpace, _) => (host.quiet, host.no_space) = (true, host.no_space - 1),
+            (Pending::Hold, Some(item)) => {
+                spend();
+                assert!(item.hold());
+            }
+            (Pending::Resume, Some(item)) => assert!(item.resume(now)),
+            (Pending::First, Some(item)) => {
+                spend();
+                item.resume(now);
+                let order = u64::try_from(now).unwrap();
+                item.first = Some(FirstMark { order });
+            }
+            (Pending::NoFirst, Some(item)) => {
+                spend();
+                item.first = None;
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Every place for a pod belongs to a worker that waits for the end of another item: today only
+    /// a person helps, who allows one more here. No mark and no hold changes that.
+    fn a_person_has_to_make_room(&mut self) -> bool {
+        let Some(host) = self.host.as_mut().filter(|h| h.pods() && h.free() == 0) else {
+            return false;
+        };
+        let rests = |id: &String| {
+            let item = self.board.item(id).unwrap();
+            item.open().is_some_and(|o| o.slot == Slot::Paused)
+        };
+        let all = host.live.iter().all(rests);
+        host.cap += u32::from(all);
+        all
+    }
+
     /// Runs until every item ended; a board that nothing can move is a lock-up.
-    fn run(&mut self, rng: &mut Rng, lower: bool) {
+    pub(super) fn run(&mut self, rng: &mut Rng, lower: bool) {
         for _ in 0..2_000 {
             self.advance();
             if self.board.items.iter().all(|i| i.open().is_none()) {
                 return;
             }
+            if self.a_person_has_to_make_room() {
+                continue;
+            }
             let pending = self.pending();
-            assert!(!pending.is_empty(), "locked up: {:#?}", self.board);
+            assert!(
+                !pending.is_empty(),
+                "locked up: {:#?} {:#?}",
+                self.board,
+                self.host
+            );
             let (id, what) = pending[rng.below(pending.len())].clone();
             self.happen(&id, what);
             if lower && rng.below(20) == 0 {
@@ -890,7 +1187,12 @@ impl World {
     }
 }
 
-fn small(rng: &mut Rng) -> Limits {
+/// The phase the start of `i` enters.
+fn target(i: &Item) -> Phase {
+    crate::coordination::queue::start_phase(i.fast_path)
+}
+
+pub(super) fn small(rng: &mut Rng) -> Limits {
     let mut one = || 1 + u32::try_from(rng.below(3)).unwrap();
     Limits {
         plan: one(),
@@ -904,7 +1206,7 @@ fn small(rng: &mut Rng) -> Limits {
 }
 
 /// Runs `body` for each seed and names the one that fails.
-fn seeds(count: u64, body: impl Fn(&mut Rng) + std::panic::RefUnwindSafe) {
+pub(super) fn seeds(count: u64, body: impl Fn(&mut Rng) + std::panic::RefUnwindSafe) {
     for seed in 1..=count {
         let run =
             std::panic::catch_unwind(|| body(&mut Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15))));
@@ -974,7 +1276,7 @@ fn no_small_board_keeps_a_circle() {
         }
         // Follow each wait to the holders of the phase it waits for; it must reach one that waits
         // for something outside the board.
-        let free = |i: &Item| i.open().is_some_and(|o| o.holds_slot && o.want.is_none());
+        let free = |i: &Item| i.open().is_some_and(|o| o.holds_slot() && o.want.is_none());
         let mut reached: BTreeSet<Phase> = phases
             .into_iter()
             .filter(|p| board.items.iter().any(|i| i.phase() == Some(*p) && free(i)))
@@ -982,14 +1284,14 @@ fn no_small_board_keeps_a_circle() {
         for _ in 0..4 {
             for i in &board.items {
                 let open = i.open().unwrap();
-                if open.holds_slot && open.want.is_some_and(|w| reached.contains(&w.to)) {
+                if open.holds_slot() && open.want.is_some_and(|w| reached.contains(&w.to)) {
                     reached.insert(open.phase);
                 }
             }
         }
         for i in &board.items {
             let open = i.open().unwrap();
-            if let Some(w) = open.want.filter(|_| open.holds_slot) {
+            if let Some(w) = open.want.filter(|_| open.holds_slot()) {
                 assert!(reached.contains(&w.to), "board {code}: {board:#?}");
             }
         }

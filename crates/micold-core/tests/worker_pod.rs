@@ -929,3 +929,45 @@ fn an_unreachable_worker_that_is_closed_is_checked_and_a_discarded_one_is_lost()
     let kept = in_state(WorkerState::Kept).ended(discard, T0).unwrap();
     assert_eq!(kept.cause, None, "its unit was over: it is no loss");
 }
+
+/// #2956 FR-016: a pod that got a node frees one when it goes, whether its daemon links or not.
+#[test]
+fn a_pod_is_on_a_node_from_its_place_until_it_waits_again_or_its_attempt_is_gone() {
+    let pod = at(StartStep::Pod, 0);
+    let look = |record: &WorkerRecord, instance: InstanceSeen| {
+        run(
+            record,
+            &Seen {
+                instance: Some(instance),
+                ..seen(T0 + 5)
+            },
+        )
+        .record
+    };
+    assert!(!look(&pod, InstanceSeen::Starting).on_node);
+    let placed = look(&pod, InstanceSeen::Placed);
+    assert!(placed.on_node);
+    assert!(look(&pod, InstanceSeen::Running).on_node, "before it links");
+    // The scheduler had not looked yet.
+    let waits = InstanceSeen::Waiting(WorkerCause::NoNode, None);
+    assert!(!look(&placed, waits).on_node);
+    let none = Failure::NoRoom(WorkerCause::NoNode, None);
+    let ended = look(&placed, InstanceSeen::Failed(none));
+    assert_eq!(
+        (ended.state, ended.on_node),
+        (WorkerState::Releasing, false)
+    );
+    let failed = look(&placed, counted(WorkerCause::Image).unwrap());
+    assert!(failed.on_node, "it is not gone yet");
+    let gone = Seen {
+        instance: Some(InstanceSeen::Absent),
+        revoked: true,
+        template: TemplateSeen::Ready,
+        ..seen(T0 + 9)
+    };
+    let next = run(&failed, &gone).record;
+    assert_eq!(
+        (next.instance.as_deref(), next.on_node),
+        (Some("i-next"), false)
+    );
+}

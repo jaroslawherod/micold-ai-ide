@@ -3,7 +3,7 @@
 use super::*;
 
 /// The marks that block an item.
-fn blocks(item: &Value) -> Vec<&str> {
+pub(super) fn blocks(item: &Value) -> Vec<&str> {
     let blocks = item["blocks"].as_array();
     let causes = blocks.into_iter().flatten();
     causes
@@ -44,7 +44,7 @@ impl Stand {
     }
 
     /// The pod of `row` dies and its absence is seen.
-    async fn goes_away(&self, row: &WorkerRecord) {
+    pub(super) async fn goes_away(&self, row: &WorkerRecord) {
         let daemon = row.instance.as_ref().unwrap();
         self.listener.kill(daemon);
         self.goes_offline(daemon).await;
@@ -54,7 +54,7 @@ impl Stand {
     }
 
     /// The pod of `row` dies and stays away past the relink bound.
-    async fn stays_away(&self, row: &WorkerRecord) {
+    pub(super) async fn stays_away(&self, row: &WorkerRecord) {
         self.goes_away(row).await;
         self.leaps(181).await;
         self.worker_when("it is unreachable", |w| w.state == WorkerState::Unreachable)
@@ -75,13 +75,13 @@ impl Stand {
     }
 
     /// The types of [`Self::told_since`].
-    async fn events_since(&self, office: &Office) -> Vec<String> {
+    pub(super) async fn events_since(&self, office: &Office) -> Vec<String> {
         let told = self.told_since(office).await.into_iter();
         told.map(|(event, _)| event).collect()
     }
 
     /// What the board said of a blocked item by itself.
-    async fn blocked_told(&self, office: &Office) -> usize {
+    pub(super) async fn blocked_told(&self, office: &Office) -> usize {
         let id = office.coordinator.clone();
         let all = read(self.dir(), move |db| {
             let store = SqlMessageStore::new(db, TenantId::default());
@@ -94,7 +94,7 @@ impl Stand {
     }
 
     /// The volume of `row`'s pod is gone, as the listener reports it.
-    fn volume_gone(&self, row: &WorkerRecord) {
+    pub(super) fn volume_gone(&self, row: &WorkerRecord) {
         let gone = DaemonInstanceStatus {
             message: Some("the volume is gone".into()),
             ..DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::IdentityMissing)

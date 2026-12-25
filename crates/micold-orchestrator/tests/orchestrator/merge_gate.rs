@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use micold_core::coordination::board::{
-    DecidedPr, DecisionKind, MoveCause, Phase, PrResult, Ready,
+    DecidedPr, DecisionKind, Gate, MoveCause, Phase, PrResult, Ready,
 };
 use micold_core::coordination::pr_monitor::{Ci, PrDetails, PrState, ReviewLink};
 use micold_core::trackers::github::GithubRepo;
@@ -20,6 +20,7 @@ use micold_core::coordination::unit::{UnitId, UnitState};
 use micold_core::fleet::store::UnitStore;
 use micold_daemon::trackers::github_http::{GhRest, NoAnswer};
 use micold_orchestrator::coordination::board::reported;
+use micold_orchestrator::coordination::holds::OrderedBy;
 use micold_orchestrator::coordination::merge_gate::{
     self, retry, run, Asked, GateEnv, Target, MAX_NOTE_BYTES,
 };
@@ -64,6 +65,7 @@ impl World {
             registry: None,
             removed: None,
             lost: None,
+            fresh: false,
             now,
         };
         self.queue.change(reads, f).unwrap()
@@ -114,6 +116,45 @@ fn the_first_decision_wins_and_only_for_the_commits_the_user_saw() {
             w.decide("none", by(DecisionKind::Approve, "ann", "h1")),
             Err(DecideRefusal::NotFound)
         );
+    });
+}
+
+/// FR-009, FR-035: a held item takes no decision that moves its work on, and merges nothing; one that waits
+/// for its slot takes every decision and merges once it has it.
+#[test]
+fn an_item_on_hold_is_only_rejected_and_one_that_waits_is_decided_as_any() {
+    each(|w| {
+        let jaro = OrderedBy::User {
+            user: "u1".into(),
+            name: "jaro".into(),
+        };
+        let (task, _) = w.in_review();
+        w.change(|b| assert!(b.hold(&task, &jaro, None, w.now)));
+        for kind in [DecisionKind::Approve, DecisionKind::Changes] {
+            let refused = w.decide(&task, by(kind, "ann", "h1"));
+            assert_eq!(refused, Err(DecideRefusal::OnHold));
+        }
+        assert_eq!(retry(&w.env(), &task).unwrap_err().code, "on_hold");
+        w.decide(&task, by(DecisionKind::RejectTodo, "ann", "h1"))
+            .unwrap();
+        w.change(|_| ());
+        let item = w.queue.get(&task).unwrap().unwrap();
+        assert!(item.on_hold() && item.phase_text() == "todo", "{item:?}");
+    });
+    each(|w| {
+        let (task, _) = w.in_review();
+        let jaro = OrderedBy::Coordinator {
+            coordinator: "c1".into(),
+        };
+        w.decide(&task, by(DecisionKind::Approve, "ann", "h1"))
+            .unwrap();
+        w.change(|b| assert!(b.hold(&task, &jaro, None, w.now)));
+        assert!(w.decisions(&task)[0].decision.open, "the approval is kept");
+        let gate = || w.queue.board(&[]).unwrap().gate(&task);
+        assert_eq!(gate(), Gate::OnHold);
+        w.change(|b| assert!(b.resume(&task, w.now)));
+        assert!(!matches!(gate(), Gate::OnHold));
+        assert!(w.decisions(&task)[0].decision.open);
     });
 }
 

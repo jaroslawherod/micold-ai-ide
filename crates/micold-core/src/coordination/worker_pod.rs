@@ -192,6 +192,9 @@ pub struct WorkerRecord {
     pub briefed: bool,
     /// When its session first ran.
     pub running_since: Option<i64>,
+    /// Whether the cluster gave the pod of the current attempt its node, linked or not: such a pod
+    /// frees a node when it goes (#2956 FR-016).
+    pub on_node: bool,
     /// When its daemon's link was first seen down.
     pub unlinked_since: Option<i64>,
     /// Why its unit is over; `None` while it is not.
@@ -249,6 +252,7 @@ impl WorkerRecord {
             online_at: None,
             briefed: !start.has_prompt,
             running_since: None,
+            on_node: false,
             unlinked_since: None,
             over: None,
             over_at: None,
@@ -367,6 +371,8 @@ pub enum Failure {
 pub enum InstanceSeen {
     /// Its start is under way.
     Starting,
+    /// The cluster gave it a node, or did not look for one yet; its daemon has not enrolled.
+    Placed,
     /// It waits for room in the cluster.
     Waiting(WorkerCause, Option<String>),
     /// Its daemon enrolled.
@@ -667,6 +673,7 @@ fn between_attempts(record: &WorkerRecord, seen: &Seen) -> Stepped {
         Removal::Gone => next_attempt(
             &WorkerRecord {
                 instance: None,
+                on_node: false,
                 ..record.clone()
             },
             seen,
@@ -706,25 +713,37 @@ fn pod(record: &WorkerRecord, instance: &str, seen: &Seen, bounds: &Bounds) -> S
             Stepped::ask(record, Effect::MakeInstance(instance.to_owned()))
         }
         Some(InstanceSeen::Starting) => Stepped::stay(&record.placed()),
-        Some(InstanceSeen::Waiting(cause, detail)) => {
-            Stepped::stay(&record.with_cause(*cause, detail.clone()))
-        }
+        Some(InstanceSeen::Placed) => Stepped::stay(&WorkerRecord {
+            on_node: true,
+            ..record.placed()
+        }),
+        Some(InstanceSeen::Waiting(cause, detail)) => Stepped::stay(&WorkerRecord {
+            on_node: false,
+            ..record.with_cause(*cause, detail.clone())
+        }),
         Some(InstanceSeen::Running) if seen.linked == Some(true) => Stepped::new(
             WorkerRecord {
                 step: Some(StartStep::Clone),
                 online_at: Some(seen.now),
+                on_node: true,
                 ..record.placed()
             },
             vec![Effect::Clone],
         ),
-        Some(InstanceSeen::Running) => Stepped::stay(record),
+        Some(InstanceSeen::Running) => Stepped::stay(&WorkerRecord {
+            on_node: true,
+            ..record.clone()
+        }),
         Some(InstanceSeen::Failed(failure)) => match failure {
             Failure::ListenerNotRunning => {
                 resume(record.with_cause(WorkerCause::ListenerNotRunning, None))
             }
             Failure::Interrupted => resume(record.clone()),
             Failure::NoRoom(cause, detail) => without_worker(
-                record.with_cause(*cause, detail.clone()),
+                WorkerRecord {
+                    on_node: false,
+                    ..record.with_cause(*cause, detail.clone())
+                },
                 NoWorker::NoRoom { quiet: true },
             ),
             Failure::Counted(cause, detail) => {

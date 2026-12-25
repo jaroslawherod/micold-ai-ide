@@ -545,18 +545,22 @@ A worker that calls a coordinator's tool, or a coordinator that calls `ask_coord
 
 ### The coordinator's task queue
 
-A coordinator keeps a queue of tasks, each for one of its projects. The runtime never starts a task
-by itself: the coordinator calls `start_task` when it wants one running. A started task moves through
+A coordinator keeps a queue of tasks, each for one of its projects. The runtime starts a task
+by itself only when it [runs first](coordinators.md#put-a-task-on-hold-or-run-one-first) or its project has auto-start; else the coordinator calls `start_task` when it wants one running. A started task moves through
 the phases of its project's [board](coordinators.md#board) by what happens to it; no tool moves it.
 
 | Tool | Who calls it | What it does |
 |---|---|---|
 | `enqueue_task` | the coordinator | Adds a task: `project`, `title`, and the `brief` the worker starts with; `after` names a task it comes after; `issue` (`number`, optional `repository`) the GitHub issue it works on. |
-| `list_queue` | the coordinator | Lists the queue top first, each task with its `phase`, `blocks`, what it is `waiting` for, `after`, project and unit; `boards` gives each project's count and limit per phase, its rules and the global cap. |
+| `list_queue` | the coordinator | Lists the queue top first, each task with its `phase`, `blocks`, what it is `waiting` for, `on_hold`, `waits_for_room`, `first`, `after`, project and unit; `boards` gives each project's count and limit per phase, its rules and the global cap. |
 | `start_task` | the coordinator | Starts a worker for a `task` in TODO with its brief as the first prompt; returns its `unit`, with the `state` `starting` when the worker gets a pod of its own. |
 | `reorder_task` | the coordinator | Moves a `task` in TODO to `position`; starts nothing. |
 | `set_task_after` | the coordinator | Sets or clears the task a `task` comes after, also when it already started; a task that was blocked by it goes on. |
 | `cancel_task` | the coordinator | Cancels a `task` in TODO, or one whose worker is still starting. |
+| `hold_task` | the coordinator, when you asked for it | Puts a `task` [on hold](coordinators.md#put-a-task-on-hold-or-run-one-first): its worker stops and its room is free. |
+| `resume_task` | the coordinator, when you asked for it | Takes the hold of a `task` away; its worker goes on once there is room and is told by the runtime. |
+| `run_task_first` | the coordinator, when you asked for it | Runs a `task` before all others, and puts the tasks in `hold` on hold for it. Without `hold` and without room nothing changes: the answer has `needs_choice`, and `room` with what is full and which tasks have it, so that the coordinator asks you which to hold. `hold: []` marks the task without holding one. |
+| `clear_task_first` | the coordinator, when you asked for it | Takes that mark away. Tasks that were put on hold for it stay on hold. |
 | `record_plan` | the worker of a task | Stores its `plan` (at most 16 KiB) and answers the `phase` the task is in now: `implement`, or still `plan` when that phase is full or a question is open. |
 | `report_plan_invalid` | the worker of a task, or the coordinator | Says that the recorded plan does not hold, with the `reason` (at most 4 KiB; a coordinator also names the `task`): the task goes back to PLAN and needs a new plan. |
 
@@ -596,6 +600,19 @@ is told; one whose start failed for another cause is not. A task that comes afte
 cancelled becomes blocked. One `item_blocked` event per cause tells the coordinator: `dependency`,
 `bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost` or `pr_closed`. When a pull request still has no check
 after 10 minutes, one `no_checks` event says so.
+
+A task on hold is refused `on_hold` by `start_task`, and by `start_session` for its worker. What a coordinator sends to such
+a worker, or answers it, is kept: the call says `on_hold: true`, or `waits_for_room: true` after the resume, and the
+worker reads it when the task goes on. A worker's own calls about its task are refused `on_hold` too: it stops and
+waits. `kept_for_first`, from `start_task`, `create_worktree` or `start_capacity`, means that the free room is kept for a
+task that runs first; wait, as after `no_capacity`.
+
+| Event | Who reads it | Means |
+|---|---|---|
+| `resumed` | the worker | its task was on hold and goes on: since when, who held it, whether a turn was cut off, what changed meanwhile and what to do `next` |
+| `task_on_hold`, `task_resumed` | the coordinator | a user gave that order. A held task is not dead: it is not restarted, replaced or closed |
+| `task_first`, `task_first_removed` | the coordinator | a user marked a task to run first, with the tasks `held` for it, or took the mark away |
+| `still_on_hold` | the coordinator | the first task is over or lost its mark, and these tasks are still on hold for it: ask the user whether they go on |
 
 A worker with a pod of its own starts in the background: `start_task` answers `starting` at once, and exactly one of these
 messages follows in `read_inbox`. Do not start the task again before it.
@@ -738,6 +755,9 @@ refused `worker_queue`.
 | `unknown_task` | no such task in the coordinator's queue |
 | `task_running`, `task_finished` | the task already started, or is done, failed or cancelled |
 | `task_blocked`, `task_waiting` | the task is blocked, or comes after a task that is not in CI yet |
+| `on_hold`, `waits_for_room` | the user put the task on hold; it was resumed and waits for a free place |
+| `kept_for_first` | the free room is kept for a task that runs first |
+| `held_dependency` | a task in `hold` is one that the first task comes after |
 | `checks_still_failed` | the reported pull request still has the failed checks it came back for; push a fix first |
 | `user_only` | only the user answers whether a worker goes on after its checks failed too often, on the coordinator's page under **Chat** or **Needs you** |
 | `empty_plan`, `wrong_phase` | a blank plan; the task is not in the phase this call belongs to |

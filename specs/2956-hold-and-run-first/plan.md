@@ -24,7 +24,7 @@ security check; the problem and the options are under [M2: open](#m2-open). M1 d
 
 **Primary Dependencies**: what the crates use today (tokio, sqlx, serde, schemars; react-native-paper); no new one
 
-**Storage**: the orchestrator's database, SQLite or PostgreSQL: columns on `queue_tasks` and `worker_pods` (0034)
+**Storage**: the orchestrator's database, SQLite or PostgreSQL: columns on `queue_tasks` and `worker_pods` (0035)
 
 **Testing**: `cargo test` (core, orchestrator with real daemons), vitest, Playwright on three engines
 
@@ -82,7 +82,7 @@ crates/micold-core/
 └── prompts/{coordinator,worker}.md
 crates/micold-daemon/src/platform/mcp/tools.rs   # the four tool names
 crates/micold-orchestrator/
-├── migrations/{sqlite,postgres}/0034_hold_and_first.sql
+├── migrations/{sqlite,postgres}/0035_hold_and_first.sql
 ├── src/coordination/holds.rs                 # new: hold, resume, run_first, clear_first, the session guard
 ├── src/coordination/host_room.rs             # new: makes Rooms from the daemons, the places and the sessions
 ├── src/coordination/{board,board_store,queue_store,queue,board_sessions,merge_gate,messages,pr_watch}.rs
@@ -238,7 +238,7 @@ coordinator skill.
 
 | Milestone | Contents | Requirements | End-to-end proof |
 |---|---|---|---|
-| **M1 Hold, resume and run first** | migration 0034; `Slot`, asks, keeping, `Rooms` for machines and for places of pods; orders, guard, sessions, first start with the tries after no space, messages, tools, prompts, briefing; client in English and Polish; guide | FR-001 to FR-027, FR-031 to FR-035; US1 to US4, US5.4; SC-001 to SC-007, 009, 010 (SC-006 without pods that come back) | `hold_and_first.rs` E1 to E5 |
+| **M1 Hold, resume and run first** | migration 0035; `Slot`, asks, keeping, `Rooms` for machines and for places of pods; orders, guard, sessions, first start with the tries after no space, messages, tools, prompts, briefing; client in English and Polish; guide | FR-001 to FR-027, FR-031 to FR-035; US1 to US4, US5.4; SC-001 to SC-007, 009, 010 (SC-006 without pods that come back) | `hold_and_first.rs` E1 to E5 |
 
 Where workers have pods of their own, M1 frees the slot but not the pod: FR-004's host room is given only on shared machines, the row goes on showing the
 pod (`TaskRow.pod`), and the board goes on because no first task keeps room for such a place (Design 7). `main` can be released after M1.

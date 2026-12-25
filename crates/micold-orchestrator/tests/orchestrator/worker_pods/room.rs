@@ -322,9 +322,9 @@ impl Stand {
 }
 
 /// How long a start waits for room in the cluster here.
-const ENROL: Duration = Duration::from_secs(4);
+pub(super) const ENROL: Duration = Duration::from_secs(4);
 
-fn no_node() -> Play {
+pub(super) fn no_node() -> Play {
     Play::Refuse(waits(Reason::Unschedulable))
 }
 

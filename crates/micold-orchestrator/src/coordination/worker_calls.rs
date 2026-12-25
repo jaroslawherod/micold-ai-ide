@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use micold_core::access::worker_access::{ProjectAccess, RepositoryAccess};
+use micold_core::coordination::board::Pool;
 use micold_core::coordination::board::{Ending, MoveCause, Phase, StartRefusal};
 use micold_core::coordination::child_state::ChildState;
 use micold_core::coordination::coordinator_pod::TemplateSeen;
@@ -234,6 +235,10 @@ pub(super) async fn accept(
     let (refused, back) = match pods.place(row, until).await {
         Ok(Inserted::Done) => return Ok(()),
         Ok(Inserted::NoPlace(why)) => (no_place(why, task.is_some()), Back::NoRoom),
+        Ok(Inserted::KeptForFirst(title)) => {
+            let of_task = task.is_some();
+            (super::queue::kept_refusal(&title, of_task), Back::NoRoom)
+        }
         Ok(Inserted::UnknownProject) => (
             refusal("not_found", "the project is not registered any more"),
             Back::Failed,
@@ -353,6 +358,10 @@ impl Room {
             .and_then(|()| startable(row, &access, self.template))
             .and_then(|()| full())
             .and_then(|()| {
+                let kept = super::queue::kept_host_room(&tokens.queue_env(), None)?;
+                if let Some(title) = kept.get(&Pool::Pods) {
+                    return Err(super::queue::kept_refusal(title, false));
+                }
                 let book = self.book.as_ref().ok_or_else(unreadable)?;
                 book.judge(Asks::Worker).map_err(|why| no_place(why, false))
             });

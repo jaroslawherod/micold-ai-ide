@@ -104,7 +104,9 @@ request: a second path that a restart in between would lose; the look makes ever
 
 **Decision**: event `resumed` for the worker, stored when the item first needs its worker after the resume and has room; its body is that
 of `returned` plus who held it, since when and whether a turn was cut off. The `returned` or `phase_open` event of the same move is
-not stored. The column `hold_note` keeps what is to be told until then.
+not stored. The column `hold_note` keeps what is to be told until then, and after it
+which move and report the message covered: the runtime tells moves again at each boot, by keys that this one never stored. It is stored just
+before the words are typed into the live session, so a resume that finds no room goes back to waiting untold.
 
 **Rationale**: FR-012 asks for one message; the same body lets the worker prompt treat both alike. Messages and answers stored
 meanwhile stay unread in the inbox and are read by the same `read_inbox` (`words` in `board_sessions.rs` types one pointer).

@@ -213,7 +213,7 @@ A coordinator that micold's runtime started (the web client's coordinator page) 
 the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub yourself.
 
 - **Queue.** `enqueue_task` (project, title, brief, optional `after` and `issue`), `list_queue`,
-  `reorder_task`, `set_task_after`, `cancel_task`. Always pass `issue` when the task has one: its plan
+  `reorder_task`, `set_task_after`, `cancel_task`, and the four of *On hold and first*. Always pass `issue` when the task has one: its plan
   goes there as a comment, and its `fast-path` label skips PLAN. The order is a priority hint:
   nothing starts by itself. Start a task with `start_task {task}`: the runtime places its worker and
   types the brief as its first prompt. `no_capacity` with `full` names a phase at its limit (or the
@@ -227,6 +227,11 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   the user when it needs them, and start it again only when it is cured, as nothing announces it) or `worker_no_room` (wait for
   the `capacity_free` that names it). Never start a task again, and never make a second worktree, before you are told. A tool
   refused `starting` works after `worker_started`; `cancel_task` or `close_unit` cancels a start.
+- **On hold and first (#2956).** `hold_task`, `resume_task`, `run_task_first {task, hold?}` and `clear_task_first` only on the
+  user's words. `run_task_first` that answers `needs_choice` changed nothing: tell the user what is full and which tasks have
+  the room, ask which to put on hold, and call it again with those ids in `hold`. A task on hold is not dead: do not restart,
+  replace or close it, and do not start its work elsewhere. `kept_for_first` is no error to work around: wait. When
+  `still_on_hold` names tasks, ask the user whether they go on.
 - **Unsaved work keeps a place (#2915).** Close a unit only when its work is pushed. `worker_kept` lists what a closed worker did
   not push: tell the user, who starts its session again to save it or discards it. No tool of yours discards work.
 - **A worker's pod can go away (#2915).** `worker_unreachable`: its work is kept on its volume. Wait for `worker_back`, whose `next` says whether its session resumed; start nothing

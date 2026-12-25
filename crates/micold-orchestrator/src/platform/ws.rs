@@ -976,6 +976,13 @@ impl Connection {
                 }
             }
         }
+        crate::coordination::worker_loss::refuse_on_hold(
+            self.directory.github_token_store(),
+            &*self.directory,
+            &request.body,
+        )
+        .await
+        .map_err(|e| Box::new(e.to_message(id)))?;
         crate::coordination::worker_loss::refuse_on_worker(
             self.directory.github_token_store(),
             &*self.directory,
@@ -1865,6 +1872,45 @@ impl Connection {
             RequestBody::CancelQueueTask { task } => {
                 self.messages(id, move |s| {
                     s.cancel_as_user(&task)
+                        .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                })
+                .await?
+            }
+            RequestBody::HoldTask { task } => {
+                let by = self.decider();
+                self.messages(id, move |s| {
+                    s.hold_as_user(by, &task)
+                        .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                })
+                .await?
+            }
+            RequestBody::RunTaskFirst { task, hold } => {
+                let by = self.decider();
+                self.messages(id, move |s| {
+                    s.run_first_as_user(by, &task, &hold)
+                        .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                })
+                .await?
+            }
+            RequestBody::ClearTaskFirst { task } => {
+                let by = self.decider();
+                self.messages(id, move |s| {
+                    s.clear_first_as_user(by, &task)
+                        .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                })
+                .await?
+            }
+            RequestBody::GetFirstRoom { task } => {
+                self.messages(id, move |s| {
+                    s.first_room_view(&task)
+                        .map(|room| (ServerBody::FirstRoom { room }, None))
+                })
+                .await?
+            }
+            RequestBody::ResumeTask { task } => {
+                let by = self.decider();
+                self.messages(id, move |s| {
+                    s.resume_as_user(by, &task)
                         .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
                 })
                 .await?

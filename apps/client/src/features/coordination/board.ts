@@ -1,7 +1,7 @@
 // A project's board as the page shows it (#2814, FR-050, FR-051): the columns, their counts and what
 // each item waits for, from the feed's `tasks` and `projectBoards`. The only place in the client that
 // counts, by `holds_slot`: an item paused for the task it comes after holds none (FR-019).
-import type { BlockCause, DecidedHead, PrRow, ProjectBoard, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
+import type { BlockCause, DecidedHead, FirstLacks, FirstRoom, FullRoom, Outside, PrRow, ProjectBoard, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 
 /** The columns, in board order. `done` also holds the other endings. */
@@ -17,6 +17,8 @@ export interface BoardColumnView {
   limit?: number;
   /** The items paused for the task they come after, which hold no slot. */
   paused: number;
+  /** The items on hold, which hold no slot either (#2956). */
+  onHold: number;
   mark?: "full" | "over";
 }
 
@@ -35,11 +37,12 @@ export function boardOf(snapshot: Pick<Snapshot, "tasks" | "projectBoards"> | nu
     const items = tasks.filter((t) => columnOf(t) === id);
     if (id === "todo") items.sort((a, b) => other(a) - other(b) || a.coordinator.localeCompare(b.coordinator) || a.position - b.position);
     else items.sort((a, b) => (id === "done" ? b.phase_since - a.phase_since : a.phase_since - b.phase_since));
-    if (id === "todo" || id === "done") return { id, items, count: items.length, paused: 0 };
+    const onHold = items.filter((t) => t.hold).length;
+    if (id === "todo" || id === "done") return { id, items, count: items.length, paused: 0, onHold };
     const count = items.filter((t) => t.holds_slot).length;
     const limit = limits?.[id];
     const mark = limit === undefined || count < limit ? undefined : count > limit ? "over" : "full";
-    return { id, items, count, paused: items.length - count, ...(limit === undefined ? {} : { limit }), ...(mark ? { mark } : {}) };
+    return { id, items, count, paused: items.length - count - onHold, onHold, ...(limit === undefined ? {} : { limit }), ...(mark ? { mark } : {}) };
   });
 }
 
@@ -100,8 +103,11 @@ export const approvalObstacle = (isOwner: boolean, prs: readonly PrRow[]): Messa
 const isDecided = ({ decision, phase_since }: TaskRow): boolean =>
   decision?.kind === "approve" || (decision?.kind === "auto" && decision.merging) || (decision?.kind === "changes" && decision.at >= phase_since);
 
-/** Whether a user can decide about it now. Changes asked for in an earlier stay do not stand in the way. */
-export const mayDecide = (task: TaskRow): boolean => task.phase === "review_ship" && !isDecided(task);
+/**
+ * Whether a user can decide about it now. Changes asked for in an earlier stay do not stand in the way.
+ * One on hold is only rejected (#2956).
+ */
+export const mayDecide = (task: TaskRow, rejects = false): boolean => task.phase === "review_ship" && !isDecided(task) && (rejects || !task.hold);
 
 /**
  * Whether trying the merge again can help: GitHub refused it, or a request about it failed (FR-044). The
@@ -109,6 +115,7 @@ export const mayDecide = (task: TaskRow): boolean => task.phase === "review_ship
  */
 export const mayRetry = (task: TaskRow): boolean =>
   task.phase === "review_ship" &&
+  !task.hold &&
   (task.decision?.kind === "approve" || task.decision?.kind === "auto") &&
   (!!task.decision.error || (!task.decision.merging && task.waiting?.cause === "merge_refused"));
 
@@ -118,6 +125,32 @@ export function overdueItems(snapshot: Pick<Snapshot, "tasks"> | null | undefine
     .filter((t) => t.phase === "review_ship" && !!t.review_overdue && (coordinator === undefined || t.coordinator === coordinator))
     .sort((a, b) => a.phase_since - b.phase_since);
 }
+
+/** The places of each full kind of room that are still short once `picks` are on hold (#2956 FR-019). */
+export const stillShort = (room: Pick<FirstRoom, "full" | "takers">, picks: ReadonlySet<string>): FullRoom[] =>
+  room.full.flatMap((full, at) => {
+    const short = full.short - room.takers.filter((t) => picks.has(t.task) && t.frees.includes(at)).length;
+    return short > 0 ? [{ ...full, short }] : [];
+  });
+
+/** What a first task waits for (#2956 FR-018); its room is named kind by kind. */
+export const LACKS_KEY: Record<Exclude<FirstLacks["cause"], "room" | "no_space">, MessageId> = {
+  dependency: "board.first.lacks.dependency",
+  blocked: "board.first.lacks.blocked",
+  coordinator_stopped: "board.first.lacks.coordinatorStopped",
+  start_failed: "board.first.lacks.startFailed",
+  coordinator_first: "board.first.lacks.coordinatorFirst",
+  unreachable: "board.first.lacks.unreachable",
+};
+
+/** What has places and is no task on the board. */
+export const OUTSIDE_KEY: Record<Outside, MessageId> = {
+  user_sessions: "board.first.outside.userSessions",
+  coordinators: "board.first.outside.coordinators",
+  other_workers: "board.first.outside.otherWorkers",
+  kept_pods: "board.first.outside.keptPods",
+  unreachable: "board.first.outside.unreachable",
+};
 
 export const PHASE_KEY: Record<TaskPhase, MessageId> = {
   todo: "board.phase.todo",
@@ -153,6 +186,9 @@ export const TOKEN_REASON_KEY: Record<TokenReason, MessageId> = {
   cannot_push: "board.refusal.token.cannotPush",
 };
 
+/** What the checks of an item say. An item on hold shows it too; for room it does not wait (#2956 FR-008). */
+export const CHECK_WAITS: ReadonlySet<WaitCause["cause"]> = new Set(["checks", "no_checks", "checks_failed", "github_unreadable"]);
+
 /** The message of what an item waits for. `github_unreadable` reads the reason's own text (`ciReasonKey`). */
 export const WAIT_KEY: Record<Exclude<WaitCause["cause"], "github_unreadable">, MessageId> = {
   phase: "board.wait.phase",
@@ -165,5 +201,6 @@ export const WAIT_KEY: Record<Exclude<WaitCause["cause"], "github_unreadable">, 
   github_review: "board.wait.githubReview",
   github_rule: "board.wait.githubRule",
   merge_refused: "board.wait.mergeRefused",
+  on_hold_dependency: "board.wait.onHoldDependency",
   draft: "board.wait.draft",
 };

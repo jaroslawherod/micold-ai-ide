@@ -1186,6 +1186,45 @@ export type ClientRequest1 =
        * The task's id.
        */
       task: string;
+      type: "hold_task";
+    }
+  | {
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "resume_task";
+    }
+  | {
+      /**
+       * The ids of the tasks to put on hold.
+       */
+      hold: string[];
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "run_task_first";
+    }
+  | {
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "clear_task_first";
+    }
+  | {
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "get_first_room";
+    }
+  | {
+      /**
+       * The task's id.
+       */
+      task: string;
       type: "remove_task_dependency";
     }
   | {
@@ -2427,6 +2466,13 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * What the task lacks.
+       */
+      room: FirstRoom;
+      type: "first_room";
+    }
+  | {
+      /**
        * The plan, Markdown.
        */
       body: string;
@@ -2804,6 +2850,96 @@ export type BlockCause =
  */
 export type DecisionKind = "approve" | "auto" | "changes" | "reject_close" | "reject_todo";
 /**
+ * Who put a task on hold, or made it run first.
+ */
+export type OrderedBy =
+  | {
+      kind: "user";
+      /**
+       * The name shown.
+       */
+      name: string;
+    }
+  | {
+      kind: "coordinator";
+    };
+/**
+ * What a task that runs first waits for (#2956 FR-018).
+ */
+export type FirstLacks =
+  | {
+      cause: "room";
+      /**
+       * The kinds of room without a free place.
+       */
+      full: FullRoom[];
+      /**
+       * The tasks that have it.
+       */
+      takers: Taker[];
+    }
+  | {
+      cause: "dependency";
+      /**
+       * That one is on hold.
+       */
+      on_hold: boolean;
+    }
+  | {
+      cause: "blocked";
+    }
+  | {
+      cause: "coordinator_stopped";
+    }
+  | {
+      cause: "start_failed";
+    }
+  | {
+      cause: "no_space";
+      /**
+       * When it is tried again, Unix seconds.
+       */
+      next_try: number;
+    }
+  | {
+      cause: "coordinator_first";
+    }
+  | {
+      cause: "unreachable";
+    };
+/**
+ * What has host room and is not on the board (FR-018).
+ */
+export type Outside = "user_sessions" | "coordinators" | "other_workers" | "kept_pods" | "unreachable";
+/**
+ * A kind of room (#2956).
+ */
+export type RoomKind =
+  | {
+      kind: "phase";
+      /**
+       * The phase.
+       */
+      phase: Phase;
+      /**
+       * The project's identity.
+       */
+      project: string;
+    }
+  | {
+      kind: "all_projects";
+    }
+  | {
+      kind: "machine";
+    }
+  | {
+      kind: "pods";
+    };
+/**
+ * A phase an unended item is in (FR-001), in board order.
+ */
+export type Phase = "todo" | "plan" | "implement" | "ci" | "review_ship";
+/**
  * Where a task is on its project's board (#2814 FR-001): a phase, or how it ended.
  */
 export type TaskPhase =
@@ -2868,6 +3004,9 @@ export type WaitCause =
       cause: "dependency";
     }
   | {
+      cause: "on_hold_dependency";
+    }
+  | {
       cause: "decision";
     }
   | {
@@ -2882,10 +3021,6 @@ export type WaitCause =
   | {
       cause: "draft";
     };
-/**
- * A phase an unended item is in (FR-001), in board order.
- */
-export type Phase = "todo" | "plan" | "implement" | "ci" | "review_ship";
 /**
  * One change of the feed.
  */
@@ -4947,6 +5082,14 @@ export interface TaskRow {
    */
   fast_path?: boolean;
   /**
+   * It runs before the tasks without this mark (#2956).
+   */
+  first?: TaskFirst | null;
+  /**
+   * It is on hold until a user resumes it (#2956).
+   */
+  hold?: TaskHold | null;
+  /**
    * Whether it is counted in its phase; false while it is paused for the task it comes after.
    */
   holds_slot: boolean;
@@ -5023,6 +5166,10 @@ export interface TaskRow {
    * What it waits for; absent when nothing outside its worker holds it.
    */
   waiting?: WaitCause | null;
+  /**
+   * It was resumed and waits for room since then, Unix seconds (#2956); `waiting` says for which.
+   */
+  waits_since?: number | null;
 }
 /**
  * Why a task is BLOCKED (#2814 FR-036).
@@ -5061,6 +5208,118 @@ export interface TaskDecisionRow {
    * A merge request is under way.
    */
   merging: boolean;
+}
+/**
+ * The mark of a [`TaskRow`] that runs first (#2956 FR-025).
+ */
+export interface TaskFirst {
+  /**
+   * Who gave it.
+   */
+  by: OrderedBy;
+  /**
+   * Why it does not go on, or start, yet.
+   */
+  lacks?: FirstLacks | null;
+  /**
+   * Its order among the first tasks, 1 goes first.
+   */
+  place: number;
+  /**
+   * Since when, Unix seconds.
+   */
+  since: number;
+}
+/**
+ * A kind of room without a free place (#2956 FR-019).
+ */
+export interface FullRoom {
+  /**
+   * The places that are taken.
+   */
+  count: number;
+  /**
+   * The most there may be, where that is known.
+   */
+  limit?: number | null;
+  /**
+   * What has places and is no task on the board.
+   */
+  outside?: Outside[];
+  /**
+   * The kind.
+   */
+  room: RoomKind;
+  /**
+   * How many places have to be given back.
+   */
+  short: number;
+}
+/**
+ * A task with a place of a full kind of room (#2956 FR-019).
+ */
+export interface Taker {
+  /**
+   * Its worker's session runs.
+   */
+  busy?: boolean;
+  /**
+   * Its coordinator's id.
+   */
+  coordinator: string;
+  /**
+   * It is marked first itself: a hold takes the mark away.
+   */
+  first?: boolean;
+  /**
+   * The kinds, as indices into `full`, that a hold of it gives a place of.
+   */
+  frees: number[];
+  /**
+   * It goes on only when a person does something: answers, decides, repairs.
+   */
+  needs_person?: boolean;
+  /**
+   * Its phase.
+   */
+  phase: TaskPhase;
+  /**
+   * Whether it can be put on hold for the chosen task, which may come after it.
+   */
+  pickable: boolean;
+  /**
+   * Its project's identity.
+   */
+  project: string;
+  /**
+   * Its id.
+   */
+  task: string;
+  /**
+   * Its title.
+   */
+  title: string;
+}
+/**
+ * The hold of a [`TaskRow`] (#2956 FR-006).
+ */
+export interface TaskHold {
+  /**
+   * Who gave it.
+   */
+  by: OrderedBy;
+  /**
+   * The task that was run first with it.
+   */
+  for_task?: string | null;
+  /**
+   * Since when, Unix seconds.
+   */
+  since: number;
+  /**
+   * Its worker could not be stopped yet.
+   */
+  stopping?: boolean;
 }
 /**
  * The GitHub issue a task works on (#2814 FR-020).
@@ -5752,6 +6011,44 @@ export interface ProjectWarning {
    * When a workspace last produced it, in Unix seconds.
    */
   last_seen: number;
+}
+/**
+ * The room a task lacks to run first (#2956 FR-019).
+ */
+export interface FirstRoom {
+  /**
+   * The task it comes after, while it waits for it.
+   */
+  after?: TaskName | null;
+  /**
+   * The kinds without a free place; empty when there is room.
+   */
+  full: FullRoom[];
+  /**
+   * Every task with a place of one of them.
+   */
+  takers: Taker[];
+  /**
+   * The chosen task.
+   */
+  task: string;
+}
+/**
+ * A task as another one names it.
+ */
+export interface TaskName {
+  /**
+   * It is on hold.
+   */
+  on_hold?: boolean;
+  /**
+   * Its id.
+   */
+  task: string;
+  /**
+   * Its title.
+   */
+  title: string;
 }
 /**
  * A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon

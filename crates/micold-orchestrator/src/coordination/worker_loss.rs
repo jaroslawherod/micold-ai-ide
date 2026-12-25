@@ -17,6 +17,7 @@ use micold_core::workspaces::unsaved::{ReadState, UnsavedWork, Why};
 use super::beside_store::Beside;
 use super::board::{change_beside, Projects};
 use super::coordinator_runtime::{blocking, internal};
+use super::holds::{guard, units_at, wakes, Named};
 use super::worker_pods::WorkerPods;
 use super::worker_pods_store::PodWrite;
 use crate::fleet::directory::{ApiError, LinkDirectory};
@@ -335,6 +336,45 @@ pub(crate) async fn start_session(
     .await?;
     directory.restart_session(&daemon, &session).await?;
     Ok(ServerBody::Ok)
+}
+
+/// `request` refused when it starts, or puts input into, the session of a worker whose task is on hold
+/// or waits for room after it (#2956 FR-005). Only a request about a location asks the daemons.
+pub(crate) async fn refuse_on_hold(
+    tokens: Option<Arc<TokenService>>,
+    directory: &dyn LinkDirectory,
+    request: &RequestBody,
+) -> Result<(), ApiError> {
+    let (Some(named), Some(tokens)) = (wakes(request), tokens) else {
+        return Ok(());
+    };
+    let snapshot = match named {
+        Named::Location(_) => Some(directory.list().await),
+        Named::Session(_) | Named::Unit(_) => None,
+    };
+    let request = request.clone();
+    blocking(move || {
+        let units = snapshot.as_ref().map(|_| tokens.units.units());
+        let units = units.unwrap_or_else(|| Ok(Vec::new()));
+        let units = units.map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
+        let named: Vec<Named<'_>> = match (wakes(&request), &snapshot) {
+            (Some(Named::Location(at)), Some(snapshot)) => units_at(snapshot, &units, at)
+                .map(|u| Named::Unit(u.record.id.as_str()))
+                .collect(),
+            (named, _) => named.into_iter().collect(),
+        };
+        let mut refused = named
+            .into_iter()
+            .map(|n| guard(&tokens.queue, &*tokens.units, n));
+        let refused = refused.find_map(Result::err);
+        refused.map_or(Ok(()), |e| {
+            Err(match e.code.as_str() {
+                "on_hold" | "waits_for_room" => ApiError::refused(&e.code, e.message),
+                _ => ApiError::new(ErrorCode::Internal, e.message),
+            })
+        })
+    })
+    .await
 }
 
 /// `request` refused when it changes a daemon that was made for one worker (FR-028): what a user

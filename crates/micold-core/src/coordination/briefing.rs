@@ -202,6 +202,50 @@ fn projects_paragraph(projects: &[String]) -> String {
     text
 }
 
+/// A task on hold as a briefing names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldTask {
+    /// Its id.
+    pub id: String,
+    /// Its title.
+    pub title: String,
+    /// Who put it on hold.
+    pub by: String,
+    /// Since when, Unix seconds.
+    pub since: i64,
+}
+
+/// The tasks on `hold` and the ones that run `first` (id and title, the next one first), which every new
+/// session of their coordinator is told of (#2956 FR-022); empty without any.
+pub fn orders_paragraph(hold: &[HeldTask], first: &[(String, String)]) -> String {
+    let mut text = String::new();
+    if !hold.is_empty() {
+        text.push_str(
+            "\nThese tasks are on hold. They are not dead: do not restart, replace or close them, and \
+do not start their work elsewhere. resume_task takes a hold away, only when the user asks for it:\n",
+        );
+        for t in hold {
+            text.push_str(&format!(
+                "- \"{}\" ({}), put on hold by {} at {}\n",
+                t.title,
+                t.id,
+                t.by,
+                crate::platform::local_time::rfc3339_utc(t.since)
+            ));
+        }
+    }
+    if !first.is_empty() {
+        text.push_str(
+            "\nThese tasks run before all others, in this order. Room is kept for them and they start \
+by themselves:\n",
+        );
+        for (id, title) in first {
+            text.push_str(&format!("- \"{title}\" ({id})\n"));
+        }
+    }
+    text
+}
+
 /// Where the session keeps what it must remember (FR-017, FR-019).
 const STATE_AREA: &str = "You work in your state area. Keep what you learn in memory.md, your \
 decisions in decisions.md and anything else under notes/; each change is committed for you. \
@@ -360,6 +404,29 @@ mod tests {
             assert!(!text.contains("gone"), "{text}");
             assert!(!text.to_lowercase().contains("daemon"), "{text}");
         }
+    }
+
+    /// #2956 FR-022: only what is there is named, and what a hold means is said with it.
+    #[test]
+    fn a_new_session_is_told_of_the_tasks_on_hold_and_the_first_tasks() {
+        assert_eq!(orders_paragraph(&[], &[]), "");
+        let held = HeldTask {
+            id: "t1".into(),
+            title: "Paging".into(),
+            by: "jaro".into(),
+            since: 1_700_000_000,
+        };
+        let text = orders_paragraph(&[held], &[("t2".into(), "Fix the checks".into())]);
+        for said in [
+            "\"Paging\" (t1), put on hold by jaro at 2023-11-14T22:13:20Z",
+            "do not restart, replace or close them",
+            "only when the user asks",
+            "\"Fix the checks\" (t2)",
+        ] {
+            assert!(text.contains(said), "{said}: {text}");
+        }
+        let first_only = orders_paragraph(&[], &[("t2".into(), "x".into())]);
+        assert!(!first_only.contains("on hold"));
     }
 
     #[test]

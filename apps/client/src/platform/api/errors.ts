@@ -169,6 +169,10 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   task_running: "refusal.queue.taskRunning",
   task_finished: "refusal.queue.taskFinished",
   not_blocked: "refusal.queue.notBlocked",
+  // Tasks on hold and first tasks (#2956).
+  on_hold: "refusal.hold.onHold",
+  waits_for_room: "refusal.hold.waitsForRoom",
+  held_dependency: "refusal.hold.dependency",
   // A decision about an item in REVIEW/SHIP (#2814 FR-041).
   not_in_review: "refusal.decision.notInReview",
   heads_changed: "refusal.decision.headsChanged",

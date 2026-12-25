@@ -7,7 +7,7 @@ use std::sync::{Arc, RwLock};
 
 use micold_core::access::worker_access::AccessRefusal;
 use micold_core::coordination::board::{
-    BlockCause, Ending, Evidence, ItemState, Phase, ReviewClock,
+    BlockCause, Ending, Evidence, ItemState, Phase, ReviewClock, Slot,
 };
 use micold_core::coordination::kanban::KanbanDefaults;
 use micold_core::coordination::pr_monitor::CheckLink;
@@ -22,6 +22,7 @@ use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 
 use super::beside_store::LastStart;
+use super::holds::{First, Hold, HoldNote};
 use crate::platform::store::StoreHandle;
 
 pub(crate) const COLUMNS: &str =
@@ -30,7 +31,9 @@ pub(crate) const COLUMNS: &str =
      want_since, holds_slot, issue_repository, issue_number, fast_path, reported_at, \
      no_checks_since, no_checks_told, bounces, failure_log, return_evidence, plan_invalid, \
      machine_wait, attempt, reject_note, review_reminded_at, review_since, review_waited, \
-     merged_without_approval, start_refusal, auto_start_held, last_start, start_cause, told_at";
+     merged_without_approval, start_refusal, auto_start_held, last_start, start_cause, told_at, \
+     on_hold_at, on_hold_by, on_hold_for, resumed_at, hold_note, first_order, first_by, first_at, \
+     orders";
 
 /// One pull request whose failed checks brought its item back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +105,14 @@ pub struct StoredTask {
     pub told_at: Option<i64>,
     /// Its start failed, and auto-start does not try again until the coordinator acts (#2910).
     pub held: bool,
+    /// Its hold (#2956).
+    pub hold: Option<Hold>,
+    /// What its worker is still to be told about its last hold.
+    pub hold_note: Option<HoldNote>,
+    /// Its mark that it runs first.
+    pub first: Option<First>,
+    /// How many holds, resumes and changes of the mark it had.
+    pub orders: i64,
 }
 
 impl StoredTask {
@@ -132,8 +143,24 @@ impl StoredTask {
     }
 
     /// What a change of raises its version.
-    pub(crate) fn shown(&self) -> (&'static str, BTreeSet<BlockCause>) {
-        (self.phase_text(), self.blocks())
+    pub(crate) fn shown(&self) -> (&'static str, BTreeSet<BlockCause>, i64) {
+        (self.phase_text(), self.blocks(), self.orders)
+    }
+
+    /// Whether a person put it on hold.
+    pub fn on_hold(&self) -> bool {
+        matches!(&self.place, ItemState::Open(o) if o.on_hold())
+    }
+
+    /// Since when it waits for room after a hold, Unix seconds.
+    pub fn waits_since(&self) -> Option<i64> {
+        match &self.place {
+            ItemState::Open(o) => match o.slot {
+                Slot::AfterHold { since } => Some(since),
+                _ => None,
+            },
+            ItemState::Ended(_) => None,
+        }
     }
 
     /// The queue's view of its place: what may be edited, and what is over.
@@ -166,6 +193,12 @@ fn json_of<T: Default + DeserializeOwned>(row: &AnyRow, name: &str) -> Result<T,
     )
 }
 
+/// A JSON column that has to be there.
+fn json_at<T: DeserializeOwned>(row: &AnyRow, name: &str) -> Result<T, sqlx::Error> {
+    let text: String = row.try_get(name)?;
+    serde_json::from_str(&text).map_err(|e| sqlx::Error::Decode(Box::new(e)))
+}
+
 /// Link `unit` to the started task `id`, in the caller's transaction; whether it is one.
 pub(super) async fn link_unit_in(
     conn: &mut AnyConnection,
@@ -190,15 +223,73 @@ pub struct SqlQueueStore {
     pub(crate) db: Arc<StoreHandle>,
     pub(super) tenant: TenantId,
     pub(crate) kanban: RwLock<KanbanDefaults>,
+    /// The tasks on hold whose worker was not seen stopped yet.
+    pub(super) unstopped: RwLock<BTreeSet<String>>,
+    /// What the last look saw of the daemons (#2956).
+    pub(super) look: RwLock<Option<Arc<super::host_room::Look>>>,
 }
 
 impl SqlQueueStore {
+    /// Keeps which held tasks still have a session, or one on a daemon that does not answer. Whether that
+    /// is another set than before, which the board shows.
+    pub(super) fn set_unstopped(&self, tasks: BTreeSet<String>) -> bool {
+        let mut last = self.unstopped.write().unwrap_or_else(|e| e.into_inner());
+        let changed = *last != tasks;
+        *last = tasks;
+        changed
+    }
+
+    /// The task of the worker `named` when it is on hold (`true`) or waits for room after a hold.
+    /// **Blocking.**
+    pub(super) fn held_worker(
+        &self,
+        named: super::holds::Named<'_>,
+    ) -> Result<Option<(String, bool)>, StoreError> {
+        let (column, id) = match named {
+            super::holds::Named::Session(id) => ("session_id", id),
+            super::holds::Named::Unit(id) => ("id", id),
+            // Its unit is looked up before: what cannot be read is refused.
+            super::holds::Named::Location(_) => {
+                return Err(self.db.corrupt("a location was not read as its unit"))
+            }
+        };
+        self.db.run(async {
+            let sql = format!(
+                "SELECT t.id, t.on_hold_at FROM queue_tasks t \
+                 JOIN units u ON u.tenant_id = t.tenant_id AND u.id = t.unit_id \
+                 WHERE t.tenant_id = $1 AND u.{column} = $2 \
+                 AND (t.on_hold_at IS NOT NULL OR t.resumed_at IS NOT NULL)"
+            );
+            let row: Option<(String, Option<i64>)> = sqlx::query_as(&sql)
+                .bind(self.tenant())
+                .bind(id.to_owned())
+                .fetch_optional(self.db.pool())
+                .await?;
+            Ok(row.map(|(task, held)| (task, held.is_some())))
+        })
+    }
+
+    /// Whether an open task is to run first (#2956). **Blocking.**
+    pub(crate) fn has_first(&self) -> Result<bool, StoreError> {
+        self.db.run(async {
+            let sql = "SELECT COUNT(*) FROM queue_tasks WHERE tenant_id = $1 \
+                 AND first_order IS NOT NULL";
+            let count: i64 = sqlx::query_scalar(sql)
+                .bind(self.tenant())
+                .fetch_one(self.db.pool())
+                .await?;
+            Ok(count > 0)
+        })
+    }
+
     /// The queues of `tenant` in `db`.
     pub fn new(db: Arc<StoreHandle>, tenant: TenantId) -> Self {
         Self {
             db,
             tenant,
             kanban: RwLock::default(),
+            look: RwLock::default(),
+            unstopped: RwLock::default(),
         }
     }
 
@@ -261,6 +352,24 @@ impl SqlQueueStore {
             start_cause: row.try_get("start_cause")?,
             told_at: row.try_get("told_at")?,
             held: row.try_get::<i64, _>("auto_start_held")? != 0,
+            hold: match row.try_get("on_hold_at")? {
+                Some(at) => Some(Hold {
+                    at,
+                    by: json_at(row, "on_hold_by")?,
+                    for_task: row.try_get("on_hold_for")?,
+                }),
+                None => None,
+            },
+            hold_note: json_of(row, "hold_note")?,
+            first: match row.try_get::<Option<i64>, _>("first_order")? {
+                Some(order) => Some(First {
+                    order: u64::try_from(order).unwrap_or(0),
+                    at: row.try_get::<Option<i64>, _>("first_at")?.unwrap_or(0),
+                    by: json_at(row, "first_by")?,
+                }),
+                None => None,
+            },
+            orders: row.try_get("orders")?,
         };
         stored.derive_state();
         Ok(stored)
@@ -402,10 +511,38 @@ impl SqlQueueStore {
     }
 
     /// Link the unit a start created.
+    ///
+    /// The worker of a task that was put on hold while it started has not read its brief: it reads it
+    /// once the task was resumed and has room again (#2956 FR-031), also when the resume came first.
     pub fn link_unit(&self, id: &str, unit: &str) -> Result<bool, StoreError> {
         self.db.run(async {
-            let mut conn = self.db.pool().acquire().await?;
-            link_unit_in(&mut conn, &self.tenant(), id, unit).await
+            let tenant = self.tenant();
+            let mut tx = self.db.begin_write().await?;
+            super::board_store::lock_board_in(&mut tx, &tenant).await?;
+            let linked = link_unit_in(&mut tx, &tenant, id, unit).await?;
+            let sql = "SELECT on_hold_at, on_hold_by FROM queue_tasks \
+                       WHERE tenant_id = $1 AND id = $2 \
+                       AND (on_hold_at IS NOT NULL OR resumed_at IS NOT NULL)";
+            let held = sqlx::query(sql).bind(tenant.clone()).bind(id.to_owned());
+            if let Some(row) = held.fetch_optional(&mut *tx).await?.filter(|_| linked) {
+                if let Some(held_at) = row.try_get("on_hold_at")? {
+                    let note = HoldNote {
+                        held_at,
+                        by: json_at(&row, "on_hold_by")?,
+                        resumed_at: None,
+                        cut_off: false,
+                        told: None,
+                    };
+                    self.set_hold_note(&mut tx, id, &note).await?;
+                }
+                sqlx::query("UPDATE units SET brief_due = 1 WHERE tenant_id = $1 AND id = $2")
+                    .bind(tenant)
+                    .bind(unit.to_owned())
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            tx.commit().await?;
+            Ok(linked)
         })
     }
 

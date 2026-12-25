@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type QuestionRow, type TaskRow, type TaskPlan, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type QuestionRow, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -345,7 +345,93 @@ export function createMockApi(): { api: Api; control: MockControl } {
     if (!ok) throw new ApiError("refused", "invalid_kanban");
   };
   snap = { ...snap, projectBoards: registry.map((p) => mockBoard(p.identity, {})) };
+  // #2956: nobody starts, or puts input into, the worker of a task on hold, or of one that waits for room
+  // after a hold.
+  const awake = (is: (task: TaskRow) => boolean): void => {
+    const row = (snap.tasks ?? []).find((t) => is(t) && (t.hold != null || t.waits_since != null));
+    if (row) throw new ApiError("refused", row.hold ? "on_hold" : "waits_for_room");
+  };
   // Whether IMPLEMENT of a project takes one more returned item: its limit and `return_overflow` (FR-014).
+  // #2956: the row an order is about, and the dependents whose wait changes with it.
+  const orderable = (task: string): TaskRow => {
+    if (!isOwner) throw new ApiError("forbidden");
+    const row = (snap.tasks ?? []).find((t) => t.id === task);
+    if (!row) throw new ApiError("refused", "not_found");
+    if (ended(row)) throw new ApiError("refused", "task_finished");
+    return row;
+  };
+  // `row` as its hold leaves it. What it waits for outside the board is shown still; room is no longer waited for.
+  const onHold = ({ waits_since: _since, waiting, first: _first, ...rest }: TaskRow, forTask?: string): TaskRow => ({
+    ...rest,
+    ...(waiting && rest.phase !== "review_ship" && waiting.cause !== "phase" && waiting.cause !== "machine" ? { waiting } : {}),
+    holds_slot: false,
+    hold: { since: Math.floor(Date.now() / 1000), by: { kind: "user", name: "you" }, ...(forTask === undefined ? {} : { for_task: forTask }) },
+  });
+  const pushOrdered = (row: TaskRow, cause: "dependency" | "on_hold_dependency") => {
+    const waits = (t: TaskRow) => t.after === row.id && (t.waiting?.cause === "dependency" || t.waiting?.cause === "on_hold_dependency");
+    const dependents = (snap.tasks ?? []).filter(waits).map((t): TaskRow => ({ ...t, waiting: { cause } }));
+    pushBatch([row, ...dependents].map((value) => ({ kind: "upsert" as const, entity: { type: "task" as const, value } })));
+  };
+  // The room a task lacks to run first, and who has it: the places of the phase it goes to and those over
+  // all projects. A task whose row says which room it lacks, as a test pushed it, lacks that.
+  const firstRoom = (row: TaskRow): Pick<FirstRoom, "full" | "takers"> => {
+    const said = row.first?.lacks;
+    if (said?.cause === "room") return { full: said.full, takers: said.takers };
+    const to = row.phase === "todo" ? (row.fast_path ? "implement" : "plan") : row.phase;
+    if (ended(row) || (row.holds_slot && row.phase !== "todo")) return { full: [], takers: [] };
+    const others = (snap.tasks ?? []).filter((t) => t.id !== row.id && t.holds_slot && t.phase !== "todo" && !ended(t));
+    const planned = (t: TaskRow) => t.phase === "plan" || t.phase === "implement";
+    const every: { room: RoomKind; holders: TaskRow[]; limit: number }[] = [
+      { room: { kind: "phase", project: row.project, phase: to as Phase }, holders: others.filter((t) => t.project === row.project && t.phase === to), limit: phaseLimit({ ...row, phase: to }) },
+      ...(to === "plan" || to === "implement" ? [{ room: { kind: "all_projects" as const }, holders: others.filter(planned), limit: snap.projectBoards?.find((b) => b.project === row.project)?.global_cap ?? 8 }] : []),
+    ];
+    const kinds = every.filter((k) => k.holders.length >= k.limit);
+    const waitsForPerson = new Set(["decision", "github_review", "github_rule", "merge_refused"]);
+    const before = chainBefore(row);
+    const takers = others
+      .filter((t) => kinds.some((k) => k.holders.includes(t)))
+      .map((t): Taker => ({
+        task: t.id, title: t.title, project: t.project, coordinator: t.coordinator, phase: t.phase,
+        ...(t.session != null && !t.parked && !t.blocks?.length ? { busy: true } : {}),
+        ...(t.first ? { first: true } : {}),
+        ...(t.blocks?.length || waitsForPerson.has(t.waiting?.cause ?? "") ? { needs_person: true } : {}),
+        frees: kinds.flatMap((k, at) => (k.holders.includes(t) ? [at] : [])),
+        pickable: !before.has(t.id),
+      }));
+    return { full: kinds.map((k) => ({ room: k.room, count: k.holders.length, limit: k.limit, short: k.holders.length + 1 - k.limit })), takers };
+  };
+  // The tasks `row` comes after, directly or by way of others.
+  const chainBefore = (row: TaskRow): Set<string> => {
+    const before = new Set<string>();
+    for (let at = row.after; at != null && !before.has(at); at = (snap.tasks ?? []).find((t) => t.id === at)?.after) before.add(at);
+    return before;
+  };
+  const firstLacks = (row: TaskRow, tasks: TaskRow[]): FirstLacks | undefined => {
+    if (row.waiting?.cause === "dependency" || row.waiting?.cause === "on_hold_dependency") return { cause: "dependency", on_hold: tasks.find((t) => t.id === row.after)?.hold != null };
+    if (row.blocks?.length) return { cause: "blocked" };
+    if (row.phase === "todo" && snap.coordinators?.find((c) => c.id === row.coordinator)?.runtime.state !== "running") return { cause: "coordinator_stopped" };
+    const room = firstRoom(row);
+    return room.full.length > 0 ? { cause: "room", ...room } : undefined;
+  };
+  // Pushes the rows of `changed` and those whose place among the first tasks, or whose lack, is another now.
+  const pushFirst = (changed: TaskRow[], order: string[]) => {
+    const now = (snap.tasks ?? []).map((t) => changed.find((c) => c.id === t.id) ?? t);
+    const rows = now.flatMap((t): TaskRow[] => {
+      const place = order.indexOf(t.id) + 1;
+      if (place === 0 || !t.first) return changed.includes(t) ? [t] : [];
+      const { lacks: _was, ...first } = t.first;
+      const lacks = firstLacks(t, now);
+      const next: TaskRow = { ...t, first: { ...first, place, ...(lacks ? { lacks } : {}) } };
+      return changed.includes(t) || t.first.place !== place || JSON.stringify(t.first.lacks) !== JSON.stringify(lacks) ? [next] : [];
+    });
+    pushBatch(rows.map((value) => ({ kind: "upsert" as const, entity: { type: "task" as const, value } })));
+    return rows;
+  };
+  const firstOrder = (): string[] => (snap.tasks ?? []).filter((t) => t.first).sort((a, b) => a.first!.place - b.first!.place).map((t) => t.id);
+  const phaseLimit = (row: TaskRow): number => {
+    const board = snap.projectBoards?.find((b) => b.project === row.project) ?? mockBoard(row.project, {});
+    return row.phase === "todo" || ended(row) ? Infinity : board.limits[row.phase as Exclude<Phase, "todo">];
+  };
   const returnHasRoom = (project: string) => {
     const board = snap.projectBoards?.find((b) => b.project === project) ?? mockBoard(project, {});
     return (snap.tasks ?? []).filter((t) => t.project === project && t.phase === "implement" && t.holds_slot).length < board.limits.implement + board.rules.return_overflow;
@@ -623,6 +709,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       // project with upstreams mapped comes back with the relay-unavailable notice naming them, one
       // without comes back with no notice, as the daemon reports a fully bound start.
       async restartSession(ref) {
+        awake((t) => t.session === ref.session);
         const found = snap.sessions.find((x) => x.id === ref.session);
         if (!found) return;
         const project = snap.locations.find((l) => l.id === found.locationId)?.projectId;
@@ -747,6 +834,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         };
       },
       async sendPrompt(ref, text) {
+        awake((t) => t.session === ref.session);
         if (promptRefused) {
           promptRefused = false;
           throw new ApiError("refused", "mock");
@@ -876,6 +964,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         publishConfirmations();
       },
       async answerPermission(ref, id, choice) {
+        awake((t) => t.session === ref.session);
         const pending = prompts.get(ref.session) ?? [];
         if (!pending.some((p) => p.id === id)) throw new ApiError("refused", "not_pending");
         prompts.set(
@@ -1239,6 +1328,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
           const index = snap.locations.filter((l) => l.projectId === project).indexOf(found);
           if (pr !== 100 + index) throw new ApiError("refused", "pr_not_found");
         }
+        // The drafts are typed into the session of the location.
+        awake((t) => snap.sessions.some((s) => s.id === t.session && s.locationId === location));
         if (!(reviews.get(location) ?? []).some((c) => c.status === "draft" && c.pr === pr)) throw new ApiError("refused", "invalid_input");
         sendDrafts(location, pr);
         return reviewEntry(location);
@@ -1564,6 +1655,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       async startWorkerSession(unit) {
         if (!isOwner) throw new ApiError("forbidden");
+        awake((t) => t.unit === unit);
         keptChild(unit);
       },
       async removeCoordinator(coordinator, acceptLoss = []) {
@@ -1629,6 +1721,56 @@ export function createMockApi(): { api: Api; control: MockControl } {
         pushBatch([next, ...dependents].map((t) => ({ kind: "upsert" as const, entity: { type: "task" as const, value: t } })));
         return structuredClone(next);
       },
+      async getFirstRoom(task) {
+        const row = (snap.tasks ?? []).find((t) => t.id === task);
+        if (!row) throw new ApiError("refused", "not_found");
+        if (ended(row)) throw new ApiError("refused", "task_finished");
+        const after = row.waiting?.cause === "dependency" || row.waiting?.cause === "on_hold_dependency" ? snap.tasks?.find((t) => t.id === row.after) : undefined;
+        return structuredClone({ task, ...firstRoom(row), ...(after ? { after: { task: after.id, title: after.title, ...(after.hold ? { on_hold: true } : {}) } } : {}) });
+      },
+      async runTaskFirst(task, hold) {
+        const row = orderable(task);
+        if (hold.length > 200 || hold.includes(task)) throw new ApiError("refused", "invalid_argument");
+        const before = chainBefore(row);
+        if (hold.some((id) => before.has(id))) throw new ApiError("refused", "held_dependency");
+        const picked = (snap.tasks ?? []).filter((t) => hold.includes(t.id) && !ended(t) && !t.hold).map((t) => onHold(t, task));
+        const { hold: held, first: _first, ...rest } = row;
+        const since = Math.floor(Date.now() / 1000);
+        const back: Partial<TaskRow> = !held ? {} : row.phase === "todo" ? { holds_slot: true } : { waits_since: since };
+        const next: TaskRow = { ...rest, ...back, first: { place: 1, since, by: { kind: "user", name: "you" } } };
+        const dependents = (snap.tasks ?? []).filter((t) => picked.some((p) => p.id === t.after) && t.waiting?.cause === "dependency").map((t): TaskRow => ({ ...t, waiting: { cause: "on_hold_dependency" } }));
+        const gone = [task, ...picked.map((p) => p.id)];
+        const rows = pushFirst([...picked, ...dependents.filter((d) => !gone.includes(d.id)), next], [task, ...firstOrder().filter((id) => !gone.includes(id))]);
+        return structuredClone(rows.find((t) => t.id === task)!);
+      },
+      async clearTaskFirst(task) {
+        const row = orderable(task);
+        if (!row.first) return structuredClone(row);
+        const { first: _first, ...next } = row;
+        pushFirst([next], firstOrder().filter((id) => id !== task));
+        return structuredClone(next);
+      },
+      async holdTask(task) {
+        const row = orderable(task);
+        if (row.hold) return structuredClone(row);
+        const order = firstOrder().filter((id) => id !== task);
+        const next = onHold(row);
+        pushOrdered(next, "on_hold_dependency");
+        if (row.first) pushFirst([], order);
+        return structuredClone(next);
+      },
+      async resumeTask(task) {
+        const row = orderable(task);
+        if (!row.hold) return structuredClone(row);
+        const { hold: _hold, ...rest } = row;
+        const full = (snap.tasks ?? []).filter((t) => t.project === row.project && t.phase === row.phase && t.holds_slot).length >= phaseLimit(row);
+        // No rule here gives room: a test pushes what the runtime does next.
+        const next: TaskRow =
+          row.phase === "todo" ? { ...rest, holds_slot: true }
+          : { ...rest, waits_since: Math.floor(Date.now() / 1000), waiting: full ? { cause: "phase", phase: row.phase as Phase } : { cause: "machine" } };
+        pushOrdered(next, "dependency");
+        return structuredClone(next);
+      },
       async removeTaskDependency(task) {
         if (!isOwner) throw new ApiError("forbidden");
         const row = (snap.tasks ?? []).find((t) => t.id === task);
@@ -1648,6 +1790,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         const row = (snap.tasks ?? []).find((t) => t.id === task);
         if (!row) throw new ApiError("refused", "not_found");
         if (row.phase !== "review_ship") throw new ApiError("refused", "not_in_review");
+        if (row.hold && (decision === "approve" || decision === "request_changes")) throw new ApiError("refused", "on_hold");
         // Changes asked for in an earlier stay are shown still, and decide nothing.
         const held = row.decision;
         if (held?.kind === "approve" || (held?.kind === "auto" && held.merging) || (held?.kind === "changes" && held.at >= row.phase_since)) throw new ApiError("refused", "already_decided");
@@ -1675,6 +1818,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!isOwner) throw new ApiError("forbidden");
         const row = (snap.tasks ?? []).find((t) => t.id === task);
         if (!row) throw new ApiError("refused", "not_found");
+        if (row.hold) throw new ApiError("refused", "on_hold");
         if (row.phase !== "review_ship" || (row.decision?.kind !== "approve" && row.decision?.kind !== "auto")) throw new ApiError("refused", "not_approved");
         const refused = row.waiting?.cause === "merge_refused";
         if (!refused && !row.decision.error) return structuredClone(row);

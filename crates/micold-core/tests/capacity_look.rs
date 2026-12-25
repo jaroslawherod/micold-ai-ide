@@ -3,7 +3,9 @@
 
 use std::collections::BTreeSet;
 
-use micold_core::coordination::board::{start_check, Board, Item, ItemState, Limits, Open, Phase};
+use micold_core::coordination::board::{
+    start_check, Board, Item, ItemState, Limits, Open, Phase, Slot,
+};
 use micold_core::coordination::queue::{look, Announced, Looked, Task, TaskState};
 
 /// A task as it is stored, with what a start left on it.
@@ -39,19 +41,19 @@ fn stored(n: usize) -> Stored {
 /// A board that takes `plan` items into PLAN.
 fn board(tasks: &[Stored], plan: u32) -> Board {
     let item = |t: &Stored| Item {
-        bounces: 0,
-        id: t.task.id.clone(),
-        coordinator: t.task.coordinator.clone(),
-        project: t.task.project.clone(),
-        after: None,
         position: t.task.position,
-        state: ItemState::Open(Open {
-            phase: t.phase,
-            since: 0,
-            holds_slot: true,
-            want: None,
-            blocks: BTreeSet::new(),
-        }),
+        ..Item::new(
+            &t.task.id,
+            &t.task.coordinator,
+            &t.task.project,
+            ItemState::Open(Open {
+                phase: t.phase,
+                since: 0,
+                slot: Slot::Taken,
+                want: None,
+                blocks: BTreeSet::new(),
+            }),
+        )
     };
     let limits = Limits {
         plan,
@@ -61,6 +63,7 @@ fn board(tasks: &[Stored], plan: u32) -> Board {
         items: tasks.iter().map(item).collect(),
         limits: [("a".to_owned(), limits)].into(),
         global_cap: 8,
+        rooms: None,
     }
 }
 
