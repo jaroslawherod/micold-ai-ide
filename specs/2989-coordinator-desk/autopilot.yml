@@ -10,7 +10,7 @@ supervised: false
 worktree_branch: claude/project-thread-y3jcu8
 started: 2026-12-25
 phase: milestones
-next_step: "M1: round 2 of reviews A and B and the ui-review (prompts in /tmp/run/), verdicts, CI on the head, T037, ready"
+next_step: "M1: review B round 3 (/tmp/run/review-b3-prompt.txt), CI on the head, T037, ready"
 prs:
   - pr: 2990
     purpose: "Design and M1: Redesign the main screen around coordinators"
@@ -137,6 +137,24 @@ reviews:
     snapshot: "17b10f0e67207ebd17bed52377425891ebdb11fd:c9659218172ef8a92547848a5aad8144209bd0e0"
     head: c9659218172ef8a92547848a5aad8144209bd0e0
     verdict: "CHANGES (F1, F2 MAJOR, F3-F5 MINOR, all fixed in e7554be6; re-review pending)"
+  - review: Review A
+    round: 2
+    scope: M1
+    snapshot: "d479849e863e6de8c2f3f6ed7856f80d70a7f773:1933b813e5561152577f81d550c7d2ac928975d6"
+    head: 86bd40fd142ab8a593db03faf163e9979d9d53ee
+    verdict: "CLEAN (F1 MINOR fixed in 86bd40fd142ab8a593db03faf163e9979d9d53ee: a send follows its draft)"
+  - review: ui-review
+    round: 2
+    scope: M1
+    snapshot: "d479849e863e6de8c2f3f6ed7856f80d70a7f773:1933b813e5561152577f81d550c7d2ac928975d6"
+    head: 86bd40fd142ab8a593db03faf163e9979d9d53ee
+    verdict: "CLEAN (F1 MINOR fixed in 86bd40fd142ab8a593db03faf163e9979d9d53ee: who answered first is said above the card)"
+  - review: Review B
+    round: 2
+    scope: M1
+    snapshot: "d479849e863e6de8c2f3f6ed7856f80d70a7f773:1933b813e5561152577f81d550c7d2ac928975d6"
+    head: 1933b813e5561152577f81d550c7d2ac928975d6
+    verdict: "CHANGES (F1 MAJOR drift row, F2 MINOR tests, both fixed in 86bd40fd142ab8a593db03faf163e9979d9d53ee; re-review pending)"
 declined: []
 handover: |
   Review 1's findings are fixed in e7554be6, with main merged. CI on f02b6bb9: Firefox and WebKit green; Chromium had one race in
