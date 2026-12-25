@@ -25,6 +25,9 @@ check does not expand. The files that no task names, with their reasons:
 | `apps/client/src/platform/drafts.ts` | Review 1: half-typed text outlives the page the router mounts afresh for each entry. |
 | `apps/client/src/features/sessions/transcript/Composer.tsx` | Its message and pictures are such a draft. |
 | `apps/client/src/features/access/signOut.ts` | Sign-out forgets the drafts. |
+| `apps/client/src/features/access/SessionProvider.tsx` | Review 1: a lost session forgets the drafts. |
+| `apps/client/tests/features/access/AuthGate.test.tsx` | Review 2: a sign-out and a lost session forget the drafts. |
+| `apps/client/tests/features/sessions/transcript/attachments.test.tsx` | Review 2: a send in flight follows its draft. |
 | `apps/client/tests/support/resetSidebarState.js` | Each component test starts without drafts. |
 | `apps/client/src/features/coordination/desk/DeskNotifiers.tsx` | Review 1: the main screen keeps notifying of sessions and failed setups, which the sidebar did. |
 | `apps/client/tests/features/coordination/desk/deskNotifiers.test.tsx` | Its test, and the drafts'. |

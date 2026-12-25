@@ -142,6 +142,35 @@ describe("composer pictures", () => {
     expect(screen.getAllByTestId("composer-picture")).toHaveLength(1);
   });
 
+  it("does not send twice after a remount while a send is in flight, and brings no sent picture back (#2989)", async () => {
+    const mock = createMockApi();
+    let sends = 0;
+    let accept: () => void = () => undefined;
+    mock.api.orchestrator.sendPrompt = () => {
+      sends += 1;
+      return new Promise<void>((resolve) => (accept = resolve));
+    };
+    let files: PickedFile[] = [{ name: "a.png", bytes: PNG }];
+    const box = <Composer daemon={ref.daemon} sessionId={ref.session} enabled connected pickFiles={async () => files} />;
+    const attach = async () => {
+      await act(async () => fireEvent.press(screen.getByTestId("composer-attach")));
+      await settle();
+    };
+    await renderWithApi(box, mock).view;
+    await attach();
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "look"));
+    await act(async () => fireEvent.press(screen.getByTestId("composer-send")));
+    await screen.unmount();
+    await renderWithApi(box, mock).view;
+    await act(async () => fireEvent.press(screen.getByTestId("composer-send")));
+    expect(sends).toBe(1);
+    await act(async () => accept());
+    files = [{ name: "b.png", bytes: PNG }];
+    await attach();
+    expect(screen.getAllByTestId("composer-picture")).toHaveLength(1);
+    expect(screen.getByTestId("composer-picture")).toHaveTextContent("b.png");
+  });
+
   it("removes a picture from the draft with its close button", async () => {
     await composer([{ name: "a.png", bytes: PNG }]);
     await act(async () => fireEvent.press(screen.getByLabelText("Remove a.png")));

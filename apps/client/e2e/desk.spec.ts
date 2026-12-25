@@ -512,7 +512,11 @@ test("on a phone an answer that comes second leaves the place to the next questi
   await expect(page.getByTestId("question-q2")).toBeInViewport({ ratio: 1 });
   await expect(page.getByTestId("needs-you-position")).toContainText("1 of 1");
   await expect(page.getByTestId("question-answered-q1")).toContainText("Ola");
+  // Who answered first is in view although q1's card is behind q2's.
+  await expect(page.getByTestId("desk-answered-first")).toContainText("Ola");
+  await expect(page.getByTestId("desk-answered-first")).toBeInViewport({ ratio: 1 });
   await page.getByTestId("question-seen-q1").click();
+  await expect(page.getByTestId("desk-answered-first")).toHaveCount(0);
   await expect(page.getByTestId("question-q1")).toHaveCount(0);
   await expect(page.getByTestId("question-q2")).toBeVisible();
 });

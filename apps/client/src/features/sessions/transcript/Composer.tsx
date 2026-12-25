@@ -79,10 +79,9 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   // The message being written outlives a remount of the page (#2989).
   const [text, setText] = useDraft(`prompt:${sessionId}`, "");
   const [pictures, setPictures] = useDraft(`prompt-pictures:${sessionId}`, NO_PICTURES);
-  // Mirrors `pictures` synchronously so two picks/drops before a render each see the other's files.
-  const held = useRef<Picture[]>(pictures);
   const [refusal, setRefusal] = useState<{ id: MessageId; name: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  // A send in flight follows its draft, so that a remount does not send the message a second time (#2989).
+  const [busy, setBusy] = useDraft(`prompt-busy:${sessionId}`, false);
   const [failure, setFailure] = useState<MessageId | null>(null);
   const [editing, setEditing] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -108,24 +107,22 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
   const history = useInputHistory(entries);
   const dropZone = useRef<React.ComponentRef<typeof View>>(null);
 
-  // Read through a ref by the drop listener and the picker, so each sees the pictures held now.
+  // The draft store's updater runs at once, so two picks or drops before a render each see the other's files.
   const attach = (files: PickedFile[]) => {
     if (files.length === 0) return;
-    let next = held.current;
     let refused: { id: MessageId; name: string } | null = null;
-    for (const f of files) {
-      const a = admitPicture(next, f.name, f.bytes);
-      if (a.ok) next = [...next, a.picture];
-      else refused ??= { id: a.refusal, name: a.name };
-    }
-    held.current = next;
-    setPictures(next);
+    setPictures((held) => {
+      let next = held;
+      for (const f of files) {
+        const a = admitPicture(next, f.name, f.bytes);
+        if (a.ok) next = [...next, a.picture];
+        else refused ??= { id: a.refusal, name: a.name };
+      }
+      return next;
+    });
     setRefusal(refused);
   };
-  const drop = (i: number) => {
-    held.current = held.current.filter((_, j) => j !== i);
-    setPictures(held.current);
-  };
+  const drop = (i: number) => setPictures((now) => now.filter((_, j) => j !== i));
   const attachRef = useRef(attach);
   attachRef.current = attach;
   useEffect(() => onFileDrop(dropZone.current, (files) => attachRef.current(files)), []);
@@ -172,7 +169,6 @@ export function Composer({ daemon, sessionId, model, models, resolvedModel, prov
         recorded.accepted();
         setText((now) => (now === prompt ? "" : now));
         place(null);
-        if (held.current === sent) held.current = NO_PICTURES;
         setPictures((now) => (now === sent ? NO_PICTURES : now));
         setRefusal(null);
       },

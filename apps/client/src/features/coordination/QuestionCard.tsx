@@ -28,6 +28,12 @@ export interface QuestionCardProps {
   onSeen?(): void;
 }
 
+/** Who answered, and what. */
+export const answeredBy = (t: ReturnType<typeof useT>, q: QuestionRow): string =>
+  q.answered_by?.kind === "user"
+    ? t("question.answeredBy.user", { name: q.answered_by.name ?? "", answer: q.answer ?? "" })
+    : t("question.answeredBy.coordinator", { answer: q.answer ?? "" });
+
 export function QuestionCard({ question: q, asker, focus, onTry, onTaken, onSeen }: QuestionCardProps) {
   const t = useT();
   const { orchestrator } = useApi();
@@ -71,9 +77,7 @@ export function QuestionCard({ question: q, asker, focus, onTry, onTaken, onSeen
           {q.body ? <AppText>{q.body}</AppText> : null}
           {q.status === "answered" ? (
             <AppText role="caption" tone="muted" testID={`question-answered-${id}`}>
-              {q.answered_by?.kind === "user"
-                ? t("question.answeredBy.user", { name: q.answered_by.name ?? "", answer: q.answer ?? "" })
-                : t("question.answeredBy.coordinator", { answer: q.answer ?? "" })}
+              {answeredBy(t, q)}
             </AppText>
           ) : null}
           {q.status === "asker_gone" ? (
