@@ -1227,7 +1227,8 @@ const TOOLS: &[Tool] = &[
             session or by the unit that list_queue names. Where each worker has a pod of its own, \
             pod in the answer says what becomes of it: checking (its last turn ends and its work \
             is checked), released, or kept because something in it is not pushed, which unsaved \
-            lists; a kept pod is released by itself once its work is pushed. On a worker that is \
+            lists; a kept pod is released by itself once its work is pushed; lost says that its work was \
+            gone already. On a worker that is \
             still starting it cancels the start.",
         properties: session_property,
         required: &["session"],

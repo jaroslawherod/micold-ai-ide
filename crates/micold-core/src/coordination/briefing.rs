@@ -28,6 +28,8 @@ pub enum Briefing {
         projects: Vec<String>,
         /// Its units that were live on the lost pod.
         units: Vec<UnitRecord>,
+        /// Its units whose workers run elsewhere and go on (#2915 FR-025).
+        running: Vec<UnitRecord>,
     },
     /// A new session in the kept state area after the last one ended (FR-009).
     AfterSessionEnd {
@@ -54,11 +56,13 @@ impl Briefing {
         name: impl Into<String>,
         projects: Vec<String>,
         units: Vec<UnitRecord>,
+        running: Vec<UnitRecord>,
     ) -> Self {
         Self::AfterLoss {
             name: name.into(),
             projects,
             units,
+            running,
         }
     }
 
@@ -85,12 +89,17 @@ impl Briefing {
         let mut text = format!("You are the coordinator \"{name}\".\n\n");
         match self {
             Self::First { .. } => {}
-            Self::AfterLoss { units, .. } => {
+            Self::AfterLoss { units, running, .. } => {
                 text.push_str(LOST);
-                text.push_str(&units_paragraph(
-                    units,
-                    "These units were interrupted and are now stopped:",
-                ));
+                if !units.is_empty() || running.is_empty() {
+                    text.push_str(&units_paragraph(
+                        units,
+                        "These units were interrupted and are now stopped:",
+                    ));
+                }
+                if !running.is_empty() {
+                    text.push_str(&units_paragraph(running, RUNNING));
+                }
             }
             Self::AfterSessionEnd { units, .. } => {
                 text.push_str(ENDED);
@@ -138,8 +147,12 @@ empty again.\n";
 
 /// What a session after a loss is told first (FR-009); what became of the state area is the
 /// start's to say ([`AreaFate`]).
-const LOST: &str = "Your previous session was lost with the pod it ran on, and its worktrees \
-with it. What follows is from the orchestrator's records.\n\n";
+const LOST: &str = "Your previous session was lost with the pod it ran on, and the worktrees \
+in that pod with it. What follows is from the orchestrator's records.\n\n";
+
+/// The units that a loss did not touch.
+const RUNNING: &str = "These units are running: each worker has a workspace of its own, which was \
+not lost. Do not start them again; their questions and reports reach you:";
 
 /// What a session after a session end is told first: the area is kept.
 const ENDED: &str = "Your previous session ended. Your state area is kept: read memory.md, \
@@ -327,6 +340,7 @@ mod tests {
             "Release",
             vec!["remote:github.com/o/app".into()],
             vec![unit("remote:github.com/o/app", "fix-1", Some(7))],
+            vec![],
         )
         .render();
         assert!(text.contains("Release"), "{text}");
@@ -338,12 +352,34 @@ mod tests {
         assert!(!text.to_lowercase().contains("daemon"), "{text}");
     }
 
+    #[test]
+    fn the_briefing_after_a_loss_lists_workers_in_pods_as_running() {
+        let own = vec![unit("remote:github.com/o/app", "own", None)];
+        let render =
+            |stopped| Briefing::after_loss("Release", vec![], stopped, own.clone()).render();
+        let text = render(vec![unit("remote:github.com/o/app", "with-me", None)]);
+        let (stopped, running) = text
+            .split_once("These units are running")
+            .expect("a list of its own");
+        assert!(stopped.contains("in worktree with-me"), "{text}");
+        assert!(!stopped.contains("in worktree own"), "{text}");
+        assert!(running.contains("in worktree own, attempt 2"), "{text}");
+        let none_stopped = render(vec![]);
+        assert!(!none_stopped.contains("no live units"), "{none_stopped}");
+        assert!(!none_stopped.contains("now stopped"), "{none_stopped}");
+        assert!(none_stopped.contains("in worktree own"), "{none_stopped}");
+        for text in [text, none_stopped] {
+            assert!(!text.to_lowercase().contains("daemon"), "{text}");
+            assert!(!text.contains("gone"), "{text}");
+        }
+    }
+
     const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
 
     #[test]
     fn the_briefing_after_a_loss_says_nothing_about_the_area_until_its_fate_is_known() {
         // #2460 M5 (FR-011 amended): the area sentence is the start's to add (AreaFate).
-        let text = Briefing::after_loss("Release", vec![], vec![]).render();
+        let text = Briefing::after_loss("Release", vec![], vec![], vec![]).render();
         assert!(text.contains("previous session was lost"), "{text}");
         assert!(!text.contains("gone"), "{text}");
         assert!(!text.contains("restored"), "{text}");
@@ -352,7 +388,12 @@ mod tests {
     #[test]
     fn a_restored_area_is_named_with_its_backup_head_and_what_may_be_missing() {
         for base in [
-            Briefing::after_loss("Release", vec!["p".into()], vec![unit("p", "w", None)]),
+            Briefing::after_loss(
+                "Release",
+                vec!["p".into()],
+                vec![unit("p", "w", None)],
+                vec![],
+            ),
             Briefing::first("Release", vec!["p".into()]),
         ] {
             let text = AreaFate::Restored { head: HEAD.into() }.append_to(base.render());
@@ -391,7 +432,7 @@ mod tests {
     #[test]
     fn a_gone_area_is_named_as_gone_and_starting_empty() {
         for base in [
-            Briefing::after_loss("Release", vec![], vec![]),
+            Briefing::after_loss("Release", vec![], vec![], vec![]),
             Briefing::first("Release", vec![]),
         ] {
             let text = AreaFate::Gone.append_to(base.render());
@@ -412,6 +453,7 @@ mod tests {
             "Release",
             vec![],
             vec![unit("local:prov-0a1b:/var/lib/repo", "w", None)],
+            vec![],
         )
         .render();
         assert!(

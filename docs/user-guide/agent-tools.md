@@ -538,7 +538,7 @@ session and of the orchestrator, and each one is read once.
 | `read_inbox` | both | Returns what has not been acknowledged yet, oldest first: answers and events for a worker; questions, dones, events and notices for the coordinator. Pass the ids you handled in `ack`. |
 | `answer_question` | the coordinator | Answers a question with `text` or one of its `option`s. |
 | `escalate_question` | the coordinator | Flags a question for you; the coordinator may still answer it. |
-| `close_unit` | the coordinator | Ends a worker's unit: its state becomes `done`. One that is still starting is cancelled. The place of the worker is free once nothing in it is unsaved. `session` is the worker's session, or the `unit` that `list_queue` shows, also when the worker stopped or its worktree was deleted. When the unit belongs to a queued task that is over by then, a worker session that still runs is stopped once its turn ends. |
+| `close_unit` | the coordinator | Ends a worker's unit: its state becomes `done`. One that is still starting is cancelled. The place of the worker is free once nothing in it is unsaved. `lost` in the answer says that its workspace was gone, with what was not pushed. The runtime closes the unit of a queued task that is done by itself. `session` is the worker's session, or the `unit` that `list_queue` shows, also when the worker stopped or its worktree was deleted. When the unit belongs to a queued task that is over by then, a worker session that still runs is stopped once its turn ends. |
 
 A worker that calls a coordinator's tool, or a coordinator that calls `ask_coordinator` or
 `report_done`, is refused (`worker_answer`, `coordinator_ask`).
@@ -627,6 +627,17 @@ A `worker_kept` event says that a worker that is over still has unsaved work, an
 pushed or a user discards it. `no_capacity` also comes when no place for a worker is free, or while a coordinator waits for one.
 `removed` says that the coordinator itself is being removed.
 
+What becomes of the pod of a running worker is told with one message each. A restart of the pod that ends in time is not told: the
+worker goes on with its files and its conversation.
+
+| Event | Means |
+|---|---|
+| `worker_unreachable` | the pod does not answer; the work is kept there and the worker goes on when it is back. Do not start its task again and do not close its unit |
+| `worker_back` | the pod answers again and the worker goes on |
+| `worker_lost` | the pod's volume is gone, or a user discarded it: what was not pushed is lost, the unit is stopped and the task is blocked with `workspace_lost`. Look at what is on the `branch`, close the unit, and enqueue the rest again |
+
+After the loss of the coordinator's own pod, the first prompt of its new session lists the workers in pods of their own as running.
+
 A worker has none of the coordinator's tools
 (`worker_queue`), and a coordinator records no plan (`coordinator_record_plan`).
 
@@ -647,7 +658,8 @@ gets one message and the coordinator one notice, read through `read_inbox` (`ci_
 `review_changes`, `pr_merged`, `pr_closed`). The worker of a queued task gets `returned` in place of
 `ci_failed` and `review_changes`. Reading the same state again sends nothing. When GitHub
 cannot be read (no token for the repository, no access, a refused token, the request limit) CI shows
-`unknown` with that reason and the coordinator gets one `pr_unreadable` notice. A unit whose latest
+`unknown` with that reason and the coordinator gets one `pr_unreadable` notice. The runtime closes
+the unit of a queued task that is done, whoever merged its pull request. Another unit whose latest
 pull request in each repository merged is *ready to close*; it is done only when the coordinator
 calls `close_unit`. `report_done` may list pull requests in `prs`; each is linked the same way.
 

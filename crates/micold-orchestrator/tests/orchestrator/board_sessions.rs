@@ -600,9 +600,10 @@ fn the_worker_of_an_item_that_was_decided_before_it_was_parked_is_stopped_once()
     }
 }
 
-/// FR-030: a merge on GitHub ends the item too, and its unit stays open until the coordinator closes it.
+/// FR-030: a merge on GitHub ends the item too. The merge gate closes its unit (#2915 FR-035); its
+/// session is stopped also before that.
 #[test]
-fn the_worker_of_an_item_that_was_merged_on_github_is_parked_and_its_unit_stays_open() {
+fn the_worker_of_an_item_that_was_merged_on_github_is_parked_before_its_unit_is_closed() {
     each(|w| {
         let (task, unit) = w.implementing();
         let session = format!("s-{task}");
@@ -1070,6 +1071,37 @@ fn a_new_session_whose_answer_was_lost_is_taken_and_no_other_one() {
 }
 
 #[test]
+fn a_new_session_whose_answer_was_lost_and_is_not_listed_yet_is_waited_for() {
+    each(|mut w| {
+        let (task, unit, session, monitor) = w.parked();
+        w.read(&monitor, "h1", Ci::Failing);
+        w.give_up();
+        w.fake.called();
+        *w.fake.cut.lock().unwrap() = true;
+        w.look();
+        assert_eq!(w.fake.called().len(), 1, "one is made");
+        // Its daemon does not list it yet.
+        let hidden = {
+            let mut snapshot = w.fake.snapshot.lock().unwrap();
+            let at = snapshot.sessions.iter().position(|s| s.id == "s-new");
+            snapshot.sessions.remove(at.unwrap())
+        };
+        for _ in 0..2 {
+            w.now += 60;
+            w.look();
+        }
+        assert_eq!(w.fake.called(), Vec::<String>::new(), "no second one");
+        assert_eq!(w.unit(&unit).session_id, Some(session));
+        w.fake.snapshot.lock().unwrap().sessions.push(hidden);
+        w.now += 60;
+        w.look();
+        assert_eq!(w.fake.called(), Vec::<String>::new(), "no second one");
+        assert_eq!(w.unit(&unit).session_id.as_deref(), Some("s-new"));
+        let _ = task;
+    });
+}
+
+#[test]
 fn a_resumed_session_that_dies_while_it_starts_was_never_back() {
     each(|mut w| {
         let (_, unit, session, monitor) = w.parked();
@@ -1195,6 +1227,44 @@ fn a_worker_the_user_starts_again_takes_the_mark_away() {
                 .unwrap();
             advance(&w.env(), &Projects::default()).unwrap();
         }
+    });
+}
+
+#[test]
+fn a_failed_worker_seen_down_is_revived_after_a_restart_of_the_orchestrator() {
+    each(|mut w| {
+        let (task, unit) = w.implementing();
+        let session = format!("s-{task}");
+        w.units
+            .set_state(&UnitId::new(&unit), UnitState::Failed)
+            .unwrap();
+        advance(&w.env(), &Projects::default()).unwrap();
+        w.fake.state(&session, SessionState::Error);
+        w.look();
+        // The orchestrator restarts: what its looks saw is gone, the store keeps the sight.
+        w.looks = Looks::default();
+        w.fake.state(&session, SessionState::Idle);
+        w.look();
+        w.look();
+        w.look();
+        assert_eq!(w.unit(&unit).record.state, UnitState::Running);
+    });
+}
+
+#[test]
+fn a_failed_worker_never_seen_down_stays_failed_after_a_restart_of_the_orchestrator() {
+    each(|mut w| {
+        let (task, unit) = w.implementing();
+        let _ = &task;
+        w.units
+            .set_state(&UnitId::new(&unit), UnitState::Failed)
+            .unwrap();
+        advance(&w.env(), &Projects::default()).unwrap();
+        for _ in 0..3 {
+            w.look();
+            w.looks = Looks::default();
+        }
+        assert_eq!(w.unit(&unit).record.state, UnitState::Failed);
     });
 }
 

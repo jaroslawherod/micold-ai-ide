@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use super::spec::{
     settings_for, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, Phase, Reason,
-    Retention,
+    Retention, Role,
 };
 use super::workload::template_hash;
 pub use super::workload::Workload;
@@ -70,6 +70,8 @@ pub struct Observed<'a> {
     pub pvc: bool,
     /// Whether that claim is being deleted (`Terminating` while a pod still uses it).
     pub pvc_deleting: bool,
+    /// Whether a claim that is made again finds the files of the last one (the local stack).
+    pub volumes_persist: bool,
 }
 
 /// What an existing volume claim asked for.
@@ -169,6 +171,14 @@ pub fn plan(
         out.push(Action::AddFinalizer);
     }
     if prev.phase == Phase::Failed {
+        // A lost worker's pod must not run on over a volume that is going: a deletion that failed is
+        // made again (#2915 FR-024).
+        let lost = spec.role == Role::Worker && prev.reason == Some(Reason::IdentityMissing);
+        let volume_gone = observed.pvc_deleting || !observed.pvc;
+        if lost && volume_gone && !observed.volumes_persist && observed.workload.is_some() {
+            out.push(Action::DeleteWorkload);
+            out.push(Action::RequeueAfter(STARTING_POLL));
+        }
         return out;
     }
     // Migration (M7 to M1): the bare pod goes first and nothing else is done while it exists,
@@ -186,6 +196,21 @@ pub fn plan(
             out.push(Action::ScaleWorkload { replicas: 0 });
         }
         set(&mut out, carry(&prev, Phase::Suspended, None));
+        return out;
+    }
+    // A worker's volume may hold the only copy of its work (#2915 FR-024): no empty one takes its
+    // place, and `Failed` is where the listener stops, so the orchestrator finds the loss however
+    // late it looks. Any phase but `Pending` says that the claim was made.
+    if spec.role == Role::Worker
+        && !observed.volumes_persist
+        && (observed.pvc_deleting || (!observed.pvc && prev.phase != Phase::Pending))
+    {
+        if observed.workload.is_some() {
+            out.push(Action::DeleteWorkload);
+        }
+        let mut next = carry(&prev, Phase::Failed, Some(Reason::IdentityMissing));
+        next.message = Some("the volume is gone".to_owned());
+        set(&mut out, next);
         return out;
     }
     // The claim deleted under the instance (#2460 C7): Kubernetes would start the replacement pod
@@ -384,7 +409,7 @@ fn carry(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fleet::daemon_instance::spec::{ParentRef, Role, TemplateRef};
+    use crate::fleet::daemon_instance::spec::{ParentRef, TemplateRef};
     use serde_json::json;
 
     fn template() -> DaemonTemplateSpec {
@@ -433,6 +458,7 @@ mod tests {
             // A workload runs on its claim; a new instance's tests take it away.
             pvc: true,
             pvc_deleting: false,
+            volumes_persist: false,
         }
     }
 
@@ -596,6 +622,60 @@ mod tests {
         let a = plan(&spec(), Some(&status(Phase::Suspended)), &o);
         assert!(a.contains(&Action::DeleteWorkload), "{a:?}");
         assert!(!a.contains(&Action::ScaleWorkload { replicas: 1 }), "{a:?}");
+    }
+
+    /// #2915 FR-024: a worker is not made again on an empty volume; the loss is said and stays said.
+    #[test]
+    fn a_workers_claim_that_is_gone_or_going_fails_the_instance_for_good() {
+        let t = template();
+        let mut s = spec();
+        s.role = Role::Worker;
+        let lost = Some((Phase::Failed, Some(Reason::IdentityMissing)));
+        let cases = [
+            (workload(1, true), true, true, Phase::Ready, true),
+            (workload(1, false), false, false, Phase::Starting, true),
+            (None, false, false, Phase::Ready, false),
+            (None, false, false, Phase::Updating, false),
+            (None, true, true, Phase::Creating, false),
+        ];
+        for (made, pvc, going, phase, drops) in cases {
+            let mut o = observed(&t);
+            o.workload = made;
+            o.pvc = pvc;
+            o.pvc_deleting = going;
+            let a = plan(&s, Some(&status(phase)), &o);
+            assert_eq!(phase_set(&a), lost, "{phase:?}: {a:?}");
+            assert_eq!(a.contains(&Action::DeleteWorkload), drops, "{a:?}");
+            assert!(applies(&a).is_none(), "{a:?}");
+            let said = a.iter().find_map(|a| match a {
+                Action::SetStatus(s) => Some(s.clone()),
+                _ => None,
+            });
+            assert_eq!(
+                said.as_ref().and_then(|s| s.message.as_deref()),
+                Some("the volume is gone")
+            );
+            // A deletion of the workload that failed is made again, and nothing else is.
+            let again = plan(&s, said.as_ref(), &o);
+            assert_eq!(again.contains(&Action::DeleteWorkload), drops, "{again:?}");
+            assert!(phase_set(&again).is_none(), "{again:?}");
+            o.workload = None;
+            o.pvc = false;
+            assert!(plan(&s, said.as_ref(), &o).is_empty(), "nothing after it");
+        }
+        // One that was never made is made, and one whose files are still there is made again.
+        let mut o = observed(&t);
+        o.pvc = false;
+        assert!(applies(&plan(&s, None, &o)).is_some());
+        o.volumes_persist = true;
+        assert!(applies(&plan(&s, Some(&status(Phase::Ready)), &o)).is_some());
+        // A pod that is gone alone is made again on its claim.
+        let mut o = observed(&t);
+        o.secrets = true;
+        assert_eq!(
+            applies(&plan(&s, Some(&status(Phase::Ready)), &o)),
+            Some((false, 1))
+        );
     }
 
     #[test]

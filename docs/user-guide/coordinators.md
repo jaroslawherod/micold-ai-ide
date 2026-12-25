@@ -131,8 +131,11 @@ the coordinator is told when to try again: after 5 minutes at first, up to an ho
 no room. How much memory a number of workers needs:
 [Room for coordinators and workers](kubernetes-install.md#room-for-coordinators-and-workers).
 
-**Closing.** When a worker is over (its pull request merged, or the coordinator closed it), its pod is
-removed only once nothing in it is unsaved: no changed or new file, no commit that is on no remote branch
+**Closing.** A worker is over when its task is **Done** or when the coordinator closed it. Done counts however it
+came about: the runtime merged the pull request, somebody merged it on GitHub, or the worker reported success
+without one. Nobody has to ask for the removal. While the task waits for its checks or a review, the worker
+keeps its pod and its conversation. A worker that is over ends its turn first, for at most ten minutes. Then its pod is
+removed, but only once nothing in it is unsaved: no changed or new file, no commit that is on no remote branch
 and was not merged, no stash. Files that git ignores do not count. Else the pod is **kept**, the
 coordinator is told, and **Children** lists the worker first, with the names of the files, commits and
 stashes. A kept pod holds its place. You have two ways on:
@@ -144,6 +147,24 @@ stashes. A kept pod holds its place. You have two ways on:
 
 When the list cannot be read, for instance while the daemon is offline, the pod is kept and the page says
 why. Owners and operators can do both; a viewer sees the list.
+
+**A restart.** When only the pod goes, for instance on a node's restart, for want of memory or because the
+template's image changed, Kubernetes makes it again on the same volume. The worktree with its uncommitted files
+is there, and a worker that has had at least one turn goes on with the same conversation. No attempt is spent
+and nobody is told. The coordinator's own pod is no part of this: when it is lost, its workers go on, and the
+first prompt of the coordinator's new session lists them as running.
+
+**Not reachable.** A worker whose pod does not answer for longer than `provisioner.crd.relinkSeconds` (180 s) is
+marked *Its worker cannot be reached* on the board and under **Children**, and its coordinator is told once.
+Nothing is ended or made anew, however long it takes and whatever `provisioner.crd.onUnlinked` says, because its
+volume may hold work that is nowhere else. When the pod is back, the mark goes, the coordinator is told, and the
+worker goes on. When you know that it will not come back, **Discard** in **Children** removes the pod. What is
+unsaved there cannot be read meanwhile, so the dialog cannot list it.
+
+**A loss.** When the pod's volume or its `DaemonInstance` is gone, what was not pushed is lost and no empty pod takes
+its place. The worker reads *stopped*, its task is **Blocked** with *its workspace is gone*, the coordinator
+is told once, and what is left of the pod is removed, which frees its place. What was pushed is on the
+branch: ask the coordinator to close the unit and to queue the rest again.
 
 **The sign-in.** A new pod has only the sign-ins the template gives it. Give the template one for each AI
 CLI that your workers use ([A sign-in for the pods](daemon-templates.md#a-sign-in-for-the-pods)): a
@@ -171,8 +192,8 @@ Beside the chat, **Children** lists the workers the coordinator started, one row
 (one chip with its repository count), the state, the last activity and its pull requests, each as
 `project/repository #number`. The states are *working*, *waiting on you* (a question escalated to
 you, or a permission prompt), *ready for review* (it reported done with a pull request), *done*
-(the coordinator closed it), *failed* and *stopped*. A worker with a pod of its own also says when that pod
-is starting, checked for unsaved work, kept or being removed. Kept ones come first, then rows that need you, then the most
+(its task is done, or the coordinator closed it), *failed* and *stopped*. A worker with a pod of its own also says when that pod
+is starting, cannot be reached, is checked for unsaved work, kept or being removed. Kept and unreachable ones come first, then rows that need you, then the most
 recently active; finished rows are greyed and collapsed under **Show finished**. A row opens the
 child's own transcript, with **Back to** the coordinator. With no children yet, the list tells you
 to give the coordinator a goal. On a phone the chat, the children, **Needs you** and the board are tabs.
@@ -228,6 +249,7 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   | the task it waits for did not succeed | **Remove dependency** on the task lets it go on alone. |
   | its checks failed too often | Answer the question under **Chat** or **Needs you**. Green checks of a new report clear it too. |
   | its worker failed, or stopped | Open **Worker** to see why, then restart its session: once it runs the mark goes, and the worker is told to go on if the task needs it now. Or ask the coordinator to close the unit. |
+  | its worker cannot be reached for now | Nothing at first: its work is on its volume, and the worker goes on when its pod is back. See [A pod for each worker](#a-pod-for-each-worker) for one that stays away. |
   | its workspace is gone | The worktree or its machine is lost: ask the coordinator to close the unit and queue the task again. |
   | its pull request was closed without a merge | Reopen it: the runtime sees that within a minute. Or open another one in the same repository and ask the coordinator to watch it for the task, or to close the unit. |
   | its project is not selected, or was removed | Select the project again. |
@@ -362,9 +384,10 @@ and keeps the chip current. When GitHub cannot be read, CI shows *unknown* and *
 under the children says why (for example, the project has no GitHub token for the repository).
 When a chip has the pull request's GitHub page, it opens it in a new tab; nothing on the page
 changes the pull request. **Pull requests** lists every pull request the coordinator watches, with
-its failing checks and whether a reviewer asked for changes. A child whose latest pull request in
-each repository merged shows **Ready to close**; it becomes *done* when the coordinator closes it. The runtime closes the
-child of a task that it merged itself, and stops its session once its turn is over.
+its failing checks and whether a reviewer asked for changes. The runtime closes the child of a
+task that is **Done**, also when somebody merged the pull request on GitHub, and stops its session once its turn is
+over. A child without a task on the board shows **Ready to close** once its latest pull request in each repository
+merged; it becomes *done* when the coordinator closes it.
 
 ### Needs you
 

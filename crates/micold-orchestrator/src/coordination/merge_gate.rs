@@ -4,7 +4,7 @@
 //! approved head, and recorded from a read after it; only such a read ends the claim, so nothing
 //! moves or voids the item meanwhile and a restart repeats no merge.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, TryLockError};
 
 use micold_core::coordination::board::{
@@ -692,18 +692,33 @@ pub(crate) fn carried_out<'a>(board: &'a Loaded, units: &'a [StoredUnit]) -> Vec
     found
 }
 
-/// Closes what a decision left behind: the pull requests of a rejected item (FR-045), and the unit
-/// of an item that is over by a decision (FR-043). Each is tried, ever less often, until GitHub
-/// answers. The session of the unit is stopped by [`super::board_sessions`].
+/// Closes what is over: the unit of every item that is done, whoever merged it (#2915 FR-035), and of
+/// one that a decision ended (FR-043), and the pull requests of a rejected item (FR-045). Each of
+/// these is tried, ever less often, until GitHub answers. The session of the unit is stopped by
+/// [`super::board_sessions`], or by the driver of its pod, which goes with it.
 fn clear_away(env: &GateEnv<'_>) -> Result<bool, CoordinatorCallError> {
     let board = env.board()?;
     let units = env.queue.units.units().map_err(internal)?;
     let mut any = false;
-    for over in carried_out(&board, &units) {
-        let (d, task) = (over.decision, over.task);
-        if let Some(unit) = over.unit.filter(|u| u.record.state != UnitState::Done) {
+    let decided = carried_out(&board, &units);
+    let done = board
+        .tasks
+        .iter()
+        .filter(|t| t.place == ItemState::Ended(Ending::Done))
+        .filter_map(|t| t.unit.as_deref());
+    let over: BTreeSet<&str> = decided
+        .iter()
+        .filter_map(|over| over.unit.map(|u| u.record.id.as_str()))
+        .chain(done)
+        .collect();
+    let open = |u: &&StoredUnit| u.record.state != UnitState::Done;
+    for unit in units.iter().filter(open) {
+        if over.contains(unit.record.id.as_str()) {
             any |= close_unit(env, &unit.record.id);
         }
+    }
+    for over in &decided {
+        let (d, task) = (over.decision, over.task);
         if d.decision.kind.merges() {
             continue;
         }

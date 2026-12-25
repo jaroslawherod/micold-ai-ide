@@ -260,11 +260,13 @@ pub enum BlockCause {
     WorkspaceLost,
     /// A pull request of it was closed unmerged.
     PrClosed,
+    /// The daemon of its worker's own pod is away for longer than a restart takes (#2915 FR-034).
+    Unreachable,
 }
 
 impl BlockCause {
     /// Every cause.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Question,
         Self::Dependency,
         Self::ProjectUnselected,
@@ -274,6 +276,7 @@ impl BlockCause {
         Self::WorkerStopped,
         Self::WorkspaceLost,
         Self::PrClosed,
+        Self::Unreachable,
     ];
 
     /// The stored text.
@@ -288,6 +291,7 @@ impl BlockCause {
             Self::WorkerStopped => "worker_stopped",
             Self::WorkspaceLost => "workspace_lost",
             Self::PrClosed => "pr_closed",
+            Self::Unreachable => "unreachable",
         }
     }
 
@@ -1015,6 +1019,8 @@ pub struct Facts {
     pub prs: Vec<PrFacts>,
     /// Its worker.
     pub worker: Worker,
+    /// Its worker's pod is there and cannot be reached; what `worker` says still holds.
+    pub unreachable: bool,
     /// It has no unit: when it is started, its worker starts, or was claimed and nothing more.
     pub no_unit: bool,
     /// The outcome of its worker's latest `done`.
@@ -1252,6 +1258,7 @@ fn blocks(board: &Board, item: &Item, open: &Open, facts: &Facts) -> BTreeSet<Bl
                     .any(|pr| pr.state == PrState::Closed),
             BlockCause::PrClosed,
         ),
+        (started && facts.unreachable, BlockCause::Unreachable),
     ]
     .into_iter()
     .filter_map(|(holds, cause)| holds.then_some(cause))

@@ -47,7 +47,7 @@ FROM daemon-${BIN_SOURCE} AS daemon-bin
 # Placed before the orchestrator stage so a plain build still produces the orchestrator image.
 FROM docker.io/library/node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS daemon
 # Pinned, like packaging/sandbox/Containerfile: an upgrade is a deliberate edit.
-ARG CLAUDE_CODE_VERSION=2.1.337
+ARG CLAUDE_CODE_VERSION=2.1.358
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates gh curl jq python3 procps \
        gcc libc6-dev make pkgconf \

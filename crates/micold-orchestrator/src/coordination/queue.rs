@@ -931,39 +931,40 @@ pub fn boot(env: &QueueEnv<'_>) -> Result<(), CoordinatorCallError> {
 }
 
 /// The pointers a stopped process may not have typed: one for each reader with one outstanding, the
-/// coordinators and the workers that run. A reader that did get it reads its inbox once more.
+/// coordinators, whatever is left of their items and workers (#2977), and the workers that run. A
+/// reader that did get it reads its inbox once more.
 fn untyped(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> {
     let units = env.units.units().map_err(internal)?;
-    let tasks = env.queue.list(None).map_err(internal)?;
-    // A direct `create_worktree` that failed has neither a unit nor a task.
-    let workers = env.queue.worker_rows().map_err(internal)?;
-    let coordinators: BTreeSet<&str> = units
+    let running: BTreeSet<&str> = units
         .iter()
-        .map(|u| u.record.coordinator.as_str())
-        .chain(tasks.iter().map(|t| t.task.coordinator.as_str()))
-        .chain(workers.iter().map(|w| w.coordinator.as_str()))
+        .filter(|u| u.record.state == UnitState::Running)
+        .filter_map(|u| u.session_id.as_deref())
         .collect();
-    let mut pointers = Vec::new();
-    for coordinator in coordinators {
-        let all = env.messages.list(coordinator).map_err(internal)?;
-        let workers = units.iter().filter(|u| {
-            u.record.coordinator.as_str() == coordinator && u.record.state == UnitState::Running
-        });
-        for session in workers
-            .filter_map(|u| u.session_id.as_deref().map(Some))
-            .chain([None])
-        {
-            let count = super::outbox::outstanding(&all, session).len();
-            if count > 0 {
-                pointers.push(Pointer {
-                    coordinator: coordinator.to_owned(),
-                    session: session.map(str::to_owned),
-                    text: pointer_text(count),
-                });
-            }
-        }
-    }
-    Ok(pointers)
+    let all = env.messages.list_all().map_err(internal)?;
+    let readers: BTreeSet<(&str, Option<&str>)> = all
+        .iter()
+        .map(|(m, _)| {
+            (
+                m.message.coordinator.as_str(),
+                m.message.to_session.as_deref(),
+            )
+        })
+        .filter(|(_, session)| session.is_none_or(|s| running.contains(s)))
+        .collect();
+    Ok(readers
+        .into_iter()
+        .filter_map(|(coordinator, session)| {
+            let theirs = all
+                .iter()
+                .filter(|(m, _)| m.message.coordinator == coordinator);
+            let count = super::outbox::outstanding(theirs, session).len();
+            (count > 0).then(|| Pointer {
+                coordinator: coordinator.to_owned(),
+                session: session.map(str::to_owned),
+                text: pointer_text(count),
+            })
+        })
+        .collect())
 }
 
 /// A removed coordinator's queue (FR-068): its tasks in TODO are cancelled, and its started ones
@@ -1261,8 +1262,12 @@ pub fn task_row(
         .unwrap_or_default();
     // Until the first look after the hold it is as its unit says (#2956 FR-004).
     let blocks = t.blocks();
-    let over =
-        blocks.contains(&BlockCause::WorkerFailed) || blocks.contains(&BlockCause::WorkerStopped);
+    let ends = [
+        BlockCause::WorkerFailed,
+        BlockCause::WorkerStopped,
+        BlockCause::WorkspaceLost,
+    ];
+    let over = ends.iter().any(|cause| blocks.contains(cause));
     let unstopped = session.is_some() && !parked && !over || loaded.unstopped.contains(&t.task.id);
     TaskRow {
         id: t.task.id.clone(),

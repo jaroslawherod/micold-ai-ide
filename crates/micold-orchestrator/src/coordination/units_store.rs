@@ -21,7 +21,8 @@ const COLUMNS: &str =
     "id, project, worktree, coordinator_id, attempt, state, pr, daemon_id, session_id, workspace";
 
 /// What the board keeps of a unit's session (#2814 M2, migration 0027).
-const PARKING: &str = "parked_at, resume_started_at, resume_failures, brief_due, go_on_due";
+const PARKING: &str =
+    "parked_at, resume_started_at, resume_failures, brief_due, go_on_due, seen_down";
 
 /// The unit rows of one tenant.
 pub struct SqlUnitStore {
@@ -85,6 +86,7 @@ impl SqlUnitStore {
                     .unwrap_or(u32::MAX),
                 brief_due: row.try_get::<i64, _>("brief_due")? != 0,
                 go_on_due: row.try_get::<i64, _>("go_on_due")? != 0,
+                seen_down: row.try_get::<i64, _>("seen_down")? != 0,
             },
         }))
     }
@@ -110,6 +112,22 @@ async fn insert_coordinator(conn: &mut AnyConnection, tenant: &str) -> Result<()
     .bind(IMPLICIT_COORDINATOR.to_owned())
     .bind(IMPLICIT_COORDINATOR.to_owned())
     .bind(unix_now())
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Set the running unit `id` `stopped` in the caller's transaction; one that is over stays as it is.
+pub(super) async fn stop_in(
+    conn: &mut AnyConnection,
+    tenant: &str,
+    id: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE units SET state = 'stopped' WHERE tenant_id = $1 AND id = $2 AND state = 'running'",
+    )
+    .bind(tenant.to_owned())
+    .bind(id.to_owned())
     .execute(conn)
     .await?;
     Ok(())

@@ -80,7 +80,7 @@ impl AiCliTable {
         };
         Self {
             rows: vec![
-                row(AiCli::ClaudeCode, "@anthropic-ai/claude-code", "2.1.247"),
+                row(AiCli::ClaudeCode, "@anthropic-ai/claude-code", "2.1.358"),
                 row(AiCli::Copilot, "@github/copilot", "1.0.80"),
                 row(AiCli::Pi, "@earendil-works/pi-coding-agent", "0.85.1"),
                 row(AiCli::Codex, "@openai/codex", "0.162.0"),
@@ -361,7 +361,7 @@ mod tests {
         let clis: Vec<_> = t.rows().iter().map(|r| r.cli).collect();
         assert_eq!(clis, AiCli::ALL);
         let want = [
-            ("@anthropic-ai/claude-code", "2.1.247"),
+            ("@anthropic-ai/claude-code", "2.1.358"),
             ("@github/copilot", "1.0.80"),
             ("@earendil-works/pi-coding-agent", "0.85.1"),
             ("@openai/codex", "0.162.0"),
@@ -393,7 +393,7 @@ mod tests {
         let s = install_script(&rows, &missing, state(), false);
         let dir = "/var/lib/micold-ai-ide/ai-clis";
         for (name, package) in [
-            ("ClaudeCode@2.1.247", "@anthropic-ai/claude-code@2.1.247"),
+            ("ClaudeCode@2.1.358", "@anthropic-ai/claude-code@2.1.358"),
             ("Codex@0.162.0", "@openai/codex@0.162.0"),
         ] {
             assert!(
@@ -421,7 +421,7 @@ mod tests {
         let s = install_script(&rows[..2], &[rows[0]], state(), false);
         let dir = "/var/lib/micold-ai-ide/ai-clis";
         assert!(s.contains("{\"version\":1,\"clis\":["), "{s}");
-        assert!(s.contains(&format!("-d '{dir}/ClaudeCode@2.1.247/bin'")));
+        assert!(s.contains(&format!("-d '{dir}/ClaudeCode@2.1.358/bin'")));
         assert!(s.contains(&format!("-d '{dir}/Copilot@1.0.80/bin'")));
         assert!(!s.contains("Pi@"), "deselected CLIs are not offered");
         assert!(s.contains(&format!(
@@ -492,7 +492,7 @@ mod tests {
         let t = AiCliTable::pinned();
         let rows = all(&t);
         let c = check_script(&rows[..2], state());
-        assert!(c.contains("test -d '/var/lib/micold-ai-ide/ai-clis/ClaudeCode@2.1.247'"));
+        assert!(c.contains("test -d '/var/lib/micold-ai-ide/ai-clis/ClaudeCode@2.1.358'"));
         assert!(
             c.contains("mv '/var/lib/micold-ai-ide/ai-clis/offered.json.part'"),
             "a start that installs nothing still refreshes offered.json"
