@@ -1,0 +1,54 @@
+flow: feature
+issue: 2996
+slug: coordinator-worker-tuning
+input: "Issue #2996: Let a coordinator diagnose its workers and tune their environment. User 2026-12-25: \"Coordinator should ask about any worker change\", \"The change should wait for user confirmation\". Build order wanted: two bundled PRs (1: diagnostics and memory/CPU proposals; 2: start-up script, environment, harness proposals). Reuse #2995; related #2937."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "effort:default"
+  - "area:coordinator"
+  - in-progress
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-256ucw
+started: 2026-12-25
+phase: spec
+next_step: "Review round 1 of spec.md with a fresh opus reviewer (rubrics/spec.md), then act on it (tasks/review-rounds.md), record the verdict and go to clarify."
+prs: []
+milestones: []
+tasks:
+  - id: SPEC
+    unit: Spec 2996
+    model: opus
+    effort: default
+    executes: unit
+    state: handover
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+decisions:
+  - id: D1
+    phase: spec
+    question: Which changes wait for a confirmation?
+    answer: Every change of a worker setting, whatever its size or direction (FR-007).
+    by: user
+    evidence: "issue #2996; user 2026-12-25"
+  - id: D2
+    phase: spec
+    question: Does a failed start-up script stop the worker?
+    answer: No. The session starts and the coordinator is told, so one bad script cannot stop all workers of a project (FR-021).
+    by: agent-resolved
+    evidence: "spec.md#Assumptions"
+  - id: D3
+    phase: spec
+    question: Whose workers does a coordinator diagnose, and whose workers does a value reach?
+    answer: It reads the workers it started. Values belong to the project and reach every coordinator's workers there.
+    by: agent-resolved
+    evidence: "issue #2996 (settings per project); spec.md#Assumptions"
+reviews: []
+declined: []
+handover: "Round 1 snapshot 51b6b729e30166f170b1de006d4cb302b921f260:58684171c3b5f7bf24351a6ed9fe4fcf56d6a29d. Done: spec.md, checklists/requirements.md, ledger. Not done: review round 1. No Agent tool in this unit, so the orchestrator dispatches the reviewer. One open marker (FR-020: does the coordinator's choice of model and effort per start stay free) is for clarify. #2995 is open and the first delivery needs it merged."
+escalation: None.
+followups: []
