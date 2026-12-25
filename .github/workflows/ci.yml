@@ -581,6 +581,24 @@ jobs:
       - uses: ./.github/actions/install-test-tools
       - name: Test (selected crates, with coverage)
         shell: bash
+        # #2395: marker values where a Micold session puts live ones. scripts/dev/test-env.sh, cargo's
+        # runner, must keep them out of every test executable; a test that sees one fails.
+        env:
+          GH_TOKEN: micold-marker-gh
+          GITHUB_TOKEN: micold-marker-github
+          GH_HOST: micold-marker.invalid
+          GIT_ASKPASS: /nonexistent/micold-marker-askpass
+          GIT_SSH_COMMAND: /nonexistent/micold-marker-ssh
+          GIT_AUTHOR_NAME: micold-marker-author
+          MICOLD_GIT_IDENTITY_MISSING: micold-marker-identity
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: user.micoldmarker
+          GIT_CONFIG_VALUE_0: micold-marker-value
+          MICOLD_DAEMON_CONFIG: /nonexistent/micold-marker-daemon.toml
+          MICOLD_GIT_FALLBACK_HELPERS: micold-marker-helper
+          MICOLD_TASK_ID: micold-marker-task
+          MICOLD_TASK_HOST: micold-marker.invalid
+          MICOLD_TASK_SOCK: /nonexistent/micold-marker-task.sock
         run: |
           # --no-fail-fast: unlike `cargo test`, nextest stops the whole run after the first failing
           # test by default, which would hide every later failure.
