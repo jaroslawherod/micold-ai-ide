@@ -17,9 +17,10 @@ next_step: "Tasks review round 1 due: prompt in /tmp/scratch-3015/tasks-review-p
 prs: []
 milestones:
   - id: M1
-    name: "Daemon pods are limited on the network"
+    deliverable: "Daemon pods are limited on the network"
     tasks: "T001-T022"
     tier: full
+    state: queued
 tasks:
   - id: spec
     unit: Spec 3015
@@ -119,6 +120,12 @@ reviews:
     snapshot: "17c13bd151ef07394c3f12d539438f6e17be32cb:eba9dafd0a60d008359c05bcab3e5e7405f4b07d"
     head: 530d96f3173ca2ac22405a5aa6df2c6ed6ec2a06
     verdict: "CHANGES: 1 MAJOR (contracts/policy-check.md:6 matches the printed notes, which hold the command), fixed"
+  - review: tasks-review
+    round: 1
+    scope: design
+    snapshot: "8c37d8b25a6ae7b052507d11b356c8c32e4bd322:9c59a7b65cff96940386d4ffcedd82b1072119c6"
+    head: 9c59a7b65cff96940386d4ffcedd82b1072119c6
+    verdict: "pending: reviewer not run yet"
 declined: []
 handover: None.
 escalation: None.
