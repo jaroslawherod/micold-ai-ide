@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-hy29le
 started: 2026-12-23
-phase: milestones
-next_step: "Milestone M2: round 2 of reviews A and B on the fixes and T059, then open its PR (title and body in /tmp/s). T058 is ticked when W1 to W8 passed in CI; T047 still waits for the visual pass C by a person."
+phase: done
+next_step: handoff
 prs:
   - pr: 2918
     purpose: Design
@@ -23,6 +23,13 @@ prs:
     purpose: Milestone M1
     state: merged
     sha: 2af8aa09d
+  - pr: 2975
+    purpose: Milestone M2
+    state: merged
+    sha: 168355d7abd55527d36c4e57c8764d514cea09a3
+  - pr: 2988
+    purpose: Close
+    state: open
 milestones:
   - id: M1
     tasks: T001-T047
@@ -33,14 +40,14 @@ milestones:
     tasks: T048-T059
     tier: full
     deliverable: A restarted worker pod goes on with its files and conversation; an unreachable or lost worker is marked and told once; the pod of a task that is done goes, whoever merged it.
-    state: running
+    state: done
 tasks:
   - id: SPEC
     unit: Spec 2915
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: local-gate
         status: excluded
@@ -50,7 +57,7 @@ tasks:
     model: opus
     effort: default
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: local-gate
         status: excluded
@@ -60,7 +67,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: local-gate
         status: excluded
@@ -70,7 +77,7 @@ tasks:
     model: opus
     effort: default
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: doc-set-complete
         status: run
@@ -687,14 +694,14 @@ tasks:
     model: opus
     effort: default
     executes: unit
-    state: running
+    state: blocked
     gates:
       - gate: quickstart-A
         status: run
         result: "client, core and daemon tests, clippy and Playwright on Chromium passed in the container (D37)"
       - gate: kind-rows
-        status: excluded
-        reason: "no kind, helm or container runtime in this container: W1 to W4, and the shards without worker pods (SC-009), run in CI on the pull request; the unit that gates it reads them and ticks T047"
+        status: run
+        result: "on #2975's merged head 4bd490e61 `ci complete` and every kind shard are green: the shard workers with W1 to W4, and the shards without worker pods (SC-009)"
       - gate: visual-pass-C
         status: excluded
         reason: "no container runtime in this container, so no local stack. A person with the local stack runs quickstart C by hand: the orchestrator asks jaro for it, and records who ran it and what was seen; not run yet"
@@ -790,14 +797,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: criteria
         status: run
         result: "each of SC-001 to SC-009 has its test (tdd/cycle-log.md)"
       - gate: kind-rows
-        status: excluded
-        reason: "no kind, helm or container runtime in this container: the kind rows run in CI on the pull request; the unit that gates it reads them and ticks T058"
+        status: run
+        result: "on #2975's merged head 4bd490e61 `ci complete` and every kind shard are green, W1 to W8 among them"
   - id: T059
     unit: Milestone M2 2915 part 2
     model: opus
@@ -812,8 +819,36 @@ tasks:
         status: run
         result: "merge_gate, worker_pods, board, queue, coordinator, messages, pr_monitors, restart: 381 pass and 1 failed, room_announced_before_the_daemon_links_is_typed_when_it_does (nothing typed within 20 s); it passes alone (3 of 3) and in the later run of worker_pods. Orchestrator lib 322, listener_reconcile 35, clippy of the three crates clean"
       - gate: kind-rows
+        status: run
+        result: "on #2975's merged head 4bd490e61 `ci complete` and every kind shard are green: the end of W2 ran there"
+      - gate: workspace-suite
         status: excluded
-        reason: "no kind, helm or container runtime in this container: the end of W2 runs in CI on the pull request"
+        reason: "CI runs it on the pull request"
+  - id: CLOSE
+    unit: Close 2915
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: held-task-fix
+        status: run
+        result: "FR-033: 2 tests seen red before the fix; worker_pods, board, queue and merge_gate 250 pass, the store's on SQLite and PostgreSQL"
+      - gate: strengthened-tests
+        status: run
+        result: "worker_pod 27 and unsaved_work 9 pass; each new assertion seen red with the mutant that survived before"
+      - gate: clippy-fmt
+        status: run
+        result: "cargo fmt --check, and clippy of core, daemon and orchestrator with tests and -D warnings: clean"
+      - gate: tdd-verify
+        status: run
+        result: "FAIL: tests not written first (D48), no finding open but fixed waits; run inline by the unit, no Agent tool and no cargo-mutants here"
+      - gate: doc-set-complete
+        status: run
+        result: "check-doc-set-complete.sh origin/main HEAD: complete"
+      - gate: start-ends-with-orchestrator
+        status: run
+        result: "CI on #2988 failed a_start_goes_on_after_a_restart_at_every_step: a start of the stopped orchestrator went on (since M1) and wrote over the next one's row. Under load 3 of 330 runs failed before the fix, 0 of 550 after; the new supervisor test was seen red; orchestrator suite 1096 pass"
       - gate: workspace-suite
         status: excluded
         reason: "CI runs it on the pull request"
@@ -1130,6 +1165,24 @@ decisions:
     answer: "No: the CLI is signed out on kind, so nothing answers. The criteria table says what is measured instead."
     by: agent-resolved
     evidence: "crates/micold-e2e/tests/workers/rows.rs W7"
+  - id: D53
+    phase: milestones
+    question: "May #2975 be merged with a direct GitHub REST call?"
+    answer: "Yes, squash-merge it."
+    by: user
+    evidence: "decision card, jaro; merged as 168355d7a"
+  - id: D54
+    phase: close
+    question: "A resumed held task (#2956) made the unit of a deleted worktree run again. Defect of this feature?"
+    answer: "Yes, against FR-033, fixed in the close: revive() leaves out a unit whose pod's row is over and one whose provisioned daemon is gone."
+    by: agent-resolved
+    evidence: "worker_pods/hold.rs, two tests seen red; crates/micold-orchestrator/src/coordination/board_store.rs revive"
+  - id: D55
+    phase: close
+    question: "Review B of M1 ended with fixes and no CLEAN round of its own (its third round was review A). What stands in for speckit-converge?"
+    answer: "The table of requirements and scenarios in tdd/verification.md, made at the close by the unit: nothing unbuilt was found but the defect of D54."
+    by: agent-resolved
+    evidence: "tdd/verification.md, Traceability; tasks/close.md step 1"
 reviews:
   - review: Review spec
     round: 1
@@ -1275,6 +1328,18 @@ reviews:
     snapshot: "3c708ed66e0e613c34c14aa9a0e158dce5eaa5b4:0fbf8ee4a3c2d1c503170ea605a98351781fdf9d"
     head: 0fbf8ee4a3c2d1c503170ea605a98351781fdf9d
     verdict: CLEAN
+  - review: Review of M2 merge resolutions (7992b748c, 4bd490e61)
+    round: 1
+    scope: diff
+    snapshot: "none: two merge commits"
+    head: 4bd490e619a850a0645001f8e9bb7f5b9a3ef89f
+    verdict: CLEAN
+  - review: Review close
+    round: 1
+    scope: close
+    snapshot: "623d4cffd89d315a6b366e01275bb74095ad6bc0:1726cb9640ed59d45879d213863f687ab36b8741"
+    head: 1726cb9640ed59d45879d213863f687ab36b8741
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
@@ -1282,3 +1347,6 @@ followups:
   - "#2873 and #2820 (coordinator pod recovery) make the coordinator kind shard fail or leave coordinators failed: settle them before this feature's kind results are trusted"
   - "PR #2880 (#2816 M2) changes the same start path and is open: the plan decides the order"
   - "Ordering, no blocker: the restructure of the project layout moves code after #2880 and #2876 merge; M1 should not merge in the middle of it (research.md R15)"
+  - "#2915 close: T047's visual pass C (quickstart C) needs a person with the local stack: open"
+  - "#2915 close: relinkSeconds above 600 can drop the pointer of a worker that is back (review A M2 round 2, MINOR): not filed"
+  - "#2915 close: tests that wait a fixed time before a check that nothing happened (tdd/verification.md finding 4): not filed"

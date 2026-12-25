@@ -1059,13 +1059,15 @@ async fn a_stopped_orchestrator_makes_no_instance() {
     let d1 = rows_when_some(&service).await[0].id.clone();
     started(dir.path(), &service, &c1, &d1).await;
     drop(ws);
-    let _dir = api.stop().await;
+    let dir = api.stop().await;
+    service.supervisor().ended().await;
 
     // The instance goes away: a driver still watching would count that and make another.
-    let supervisor = service.supervisor();
-    supervisor.cancel(&d1);
-    supervisor.idle(&d1).await;
-    supervisor.remove(&d1).await.unwrap();
+    read(dir.path(), move |db| {
+        let rows = SqlProvisionedStore::new(db, TenantId::default());
+        rows.delete(&d1).unwrap();
+    })
+    .await;
     some_polls().await;
     assert_eq!(ids(&service).await, Vec::<String>::new());
 }

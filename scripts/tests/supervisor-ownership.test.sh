@@ -77,7 +77,9 @@ check "ledger: an 8-column ledger still works for its own fields" 0 '^x$' bash -
 
 # --- skill text: ownership (T025) and relay (T033) ---------------------------------------------
 sect() { awk '/^## Ownership/,/^## Advance loop|^## Restart/' "$SKILL"; }
-has() { local r; r="$(sect)"; for w in "$@"; do printf '%s' "$r" | grep -qF -- "$w" || { echo "missing: $w"; return 1; }; done; echo ok; }
+# A here-string, not a pipe: `grep -q` leaves at the first match, and under pipefail the writer's
+# broken pipe then fails a check whose word is there.
+has() { local r; r="$(sect)"; for w in "$@"; do grep -qF -- "$w" <<<"$r" || { echo "missing: $w"; return 1; }; done; echo ok; }
 check "skill: ownership section exists" 0 '^ok$' has "runs-of-parent.sh"
 check "skill: create with the default parent, record parent per run" 0 '^ok$' has "default" "Parent" "ledger set"
 check "skill: never act on another parent's run or none" 0 '^ok$' has "another parent" "none"
