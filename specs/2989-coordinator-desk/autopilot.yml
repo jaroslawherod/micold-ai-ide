@@ -10,7 +10,7 @@ supervised: false
 worktree_branch: claude/project-thread-y3jcu8
 started: 2026-12-25
 phase: milestones
-next_step: "M1: reviews A and B and the ui-review on this head (prompts written), then fix, verdicts, T037's CI part, ready"
+next_step: "M1: round 2 of reviews A and B and the ui-review (prompts in /tmp/run/), verdicts, CI on the head, T037, ready"
 prs:
   - pr: 2990
     purpose: "Design and M1: Redesign the main screen around coordinators"
@@ -41,10 +41,10 @@ tasks:
     gates:
       - gate: "client: tsc, eslint, Jest"
         status: run
-        result: "clean; 270 suites, 2790 tests"
+        result: "clean; 272 suites, 2817 tests (daemons.test.tsx failed once under load, passed alone)"
       - gate: "Playwright, Chromium, the whole suite"
         status: run
-        result: "407 tests; one (smoke:17, a 100 ms timing) failed once under load and passed alone"
+        result: "433 tests passed; the 9 new or changed desk tests of review 1 fail on the source of c9659218"
       - gate: "scripts/tests: e2e-inventory, ci-plan, classify-change, e2e-images, documentation-set"
         status: run
         result: green
@@ -119,14 +119,32 @@ reviews:
     snapshot: "4155e037594e516cf11cc28ed855507435f8994f:916ad6298d3366dc1eae059ee395b5057de1953c"
     head: 916ad6298d3366dc1eae059ee395b5057de1953c
     verdict: CLEAN
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "17b10f0e67207ebd17bed52377425891ebdb11fd:c9659218172ef8a92547848a5aad8144209bd0e0"
+    head: c9659218172ef8a92547848a5aad8144209bd0e0
+    verdict: "CHANGES (F1-F5 MAJOR, F6 MINOR, all fixed in e7554be6; re-review pending)"
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "17b10f0e67207ebd17bed52377425891ebdb11fd:c9659218172ef8a92547848a5aad8144209bd0e0"
+    head: c9659218172ef8a92547848a5aad8144209bd0e0
+    verdict: "CHANGES (F1 MAJOR, F2-F4 MINOR, all fixed in e7554be6; re-review pending)"
+  - review: ui-review
+    round: 1
+    scope: M1
+    snapshot: "17b10f0e67207ebd17bed52377425891ebdb11fd:c9659218172ef8a92547848a5aad8144209bd0e0"
+    head: c9659218172ef8a92547848a5aad8144209bd0e0
+    verdict: "CHANGES (F1, F2 MAJOR, F3-F5 MINOR, all fixed in e7554be6; re-review pending)"
 declined: []
 handover: |
-  M1's tasks are done but T037, whose rest is CI's: Firefox, WebKit and row L26 (label run-e2e). Next: review A, review B and the
-  ui-review from the prompts in /tmp/run/ (review-a-prompt.txt, review-b-prompt.txt, ui-review-prompt.txt), fix, record the
-  verdicts, tick T037 when CI is green, mark PR 2990 ready.
+  Review 1's findings are fixed in e7554be6, with main merged (3d54c474, no conflict). Next: review A, review B and the ui-review,
+  round 2, from /tmp/run/review-a2-prompt.txt, review-b2-prompt.txt and ui-review2-prompt.txt; fix, record the verdicts, tick T037
+  when CI is green (Firefox, WebKit and row L26, label run-e2e), mark PR 2990 ready.
   For the reviewers: needsYou, workerList and queueList tests were written before their code but the run that should show them red
-  stopped on a Jest configuration error; US3's and US4's tests were written beside their code; deskNarrow (US6) and the new
-  deskChat and desk cases (US5) were run red against the code before them. There is no tdd/cycle-log.md.
+  stopped on a Jest configuration error; US3's and US4's tests were written beside their code; deskNarrow (US6) and the deskChat and
+  desk cases (US5) were run red against the code before them. There is no tdd/cycle-log.md.
   Local Chromium: PLAYWRIGHT_BROWSERS_PATH=/tmp/pw-browsers, links to /opt/pw-browsers with chromium-1255 and
   chromium_headless_shell-1255 pointing at the 1243 directories. Build first with `pnpm web:export:mock`.
 escalation: None.
