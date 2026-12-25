@@ -25,14 +25,10 @@ const SCANNED: [&str; 10] = [
 /// Parts of the scanned directories that are not the orchestrator: what a client or a daemon uses in
 /// the core `fleet` domain (they start a daemon and dial it), and the stand-in daemon of the e2e
 /// suites, which dials the orchestrator. Everything else is scanned, a new file too.
-const NOT_THE_ORCHESTRATOR: [&str; 8] = [
+const NOT_THE_ORCHESTRATOR: [&str; 4] = [
     "crates/micold-core/src/fleet/connect.rs",
-    "crates/micold-core/src/fleet/kube",
     "crates/micold-core/src/fleet/link_status.rs",
-    "crates/micold-core/src/fleet/provision",
-    "crates/micold-core/src/fleet/sandbox",
     "crates/micold-core/src/fleet/spawn.rs",
-    "crates/micold-core/src/fleet/ssh",
     "crates/micold-orchestrator/src/fleet/e2e_link.rs",
 ];
 
@@ -44,7 +40,7 @@ const FORBIDDEN: [&str; 4] = ["connect", "Stream::connect", "open_pipe", "dial"]
 const FORBIDDEN_PREFIXES: [&str; 1] = ["connect_"];
 
 /// Modules that dial, so any path into them is forbidden, except the allow-listed items below.
-const FORBIDDEN_PATHS: [&str; 3] = ["fleet::connect", "fleet::remote", "platform::singleton::"];
+const FORBIDDEN_PATHS: [&str; 2] = ["fleet::connect", "platform::singleton::"];
 
 /// The self-probe: `singleton::acquire` and its result type (see the module doc).
 const ALLOWED_PATHS: [&str; 2] = [
@@ -390,9 +386,9 @@ fn the_scan_catches_a_call_and_ignores_comments_strings_and_longer_words() {
     );
     assert_eq!(
         violations(
-            "use micold_daemon::fleet::remote::x; use micold_daemon::platform::singleton::probe;"
+            "use micold_daemon::fleet::connect::x; use micold_daemon::platform::singleton::probe;"
         ),
-        [(1, "fleet::remote"), (1, "platform::singleton::")]
+        [(1, "fleet::connect"), (1, "platform::singleton::")]
     );
     assert_eq!(
         violations("platform::singleton::acquire(&e); platform::singleton::Acquisition::Bound(b);"),

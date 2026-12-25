@@ -136,12 +136,6 @@ jobs:
             exit 1
           fi
           repo="ghcr.io/${{ github.repository_owner }}/micold-daemon"
-          src=crates/micold-core/src/fleet/sandbox/image.rs
-          if ! grep -q "\"$repo\"" "$src"; then
-            echo "::error::$src does not name $repo, so the client will not pull what this job pushes" >&2
-            grep -n 'ghcr.io' "$src" >&2 || true
-            exit 1
-          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "ref=$repo:$version-${{ matrix.arch }}" >> "$GITHUB_OUTPUT"
 

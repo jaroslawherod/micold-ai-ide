@@ -50,12 +50,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
          repository's README.",
     ),
     (
-        "crates/micold-core/src/platform/daemon_config/ai_cli.rs",
-        "CLAUDE.md",
-        "A file name in Claude Code's own config directory that the daemon links into the isolated \
-         one (`~/.claude/CLAUDE.md`); never this repository's CLAUDE.md (#1532).",
-    ),
-    (
         "crates/micold-daemon/src/workspaces/workspace_root.rs",
         "CLAUDE.md",
         "The harness's instruction file, copied into a workspace root the daemon lays out (and \

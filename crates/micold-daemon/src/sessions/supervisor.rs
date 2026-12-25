@@ -292,34 +292,22 @@ pub(crate) enum EnvEdit {
     Remove(std::ffi::OsString),
 }
 
-/// The locale a container session gets unless `session.env` sets `LANG`.
-pub(crate) const CONTAINER_LANG: &str = "C.UTF-8";
-
 /// The edits every session spawn makes before its own variables are applied: on Windows
 /// [`prefer_process_path`], then [`strip_inherited_terminal_identity`], and the removal of the
 /// daemon's own `MICOLD_DATA_DIR` (1286, retired in #1537 but still honoured by a `test-env` build):
 /// it beats `XDG_DATA_HOME` in `micold_core::platform::paths`, so such a build run inside a session would
 /// otherwise write the live state directory.
 pub(crate) fn env_hygiene(target: &impl EnvTarget) -> Vec<EnvEdit> {
-    // From the installed settings: the configuration file's `data_dir` (a container daemon started
-    // over SSH is passed no variable, #1527), else the variable a `test-env` build reads.
-    let data_dir = crate::platform::settings::current()
-        .data_dir
-        .as_ref()
-        .and_then(|dir| dir.to_str().map(str::to_owned));
     let exe = std::env::current_exe().ok();
     let settings = crate::platform::settings::current();
-    let lang_inherited = std::env::var_os("LANG").is_some_and(|v| !v.is_empty());
     let edits = env_hygiene_with(
         target,
-        data_dir.as_deref(),
         GitFacts {
             kind: settings.kind,
             // A file that is not there (the copy could not be written) would make every git call
             // fail; leave the user's git configuration out instead.
             config_file: settings.git_config_file.as_deref().filter(|f| f.is_file()),
         },
-        lang_inherited,
     );
     let config = config_git_edits(&settings, exe.as_deref(), target.own_cwd().as_deref());
     config_extra_edits(edits.into_iter().chain(config).collect(), &settings)
@@ -443,24 +431,11 @@ fn captured_helpers(bases: &[String]) -> Vec<String> {
 }
 
 /// [`env_hygiene`] with the process facts it reads passed in, so a test can drive the wiring.
-fn env_hygiene_with(
-    target: &impl EnvTarget,
-    data_dir: Option<&str>,
-    git: GitFacts<'_>,
-    lang_inherited: bool,
-) -> Vec<EnvEdit> {
+fn env_hygiene_with(target: &impl EnvTarget, git: GitFacts<'_>) -> Vec<EnvEdit> {
     let mut edits = vec![EnvEdit::Remove(
         micold_core::platform::paths::DATA_DIR_ENV.into(),
     )];
     edits.extend(strip_inherited_terminal_identity(target));
-    // The daemon's data directory is the container signal: the configuration file names it,
-    // whichever way the daemon was started.
-    if data_dir == Some(micold_core::fleet::ssh::argv::CONTAINER_DATA_DIR) && !lang_inherited {
-        // sshd gives a login no `LANG`, and a container image sets none, so a session would run in
-        // the POSIX locale. Not when the daemon inherited one (an image's `ENV LANG`), and before
-        // the session's own variables are applied, so `session.env` wins (#1527, FR-039).
-        edits.push(EnvEdit::Set("LANG".into(), CONTAINER_LANG.into()));
-    }
     // Overwriting an inherited GIT_CONFIG_* is intended.
     let git = container_git_edits(&git);
     if !git.is_empty() {
@@ -471,7 +446,7 @@ fn env_hygiene_with(
                 EnvEdit::Remove(_) => None,
             })
             .collect();
-        tracing::info!(variables = %names.join(","), "container session: git credential env applied");
+        tracing::info!(variables = %names.join(","), "session: git credential env applied");
     }
     edits.extend(git);
     edits
@@ -1066,8 +1041,6 @@ mod container_git_tests {
     use super::*;
     use std::path::Path;
 
-    /// The state directory of a container daemon (`ssh::argv::CONTAINER_DATA_DIR`, K2b: container-only).
-    const DATA: &str = "/var/lib/micold-ai-ide";
     const EXE: &str = "/home/node/.micold/remote/0.18.0-x/micold-daemon";
     use micold_core::platform::daemon_config::Kind;
 
@@ -1110,73 +1083,29 @@ mod container_git_tests {
     }
 
     #[test]
-    fn env_hygiene_wires_the_git_file_into_every_spawn_whatever_the_data_dir() {
-        let wire = |kind, data_dir| {
+    fn env_hygiene_wires_the_git_file_into_every_spawn_of_a_pod() {
+        let wire = |kind| {
             set(&env_hygiene_with(
                 &std::process::Command::new("true"),
-                data_dir,
                 facts(kind, Some(SHARED)),
-                false,
             ))
         };
-        // The start path that passes no `MICOLD_DATA_DIR` (SSH-started) and the one that does.
-        for data_dir in [None, Some(DATA)] {
-            let env = wire(Some(Kind::Kubernetes), data_dir);
-            assert_eq!(env["GIT_CONFIG_GLOBAL"], SHARED, "{data_dir:?}");
-        }
-        assert!(!wire(None, Some(DATA)).contains_key("GIT_CONFIG_GLOBAL"));
+        assert_eq!(wire(Some(Kind::Kubernetes))["GIT_CONFIG_GLOBAL"], SHARED);
+        assert!(!wire(None).contains_key("GIT_CONFIG_GLOBAL"));
     }
 
+    /// `session.env` is applied after the hygiene edits, which leave `LANG` and `TZ` alone.
     #[test]
-    fn a_container_session_gets_a_utf8_locale_and_a_host_session_does_not() {
-        let lang = |data_dir, inherited| {
-            set(&env_hygiene_with(
-                &std::process::Command::new("true"),
-                data_dir,
-                GitFacts::default(),
-                inherited,
-            ))
-            .get("LANG")
-            .cloned()
-        };
-        assert_eq!(lang(Some(DATA), false).as_deref(), Some("C.UTF-8"));
-        assert_eq!(lang(Some(DATA), true), None, "an inherited LANG is kept");
-        assert_eq!(lang(None, false), None);
-        assert_eq!(lang(Some("/x"), false), None);
-    }
-
-    /// #1527, FR-039: the container signal is the configuration file's `data_dir`; `session.env` is
-    /// applied after the hygiene edits and beats the default `LANG`; `TZ` is left alone. Driven with
-    /// explicit facts, so neither the test process's `LANG` nor the installed settings matter.
-    #[test]
-    fn a_container_data_dir_sets_lang_and_leaves_tz_and_session_env_to_win() {
-        let mut cmd = CommandBuilder::new("true");
-        cmd.env("TZ", "Europe/Berlin");
-        let edits = env_hygiene_with(&cmd, Some(DATA), GitFacts::default(), false);
-        assert!(
-            !edits
-                .iter()
-                .any(|e| matches!(e, EnvEdit::Remove(k) if k == "TZ")),
-            "TZ is removed from a session"
-        );
-        assert_eq!(set(&edits).get("LANG").map(String::as_str), Some("C.UTF-8"));
-
-        // The session's own variables follow the hygiene edits, as in `spawn_shell`/`spawn_ai_cli`.
-        for edit in edits {
-            match edit {
-                EnvEdit::Set(key, value) => cmd.env(key, value),
-                EnvEdit::Remove(key) => cmd.env_remove(key),
-            }
+    fn hygiene_leaves_the_locale_and_the_time_zone_alone() {
+        let edits = env_hygiene_with(&CommandBuilder::new("true"), GitFacts::default());
+        for name in ["LANG", "TZ"] {
+            assert!(
+                !edits.iter().any(|e| match e {
+                    EnvEdit::Set(k, _) | EnvEdit::Remove(k) => k == name,
+                }),
+                "{name}: {edits:?}"
+            );
         }
-        cmd.env("LANG", "de_DE.UTF-8");
-        assert_eq!(
-            cmd.get_env("LANG").and_then(|v| v.to_str()),
-            Some("de_DE.UTF-8")
-        );
-        assert_eq!(
-            cmd.get_env("TZ").and_then(|v| v.to_str()),
-            Some("Europe/Berlin")
-        );
     }
 
     #[test]

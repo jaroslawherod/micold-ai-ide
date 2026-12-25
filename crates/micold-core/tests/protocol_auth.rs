@@ -80,11 +80,9 @@ fn an_absent_token_is_refused_indistinguishably_from_a_wrong_one() {
 
 /// P-3: the token must not be reconstructible from anything the system writes down.
 ///
-/// The three places it could leak are the `Debug` form (which reaches logs), the settings document
-/// (which users copy between machines and paste into bug reports), and the container's argument
-/// vector (which `docker inspect` shows to anyone). The first is checked here; the second is
-/// checked in `settings_roundtrip.rs`; the third in `sandbox::argv`'s mount-set test, because the
-/// token reaches the container as a *file*, not an argument.
+/// The two places it could leak are the `Debug` form (which reaches logs) and the settings document
+/// (which users copy between machines and paste into bug reports). The first is checked here; the
+/// second in `settings_roundtrip.rs`.
 #[test]
 fn the_token_is_not_recoverable_from_its_debug_form() {
     let t = Token::generate();

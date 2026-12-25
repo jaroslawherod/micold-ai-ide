@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::fleet::dial::LinkStatus;
 
-/// The shape version of `RemoteStatus`; a reader that meets another one believes nothing of it.
+/// The shape version of `DaemonStatus`; a reader that meets another one believes nothing of it.
 pub const STATUS_VERSION: u32 = 1;
 /// The file's name, beside the daemon's lock file.
 pub const STATUS_FILE: &str = "status.json";
@@ -53,7 +53,7 @@ impl LinkStatusReport {
 
 /// The `status.json` shape.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RemoteStatus {
+pub struct DaemonStatus {
     /// [`STATUS_VERSION`].
     pub status_version: u32,
     /// The daemon's process id.
@@ -74,17 +74,7 @@ pub struct RemoteStatus {
     pub link: Option<LinkStatusReport>,
 }
 
-impl RemoteStatus {
-    /// Read a status file's text. `None` for text that is not JSON, lacks a field, or carries a
-    /// `status_version` this build does not know; fields it does not know are ignored.
-    pub fn parse(text: &str) -> Option<Self> {
-        let value: serde_json::Value = serde_json::from_str(text).ok()?;
-        if value.get("status_version")?.as_u64()? != u64::from(STATUS_VERSION) {
-            return None;
-        }
-        serde_json::from_value(value).ok()
-    }
-
+impl DaemonStatus {
     /// The file's one-line JSON.
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_default()

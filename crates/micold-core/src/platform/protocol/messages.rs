@@ -1825,9 +1825,8 @@ pub enum ShellOpenFailure {
     Other(String),
 }
 
-/// Why a [`ClientMsg::RepoClone`] failed, as the daemon classified git's stderr (feature 686). The
-/// client words it (`kube::clone::CloneFailure`), since only it knows the remote's name and the
-/// daemon's.
+/// Why a [`ClientMsg::RepoClone`] failed, as the daemon classified git's stderr (feature 686;
+/// `workspaces::clone_failure`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CloneFailureWire {
     /// The remote needs a credential the daemon does not have.

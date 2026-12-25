@@ -28,7 +28,7 @@ fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-sed '/^```dockerfile$/,/^```$/d' docs/user-guide/sandboxed-daemon.md >"$tmp/page.md"
+sed '/^```dockerfile$/,/^```$/d' docs/user-guide/kubernetes-daemons.md >"$tmp/page.md"
 if MICOLD_GUIDE="$tmp/page.md" scripts/checks/check-guide-own-image.sh --print >/dev/null 2>&1; then
   fail "a page without the example is not refused"
 else
@@ -37,7 +37,7 @@ fi
 
 # A Dockerfile comment inside the example is part of it, not the section's next heading.
 awk '{ print } /^```dockerfile$/ && !done { print "# a comment inside the example"; done = 1 }' \
-  docs/user-guide/sandboxed-daemon.md >"$tmp/commented.md"
+  docs/user-guide/kubernetes-daemons.md >"$tmp/commented.md"
 if MICOLD_GUIDE="$tmp/commented.md" scripts/checks/check-guide-own-image.sh --print 2>/dev/null | grep '^FROM ' >/dev/null; then
   pass "a comment inside the example does not end it"
 else
