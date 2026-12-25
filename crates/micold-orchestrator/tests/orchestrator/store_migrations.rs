@@ -263,13 +263,13 @@ fn a_registry_over_a_dropped_table_is_unavailable_and_a_bad_row_is_corrupt() {
     exec(
         &handle,
         "INSERT INTO daemons (tenant_id, id, kind, name, protocol_version, capabilities, health, last_seen, owner_user_id) \
-         VALUES ('default','a','kubernetes','a',81,'[]','no-such-health',1,'unowned')",
+         VALUES ('default','a','kubernetes','a',81,'not-json','online',1,'unowned')",
     )
     .unwrap();
     match registry.load() {
         Err(StoreError::Corrupt { path, reason }) => {
             assert!(path.ends_with("orchestrator.db"));
-            assert!(reason.contains("no-such-health"), "reason: {reason}");
+            assert!(reason.contains("capabilities"), "reason: {reason}");
         }
         other => panic!("got {other:?}"),
     }

@@ -208,9 +208,11 @@ fn a_full_v4_document_round_trips() {
     let dir = tempfile::tempdir().unwrap();
     let store = JsonFileSettingsStore::at(dir.path().join("settings.json"));
 
-    let mut settings = Settings::default();
-    settings.theme = ThemePreference::Dark;
-    settings.scrollback_lines = 4242;
+    let settings = Settings {
+        theme: ThemePreference::Dark,
+        scrollback_lines: 4242,
+        ..Settings::default()
+    };
 
     store.save(&settings).unwrap();
     assert_eq!(store.load().settings, settings);

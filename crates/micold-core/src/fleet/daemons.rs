@@ -57,6 +57,8 @@ impl MigrationNotice {
 }
 
 /// What a daemon runs in. Kubernetes is the only runtime (#2492, FR-003).
+// A registry holds a handful of entries, nearly all of the large variant: a box would save nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DaemonRuntime {

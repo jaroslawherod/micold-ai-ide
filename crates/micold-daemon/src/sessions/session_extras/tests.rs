@@ -60,7 +60,7 @@ fn shell_args(command: &str) -> Vec<String> {
 }
 
 #[cfg(unix)]
-fn ssh_command(dir: &Path, git_tail: &str) -> Option<String> {
+fn ssh_command(git_tail: &str) -> Option<String> {
     let cfg = config(git_tail);
     extras(&cfg)
         .env
@@ -73,7 +73,7 @@ fn ssh_command(dir: &Path, git_tail: &str) -> Option<String> {
 #[test]
 fn a_sandbox_session_ssh_command_names_the_key_and_the_known_hosts() {
     let dir = tempfile::tempdir().unwrap();
-    let cmd = ssh_command(dir.path(), &git_section(dir.path())).unwrap();
+    let cmd = ssh_command(&git_section(dir.path())).unwrap();
     let (key, hosts) = (dir.path().join("id"), dir.path().join("known"));
     assert_eq!(
         shell_args(&cmd),
@@ -95,7 +95,7 @@ fn a_key_path_with_a_space_stays_one_argument() {
     let dir = tempfile::tempdir().unwrap();
     let spaced = dir.path().join("my keys");
     std::fs::create_dir(&spaced).unwrap();
-    let cmd = ssh_command(dir.path(), &git_section(&spaced)).unwrap();
+    let cmd = ssh_command(&git_section(&spaced)).unwrap();
     let args = shell_args(&cmd);
     assert_eq!(args.len(), 7, "{args:?}");
     assert_eq!(args[2], spaced.join("id").display().to_string());
@@ -221,7 +221,7 @@ fn ssh_keygen(path: &Path) {
     assert!(status.success(), "ssh-keygen");
 }
 
-fn extras_edits(dir: &Path, tail: &str) -> Vec<EnvEdit> {
+fn extras_edits(tail: &str) -> Vec<EnvEdit> {
     add_extras(Vec::new(), extras(&config(tail)))
 }
 
@@ -234,10 +234,7 @@ fn a_signed_commit_succeeds_with_the_delivered_key() {
     let dir = tempfile::tempdir().unwrap();
     let key = dir.path().join("sign");
     ssh_keygen(&key);
-    let edits = extras_edits(
-        dir.path(),
-        &format!("[git]\nsigning_key_file = '{}'\n", key.display()),
-    );
+    let edits = extras_edits(&format!("[git]\nsigning_key_file = '{}'\n", key.display()));
     assert!(
         commit_with(dir.path(), &edits),
         "a commit signed with the key"
@@ -253,7 +250,7 @@ fn a_signed_commit_succeeds_with_the_delivered_key() {
 #[test]
 fn an_unsigned_commit_succeeds_with_the_extras_when_no_key_arrived() {
     let dir = tempfile::tempdir().unwrap();
-    assert!(commit_with(dir.path(), &extras_edits(dir.path(), "")));
+    assert!(commit_with(dir.path(), &extras_edits("")));
 }
 
 #[test]
