@@ -17,7 +17,7 @@ milestones:
     tasks: T001-T036
     tier: full
     deliverable: "The web client opens on the coordinator desk (chat, Needs you, Workers, Queue, coordinator list; one column on a phone), with the former main screen one press away at All sessions."
-    state: pending
+    state: queued
 tasks:
   - id: spec
     unit: Spec unit
@@ -73,6 +73,18 @@ reviews:
     snapshot: "cc18b29b863e8a274c5b64dd61d281e0ec0f7944:9f1f6bdc9412c1f0816a90ae51c448144502b51d"
     head: f8f0695d66005e650e2b40559516dc526633c177
     verdict: "CHANGES (F1, F2 MAJOR, F3 to F5 MINOR, all fixed in this head; re-review pending)"
+  - review: Review plan
+    round: 2
+    scope: design
+    snapshot: "4e614327656e447e627baa4cde0750acd50ffd62:6869cabe15c260a59b77d4cc7b598872d6d5038f"
+    head: 6869cabe15c260a59b77d4cc7b598872d6d5038f
+    verdict: pending
+  - review: Review tasks
+    round: 1
+    scope: design
+    snapshot: "4e614327656e447e627baa4cde0750acd50ffd62:6869cabe15c260a59b77d4cc7b598872d6d5038f"
+    head: 6869cabe15c260a59b77d4cc7b598872d6d5038f
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
