@@ -5,6 +5,7 @@ a short path (`core/`, `orch/`, `{a,b}`).
 
 | Path | Task | Reason |
 |---|---|---|
+| `crates/micold-core/src/fleet/daemon_instance/{crd,spec,worker_settings}.rs` | T001, T003 to T005 | planned |
 | `crates/micold-orchestrator/src/fleet/provisioning/{crd,worker_settings}.rs` | T010 | planned |
 | `crates/micold-orchestrator/src/fleet/provisioning/service.rs`, `src/platform/runtime.rs` | T010 | wiring: the cluster's API for the kind, and who names a worker's project |
 | `crates/micold-orchestrator/src/coordination/worker_pods.rs` | T010 | the patch at boot and the deletion run in the driver of the workers' pods, which has the cluster and the rows |
