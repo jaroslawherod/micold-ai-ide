@@ -12,20 +12,49 @@ coordinators and workers in Settings).
 
 ## Background: what this builds on
 
-- #2811 (`specs/2811-coordinator-model-effort/`, designed, not yet merged) gives each coordinator a
-  choice of model and effort for itself and a default model and effort for its workers. It covers the
-  stored choices, the pickers in the coordinator dialog, the start of a session on a chosen model,
-  the refusal handling and the display on the coordinator page. **This feature is built only after
-  #2811 has merged** and reuses all of that.
+- #2811 (`specs/2811-coordinator-model-effort/`, merged in PR #2813) gives each coordinator a choice of
+  model and effort for itself and a default model and effort for its workers: the stored choices, the
+  pickers in the coordinator dialog ("New coordinator", "Edit projects and models"), the start of a
+  session on a chosen model, the refusal handling, and the display of what the coordinator runs on and
+  what its new workers start on. **This feature reuses all of that.** The models offered there are
+  "Default", `sonnet`, `opus` and `haiku`.
 - In #2811 a coordinator value left at "Default" means that the session starts on the AI CLI's own
   default. Nothing can be set once for the whole installation: every coordinator has to be set by hand.
 - This feature adds one level below #2811's choices: two installation-wide defaults, set in Settings.
+- **PR #2990 (issue #2989, open)** replaces the coordinator page with the coordinator desk and keeps the
+  coordinator dialog. This feature does not depend on it, but whichever merges second has to carry
+  User Story 4 over: this spec therefore speaks of the *coordinator view*, on either.
 
-**Terms**: a *worker* is a session that a coordinator starts, by creating a session or worktree or by
-starting a queued task, whether the coordinator or the runtime on its behalf starts that task. A
-*Settings default* is one of the two values this feature adds. The *CLI's default* is the model the
-AI CLI runs when no model is named. The *installation* is the scope in which users share
-coordinators (a tenant).
+**Terms**: a *worker* is a session that a coordinator starts, by creating a worktree or by starting a
+queued task, on a shared machine or on one of its own. A coordinator's `create_session` starts no
+session: it gives a running worker its next prompt, on another model only if the call names one. The
+*coordinator view* is where the client shows one coordinator with its state and actions: the
+coordinator page today, the coordinator desk once #2990 has merged. A *Settings default* is
+one of the two values this feature adds. The *CLI's default* is the model the AI CLI runs when no model
+is named. The *installation* is the scope in which users share coordinators (a tenant).
+
+## Clarifications
+
+### Session 2026-12-25
+
+- Q: When the session of a queued task's worker cannot be resumed and a new one takes its place, which
+  model does the new one start on? → A: The model of the session it replaces, a changed default
+  notwithstanding; where that session is no longer known, it is resolved as any start of a worker
+  (FR-005). _(agent-resolved: crates/micold-orchestrator/src/coordination/board_sessions.rs#replace,
+  "starts on what the replaced one was on"; issue #2992#Acceptance, a worker started afterwards "with
+  no choice of its own, runs on the matching default")_
+- Q: What does the coordinator view show for a coordinator at "Default" while its session runs, and while
+  none runs? → A: While it runs, what that session runs on: its reported model, else the model it was
+  started on or switched to, else plain "Default", never a Settings default it was not started on. While
+  none runs, what the next start uses. _(agent-resolved: specs/2811-coordinator-model-effort/spec.md#FR-008,
+  "current" is what the session runs; User Story 4, scenarios 3 and 4)_
+- Q: Is a default stored when it is picked, or by a Save button? → A: When it is picked. _(agent-resolved:
+  specs/2811-coordinator-model-effort/spec.md#FR-005, "stored at once";
+  apps/client/src/features/fleet/DaemonSettingsSection.tsx, single settings are stored as they are
+  switched)_
+- Q: Does a viewer see the two defaults in Settings? → A: No, Settings shows a viewer a read-only notice
+  in place of its sections; a viewer sees a default where it applies, in the coordinator view.
+  _(agent-resolved: apps/client/src/features/platform/settings/SettingsPage.tsx#ViewerSettings, #1736 D3)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -118,7 +147,7 @@ means now, without opening Settings.
 leave the user guessing; the feature works without it.
 
 **Independent Test**: Set the worker default to M and open a coordinator whose workers' model is at
-"Default". The page shows "Default" together with M.
+"Default". The coordinator view shows "Default" together with M.
 
 **Acceptance Scenarios**:
 
@@ -126,12 +155,15 @@ leave the user guessing; the feature works without it.
    "Default", or opens the coordinator dialog, **Then** the value reads as "Default" with M named.
 2. **Given** both Settings defaults are at "Default", **When** the same places are viewed, **Then**
    they read as #2811 shows them.
-3. **Given** a coordinator page is open, **When** the worker default is changed in Settings by
-   anyone, or the coordinator default while its session is not running, **Then** the page shows the
+3. **Given** a coordinator view is open, **When** the worker default is changed in Settings by
+   anyone, or the coordinator default while its session is not running, **Then** the view shows the
    new value without a reload.
 4. **Given** a running coordinator that started on M1, **When** the coordinator default becomes M2,
-   **Then** the page still shows what the session runs on, and the dialog shows "Default" with M2
+   **Then** the view still shows what the session runs on, and the dialog shows "Default" with M2
    for the next start.
+5. **Given** a coordinator whose running session was started on the CLI's default and has not reported
+   its model, **When** the coordinator default is set to M, **Then** the view shows plain "Default" for
+   it until its next start.
 
 ---
 
@@ -150,10 +182,14 @@ leave the user guessing; the feature works without it.
 - **One coordinator should run on the CLI's default while a Settings default is set**: not offered;
   the user names a model for that coordinator instead (see Assumptions).
 - **A change while a start is in flight**: that session starts on the value read when its start was
-  handled, never on a mix.
+  handled, never on a mix, also where the start then waits for its machine or is repeated.
 - **A worker whose session is resumed** (after a pod restart, or "Start session"): it keeps the model it
   was started on or switched to since; a changed default does not affect it. The same holds for a
-  worker started on the CLI's default before a default was set.
+  worker started on the CLI's default before a default was set, and for a coordinator's session that is
+  resumed rather than started anew.
+- **A worker whose session is replaced** (a queued task's session that could not be resumed): the new
+  session starts on the model of the one it replaces; where that one is no longer known, on the model
+  FR-005 gives.
 - **Two users change defaults at about the same time**: changes to different defaults are both kept; for
   the same default the last one stored wins. Every open Settings page shows the result.
 - **A change cannot be stored**: Settings says so, and shows and keeps the value in force.
@@ -172,9 +208,10 @@ leave the user guessing; the feature works without it.
   model for workers, each "Default" (none) or a named model. Both start at "Default", are independent
   of each other, and survive a restart and an upgrade. One installation's defaults MUST NOT
   apply to, or be shown in, another.
-- **FR-002**: Settings MUST show both values, each labelled for what it applies to, and let the user
-  change each on its own. A short text MUST say that a change applies to sessions started afterwards
-  and that a choice made for a coordinator or worker wins.
+- **FR-002**: Settings MUST show users who may change Settings both values, each labelled for what it
+  applies to, and let them change each on its own; a pick is stored at once, without a Save step. A
+  short text MUST say that a change applies to sessions started afterwards and that a choice made for a
+  coordinator or worker wins.
 - **FR-003**: Each picker MUST offer "Default" and only the models #2811 offers for the same kind of
   session. A change request with any other or a malformed value MUST be refused with a reason and
   change nothing.
@@ -183,13 +220,16 @@ leave the user guessing; the feature works without it.
   Settings if named; else the CLI's default.
 - **FR-005**: The model of a worker MUST be, when it is started and through every start path: the model
   named for that worker (an explicit `"default"` means the CLI's default); else its coordinator's worker
-  default if named; else the worker default in Settings if named; else the CLI's default.
+  default if named; else the worker default in Settings if named; else the CLI's default. A session that
+  replaces a worker's session starts on the model of the replaced one where that is known.
 - **FR-006**: Only the model is resolved through the Settings defaults. The effort MUST be resolved as
   #2811 defines, independently of where the model came from.
 - **FR-007**: A changed default MUST apply to every start handled after it is stored, without a
   restart or redeployment of anything, and MUST NOT restart, switch or otherwise change any running
-  session or any resumed worker.
-- **FR-008**: With both defaults at "Default", every start MUST be the same as without this feature.
+  session or any resumed session.
+- **FR-008**: With both defaults at "Default", every start MUST be the same as without this feature. The
+  one exception is a replacement for a session no longer known (FR-005): it takes its coordinator's
+  worker default, which #2811 left out there.
 - **FR-009**: A default MUST NOT stop, fail or delay a start: a refused model, or a session that takes no
   model, is handled as in #2811 (its FR-003a and FR-004a).
 - **FR-010**: Changing a default MUST be possible only for users who may change Settings (owner or
@@ -199,15 +239,18 @@ leave the user guessing; the feature works without it.
   the value before and after. A refused request, or one that changes nothing, adds none.
 - **FR-012**: Open Settings pages MUST show a stored change made by anyone without a reload. A change that
   could not be stored MUST be reported there, and the value in force shown.
-- **FR-013**: Where #2811 shows a coordinator's or its workers' model as "Default" (coordinator page and
-  dialog), the named Settings default, if any, MUST be shown with it, and follow changes without a
-  reload. A model the running session has reported still takes precedence there, as in #2811. Child
-  rows are unchanged from #2811.
+- **FR-013**: Where #2811 shows a coordinator's or its workers' model as "Default" for sessions still to
+  start (coordinator view and dialog), the named Settings default, if any, MUST be shown with it, and
+  follow changes without a reload. While the coordinator's session runs, the coordinator view MUST show
+  what that session runs on: its reported model, else the model it was started on or switched to, else
+  plain "Default". While none runs, it MUST show what the next start uses. This holds for every user who
+  may open the view, and on whichever page the view is. Worker rows are unchanged from #2811.
 - **FR-014**: Every new text MUST be translatable and present in every shipped language, and every new
   visual MUST use the theme's tokens only, in light and dark. No new text may name a daemon, pod or
   node.
 - **FR-015**: The user guide MUST describe both defaults, the order of precedence and when a change
-  takes effect.
+  takes effect. Where it, or a tool description a coordinator reads, says since #2811 what a start that
+  names no model runs on, that text MUST be true with a Settings default set.
 
 ### Out of scope
 
@@ -216,7 +259,7 @@ leave the user guessing; the feature works without it.
   own chat.
 - Sessions a user starts directly, not through a coordinator.
 - Defaults per project, per user or per AI CLI, and a choice of the AI CLI.
-- The main screen (#2989).
+- The main screen's own design (#2989, PR #2990).
 
 ### Key Entities
 
@@ -245,8 +288,11 @@ leave the user guessing; the feature works without it.
 
 ## Assumptions
 
-- **#2811 merges first, as designed.** If its merged behaviour differs from its reviewed spec, this spec
-  is checked against it before planning is finished.
+- **#2811 as merged.** This spec was checked against the merged code (7017fed7f), which is the baseline
+  of "as in #2811" here.
+- **The coordinator view may move.** PR #2990 was open when this was written. Its desk shows the state
+  and actions of a coordinator, but on its branch no model yet; once it holds #2811's two lines, User
+  Story 4 applies to them there.
 - **"Default" on a coordinator follows Settings.** #2811's "Default" records that no choice was made, and
   the issue says that a session "with no choice of its own" runs on the matching default. Hence existing
   coordinators left at "Default" follow the Settings defaults too, at their next start, and no third
@@ -258,4 +304,4 @@ leave the user guessing; the feature works without it.
 - **Resolved at the start.** The model a worker started on belongs to its session from then on, which
   keeps it unchanged when it is resumed, as the issue requires for running sessions.
 - **Who may change it.** Owners and operators, as for the rest of Settings and for #2811's choices.
-- **Sessions on a daemon too old to take a model at start** start as before, as in #2811.
+- **Sessions on a daemon too old to take a model at start** start on the CLI's default, as in #2811.

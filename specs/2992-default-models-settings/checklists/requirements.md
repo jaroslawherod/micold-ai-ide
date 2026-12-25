@@ -31,4 +31,4 @@
 
 ## Notes
 
-- The spec builds on #2811, which had not merged when this list was ticked.
+- Re-validated on 2026-12-25 against the spec as clarified after #2811 merged: 16 of 16 pass.

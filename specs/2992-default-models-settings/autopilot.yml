@@ -11,11 +11,21 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-en96qp
 started: 2026-12-25
-phase: spec
-next_step: wait for 2811 to merge, then re-check the spec, clarify, plan
+phase: clarify
+next_step: review the spec changes of the clarify unit, then plan
 prs: []
 milestones: []
 tasks:
+  - id: C
+    unit: clarify unit
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: clarify unit changes no code
   - id: S
     unit: spec unit
     model: opus
@@ -69,6 +79,30 @@ decisions:
     answer: Yes, as a P2 story, on the coordinator page and dialog only
     by: agent-resolved
     evidence: "specs/2811-coordinator-model-effort/spec.md SC-005, on the 2811 branch; the main screen belongs to issue 2989"
+  - id: D8
+    phase: clarify
+    question: Which model does a session start on that replaces a worker session which could not be resumed?
+    answer: The model of the replaced one; where it is no longer known, the model FR-005 gives
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/coordination/board_sessions.rs replace; issue 2992 Acceptance"
+  - id: D9
+    phase: clarify
+    question: What does the coordinator view show for Default while the session runs and while none runs?
+    answer: What the running session runs on, never a default it was not started on; with none running, what the next start uses
+    by: agent-resolved
+    evidence: "specs/2811-coordinator-model-effort/spec.md FR-008"
+  - id: D10
+    phase: clarify
+    question: Is a default stored when picked or by a Save button?
+    answer: When picked
+    by: agent-resolved
+    evidence: "specs/2811-coordinator-model-effort/spec.md FR-005; apps/client/src/features/fleet/DaemonSettingsSection.tsx"
+  - id: D11
+    phase: clarify
+    question: Does a viewer see the defaults in Settings?
+    answer: No, only where they apply, in the coordinator view
+    by: agent-resolved
+    evidence: "apps/client/src/features/platform/settings/SettingsPage.tsx ViewerSettings"
 reviews:
   - review: Spec review
     round: 1
@@ -77,6 +111,6 @@ reviews:
     head: 531d9d06b337d67e278254acccf5f32e050f77e3
     verdict: "CLEAN (3 MINOR fixed, prose only)"
 declined: []
-handover: "Spec reviewed (round 1 CLEAN, 3 MINOR fixed). Wait for #2811 (PR #2813) to merge, re-check the spec against it, then clarify and plan."
+handover: None.
 escalation: None.
 followups: []
