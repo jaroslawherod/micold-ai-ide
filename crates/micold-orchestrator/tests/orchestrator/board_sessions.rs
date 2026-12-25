@@ -715,6 +715,37 @@ fn the_unit_of_a_finished_item_is_parked_before_its_session_is_stopped() {
     });
 }
 
+/// A crash between the park and the stop (#2886).
+#[test]
+fn a_finished_items_worker_is_stopped_after_a_crash_between_park_and_stop() {
+    each(|mut w| {
+        for closed in [false, true] {
+            let (task, unit) = w.implementing();
+            let stop = format!("stop s-{task}");
+            let monitor = w.report(&unit);
+            w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+            if closed {
+                w.units
+                    .set_state(&UnitId::new(&unit), UnitState::Done)
+                    .unwrap();
+            }
+            *w.fake.at_stop.lock().unwrap() = Some(Box::new(|| panic!("the process ends")));
+            w.look();
+            let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| w.look()));
+            assert!(crashed.is_err(), "closed: {closed}");
+            w.fake.at_stop.clear_poison();
+            *w.fake.at_stop.lock().unwrap() = None;
+            w.fake.called();
+            w.looks = Looks::default();
+            assert_eq!(w.looks(), std::slice::from_ref(&stop), "closed: {closed}");
+            assert!(w.unit(&unit).is_parked());
+            w.look();
+            w.look();
+            assert!(w.fake.called().is_empty(), "closed: {closed}: stopped once");
+        }
+    });
+}
+
 #[test]
 fn a_stop_of_a_finished_items_worker_that_fails_is_made_again() {
     each(|w| {
