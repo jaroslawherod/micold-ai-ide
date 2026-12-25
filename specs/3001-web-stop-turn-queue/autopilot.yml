@@ -1,0 +1,47 @@
+flow: feature
+issue: 3001
+slug: web-stop-turn-queue
+input: "Spec 3001: Stop a running turn and edit queued messages from the web client (issue #3001)"
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:ui"
+  - "effort:default"
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-42w8e0
+started: 2026-12-25
+phase: spec
+next_step: "Dispatch the spec review, round 1 (/tmp/scratch-3001/spec-review-prompt.txt, model opus); act on it, then the clarify unit"
+prs: []
+milestones: []
+tasks:
+  - id: spec
+    unit: Spec unit
+    model: opus
+    effort: default
+    executes: unit
+    state: in-review
+    gates:
+      - gate: spec-review
+        status: excluded
+        reason: "pending: the orchestrator dispatches the reviewer (no Agent tool in this unit)"
+decisions:
+  - id: D1
+    phase: spec
+    question: "Is Send queued (release a held queue) in scope, though the issue does not name it?"
+    answer: "Yes: a stop puts waiting messages on hold, and without a release the web client could never send them"
+    by: agent-resolved
+    evidence: "specs/941-structured-prompt-input/spec.md FR-022; crates/micold-core/src/sessions/structured/input.rs on_interrupt"
+  - id: D2
+    phase: spec
+    question: "May a viewer open a cut permission request in full?"
+    answer: "Yes: it is information of a session they already read, as the preview is; every change stays refused"
+    by: agent-resolved
+    evidence: "specs/1736-web-viewer-read-only/spec.md FR-004, FR-006, FR-007"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
