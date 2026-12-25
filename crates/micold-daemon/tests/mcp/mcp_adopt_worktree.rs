@@ -481,11 +481,7 @@ impl HeldCreate {
 
 /// Puts a stand-in `claude` on the `PATH` of `f`'s sessions, so a create that starts one does not
 /// depend on the CLI being installed where the test runs. The returned directory holds it.
-///
-/// The create looks for the CLI in the new worktree's directory before git makes it, where no
-/// startup script can run, so the empty directory is made here; `git worktree add` accepts it.
-fn stand_in_claude(f: &Fixture, worktree: &str) -> tempfile::TempDir {
-    std::fs::create_dir_all(f.path().join(".claude/worktrees").join(worktree)).unwrap();
+fn stand_in_claude(f: &Fixture) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let cli = dir.path().join("claude");
     std::fs::write(&cli, "#!/bin/sh\nexec sleep 600\n").unwrap();
@@ -519,7 +515,7 @@ async fn a_create_whose_parent_is_adopted_meanwhile_stores_the_depth_it_has_and_
             "kid",
             ParentChoice::Worktree("hand".into()),
         );
-        let _cli = stand_in_claude(&f, "c1");
+        let _cli = stand_in_claude(&f);
         let mut a = fake_window(&f.state);
         let held = HeldCreate::new(&f);
         let mut args = json!({"branch": "c1"});
