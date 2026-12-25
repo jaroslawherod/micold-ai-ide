@@ -162,3 +162,282 @@ async fn default_models_a_failing_store_answers_internal_and_the_feed_keeps_the_
     assert_eq!(seen["snapshot"]["default_models"], pair);
     assert_eq!(audited(&api).await.len(), 1);
 }
+
+/// The starts, over real sockets: the user's, and a linked daemon's whose stand-in CLI records its
+/// arguments. Each start's `--model` is what the CLI was given.
+// unix-only: the fixtures run `git` and the POSIX stand-in CLI.
+#[cfg(unix)]
+pub(crate) mod starts {
+    use std::path::{Path, PathBuf};
+
+    use super::*;
+    use crate::access_start::{PROJECT, URL};
+    use crate::linked_daemon::Daemon;
+    use crate::structured::{fake_stream_cli, record, starts};
+    use crate::ws_clone_token::{add_org_token, daemon_with_room, stand, Stand, ORG_TOKEN};
+    use crate::ws_coordinator_runtime::{area_of, start};
+    use crate::ws_session_token::{project_of, with_origin};
+    use crate::ws_support::fast;
+
+    /// What a start gave the CLI: `--model` and `--effort`.
+    pub(crate) type RunsOn = (Option<String>, Option<String>);
+
+    pub(crate) fn on(model: &str) -> RunsOn {
+        (Some(model.to_owned()), None)
+    }
+
+    /// One project, one daemon with room, and the user.
+    struct Rig {
+        api: Api,
+        d: Daemon,
+        s: Stand,
+        ws: Ws,
+        id: u64,
+    }
+
+    /// A running coordinator: its id, its session and the folder it runs in.
+    struct Coordinator {
+        id: String,
+        session: String,
+        dir: PathBuf,
+    }
+
+    impl Rig {
+        async fn start() -> Self {
+            fake_stream_cli();
+            let s = stand();
+            with_origin(s.home.path(), URL);
+            let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+            let d = daemon_with_room(&api, &s).await;
+            d.state.set_pasted_data_dir(s.root.path().to_path_buf());
+            let mut ws = api.client().await;
+            project_of(&mut ws, "max-speed/app").await;
+            let token = add_org_token(&mut ws, "org", ORG_TOKEN).await;
+            let mut rig = Self {
+                api,
+                d,
+                s,
+                ws,
+                id: 100,
+            };
+            rig.ask(
+                json!({"type":"update_project","project":PROJECT,"patch":{"token":token,
+                "git_identity":{"name":"Ada","email":"ada@example.com"}}}),
+            )
+            .await;
+            rig
+        }
+
+        async fn ask(&mut self, mut request: Value) -> Value {
+            self.id += 1;
+            request["id"] = json!(self.id);
+            let answer = self.ws.ask(request).await;
+            assert_ne!(answer["type"], "error", "{answer}");
+            answer
+        }
+
+        /// The user picks `coordinator` and `worker` in Settings.
+        async fn defaults(&mut self, coordinator: &str, worker: &str) {
+            for (role, model) in [("coordinator", coordinator), ("worker", worker)] {
+                self.ask(json!({"type":"set_default_model","role":role,"model":model}))
+                    .await;
+            }
+        }
+
+        /// The user makes and starts a coordinator with `choices`.
+        async fn coordinator(&mut self, name: &str, choices: Value) -> Coordinator {
+            let make = json!({"type":"create_coordinator","name":name,"projects":[PROJECT],
+                "choices":choices});
+            let made = self.ask(make).await;
+            let id = made["coordinator"]["id"].as_str().unwrap().to_owned();
+            let session = self.started(&id).await;
+            let dir = area_of(self.s.root.path(), &id).worktree();
+            Coordinator { id, session, dir }
+        }
+
+        async fn started(&mut self, coordinator: &str) -> String {
+            self.id += 1;
+            let started = start(&mut self.ws, self.id, coordinator, "d1").await;
+            let session = started["runtime"]["session"].as_str();
+            session.unwrap_or_else(|| panic!("{started}")).to_owned()
+        }
+
+        /// `c` calls `tool`, again while the daemon's first facts, which give it room, are not in.
+        async fn call(&self, c: &Coordinator, tool: &str, args: Value) -> Value {
+            let gateway = self.d.state.peer_gateway().expect("a linked daemon");
+            let mut last = String::new();
+            for _ in 0..200 {
+                let call =
+                    gateway.coordinator_call(c.session.clone(), tool.to_owned(), args.to_string());
+                match call.await {
+                    Ok(answer) => return serde_json::from_str(&answer).unwrap(),
+                    Err(refused) => last = format!("{}: {}", refused.code, refused.message),
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            panic!("{tool}: {last}");
+        }
+
+        /// `c` has a worker started on `branch`, with `more` in the call; the folder it runs in.
+        async fn worker(&self, c: &Coordinator, branch: &str, more: Value) -> PathBuf {
+            let mut args = json!({"project":PROJECT,"branch":branch});
+            for (key, value) in more.as_object().into_iter().flatten() {
+                args[key] = value.clone();
+            }
+            self.call(c, "create_worktree", args).await;
+            self.folder(branch)
+        }
+
+        /// The folder of the worktree whose branch ends in `branch`.
+        fn folder(&self, branch: &str) -> PathBuf {
+            let list = ["worktree", "list", "--porcelain"];
+            let out = std::process::Command::new("git")
+                .current_dir(self.s.home.path())
+                .args(list)
+                .output()
+                .expect("git runs");
+            let text = String::from_utf8(out.stdout).unwrap();
+            let ends = |w: &&str| {
+                w.lines()
+                    .any(|l| l.starts_with("branch ") && l.ends_with(branch))
+            };
+            let found = text.split("\n\n").find(ends);
+            let found = found.unwrap_or_else(|| panic!("no worktree on {branch}: {text}"));
+            let path = found.lines().find_map(|l| l.strip_prefix("worktree "));
+            PathBuf::from(path.unwrap())
+        }
+    }
+
+    /// The branch of the worker of `task`.
+    fn branch(task: &Value) -> String {
+        micold_orchestrator::coordination::queue::attempt_branch(task.as_str().unwrap(), 1)
+    }
+
+    /// What the last start in `dir` gave the CLI.
+    pub(crate) fn runs_on(dir: &Path) -> RunsOn {
+        let argv = record(dir, "argv-record");
+        let after = |flag: &str| {
+            let mut args = argv.lines();
+            args.find(|a| *a == flag);
+            args.next().map(str::to_owned)
+        };
+        (after("--model"), after("--effort"))
+    }
+
+    /// US1, US2 (FR-001, FR-004, FR-005, FR-007, FR-008): a coordinator and a worker with nothing
+    /// chosen for them launch on the matching default; a change reaches no running session and holds
+    /// for the next start of each; back at "Default" no start names a model; and the values are there
+    /// after the orchestrator was started anew.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn default_models_hold_for_the_starts_after_a_change_and_for_no_running_session() {
+        let mut rig = Rig::start().await;
+        let before = rig.coordinator("before", Value::Null).await;
+        assert_eq!(runs_on(&before.dir), (None, None), "as before this feature");
+
+        rig.defaults("opus", "haiku").await;
+        let c = rig.coordinator("api", Value::Null).await;
+        assert_eq!(runs_on(&c.dir), on("opus"));
+        let first = rig.worker(&c, "one", Value::Null).await;
+        assert_eq!(runs_on(&first), on("haiku"));
+
+        rig.defaults("haiku", "sonnet").await;
+        let second = rig.worker(&c, "two", Value::Null).await;
+        assert_eq!(runs_on(&second), on("sonnet"));
+        for (dir, model) in [(&c.dir, "opus"), (&first, "haiku")] {
+            assert_eq!((starts(dir), runs_on(dir)), (1, on(model)), "goes on");
+        }
+        let end = json!({"type":"end_session","daemon":"d1","session":c.session});
+        rig.ask(end).await;
+        crate::structured::clear_records(&c.dir);
+        let again = rig.started(&c.id).await;
+        assert_eq!(runs_on(&c.dir), on("haiku"), "its next start");
+
+        rig.defaults("default", "default").await;
+        let c = Coordinator {
+            session: again,
+            ..c
+        };
+        let third = rig.worker(&c, "three", Value::Null).await;
+        assert_eq!(runs_on(&third), (None, None));
+        let plain = rig.coordinator("plain", Value::Null).await;
+        assert_eq!(runs_on(&plain.dir), (None, None));
+
+        rig.defaults("opus", "haiku").await;
+        let Rig { api, d, ws, .. } = rig;
+        drop((d, ws));
+        let api = Api::start_tokens_in(api.stop().await, fast(), |_, _| {}).await;
+        let seen = api
+            .client()
+            .await
+            .ask(json!({"id":1,"type":"subscribe"}))
+            .await;
+        let pair = json!({"coordinator":"opus","worker":"haiku"});
+        assert_eq!(seen["snapshot"]["default_models"], pair);
+    }
+
+    /// US3 (FR-004 to FR-006): what was chosen for the coordinator, for its workers or in the call
+    /// wins over Settings, an explicit "default" too, and an effort is kept on the default model.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn default_models_give_way_to_every_closer_choice() {
+        let mut rig = Rig::start().await;
+        rig.defaults("opus", "haiku").await;
+        let own = rig
+            .coordinator("own", json!({"model":"haiku","worker_model":"sonnet"}))
+            .await;
+        assert_eq!(runs_on(&own.dir), on("haiku"));
+        let worker = rig.worker(&own, "chosen", Value::Null).await;
+        assert_eq!(runs_on(&worker), on("sonnet"));
+        let named = rig.worker(&own, "named", json!({"model":"opus"})).await;
+        assert_eq!(runs_on(&named), on("opus"));
+        let explicit = json!({"model":"default"});
+        let explicit = rig.worker(&own, "explicit", explicit).await;
+        assert_eq!(runs_on(&explicit), (None, None));
+
+        let effort = json!({"effort":"high","worker_effort":"low"});
+        let effort = rig.coordinator("effort", effort).await;
+        let with = |model: &str, effort: &str| (Some(model.to_owned()), Some(effort.to_owned()));
+        assert_eq!(runs_on(&effort.dir), with("opus", "high"));
+        let worker = rig.worker(&effort, "slow", Value::Null).await;
+        assert_eq!(runs_on(&worker), with("haiku", "low"));
+
+        // FR-009: defaults that cannot be read stop no start.
+        let gone = "ALTER TABLE default_models RENAME TO default_models_gone";
+        exec(&rig.api, gone).await;
+        let plain = rig.coordinator("plain", Value::Null).await;
+        assert_eq!(runs_on(&plain.dir), (None, None));
+        let worker = rig.worker(&plain, "unread", Value::Null).await;
+        assert_eq!(runs_on(&worker), (None, None));
+    }
+
+    /// US2.3 (FR-007): a queued task takes the default in force when it is started.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn default_models_of_a_queued_task_are_those_at_its_start() {
+        let mut rig = Rig::start().await;
+        rig.defaults("default", "opus").await;
+        let c = rig.coordinator("api", Value::Null).await;
+        let task = json!({"project":PROJECT,"title":"Paging","brief":"go"});
+        let task = rig.call(&c, "enqueue_task", task).await["id"].clone();
+        rig.defaults("default", "haiku").await;
+        rig.call(&c, "start_task", json!({"task":task})).await;
+        assert_eq!(runs_on(&rig.folder(&branch(&task))), on("haiku"));
+
+        // The board starts the next one by itself.
+        rig.defaults("default", "sonnet").await;
+        let next = json!({"project":PROJECT,"title":"Search","brief":"go"});
+        let next = rig.call(&c, "enqueue_task", next).await["id"].clone();
+        rig.ask(json!({"type":"update_project","project":PROJECT,
+            "patch":{"kanban":{"rules":{"auto_start":true}}}}))
+            .await;
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            assert!(std::time::Instant::now() < deadline, "not started: {next}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let listed = rig.call(&c, "list_queue", json!({})).await;
+            let mut tasks = listed["tasks"].as_array().unwrap().iter();
+            if tasks.any(|t| t["id"] == next && t["unit"].is_string()) {
+                break;
+            }
+        }
+        assert_eq!(runs_on(&rig.folder(&branch(&next))), on("sonnet"));
+    }
+}

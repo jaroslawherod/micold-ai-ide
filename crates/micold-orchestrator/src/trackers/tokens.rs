@@ -751,6 +751,18 @@ impl TokenService {
         })
     }
 
+    /// The model a new worker of `coordinator` takes when nothing names one: the coordinator's own
+    /// choice for its workers, else Settings' (#2992 FR-005). Blocks on the store.
+    pub(crate) fn worker_model(&self, coordinator: &str) -> ModelChoice {
+        let record = self.coordinators.get(&CoordinatorId::new(coordinator));
+        if let Err(error) = &record {
+            tracing::warn!(%error, "a coordinator's choices were not read; its worker starts without them");
+        }
+        let workers = record.ok().flatten().map(|r| r.choices.workers);
+        let default = self.default_models_for_start().worker;
+        workers.unwrap_or_default().or_model(&default).model
+    }
+
     /// Change the default model of `role` to `model`: `default`, or a name the pickers offer (#2992
     /// FR-002, FR-003). It holds for the starts after it, no running session is touched. A changed
     /// value appends one audit entry after the commit (FR-011) and wakes the feed (FR-012); the same
@@ -1352,6 +1364,40 @@ mod tests {
         assert!(set(&refused).is_err());
         assert_eq!(actions(&trail).len(), 2);
         assert_eq!(service.coordinator_views().unwrap()[0].choices, wire);
+    }
+
+    /// #2992 FR-005, FR-009: a coordinator's choice for its workers wins over Settings' default, and
+    /// what cannot be read counts as "Default".
+    #[test]
+    fn default_models_of_a_new_worker_follow_its_coordinator_then_settings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (db, service, _trail) = coordinator_service(tmp.path(), &[A]);
+        let wire = micold_core::platform::client_api::messages::CoordinatorChoicesWire {
+            worker_model: Some("opus".to_owned()),
+            ..Default::default()
+        };
+        let make = |name: &str, choices| {
+            let made = service.create_coordinator("client:owner", name, strings(&[A]), choices);
+            made.unwrap().id
+        };
+        let (own, none) = (make("own", &wire), make("none", &Default::default()));
+        let of = |id: &str| service.worker_model(id).cli_value().to_owned();
+        assert_eq!([of(&own), of(&none)], ["opus", "default"]);
+        let role = micold_core::platform::client_api::messages::DefaultModelRole::Worker;
+        service
+            .set_default_model("client:owner", role, "haiku")
+            .unwrap();
+        assert_eq!(
+            [of(&own), of(&none), of("gone")],
+            ["opus", "haiku", "haiku"]
+        );
+        exec(&db, "ALTER TABLE coordinators RENAME TO coordinators_gone");
+        assert_eq!(of(&own), "haiku");
+        exec(
+            &db,
+            "ALTER TABLE default_models RENAME TO default_models_gone",
+        );
+        assert_eq!(of(&own), "default");
     }
 
     /// FR-007: a failed audit append does not fail the request; a failing store gives the
