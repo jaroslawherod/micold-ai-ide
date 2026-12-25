@@ -29,6 +29,7 @@ lives beside the Rust workspace as a pnpm workspace (`package.json`, `pnpm-works
 | `mise run client-test` | install, lint, typecheck, Jest with coverage |
 | `mise run client-web` | the production web export into `apps/client/dist` |
 | `mise run client-e2e` | the mock export into `apps/client/dist-mock`, then Playwright in Chromium, Firefox and WebKit |
+| `mise run client-visual` | the mock export, then the Chromium pixel diff of the key screens against baselines you captured from the merge base ([UI design rules](ui-design-rules.md#guards-ci)) |
 
 `mise run client-e2e` installs the browsers without their system libraries. On a fresh Linux
 machine, run `pnpm --filter @micold/client exec playwright install --with-deps chromium firefox
@@ -84,5 +85,14 @@ production export.
 Every screen follows the [UI design rules](ui-design-rules.md) (layout L1 Focus, theme A): spacing, type roles,
 radii, colour roles and per-component rules. Read them before changing anything visual.
 
-The primitives kit (`AppText`, `AppButton`, `AppTextField`, `AppCard`, `AppListRow`, `AppBanner`, `AppDialog`) lives in
+The primitives kit (`AppText`, `AppSpan`, `AppButton`, `AppTextField`, `AppCard`, `AppPill`, `AppListRow`, `AppBanner`, `AppDialog`) lives in
 `apps/client/src/ui/` and is imported from `src/ui`; see [Primitives kit](ui-design-rules.md#primitives-kit).
+
+### Transcript and tool cards
+
+`features/sessions/transcript/TranscriptView.tsx` puts the conversation and the composer in one centred column of
+`COLUMN_WIDTH` (720 px, R-TCARD-1); the header, and the `AppBanner` that says why a transcript is disconnected or was
+refused, span the pane above it. The start and the end of a transcript stay in the conversation: opening, empty,
+closed. A `ToolCard` derives its fold from the call's status (a failed one is open) until the reader presses it; from
+then on their choice stands. Markdown text is `AppText`, its emphasis, code and links `AppSpan` inside it.
+`e2e/geometry.spec.ts` pins the column, `e2e/transcript-state.spec.ts` the open failed card and the banner.

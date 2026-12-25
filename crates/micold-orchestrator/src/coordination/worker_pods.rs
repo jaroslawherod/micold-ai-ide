@@ -43,13 +43,13 @@ use super::messages::event;
 use super::pod_ports::{NewInstance, PodHands};
 use super::queue::QueueEnv;
 use super::reservations_store::SqlReservationStore;
-use super::start_flow::{start_unit, StartRefusal};
+use super::start_flow::{start_unit, StartOps as _, StartRefusal};
 use super::worker_pods_store::{Inserted, PodWrite};
 use crate::fleet::directory::{InProcess, LinkDirectory};
 use crate::fleet::link_start::{project_holding, LinkStartOps};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::fleet::provisioning::crd::read_template;
-use crate::fleet::provisioning::ProvisioningService;
+use crate::fleet::provisioning::{ProvisioningService, PROVISIONED_ID_PREFIX};
 use crate::platform::runtime::Shared;
 use crate::trackers::tokens::TokenService;
 use crate::workspaces::projects_store::{ProjectRow, Reconcile};
@@ -431,7 +431,7 @@ impl WorkerPods {
         started: &mut Option<StartedAs>,
     ) -> Seen {
         let now = self.hands.tokens().map_or(row.updated_at, |t| t.now());
-        let next = format!("prov-{}", uuid::Uuid::new_v4().simple());
+        let next = format!("{PROVISIONED_ID_PREFIX}{}", uuid::Uuid::new_v4().simple());
         let mut seen = Seen::nothing(now, &next);
         let coordinator = row.coordinator.clone();
         let unit = row.unit.clone();
@@ -862,7 +862,7 @@ impl WorkerPods {
             row.branch.clone(),
             format!("{} / {}", row.project, row.worktree),
         );
-        let asked = daemon.clone();
+        let (asked, session) = (daemon.clone(), row.session.clone());
         let made = self
             .db(move |tokens| {
                 let reservations = SqlReservationStore::new(
@@ -878,6 +878,7 @@ impl WorkerPods {
                     ),
                     None,
                 );
+                ops.prepare_session(&session);
                 let only = [alone(asked, &placed)];
                 Ok(start_unit(
                     &reservations,
@@ -1147,7 +1148,7 @@ fn daemon_name(row: &WorkerRecord, id: &str) -> String {
         .filter(|c| !c.is_control())
         .take(70)
         .collect();
-    let end = id.strip_prefix("prov-").unwrap_or(id);
+    let end = id.strip_prefix(PROVISIONED_ID_PREFIX).unwrap_or(id);
     format!("{clean} {}", end.get(..8).unwrap_or(end))
 }
 
@@ -1302,16 +1303,21 @@ fn sessions_of(snapshot: &Snapshot, daemon: &str) -> Option<SessionSeen> {
 
 /// `project / worktree` of `row`, as its coordinator names it.
 pub(super) fn ref_of(tokens: &TokenService, row: &WorkerRecord) -> String {
+    ref_at(tokens, &row.project, &row.worktree)
+}
+
+/// `project / worktree` as the coordinator reads it, of the project with this identity. **Blocking.**
+pub(super) fn ref_at(tokens: &TokenService, project: &str, worktree: &str) -> String {
     let name = tokens
         .projects
         .list()
         .ok()
-        .and_then(|rows| rows.into_iter().find(|r| r.identity == row.project))
+        .and_then(|rows| rows.into_iter().find(|r| r.identity == project))
         .map_or_else(
-            || super::coordinator_calls::display_name(&row.project, ""),
+            || super::coordinator_calls::display_name(project, ""),
             |r| super::coordinator_calls::display_name(&r.identity, &r.name),
         );
-    format!("{name} / {}", row.worktree)
+    format!("{name} / {worktree}")
 }
 
 /// The message of `row`'s start that ended without a worker, for `cause` in plain words.
@@ -1500,7 +1506,7 @@ fn store_change(
                     "a worker is back",
                     "its workspace answers again",
                     if kind == (Change::Back { resumed: true }) {
-                        "nothing: its conversation goes on where it was"
+                        "its conversation goes on where it was; you are told when its turn was cut off"
                     } else {
                         "its session did not resume: ask the user to start it again, or look at what \
                          was pushed and close its unit with close_unit"
@@ -1670,6 +1676,7 @@ mod tests {
                 task: None,
                 start_id: "s".into(),
                 has_prompt: false,
+                session: Default::default(),
             };
             WorkerRecord {
                 state: WorkerState::Running,

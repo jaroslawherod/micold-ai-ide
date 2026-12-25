@@ -1,12 +1,10 @@
 //! Finding, reading and validating the daemon's configuration file at start (#1524, contract R8,
 //! research D3).
 //!
-//! `micold-daemon [--config <path>] [--kind <kind>]`. `--config` wins. Otherwise the kind's default
-//! location: host `<data_dir>/daemon.toml`, SSH `~/.micold/remote/daemon.toml`, container and pod
-//! `/run/micold/config/daemon.toml`. The kind comes from `--kind`; without it the first default
-//! location that holds a file decides, and none is a host process (so a user-started
-//! `micold-daemon` keeps working). Everything here is pure over its inputs, which the binary
-//! supplies from the process.
+//! `micold-daemon [--config <path>] [--kind kubernetes]`. `--config` wins. Otherwise the pod's
+//! mounted file `/run/micold/config/daemon.toml`, else `<data_dir>/daemon.toml`. A daemon without a
+//! file has no runtime and does not start: Kubernetes is the only one (#2492, FR-003). Everything
+//! here is pure over its inputs, which the binary supplies from the process.
 
 use std::ffi::OsString;
 use std::fmt;
@@ -20,34 +18,30 @@ use crate::platform::settings::DaemonSettings;
 /// The variable a session's environment carries so a daemon started from inside it knows (R8).
 pub const NESTED_ENV: &str = "MICOLD_DAEMON_CONFIG";
 
-/// Where each kind keeps its file.
+/// Where the file is looked for without `--config`.
 #[derive(Debug, Clone)]
 pub struct DefaultLocations {
+    /// `/run/micold/config/daemon.toml`, where a pod mounts it. Wins.
+    pub mounted: PathBuf,
     /// `<data_dir>/daemon.toml`; `None` when no data directory can be determined.
-    pub host: Option<PathBuf>,
-    /// `~/.micold/remote/daemon.toml`.
-    pub ssh: Option<PathBuf>,
-    /// `/run/micold/config/daemon.toml`, for container and pod.
-    pub sandbox: PathBuf,
+    pub data_dir: Option<PathBuf>,
 }
 
 impl DefaultLocations {
     /// The locations on this machine, with the data directory as `settings` would resolve it.
     pub fn system(data_dir: Option<PathBuf>) -> Self {
         Self {
-            host: data_dir.map(|dir| dir.join("daemon.toml")),
-            ssh: directories::BaseDirs::new()
-                .map(|dirs| dirs.home_dir().join(".micold/remote/daemon.toml")),
-            sandbox: PathBuf::from("/run/micold/config/daemon.toml"),
+            mounted: PathBuf::from("/run/micold/config/daemon.toml"),
+            data_dir: data_dir.map(|dir| dir.join("daemon.toml")),
         }
     }
 
-    fn of(&self, kind: Kind) -> Option<&Path> {
-        match kind {
-            Kind::Host => self.host.as_deref(),
-            Kind::Ssh => self.ssh.as_deref(),
-            Kind::Container | Kind::Kubernetes => Some(&self.sandbox),
-        }
+    /// The first location that holds a file.
+    fn found(&self) -> Option<&Path> {
+        [Some(self.mounted.as_path()), self.data_dir.as_deref()]
+            .into_iter()
+            .flatten()
+            .find(|path| path.is_file())
     }
 }
 
@@ -77,7 +71,7 @@ pub fn parse_args(args: &[OsString]) -> Result<StartupArgs, String> {
             _ => {
                 return Err(format!(
                     "unexpected argument {arg:?} (usage: micold-daemon [--config <path>] \
-                     [--kind host|ssh|container|kubernetes])"
+                     [--kind kubernetes])"
                 ))
             }
         }
@@ -90,8 +84,10 @@ pub fn parse_args(args: &[OsString]) -> Result<StartupArgs, String> {
 pub enum LoadError {
     /// The daemon was started from inside a session and was not told which file to read.
     Nested,
-    /// A kind that needs a file has none at its location.
-    Missing { path: PathBuf, kind: Option<Kind> },
+    /// No file at a default location, so no runtime is named.
+    NoRuntime,
+    /// The file `--config` names does not exist.
+    Missing { path: PathBuf },
     /// The file exists and cannot be read.
     Unreadable {
         path: PathBuf,
@@ -99,12 +95,19 @@ pub enum LoadError {
     },
     /// The file breaks a rule; one finding per line, each `file:line:column: message`.
     Invalid(Vec<ConfigError>),
-    /// `--kind` disagrees with the file.
-    KindMismatch {
-        path: PathBuf,
-        asked: Kind,
-        found: Kind,
-    },
+}
+
+impl LoadError {
+    /// Whether the refusal is the runtime (contracts/daemon-startup.md): the daemon then exits 2.
+    pub fn unsupported_runtime(&self) -> bool {
+        match self {
+            Self::NoRuntime => true,
+            Self::Invalid(findings) => findings
+                .iter()
+                .any(|f| f.rule == daemon_config::RUNTIME_RULE),
+            _ => false,
+        }
+    }
 }
 
 impl fmt::Display for LoadError {
@@ -115,16 +118,8 @@ impl fmt::Display for LoadError {
                 "{NESTED_ENV} is set, so this daemon was started from inside a session; it will \
                  not read the default configuration location. Start it with --config <path>"
             ),
-            LoadError::Missing {
-                path,
-                kind: Some(kind),
-            } => write!(
-                f,
-                "no configuration file at {}: a daemon of kind {} needs one (pass --config <path>)",
-                path.display(),
-                kind.as_str()
-            ),
-            LoadError::Missing { path, kind: None } => {
+            LoadError::NoRuntime => write!(f, "{}", daemon_config::unsupported_runtime(None)),
+            LoadError::Missing { path } => {
                 write!(
                     f,
                     "the configuration file {} does not exist",
@@ -146,13 +141,6 @@ impl fmt::Display for LoadError {
                     .collect();
                 write!(f, "{}", lines.join("\n"))
             }
-            LoadError::KindMismatch { path, asked, found } => write!(
-                f,
-                "{}: `daemon.kind` is \"{}\" but this daemon was started with --kind {}",
-                path.display(),
-                found.as_str(),
-                asked.as_str()
-            ),
         }
     }
 }
@@ -173,8 +161,7 @@ pub struct LoadedFile {
 /// The outcome of start-up loading.
 #[derive(Debug, Clone)]
 pub struct Startup {
-    /// The file, or `None` for a host process that has none.
-    pub file: Option<LoadedFile>,
+    pub file: LoadedFile,
     pub settings: DaemonSettings,
 }
 
@@ -221,7 +208,6 @@ pub fn load_file(path: &Path) -> Result<LoadedFile, LoadError> {
         if error.kind() == std::io::ErrorKind::NotFound {
             LoadError::Missing {
                 path: path.to_path_buf(),
-                kind: None,
             }
         } else {
             LoadError::Unreadable {
@@ -255,44 +241,13 @@ pub fn load_startup(
     defaults: &DefaultLocations,
 ) -> Result<Startup, LoadError> {
     let nested = env(NESTED_ENV).is_some_and(|v| !v.is_empty());
-    let file = match (&args.config, args.kind) {
-        (Some(path), _) => Some(load_file(path)?),
-        (None, _) if nested => return Err(LoadError::Nested),
-        (None, Some(kind)) => match defaults.of(kind).filter(|p| p.is_file()) {
-            Some(path) => Some(load_file(path)?),
-            None if kind == Kind::Host => None,
-            None => {
-                let path = defaults.of(kind).map(Path::to_path_buf).unwrap_or_default();
-                return Err(LoadError::Missing {
-                    path,
-                    kind: Some(kind),
-                });
-            }
-        },
-        (None, None) => {
-            let probe = [Kind::Container, Kind::Ssh, Kind::Host];
-            match probe
-                .iter()
-                .filter_map(|kind| defaults.of(*kind))
-                .find(|p| p.is_file())
-            {
-                Some(path) => Some(load_file(path)?),
-                None => None,
-            }
-        }
+    let file = match &args.config {
+        Some(path) => load_file(path)?,
+        None if nested => return Err(LoadError::Nested),
+        None => load_file(defaults.found().ok_or(LoadError::NoRuntime)?)?,
     };
-    if let (Some(file), Some(asked)) = (&file, args.kind) {
-        if file.config.daemon.kind != asked {
-            return Err(LoadError::KindMismatch {
-                path: file.path.clone(),
-                asked,
-                found: file.config.daemon.kind,
-            });
-        }
-    }
-    let mut settings = DaemonSettings::resolve(file.as_ref().map(|f| &f.config), env);
-    settings.config_path = file
-        .as_ref()
-        .map(|f| std::path::absolute(&f.path).unwrap_or_else(|_| f.path.clone()));
+    let mut settings = DaemonSettings::resolve(Some(&file.config), env);
+    settings.config_path =
+        Some(std::path::absolute(&file.path).unwrap_or_else(|_| file.path.clone()));
     Ok(Startup { file, settings })
 }

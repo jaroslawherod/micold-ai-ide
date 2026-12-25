@@ -179,12 +179,27 @@ The sidebar's **Coordinators** section lists every coordinator by name with its 
 **New coordinator** asks for a name and the projects it may use; each project shows how many
 repositories it holds. An empty name, no project ticked, or a name already in use is refused in
 words, and nothing is created. A row opens the coordinator's page: its state and projects, the
-actions **Start** (never started), **Start again** (after a failure), **Edit projects** and
+actions **Start** (never started), **Start again** (after a failure), **Edit projects and models** and
 **Remove**, and its chat. The chat is the coordinator's own session; while the coordinator is not
 running, the chat is closed and says the state and its cause, for example *failed: it could not
 start*. After a recovery the chat notes that the earlier conversation is not restored. The page
 never names the daemon the coordinator runs on. A viewer sees the same page with no action. The
 list, the states and the chat follow the orchestrator's live feed; nothing on these pages polls.
+
+### Choosing the model and effort
+
+**New coordinator** also offers a model and an effort level for the coordinator's own session, and a
+default for its workers. **Edit projects and models** on its page changes them later. Each is
+**Default** (the AI CLI's own) until you pick one: the models are `sonnet`, `opus` and `haiku`, the
+levels `low`, `medium`, `high`, `xhigh` and `max`. A change applies to sessions started afterwards;
+no running session is restarted or switched (the model and effort chips in its chat do that).
+
+A worker the coordinator starts takes the workers' default for whatever the start does not name
+itself. A worker started without the structured interface takes neither. A daemon that is too old to
+take them starts the session on the defaults instead.
+
+The page shows what the coordinator runs on and what new workers start on, and each row under
+**Children** shows its worker's model and effort. The model is the one the CLI last reported.
 
 ### Children
 
@@ -295,6 +310,7 @@ lost. The column's header counts such tasks beside the others, for example *1 on
 - When checks fail or a review asks for changes meanwhile, the task goes back to **Implement** after you
   resume it, with one message about what happened.
 - Where workers have pods of their own, the pod of a held worker stays, and keeps its place, until its unit is closed.
+  A worker whose worktree the coordinator deleted meanwhile does not go on when you resume its task.
 
 **Resume** lets the task go on as soon as there is room, before new tasks. Until then it says *Resumed: waits for a
 free place*. Its worker goes on in the same conversation, and is told that it was stopped.

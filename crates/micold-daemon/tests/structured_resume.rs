@@ -289,6 +289,7 @@ async fn a_new_structured_session_starts_a_new_conversation() {
             permission_mode: Default::default(),
             first_prompt: None,
             model: Default::default(),
+            effort: Default::default(),
         },
     )
     .await;

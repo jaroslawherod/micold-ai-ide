@@ -32,6 +32,10 @@ pub use link_outcome::{
 pub use service::{CoordinatorOwners, CoordinatorTemplate, ProvisioningService};
 pub use supervisor::{Clock, Refusal, Supervisor};
 
+/// What the id of every provisioned daemon starts with, whoever it was made for: one with it and
+/// without a row in `provisioned_daemons` is gone for good.
+pub const PROVISIONED_ID_PREFIX: &str = "prov-";
+
 /// Asks a daemon which sessions it runs (stop confirmation, replace, FR-006, FR-007a).
 pub trait DaemonProbe: Send + Sync {
     /// The ids of the sessions `daemon` runs; `None` when that cannot be told.

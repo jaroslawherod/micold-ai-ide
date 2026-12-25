@@ -113,14 +113,25 @@ fn default_provisioning_enabled() -> bool {
     true
 }
 
-/// What kind of daemon the file is for; sets defaults and is reported, nothing more.
+/// The runtime the file is for. Kubernetes is the only one (#2492, FR-003); a file naming another,
+/// or none, is refused with [`unsupported_runtime`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
-    Host,
-    Ssh,
-    Container,
     Kubernetes,
+}
+
+/// The rule id of the finding for a missing or removed `daemon.kind`, so a caller can tell it from
+/// any other refused file (start-up exits 2 for it).
+pub const RUNTIME_RULE: &str = "runtime";
+
+/// The refusal of `kind`, or of a file that names none (contracts/daemon-startup.md of #2492).
+pub fn unsupported_runtime(kind: Option<&str>) -> String {
+    format!(
+        "unsupported runtime \"{}\": Kubernetes is the only runtime (see \
+         docs/user-guide/kubernetes-daemons.md)",
+        kind.unwrap_or("<missing>")
+    )
 }
 
 impl DaemonConfig {
@@ -131,24 +142,14 @@ impl DaemonConfig {
 }
 
 impl Kind {
-    /// Every kind this build knows, for the one test that lists them (#2492, FR-003): M6 reduces it
-    /// to `[Kubernetes]`.
-    pub const ALL: [Kind; 4] = [Kind::Host, Kind::Ssh, Kind::Container, Kind::Kubernetes];
+    /// Every kind this build knows, for the one test that lists them (#2492, FR-003).
+    pub const ALL: [Kind; 1] = [Kind::Kubernetes];
 
     /// The name the file uses.
     pub fn as_str(self) -> &'static str {
         match self {
-            Kind::Host => "host",
-            Kind::Ssh => "ssh",
-            Kind::Container => "container",
             Kind::Kubernetes => "kubernetes",
         }
-    }
-
-    /// Container and pod daemons run in a sandbox: secrets must be owner-only and
-    /// `settings_file`/`place` are allowed.
-    pub fn is_sandbox(self) -> bool {
-        matches!(self, Kind::Container | Kind::Kubernetes)
     }
 }
 
@@ -157,13 +158,8 @@ impl std::str::FromStr for Kind {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
-            "host" => Ok(Kind::Host),
-            "ssh" => Ok(Kind::Ssh),
-            "container" => Ok(Kind::Container),
             "kubernetes" => Ok(Kind::Kubernetes),
-            other => Err(format!(
-                "unknown kind \"{other}\" (expected host, ssh, container or kubernetes)"
-            )),
+            other => Err(unsupported_runtime(Some(other))),
         }
     }
 }

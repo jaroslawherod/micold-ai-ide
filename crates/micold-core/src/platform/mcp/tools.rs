@@ -380,7 +380,7 @@ fn parse_permission_mode(name: &str) -> Result<PermissionMode, OpError> {
 
 /// `model`, `effort`, `permission_mode` and `confirm_bypass` of a create call (#2226,
 /// FR-002..FR-005). A refusal comes before anything is created.
-fn session_parameters(args: &Map<String, Value>) -> Result<SessionParameters, OpError> {
+pub fn session_parameters(args: &Map<String, Value>) -> Result<SessionParameters, OpError> {
     let model = optional_string(args, "model")?
         .map(|name| {
             if name == "default" {
@@ -840,7 +840,9 @@ const TOOLS: &[Tool] = &[
         name: "create_worktree",
         description: "Create a worktree exactly as the app's create-worktree dialog does: under \
             the project's .claude/worktrees/, recorded as created by the app, shown in every \
-            window. Two alternatives. (1) A literal branch: branch, with mode new_branch (default, \
+            window. A coordinator's worker starts on its workers' default model and effort \
+            unless the call names its own. Two alternatives. (1) A literal branch: branch, with \
+            mode new_branch (default, \
             starts a new branch at HEAD), existing_local (checks out a local branch no worktree \
             holds) or track_remote (starts a local branch from <remote>/<branch>), and name as the \
             directory name (default: derived from the branch). (2) The form's inputs: type (feat, \
@@ -1268,7 +1270,9 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "list_queue",
         description: "List your queue in position order (coordinators only): each task's phase, \
-            why it is blocked or waits, whether it is on hold or runs first, after, project and unit; and \
+            why it is blocked or waits, whether it is on hold or runs first, after, project and unit; \
+            worker, what its worker does now (working, waiting, idle, starting, unreachable, stopped \
+            or lost) and whether a restart cut off its turn (interrupted: send it on); and \
             boards: per project the places taken and the limit of every phase. The order is a priority hint; nothing starts by itself.",
         properties: || json!({}),
         required: &[],
@@ -1285,7 +1289,8 @@ const TOOLS: &[Tool] = &[
             your inbox tells you when to try again, so do not poll. An answer with state starting \
             comes before the worker runs: a worker_started, worker_start_failed or worker_no_room \
             event tells you how the start went, so go on with other work and do not start the \
-            task again before it.",
+            task again before it. The worker starts on the model and effort you were given as your \
+            workers' default.",
         properties: || json!({"task": {"type": "string", "minLength": 1}}),
         required: &["task"],
         read_only: false,

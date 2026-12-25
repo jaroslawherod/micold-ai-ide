@@ -38,14 +38,6 @@ ffmpeg = "8"
 # at once still means sixteen jobs, which oversubscribes RAM and stalls the
 # machine on swap I/O. Set MICOLD_NO_BUILD_LOCK=1 to bypass the lock for a
 # one-off run.
-#
-# The interactive tasks below pass --no-lock: they share the target directory,
-# but stay in the foreground for as long as you use the app, and holding the
-# build lock for that whole time would block every other worktree.
-
-[tasks.daemon]
-description = "Run the session daemon directly"
-run = "{{config_root}}/scripts/dev/build-lock.sh --no-lock cargo run -p micold-orchestrator --bin micold-daemon"
 
 [tasks.client-test]
 description = "Web client: install, lint, typecheck and Jest with coverage (#1735, FR-002)"
@@ -125,6 +117,16 @@ pnpm install --frozen-lockfile
 pnpm --filter @micold/client web:export:mock
 pnpm --filter @micold/client exec playwright install chromium firefox webkit
 pnpm --filter @micold/client e2e
+"""
+
+[tasks.client-visual]
+description = "Web client: Chromium pixel diff of the key screens against baselines in apps/client/e2e/visual-baseline (git-ignored; capture them from the merge base with --update-snapshots first, #2381 M4)"
+dir = "{{config_root}}"
+run = """
+pnpm install --frozen-lockfile
+pnpm --filter @micold/client web:export:mock
+pnpm --filter @micold/client exec playwright install chromium
+pnpm --filter @micold/client exec playwright test -c playwright.visual.config.ts
 """
 
 [tasks.autopilot-tokens]
@@ -228,18 +230,10 @@ echo "similarity-rs: ${pairs:?no summary line} similar pairs (budget $max_pairs)
 """
 
 [tasks.test-sandbox]
-description = "Run the real-runtime sandbox tests against an installed container runtime (feature 027) [build-locked]"
+description = "Run the real-runtime basic-image tests against an installed container runtime (feature 806) [build-locked]"
 run = """
-# Both halves of the real-runtime suite, in the one shape that reports the truth. Getting this
-# invocation wrong is not loud -- it is silent, and every way of getting it wrong reports success:
-#
-#   * omitting `micold-daemon` skips the eleven tests carrying the headline claims,
-#   * omitting `--release` makes `sandbox_real_session_start` refuse to measure, and without
-#     `--no-fail-fast` cargo then stops there and skips every target after it,
-#   * omitting `--test-threads=1` lets two tests contend for one container name and one port,
-#   * `sandbox_real_` is matched against **test names**, not file names.
-#
-# It needs `micold-basic:dev` present: build it with `mise run image` first.
+# `sandbox_real_` is matched against **test names**, not file names. One test at a time: the tests
+# share the runtime. It needs `micold-basic:dev` present: build it with `mise run image` first.
 set -e
 
 runtime="${MICOLD_RUNTIME:-docker}"
@@ -250,21 +244,8 @@ command -v "$runtime" >/dev/null 2>&1 || { echo "test-sandbox: $runtime is not i
 }
 
 {{config_root}}/scripts/dev/build-lock.sh cargo test --release \
-  -p micold-core -p micold-daemon \
-  --features micold-core/sandbox-real-runtime,micold-daemon/sandbox-real-runtime \
+  -p micold-core --features sandbox-real-runtime \
   sandbox_real_ --no-fail-fast -- --test-threads=1
-"""
-
-[tasks.test-ssh]
-description = "Run the real-sshd remote-daemon tests (feature 489): needs the `sshd` and `ssh` binaries, no root [build-locked]"
-run = """
-# `ssh_real_` is matched against **test names**; one test at a time, because each starts its own
-# rootless sshd and a stand-in remote daemon. The harness skips with a printed reason when `sshd`
-# is not installed (it never fails a machine that cannot run it).
-{{config_root}}/scripts/dev/build-lock.sh cargo build -p micold-orchestrator --bin micold-daemon --features ssh-real-runtime
-{{config_root}}/scripts/dev/build-lock.sh cargo test -p micold-orchestrator \
-  --features ssh-real-runtime \
-  ssh_real_ --no-fail-fast -- --test-threads=1
 """
 
 [tasks.chart-check]

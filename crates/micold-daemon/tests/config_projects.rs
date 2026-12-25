@@ -77,7 +77,7 @@ fn the_projects_of_the_configuration_are_served_at_start() {
         .map(|d| format!("[[projects]]\npath = {:?}\n", d.display().to_string()))
         .collect();
     let settings = settings_of(&format!(
-        "schema = 1\n[daemon]\nname = \"h\"\nkind = \"host\"\n{rest}"
+        "schema = 1\n[daemon]\nname = \"h\"\nkind = \"kubernetes\"\n{rest}"
     ));
     assert_eq!(settings.projects.len(), 3);
 
@@ -94,7 +94,7 @@ fn an_absent_project_with_a_remote_is_cloned_under_the_clone_root() {
     let root = base.path().join("repos");
     let dest = root.join("app");
     let settings = settings_of(&format!(
-        "schema = 1\n[daemon]\nname = \"h\"\nkind = \"host\"\n[storage]\nclone_root = {:?}\n\
+        "schema = 1\n[daemon]\nname = \"h\"\nkind = \"kubernetes\"\n[storage]\nclone_root = {:?}\n\
          [[projects]]\npath = {:?}\nremote = {:?}\n",
         root.display().to_string(),
         dest.display().to_string(),
@@ -114,7 +114,7 @@ fn an_absent_project_that_cannot_be_cloned_is_reported_and_not_served() {
     // No clone root: nothing may be cloned. The file validator rejects this shape, so set the
     // remote after parsing, as a defence for a daemon given settings by other means.
     let mut settings = settings_of(&format!(
-        "schema = 1\n[daemon]\nname = \"h\"\nkind = \"host\"\n[[projects]]\npath = {:?}\n",
+        "schema = 1\n[daemon]\nname = \"h\"\nkind = \"kubernetes\"\n[[projects]]\npath = {:?}\n",
         dest.display().to_string(),
     ));
     settings.projects[0].remote = Some("https://example.invalid/app.git".into());

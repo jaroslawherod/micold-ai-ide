@@ -50,10 +50,12 @@ fn io_failed(what: &str, err: &std::io::Error) -> Refusal {
     }
 }
 
-/// Whether a daemon of this configuration may change its start script: a container or pod
-/// daemon's file is built by its provisioning on every start, so an edit inside would be lost.
+/// Whether a daemon of this configuration may change its start script: never for a pod's,
+/// whose file its provisioning builds on every start, so an edit inside would be lost.
 pub fn editable(config: &DaemonConfig) -> bool {
-    !config.daemon.kind.is_sandbox()
+    match config.daemon.kind {
+        micold_core::platform::daemon_config::Kind::Kubernetes => false,
+    }
 }
 
 /// The configuration file at `config_path` by an absolute path: a daemon started with a relative
@@ -387,7 +389,7 @@ mod tests {
     use super::*;
 
     const BASE: &str =
-        "# my daemon\nschema = 1\n[daemon]\nname = \"t\" # the name\nkind = \"host\"\n";
+        "# my daemon\nschema = 1\n[daemon]\nname = \"t\" # the name\nkind = \"kubernetes\"\n";
 
     fn form(source: StartupScriptSource) -> StartupScriptForm {
         StartupScriptForm {
@@ -481,47 +483,7 @@ mod tests {
     }
 
     #[test]
-    fn write_keeps_an_inline_script_beside_the_file_and_reads_it_back() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("daemon.toml");
-        std::fs::write(&path, BASE).unwrap();
-        let script = form(StartupScriptSource::Inline("echo hi\n".into()));
-        write(&path, &parse(BASE), Some(&script)).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        let config = parse(&text);
-        let inline = inline_path(&path);
-        assert_eq!(std::fs::read_to_string(&inline).unwrap(), "echo hi\n");
-        assert_eq!(form_of(config.startup.as_ref(), &inline), Some(script));
-
-        let elsewhere = dir.path().join("mine.sh");
-        std::fs::write(&elsewhere, "true").unwrap();
-        let by_path = form(StartupScriptSource::File(elsewhere.display().to_string()));
-        write(&path, &config, Some(&by_path)).unwrap();
-        assert!(!inline.exists(), "moving off an inline script removes it");
-        let config = parse(&std::fs::read_to_string(&path).unwrap());
-        assert_eq!(form_of(config.startup.as_ref(), &inline), Some(by_path));
-    }
-
-    #[test]
-    fn naming_the_inline_file_as_a_path_keeps_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("daemon.toml");
-        std::fs::write(&path, BASE).unwrap();
-        write(
-            &path,
-            &parse(BASE),
-            Some(&form(StartupScriptSource::Inline("echo hi\n".into()))),
-        )
-        .unwrap();
-        let config = parse(&std::fs::read_to_string(&path).unwrap());
-        let inline = inline_path(&path);
-        let same = form(StartupScriptSource::File(inline.display().to_string()));
-        write(&path, &config, Some(&same)).unwrap();
-        assert_eq!(std::fs::read_to_string(&inline).unwrap(), "echo hi\n");
-    }
-
-    #[test]
-    fn the_inline_file_spelled_through_dot_dot_is_read_and_removed_as_inline() {
+    fn the_inline_file_spelled_through_dot_dot_is_read_as_inline() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("sub")).unwrap();
         let path = dir.path().join("daemon.toml");
@@ -535,11 +497,6 @@ mod tests {
             form_of(config.startup.as_ref(), &inline).map(|f| f.source),
             Some(StartupScriptSource::Inline("echo hi\n".into()))
         );
-        let elsewhere = dir.path().join("mine.sh");
-        std::fs::write(&elsewhere, "true").unwrap();
-        let by_path = form(StartupScriptSource::File(elsewhere.display().to_string()));
-        write(&path, &config, Some(&by_path)).unwrap();
-        assert!(!inline.exists(), "moving off an inline script removes it");
     }
 
     #[test]
@@ -551,7 +508,7 @@ mod tests {
 
     #[test]
     fn a_problem_outside_the_start_script_is_config_invalid() {
-        let broken = BASE.replace("\"host\"", "\"bogus\"");
+        let broken = BASE.replace("\"kubernetes\"", "\"bogus\"");
         let script = form(StartupScriptSource::File("/s.sh".into()));
         let refusal = render(
             &broken,
@@ -579,72 +536,18 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_write_puts_the_old_inline_script_back() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("daemon.toml");
-        let token = dir.path().join("token");
-        std::fs::write(&token, "t").unwrap();
-        let base = format!("{BASE}[auth]\nclient_token_file = '{}'\n", token.display());
-        std::fs::write(&path, &base).unwrap();
-        let first = form(StartupScriptSource::Inline("echo one\n".into()));
-        write(&path, &parse(&base), Some(&first)).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        // A file the daemon needs went missing: the daemon would not load the new file.
-        std::fs::remove_file(&token).unwrap();
-        let second = form(StartupScriptSource::Inline("echo two\n".into()));
-        let refusal = write(&path, &parse(&text), Some(&second)).unwrap_err();
-        assert_eq!(refusal.code, "config_invalid", "{refusal:?}");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
-        assert_eq!(
-            std::fs::read_to_string(inline_path(&path)).unwrap(),
-            "echo one\n"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_file_keeps_its_mode_and_symlink_and_the_directory_its_mode() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
-        let real = dir.path().join("real.toml");
-        std::fs::write(&real, BASE).unwrap();
-        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o640)).unwrap();
-        let link = dir.path().join("daemon.toml");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        let script = form(StartupScriptSource::Inline("echo hi\n".into()));
-        write(&link, &parse(BASE), Some(&script)).unwrap();
-        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        assert!(std::fs::symlink_metadata(&link)
-            .unwrap()
-            .file_type()
-            .is_symlink());
-        assert!(std::fs::read_to_string(&real)
-            .unwrap()
-            .contains("[startup]"));
-        assert_eq!(mode(&real), 0o640);
-        assert_eq!(mode(dir.path()), 0o755);
-        assert_eq!(mode(&inline_path(&link)), 0o600);
-    }
-
-    #[test]
-    fn write_refuses_a_missing_script_file_and_a_sandbox_daemon() {
+    fn a_pods_start_script_is_not_edited_here() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("daemon.toml");
         std::fs::write(&path, BASE).unwrap();
-        let missing = form(StartupScriptSource::File("/nonexistent/s.sh".into()));
-        let refusal = write(&path, &parse(BASE), Some(&missing)).unwrap_err();
-        assert_eq!(refusal.code, "invalid_startup");
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            BASE,
-            "nothing written"
-        );
-
-        let container = BASE.replace("\"host\"", "\"container\"");
-        let config = parse(&container);
+        let config = parse(BASE);
         assert!(!editable(&config));
-        let refusal = write(&path, &config, None).unwrap_err();
-        assert_eq!(refusal.code, "not_editable");
+        let script = form(StartupScriptSource::Inline("echo hi\n".into()));
+        for change in [Some(&script), None] {
+            let refusal = write(&path, &config, change).unwrap_err();
+            assert_eq!(refusal.code, "not_editable");
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), BASE);
+        assert!(!inline_path(&path).exists());
     }
 }

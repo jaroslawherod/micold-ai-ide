@@ -5,6 +5,7 @@
 //! Every effect is asked for again on each tick until what it aims at is observed, so that a
 //! driver that was cut off between the write and the effect goes on where it was.
 
+use super::coordinator::WorkerSession;
 use super::coordinator_pod::{text_enum, TemplateSeen};
 
 /// How far a worker's pod got.
@@ -153,6 +154,8 @@ pub struct Accepted {
     pub start_id: String,
     /// Whether its session gets a first prompt.
     pub has_prompt: bool,
+    /// How its session starts (#2811).
+    pub session: WorkerSession,
 }
 
 /// One row of `worker_pods`. Not serializable: `instance` names a daemon, which no agent-facing
@@ -207,6 +210,8 @@ pub struct WorkerRecord {
     pub unsaved: Option<String>,
     /// When it was read.
     pub checked_at: Option<i64>,
+    /// How its session starts, resolved when the start was accepted (#2811).
+    pub session: WorkerSession,
     /// When the start was accepted.
     pub created_at: i64,
     /// When the row last changed.
@@ -259,6 +264,7 @@ impl WorkerRecord {
             confirmed_by: None,
             unsaved: None,
             checked_at: None,
+            session: start.session,
             created_at: now,
             updated_at: now,
         }

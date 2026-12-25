@@ -67,3 +67,4 @@ apps/client/e2e/screenshots-out/
 specs/2381-ui-design-rules/**/*.png
 e2e-bin/
 target-e2e-images/
+apps/client/e2e/visual-baseline/

@@ -90,6 +90,7 @@ fn create_with(req: u64, project: &Path, dir: &str, allow_additional_session: bo
         first_prompt: None,
         allow_additional_session,
         model: Default::default(),
+        effort: Default::default(),
     }
 }
 
@@ -1990,6 +1991,8 @@ fn coordinator_start(req: u64, require_existing_area: bool) -> ClientMsg {
         provider: AiCli::ClaudeCode,
         first_prompt: "You are Planner.".into(),
         require_existing_area,
+        model: Default::default(),
+        effort: Default::default(),
     }
 }
 
@@ -2536,6 +2539,8 @@ fn workspace_provision(req: u64, worktrees: Vec<(String, String)>, harness: &str
         worktrees,
         harness: harness.into(),
         access: None,
+        model: Default::default(),
+        effort: Default::default(),
     }
 }
 

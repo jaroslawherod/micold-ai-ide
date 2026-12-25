@@ -454,7 +454,8 @@ pub struct TurnClosed {
     /// The process's [`StructuredSession::serial`], so a late end of an earlier process is told
     /// from the current one's.
     pub process: u64,
-    /// The turn that ended; `None` for an output that ended between turns.
+    /// The turn that ended; `None` for an output that ended between turns, and for the `result` of a
+    /// turn that the CLI began itself.
     pub turn: Option<TurnId>,
     pub by: ClosedBy,
     /// Whether an interrupt was asked for during the turn.
@@ -568,7 +569,7 @@ impl StructuredSession {
     /// line at end-of-file as one more (FR-014). A `result` ends the turn; at end-of-file a turn
     /// still in progress ends with a `TurnEndedWithoutResult` note, after the last line (R7), and
     /// then `on_end` runs: the process's output is over (#942 FR-011). `on_turn_end` is told of each
-    /// turn a `result` ended, after the event, and of the output's end, before `on_end` (#941 R2).
+    /// `result`, after the event, and of the output's end, before `on_end` (#941 R2).
     ///
     /// The first line written to the CLI's stdin is an `initialize` control request (#943 R1); its
     /// answer reaches `on_event` as a [`StructuredEvent::CommandsReported`] note in the answer's
@@ -1301,7 +1302,8 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// Read `stdout` to its end, one event per line in order, the trailing partial line last (R4,
 /// FR-014), each followed by `turn` (R7) under `emit`'s lock, so a message written meanwhile is
 /// noted after the event that ended the turn before it (#941 R3). No line, however unreadable,
-/// stops the reading. Each turn a `result` ends is reported to `on_turn_end` after its event. At
+/// stops the reading. Each `result` is reported to `on_turn_end` after its event, with the turn it
+/// ended; none for a turn that the CLI began itself, as when a background command ended (#2995). At
 /// the end, a turn still in progress ends with its note, the last event of this process, and the
 /// end is reported with the turn it cut off. An idle exit the daemon did not ask for
 /// (`stop_asked`) returns its note instead, for the caller to emit after the process end.
@@ -1313,6 +1315,7 @@ fn read_events(
     mut on_turn_end: impl FnMut(Option<TurnId>, ClosedBy, bool),
 ) -> Option<StructuredEvent> {
     read_lines(stdout, |event| {
+        let result = matches!(event, StructuredEvent::Result { .. });
         let ended = {
             let mut emit = lock(emit);
             // The turn's lock is released before the event goes on, which takes the history's.
@@ -1320,8 +1323,9 @@ fn read_events(
             emit.emit(event);
             ended
         };
-        if let Some(ended) = ended {
-            on_turn_end(Some(ended.turn), ClosedBy::Result, ended.interrupted);
+        if result {
+            let interrupted = ended.is_some_and(|ended| ended.interrupted);
+            on_turn_end(ended.map(|ended| ended.turn), ClosedBy::Result, interrupted);
         }
     });
     let (cut_off, idle_note) = {

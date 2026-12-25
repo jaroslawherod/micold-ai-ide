@@ -1,0 +1,326 @@
+flow: feature
+issue: 2996
+slug: coordinator-worker-tuning
+input: "Issue #2996: Let a coordinator diagnose its workers and tune their environment. User 2026-12-25: \"Coordinator should ask about any worker change\", \"The change should wait for user confirmation\". Build order wanted: two bundled PRs (1: diagnostics and memory/CPU proposals; 2: start-up script, environment, harness proposals). Reuse #2995; related #2937."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "effort:default"
+  - "area:coordinator"
+  - in-progress
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-256ucw
+started: 2026-12-25
+phase: tasks
+next_step: "Design PR open as draft; then M1. The user's card on FR-020 (D12, D13) is still open: the recommended answer is provisional (orchestrator, 2026-12-25)."
+prs:
+  - pr: 2997
+    purpose: Design
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T011
+    tier: full
+    deliverable: "the cluster has the `WorkerSettings` kind, worker instances refer to it, the chart renders the limits and rights."
+    state: queued
+  - id: M2
+    tasks: T012-T019
+    tier: full
+    deliverable: "a worker pod is made with the project's values, waits at a gate until they match, and no running pod is touched by a value change."
+    state: queued
+  - id: M3
+    tasks: T020-T028
+    tier: full
+    deliverable: "an out-of-memory kill reaches the coordinator as one `worker_failed` message and as a stored evidence record."
+    state: queued
+  - id: M4
+    tasks: T029-T034
+    tier: full
+    deliverable: "a coordinator reads a worker's diagnostics and the project's worker settings."
+    state: queued
+  - id: M5
+    tasks: T035-T043
+    tier: full
+    deliverable: "a coordinator proposes a change, it appears as a question the user can decline, and nothing changes."
+    state: queued
+  - id: M6
+    tasks: T044-T048
+    tier: full
+    deliverable: "a confirmed proposal is in the custom resource, listed once, and the next worker pod has it."
+    state: queued
+  - id: M7
+    tasks: T049-T057
+    tier: full
+    deliverable: "the changes of a project are listed and revertible; a confirmed model or effort binds new workers."
+    state: queued
+  - id: M8
+    tasks: T058-T064
+    tier: full
+    deliverable: "a worker killed for want of memory starts again with the confirmed value after its turn; a pod that finds no room shows as waiting for room."
+    state: queued
+  - id: M9
+    tasks: T065-T073
+    tier: full
+    deliverable: "a user confirms, declines and reverts in the web client, and the guide describes it."
+    state: queued
+  - id: M10
+    tasks: T074-T079
+    tier: full
+    deliverable: "the end-to-end test of delivery 1 passes on kind, with #2995's status and interrupted notice."
+    state: queued
+  - id: M11
+    tasks: T080-T088
+    tier: full
+    deliverable: "a confirmed script runs before each worker session and a confirmed variable reaches it."
+    state: queued
+  - id: M12
+    tasks: T089-T093
+    tier: full
+    deliverable: "confirmed instructions, skills, hooks and MCP servers are in the next worker's session, beside the repository's own."
+    state: queued
+  - id: M13
+    tasks: T094-T097
+    tier: full
+    deliverable: "the end-to-end test of delivery 2 passes on kind; the pages and guide cover script, variables and additions."
+    state: queued
+tasks:
+  - id: SPEC
+    unit: Spec 2996
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: CLARIFY
+    unit: Clarify 2996
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: PLAN
+    unit: Plan 2996
+    model: opus
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+  - id: TASKS
+    unit: Tasks 2996
+    model: sonnet
+    effort: default
+    executes: unit
+    state: done
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+decisions:
+  - id: D1
+    phase: spec
+    question: Which changes wait for a confirmation?
+    answer: Every change of a worker setting, whatever its size or direction (FR-007).
+    by: user
+    evidence: "issue #2996; user 2026-12-25"
+  - id: D2
+    phase: spec
+    question: Does a failed start-up script stop the worker?
+    answer: No. The session starts and the coordinator is told, so one bad script cannot stop all workers of a project (FR-021).
+    by: agent-resolved
+    evidence: "spec.md#Assumptions"
+  - id: D3
+    phase: spec
+    question: Whose workers does a coordinator diagnose, and whose workers does a value reach?
+    answer: It reads the workers it started. Values belong to the project and reach every coordinator's workers there.
+    by: agent-resolved
+    evidence: "issue #2996 (settings per project); spec.md#Assumptions"
+  - id: D4
+    phase: spec
+    question: Where and how does the user confirm?
+    answer: In the coordinator chat, the way a question to the user is answered. No dialog, no confirm card (FR-008, FR-010).
+    by: user
+    evidence: "user 2026-12-25: Not as dialog but in chat similar to questions"
+  - id: D5
+    phase: spec
+    question: Where are confirmed values stored?
+    answer: In Kubernetes custom resource instances, per project, outliving the worker instances (FR-026).
+    by: user
+    evidence: "user 2026-12-25: The changes should be persistent in crd instances"
+  - id: D6
+    phase: spec
+    question: How do confirmed values reach workers?
+    answer: Only through the custom resources and the listener, as today. No second delivery channel (FR-037).
+    by: user
+    evidence: "user 2026-12-25: Don't implement another way of passing the configuration"
+  - id: D7
+    phase: spec
+    question: Does a change of a project value roll out to running workers, as a template change does?
+    answer: No. It waits for the next pod, except for a worker that ran out of memory, after its turn. Template changes by the administrator still roll out as in 2794 (FR-028).
+    by: agent-resolved
+    evidence: "spec.md FR-028; specs/2794-listener-workloads/spec.md"
+  - id: D8
+    phase: spec
+    question: What of a worker that was busy at the confirmation and runs out of memory afterwards?
+    answer: It starts again with the confirmed value, without another proposal, after a turn that still runs (FR-028).
+    by: agent-resolved
+    evidence: "review round 1 F1; spec.md FR-028"
+  - id: D9
+    phase: spec
+    question: How long does the evidence for a proposal live?
+    answer: 30 days per project, also after the unit is over. A proposal keeps its own copy (FR-040).
+    by: agent-resolved
+    evidence: "review round 1 F5; spec.md FR-040"
+  - id: D10
+    phase: spec
+    question: How is a worker shown that waits for room for its bigger pod?
+    answer: BLOCKED with the cause waiting for room and its size, one message, instead of the unreachable report of 2915 FR-034 (FR-030).
+    by: agent-resolved
+    evidence: "review round 1 F3; spec.md FR-030"
+  - id: D11
+    phase: spec
+    question: Where do harness additions and variables stand among the sources of a session?
+    answer: Last, after managed settings, the harness repository and other repositories. The repository's value wins (FR-022, FR-023).
+    by: agent-resolved
+    evidence: "review round 1 F4 and F7; specs/2778-coordinator-web/spec.md FR-091"
+  - id: D12
+    phase: clarify
+    question: "May a coordinator still choose model and effort per start without asking?"
+    answer: "PROVISIONAL, the card of 2026-12-25 is not answered: freely as today while the project has no confirmed value; once it has one, another choice waits for a confirmation (FR-020)."
+    by: agent-resolved
+    evidence: "recommended option of the card in the thread, 2026-12-25; spec.md FR-020"
+  - id: D13
+    phase: clarify
+    question: "What waits when a worker start asks for another model than the confirmed one?"
+    answer: "PROVISIONAL with D12: the start is refused and the coordinator can propose a new project value. No value for one worker only (FR-020)."
+    by: agent-resolved
+    evidence: "spec.md Out of scope, FR-037"
+  - id: D14
+    phase: clarify
+    question: "What happens to an open proposal when a newer one for the same setting arrives?"
+    answer: "The newer one replaces it, also from another coordinator. An answer to the replaced one changes nothing (FR-011, FR-016)."
+    by: agent-resolved
+    evidence: "design doc shown to the user 2026-12-25: a newer one replaces it"
+  - id: D15
+    phase: clarify
+    question: "Can a value above the administrator limit be proposed?"
+    answer: "Yes, marked as above the limit; an owner or operator can confirm it. The limit stays, and doubling, evidence and the smallest limit still apply (FR-018)."
+    by: agent-resolved
+    evidence: "design doc shown to the user 2026-12-25: row Anything above a limit, You"
+  - id: D16
+    phase: clarify
+    question: "Is a value confirmed above the limit cut later?"
+    answer: "Only when the administrator lowers the limit after the confirmation: the newer act counts (FR-019)."
+    by: agent-resolved
+    evidence: spec.md FR-019
+  - id: D17
+    phase: plan
+    question: "Which custom resource holds the values?"
+    answer: "A new kind WorkerSettings, one per project; DaemonInstance gets one optional reference."
+    by: agent-resolved
+    evidence: "research.md R1"
+  - id: D18
+    phase: plan
+    question: "How does a value wait for the next pod?"
+    answer: "A scheduling gate on worker pods, opened by the listener once the values match. A second hash keeps values out of the template rollout. Worker Deployments use RollingUpdate without surge, the gate keeps two pods off one volume, so a pod stuck Terminating on a lost node is not waited for. Needs Kubernetes 1.30 and patch on pods for the listener; no replacement worker pod starts while the listener is down."
+    by: agent-resolved
+    evidence: "research.md R2, R3"
+  - id: D19
+    phase: plan
+    question: "How is a worker started again after an out-of-memory kill?"
+    answer: "The orchestrator sets the instance suspended and back after the turn; the daemon holds its resume after a container restart until the orchestrator answers. While a larger value waits and the reason is unknown there is no answer and no time limit."
+    by: agent-resolved
+    evidence: "research.md R4, R5"
+  - id: D20
+    phase: plan
+    question: "Where do the limits live?"
+    answer: "In the DaemonTemplate, written by the chart, outside the template hash."
+    by: agent-resolved
+    evidence: "research.md R9"
+  - id: D21
+    phase: plan
+    question: "What of delivery 1 waits for #2995?"
+    answer: "Only M10: status, notice and interrupted mark, behind one seam. M1 to M9 are built first."
+    by: agent-resolved
+    evidence: "research.md R13; nothing of #2995 is on the remote on 2026-12-25"
+  - id: D22
+    phase: plan
+    question: "How is a removed value traced and reverted?"
+    answer: "spec.changes in WorkerSettings holds the last change id per setting, apart from the value; one write under way per setting."
+    by: agent-resolved
+    evidence: "plan review round 1 F1; research.md R8"
+  - id: D23
+    phase: plan
+    question: "How is delivery 1 cut?"
+    answer: "Ten milestones of one session each, still one pull request; delivery 2 has three."
+    by: agent-resolved
+    evidence: "plan review round 1 F5; constitution, task size gate"
+  - id: D24
+    phase: tasks
+    question: "How are the milestones cut?"
+    answer: "Thirteen, as the plan has them: session-sized units, delivery 1 (M1 to M10) in one pull request, delivery 2 (M11 to M13) in one. This departs from milestones.md rules 1 and 9 (M1 does not hold the whole P1 story), because the units are not merged alone."
+    by: agent-resolved
+    evidence: "plan.md#Milestones; orchestrator prompt: one PR per delivery, milestones as units of work"
+  - id: D25
+    phase: tasks
+    question: "Where does the daemon read hold_resume?"
+    answer: "From worker.toml, a second file in the config Secret, not from daemon.toml: DaemonConfig refuses unknown keys, so an older daemon image would not start."
+    by: agent-resolved
+    evidence: "speckit-analyze C2; crates/micold-core/src/platform/daemon_config/mod.rs"
+  - id: D26
+    phase: tasks
+    question: "How does each milestone meet the end-to-end rule?"
+    answer: "Each milestone has its own end-to-end task, over a real orchestrator and daemon on sockets or on kind."
+    by: agent-resolved
+    evidence: "speckit-analyze C1; constitution I"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "af262da9dda63752a1195b195c2a546582fa080b:81286048f387af6c931bae8cf53923e72ba28bb2"
+    head: 46b0ba127a0af51a6839f03b94748a8adf9cfb7f
+    verdict: "CHANGES: 5 MAJOR 3 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "6bf2c4367e462b831b495684f428c4d49b13388e:75e558d6a9c352c58a5c976b85a788acde63b9ef"
+    head: d3743187b2ccd9768e514861df15ac05670fd85d
+    verdict: "CHANGES: 1 MAJOR 2 MINOR, all fixed; mechanical fixes, no third round"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "51e752f950b64fc12cbf97693cc5685c5d4d1ff9:73906f1d12c9ceaf6160367836cefd8da0397e6a"
+    head: f6a8dc59be4f6988a5eff754ced8a142a81ed699
+    verdict: "CHANGES: 5 MAJOR 2 MINOR, all fixed"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "e289ec2954b0a975369ef0f732f14f1411e86a78:f6a8dc59be4f6988a5eff754ced8a142a81ed699"
+    head: f6a8dc59be4f6988a5eff754ced8a142a81ed699
+    verdict: "CLEAN: 3 MINOR (m1 lastTermination.reason, m2 others_rolling, m3 step 3), all fixed, prose only"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "68ca7551279941635c74e1a4fad88923b40c7e60:e777fcad410cb5a60d076f24a38725595127bfd8"
+    head: 8e6327c6a5fa2a76f583430d17d8e72610ba3ad7
+    verdict: "CHANGES: 5 MAJOR 3 MINOR (F1 to F8), all fixed"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "0cb107a742e7b532211f9c5aa713956fc9f23e27:8e6327c6a5fa2a76f583430d17d8e72610ba3ad7"
+    head: 8e6327c6a5fa2a76f583430d17d8e72610ba3ad7
+    verdict: "CLEAN: 3 MINOR (script-told test A-B-A, report only from a current pod, T093 observable), all fixed"
+declined: []
+handover: None.
+escalation: None.
+followups: []

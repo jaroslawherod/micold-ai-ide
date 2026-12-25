@@ -1,0 +1,13 @@
+# Contract: client API
+
+Generated types (`docs/development/api-types.md`); additive.
+
+- A question in the coordinator feed gets `proposal?`: `{id, project, setting, old_value?, new_value?, diff? (the protocol's FileDiff), reason, evidence[], user_asked, above_limit?, replaces_value?, affects: {workers, restarts}, coordinator, created_at}`.
+- `answer_worker_proposal {proposal, answer: "confirm" | "decline", note?}`: owner or operator. Outcomes: `confirmed`; `declined`; `outdated {why}`; `already_answered {by, answer}`; `replaced {by_proposal}`; `not_written {why}` (stays open);
+  `settling` (the write is unclear; it shows as being stored until settled).
+- `answer_question` on a proposal: refused with `use_the_proposal`.
+- `worker_settings {project}`: values, sources, marks, limits, changes (paged). Every role.
+- `revert_worker_change {change}`: owner or operator. Also for a change that removed a value. Outcomes: `reverted`, `not_in_force`, `not_written`, `settling`.
+- The feed carries every change of these, so other windows follow without a reload.
+
+Each request is classified in `micold-core/src/platform/client_api/classify.rs` and `permission.rs`: both writes need the operator role; `worker_settings` is a read.

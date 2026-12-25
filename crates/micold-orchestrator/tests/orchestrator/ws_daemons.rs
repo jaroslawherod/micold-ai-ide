@@ -25,7 +25,7 @@ async fn details_list_kind_version_and_capabilities_and_an_online_daemon_is_not_
     };
     assert_eq!(row["id"], "d1");
     assert_eq!(row["status"], "online");
-    assert_eq!(row["kind"], "host");
+    assert_eq!(row["kind"], "kubernetes");
     assert!(row["protocol_version"].as_u64().unwrap() > 0);
     assert!(row["last_seen"].as_u64().unwrap() > 0);
     assert!(row["capabilities"].is_array());

@@ -517,10 +517,15 @@ mod tests {
         fn new(token: &str) -> Self {
             let dir = tempfile::tempdir().unwrap();
             std::fs::write(dir.path().join("any.tok"), token).unwrap();
+            std::fs::set_permissions(
+                dir.path().join("any.tok"),
+                std::os::unix::fs::PermissionsExt::from_mode(0o600),
+            )
+            .unwrap();
             std::fs::write(
                 dir.path().join("daemon.toml"),
                 format!(
-                    "schema = 1\n\n[daemon]\nname = \"t\"\nkind = \"host\"\ndata_dir = '{d}'\n\n[[github.tokens]]\nname = \"any\"\ntoken_file = '{d}/any.tok'\nhost = \"http://forge.test\"\n",
+                    "schema = 1\n\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\ndata_dir = '{d}'\n\n[[github.tokens]]\nname = \"any\"\ntoken_file = '{d}/any.tok'\nhost = \"http://forge.test\"\n",
                     d = dir.path().display()
                 ),
             )
@@ -563,7 +568,7 @@ mod tests {
         std::fs::write(
             dir.join("daemon.toml"),
             format!(
-                "schema = 1\n\n[daemon]\nname = \"t\"\nkind = \"host\"\ndata_dir = '{}'\n",
+                "schema = 1\n\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\ndata_dir = '{}'\n",
                 dir.display()
             ),
         )

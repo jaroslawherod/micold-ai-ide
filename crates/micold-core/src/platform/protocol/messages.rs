@@ -1019,6 +1019,10 @@ pub enum ClientMsg {
         /// postcard is not self-describing.
         #[serde(default)]
         model: crate::sessions::structured::model::ModelChoice,
+        /// Its effort, stored with the model (#2811). Sent only to a daemon announcing
+        /// `session-picks/1`.
+        #[serde(default)]
+        effort: crate::sessions::structured::effort::EffortChoice,
     },
     /// A user message for a structured session (feature 938, FR-008; feature 941): written to its
     /// CLI as one stream-json user message, or queued while a turn is open. Answered
@@ -1682,6 +1686,13 @@ pub enum ClientMsg {
         first_prompt: String,
         /// Refuse with `area_missing` instead of creating an area that is not there.
         require_existing_area: bool,
+        /// The session's model, stored before its first launch (#2811). Other than Default only to
+        /// a daemon announcing `session-picks/1`, as `effort`; both are always written.
+        #[serde(default)]
+        model: crate::sessions::structured::model::ModelChoice,
+        /// The session's effort.
+        #[serde(default)]
+        effort: crate::sessions::structured::effort::EffortChoice,
     },
     /// The orchestrator asks this daemon to lay out the workspace root of a several-repository
     /// task and start its session there (#2778 M2, FR-090 to FR-097, contracts/link-protocol.md).
@@ -1708,6 +1719,12 @@ pub enum ClientMsg {
         /// orchestrator before protocol 125: the session then has neither.
         #[serde(default)]
         access: Option<crate::coordination::work_order::WorkspaceAccess>,
+        /// The session's model and effort, as [`ClientMsg::CoordinatorSessionStart`]'s (#2811).
+        #[serde(default)]
+        model: crate::sessions::structured::model::ModelChoice,
+        /// The session's effort.
+        #[serde(default)]
+        effort: crate::sessions::structured::effort::EffortChoice,
     },
     /// The orchestrator hands the access of a unit's workspace session again (#2816, FR-013): after
     /// a restart of the daemon, before the session resumes, and when a token or the author of its
@@ -3064,6 +3081,20 @@ pub struct SessionSummary {
     /// coordinator when it rises. Absent on an older frame means `0`.
     #[serde(default)]
     pub compactions: u32,
+    /// When a new process of the session found the turn of the one before it still open, in Unix
+    /// seconds (BUG-2995); `None` once a turn began since. Absent on an older frame, which reads
+    /// as not interrupted.
+    #[serde(default)]
+    pub interrupted_at: Option<i64>,
+    /// Since when the session shows its `activity` and `paused_on_user`, in Unix seconds
+    /// (BUG-2995). Live only, as they are; unlike `last_activity_at` no input moves it. `None`
+    /// from an older daemon.
+    #[serde(default)]
+    pub state_since: Option<i64>,
+    /// The model the structured session's CLI last reported (#2811): live only; `None` before it
+    /// has, and for a terminal session. Absent on an older frame means `None`.
+    #[serde(default)]
+    pub reported_model: Option<String>,
 }
 
 /// One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a
@@ -4335,6 +4366,7 @@ mod attention_wire_tests {
             context_tokens: None,
             last_activity_at: None,
             compactions: 0,
+            reported_model: None,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: COUNTED,
@@ -4344,6 +4376,8 @@ mod attention_wire_tests {
             main: false,
             paused_on_user: false,
             hook_activity: None,
+            interrupted_at: None,
+            state_since: None,
         };
 
         assert_eq!(
@@ -4374,6 +4408,7 @@ mod attention_wire_tests {
             context_tokens: None,
             last_activity_at: None,
             compactions: 0,
+            reported_model: None,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 1,
@@ -4385,6 +4420,8 @@ mod attention_wire_tests {
             main: false,
             paused_on_user: false,
             hook_activity: None,
+            interrupted_at: None,
+            state_since: None,
         };
 
         assert!(
@@ -4781,6 +4818,12 @@ mod coordinator_area_tests {
                 provider: crate::sessions::session::AiCli::ClaudeCode,
                 first_prompt: "You are the coordinator Release.".into(),
                 require_existing_area: true,
+                model: crate::sessions::structured::model::ModelChoice::Named(
+                    crate::sessions::structured::model::ModelName::parse("opus").unwrap(),
+                ),
+                effort: crate::sessions::structured::effort::EffortChoice::Level(
+                    crate::sessions::structured::effort::EffortLevel::parse("high").unwrap(),
+                ),
             },
             ClientMsg::CoordinatorLedgerWrite {
                 req: 8,
@@ -4807,6 +4850,8 @@ mod coordinator_area_tests {
             worktrees: vec![("api".into(), "/w/api".into())],
             harness: "api".into(),
             access: None,
+            model: Default::default(),
+            effort: Default::default(),
         });
         let access = crate::coordination::work_order::WorkspaceAccess {
             task_id: crate::coordination::work_order::TaskId::for_location("d:/w"),
@@ -4844,6 +4889,12 @@ mod coordinator_area_tests {
             worktrees: vec![("api".into(), "/w/api".into())],
             harness: "api".into(),
             access: Some(access),
+            model: crate::sessions::structured::model::ModelChoice::Named(
+                crate::sessions::structured::model::ModelName::parse("haiku").unwrap(),
+            ),
+            effort: crate::sessions::structured::effort::EffortChoice::Level(
+                crate::sessions::structured::effort::EffortLevel::parse("low").unwrap(),
+            ),
         });
         both_wires(&OperationResult::WorkspaceProvisioned {
             session: crate::sessions::session::SessionId::new(),

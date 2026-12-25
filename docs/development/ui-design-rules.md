@@ -201,22 +201,60 @@ It is never loaded from a CDN. Code stays Fira Mono. The fallback is the system 
 ## Primitives kit
 
 Screens build from the kit in `apps/client/src/ui/` (barrel `src/ui/index.ts`), not from Paper's components
-(M4 guards the import). Every primitive reads colours from `useTheme()` and sizes, radii and spacing from the
+(the lint below guards the import). Every primitive reads colours from `useTheme()` and sizes, radii and spacing from the
 tokens, takes no colour, radius or font override, and passes `testID` and accessibility props through. Strings come
 from the caller (i18n). `tests/ui/kit.test.tsx` renders every variant in light and dark and doubles as the gallery.
 
 | Primitive | Use | Rules |
 |---|---|---|
-| `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`) and `tone` (`default`, `muted`, `danger`, `accent`) | R-TYPE-1..4 |
+| `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`, `bodyLarge` for message text, `labelMedium`) and `tone` (`default`, `muted`, `danger`, `accent`) | R-TYPE-1..4 |
+| `AppSpan` | a run inside an `AppText`: `bold`, `italic`, `strike`, `code` or a `link`; keeps the size and colour around it | R-TYPE-3 |
 | `AppButton` | `emphasis` `primary` / `tonal` / `text` (default) / `destructive`; `compact` for the sidebar; `selected` for chip use; `loading`, `disabled` | R-BTN-1/2, R-DENS-1 |
 | `AppTextField` | the one outlined field; `error` shows as text under it, replacing `helper` | R-INPUT-1 |
-| `AppCard` | flat surface; `padding` `sm`/`md`/`lg`; `raised` only for floating things (menus) | R-CARD-1, R-ELEV-1/2 |
+| `AppCard` | flat surface; `padding` `none`/`sm`/`md`/`lg`, `gap`; `status` `error`/`warning` colours the edge of a failed or waiting item; `raised` only for floating things (menus) | R-CARD-1, R-ELEV-1/2 |
+| `AppPill` | a state in one word, with an optional icon; `tone` `neutral`/`success`/`warning`/`error` | R-SHAPE-1, R-COLOR-2/4 |
 | `AppListRow` | title, optional second line, `level` 0-3 for tree depth (indent and guide stay put when the title truncates), `selected` | R-LIST-1, R-DENS-2 |
 | `AppBanner` | `tone` `info`/`warning`/`error`/`success`, one message, at most one action; error is `role=alert`, others a polite live region | R-BANNER-1, R-STATE-3 |
 | `AppDialog` | centred modal, `shape.large`, `spacing.lg`, `titleLarge`; Escape and scrim close it unless `busy` | R-DIALOG-1 |
 
 Usage rules not enforced by code: one `primary` button per view or dialog; `destructive` only in a dialog action
 row or a confirmation; the primary action comes last in a row; cards do not nest.
+
+## Guards (CI)
+
+`pnpm --filter @micold/client lint` fails on a raw value in `apps/client/src` and `apps/client/app`
+(`apps/client/eslint-rules/design-tokens.js`; the scales are read from `tokens.generated.ts`):
+
+| Rule | Fails on | Fix |
+|---|---|---|
+| `design-tokens/no-raw-radius` | a `borderRadius` or corner radius that is not 0 or a `shape` value | `shape.*` |
+| `design-tokens/no-raw-spacing` | `padding*`, `margin*`, `gap`, `inset` and friends with a value that is not 0 or on the spacing scale | `spacing.*` |
+| `design-tokens/no-raw-type` | a literal `fontSize`, `lineHeight`, `letterSpacing`, `fontWeight`, `fontFamily` | an `AppText` role |
+| `no-restricted-imports` | Paper's `Button`, `TextInput`, `Dialog`, `Text`, `Surface`, `Card` | the kit in `src/ui` |
+| `no-restricted-syntax` | a colour literal, physical `left`/`right` | a theme colour, `start`/`end` |
+
+The token layer (`src/theme/`), the kit (`src/ui/`, which wraps Paper and maps type roles) and
+`src/platform/fonts.ts` are exempt where they must name the value.
+
+**Baseline.** Violations that existed when the guards landed are recorded in
+`apps/client/eslint-suppressions.json` (ESLint bulk suppressions: a count per file and rule). They do not
+fail CI; a new violation, in any file, does, and so does a suppression that no longer matches (fix the
+code, then prune). The baseline only shrinks: `apps/client/tests/lint/designTokens.test.ts` fails when its
+total exceeds the total at M4. Each M5 area PR, after refactoring its files, runs
+`pnpm --filter @micold/client exec eslint . --prune-suppressions` and commits the smaller file; M6 deletes the
+file. Never run `--suppress-all` again to make a failure go away.
+
+**Screenshots are never committed.** `scripts/ci/no-new-images.sh` (run by CI on a pull request,
+`scripts/tests/no-new-images.test.sh`) fails a diff that adds an image under `apps/`, `specs/`, `docs/` or
+`crates/`. Put before/after screenshots in the PR body.
+
+**Visual regression.** `mise run client-visual` runs `apps/client/e2e/visual/visual.spec.ts` in Chromium: the
+screens of `e2e/visual/screens.ts` in light and dark at 1280 and 390 px, pixel-compared with baselines in the
+git-ignored `apps/client/e2e/visual-baseline/`. Capture the baseline from the merge base first
+(`playwright test -c playwright.visual.config.ts --update-snapshots` there), then run it on your change; an
+intended look change is a diff you review and report in the PR. `e2e/geometry.spec.ts` (the default Playwright
+config, all three engines) asserts layout facts instead of pixels. Add a screen to `screens.ts` when an area
+adds one.
 
 ## Changing the rules
 

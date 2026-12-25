@@ -8,7 +8,8 @@ use std::future::Future;
 use std::sync::Arc;
 
 use micold_core::coordination::coordinator::{
-    unix_now, validate_set, CoordinatorError, CoordinatorRecord, NewCoordinator, ProjectChange,
+    unix_now, validate_set, ChoicesChange, CoordinatorChoices, CoordinatorError, CoordinatorRecord,
+    NewCoordinator, ProjectChange, SessionPicks,
 };
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::record::TenantId;
@@ -59,11 +60,23 @@ impl SqlCoordinatorStore {
             creator: row.try_get("creator")?,
             created_at: row.try_get("created_at")?,
             projects,
+            choices: Self::choices(row)?,
+        })
+    }
+
+    /// The four values of `row`; one that is no name any more reads as `Default` (#2811 FR-003a).
+    fn choices(row: &AnyRow) -> Result<CoordinatorChoices, sqlx::Error> {
+        Ok(CoordinatorChoices {
+            own: SessionPicks::stored(row.try_get("model")?, row.try_get("effort")?),
+            workers: SessionPicks::stored(
+                row.try_get("worker_model")?,
+                row.try_get("worker_effort")?,
+            ),
         })
     }
 }
 
-const COLUMNS: &str = "id, name, creator, created_at";
+const COLUMNS: &str = "id, name, creator, created_at, model, effort, worker_model, worker_effort";
 
 impl CoordinatorStore for SqlCoordinatorStore {
     fn create(
@@ -73,17 +86,24 @@ impl CoordinatorStore for SqlCoordinatorStore {
     ) -> Result<CoordinatorRecord, CoordinatorError> {
         let id = uuid::Uuid::new_v4().to_string();
         let created_at = unix_now();
+        let (model, effort) = new.choices().own.to_stored();
+        let (worker_model, worker_effort) = new.choices().workers.to_stored();
         self.run(async {
             let mut tx = self.db.begin_write().await?;
             sqlx::query(
-                "INSERT INTO coordinators (tenant_id, id, name, creator, created_at) \
-                 VALUES ($1, $2, $3, $4, $5)",
+                "INSERT INTO coordinators (tenant_id, id, name, creator, created_at, model, \
+                 effort, worker_model, worker_effort) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
             )
             .bind(self.tenant())
             .bind(id.clone())
             .bind(new.name().to_owned())
             .bind(creator.to_owned())
             .bind(created_at)
+            .bind(model)
+            .bind(effort)
+            .bind(worker_model)
+            .bind(worker_effort)
             .execute(&mut *tx)
             .await?;
             for project in new.projects() {
@@ -105,6 +125,7 @@ impl CoordinatorStore for SqlCoordinatorStore {
             creator: Some(creator.to_owned()),
             created_at,
             projects: new.projects().to_vec(),
+            choices: new.choices().clone(),
         })
     }
 
@@ -165,6 +186,52 @@ impl CoordinatorStore for SqlCoordinatorStore {
                 name,
                 before,
                 after: after.clone(),
+            }))
+        })?
+    }
+
+    fn set_choices(
+        &self,
+        id: &CoordinatorId,
+        choices: CoordinatorChoices,
+    ) -> Result<ChoicesChange, CoordinatorError> {
+        let (model, effort) = choices.own.to_stored();
+        let (worker_model, worker_effort) = choices.workers.to_stored();
+        self.run(async {
+            let mut tx = self.db.begin_write().await?;
+            // The row lock, as in `set_projects`: the values before are those this write replaces.
+            sqlx::query("UPDATE coordinators SET name = name WHERE tenant_id = $1 AND id = $2")
+                .bind(self.tenant())
+                .bind(id.as_str().to_owned())
+                .execute(&mut *tx)
+                .await?;
+            let row = sqlx::query(&format!(
+                "SELECT {COLUMNS} FROM coordinators WHERE tenant_id = $1 AND id = $2"
+            ))
+            .bind(self.tenant())
+            .bind(id.as_str().to_owned())
+            .fetch_optional(&mut *tx)
+            .await?;
+            let Some(row) = row else {
+                return Ok(Err(CoordinatorError::NotFound));
+            };
+            sqlx::query(
+                "UPDATE coordinators SET model = $3, effort = $4, worker_model = $5, \
+                 worker_effort = $6 WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(self.tenant())
+            .bind(id.as_str().to_owned())
+            .bind(model)
+            .bind(effort)
+            .bind(worker_model)
+            .bind(worker_effort)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok(Ok(ChoicesChange {
+                name: row.try_get("name")?,
+                before: Self::choices(&row)?,
+                after: choices.clone(),
             }))
         })?
     }
@@ -274,6 +341,47 @@ mod tests {
         let reopened = store(dir.path());
         assert_eq!(reopened.get(&made.id).unwrap(), Some(made.clone()));
         assert_eq!(reopened.list().unwrap(), vec![made]);
+    }
+
+    /// #2811 FR-001: the four values survive a reopen; a set replaces them and the last one wins.
+    #[test]
+    fn choices_are_stored_with_the_coordinator_and_replaced_in_one_step() {
+        let picks = |model: &str, effort: Option<&str>| {
+            SessionPicks::stored(Some(model.to_owned()), effort.map(str::to_owned))
+        };
+        let first = CoordinatorChoices {
+            own: picks("opus", Some("high")),
+            workers: picks("sonnet", None),
+        };
+        let second = CoordinatorChoices {
+            own: SessionPicks::default(),
+            workers: picks("haiku", Some("low")),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (id, plain) = {
+            let store = store(dir.path());
+            let named = new("api", &["a"]).with_choices(first.clone());
+            let made = store.create(named, "client:owner").unwrap();
+            assert_eq!(made.choices, first);
+            let plain = store.create(new("web", &[]), "client:owner").unwrap();
+            (made.id, plain.id)
+        };
+        let store = store(dir.path());
+        let read = |id: &CoordinatorId| store.get(id).unwrap().unwrap().choices;
+        assert_eq!(read(&id), first);
+        assert_eq!(read(&plain), CoordinatorChoices::default());
+        let change = store.set_choices(&id, second.clone()).unwrap();
+        assert_eq!((change.name.as_str(), change.changed()), ("api", true));
+        assert_eq!((change.before, change.after), (first, second.clone()));
+        assert!(!store.set_choices(&id, second.clone()).unwrap().changed());
+        assert_eq!(read(&id), second);
+        assert_eq!(read(&plain), CoordinatorChoices::default());
+        assert_eq!(
+            store.set_choices(&CoordinatorId::new("ghost"), second),
+            Err(CoordinatorError::NotFound)
+        );
+        exec(&store, "UPDATE coordinators SET worker_model = 'a b'");
+        assert!(read(&id).workers.model.is_default(), "no name any more");
     }
 
     #[test]

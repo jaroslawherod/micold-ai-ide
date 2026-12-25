@@ -1324,6 +1324,11 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * What its session and its workers start on (#2811); absent, all "Default". Refused
+       * `invalid_choice` naming the field.
+       */
+      choices?: CoordinatorChoicesWire | null;
+      /**
        * The coordinator's name, unique per tenant; `implicit` is reserved.
        */
       name: string;
@@ -1347,6 +1352,17 @@ export type ClientRequest1 =
        */
       projects: string[];
       type: "set_coordinator_projects";
+    }
+  | {
+      /**
+       * The values.
+       */
+      choices: CoordinatorChoicesWire;
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      type: "set_coordinator_choices";
     }
   | {
       /**
@@ -3763,6 +3779,28 @@ export interface GithubRepo {
   owner: string;
 }
 /**
+ * The model and effort a coordinator's own session starts on, and the default of its workers
+ * (#2811). Absent or `null` is "Default".
+ */
+export interface CoordinatorChoicesWire {
+  /**
+   * Its own effort level.
+   */
+  effort?: string | null;
+  /**
+   * Its own model, one of the session pickers' names.
+   */
+  model?: string | null;
+  /**
+   * The effort level of a worker whose start names none.
+   */
+  worker_effort?: string | null;
+  /**
+   * The model of a worker whose start names none.
+   */
+  worker_model?: string | null;
+}
+/**
  * One mapping entry: an issue label and the worktree type it selects. Stored as
  * `{"label": …, "type": …}` (contract §3).
  */
@@ -4400,6 +4438,10 @@ export interface Session {
    */
   reachable: boolean;
   /**
+   * The model its CLI last reported (#2811); absent before it has. `model` stays the choice.
+   */
+  reported_model?: string | null;
+  /**
    * Why its last start failed, in the daemon's words, while `state` is `error`: the AI CLI not
    * installed, its folder gone, the spawn refused. Without it a failed start showed only
    * "Error" (#2205).
@@ -4669,6 +4711,10 @@ export interface ChildPr {
  * daemon.
  */
 export interface CoordinatorView {
+  /**
+   * What its session and its workers start on (#2811).
+   */
+  choices?: CoordinatorChoicesWire;
   /**
    * Its id.
    */
@@ -5981,6 +6027,10 @@ export interface StartupRunReason {
  * A coordinator as a client sees it (#2451, contracts/coordinator-api.md).
  */
 export interface CoordinatorRow {
+  /**
+   * What its session and its workers start on (#2811).
+   */
+  choices?: CoordinatorChoicesWire;
   /**
    * Its id.
    */

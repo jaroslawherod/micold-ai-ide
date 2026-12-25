@@ -21,6 +21,7 @@ fn accepted() -> WorkerRecord {
             task: Some("t1".into()),
             start_id: "s1".into(),
             has_prompt: true,
+            session: Default::default(),
         },
         T0,
     )
@@ -885,6 +886,7 @@ fn a_worker_whose_instance_is_gone_is_lost_once_and_released_unchecked() {
         assert_eq!(lost.change, Some(Change::Lost));
         assert_eq!(lost.effects, [Effect::Remove("i1".into())]);
         assert_eq!(run(&lost.record, &gone).change, None);
+        assert!(lost.record.is_lost(), "its unit is stopped for it");
     }
 }
 
@@ -901,6 +903,10 @@ fn a_pod_that_is_gone_after_its_unit_was_over_is_released_without_a_message() {
         assert_eq!(gone.record.state, WorkerState::Releasing, "{state:?}");
         assert_eq!(gone.record.cause.as_deref(), Some(WorkerCause::Lost.key()));
         assert_eq!(gone.change, None);
+        assert!(
+            !gone.record.is_lost(),
+            "its unit was over before: {state:?}"
+        );
         assert_eq!(gone.effects, [Effect::Remove("i1".into())]);
     }
 }

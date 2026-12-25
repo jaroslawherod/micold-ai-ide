@@ -576,7 +576,7 @@ struct Live {
 fn daemon_toml(session: &str) -> String {
     // The start gate is pinned open: no test here may meet a cap or load refusal.
     format!(
-        "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n{session}\n[session.start_gate]\nmode = \"warn\"\n"
+        "schema = 1\n[daemon]\nname = \"d\"\nkind = \"kubernetes\"\n{session}\n[session.start_gate]\nmode = \"warn\"\n"
     )
 }
 

@@ -1,0 +1,63 @@
+// Layout parity on all three engines (#2381 M4): what the pixel diff cannot cover across browsers.
+// Structure only, no pixels: the regions exist, nothing overflows the page horizontally, long tree
+// names do not widen the sidebar. Assertions for L1 regions that M5 has not built yet are added by the
+// M5 PR that builds them. Uses the screens of e2e/visual/screens.ts.
+import { expect, test } from "@playwright/test";
+import { openScreen, screens, variants } from "./visual/screens";
+
+const keyScreens = screens.filter((s) => ["overview", "session-transcript", "changes-worktree", "settings-appearance"].includes(s.name));
+
+for (const v of variants) {
+  test.describe(`geometry ${v.label}`, () => {
+    test.use({ viewport: { width: v.width, height: v.height }, colorScheme: v.scheme, reducedMotion: "reduce" });
+    for (const screen of keyScreens) {
+      test(`${screen.name} has no horizontal page overflow`, async ({ page }) => {
+        await openScreen(page, screen, v.width < 600);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(overflow).toBeLessThanOrEqual(0);
+      });
+    }
+  });
+}
+
+test.describe("regions at 1280", () => {
+  test.use({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+  test("the top bar spans the width and the sidebar stays a narrow column", async ({ page }) => {
+    await openScreen(page, screens.find((s) => s.name === "overview")!, false);
+    const bar = (await page.getByTestId("top-app-bar").boundingBox())!;
+    expect(bar.width).toBeGreaterThanOrEqual(1279);
+    const drawer = (await page.getByTestId("drawer").boundingBox())!;
+    expect(drawer.width).toBeGreaterThan(150);
+    expect(drawer.width).toBeLessThan(480);
+  });
+});
+
+// #2381 M5.3 (US4 scenario 3): the conversation and the composer share one centred column at a readable width.
+for (const width of [1280, 1920]) {
+  test(`the conversation is a centred column at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openScreen(page, screens.find((s) => s.name === "session-transcript")!, false);
+    const pane = (await page.getByTestId("transcript-view").boundingBox())!;
+    const column = await page.getByTestId("transcript-scroll").evaluate((el) => {
+      const box = el.firstElementChild!.getBoundingClientRect();
+      return { x: box.x, width: box.width };
+    });
+    const composer = (await page.getByTestId("composer-scroll").boundingBox())!;
+    expect(column.width).toBe(720);
+    expect(composer.width).toBe(720);
+    const centre = pane.x + pane.width / 2;
+    // A classic scrollbar takes its width from the scroll view only.
+    expect(Math.abs(column.x + column.width / 2 - centre)).toBeLessThanOrEqual(10);
+    expect(Math.abs(composer.x + composer.width / 2 - centre)).toBeLessThanOrEqual(1);
+  });
+}
+
+test("on a phone the conversation takes the pane's width", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openScreen(page, screens.find((s) => s.name === "session-transcript")!, true);
+  const pane = (await page.getByTestId("transcript-view").boundingBox())!;
+  const composer = (await page.getByTestId("composer-scroll").boundingBox())!;
+  expect(composer.width).toBe(pane.width);
+  const column = await page.getByTestId("transcript-scroll").evaluate((el) => ({ width: el.firstElementChild!.getBoundingClientRect().width, scroller: el.clientWidth }));
+  expect(column.width).toBe(column.scroller);
+});

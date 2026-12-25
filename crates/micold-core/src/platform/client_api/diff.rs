@@ -80,6 +80,8 @@ impl Row for Session {
         (Session {
             state: old.state,
             process: old.process,
+            interrupted_at: old.interrupted_at,
+            paused_on_user: old.paused_on_user,
             ..self.clone()
         } == *old)
             .then(|| ChangeKind::SessionState {
@@ -384,7 +386,10 @@ mod tests {
             waiting_for_memory: false,
             env_received: Vec::new(),
             binding_notice: None,
+            reported_model: None,
             start_failure: None,
+            interrupted_at: None,
+            paused_on_user: false,
             process: Default::default(),
         }
     }

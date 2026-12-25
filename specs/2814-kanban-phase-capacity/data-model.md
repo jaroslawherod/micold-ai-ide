@@ -81,6 +81,10 @@ A session that replaces another changes no schema: `units.session_id`, `messages
 unacknowledged messages, `messages.from_session` of its open questions and `message_state.pointer_pending` are updated in
 one transaction.
 
+## Migration 0037 (BUG-2886)
+
+- `units.stop_due` (bigint 0/1): the unit of a finished item is parked and its session is still to be stopped.
+
 ## Migration 0028 (M3)
 
 - `task_decisions (tenant_id, id, task_id, kind, by_user, by_name, note, heads, decided_at, void_at, void_cause,
@@ -140,6 +144,12 @@ An ended item has no `want` and no blocks by construction. `WaitCause` is derive
 | an approval is void on a new head and on every move out of REVIEW/SHIP; its results stay | `db/board.rs` |
 | a merged PR is "without approval" when no decision, void or not, has `merged` for that PR and head, no claim is open, and the project requires an approval | `observe` |
 | `review_reminded_at` is cleared on entering REVIEW/SHIP | `db/board.rs` |
+| a session's `in_turn` (stored by its daemon) is set when a turn begins, and when its process ends or its record is loaded with an agent run still running; it is cleared when the turn ends and by a switch between terminal and structured. A process that starts while it is set, also a respawn after a crash, turns it into `interrupted_at`, unless that is set, in the lock section that registers the process, so that no turn of the new one is taken for the old; a new turn and a clean exit clear `interrupted_at`; a requested stop turns it back into `in_turn`, so the next start marks and tells it anew. Each change of the two, and each start and end of an agent run, is written at once, whatever `was_running` says (BUG-2995) | daemon catalog, `register_proc`, `swap_primary` |
+| a session's `state_since` (live, in its summary) is when its activity signal or `paused_on_user` last changed; input, output and shell tabs do not move it (BUG-2995) | daemon `state.rs` |
+| one `worker_interrupted` for each unit and `interrupted_at`; one `worker_idle` or `worker_waiting` for each unit and `state_since` (BUG-2995) | `unit_supervision.rs` |
+| `worker_unreachable` for a worker on a shared daemon only when the last of `worker_unreachable` and `worker_back` about the unit is not `worker_unreachable`; `worker_back` only when it is (BUG-2995) | `messages.rs` |
+| a pointer to a coordinator that was made is typed or parked, and a parked one stays until it is typed, nothing is outstanding or the coordinator is removed; one to a worker is dropped after 600 s, with its flag. While one is outstanding no other is made for its reader (BUG-2995) | every caller of `deliver_pointers`, `UnitSupervisor::observe`, `outbox.rs` |
+| when a coordinator's session is back (reachable again, another session, or a new `interrupted_at`) and a message to it is outstanding, one pointer is parked, once for each time (BUG-2995) | `board_tick` in `queue.rs` |
 
 ## Configuration
 
