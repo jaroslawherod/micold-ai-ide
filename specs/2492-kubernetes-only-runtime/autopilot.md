@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-7p7rd2
 - **Started**: 2026-12-13
 - **Phase**: milestone M8 to M10 (one PR)
-- **Next step**: M8 to M10: review A and B, then the PR
+- **Next step**: M8 to M10 PR open: wait for CI and merge, then M11 to M13
 
 ## Pull requests
 
@@ -140,6 +140,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 4 | M6 | 5cc273bd51d07fbf68a70ac58ac0b3922d41b5f1 | 35a46b9c97705a0ab3a7905a1a4e0c6d8ef095cb:5cc273bd51d07fbf68a70ac58ac0b3922d41b5f1 | CLEAN (CI fix: test fixture, one test, one doc sentence) |
 | A | 1 | M8 | dbba9d3f3dd5619325706e587eb37c452e6f01ff | e87630b36d70744c1c442d12dcb5e5c1b0f96eaf:dbba9d3f3dd5619325706e587eb37c452e6f01ff | CHANGES: 2 MAJOR, 1 MINOR (fixed) |
 | B | 1 | M8 | dbba9d3f3dd5619325706e587eb37c452e6f01ff | e87630b36d70744c1c442d12dcb5e5c1b0f96eaf:dbba9d3f3dd5619325706e587eb37c452e6f01ff | MINOR-ONLY (3, fixed) |
+| A | 2 | M8 | bbd457360ac0b478b2bcabb1bf7ac356c4ed19d3 | dbba9d3f3dd5619325706e587eb37c452e6f01ff:bbd457360ac0b478b2bcabb1bf7ac356c4ed19d3 | CLEAN (fix diff) |
+| B | 2 | M8 | bbd457360ac0b478b2bcabb1bf7ac356c4ed19d3 | dbba9d3f3dd5619325706e587eb37c452e6f01ff:bbd457360ac0b478b2bcabb1bf7ac356c4ed19d3 | CLEAN (fix diff) |
 
 ## Declined review findings
 
