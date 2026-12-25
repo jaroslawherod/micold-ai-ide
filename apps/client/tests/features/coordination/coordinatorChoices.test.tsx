@@ -29,7 +29,7 @@ describe("shownChoice", () => {
   const session = (over: Partial<Session>) => ({ kind: "structured", ...over }) as Session;
 
   it("takes the reported model, then the session's choice", () => {
-    expect(shownChoice(session({ model: "opus", reported_model: "claude-opus-x", effort: "high" }))).toEqual({ model: "claude-opus-x", effort: "high" });
+    expect(shownChoice(session({ model: "opus", reportedModel: "claude-opus-x", effort: "high" }))).toEqual({ model: "claude-opus-x", effort: "high" });
     expect(shownChoice(session({ model: "opus" }))).toEqual({ model: "opus", effort: "default" });
   });
 

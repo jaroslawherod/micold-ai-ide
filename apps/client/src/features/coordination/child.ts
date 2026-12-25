@@ -66,7 +66,7 @@ export function shownChoice(
 ): { model: string; effort: string } {
   const on = session ? (session.kind === "structured" ? session : {}) : stored;
   return {
-    model: (session?.kind === "structured" ? session.reported_model : undefined) ?? on.model ?? "default",
+    model: (session?.kind === "structured" ? session.reportedModel : undefined) ?? on.model ?? "default",
     effort: on.effort ?? "default",
   };
 }
