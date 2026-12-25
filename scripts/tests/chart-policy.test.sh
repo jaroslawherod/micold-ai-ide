@@ -372,6 +372,23 @@ for doc in docs/user-guide/kubernetes-install.md deploy/helm/micold/README.md; d
   [ -s "$work/command" ] && cmp -s "$work/doc-command" "$work/command" && ok "$doc has the same command" || fail "$doc has the same command"
 done
 
+# FR-020: kind's own network enforces policies (kind 0.33 has a policy engine in it), so nothing here says that it does not. The text
+# is searched with its line ends and comment signs taken out; specs/ keeps what was written then.
+# denies: reads a text on standard input and prints each such statement in it.
+denies() {
+  python3 -Ic 'import re, sys
+text = re.sub(r"\s+", " ", re.sub(r"(?m)^\s*(#|//[/!]?|\*)", " ", sys.stdin.read()))
+print(*re.findall(r"kind(?:.s)? (?:own |default )*(?:CNI|network|default|kindnet)[^.;,]{0,40}? (?:does not|doesn.t|never)\b[^.;)]{0,30}", text, re.I), sep="\n")' | sed '/^$/d'
+}
+for said in "kind's default does not" "# (Calico; kind's
+# default does not)" "enforces NetworkPolicy, which kind's own CNI does not. The" "kind's own CNI does not enforce policy"; do
+  [ -n "$(denies <<<"$said")" ] && ok "the search finds: ${said//$'\n'/ }" || fail "the search finds: ${said//$'\n'/ }"
+done
+wrong="$(cd "$ROOT" && git ls-files -co --exclude-standard deploy docs scripts crates/micold-e2e packaging .github mise.toml ':!*/chart-policy.test.sh' | while IFS= read -r f; do
+  grep -qi "kind" "$f" 2>/dev/null && denies <"$f" | sed "s|^|$f: |"
+done)"
+[ -z "$wrong" ] && ok "no file says that kind's own network enforces no policy" || fail "no file says that kind's own network enforces no policy ($wrong)"
+
 # FR-013: turning it on or off, or naming a service, changes the policy object and nothing else, so no pod restarts. The seeded fault
 # of reach::r2's twin is a label that changes the pod template with the switch.
 render swoff "${PROV[@]}"

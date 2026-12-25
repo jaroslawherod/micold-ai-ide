@@ -126,13 +126,13 @@ when the test failed.
 
 ## Phase 8: Documentation
 
-- [ ] T019 [US4] `docs/user-guide/kubernetes-install.md`, *Restrict the network*: copied values get `daemons.enabled: true`; new part
+- [X] T019 [US4] `docs/user-guide/kubernetes-install.md`, *Restrict the network*: copied values get `daemons.enabled: true`; new part
   *Limit coordinator and worker pods* (allowed and blocked, naming a service by the pods' port, the check and how to read it with Helm
   3.18 or newer, that the check tries a pod's port 8080 (not the ranges on 443) and says `NOT RESTRICTED` when an exception opens it,
   everything FR-019 lists with the node results of `d1`/`r1`, exceptions for node-local DNS and an outside orchestrator).
   `chart/README.md`: the two values, the check, *Network policy* (FR-018, FR-019).
-- [ ] T020 [P] [US5] `docs/user-guide/web-client.md`, the local stack: the file, the command, the three kinds of line a start may print.
-- [ ] T021 [P] Correct the statements that kind's own network enforces no policy (FR-020): `chart/values.yaml`, `chart/README.md`,
+- [X] T020 [P] [US5] `docs/user-guide/web-client.md`, the local stack: the file, the command, the three kinds of line a start may print.
+- [X] T021 [P] Correct the statements that kind's own network enforces no policy (FR-020): `chart/values.yaml`, `chart/README.md`,
   `docs/user-guide/kubernetes-install.md`, `deploy/kind/policy.yaml`, `scripts/e2e/e2e-kind-policy.sh`, and any other a search finds;
   add the search to `scripts/tests/chart-policy.test.sh` first. `docs/development/kube-e2e.md`: the stand-ins and new rows.
 

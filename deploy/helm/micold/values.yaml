@@ -288,7 +288,7 @@ certManager:
     renewBefore: 720h
 
 # NetworkPolicies (#1740, FR-006): one for the orchestrator pod, one for the web pod. The cluster's
-# CNI must enforce them (kind's default does not). Kubelet probes come from the node and are allowed
+# CNI must enforce them (Calico, Cilium and kind's own do). Kubelet probes come from the node and are allowed
 # by the CNIs the chart supports.
 networkPolicy:
   enabled: false

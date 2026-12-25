@@ -204,6 +204,8 @@ local run does. `e2e-images.test.sh` checks that one shard of the full set runs 
 - The values of real setups are in `deploy/environments/<name>/`; the chart's own `ci/` holds only values that test the chart.
 - What a release needs before or after it is a hook in `deploy/hooks/`: namespaces, CRDs, generated Secrets, CloudNativePG's
   webhook answering. A Secret's value goes through files, never an argument.
+- `networkPolicyFile` names the local stack's `network-policy.yaml` (#3015). With the fake GitHub on, the helmfile adds its pods to that list of
+  exceptions: a list in a later values file would replace the owner's.
 - Scripts call it through `helmfile_sync` (`scripts/lib/helmfile.sh`); `-l tier=cluster|fakes|app` picks a part. The kind
   cluster itself, image builds and loads, the database dump and the test steps stay in the scripts.
 - To read what an environment installs, with no cluster: `helmfile -f deploy/helmfile.yaml.gotmpl -e e2e --state-values-set
@@ -218,7 +220,7 @@ Two more CI jobs run on the same `micold-kube` paths as `kube-e2e` and need no s
 install the operators from charts that `scripts/dev/install-kube-tools.sh` pins (sha256-checked, #1740), through the helmfile.
 
 - `kube-prod-e2e` is a matrix of five shards, each capped at 25 minutes (#2657, SC-008; the registry's test pins the cap): `prod` runs `scripts/e2e/e2e-kind-prod.sh` (rows P1..P8), `local-a` to `local-d`
-  run parts a to d (`MICOLD_E2E_PART`) of `scripts/e2e/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L25, B1..B3, below; L25, L10, L15, B1, B2 in part b; L20, L21 in part c and
+  run parts a to d (`MICOLD_E2E_PART`) of `scripts/e2e/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L26, B1..B3, below; L25, L10, L15, B1, B2 in part b; L20, L21 in part c and
   L22..L24 in part d: a coordinator's daemon, volume, sign-in file, conversation and worker's session record over each restart of the
   stack, #2829; a worker resumed from its conversation needs a signed-in CLI, so only in-process tests cover it). The carry-over from an earlier
   local-stack layout (`upgrade-a/b/c`, rows S5, M1..M9) is gone (#2826), and so is the process-mode local stack. A pull request runs the legs
@@ -237,7 +239,21 @@ install the operators from charts that `scripts/dev/install-kube-tools.sh` pins 
   (`deploy/kind/policy.yaml`) with Calico, the chart with `deploy/environments/policy/micold.yaml`, and the `policy`
   suite (`crates/micold-e2e/tests/policy`): a probe pod reaches the database, DNS and an external 443
   stand-in and nothing else; only the gateway namespace reaches the API and web, and the ops port
-  only the monitoring namespace.
+  only the monitoring namespace. `daemons` (#3015) tries the policy of the daemon pods from a pod with their label, beside an ordinary
+  one that gets through, clones and pushes over TLS, and runs the chart's check with the policy there and deleted.
+
+**The daemon pods' policy on kind's own network** (#3015) is in the `workers` suite (`crates/micold-e2e/tests/workers/reach.rs`, full
+runs only): `r1` what the pods of a worker, a coordinator and an added daemon reach, `r2` off, on and an exception with a coordinator and a worker
+running, `r3` the check with the policy on, deleted, not enforced, and with a target nobody reaches. kind's network enforces policies with a kernel module
+(`nfnetlink_queue`) that some hosts lack, a cloud session among them: there these three fail and Calico is the way to try the policy. Row L26 of the local
+stack covers its start: checked, and a warning once the policy is deleted.
+
+**Stand-ins outside the cluster.** `scripts/e2e/e2e-kind-outside.sh` (sourced by the policy and workers scripts) runs one container beside the kind node that
+holds a public-looking address (203.0.113.10) and one address of each blocked range, with a route to each in the node. It answers on 443 with a
+certificate of a throwaway CA (`MICOLD_E2E_OUTSIDE_CA`) in front of the fake GitHub, and on 80 and 8443 in plain text.
+`crates/micold-e2e/src/fleet/outside.rs` has the addresses and one clone and push from a pod; `fleet/probe.rs` the probe pods;
+`fleet/network_policy.rs` the check's command as the notes print it. The render twins and the check's script with stand-in tools are in
+`scripts/tests/chart-policy.test.sh`.
 
 - `compose-example` runs `scripts/e2e/e2e-compose.sh` (no kind): it renders `deploy/examples/compose` with
   `docker compose config`, starts it with random secret files, polls `/readyz` and tears it down.
