@@ -792,8 +792,8 @@ pub enum RequestBody {
     /// The orchestrator's project registry, in identity order; answered `project_registry`
     /// (#2126 M4, FR-023).
     ListProjectRegistry,
-    /// Every coordinator of the tenant but `implicit`, with its runtime and no daemon; answered
-    /// `coordinators` (#2778, FR-001, FR-007).
+    /// Every coordinator of the tenant but `implicit` and the removed ones, with its runtime and no
+    /// daemon; answered `coordinators` (#2778, FR-001, FR-007).
     ListCoordinators,
     /// Add a repository to a registry project; answered `project_registry` (#2778, FR-083). As
     /// `update_project`; refused `invalid_repository_url`, `duplicate_repository`,
@@ -2590,8 +2590,8 @@ pub enum ServerBody {
         /// The coordinator as stored.
         coordinator: CoordinatorRow,
     },
-    /// The answer to `list_coordinators` (#2778, FR-001): every coordinator but `implicit`, by
-    /// name.
+    /// The answer to `list_coordinators` (#2778, FR-001): every coordinator but `implicit` and the
+    /// removed ones, by name.
     Coordinators {
         /// The coordinators.
         coordinators: Vec<CoordinatorView>,
@@ -3863,7 +3863,7 @@ pub struct Snapshot {
     /// Provisioned daemons (#1957).
     #[serde(default)]
     pub provisioned: Vec<ProvisionedSummary>,
-    /// Coordinators but `implicit`, by name (#2778, FR-001); never a daemon.
+    /// Coordinators but `implicit` and the removed ones, by name (#2778, FR-001); never a daemon.
     #[serde(default)]
     pub coordinators: Vec<CoordinatorView>,
     /// Each registry project's repositories, by identity (#2778, SC-014).

@@ -259,7 +259,7 @@ export interface OrchestratorApi {
   setProjectHarness(project: string, repository: string): Promise<RegistryProjectEntry[]>;
   /** A project's harness warnings, newest first (#2778, FR-095); empty until workspaces record them. */
   listProjectWarnings(project: string): Promise<ProjectWarning[]>;
-  /** Every coordinator but `implicit`, by name, with its runtime and no daemon (#2778, FR-001). The feed keeps the snapshot's list current. */
+  /** Every coordinator but `implicit` and the removed ones, by name, with its runtime and no daemon (#2778, FR-001). The feed keeps the snapshot's list current. */
   listCoordinators(): Promise<CoordinatorView[]>;
   /** Creates a coordinator (#2451). Refused `duplicate_name`, `reserved_name`, `invalid_name`, `unknown_project`, `too_many_projects`; `forbidden` for a viewer. */
   createCoordinator(name: string, projects: string[], choices?: CoordinatorChoicesWire): Promise<CoordinatorRow>;

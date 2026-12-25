@@ -4,7 +4,7 @@ import { ApiError } from "@micold/protocol";
 import en from "../../../../src/i18n/en.json";
 import { coordinatorTabKey } from "../../../../src/features/coordination/useCoordinatorTab";
 import { localeStore } from "../../../../src/i18n/localeStore";
-import { childRow, openDesk, press, push, questionRow, run, setRuntime, taskRow, withCoordinators } from "./support";
+import { childRow, openDesk, press, PROJECT, push, questionRow, run, setRuntime, taskRow, withCoordinators } from "./support";
 
 jest.mock("expo-router", () => require("../../../support/mockRouter").expoRouter);
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => ({ width: 1440, height: 900, scale: 1, fontScale: 1 }) }));
@@ -70,7 +70,7 @@ it("shows a refused start in words", async () => {
   jest.spyOn(mock.api.orchestrator, "startCoordinatorSession").mockRejectedValue(new ApiError("forbidden"));
   await press("desk-menu");
   await press("coordinator-start");
-  expect(screen.getByTestId("coordinator-failure")).toBeTruthy();
+  expect(screen.getByTestId("coordinator-failure")).toHaveTextContent(en["error.forbidden"]);
 });
 
 it("edits the projects, then removes after its confirmation and goes to another coordinator", async () => {
@@ -80,7 +80,7 @@ it("edits the projects, then removes after its confirmation and goes to another 
   await press("coordinator-edit");
   await label("Save");
   await waitFor(() => expect(screen.queryByTestId("new-coordinator-dialog")).toBeNull());
-  expect(edit).toHaveBeenCalled();
+  expect(edit).toHaveBeenCalledWith(id, [PROJECT]);
   await press("desk-menu");
   await press("coordinator-remove");
   await label(en["coordinator.remove.yes"]);
@@ -102,6 +102,17 @@ it("the Workers tab leads to a worker's question at the side", async () => {
   await press("child-question-u1");
   expect(screen.getByTestId("coordinator-children")).toBeTruthy();
   expect(screen.getByTestId("question-q1")).toBeTruthy();
+});
+
+it("the Workers tab counts a worker's repositories and folds the finished", async () => {
+  const { mock, id } = await desk({ alpha: "children" });
+  await push(mock, { type: "child", value: childRow(id, "u1", { workspace: ["api", "web"] }) }, { type: "child", value: childRow(id, "u2", { state: "done" }) });
+  expect(screen.getByTestId("child-project-u1")).toHaveTextContent(/2 repositories/);
+  expect(screen.queryByTestId("child-state-u2")).toBeNull();
+  await press("children-finished-toggle");
+  expect(screen.getByTestId("child-state-u2")).toHaveTextContent(en["child.state.done"]);
+  await press("children-finished-toggle");
+  expect(screen.queryByTestId("child-state-u2")).toBeNull();
 });
 
 it("a tab leaves the open worker", async () => {

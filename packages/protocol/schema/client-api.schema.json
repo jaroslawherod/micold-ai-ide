@@ -3433,7 +3433,7 @@
           "type": "object"
         },
         {
-          "description": "Every coordinator of the tenant but `implicit`, with its runtime and no daemon; answered\n`coordinators` (#2778, FR-001, FR-007).",
+          "description": "Every coordinator of the tenant but `implicit` and the removed ones, with its runtime and no\ndaemon; answered `coordinators` (#2778, FR-001, FR-007).",
           "properties": {
             "type": {
               "const": "list_coordinators",
@@ -11380,7 +11380,7 @@
           "type": "object"
         },
         {
-          "description": "The answer to `list_coordinators` (#2778, FR-001): every coordinator but `implicit`, by\nname.",
+          "description": "The answer to `list_coordinators` (#2778, FR-001): every coordinator but `implicit` and the\nremoved ones, by name.",
           "properties": {
             "coordinators": {
               "description": "The coordinators.",
@@ -12510,7 +12510,7 @@
         },
         "coordinators": {
           "default": [],
-          "description": "Coordinators but `implicit`, by name (#2778, FR-001); never a daemon.",
+          "description": "Coordinators but `implicit` and the removed ones, by name (#2778, FR-001); never a daemon.",
           "items": {
             "$ref": "#/definitions/CoordinatorView"
           },

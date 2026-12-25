@@ -133,7 +133,7 @@ export interface Snapshot {
   sessions: Session[];
   /** Provisioned daemons (#1957); absent from an orchestrator that offers none. */
   provisioned?: ProvisionedSummary[];
-  /** Coordinators but `implicit`, by name (#2778, FR-001); never a daemon. */
+  /** Coordinators but `implicit` and the removed ones, by name (#2778, FR-001); never a daemon. */
   coordinators?: CoordinatorView[];
   /** Each registry project's repositories, keyed by identity (#2778, SC-014). */
   projectRepositories?: ProjectRepositories[];

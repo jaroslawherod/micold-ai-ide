@@ -37,6 +37,14 @@ describe("follow the bottom", () => {
     expect(scrollToEnd).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps following when the view shrinks at the same offset, as under a banner (#2989)", async () => {
+    const { hook, scrollToEnd } = await setup();
+    await act(async () => hook.onScroll(scrolled(1500)));
+    await act(async () => hook.onScroll({ nativeEvent: at(1500, 2000, 400) } as unknown as NativeSyntheticEvent<NativeScrollEvent>));
+    await act(async () => hook.onContentSizeChange());
+    expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  });
+
   it("follows again after a send, while scrolled up", async () => {
     const { hook, scrollToEnd } = await setup();
     await act(async () => hook.onScroll(scrolled(200)));
