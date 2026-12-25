@@ -193,6 +193,12 @@ reviews:
     snapshot: "0ac8ed924976e616e238825af91f9e9790f131c3:9fa6d7848d19ef21da0012eb32812bc17958621e"
     head: 9fa6d7848d19ef21da0012eb32812bc17958621e
     verdict: "pending: dispatched by the orchestrator, scoped to the fix diff"
+  - review: review-A
+    round: 2
+    scope: M1
+    snapshot: "0ac8ed924976e616e238825af91f9e9790f131c3:9fa6d7848d19ef21da0012eb32812bc17958621e"
+    head: 9fa6d7848d19ef21da0012eb32812bc17958621e
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
