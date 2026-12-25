@@ -133,18 +133,24 @@ impl Rig {
     }
 
     /// Makes the coordinator `name`, which runs in `session`.
-    async fn coordinator(&self, name: &str, session: &str) {
+    async fn coordinator(&self, name: &str, session: &str) -> String {
         let make = json!({"id": 1, "type": "create_coordinator", "name": name,
             "projects": [PROJECT]});
         let made = self.api.client().await.ask(make).await;
         let coordinator = made["coordinator"]["id"].as_str().unwrap().to_owned();
-        let session = session.to_owned();
+        self.runs(&coordinator, session, PodState::Running).await;
+        coordinator
+    }
+
+    /// The runtime of `coordinator` is in `state`.
+    async fn runs(&self, coordinator: &str, session: &str, state: PodState) {
+        let (coordinator, session) = (coordinator.to_owned(), session.to_owned());
         self.stored(move |db| {
             SqlCoordinatorRuntimeStore::new(db, TenantId::default())
                 .put(&RuntimeRow {
                     coordinator,
                     placement: Placement::None,
-                    state: PodState::Running,
+                    state,
                     cause: None,
                     cause_detail: None,
                     instance: None,
@@ -525,6 +531,36 @@ async fn a_hold_and_a_first_mark_survive_a_restart() {
     })
     .await;
     assert!(rig.item(&a).await.hold.is_some());
+}
+
+/// FR-018: what a first task lacks reaches a client that has the board open, also when no task moved.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_hears_of_a_change_of_what_a_first_task_lacks() {
+    const OTHER: &str = "7b1f3a52-0000-4000-8000-000000000002";
+    let rig = Rig::start().await;
+    let web = rig.coordinator("web", OTHER).await;
+    rig.kanban(json!({"limits": {"plan": 1}})).await;
+    rig.start_worker(&rig.enqueue("Paging").await).await;
+    let first = rig.enqueue_as(OTHER, "First").await;
+    rig.run_first(&first, &[]).await;
+    let mut ws = rig.api.client().await;
+    let subscribe = json!({"id": 1, "type": "subscribe"});
+    let seen = ws.ask(subscribe).await["snapshot"]["tasks"].clone();
+    let of_first = |t: &&Value| t["id"] == *first;
+    let row = seen.as_array().unwrap().iter().find(of_first);
+    assert_eq!(row.unwrap()["first"]["lacks"]["cause"], "room");
+
+    rig.runs(&web, OTHER, PodState::Failed).await;
+    let told = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let changes = ws.changes().await;
+            let said = |c: &Value| c.to_string().contains("coordinator_stopped");
+            if changes.iter().any(said) {
+                return;
+            }
+        }
+    });
+    told.await.expect("the client is told");
 }
 
 /// US2, E4: two coordinators that ask all the time and auto-start never get the room of a first task.

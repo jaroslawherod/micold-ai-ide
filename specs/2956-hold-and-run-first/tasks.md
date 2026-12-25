@@ -173,9 +173,9 @@ test (`hold_and_first.rs`), it is written first in that step.
 
 - [ ] T034 [US4] Run the `ui-design` skill on contracts/client-api.md *User interface*; add the rules it finds to that section; make the
       annotated screenshot of the four states in both themes before client code (no mockup covers the board)
-- [ ] T035 [US4] Failing test in `tests/orchestrator/ws_board_contract.rs`: the clients are woken when what a first task lacks changes; check
+- [X] T035 [US4] Failing test in `tests/orchestrator/ws_board_contract.rs`: the clients are woken when what a first task lacks changes; check
       that every new request, refusal, mark and cause has its scenario (T014, T020, T026) and add what is missing
-- [ ] T036 [US4] Wake the clients (`messages_changed`) from orch `platform/ws.rs` and `host_room.rs` when what a first task lacks changed
+- [X] T036 [US4] Wake the clients (`messages_changed`) from orch `platform/ws.rs` and `host_room.rs` when what a first task lacks changed
 - [ ] T037 [US4] Failing vitest tests, then implement: marks, texts, "{count} on hold", the holders of a first task's full kinds with those that need a person marked (FR-018), actions and `mayDecide` in
       `client/{BoardItem,BoardColumn,BoardPane}.tsx`, `board.ts`, `useItemText.ts`; keys `board.hold.*`, `board.first.*` in
       `apps/client/src/i18n/{en,pl}.json` with ICU plurals; `board.columnEmpty` only when the column has no item

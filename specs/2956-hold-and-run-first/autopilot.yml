@@ -308,6 +308,18 @@ decisions:
     answer: "Just before the words go into the live session, so that a resume without room goes back untold. hold_note stays, with told: the last move and the report it covered."
     by: agent-resolved
     evidence: "crates/micold-orchestrator/src/coordination/board.rs tell_resumed, tell_move, tell_again; research.md R7"
+  - id: D38
+    phase: milestones
+    question: "T036: what wakes the clients when only what a first task lacks changed?"
+    answer: "Nothing has to: the feed lists the tasks every second (platform/feed.rs POLL) and sends each row that differs. A test holds it to 5 s."
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/tests/hold_and_first.rs a_client_hears_of_a_change_of_what_a_first_task_lacks"
+  - id: D39
+    phase: milestones
+    question: "How does link_start tell a task that was held while its worker started (FR-031)?"
+    answer: "SqlQueueStore::link_unit links and, for a held task, sets brief_due and the hold_note in the same transaction; the caller types no brief when brief_due is set."
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/src/coordination/queue_store.rs link_unit; tests board_sessions.rs a_task_held_while_its_worker_starts_gets_its_brief_after_the_resume"
 reviews:
   - review: Spec 2956
     round: 1
