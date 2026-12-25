@@ -22,15 +22,10 @@
 //! budget is the user's mistake, an unenforceable one is the environment's limitation.
 
 pub mod agent_guide;
-pub mod argv;
 pub mod basic_image;
-pub mod cli;
 pub mod dialect;
 pub mod exec;
-#[cfg(any(test, feature = "kube-fake"))]
-pub mod hostile_host;
 pub mod image;
-pub mod lifecycle;
 pub mod parse;
 pub mod pathmap;
 pub mod placement;
@@ -604,7 +599,7 @@ impl DeliveryMount {
 ///
 /// The fix is a directory the *application* owns, mounted at that path. It is not the user's home
 /// and nothing of theirs is ever copied into it: `ls ~` inside a session lists what previous
-/// sessions wrote there and nothing else, which is what `sandbox_real_boundary` asserts. Because it
+/// sessions wrote there and nothing else. Because it
 /// lives under the state directory it also survives container recreation, so an AI CLI's own
 /// settings persist exactly as far as the daemon's do (FR-011).
 ///

@@ -23,7 +23,6 @@ use micold_core::platform::protocol::messages::{
 use micold_core::sessions::session::{SessionId, SessionLocation};
 use micold_core::sessions::structured::attachment::{admit, ImageAttachment};
 use micold_core::sessions::structured::control::encode_interrupt;
-use micold_core::sessions::structured::transcript::{EntryKind, Transcript};
 use micold_core::sessions::structured::{
     encode_user_message, SequencedEvent, StructuredEvent, TurnId, UserMessageRefusal,
 };
@@ -250,6 +249,24 @@ impl Window {
             .map(|(_, at)| *at)
             .collect()
     }
+}
+
+/// For each turn that ended, in order: whether an `InterruptAsked` note was written while it ran,
+/// which is what a client draws as an interrupted turn.
+fn closed_interrupted(events: &[SequencedEvent]) -> Vec<bool> {
+    let mut closed = Vec::new();
+    let mut asked = false;
+    for e in events {
+        match e.event {
+            StructuredEvent::InterruptAsked => asked = true,
+            StructuredEvent::Result { .. } | StructuredEvent::TurnEndedWithoutResult => {
+                closed.push(asked);
+                asked = false;
+            }
+            _ => {}
+        }
+    }
+    closed
 }
 
 fn assert_ack(answer: &DaemonMsg, what: &str) {
@@ -1123,19 +1140,10 @@ async fn an_interrupt_ends_the_turn_and_the_same_process_runs_on() {
         .filter(|e| e.event == StructuredEvent::InterruptAsked)
         .count();
     assert_eq!(notes, 20, "one InterruptAsked note per interrupt");
-    let mut transcript = Transcript::new();
-    transcript.apply(0, &events, false);
-    let interrupted = transcript
-        .entries()
-        .filter(|e| matches!(e.kind(), EntryKind::Interrupted))
-        .count();
-    assert_eq!(interrupted, 20, "each turn closes Interrupted");
-    assert!(
-        matches!(
-            transcript.entries().last().map(|e| e.kind()),
-            Some(EntryKind::Interrupted)
-        ),
-        "the transcript ends Interrupted"
+    assert_eq!(
+        closed_interrupted(&events),
+        vec![true; 20],
+        "each turn closes interrupted"
     );
     state.stop_session(id);
 }
@@ -1464,14 +1472,10 @@ async fn an_interrupt_withdraws_the_turns_pending_permission_request() {
     );
 
     let events: Vec<SequencedEvent> = one.events.iter().map(|(e, _)| e.clone()).collect();
-    let mut transcript = Transcript::new();
-    transcript.apply(0, &events, false);
-    assert!(
-        matches!(
-            transcript.entries().last().map(|e| e.kind()),
-            Some(EntryKind::Interrupted)
-        ),
-        "the turn closes Interrupted"
+    assert_eq!(
+        closed_interrupted(&events).last(),
+        Some(&true),
+        "the turn closes interrupted"
     );
     assert_eq!(stand_in_pid(dir), pid, "the same process runs on");
     assert_eq!(structured::starts(dir), 1, "never restarted");

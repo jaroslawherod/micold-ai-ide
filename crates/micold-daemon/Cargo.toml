@@ -83,7 +83,7 @@ postcard = { workspace = true }
 micold-e2e = { path = "../micold-e2e" }
 # Turns `test-env` on for the daemon's own tests, the spawned binary included.
 micold-daemon = { path = ".", features = ["test-env"] }
-micold-core = { workspace = true, features = ["kube-fake", "test-support"] }
+micold-core = { workspace = true, features = ["test-support"] }
 tempfile = { workspace = true }
 # `git_credential_config.rs` decodes the basic-auth header its fake forge receives (#1530).
 base64 = { workspace = true }

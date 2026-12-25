@@ -35,12 +35,15 @@ shapes:
 Three jobs on a documentation-only run.
 
 `sandbox against a real runtime` builds the `:dev` sandbox image from the branch and then runs the
-`sandbox_real_*` tests of `micold-core`, from the
-[real-runtime archive](#real-runtime-tests-run-from-one-archive). The suites of `micold-daemon` that
-brought a daemon up in a container are gone (#2492): a daemon starts only in a pod. Locally:
+`sandbox_real_*` tests of `micold-core`, which check that image, from the
+[real-runtime archive](#real-runtime-tests-run-from-one-archive). The suites that brought a daemon
+up in a container went with the container lifecycle code (#2998). Locally:
 `mise run image && mise run test-sandbox`; off by default.
 
-The remote-daemon-over-sshd job (feature 489) is gone (#2826): containers are the supported runtime. The `ssh_real_*` tests stay in the tree, off by default (`ssh-real-runtime`), and nothing in CI runs them.
+The `container daemon end to end` job (#1281) drove the desktop client's container bring-up; it was
+retired with the desktop app (#1959).
+
+The remote-daemon-over-sshd job (feature 489) is gone (#2826), and its `ssh_real_*` tests went with the system SSH runner (#2998).
 
 `docs check` is deliberately unconditional: it is the one gate a documentation-only change can
 actually break, so skipping the build must not skip it. Delete a required document and the run
@@ -556,11 +559,10 @@ with one `mod <former file name>;` per file:
 | `sessions` | session start, supervision, activity and attention, mutation semantics |
 | `settings` | the `*_setting` and `settings_*` files, the catalog and pane layout |
 | `mcp` | the `mcp_*`, `worktree_*`, `env_include_*` and review files (not `hooks_receiver`, which installs a global `tracing` subscriber) |
-| `ssh_real` | the `ssh_real_*` suite (`--features ssh-real-runtime`) |
 
 - **Test names keep their file name**: `mutation_semantics::<test>` where it was `<test>` in the
-  `mutation_semantics` binary, so the `sandbox_real_` and `ssh_real_` name filters of `mise.toml`
-  and `ci.yml` still match, and `cargo test -p micold-daemon -- --list` lists the same tests.
+  `mutation_semantics` binary, so the `sandbox_real_` name filter of `mise.toml`
+  and `ci.yml` still matches, and `cargo test -p micold-daemon -- --list` lists the same tests.
 - **Support files** (`tests/support/*.rs`) are declared once per binary in its `main.rs`; the
   modules take them with `use crate::conn;`. File-level `#![cfg(...)]` attributes stay at the top
   of the module file, where they gate that module alone.

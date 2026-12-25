@@ -21,10 +21,6 @@ path = "src/lib.rs"
 # platform, which is the property that keeps the adapter layer's cross-platform coverage honest
 # (Principle VI). The `sandbox-runtime` CI job turns it on, on Linux only.
 sandbox-real-runtime = []
-# Feature 489: the stale-daemon fixture suffix is honoured only under this feature (research R10).
-ssh-real-runtime = []
-# Feature 686: exposes `kube::fake::FakeCluster` to client tests.
-kube-fake = []
 # #1537: the retired `MICOLD_DATA_DIR` is read only with this feature, which the crate's own tests
 # turn on (a dev-dependency on itself) and the daemon's `test-env` forwards.
 test-env = []
@@ -159,22 +155,6 @@ path = "tests/review_git.rs"
 [[test]]
 name = "sandbox_real_basic_image"
 path = "tests/sandbox_real_basic_image.rs"
-
-[[test]]
-name = "sandbox_real_enable"
-path = "tests/sandbox_real_enable.rs"
-
-[[test]]
-name = "sandbox_real_handshake"
-path = "tests/sandbox_real_handshake.rs"
-
-[[test]]
-name = "sandbox_real_lifecycle"
-path = "tests/sandbox_real_lifecycle.rs"
-
-[[test]]
-name = "sandbox_real_storage"
-path = "tests/sandbox_real_storage.rs"
 
 [[test]]
 name = "terminal_backend"

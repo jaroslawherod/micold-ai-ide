@@ -158,6 +158,8 @@ pub struct Parking {
     pub go_on_due: bool,
     /// Its session was seen without a process while the unit was failed or stopped (#2885).
     pub seen_down: bool,
+    /// Its item is over and it was parked, and its session is still to be stopped (#2886).
+    pub stop_due: bool,
 }
 
 /// The workspace a unit was started in, read once at start and kept (FR-097): a harness switched

@@ -220,8 +220,7 @@ mod oom_tests {
     use super::*;
 
     /// #2775: a session's process is the OOM killer's first choice over the daemon. Before the
-    /// fix the child kept the daemon's value, and the daemon was killed whenever
-    /// the kernel picked it instead of the runaway allocation.
+    /// fix the child kept the daemon's value, and the daemon was killed whenever the kernel picked the daemon instead of the runaway allocation.
     #[test]
     fn an_adopted_child_is_preferred_over_the_daemon_by_the_oom_killer() {
         let mut child = std::process::Command::new("sleep")
