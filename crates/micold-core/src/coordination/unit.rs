@@ -156,6 +156,8 @@ pub struct Parking {
     pub brief_due: bool,
     /// It was started again by a user and has not been told to go on yet (#2884).
     pub go_on_due: bool,
+    /// Its session was seen without a process while the unit was failed or stopped (#2885).
+    pub seen_down: bool,
 }
 
 /// The workspace a unit was started in, read once at start and kept (FR-097): a harness switched

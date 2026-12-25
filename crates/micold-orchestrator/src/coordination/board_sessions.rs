@@ -30,6 +30,9 @@ use crate::fleet::directory::{CreateOptions, LinkDirectory};
 const RESUME_SECS: i64 = 60;
 /// The failed resumes after which the session is replaced.
 const RESUME_TRIES: u32 = 3;
+/// How many more failed claims a create whose answer was lost waits for its session to be listed,
+/// before another is made.
+const LISTED_TRIES: u32 = 3;
 /// How long a stop may take to show, in seconds: then the session is taken as running.
 pub(super) const STOP_SECS: i64 = 30;
 
@@ -40,9 +43,6 @@ pub struct Looks {
     idle: Mutex<BTreeSet<String>>,
     up: Mutex<BTreeSet<String>>,
     lost: Mutex<BTreeSet<String>>,
-    /// The sessions of failed workers that were seen without a process, over all looks: one that
-    /// runs after that was started again, and did not only fall silent.
-    down: Mutex<BTreeSet<String>>,
     /// The sessions of the tasks on hold that were seen without a process (#2956).
     held: Mutex<BTreeSet<String>>,
 }
@@ -504,20 +504,18 @@ fn started_again(
     let (mut pointers, mut revived) = (Vec::new(), false);
     for &(task, unit, session) in ended {
         let row = snapshot.sessions.iter().find(|s| s.id == session);
-        let was_down = {
-            let mut down = env.looks.down.lock();
-            let down = down.as_mut().unwrap_or_else(|e| e.get_mut());
-            match seen(snapshot, unit, row) {
-                Seen::Down => {
-                    down.insert(session.to_owned());
-                    continue;
-                }
-                Seen::Starting | Seen::Unknown => continue,
-                // Only an exit makes a worker `stopped`.
-                Seen::Live { .. } => {
-                    unit.record.state == UnitState::Stopped || down.contains(session)
-                }
+        let was_down = match seen(snapshot, unit, row) {
+            Seen::Down => {
+                // Stored: a restart of this process must not forget it (#2885).
+                env.queue
+                    .queue
+                    .set_seen_down(&unit.record.id, true)
+                    .map_err(internal)?;
+                continue;
             }
+            Seen::Starting | Seen::Unknown => continue,
+            // Only an exit makes a worker `stopped`.
+            Seen::Live { .. } => unit.record.state == UnitState::Stopped || unit.parking.seen_down,
         };
         if !was_down || !twice(&env.looks.up, &mut now.up, session) {
             continue;
@@ -527,11 +525,7 @@ fn started_again(
             tracing::warn!(unit = id.as_str(), %error, "board: a worker is live again and not taken");
             continue;
         }
-        env.looks
-            .down
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(session);
+        env.queue.queue.set_seen_down(id, false).map_err(internal)?;
         env.queue.queue.unpark_unit(id).map_err(internal)?;
         (env.came_up)(id.as_str());
         revived = true;
@@ -754,7 +748,7 @@ fn bring_back(
         return Ok(());
     }
     if failures >= RESUME_TRIES {
-        return replace(env, h, snapshot, session, at);
+        return replace(env, h, snapshot, session, at, failures);
     }
     if at == Seen::Starting {
         // Somebody or its daemon starts it.
@@ -777,6 +771,7 @@ fn replace(
     snapshot: &Snapshot,
     session: Option<&Session>,
     at: Seen,
+    failures: u32,
 ) -> Result<(), CoordinatorCallError> {
     let queue = &env.queue;
     let (task, unit) = (h.task.task.id.as_str(), &h.unit.record.id);
@@ -791,6 +786,11 @@ fn replace(
         None => None,
         Some(known) => made(env, snapshot, h, &location.id, known)?,
     };
+    // A create that was made and not seen yet may be listed late: wait some claims for it, then
+    // make another (the stored list is then taken again).
+    if known.is_some() && left.is_none() && failures < RESUME_TRIES + LISTED_TRIES {
+        return Ok(());
+    }
     let new = match left {
         Some(session) => session,
         None => {
