@@ -686,8 +686,14 @@ async fn build_provisioning(
         Arc::clone(handle),
         tenant.clone(),
     ));
+    let of_worker = Arc::new(
+        crate::coordination::worker_pods_store::SqlWorkerPodStore::new(
+            Arc::clone(handle),
+            tenant.clone(),
+        ),
+    );
     let provisioners: Vec<Arc<dyn provisioning::Provisioner>> =
-        provisioner_for(settings, Arc::clone(&clock))
+        provisioner_for(settings, Arc::clone(&clock), of_worker)
             .await
             .into_iter()
             .collect();
@@ -715,7 +721,13 @@ async fn build_provisioning(
                     client.clone(),
                     namespace,
                 )),
-                instances: Arc::new(provisioning::crd::KubeInstances::new(client, namespace)),
+                instances: Arc::new(provisioning::crd::KubeInstances::new(
+                    client.clone(),
+                    namespace,
+                )),
+                settings: Arc::new(provisioning::worker_settings::KubeWorkerSettings::new(
+                    client, namespace,
+                )),
                 name: settings.crd_template.clone(),
                 relink_secs: settings.coordinator_relink_secs,
                 on_unlinked: settings.coordinator_on_unlinked,
@@ -779,10 +791,11 @@ fn attach_listener_api(
 async fn provisioner_for(
     settings: &config::ProvisioningSettings,
     clock: provisioning::Clock,
+    of_worker: Arc<dyn provisioning::worker_settings::SettingsOfWorker>,
 ) -> Option<Arc<dyn provisioning::Provisioner>> {
     match settings.backend {
         config::Backend::Pod => pod_provisioner(settings),
-        config::Backend::Crd => crd_provisioner(settings, clock).await,
+        config::Backend::Crd => crd_provisioner(settings, clock, of_worker).await,
     }
 }
 
@@ -790,6 +803,7 @@ async fn provisioner_for(
 async fn crd_provisioner(
     settings: &config::ProvisioningSettings,
     clock: provisioning::Clock,
+    of_worker: Arc<dyn provisioning::worker_settings::SettingsOfWorker>,
 ) -> Option<Arc<dyn provisioning::Provisioner>> {
     use crate::fleet::provisioning::crd::{CrdBounds, CrdProvisioner, KubeInstances};
     let namespace = settings.pod_namespace.as_deref()?;
@@ -805,7 +819,7 @@ async fn crd_provisioner(
         namespace,
         &settings.listener_lease,
     );
-    Some(Arc::new(CrdProvisioner::new(
+    let provisioner = CrdProvisioner::new(
         Arc::new(KubeInstances::new(client, namespace)),
         Arc::new(lease),
         &settings.crd_template,
@@ -814,7 +828,8 @@ async fn crd_provisioner(
             ..CrdBounds::default()
         },
         clock,
-    )))
+    );
+    Some(Arc::new(provisioner.with_settings(of_worker)))
 }
 
 /// The pod provisioner over the in-cluster API, when the settings name the sessions namespace and

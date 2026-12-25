@@ -49,6 +49,7 @@ use crate::fleet::directory::{InProcess, LinkDirectory};
 use crate::fleet::link_start::{project_holding, LinkStartOps};
 use crate::fleet::provisioned_store::{MadeFor, ProvisionedRow};
 use crate::fleet::provisioning::crd::read_template;
+use crate::fleet::provisioning::worker_settings::{refer_to_settings, SettingsError};
 use crate::fleet::provisioning::{ProvisioningService, PROVISIONED_ID_PREFIX};
 use crate::platform::runtime::Shared;
 use crate::trackers::tokens::TokenService;
@@ -183,7 +184,16 @@ impl WorkerPods {
                     }
                 }
             }
+            let mut referred = false;
             loop {
+                if !referred {
+                    match pods.refer_to_settings().await {
+                        Ok(()) => referred = true,
+                        Err(error) => {
+                            tracing::warn!(%error, "worker pods: not all refer to their project's values yet");
+                        }
+                    }
+                }
                 match pods.orphans().await {
                     Ok(ids) => {
                         for id in ids {
@@ -200,6 +210,48 @@ impl WorkerPods {
         let stopped = self.stopped.clone();
         self.runtime
             .spawn(async move { stopped.run_until_cancelled_owned(boot).await });
+    }
+
+    /// Give the instances from before #2996 the reference to their project's values. Each one made
+    /// since has it, so one pass over all of them is enough.
+    async fn refer_to_settings(&self) -> Result<(), String> {
+        let workers = self
+            .db(|tokens| {
+                let rows = tokens.worker_pods.list().map_err(text)?.into_iter();
+                let named = rows.filter_map(|row| {
+                    let instance = instance_name(row.instance.as_deref()?);
+                    Some((instance, tokens.worker_pods.settings_name(&row.project)))
+                });
+                Ok(named.collect::<Vec<_>>())
+            })
+            .await?;
+        refer_to_settings(&*self.hands.template.instances, &workers).await
+    }
+
+    /// Delete the values of the deleted `project` in the cluster, tried again until it is done or
+    /// the orchestrator stops. A project that is added again meanwhile cannot lose new values: a
+    /// confirmation needs the cluster that does not answer yet.
+    pub(crate) fn drop_settings(self: &Arc<Self>, tokens: &TokenService, project: &str) {
+        let name = tokens.worker_pods.settings_name(project);
+        let pods = Arc::clone(self);
+        let dropping = async move {
+            loop {
+                match pods.hands.template.settings.delete(&name).await {
+                    Ok(()) | Err(SettingsError::NotFound) => break,
+                    Err(error) => {
+                        tracing::warn!(
+                            name,
+                            ?error,
+                            "worker settings of a deleted project are not deleted yet"
+                        );
+                        tokio::time::sleep(pods.poll).await;
+                    }
+                }
+            }
+        };
+        let stopped = self.stopped.clone();
+        self.runtime
+            .spawn(async move { stopped.run_until_cancelled_owned(dropping).await });
     }
 
     /// Give `unit`'s row its task, or wake the one it has.

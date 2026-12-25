@@ -20,7 +20,7 @@ use micold_core::fleet::daemon_instance::crd::{
 use micold_core::fleet::daemon_instance::names::instance_name;
 use micold_core::fleet::daemon_instance::{
     DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, ParentRef, Phase, Reason,
-    Retention, Role, TemplateRef,
+    Retention, Role, TemplateRef, WorkerSettingsRef,
 };
 use micold_core::fleet::provisioning::{
     FailureCause, FieldError, KindSettings, ProvisionEvent, ProvisionFailure, ProvisionKind, Room,
@@ -28,6 +28,7 @@ use micold_core::fleet::provisioning::{
 };
 
 use super::supervisor::Clock;
+use super::worker_settings::SettingsOfWorker;
 use super::{
     Availability, CreatedResource, Leftovers, Prepared, Provisioner, RoomPolicy, StartRun, Started,
     TargetState,
@@ -57,7 +58,7 @@ pub enum InstanceError {
     Other(String),
 }
 
-/// The orchestrator's rights on `DaemonInstance`s: create, get, list, patch `suspended`, delete.
+/// The orchestrator's rights on `DaemonInstance`s: create, get, list, patch, delete.
 pub trait InstanceApi: Send + Sync {
     /// Create `name` with `spec`.
     fn create<'a>(
@@ -73,6 +74,12 @@ pub trait InstanceApi: Send + Sync {
         name: &'a str,
         suspended: bool,
     ) -> BoxFuture<'a, Result<(), InstanceError>>;
+    /// Patch `spec.workerSettingsRef`, which may be set once.
+    fn set_worker_settings<'a>(
+        &'a self,
+        name: &'a str,
+        settings: &'a WorkerSettingsRef,
+    ) -> BoxFuture<'a, Result<(), InstanceError>>;
     /// Delete `name`.
     fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<(), InstanceError>>;
     /// Every instance, by name.
@@ -82,6 +89,18 @@ pub trait InstanceApi: Send + Sync {
 /// The field manager of the orchestrator's writes.
 pub const FIELD_MANAGER: &str = "micold-orchestrator";
 
+/// The objects of our API group's `kind` in `namespace`.
+pub(super) fn objects_of(
+    client: kube::Client,
+    namespace: &str,
+    kind: &str,
+    plural: &str,
+) -> kube::Api<kube::api::DynamicObject> {
+    let gvk = kube::api::GroupVersionKind::gvk(GROUP, VERSION, kind);
+    let resource = kube::api::ApiResource::from_gvk_with_plural(&gvk, plural);
+    kube::Api::namespaced_with(client, namespace, &resource)
+}
+
 /// [`InstanceApi`] over `kube`.
 pub struct KubeInstances {
     api: kube::Api<kube::api::DynamicObject>,
@@ -90,11 +109,24 @@ pub struct KubeInstances {
 impl KubeInstances {
     /// The instances of `namespace`.
     pub fn new(client: kube::Client, namespace: &str) -> Self {
-        let gvk = kube::api::GroupVersionKind::gvk(GROUP, VERSION, INSTANCE_KIND);
-        let resource = kube::api::ApiResource::from_gvk_with_plural(&gvk, INSTANCE_PLURAL);
         Self {
-            api: kube::Api::namespaced_with(client, namespace, &resource),
+            api: objects_of(client, namespace, INSTANCE_KIND, INSTANCE_PLURAL),
         }
+    }
+}
+
+impl KubeInstances {
+    async fn merge_spec(&self, name: &str, spec: serde_json::Value) -> Result<(), InstanceError> {
+        let body = serde_json::json!({ "spec": spec });
+        self.api
+            .patch(
+                name,
+                &kube::api::PatchParams::default(),
+                &kube::api::Patch::Merge(&body),
+            )
+            .await
+            .map(|_| ())
+            .map_err(instance_error)
     }
 }
 
@@ -158,18 +190,15 @@ impl InstanceApi for KubeInstances {
         name: &'a str,
         suspended: bool,
     ) -> BoxFuture<'a, Result<(), InstanceError>> {
-        Box::pin(async move {
-            let body = serde_json::json!({"spec": {"suspended": suspended}});
-            self.api
-                .patch(
-                    name,
-                    &kube::api::PatchParams::default(),
-                    &kube::api::Patch::Merge(&body),
-                )
-                .await
-                .map(|_| ())
-                .map_err(instance_error)
-        })
+        Box::pin(self.merge_spec(name, serde_json::json!({ "suspended": suspended })))
+    }
+
+    fn set_worker_settings<'a>(
+        &'a self,
+        name: &'a str,
+        settings: &'a WorkerSettingsRef,
+    ) -> BoxFuture<'a, Result<(), InstanceError>> {
+        Box::pin(self.merge_spec(name, serde_json::json!({ "workerSettingsRef": settings })))
     }
 
     fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<(), InstanceError>> {
@@ -231,10 +260,8 @@ pub struct KubeTemplates {
 impl KubeTemplates {
     /// The templates of `namespace`.
     pub fn new(client: kube::Client, namespace: &str) -> Self {
-        let gvk = kube::api::GroupVersionKind::gvk(GROUP, VERSION, TEMPLATE_KIND);
-        let resource = kube::api::ApiResource::from_gvk_with_plural(&gvk, TEMPLATE_PLURAL);
         Self {
-            api: kube::Api::namespaced_with(client, namespace, &resource),
+            api: objects_of(client, namespace, TEMPLATE_KIND, TEMPLATE_PLURAL),
         }
     }
 }
@@ -281,6 +308,7 @@ pub struct CrdProvisioner {
     template: String,
     bounds: CrdBounds,
     clock: Clock,
+    settings: Option<Arc<dyn SettingsOfWorker>>,
 }
 
 /// The cause the owner sees for a listener-written failure reason.
@@ -343,10 +371,35 @@ impl CrdProvisioner {
             template: template.to_owned(),
             bounds,
             clock,
+            settings: None,
         }
     }
 
-    fn spec_of(&self, daemon: &ProvisionedRow) -> DaemonInstanceSpec {
+    /// Workers' instances refer to their project's values, as `settings` names them (#2996).
+    pub fn with_settings(mut self, settings: Arc<dyn SettingsOfWorker>) -> Self {
+        self.settings = Some(settings);
+        self
+    }
+
+    /// The object with the values of the project that the worker of `daemon` works on. Not read is
+    /// an error: an instance made without it would run with none of them, unnoticed.
+    async fn settings_of(
+        &self,
+        daemon: &ProvisionedRow,
+    ) -> Result<Option<WorkerSettingsRef>, String> {
+        let (MadeFor::Worker { .. }, Some(settings)) = (&daemon.made_for, &self.settings) else {
+            return Ok(None);
+        };
+        let (settings, id) = (Arc::clone(settings), daemon.id.clone());
+        let name = tokio::task::spawn_blocking(move || settings.settings_of(&id))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        Ok(name.map(|name| WorkerSettingsRef { name }))
+    }
+
+    async fn spec_of(&self, daemon: &ProvisionedRow) -> Result<DaemonInstanceSpec, String> {
+        let worker_settings_ref = self.settings_of(daemon).await?;
         let (role, parent) = match &daemon.made_for {
             MadeFor::Owner | MadeFor::Coordinator => (Role::Coordinator, None),
             // The coordinator's stable name: for people, never looked up (#2915 R3).
@@ -357,7 +410,7 @@ impl CrdProvisioner {
                 }),
             ),
         };
-        DaemonInstanceSpec {
+        Ok(DaemonInstanceSpec {
             template_ref: TemplateRef {
                 name: self.template.clone(),
             },
@@ -365,8 +418,9 @@ impl CrdProvisioner {
             parent,
             daemon_id: daemon.id.clone(),
             display_name: daemon.name.chars().take(80).collect(),
+            worker_settings_ref,
             suspended: false,
-        }
+        })
     }
 
     /// Whether the listener lease was renewed within the bound.
@@ -384,7 +438,8 @@ impl CrdProvisioner {
         let internal = |e: String| {
             ProvisionFailure::new(Step::CreatePod, FailureCause::Internal).with_output(e)
         };
-        match self.instances.create(name, &self.spec_of(daemon)).await {
+        let spec = self.spec_of(daemon).await.map_err(internal)?;
+        match self.instances.create(name, &spec).await {
             Ok(()) => Ok(()),
             Err(InstanceError::AlreadyExists) => {
                 match self.instances.get(name).await.map_err(internal)? {
@@ -545,7 +600,8 @@ impl Provisioner for CrdProvisioner {
             // listener builds the pod with no token: the daemon enrolled and holds its certificate
             // (one that does not is `TargetState::Emptied`).
             let name = instance_name(&daemon.id);
-            match self.instances.create(&name, &self.spec_of(daemon)).await {
+            let spec = self.spec_of(daemon).await?;
+            match self.instances.create(&name, &spec).await {
                 Ok(()) => Ok(true),
                 Err(InstanceError::AlreadyExists) => Ok(false),
                 Err(e) => Err(format!("{e:?}")),

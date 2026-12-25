@@ -12,6 +12,7 @@ use micold_core::coordination::coordinator_pod::{Placement, PodState};
 use micold_core::coordination::places::{Asks, Book, Claim, Refused, Waiting};
 use micold_core::coordination::worker_pod::{Over, StartStep, WorkerRecord, WorkerState};
 use micold_core::fleet::daemon_instance::names::instance_name;
+use micold_core::fleet::daemon_instance::worker_settings::settings_name;
 use micold_core::fleet::provisioning::{ProvisionKind, ProvisionState, Step};
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::StoreError;
@@ -20,6 +21,7 @@ use sqlx::{AnyConnection, Row as _};
 
 use super::coordinator_runtime_store::{runtime_rows_in, RuntimeRow};
 use crate::fleet::provisioned_store::{Desired, ProvisionedRow, SqlProvisionedStore};
+use crate::fleet::provisioning::worker_settings::SettingsOfWorker;
 use crate::platform::store::StoreHandle;
 
 const COLUMNS: &str = "unit_id, coordinator, project, branch, worktree, task_id, start_id, state, \
@@ -214,6 +216,28 @@ impl SqlWorkerPodStore {
                 .await
         })?;
         Ok(until.flatten())
+    }
+}
+
+impl SqlWorkerPodStore {
+    /// The name of the object that has the values of `project` for its workers (#2996).
+    pub fn settings_name(&self, project: &str) -> String {
+        settings_name(self.tenant.as_str(), project)
+    }
+}
+
+impl SettingsOfWorker for SqlWorkerPodStore {
+    fn settings_of(&self, daemon: &str) -> Result<Option<String>, StoreError> {
+        let project: Option<String> = self.db.run(async {
+            sqlx::query_scalar(
+                "SELECT project FROM worker_pods WHERE tenant_id = $1 AND instance = $2",
+            )
+            .bind(self.tenant())
+            .bind(daemon.to_owned())
+            .fetch_optional(self.db.pool())
+            .await
+        })?;
+        Ok(project.map(|project| self.settings_name(&project)))
     }
 }
 

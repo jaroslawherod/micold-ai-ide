@@ -28,7 +28,9 @@ use micold_orchestrator::coordination::coordinator_runtime_store::{
 };
 use micold_orchestrator::coordination::units_store::SqlUnitStore;
 use micold_orchestrator::fleet::provisioned_store::SqlProvisionedStore;
-use micold_orchestrator::fleet::provisioning::fake_instances::{FakeInstances, FakeTemplates};
+use micold_orchestrator::fleet::provisioning::fake_instances::{
+    FakeInstances, FakeTemplates, FakeWorkerSettings,
+};
 use micold_orchestrator::fleet::provisioning::{
     Behavior, CoordinatorTemplate, FakeMinter, FakeProvisioner, LinkOutcomeSink,
     ProvisioningService, TargetState,
@@ -102,6 +104,7 @@ async fn stack_relinking(
             service.set_coordinator_template(CoordinatorTemplate {
                 api: templates,
                 instances: Arc::new(FakeInstances::new()),
+                settings: Arc::new(FakeWorkerSettings::new()),
                 name: TEMPLATE.to_owned(),
                 relink_secs: RELINK_SECS,
                 on_unlinked,

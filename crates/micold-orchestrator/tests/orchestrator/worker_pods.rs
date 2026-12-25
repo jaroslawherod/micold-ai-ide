@@ -39,7 +39,9 @@ use micold_orchestrator::fleet::provisioned_store::{
     Desired, MadeFor, ProvisionedRow, SqlProvisionedStore,
 };
 use micold_orchestrator::fleet::provisioning::crd::{CrdBounds, CrdProvisioner, InstanceApi as _};
-use micold_orchestrator::fleet::provisioning::fake_instances::{FakeInstances, FakeTemplates};
+use micold_orchestrator::fleet::provisioning::fake_instances::{
+    FakeInstances, FakeTemplates, FakeWorkerSettings,
+};
 use micold_orchestrator::fleet::provisioning::{
     CoordinatorTemplate, FakeMinter, LinkOutcomeSink, ProvisioningService,
 };
@@ -60,6 +62,7 @@ mod done;
 mod hold;
 mod merged;
 mod room;
+mod settings;
 
 const TEMPLATE: &str = "default";
 /// The project that workers work on; the played remotes have it.
@@ -97,6 +100,7 @@ struct Pod {
 /// local bare repositories. It outlives an orchestrator that is started again on the same socket.
 struct PlayedListener {
     instances: Arc<FakeInstances>,
+    settings: Arc<FakeWorkerSettings>,
     lease: Arc<MemoryLease>,
     socket: PathBuf,
     /// The bare repositories, and the base their URLs start with.
@@ -126,6 +130,7 @@ impl PlayedListener {
         let base = github_bare(remotes.path(), "acme", "a");
         let listener = Arc::new(Self {
             instances: Arc::new(FakeInstances::new()),
+            settings: Arc::new(FakeWorkerSettings::new()),
             lease,
             socket,
             remotes,
@@ -353,7 +358,7 @@ impl Stand {
     ) -> Self {
         let made = Arc::new(OnceLock::new());
         let slot = Arc::clone(&made);
-        let provisioner = Arc::new(CrdProvisioner::new(
+        let provisioner = CrdProvisioner::new(
             Arc::clone(&listener.instances) as _,
             Arc::clone(&listener.lease) as _,
             TEMPLATE,
@@ -363,9 +368,10 @@ impl Stand {
                 enrol: listener.enrol,
             },
             Arc::new(|| 1_700_000_000),
-        ));
+        );
         let api_templates = Arc::clone(&templates);
         let instances = Arc::clone(&listener.instances);
+        let settings = Arc::clone(&listener.settings);
         let options = ApiOptions {
             pod_poll: LOOK,
             // A client that waits for the clock to go on reads nothing meanwhile.
@@ -374,9 +380,10 @@ impl Stand {
         };
         let api = Api::start_provisioning_in(dir, options, move |handle| {
             let tenant = TenantId::default();
+            let of_worker = Arc::new(SqlWorkerPodStore::new(Arc::clone(handle), tenant.clone()));
             let service = Arc::new(ProvisioningService::new(
                 Arc::new(SqlProvisionedStore::new(Arc::clone(handle), tenant.clone())),
-                vec![provisioner],
+                vec![Arc::new(provisioner.with_settings(of_worker))],
                 FakeMinter::new(),
                 Arc::new(LinkOutcomeSink::new()),
                 Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant)),
@@ -385,6 +392,7 @@ impl Stand {
             service.set_coordinator_template(CoordinatorTemplate {
                 api: api_templates,
                 instances,
+                settings,
                 name: TEMPLATE.to_owned(),
                 relink_secs: 180,
                 on_unlinked: OnUnlinked::Replace,

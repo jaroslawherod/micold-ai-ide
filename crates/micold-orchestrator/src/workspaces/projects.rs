@@ -357,6 +357,9 @@ impl TokenService {
             RowDelete::Unknown => return Err(refused("unknown_project", Vec::new())),
             RowDelete::StillPlaced => return Err(refused("still_placed", Vec::new())),
         }
+        if let Some(pods) = self.worker_service() {
+            pods.drop_settings(self, identity);
+        }
         if jira_token {
             if let Err(error) = self.jira_tokens.clear(identity) {
                 tracing::warn!(project = %identity, error = %error, "a deleted project's Jira token was not removed");
