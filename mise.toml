@@ -127,6 +127,16 @@ pnpm --filter @micold/client exec playwright install chromium firefox webkit
 pnpm --filter @micold/client e2e
 """
 
+[tasks.client-visual]
+description = "Web client: Chromium pixel diff of the key screens against baselines in apps/client/e2e/visual-baseline (git-ignored; capture them from the merge base with --update-snapshots first, #2381 M4)"
+dir = "{{config_root}}"
+run = """
+pnpm install --frozen-lockfile
+pnpm --filter @micold/client web:export:mock
+pnpm --filter @micold/client exec playwright install chromium
+pnpm --filter @micold/client exec playwright test -c playwright.visual.config.ts
+"""
+
 [tasks.autopilot-tokens]
 description = "Report token usage per autopilot unit from this worktree's Claude Code sessions"
 run = "scripts/autopilot/autopilot-tokens.py --worktree"
