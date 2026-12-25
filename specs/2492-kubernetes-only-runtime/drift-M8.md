@@ -178,3 +178,7 @@ Not done as the tasks say:
 | scripts/tests/classify-change.test.sh | case of a deleted path |
 | scripts/tests/guide-own-image.test.sh | the own-image example moved to the Kubernetes page |
 | scripts/tests/image-smoke.test.sh | one of its three Claude Code pins was in `provision/ai_cli.rs` |
+| crates/micold-core/src/fleet/daemon_instance/workload.rs | review fix: the pod gained `LANG`, so `POD_BUILDER_VERSION` is 2 |
+| crates/micold-core/src/fleet/provisioning/pod.rs | review fix: pods keep the `LANG=C.UTF-8` default the daemon no longer sets |
+| crates/micold-orchestrator/src/fleet/listener/executor.rs | review fix: a template's `LANG` replaces the pod's |
+| packaging/sandbox/README.md | review fix: named the deleted `sandbox/image.rs` and its release check |

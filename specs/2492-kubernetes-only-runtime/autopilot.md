@@ -138,6 +138,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B | 3 | M6 | 0179b1c2e7b4fa0335447c5fc924585aa961ccdf | cd021178087acea0ec94a848cc55874a8c438542:0179b1c2e7b4fa0335447c5fc924585aa961ccdf | MINOR-ONLY (drift row for main.rs, added) |
 | A | 4 | M6 | 5cc273bd51d07fbf68a70ac58ac0b3922d41b5f1 | 35a46b9c97705a0ab3a7905a1a4e0c6d8ef095cb:5cc273bd51d07fbf68a70ac58ac0b3922d41b5f1 | CLEAN (CI fix: test fixture, one test, one doc sentence) |
 | B | 4 | M6 | 5cc273bd51d07fbf68a70ac58ac0b3922d41b5f1 | 35a46b9c97705a0ab3a7905a1a4e0c6d8ef095cb:5cc273bd51d07fbf68a70ac58ac0b3922d41b5f1 | CLEAN (CI fix: test fixture, one test, one doc sentence) |
+| A | 1 | M8 | dbba9d3f3dd5619325706e587eb37c452e6f01ff | e87630b36d70744c1c442d12dcb5e5c1b0f96eaf:dbba9d3f3dd5619325706e587eb37c452e6f01ff | CHANGES: 2 MAJOR, 1 MINOR (fixed) |
+| B | 1 | M8 | dbba9d3f3dd5619325706e587eb37c452e6f01ff | e87630b36d70744c1c442d12dcb5e5c1b0f96eaf:dbba9d3f3dd5619325706e587eb37c452e6f01ff | MINOR-ONLY (3, fixed) |
 
 ## Declined review findings
 
@@ -172,6 +174,7 @@ None.
 - After M10: `[[ai.cli]]` keys `settings_file` and `place` are documented and validated, but nothing applies them in a pod: only the host and SSH seeding did, unused since M6 and now deleted. Apply them in a pod or refuse them. `ai_cli::place_target` and `settings_file_name` are kept for that.
 - After M10: `sessions/link` and `path_insert::plan_insertion` have no production caller (desktop leftovers).
 - M12: `docs/user-guide/kubernetes-daemons.md` still describes the client creating pods over SSH; `docs/daemon.md` still has desktop client text.
+- M11/M12: the own-image example in `kubernetes-daemons.md` copies the daemon from `ghcr.io/jaroslawherod/micold-daemon`; T051 stops publishing that image and T050b removes its check, so M11 must rewrite or remove the example.
 
 ## Tokens
 
