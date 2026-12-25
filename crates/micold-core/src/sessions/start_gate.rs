@@ -3,8 +3,8 @@
 //! The runtime's version of the former script gate (deleted in M3, specs/2449-start-gate): the cap is
 //! [`crate::platform::memory::cap`] of the daemon's own cgroup, the memory check is the script's
 //! `max(1536, 15% of the limit)` ([`crate::platform::memory::threshold_mib`]), the load check is the one
-//! minute load against the core count. A coordinator weighs one third of a worker, and its weight
-//! is added on top of the workers' cap, so a 6 GiB daemon with the default reserve and per-unit
+//! minute load against the core count. A coordinator weighs half of a worker (2 GiB against 4 GiB), and its weight
+//! is added on top of the workers' cap, so a 13.5 GiB daemon with the default reserve and per-unit
 //! memory holds 3 workers and the coordinator.
 //!
 //! Figures that could not be read (a host without cgroup files, no load average) skip their check:
@@ -16,17 +16,17 @@ use crate::platform::mcp::policy::RuleMode;
 use crate::platform::memory::{cap, threshold_mib, DEFAULT_PER_UNIT_MIB, DEFAULT_RESERVE_MIB};
 use crate::workspaces::depth::Role;
 
-/// A worker's weight, in thirds of a worker.
-pub const WORKER_THIRDS: u64 = 3;
-/// A coordinator's weight, in thirds of a worker.
-pub const COORDINATOR_THIRDS: u64 = 1;
+/// A worker's weight, in halves of a worker.
+pub const WORKER_HALVES: u64 = 2;
+/// A coordinator's weight, in halves of a worker.
+pub const COORDINATOR_HALVES: u64 = 1;
 
-/// The weight of a session of `role`, in thirds of a worker.
+/// The weight of a session of `role`, in halves of a worker.
 #[must_use]
 pub const fn weight(role: Role) -> u64 {
     match role {
-        Role::Worker => WORKER_THIRDS,
-        Role::Coordinator => COORDINATOR_THIRDS,
+        Role::Worker => WORKER_HALVES,
+        Role::Coordinator => COORDINATOR_HALVES,
     }
 }
 
@@ -119,15 +119,15 @@ pub struct Capacity {
 #[must_use]
 pub fn capacity(readings: &Readings, gate: &StartGate, new: Role) -> Capacity {
     let used =
-        readings.live_workers * WORKER_THIRDS + readings.live_coordinators * COORDINATOR_THIRDS;
+        readings.live_workers * WORKER_HALVES + readings.live_coordinators * COORDINATOR_HALVES;
     let cap = readings.memory.map(|m| worker_cap(m.limit_mib, gate));
     Capacity {
         cap,
         live_workers: readings.live_workers,
         live_coordinators: readings.live_coordinators,
         free_workers: cap
-            .map(|workers| (workers * WORKER_THIRDS + COORDINATOR_THIRDS).saturating_sub(used))
-            .map(|free_thirds| free_thirds / WORKER_THIRDS),
+            .map(|workers| (workers * WORKER_HALVES + COORDINATOR_HALVES).saturating_sub(used))
+            .map(|free_halves| free_halves / WORKER_HALVES),
         verdict: verdict(readings, gate, new, used),
     }
 }
@@ -143,7 +143,7 @@ pub fn decide(readings: &Readings, gate: &StartGate, new: Role) -> Result<(), Re
 fn verdict(readings: &Readings, gate: &StartGate, new: Role, used: u64) -> Result<(), Refusal> {
     if let Some(memory) = readings.memory {
         let workers = worker_cap(memory.limit_mib, gate);
-        let total = workers * WORKER_THIRDS + COORDINATOR_THIRDS;
+        let total = workers * WORKER_HALVES + COORDINATOR_HALVES;
         if used + weight(new) > total {
             return Err(Refusal {
                 check: Check::Cap,
@@ -198,7 +198,7 @@ pub fn load_limit(cores: u64, gate: &StartGate) -> f64 {
 mod tests {
     use super::*;
 
-    const GIB6: u64 = 6 * 1024;
+    const GIB6: u64 = 13 * 1024 + 512; // 13.5 GiB: (limit - 1536) / 4096 = 3 workers
 
     fn readings(workers: u64, coordinators: u64) -> Readings {
         Readings {
@@ -215,7 +215,7 @@ mod tests {
 
     /// Spec 2449 SC-001: the table.
     #[test]
-    fn six_gib_holds_three_workers_and_the_coordinator() {
+    fn thirteen_and_a_half_gib_holds_three_workers_and_the_coordinator() {
         let gate = StartGate::default();
         assert_eq!(worker_cap(GIB6, &gate), 3);
         let rows = [
@@ -244,6 +244,22 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// #2964: a worker is given 4 GiB and a coordinator 2 GiB (half a worker), both from `per_unit_mib`.
+    #[test]
+    fn a_worker_weighs_four_gib_and_a_coordinator_two() {
+        let gate = StartGate::default();
+        assert_eq!(gate.per_unit_mib, 4096);
+        assert_eq!(WORKER_HALVES * gate.per_unit_mib / WORKER_HALVES, 4096);
+        assert_eq!(COORDINATOR_HALVES * gate.per_unit_mib / WORKER_HALVES, 2048);
+        // 1.5 GiB reserve + 4 GiB worker + 2 GiB coordinator: one worker and the coordinator.
+        assert_eq!(worker_cap(7680, &gate), 1);
+        let custom = StartGate {
+            per_unit_mib: 2048,
+            ..StartGate::default()
+        };
+        assert_eq!(worker_cap(7680, &custom), 3);
     }
 
     #[test]
@@ -399,14 +415,14 @@ mod tests {
     #[test]
     fn the_floor_and_the_load_limit_are_the_ones_decide_uses() {
         let gate = StartGate::default();
-        assert_eq!(memory_floor_mib(GIB6, &gate), 1536);
+        assert_eq!(memory_floor_mib(6 * 1024, &gate), 1536);
         assert_eq!(memory_floor_mib(20 * 1024, &gate), 3072);
         let set = StartGate {
             min_available_mib: Some(700),
             max_load: Some(2.5),
             ..StartGate::default()
         };
-        assert_eq!(memory_floor_mib(GIB6, &set), 700);
+        assert_eq!(memory_floor_mib(6 * 1024, &set), 700);
         assert!((load_limit(4, &gate) - 4.0).abs() < f64::EPSILON);
         assert!((load_limit(4, &set) - 2.5).abs() < f64::EPSILON);
     }

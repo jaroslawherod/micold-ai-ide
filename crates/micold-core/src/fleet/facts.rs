@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 pub use crate::sessions::start_gate::MemoryFigures;
-use crate::sessions::start_gate::{self, Readings, StartGate, COORDINATOR_THIRDS, WORKER_THIRDS};
+use crate::sessions::start_gate::{self, Readings, StartGate, COORDINATOR_HALVES, WORKER_HALVES};
 use crate::workspaces::depth::Role;
 
 /// The least time between two reports sent for a structural change.
@@ -80,18 +80,18 @@ impl DaemonFacts {
         }
     }
 
-    /// The thirds of a worker the live sessions weigh.
+    /// The halves of a worker the live sessions weigh.
     #[must_use]
-    pub fn weighted_thirds(&self) -> u64 {
+    pub fn weighted_halves(&self) -> u64 {
         self.live_workers * start_gate::weight(Role::Worker)
             + self.live_coordinators * start_gate::weight(Role::Coordinator)
     }
 
-    /// The thirds the daemon holds, from its worker cap and one coordinator; absent without a cap.
+    /// The halves the daemon holds, from its worker cap and one coordinator; absent without a cap.
     #[must_use]
-    pub fn capacity_thirds(&self) -> Option<u64> {
+    pub fn capacity_halves(&self) -> Option<u64> {
         self.worker_cap
-            .map(|workers| workers * WORKER_THIRDS + COORDINATOR_THIRDS)
+            .map(|workers| workers * WORKER_HALVES + COORDINATOR_HALVES)
     }
 
     /// What a daemon compares to decide a change is worth sending now.
@@ -113,7 +113,7 @@ impl DaemonFacts {
 mod tests {
     use super::*;
 
-    const GIB6: u64 = 6 * 1024;
+    const GIB6: u64 = 13 * 1024 + 512; // 13.5 GiB: three workers at 4 GiB after the 1.5 GiB reserve
 
     fn readings(memory: Option<(u64, u64)>, load1: Option<f64>) -> Readings {
         Readings {
@@ -135,7 +135,7 @@ mod tests {
         )
     }
 
-    /// US1.4: two workers and a coordinator on 6 GiB with the default gate.
+    /// US1.4: two workers and a coordinator on 13.5 GiB with the default gate.
     #[test]
     fn a_report_carries_the_gates_figures() {
         let got = facts();
@@ -148,11 +148,11 @@ mod tests {
             })
         );
         assert_eq!(got.worker_cap, Some(3));
-        assert_eq!(got.memory_floor_mib, Some(1536));
+        assert_eq!(got.memory_floor_mib, Some(2073));
         assert!((got.load_limit - 4.0).abs() < f64::EPSILON);
         assert_eq!((got.load1, got.cores), (Some(0.5), 4));
-        assert_eq!(got.weighted_thirds(), 2 * 3 + 1);
-        assert_eq!(got.capacity_thirds(), Some(3 * 3 + 1));
+        assert_eq!(got.weighted_halves(), 2 * 2 + 1);
+        assert_eq!(got.capacity_halves(), Some(3 * 2 + 1));
     }
 
     /// US1.5: no cgroup files means no memory figure, no cap and no floor, not zeros.
@@ -164,7 +164,7 @@ mod tests {
                 got.memory,
                 got.worker_cap,
                 got.memory_floor_mib,
-                got.capacity_thirds()
+                got.capacity_halves()
             ),
             (None, None, None, None)
         );
