@@ -145,7 +145,7 @@ test("the review drawer and hand marks (#2061 M5f3): a range comment, open from 
 });
 
 // 2174 T032 (US9 scenarios 1-2, FR-030): Changes opens on its first file's diff, beside the list.
-test("opens on the first file's diff, beside the list at 1440 px", async ({ page }) => {
+test("opens on the first file's diff, under the list in the drawer at 1440 px", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openChanges(page, false);
   await expect(rows(page).first()).toHaveAttribute("aria-selected", "true");
@@ -153,7 +153,7 @@ test("opens on the first file's diff, beside the list at 1440 px", async ({ page
   await expect(page.getByTestId("diff-line-added")).toHaveCount(3);
   const list = await page.getByTestId("changes-list").boundingBox();
   const diff = await page.getByTestId("changes-diff").boundingBox();
-  expect(list && diff && diff.x >= list.x + list.width).toBe(true);
+  expect(list && diff && diff.y >= list.y + list.height).toBe(true);
 });
 
 test("beside a session: the drawer opens on demand and closing it keeps the conversation (#2381 M5.5)", async ({ page }) => {
