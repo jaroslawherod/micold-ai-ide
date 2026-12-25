@@ -827,8 +827,6 @@
   "turn.stopSessionHint": "Rozmowa i czekające wiadomości zostają; następna wiadomość uruchomi agenta ponownie.",
   "turn.stopFailed": "Tura nie została zatrzymana.",
   "queue.title": "{count, plural, one {# wiadomość czeka} few {# wiadomości czekają} many {# wiadomości czeka} other {# wiadomości czeka}}",
-  "queue.show": "Pokaż czekające wiadomości",
-  "queue.hide": "Ukryj czekające wiadomości",
   "queue.onHold": "Wstrzymane",
   "queue.holdHint": "Żadna z nich nie zostanie wysłana, dopóki nie naciśniesz „Wyślij czekające”.",
   "queue.holdStopped": "Agent nie działa, więc nie można ich jeszcze wysłać. Wyślij wiadomość, aby uruchomić go ponownie.",

@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PermissionResolution, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -123,6 +123,8 @@ export interface MockControl {
   ignoreStops(): void;
   /** Asks permission for a tool with this input, its preview cut after `cutAt` characters; the prompt's id (#3001). */
   askPermission(session: SessionId, ask: { tool: string; input: string; cutAt: number }): number;
+  /** Resolves a prompt of `askPermission` as another window's answer does (#3001). */
+  resolvePermission(session: SessionId, prompt: number, resolution: PermissionResolution): void;
   /** Refuses the next prompt of any session: it is not in the transcript (2376). */
   refuseNextPrompt(): void;
   /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
@@ -2169,6 +2171,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
       prompts.set(session, [...(prompts.get(session) ?? []), prompt]);
       tell(session, { type: "permission_requested", prompt });
       return id;
+    },
+    resolvePermission: (session, prompt, resolution) => {
+      prompts.set(session, (prompts.get(session) ?? []).filter((p) => p.id !== prompt));
+      tell(session, { type: "permission_resolved", prompt, resolution });
     },
     refuseNextPrompt: () => {
       promptRefused = true;

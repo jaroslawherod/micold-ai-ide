@@ -18,6 +18,7 @@ import { AppIcon } from "../../../ui/AppIcon";
 import { FoldToggle } from "../../../ui/FoldToggle";
 import { WhenMayChange } from "../../../ui/WhenMayChange";
 import type { AppTheme } from "../../../theme/buildTheme";
+import { TURN_OVERDUE_HEIGHT, TURN_STRIP_HEIGHT } from "../../../theme/layout";
 import { shape, spacing } from "../../../theme/tokens.generated";
 import { AvatarMark } from "./AvatarMark";
 import { ToolCard } from "./ToolCard";
@@ -289,6 +290,8 @@ export interface TranscriptViewProps {
   title?: string;
   /** Little height is left for it: its least height is smaller, so that the composer stays in view. */
   tight?: boolean;
+  /** How much taller the view wants to be, in px, while `tight`: for the turn and the waiting messages (#3001). */
+  onWantsHeight?: (height: number) => void;
 }
 
 const NO_AGENTS: readonly AgentRow[] = [];
@@ -304,13 +307,17 @@ export const ENTRY_PAGE = 200;
  * phone's desk, #2989), where it gives up more so that the composer stays in view. */
 const TRANSCRIPT_MIN_HEIGHT = 96;
 const TRANSCRIPT_MIN_HEIGHT_TIGHT = 40;
+/** Below this height a `tight` view leaves out its header, so that the prompt stays in reach (#3001). */
+const HEADER_MIN_VIEW_HEIGHT = 300;
 
-export function TranscriptView({ daemon, project, sessionId, model, provider, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, title, tight = false }: TranscriptViewProps) {
+export function TranscriptView({ daemon, project, sessionId, model, provider, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, sessionState, title, tight = false, onWantsHeight }: TranscriptViewProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
   const [opened, setOpened] = useState(0);
   const composer = useRef<{ focus(): void } | null>(null);
+  const [height, setHeight] = useState<number | null>(null);
+  const [queueWants, setQueueWants] = useState(0);
   const [connected, setConnected] = useState(() => orchestrator.connection.get().kind === "connected");
   const [showRaw, setShowRaw] = useState(false);
   // How many pages of older entries are open, and the seq of the first main-flow entry drawn: the
@@ -360,6 +367,9 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   }, [orchestrator, daemon, project, sessionId, showRaw]);
   useEffect(() => setPages(1), [daemon, project, sessionId]);
 
+  const overdue = state.input?.turn.phase === "busy" && state.input.turn.stop === "overdue";
+  const wants = queueWants + (!tight || state.input?.turn.phase !== "busy" ? 0 : overdue ? TURN_OVERDUE_HEIGHT : TURN_STRIP_HEIGHT);
+  useEffect(() => onWantsHeight?.(wants), [onWantsHeight, wants]);
   // What stops the conversation shows above it (R-STATE-3): the lost connection, or why it was refused.
   const trouble =
     state.connection === "disconnected"
@@ -426,16 +436,19 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
   };
   markDrawn(shownMain);
   const loose = state.prompts.filter((h) => !h.prompt.tool_use_id || !drawn.has(h.prompt.tool_use_id));
+  const cramped = tight && height !== null && height < HEADER_MIN_VIEW_HEIGHT;
   return (
-    <View testID="transcript-view" style={{ flex: 1, minHeight: 0, gap: spacing.md }}>
-      <TranscriptHeader
-        {...(title ? { title } : {})}
-        status={runStatus({ connected, connection: state.connection, pendingPrompts: state.prompts.filter((h) => h.resolution === null).length, working: sessionState === "working" })}
-        usage={usageOf(state.entries)}
-        activity={activityOf(state.entries)}
-        showRaw={showRaw}
-        onShowRaw={setShowRaw}
-      />
+    <View testID="transcript-view" onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ flex: 1, minHeight: 0, gap: spacing.md }}>
+      {cramped ? null : (
+        <TranscriptHeader
+          {...(title ? { title } : {})}
+          status={runStatus({ connected, connection: state.connection, pendingPrompts: state.prompts.filter((h) => h.resolution === null).length, working: sessionState === "working" })}
+          usage={usageOf(state.entries)}
+          activity={activityOf(state.entries)}
+          showRaw={showRaw}
+          onShowRaw={setShowRaw}
+        />
+      )}
       {trouble ? <AppBanner tone="error" text={trouble} testID="transcript-banner" /> : null}
       <View style={{ flex: 1, minHeight: tight ? TRANSCRIPT_MIN_HEIGHT_TIGHT : TRANSCRIPT_MIN_HEIGHT }}>
       <ScrollView
@@ -474,10 +487,10 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
         </View>
       ) : null}
       </View>
-      <QueueCard column={COLUMN} key={sessionId} daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} opened={opened} tight={tight} focusComposer={() => composer.current?.focus()} />
+      <QueueCard column={COLUMN} key={sessionId} daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} opened={opened} tight={tight} giveWay={tight && overdue} onWantsHeight={setQueueWants} focusComposer={() => composer.current?.focus()} />
       {state.input?.turn.phase === "busy" ? (
         <View style={COLUMN}>
-          <TurnStrip daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} />
+          <TurnStrip daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} brief={cramped} />
         </View>
       ) : null}
       {/* Pictures, the command list and alerts can make the composer taller than the pane: it then

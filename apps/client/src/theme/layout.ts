@@ -28,9 +28,13 @@ export const SIDEBAR_WIDTH = 300;
 export const DESK_MIN_PANE = 360;
 export const DESK_SIDE_MIN_PANE = 800;
 export const DESK_SIDE_WIDTH = 340;
-/** The height the desk's chat needs for its headers, a line, the folded queue card, the turn strip and
- * the whole composer (#3001): under a waiting item the item gives way first, down to its own least height. */
-export const DESK_CHAT_HEIGHT = 416;
+/** The height the desk's chat needs for its headers, a line and the whole composer: under a waiting
+ * item the item gives way first, down to its own least height. A turn in progress and waiting messages
+ * add the heights below, their gap included (#3001). */
+export const DESK_CHAT_HEIGHT = 304;
+export const TURN_STRIP_HEIGHT = 56;
+export const TURN_OVERDUE_HEIGHT = 144;
+export const QUEUE_FOLDED_HEIGHT = 68;
 export const DESK_ITEM_MIN_HEIGHT = 128;
 
 /** The most the list of a session's waiting messages takes above its composer; the second under other

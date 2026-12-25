@@ -26,12 +26,14 @@ One column of `COLUMN_WIDTH` under the transcript: queue card, turn strip, compo
 does. When the view is `tight` (the desk on a phone) the card starts folded to its header; `FoldToggle` opens it, at most 96 px of list.
 The transcript keeps its floor in every state: `TRANSCRIPT_MIN_HEIGHT_TIGHT` (40) and `TRANSCRIPT_MIN_HEIGHT` (96) in
 `TranscriptView.tsx` do not change. What changes is that the queue list's wrapper takes `flexShrink: 1, minHeight: 0` and scrolls
-in what is left. On the desk under a waiting item, the chat's `DESK_CHAT_HEIGHT` (304) has no room for the strip and the folded
-card. It rises to 416 (304, plus 40 strip, 42 card header, 2 × `spacing.md`); the constant's comment says what it holds. With the
-overdue notice in the strip's place, or with the card opened, the order of giving way is: the queue list (down to nothing), then the
-item above (down to `DESK_ITEM_MIN_HEIGHT`). The transcript's line and the composer never do.
+in what is left. On the desk under a waiting item, the chat
+keeps its `DESK_CHAT_HEIGHT` (304) while nothing runs or waits; a turn, its overdue notice, the folded card and an opened list each
+add their own height (`theme/layout.ts`), which the item above gives, down to `DESK_ITEM_MIN_HEIGHT`. There the count is the fold
+toggle, so the folded header is one row, and the overdue notice stands in the place of the folded card until the turn ends. When
+even so the view is under 300 px (667 px height under a waiting item) it leaves out its own header and the notice's second sentence,
+and the opened list has no height left: it shows once the item is answered. The transcript's line and the prompt never give way.
 
-`geometry.spec.ts` pins: transcript and composer whole in view with 20 waiting messages at 1280 and 390 px; on the desk at 390 px,
+`geometry.spec.ts` and, for the desk, `desk.spec.ts` pin: transcript and composer whole in view with 20 waiting messages at 1280 and 390 px; on the desk at 390 px,
 also at 667 px height, the composer and at least 40 px of transcript in view with the strip and the folded card, with the card
 opened, and with the overdue notice. Should 667 px not hold one of these, the same pull request narrows the *Very long messages and
 long queues* edge case of spec.md and the desk claim of plan.md to what holds, and the pull request body says so.

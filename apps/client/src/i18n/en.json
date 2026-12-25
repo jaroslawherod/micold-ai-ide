@@ -827,8 +827,6 @@
   "turn.stopSessionHint": "The conversation and the waiting messages are kept; your next message starts the agent again.",
   "turn.stopFailed": "The turn was not stopped.",
   "queue.title": "{count, plural, one {# message waits} other {# messages wait}}",
-  "queue.show": "Show the waiting messages",
-  "queue.hide": "Hide the waiting messages",
   "queue.onHold": "On hold",
   "queue.holdHint": "None of these is sent until you press Send queued.",
   "queue.holdStopped": "The agent is not running, so these cannot be sent yet. Send a message to start it again.",

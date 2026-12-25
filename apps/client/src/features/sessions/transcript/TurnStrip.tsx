@@ -22,6 +22,8 @@ export interface TurnStripProps {
   input: SessionInputView | null;
   /** False while nothing can be asked: disconnected, or the transcript is not live. */
   enabled: boolean;
+  /** Too little height is left for more than the notice and its buttons. */
+  brief?: boolean;
 }
 
 export function TurnStrip({ input, ...rest }: TurnStripProps) {
@@ -30,7 +32,7 @@ export function TurnStrip({ input, ...rest }: TurnStripProps) {
   return turn?.phase === "busy" ? <Turn key={turn.turn} turn={turn.turn} stop={turn.stop} {...rest} /> : null;
 }
 
-function Turn({ daemon, sessionId, turn, stop, enabled }: Omit<TurnStripProps, "input"> & { turn: number; stop: "none" | "asked" | "overdue" }) {
+function Turn({ daemon, sessionId, turn, stop, enabled, brief = false }: Omit<TurnStripProps, "input"> & { turn: number; stop: "none" | "asked" | "overdue" }) {
   const t = useT();
   const { extraColors } = useTheme<AppTheme>();
   const { orchestrator } = useApi();
@@ -62,11 +64,13 @@ function Turn({ daemon, sessionId, turn, stop, enabled }: Omit<TurnStripProps, "
             <AppIcon name="alert-outline" size={ICON_SIZE} color={extraColors.warning} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <AppText>{t("turn.stopOverdue")}</AppText>
-              <WhenMayChange>
-                <AppText role="caption" tone="muted">
-                  {t("turn.stopSessionHint")}
-                </AppText>
-              </WhenMayChange>
+              {brief ? null : (
+                <WhenMayChange>
+                  <AppText role="caption" tone="muted">
+                    {t("turn.stopSessionHint")}
+                  </AppText>
+                </WhenMayChange>
+              )}
             </View>
           </View>
           <WhenMayChange>
