@@ -558,6 +558,18 @@ reviews:
     snapshot: "3e98e2cf19dfb5110a0cb42d290b7202288f3942:b30f90d9d87981bccc589ee76e1bf7fb4c0edc1d"
     head: 317ef5a5d5d0058fc92129bddd59c1c9655a5144
     verdict: "CLEAN: 1 MINOR (the fake cluster's Recreate counted an ended pod), fixed with it; test fake only"
+  - review: Review A M3
+    round: 1
+    scope: M3
+    snapshot: "2cd04fe1eb29de2696847f1cd9429494c18558b4:6c54b223b730364e1e02f9c949a2116082a91a20"
+    head: 6c54b223b730364e1e02f9c949a2116082a91a20
+    verdict: pending
+  - review: Review B M3
+    round: 1
+    scope: M3
+    snapshot: "2cd04fe1eb29de2696847f1cd9429494c18558b4:6c54b223b730364e1e02f9c949a2116082a91a20"
+    head: 6c54b223b730364e1e02f9c949a2116082a91a20
+    verdict: pending
 declined: []
 tokens:
   - phase: M1
