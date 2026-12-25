@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/checks/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type CoordinatorChoicesWire, type QuestionRow, type TaskRow, type FirstLacks, type FirstRoom, type RoomKind, type Taker, type TaskPlan, type Phase, type KanbanOverride, type ProjectBoard, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SessionInputView, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult, type ChildRow, type WorkerLoss, type CoordinatorRemoveResult, type WorkerDiscardResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import type { DecidedHead, ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -117,6 +117,8 @@ export interface MockControl {
   addPrompts(session: SessionId, texts: string[]): void;
   /** Empties a session's transcript, as that of a session nothing was sent to (2376). */
   clearTranscript(session: SessionId): void;
+  /** Sets a session's turn, hold and waiting messages, and tells its open transcripts (#3001). */
+  setSessionInput(session: SessionId, input: SessionInputView): void;
   /** Refuses the next prompt of any session: it is not in the transcript (2376). */
   refuseNextPrompt(): void;
   /** Marks every working-tree draft of `location` sent, as `sendReview` does, without the session. */
@@ -621,8 +623,15 @@ export function createMockApi(): { api: Api; control: MockControl } {
     transcripts.set(id, [...held, entry]);
     return entry;
   };
+  /** Each session's turn, hold and queue (#3001), once a test set one or a turn runs. */
+  const inputs = new Map<SessionId, SessionInputView>();
+  let opens = 0;
   const tell = (id: SessionId, e: TranscriptEvent) => {
     for (const cb of [...(followers.get(id) ?? [])]) cb(e);
+  };
+  const setInput = (id: SessionId, input: SessionInputView) => {
+    inputs.set(id, input);
+    tell(id, { type: "input", stream: 0, input });
   };
   /** The connection is gone: each open transcript hears it, as the real client tells it. */
   const lose = (s: ConnectionState) => {
@@ -776,12 +785,14 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       openTranscript(ref, options) {
         const raw = options?.raw === true;
+        const stream = ++opens;
         const listeners = new Set<(e: TranscriptEvent) => void>();
         const deliver = (e: TranscriptEvent) => {
           for (const cb of [...listeners]) cb(e);
         };
         // Live entries as this transcript numbers them; ones it does not show are dropped.
         const follower = (e: TranscriptEvent) => {
+          if (e.type === "input") return deliver({ ...e, stream });
           if (e.type !== "entries") return deliver(e);
           const shown = new Map(shownContent(transcriptOf(ref.session), raw));
           const entries = e.entries.flatMap((x) => shown.get(x.seq) ?? []);
@@ -790,7 +801,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         followers.set(ref.session, new Set([...(followers.get(ref.session) ?? []), follower]));
         queueMicrotask(() => {
           if (!snap.sessions.some((s) => s.id === ref.session)) follower({ type: "refused", code: "not_found" });
-          else follower({ type: "opened", entries: shownContent(transcriptOf(ref.session), raw).map(([, e]) => e), prompts: prompts.get(ref.session) ?? [] });
+          else follower({ type: "opened", entries: shownContent(transcriptOf(ref.session), raw).map(([, e]) => e), prompts: prompts.get(ref.session) ?? [], stream, ...(inputs.has(ref.session) ? { input: inputs.get(ref.session)! } : {}) });
         });
         return {
           close: () => followers.get(ref.session)?.delete(follower),
@@ -2078,6 +2089,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     clearTranscript: (session) => {
       transcripts.set(session, []);
     },
+    setSessionInput: (session, input) => setInput(session, input),
     refuseNextPrompt: () => {
       promptRefused = true;
     },

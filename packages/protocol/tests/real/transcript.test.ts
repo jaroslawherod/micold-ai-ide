@@ -84,6 +84,20 @@ describe("RealOrchestratorApi transcript (#2061 M3b)", () => {
     ]);
   });
 
+  // #3001 T012: the turn, the hold and the queue, with the number of the open that sent them.
+  it("carries the session's input on open and in a push, each with its open's number (#3001)", async () => {
+    const { transport, lastId, events } = await opened();
+    const waits = { turn: { phase: "busy", turn: 7, stop: "none" }, hold: false, queue: [{ id: 1, text: "next", pictures: [{ name: "a.png", size: 3 }] }] };
+    const held = { turn: { phase: "idle" }, hold: true, queue: [] };
+    transport.deliver({ id: lastId(), type: "transcript_opened", session: "s9", entries: [], stream: 4, input: waits });
+    transport.deliver({ type: "session_input", session: "s9", stream: 4, input: held });
+    transport.deliver({ type: "session_input", session: "other", stream: 4, input: held });
+    expect(events).toEqual([
+      { type: "opened", entries: [], stream: 4, input: waits },
+      { type: "input", stream: 4, input: held },
+    ]);
+  });
+
   it("passes a refusal on with its reason", async () => {
     const { transport, lastId, events } = await opened();
     transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "not_authorized", message: "no" });

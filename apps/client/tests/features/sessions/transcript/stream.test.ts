@@ -10,7 +10,7 @@ const held = (s: { prompts: { prompt: PermissionPrompt; resolution: string | nul
 
 describe("transcript stream", () => {
   it("starts opening and empty", () => {
-    expect(initialTranscript()).toEqual({ entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [], models: [], resolvedModel: undefined, earlyModels: null });
+    expect(initialTranscript()).toEqual({ entries: [], connection: "opening", refused: null, early: [], prompts: [], earlyPrompts: [], earlyResolutions: [], models: [], resolvedModel: undefined, earlyModels: null, input: null, stream: null, earlyInputs: [] });
   });
 
   it("takes the history on open, then appends live entries by seq", () => {

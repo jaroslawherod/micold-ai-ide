@@ -1415,9 +1415,14 @@ export class RealOrchestratorApi implements OrchestratorApi {
           ...(message.prompts?.length ? { prompts: message.prompts } : {}),
           ...(message.models?.length ? { models: message.models.map(reportedModel) } : {}),
           ...(message.resolved_model ? { resolvedModel: message.resolved_model } : {}),
+          ...(message.stream ? { stream: message.stream } : {}),
+          ...(message.input ? { input: message.input } : {}),
         });
         return;
       }
+      case "session_input":
+        this.toTranscript(message.session, { type: "input", stream: message.stream, input: message.input });
+        return;
       case "transcript_models":
         if ((message.raw ?? false) !== this.transcripts.get(message.session)?.raw) return;
         this.toTranscript(message.session, { type: "models", models: (message.models ?? []).map(reportedModel), ...(message.resolved_model ? { resolvedModel: message.resolved_model } : {}) });
