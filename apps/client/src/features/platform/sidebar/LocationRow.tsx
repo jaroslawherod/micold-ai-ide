@@ -5,6 +5,7 @@
 // order (TreeView: Shift+F10 reaches them).
 import React from "react";
 import { View } from "react-native";
+import { LevelBadge } from "./LevelBadge";
 import { AppText } from "../../../ui/AppText";
 import type { LocationReviewRow, LocationStatus } from "@micold/protocol";
 import type {
@@ -186,6 +187,7 @@ export function WorktreeRowContent({
       <View
         style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}
       >
+        <LevelBadge level="worktree" />
         <View style={{ flex: 1, minWidth: 0 }}>
           <AppText testID="location-name" role="code" numberOfLines={1} ellipsizeMode="tail">
             {locationTitle(location, t)}

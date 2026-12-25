@@ -11,6 +11,7 @@ import { SessionRowContent, WorktreeRowContent, sessionRowLabel, worktreeLabel }
 import { IconAction } from "../../../ui/IconAction";
 import { WhenMayChange } from "../../../ui/WhenMayChange";
 import { OverflowMenu } from "../../../ui/OverflowMenu";
+import { LevelBadge } from "./LevelBadge";
 import { TreeView } from "./TreeView";
 import { sessionLabel } from "../../sessions/label";
 import { SetupTag } from "../../workspaces/setup/SetupTag";
@@ -132,6 +133,7 @@ function DaemonRowContent({ row, stale }: { row: DaemonTreeRow; stale: boolean }
   return (
     <View style={{ flex: 1, minWidth: 0, paddingVertical: spacing.xs }}>
       <View testID="daemon-header" style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+        <LevelBadge level="daemon" />
         <View style={{ flex: 1, minWidth: 0 }}>
           <AppText role="bodyStrong" tone="muted" numberOfLines={1}>
             {row.daemon.name}
@@ -168,6 +170,7 @@ function ProjectRowContent({ row, live, review, onDialog, onSetup }: { row: Proj
   return (
     <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+        <LevelBadge level="project" />
         <View style={{ flex: 1, minWidth: 0 }}>
           <AppText testID="project-header" role="bodyStrong">
             {project.name}

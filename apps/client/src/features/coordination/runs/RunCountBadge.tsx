@@ -3,7 +3,8 @@
 // its own button, never inside another, so pressing it opens Runs and nothing under it.
 import React from "react";
 import { Pressable } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
+import { AppText } from "../../../ui/AppText";
 import { PARALLEL_MIN } from "./runs";
 import { useT } from "../../../i18n/IntlProvider";
 import { useFocusRing } from "../../../platform/focusRing";
@@ -39,9 +40,9 @@ export function RunCountBadge({ count, onPress, tabbable = true, testID }: RunCo
         ring.style,
       ]}
     >
-      <Text variant="labelMedium" style={{ color: theme.colors.onPrimary }}>
+      <AppText role="caption" tone="onAccent">
         {t("runs.badge.count", { count })}
-      </Text>
+      </AppText>
     </Pressable>
   );
 }

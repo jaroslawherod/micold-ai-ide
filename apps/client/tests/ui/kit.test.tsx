@@ -93,6 +93,13 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
     });
   });
 
+  describe("AppText on an accent fill", () => {
+    it("takes the onPrimary colour", async () => {
+      await show(<AppText tone="onAccent">on</AppText>, scheme);
+      expect(styleOf(screen.getByText("on"), "color")).toBe(c.onPrimary);
+    });
+  });
+
   describe("AppTextField", () => {
     it("shows the label, forwards typing and shows no note without error or helper", async () => {
       const onChangeText = jest.fn();

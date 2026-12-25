@@ -108,11 +108,6 @@
       "count": 2
     }
   },
-  "src/features/coordination/runs/RunCountBadge.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "src/features/coordination/runs/RunRow.tsx": {
     "design-tokens/no-raw-radius": {
       "count": 1

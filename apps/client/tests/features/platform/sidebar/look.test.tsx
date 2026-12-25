@@ -16,7 +16,8 @@ const styleOf = (testID: string) => StyleSheet.flatten(screen.getAllByTestId(tes
 
 /** The size an icon button ends up with: Paper puts it on a surface around the pressable. */
 function widthOf(testID: string): unknown {
-  for (let n: { props: { style?: unknown }; parent: unknown } | null = screen.getAllByTestId(testID)[0] as never; n; n = n.parent as typeof n) {
+  type Node = { props: { style?: unknown }; parent: Node | null };
+  for (let n: Node | null = screen.getAllByTestId(testID)[0] as unknown as Node; n; n = n.parent) {
     const width = (StyleSheet.flatten(n.props.style as object) as { width?: unknown } | undefined)?.width;
     if (width !== undefined) return width;
   }
@@ -50,6 +51,11 @@ describe("sidebar look", () => {
   it("uses compact icon buttons in the tree's rows", async () => {
     await sidebar();
     for (const id of ["new-worktree-action", "project-actions", "location-new-session"]) expect(widthOf(id)).toBe(COMPACT_TARGET);
+  });
+
+  it("marks each level with its badge", async () => {
+    await sidebar();
+    for (const level of ["daemon", "project", "worktree"]) expect(screen.getAllByTestId(`level-badge-${level}`, { includeHiddenElements: true }).length).toBeGreaterThan(0);
   });
 
   it("ends the tree with the level legend", async () => {
