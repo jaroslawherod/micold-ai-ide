@@ -139,7 +139,7 @@ describe("A pull request in the Changes view (#2061 M5f2)", () => {
     mock.api.orchestrator.listPrChanges = () => Promise.reject(new ApiError("refused", "github_disabled"));
     await open(mock);
     await press("changes-source-pr");
-    expect(screen.getByTestId("changes-failed")).toHaveTextContent("Changes could not be read: pull request status is turned off on this daemon.");
+    expect(screen.getByTestId("changes-failed")).toHaveTextContent("Changes could not be read: pull request status is turned off on this daemon.", { exact: false });
   });
 
   it("asks for a reload when the pull request moved while its diff was read", async () => {

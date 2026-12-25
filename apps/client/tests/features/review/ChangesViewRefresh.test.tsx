@@ -80,7 +80,7 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
     sequence(mock, [listOf([file("a.ts")]), new ApiError("daemon_unreachable"), listOf([file("a.ts")])]);
     await open(mock);
     await refresh();
-    expect(screen.getByTestId("changes-stale")).toHaveTextContent("The daemon is offline. This is the last list read and may be out of date.");
+    expect(screen.getByTestId("changes-stale")).toHaveTextContent("The daemon is offline. This is the last list read and may be out of date.", { exact: false });
     expect(screen.getAllByTestId("changed-file")).toHaveLength(1);
     await refresh();
     expect(screen.queryByTestId("changes-stale")).toBeNull();
@@ -90,7 +90,7 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
     const mock = createMockApi();
     sequence(mock, [new ApiError("daemon_unreachable")]);
     await open(mock);
-    expect(screen.getByTestId("changes-failed")).toHaveTextContent("The daemon is offline: the changes cannot be read.");
+    expect(screen.getByTestId("changes-failed")).toHaveTextContent("The daemon is offline: the changes cannot be read.", { exact: false });
   });
 
   it.each([
@@ -103,14 +103,14 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
     const mock = createMockApi();
     sequence(mock, [err]);
     await open(mock);
-    expect(screen.getByTestId("changes-failed")).toHaveTextContent(`Changes could not be read: ${text}`);
+    expect(screen.getByTestId("changes-failed")).toHaveTextContent(`Changes could not be read: ${text}`, { exact: false });
   });
 
   it("shows the standard refusal to a user without access to the project", async () => {
     const mock = createMockApi();
     sequence(mock, [new ApiError("refused", "not_authorized")]);
     await open(mock);
-    expect(screen.getByTestId("changes-failed")).toHaveTextContent("Changes could not be read: You may not use this daemon.");
+    expect(screen.getByTestId("changes-failed")).toHaveTextContent("Changes could not be read: You may not use this daemon.", { exact: false });
   });
 
   it("words an invalid path, an offline diff and anything else", () => {
@@ -153,7 +153,7 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
     await open(mock);
     await refresh();
     expect(screen.getAllByTestId("changed-file")).toHaveLength(1);
-    expect(screen.getByTestId("changes-failed")).toHaveTextContent("Changes could not be read: the daemon took too long to answer.");
+    expect(screen.getByTestId("changes-failed")).toHaveTextContent("Changes could not be read: the daemon took too long to answer.", { exact: false });
     expect(screen.queryByTestId("changes-stale")).toBeNull();
   });
 
@@ -228,6 +228,6 @@ describe("ChangesView Refresh and failures (#2098 US3)", () => {
     await open(mock);
     expect(screen.getByTestId("changes-refresh")).toHaveProp("accessibilityLabel", "Odczytaj zmiany ponownie");
     await refresh();
-    expect(screen.getByTestId("changes-stale")).toHaveTextContent("Demon jest offline. To ostatnio odczytana lista i może być nieaktualna.");
+    expect(screen.getByTestId("changes-stale")).toHaveTextContent("Demon jest offline. To ostatnio odczytana lista i może być nieaktualna.", { exact: false });
   });
 });

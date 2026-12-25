@@ -16,10 +16,12 @@ export interface AppTextFieldProps {
   multiline?: boolean;
   mono?: boolean;
   disabled?: boolean;
+  /** For a field that opens on the user's own press. */
+  autoFocus?: boolean;
   testID?: string;
 }
 
-export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, testID }: AppTextFieldProps) {
+export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, autoFocus, testID }: AppTextFieldProps) {
   const { colors } = useTheme();
   const note = error ?? helper;
   return (
@@ -33,6 +35,7 @@ export function AppTextField({ label, value, onChangeText, error, helper, secure
         secureTextEntry={secure}
         multiline={multiline}
         disabled={disabled}
+        autoFocus={autoFocus}
         testID={testID}
         accessibilityLabel={label}
         outlineStyle={{ borderRadius: shape.small }}
