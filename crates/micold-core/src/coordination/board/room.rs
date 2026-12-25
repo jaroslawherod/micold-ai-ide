@@ -1,10 +1,12 @@
 //! Who gets the room (#2956, data-model.md *Asks* and *Keeping room*): the asks of the items that
 //! wait, in one order for slots and host room, and the room that a first task keeps from others.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::rc::Rc;
 
 use super::{
-    apply_to, paused, ready, start_refusal, wants_session, Board, Item, Limits, MoveCause, Open,
+    apply_to, paused, ready, start_barred, wants_session, Board, Item, Limits, MoveCause, Open,
     Phase, Slot, StartRefusal, StartState,
 };
 
@@ -448,6 +450,8 @@ struct Reckoning<'a> {
     active: u32,
     /// The places taken in the reckoning only, per pool.
     taken: BTreeMap<Pool, u32>,
+    /// What [`Self::holders`] found: the board does not change under a reckoning.
+    found: Rc<RefCell<BTreeMap<Kind, Rc<BTreeSet<usize>>>>>,
 }
 
 impl<'a> Reckoning<'a> {
@@ -468,6 +472,7 @@ impl<'a> Reckoning<'a> {
             held,
             active,
             taken: BTreeMap::new(),
+            found: Rc::default(),
         }
     }
 
@@ -538,9 +543,12 @@ impl<'a> Reckoning<'a> {
     }
 
     /// The items that have a place of `kind`, without those that wait in the reckoning only.
-    fn holders(&self, kind: &Kind) -> BTreeSet<usize> {
+    fn holders(&self, kind: &Kind) -> Rc<BTreeSet<usize>> {
+        if let Some(found) = self.found.borrow().get(kind) {
+            return found.clone();
+        }
         let items = self.board.items.iter().enumerate();
-        items
+        let holders: BTreeSet<usize> = items
             .filter(|(_, item)| {
                 let Some(open) = item.open() else {
                     return false;
@@ -557,7 +565,11 @@ impl<'a> Reckoning<'a> {
                 }
             })
             .map(|(at, _)| at)
-            .collect()
+            .collect();
+        let holders = Rc::new(holders);
+        let mut found = self.found.borrow_mut();
+        found.insert(kind.clone(), holders.clone());
+        holders
     }
 
     fn leaving(&self, kind: &Kind) -> bool {
@@ -625,10 +637,9 @@ fn standing_obstacle(board: &Board, item: &Item) -> Option<Obstacle> {
         let asks_host = matches!(open.slot, Slot::AfterHold { .. }) && works_after(board, item);
         return (unreachable && asks_host).then_some(Obstacle::Unreachable);
     }
-    let target = super::super::queue::start_phase(item.fast_path);
     let selection = std::slice::from_ref(&item.project);
     // No wildcard: a refusal that is added has to say here whether it is about room.
-    match start_refusal(board, &item.coordinator, &item.id, selection, target) {
+    match start_barred(board, &item.coordinator, &item.id, selection) {
         Some(StartRefusal::TaskWaiting { .. }) => return Some(Obstacle::Dependency),
         Some(StartRefusal::TaskBlocked | StartRefusal::ProjectNotAssigned { .. }) => {
             return Some(Obstacle::Blocked)
@@ -709,13 +720,17 @@ fn waited_for(r: &Reckoning<'_>, asks: &[Ask], keeper: &Ask) -> BTreeSet<usize> 
         let kinds = ask.need.kinds.iter();
         kinds
             .filter(|k| !k.unknown() && r.free(k, ask.need.returning) == 0)
-            .flat_map(|k| r.holders(k))
+            .flat_map(|k| r.holders(k).iter().copied().collect::<Vec<_>>())
             .collect::<Vec<_>>()
     };
     let firsts: Vec<&Ask> = asks
         .iter()
-        .filter(|a| matches!(a.class, Class::First(_)) && a.at != keeper.at && keeps(r, a))
+        .filter(|a| matches!(a.class, Class::First(_)) && a.at != keeper.at)
         .collect();
+    let mut asks_of: BTreeMap<usize, Vec<&Ask>> = BTreeMap::new();
+    for ask in asks {
+        asks_of.entry(ask.at).or_default().push(ask);
+    }
     let mut found = BTreeSet::new();
     let mut open = lacking(keeper);
     while let Some(at) = open.pop() {
@@ -723,14 +738,16 @@ fn waited_for(r: &Reckoning<'_>, asks: &[Ask], keeper: &Ask) -> BTreeSet<usize> 
             continue;
         }
         let item = &r.board.items[at];
-        for ask in asks.iter().filter(|a| a.at == at) {
+        for ask in asks_of.get(&at).into_iter().flatten() {
             open.extend(lacking(ask));
             for kept in &firsts {
                 let kinds = kept.need.kinds.iter();
                 if kept.class < ask.class
+                    && !found.contains(&kept.at)
                     && kinds
                         .clone()
                         .any(|k| ask.need.takes.iter().any(|t| k.touches(t)))
+                    && keeps(r, kept)
                 {
                     open.push(kept.at);
                 }

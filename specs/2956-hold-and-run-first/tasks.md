@@ -188,11 +188,11 @@ test (`hold_and_first.rs`), it is written first in that step.
 
 - [X] T040 [P] `docs/user-guide/coordinators.md` (on hold, resume, run first, what a first task waits for, a held worker's question, a held
       worker's pod keeps its place until its unit is closed) and `docs/user-guide/agent-tools.md` (four tools, refusals, messages)
-- [ ] T041 Seeded faults of plan.md *Test strategy*, each seen red and then removed (among them: a first task with an obstacle takes a
+- [X] T041 Seeded faults of plan.md *Test strategy*, each seen red and then removed (among them: a first task with an obstacle takes a
       place; a taker whose worker has run is said to free a place for a pod; `on_node`
       stays 1 after its instance was seen waiting for room; the silence does not end with a pod that had a node and never linked),
-      and `settle` under 50 ms for 200 unfinished items per queue and 5 coordinators (test in core `board/room.rs`)
-- [ ] T042 Run quickstart A and B and the `ui-review` skill; fix what they find
+      and `settle` under 50 ms for 200 unfinished items per queue and 5 coordinators (test in core `board/room/tests.rs`)
+- [X] T042 Run quickstart A and B and the `ui-review` skill; fix what they find
 
 ## Dependencies and order
 

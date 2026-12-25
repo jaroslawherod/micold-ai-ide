@@ -111,7 +111,7 @@ IMPLEMENT  2/2  Full  · 1 on hold            Run "Fix the checks on main" first
 - **Themes**: roles only (R-THEME-1). **Deviations**: none.
 - **`ui-design`** (run in the build): adds R-PRIN-3 and R-BTN-1 (the one filled button is "Run first" in the dialog), R-TYPE-2 (two roles in
   the dialog's body, `bodyMedium` and `bodySmall`) and R-DIALOG-1 for a phone (the same dialog at full width). It found no deviation. The
-  pictures of the four states and the dialog, in both themes and at 1280 and 390 px, are in [screenshots/](../screenshots/); they were taken of the
+  pictures of the four states and the dialog, in both themes and at 1280 and 390 px, go with the pull request (no screenshot is committed); they were taken of the
   built screens and not before the code, as this section's sketch was the plan.
 - **Names of the buttons**: what is spoken begins with what is written ("Put on hold: Paging bug"), so that a voice command finds it.
 - **Texts**: keys `board.hold.*`, `board.first.*` in `en.json` and `pl.json`, with ICU plurals for counts (en: one, other; pl: one, few,

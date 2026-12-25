@@ -767,6 +767,20 @@ fn start_refusal(
     selection: &[String],
     target: Phase,
 ) -> Option<StartRefusal> {
+    let barred = start_barred(board, coordinator, task, selection);
+    barred.or_else(|| {
+        let project = &board.item(task)?.project;
+        full_for(board, project, target).map(|full| StartRefusal::NoCapacity { full })
+    })
+}
+
+/// What [`start_refusal`] refuses whatever room there is.
+fn start_barred(
+    board: &Board,
+    coordinator: &str,
+    task: &str,
+    selection: &[String],
+) -> Option<StartRefusal> {
     let Some(item) = board.item(task).filter(|i| i.coordinator == coordinator) else {
         return Some(StartRefusal::UnknownTask);
     };
@@ -792,7 +806,7 @@ fn start_refusal(
             project: item.project.clone(),
         });
     }
-    full_for(board, &item.project, target).map(|full| StartRefusal::NoCapacity { full })
+    None
 }
 
 /// What has no free place for a start on `project` into `target`: the phase, else every project

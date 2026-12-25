@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-avo4h7
 started: 2026-12-24
 phase: milestones
-next_step: "M1: T025 to T042 (Phases 5 to 7); see handover."
+next_step: "M1: T001 to T042 done and checked. Next: code review of the milestone, then its fixes, the pull request and the gate."
 prs:
   - pr: 2969
     purpose: design
@@ -320,6 +320,18 @@ decisions:
     answer: "SqlQueueStore::link_unit links and, for a held task, sets brief_due and the hold_note in the same transaction; the caller types no brief when brief_due is set."
     by: agent-resolved
     evidence: "crates/micold-orchestrator/src/coordination/queue_store.rs link_unit; tests board_sessions.rs a_task_held_while_its_worker_starts_gets_its_brief_after_the_resume"
+  - id: D40
+    phase: milestones
+    question: "settle took 130 ms (release, 1000 items, every phase just emptied by holds, 20 first tasks); the goal is under 50 ms."
+    answer: "The reckoning keeps the holders it found, waited_for looks its asks up by item, and the obstacle of a first task no longer counts the board (start_barred): about 20 ms. The old test moved nothing, so it could not see it; the new one demands moves."
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/board/room/tests.rs a_large_board_settles_in_time"
+  - id: D41
+    phase: milestones
+    question: "Which seeded faults of plan.md were seen red (T041)?"
+    answer: "All: E1 (waits for the turn; queue order), resumed not sent, E2, E3, E4, E5, a TODO first task that keeps only while it lacks room, project_unselected keeps, an obstacle takes a place, a taker that has run frees a pod place, on_node stays set, the place judged by the look alone, silence ends without a node, silence kept when the pod never linked. Two were green at first (obstacle, project_unselected) and got a test."
+    by: agent-resolved
+    evidence: "crates/micold-core/src/coordination/board/room/tests.rs a_first_task_with_an_obstacle_takes_no_place_from_others, a_marked_task_that_is_not_ready_keeps_nothing"
 reviews:
   - review: Spec 2956
     round: 1
@@ -370,7 +382,7 @@ reviews:
     head: f6d2c5c98040a0af6aa4a414ee802a1b206898eb
     verdict: "CLEAN: F1 and F2 MINOR, both fixed (PoolRoom.starting; the resumed assertion moved to T022)"
 declined: []
-handover: "Done: T001 to T021. Next: T022 (Phase 4), then in order. Where things are: orch host_room.rs (Look::at reads daemons in the capacity watch of messages.rs, SqlQueueStore::saw keeps it, rooms_in makes Rooms in load; Projects.fresh and Reads.fresh are true only in board_tick); the cluster is read there only while an open task is marked first (SqlQueueStore::has_first). board_sessions.rs: stop_held (parks with park_held, which notes cut_off in hold_note, then stops), in_order (host_order for returns that wait for their machine), waits_again in holds.rs when a resumed task finds no room; board_store revive sets a failed or stopped unit running and parked at the resume; Loaded.unstopped is what 'stopping' shows. holds.rs: wakes (every RequestBody, no wildcard) and guard (on_hold, waits_for_room), called by worker_loss::refuse_on_hold in ws.rs and by awake in coordinator_calls.rs (ToolEnv.queue); the fake backend has the same in awake of mock/index.ts. open_terminal is refused by the orchestrator and not by the fake backend. Still open for later tasks: hold_note is never cleared: T024 has to clear it when the event resumed is stored, and bring_back reads its resumed_at to know a resumed task, so until then a later return of a task that was once held goes back to AfterHold instead of machine_wait. Today a resumed worker is told only 'go on'. The core has no text for the limit over all projects in WaitCause, so waits_for_room names the phase or the machine. send_session_input is refused for a held worker until T024 (D36). T025: tests/hold_and_first.rs has Rig, a real worker per task (.fake-stream in the repository, a child process per turn), the fake GitHub of octo/repo with POLL_ENV 1; T022 needs its checks script as in tests/bounce_limit.rs. The hold and resume test was not seen red before its code, because the target compiled only after it: T041 should seed a fault for it. Not wired yet: first_start_pick, kept_pools (T028, T029); MoveCause::HeldAtStart (T032); Rooms for the pool Pods is tested on rows only. TaskRow.hold is a Box (clippy large_enum_variant): box first too. Use tell_order for run_first, clear_first, still_on_hold; the body's held is [] until then. No test injects a crash into an order yet (T026). The client texts board.wait.onHoldDependency exist in both languages; Polish for 'on hold' is 'odlozone' (with the Polish letters), since 'Wstrzymane' is the paused mark. After a change of the wire types run scripts/dev/api-types.sh. Client and protocol tests: pnpm --filter @micold/client test -- <path>; pnpm -r typecheck. PostgreSQL 16 is in the image: initdb in a new directory under /tmp as user postgres with -A trust, start it on a free port and set MICOLD_TEST_POSTGRES_URL. The LSP tool is not available in this session; set CARGO_INCREMENTAL=0."
+handover: "M1 is built; the review comes next (review.md, review-rounds.md). Pull request text: written by the unit outside the repository, see its report. Tests with PostgreSQL: initdb in a new directory under /tmp as user postgres with -A trust, set MICOLD_TEST_POSTGRES_URL. tests/hold_and_first.rs drives real workers. After a change of the wire types run scripts/dev/api-types.sh. CARGO_INCREMENTAL=0; the LSP tool is not available in this session."
 escalation: None.
 followups:
   - "#2968: free a held worker's pod and bring it back after its certificate expired (FR-028 to FR-030, FR-004 second sentence)"

@@ -564,10 +564,34 @@ fn a_first_task_keeps_nothing_when_only_the_outside_has_the_room() {
     assert_eq!(start(&board, "o"), kept("t"));
 }
 
+/// Its machine is full of the user's sessions, or its coordinator does not run: the place in IMPLEMENT
+/// that it needs too goes to another task.
+#[test]
+fn a_first_task_with_an_obstacle_takes_no_place_from_others() {
+    for runs in [true, false] {
+        let mut first = item("t", Phase::Todo).first(1);
+        first.fast_path = true;
+        let items = vec![first, item("p", Phase::Plan).wants(Phase::Implement, 1)];
+        let mut board = with_pool(tight(items, 1), &machine(), 0, &["p"]);
+        let rooms = rooms(&mut board);
+        let pool = rooms.pools.get_mut(&machine()).unwrap();
+        pool.holders.clear();
+        pool.outside.insert(Outside::UserSessions);
+        if !runs {
+            pool.free = 1;
+            rooms.running.clear();
+        }
+        settle(&mut board, NOW);
+        assert_eq!(board.items[1].phase(), Some(Phase::Implement), "{runs}");
+    }
+}
+
 #[test]
 fn a_marked_task_that_is_not_ready_keeps_nothing() {
     for blocked in [
         returns(item("t", Phase::Ci), Phase::Implement, 1).blocked(BlockCause::WorkspaceLost),
+        item("t", Phase::Todo).blocked(BlockCause::ProjectUnselected),
+        returns(item("t", Phase::Ci), Phase::Implement, 1).blocked(BlockCause::ProjectUnselected),
         item("t", Phase::ReviewShip).slotless().after("i"),
     ] {
         let items = vec![blocked.first(1), item("i", Phase::Implement)];
@@ -747,32 +771,39 @@ fn what_a_first_task_lacks_is_an_obstacle_or_room() {
     assert_eq!(lacks(&works, &works.items[0]), None);
 }
 
-/// plan.md *Performance Goals*: under 50 ms, also in a build that is not optimized.
+/// plan.md *Performance Goals*: under 50 ms, here with every phase just emptied by holds, and more
+/// where the build is not optimized.
 #[test]
 fn a_large_board_settles_in_time() {
     let mut items = Vec::new();
+    let mut limits = BTreeMap::new();
     for c in 0..5 {
+        let project = format!("p{c}");
         for n in 0..200_u32 {
-            let phase = Phase::ALL[(n % 5) as usize];
-            let id = format!("{c}-{n}");
-            let mut i = item(&id, phase).of(&format!("c{c}"), A).at(n);
-            if n % 7 == 0 && phase != Phase::Todo {
-                i = i.slot(Slot::AfterHold { since: n.into() });
-            } else if phase == Phase::Ci {
-                i = returns(i, Phase::Implement, n.into());
-            }
-            if n % 50 == 1 {
+            let waits = Slot::AfterHold { since: n.into() };
+            let mut i = match n {
+                0..5 => item("i", Phase::Implement).slot(waits),
+                5..10 => item("i", Phase::Plan).slot(waits),
+                10..15 => returns(item("i", Phase::Ci), Phase::Implement, n.into()),
+                15..20 => item("i", Phase::Ci).wants(Phase::ReviewShip, n.into()),
+                _ => item("i", Phase::Todo),
+            };
+            i.id = format!("{c}-{n}");
+            i = i.of(&format!("c{c}"), &project).at(n);
+            if n % 50 == 20 {
                 i = i.first(u64::from(n + c * 1_000));
             }
             items.push(i);
         }
+        limits.insert(project, Limits::default());
     }
     let mut board = with_pool(tight(items, 20), &machine(), 10, &[]);
-    board.limits.insert(A.into(), Limits::default());
+    board.limits = limits;
     let began = std::time::Instant::now();
-    settle(&mut board, NOW);
+    let changes = settle(&mut board, NOW);
     let took = began.elapsed();
-    println!("settled in {took:?}");
+    println!("{} changes in {took:?}", changes.len());
+    assert!(changes.len() >= 10, "{changes:?}");
     let most = if cfg!(debug_assertions) { 500 } else { 50 };
     assert!(took.as_millis() < most, "{took:?}");
 }
