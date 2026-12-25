@@ -1328,6 +1328,12 @@ reviews:
     snapshot: "none: two merge commits"
     head: 4bd490e619a850a0645001f8e9bb7f5b9a3ef89f
     verdict: CLEAN
+  - review: Review close
+    round: 1
+    scope: close
+    snapshot: "47235b4b911091d3de4890f4974b36095d8fc502:1597e19ecb589d3b5ed13e7a50d1a2f6df6a5101"
+    head: 1597e19ecb589d3b5ed13e7a50d1a2f6df6a5101
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
