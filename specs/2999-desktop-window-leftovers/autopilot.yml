@@ -116,6 +116,6 @@ reviews:
     head: a2489f6b88d6001e46be2f55ceab995bdd6976ef
     verdict: "CHANGES: 2 MAJOR, 2 MINOR (all fixed; the fixes are re-reviewed with the plan)"
 declined: []
-handover: Spec findings applied; plan.md, research.md, data-model.md, contracts, quickstart.md and tasks.md written; speckit-analyze run, its one CRITICAL (T017 too large) and four MEDIUM fixed. Next a fresh reviewer with the prompt the plan unit wrote for the orchestrator (plan and tasks, spec findings checked), then its fixes, then M1.
+handover: Plan review round 1 runs on snapshot 640fa01d40efd219dd886c5a09db94f188e0fec3:c585de0599f3d9c74c7812ec61b90b33daadb315. Spec findings applied; plan.md, research.md, data-model.md, contracts, quickstart.md and tasks.md written; speckit-analyze run, its one CRITICAL (T017 too large) and four MEDIUM fixed. Next a fresh reviewer with the prompt the plan unit wrote for the orchestrator (plan and tasks, spec findings checked), then its fixes, then M1.
 escalation: None.
 followups: []
