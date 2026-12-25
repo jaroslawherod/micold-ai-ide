@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-avo4h7
 started: 2026-12-24
 phase: milestones
-next_step: "M1: T001 to T042 done and checked. Next: code review of the milestone, then its fixes, the pull request and the gate."
+next_step: "M1: the findings of review round 1 are fixed. Next: round 2 of review A and B over the fix diff, then the pull request and the gate."
 prs:
   - pr: 2969
     purpose: design
@@ -73,12 +73,30 @@ tasks:
     executes: self
     state: running
     gates:
-      - gate: core-and-orchestrator-tests
+      - gate: core-tests
         status: run
-        result: "Phase 2: core coordination tests, orchestrator board, queue, store_migrations and worker_pods green on SQLite and PostgreSQL; clippy of both crates clean. T014, T015: orchestrator board, ws, queue, store_migrations, worker_pods, core client_api, clippy green. T013, T016 to T021: hold_and_first (hold and resume part) green; the whole orchestrator test target green on SQLite after T019; board, board_sessions, merge_gate, ws_board_contract, worker_pod green on SQLite and PostgreSQL after T021; clippy of both crates clean"
+        result: "5244 passed, 4 failed because this session runs as root, which no file mode stops: worktree_leftovers (2; all 5 pass as user postgres), settings_refuses_save_over_failed_read, settings_write_is_logged. The branch touches none of these files"
+      - gate: orchestrator-tests
+        status: run
+        result: "The targets that the review fixes touch (board, board_sessions, queue, worker_pods, ws_board_contract, ws_review, merge_gate, messages): 283 passed on SQLite and PostgreSQL. Before the fixes, at d6971d177, 431 with store_migrations"
+      - gate: hold-and-first-e1-to-e5
+        status: run
+        result: "7 passed with real workers, after the review fixes"
+      - gate: fmt-and-clippy
+        status: run
+        result: "cargo fmt --check, and clippy -D warnings of micold-core and micold-orchestrator with all targets: clean"
       - gate: client-tests
         status: run
-        result: "T015, T021: protocol tests and typecheck green; the rest pending (Phase 6)"
+        result: "2667 passed, the 458 of the protocol package among them; typecheck of both and lint clean"
+      - gate: playwright-chromium
+        status: run
+        result: "coordinator-hold, coordinator-board, coordinator-workers: 21 passed, after the review fixes"
+      - gate: playwright-firefox-and-webkit
+        status: excluded
+        reason: the two browsers are not installed in this session; the client-e2e job of CI runs them
+      - gate: plan-drift
+        status: run
+        result: "no unrecorded drift; reasons in drift-M1.md"
       - gate: workspace-tests
         status: excluded
         reason: CI runs them
@@ -332,6 +350,12 @@ decisions:
     answer: "All: E1 (waits for the turn; queue order), resumed not sent, E2, E3, E4, E5, a TODO first task that keeps only while it lacks room, project_unselected keeps, an obstacle takes a place, a taker that has run frees a pod place, on_node stays set, the place judged by the look alone, silence ends without a node, silence kept when the pod never linked. Two were green at first (obstacle, project_unselected) and got a test."
     by: agent-resolved
     evidence: "crates/micold-core/src/coordination/board/room/tests.rs a_first_task_with_an_obstacle_takes_no_place_from_others, a_marked_task_that_is_not_ready_keeps_nothing"
+  - id: D42
+    phase: milestones
+    question: "Code review round 1: A F1 to F4 MAJOR, F5 to F7 MINOR; B F1 to F3 MAJOR. What was done?"
+    answer: "All 10 fixed, none declined, each with a test seen red. A Done unit counts as leaving only while the board stops it: it was the worker of a task that ended or of an attempt that was sent back (F4). The brief of a worker whose task was resumed before the link is typed only with a slot (F2). send_review is refused by the unit that works in its location (F1). The scenario all_pods_taken holds the wire shape only; the reckoning and the dialog have tests of their own (B F1)."
+    by: agent-resolved
+    evidence: "crates/micold-orchestrator/tests/orchestrator/board_sessions.rs, board.rs no_worker_that_runs_makes_room_for_a_pod; crates/micold-core/src/coordination/queue.rs a_first_task_without_host_room_does_not_hold_up_another; apps/client/tests/features/coordination/board.test.tsx"
 reviews:
   - review: Spec 2956
     round: 1
@@ -381,8 +405,20 @@ reviews:
     snapshot: "c5c8b3cd9b11bcf1550e99293c7015fa2999ce65:f6d2c5c98040a0af6aa4a414ee802a1b206898eb"
     head: f6d2c5c98040a0af6aa4a414ee802a1b206898eb
     verdict: "CLEAN: F1 and F2 MINOR, both fixed (PoolRoom.starting; the resumed assertion moved to T022)"
+  - review: Review A M1 2956
+    round: 1
+    scope: M1
+    snapshot: "048ddd8b08d6126a750ad6bead365b896f8959e0:d6971d177261416d1f45d57ca8afd2792da18282"
+    head: 18fea442a351ff80ce06c907a0be52a20fa78678
+    verdict: "CHANGES: F1 to F4 MAJOR, F5 to F7 MINOR; all 7 fixed, none declined"
+  - review: Review B M1 2956
+    round: 1
+    scope: M1
+    snapshot: "048ddd8b08d6126a750ad6bead365b896f8959e0:d6971d177261416d1f45d57ca8afd2792da18282"
+    head: 18fea442a351ff80ce06c907a0be52a20fa78678
+    verdict: "CHANGES: F1 to F3 MAJOR; all 3 fixed, none declined"
 declined: []
-handover: "M1 is built; the review comes next (review.md, review-rounds.md). Pull request text: written by the unit outside the repository, see its report. Tests with PostgreSQL: initdb in a new directory under /tmp as user postgres with -A trust, set MICOLD_TEST_POSTGRES_URL. tests/hold_and_first.rs drives real workers. After a change of the wire types run scripts/dev/api-types.sh. CARGO_INCREMENTAL=0; the LSP tool is not available in this session."
+handover: "Review round 1 of M1 is fixed; round 2 comes next (review-rounds.md). Pull request text: written by the unit outside the repository, see its report. Tests with PostgreSQL: initdb in a new directory under /tmp as user postgres with -A trust, set MICOLD_TEST_POSTGRES_URL. tests/hold_and_first.rs drives real workers. After a change of the wire types run scripts/dev/api-types.sh. CARGO_INCREMENTAL=0; the LSP tool is not available in this session."
 escalation: None.
 followups:
   - "#2968: free a held worker's pod and bring it back after its certificate expired (FR-028 to FR-030, FR-004 second sentence)"
