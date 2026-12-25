@@ -149,7 +149,7 @@ Named by a task under its short name, or a test of such a file (T-number in task
 `MISSING contracts/desk-ui.md` and `MISSING playwright-install.sh` are references in task text, not planned edits.
 
 Found by row L26: `crates/micold-orchestrator/src/trackers/tokens.rs` (and its test
-`tests/orchestrator/ws_coordinator_runtime.rs`). The orchestrator kept a removed coordinator in the list,
+`crates/micold-orchestrator/tests/orchestrator/ws_coordinator_runtime.rs`). The orchestrator kept a removed coordinator in the list,
 the snapshot and the feed, so the desk went on showing it. It now leaves them.
 
 Found by CI Firefox after merging main (#3020): `apps/client/src/features/sessions/transcript/followBottom.ts`, so that a view shrunk by the connection banner keeps following.
