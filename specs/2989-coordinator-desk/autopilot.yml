@@ -9,9 +9,12 @@ model: sonnet
 supervised: false
 worktree_branch: claude/project-thread-y3jcu8
 started: 2026-12-25
-phase: implement
-next_step: "M1: missing cases of T016, T018, T020, T021 and T024, then T023, then T027 (Phase 7, US5), see handover"
-prs: []
+phase: milestones
+next_step: "M1: reviews A and B and the ui-review on this head (prompts written), then fix, verdicts, T037's CI part, ready"
+prs:
+  - pr: 2990
+    purpose: "Design and M1: Redesign the main screen around coordinators"
+    state: open
 milestones:
   - id: M1
     tasks: T001-T037
@@ -29,6 +32,31 @@ tasks:
       - gate: spec-review
         status: excluded
         reason: reviewer is dispatched by the parent (no Agent tool in this unit)
+  - id: M1
+    unit: Milestone M1
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: "client: tsc, eslint, Jest"
+        status: run
+        result: "clean; 270 suites, 2790 tests"
+      - gate: "Playwright, Chromium, the whole suite"
+        status: run
+        result: "407 tests; one (smoke:17, a 100 ms timing) failed once under load and passed alone"
+      - gate: "scripts/tests: e2e-inventory, ci-plan, classify-change, e2e-images, documentation-set"
+        status: run
+        result: green
+      - gate: "Playwright, Firefox and WebKit"
+        status: excluded
+        reason: "browsers not installed in the cloud container; CI's client-e2e runs them"
+      - gate: "row L26 on kind"
+        status: excluded
+        reason: "no Docker or kind in the container; its script was driven against the mock; CI's local-a runs it"
+      - gate: "Rust gates and mise run duplication"
+        status: excluded
+        reason: "no Rust change; the duplication budget measures crates only"
 decisions:
   - id: D1
     phase: spec
@@ -93,34 +121,13 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  Done: T001 to T015, T017, T019, T022, T025, T026; the code of US1 to US4 is in and pushed. Next: the missing cases below, then
-  T023 (run the other specs, adapt them), T027 to T037, verify.md, review prompts to /tmp/run/, pr.md. Open findings: none.
-  Written in part, so not ticked. T016: e2e of "answered first, by whom" (Jest has it). T018: Jest for a long worker and task title
-  with its full text. T020: e2e that the entry's two numbers equal the Overview's, a session opened from the Overview, and
-  the way back from Changes, Runs and the Overview's session. T021: Sidebar.test.tsx that the tree lists no coordinators. T024: e2e of a
-  removal with unsaved work. PR 2990 is open as draft and holds this branch.
-  Built in desk/: Desk.tsx (`Coordinator`: usePaneWidth, `full`, tabs, worker, focus, right column), DeskHeader (tabs, menu,
-  failure), useCoordinatorActions (start, items, failure, dialogs), NeedsYou (useWaitingCards, WaitingCard, NeedsYou),
-  WorkerList, WorkerTranscript, QueueList, Section; useDeskAddress has worker, openWorker, closeWorker;
-  QuestionNotifier on the three screens; "Coordinators" in useShellDrawer. CoordinatorPage, InboxPane, ChatQuestions and
-  CoordinatorsSection are deleted, with inboxQuestions; their tests are in tests/features/coordination/desk/, whose support.tsx
-  has push, childRow, questionRow and taskRow.
-  For T027/T028: DeskChat still shows the plain "chat is closed" line; pass it `actions` for the state panel (EmptyState,
-  actions.start, actions.failure there and then not in the header) and state read only once (`coordinator-read-only`, not shown
-  yet). Texts of FR-016 to check: coordinator.cause.*.
-  For T029 to T031: below 800 px of pane the desk has no Needs you, Workers or Queue yet, and ChildrenPane's "to question" only
-  sets the focus (it must open view=needs there). `useWaitingCards` and `WaitingCard` are made for ItemArea. "Open the Board"
-  uses the tab; on a phone it must open view=board. useDeskAddress already drops `view` on a pick. BoardPane reads the window's
-  width for its phone form.
-  e2e: desk.spec.ts 13 of 13 in Chromium. Helpers createCoordinator, seedChildren, openDecision and seedBoard still use the old
-  page's ids (T032). react-native-web replaces scrollTo on a ScrollView's node: set scrollTop.
-  Known red for T023: shortcuts:78 (no daemon), smoke:70 (first Tab stops), topbar:77, 86, 96 (the home link now opens the desk).
-  Mock: `?mock-coordinators=alpha,beta` seeds running coordinators coord-1, coord-2.
-  Local Chromium: PLAYWRIGHT_BROWSERS_PATH=/tmp/pw-browsers, a directory of links to /opt/pw-browsers with chromium-1255 and
-  chromium_headless_shell-1255 pointing at the 1243 directories; make it again when /tmp is new. Build first with
-  `pnpm web:export:mock`. Firefox and WebKit are not installed here, so T037's run of them is CI's.
-  Jest: `pnpm test <pattern>` in apps/client; the full suite takes over 2 minutes (timeout 600000). *.test.tsx run without a DOM.
-  Test-first: needsYou, workerList and queueList were written before their code but the run that should show them red stopped on
-  a Jest configuration error; the tests of US3 and US4 were written beside their code. The reviewer should know.
+  M1's tasks are done but T037, whose rest is CI's: Firefox, WebKit and row L26 (label run-e2e). Next: review A, review B and the
+  ui-review from the prompts in /tmp/run/ (review-a-prompt.txt, review-b-prompt.txt, ui-review-prompt.txt), fix, record the
+  verdicts, tick T037 when CI is green, mark PR 2990 ready.
+  For the reviewers: needsYou, workerList and queueList tests were written before their code but the run that should show them red
+  stopped on a Jest configuration error; US3's and US4's tests were written beside their code; deskNarrow (US6) and the new
+  deskChat and desk cases (US5) were run red against the code before them. There is no tdd/cycle-log.md.
+  Local Chromium: PLAYWRIGHT_BROWSERS_PATH=/tmp/pw-browsers, links to /opt/pw-browsers with chromium-1255 and
+  chromium_headless_shell-1255 pointing at the 1243 directories. Build first with `pnpm web:export:mock`.
 escalation: None.
 followups: []

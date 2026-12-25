@@ -93,7 +93,7 @@ so tasks that add texts are not `[P]`. Colours, sizes and spacing come from the 
 
 **Independent test**: answer a question with options from the desk; the card leaves and the badge drops.
 
-- [ ] T016 [US2] Failing scenarios in `client/e2e/desk.spec.ts`: answer in one press, the first waiting item inside the viewport at 1440x900 without scrolling, card gone, row badge and count
+- [X] T016 [US2] Failing scenarios in `client/e2e/desk.spec.ts`: answer in one press, the first waiting item inside the viewport at 1440x900 without scrolling, card gone, row badge and count
       down by one (SC-002); a question raised for an unselected coordinator raises only its badge; answered elsewhere
       first (mock feed): told by whom; a question, worker, queue and state change from the feed shows without a reload (FR-022); open a worker, reload, it is still open, the browser's Back and "back to" return to the
       desk; the right column scrolls alone at 1440x900 with a long question body
@@ -101,7 +101,7 @@ so tasks that add texts are not `[P]`. Colours, sizes and spacing come from the 
       count of FR-009, asker and time, option buttons, "Answer in your own words", whitespace not sent, Dismiss for a
       stopped asker, an overdue item leading to the Board, refusal shown on the card, "answered first" with `answered_by`,
       empty text, read only
-- [ ] T018 [US2] Failing tests in *ctests* `desk/workerList.test.tsx` and `desk/queueList.test.tsx`: FR-010 (title, state word, a
+- [X] T018 [US2] Failing tests in *ctests* `desk/workerList.test.tsx` and `desk/queueList.test.tsx`: FR-010 (title, state word, a
       chip per pull request, needing the user first, finished folded, opens the worker), FR-011 (numbers, order,
       marks, empty text); long task and worker titles cut with the full text available; in `desk/desk.test.tsx`: `&worker=<unit>` shows the transcript, a unit of another coordinator is
       ignored, picking a coordinator drops it, a worker without a session says so
@@ -114,11 +114,11 @@ so tasks that add texts are not `[P]`. Colours, sizes and spacing come from the 
 
 **Independent test**: from the desk open "All sessions", open a session from the tree and one from the Overview, return.
 
-- [ ] T020 [US3] Failing scenarios in `client/e2e/desk.spec.ts`: "All sessions" shows total and waiting numbers equal to the
+- [X] T020 [US3] Failing scenarios in `client/e2e/desk.spec.ts`: "All sessions" shows total and waiting numbers equal to the
       Overview's; open a session from the tree and from the Overview (SC-004); return with "Coordinators" from a
       session, Changes, Runs and the Overview to the same coordinator, also when another window picked a different one; old
       `/?session=`, `/?changes=`, `/?runs=` and `/coordinator?id=` addresses land on their content
-- [ ] T021 [US3] Failing tests: `tests/features/platform/shell/useShellDrawer.test.tsx` (FR-013: "Coordinators" first in header and rail,
+- [X] T021 [US3] Failing tests: `tests/features/platform/shell/useShellDrawer.test.tsx` (FR-013: "Coordinators" first in header and rail,
       opens `windowDesk()`), `SettingsRoute.test.tsx` (a session opens at `/sessions?session=`; back without a history opens
       `windowDesk()`, with one goes back; still no drawer), *ctests* `desk/coordinatorList.test.tsx` (FR-012: the entry's numbers, zero sessions,
       no waiting line at zero), `tests/features/platform/sidebar/Sidebar.test.tsx` (no coordinators in the tree), and a new *ctests*
@@ -127,7 +127,7 @@ so tasks that add texts are not `[P]`. Colours, sizes and spacing come from the 
 - [X] T022 [US3] Implement: the "All sessions" footer in *desk* `CoordinatorList.tsx`, "Coordinators" in *shell*
       `useShellDrawer.tsx`, `app/(app)/settings.tsx`, *coord* `QuestionNotifier.tsx` (new) on the three screens; delete *coord*
       `CoordinatorsSection.tsx` and its use in `platform/sidebar/Sidebar.tsx`; T020 and T021 green
-- [ ] T023 [US3] Run the Playwright suite in Chromium and adapt the specs hit by the new route and sidebar (`shortcuts.spec.ts`,
+- [X] T023 [US3] Run the Playwright suite in Chromium and adapt the specs hit by the new route and sidebar (`shortcuts.spec.ts`,
       `topbar.spec.ts`, `smoke.spec.ts`, `phone.spec.ts`, `runs.spec.ts` and any other the run shows) without dropping a check; the specs
       that create or drive a coordinator are T032's
 
@@ -137,7 +137,7 @@ so tasks that add texts are not `[P]`. Colours, sizes and spacing come from the 
 
 **Independent test**: open each tab, edit the projects and remove a coordinator from the menu.
 
-- [ ] T024 [US4] Failing scenarios in `client/e2e/desk.spec.ts`: each tab; reorder and cancel on the Board; edit projects; remove
+- [X] T024 [US4] Failing scenarios in `client/e2e/desk.spec.ts`: each tab; reorder and cancel on the Board; edit projects; remove
       with its confirmation and with unsaved work; removed elsewhere (mock feed): the desk goes to the first, or to the empty state
 - [X] T025 [US4] Failing tests in *ctests* `desk/deskHeader.test.tsx`, moving the cases of `coordinatorPage.test.tsx`,
       `coordinatorTabs.test.tsx` and `coordinatorFlows.test.tsx`, and moving `board.test.tsx`,
@@ -154,11 +154,11 @@ so tasks that add texts are not `[P]`. Colours, sizes and spacing come from the 
 
 **Independent test**: with no coordinators create one; start a failed one from the centre.
 
-- [ ] T027 [US5] Failing scenarios in `client/e2e/desk.spec.ts` (no coordinators; failed, Start again in place; starting, then running
+- [X] T027 [US5] Failing scenarios in `client/e2e/desk.spec.ts` (no coordinators; failed, Start again in place; starting, then running
       without a reload; connection lost: the banner and the last data, no empty state) and failing tests in *ctests*
       `desk/deskChat.test.tsx` and `desk/desk.test.tsx`: every runtime state of FR-015 and US5 s2 to s4 with and without a cause, a
       refused start, read only stated once (FR-017), no text with "daemon", "pod" or "node" (FR-016, both languages)
-- [ ] T028 [US5] Implement the state panel in *desk* `DeskChat.tsx` and the loading, empty and read-only forms in `Desk.tsx` until T027 is green
+- [X] T028 [US5] Implement the state panel in *desk* `DeskChat.tsx` and the loading, empty and read-only forms in `Desk.tsx` until T027 is green
 
 ## Phase 8: US6, the desk on a phone, and between (P2)
 
@@ -166,31 +166,31 @@ so tasks that add texts are not `[P]`. Colours, sizes and spacing come from the 
 
 **Independent test**: at 390x844 answer the shown question, open the workers, switch coordinator, open "All sessions".
 
-- [ ] T029 [US6] Failing scenarios in `client/e2e/desk.spec.ts` at 390x844, 600x844 (remembered drawer 480) and 1024x800: the order of
+- [X] T029 [US6] Failing scenarios in `client/e2e/desk.spec.ts` at 390x844, 600x844 (remembered drawer 480) and 1024x800: the order of
       FR-018; the first waiting item inside the viewport at 390x844 without scrolling (SC-002); "1 of 2", the next after an answer, none when none waits; mark, badge, summary row and each menu entry open their view (FR-019), and
       its back control and the browser's Back return; coordinator to list within three presses (SC-003); with a long question body and
       many options the last option is reached by scrolling the item area and the composer stays in the viewport; the pane is at least 360 px
       at 600; the overflow menu holds Edit projects, Remove and Start
-- [ ] T030 [US6] Failing tests in *ctests* `desk/deskNarrow.test.tsx`: which layout at 320, 599 and 600, and just below and at a pane of 800
+- [X] T030 [US6] Failing tests in *ctests* `desk/deskNarrow.test.tsx`: which layout at 320, 599 and 600, and just below and at a pane of 800
       with the drawer, the rail and the widest drawer; `ItemArea` (region name, focusable, 35 % of the height at most, mark outside the scrolled part); `WorkersSummary` numbers and
       absence; `view=` per layout, ignored in full; the phone drawer's entry replaced by a pick
-- [ ] T031 [US6] Implement *desk* `ItemArea.tsx`, `WorkersSummary.tsx`, the views and the phone and compact layouts in `Desk.tsx`, pass
+- [X] T031 [US6] Implement *desk* `ItemArea.tsx`, `WorkersSummary.tsx`, the views and the phone and compact layouts in `Desk.tsx`, pass
       `maxWidth` to the drawer, delete *coord* `ChatQuestions.tsx`; T029 and T030 green
-- [ ] T032 [US6] Migrate the remaining specs to the desk's ids without dropping a check: `createCoordinator`, `seedChildren`, `openDecision`
+- [X] T032 [US6] Migrate the remaining specs to the desk's ids without dropping a check: `createCoordinator`, `seedChildren`, `openDecision`
       and `seedBoard` in `e2e/helpers.ts`, `coordinator-{approval,board,ci-loop,hold,workers}.spec.ts`, `issue-confirmation.spec.ts`,
       `rtl.spec.ts`, `pseudo.spec.ts` and `screenshots.spec.ts`; the whole Playwright suite green in Chromium
 
 ## Phase 9: Polish, real path and documentation
 
-- [ ] T033 Extend `client/e2e/screenshots.spec.ts` (desk at 320, 390, 600, 800, 1024 and 1440, light and dark, with axe and the no sideways
+- [X] T033 Extend `client/e2e/screenshots.spec.ts` (desk at 320, 390, 600, 800, 1024 and 1440, light and dark, with axe and the no sideways
       scroll check; empty, failed and read only), `pseudo.spec.ts` and `rtl.spec.ts` with the desk; fix what they find (SC-005)
-- [ ] T034 Write row L26: *first* the row in `scripts/e2e/e2e-inventory.txt` and its checks in `scripts/tests/e2e-inventory.test.sh`, red; then
+- [X] T034 Write row L26: *first* the row in `scripts/e2e/e2e-inventory.txt` and its checks in `scripts/tests/e2e-inventory.test.sh`, red; then
       `scripts/e2e/e2e-desk-browser.mjs` (steps of plan.md *Row L26*, no token in the log), the row in part a of
       `scripts/e2e/e2e-kind-local.sh`, the script in `scripts/ci/ci-e2e-map.txt`, pnpm install and `playwright-install.sh` on the `local-a`
       leg in `.github/workflows/ci.yml`
-- [ ] T035 [P] Update `docs/user-guide/coordinators.md` and `docs/user-guide/web-client.md` for US1 to US6 (the desk, "All sessions", the
+- [X] T035 [P] Update `docs/user-guide/coordinators.md` and `docs/user-guide/web-client.md` for US1 to US6 (the desk, "All sessions", the
       phone layout, "Workers" for "Children", "Needs you" at the side; FR-024)
-- [ ] T036 [P] Add the "Coordinator desk" section (persistent right column, item area, widths) to
+- [X] T036 [P] Add the "Coordinator desk" section (persistent right column, item area, widths) to
       `docs/development/ui-design-rules.md` and correct the routes in `docs/development/client.md`
 - [ ] T037 Run the whole Playwright suite in Chromium, Firefox and WebKit, `tsc`, lint, the client's Jest suite and `mise run duplication`; do quickstart §B at
       its three sizes and put the screenshots in the PR; label the PR `run-e2e` so that L26 runs

@@ -1,8 +1,7 @@
 // #2989 (row L26): the coordinator desk in a real browser against the local stack's web client, orchestrator
-// and coordinator pods. It signs in with the one-time link, creates two coordinators in the page, sees the first
-// one run with a composer, that a reload keeps the selected one, that "All sessions" has a way back to it, and
-// removes both in the page. A runner has room for one coordinator pod, so the second may wait for its place: of
-// that one only the selection and a state in words are asked for.
+// and coordinator pods. It signs in with the one-time link, creates two coordinators in the page, sees each
+// run with a composer, that a reload keeps the second one selected, that "All sessions" has a way back to it, and
+// removes both in the page.
 // Usage: MICOLD_DESK_URL=<sign-in link> node e2e-desk-browser.mjs <timeout s>
 // The link is a credential: it comes in the environment and no message prints it.
 import { createRequire } from "node:module";
@@ -37,6 +36,11 @@ async function create(name) {
   await see(id(`coordinator-row-${name}`));
 }
 
+async function runs() {
+  await expect(id("coordinator-state")).toHaveText("running", { timeout });
+  await expect(page.getByLabel("Prompt", { exact: true })).toBeEditable({ timeout: 60_000 });
+}
+
 async function remove(name) {
   await id(`coordinator-row-${name}`).click();
   await selected(name);
@@ -51,11 +55,10 @@ try {
   await see(id("desk"), 60_000);
   say("signed in; the app opens on the desk");
   await create(NAMES[0]);
-  await expect(id("coordinator-state")).toHaveText("running", { timeout });
-  await expect(page.getByLabel("Prompt", { exact: true })).toBeEditable({ timeout: 60_000 });
-  say("the first coordinator runs and takes a goal");
+  await runs();
   await create(NAMES[1]);
-  await expect(id("coordinator-state")).toHaveText(/^(starting|running)$/);
+  await runs();
+  say("both coordinators run and take a goal");
   await page.reload();
   await selected(NAMES[1]);
   say("a reload keeps the second one selected");
