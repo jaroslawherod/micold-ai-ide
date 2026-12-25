@@ -5750,7 +5750,8 @@ mod coordinator_wire_tests {
             RequestBody::CreateCoordinator {
                 name: "api".into(),
                 projects: vec!["a".into(), "b".into()],
-                template: None
+                template: None,
+                choices: None,
             }
         );
         assert_eq!(create.body.daemon(), None);
