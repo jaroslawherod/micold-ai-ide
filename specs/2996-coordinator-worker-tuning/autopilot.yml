@@ -47,8 +47,32 @@ decisions:
     answer: It reads the workers it started. Values belong to the project and reach every coordinator's workers there.
     by: agent-resolved
     evidence: "issue #2996 (settings per project); spec.md#Assumptions"
+  - id: D4
+    phase: spec
+    question: Where and how does the user confirm?
+    answer: In the coordinator chat, the way a question to the user is answered. No dialog, no confirm card (FR-008, FR-010).
+    by: user
+    evidence: "user 2026-12-25: Not as dialog but in chat similar to questions"
+  - id: D5
+    phase: spec
+    question: Where are confirmed values stored?
+    answer: In Kubernetes custom resource instances, per project, outliving the worker instances (FR-026).
+    by: user
+    evidence: "user 2026-12-25: The changes should be persistent in crd instances"
+  - id: D6
+    phase: spec
+    question: How do confirmed values reach workers?
+    answer: Only through the custom resources and the listener, as today. No second delivery channel (FR-037).
+    by: user
+    evidence: "user 2026-12-25: Don't implement another way of passing the configuration"
+  - id: D7
+    phase: spec
+    question: Does a change of a project value roll out to running workers, as a template change does?
+    answer: No. It waits for the next pod, except for a worker that ran out of memory, after its turn. Template changes by the administrator still roll out as in 2794 (FR-028).
+    by: agent-resolved
+    evidence: "spec.md FR-028; specs/2794-listener-workloads/spec.md"
 reviews: []
 declined: []
-handover: "Round 1 snapshot 51b6b729e30166f170b1de006d4cb302b921f260:58684171c3b5f7bf24351a6ed9fe4fcf56d6a29d. Done: spec.md, checklists/requirements.md, ledger. Not done: review round 1. No Agent tool in this unit, so the orchestrator dispatches the reviewer. One open marker (FR-020: does the coordinator's choice of model and effort per start stay free) is for clarify. #2995 is open and the first delivery needs it merged."
+handover: "Done: spec.md amended with the user requirements D4 to D7, checklist, ledger, issue 2996 body. Not done: review round 1 of the amended spec; no round has run, snapshot af262da9dda63752a1195b195c2a546582fa080b:81286048f387af6c931bae8cf53923e72ba28bb2. No Agent tool in this unit, so the orchestrator dispatches the reviewer. One open marker (FR-020: does the coordinator choice of model and effort per start stay free) is for clarify. Issue 2995 is open and the first delivery needs it merged."
 escalation: None.
 followups: []

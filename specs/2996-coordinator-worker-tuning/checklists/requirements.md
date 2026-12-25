@@ -32,5 +32,7 @@
 ## Notes
 
 - One marker is open, in FR-020: whether the coordinator's choice of model and effort per start stays free. For clarify.
+- Custom resources as the place of confirmed values and as the only way to workers (FR-026, FR-037) are decisions of the user of 2026-12-25, so
+  they are requirements. Which kind and how a value waits for the next pod are marked as choices for the plan.
 - Pods, templates, Helm values, hooks and MCP servers are what the administrator, the user and the coordinator see of the product
   and what the issue names. File names appear in *Background* only, as evidence. They are no choices of this spec.

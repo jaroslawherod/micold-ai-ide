@@ -9,9 +9,12 @@
 **Input**: Issue #2996 "Let a coordinator diagnose its workers and tune their environment": "A coordinator cannot see why a
 worker fails (for example, it ran out of memory) and cannot change how workers run. It should read its workers' diagnostics
 and propose changes to their settings, harness and start-up script, within limits the user controls."
-The user, 2026-12-25: "Coordinator should ask about any worker change", "The change should wait for user confirmation".
+The user, 2026-12-25: "Coordinator should ask about any worker change", "The change should wait for user confirmation",
+"Not as dialog but in chat similar to questions", "The changes should be persistent in crd instances", "Don't implement another
+way of passing the configuration".
 
-**Builds on**: #2915 (a pod per worker), #2778 (coordinators, messages, inbox, harness repository), #2689 (daemon templates).
+**Builds on**: #2915 (a pod per worker), #2778 (coordinators, messages, inbox, harness repository), #2689 and #2794
+(daemon templates, daemon instances and the listener).
 **Depends on**: #2995 (worker status and the interrupted notice), open; see [Dependencies](#dependencies).
 
 ## Terms
@@ -22,7 +25,9 @@ The user, 2026-12-25: "Coordinator should ask about any worker change", "The cha
   the settings it runs with.
 - **Worker setting**: one named value that decides how a project's workers run. Each of these is one setting: memory, CPU,
   model, effort, start-up script, extra instructions, and each environment variable, skill, hook and MCP server by its name.
-- **Project value**: a worker setting stored for a project. Without one, the template's or the product's default applies.
+- **Project value**: a worker setting that a user confirmed for a project, stored in a custom resource. Without one, the template's or the product's default applies.
+- **Custom resource**: an object of the `micold.dev` kinds in the cluster. Today a *DaemonTemplate* says what pods are made of and a
+  *DaemonInstance* is one wanted daemon; the *listener* turns both into pods (#2689, #2794).
 - **Proposal**: a coordinator's request to change one worker setting of one project. It is *open* until it is confirmed,
   declined, withdrawn or outdated.
 - **Evidence**: a diagnostics record that supports a proposal, for example an out-of-memory kill at a given time.
@@ -41,6 +46,14 @@ The user, 2026-12-25: "Coordinator should ask about any worker change", "The cha
 - The configuration of a worker pod's daemon is generated again at each pod start and has no start-up script
   (`crates/micold-core/src/fleet/provisioning/pod.rs`, `config_toml`). One set there by hand would be lost at the next start.
   This was read in the code, not tried out.
+- A DaemonTemplate holds the image, CPU and memory per role, environment variables, volume and credentials, and its limit of places counts
+  the instances that use it. The chart writes it, and the orchestrator may only read it (#2689 FR-011). A DaemonInstance names its template
+  and can set nothing about its pod (#2689 FR-005).
+- A worker's DaemonInstance is deleted when its pod is released, so nothing stored only there reaches a later worker.
+- A change of a template's image, CPU, memory or environment replaces the pod of every running instance of it, one after the other by
+  default, and interrupts their sessions (`docs/user-guide/daemon-templates.md`, *Template changes*).
+- A question for the user stands above the transcript under **Chat** and under **Needs you**, and is answered in place. The one about
+  checks that failed too often can be answered by the user only; what is typed to the coordinator is no answer to it.
 - A coordinator can choose the model and effort of a session it creates (`create_session`, `create_worktree`).
 - A project has one harness repository, whose instructions, skills, hooks and MCP servers its workers use (#2778 FR-090 to FR-097).
 
@@ -83,13 +96,13 @@ and assert the new limit on the worker's next pod and that the conversation resu
 **Acceptance Scenarios**:
 
 1. **Given** a worker that ran out of memory at 6 GiB, **When** the coordinator proposes 12 GiB, **Then** the proposal shows in
-   the web app and the coordinator's chat with old value, new value, reason and evidence, and no pod or stored setting changes.
+   the coordinator's chat as a question does, with old value, new value, reason and evidence, and no pod or custom resource changes.
 2. **Given** that open proposal, **When** the user confirms it, **Then** the project value is 12 GiB, and the worker that ran out
    of memory starts again with 12 GiB, with its files, and resumes its conversation.
 3. **Given** another worker of the project that is in a turn, **When** the proposal is confirmed, **Then** that worker is not
    restarted; the next pod made for it has 12 GiB.
-4. **Given** a confirmed value, **When** a worker's pod, the listener or the orchestrator restarts, **Then** the value is
-   still in force for the next worker pod.
+4. **Given** a confirmed value, **When** a worker's pod, the listener or the orchestrator restarts, or every worker of the project is
+   done and its instance removed, **Then** the value is still in a custom resource and the next worker pod has it.
 5. **Given** a limit of 12 GiB, **When** the coordinator proposes 16 GiB, or more than double the current value, **Then** the
    proposal is refused at once with the allowed range, and the user is not asked.
 6. **Given** a project whose workers never used more than 90% of their memory and had no out-of-memory kill, **When** the
@@ -120,7 +133,9 @@ another and revert it.
    pod, no running worker is restarted, and the revert is listed as a change.
 6. **Given** a viewer, **When** they open a proposal, **Then** they can read it but not confirm, decline or revert.
 7. **Given** an open proposal, **When** the coordinator, a worker or any other agent tries to confirm it, **Then** it cannot:
-   no agent tool does that, and words typed in a chat are no confirmation.
+   no agent tool does that, and words typed to the coordinator are no confirmation.
+8. **Given** an open proposal, **When** the user confirms or declines it, **Then** they do so in the chat or under **Needs you**, in place, as
+   for a question; no dialog opens, before or after.
 
 ---
 
@@ -191,6 +206,15 @@ repository file changed.
 - **Killed again before the user answers**: the pod comes back with its old memory as today. Further kills of the same worker
   while its message is unread are counted in the diagnostics and send no further message.
 - **The worker is over or gone at the confirmation**: the value is stored for later workers and nothing is started.
+- **The custom resource cannot be written at the confirmation** (the cluster refuses or does not answer): the user is told so, the
+  proposal stays open, nothing is listed as changed, and the user can confirm again.
+- **The orchestrator stops in the middle of a confirmation**: after its restart the change is either in force and listed once, or not in
+  force and the proposal still open.
+- **Someone changes or deletes the custom resource in the cluster**: what it holds is in force; a value that differs from the last listed
+  change shows with the source "changed in the cluster", and nothing writes the old value back.
+- **The administrator changes the template or upgrades the installation**: project values stay and go before the template's; everything
+  else of the new template, such as the image, reaches the project's workers as it does today (#2794).
+- **A container that restarts inside the same pod** keeps the values of that pod; they change only with a new pod.
 - **The bigger pod finds no room**: the worker shows as waiting for room with the size it asks for, its volume and work stay,
   the coordinator is told once, and the user can revert the change, which then applies to that waiting worker.
 - **Two people answer at once**: the first answer counts; the second is told who answered and how.
@@ -201,7 +225,7 @@ repository file changed.
 - **Two coordinators share a project**: the settings belong to the project and apply to the workers of both. The proposal says so,
   and there is one open proposal per setting for the project.
 - **The coordinator is removed, or loses the project**: its open proposals there are withdrawn; confirmed values and the list stay.
-- **The project is removed**: its values and open proposals go with it; the audit log stays.
+- **The project is removed**: its values, with what holds them in the cluster, and its open proposals go with it; the audit log stays.
 - **The coordinator is down when a worker dies**: the message waits and is delivered once when it is back.
 - **Many workers fail together** (a node is lost): each unit gives one message, and the chat shows one pointer (#2778 FR-035).
 - **An installation where the orchestrator makes no worker pods**: diagnostics show what is known and the rest as unavailable;
@@ -221,8 +245,8 @@ width, by keyboard and with a screen reader. An answer given in one window shows
 - **FR-002**: The diagnostics MUST hold: the worker's status as #2995 defines it; the reason of its last failure as one of out of
   memory, ended with an error (with exit code), evicted, no room, start-up script failed, could not start (with the cause of #2915
   FR-009), or unknown; its time; the count of restarts; memory now, peak and limit; CPU use and limit; free disk; the start-up
-  script's result; and every worker setting in force with its value, source (template, product default, chosen at its start, or
-  project value) and, for memory and CPU, the allowed range.
+  script's result; and every worker setting in force with its value, source (template, product default, chosen at its start,
+  project value, or changed in the cluster), whether a newer value waits for its next pod, and, for memory and CPU, the allowed range.
 - **FR-003**: Measured values of a reachable worker MUST be at most 30 seconds old and carry their time. The peak and the last
   failure MUST outlive the pod they were measured in, while the unit is not over.
 - **FR-004**: Diagnostics, messages and proposals MUST NOT contain a secret's value, a raw pod log, or the name of a pod or daemon
@@ -237,14 +261,18 @@ width, by keyboard and with a screen reader. An answer given in one window shows
 - **FR-006**: A coordinator MUST be able to propose a change of one worker setting, or its removal (back to the default), for a project
   in its selection, with a reason of 1 to 2,000 characters. The answer MUST come at once: the proposal is open, or refused and why.
 - **FR-007**: No worker setting MUST change, and no pod MUST be started or restarted for a change, before a user has confirmed it.
-  This holds for every setting and every size of change, also one that only lowers a value.
-- **FR-008**: Only an owner or operator MUST be able to confirm or decline, with an action in the web app. A viewer can read. No
-  agent tool or message MUST be able to confirm or decline, and a text in a chat MUST NOT count as either.
+  This holds for every setting and every size of change, also one that only lowers a value. Until then no custom resource MUST change.
+- **FR-008**: Only an owner or operator MUST be able to confirm or decline, by answering the proposal itself (FR-010). A viewer can read. No
+  agent tool or message MUST be able to confirm or decline: unlike a worker's question, a proposal MUST NOT be answerable by the coordinator
+  (#2778 FR-031, FR-033), and what a user types to the coordinator in the chat MUST NOT count as an answer.
 - **FR-009**: An open proposal MUST show the project, the setting, the old and the new value, the reason, the evidence, the
   coordinator, the time, which workers it affects and whether one is started again for it. Texts (script, instructions, skill, hook, MCP
-  server) MUST be shown whole and as a difference from the current one. The reason and texts are shown as plain text.
-- **FR-010**: An open proposal MUST show on the coordinator's page among what needs the user, in the coordinator's chat, and in the
-  counts of *Needs you*. It MUST stay open without a time limit and over any restart. An answer in one place MUST close it in all.
+  server) MUST be shown whole and as a difference from the current one. The reason and texts are shown as plain text; a long text
+  folds out in place.
+- **FR-010**: An open proposal MUST appear and be answered as a question for the user is: above the transcript in the coordinator's chat and
+  under **Needs you**, with the options *Confirm* and *Decline* and an optional note, in the counts of waiting questions, and with the one
+  notification a new question gives. A note without an option is no answer. There MUST be no dialog and no confirm card of
+  another kind, also not as a second step. It MUST stay open without a time limit and over any restart. An answer in one place MUST close it in all.
 - **FR-011**: There MUST be at most one open proposal per setting and project, also with calls at the same moment. A second MUST be
   refused, naming the open one. The coordinator that made a proposal MUST be able to withdraw it.
 - **FR-012**: After a decline, a proposal for the same setting and project that asks for the same value, or for memory and CPU a value
@@ -260,7 +288,8 @@ width, by keyboard and with a screen reader. An answer given in one window shows
 - **FR-015**: The coordinator MUST get one message when its proposal is confirmed, declined (with the user's optional note of up to
   2,000 characters) or outdated.
 - **FR-016**: A proposal MUST be checked again when it is confirmed. If its old value, the limits or the setting's rules no longer
-  allow it, it MUST become outdated and change nothing. The first answer wins; a later one is told who answered and how.
+  allow it, it MUST become outdated and change nothing. The first answer wins; a later one is told who answered and how. A confirmation MUST
+  count only once the value is in its custom resource; when that cannot be written, the user is told and the proposal stays open.
 
 **Limits**
 
@@ -269,7 +298,7 @@ width, by keyboard and with a screen reader. An answer given in one window shows
 - **FR-018**: A proposal outside these limits, or that raises memory or CPU to more than double the value in force, MUST be refused
   with the allowed range.
 - **FR-019**: A project value above a limit that was lowered later MUST be cut to the limit for the next worker pod, and the project's
-  worker settings and the diagnostics MUST say so.
+  worker settings and the diagnostics MUST say so. The same holds for a value outside the limits that was written in the cluster.
 
 **What can be proposed**
 
@@ -294,17 +323,36 @@ width, by keyboard and with a screen reader. An answer given in one window shows
 
 **Applying a change**
 
-- **FR-026**: Confirmed values MUST be stored by the orchestrator per project, on every supported database, and survive the loss of any
-  worker, coordinator or orchestrator pod.
-- **FR-027**: Every worker pod made after the confirmation MUST have the values in force at that moment, also a pod made again for a
-  worker that was running. Model and effort apply to newly started workers only; a resumed conversation keeps its own.
-- **FR-028**: A confirmed change MUST NOT restart a worker, with one exception: when a raise of memory is confirmed, each worker
-  of the project whose last failure is an out-of-memory kill under a smaller limit MUST start again with the new memory, with its files,
-  and resume its conversation. It MUST NOT be interrupted in a turn: when one runs, the restart follows its end.
+- **FR-026**: Confirmed values of every setting MUST be persisted per project in Kubernetes custom resource instances of the `micold.dev` group,
+  and that MUST be the only place that decides which value is in force. They MUST outlive every worker and its DaemonInstance, and survive the loss
+  of any worker, coordinator, listener or orchestrator pod and an upgrade of the installation. Proposals and the list of changes
+  (FR-031) are records of the orchestrator, on every supported database; a value MUST NOT be read back from them.
+  *Choice for the plan*: which kind holds the values (one there is today, extended, or a new one), and how a worker's instance refers to them.
+- **FR-027**: Every worker pod made after the confirmation MUST have the values in force at that moment: the pod of a worker started later,
+  also when no instance of the project existed in between, and a pod made again for a worker that was running, whose session MUST NOT resume before
+  it has them. Model and effort apply to newly started workers only; a resumed conversation keeps its own.
+- **FR-028**: A confirmed change or a revert, and the change of the custom resource it makes, MUST NOT stop, restart or replace the pod of a running
+  worker, busy or idle, nor any coordinator's pod. This differs from a template change today, which rolls out to running instances. There
+  is one exception: when a raise of memory is confirmed, each worker of the project whose last failure is an out-of-memory kill under a smaller limit
+  MUST start again with the new memory, with its files, and resume its conversation. It MUST NOT be interrupted in a turn: when
+  one runs, the restart follows its end. A worker that still runs with older values MUST NOT count as failed or as rolling out, and
+  MUST NOT hold up the rollout of a template. A change that the administrator makes to a template rolls out as #2794 has it; this feature does not change that.
+  *Choice for the plan*: how a new value waits for a worker's next pod while the resource already holds it.
 - **FR-029**: That restart MUST NOT count as a failed attempt. The coordinator MUST be told when the worker runs again, and a worker that was cut
   off in its work is marked and reported as #2995 says.
 - **FR-030**: When the bigger pod finds no room, the unit, the volume and the conversation MUST stay, and the worker MUST show as waiting for
   room with the size asked for. The coordinator MUST be told once. A revert MUST apply to that worker at once.
+
+- **FR-037**: Confirmed configuration MUST reach workers only on the way that exists: the custom resources, which the listener turns into the
+  pod and the pod's configuration. Model and effort are read from the custom resource and given with the session's start, as a coordinator's
+  choice is today. There MUST be no second way: no other store, no message or tool that hands settings to a running worker, and no file
+  that the orchestrator puts into a worker.
+- **FR-038**: Project values MUST fit beside the rules for templates and instances: an instance still sets nothing about its pod (#2689 FR-005);
+  the limit of places counts the workers of all projects and all coordinators together, as before (#2915 FR-016); an upgrade of the chart neither
+  overwrites nor removes a project value; resource changes are by addition only (#2689 FR-008); the orchestrator gets the right to
+  write what holds project values and still none on pods, volume claims or secrets, nor to change the administrator's templates.
+- **FR-039**: The confirmed values of one project MUST be at most 512 KiB together, so that the cluster can store them. A proposal that would
+  pass this MUST be refused with the size in use. Custom resources MUST hold no secret (#2689 FR-012); FR-022 and FR-024 refuse them before.
 
 **History and revert**
 
@@ -312,7 +360,7 @@ width, by keyboard and with a screen reader. An answer given in one window shows
   coordinator, confirming or reverting user, reason and time. It MUST be readable by every role in the project's settings, beside
   the values in force, and kept as long as the project. The coordinator MUST be able to read it for its projects.
 - **FR-032**: An owner or operator MUST be able to revert any listed change whose value is still in force; that restores the value
-  before it, checked against the limits (FR-019). A revert is the user's own act and needs no second confirmation. It applies as in FR-027,
+  before it, checked against the limits (FR-019). A revert is the user's own act and needs no second confirmation and no dialog. It applies as in FR-027,
   restarts no running worker and is listed as a change.
 - **FR-033**: Each proposal, confirmation, decline, withdrawal and revert MUST be in the audit log with who did it, the project and
   the setting, without the text of scripts, instructions or variable values.
@@ -322,8 +370,9 @@ width, by keyboard and with a screen reader. An answer given in one window shows
 - **FR-034**: Every new string MUST be a key in the client's `en` and `pl` catalogues, with plural forms for counts, and the new parts of the
   pages MUST follow the UI design rules.
 - **FR-035**: Each of the two deliveries (*Delivery*) MUST ship an end-to-end test on the kind stack that fails without it. The first
-  MUST run a worker out of memory and show the message, the proposal, that nothing changed before the confirmation, the new limit on the worker's
-  pod, and the resumed conversation.
+  MUST run a worker out of memory and show the message, the proposal in the chat, that no custom resource and no pod changed before the confirmation,
+  the value in a custom resource after it, the new limit on the worker's pod, the resumed conversation, a second worker in a turn whose pod
+  stays the same, and the value on the pod of a worker started after the instances of the earlier ones were removed.
 - **FR-036**: The user guide (coordinators, projects, installing on Kubernetes) and the coordinator skill MUST describe diagnostics,
   proposals, the limits, the start-up script and the list of changes.
 
@@ -331,7 +380,7 @@ width, by keyboard and with a screen reader. An answer given in one window shows
 
 Two pull requests, as the issue asks:
 
-1. Diagnostics, proposals, history, and the settings memory, CPU, model and effort (stories 1 to 4).
+1. Diagnostics, proposals, persistence in custom resources, history, and the settings memory, CPU, model and effort (stories 1 to 4).
 2. Start-up script, environment and harness additions (stories 5 and 6). Until then these are refused as not supported yet.
 
 ### What changes from #2915
@@ -339,6 +388,10 @@ Two pull requests, as the issue asks:
 | Rule | Now |
 |---|---|
 | FR-003: a worker pod has the template's CPU and memory and "nothing a coordinator or a worker can choose" | The project value, once a user confirmed it, goes before the template's. A coordinator still chooses nothing by itself. The volume and credentials stay the template's. |
+| #2689 FR-005: an instance sets nothing about its pod | Unchanged. The project's values come from what the instance refers to (FR-026, FR-038). |
+| #2689 FR-011: the orchestrator only reads templates and writes nothing but instances | It may also write what holds the project values. Still no right on pods, volume claims or secrets (FR-038). |
+| #2794: a change of the resource a pod is made from rolls out to running instances | Not for project values: they wait for the next pod, apart from the out-of-memory case (FR-028). Unchanged for the administrator's templates. |
+| #2778 FR-031, FR-033: the coordinator may answer any pending question | Not a proposal: only an owner or operator answers it (FR-008). |
 | User guide, *A restart*: after an end for want of memory "nobody is told" | The coordinator is told (FR-005). The pod still comes back by itself and no attempt is spent. |
 | FR-013: a start that finds no room is put back in TODO | Unchanged for a start. A worker that has run and waits for a bigger pod stays (FR-030). |
 
@@ -346,7 +399,7 @@ Two pull requests, as the issue asks:
 
 - **Worker diagnostics**: per unit; status, last failure with reason and time, restarts, resource measurements with their time, start-up
   script result, settings in force.
-- **Worker setting value**: per project and setting; the value in force and the change that set it.
+- **Worker setting value**: per project and setting, in a custom resource; the value in force.
 - **Proposal**: project, setting, old and new value, reason, evidence, whether the user is said to have asked, coordinator, state (open,
   confirmed, declined, withdrawn, outdated), who answered, when, and their note.
 - **Change**: project, setting, old and new value, the proposal or the reverted change it comes from, user, time.
@@ -359,7 +412,7 @@ Two pull requests, as the issue asks:
 - **SC-001**: In the end-to-end run, the coordinator has exactly one message with the reason "out of memory" within 60 seconds of the kill.
 - **SC-002**: In the end-to-end run, the worker that ran out of memory runs with the confirmed memory and the same conversation within
   240 seconds of the confirmation, and its uncommitted file is unchanged.
-- **SC-003**: In every test, no pod and no stored setting differs before the confirmation from before the proposal; the only
+- **SC-003**: In every test, no pod and no custom resource differs before the confirmation from before the proposal; the only
   way found to confirm is a user's action.
 - **SC-004**: After a restart of the orchestrator, the listener and the worker's pod, 100% of the confirmed values are in force and 100% of the open
   proposals are still open.
@@ -367,7 +420,9 @@ Two pull requests, as the issue asks:
 - **SC-006**: From an open proposal, a user confirms or declines a numeric change in at most 2 actions, and reverts a listed change in at most 3.
 - **SC-007**: In tests that put known secret values into the script's output, variables and reasons, none of them is found in diagnostics,
   messages, proposals, the audit log or logs.
-- **SC-008**: Every worker setting in force that is not a default can be traced to one listed change with a user's name.
+- **SC-008**: Every project value in force can be traced to one listed change with a user's name, or shows as changed in the cluster.
+- **SC-009**: After all workers of a project are done and their instances removed, 100% of the confirmed values are on the pod of the next worker.
+- **SC-010**: A proposal is answered from the coordinator's chat with no dialog opened, in every browser of Principle VI.
 
 ## Out of scope
 
@@ -375,6 +430,8 @@ Two pull requests, as the issue asks:
 - Changes to coordinators' own pods or sessions, and the coordinator changing its own limits.
 - Any change without a confirmation, for example a standing approval for small steps.
 - A page to edit worker settings freely; the user confirms, declines and reverts. A user may ask the coordinator for a value.
+- Another way to pass configuration to workers than the custom resources and the listener (FR-037).
+- Changing how an administrator's template change or an upgrade rolls out (#2794).
 - Settings for one worker or one task only, and for sessions that a user starts by hand.
 - Restarting a busy worker, or resuming an interrupted worker without the coordinator (#2995), apart from FR-028.
 - Raw logs, long-term charts of resource use, and host room on the board (#2937).
@@ -385,6 +442,9 @@ Two pull requests, as the issue asks:
 - "The user" who confirms is any owner or operator, as for the other actions on coordinators.
 - "Workers of a coordinator's own projects" means the workers this coordinator started, as in all its other tools. The values belong
   to the project, so they reach other coordinators' workers there.
+- "Crd instances" means custom resources in the cluster, not the DaemonInstance kind alone: that one goes away with its worker, and the
+  values must reach later workers.
+- Whoever may write custom resources in the namespace is an administrator. A change made there is theirs and needs no confirmation in the chat.
 - The issue gives largest values only. The smallest (1 GiB, half a core) keep a proposal from making a pod that cannot start.
 - The issue asks for a "peak above 90%". For CPU, a short burst says nothing, so one minute is taken.
 - A failed start-up script does not stop the worker, because one bad script would otherwise stop all workers of the project until
@@ -398,4 +458,4 @@ Two pull requests, as the issue asks:
 - **#2995 (open)** defines a worker's status and the interrupted notice. This feature reads and extends them and builds no second
   status. The first delivery needs it merged; the plan says what can be done before.
 - **#2937 (open)** shows host room on the board and types the refusal for a full host. Diagnostics use its reason once it is there.
-- **#2915, #2778** as merged: worker pods, messages, inbox, harness repository.
+- **#2915, #2778, #2689, #2794** as merged: worker pods, messages, inbox, harness repository, custom resources, listener.
