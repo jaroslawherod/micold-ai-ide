@@ -234,6 +234,61 @@
                       "size"
                     ],
                     "type": "object"
+                  },
+                  "workerLimits": {
+                    "description": "The limits of a project's own worker sizes (#2996); not in the template hash, so a changed\nlimit rolls nothing out.",
+                    "nullable": true,
+                    "properties": {
+                      "cpu": {
+                        "default": {
+                          "max": "8",
+                          "min": "500m"
+                        },
+                        "description": "Processor, 500m to 8 when it is not given.",
+                        "properties": {
+                          "max": {
+                            "description": "The largest, a Kubernetes quantity.",
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "min": {
+                            "description": "The smallest, a Kubernetes quantity.",
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "min",
+                          "max"
+                        ],
+                        "type": "object"
+                      },
+                      "memory": {
+                        "default": {
+                          "max": "12Gi",
+                          "min": "1Gi"
+                        },
+                        "description": "Memory, 1Gi to 12Gi when it is not given.",
+                        "properties": {
+                          "max": {
+                            "description": "The largest, a Kubernetes quantity.",
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "min": {
+                            "description": "The smallest, a Kubernetes quantity.",
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "min",
+                          "max"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
                   }
                 },
                 "required": [

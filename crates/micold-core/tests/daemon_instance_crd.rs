@@ -6,7 +6,8 @@
 use std::path::{Path, PathBuf};
 
 use micold_core::fleet::daemon_instance::crd::{
-    instance_manifest, template_manifest, IMMUTABLE_RULE, PARENT_RULE,
+    instance_manifest, settings_manifest, template_manifest, IMMUTABLE_RULE, PARENT_RULE,
+    PROJECT_RULE, SETTINGS_REF_RULE,
 };
 use micold_core::fleet::daemon_instance::{DaemonInstanceSpec, Reason};
 use serde_json::{json, Value};
@@ -24,6 +25,7 @@ fn committed_crds_match_the_generated_ones() {
     for (file, manifest) in [
         ("daemontemplates.yaml", template_manifest()),
         ("daemoninstances.yaml", instance_manifest()),
+        ("workersettings.yaml", settings_manifest()),
     ] {
         let path = chart_crd(file);
         let want = serde_json::to_string_pretty(&manifest).unwrap() + "\n";
@@ -127,7 +129,8 @@ fn pod_fields_are_not_in_the_schema_and_are_pruned() {
             "parent",
             "role",
             "suspended",
-            "templateRef"
+            "templateRef",
+            "workerSettingsRef"
         ]
     );
     for field in [
@@ -173,7 +176,7 @@ fn the_rejected_fixtures_are_rejected_by_the_schema_or_cel() {
         .iter()
         .map(|r| r["rule"].as_str().unwrap())
         .collect();
-    assert_eq!(rules, [PARENT_RULE, IMMUTABLE_RULE]);
+    assert_eq!(rules, [PARENT_RULE, SETTINGS_REF_RULE, IMMUTABLE_RULE]);
     for name in [
         "rejected-worker-without-parent.yaml",
         "rejected-coordinator-with-parent.yaml",
@@ -231,4 +234,84 @@ fn the_template_defaults_and_bounds_are_in_the_schema() {
         spec["properties"]["storage"]["properties"]["retention"]["enum"],
         json!(["delete", "keep"])
     );
+}
+
+/// #2996: a worker made before the upgrade gets the reference once; after that it stays.
+#[test]
+fn the_reference_to_the_projects_values_may_be_set_once() {
+    assert!(IMMUTABLE_RULE.contains(
+        "(!has(oldSelf.workerSettingsRef) || (has(self.workerSettingsRef) && \
+         oldSelf.workerSettingsRef == self.workerSettingsRef))"
+    ));
+    let schema = instance_spec_schema();
+    let required = schema["required"].as_array().unwrap();
+    assert!(!required.contains(&json!("workerSettingsRef")));
+    assert_eq!(
+        schema["properties"]["workerSettingsRef"]["required"],
+        json!(["name"])
+    );
+}
+
+/// #2996, data-model.md: one object per project, whose lists merge by their key.
+#[test]
+fn worker_settings_keep_their_project_and_their_lists_have_unique_keys() {
+    let manifest = settings_manifest();
+    let mut bad = Vec::new();
+    walk(&manifest, "crd", &mut bad);
+    assert!(bad.is_empty(), "not structural: {bad:?}");
+    assert_eq!(manifest["metadata"]["name"], "workersettings.micold.dev");
+    assert_eq!(manifest["spec"]["scope"], "Namespaced");
+    let version = &manifest["spec"]["versions"][0];
+    assert_eq!(version["name"], "v1alpha1");
+    let spec = &version["schema"]["openAPIV3Schema"]["properties"]["spec"];
+    assert_eq!(spec["required"], json!(["project"]));
+    assert_eq!(spec["x-kubernetes-validations"][0]["rule"], PROJECT_RULE);
+    for (list, key) in [
+        ("changes", "setting"),
+        ("env", "name"),
+        ("skills", "name"),
+        ("hooks", "name"),
+        ("mcpServers", "name"),
+    ] {
+        let field = &spec["properties"][list];
+        assert_eq!(field["type"], "array", "{list}");
+        assert_eq!(field["x-kubernetes-list-type"], "map", "{list}");
+        assert_eq!(field["x-kubernetes-list-map-keys"], json!([key]), "{list}");
+        let required = field["items"]["required"].as_array().unwrap();
+        assert!(required.contains(&json!(key)), "{list}");
+    }
+}
+
+#[test]
+fn worker_settings_texts_are_at_most_64_kib() {
+    let manifest = settings_manifest();
+    let fields = &manifest["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]
+        ["spec"]["properties"];
+    for text in ["startupScript", "instructions"] {
+        assert_eq!(
+            fields[text]["properties"]["value"]["maxLength"], 65536,
+            "{text}"
+        );
+    }
+    for list in ["skills", "hooks", "mcpServers"] {
+        let content = &fields[list]["items"]["properties"]["content"];
+        assert_eq!(content["maxLength"], 65536, "{list}");
+    }
+}
+
+/// #2996 FR-017: the limits are optional, with the defaults in the schema.
+#[test]
+fn the_template_has_worker_limits_with_defaults() {
+    let spec = &template_manifest()["spec"]["versions"][0]["schema"]["openAPIV3Schema"]
+        ["properties"]["spec"];
+    assert!(!spec["required"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("workerLimits")));
+    let limits = &spec["properties"]["workerLimits"]["properties"];
+    assert_eq!(
+        limits["memory"]["default"],
+        json!({"min": "1Gi", "max": "12Gi"})
+    );
+    assert_eq!(limits["cpu"]["default"], json!({"min": "500m", "max": "8"}));
 }

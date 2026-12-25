@@ -195,6 +195,14 @@ mod tests {
             base,
             "storage is never rolled out"
         );
+        let limits = settings(|t| {
+            t["workerLimits"] = json!({"memory": {"min": "2Gi", "max": "4Gi"}});
+        });
+        assert_eq!(
+            template_hash(&limits, &[]),
+            base,
+            "a changed limit rolls nothing out"
+        );
         let image = settings(|t| t["image"] = json!("micold-daemon:2"));
         let cpu = settings(|t| t["roles"]["coordinator"]["cpu"] = json!({"requests": "500m"}));
         let worker = settings(|t| t["roles"]["worker"]["cpu"] = json!({"requests": "500m"}));

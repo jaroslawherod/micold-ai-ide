@@ -434,6 +434,7 @@ mod tests {
             parent: None,
             daemon_id: "d1".into(),
             display_name: "coord-1".into(),
+            worker_settings_ref: None,
             suspended: false,
         }
     }

@@ -1,0 +1,337 @@
+{
+  "apiVersion": "apiextensions.k8s.io/v1",
+  "kind": "CustomResourceDefinition",
+  "metadata": {
+    "name": "workersettings.micold.dev"
+  },
+  "spec": {
+    "group": "micold.dev",
+    "names": {
+      "kind": "WorkerSettings",
+      "listKind": "WorkerSettingsList",
+      "plural": "workersettings",
+      "shortNames": [
+        "wset"
+      ],
+      "singular": "workersettings"
+    },
+    "scope": "Namespaced",
+    "versions": [
+      {
+        "additionalPrinterColumns": [
+          {
+            "jsonPath": ".spec.project",
+            "name": "Project",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".spec.memory.value",
+            "name": "Memory",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".spec.cpu.value",
+            "name": "CPU",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".spec.model.value",
+            "name": "Model",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".metadata.creationTimestamp",
+            "name": "Age",
+            "type": "date"
+          }
+        ],
+        "name": "v1alpha1",
+        "schema": {
+          "openAPIV3Schema": {
+            "properties": {
+              "spec": {
+                "properties": {
+                  "changes": {
+                    "description": "The last confirmed change of each setting.",
+                    "items": {
+                      "description": "The last confirmed change of one setting, also of one that has no value now.",
+                      "properties": {
+                        "id": {
+                          "description": "The id of its change.",
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "setting": {
+                          "description": "The setting.",
+                          "maxLength": 320,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "setting",
+                        "id"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array",
+                    "x-kubernetes-list-map-keys": [
+                      "setting"
+                    ],
+                    "x-kubernetes-list-type": "map"
+                  },
+                  "cpu": {
+                    "description": "Processor of a worker's pod.",
+                    "nullable": true,
+                    "properties": {
+                      "aboveLimit": {
+                        "description": "The administrator's largest limit that this value was confirmed above.",
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "value": {
+                        "description": "The size, a Kubernetes quantity.",
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  "effort": {
+                    "description": "The effort of a worker's session.",
+                    "nullable": true,
+                    "properties": {
+                      "value": {
+                        "description": "The name.",
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  "env": {
+                    "description": "Environment variables.",
+                    "items": {
+                      "description": "One environment variable of the project's workers.",
+                      "properties": {
+                        "name": {
+                          "description": "The variable's name.",
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "value": {
+                          "default": "",
+                          "description": "Its value.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array",
+                    "x-kubernetes-list-map-keys": [
+                      "name"
+                    ],
+                    "x-kubernetes-list-type": "map"
+                  },
+                  "hooks": {
+                    "description": "Hooks.",
+                    "items": {
+                      "description": "One skill, hook or MCP server of the project's workers, up to 64 KiB.",
+                      "properties": {
+                        "content": {
+                          "description": "Its content.",
+                          "maxLength": 65536,
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "Its name.",
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "content"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array",
+                    "x-kubernetes-list-map-keys": [
+                      "name"
+                    ],
+                    "x-kubernetes-list-type": "map"
+                  },
+                  "instructions": {
+                    "description": "Instructions beside those of the repository.",
+                    "nullable": true,
+                    "properties": {
+                      "value": {
+                        "description": "The text.",
+                        "maxLength": 65536,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  "mcpServers": {
+                    "description": "MCP servers.",
+                    "items": {
+                      "description": "One skill, hook or MCP server of the project's workers, up to 64 KiB.",
+                      "properties": {
+                        "content": {
+                          "description": "Its content.",
+                          "maxLength": 65536,
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "Its name.",
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "content"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array",
+                    "x-kubernetes-list-map-keys": [
+                      "name"
+                    ],
+                    "x-kubernetes-list-type": "map"
+                  },
+                  "memory": {
+                    "description": "Memory of a worker's pod.",
+                    "nullable": true,
+                    "properties": {
+                      "aboveLimit": {
+                        "description": "The administrator's largest limit that this value was confirmed above.",
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "value": {
+                        "description": "The size, a Kubernetes quantity.",
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  "model": {
+                    "description": "The model of a worker's session.",
+                    "nullable": true,
+                    "properties": {
+                      "value": {
+                        "description": "The name.",
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  "project": {
+                    "description": "The project's id; never changed.",
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "skills": {
+                    "description": "Skills.",
+                    "items": {
+                      "description": "One skill, hook or MCP server of the project's workers, up to 64 KiB.",
+                      "properties": {
+                        "content": {
+                          "description": "Its content.",
+                          "maxLength": 65536,
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "Its name.",
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "content"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array",
+                    "x-kubernetes-list-map-keys": [
+                      "name"
+                    ],
+                    "x-kubernetes-list-type": "map"
+                  },
+                  "startupScript": {
+                    "description": "The script that runs before a worker's sessions.",
+                    "nullable": true,
+                    "properties": {
+                      "value": {
+                        "description": "The text.",
+                        "maxLength": 65536,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "project"
+                ],
+                "type": "object",
+                "x-kubernetes-validations": [
+                  {
+                    "message": "spec.project never changes",
+                    "rule": "oldSelf.project == self.project"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "spec"
+            ],
+            "type": "object"
+          }
+        },
+        "served": true,
+        "storage": true
+      }
+    ]
+  }
+}

@@ -105,6 +105,22 @@
                       "name"
                     ],
                     "type": "object"
+                  },
+                  "workerSettingsRef": {
+                    "description": "The project's values, for a worker only; may be set once.",
+                    "nullable": true,
+                    "properties": {
+                      "name": {
+                        "description": "The `WorkerSettings` object's name. There may be none: the project then has no value.",
+                        "maxLength": 253,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "type": "object"
                   }
                 },
                 "required": [
@@ -120,8 +136,12 @@
                     "rule": "self.role == 'worker' ? has(self.parent) : !has(self.parent)"
                   },
                   {
-                    "message": "only spec.suspended may change",
-                    "rule": "oldSelf.templateRef == self.templateRef && oldSelf.role == self.role && oldSelf.daemonId == self.daemonId && oldSelf.displayName == self.displayName && has(oldSelf.parent) == has(self.parent) && (!has(self.parent) || oldSelf.parent == self.parent)"
+                    "message": "workerSettingsRef is for a worker only",
+                    "rule": "self.role == 'worker' || !has(self.workerSettingsRef)"
+                  },
+                  {
+                    "message": "only spec.suspended may change, and spec.workerSettingsRef be set once",
+                    "rule": "oldSelf.templateRef == self.templateRef && oldSelf.role == self.role && oldSelf.daemonId == self.daemonId && oldSelf.displayName == self.displayName && has(oldSelf.parent) == has(self.parent) && (!has(self.parent) || oldSelf.parent == self.parent) && (!has(oldSelf.workerSettingsRef) || (has(self.workerSettingsRef) && oldSelf.workerSettingsRef == self.workerSettingsRef))"
                   }
                 ]
               },

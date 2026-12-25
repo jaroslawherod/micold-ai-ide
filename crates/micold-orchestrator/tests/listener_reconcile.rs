@@ -125,6 +125,7 @@ fn coordinator(id: &str) -> DaemonInstanceSpec {
         parent: None,
         daemon_id: id.into(),
         display_name: format!("coord {id}"),
+        worker_settings_ref: None,
         suspended: false,
     }
 }
