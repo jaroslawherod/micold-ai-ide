@@ -21,30 +21,30 @@ so tasks that add texts are not `[P]`. Colours, sizes and spacing come from the 
 
 ## Phase 1: Setup
 
-- [ ] T001 Merge `origin/main`; compare every client file, function and test id that plan.md and
+- [X] T001 Merge `origin/main`; compare every client file, function and test id that plan.md and
       contracts/desk-ui.md name with `main`, and correct those documents and this file where they differ;
       load the `ui-design` skill with plan.md *UI rules* and keep its rule list for the reviews
 
 ## Phase 2: Foundational (pure rules, primitives, shell, `/sessions`)
 
-- [ ] T002 [P] Failing tests in *ctests* `desk/selection.test.ts`: `resolveSelection` for every row of
+- [X] T002 [P] Failing tests in *ctests* `desk/selection.test.ts`: `resolveSelection` for every row of
       data-model *Selection* (named, unknown, remembered, removed, first, empty); both browser keys are
       written when an existing coordinator is shown; the window's choice wins over the browser's; storage
       that is absent or throws reads as nothing; `windowDesk()` with and without a remembered id
-- [ ] T003 [P] Failing tests in *ctests* `desk/derive.test.ts` for data-model *Coordinator row*, *Waiting
+- [X] T003 [P] Failing tests in *ctests* `desk/derive.test.ts` for data-model *Coordinator row*, *Waiting
       item*, *Workers summary*, *Queued task* and *Worker*: order and count of `needsYouItems` equal to
       `needsYouCounts` (questions, then overdue, each oldest first; `gone` after and not counted),
       `queueOf` (first by place, rest by position, marks, no started or blocked-and-started task), each
       worker counted once in the summary, `isUsers` pods as waiting, title from the task or the project
-- [ ] T004 Implement *desk* `selection.ts`, *desk* `address.ts` (`deskHref`, `openCoordinator`, `windowDesk`)
+- [X] T004 Implement *desk* `selection.ts`, *desk* `address.ts` (`deskHref`, `openCoordinator`, `windowDesk`)
       and *desk* `derive.ts` until T002 and T003 are green; let `platform/overview/Overview.tsx` and *coord*
       `useQuestionNotifications.ts` import `openCoordinator` from there
-- [ ] T005 [P] Failing tests in `client/tests/ui/stateMark.test.tsx` and `client/tests/ui/emptyState.test.tsx`:
+- [X] T005 [P] Failing tests in `client/tests/ui/stateMark.test.tsx` and `client/tests/ui/emptyState.test.tsx`:
       `StateMark` shows glyph and word in the tone, pulses only when asked and not with reduced motion;
       `StateIndicator` keeps its output and test ids for all five session states; `EmptyState` shows title,
       text and at most one action; in *ctests* `coordinatorCauseKey.test.ts`: `coordinatorMark` for every
       state and an unknown one
-- [ ] T006 Extract `src/ui/StateMark.tsx` from `src/ui/StateIndicator.tsx`, add `src/ui/EmptyState.tsx`, export
+- [X] T006 Extract `src/ui/StateMark.tsx` from `src/ui/StateIndicator.tsx`, add `src/ui/EmptyState.tsx`, export
       both in `src/ui/index.ts`, add `coordinatorMark` to *coord* `coordinatorCauseKey.ts` until T005 is green
 - [ ] T007 [P] Failing tests in `client/tests/features/platform/shell/` (`AppShell`, `NavigationDrawer`,
       `ModalDrawer`, `NavigationRail`): `ShellDrawer.footer` pinned under the scrolling body in both drawers;

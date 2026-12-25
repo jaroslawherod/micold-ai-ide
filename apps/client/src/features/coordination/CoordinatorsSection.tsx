@@ -9,22 +9,10 @@ import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
 import { needsYouCounts } from "./child";
+import { openCoordinator } from "./desk/address";
 import { coordinatorStateKey } from "./coordinatorCauseKey";
 import { useQuestionNotifications } from "./useQuestionNotifications";
 import { NewCoordinatorDialog } from "./NewCoordinatorDialog";
-
-/** The address of a coordinator's page. */
-export const coordinatorHref = (id: string) => ({
-  pathname: "/coordinator",
-  params: { id },
-});
-
-/** Opens a coordinator's page. The router is loaded on use, so the sidebar renders without it (its component tests). */
-export function openCoordinator(id: string): void {
-  void import("expo-router").then(({ router }) =>
-    router.push(coordinatorHref(id) as never),
-  );
-}
 
 export function CoordinatorsSection() {
   const t = useT();
