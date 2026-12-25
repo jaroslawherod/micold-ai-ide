@@ -99,6 +99,10 @@ for faults of Kubernetes, an image or the chart; here there is none. The board a
 the orchestrator by a vector. The stand-in CLI hides nothing: what is tested is the argument the daemon
 passes, and `--model` itself is #2811's and older ground.
 
+The halves are joined by frame vectors (`default-models-frames.json`) replayed against the real
+orchestrator, through `RealOrchestratorApi` and against the mock. No single test covers browser to CLI:
+an accepted limit (spec SC-007).
+
 **Rejected**: *a three-engine browser suite on a real stack*: new CI infrastructure for one feature.
 *Playwright alone*: proves nothing about the model a session is launched with.
 

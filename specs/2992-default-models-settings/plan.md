@@ -187,8 +187,6 @@ a coordinator or worker wins. In it are two `ModelPicker` chips, "Coordinators: 
   disabled while it runs, and the feed brings the new value. A refused or unsent pick therefore leaves
   the value in force on show, and `AppBanner tone="error"` says that it was not saved and why.
 - Until the pair was read the chips are disabled, not shown as "Default".
-- After a successful pick the chips stay disabled until the snapshot shows the answered pair (Jest
-  covers the gap between answer and feed).
 - A viewer keeps the read-only notice; `SettingsSections` is not rendered for one.
 
 ### D7. The coordinator view and dialog (FR-013)
@@ -273,13 +271,17 @@ the change. The PR shows before/after screenshots at 1280 and 390 px, light and 
 | Core (`classify.rs`, `diff.rs`, `client_api_vectors.rs`) | write access, a viewer refused; the change is sent only when the pair differs and `apply` rebuilds it; wire vectors | FR-010, FR-012 |
 | Store (`default_models_store.rs`; SQLite, and PostgreSQL in the store suite), migration fixture v0039 | absent reads as "Default"; values survive reopening; each role on its own; two tenants apart; before and after | FR-001 |
 | Service (`tokens.rs`) | one audit entry per change; none when unchanged or refused; a name outside the list refused | FR-003, FR-011, SC-006 |
-| Orchestrator with fakes (`coordinator_calls.rs`, `worker_pods.rs`, `board_sessions.rs`) | each row of D5; a pod's start keeps its picks over a later change; the three cases of a replacement; a terminal worker takes none; a failed read still starts | FR-005, FR-007, FR-009, SC-001 |
+| Orchestrator with fakes (`coordinator_calls.rs`, `worker_pods.rs`, `board_sessions.rs`, and for the coordinator's own pod `coordinator_hooks.rs` / `coordinator_runtime.rs`: default changed between request and pod up, later value taken, FR-004, FR-007) | each row of D5; a pod's start keeps its picks over a later change; the three cases of a replacement; a terminal worker takes none; a failed read still starts | FR-005, FR-007, FR-009, SC-001 |
 | **End to end**: `ws_default_models.rs`, real orchestrator and daemon over real sockets, the stand-in CLI recording its arguments | set both defaults over `/api/ws`; the coordinator launches with `--model opus` and its worker with `--model haiku`; after a change the running ones are not relaunched and the next worker takes the new one; an own choice wins; back to "Default" launches without `--model`; values are there after a restart of the orchestrator; a second socket gets the change; a viewer is refused | US1-US3, FR-001, FR-007, FR-012, SC-001, SC-003, SC-005 |
 | Jest | Settings: lists, stored but unlisted name, pick sends one role, failure keeps the value and shows the banner, disabled until read, viewer sees none. `CoordinatorModels`: every row of *What is shown*, and live. Dialog labels | FR-002, FR-003, FR-012, FR-013 |
 | **Playwright** `default-models.spec.ts`, three engines, plus 390 px, keyboard and RTL | pick both defaults in Settings, create and start a coordinator, see its session on that model; change the default: the running one still shows its own, the dialog names the new one | US4, SC-005, SC-007, edge case *Browsers and phones* |
 | **Frame vectors** `default-models-frames.json`: set each role, reset to `"default"`, `invalid_choice`, the `default_models` answer, the pushed change and the snapshot field; replayed against the real orchestrator over `/api/ws`, through `RealOrchestratorApi` (request sent; answer, change and snapshot decoded), and against the mock | the client and the orchestrator agree on the wire | FR-002, FR-010, FR-012, SC-007 |
 | i18n catalog check, client lint, `ui-review`, docs build, a `tools.rs` assertion that both tool descriptions name the Settings default | texts translated with no daemon, pod or node wording, theme tokens only, guide and descriptions true | FR-014, FR-015 |
 | Existing start suites | unchanged and green | FR-008, SC-004 |
+
+Besides `default-models.json`, `tests/vectors/default-models-frames.json` (NEW) is replayed by the
+orchestrator's `/api/ws` contract test, a client test through `RealOrchestratorApi` and the mock's
+contract test.
 
 **SC-007 is met by a chain, an accepted limit.** Playwright runs against the mock on every engine (no
 three-engine setup with a real orchestrator exists), the socket test runs the real path below the API,
