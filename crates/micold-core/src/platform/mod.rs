@@ -5,7 +5,6 @@ pub mod cancel;
 pub mod client_api;
 pub mod clock;
 pub mod daemon_config;
-pub mod format;
 pub mod limits;
 pub mod local_time;
 pub mod mcp;

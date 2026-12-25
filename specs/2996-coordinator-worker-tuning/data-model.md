@@ -45,7 +45,7 @@ No new phase. A pod that waits at the gate is `Starting` (`Updating` in a rollou
 3. Below the smallest: the smallest, marked *cut*.
 4. Above the largest: the value, marked *above the limit*, when `aboveLimit` is set and the largest limit now is not lower than it; else the largest, marked *cut*.
 
-## In the database (migration `0037_worker_tuning.sql`, SQLite and PostgreSQL; all rows carry `tenant_id`)
+## In the database (migration `0038_worker_tuning.sql`, SQLite and PostgreSQL; all rows carry `tenant_id`)
 
 ### `worker_evidence`
 
@@ -84,8 +84,8 @@ The write that is under way (R8), of a confirmation or a revert: `project`, `set
 
 ### Columns
 
-- `worker_pods`: `resize` (`none`, `holding`, `suspending`, `starting`, `waiting_for_room`), `resize_memory?`, `resize_cpu?`, `failure` (last failure, JSON), `memory_peak?`, `memory_peak_at?`, `measurements?` (the last measured values with their time, JSON, so that a gone or unreachable worker still shows them, FR-003). Delivery 2, migration `0038`: `script_result?`, `not_in_effect?` (this worker's last report, JSON, for its diagnostics).
-- Delivery 2, migration `0038`, two tables that outlive `worker_pods`, whose row goes when a unit is released; their rows go with the project:
+- `worker_pods`: `resize` (`none`, `holding`, `suspending`, `starting`, `waiting_for_room`), `resize_memory?`, `resize_cpu?`, `failure` (last failure, JSON), `memory_peak?`, `memory_peak_at?`, `measurements?` (the last measured values with their time, JSON, so that a gone or unreachable worker still shows them, FR-003). Delivery 2, migration `0039`: `script_result?`, `not_in_effect?` (this worker's last report, JSON, for its diagnostics).
+- Delivery 2, migration `0039`, two tables that outlive `worker_pods`, whose row goes when a unit is released; their rows go with the project:
   - `worker_script_told`: `project`, `coordinator`, `script_hash`, `told_at`; primary key `(tenant_id, project, coordinator, script_hash)`. A row means this failure was told (FR-021). A change of the script (confirmation, revert, or one seen in the cluster) deletes the rows with the new script's hash, so an earlier script taken again is told again.
   - `worker_setting_reports`: `project`, `setting`, `unit`, `reported_at`, `script_result?`, `because?`; primary key `(tenant_id, project, setting)`: the newest report of the project's workers, which the project's worker settings show. Only a report from a pod built with the value in force writes or deletes a row (its `micold.dev/worker-settings-source`, R3, is that of the values in force: the script or setting it reports on is the current one); a report from an older pod changes only that worker's `worker_pods` columns. A newer such report that no longer lists the setting, or a change of that setting, deletes the row.
 - `coordinators`: `last_user_prompt_at` (R11).

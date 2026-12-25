@@ -60,7 +60,7 @@ crates/micold-orchestrator/
 ├── src/fleet/provisioning/worker_settings.rs                # NEW: read, write, fence
 ├── src/coordination/worker_{settings,proposals,proposals_store,evidence,evidence_store,diagnostics,resize,status}.rs   # NEW
 ├── src/coordination/{messages,worker_pods,coordinator_calls}.rs
-└── migrations/{sqlite,postgres}/0037_worker_tuning.sql      # NEW (next free number at merge)
+└── migrations/{sqlite,postgres}/0038_worker_tuning.sql      # NEW (next free number at merge)
 crates/micold-e2e/tests/workers/{tuning,additions}.rs         # NEW
 apps/client/src/features/coordination/{QuestionCard,ProposalBody}.tsx     # ProposalBody NEW
 apps/client/src/features/workspaces/WorkerSettingsGroup.tsx   # NEW

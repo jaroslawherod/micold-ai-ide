@@ -14,8 +14,8 @@ which T024 links.
 | `crates/micold-core/src/fleet/facts.rs`, `crates/micold-daemon/src/fleet/orchestrator_link/facts.rs` | T023 | planned |
 | `crates/micold-daemon/src/fleet/facts_readings.rs`, `crates/micold-daemon/src/platform/server.rs` | T023 | here the readings of a report are taken, and here a daemon in a pod counts its start |
 | `crates/micold-core/src/coordination/placement.rs`, `crates/micold-core/src/platform/protocol/messages.rs`, `crates/micold-orchestrator/src/fleet/link.rs`, `crates/micold-orchestrator/tests/orchestrator/{board,board_sessions,start_flow,ws_facts}.rs` | T023 | tests that write out a `DaemonFacts`, which has one field more |
-| `crates/micold-orchestrator/migrations/{sqlite,postgres}/0037_worker_tuning.sql` | T024 | planned |
-| `crates/micold-orchestrator/tests/fixtures/orchestrator/{sqlite,postgres}/v0037.sql` | T024 | the fixture that every migration needs |
+| `crates/micold-orchestrator/migrations/{sqlite,postgres}/0038_worker_tuning.sql` | T024 | planned |
+| `crates/micold-orchestrator/tests/fixtures/orchestrator/{sqlite,postgres}/v0038.sql` | T024 | the fixture that every migration needs |
 | `crates/micold-core/src/coordination/{mod,worker_tuning}.rs` | T025 | planned |
 | `crates/micold-orchestrator/src/coordination/{mod,worker_evidence_store}.rs`, `src/trackers/tokens.rs` | T026 | planned; the store hangs where the other stores do |
 | `crates/micold-orchestrator/tests/orchestrator/worker_pod_store.rs` | T026 | in place of `store_suite.rs`: the rig with worker rows on both databases is here; the task line says so now |

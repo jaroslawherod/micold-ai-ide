@@ -4,7 +4,7 @@
 //!
 //! Driven through `remote::prepare_link_at` on a temporary directory: the command itself resolves
 //! the pinned `/tmp/micold-<uid>`, and removing a live `orchestrator.sock` there would cut the link
-//! of a daemon on the machine running the suite. The `ssh_real_link` suite runs the command.
+//! of a daemon on the machine running the suite. Nothing runs the command end to end since the real-sshd suite went.
 
 // unix-only: `prepare-link` serves Unix remotes only (feature 489); the tests bind a Unix socket and read Unix modes.
 #![cfg(unix)]

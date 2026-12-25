@@ -129,6 +129,15 @@ Root cause, decision and files: [bugs/BUG-2936.md](bugs/BUG-2936.md). Tests firs
 
 **Bugfix**: 2026-12-24 — BUG-2936 Updated from bugfix patch
 
+## Phase 6: BUG-2886 (a crash between park and stop leaves a finished item's session running)
+
+Root cause and decision: [bugs/BUG-2886.md](bugs/BUG-2886.md). Test first.
+
+- [x] T065 [US3] (BUG-2886) Regression test in `crates/micold-orchestrator/tests/orchestrator/board_sessions.rs`: the process ends between park and stop, unit open and closed; a later run stops the session once.
+- [x] T066 [US3] (BUG-2886) `units.stop_due` (migration 0037), `park_over` and `clear_stop_due` in `board_sessions_store.rs`, `board_sessions.rs` takes parked units with the mark. Verify: T065 green (CI).
+
+**Bugfix**: 2026-12-25 — BUG-2886 Updated from bugfix patch
+
 ## Dependencies & Execution Order
 
 - BUG-2936: T057 and T058 before T059 → T060 → T061; T062 → T063; T064 last.

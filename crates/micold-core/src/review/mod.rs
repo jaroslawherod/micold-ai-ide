@@ -15,8 +15,6 @@ pub mod pr_diff;
 pub mod pr_list;
 pub mod prompt;
 pub mod pull_request;
-pub mod reference;
-pub mod stale;
 pub mod store;
 pub mod target;
 
