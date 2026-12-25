@@ -183,6 +183,18 @@ describe.each(["light", "dark"] as const)("primitives kit (%s)", (scheme) => {
       await show(<AppTextField label="Name" value="" onChangeText={jest.fn()} helper="Your name" />, scheme);
       expect(screen.getByText("Your name")).toBeTruthy();
     });
+
+    it("passes autoFocus, key presses and submit through to the input", async () => {
+      const onKeyPress = jest.fn();
+      const onSubmitEditing = jest.fn();
+      await show(<AppTextField label="Name" value="" onChangeText={jest.fn()} autoFocus onKeyPress={onKeyPress} onSubmitEditing={onSubmitEditing} />, scheme);
+      const input = screen.getByLabelText("Name");
+      expect(input.props.autoFocus).toBe(true);
+      await act(async () => fireEvent(input, "keyPress", { nativeEvent: { key: "ArrowDown" } }));
+      await act(async () => fireEvent(input, "submitEditing"));
+      expect(onKeyPress).toHaveBeenCalledWith({ nativeEvent: { key: "ArrowDown" } });
+      expect(onSubmitEditing).toHaveBeenCalled();
+    });
   });
 
   describe("AppCard", () => {

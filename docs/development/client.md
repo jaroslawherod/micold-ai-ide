@@ -96,6 +96,12 @@ radii, colour roles and per-component rules. Read them before changing anything 
 The primitives kit (`AppText`, `AppSpan`, `AppButton`, `AppTextField`, `AppCard`, `AppPill`, `AppListRow`, `AppBanner`, `AppDialog`) lives in
 `apps/client/src/ui/` and is imported from `src/ui`; see [Primitives kit](ui-design-rules.md#primitives-kit).
 
+### Shell chrome
+
+`features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon, home link with a `titleSmall` title, then
+the actions), the connection banner (an `AppBanner` above the screen) and the shortcut sheet;
+`features/platform/navigation/` holds the status bar (flat, `surfaceContainer`, a top border) and the quick switcher.
+
 ### Transcript and tool cards
 
 `features/sessions/transcript/TranscriptView.tsx` puts the conversation and the composer in one centred column of

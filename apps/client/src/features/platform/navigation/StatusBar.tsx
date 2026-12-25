@@ -3,10 +3,13 @@
 // the Overview's needs-you group and opens its first session, as the board orders it at press time.
 import React from "react";
 import { View } from "react-native";
-import { Button, Text, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 import type { SessionId } from "@micold/protocol";
 import { useT } from "../../../i18n/IntlProvider";
+import type { AppTheme } from "../../../theme/buildTheme";
 import { spacing } from "../../../theme/tokens.generated";
+import { AppButton } from "../../../ui/AppButton";
+import { AppText } from "../../../ui/AppText";
 import { needsYouQuestions } from "../../coordination/child";
 import { triage } from "../overview/triage";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
@@ -20,7 +23,7 @@ export interface StatusBarProps {
 
 export function StatusBar({ open, onOpenSession }: StatusBarProps = {}) {
   const t = useT();
-  const theme = useTheme();
+  const theme = useTheme<AppTheme>();
   const connected = useSnapshot((s) => s.connection.kind === "connected");
   const snapshot = useSnapshot((s) => s.snapshot);
   const connection = useSnapshot((s) => s.connection);
@@ -56,46 +59,37 @@ export function StatusBar({ open, onOpenSession }: StatusBarProps = {}) {
       style={{
         flexDirection: "row",
         flexWrap: "wrap",
+        alignItems: "center",
         gap: spacing.md,
         paddingHorizontal: spacing.lg,
         paddingVertical: spacing.xs,
-        backgroundColor: theme.colors.surfaceVariant,
+        backgroundColor: theme.extraColors.surfaceContainer,
+        borderTopWidth: 1,
+        borderTopColor: theme.colors.outlineVariant,
       }}
     >
       {parts.map((p, i) => (
-        <Text
-          key={i}
-          testID={`status-bar-${i}`}
-          variant="labelSmall"
-          style={{ color: theme.colors.onSurfaceVariant }}
-        >
+        <AppText key={i} testID={`status-bar-${i}`} role="caption" tone="muted">
           {p}
-        </Text>
+        </AppText>
       ))}
       {needYou ? (
-        <Button
-          testID="need-you-jump"
-          mode="text"
-          compact
-          disabled={needYou.length === 0}
-          onPress={() => needYou[0] && onOpenSession?.(needYou[0].id)}
-          accessibilityLabel={t("status.attentionJump", {
-            count: needYou.length,
-          })}
-          labelStyle={{ marginVertical: 0 }}
-          style={{ marginVertical: -spacing.xs }}
-        >
-          {t("status.attention", { count: needYou.length })}
-        </Button>
+        // The slim bar keeps its height: the button's touch target overlaps the bar's padding.
+        <View style={{ marginVertical: -spacing.xs }}>
+          <AppButton
+            testID="need-you-jump"
+            label={t("status.attention", { count: needYou.length })}
+            compact
+            disabled={needYou.length === 0}
+            onPress={() => needYou[0] && onOpenSession?.(needYou[0].id)}
+            accessibilityLabel={t("status.attentionJump", { count: needYou.length })}
+          />
+        </View>
       ) : null}
       {questions > 0 ? (
-        <Text
-          testID="status-bar-questions"
-          variant="labelSmall"
-          style={{ color: theme.colors.onSurfaceVariant }}
-        >
+        <AppText testID="status-bar-questions" role="caption" tone="muted">
           {t("status.questions", { count: questions })}
-        </Text>
+        </AppText>
       ) : null}
       {online.map((d) => (
         <PlanUsageStatus key={d.id} daemon={d} showDaemon={online.length > 1} />
