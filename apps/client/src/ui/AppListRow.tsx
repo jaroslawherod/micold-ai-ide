@@ -6,12 +6,19 @@ import { Pressable, View } from "react-native";
 import { useTheme } from "react-native-paper";
 import { spacing, state } from "../theme/tokens.generated";
 import { AppText } from "./AppText";
+import { Tooltip } from "./Tooltip";
 
 export const LIST_ROW_MIN_HEIGHT = 30;
 
 export interface AppListRowProps {
   title: string;
   subtitle?: string;
+  /** The second line in place of `subtitle`: marks with their words. */
+  meta?: ReactNode;
+  /** The row's full name for screen readers, when its marks belong to it; the title otherwise. */
+  accessibilityLabel?: string;
+  /** Shown beside the row on hover and focus: the full text of a title that may be cut. */
+  tooltip?: string;
   leading?: ReactNode;
   trailing?: ReactNode;
   /** Tree depth: 0 is flush; each level indents by `spacing.md` and draws a guide line. */
@@ -22,7 +29,7 @@ export interface AppListRowProps {
   testID?: string;
 }
 
-export function AppListRow({ title, subtitle, leading, trailing, level = 0, selected = false, onPress, truncate = "end", testID }: AppListRowProps) {
+export function AppListRow({ title, subtitle, meta, accessibilityLabel, tooltip, leading, trailing, level = 0, selected = false, onPress, truncate = "end", testID }: AppListRowProps) {
   const { colors } = useTheme();
   const body = (hovered: boolean, pressed: boolean) => (
     <View
@@ -43,6 +50,7 @@ export function AppListRow({ title, subtitle, leading, trailing, level = 0, sele
         <AppText numberOfLines={1} ellipsizeMode={truncate === "middle" ? "middle" : "tail"} role="body">
           {title}
         </AppText>
+        {meta}
         {subtitle ? (
           <AppText role="caption" tone="muted" numberOfLines={1}>
             {subtitle}
@@ -53,11 +61,12 @@ export function AppListRow({ title, subtitle, leading, trailing, level = 0, sele
     </View>
   );
   if (!onPress) return <View testID={testID} accessibilityState={{ selected }}>{body(false, false)}</View>;
-  return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ selected }}>
+  const row = (
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? title} accessibilityState={{ selected }}>
       {({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => body(!!hovered, pressed)}
     </Pressable>
   );
+  return tooltip ? <Tooltip title={tooltip}>{row}</Tooltip> : row;
 }
 
 function stateLayer(hex: string, alpha: number): string {

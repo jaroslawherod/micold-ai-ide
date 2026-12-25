@@ -221,6 +221,11 @@ expect_breach "a row still pending M2 fails" "row L09 is still pending M2"
 
 mk; sed -i '/^  kube-prod-e2e:/,/^  kube-policy:/ s/^    timeout-minutes: .*/    timeout-minutes: ${{ matrix.shard == '"'"'local-a'"'"' \&\& 35 || 25 }}/' "$tmp/t/.github/workflows/ci.yml"
 expect_breach "a shard timeout longer than 25 minutes fails" "timeout-minutes is .*not 25"
+mk; sed -i 's/row a L26 /row a X26 /' "$tmp/t/scripts/e2e/e2e-kind-local.sh"
+expect_breach "the desk's row without a check call fails" "row L26 has no check call"
+# L26 drives a browser: its leg installs the client's packages and Chromium before the stack's script runs.
+leg="$(sed -n '/^  kube-prod-e2e:/,/^  kube-policy:/p' "$ROOT/.github/workflows/ci.yml")"
+if grep -q 'playwright-install.sh chromium' <<<"$leg" && grep -q "matrix.shard == 'local-a'" <<<"$leg"; then pass "the local-a leg installs a browser"; else fail "the local-a leg installs no browser for L26"; fi
 mk; sed -i 's/^L15|local-b|/L15|local-e|/' "$tmp/t/scripts/e2e/e2e-inventory.txt"
 expect_breach "a registry shard with no matrix leg fails" "registry shard local-e is not in the matrix"
 mk; sed -i 's/row b L15 /row b X15 /' "$tmp/t/scripts/e2e/e2e-kind-local.sh"

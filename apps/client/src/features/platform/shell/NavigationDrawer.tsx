@@ -3,6 +3,7 @@
 // end edge. `header` (the FAB and the Overview destination) stays put while `children` scroll;
 // `footer` sits below them. With `onResize`, a `ResizeHandle` on the end edge drags or steps the width
 // within 240–480 px; the drawer follows the drag and `onResize` gets the width on release (FR-026).
+// `maxWidth` caps what is shown and dragged, not the remembered `width` (#2989 R11).
 import React, { useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useTheme } from "react-native-paper";
@@ -13,6 +14,8 @@ import { ResizeHandle } from "./ResizeHandle";
 
 export interface NavigationDrawerProps {
   width: number;
+  /** The most the page leaves the drawer; at least the drawer's least width. */
+  maxWidth?: number;
   /** The landmark's name. */
   label: string;
   header: ReactNode;
@@ -24,11 +27,12 @@ export interface NavigationDrawerProps {
   resizeLabel?: string;
 }
 
-export function NavigationDrawer({ width, label, header, children, footer, onResize, resizeLabel }: NavigationDrawerProps) {
+export function NavigationDrawer({ width, maxWidth = DRAWER_MAX_WIDTH, label, header, children, footer, onResize, resizeLabel }: NavigationDrawerProps) {
   const theme = useTheme() as AppTheme;
   // The width while a drag is under way; the remembered one otherwise.
   const [live, setLive] = useState<number | undefined>(undefined);
-  const shown = live ?? width;
+  const max = Math.max(DRAWER_MIN_WIDTH, Math.min(DRAWER_MAX_WIDTH, maxWidth));
+  const shown = Math.min(live ?? width, max);
   return (
     <View
       testID="drawer"
@@ -49,12 +53,13 @@ export function NavigationDrawer({ width, label, header, children, footer, onRes
         <ResizeHandle
           value={shown}
           min={DRAWER_MIN_WIDTH}
-          max={DRAWER_MAX_WIDTH}
+          max={max}
           label={resizeLabel ?? label}
           onChange={setLive}
           onCommit={(v) => {
             setLive(undefined);
-            onResize(v);
+            // At the cap nothing was chosen: the remembered, wider width stays.
+            if (v !== Math.min(width, max)) onResize(v);
           }}
         />
       ) : null}

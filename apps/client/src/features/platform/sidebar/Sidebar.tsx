@@ -1,7 +1,6 @@
 // The sidebar (FR-010, FR-011, FR-013): every daemon's projects, worktrees and sessions, grouped
 // by daemon and project in the orchestrator's order. An offline daemon stays listed, marked stale.
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { CoordinatorsSection } from "../../coordination/CoordinatorsSection";
 import { View } from "react-native";
 import { Button, Text, TextInput, useTheme } from "react-native-paper";
 import { type CloneReason, type DaemonStatus, type LocationId, type Project, type RowKey, type SessionId } from "@micold/protocol";
@@ -11,7 +10,7 @@ import { WhenMayChange } from "../../../ui/WhenMayChange";
 import { OverflowMenu } from "../../../ui/OverflowMenu";
 import { TreeView } from "./TreeView";
 import { sessionLabel } from "../../sessions/label";
-import { SetupTag } from "../../workspaces/setup/SetupTag";
+import { SetupNotifier } from "../../workspaces/setup/SetupNotifier";
 import { useT, useTranslator } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
 import { useNow } from "../../../platform/useNow";
@@ -310,7 +309,6 @@ export function Sidebar({
   // New session opens on the selected worktree, else the open session's (2174 FR-010).
   const selectedLocation = pickedLocation;
   const selected = snapshot && pickedLocation ? worktreesInOrder(snapshot).find((w) => w.row.location.id === pickedLocation)?.row.key : undefined;
-  const shownKeys = new Set(items.map((i) => i.key));
   const openSessionKey = open === undefined ? undefined : items.find((i) => i.row.kind === "session" && i.row.session.id === open)?.key;
   const staleOf = (key: RowKey) => staleDaemons.has(key.split("/")[0]!);
   // A memoised row renders again when its own entity changes, or when one of these does.
@@ -408,7 +406,6 @@ export function Sidebar({
   return (
     <View testID="sidebar" accessibilityLabel={t("sidebar.label")} role="navigation" style={{ gap: spacing.md, padding: spacing.md }}>
       <AttentionList open={open} onOpenSession={onOpenSession} />
-      {snapshot ? <CoordinatorsSection /> : null}
       {snapshot
         ? tree.flatMap((d) =>
             d.children.map((p) =>
@@ -457,25 +454,8 @@ export function Sidebar({
         {dialog?.kind === "setup" ? <ProjectSetupDialog project={dialog.project.project} locations={dialog.project.locations.map((l) => l.location)} onDismiss={close} /> : null}
       </WhenMayChange>
       {body}
-      {snapshot && mayChange ? (
-        // A closed or filtered-out worktree still follows its setup runs, so a failure still notifies (#2061 M6a2b).
-        <View style={{ display: "none" }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          {worktreesInOrder(snapshot)
-            .filter((w) => !shownKeys.has(w.row.key) && liveOf(w.row.key) && !w.project.clone && groups.has(w.project.id))
-            .map((w) => (
-              <SetupTag
-                key={w.row.key}
-                row={locationModel(w.row)}
-                onOpen={() =>
-                  setDialog({
-                    kind: "setup",
-                    project: groups.get(w.project.id)!,
-                  })
-                }
-              />
-            ))}
-        </View>
-      ) : null}
+      {/* Every worktree's setup runs are followed, also a closed or filtered-out one's (#2061 M6a2b). */}
+      <SetupNotifier onOpen={(project) => setDialog({ kind: "setup", project })} />
       {/* Add project at the tree's end (2174 FR-021); New session is the drawer's FAB. */}
       {snapshot && mayChange ? (
         <Button mode="text" icon="folder-plus-outline" testID="add-project-action" onPress={() => setDialog({ kind: "add-project" })} accessibilityLabel={t("project.add.action")} style={{ alignSelf: "flex-start" }}>

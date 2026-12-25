@@ -4,7 +4,7 @@
 // count: one column under 600 px, the navigation drawer beside it from 600 px (2174 FR-005).
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { createCoordinator, openDecision, openSettings, seedChildren, seedBoard, signIn } from "./helpers";
+import { BOARD_PROJECT, boardTask, createCoordinator, openDecision, openSettings, provisionMock, pushChange, seedBoard, seedChildren, signIn, signInToDesk } from "./helpers";
 
 // 2174 T061 (SC-007): the top app bar at 1440 x 900 is at most 48 px tall; the Settings page and the
 // sign-in card are recorded beside the home route.
@@ -47,7 +47,16 @@ for (const scheme of ["light", "dark"] as const) {
       if (width < 600) {
         // The phone's modal drawer over the list (2174 FR-005).
         await page.getByTestId("nav-toggle").click();
-        await expect(page.getByTestId("modal-drawer")).toBeVisible();
+        // It slides in, over the page mounted for its entry: the picture is of the drawer at rest in its place.
+        const drawer = page.getByTestId("modal-drawer");
+        await expect
+          .poll(async () => {
+            const at = async () => (await drawer.boundingBox())?.x;
+            const before = await at();
+            await page.waitForTimeout(250);
+            return [before, await at()];
+          })
+          .toEqual([0, 0]);
         await page.screenshot({ path: `e2e/screenshots-out/home-${width}-${scheme}-drawer.png` });
       }
     });
@@ -153,19 +162,19 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
-// #2778 T016: the coordinator page and a project's repositories in light and dark, with axe's
+// #2778 T016: the coordinator desk and a project's repositories in light and dark, with axe's
 // contrast, name and ARIA rules in each theme.
 for (const scheme of ["light", "dark"] as const) {
-  test(`coordinator page and repositories, ${scheme}`, async ({ page }) => {
+  test(`coordinator desk and repositories, ${scheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1280, height: 900 });
-    await signIn(page);
+    await signInToDesk(page);
     await createCoordinator(page, `shot-${scheme}`);
     // #2778 T053: the children and Needs-you panes with rows, a PR chip and a question.
     await seedChildren(page);
     const rules = ["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"];
     const checkPage = async () => {
-      const onPage = await new AxeBuilder({ page }).include('[data-testid="coordinator-page"]').withRules(rules).analyze();
+      const onPage = await new AxeBuilder({ page }).include('[data-testid="desk"]').withRules(rules).analyze();
       expect(onPage.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
     };
     await page.screenshot({ path: `e2e/screenshots-out/coordinator-children-1280-${scheme}.png` });
@@ -181,7 +190,6 @@ for (const scheme of ["light", "dark"] as const) {
     expect(inDialog.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
     await page.getByTestId("decision-cancel").click();
     await expect(page.getByTestId("decision-dialog")).toHaveCount(0);
-    await page.getByRole("button", { name: "Back" }).click();
     await openSettings(page, "projects");
     const group = page.getByTestId("project-group-repositories-remote:github.com/acme-org/app");
     await expect(group).toBeVisible();
@@ -189,4 +197,78 @@ for (const scheme of ["light", "dark"] as const) {
     const onSettings = await new AxeBuilder({ page }).include('[data-testid^="project-repositories-"]').withRules(rules).analyze();
     expect(onSettings.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
   });
+}
+
+// #2989 T033 (SC-005): the desk at every layout, running, empty, failed and read only, with axe's rules
+// and nothing that scrolls sideways.
+const DESK_RULES = ["color-contrast", "button-name", "label", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr", "aria-allowed-role", "aria-required-children", "aria-required-parent", "scrollable-region-focusable"];
+for (const scheme of ["light", "dark"] as const) {
+  for (const [width, height] of [[320, 700], [390, 844], [600, 844], [800, 800], [1024, 800], [1440, 900]] as const) {
+    test(`the coordinator desk at ${width} px, ${scheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+      await page.setViewportSize({ width, height });
+      // The widest drawer of another screen, remembered.
+      await page.addInitScript(() => window.localStorage.setItem("micold.drawer.width", "480"));
+      const check = async (state: string) => {
+        await page.screenshot({ path: `e2e/screenshots-out/desk-${state}-${width}-${scheme}.png` });
+        const { violations } = await new AxeBuilder({ page }).withRules(DESK_RULES).analyze();
+        expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), state).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), state).toBe(true);
+      };
+      await signInToDesk(page);
+      await check("empty");
+      await createCoordinator(page, "a-coordinator-with-a-rather-long-name-that-is-cut");
+      const runtime = (value: Record<string, unknown>) =>
+        pushChange(page, { kind: "upsert", entity: { type: "coordinator", value: { id: "coord-1", name: "a-coordinator-with-a-rather-long-name-that-is-cut", projects: [BOARD_PROJECT], runtime: value } } });
+      await runtime({ attempts: 1, state: "failed", cause: "session_ended" });
+      await check("failed");
+      await runtime({ attempts: 1, state: "running", session: "d1-p1-l1-s1" });
+      await expect(page.getByLabel("Prompt", { exact: true })).toBeVisible();
+      for (const [at, id] of ["rq-1", "rq-2"].entries())
+        await pushChange(page, {
+          kind: "upsert",
+          entity: { type: "question", value: { request_id: id, coordinator: "coord-1", asker_session: "u1-s", asker_unit: "u1", subject: "Which base branch?", body: "main has the fix, next has the new API", options: ["main", "next"], user_only: true, escalated: true, status: "pending", created_at: 1_700_000_000 + at } },
+        });
+      for (const [unit, state] of [["u1", "waiting_on_user"], ["u2", "ready_for_review"]] as const)
+        await pushChange(page, { kind: "upsert", entity: { type: "child", value: { unit, coordinator: "coord-1", project: BOARD_PROJECT, workspace: ["app"], state, last_activity: 1_700_000_000, prs: [{ repository: "app", number: 41 }], ready_to_close: false } } });
+      await pushChange(page, boardTask("t1", "todo", 1, { hold: { since: 1_700_000_000, by: { kind: "user", name: "Ann" } } }));
+      // Whole without scrolling at the two sizes of SC-002; elsewhere it may scroll in its area.
+      await expect(page.getByTestId("question-rq-1")).toBeInViewport({ ratio: width === 390 || width === 1440 ? 1 : 0.1 });
+      await expect(page.getByLabel("Prompt", { exact: true })).toBeInViewport({ ratio: 1 });
+      await check("running");
+      if (width < 600) {
+        for (const view of ["needs", "board", "workers", "queue"]) {
+          await page.getByTestId("desk-menu").click();
+          await page.getByTestId(`desk-open-${view}`).click();
+          await expect(page.getByTestId("desk-view-back")).toBeVisible();
+          for (const chip of view === "workers" ? await page.getByTestId(/^child-(project|pr)-u/).all() : []) {
+            const box = (await chip.boundingBox())!;
+            expect(box.x + box.width).toBeLessThanOrEqual(width);
+            // The CI state is the chip's last word: it is not cut (R-COLOR-4).
+            if (/^child-pr-/.test((await chip.getAttribute("data-testid"))!)) {
+              await expect(chip).toContainText(/CI \w+$/);
+              expect(await chip.evaluate((n) => Array.from(n.querySelectorAll("*")).every((e) => getComputedStyle(e).textOverflow !== "ellipsis" || e.scrollWidth <= e.clientWidth))).toBe(true);
+            }
+          }
+          await check(`view-${view}`);
+        }
+        await page.getByTestId("desk-view-back").click();
+        await page.getByTestId("nav-toggle").click();
+        await expect(page.getByTestId("modal-drawer")).toBeVisible();
+        await page.screenshot({ path: `e2e/screenshots-out/desk-drawer-${width}-${scheme}.png` });
+        await page.keyboard.press("Escape");
+      }
+      if (width === 1440) {
+        await page.getByTestId("nav-toggle").click();
+        await page.getByTestId("rail-destination-coord-1").hover();
+        await expect(page.getByTestId("tooltip")).toHaveText("a-coordinator-with-a-rather-long-name-that-is-cut");
+        await check("rail");
+        await page.mouse.move(700, 450);
+        await page.getByTestId("rail-expand").click();
+      }
+      await provisionMock(page, "setRole", "viewer");
+      await expect(page.getByTestId("coordinator-read-only")).toHaveCount(1);
+      await check("read-only");
+    });
+  }
 }
