@@ -2,13 +2,14 @@
 // of them go on hold for it, chosen by the user. It says whether the choice is enough; confirmed without
 // it, the task is marked and gets the next room that is free.
 import React, { useEffect, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 import { ActivityIndicator, Button, Dialog, Text } from "react-native-paper";
 import type { FirstRoom, TaskRow } from "@micold/protocol";
 import { useApi } from "../../platform/api/ApiProvider";
 import { useRequest } from "../../platform/api/useRequest";
+import { AppBanner } from "../../ui/AppBanner";
 import { AppDialog } from "../../ui/AppDialog";
-import { Choice } from "../../ui/Choice";
+import { Choice, NoChoice } from "../../ui/Choice";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../platform/sidebar/SnapshotProvider";
@@ -16,10 +17,9 @@ import { isEnded, stillShort } from "./board";
 import { Mark } from "./Mark";
 import { useRoomText } from "./useItemText";
 
-const LIST_HEIGHT = 320;
-
 export function RunFirstDialog({ task: opened, onDismiss }: { task: TaskRow; onDismiss(): void }) {
   const t = useT();
+  const { height } = useWindowDimensions();
   const { orchestrator } = useApi();
   const tasks = useSnapshot((s) => s.snapshot?.tasks);
   const text = useRoomText();
@@ -60,6 +60,8 @@ export function RunFirstDialog({ task: opened, onDismiss }: { task: TaskRow; onD
       busy={order.busy}
       title={t("board.first.dialog.title", { title: opened.title })}
       testID="run-first-dialog"
+      // On a short window what is between the title and the buttons scrolls, so that both stay in view.
+      style={{ maxHeight: height - 2 * spacing.lg }}
       actions={
         <>
           <Button testID="run-first-cancel" onPress={onDismiss} disabled={order.busy}>
@@ -71,59 +73,41 @@ export function RunFirstDialog({ task: opened, onDismiss }: { task: TaskRow; onD
         </>
       }
     >
-      <Dialog.Content style={{ gap: spacing.sm, paddingHorizontal: 0 }}>
-        <Text variant="bodyMedium">{t("board.first.dialog.hint")}</Text>
-        {room === null && !read.failure ? <ActivityIndicator testID="run-first-loading" accessibilityLabel={t("board.first.dialog.loading")} /> : null}
-        {read.failure ? (
-          <View style={{ gap: spacing.xs, alignItems: "flex-start" }}>
-            <Text accessibilityRole="alert" variant="bodySmall" testID="run-first-unread">
-              {t(read.failure)}
-            </Text>
-            <Button mode="outlined" testID="run-first-again" disabled={read.busy} onPress={load}>
-              {t("board.first.dialog.again")}
-            </Button>
-          </View>
-        ) : null}
-        {room?.after ? <Mark testID="run-first-after" icon="timer-sand" text={t(room.after.on_hold ? "board.first.lacks.heldDependency" : "board.first.lacks.dependency", { title: room.after.title })} /> : null}
-        {room && room.full.length > 0 ? (
-          <>
-            {room.full.map((full) => (
-              <Mark key={JSON.stringify(full.room)} icon="minus-circle-outline" text={t("board.first.dialog.full", { room: text.full(full) })} />
-            ))}
-            {takers.length > 0 ? (
-              <ScrollView testID="run-first-takers" style={{ maxHeight: LIST_HEIGHT }} role="group" accessibilityLabel={t("board.first.dialog.takers")}>
-                {takers.map((x) =>
-                  x.pickable ? (
-                    <Choice key={x.task} role="checkbox" testID={`run-first-pick-${x.task}`} label={x.title} detail={text.taker(x)} checked={picks.has(x.task)} disabled={order.busy} onPress={() => toggle(x.task)} />
-                  ) : (
-                    <View key={x.task} testID={`run-first-before-${x.task}`} style={{ paddingVertical: spacing.xs }}>
-                      <Text variant="bodyMedium">{x.title}</Text>
-                      <Text variant="bodySmall">{t("board.first.dialog.before", { state: text.taker(x) })}</Text>
-                    </View>
-                  ),
-                )}
-              </ScrollView>
-            ) : (
-              <Text variant="bodySmall" testID="run-first-none">
-                {t("board.first.dialog.none")}
-              </Text>
-            )}
-          </>
-        ) : null}
+      <Dialog.Content style={{ gap: spacing.sm, paddingHorizontal: 0, flexShrink: 1 }}>
+        {read.failure ? <AppBanner tone="error" testID="run-first-unread" text={t(read.failure)} action={{ label: t("board.first.dialog.again"), onPress: load, disabled: read.busy, testID: "run-first-again" }} /> : null}
+        <ScrollView testID="run-first-body" tabIndex={0} style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: spacing.sm }}>
+          <Text variant="bodyMedium">{t("board.first.dialog.hint")}</Text>
+          {room === null && !read.failure ? <ActivityIndicator testID="run-first-loading" accessibilityLabel={t("board.first.dialog.loading")} /> : null}
+          {room?.after ? <Mark testID="run-first-after" icon="timer-sand" text={t(room.after.on_hold ? "board.first.lacks.heldDependency" : "board.first.lacks.dependency", { title: room.after.title })} /> : null}
+          {room && room.full.length > 0 ? (
+            <>
+              {room.full.map((full) => (
+                <Mark key={JSON.stringify(full.room)} icon="minus-circle-outline" text={t("board.first.dialog.full", { room: text.full(full) })} />
+              ))}
+              {takers.length > 0 ? (
+                <View testID="run-first-takers" role="group" accessibilityLabel={t("board.first.dialog.takers")}>
+                  {takers.map((x) =>
+                    x.pickable ? (
+                      <Choice key={x.task} role="checkbox" testID={`run-first-pick-${x.task}`} label={x.title} detail={text.taker(x)} checked={picks.has(x.task)} disabled={order.busy} onPress={() => toggle(x.task)} />
+                    ) : (
+                      <NoChoice key={x.task} testID={`run-first-before-${x.task}`} label={x.title} detail={t("board.first.dialog.before", { state: text.taker(x) })} />
+                    ),
+                  )}
+                </View>
+              ) : (
+                <Text variant="bodySmall" testID="run-first-none">
+                  {t("board.first.dialog.none")}
+                </Text>
+              )}
+            </>
+          ) : null}
+        </ScrollView>
         {/* There before it says anything, so that a screen reader hears each change of it. */}
         <View accessibilityLiveRegion="polite">
           {said ? <Mark testID="run-first-enough" icon={enough ? "check-circle-outline" : "alert-circle-outline"} text={said} /> : null}
         </View>
-        {gone ? (
-          <Text accessibilityRole="alert" variant="bodySmall" testID="run-first-gone">
-            {t("refusal.queue.taskFinished")}
-          </Text>
-        ) : null}
-        {order.failure && !gone ? (
-          <Text accessibilityRole="alert" variant="bodySmall" testID="run-first-failure">
-            {t(order.failure)}
-          </Text>
-        ) : null}
+        {gone ? <AppBanner tone="error" testID="run-first-gone" text={t("refusal.queue.taskFinished")} /> : null}
+        {order.failure && !gone ? <AppBanner tone="error" testID="run-first-failure" text={t(order.failure)} /> : null}
       </Dialog.Content>
     </AppDialog>
   );

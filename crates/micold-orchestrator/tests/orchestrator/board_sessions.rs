@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 use futures_util::future::BoxFuture;
 use futures_util::FutureExt;
 use micold_core::coordination::board::{
-    BlockCause, DecisionKind, ItemState, Outside, Pool, PoolRoom, PrResult, Slot, WaitCause,
+    BlockCause, DecisionKind, HostNeed, ItemState, Outside, Pool, PoolRoom, PrResult, Slot,
+    WaitCause,
 };
 use micold_core::coordination::message::{
     AnsweredBy, MessageKind, MessageStore, NewMessage, StatePatch,
@@ -711,6 +712,37 @@ fn the_unit_of_a_finished_item_is_parked_before_its_session_is_stopped() {
             }));
             assert_eq!(w.looks(), [format!("stop s-{task}")]);
             assert_eq!(*parked.lock().unwrap(), [true], "closed: {closed}");
+        }
+    });
+}
+
+/// A crash between the park and the stop (#2886).
+#[test]
+fn a_finished_items_worker_is_stopped_after_a_crash_between_park_and_stop() {
+    each(|mut w| {
+        for closed in [false, true] {
+            let (task, unit) = w.implementing();
+            let stop = format!("stop s-{task}");
+            let monitor = w.report(&unit);
+            w.read_as(&monitor, PrState::Merged, "h1", Ci::Passing);
+            if closed {
+                w.units
+                    .set_state(&UnitId::new(&unit), UnitState::Done)
+                    .unwrap();
+            }
+            *w.fake.at_stop.lock().unwrap() = Some(Box::new(|| panic!("the process ends")));
+            w.look();
+            let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| w.look()));
+            assert!(crashed.is_err(), "closed: {closed}");
+            w.fake.at_stop.clear_poison();
+            *w.fake.at_stop.lock().unwrap() = None;
+            w.fake.called();
+            w.looks = Looks::default();
+            assert_eq!(w.looks(), std::slice::from_ref(&stop), "closed: {closed}");
+            assert!(w.unit(&unit).is_parked());
+            w.look();
+            w.look();
+            assert!(w.fake.called().is_empty(), "closed: {closed}: stopped once");
         }
     });
 }
@@ -1468,6 +1500,26 @@ fn a_held_worker_is_parked_and_stopped_in_the_middle_of_its_turn_and_goes_on_onc
     });
 }
 
+/// FR-012: a worker that was cut off is still told so when its task is held again before the resume
+/// reached it.
+#[test]
+fn a_hold_given_again_before_the_worker_was_told_keeps_that_it_was_cut_off() {
+    each(|w| {
+        let (task, _) = w.implementing();
+        w.fake.state(&format!("s-{task}"), SessionState::Working);
+        w.hold(&task);
+        w.look();
+        w.look();
+        let note = || w.queue.get(&task).unwrap().unwrap().hold_note.unwrap();
+        assert!(note().cut_off, "{:?}", note());
+        w.resume(&task);
+        w.hold(&task);
+        w.resume(&task);
+        let note = note();
+        assert!(note.cut_off && note.told.is_none(), "{note:?}");
+    });
+}
+
 /// FR-031: on a shared machine the start of a held task still ends in a worker, which reads its brief
 /// after the resume.
 #[test]
@@ -1628,6 +1680,32 @@ fn a_resumed_task_whose_place_was_taken_after_the_look_frees_its_slot_again() {
         w.tick(1);
         w.look();
         assert_eq!(w.fake.called(), [format!("restart s-{task}")]);
+    });
+}
+
+/// FR-011: a resumed worker on its way back holds its place, until its machine turns out to be full: then
+/// its task asks for room again and holds none.
+#[test]
+fn a_resumed_task_whose_machine_was_full_asks_for_room_again_and_holds_no_place() {
+    each(|w| {
+        let (task, _) = w.implementing();
+        w.hold(&task);
+        w.look();
+        w.look();
+        w.resume(&task);
+        w.tick(1);
+        assert_eq!(w.slot(&task), Slot::Taken);
+        let d1 = Pool::Machine("d1".to_owned());
+        let board = || w.queue.board(&w.units.units().unwrap()).unwrap().board;
+        let on_its_way = board().rooms.unwrap();
+        assert_eq!(on_its_way.needs[&task], HostNeed::Has);
+        assert_eq!(on_its_way.pools[&d1].holders, [task.clone()].into());
+        assert_eq!(on_its_way.pools[&d1].free, 0);
+        assert!(w.queue.set_machine_wait(&task, true).unwrap());
+        let rooms = board().rooms.unwrap();
+        assert_eq!(rooms.needs[&task], HostNeed::OneOf([d1.clone()].into()));
+        assert!(rooms.pools[&d1].holders.is_empty(), "{rooms:?}");
+        assert_eq!(rooms.pools[&d1].free, 1);
     });
 }
 

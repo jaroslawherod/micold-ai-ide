@@ -93,15 +93,22 @@ impl SqlQueueStore {
         })
     }
 
-    /// Notes at `now` that the session of the closed `unit` is stopped for good (#2814 FR-030): one
-    /// that runs later was started by a user.
-    pub fn park_closed(&self, unit: &UnitId, now: i64) -> Result<bool, StoreError> {
-        self.on_unit(
-            unit,
-            "UPDATE units SET parked_at = $3 \
-             WHERE tenant_id = $1 AND id = $2 AND state = 'done' AND parked_at IS NULL",
-            Some(now),
-        )
+    /// Parks at `now` the `unit` of an item that is over (#2814 FR-030): a session of it that runs
+    /// later was started by a user. With `stop_due` its session is still to be stopped, noted in the
+    /// same statement so that a restart between the park and the stop keeps it (#2886).
+    pub fn park_over(&self, unit: &UnitId, stop_due: bool, now: i64) -> Result<bool, StoreError> {
+        let due = i64::from(stop_due);
+        let sql = format!(
+            "UPDATE units SET parked_at = $3, stop_due = {due} WHERE tenant_id = $1 AND id = $2 \
+             AND state IN ('running', 'done') AND parked_at IS NULL"
+        );
+        self.on_unit(unit, &sql, Some(now))
+    }
+
+    /// The due stop of `unit` showed: its session is down.
+    pub fn clear_stop_due(&self, unit: &UnitId) -> Result<bool, StoreError> {
+        let sql = "UPDATE units SET stop_due = 0 WHERE tenant_id = $1 AND id = $2 AND stop_due = 1";
+        self.on_unit(unit, sql, None)
     }
 
     /// The session of `unit` is live again and was told what it has to know.
@@ -109,7 +116,7 @@ impl SqlQueueStore {
         self.on_unit(
             unit,
             "UPDATE units SET parked_at = NULL, resume_started_at = NULL, resume_failures = 0, \
-             brief_due = 0, replace_known = NULL \
+             brief_due = 0, replace_known = NULL, stop_due = 0 \
              WHERE tenant_id = $1 AND id = $2 AND parked_at IS NOT NULL",
             None,
         )

@@ -2511,6 +2511,32 @@ fn a_resumed_task_takes_its_slot_and_its_place_together_in_the_tick_alone() {
     });
 }
 
+/// FR-018, FR-031: a start that was accepted while its task was put on hold is ended, so its place comes
+/// back and a first task keeps it.
+#[test]
+fn the_place_of_a_held_task_whose_pod_still_starts_is_kept_for_a_first_task() {
+    each(|w| {
+        w.queue.set_kanban(limits(5, 5, 6, 10));
+        w.projects.ensure("a", "d1", "/a").unwrap();
+        let [held, first] = ["Held", "First"].map(|t| w.add("a", t, None));
+        w.start(&held);
+        w.order(|b| assert!(b.hold(&held, &jaro(), None, w.now)));
+        w.pod("p1", Some(&held), WorkerState::Starting);
+        w.queue.saw(Look {
+            own_pods: true,
+            cluster: Some(pods_for(1)),
+            ..Look::default()
+        });
+        w.runs("c1");
+        w.first(&first);
+        let pods = w.rooms().pools[&Pool::Pods].clone();
+        assert_eq!((pods.free, pods.leaving), (0, 1));
+        assert!(pods.holders.is_empty() && pods.starting.is_empty());
+        let kept = kept_host_room(&w.env(), None).unwrap();
+        assert_eq!(kept.get(&Pool::Pods).map(String::as_str), Some("First"));
+    });
+}
+
 #[test]
 fn the_places_for_pods_are_counted_from_the_rows_of_the_transaction() {
     each(|w| {

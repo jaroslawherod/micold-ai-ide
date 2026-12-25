@@ -137,16 +137,10 @@ opt-level = 1
 [profile.dev.package.alacritty_terminal]
 opt-level = 2
 
-# #2623: the build the real-runtime CI jobs (`sandbox-runtime`, `ssh-remote`) run their
-# `sandbox-real-runtime` and `ssh-real-runtime` tests from, archived once by `real-runtime-build`.
-# Release-like: no debug assertions, which `sandbox_real_session_start` requires (it times the
-# same daemon binary on the host and in the container), and dependencies at full optimisation.
-# The workspace's own crates, which rust-cache never caches and so rebuild on every run, are
-# optimised at level 1 as in `[profile.dev.package.micold-daemon]`: most of the cost of
-# optimising them is LLVM time, and the tests measure the sandbox against the host, not the
-# optimiser. Its own name, not `release`, also keeps the ssh tests' stale-daemon fixture
-# (tests/ssh_real_support/stale_daemon.rs) building its two extra daemons unoptimised, as it did
-# in the debug job.
+# #2623: the build the real-runtime CI job (`sandbox-runtime`) runs its `sandbox-real-runtime`
+# tests from, archived once by `real-runtime-build`. Release-like, with dependencies at full
+# optimisation; the workspace's own crates, which rust-cache never caches and so rebuild on every
+# run, are optimised at level 1.
 [profile.real-runtime]
 inherits = "release"
 opt-level = 1

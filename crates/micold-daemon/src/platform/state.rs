@@ -14008,7 +14008,7 @@ mod offered_tests {
         );
     }
 
-    /// FR-008, CI `sandbox_real_history`: the host's state directory is the container's, mounted,
+    /// FR-008: the host's state directory is the container's, mounted,
     /// so a host daemon reads the `offered.json` the container's provisioning wrote. Its `bin`
     /// folders are under the container's state directory, not this daemon's `ai-clis`: the offer
     /// is another daemon's, and the host daemon offers and spawns as without one.
