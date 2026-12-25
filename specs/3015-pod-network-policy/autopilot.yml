@@ -224,6 +224,12 @@ reviews:
     snapshot: "0ac8ed924976e616e238825af91f9e9790f131c3:9fa6d7848d19ef21da0012eb32812bc17958621e"
     head: 9fa6d7848d19ef21da0012eb32812bc17958621e
     verdict: CLEAN
+  - review: review-close
+    round: 1
+    scope: M1
+    snapshot: "dd4636e1b075060dcb46200ed54818f93b36e51c:d778b1a36e9f815b6384792a5b10321facf790c7"
+    head: d778b1a36e9f815b6384792a5b10321facf790c7
+    verdict: "pending: for the orchestrator to dispatch"
 declined: []
 handover: None.
 escalation: None.
