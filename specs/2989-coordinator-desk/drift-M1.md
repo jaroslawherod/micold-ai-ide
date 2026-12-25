@@ -22,9 +22,19 @@ check does not expand. The files that no task names, with their reasons:
 | `apps/client/src/ui/AppListRow.tsx` | `meta`, `tooltip` and an accessible name for the list's rows (T014). |
 | `apps/client/src/ui/CutText.tsx` | Cut text with its full text at hand (T012, T018). |
 | `packages/protocol/src/mock/index.ts` | `?mock-coordinators=`: coordinators that a reload of the mock finds again, for `e2e/desk.spec.ts`. |
-| `apps/client/src/platform/drafts.ts`, `Composer.tsx`, `signOut.ts` | Review 1: half-typed text outlives the page the router mounts afresh for each entry. |
-| `desk/DeskNotifiers.tsx`, `sessions/attention/useAttentionNotifications.ts`, `AllowNotifications.tsx`, `workspaces/setup/SetupNotifier.tsx` | Review 1: the main screen keeps notifying of sessions and failed setups, which the sidebar did. |
-| `platform/navigation/history.ts` | Review 1: the back arrow of a session does not lead to the desk. |
+| `apps/client/src/platform/drafts.ts` | Review 1: half-typed text outlives the page the router mounts afresh for each entry. |
+| `apps/client/src/features/sessions/transcript/Composer.tsx` | Its message and pictures are such a draft. |
+| `apps/client/src/features/access/signOut.ts` | Sign-out forgets the drafts. |
+| `apps/client/tests/support/resetSidebarState.js` | Each component test starts without drafts. |
+| `apps/client/src/features/coordination/desk/DeskNotifiers.tsx` | Review 1: the main screen keeps notifying of sessions and failed setups, which the sidebar did. |
+| `apps/client/tests/features/coordination/desk/deskNotifiers.test.tsx` | Its test, and the drafts'. |
+| `apps/client/src/features/sessions/attention/useAttentionNotifications.ts` | The notification or its offer, shared by the sidebar and the desk. |
+| `apps/client/src/features/sessions/attention/AllowNotifications.tsx` | The notification or its offer, shared by the sidebar and the desk. |
+| `apps/client/src/features/sessions/attention/AttentionList.tsx` | The notification or its offer, shared by the sidebar and the desk. |
+| `apps/client/src/features/workspaces/setup/SetupNotifier.tsx` | The notification or its offer, shared by the sidebar and the desk. |
+| `apps/client/src/features/workspaces/setup/SetupTag.tsx` | The notification or its offer, shared by the sidebar and the desk. |
+| `apps/client/src/features/platform/sidebar/LocationRow.tsx` | The notification or its offer, shared by the sidebar and the desk. |
+| `apps/client/src/features/platform/navigation/history.ts` | Review 1: the back arrow of a session does not lead to the desk. |
 | `apps/client/src/ui/AppBanner.tsx` | Its action takes an icon, a disabled state and a test id, for the failed coordinator (R-STATE-3). |
 | `apps/client/eslint-suppressions.json`, `apps/client/e2e/visual/screens.ts` | The merge of #2987: fewer raw values are left, and its screens start from "All sessions". |
 | `scripts/ci/ci-kind-checks.txt` | Declares row L26 (T034); the registry's test asks for it. |
