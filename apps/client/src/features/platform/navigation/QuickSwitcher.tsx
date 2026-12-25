@@ -73,7 +73,7 @@ export function QuickSwitcher({ visible, onDismiss, onOpen }: QuickSwitcherProps
           ) : (
             shown.slice(first, first + VISIBLE).map((entry, j) => {
               const i = first + j;
-              return <AppListRow key={entry.session.id} testID={`quick-switcher-row-${i}`} title={entry.label} onPress={() => open(i)} selected={i === pick} />;
+              return <AppListRow key={entry.session.id} testID={`quick-switcher-row-${i}`} title={entry.label} onPress={() => open(i)} selected={i === pick} truncate="middle" />;
             })
           )}
         </View>

@@ -2,6 +2,8 @@
 // while reconnecting, and, once the retries are spent, the unreachable state with a Retry action.
 // Nothing while connected. Announced politely to assistive technology.
 import React, { useSyncExternalStore } from "react";
+import { View } from "react-native";
+import { useTheme } from "react-native-paper";
 import { assertNever, type ConnectionState } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { useT } from "../../../i18n/IntlProvider";
@@ -9,6 +11,7 @@ import { AppBanner } from "../../../ui/AppBanner";
 
 export function ConnectionBanner() {
   const t = useT();
+  const { colors } = useTheme();
   const orchestrator = useApi().orchestrator;
   const { connection } = orchestrator;
   const state: ConnectionState = useSyncExternalStore(connection.subscribe, connection.get, connection.get);
@@ -35,11 +38,14 @@ export function ConnectionBanner() {
       return assertNever(state);
   }
   return (
-    <AppBanner
-      testID="connection-banner"
-      tone="error"
-      text={detail ? `${text}. ${detail}` : text}
-      action={state.kind === "offline" ? { label: t("connection.retry"), onPress: () => orchestrator.retry() } : undefined}
-    />
+    // The page colour behind the banner's rounded corners, which sit flush at the top of the screen.
+    <View style={{ backgroundColor: colors.background }}>
+      <AppBanner
+        testID="connection-banner"
+        tone="error"
+        text={detail ? `${text}. ${detail}` : text}
+        action={state.kind === "offline" ? { label: t("connection.retry"), onPress: () => orchestrator.retry() } : undefined}
+      />
+    </View>
   );
 }
