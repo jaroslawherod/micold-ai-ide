@@ -75,7 +75,19 @@ decisions:
     answer: "One pointer parked when its session is seen back (relinked, another session, or a new interrupted_at) with messages outstanding; not a rule on being idle with unread messages, which would never end for one that does not acknowledge"
     by: agent-resolved
     evidence: "review round 1 F2, F3; coordination/queue.rs untyped, outbox.rs PARKED_SECS, micold-core coordination/message.rs needs_pointer"
-reviews: []
+reviews:
+  - review: Review bug patch
+    round: 1
+    scope: M6
+    snapshot: "d470e7308f25aacbbcc46d0da25a4b813266d345:31d7a767c1072395244ecf22729b87069853858c"
+    head: 31d7a767c1072395244ecf22729b87069853858c
+    verdict: "CHANGES F1 settled by the orchestrator (D4); F2 to F7 fixed in f0c1503ee"
+  - review: Review bug patch
+    round: 2
+    scope: M6
+    snapshot: "2ede8e5121c063beb2f718346982142954ddd4b6:f0c1503eed9427ade98fab27f72aeebf274198a5"
+    head: f0c1503eed9427ade98fab27f72aeebf274198a5
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
