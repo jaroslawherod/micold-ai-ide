@@ -181,8 +181,10 @@ leave the user guessing; the feature works without it.
   defines; the Settings default does not replace it.
 - **One coordinator should run on the CLI's default while a Settings default is set**: not offered;
   the user names a model for that coordinator instead (see Assumptions).
-- **A change while a start is in flight**: that session starts on the value read when its start was
-  handled, never on a mix, also where the start then waits for its machine or is repeated.
+- **A change while a start is in flight**: that session starts on one value, never on a mix.
+  A worker's start keeps the value read when it was accepted, also where it then waits for its machine
+  or is repeated. A coordinator's start is handled when its session is actually started: one that waits
+  for its machine takes the value in force then, and a repeated attempt is a new start.
 - **A worker whose session is resumed** (after a pod restart, or "Start session"): it keeps the model it
   was started on or switched to since; a changed default does not affect it. The same holds for a
   worker started on the CLI's default before a default was set, and for a coordinator's session that is
@@ -269,7 +271,7 @@ leave the user guessing; the feature works without it.
 
 - **Settings default models**: one pair for the installation: the coordinator default model and the
   worker default model, each "Default" or a named model.
-- **Model of a start**: the one model a session starts on, resolved once when its start is handled, from
+- **Model of a start**: the one model a session starts on, resolved once when its start is handled (see *Edge Cases*), from
   the levels in FR-004 or FR-005.
 
 ## Success Criteria *(mandatory)*
@@ -287,8 +289,10 @@ leave the user guessing; the feature works without it.
 - **SC-005**: A user can set both defaults from the open Settings page in under 30 seconds and finds the
   same values there after a restart.
 - **SC-006**: 0 models outside the offered list can be stored as a default.
-- **SC-007**: An end-to-end test picks a default in Settings and observes a session, started afterwards,
-  running on it. It runs in every supported browser.
+- **SC-007**: End-to-end tests cover the chain from a pick in Settings to a session started on it: a
+  browser test in every supported browser against the mock API; shared request, push and resolution
+  vectors checked against both the mock and the real orchestrator; and a test with a real orchestrator
+  and daemon that observes the model the session was started with.
 
 ## Assumptions
 

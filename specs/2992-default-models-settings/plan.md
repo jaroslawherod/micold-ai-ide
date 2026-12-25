@@ -147,7 +147,9 @@ All of them go through `coordinator_runtime::start_in_area`, which already does 
 before it asks the daemon. The pair is read there and
 `picks = record.choices.own.or_model(&defaults.coordinator)`. That is the place where #2811 applies the
 coordinator's own choice, so first start, "Start again", recovery and restore are covered, a retried
-start resolves like any new start, and a session that is resumed or found `occupied` is untouched.
+start resolves like any new start (spec *Edge Cases*: a coordinator's start is handled when its session is
+started; a test changes the default between the request and the pod coming up and expects the later
+value), and a session that is resumed or found `occupied` is untouched.
 
 ### D5. Worker starts (FR-005, FR-006, FR-007, FR-009)
 
@@ -185,6 +187,8 @@ a coordinator or worker wins. In it are two `ModelPicker` chips, "Coordinators: 
   disabled while it runs, and the feed brings the new value. A refused or unsent pick therefore leaves
   the value in force on show, and `AppBanner tone="error"` says that it was not saved and why.
 - Until the pair was read the chips are disabled, not shown as "Default".
+- After a successful pick the chips stay disabled until the snapshot shows the answered pair (Jest
+  covers the gap between answer and feed).
 - A viewer keeps the read-only notice; `SettingsSections` is not rendered for one.
 
 ### D7. The coordinator view and dialog (FR-013)
@@ -273,10 +277,13 @@ the change. The PR shows before/after screenshots at 1280 and 390 px, light and 
 | **End to end**: `ws_default_models.rs`, real orchestrator and daemon over real sockets, the stand-in CLI recording its arguments | set both defaults over `/api/ws`; the coordinator launches with `--model opus` and its worker with `--model haiku`; after a change the running ones are not relaunched and the next worker takes the new one; an own choice wins; back to "Default" launches without `--model`; values are there after a restart of the orchestrator; a second socket gets the change; a viewer is refused | US1-US3, FR-001, FR-007, FR-012, SC-001, SC-003, SC-005 |
 | Jest | Settings: lists, stored but unlisted name, pick sends one role, failure keeps the value and shows the banner, disabled until read, viewer sees none. `CoordinatorModels`: every row of *What is shown*, and live. Dialog labels | FR-002, FR-003, FR-012, FR-013 |
 | **Playwright** `default-models.spec.ts`, three engines, plus 390 px, keyboard and RTL | pick both defaults in Settings, create and start a coordinator, see its session on that model; change the default: the running one still shows its own, the dialog names the new one | US4, SC-005, SC-007, edge case *Browsers and phones* |
+| **Frame vectors** `default-models-frames.json`: set each role, reset to `"default"`, `invalid_choice`, the `default_models` answer, the pushed change and the snapshot field; replayed against the real orchestrator over `/api/ws`, through `RealOrchestratorApi` (request sent; answer, change and snapshot decoded), and against the mock | the client and the orchestrator agree on the wire | FR-002, FR-010, FR-012, SC-007 |
+| i18n catalog check, client lint, `ui-review`, docs build, a `tools.rs` assertion that both tool descriptions name the Settings default | texts translated with no daemon, pod or node wording, theme tokens only, guide and descriptions true | FR-014, FR-015 |
 | Existing start suites | unchanged and green | FR-008, SC-004 |
 
-**SC-007 is met by two tests.** Playwright runs against the mock on every engine (no three-engine setup
-with a real orchestrator exists), and the socket test runs the real path below the API. The vector
+**SC-007 is met by a chain, an accepted limit.** Playwright runs against the mock on every engine (no
+three-engine setup with a real orchestrator exists), the socket test runs the real path below the API,
+and the frame vectors join the two. The vector
 `default-models.json` is read by the core test and by the mock's contract test, as
 `board-scenarios.json` is for the board. When #2990 lands first, row L26 adds the whole path in Chromium
 on the kind stack. Reasons and alternatives: research R8.
