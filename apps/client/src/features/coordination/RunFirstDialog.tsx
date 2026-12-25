@@ -74,8 +74,8 @@ export function RunFirstDialog({ task: opened, onDismiss }: { task: TaskRow; onD
       }
     >
       <Dialog.Content style={{ gap: spacing.sm, paddingHorizontal: 0, flexShrink: 1 }}>
+        {read.failure ? <AppBanner tone="error" testID="run-first-unread" text={t(read.failure)} action={{ label: t("board.first.dialog.again"), onPress: load, disabled: read.busy, testID: "run-first-again" }} /> : null}
         <ScrollView testID="run-first-body" tabIndex={0} style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: spacing.sm }}>
-          {read.failure ? <AppBanner tone="error" testID="run-first-unread" text={t(read.failure)} action={{ label: t("board.first.dialog.again"), onPress: load, disabled: read.busy, testID: "run-first-again" }} /> : null}
           <Text variant="bodyMedium">{t("board.first.dialog.hint")}</Text>
           {room === null && !read.failure ? <ActivityIndicator testID="run-first-loading" accessibilityLabel={t("board.first.dialog.loading")} /> : null}
           {room?.after ? <Mark testID="run-first-after" icon="timer-sand" text={t(room.after.on_hold ? "board.first.lacks.heldDependency" : "board.first.lacks.dependency", { title: room.after.title })} /> : null}
