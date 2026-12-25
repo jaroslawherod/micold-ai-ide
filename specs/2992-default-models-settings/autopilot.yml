@@ -253,6 +253,12 @@ reviews:
     snapshot: "ae7804fe14b4c3cca7d28ffe3c85cb35eb02d1fe:5903e4d5230a21ac1f147bf890e383b1b192ac3e"
     head: 15ebaff68adebb98dd468eabc103d29af283c4ef
     verdict: "CLEAN (3 MINOR: 1 fixed, 2 followups)"
+  - review: "Review B (conformance)"
+    round: 2
+    scope: M1
+    snapshot: "9368ea4007ad3cd19c6ff691cbe67033a578534d:cbf80c3dab81b8778ca8b7cbaf9192ffdbec29dd"
+    head: cbf80c3dab81b8778ca8b7cbaf9192ffdbec29dd
+    verdict: CLEAN
 declined: []
 handover: "Done: T001-T032; the findings of round 1 of reviews A, B and UI are fixed or in followups. Next: round 2 of review B with /tmp/scratch-2992/review-b2.md, record its verdict with record-verdict.sh, put it in /tmp/scratch-2992/pr-body for its placeholder, then push and open the PR with the label visual-update and the screenshots of /tmp/scratch-2992/shots. Firefox, WebKit and row L26 run in CI."
 escalation: None.
