@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-zrqqdd
 started: 2026-12-25
 phase: spec
-next_step: "Spec review round 1 on snapshot 8f7fb9fffedf37a2e5f59a1a8fa19c7136be9d34:e27b9c8f30791f5b27322f101c8d42506e837639 (prompt: /tmp/scratch-3015/spec-review-prompt.txt); act on its findings, record the verdict; then clarify."
+next_step: "Spec review round 2 (model sonnet, prompt /tmp/scratch-3015/spec-review-prompt.txt) on the fix diff; act on it, record the verdict, push; then clarify."
 prs: []
 milestones: []
 tasks:
@@ -26,7 +26,7 @@ tasks:
     gates:
       - gate: spec-review
         status: run
-        result: "round 1 dispatched, no verdict yet"
+        result: "round 1 CHANGES (F1 MAJOR, F2-F4 MINOR) fixed; round 2 due"
 decisions:
   - id: D1
     phase: spec
@@ -46,7 +46,13 @@ decisions:
     answer: "No, it stays in effect at later starts (FR-016)."
     by: agent-resolved
     evidence: "specs/3015-pod-network-policy/spec.md#Assumptions"
-reviews: []
+reviews:
+  - review: spec-review
+    round: 1
+    scope: design
+    snapshot: "8f7fb9fffedf37a2e5f59a1a8fa19c7136be9d34:e27b9c8f30791f5b27322f101c8d42506e837639"
+    head: 6f7912e9cc4fe6889fc0191e48d8dd99b020f2cf
+    verdict: "CHANGES: 1 MAJOR (F1), 3 MINOR, all fixed; re-review due"
 declined: []
 handover: None.
 escalation: None.
