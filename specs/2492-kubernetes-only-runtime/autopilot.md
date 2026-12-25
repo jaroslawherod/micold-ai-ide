@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: claude/project-thread-7p7rd2
 - **Started**: 2026-12-13
 - **Phase**: milestone M8 to M10 (one PR)
-- **Next step**: M8 to M10, part 2: the daemon crate (see Handover)
+- **Next step**: M8 to M10: review A and B, then the PR
 
 ## Pull requests
 
@@ -68,6 +68,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | T035 | M6 unit | opus, high | unit | done | - | core `settings_*` 103 ok (2 root-only failures); `documentation-set.test.sh` ok | full gate, workspace tests: CI |
 | T034a | M6 unit | opus, high | unit | done | - | core `runtime_variants::kubernetes_is_the_only_kind_and_runtime` ok, not ignored | full gate, workspace tests: CI |
 | T036 | M6 unit | opus, high | unit | done | - | page-set and documentation checks ok | Rust build: docs only |
+| T040-T048 | M8 to M10 unit (parts 1 and 2) | opus, high | unit | done | - | clippy workspace `-D warnings` green; T043 red then green (cycle 9); core, daemon and orchestrator tests: see the PR body; plan-drift M8, M9, M10 none; script suites guide-own-image, image-smoke, ci-plan, classify-change, documentation-set, e2e-images, check-ci-paths green | full gate, kube-e2e: CI; T042, T042a deferred to M11 (T050b) |
 | T039a | M7 unit | opus, high | unit | done | - | `mise run client-e2e` here: 742 failed, every one `browserType.launch` (headless shell exit 127: no browser libraries on this host), not the diff; user guide Runs note updated | client-e2e: CI job `client-e2e` |
 
 ## Decisions
@@ -148,39 +149,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-M8, M9 and M10 are one PR. Part 1 (core crate) is committed; **the workspace does not build until part 2 is done**.
-
-**Done, `micold-core` (T041a, T041b, T044a, T047a, T047b, the core half of T044c).** `fleet/{sandbox,ssh,provision,kube}` and their tests are deleted. Lib and main tests pass, except `settings_refuses_save_over_failed_read` and `settings_write_is_logged`, which fail only because the container is root (known from M6).
-
-Moved or kept, to list in `drift-M8.md` (not written yet; format as `drift-M6.md`) with every path the tasks do not name:
-- `fleet/basic_image.rs` (from `sandbox/`): the basic image is still published and checked in CI. Path references in `.github`, `scripts`, `packaging`, `docs` are updated.
-- `fleet/image_ref.rs`: `ImageRef` only, a field of `KubeSettings`. `fleet/kube_credential.rs`: `KubeCredential` and the raw forms, used by `kube_settings.rs`. `pod_image`, `image_is_moving`, `endpoint` had no caller and are gone.
-- `RemoteStatus` moved to `fleet/link_status.rs` (the daemon still writes `status.json`).
-- `sessions/ai_cli_sign_in.rs`: `SecretsBase`, `CredentialLayout` are gone; `relink_ai_cli_sign_ins(home)` and `ai_cli_sign_in_links(home)` take no base. The three relink tests of `sandbox_credentials.rs` and the pod relink test of `kube/credentials.rs` cover K2 and moved here (FR-009).
-- `tests/daemons_kube.rs` is kept (T047b says delete): it covers the persisted `KubeSettings` registry entry, which stays.
-- `Transport::Loopback` and `DialAddress::Loopback` are kept: only `connect.rs` tests use them, and those pin the handshake timeout.
-- `sessions/link` and `path_insert::plan_insertion` have no production caller (desktop leftovers); simplified to the identity as R4 says, not deleted. Follow-up candidate.
-- Feature `sandbox-real-runtime`, CI jobs `real-runtime-build` and `sandbox-runtime`, `mise run image`/`test-sandbox` stay (T042, T042a): since #2998 they run only `sandbox_real_basic_image`, a kept image.
-
-**Next, `micold-daemon`:**
-1. `platform/state.rs`: delete `ai_clis_dir`, `set_ai_clis_dir`, `in_sandbox`, `set_in_sandbox`, `setup_turn` (field and fn), `offered_clis`, `with_sandbox_path`, `with_sandbox_env`, `write_agent_guide`, `write_if_changed` (check callers), `log_container_home` and its call. `only_offered` keeps just the `ai_cli_disabled` filter. `ai_cli_secrets_base` becomes a plain "has a configuration file" check used by `in_pod`, `relink_ai_cli_sign_ins_before_launch` and the `in_sandbox` local near line 10039. In `mod offered_tests` keep the tests of kept behaviour: the `gh` shim, `a_shell_in_a_tasks_location_...`, `a_fresh_daemon_waits_...`, plus helpers they use.
-2. `platform/server.rs`: delete `in_app_owned_container`, `set_ai_clis_dir`, `set_in_sandbox` and the guide write.
-3. `workspaces/setup.rs`: delete the turn (`TurnGuard`, `TurnLock`, `Queued`, `join_turn`, `Turn`, `take_turn`, `waiting`, `WAITING_LINE`) and the `setup_turn_*` tests; keep `setup_turn_on_a_host_daemon_runs_overlap` (renamed) and stopping or forgetting a run where no other test covers it. A pod never had a turn (T015 proof), so behaviour is unchanged.
-4. `sessions/supervisor.rs`: delete the container `LANG` branch, `CONTAINER_LANG` and the `data_dir`/`lang_inherited` arguments with their test; keep `container_git_edits` (a pod uses it).
-5. T043 red first (each subcommand exits 2 with usage, absent from `--help`), then delete `fleet/remote.rs`, its branch in `platform/cli.rs`, `tests/remote_hold_link.rs`, `tests/remote_prepare_link.rs`; check `connection/sandbox_transport.rs`. `fleet/runtime_status.rs` keeps the writer; `read` had only `remote status` as a caller.
-6. `ai_cli_seed` and the other M8 items in Follow-ups: `prepare_host_config_dir`/`seed_host_config_dir`, the unserved `[listen] tcp`, the start-script and env-allowlist edit path (daemon, protocol, web form). `config_watch.rs` still uses `ai_cli_seed::sign_in_expires_at_secs`. Remove what fits; leave the rest in Follow-ups.
-
-**Then:**
-- `micold-orchestrator/tests/pod_unreachable.rs` (imports `STATE_CONTAINER_DIR`, `set_in_sandbox`, `offered_clis`): drop the assertions on removed items, keep the rest. `tests/orchestrator_dial/status.rs`: import `RemoteStatus` from `fleet::link_status`.
-- `.github/workflows/release.yml` near line 139 greps the deleted `fleet/sandbox/image.rs`: **a release would fail**; delete that check.
-- `scripts/tests/image-smoke.test.sh` reads the Claude Code pin from the deleted `provision/ai_cli.rs`: compare the two Dockerfiles only (2 pins).
-- `scripts/ci/ci-e2e-map.txt` lines 80, 81, 102, `scripts/tests/ci-plan.test.sh` near 178 and `classify-change.test.sh` near 262 name deleted paths; the basic image source must still map to `sandbox`.
-- Stale comments: `grep -rnE '(sandbox|ssh|kube|provision)::' crates --include=*.rs`.
-- Docs: T041d, T044d (delete the three guide pages, fix links), T042a, T045a, `docs/daemon.md` near 804, 835, 1094 and `daemon-configuration.md` near 552 to 601 (`remote status`; the link state is in `status.json` beside the socket).
-- `check-removed-paths.sh`, T046 grep, T048 (T016 and the SC-001 grep), the removed-test table (`/tmp/scratch-2492/tests-before.json` holds the test names per file before the change), workspace clippy `-D warnings`, tests of all touched crates, tick the tasks, then review A and B.
-- e2e to cite in the PR body: the `pod` shard of `kube-e2e` and the daemon-pod session tests; confirm they cover a session start with the relinked sign-in.
-
-`/tmp/scratch-2492/rsdel.py FILE name...` deletes Rust items by name with their docs and attributes (`=<regex>` for a non-fn header).
+None.
 
 ## Open escalation
 
@@ -191,19 +160,18 @@ None.
 - #2459 and #2457 are still open on GitHub although #2853 merged the sidecar removal: check and close them at the latest in M13 (T057).
 - M4 local only: orchestrator binary `restart::the_orchestrator_hosts_no_session_and_writes_only_its_registry`, `ws_review::an_unchanged_file_cannot_be_marked...`, `ws_review_pr::a_comment_is_anchored...` fail locally on the M4 base and branch alike, but PASS on origin/main in CI (run 49505676001, 70c51dcf7): a local-environment failure, not M4's and not main's. 4 client-spawn tests fail locally only with MICOLD_DAEMON_CONFIG set in the session env.
 
-- M8/M10: `micold-daemon/src/state.rs` `with_sandbox_env` calls `sandbox::toolchain_path` and `provision::ai_cli` (not in K2); test `daemons_kube` still imports `kube::names::ResourceNames`, `sandbox::image::ImageRef`.
-- M11: pod_unreachable's rendered cases skip without helm; run `MICOLD_CHART_REQUIRED=1 cargo test -p micold-daemon --test main pod_unreachable` in a CI job that has helm (review A M2 F1, declined for M2).
 - Declined A M2 F3 (migration shares `settings.json.bak` with the corrupt-file recovery; no store lock) and F5 (FR-017 test goes through `canonicalize_best_effort` only): MINOR.
-- M8/M10: `ai_cli_sign_in.rs` still imports `sandbox::{CredentialShare, CONTAINER_SECRETS_DIR}`; `kube_settings.rs` still imports `kube::credentials` and `sandbox::image::ImageRef` (research.md R4 verdict). Untangle before deleting those modules.
 - Env-only test failures here, unrelated: `terminal_history_store` 0700 mode, daemon `git_credential` get test, daemon cold-start and journald tests.
 - Not in M5a's tasks (T028c-T028d), carried to M5b: the `pod` shard of `kube-e2e` installs pod mode with `daemons.count=0` (orchestrator side only). A daemon pod needs an enrollment token the orchestrator issued (client API `CreateEnrollmentToken`; a random Secret is refused, review A M3 F1). Mint one in `scripts/e2e-kind.sh`, create `micold-daemon-tokens`, scale to 1 and wait, so a session runs in a daemon pod (US2.4). T024 note: the relay posts only to loopback, pinned by `a_url_that_is_not_loopback_is_never_posted_to` (no red phase: pins existing behaviour).
 
 - M5a review A+B (one sonnet reviewer, snapshot 60873d2b:e26151e39): CLEAN; one MINOR (README whitespace) fixed.
 
 - M6: PR #3002 (#2998) merged before this one and deleted the `sandbox_real_*` daemon suites, `ssh_real*` and `test-ssh`; part of T041c is done there.
-- M8: the write path of `startup_edit` and `env_allowlist_edit` has no caller that can succeed (a pod's file is provisioned, so `editable` is always false), nor have the web client's edit forms for them. Remove both, or give pods a way to save.
-- M8: `ai_cli_seed` and `prepare_host_config_dir` have no caller at start-up any more; `[listen] tcp` is accepted and never served; the `MICOLD_IMAGE_REFERENCE` warning still names `daemon.image`, which is ignored.
-- M12: `sandboxed-daemon.md`, `remote-daemons.md` and `remote-daemon-tailscale.md` only carry a "Removed" note so far.
+- After M10: the write path of `startup_edit` and `env_allowlist_edit` has no caller that can succeed (a pod's file is provisioned, so `editable` is always false), nor have the web client's edit forms for them. Remove both, or give pods a way to save.
+- After M10: `[listen] tcp` is accepted and never served, and `Transport::Loopback` with its tests exists only for the handshake-timeout test; the `MICOLD_IMAGE_REFERENCE` warning still names `daemon.image`, which is ignored.
+- After M10: `[[ai.cli]]` keys `settings_file` and `place` are documented and validated, but nothing applies them in a pod: only the host and SSH seeding did, unused since M6 and now deleted. Apply them in a pod or refuse them. `ai_cli::place_target` and `settings_file_name` are kept for that.
+- After M10: `sessions/link` and `path_insert::plan_insertion` have no production caller (desktop leftovers).
+- M12: `docs/user-guide/kubernetes-daemons.md` still describes the client creating pods over SSH; `docs/daemon.md` still has desktop client text.
 
 ## Tokens
 
