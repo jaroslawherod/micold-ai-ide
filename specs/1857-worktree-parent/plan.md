@@ -88,3 +88,48 @@ docs/user-guide/       # agent-tools.md, worktrees-and-sessions.md
 ## Complexity Tracking
 
 None.
+
+## BUG-2600: `adopt_worktree` (FR-018)
+
+Milestone **M4**, tier full (wire protocol, stored state). Design, against the code at `04ee592`:
+
+- **Rule** (`micold-core/src/worktree_parent.rs`): `adopt(ids, links, roles, dir, expected, choice, max)`
+  over the two maps, pure. It refuses a live link, the worktree itself, a parent below it (walk up from
+  the parent over live links) and a depth past `max` for the worktree or any live descendant; else it
+  writes the link, keeps the child's id and role (taking it from `roles`), and shifts the stored depth of
+  each live descendant. It returns the directories moved with their new depth. `record` reads the
+  parent's depth again when it stores a new worktree, and the limit is checked again then.
+- **Store** (`micold-daemon/src/catalog.rs`, beside `record_worktree_parent`): one method that applies the
+  rule through `edit_worktree_parents` and the new depths to the `standing` of the sessions in the moved
+  worktrees, in the same write. Check and write are one step under the state's lock. A failed write
+  restores the maps, so memory and disk agree. `record_worktree_parent` is not reused: it mints a new
+  child id, which would orphan the worktree's own children.
+- **Tool** (`micold-core/src/mcp/tools.rs`): `Operation::AdoptWorktree { worktree, parent }`, in
+  `CONFIRMING_TOOLS`.
+- **Policy** (`micold-core/src/mcp/policy.rs`): `decide` refuses a caller whose location is not `Default`
+  and otherwise always answers `Confirm(ConfirmedOp::AdoptWorktree { dir_name, parent })`, reading neither
+  `access` nor the rules. The `agent_parent` role row does not apply: here the user chooses the parent.
+- **Handler** (`micold-daemon/src/mcp/tools.rs`, after `rename_worktree`): checks, `ask_user`, the store
+  step with the ids read for the prompt, `broadcast_catalog`, `worktree_row`.
+- **Confirmation** (`micold-daemon/src/mcp/confirm.rs`): the target is `ConfirmTarget::Worktree`, so a
+  deleted worktree ends the prompt (`target_gone`); a new `Binding::Adoption { worktree: WorktreeId,
+  parent: ParentRef }` holds the identities, so a recreated name does not pass a follow-up.
+- **Wire**: `ConfirmOperation` and `ConfirmedOp` stop being `Copy` (the variant holds the directory names
+  and the parent's display name, and tells the project root from a worktree: `AdoptParent`).
+  `PROTOCOL_VERSION` 127 -> 128, `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97: an orchestrator that does
+  not know the variant drops the push, no window shows it, and the request expires unanswered.
+  `PendingConfirmation.parent` is optional in the client API; `scripts/dev/api-types.sh` regenerates the
+  schema, types and vectors.
+- **Rejected**: automatic adoption at a restart (the user's order is required), a `parent` argument on
+  `rename_worktree` (it does not confirm), and a sidebar action (no user asked for one).
+
+**Constitution re-check** (against 4.3.0): PASS, given the amendment T051 carries.
+
+- **I**: T042 and T043 fail before the code. **II**: the write is one step under the state's lock.
+- **III**: Principle III listed the worktree tools a Default session may call and did not name this one.
+  4.3.0 adds `adopt_worktree`, always after the user's confirmation. The owner approved the
+  amendment on 2026-12-23 (`constitution-history.md`).
+- **IV**: only the project's stored state changes. **V**: the operation, the binding and the refusals are
+  enums. **VII**: T049. **VIII**: the prompt is the existing `ConfirmationHost`.
+
+**Bugfix**: 2026-12-23 — [BUG-2600] Updated from bugfix patch

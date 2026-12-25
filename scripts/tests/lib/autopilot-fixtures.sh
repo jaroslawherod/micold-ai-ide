@@ -7,6 +7,10 @@
 #   pr-<n>.json          what `gh pr view <n>` sees; pr-<n>.json.<k> replaces it from the k-th view on
 #   pr-<n>.merged.json   becomes pr-<n>.json when `gh pr merge <n>` succeeds
 #   merge-<n>.fail       `gh pr merge <n>` prints it and fails
+#   ready-<n>.fail       `gh pr ready <n>` prints it and fails; else it clears isDraft on every pr-<n> view and adds a
+#                        `ready_for_review` event at 11:00 to the timeline (not with ready-<n>.unseen)
+#   timeline-<n>.json    what `gh api .../issues/<n>/timeline` sees; none: no event
+#   timeline-<n>.fail    that call prints it on stdout and fails, as a real `gh api` does with an error body
 #   runs.json            what `gh run list` sees
 
 ROOT="$(git rev-parse --show-toplevel)"
@@ -34,6 +38,15 @@ case "$1 $2" in
     for k in "$F/pr-$n.json".*; do [ -f "$k" ] && rm -f "$k"; done
     cp "$F/pr-$n.merged.json" "$F/pr-$n.json" ;;
   "pr comment") echo "$*" >> "$F/gh.log" ;;
+  "pr ready")
+    n="$3"; echo "$*" >> "$F/gh.log"
+    if [ -f "$F/ready-$n.fail" ]; then cat "$F/ready-$n.fail" >&2; exit 1; fi
+    for f in "$F/pr-$n.json" "$F/pr-$n.json".*; do [ -f "$f" ] && jq -c '.isDraft = false' "$f" > "$f.x" && mv "$f.x" "$f"; done
+    if [ ! -f "$F/ready-$n.unseen" ]; then
+      f="$F/timeline-$n.json"; [ -f "$f" ] || echo '[]' > "$f"
+      jq -c '. + [{"event":"ready_for_review","created_at":"2026-01-01T11:00:00Z"}]' "$f" > "$f.x" && mv "$f.x" "$f"
+    fi
+    exit 0 ;;
   "pr list") [ -f "$F/pr-list.json" ] && jq -r "$(q "$@")" "$F/pr-list.json" || echo "" ;;
   "run list") jq -r "$(q "$@")" "$F/runs.json" ;;
   "run view") echo "error[E0308]: mismatched types" ;;
@@ -42,6 +55,10 @@ case "$1 $2" in
   "api graphql") echo "$*" >> "$F/gh.log"; [ -f "$F/graphql.fail" ] && { cat "$F/graphql.fail" >&2; exit 1; }
     case "$*" in *"query=query"*) cat "$F/board.json" ;; *addProjectV2ItemById*) echo PVTI_1 ;; esac ;;
   "api -X") echo "$*" >> "$F/gh.log" ;;
+  "api repos/"*"/timeline"*)
+    n="${2##*/issues/}"; n="${n%%/*}"
+    if [ -f "$F/timeline-$n.fail" ]; then cat "$F/timeline-$n.fail"; exit 1; fi
+    [ ! -f "$F/timeline-$n.json" ] || jq -r "$(q "$@")" "$F/timeline-$n.json" ;;
   "api repos/"*) echo "$*" >> "$F/gh.log"; [ -f "$F/comments.json" ] && jq -r "$(q "$@")" "$F/comments.json" ;;
   "issue view") jq -r "$(q "$@")" "$F/issue-$3.json" ;;
   "issue create") echo "$*" >> "$F/gh.log"; echo "https://github.com/o/r/issues/42" ;;

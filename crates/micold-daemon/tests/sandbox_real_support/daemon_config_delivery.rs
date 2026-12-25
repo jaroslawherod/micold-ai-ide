@@ -8,10 +8,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::daemon_config_render::{self, DaemonSettings, GithubTokenSetting, StartupTable};
-use micold_core::daemon_config::Kind;
-use micold_core::daemons::SessionExtras;
-use micold_core::github::GithubRepo;
-use micold_core::scoped_credential::SecretToken;
+use micold_core::access::scoped_credential::SecretToken;
+use micold_core::fleet::daemons::SessionExtras;
+use micold_core::platform::daemon_config::Kind;
+use micold_core::trackers::github::GithubRepo;
 
 /// The script's file name beside the delivered configuration (host data dir; SSH `secrets/`).
 pub const SCRIPT_NAME: &str = "startup.sh";
@@ -129,7 +129,7 @@ pub fn stage_extras(extras: &SessionExtras, dir: &str, keys: bool) -> io::Result
         staged
             .extras
             .files
-            .push(micold_core::daemons::SessionFileSetting {
+            .push(micold_core::fleet::daemons::SessionFileSetting {
                 file: at.expect("a source was given"),
                 ..file.clone()
             });
@@ -205,7 +205,7 @@ pub fn deliver_host(settings: &DaemonSettings, data_dir: &Path) -> io::Result<bo
 /// sources are copied into `delivery.secrets` (owner-only; a copy the extras no longer name is
 /// removed) and the file names them at `/run/micold/secrets/<name>`.
 ///
-/// `git_config` is the sanitized git configuration ([`micold_core::scoped_credential::shared_copy`]):
+/// `git_config` is the sanitized git configuration ([`micold_core::access::scoped_credential::shared_copy`]):
 /// it goes into `delivery.secrets` and the file names it as `[git] config_file` at
 /// `/run/micold/secrets/gitconfig` (#1530); `None` removes a copy left by an earlier start.
 ///
@@ -216,19 +216,19 @@ pub fn deliver_host(settings: &DaemonSettings, data_dir: &Path) -> io::Result<bo
 #[allow(clippy::too_many_arguments)]
 pub fn deliver_container(
     name: &str,
-    profile: &micold_core::sandbox::SandboxProfile,
+    profile: &micold_core::fleet::sandbox::SandboxProfile,
     home: &Path,
-    delivery: &micold_core::sandbox::DeliveryMount,
+    delivery: &micold_core::fleet::sandbox::DeliveryMount,
     git_config: Option<&str>,
     startup: Option<&StartupTable>,
     extras: &SessionExtras,
-    wire_id: Option<&micold_core::protocol::routing::WireDaemonId>,
+    wire_id: Option<&micold_core::platform::protocol::routing::WireDaemonId>,
     github_tokens: &[GithubTokenSetting],
 ) -> io::Result<bool> {
-    use micold_core::daemon_config::{IdleStopSetting, Listen, SocketSpec};
-    use micold_core::sandbox::argv::CONTAINER_SSH_DIR;
-    use micold_core::sandbox::{CONTAINER_CONFIG_DIR, CONTAINER_SECRETS_DIR};
-    use micold_core::ssh::argv::CONTAINER_DATA_DIR;
+    use micold_core::fleet::sandbox::argv::CONTAINER_SSH_DIR;
+    use micold_core::fleet::sandbox::{CONTAINER_CONFIG_DIR, CONTAINER_SECRETS_DIR};
+    use micold_core::fleet::ssh::argv::CONTAINER_DATA_DIR;
+    use micold_core::platform::daemon_config::{IdleStopSetting, Listen, SocketSpec};
     let staged = stage_extras(extras, CONTAINER_SECRETS_DIR, true)?;
     let tokens = PodGithubTokens::read_at(
         github_tokens.to_vec(),
@@ -249,7 +249,7 @@ pub fn deliver_container(
         git_config_file: git_config.map(|_| {
             PathBuf::from(format!(
                 "{CONTAINER_SECRETS_DIR}/{}",
-                micold_core::sandbox::SANDBOX_GITCONFIG_FILE
+                micold_core::fleet::sandbox::SANDBOX_GITCONFIG_FILE
             ))
         }),
         // The id it announces to the orchestrator (#1726, R6): without it the daemon is `local`.
@@ -270,13 +270,13 @@ pub fn deliver_container(
         .map_err(|errors| io::Error::other(errors[0].to_string()))?;
     // Created here, as the user, so the runtime does not create them as root (as for the sandbox
     // home), and the secrets directory exists for the files delivered into it.
-    micold_core::owner_only::ensure_dir(&delivery.config)?;
-    micold_core::owner_only::ensure_dir(&delivery.secrets)?;
+    micold_core::platform::owner_only::ensure_dir(&delivery.config)?;
+    micold_core::platform::owner_only::ensure_dir(&delivery.secrets)?;
     let script = delivery.config.join(SCRIPT_NAME);
     let env = delivery.secrets.join(ENV_NAME);
     let git_config_copy = delivery
         .secrets
-        .join(micold_core::sandbox::SANDBOX_GITCONFIG_FILE);
+        .join(micold_core::fleet::sandbox::SANDBOX_GITCONFIG_FILE);
     let mut wrote = match git_config {
         Some(text) => write_if_changed(&git_config_copy, text.as_bytes())?,
         None => remove_if_present(&git_config_copy)?,
@@ -326,7 +326,7 @@ const POD_FILE_LIMIT: usize = 512 * 1024;
 /// names them at their mounts. A file that cannot be read, or is not text, stops the start naming
 /// it, so the pod does not start without the script the user chose.
 pub fn pod_startup(settings: &DaemonSettings) -> io::Result<PodStartup> {
-    use micold_core::kube::manifest::STARTUP_ENV_MOUNT;
+    use micold_core::fleet::kube::manifest::STARTUP_ENV_MOUNT;
     // The extras go into the startup secret too (#1536): a secret holds 1 MiB in all, so each
     // file is held to the same limit as the script, and all of them must be text.
     let staged = stage_extras(&settings.extras, STARTUP_ENV_MOUNT, true)?;
@@ -345,7 +345,7 @@ pub fn pod_startup(settings: &DaemonSettings) -> io::Result<PodStartup> {
             files: extras,
         });
     };
-    use micold_core::kube::manifest::{CONFIG_MOUNT, STARTUP_ENV_FILE, STARTUP_SCRIPT_FILE};
+    use micold_core::fleet::kube::manifest::{CONFIG_MOUNT, STARTUP_ENV_FILE, STARTUP_SCRIPT_FILE};
     let table = settings.startup.as_ref().expect("files were read");
     let text = |what: &str, path: &Path, bytes: Vec<u8>| {
         pod_text(
@@ -378,7 +378,7 @@ pub fn select_tokens(
     tokens: Vec<GithubTokenSetting>,
     repositories: &[GithubRepo],
 ) -> Vec<GithubTokenSetting> {
-    use micold_core::scoped_credential::token_choice::{reaches, Filter};
+    use micold_core::access::scoped_credential::token_choice::{reaches, Filter};
     tokens
         .into_iter()
         .filter(|token| {
@@ -447,7 +447,7 @@ impl PodGithubTokens {
     pub fn read(selected: Vec<GithubTokenSetting>) -> io::Result<Self> {
         Self::read_at(
             selected,
-            micold_core::kube::manifest::STARTUP_ENV_MOUNT,
+            micold_core::fleet::kube::manifest::STARTUP_ENV_MOUNT,
             "the pod",
         )
     }
@@ -473,7 +473,7 @@ impl PodGithubTokens {
                     ),
                 )
             };
-            if !micold_core::scoped_credential::pat_store::valid_name(&entry.name) {
+            if !micold_core::access::scoped_credential::pat_store::valid_name(&entry.name) {
                 return Err(refused(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "not a valid token name",
@@ -494,7 +494,7 @@ impl PodGithubTokens {
 /// The tokens of `store` a daemon with `repositories` receives ([`select_tokens`]), each naming
 /// `host` (`None` is the daemon's default, `github.com`). Pods and container hosts share it.
 pub fn stored_tokens_for(
-    store: &micold_core::scoped_credential::pat_store::PatStore,
+    store: &micold_core::access::scoped_credential::pat_store::PatStore,
     repositories: &[GithubRepo],
     host: Option<&str>,
 ) -> Vec<GithubTokenSetting> {
@@ -527,7 +527,7 @@ fn read_token_file(path: &Path) -> io::Result<SecretToken> {
         )
     })?;
     let invalid = |reason: String| io::Error::new(io::ErrorKind::InvalidData, reason);
-    if let Some(mode) = micold_core::daemon_config::readable_by_others(path) {
+    if let Some(mode) = micold_core::platform::daemon_config::readable_by_others(path) {
         return Err(invalid(format!(
             "{} can be read by other users (mode {mode:o}); make it owner-only (chmod 600)",
             path.display()

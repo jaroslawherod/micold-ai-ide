@@ -25,16 +25,18 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::keepalive::LIVENESS_DEADLINE;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, OperationResult, RefusalReason};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_core::worktree::CreateMode;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::keepalive::LIVENESS_DEADLINE;
+use micold_core::platform::protocol::messages::{
+    ClientMsg, DaemonMsg, OperationResult, RefusalReason,
+};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_core::workspaces::worktree::CreateMode;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 use crate::conn;
 use conn::{connect, connect_and_attach, Client};

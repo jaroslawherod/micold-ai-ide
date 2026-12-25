@@ -43,13 +43,13 @@ fi
 run() { if $dry; then echo "RUN $*"; else "$@" || exit $?; fi; }
 
 if $workspace; then
-  run scripts/build-lock.sh bash -c 'cargo fmt --all -- --check &&
+  run scripts/dev/build-lock.sh bash -c 'cargo fmt --all -- --check &&
     cargo clippy -p micold-core --all-targets -- -D warnings &&
     cargo clippy --workspace --all-targets -- -D warnings &&
     cargo test --workspace'
 elif [ "${#crates[@]}" -gt 0 ]; then
   pkgs="$(printf -- ' -p %s' "${crates[@]}")"
-  run scripts/build-lock.sh bash -c "cargo fmt --all -- --check &&
+  run scripts/dev/build-lock.sh bash -c "cargo fmt --all -- --check &&
     cargo clippy$pkgs --all-targets -- -D warnings &&
     cargo test$pkgs"
 else

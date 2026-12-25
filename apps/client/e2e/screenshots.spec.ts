@@ -4,7 +4,7 @@
 // count: one column under 600 px, the navigation drawer beside it from 600 px (2174 FR-005).
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { createCoordinator, openSettings, seedChildren, seedQueue, signIn } from "./helpers";
+import { createCoordinator, openDecision, openSettings, seedChildren, seedBoard, signIn } from "./helpers";
 
 // 2174 T061 (SC-007): the top app bar at 1440 x 900 is at most 48 px tall; the Settings page and the
 // sign-in card are recorded beside the home route.
@@ -163,12 +163,24 @@ for (const scheme of ["light", "dark"] as const) {
     await createCoordinator(page, `shot-${scheme}`);
     // #2778 T053: the children and Needs-you panes with rows, a PR chip and a question.
     await seedChildren(page);
-    // #2778 T065: the queue pane with each state and a blocked cause.
-    await seedQueue(page);
-    await page.screenshot({ path: `e2e/screenshots-out/coordinator-1280-${scheme}.png` });
     const rules = ["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"];
-    const onPage = await new AxeBuilder({ page }).include('[data-testid="coordinator-page"]').withRules(rules).analyze();
-    expect(onPage.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+    const checkPage = async () => {
+      const onPage = await new AxeBuilder({ page }).include('[data-testid="coordinator-page"]').withRules(rules).analyze();
+      expect(onPage.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+    };
+    await page.screenshot({ path: `e2e/screenshots-out/coordinator-children-1280-${scheme}.png` });
+    await checkPage();
+    // #2814: the board with an item per phase, every mark, a full column and one over its limit.
+    await seedBoard(page);
+    await page.screenshot({ path: `e2e/screenshots-out/coordinator-1280-${scheme}.png` });
+    await checkPage();
+    // #2814 US4: the decision dialog.
+    await openDecision(page);
+    await page.screenshot({ path: `e2e/screenshots-out/decision-1280-${scheme}.png` });
+    const inDialog = await new AxeBuilder({ page }).include('[data-testid="decision-dialog"]').withRules([...rules, "label"]).analyze();
+    expect(inDialog.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+    await page.getByTestId("decision-cancel").click();
+    await expect(page.getByTestId("decision-dialog")).toHaveCount(0);
     await page.getByRole("button", { name: "Back" }).click();
     await openSettings(page, "projects");
     const group = page.getByTestId("project-group-repositories-remote:github.com/acme-org/app");

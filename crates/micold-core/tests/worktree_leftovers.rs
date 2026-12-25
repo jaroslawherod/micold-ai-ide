@@ -5,7 +5,7 @@
 //! files. These drive the real filesystem — the failure being modelled is a permission the process
 //! genuinely lacks, which no fake can produce.
 
-use micold_core::worktree::remove_worktree_dir;
+use micold_core::workspaces::worktree::remove_worktree_dir;
 
 /// FR-023a / BUG-001 regression: the ordinary path, where git already removed the directory.
 #[test]
@@ -84,7 +84,7 @@ fn a_directory_that_cannot_be_emptied_names_what_survived() {
 #[cfg(unix)]
 #[test]
 fn the_leftover_report_is_capped() {
-    use micold_core::worktree::LEFTOVER_REPORT_CAP;
+    use micold_core::workspaces::worktree::LEFTOVER_REPORT_CAP;
     use std::os::unix::fs::PermissionsExt;
 
     let tmp = tempfile::tempdir().unwrap();

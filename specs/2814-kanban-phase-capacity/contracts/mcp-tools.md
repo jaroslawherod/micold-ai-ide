@@ -1,0 +1,38 @@
+# Contract: agent tools
+
+In `crates/micold-core/src/mcp/tools.rs`; each new refusal code has a row in `mcp/errors.rs`. No result names a daemon and
+no tool takes a phase to move to (FR-007).
+
+| Tool | Callers | Change | Refusals | M |
+|---|---|---|---|---|
+| `enqueue_task` | coordinator | `issue?: { repository?, number }` | adds `unknown_repository`, `invalid_argument` | M1 |
+| `list_queue` | coordinator | each task: `phase`, `phase_since`, `holds_slot`, `blocks`, `waiting`, `issue`, `fast_path`, `bounces` in place of `state` and `cause`; and `boards`: per project `n`, `limit` and paused count of each phase, the rules, the global cap, and from M3 whether a merge needs approval | | M1 |
+| `start_task` | coordinator | `no_capacity` carries `full: { phase, count, limit }` or `full: { global_cap: true, count, limit }`; the machine's own refusal has no `full` | as built | M1 |
+| `record_plan { plan }` | worker | stores the plan; answers the phase the item is in now | `empty_plan`, `too_large`, `wrong_phase` | M1 |
+| `report_pr`, `report_done` | worker | move the item toward CI, or end it (a succeeded `done` without PRs) | `wrong_phase` in PLAN with a PR; `checks_still_failed` naming the checks, judged on a read of GitHub made for this report (M2) | M1, M2 |
+| `report_pr` (BUG-2936) | worker | beside the monitor record it answers `phase`, `blocks`, `waiting` (as `list_queue`) and `next` | | bugfix |
+| `watch_pr` | coordinator | `task?`: the item the PR belongs to | adds `unknown_task`, `wrong_phase`, and `not_in_unit` for a PR of another project or of a repository the item's unit does not hold | M1 |
+| `close_unit` | coordinator | the item ends DONE after a succeeded `done` with no unmerged PR, else failed. M2: `session` also takes the `unit` of `list_queue`, which is all that is listed of a stopped worker | as built | M1, M2 |
+| `report_plan_invalid { reason, task? }` | worker (its own item), coordinator (`task` required) | IMPLEMENT to PLAN | `wrong_phase`, `invalid_argument` | M2 |
+| `set_task_after` | coordinator | also on a started item | `task_finished`, as built | M2 |
+| `answer_question` | coordinator | refused for the bounce question | adds `user_only`, which names where the user answers (BUG-2936) | M2 |
+| `read_inbox`, `escalate_question` (BUG-2936) | coordinator | the row of the bounce question has `user_only: true`; escalating it answers where the user answers | | bugfix |
+
+`wrong_phase` names the phase and what to do first: "the item is in PLAN: call record_plan first".
+
+## Events
+
+| Event | To | Body | M |
+|---|---|---|---|
+| `capacity_free` | coordinator | each startable task now has `target`, the phase it would enter | M1 |
+| `no_checks` | coordinator | task, PRs | M1 |
+| `phase_open` | worker | "your plan is recorded and IMPLEMENT has room: go on" | M1 |
+| `returned` | worker | cause; per failing PR its number, head and failing checks with links; or the note or review link; or the conflict; or the plan's reason | M2 |
+| `item_blocked` | coordinator | task and cause; replaces `task_blocked`, for every phase | M2 |
+| `bounce_question_closed` | coordinator | task and `request_id` of the bounce question, closed without an answer: green checks, or the item is over (BUG-2936) | bugfix |
+| `review_waiting` | coordinator | task and time in REVIEW/SHIP, once per stay | M3 |
+| `item_decided` | coordinator | decision (`auto` when the project needs no approval), note, outcome of the merge | M3 |
+| `merged_without_approval` | coordinator | task and PR | M3 |
+
+The `ci_failed` and `review_changes` copies to the worker of an item stop in M2: `returned` replaces them. The
+coordinator's copies stay. Units without a task keep every event of #2778.

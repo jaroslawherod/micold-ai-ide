@@ -2,9 +2,9 @@
 //! Feature 013 US3 extends this with the stage-tagged progress channel: a rolled-back create
 //! must report `CreateStage::RollingBack` as its final stage (FR-009).
 
-use micold_core::git::{FakeGit, Git};
-use micold_core::naming::DerivedNames;
-use micold_core::worktree::{
+use micold_core::workspaces::git::{FakeGit, Git};
+use micold_core::workspaces::naming::DerivedNames;
+use micold_core::workspaces::worktree::{
     create_worktree, rollback_plan, CleanupStep, CreateError, CreateMode, CreateProgressEvent,
     CreateStage,
 };

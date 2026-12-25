@@ -2,7 +2,7 @@
 // bracketed by the pseudo-locale), the text grows by about 40 percent, and no state indicator is
 // clipped by the growth.
 import { expect, test, type Page } from "@playwright/test";
-import { createCoordinator, openSettings, seedChildren, seedQueue, pickFromComposerMenu, pickLocale, signIn, startInLocale } from "./helpers";
+import { createCoordinator, openSettings, seedChildren, openDecision, seedBoard, pickFromComposerMenu, pickLocale, signIn, startInLocale } from "./helpers";
 
 /** The texts under `testId` that look like an untransformed English sentence. */
 function plainTextIn(page: Page, testId: string): Promise<string[]> {
@@ -302,8 +302,14 @@ test("the pseudo-locale transforms the coordinators section, its dialog and the 
   expect(await plainTextIn(page, "coordinator-page")).toEqual([]);
   // #2778 T053: the children and Needs-you panes with rows: states, chips, a question and its answers.
   await seedChildren(page);
-  // #2778 T065: the queue pane with a failed, a blocked and a queued task.
-  await seedQueue(page);
   expect(await plainTextIn(page, "coordinator-page")).toEqual([]);
   await expect(page.getByTestId("child-state-u1")).not.toHaveText("waiting on you");
+  await page.getByTestId("coordinator-tab-inbox").click();
+  expect(await plainTextIn(page, "coordinator-page")).toEqual([]);
+  // #2814: the board with an item per phase, every mark, a full column and one over its limit.
+  await seedBoard(page);
+  expect(await plainTextIn(page, "coordinator-page")).toEqual([]);
+  // #2814 US4: the decision dialog.
+  await openDecision(page);
+  expect(await plainTextIn(page, "decision-dialog")).toEqual([]);
 });

@@ -2,21 +2,36 @@
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
 import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
-import type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, TaskRowState, PrRow, PrState, CiState, CiReason, PrReview } from "./generated/client-api";
+import type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskPhase, AccessRefusal, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
 
 /** The destructive tool an agent asked the user to confirm (#2284). */
-export type ConfirmationOperation = "delete_worktree" | "delete_session" | "stop_session" | "interrupt_session" | "send_input";
+export type ConfirmationOperation =
+  | "delete_worktree"
+  | "delete_session"
+  | "stop_session"
+  | "interrupt_session"
+  | "send_input"
+  | "create_issue"
+  | "comment_on_issue"
+  | "adopt_worktree";
+
+/** The parent an adoption gives a worktree (BUG-2600): the project folder is no worktree's name. */
+export type ConfirmationParent = { kind: "project_root" } | { kind: "worktree"; name: string; dirName: string };
 
 /** An agent's request that waits for the user (#2284). */
 export interface PendingConfirmation {
   daemon: DaemonId;
   id: number;
   operation: ConfirmationOperation;
-  /** The worktree's display name, or the session's label. */
+  /** The worktree's display name, the session's label, or the repository. */
   target: string;
+  /** An adoption: the directory name of `target`; agents can change display names, and two may be equal (BUG-2600). */
+  targetDir?: string;
+  /** An adoption: the parent the worktree gets. */
+  parent?: ConfirmationParent;
   /** The asking session's label. */
   requester: string;
   /** Milliseconds left when the list was sent. */
@@ -28,6 +43,11 @@ export interface PendingConfirmation {
   unpushedCommits?: number;
   /** The agent's call no longer waits; it applies the answer when it asks again, and `expiresInMs` is the retained period's time left (#2349). */
   retained: boolean;
+  /**
+   * An issue write: all of what is sent to GitHub (#2816). `number` is the issue a comment is for.
+   * An allow also covers what the same session later writes to this repository's issues.
+   */
+  issue?: { repository: string; number?: number; title: string; body: string };
 }
 
 export interface OrchestratorApi {
@@ -50,8 +70,9 @@ export interface OrchestratorApi {
   /** Starts a session; resolves with its id once the daemon started it (the feed upserts it).
    * `structured`: run the provider's CLI as a structured session (#2061 M3b); absent lets the daemon decide,
    *   structured for Claude Code, and `false` asks for a terminal one (#2225 FR-003).
+   * `model`: a structured Claude Code session's model, stored before its first launch (#1737); absent is the CLI's default.
    * `prompt`: the session's first input, typed once its CLI is ready; a blank one, or one for a plain terminal, types nothing (#2061 M6c3). */
-  createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode }): Promise<SessionId>;
+  createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode; model?: string }): Promise<SessionId>;
   /** Stops a session on its daemon; an ended or unknown one resolves too. */
   endSession(ref: TerminalRef): Promise<void>;
   /** Restarts a session so it re-reads its configuration, mapped MCP upstreams included (#2630); resolves once the daemon did. */
@@ -248,16 +269,41 @@ export interface OrchestratorApi {
   startCoordinatorSession(coordinator: string, daemon?: string): Promise<void>;
   /** Starts a `failed` coordinator again (#2460). */
   startCoordinator(coordinator: string): Promise<void>;
-  /** Removes a coordinator (#2460). */
-  removeCoordinator(coordinator: string): Promise<void>;
+  /** Removes a coordinator (#2460) with its workers' pods. Answers `loss`, and removes nothing, while a worker that would lose work is not in `acceptLoss`, the units the user was shown (#2915 FR-020). */
+  removeCoordinator(coordinator: string, acceptLoss?: string[]): Promise<CoordinatorRemoveResult>;
+  /** Releases the kept pod of a closed worker with its unsaved work (#2915 FR-019). `seen` is the digest of what the user was shown, empty to ask; answers `loss` while it is not of what is unsaved now. Refused `not_kept`; `forbidden` for a viewer. */
+  discardWorkerPod(unit: string, seen: string): Promise<WorkerDiscardResult>;
+  /** Starts the session of a worker's kept pod again, so that its work can be saved (#2915 FR-019). Refused `not_kept`. */
+  startWorkerSession(unit: string): Promise<void>;
   /** A coordinator's children, every page (#2778 M4, FR-020). Refused `not_found`. The feed keeps the snapshot's `children` current. */
   listChildren(coordinator: string): Promise<ChildRow[]>;
   /** A coordinator's queue in position order (#2778 M5, FR-064). Refused `not_found`. The feed keeps the snapshot's `tasks` current. */
   listQueue(coordinator: string): Promise<TaskRow[]>;
-  /** Moves a `queued` or `blocked` task to `position` (0 first; past the end means last); starts nothing (#2778 FR-065). Refused `not_found`, `task_running`, `task_finished`. */
+  /** A task's recorded plan (#2814 FR-021), for any role. Refused `not_found` for a task without one. */
+  getTaskPlan(task: string): Promise<TaskPlan>;
+  /** Moves a task in TODO to `position` (0 first; past the end means last); starts nothing (#2778 FR-065). Refused `not_found`, `task_running`, `task_finished`. */
   reorderQueueTask(task: string, position: number): Promise<TaskRow>;
-  /** Cancels a `queued` or `blocked` task (#2778 FR-065). Refused `not_found`, `task_running`, `task_finished`. */
+  /** Cancels a task in TODO (#2778 FR-065, #2814 FR-053). Refused `not_found`, `task_running`, `task_finished`. */
   cancelQueueTask(task: string): Promise<TaskRow>;
+  /** Puts a task on hold (#2956 FR-001): its worker stops and its slot is free until it is resumed. A held one stays as it is. Refused `not_found`, `task_finished`. */
+  holdTask(task: string): Promise<TaskRow>;
+  /** Takes the hold of a task away (#2956 FR-011): it goes on once it has room. Refused `not_found`, `task_finished`. */
+  resumeTask(task: string): Promise<TaskRow>;
+  /** What room a task lacks to run first and which tasks have it (#2956 FR-019), for any role. Refused `not_found`, `task_finished`. */
+  getFirstRoom(task: string): Promise<FirstRoom>;
+  /** Runs a task before all others and puts the tasks of `hold` on hold for it, in one step (#2956 FR-019, FR-020). Refused `not_found`, `task_finished`, `held_dependency`, `invalid_argument`. */
+  runTaskFirst(task: string, hold: string[]): Promise<TaskRow>;
+  /** Takes the mark of a task that runs first away (#2956 FR-015). Refused `not_found`, `task_finished`. */
+  clearTaskFirst(task: string): Promise<TaskRow>;
+  /** Takes away the task that a task BLOCKED by it comes after (#2814 FR-053). Refused `not_found`, `not_blocked`. */
+  removeTaskDependency(task: string): Promise<TaskRow>;
+  /**
+   * Decides about an item in REVIEW/SHIP at exactly the commits the user saw (#2814 FR-041). `approve` is for the owner.
+   * Refused `not_found`, `not_in_review`, `heads_changed`, `already_decided`, `note_required`, `too_large`.
+   */
+  decideTask(task: string, decision: TaskDecision, heads: DecidedHead[], note?: string): Promise<TaskRow>;
+  /** Tries the merge again that GitHub refused (#2814 FR-044). Refused `not_found`, `not_approved`. */
+  retryMerge(task: string): Promise<TaskRow>;
   /** A coordinator's PR monitors (#2778 M6, FR-071, FR-079); read only, the client never writes to GitHub. Refused `not_found`. The feed keeps the snapshot's `prs` current. */
   listPrs(coordinator: string): Promise<PrRow[]>;
   /** Answers a question as the user; the first answer wins (#2778 FR-033). Refused `already_answered` (the message names who answered first), `question_closed`, `not_found`, `too_large`, `invalid_answer`. */
@@ -387,7 +433,7 @@ export interface RepositoryEntry {
   harness: boolean;
 }
 
-export type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, TaskRowState, PrRow, PrState, CiState, CiReason, PrReview };
+export type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskDecision, TaskDecisionRow, TaskHold, TaskFirst, FirstLacks, FirstRoom, FullRoom, RoomKind, Outside, Taker, TaskName, OrderedBy, DecidedHead, TaskRow, BlockCause, BoardLimits, BoardRules, KanbanOverride, Phase, ProjectBoard, TaskBlock, TaskPhase, AccessRefusal, MissingItem, TokenReason, WaitCause, PrRow, PrState, CiState, CiReason, PrReview, RepositoryUnsaved, StartEnd, UnsavedWork, WorkerLoss, WorkerPodState, WorkerPodView };
 
 /** The user's answer to a question: free text, or one of its options (#2778 M3, FR-033). */
 export type QuestionAnswer = { text: string } | { option: string };
@@ -416,6 +462,17 @@ export interface RegistryPatch {
   defaultPrompt?: string | null;
   /** Replaces the issue tracker whole (#2341); a set tracker is changed, never cleared. */
   tracker?: ProjectTracker;
+  /** Replaces what the project sets itself for its board (#2814 FR-012); a missing value is the install's default. A value outside its range is refused `invalid_kanban` and nothing is saved. */
+  kanban?: KanbanOverride;
+  /** Whether an item is merged only after the owner approved it (#2814 FR-049). Owner only. */
+  requireApproval?: boolean;
+}
+
+/** A task's recorded plan (#2814 FR-021). */
+export interface TaskPlan {
+  body: string;
+  /** Unix seconds. */
+  recordedAt: number;
 }
 
 export type GithubTokenRemoval = { kind: "removed"; tokens: GithubTokenEntry[] } | { kind: "confirm"; projects: string[] };
@@ -801,7 +858,13 @@ export type ProvisionSaveResult =
 export type ProvisionStopResult = { outcome: "stopped" } | { outcome: "confirmation_required"; sessions: string[] };
 
 /** What a removal answers (#1957): removed (with what could not be cleaned up), or what it would delete. */
-export type ProvisionRemoveResult = { outcome: "removed"; leftovers: string[] } | { outcome: "confirmation_required"; willDelete: string[] };
+export type ProvisionRemoveResult = { outcome: "removed"; leftovers: string[] } | { outcome: "confirmation_required"; willDelete: string[]; unsaved?: UnsavedWork };
+
+/** What the removal of a coordinator answers (#2915): removed, or the workers that would lose work. */
+export type CoordinatorRemoveResult = { outcome: "removed" } | { outcome: "loss"; workers: WorkerLoss[] };
+
+/** What a discard answers (#2915): discarded, or what would be lost now. */
+export type WorkerDiscardResult = { outcome: "discarded" } | { outcome: "loss"; workers: WorkerLoss[] };
 
 export type { FieldError, KindSettings, ProvisionedSummary, ProvisionerKind };
 export type { FailureRecord };
@@ -880,10 +943,19 @@ export interface BranchRow {
 /** Where a new worktree's branch comes from: a fresh one, a local one, or one tracking a remote. */
 export type WorktreeSource = "new" | "local" | { remote: string };
 
+/** One model the agent reported it accepts (#1737): `value` is what `setModel` takes. */
+export interface ReportedModel {
+  value: string;
+  displayName?: string;
+  description?: string;
+}
+
 /** What one open transcript delivers, in order (#2061 M3b, contracts/structured-ws.md). */
 export type TranscriptEvent =
   /** The history so far and the prompts pending now; they replace whatever the view held. */
-  | { type: "opened"; entries: ContentEntry[]; prompts?: PermissionPrompt[] }
+  | { type: "opened"; entries: ContentEntry[]; prompts?: PermissionPrompt[]; models?: ReportedModel[]; resolvedModel?: string }
+  /** The agent's model list or the model it runs changed (#1737): the whole new state. */
+  | { type: "models"; models: ReportedModel[]; resolvedModel?: string }
   /** The agent asks the user (#2061 M3c). */
   | { type: "permission_requested"; prompt: PermissionPrompt }
   /** A prompt ended: answered here or elsewhere, or withdrawn. */

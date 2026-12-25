@@ -5,7 +5,7 @@
 //! (spec 2286 M2, A6), the root session's `neighbourhood` reports the maximum 3 and itself as
 //! a worker at depth 0.
 
-use micold_e2e::env::cluster_or_skip;
+use micold_e2e::platform::env::cluster_or_skip;
 use serde_json::json;
 
 use crate::mcp_structured::claude_caller;

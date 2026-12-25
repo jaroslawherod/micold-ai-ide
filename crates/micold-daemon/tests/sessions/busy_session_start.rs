@@ -19,18 +19,18 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::keepalive::LIVENESS_DEADLINE;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg};
-use micold_core::session::{
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::keepalive::LIVENESS_DEADLINE;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
 
 use crate::conn;

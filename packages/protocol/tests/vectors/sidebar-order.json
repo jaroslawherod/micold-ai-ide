@@ -193,6 +193,7 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_boards": [],
         "project_repositories": [],
         "projects": [
           {
@@ -434,6 +435,7 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_boards": [],
         "project_repositories": [],
         "projects": [
           {
@@ -741,6 +743,7 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_boards": [],
         "project_repositories": [],
         "projects": [
           {
@@ -940,6 +943,7 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_boards": [],
         "project_repositories": [],
         "projects": [
           {
@@ -1016,5 +1020,5 @@
       }
     }
   ],
-  "description": "FR-012 sidebar-order vectors, written by crates/micold-core/tests/client_api_vectors.rs (MICOLD_WRITE_VECTORS=1 or scripts/api-types.sh). Apply `changes` to `snapshot` in order; the row keys must equal `expected_keys` and each session's state and reachability `expected_sessions`."
+  "description": "FR-012 sidebar-order vectors, written by crates/micold-core/tests/client_api_vectors.rs (MICOLD_WRITE_VECTORS=1 or scripts/dev/api-types.sh). Apply `changes` to `snapshot` in order; the row keys must equal `expected_keys` and each session's state and reachability `expected_sessions`."
 }

@@ -9,10 +9,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use attention::{connect_with_welcome, received, session_id, Service, Window};
-use micold_core::plan_usage::{LimitWindow, UsageReading};
-use micold_core::protocol::messages::DaemonMsg;
-use micold_core::session::SessionId;
-use micold_daemon::hooks::{self, HookReceiver};
+use micold_core::platform::protocol::messages::DaemonMsg;
+use micold_core::sessions::plan_usage::{LimitWindow, UsageReading};
+use micold_core::sessions::session::SessionId;
+use micold_daemon::sessions::hooks::{self, HookReceiver};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 

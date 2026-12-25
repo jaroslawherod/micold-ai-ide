@@ -11,13 +11,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::plan_usage::{LimitWindow, UsageReading};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::DaemonMsg;
-use micold_core::session::{SessionId, SessionLocation};
-use micold_core::structured::StructuredEvent;
-use micold_core::terminal::LaunchMode;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::DaemonMsg;
+use micold_core::sessions::plan_usage::{LimitWindow, UsageReading};
+use micold_core::sessions::session::{SessionId, SessionLocation};
+use micold_core::sessions::structured::StructuredEvent;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
@@ -49,7 +49,7 @@ fn now() -> i64 {
 /// hour and six days from now, written beside it.
 struct Case {
     project: tempfile::TempDir,
-    session: micold_core::session::Session,
+    session: micold_core::sessions::session::Session,
     turn: PathBuf,
     five_hour_reset: i64,
     weekly_reset: i64,
@@ -90,7 +90,7 @@ impl Case {
     }
 
     fn with_feed(&self, state: Arc<DaemonState>) -> Arc<DaemonState> {
-        micold_daemon::server::spawn_plan_usage_feed(Arc::clone(&state));
+        micold_daemon::platform::server::spawn_plan_usage_feed(Arc::clone(&state));
         state
     }
 
@@ -316,7 +316,11 @@ async fn a_restored_history_holding_the_event_yields_no_reading() {
     assert!(has_plan_limit_event(
         &history_of(&state, &case, case.turn_lines()).await
     ));
-    micold_daemon::history::save_all_live(&state, micold_daemon::history::STOP_SAVE_BOUND).await;
+    micold_daemon::sessions::history::save_all_live(
+        &state,
+        micold_daemon::sessions::history::STOP_SAVE_BOUND,
+    )
+    .await;
     state.stop_session(case.id());
     drop(state);
 

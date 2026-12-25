@@ -17,15 +17,17 @@ mod sandbox_real_support;
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use micold_core::daemons::{DaemonEvent, DaemonId, DaemonRegistry, DaemonRuntime, DaemonState};
-use micold_core::protocol::codec::Frame;
+use micold_core::fleet::daemons::{
+    DaemonEvent, DaemonId, DaemonRegistry, DaemonRuntime, DaemonState,
+};
+use micold_core::platform::protocol::codec::Frame;
 
 use sandbox_real_support::{
     fake_ai_cli, open_session, start_container_daemons, start_host_daemon, Terminal, FAKE_ECHO,
     FAKE_READY,
 };
 
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
 #[tokio::test]
 async fn sandbox_real_multi_daemon_stopping_one_leaves_the_other_working() {
@@ -41,7 +43,7 @@ async fn sandbox_real_multi_daemon_stopping_one_leaves_the_other_working() {
     let box_id: DaemonId = registry
         .add(
             "Box",
-            DaemonRuntime::Container(micold_core::daemons::ContainerSettings {
+            DaemonRuntime::Container(micold_core::fleet::daemons::ContainerSettings {
                 profile: Default::default(),
                 container_name: boxes[0].container.clone(),
                 port: boxes[0].port,
@@ -50,7 +52,7 @@ async fn sandbox_real_multi_daemon_stopping_one_leaves_the_other_working() {
             true,
         )
         .unwrap();
-    let mut states = micold_core::daemons::DaemonStates::at_launch(&registry);
+    let mut states = micold_core::fleet::daemons::DaemonStates::at_launch(&registry);
 
     let (mut box_conn, box_serial) = boxes[0].connect().await;
     states.apply(host_id, DaemonEvent::Connected);

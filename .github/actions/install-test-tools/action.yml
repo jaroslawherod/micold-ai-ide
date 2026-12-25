@@ -2,13 +2,13 @@ name: Install the Rust test tools
 description: >-
   What the Rust test jobs of ci.yml need beyond the toolchain (#2382): the system packages of the
   namespace tests, cargo-nextest and, optionally, cargo-llvm-cov. One place for the pins, so the
-  test and test-build jobs install the same versions.
+  test jobs install the same versions.
 inputs:
   system:
     description: Install strace and lift the user-namespace restriction (the tests that run need them).
     default: "true"
   llvm-cov:
-    description: Install cargo-llvm-cov (the coverage run and the archive build).
+    description: Install cargo-llvm-cov (the coverage run).
     default: "true"
 runs:
   using: composite
@@ -35,7 +35,7 @@ runs:
         sudo find /etc/apt/sources.list.d -mindepth 1 -not -name ubuntu.sources -delete
         sudo apt-get update
         sudo apt-get install -y strace
-        # The orchestrator's FR-008 proof (crates/micold-daemon/tests/orchestrator/netns.rs) runs
+        # The orchestrator's FR-008 proof (crates/micold-orchestrator/tests/orchestrator/netns.rs) runs
         # under `unshare -rn` and `strace`, and fails in CI rather than skipping. ubuntu-24.04
         # restricts unprivileged user namespaces through AppArmor; lift that (absent on 22.04).
         sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -58,9 +58,7 @@ runs:
         sudo install -m 0755 cargo-nextest /usr/local/bin/
         rm -f "$asset" cargo-nextest
     # #1931: the workspace suite runs through `cargo llvm-cov nextest`, so it runs once and also
-    # writes the lcov file the `diff-coverage` job reads. Pinned and checksummed like nextest above.
-    # #2382 M4b: at least v0.9.3, whose `report --nextest-archive-file` finds the test binaries of an
-    # archive built with Cargo 1.100's v2 `build-dir` layout (v0.9.1: "not found object files").
+    # writes the lcov file the diff coverage step reads. Pinned and checksummed like nextest above.
     - name: Install cargo-llvm-cov
       if: inputs.llvm-cov == 'true'
       shell: bash

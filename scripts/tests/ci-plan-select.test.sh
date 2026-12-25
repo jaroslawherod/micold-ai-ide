@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Drives scripts/ci-plan-select.sh (#2382): what the CI jobs take from the build plan, and that every
+# Drives scripts/ci/ci-plan-select.sh (#2382): what the CI jobs take from the build plan, and that every
 # doubt (no plan, a malformed one, `*`, a failed `cargo metadata`) selects everything.
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-S="$ROOT/scripts/ci-plan-select.sh"
+S="$ROOT/scripts/ci/ci-plan-select.sh"
 failures=0
 cases=0
 
@@ -70,16 +70,6 @@ expect "e2e: none" "" 0 "$jest" "$stub" e2e-specs
 expect "e2e: * is every spec" "*" 0 "$star" "$stub" e2e-specs
 expect "e2e: no plan is every spec" "*" 0 "" "$stub" e2e-specs
 expect "e2e: full is every spec" "*" 0 "$(mk '[]' '[]' '["a"]' true)" "$stub" e2e-specs
-# Sharding (#2382 M4b): the test job's partition count and matrix; every doubt is one unsharded job.
-sharded='{"rust":{"crates":["*"],"shards":4},"client":{"jest":[],"e2e":[]},"shell":[],"reason":"r","full":true}'
-expect "shards: the plan's count" "4" 0 "$sharded" "$stub" shards
-expect "shards: no count is one" "1" 0 "$leaf" "$stub" shards
-expect "shards: zero is one" "1" 0 "$(sed 's/"shards":4/"shards":0/' <<<"$sharded")" "$stub" shards
-expect "shards: a string is one" "1" 0 "$(sed 's/"shards":4/"shards":"4"/' <<<"$sharded")" "$stub" shards
-expect "shards: no plan is one" "1" 0 "" "$stub" shards
-expect "shards: garbage is one" "1" 0 "x" "$stub" shards
-expect "shard-matrix: one leg per shard" "[1,2,3,4]" 0 "$sharded" "$stub" shard-matrix
-expect "shard-matrix: no plan is one leg" "[1]" 0 "" "$stub" shard-matrix
 expect "an unknown command fails" "" 2 "$leaf" "$stub" nonsense
 
 # #2463: the `shell suites` job runs the plan's suites; every doubt runs every suite.
@@ -96,15 +86,113 @@ expect "shell-needed: a suite" "" 0 "$one" "$stub" shell-needed
 expect "shell-needed: no suite" "" 1 "$none" "$stub" shell-needed
 expect "shell-needed: no plan" "" 0 "" "$stub" shell-needed
 
+# #2826: the e2e jobs, their matrix legs and the browsers come from the plan's `e2e` object; a doubt is a yes.
+e2e_plan() { # <e2e-json>
+  printf '{"full":false,"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":[],"e2e":%s}' "$1"
+}
+e2e_none='{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}'
+e2e_some='{"full":false,"images":true,"kube":["core","auth2"],"breakage":false,"prod":false,"policy":false,"compose":false,"local":true,"sandbox":false,"browsers":["chromium"]}'
+p_none="$(e2e_plan "$e2e_none")"; p_some="$(e2e_plan "$e2e_some")"; p_full="$(e2e_plan "${e2e_some/\"full\":false/\"full\":true}")"
+for job in images kube-e2e kube-prod-e2e kube-policy compose-example sandbox; do
+  expect "e2e-job $job: nothing selected" "" 1 "$p_none" "$stub" e2e-job "$job"
+  expect "e2e-job $job: a full e2e plan" "" 0 "$p_full" "$stub" e2e-job "$job"
+  expect "e2e-job $job: no plan" "" 0 "" "$stub" e2e-job "$job"
+  expect "e2e-job $job: a plan without the e2e object" "" 0 "$one" "$stub" e2e-job "$job"
+done
+expect "e2e-job images: selected" "" 0 "$p_some" "$stub" e2e-job images
+expect "e2e-job kube-e2e: selected" "" 0 "$p_some" "$stub" e2e-job kube-e2e
+expect "e2e-job kube-prod-e2e: the local stack alone selects it" "" 0 "$p_some" "$stub" e2e-job kube-prod-e2e
+expect "e2e-job kube-policy: not selected" "" 1 "$p_some" "$stub" e2e-job kube-policy
+expect "e2e-job sandbox: not selected" "" 1 "$p_some" "$stub" e2e-job sandbox
+expect "e2e-shard kube-e2e core: selected" "" 0 "$p_some" "$stub" e2e-shard kube-e2e core
+expect "e2e-shard kube-e2e provisioning: not selected" "" 1 "$p_some" "$stub" e2e-shard kube-e2e provisioning
+expect "e2e-shard kube-e2e provisioning: no plan" "" 0 "" "$stub" e2e-shard kube-e2e provisioning
+expect "e2e-shard kube-prod-e2e prod: not selected" "" 1 "$p_some" "$stub" e2e-shard kube-prod-e2e prod
+expect "e2e-shard kube-prod-e2e local-a: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-a
+expect "e2e-shard kube-prod-e2e local-b: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-b
+# #2845: the kind matrices are the selected legs of scripts/ci/ci-kube-shards.json, every leg on a doubt.
+# legs <job> [breakage]: what the select prints for every leg, `"matrix": "chart"` being 1 with the seeded breakages, else 0 (#2852).
+legs() { jq -c --arg j "$1" --arg b "${2:-1}" '[.[$j][] | del(.about) | if .matrix == "chart" then .matrix = $b else . end]' "$ROOT/scripts/ci/ci-kube-shards.json"; }
+for job in kube-e2e kube-prod-e2e; do
+  expect "e2e-matrix $job: a full e2e plan is every leg" "$(legs "$job")" 0 "$p_full" "$stub" e2e-matrix "$job"
+  expect "e2e-matrix $job: no plan is every leg" "$(legs "$job")" 0 "" "$stub" e2e-matrix "$job"
+  expect "e2e-matrix $job: nothing selected is no leg" "[]" 0 "$p_none" "$stub" e2e-matrix "$job"
+done
+expect "e2e-matrix kube-e2e: the selected legs, with their settings" "$(legs kube-e2e 0 | jq -c '[.[] | select(.shard == "core" or .shard == "auth2")]')" 0 "$p_some" "$stub" e2e-matrix kube-e2e
+core_matrix() { # <name> <plan> <want>: whether the core shard runs the seeded chart breakages
+  cases=$((cases + 1))
+  local got
+  got="$(PLAN="$2" "$S" e2e-matrix kube-e2e | jq -r '.[] | select(.shard == "core") | .matrix')"
+  if [ "$got" != "$3" ]; then echo "FAIL $1: want $3, got $got"; failures=$((failures + 1)); fi
+}
+core_matrix "the breakages stay out when the plan does not select them" "$p_some" 0
+core_matrix "the breakages run when the plan selects them" "${p_some/\"breakage\":false/\"breakage\":true}" 1
+core_matrix "the breakages run when the plan does not say" "${p_some/\"breakage\":false,/}" 1
+core_matrix "the breakages run in the full set" "$p_full" 1
+core_matrix "the breakages run without a plan" "" 1
+expect "e2e-matrix kube-prod-e2e: the local stack alone" '[{"shard":"local-a"},{"shard":"local-b"},{"shard":"local-c"},{"shard":"local-d"}]' 0 "$p_some" "$stub" e2e-matrix kube-prod-e2e
+expect "e2e-matrix: a job with no legs fails" "" 1 "$p_full" "$stub" e2e-matrix nosuch
+expect "e2e-shard kube-prod-e2e local-c: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-c
+expect "e2e-shard kube-prod-e2e local-d: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-d
+expect "browsers: a pull request's plan" '["chromium"]' 0 "$p_some" "$stub" browsers
+expect "browsers: a full e2e plan" '["chromium","firefox","webkit"]' 0 "$p_full" "$stub" browsers
+expect "browsers: no plan" '["chromium","firefox","webkit"]' 0 "" "$stub" browsers
+expect "browsers: a plan without the e2e object" '["chromium","firefox","webkit"]' 0 "$one" "$stub" browsers
+
+# #2849: the draft fast lane. A draft with neither a full-ci nor a run-e2e label starts no kind, image, browser or
+# sandbox job; the same plan on the same commit, once the pull request is ready, selects them again.
+lane() { # <name> <want-exit> <DRAFT> <FORCE_FULL_CI> <CI_PLAN_E2E_FULL>
+  DRAFT="$3" FORCE_FULL_CI="$4" CI_PLAN_E2E_FULL="$5" expect "$1" "" "$2" "$p_full" "$stub" fast-lane
+}
+lane "fast-lane: a draft" 0 true false false
+lane "fast-lane: a ready pull request" 1 false false false
+lane "fast-lane: a push (no draft state)" 1 "" "" ""
+lane "fast-lane: a draft with the full-ci label" 1 true true false
+lane "fast-lane: a draft with the run-e2e label" 1 true false true
+for job in images kube-e2e kube-prod-e2e kube-policy compose-example sandbox; do
+  FAST_LANE=true expect "draft: e2e-job $job is not selected, even by a full plan" "" 1 "$p_full" "$stub" e2e-job "$job"
+  FAST_LANE=true expect "draft: e2e-job $job is not selected without a plan" "" 1 "" "$stub" e2e-job "$job"
+  FAST_LANE=false expect "draft then ready: e2e-job $job is selected again" "" 0 "$p_full" "$stub" e2e-job "$job"
+done
+FAST_LANE=true expect "draft: no kube-e2e leg" "[]" 0 "$p_full" "$stub" e2e-matrix kube-e2e
+FAST_LANE=true expect "draft: no kube-prod-e2e leg" "[]" 0 "" "$stub" e2e-matrix kube-prod-e2e
+FAST_LANE=true expect "draft: the cheap checks stay, Rust" "" 0 "$leaf" "$stub" rust-needed
+FAST_LANE=true expect "draft: the cheap checks stay, web client" "" 0 "$jest" "$stub" client-needed
+FAST_LANE=true expect "draft: the cheap checks stay, shell suites" "" 0 "$one" "$stub" shell-needed
+cases=$((cases + 1))
+if grep -q 'Draft fast lane' <<<"$(FAST_LANE=true PLAN="$p_full" "$S" summary)"; then echo "ok   summary names the draft lane"
+else failures=$((failures + 1)); echo "FAIL summary names the draft lane"; fi
+
+# The workflows wire the lane up: marking ready starts a run without a push, the gate of a draft is never `ci complete`,
+# and the jobs the plan does not gate (browsers, the chart and orchestrator image) read the lane themselves.
+CI="$ROOT/.github/workflows/ci.yml"
+job_block() { awk -v j="  $2:" '$0==j {f=1; next} f && /^  [a-z0-9_-]+:$/ {exit} f' "$1"; }
+wired() { # <name> <text> <fixed string>
+  cases=$((cases + 1))
+  if grep -qF -- "$3" <<<"$2"; then echo "ok   $1"; else failures=$((failures + 1)); echo "FAIL $1: no [$3]"; fi
+}
+for wf in ci basic-image; do
+  wired "$wf.yml runs on ready_for_review" "$(grep -E '^    types:' "$ROOT/.github/workflows/$wf.yml")" "ready_for_review"
+  wired "$wf.yml runs on labeled" "$(grep -E '^    types:' "$ROOT/.github/workflows/$wf.yml")" "labeled"
+done
+wired "a draft's gate is not ci complete" "$(job_block "$CI" ci-complete)" "name: \${{ github.event.pull_request.draft && 'draft checks' || 'ci complete' }}"
+wired "classify reads the draft state" "$(job_block "$CI" classify)" 'DRAFT: ${{ github.event.pull_request.draft == true }}'
+for job in client-e2e kube-chart; do
+  wired "$job does not start on a draft" "$(job_block "$CI" "$job")" "needs.classify.outputs.fast_lane != 'true'"
+done
+# Every other kind, image and sandbox job takes its condition from the selector above.
+for job in e2e-images kube-e2e kube-prod-e2e kube-policy compose-example; do
+  wired "$job is gated by run_e2e" "$(job_block "$CI" "$job")" "needs.classify.outputs.run_e2e == 'true'"
+done
+for job in real-runtime-build sandbox-runtime; do
+  wired "$job is gated by e2e_sandbox" "$(job_block "$CI" "$job")" "needs.classify.outputs.e2e_sandbox == 'true'"
+done
+wired "the basic image build does not start on a draft" "$(job_block "$ROOT/.github/workflows/basic-image.yml" build)" "github.event.pull_request.draft != true"
+
 out="$(PLAN="$leaf" "$S" summary)"
 cases=$((cases + 1))
 if grep -q 'micold' <<<"$out" || grep -q 'Skipped: Jest' <<<"$out"; then echo "ok   summary names the skips"
 else failures=$((failures + 1)); echo "FAIL summary names the skips"; echo "$out"; fi
-out="$(PLAN="$sharded" "$S" summary)"
-cases=$((cases + 1))
-if grep -q '4 shards' <<<"$out"; then echo "ok   summary names the shards"
-else failures=$((failures + 1)); echo "FAIL summary names the shards"; echo "$out"; fi
-
 echo
 if [ "$failures" -ne 0 ]; then echo "ci-plan-select: $failures of $cases case(s) failed"; exit 1; fi
 echo "ci-plan-select: all $cases cases passed"

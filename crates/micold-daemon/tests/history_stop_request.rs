@@ -16,12 +16,12 @@ use std::time::{Duration, Instant};
 use history::{
     ai_session, fake_cli, history_file, history_showing, script, service_saving, texts, wait_file,
 };
-use micold_core::session::SessionId;
-use micold_core::terminal::LaunchMode;
-use micold_core::terminal_history::{HistoryStore, LoadOutcome};
-use micold_daemon::idle::StopReason;
-use micold_daemon::server::unwind;
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::session::SessionId;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::sessions::terminal_history::{HistoryStore, LoadOutcome};
+use micold_daemon::platform::idle::StopReason;
+use micold_daemon::platform::server::unwind;
+use micold_daemon::platform::state::DaemonState;
 
 /// The lines of the file of `id` in `dir`, as a service started later reads them.
 fn saved_lines(dir: &Path, id: SessionId) -> Vec<String> {
@@ -197,7 +197,7 @@ async fn ten_busy_sessions_are_all_saved_within_the_bound() {
             .start_session_gated(
                 *id,
                 LaunchMode::Fresh,
-                micold_core::occupancy::Additional::Yes,
+                micold_core::sessions::occupancy::Additional::Yes,
             )
             .expect("starts");
     }
@@ -225,14 +225,16 @@ async fn a_signal_stops_a_real_service_within_five_seconds_with_its_terminals_sa
     use std::process::{Command, Stdio};
 
     use futures_util::SinkExt;
-    use micold_core::connect::{connect, Connected};
-    use micold_core::daemon_config::test_file::KubernetesTestConfig;
-    use micold_core::project::{Availability, Project};
-    use micold_core::protocol::codec::Frame;
-    use micold_core::protocol::messages::ClientMsg;
-    use micold_core::session::{AiCli, Session, SessionLabel, SessionLocation, TerminalMode};
-    use micold_core::store::{JsonFileStore, ProjectStore};
-    use micold_core::workspace::Workspace;
+    use micold_core::fleet::connect::{connect, Connected};
+    use micold_core::platform::daemon_config::test_file::KubernetesTestConfig;
+    use micold_core::platform::protocol::codec::Frame;
+    use micold_core::platform::protocol::messages::ClientMsg;
+    use micold_core::sessions::session::{
+        AiCli, Session, SessionLabel, SessionLocation, TerminalMode,
+    };
+    use micold_core::workspaces::project::{Availability, Project};
+    use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+    use micold_core::workspaces::workspace::Workspace;
 
     fake_cli();
     for (name, signal) in [
@@ -280,8 +282,8 @@ async fn a_signal_stops_a_real_service_within_five_seconds_with_its_terminals_sa
             ),
         );
 
-        let endpoint = micold_core::endpoint::resolve().unwrap();
-        let mut daemon = Command::new(env!("CARGO_BIN_EXE_micold-daemon"))
+        let endpoint = micold_core::fleet::endpoint::resolve().unwrap();
+        let mut daemon = Command::new(env!("CARGO_BIN_EXE_micold-daemon-host"))
             .arg("--config")
             .arg(KubernetesTestConfig::default().write(runtime.path()))
             .stdin(Stdio::null())
@@ -321,7 +323,7 @@ async fn a_signal_stops_a_real_service_within_five_seconds_with_its_terminals_sa
         };
         assert!(status.success(), "{name}: {status:?}");
 
-        let dir = micold_core::terminal_history::history_dir().unwrap();
+        let dir = micold_core::sessions::terminal_history::history_dir().unwrap();
         let lines = saved_lines(&dir, id);
         assert!(
             lines.iter().any(|l| l == &format!("last-line-{name}")),

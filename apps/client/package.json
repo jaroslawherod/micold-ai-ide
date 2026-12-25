@@ -11,13 +11,12 @@
     "test": "cd ../.. && jest --config apps/client/jest.config.js",
     "web:export": "EXPO_PUBLIC_API_MODE=real expo export --platform web",
     "e2e": "playwright test",
-    "e2e:stack": "playwright test --config playwright.stack.config.ts",
     "web:export:e2e": "EXPO_PUBLIC_API_MODE=real EXPO_PUBLIC_E2E=1 expo export --platform web --output-dir dist-e2e",
     "web:export:mock": "EXPO_PUBLIC_API_MODE=mock expo export --platform web --output-dir dist-mock"
   },
   "dependencies": {
     "@expo-google-fonts/fira-mono": "^0.4.1",
-    "@expo-google-fonts/roboto": "^0.4.3",
+    "@expo-google-fonts/inter": "^0.4.3",
     "@expo/metro-runtime": "^58.0.17",
     "@expo/vector-icons": "15.1.1",
     "@formatjs/icu-messageformat-parser": "^3.5.23",

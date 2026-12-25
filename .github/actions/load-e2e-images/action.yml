@@ -1,8 +1,9 @@
 name: Load the prebuilt e2e images
 description: >-
   #2473: downloads the `e2e-images` artifact (the images the `e2e-images` job built once,
-  scripts/e2e-images.sh) and `docker load`s them, then sets MICOLD_E2E_PREBUILT=1 for the later
-  steps of the job, so the e2e scripts tag these images instead of compiling their own. Use it
+  scripts/e2e/e2e-images.sh) and `docker load`s them, unpacks the micold-e2e test binaries beside them
+  (#2845: no kind job compiles), then sets MICOLD_E2E_PREBUILT=1 for the later
+  steps of the job, so the e2e scripts use these instead of compiling their own. Use it
   after checkout, in a job that `needs: e2e-images`.
 runs:
   using: composite
@@ -11,10 +12,11 @@ runs:
       with:
         name: e2e-images
         path: ${{ runner.temp }}/e2e-images
-    - name: docker load
+    - name: Load the images and the test binaries
       shell: bash
       run: |
         set -euo pipefail
-        scripts/e2e-images.sh load "$RUNNER_TEMP/e2e-images/images.tar.zst"
+        scripts/e2e/e2e-images.sh load "$RUNNER_TEMP/e2e-images/images.tar.zst"
+        scripts/e2e/e2e-images.sh load-tests "$RUNNER_TEMP/e2e-images/tests.tar.zst"
         rm -rf "$RUNNER_TEMP/e2e-images"
         echo "MICOLD_E2E_PREBUILT=1" >> "$GITHUB_ENV"

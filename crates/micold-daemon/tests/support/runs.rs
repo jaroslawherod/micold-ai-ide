@@ -18,18 +18,18 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::naming::{ConventionalType, WorktreeNaming};
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, OperationResult};
-use micold_core::runs::store::RunsFile;
-use micold_core::runs::{GroupId, RunGroup, RunStatus};
-use micold_core::session::{AiCli, SessionId};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::coordination::runs::store::RunsFile;
+use micold_core::coordination::runs::{GroupId, RunGroup, RunStatus};
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, OperationResult};
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{AiCli, SessionId};
+use micold_core::workspaces::naming::{ConventionalType, WorktreeNaming};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 
 /// The tests change process-wide variables (`PATH`, `HOME`); one at a time.
 pub static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -116,7 +116,7 @@ impl Sandbox {
                 Some(home.path().join(".local/share").into()),
             ),
             ("CLAUDE_CONFIG_DIR", None),
-            (micold_core::paths::DATA_DIR_ENV, None),
+            (micold_core::platform::paths::DATA_DIR_ENV, None),
             ("MICOLD_IMAGE_REFERENCE", None),
         ]);
         let workspace = Workspace {

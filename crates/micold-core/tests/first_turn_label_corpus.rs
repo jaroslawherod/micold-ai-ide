@@ -7,7 +7,7 @@
 //! that no CI run and no plain `cargo test -- --ignored` ever reads a real home directory:
 //!
 //! ```sh
-//! MICOLD_LABEL_CORPUS=1 scripts/build-lock.sh cargo test -p micold-core \
+//! MICOLD_LABEL_CORPUS=1 scripts/dev/build-lock.sh cargo test -p micold-core \
 //!   --test first_turn_label_corpus -- --ignored --nocapture
 //! ```
 //!
@@ -25,8 +25,8 @@
 
 use std::path::Path;
 
-use micold_core::first_turn::{claude_first_turn, copilot_first_turn, read_prefix};
-use micold_core::provider::{AiCliProvider, ClaudeProvider, CopilotProvider};
+use micold_core::sessions::first_turn::{claude_first_turn, copilot_first_turn, read_prefix};
+use micold_core::sessions::provider::{AiCliProvider, ClaudeProvider, CopilotProvider};
 
 /// Whether `transcript` has an `ai-title` record with a non-empty title.
 fn has_title(transcript: &Path) -> bool {

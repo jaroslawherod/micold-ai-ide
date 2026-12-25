@@ -66,7 +66,7 @@ env:
   CARGO_TERM_COLOR: always
   # Opt out of the shared target directory `.cargo/config.toml` points at. It exists so that several
   # local worktrees do not each keep a ~30 GB `target/`; a runner has one checkout and a disk it
-  # throws away, and `Swatinem/rust-cache` caches `./target`. `scripts/build-lock.sh` honours an
+  # throws away, and `Swatinem/rust-cache` caches `./target`. `scripts/dev/build-lock.sh` honours an
   # explicit setting, so the capture's own build lands here too rather than beside the checkout.
   CARGO_TARGET_DIR: target
 

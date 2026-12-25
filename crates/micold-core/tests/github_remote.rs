@@ -1,8 +1,8 @@
 //! Which GitHub repository a project's remotes name (feature 034, contracts/remote-list-rpc.md §4,
 //! research R5).
 
-use micold_core::git::GitRemote;
-use micold_core::github::{choose_remote, GithubRepo, RemoteChoice};
+use micold_core::trackers::github::{choose_remote, GithubRepo, RemoteChoice};
+use micold_core::workspaces::git::GitRemote;
 
 fn remote(name: &str, url: &str) -> GitRemote {
     GitRemote {
@@ -172,7 +172,7 @@ fn stub_ssh_g(host: &str) -> Option<String> {
 
 fn resolved_repo(url: &str) -> Option<String> {
     let remotes = vec![remote("origin", url)];
-    let resolved = micold_core::github::resolve_ssh_aliases_with(remotes, &stub_ssh_g);
+    let resolved = micold_core::trackers::github::resolve_ssh_aliases_with(remotes, &stub_ssh_g);
     match choose_remote(&resolved) {
         RemoteChoice::Github { repo, .. } => Some(repo.to_string()),
         RemoteChoice::NoGithubRemote => None,
@@ -226,7 +226,7 @@ fn resolver_runs_only_for_non_github_ssh_hosts() {
         "git@%h:o/r.git",
     ];
     let remotes = urls.iter().map(|u| remote("origin", u)).collect();
-    let out = micold_core::github::resolve_ssh_aliases_with(remotes, &spy);
+    let out = micold_core::trackers::github::resolve_ssh_aliases_with(remotes, &spy);
     assert_eq!(
         *calls.borrow(),
         vec!["alias".to_string()],
@@ -241,7 +241,7 @@ fn resolver_runs_only_for_non_github_ssh_hosts() {
 
 #[test]
 fn an_unresolved_alias_keeps_its_url() {
-    let out = micold_core::github::resolve_ssh_aliases_with(
+    let out = micold_core::trackers::github::resolve_ssh_aliases_with(
         vec![remote("origin", "git@alias:o/r")],
         &|_| None,
     );
@@ -250,7 +250,7 @@ fn an_unresolved_alias_keeps_its_url() {
 
 #[test]
 fn a_client_supplied_alias_set_resolves_without_ssh() {
-    use micold_core::github::{known_github_aliases, resolve_ssh_alias_url_with};
+    use micold_core::trackers::github::{known_github_aliases, resolve_ssh_alias_url_with};
     let known: std::collections::BTreeSet<String> = ["github-micold".to_string()].into();
     // No fallback: a container daemon never runs its own `ssh -G` (#1475).
     let resolve = known_github_aliases(&known, None);
@@ -258,7 +258,7 @@ fn a_client_supplied_alias_set_resolves_without_ssh() {
         remote("origin", "git@github-micold:o/r.git"),
         remote("other", "git@gitlab-alias:o/r.git"),
     ];
-    let out = micold_core::github::resolve_ssh_aliases_with(remotes, &resolve);
+    let out = micold_core::trackers::github::resolve_ssh_aliases_with(remotes, &resolve);
     assert_eq!(out[0].url, "ssh://git@github.com/o/r.git");
     assert_eq!(out[1].url, "git@gitlab-alias:o/r.git");
     assert!(matches!(
@@ -280,7 +280,7 @@ fn a_client_supplied_alias_set_resolves_without_ssh() {
 
 #[test]
 fn alias_candidates_are_plain_non_github_ssh_hosts() {
-    use micold_core::github::ssh_alias_candidate;
+    use micold_core::trackers::github::ssh_alias_candidate;
     assert_eq!(
         ssh_alias_candidate("git@GH-Work:o/r").as_deref(),
         Some("gh-work")
@@ -298,7 +298,7 @@ fn alias_candidates_are_plain_non_github_ssh_hosts() {
 
 #[test]
 fn hostname_is_read_from_ssh_g_output() {
-    use micold_core::github::hostname_from_ssh_g;
+    use micold_core::trackers::github::hostname_from_ssh_g;
     let out = "user git\nhostname GitHub.com\nport 22\n";
     assert_eq!(hostname_from_ssh_g(out).as_deref(), Some("github.com"));
     assert_eq!(hostname_from_ssh_g("port 22\n"), None);

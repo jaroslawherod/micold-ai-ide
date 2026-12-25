@@ -185,7 +185,8 @@
                       "NameClash",
                       "Internal",
                       "RolloutPending",
-                      "StorageDrift"
+                      "StorageDrift",
+                      "IdentityMissing"
                     ],
                     "nullable": true,
                     "type": "string"

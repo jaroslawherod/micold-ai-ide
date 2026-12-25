@@ -1,8 +1,8 @@
 //! Parsing a Jira Cloud `search/jql` page (feature 533, contracts/jira-cloud-source.md §4) from
 //! hand-written bodies in `tests/fixtures/jira/`.
 
-use micold_core::github::{Issue, IssueLoadError, GHOST_LOGIN};
-use micold_core::jira::parse_page;
+use micold_core::trackers::github::{Issue, IssueLoadError, GHOST_LOGIN};
+use micold_core::trackers::jira::parse_page;
 
 fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(format!(
@@ -12,7 +12,7 @@ fn fixture(name: &str) -> Vec<u8> {
     .unwrap_or_else(|e| panic!("fixture {name}: {e}"))
 }
 
-fn page() -> micold_core::github::IssuePage {
+fn page() -> micold_core::trackers::github::IssuePage {
     parse_page(&fixture("search_page.json")).expect("a page")
 }
 
@@ -148,7 +148,7 @@ fn a_deeply_nested_description_does_not_overflow_the_stack() {
 
 #[test]
 fn the_status_name_and_category_are_read_and_a_missing_status_is_none() {
-    use micold_core::jira_status::StatusCategory;
+    use micold_core::trackers::jira_status::StatusCategory;
     let page = page();
     let review = by_key(&page.issues, "ABC-123").status().expect("a status");
     assert_eq!(review.name, "In Review");
@@ -166,7 +166,7 @@ fn the_status_name_and_category_are_read_and_a_missing_status_is_none() {
 /// Feature 1504 (T017, L6): a status read carries each issue's summary beside its status.
 #[test]
 fn a_status_read_carries_the_summary_beside_the_status() {
-    use micold_core::jira_status::parse_statuses;
+    use micold_core::trackers::jira_status::parse_statuses;
     let body = br#"{"issues":[
         {"key":"ABC-42","fields":{"summary":"Add login rate limit","status":{"name":"In Review","statusCategory":{"key":"indeterminate"}}}},
         {"key":"ABC-43","fields":{"status":{"name":"To Do","statusCategory":{"key":"new"}}}}]}"#;

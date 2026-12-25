@@ -8,7 +8,7 @@
 use crate::mcp_support::{add_worktree, sid};
 use crate::mcp_worktree_parent_visibility::{session_arg, Fixture, A, B, C, DEFAULT, P, X, Y};
 
-use micold_core::worktree_parent::ParentChoice;
+use micold_core::workspaces::worktree_parent::ParentChoice;
 use serde_json::{json, Value};
 
 const IMPLICIT_NOTE: &str = "no recorded parent: \"default\" is taken as the parent for visibility";

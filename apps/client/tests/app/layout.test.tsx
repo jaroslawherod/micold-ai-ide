@@ -65,8 +65,8 @@ describe("root layout and index", () => {
 
   it("wraps the protected group's routes in the auth gate", async () => {
     process.env.EXPO_PUBLIC_API_MODE = "mock";
-    const { ApiProvider } = require("../../src/api/ApiProvider");
-    const { SessionProvider } = require("../../src/auth/SessionProvider");
+    const { ApiProvider } = require("../../src/platform/api/ApiProvider");
+    const { SessionProvider } = require("../../src/features/access/SessionProvider");
     await render(
       <IntlProvider>
         <ApiProvider>
@@ -81,7 +81,7 @@ describe("root layout and index", () => {
 
   it("explains, instead of crashing, when the orchestrator client cannot be created", async () => {
     process.env.EXPO_PUBLIC_API_MODE = "real";
-    jest.spyOn(require("../../src/api/select"), "selectApi").mockImplementation(() => {
+    jest.spyOn(require("../../src/platform/api/select"), "selectApi").mockImplementation(() => {
       throw new Error("no client");
     });
     await render(<RootLayout />);

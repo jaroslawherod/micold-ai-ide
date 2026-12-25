@@ -2,9 +2,9 @@
 //! reason `settings_default_ai_cli.rs` gives for the default CLI: the daemon renders it for the MCP
 //! tools, and an unrelated settings change must not revert it.
 
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::JsonFileStore;
-use micold_daemon::catalog::Catalog;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::workspaces::store::JsonFileStore;
+use micold_daemon::platform::catalog::Catalog;
 
 fn catalog_at(dir: &std::path::Path) -> Catalog {
     Catalog::load(

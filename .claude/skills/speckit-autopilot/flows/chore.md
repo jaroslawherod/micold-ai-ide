@@ -17,7 +17,7 @@ diff before the PR):
 
 | Diff | Tests | TDD artifacts | Review rounds | Check |
 |---|---|---|---|---|
-| Docs-only (see [cost.md](cost.md)) | none | none | none | `scripts/check-doc-set-complete.sh origin/main HEAD` |
+| Docs-only (see [cost.md](cost.md)) | none | none | none | `scripts/checks/check-doc-set-complete.sh origin/main HEAD` |
 | CI, scripts, tooling | the changed scripts' suites; a red test first for a code change | none | review A at `low` | the cheap local checks ([gate](../tasks/gate.md)) |
 
 - **Keeps:** the issue, green CI, and the row above.

@@ -1,9 +1,9 @@
 //! The default prompt template (feature 1161): parse, render, and the fixture shared with the
 //! dialog and MCP tests (FR-011).
 
-use micold_core::prompt_template::{PromptTemplate, WorktreeFacts};
+use micold_core::sessions::prompt_template::{PromptTemplate, WorktreeFacts};
 
-use micold_core::prompt_template::shared_fixture::{
+use micold_core::sessions::prompt_template::shared_fixture::{
     facts as shared_facts, OUTPUT as SHARED_OUTPUT, TEMPLATE as SHARED_TEMPLATE,
 };
 
@@ -107,7 +107,7 @@ fn placeholders_list_matches_the_message_order() {
 /// the web's prefill read them; the title and body stay for the caller.
 #[test]
 fn a_worktree_names_its_issue_type_and_name() {
-    use micold_core::naming::dir_name_from_branch;
+    use micold_core::workspaces::naming::dir_name_from_branch;
     let branch = "fix/42_crash-on-save";
     let facts = WorktreeFacts::for_worktree(&dir_name_from_branch(branch), branch);
     assert_eq!(facts.issue, "42");
@@ -125,7 +125,7 @@ fn a_worktree_names_its_issue_type_and_name() {
 /// #2277 M3 T030 (FR-016, FR-018): a project's default prompt is refused for the reasons the
 /// daemon-wide one is, plus its length, and accepted at the limit.
 mod project_prompt {
-    use micold_core::prompt_template::{
+    use micold_core::sessions::prompt_template::{
         validate_project_prompt, ProjectPromptRefusal, PromptTemplate, MAX_PROJECT_PROMPT_CHARS,
     };
 

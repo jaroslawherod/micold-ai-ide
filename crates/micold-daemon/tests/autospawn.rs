@@ -8,12 +8,12 @@
 
 use std::time::Duration;
 
-use micold_core::connect::{connect, connect_or_spawn, Connected};
-use micold_core::daemon_config::test_file::KubernetesTestConfig;
-use micold_core::spawn::DAEMON_BIN_ENV;
+use micold_core::fleet::connect::{connect, connect_or_spawn, Connected};
+use micold_core::fleet::spawn::DAEMON_BIN_ENV;
+use micold_core::platform::daemon_config::test_file::KubernetesTestConfig;
 
 /// The daemon binary Cargo built for this test run.
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
 #[tokio::test]
 async fn a_client_cold_starts_a_daemon_and_it_outlives_the_client() {
@@ -41,7 +41,7 @@ async fn a_client_cold_starts_a_daemon_and_it_outlives_the_client() {
     // Derive the endpoint through the shared resolver *after* setting XDG_RUNTIME_DIR, so it matches
     // what the spawned daemon computes ($XDG_RUNTIME_DIR/micold/daemon.sock on Linux,
     // $HOME/.micold/run/d.sock on macOS).
-    let endpoint = micold_core::endpoint::resolve().expect("resolve isolated endpoint");
+    let endpoint = micold_core::fleet::endpoint::resolve().expect("resolve isolated endpoint");
 
     // Precondition: nothing is listening. This is a true cold start.
     assert!(
@@ -79,7 +79,7 @@ async fn a_client_cold_starts_a_daemon_and_it_outlives_the_client() {
     );
 
     // Clean up the process this test created, through the pid record it wrote.
-    let _ = micold_core::spawn::stop_running_daemon(&endpoint);
+    let _ = micold_core::fleet::spawn::stop_running_daemon(&endpoint);
     std::env::remove_var(DAEMON_BIN_ENV);
     std::env::remove_var("XDG_RUNTIME_DIR");
     std::env::remove_var("MICOLD_LOG");

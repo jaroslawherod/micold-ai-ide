@@ -8,17 +8,17 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_core::worktree_guard::SessionBinding;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::hooks::{GuardState, HookReceiver};
-use micold_daemon::state::DaemonState;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_core::workspaces::worktree_guard::SessionBinding;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
+use micold_daemon::sessions::hooks::{GuardState, HookReceiver};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -160,7 +160,7 @@ async fn fixture() -> Fixture {
         .await
         .unwrap();
     let addr = listener.local_addr().unwrap().to_string();
-    tokio::spawn(micold_daemon::hooks::serve(
+    tokio::spawn(micold_daemon::sessions::hooks::serve(
         listener,
         receiver.tokens(),
         Arc::clone(&state),
@@ -326,7 +326,7 @@ async fn toggling_the_opt_out_leaves_a_running_sessions_guard_unchanged() {
 async fn an_unguarded_launchs_settings_file_has_no_deny_rules() {
     let f = fixture().await;
     let id = SessionId::from_uuid(Uuid::from_u128(IN_A));
-    let context = |guarded| micold_daemon::hooks::StatusContext {
+    let context = |guarded| micold_daemon::sessions::hooks::StatusContext {
         cwd: f.wt("a"),
         locations: Default::default(),
         guarded,

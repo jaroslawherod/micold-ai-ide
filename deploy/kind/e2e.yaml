@@ -1,0 +1,12 @@
+# The cluster of scripts/e2e/e2e-kind.sh (#2838). The suites restart a daemon's container many times in
+# one release, so the kubelet's crash-loop backoff is capped: at its default (up to 5 minutes a
+# restart) the `tokens` shard does not fit its time cap.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+featureGates:
+  KubeletCrashLoopBackOffMax: true
+kubeadmConfigPatches:
+  - |
+    kind: KubeletConfiguration
+    crashLoopBackOff:
+      maxContainerRestartPeriod: 10s

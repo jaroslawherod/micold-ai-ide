@@ -13,7 +13,7 @@
 //!   select and the per-session override list offer them in. An order that came from a `HashSet`
 //!   would reshuffle the menu between runs and no other test would notice.
 
-use micold_core::session::AiCli;
+use micold_core::sessions::session::AiCli;
 use std::collections::{BTreeSet, HashSet};
 
 #[test]

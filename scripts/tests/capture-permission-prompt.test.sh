@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drives the scrub step of scripts/capture-permission-prompt.sh (#942, T001) on a sample fixture:
+# Drives the scrub step of scripts/dev/capture-permission-prompt.sh (#942, T001) on a sample fixture:
 # the scratch path, the home path and the session uuid a recorded prompt call can carry are replaced
 # by their placeholders, the result is still valid JSON, and nothing else changes. Recording itself
 # needs a logged-in CLI, so it is not run here.
@@ -7,8 +7,8 @@
 set -uo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
-# shellcheck source=../capture-permission-prompt.sh
-source "$ROOT/scripts/capture-permission-prompt.sh"
+# shellcheck source=../dev/capture-permission-prompt.sh
+source "$ROOT/scripts/dev/capture-permission-prompt.sh"
 
 failures=0
 cases=0
@@ -42,7 +42,7 @@ sample="$(jq -cn --arg cwd "$CWD" --arg home "$HOME_DIR" --arg sid "$SID" '{
 }')"
 
 if ! command -v scrub_prompt_fixture >/dev/null 2>&1; then
-  echo "FAIL scrub_prompt_fixture is not defined by scripts/capture-permission-prompt.sh"
+  echo "FAIL scrub_prompt_fixture is not defined by scripts/dev/capture-permission-prompt.sh"
   exit 1
 fi
 

@@ -25,15 +25,15 @@ use mcp_support::{
     add_worktree, call_err, call_ok, credential, fake_window, init_repo, log, log_lines_for,
     serve_tool_server, session, sid,
 };
-use micold_core::project::{Availability, Project};
-use micold_core::protocol::codec::Frame;
-use micold_core::protocol::messages::{DaemonMsg, OperationResult, ReviewEditOp};
+use micold_core::platform::protocol::codec::Frame;
+use micold_core::platform::protocol::messages::{DaemonMsg, OperationResult, ReviewEditOp};
 use micold_core::review::comment::{CommentState, Outcome, Reporter, ReviewComment, Scope};
 use micold_core::review::Side;
-use micold_core::session::{AiCli, SessionId, TerminalMode};
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::session::{AiCli, SessionId, TerminalMode};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::state::DaemonState;
 use runs_support::{install_claude, service, Env, BOUND, ENV, QUIET};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -533,7 +533,7 @@ async fn s6_a_comment_inside_an_open_send_is_a_conflict() {
 /// working-tree comment.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn fr011_a_report_on_a_pull_request_comment_is_accepted_as_for_a_working_tree_one() {
-    use micold_core::protocol::messages::PrSend;
+    use micold_core::platform::protocol::messages::PrSend;
     use micold_core::review::comment::PrAnchor;
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
@@ -564,7 +564,7 @@ async fn fr011_a_report_on_a_pull_request_comment_is_accepted_as_for_a_working_t
         number: 4,
         title: "T".into(),
         head_branch: "feat/x".into(),
-        state: micold_core::pull_request::BranchPrState::Open,
+        state: micold_core::review::pull_request::BranchPrState::Open,
         current_head: commit,
     };
     let sent = s.state.review_send(&project, "wt", &[], Some(&pr)).await;

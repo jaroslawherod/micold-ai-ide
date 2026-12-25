@@ -2,12 +2,12 @@
 //! `initialize` answer read into reported commands and models, and merged with the `init` lists
 //! and the terminal-only list. Fixtures: `tests/fixtures/stream-json/README.md`.
 
-use micold_core::structured::commands::{
+use micold_core::sessions::structured::commands::{
     classify_draft, parse_initialize, CommandKind, CommandList, DraftCommand, ListSource,
     TerminalMark, BUILT_INS, CLI_MARKED_WHY, TERMINAL_ONLY,
 };
-use micold_core::structured::effort::{EffortLevel, EffortSupport, EFFORT_LEVELS};
-use micold_core::structured::{
+use micold_core::sessions::structured::effort::{EffortLevel, EffortSupport, EFFORT_LEVELS};
+use micold_core::sessions::structured::{
     ControlOutcome, ReportedCommand, ReportedModel, SequencedEvent, StructuredEvent,
 };
 
@@ -233,7 +233,7 @@ fn a_later_spawn_that_reports_nothing_falls_back_to_its_init_lists() {
         aliases: vec![],
         builtin: false,
     };
-    let init = micold_core::structured::parse_line(
+    let init = micold_core::sessions::structured::parse_line(
         r#"{"type":"system","subtype":"init","session_id":"s","slash_commands":["now"]}"#,
     );
     let history = sequenced([note((vec![earlier], vec![])), note((vec![], vec![])), init]);
@@ -254,7 +254,7 @@ fn a_skill_and_a_custom_command_of_one_name_are_both_kept() {
         aliases: vec![],
         builtin: false,
     };
-    let init = micold_core::structured::parse_line(
+    let init = micold_core::sessions::structured::parse_line(
         r#"{"type":"system","subtype":"init","session_id":"s","slash_commands":["dup","dup"],"skills":["dup"]}"#,
     );
     let list = CommandList::from_history(&sequenced([note((vec![dup(), dup()], vec![])), init]));
@@ -430,7 +430,7 @@ fn mark_of(list: &CommandList, name: &str) -> Option<TerminalMark> {
 
 #[test]
 fn a_terminal_only_mark_names_the_documented_entry_or_the_cli() {
-    let init = micold_core::structured::parse_line(
+    let init = micold_core::sessions::structured::parse_line(
         r#"{"type":"system","subtype":"init","session_id":"s","slash_commands":["config","settings","doctor","greet"],"terminal_slash_commands":["config","doctor"]}"#,
     );
     let list = CommandList::from_history(&sequenced([init]));

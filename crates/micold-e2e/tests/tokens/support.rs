@@ -3,23 +3,24 @@
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
-use micold_e2e::cluster::{http_get, Cluster, PortForward};
-use micold_e2e::fake_github::git_token;
-use micold_e2e::mcp_tools::{in_daemon, server_entry, Tools};
-use micold_e2e::ws::Ws;
+use micold_e2e::fleet::cluster::{http_get, Cluster, PortForward};
+use micold_e2e::fleet::daemons;
+pub use micold_e2e::fleet::daemons::DAEMONS;
+use micold_e2e::platform::mcp_tools::{on_daemon, server_entry, Tools};
+use micold_e2e::platform::ws::Ws;
+use micold_e2e::trackers::fake_github::git_token;
 use serde_json::{json, Value};
 
 /// The orchestrator's client API, on the pod's loopback (`orchestrator.api.port`).
 pub const API_TARGET: &str = "deployment/micold-orchestrator";
 pub const API_PORT: u16 = 8730;
-/// An origin `ci/tokens.yaml` allows.
+/// An origin `deploy/environments/e2e/tokens.yaml` allows.
 pub const ORIGIN: &str = "http://127.0.0.1:8081";
-/// The fake GitHub's Pod (`deploy/e2e/fake-github.yaml`).
+/// The fake GitHub's Pod (`deploy/e2e/fake-github/`).
 const FAKE_TARGET: &str = "pod/fake-github";
 const FAKE_PORT: u16 = 8080;
-
-/// The sidecar daemons `ci/tokens.yaml` runs (`daemons.count`), by listing id.
-pub const DAEMONS: [&str; 2] = ["local-0", "local-1"];
+/// Whose logs [`Api::diagnostics`] shows: the daemons the tests place work on.
+const DAEMONS_READ: usize = 2;
 
 pub struct Api {
     pub cluster: Cluster,
@@ -49,6 +50,13 @@ impl Api {
             .expect("a local access link signs the owner in");
         Ws::connect(self.addr, ORIGIN, &signed_in.access_token)
             .expect("the client API accepts the upgrade")
+    }
+
+    /// [`Self::connect`], or `None` while the API does not answer (the orchestrator restarting).
+    #[allow(dead_code)]
+    pub fn try_connect(&self) -> Option<Ws> {
+        let signed_in = self.cluster.sign_in(self.addr, ORIGIN, true).ok()?;
+        Ws::connect(self.addr, ORIGIN, &signed_in.access_token).ok()
     }
 
     /// Repeats `step` once a second until it gives a value, or panics after `within` naming `what`.
@@ -87,15 +95,13 @@ impl Api {
             let lines: Vec<&str> = text.lines().collect();
             lines[lines.len().saturating_sub(40)..].join("\n")
         };
-        let daemon = DAEMONS
+        let daemon = daemons::named()
             .iter()
+            .take(DAEMONS_READ)
             .map(|d| {
-                let container = container_of(d);
-                let log = self
-                    .cluster
-                    .logs(&container, false)
+                let log = daemons::logs(&self.cluster, d, false)
                     .map_or_else(|e| format!("unavailable: {e}"), tail);
-                format!("--- {container} log (tail) ---\n{log}")
+                format!("--- {d} log (tail) ---\n{log}")
             })
             .collect::<Vec<_>>()
             .join("\n");
@@ -162,7 +168,7 @@ impl Api {
             .expect("port-forward to the fake GitHub");
         let (status, text) = match body {
             Some(body) => {
-                let reply = micold_e2e::cluster::http_post(
+                let reply = micold_e2e::fleet::cluster::http_post(
                     forward.addr,
                     path,
                     &[("Content-Type", "application/json")],
@@ -199,7 +205,8 @@ impl Api {
         reply
     }
 
-    /// Waits until daemon `id` is listed `online`.
+    /// Waits until daemon `id` is listed `online`, and lets the sessions it starts from then on run
+    /// a line for the tests ([`micold_e2e::sessions::session_runner`]).
     pub fn wait_online(&self, id: &str, within: Duration) {
         self.until(&format!("daemon {id} online"), within, || {
             let reply = self.connect().ask(json!({"type":"list_daemons"})).ok()?;
@@ -209,6 +216,7 @@ impl Api {
                 .any(|d| d["id"] == id && d["status"] == "online")
                 .then_some(())
         });
+        micold_e2e::sessions::session_runner::install(&self.cluster, id);
     }
 
     /// The tokens git presented to the fake GitHub for repository `owner/repo` (clone, fetch,
@@ -222,17 +230,11 @@ impl Api {
             .collect()
     }
 
-    /// Runs `command` in daemon container `daemon-<index>` and returns its stdout.
+    /// Runs `command` on daemon `DAEMONS[index]` and returns its stdout.
     pub fn exec_daemon(&self, index: usize, command: &[&str]) -> String {
-        let pod = self
-            .cluster
-            .orchestrator_pod()
-            .expect("the orchestrator pod");
-        let container = container_of(DAEMONS[index]);
-        let out = self
-            .cluster
-            .exec(&pod, &container, command)
-            .unwrap_or_else(|e| panic!("exec {command:?} in {container}: {e}"));
+        let daemon = DAEMONS[index];
+        let out = daemons::exec(&self.cluster, daemon, command)
+            .unwrap_or_else(|e| panic!("exec {command:?} on {daemon}: {e}"));
         String::from_utf8_lossy(&out.stdout).into_owned()
     }
 
@@ -338,6 +340,8 @@ pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str, url: &str) -> String
             .ok();
         reply.is_some_and(|r| !(r["type"] == "error" && r["code"] == "not_found"))
     };
+    // The test before may have replaced the orchestrator pod.
+    wait_linked(api, daemon);
     let project = match row_of(api, &of_daemon)
         .filter(|row| known(api, row["id"].as_str().unwrap_or_default()))
     {
@@ -365,27 +369,9 @@ pub fn cloned_project(api: &Api, ws: &mut Ws, daemon: &str, url: &str) -> String
     project
 }
 
-/// The sidecar container that runs daemon `daemon`: `DAEMONS[i]` runs in `daemon-<i>`.
-pub fn container_of(daemon: &str) -> String {
-    let index = DAEMONS
-        .iter()
-        .position(|d| *d == daemon)
-        .unwrap_or_else(|| panic!("{daemon} is not one of {DAEMONS:?}"));
-    format!("daemon-{index}")
-}
-
-/// `container`'s status in the orchestrator pod, by `kubectl` JSONPath field (`restartCount`).
-fn container_status(api: &Api, container: &str, field: &str) -> Result<String, String> {
-    api.cluster
-        .pod_value(&format!(
-            "{{.status.containerStatuses[?(@.name==\"{container}\")].{field}}}"
-        ))
-        .map_err(|e| e.to_string())
-}
-
-/// How often kubelet has restarted `container`.
-fn restart_count(api: &Api, container: &str) -> Option<u64> {
-    container_status(api, container, "restartCount")
+/// How often kubelet has restarted `daemon`'s container.
+fn restart_count(api: &Api, daemon: &str) -> Option<u64> {
+    daemons::status(&api.cluster, daemon, "restartCount")
         .ok()?
         .trim()
         .parse()
@@ -408,28 +394,27 @@ const RESTART_WITHIN: Duration = Duration::from_secs(330);
 /// one can give it. Rows listed right after can still be the orchestrator's snapshot from before
 /// the kill (`reachable: false`).
 pub fn restart_daemon(api: &Api, daemon: &str) {
-    let container = container_of(daemon);
-    let before = restart_count(api, &container)
-        .unwrap_or_else(|| panic!("the restart count of container {container}"));
-    let _ = api.cluster.exec(
-        &api.cluster
-            .orchestrator_pod()
-            .expect("the orchestrator pod"),
-        &container,
-        &["sh", "-c", "kill -TERM 1"],
-    );
+    let before = restart_count(api, daemon)
+        .unwrap_or_else(|| panic!("the restart count of daemon {daemon}"));
+    daemons::terminate(&api.cluster, daemon);
     api.until_explained(
-        &format!("container {container} to restart (restartCount past {before})"),
+        &format!("daemon {daemon} to restart (restartCount past {before})"),
         RESTART_WITHIN,
         || {
-            let status = container_status(api, &container, "state")
+            let status = daemons::status(&api.cluster, daemon, "state")
                 .unwrap_or_else(|e| format!("unavailable: {e}"));
-            format!("--- {container} state ---\n{status}")
+            format!("--- {daemon} state ---\n{status}")
         },
-        || restart_count(api, &container).filter(|n| *n > before),
+        || restart_count(api, daemon).filter(|n| *n > before),
     );
+    wait_linked(api, daemon);
+}
+
+/// Waits until daemon `daemon` answers over its link. It is unreachable for a while after it, or
+/// the orchestrator, restarted: a provisioned daemon backs off before it dials again.
+fn wait_linked(api: &Api, daemon: &str) {
     api.until(
-        &format!("the restarted {daemon} to answer list_providers"),
+        &format!("{daemon} to answer list_providers"),
         Duration::from_secs(180),
         || {
             let reply = api
@@ -473,8 +458,7 @@ impl Api {
         self.fake_requests().expect("the fake's log")
     }
 
-    /// The pod's loopback port `port` (the daemon's relay listens there: the daemon is a sidecar of
-    /// the orchestrator's pod), forwarded to this machine.
+    /// The orchestrator pod's loopback port `port`, forwarded to this machine.
     pub fn pod_port(&self, port: u16) -> (PortForward, SocketAddr) {
         let pod = self
             .cluster
@@ -483,16 +467,32 @@ impl Api {
         let forward = self
             .cluster
             .port_forward(&format!("pod/{pod}"), port)
+            .expect("kubectl port-forward to the orchestrator pod");
+        let addr = forward.addr;
+        (forward, addr)
+    }
+
+    /// `daemon`'s loopback port `port`, where its MCP relay listens, forwarded to this machine.
+    pub fn daemon_port(&self, daemon: &str, port: u16) -> (PortForward, SocketAddr) {
+        let forward = daemons::port_forward(&self.cluster, daemon, port)
             .expect("kubectl port-forward to the relay");
         let addr = forward.addr;
         (forward, addr)
     }
 }
 
-/// The micold tool server as the AI CLI that was given the binding file `file` reaches it.
+/// The micold tool server as the AI CLI on the first daemon that was given the binding file `file`
+/// reaches it.
 pub fn tools_of(cluster: &Cluster, api: &Api, file: &str) -> (Tools, PortForward) {
-    let entry = server_entry(&in_daemon(cluster, &format!("cat {file}")), "micold");
-    let (forward, addr) = api.pod_port(entry.port);
+    tools_in(cluster, api, DAEMONS[0], file)
+}
+
+/// The micold tool server as the AI CLI on `daemon` that was given the binding file `file` reaches
+/// it.
+pub fn tools_in(cluster: &Cluster, api: &Api, daemon: &str, file: &str) -> (Tools, PortForward) {
+    let binding = on_daemon(cluster, daemon, &format!("cat {file}"));
+    let entry = server_entry(&binding, "micold");
+    let (forward, addr) = api.daemon_port(daemon, entry.port);
     let tools = Tools {
         addr,
         path: entry.path,

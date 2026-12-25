@@ -18,7 +18,7 @@ When: the bug flow starts. The scope is the issue's text. No spec, plan, tasks o
    - the fix passes the cap (about 5 files, 200 changed lines) and none of the above holds:
      escalate (category 1) with what is done and what is left. The bugfix flow would send it back.
 4. **Red first.** A test that fails on `origin/main` for the reported reason. A flaky failure: make
-   it fail on demand (a loop under `scripts/build-lock.sh`, `--test-threads=1` or a shorter
+   it fail on demand (a loop under `scripts/dev/build-lock.sh`, `--test-threads=1` or a shorter
    timeout) and note the rate.
 5. **Fix** the root cause. The red test passes; a flaky one passes the same number of runs.
 6. **Checks, with review A in their shadow.** Run the cheap checks that fit the diff ([gate.md](gate.md)).

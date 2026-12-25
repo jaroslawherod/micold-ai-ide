@@ -6,15 +6,15 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, PermissionMode, Session, SessionId, SessionKind, SessionLocation,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
 
 /// One scratch home for the providers of this binary; each test seeds under its own project path.
@@ -51,7 +51,8 @@ fn seed_claude(project: &Path, id: Uuid) {
 
 fn seed_copilot(project: &Path, id: Uuid) {
     let cwd = SessionLocation::Default.cwd(project);
-    let hashed = micold_core::protocol::hashing::sha256_hex(cwd.to_string_lossy().as_bytes());
+    let hashed =
+        micold_core::platform::protocol::hashing::sha256_hex(cwd.to_string_lossy().as_bytes());
     let index = home().join("copilot/sidebar-sessions-state");
     std::fs::create_dir_all(&index).unwrap();
     std::fs::write(
@@ -165,7 +166,10 @@ fn a_recovered_session_survives_a_daemon_restart_idle_and_structured() {
     let s = &stored(&data, &project)[0];
     assert_eq!(s.kind, SessionKind::Structured);
     assert_eq!(s.permission_mode, PermissionMode::Auto);
-    assert_eq!(s.lifecycle, micold_core::session::SessionLifecycle::Idle);
+    assert_eq!(
+        s.lifecycle,
+        micold_core::sessions::session::SessionLifecycle::Idle
+    );
     assert_eq!(s.resume_handle(), id);
 }
 
@@ -229,8 +233,12 @@ fn earlier_messages_survive_a_second_restart_through_the_saved_history() {
     seed_claude(&project, id);
     let (state, data) = state_for(&project);
     let history = tempfile::tempdir().unwrap();
-    let store =
-        || micold_core::terminal_history::HistoryStore::new(history.path().to_path_buf(), true);
+    let store = || {
+        micold_core::sessions::terminal_history::HistoryStore::new(
+            history.path().to_path_buf(),
+            true,
+        )
+    };
     state.set_history_store(store());
     assert_eq!(state.discover_external_sessions(&project), 1);
     let shown = |state: &DaemonState| {

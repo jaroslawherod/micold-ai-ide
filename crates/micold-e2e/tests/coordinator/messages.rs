@@ -4,20 +4,18 @@
 //! second answer is refused `already_answered` naming the first. A replayed ask keeps its id; the
 //! same id with other input is `request_mismatch`. `report_done` reaches the coordinator; deleting
 //! the worker closes its open question `asker gone`. No result names a daemon. The restart cases
-//! (kept, not redelivered) run on the SQL store in `crates/micold-daemon/tests/orchestrator/`.
+//! (kept, not redelivered) run on the SQL store in `crates/micold-orchestrator/tests/orchestrator/`.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use micold_e2e::cluster::PortForward;
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::mcp_tools::{binding_files, Tools};
+use micold_e2e::fleet::cluster::PortForward;
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::mcp_tools::{binding_files, Tools};
 use serde_json::{json, Value};
 
+use crate::rig::{assert_no_daemon_names, end_workers, placed_on, ready_on_both, refusal, Running};
 use crate::support::{claude_sessions_lock, tools_of, Api, DAEMONS, IDENTITY};
-use crate::tools::{
-    assert_no_daemon_names, clone_on_both, end_workers, placed_on, refusal, Running,
-};
 
 /// A worker of `coordinator` whose session runs on the daemon this suite can read the binding
 /// files of, with its tool server; and the worker's ref.
@@ -28,7 +26,7 @@ use crate::tools::{
 /// first), and only then ended, so its load does not skew a later case's placement. Ending it at
 /// once put the second daemon back to the lighter one and every start landed there.
 pub(crate) fn worker_on_first_daemon(
-    cluster: &micold_e2e::cluster::Cluster,
+    cluster: &micold_e2e::fleet::cluster::Cluster,
     api: &Api,
     coordinator: &Running<'_>,
     stamp: u64,
@@ -89,7 +87,7 @@ fn a_question_is_answered_once_and_the_first_answer_wins() {
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
-    clone_on_both(&api);
+    ready_on_both(&api);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()

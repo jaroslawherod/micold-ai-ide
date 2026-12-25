@@ -3,7 +3,7 @@
 //! The idle rule is only as good as the count it reads, and every way this count could lie is a
 //! daemon that either stops on a live user or never stops at all. So each transition is driven
 //! through the real `serve_connection` path rather than by calling [`Presence`] directly — the unit
-//! tests in `micold_daemon::idle` already pin the type's own algebra, and what is left to prove is
+//! tests in `micold_daemon::platform::idle` already pin the type's own algebra, and what is left to prove is
 //! that the transport calls it, once, on every way a connection can end.
 //!
 //! Research R1 is why this file exists: the predicate this feature replaces had *no call sites*, so
@@ -24,13 +24,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use micold_core::protocol::codec::{ClientCodec, Frame};
-use micold_core::protocol::messages::{ClientInstance, ClientMsg, DaemonMsg};
-use micold_core::protocol::version::{
+use micold_core::platform::protocol::codec::{ClientCodec, Frame};
+use micold_core::platform::protocol::messages::{ClientInstance, ClientMsg, DaemonMsg};
+use micold_core::platform::protocol::version::{
     BUILD_FINGERPRINT, PACKAGE_VERSION, PROTOCOL_VERSION, SCHEMA_HASH,
 };
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use tokio_util::codec::Framed;
 
 fn new_state() -> Arc<DaemonState> {
@@ -80,7 +80,7 @@ async fn a_refused_handshake_never_increments_the_count() {
 
     for attempt in 0..5 {
         let (server_io, client_io) = tokio::io::duplex(64 * 1024);
-        let served = tokio::spawn(micold_daemon::server::serve_connection(
+        let served = tokio::spawn(micold_daemon::platform::server::serve_connection(
             Arc::clone(&state),
             server_io,
         ));

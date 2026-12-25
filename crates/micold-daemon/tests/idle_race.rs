@@ -19,14 +19,14 @@
 use std::path::Path;
 use std::time::Duration;
 
-use micold_core::connect::{connect_or_spawn, Connected};
-use micold_core::spawn::DAEMON_BIN_ENV;
-use micold_daemon::idle::IDLE_STOP_ENV;
+use micold_core::fleet::connect::{connect_or_spawn, Connected};
+use micold_core::fleet::spawn::DAEMON_BIN_ENV;
+use micold_daemon::platform::idle::IDLE_STOP_ENV;
 
-const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
+const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
-fn endpoint_in(_dir: &Path) -> micold_core::endpoint::Endpoint {
-    micold_core::endpoint::resolve().expect("resolve isolated endpoint")
+fn endpoint_in(_dir: &Path) -> micold_core::fleet::endpoint::Endpoint {
+    micold_core::fleet::endpoint::resolve().expect("resolve isolated endpoint")
 }
 
 /// Fifty connects, each issued as the previous daemon's window runs out.

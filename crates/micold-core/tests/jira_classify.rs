@@ -1,15 +1,15 @@
 //! Failure classification and notice texts for Jira (feature 533, contracts/jira-cloud-source.md
 //! §6). Pure: a transport or status outcome in, an `IssueLoadError` and its notice out.
 
-use micold_core::github::{GithubRepo, IssueLoadError};
-use micold_core::jira::{classify, Outcome};
+use micold_core::trackers::github::{GithubRepo, IssueLoadError};
+use micold_core::trackers::jira::{classify, Outcome};
 
 const HOST: &str = "acme.atlassian.net";
 const KEY: &str = "ABC";
 const SENTINEL: &str = "sentinel-token-9f3a";
 
 fn notice(error: &IssueLoadError) -> String {
-    error.message(micold_core::github::NoticeSource::Jira {
+    error.message(micold_core::trackers::github::NoticeSource::Jira {
         host: HOST,
         key: KEY,
     })

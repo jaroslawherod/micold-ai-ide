@@ -43,6 +43,12 @@ cache reuses them across reviewers; everything that varies goes in part 5.
    diff file by file. Tell it to pull more with `brief.py section|items` rather than reading an
    artifact whole.
 
+**UI review.** For a diff where `scripts/autopilot/visual-change.sh` exits 0, one more round runs the
+`ui-review` skill (forked, `model: sonnet`, read-only) with the milestone brief, the base ref and the
+screens touched. It returns this contract plus `SCREENSHOTS: <dir>`, and its rubric is
+`docs/development/ui-design-rules.md` (findings carry the rule id). Findings are handled as in
+[review-rounds.md](review-rounds.md); an open BLOCKER or MAJOR fails the close step.
+
 Code diffs use this single-agent review. A staged flow (facts, plan, probes, verdict) cost 11x the cache-read tokens in a shadow run and was dropped: see `specs/1804-staged-review/shadow.md`.
 
 Next: when it returns, [review-rounds.md](review-rounds.md).

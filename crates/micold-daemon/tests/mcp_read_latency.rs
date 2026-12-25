@@ -20,7 +20,7 @@ mod mcp_support;
 use std::time::{Duration, Instant};
 
 use mcp_support::*;
-use micold_core::session::{AiCli, SessionId, TerminalMode};
+use micold_core::sessions::session::{AiCli, SessionId, TerminalMode};
 use serde_json::{json, Value};
 
 const WORKTREES: usize = 50;
@@ -49,7 +49,13 @@ const PRINTED: usize = 3_000;
 
 /// Read-only tools the orchestrator answers through the coordinator gateway: they have no daemon
 /// read to time here (without a gateway they answer `service_error`), and the kind e2e covers them.
-const GATEWAY_TOOLS: [&str; 3] = ["list_queue", "list_prs", "get_pr"];
+const GATEWAY_TOOLS: [&str; 5] = [
+    "list_queue",
+    "list_prs",
+    "get_pr",
+    "list_issues",
+    "get_issue",
+];
 
 /// The arguments each read-only tool is timed with, or `None` for a tool this file does not know.
 fn arguments(tool: &str) -> Option<Value> {
@@ -113,7 +119,7 @@ impl StandInCli {
 /// Start session `READ` and wait until everything it prints is on its terminal.
 #[cfg(unix)]
 async fn start_the_read_session(
-    state: &std::sync::Arc<micold_daemon::state::DaemonState>,
+    state: &std::sync::Arc<micold_daemon::platform::state::DaemonState>,
     addr: std::net::SocketAddr,
     bearer: &str,
 ) {
@@ -144,7 +150,7 @@ async fn start_the_read_session(
 
 /// Kills the PTYs of session `READ` when dropped, so a panic still cleans up.
 #[cfg(unix)]
-struct Reaper(std::sync::Arc<micold_daemon::state::DaemonState>);
+struct Reaper(std::sync::Arc<micold_daemon::platform::state::DaemonState>);
 
 #[cfg(unix)]
 impl Drop for Reaper {

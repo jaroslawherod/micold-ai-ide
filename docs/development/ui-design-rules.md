@@ -1,0 +1,225 @@
+# UI design rules
+
+The rules every screen of the micold client follows (#2381). They describe the approved look: layout
+**L1 Focus**, **theme A** (warm neutrals, one muted green accent, soft radii, relaxed spacing, a
+bundled UI font). The mockups in `specs/2381-ui-design-rules/mockups/` (`layout-1.html`) are the
+reference; where this page and a mockup disagree, the mockup wins and this page is the bug. A change
+to the look itself needs the user's approval.
+
+Values live in the Rust token source (`crates/micold-core/src/platform/tokens/`) and reach the client as
+`apps/client/src/theme/tokens.generated.ts` (see [client theme tokens](client-theme.md)). A screen
+never states a number or a colour: it names a token. Each rule has an id (`R-SPACE-1`) so a review
+can cite it.
+
+## Principles
+
+- **R-PRIN-1 Calm.** Few colours, flat surfaces, one accent. Nothing moves or glows without a reason.
+- **R-PRIN-2 Focus on the conversation and the work.** The conversation is centred at a readable
+  width; details (changes, files) open in a drawer on demand; chrome stays slim.
+- **R-PRIN-3 Clear hierarchy.** One title per region, secondary text visibly quieter, one primary
+  action per view.
+- **R-PRIN-4 Generous, even spacing.** Gaps come from the scale; equal things have equal gaps.
+- **R-PRIN-5 Labelled structure.** The tree shows daemon, project and worktree as visibly different
+  levels; every region has a purpose a user can name.
+
+## Spacing scale
+
+Multiples of a 5 px unit. Padding, margin and gap use only these steps.
+
+| Token | px | Use |
+|---|---|---|
+| `spacing.xs` | 5 | icon-to-label gap, tight rows |
+| `spacing.sm` | 10 | control padding, gap between related items |
+| `spacing.md` | 15 | card padding, gap between groups |
+| `spacing.lg` | 20 | region padding, dialog padding |
+| `spacing.xl` | 30 | page gutters, space between sections |
+
+- **R-SPACE-1** No raw padding, margin or gap numbers; no off-scale values. 0 is allowed.
+- **R-SPACE-2** Inside a component use `sm`/`md`; between components use `md`/`lg`; between sections `xl`.
+- **R-SPACE-3** Do not mix gaps in one list: every row of a list has the same gap.
+
+## Type scale and roles
+
+The font is Inter (see *Font*), code is Fira Mono. A text site selects a role by name; it never
+states a size, line height or weight.
+
+| Role | Size / line | Weight | Used for |
+|---|---|---|---|
+| `titleLarge` | 20 / 28 | 600 | screen and dialog titles |
+| `titleMedium` | 16 / 24 | 600 | card and section titles |
+| `titleSmall` | 14 / 20 | 600 | list group headings, form labels that lead a block |
+| `bodyLarge` | 16 / 24 | 400 | the transcript's message text |
+| `bodyMedium` | 14 / 21 | 400 | **default** text: inputs, list rows, descriptions |
+| `bodySmall` | 12 / 18 | 400 | secondary text only: paths, timestamps, helper text |
+| `labelLarge` | 14 / 20 | 500 | button text |
+| `labelMedium` | 12 / 16 | 500 | chip text, tabs |
+| `labelSmall` | 11 / 16 | 500 | badges, captions |
+
+- **R-TYPE-1** Default text is `bodyMedium`. `bodySmall` is for secondary text, never the default.
+- **R-TYPE-2** At most three roles on one card; one title per region.
+- **R-TYPE-3** Code, paths in code context and diffs use the mono family at `bodySmall` size.
+- **R-TYPE-4** Colour carries emphasis for secondary text (`onSurfaceVariant`), not a smaller size.
+- The `display*` and `headline*` roles stay in the token set and are not used by app screens.
+
+## Radius and elevation
+
+| Token | px | Use |
+|---|---|---|
+| `shape.none` | 0 | full-bleed regions, the terminal |
+| `shape.small` | 6 | chips, inputs, tooltips |
+| `shape.medium` | 10 | buttons, cards, menus, list surfaces |
+| `shape.large` | 16 | dialogs, panels, the composer |
+| `shape.full` | pill | avatars, badges, status dots only |
+
+- **R-SHAPE-1** No raw radii. A nested surface uses the same or a smaller radius than its parent.
+- **R-ELEV-1** Flat by default: a surface is told from the page by its fill and a 1 px `outlineVariant`
+  border, not a shadow. Levels 0 and 1 (page, cards, sidebar) have no shadow.
+- **R-ELEV-2** Only things that float get a shadow: menus and popovers (level 2), dialogs and
+  snackbars (level 3, `0 8px 28px`, alpha .14 light, .50 dark).
+- **R-ELEV-3** A modal dims the page with the scrim: alpha .38 light, .55 dark.
+
+## Colour roles
+
+Colours are roles from the theme (`useTheme().colors`), never hex values outside `src/theme/`.
+
+| Role (mockup name) | Theme role | Light | Dark |
+|---|---|---|---|
+| page | `background` / `surface` | #FAF9F6 | #1D1C1A |
+| card surface | `surfaceContainerLow` | #FFFFFF | #252421 |
+| subtle surface | `surfaceContainer` | #F2F0EA | #2D2C28 |
+| border | `outlineVariant` | #E7E4DC | #3A3833 |
+| text | `onSurface` | #2B2925 | #ECE9E2 |
+| muted text | `onSurfaceVariant` | #5C574F | #C4BFB4 |
+| accent | `primary` | #456459 | #8FB8A8 |
+| accent soft | `primaryContainer` | #D5E5DD | #2A3A34 |
+| error | `error` / `errorContainer` | #B0433A / #F8E7E4 | #E0796F / #3B2724 |
+| warning | `warning` | #A8741A | #D4A24E |
+| success | `success` | #4A8A58 | #7AB887 |
+| diff added / removed | `diffAdded` / `diffRemoved` | #E6F2E8 / #F8E6E3 | #243528 / #3A2622 |
+
+(The accent, muted text and outline differ slightly from the mockup (#4A6B60, #79746B/#9B968B, soft accent #E3ECE8) so every pair passes the token crate's contrast tests with a state layer on top.)
+
+- **R-COLOR-1** `primary` is used sparingly: the one primary button, the selected item, the focus
+  ring, links. Never as a large fill or decoration.
+- **R-COLOR-2** Status colours (error, warning, success) mean state and nothing else.
+- **R-COLOR-3** Text and icons read at least 4.5:1, borders and focus rings at least 3:1 (the
+  contrast tests of the token crate enforce the pairs).
+- **R-COLOR-4** Never rely on colour alone: a status also has an icon or a word.
+
+## Density
+
+- **R-DENS-1** Relaxed. A list row is at least 30 px tall; a touch target at least 40 px.
+- **R-DENS-2** The tree (sidebar) is the only compact surface; it keeps the `bodySmall` size and
+  `spacing.xs` row gaps, and keeps its level cues (daemon, project, worktree) when text is truncated.
+
+## Iconography
+
+- **R-ICON-1** One family: Material Community Icons through Paper's `icon` props; outlined style.
+- **R-ICON-2** Sizes 16 (inline with text), 20 (controls), 24 (toolbars); colour from the text role
+  of the surface. An icon-only control has an accessible label.
+
+## Motion
+
+- **R-MOTION-1** Use the duration tokens `short2` to `medium2` (100 to 300 ms) and the `standard`
+  easing; nothing longer.
+- **R-MOTION-2** Motion explains a change (a drawer opening, a card folding), never decorates.
+- **R-MOTION-3** Respect reduced motion: no movement, only fades or none.
+
+## Light and dark
+
+- **R-THEME-1** Every screen works in both schemes from the same roles; no per-scheme conditionals
+  in a screen.
+- **R-THEME-2** Dark is not inverted light: surfaces step lighter with elevation, the accent is the
+  lighter green, shadows are stronger.
+
+## Empty, loading and error states
+
+- **R-STATE-1 Empty:** an icon, one `titleMedium` line saying what is missing, one `bodySmall` line
+  saying what to do, and at most one action. Centred in its region.
+- **R-STATE-2 Loading:** a skeleton or a small progress indicator in the place of the content; no
+  full-screen spinner when part of the screen is usable. Text such as "Loading..." is a fallback.
+- **R-STATE-3 Error:** a banner above the affected content with what failed and a retry or next step;
+  the failing item (a tool card) stays open. Never only a toast.
+
+## Components
+
+### Buttons
+- **R-BTN-1** Four emphases: primary (filled `primary`), tonal (`primaryContainer`), text, and
+  destructive (`error`). One primary per view. Radius `shape.medium`.
+- **R-BTN-2** Text is `labelLarge`. Order in a row: the primary last. A destructive action is never
+  the default and asks for confirmation unless it is undoable.
+
+### Inputs
+- **R-INPUT-1** One text field style: outlined, `shape.small`, `bodyMedium`, label above or inside.
+  Errors show under the field in the `error` role with text.
+
+### Dialogs
+- **R-DIALOG-1** Centred modal, `shape.large`, `spacing.lg` padding, a `titleLarge` title, actions
+  right-aligned (primary last), scrim per R-ELEV-3. Escape and the scrim close it unless it is destructive.
+
+### Lists
+- **R-LIST-1** Rows at least 30 px, `bodyMedium` title and optional `bodySmall` second line; selected
+  row uses `primaryContainer`; hover and press use the state layers; dividers are `outlineVariant` and
+  only between groups.
+
+### Cards
+- **R-CARD-1** `surfaceContainerLow` fill, 1 px `outlineVariant` border, `shape.medium`, `spacing.md`
+  padding, no shadow. A card has one `titleMedium` heading at most. Cards do not nest.
+
+### Menus
+- **R-MENU-1** `shape.medium`, level 2 shadow, `bodyMedium` items at least 36 px, icons 20, a divider
+  only between groups. Opening a menu does not shift the layout.
+
+### Chips
+- **R-CHIP-1** `shape.small`, `labelMedium`, `surfaceContainer` fill. Model, Mode, Effort and Attach
+  are the same chip. A selected chip uses `primaryContainer`. Chips never wrap a single label.
+
+### Banners
+- **R-BANNER-1** Full width of the region, `shape.medium`, status container fill with its text role,
+  an icon, one message line, at most one action. Errors use `role=alert`; others a polite live region.
+
+### Toolbars
+- **R-TOOL-1** Slim: icon buttons 40 px, `spacing.sm` gaps, a `titleSmall` title. Actions are text or
+  icon buttons, never primary-filled.
+
+### Composer
+- **R-COMP-1** Lives at the bottom of the centred conversation, `shape.large`, one row of controls
+  (Model, Mode, Effort, Attach as chips) and the send action; no `+` menu. Send is the one primary.
+
+### Transcript cards
+- **R-TCARD-1** Tool cards are folded by default and show a one-line summary (`bodySmall`, mono for
+  commands); a failing card opens itself. Same card rules as R-CARD-1. Message text uses `bodyLarge`
+  in a column of about 720 px.
+
+## Font
+
+The UI font is **Inter**, bundled through `@expo-google-fonts/inter` (static weights 400, 500 and 600;
+about 300 KB per file). Licence: SIL Open Font License 1.1, which allows bundling and redistribution.
+It is never loaded from a CDN. Code stays Fira Mono. The fallback is the system UI font
+(`system-ui`, `-apple-system`, `Segoe UI`, `sans-serif`) while the bundle loads or if it fails.
+
+## Primitives kit
+
+Screens build from the kit in `apps/client/src/ui/` (barrel `src/ui/index.ts`), not from Paper's components
+(M4 guards the import). Every primitive reads colours from `useTheme()` and sizes, radii and spacing from the
+tokens, takes no colour, radius or font override, and passes `testID` and accessibility props through. Strings come
+from the caller (i18n). `tests/ui/kit.test.tsx` renders every variant in light and dark and doubles as the gallery.
+
+| Primitive | Use | Rules |
+|---|---|---|
+| `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`) and `tone` (`default`, `muted`, `danger`, `accent`) | R-TYPE-1..4 |
+| `AppButton` | `emphasis` `primary` / `tonal` / `text` (default) / `destructive`; `compact` for the sidebar; `selected` for chip use; `loading`, `disabled` | R-BTN-1/2, R-DENS-1 |
+| `AppTextField` | the one outlined field; `error` shows as text under it, replacing `helper` | R-INPUT-1 |
+| `AppCard` | flat surface; `padding` `sm`/`md`/`lg`; `raised` only for floating things (menus) | R-CARD-1, R-ELEV-1/2 |
+| `AppListRow` | title, optional second line, `level` 0-3 for tree depth (indent and guide stay put when the title truncates), `selected` | R-LIST-1, R-DENS-2 |
+| `AppBanner` | `tone` `info`/`warning`/`error`/`success`, one message, at most one action; error is `role=alert`, others a polite live region | R-BANNER-1, R-STATE-3 |
+| `AppDialog` | centred modal, `shape.large`, `spacing.lg`, `titleLarge`; Escape and scrim close it unless `busy` | R-DIALOG-1 |
+
+Usage rules not enforced by code: one `primary` button per view or dialog; `destructive` only in a dialog action
+row or a confirmation; the primary action comes last in a row; cards do not nest.
+
+## Changing the rules
+
+Change the Rust tokens, regenerate the TypeScript, update this page, and say so in the PR; show
+before/after screenshots (wide and narrow, light and dark) for every visual change. The `ui-design`
+skill applies these rules when a change is planned; the `ui-review` skill checks a diff against them.

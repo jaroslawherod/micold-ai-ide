@@ -3,169 +3,23 @@
 //! daemons that hold a clone, and is refused `project_not_assigned` for any other; the selection is
 //! read at each call (US5 s3, US7 s1); another coordinator's unit is not found; no result names a
 //! daemon. The retry, `no_capacity` and three-repository cases are in
-//! `crates/micold-daemon/tests/orchestrator/start_flow.rs`, where the daemons can be made to fail.
+//! `crates/micold-orchestrator/tests/orchestrator/start_flow.rs`, where the daemons can be made to fail.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use micold_e2e::cluster::{Cluster, PortForward};
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::mcp_tools::{binding_files, Tools};
-use serde_json::{json, Value};
+use micold_e2e::platform::env::cluster_or_skip;
+use serde_json::json;
 
-use crate::support::{claude_sessions_lock, cloned_project, ok, tools_of, Api, DAEMONS, IDENTITY};
-
-const REPOSITORY: &str = "https://github.com/octo/repo";
-/// A second project both daemons can clone (`deploy/e2e/fake-github.yaml`), added to a selection
-/// after the first (US7 s1).
-const SECOND_REPOSITORY: &str = "https://github.com/octo/second";
-const SECOND_IDENTITY: &str = "remote:github.com/octo/second";
-
-/// A coordinator made through the client API, removed when the test ends, passed or not.
-pub(crate) struct Made<'a> {
-    api: &'a Api,
-    pub(crate) id: String,
-}
-
-impl Drop for Made<'_> {
-    fn drop(&mut self) {
-        let reply = self
-            .api
-            .connect()
-            .ask(json!({"type":"remove_coordinator","coordinator":self.id}));
-        if !std::thread::panicking() {
-            ok(reply.expect("remove_coordinator"), "remove_coordinator");
-        }
-    }
-}
-
-/// A coordinator with its session running on the first daemon, and the tool server as that
-/// session's MCP client reaches it.
-pub(crate) struct Running<'a> {
-    pub(crate) tools: Tools,
-    _forward: PortForward,
-    pub(crate) made: Made<'a>,
-}
-
-impl<'a> Running<'a> {
-    pub(crate) fn start(cluster: &Cluster, api: &'a Api, name: &str, projects: &[&str]) -> Self {
-        let before: BTreeSet<String> = binding_files(cluster).into_iter().collect();
-        let mut ws = api.connect();
-        let created = ok(
-            ws.ask(json!({"type":"create_coordinator","name":name,"projects":projects}))
-                .expect("create_coordinator"),
-            "create_coordinator",
-        );
-        assert_eq!(created["type"], "coordinator", "{created}");
-        let id = created["coordinator"]["id"]
-            .as_str()
-            .expect("an id")
-            .to_owned();
-        let made = Made { api, id };
-        let started = ok(
-            ws.ask(
-                json!({"type":"start_coordinator_session","coordinator":made.id,
-                "daemon":DAEMONS[0]}),
-            )
-            .expect("start_coordinator_session"),
-            "start_coordinator_session",
-        );
-        assert_eq!(started["type"], "coordinator_runtime", "{started}");
-        let file = api.until(
-            "the coordinator's MCP binding file",
-            Duration::from_secs(60),
-            || {
-                binding_files(cluster)
-                    .into_iter()
-                    .find(|f| !before.contains(f))
-            },
-        );
-        let (tools, forward) = tools_of(cluster, api, &file);
-        Self {
-            tools,
-            _forward: forward,
-            made,
-        }
-    }
-
-    /// Replaces the selection by the user's request, as the client's coordinator page does.
-    fn select(&self, projects: &[&str]) {
-        let set = ok(
-            self.made
-                .api
-                .connect()
-                .ask(
-                    json!({"type":"set_coordinator_projects","coordinator":self.made.id,
-                    "projects":projects}),
-                )
-                .expect("set_coordinator_projects"),
-            "set_coordinator_projects",
-        );
-        assert_eq!(set["type"], "coordinator", "{set}");
-    }
-}
-
-/// End the workers `units` of `coordinator` (their sessions and worktrees), so the next case's
-/// placement does not see this one's load (`tools` asserts the spread over the daemons). Removing
-/// a coordinator marks its units done but leaves their sessions running.
-pub(crate) fn end_workers(coordinator: &Running<'_>, units: &[String]) {
-    for unit in units {
-        let ended = coordinator
-            .tools
-            .result("delete_worktree", json!({"ref": unit}));
-        assert_eq!(
-            ended["isError"],
-            json!(false),
-            "delete_worktree {unit}: {ended}"
-        );
-    }
-}
-
-/// The project both daemons hold a clone of, so a worker can be placed on either.
-pub(crate) fn clone_on_both(api: &Api) {
-    let mut ws = api.connect();
-    for daemon in DAEMONS {
-        cloned_project(api, &mut ws, daemon, REPOSITORY);
-        cloned_project(api, &mut ws, daemon, SECOND_REPOSITORY);
-    }
-}
-
-/// The error of a refused call: its code and message.
-pub(crate) fn refusal(result: &Value) -> (String, String) {
-    assert_eq!(result["isError"], json!(true), "{result}");
-    let error = &result["structuredContent"]["error"];
-    (
-        error["code"].as_str().unwrap_or_default().to_owned(),
-        error["message"].as_str().unwrap_or_default().to_owned(),
-    )
-}
+use crate::rig::{
+    assert_no_daemon_names, placed_on, ready_on_both, refusal, Running, SECOND_IDENTITY,
+};
+use crate::support::{claude_sessions_lock, Api, DAEMONS, IDENTITY};
 
 /// The daemon the worktree on `branch` was made on, from the client API's view (the tool results
 /// name none): the project id of its location starts with its daemon's id.
 fn daemon_of_worker(api: &Api, branch: &str) -> &'static str {
     placed_on(api, branch).unwrap_or_else(|| panic!("no location on {branch}"))
-}
-
-/// The daemon the worktree on `branch` was made on, once the client API lists its location.
-pub(crate) fn placed_on(api: &Api, branch: &str) -> Option<&'static str> {
-    let reply = api
-        .connect()
-        .ask(json!({"type":"subscribe"}))
-        .expect("subscribe");
-    let project = reply["snapshot"]["locations"]
-        .as_array()
-        .and_then(|rows| rows.iter().find(|l| l["branch"] == json!(branch)))
-        .and_then(|l| l["project_id"].as_str())?
-        .to_owned();
-    let daemon = DAEMONS.into_iter().find(|d| project.starts_with(d));
-    Some(daemon.unwrap_or_else(|| panic!("{project} is on no known daemon")))
-}
-
-pub(crate) fn assert_no_daemon_names(what: &str, result: &Value) {
-    let text = result.to_string();
-    for daemon in DAEMONS {
-        assert!(!text.contains(daemon), "{what} names {daemon}: {text}");
-    }
 }
 
 #[test]
@@ -178,7 +32,7 @@ fn a_coordinator_works_in_its_selection_and_the_next_call_follows_a_change() {
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
-    clone_on_both(&api);
+    ready_on_both(&api);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -278,7 +132,7 @@ fn another_coordinators_unit_is_not_found() {
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
-    clone_on_both(&api);
+    ready_on_both(&api);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -295,6 +149,17 @@ fn another_coordinators_unit_is_not_found() {
     // The owner reaches its unit; the other coordinator, with the same project selected, does not.
     let own = first.tools.result("get_session", json!({"ref":unit}));
     assert_eq!(own["isError"], json!(false), "{own}");
+    // #2815: the schema's `session` argument takes the unit ref and the session id.
+    let session_id = first.tools.call("get_session", json!({"ref":unit}))["session"]
+        .as_str()
+        .expect("a session id")
+        .to_owned();
+    for target in [unit.as_str(), session_id.as_str()] {
+        let read = first
+            .tools
+            .result("read_session_output", json!({"session":target}));
+        assert_eq!(read["isError"], json!(false), "{target}: {read}");
+    }
     for tool in ["get_session", "read_session_output"] {
         let theirs = second.tools.result(tool, json!({"ref":unit}));
         assert_eq!(refusal(&theirs).0, "not_found", "{tool}: {theirs}");

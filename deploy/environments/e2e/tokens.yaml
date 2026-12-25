@@ -1,0 +1,57 @@
+# Added to deploy/environments/e2e/micold.yaml, deploy/environments/e2e/auth.yaml and deploy/environments/e2e/listener.yaml by scripts/e2e/e2e-kind.sh for the `tokens`
+# suite (#2126 M3, US7): an orchestrator with the GitHub token store (postgres), the client API a
+# port-forward reaches, three provisioned daemons (scripts/e2e/e2e-kind-daemons.sh adds them and makes the
+# third announce an older capability set) in the daemon image (git, gh) and the fake GitHub
+# (deploy/e2e/fake-github/, Service fake-github:8080, with an ExternalName of that name in the
+# sessions namespace) that the orchestrator reads through MICOLD_GITHUB_API_URL and the daemons clone
+# from over HTTP.
+# #2175 M17: the daemons' environment holds SECRET_PROBE, a variable no session may see unless it is
+# allowlisted (crates/micold-e2e/tests/tokens/relay.rs); the fake GitHub also serves the fake upstream
+# MCP server under /mcp/<name>.
+# The images are built locally and `kind load`ed, so never pulled.
+state:
+  mode: postgres
+postgres:
+  enabled: true
+orchestrator:
+  api:
+    enabled: true
+  allowOrigins:
+    - http://127.0.0.1:8081
+  env:
+    - name: MICOLD_GITHUB_API_URL
+      value: http://fake-github:8080
+    # #2341: the orchestrator reads a Jira project's tickets from the fake Jira beside the fake
+    # GitHub (a list replaces deploy/environments/e2e/micold.yaml's, and deploy/environments/local/fakes.yaml is not part of this stack).
+    - name: MICOLD_JIRA_API_URL
+      value: http://fake-github:8080
+    # #2778 M6: the PR monitors' shared poller reads every 5 s (20 s in production), so the
+    # coordinator suite's `prs` case sees a merge well within its 30 s.
+    - name: MICOLD_PR_POLL_SECS
+      value: "5"
+    # #1733: a list replaces deploy/environments/e2e/micold.yaml's, so the hook is named here too.
+    - name: MICOLD_AUTH_TEST_CONTROL
+      value: 127.0.0.1:9199
+    # #2838: the coordinator suite runs each coordinator on a daemon it chose; pods of their own
+    # are the `coordinator` shard's.
+    - name: MICOLD_E2E_SHARED_COORDINATORS
+      value: "1"
+listener:
+  replicas: 1
+# The template's env is daemons.env (the template sets none of its own).
+daemons:
+  env:
+    - name: MICOLD_GITHUB_GIT_URL
+      value: http://fake-github:8080
+    - name: SECRET_PROBE
+      value: probe-value
+    - name: LANG
+      value: C.UTF-8
+# The suites run many sessions on one daemon: more memory than deploy/environments/e2e/listener.yaml's, small enough for
+# three pods beside the release on one node. A template's limits must equal its requests.
+daemonTemplates:
+  default:
+    roles:
+      coordinator: {cpu: {requests: 100m, limits: 100m}, memory: {requests: 1Gi, limits: 1Gi}}
+      worker: {cpu: {requests: 100m, limits: 100m}, memory: {requests: 1Gi, limits: 1Gi}}
+    maxInstances: 4

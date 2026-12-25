@@ -9,45 +9,47 @@ English or Polish. Use it to watch sessions and read what they said; it does not
 mise run local-stack
 ```
 
-This needs `docker` (or `podman`; set `MICOLD_CONTAINER_RUNTIME` to choose), `kind`, `kubectl` and `helm` (`scripts/install-kube-tools.sh kind kubectl helm`
-installs the last three at the versions the project uses). It creates a kind cluster named
+This needs `docker` (or `podman`; set `MICOLD_CONTAINER_RUNTIME` to choose), `kind`, `kubectl`, `helm` and `helmfile` (`scripts/dev/install-kube-tools.sh kind kubectl helm helmfile`
+installs the last four at the versions the project uses). It creates a kind cluster named
 `micold-local` and runs in it:
 
 | What | Address on this computer |
 |---|---|
 | The orchestrator's client API, keeping its state in Postgres | `ws://127.0.0.1:8730/api/ws` |
 | The web client | `http://127.0.0.1:8731` |
-| Two daemons, `local-0` and `local-1`, linked to the orchestrator: each a container `daemon-<i>` of the orchestrator pod with its own data directory `daemon-<i>/` | no address; they dial the orchestrator inside the cluster |
 | Postgres | none; only the orchestrator uses it |
-| The daemon provisioner (backend `crd`) and one daemon listener: provisioned daemons you add run in pods of their own from the `default` [daemon template](daemon-templates.md) (`micold-daemon:local`, at most 2). The script applies the chart's `crds/` before every release and makes the CA and link Secrets once | none |
+| The daemon provisioner (backend `crd`) and one daemon listener: provisioned daemons you add run in pods of their own from the `default` [daemon template](daemon-templates.md) (`micold-daemon:local`, 8 places). The script applies the chart's `crds/` before every release and makes the CA and link Secrets once | none |
 
 The first run builds the orchestrator and web client images, which takes several minutes; later
 runs reuse the build cache. The stack starts with no project. Open `http://127.0.0.1:8731`, choose **Sign in with Local
-orchestrator**, and both daemons are listed; add your own project to either from there. The tests need a session
-to open, so they set `MICOLD_LOCAL_DEMO=1`, which seeds a demo project with a second worktree and
-two sessions on `local-0`; you do not need it.
+orchestrator**, then open **Settings > Daemons** and choose **Add daemon** ([Kubernetes daemons](kubernetes-daemons.md)): it starts in a pod of its own and appears in the list once it has linked
+to the orchestrator. The stack runs no fixed daemons (#2838).
 
-Each daemon container is bounded: it requests 500m CPU and 512Mi of memory and can use at most 4
-CPUs and 8Gi, so one busy daemon cannot take the whole machine. Two busy daemons can still use 8
-CPUs together, and a daemon whose sessions (a large build, say) pass 8Gi is stopped by the cluster
-and restarted, taking its running sessions with it: raise the limit for such work. The orchestrator
-container has no requests or limits. To change them, set `daemons.resources` in a values file the
-chart reads, for the local stack `deploy/helm/micold/ci/local.yaml`:
+Each daemon pod is bounded by its template: in the local stack (`daemonTemplates.default.roles` in
+`deploy/environments/local/micold.yaml`) a coordinator's pod has 500m CPU and 8Gi of memory, and a worker's 1 CPU and
+2Gi, requests equal to limits. A daemon whose sessions (a large build, say) pass the memory limit is stopped by the
+cluster and restarted, taking its running sessions with it: raise the limit for such work
+([Daemon templates](daemon-templates.md)). The orchestrator container has no requests or limits.
 
-```yaml
-daemons:
-  resources:
-    requests: {cpu: 500m, memory: 512Mi}
-    limits: {cpu: "2", memory: 4Gi}
-```
+The template has 8 places, so one coordinator and 7 workers run at once. Their pods request 7.5 CPUs and 22 GiB of
+memory, so allow about 9 CPUs and 24 GiB for the container runtime with the rest of the cluster. With less, the stack
+still works: a pod that does not fit waits, and its task goes back to **Todo**. A second coordinator takes a place and
+8 GiB.
 
-A key set to `null` removes that request or limit; a request removed while its limit stays becomes
-equal to the limit.
+The command returns once the stack is up, and the stack keeps running in the cluster. Both
+addresses are published by the cluster itself, on `127.0.0.1` only, so nothing has to stay open in
+a terminal, and they answer again after a pod is restarted. Running the command again reuses the
+cluster, rebuilds the images and restarts the pods on them, and the web client lists the same
+projects, worktrees and sessions as before. Only one copy of the command runs at a time; a second
+one says `another local-stack is running; stop it first` and changes nothing. To stop the stack,
+run `mise run local-stack-down`.
 
-Press `Ctrl+C` to stop: the cluster is kept. Running the command again reuses it, rebuilds the
-images and restarts the pods on them, and the web client lists the same projects, worktrees and
-sessions as before. Only one copy runs at a time; a second one says
-`another local-stack is running; stop it first` and changes nothing.
+The ports are set when the cluster is created. A cluster that does not publish them (one made
+before this version, or with other ports) is refused: run `mise run local-stack-down`, which keeps
+your data, then the command again.
+
+Programs in other pods of this local cluster can also reach the API. Every request still needs a
+sign-in token.
 
 All state (Postgres, the orchestrator's data and each daemon's worktrees and sessions) lives in a
 directory on this computer, mounted into the cluster:
@@ -55,10 +57,11 @@ directory on this computer, mounted into the cluster:
 one. A kept cluster made for another directory, or before this directory existed, is refused with
 a message to delete it first.
 
-- `MICOLD_LOCAL_DAEMONS=N` runs N daemons, a whole number from 0 to 8 (default 2; 0 runs none, kind mode only). Any other
-  value is refused before the cluster is touched. Lowering it keeps the removed daemons' data
-  directories, and those daemons show offline.
-- `MICOLD_LOCAL_EPHEMERAL=1` deletes the cluster when the command stops (the data directory stays).
+- `MICOLD_LOCAL_DAEMONS` is no longer supported: the stack runs no fixed daemons, so any value is refused before the
+  cluster is touched. Coordinators and daemons you add in the web client get their own pods. Old `daemon-pvc-<i>`
+  data directories are left alone.
+- `MICOLD_LOCAL_EPHEMERAL=1` makes the command stay, and delete the cluster when you press
+  `Ctrl+C` (the data directory stays).
 - `MICOLD_LOCAL_KEEP` is ignored: keeping the cluster is now the default.
 - After a reboot the cluster's node is stopped: run the command again and it starts the node and
   waits for it to be ready. If the node does not become ready, the command says so and keeps your
@@ -70,38 +73,17 @@ a message to delete it first.
   (and an ephemeral stop) writes a dump first and notes it in `dumps/LAST_DOWN`; if that dump is
   not the newest, the command warns that it is restoring a periodic snapshot and how old it is. A
   snapshot is taken every 10 minutes, so after a cluster that was deleted without `local-stack-down`
-  you lose at most the last 10 minutes of changes. `local-stack-down` refuses, and deletes nothing,
-  when the cluster holds a database it cannot dump (a stopped node, no database pod). If restoring
+  you lose at most the last 10 minutes of changes. If the node is stopped (after a reboot),
+  `local-stack-down` starts it first. It refuses, and deletes nothing, when the node does not become
+  ready or the cluster holds a database it cannot dump (no database pod). If restoring
   the dump fails, the orchestrator is left stopped; run `mise run local-stack-down` (it does not dump
   the half-restored database) and then the command again.
-
-### Carrying an older local stack over
-
-A data directory from before the daemons ran as their own pods (it has `postgres/`, `orchestrator/`
-and `daemon-<i>/` side by side) is carried over in place by the same `mise run local-stack`, with
-no extra command or answer, whether its cluster still runs, its node is stopped, or the cluster is
-gone. The command stops the old stack, copies each daemon's directory and the orchestrator's into
-the new layout, moves the database into the new one through a dump of a copy, and checks that the
-projects, sessions and daemons are the same before it says `migration: verified`. Each step is
-recorded in `migration/state` in the data directory, so an interrupted run resumes where it stopped.
-A session that was running shows as after a daemon restart and can be started again.
-
-- The old directories are never changed or removed by the carry-over. If a check fails, the command
-  exits with the failed check and what to do, deletes the new cluster, and the previous release's
-  script still starts the old stack on the same data.
-- With `MICOLD_LOCAL_DAEMONS` below the old count, the extra `daemon-<i>` directories stay where they
-  are and the summary names them; raise the count and run again to bring them over.
-- It needs free space for one copy of the data, and says how much is missing if there is not enough.
-
-Once you are satisfied, free the old directories:
-
-```sh
-mise run local-stack-remove-old-layout          # lists what it would remove
-mise run local-stack-remove-old-layout -- --yes # removes only the old-layout paths
-```
-
-It refuses, and removes nothing, unless the carry-over was verified; after it the previous release's
-script can no longer start the old stack. `local-stack`, `local-stack-down` and a rerun never run it.
+- [Coordinators](coordinators.md) keep their pods' volumes too, each in `instance-pvc/<claim>/volume` in the data directory: the Claude
+  Code sign-in, clones, worktrees, conversations and sessions of a coordinator and its workers are back after the command runs again,
+  after a reboot, and after `local-stack-down`. A cluster made before this version still holds those
+  volumes inside its node. `local-stack-down` copies them into the data directory the cluster mounts (not another one that
+  `MICOLD_LOCAL_DATA_DIR` names by then) first, and refuses, deleting nothing, when it
+  cannot; delete such a cluster in another way and they are lost.
 
 Remove the cluster, or the cluster and its data, with:
 
@@ -110,7 +92,7 @@ mise run local-stack-down    # deletes the cluster; the data directory stays, an
 mise run local-stack-reset   # deletes the cluster and the data directory: the next run starts empty
 ```
 
-Both take the same one-at-a-time lock (stop a running stack first) and exit 0 when there is
+Both take the same one-at-a-time lock (not while the command is still running) and exit 0 when there is
 nothing to remove; `local-stack-reset` prints `removed <dir>` or `nothing to remove at <dir>`. It
 needs no `sudo`: files the pods wrote belong to their users, so it removes them inside a container
 run by your container runtime. With podman (or docker absent), set
@@ -120,9 +102,10 @@ it exits 1 and names the path.
 
 To use other ports on this computer, set `MICOLD_LOCAL_API_PORT` and `MICOLD_LOCAL_WEB_PORT`.
 
-Before anything starts, both ports are checked. If one is already in use, for example by a stack
-that is still running, the command names the port and, where it can tell, the process holding it,
-and exits without starting a second copy. Stop the other stack or choose other ports:
+Before the cluster is created, or its stopped node started, both ports are checked. If one is
+already in use, the command names the port and, where it can tell, the process holding it, and
+exits without creating or starting anything. Stop the program or choose other ports (for a kept
+cluster, after `mise run local-stack-down`):
 
 ```sh
 MICOLD_LOCAL_API_PORT=9730 MICOLD_LOCAL_WEB_PORT=9731 mise run local-stack
@@ -144,18 +127,16 @@ starts a structured Claude Code session in it with a short first prompt, as **Ne
 issue does, and prints what the transcript shows (it uses a little of your Claude plan, and keeps
 the worktree).
 
-Claude Code in each daemon must be signed in once: every daemon keeps its own sign-in. The start-up
-summary prints one command per daemon; on the local stack, with two daemons, sign in to each:
+Claude Code in each daemon must be signed in once: every daemon keeps its own sign-in. A provisioned daemon
+runs in the pod `micold-<id>` (`kubectl --context kind-micold-local -n micold get pods` lists them):
 
 ```sh
-kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-0 -c daemon -- claude auth login
-kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-1 -c daemon -- claude auth login
+kubectl --context kind-micold-local -n micold exec -it pod/micold-<id> -c daemon -- claude auth login
 ```
 
-The sign-in is kept on the data volume for every later session. `mise run doctor` reports each daemon
-by name and names the ones that are not signed in.
+`mise run doctor` reports each daemon by name and names the ones that are not signed in.
 
-Coordinator pods, which the stack starts on demand (provisioned daemons), have no shell of yours to
+Coordinator pods, which the stack starts on demand, have no shell of yours to
 sign in from and their volume starts empty. They use a long-lived token instead: run `claude
 setup-token` once, save the token it prints in `~/.local/share/micold/local-stack/secrets/claude-token`
 (mode 600; under `MICOLD_LOCAL_DATA_DIR` when set) and run `mise run local-stack` again. The stack
@@ -163,28 +144,10 @@ stores it as the Secret `micold-signin-claude`, and each coordinator pod hands i
 `CLAUDE_CODE_OAUTH_TOKEN`. Without the file the stack says so at start, and those pods answer
 `Not logged in`.
 
-## Without Kubernetes: local processes
+## Developing the web client
 
-```sh
-MICOLD_LOCAL_MODE=process mise run local-stack
-```
-
-This starts the same three pieces as plain processes on this computer, with no docker or cluster,
-on the same addresses. The orchestrator keeps its state in a private temporary directory that is
-removed when the stack stops. `Ctrl+C` stops the orchestrator, the daemon and the web server
-together. If another copy of the stack is running, the command names the port in use and exits.
-
-### Developing the web client against it
-
-With the process stack running, start the Expo dev server in a second terminal:
-
-```sh
-mise run web
-```
-
-The dev server runs at `http://localhost:8081` and connects to the stack's orchestrator at
-`ws://127.0.0.1:8730/api/ws`. The stack allows that origin (`MICOLD_LOCAL_DEV_PORT`, default 8081),
-so the connection is not refused with `403 origin not allowed`.
+`mise run web` starts the Expo dev server against the mock API, with no cluster and no orchestrator.
+The real stack is the cluster above; the web client's browser tests also run against the mock API.
 
 ## Reading a session
 
@@ -276,6 +239,15 @@ already had keep the kind they were created with.
   the prompt; if it was refused, the text stays and the client says why. A session that is not running,
   as every session is after the daemon restarts, is resumed by the prompt you send it; if it does not
   start, the client says so and the session shows why.
+- **Earlier messages**: with the caret on the first line of the box, **Up** shows the last message sent
+  to this session. Until you edit a shown message or move the caret in it, **Up** and **Down** keep
+  stepping to older and newer ones, however many lines it has; **Down** ends on what you had typed. Change
+  a shown message if you like and send it as any other. Once you edited it or moved the caret, **Up**
+  steps on from the first line of the box and **Down** from the last. With text selected, with **Shift**,
+  **Ctrl**, **Alt** or **Cmd** held, or on any line where the arrows do not step, they move the caret as in
+  any text field. Where a long line wraps, one more press may be needed. The messages are those in the
+  session's transcript, so they are there after a reload too, and include what others sent to it. Attached
+  pictures stay as they are.
 - **Large editor**: choose **Large editor** beside **Send** to edit the prompt in a tall dialog. **Done**
   (or **Ctrl+Enter** / **Cmd+Enter**) puts the text back in the box; **Cancel** (or **Escape**) leaves
   the box as it was. Only the text is in the dialog; attached pictures stay where they are.
@@ -313,11 +285,18 @@ already had keep the kind they were created with.
   every window shows it.
 - **Model**: the **Model** chip names the model the session runs on and opens the choices: **Default**
   (Claude Code's own), **Sonnet**, **Opus** or **Haiku**; a name set elsewhere, such as a full model
-  name, shows as is and is listed too. The choice is kept with the session, also after a restart, and
+  name, shows as is and is listed too. Once Claude Code has reported the models it accepts, the
+  chip lists those instead, by the names it gave. The chip shows the model with its version, such
+  as **Sonnet 5.5** or **Sonnet 5.6**, read from the full model id Claude Code reports (also for
+  **Default**); an id it cannot read is shown as it is. The choice is kept with the session, also after a restart, and
   applies from the next turn: a turn already running finishes on the model it started with. Every
   window shows the change. If the change is refused, the chip says the model was not changed and why,
   and keeps naming the session's model. A choice made while a turn runs is accepted at once; if Claude
-  Code refuses it when the turn ends, the chip goes back to the previous model without a message. With the client in Polish the chip reads **Model: ...** and the
+  Code refuses it when the turn ends, the chip goes back to the previous model without a message.
+  The last choice, **Other model…**, opens a dialog for any model name: one word, not starting with
+  `-`, at most 128 bytes; a name that breaks the rule shows why and cannot be confirmed, and
+  nothing is sent. The transcript marks each change (**Model: Sonnet 5.5**) and each refusal
+  (**Model gpt-9 not used: …**). With the client in Polish the chip reads **Model: ...** and the
   default is **Domyślny**.
 - **Permission mode and Auto**: a structured Claude session runs in one permission mode: **Auto**,
   **Default** (asks as your rules say), **Accept edits**, **Plan** or **Bypass** (never asks). **A new
@@ -345,6 +324,9 @@ already had keep the kind they were created with.
   - **Polish**: with the client in Polish the mode names are **Auto**, **Domyślny**, **Akceptuj
     edycje**, **Plan** and **Bypass**, the list is **Tryb uprawnień**, the chip reads **Tryb: ...**, and the
     confirmation and the notice are in Polish too.
+  - **Choosing the model at the start**: for a Claude Code session the dialog also has a **Model**
+    dropdown, **Default** preselected, with **Sonnet**, **Opus**, **Haiku** and **Other model…**. The
+    session's first prompt runs on the model you picked.
   - **Web API**: a client of the API picks the mode with `permission_mode` on `create_session`
     (`auto`, `default`, `accept_edits`, `plan` or `bypass`) and changes a running session's with
     `set_permission_mode`; a `create_session` of a Claude session (structured unless it sends
@@ -352,7 +334,10 @@ already had keep the kind they were created with.
     on a daemon that supports it, in Default on one that does not. The session's row carries
     `auto_unavailable` after a fallback, and choosing a mode clears it. A client sets a session's
     model with `set_model`: a name such as `sonnet`, `opus` or `haiku`, or none for Claude Code's
-    default. The session's row carries `model`, absent for the default.
+    default. The session's row carries `model`, absent for the default, and `provider`, the id `list_providers` uses, for a structured session. `create_session` takes `model` too, stored before the first launch (refused `invalid_model`, `not_structured` for a terminal or another provider's session, and `daemon_outdated` for an older daemon). Transcript entries `model_changed` and `model_refused` mark each change. `transcript_opened` carries
+    `models` (the list Claude Code reported: `value`, `display_name`, `description`) and
+    `resolved_model` (the full id the session runs, from `system/init` or an accepted change);
+    `transcript_models` pushes both again when either changes.
 - Every signed-in user may start sessions, send prompts, answer permission prompts, set the permission mode, set effort and set the model.
 - **Usage and subagents**: the header above the transcript shows the session's tokens (input and
   output) and cost so far, and the subagents the agent started, with their state (running or
@@ -371,8 +356,8 @@ already had keep the kind they were created with.
   arrives or the agent's turn ends (for example when you interrupt it), and while the transcript is
   closed.
 - **Run header**: above the transcript, and in view while it scrolls, the header shows the session's
-  title, a status pill (**Running**, **Needs your answer**, **Ended** or **Disconnected**; each has an
-  icon and a word, never colour alone) and the figures so far: tokens, cost, tool calls and subagents.
+  title, a status pill (**Running** while a turn is in progress, **Idle** while none is, **Needs your
+  answer**, **Ended** or **Disconnected**; each has an icon and a word, never colour alone) and the figures so far: tokens, cost, tool calls and subagents.
 - **Raw events**: turn on **Raw events** in the run header to also see the agent's
   thinking and the lines the CLI wrote that the transcript does not otherwise show, such as the
   session start and compaction markers. Each raw line starts collapsed under **Raw event**; **Show
@@ -879,6 +864,7 @@ Press **?** anywhere outside a text field to see every shortcut in a sheet; **Es
 | **Alt+Down / Alt+Up** (**Option** on a Mac) | Opens the next / previous session |
 | **Enter** | Sends the message in the composer |
 | **Alt+Enter** (**Option+Enter** on a Mac), **Shift+Enter** | Adds a new line in the composer |
+| **Up / Down** | In the composer, shows the previous message sent to the session from the first line / the next one from the last line; a message shown this way steps on from any line until you edit it or move the caret. Otherwise moves the caret |
 | **Esc** | Closes the topmost dialog or menu |
 
 **?**, **Alt+N** and **Alt+Down / Alt+Up** do nothing while a text field has the keyboard or a dialog,
@@ -927,12 +913,13 @@ coordinator**; a coordinator's page has its own address (`/coordinator?id=…`).
 and their state area](coordinators.md#in-the-web-client). A project's repositories are in Settings
 › Projects ([Projects and their repositories](projects.md)).
 
-A coordinator's row carries a badge with the number of its questions waiting for you; the status
-bar shows **Questions: N** and the Overview a **Questions for you** group, each line opening its
+A coordinator's row carries a badge with the number of its questions waiting for you and of its tasks
+that wait too long in review; the status bar shows **Questions: N** and the Overview a **Questions for you** group, each line opening its
 coordinator. The page lists the coordinator's children and its **Needs you** inbox, where you
 answer ([Children](coordinators.md#children), [Needs you](coordinators.md#needs-you)), its
-[queue](coordinators.md#queue) and the [pull requests](coordinators.md#pull-requests) its workers
-opened, read only, each child that may be closed marked **Ready to close**.
+[board](coordinators.md#board), which shows what comes back from its checks and what is blocked, and where you
+[approve a task, ask for changes or reject it](coordinators.md#approval-and-merge), and the [pull requests](coordinators.md#pull-requests) its workers opened, read only, each child that may
+be closed marked **Ready to close**.
 
 ## Settings
 
@@ -956,7 +943,7 @@ index marks the section you are looking at.
 One card per project, with its name and identity at the top; the arrow at its right hides and shows
 its groups. The groups are **Repository and branch**, **Token it uses** (map it to one of your named
 GitHub tokens, or **None** to fall back to the token of the repository's owner), **Git author**,
-**Jira**, **Default prompt**, **Environment variables** and **Placements** (the daemons that may run it, with its folder
+**Jira**, **Default prompt**, **Board limits** ([what they do](projects.md#the-limits-of-a-projects-board); the [approval before a merge](coordinators.md#approval-and-merge) is there too), **Environment variables** and **Placements** (the daemons that may run it, with its folder
 on each). Each group has its own save button and saves on its own: when a save is refused, the
 reason shows in that group, and what you typed in the other groups stays. A project no daemon has
 any more says **Placed nowhere** and offers to delete it, after a confirmation naming the credentials

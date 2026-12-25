@@ -8,16 +8,16 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::terminal::LaunchMode;
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::terminal::LaunchMode;
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
 
 fn session(n: u128, label: SessionLabel) -> Session {
@@ -161,7 +161,7 @@ fn a_session_whose_conversation_is_gone_is_removed_and_stays_removed() {
 /// conversation.
 #[test]
 fn every_restored_session_is_idle_or_resumable_and_can_start() {
-    use micold_core::protocol::messages::WireLifecycle;
+    use micold_core::platform::protocol::messages::WireLifecycle;
     let (_env, home) = env_with_stubs();
     let store = tempfile::tempdir().unwrap();
     let project = tempfile::tempdir().unwrap();
@@ -214,8 +214,11 @@ fn every_restored_session_is_idle_or_resumable_and_can_start() {
         } else {
             LaunchMode::Fresh
         };
-        let started =
-            state.start_session_gated(summary.id, launch, micold_core::occupancy::Additional::Yes);
+        let started = state.start_session_gated(
+            summary.id,
+            launch,
+            micold_core::sessions::occupancy::Additional::Yes,
+        );
         assert!(
             started.is_ok(),
             "{:?} could not start: {started:?}",

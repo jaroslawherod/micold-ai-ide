@@ -1,7 +1,7 @@
 //! Feature 489 (FR-007, FR-008, FR-019; M3, T040): the reconnect delta of the per-daemon state
 //! machine in `contracts/remote-daemon.md`.
 
-use micold_core::daemons::{
+use micold_core::fleet::daemons::{
     DaemonEvent, DaemonId, DaemonState, DaemonStates, ATTEMPTS_STOPPED, UNREACHABLE_AFTER_FAILURES,
 };
 

@@ -60,3 +60,61 @@ repository list are read once when the worker starts: changing the harness later
 next worker only, and a running worker keeps the one it began with.
 
 A viewer sees the list and no control that changes it.
+
+## GitHub access and Git author
+
+A coordinator starts a worker only on a project that has a usable GitHub token and a Git author
+([What a worker needs](coordinators.md#what-a-worker-needs)). Both are groups of the project's card:
+
+- **GitHub token** maps one of the orchestrator's tokens to the project. With **None**, the
+  project uses the only token declared for its repository's owner; two of them are ambiguous, so map
+  one. You add tokens under Settings › **Tokens**
+  ([GitHub tokens of the orchestrator](orchestrator-mode.md#github-tokens-of-the-orchestrator)).
+- **Git author** is the name and email its workers commit as; both must be filled in. Without it a
+  worker commits as its daemon's author, if a daemon has one
+  ([Git author of a session](daemon-configuration.md#git-author-of-a-session)).
+
+The token must be able to push. Before each start the orchestrator asks GitHub what may be done in
+the repository with it. For a **fine-grained token** GitHub can answer with your own role in the
+repository instead of what the token allows, so a token with read-only *Contents* can pass this
+check and fail at the first push. Give the token *Contents: Read and write*, and *Pull requests:
+Read and write* for a worker that opens one.
+
+What each setting is needed for:
+
+| To | GitHub token | Git author |
+|---|---|---|
+| start a worker (`start_task`, a coordinator's `create_worktree`) | yes, one that can push | yes |
+| let a coordinator list and read issues | yes: *Issues: Read-only* | no |
+| let a coordinator file and comment on issues | yes: *Issues: Read and write* | no |
+
+A coordinator never holds the token
+([Reading and writing GitHub issues](coordinators.md#reading-and-writing-github-issues)).
+
+## The limits of a project's board
+
+**Board limits** in a project's settings card sets how many tasks each phase of its
+[board](coordinators.md#board) may hold, and a few rules. An empty field uses the default of your
+installation; the text under the field says which value holds now, and **Use the default** empties
+it. Save with the group's own button: the new values hold at once, in every open window.
+
+| Field | Default | Range |
+|---|---|---|
+| Items in Plan, Implement, CI, Review and ship | 3, 2, 6, 10 | 1 to 100 |
+| Issue label that skips Plan | `fast-path` | at most 50 characters |
+| A pull request without checks | waits | *Counts as green* or *Waits* |
+| Returning items over the limit of Implement | 1 | 0 to 10 |
+| Failed checks before you are asked | 3 | 1 to 20 |
+| Hours in review before a reminder | 24 | 1 to 720 |
+
+A task whose checks fail goes back to **Implement**, and may stand over that limit by the number of
+returning items. A task that waits longer in **Review and ship** than the hours in review is told to
+its coordinator once and stands under [Needs you](coordinators.md#needs-you). Whether a merge needs the
+owner's approval is set in the same place, by an owner only:
+[Approval and merge](coordinators.md#approval-and-merge).
+
+A limit below what a phase holds stops nothing: the phase shows **Over the limit** and takes no new
+task until there is room. A value outside its range is refused and nothing is saved. A viewer cannot
+change the limits, and no agent has a tool for it. The operator sets the installation's defaults and
+the limit over all projects in the
+[configuration file](daemon-configuration.md#kanban).

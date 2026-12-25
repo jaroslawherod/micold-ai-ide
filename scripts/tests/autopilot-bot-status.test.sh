@@ -44,4 +44,17 @@ ok "a bad ledger is refused" "$(printf 'bot: x\n' >"$tmp/bad.yml"; "$B" --ledger
 sed 's/^cap: 2$/&\nowner: 6b0f2c9e-sess/' "$FX/bot.yml" >"$tmp/owner.yml"
 ok "owner field validates in the fixture" "$("$ROOT/scripts/autopilot/schema.sh" validate bot-ledger "$tmp/owner.yml")" "valid bot-ledger"
 ok "owner leaves the status unchanged" "$("$B" --ledger "$tmp/owner.yml" --live "$FX/live.json" | cmp - "$tmp/out.txt" && echo same)" "same"
+# pending deletes (#2727): units whose delete_worktree awaits the owner's confirmation are one line, not one per unit
+sed 's/left_reason: no-done/left_reason: delete-unconfirmed/' "$FX/bot.yml" >"$tmp/pend.yml"
+"$B" --ledger "$tmp/pend.yml" --live "$FX/live.json" >"$tmp/pend.txt"
+ok "validates with delete-unconfirmed" "$("$ROOT/scripts/autopilot/schema.sh" validate bot-ledger "$tmp/pend.yml")" "valid bot-ledger"
+ok "one pending-deletes line" "$(grep -c '^pending deletes:' "$tmp/pend.txt")" "1"
+ok "it names the unit" "$(grep '^pending deletes:' "$tmp/pend.txt")" "pending deletes: u2480"
+ok "no second per-unit line for it" "$(grep -c 'u2480 (' "$tmp/pend.txt")" "0"
+ok "no pending line without one" "$(grep -c '^pending deletes:' "$tmp/out.txt")" "0"
+
+# coordinator SKILL.md: a delete awaiting confirmation is recorded once, never retried on the next tick
+SK="$ROOT/.claude/skills/coordinator/SKILL.md"
+ok "SKILL.md has no retry-on-next-tick rule for delete_worktree" "$(grep -ci 'retry on the next tick' "$SK")" "0"
+ok "SKILL.md names delete-unconfirmed" "$(grep -c 'delete-unconfirmed' "$SK" | sed 's/^[1-9].*/yes/')" "yes"
 exit $fail

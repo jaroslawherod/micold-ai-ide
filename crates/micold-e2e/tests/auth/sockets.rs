@@ -2,8 +2,8 @@
 
 use std::time::{Duration, Instant};
 
-use micold_e2e::env::cluster_or_skip;
-use micold_e2e::ws::Ws;
+use micold_e2e::platform::env::cluster_or_skip;
+use micold_e2e::platform::ws::Ws;
 use serde_json::json;
 
 use crate::support::{foreign_token, sub_of, Api, Control, ORIGIN};
@@ -65,14 +65,14 @@ fn the_same_socket_is_accepted_after_a_link_is_redeemed_and_the_link_works_once(
     };
     let api = Api::open(&cluster);
     let link = cluster.local_link(false).expect("a link");
-    let signed_in =
-        micold_e2e::cluster::redeem_local_link(api.addr, ORIGIN, &link).expect("the link signs in");
+    let signed_in = micold_e2e::fleet::cluster::redeem_local_link(api.addr, ORIGIN, &link)
+        .expect("the link signs in");
     let mut ws =
         Ws::connect(api.addr, ORIGIN, &signed_in.access_token).expect("the token is accepted");
     assert_eq!(ws.ask(json!({"type": "ping"})).unwrap()["type"], "pong");
-    let again = micold_e2e::cluster::redeem_local_link(api.addr, ORIGIN, &link);
+    let again = micold_e2e::fleet::cluster::redeem_local_link(api.addr, ORIGIN, &link);
     assert!(again.is_err(), "a used link is refused");
-    let unknown = micold_e2e::cluster::redeem_local_link(api.addr, ORIGIN, "never-made");
+    let unknown = micold_e2e::fleet::cluster::redeem_local_link(api.addr, ORIGIN, "never-made");
     assert!(unknown.is_err(), "an unknown link is refused");
 }
 

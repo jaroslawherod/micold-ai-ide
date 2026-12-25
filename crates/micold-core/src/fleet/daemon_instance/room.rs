@@ -1,0 +1,119 @@
+//! Why an instance's pod is not on a node (#2915, research R4): the exact reasons the listener
+//! writes, read from the pod's and the Deployment's `status`. Pure.
+
+use serde_json::Value;
+
+use super::spec::Reason;
+
+/// Why a pod of `status` has no node, with the scheduler's own words: no node can take it
+/// ([`Reason::Unschedulable`], a wait), or its claim cannot be bound ([`Reason::StorageFailed`], a
+/// failure). `None` while the scheduler has not looked at it and once it is placed.
+pub fn unscheduled(status: &Value) -> Option<(Reason, String)> {
+    let conditions = status["conditions"].as_array()?;
+    let refused = conditions
+        .iter()
+        .find(|c| c["type"] == "PodScheduled" && c["status"] == "False")?;
+    let message = refused["message"].as_str().unwrap_or_default();
+    let lower = message.to_ascii_lowercase();
+    let storage = [
+        "persistentvolumeclaim",
+        "persistent volumes to bind",
+        "binding volumes",
+        "storageclass",
+    ]
+    .iter()
+    .any(|said| lower.contains(said));
+    // A node without room is a wait, also when another node lacks the volume.
+    let reason = if storage && !lower.contains("insufficient") {
+        Reason::StorageFailed
+    } else {
+        Reason::Unschedulable
+    };
+    Some((reason, message.to_owned()))
+}
+
+/// What the quota said when the ReplicaSet of a Deployment of `status` could not make its pod.
+pub fn quota_refusal(status: &Value) -> Option<String> {
+    status["conditions"]
+        .as_array()?
+        .iter()
+        .filter(|c| c["type"] == "ReplicaFailure" && c["status"] == "True")
+        .filter_map(|c| c["message"].as_str())
+        .find(|message| message.contains("exceeded quota"))
+        .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// The status of a pending pod as Kubernetes 1.37 (the kind stack's) writes it.
+    fn pending(message: &str) -> Value {
+        json!({"phase": "Pending", "qosClass": "Burstable", "conditions": [{
+            "lastProbeTime": null, "lastTransitionTime": "2026-12-23T10:00:00Z",
+            "observedGeneration": 1, "message": message, "reason": "Unschedulable",
+            "status": "False", "type": "PodScheduled"}]})
+    }
+
+    #[test]
+    fn a_pod_no_node_takes_waits_with_the_schedulers_words() {
+        for message in [
+            "0/1 nodes are available: 1 Insufficient memory. no new claims to deallocate, \
+             preemption: 0/1 nodes are available: 1 No preemption victims found for incoming pod.",
+            "0/3 nodes are available: 3 node(s) had untolerated taint(s).",
+            "0/2 nodes are available: 1 Insufficient memory, 1 node(s) didn't find available \
+             persistent volumes to bind.",
+        ] {
+            let want = (Reason::Unschedulable, message.to_owned());
+            assert_eq!(unscheduled(&pending(message)), Some(want));
+        }
+    }
+
+    #[test]
+    fn a_pod_whose_claim_is_not_bound_is_a_storage_failure() {
+        for message in [
+            "0/1 nodes are available: pod has unbound immediate PersistentVolumeClaims. \
+             preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling.",
+            "0/1 nodes are available: persistentvolumeclaim \"micold-d1-data\" not found.",
+            "0/1 nodes are available: 1 node(s) didn't find available persistent volumes to bind.",
+            "running PreBind plugin \"VolumeBinding\": binding volumes: context deadline exceeded",
+        ] {
+            let (reason, _) = unscheduled(&pending(message)).unwrap();
+            assert_eq!(reason, Reason::StorageFailed, "{message}");
+        }
+    }
+
+    #[test]
+    fn a_new_and_a_placed_pod_have_no_reason() {
+        assert_eq!(unscheduled(&json!({"phase": "Pending"})), None);
+        let placed = json!({"phase": "Pending", "conditions": [
+            {"type": "Ready", "status": "False", "reason": "ContainersNotReady"},
+            {"type": "PodScheduled", "status": "True"}]});
+        assert_eq!(unscheduled(&placed), None);
+    }
+
+    #[test]
+    fn only_a_quota_that_is_used_up_is_a_quota_refusal() {
+        let failure = |message: &str| {
+            json!({"observedGeneration": 1, "unavailableReplicas": 1, "conditions": [
+                {"type": "Available", "status": "False", "reason": "MinimumReplicasUnavailable",
+                 "message": "Deployment does not have minimum availability."},
+                {"type": "ReplicaFailure", "status": "True", "reason": "FailedCreate",
+                 "message": message}]})
+        };
+        let used_up =
+            "pods \"micold-d1-6d4cf56db6-abcde\" is forbidden: exceeded quota: sessions, \
+                       requested: requests.memory=6Gi, used: requests.memory=12Gi, limited: \
+                       requests.memory=16Gi";
+        assert_eq!(quota_refusal(&failure(used_up)).as_deref(), Some(used_up));
+        for other in [
+            "pods \"micold-d1-6d4cf56db6-abcde\" is forbidden: failed quota: sessions: must \
+             specify limits.memory for: daemon",
+            "admission webhook \"policy\" denied the request",
+        ] {
+            assert_eq!(quota_refusal(&failure(other)), None, "{other}");
+        }
+        assert_eq!(quota_refusal(&json!({"observedGeneration": 1})), None);
+    }
+}

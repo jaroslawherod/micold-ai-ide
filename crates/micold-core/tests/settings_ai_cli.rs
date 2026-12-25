@@ -12,9 +12,9 @@
 //! The obvious "helpful" implementation — validate on load, fall back to the default — passes the
 //! first two and fails the third, which is why it is asserted here rather than left to the UI.
 
-use micold_core::session::AiCli;
-use micold_core::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-use micold_core::store::LoadStatus;
+use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
+use micold_core::sessions::session::AiCli;
+use micold_core::workspaces::store::LoadStatus;
 
 fn store(dir: &tempfile::TempDir) -> JsonFileSettingsStore {
     JsonFileSettingsStore::at(dir.path().join("settings.json"))

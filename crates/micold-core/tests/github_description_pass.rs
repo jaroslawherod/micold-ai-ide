@@ -8,7 +8,7 @@
 
 use std::path::PathBuf;
 
-use micold_core::github::{
+use micold_core::trackers::github::{
     describe_listed, descriptions_args, list_args, next_description_cursor,
     parse_descriptions_page, parse_list_page, DescriptionPage, FakeIssueSource, GithubRepo, Issue,
     IssueLoadError, IssueSource, DESCRIPTIONS_QUERY, DESCRIPTION_MAX_CHARS, DESCRIPTION_PAGE_CAP,

@@ -20,11 +20,11 @@ use std::sync::{Arc, OnceLock};
 
 use alacritty_terminal::term::TermMode;
 use mcp_support::*;
-use micold_core::mcp::errors::ErrorCategory;
-use micold_core::protocol::messages::{DaemonMsg, ReviewEditOp};
+use micold_core::platform::mcp::errors::ErrorCategory;
+use micold_core::platform::protocol::messages::{DaemonMsg, ReviewEditOp};
 use micold_core::review::Side;
-use micold_core::session::{AiCli, SessionId, TerminalMode};
-use micold_daemon::state::DaemonState;
+use micold_core::sessions::session::{AiCli, SessionId, TerminalMode};
+use micold_daemon::platform::state::DaemonState;
 use serde_json::{json, Value};
 
 /// What a first prompt says; it must never reach the log.
@@ -174,8 +174,8 @@ async fn fixture_with(caller: SessionId, answer: Option<bool>) -> Fixture {
 /// A window that answers every prompt it is shown with `allow` (FR-014), so a destructive call
 /// can succeed or be declined.
 fn answer_every_prompt(state: &Arc<DaemonState>, allow: bool) {
-    use micold_core::protocol::codec::Frame;
-    use micold_core::protocol::messages::DaemonMsg;
+    use micold_core::platform::protocol::codec::Frame;
+    use micold_core::platform::protocol::messages::DaemonMsg;
     let mut rx = fake_window(state);
     let state = Arc::clone(state);
     tokio::spawn(async move {
@@ -304,10 +304,20 @@ const MESSAGE_TOOLS: &[&str] = &[
     "reorder_task",
     "set_task_after",
     "cancel_task",
+    "hold_task",
+    "resume_task",
+    "run_task_first",
+    "clear_task_first",
+    "record_plan",
+    "report_plan_invalid",
     "report_pr",
     "watch_pr",
     "list_prs",
     "get_pr",
+    "list_issues",
+    "get_issue",
+    "create_issue",
+    "comment_on_issue",
 ];
 
 /// Arguments with which `tool` succeeds for `caller`, a session in worktree `b`.
@@ -366,6 +376,13 @@ fn failing_call(tool: &str, caller: SessionId) -> Vec<(Value, ErrorCategory)> {
             ErrorCategory::NotFound,
         )],
         "delete_worktree" => vec![(json!({"worktree": "nope"}), ErrorCategory::NotFound)],
+        "adopt_worktree" => vec![
+            (json!({"worktree": "c"}), ErrorCategory::InvalidInput),
+            (
+                json!({"worktree": "c", "parent": "default"}),
+                ErrorCategory::RefusedByPolicy,
+            ),
+        ],
         "stop_session" | "delete_session" => vec![(
             json!({"session": sid(99).0.to_string()}),
             ErrorCategory::NotFound,
@@ -425,10 +442,11 @@ async fn every_successful_mutating_call_writes_one_info_line() {
     let tools = f.mutating_tools(caller).await;
     assert!(!tools.is_empty(), "M3 ships mutating tools");
     // The messaging tools succeed only against an orchestrator, which this daemon has none of;
-    // their failures are counted below.
+    // their failures are counted below. An adoption succeeds only from `default`:
+    // `a_default_callers_adopt_worktree_is_audited_once_allowed_or_declined`.
     for tool in tools
         .iter()
-        .filter(|t| !MESSAGE_TOOLS.contains(&t.as_str()))
+        .filter(|t| !MESSAGE_TOOLS.contains(&t.as_str()) && *t != "adopt_worktree")
     {
         let prepared = f.prepare(tool, caller).await;
         let before = audit_lines(caller).len();
@@ -502,7 +520,7 @@ async fn a_prompt_never_reaches_the_log() {
 /// line of the log, whether the send is delivered or refused.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_sent_text_never_reaches_the_log() {
-    use micold_core::mcp::policy::CrossSessionAccess;
+    use micold_core::platform::mcp::policy::CrossSessionAccess;
 
     let caller = sid(75);
     let f = fixture(caller).await;
@@ -546,7 +564,7 @@ async fn a_sent_text_never_reaches_the_log() {
 /// `parent`. The text is in no line of the log.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_text_sent_to_the_parent_never_reaches_the_log_and_the_line_names_the_session() {
-    use micold_core::mcp::policy::CrossSessionAccess;
+    use micold_core::platform::mcp::policy::CrossSessionAccess;
 
     let caller = sid(76);
     let f = fixture(caller).await;
@@ -729,6 +747,24 @@ async fn a_default_callers_rename_worktree_is_audited_once() {
     assert_eq!(field(&line, "outcome"), Some("ok"), "{line}");
 }
 
+/// BUG-2600 (spec 1857 FR-018): an adoption writes one line naming the caller, the worktree and what
+/// the user answered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_default_callers_adopt_worktree_is_audited_once_allowed_or_declined() {
+    // An allow given while the call waits is its `ok`; only a follow-up's names the answer.
+    for (caller, allow, outcome, answer) in [
+        (sid(86), true, "ok", None),
+        (sid(87), false, "refused_by_policy", Some("declined")),
+    ] {
+        let f = fixture_answering(caller, allow).await;
+        let root = sibling(caller, ROOT);
+        let args = json!({"worktree": "c", "parent": "default"});
+        let line = the_one_audit_line(&f, root, "adopt_worktree", args, "c").await;
+        assert_eq!(field(&line, "outcome"), Some(outcome), "{line}");
+        assert_eq!(field(&line, "confirmation_outcome"), answer, "{line}");
+    }
+}
+
 /// The request id in a failed call's structured error.
 fn confirmation_id(result: &Value) -> u64 {
     result["structuredContent"]["error"]["confirmation"]["id"]
@@ -752,7 +788,7 @@ async fn a_late_confirmation_is_audited_with_its_request_id_and_outcome() {
     };
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     tokio::time::pause();
-    tokio::time::advance(micold_daemon::mcp::confirm::CONFIRM_TIMEOUT).await;
+    tokio::time::advance(micold_daemon::platform::mcp::confirm::CONFIRM_TIMEOUT).await;
     tokio::time::resume();
     let result = call.await.unwrap();
     let id = confirmation_id(&result);

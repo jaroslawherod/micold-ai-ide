@@ -7,7 +7,7 @@
 # and rebuilt every dependency.
 #
 # That was survivable while each worktree had its own target dir. With the
-# shared target dir in scripts/build-lock.sh it is not: one alternation would
+# shared target dir in scripts/dev/build-lock.sh it is not: one alternation would
 # invalidate the artifacts of every worktree at once. Pinning keeps both entry
 # points on the same toolchain.
 [toolchain]

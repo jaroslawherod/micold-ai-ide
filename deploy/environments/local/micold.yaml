@@ -1,0 +1,78 @@
+# The local kind stack (#2657): installed over deploy/environments/prod/micold.yaml by scripts/local-stack/local-stack-kind.sh, and
+# nothing else. Only these differ from the production render (FR-002):
+# (a) images, (c) access, (d) the data binding; (b) fakes come from deploy/environments/local/fakes.yaml. Coordinators
+# and added daemons are provisioned pods from the listener (#2689, #2838).
+# (a) images and pull policy: built locally and `kind load`ed as :local, never pulled.
+image:
+  repository: micold-orchestrator
+  tag: local
+  pullPolicy: Never
+daemons:
+  image: micold-daemon:local
+web:
+  # (a), (c) the web client on 8731, published by the cluster through its NodePort (BUG-2925).
+  enabled: true
+  image:
+    repository: micold-web
+    tag: local
+    pullPolicy: Never
+  containerPort: 8731
+  service:
+    port: 8731
+    nodePort: 30731
+orchestrator:
+  api:
+    # (c) production's true refuses to start without a sign-in provider.
+    bindAll: false
+    # (c) the API stays on the pod's loopback; a relay container carries the published port to it (BUG-2925).
+    nodePort: 30730
+  # (c) no OAuth provider: the owner signs in with the one-time link.
+  auth:
+    secret: ""
+    config: ""
+  # (c) the published ports; a web port other than 8731 is added by the helmfile (webPort).
+  allowOrigins:
+    - http://127.0.0.1:8731
+    - http://localhost:8731
+    - http://127.0.0.1:8081
+    - http://localhost:8081
+gateway:
+  # (c) no Gateway route.
+  enabled: false
+  backendTrafficPolicy:
+    enabled: false
+state:
+  persistence:
+    # (d) the orchestrator's claim bound to <data>/orchestrator-pvc.
+    size: 1Gi
+    storageClass: micold-hostdata
+# (d) the data binding, one directory per writer on the kind node's /var/micold-local.
+hostData:
+  path: /var/micold-local
+  bindClaims: true
+  dump:
+    enabled: true
+# (f) #2689 (FR-020, SC-007): the provisioner on, backend crd, one listener on the daemon image.
+# scripts/local-stack/local-stack-kind.sh applies the CRDs before the release; micold-ca and micold-link-tls
+# are deploy/environments/prod/micold.yaml's Secrets, made by scripts/lib/local-stack-secrets.sh.
+provisioner:
+  enabled: true
+  backend: crd
+  crd:
+    # BUG-2829: a restart of the stack or its node may take any time; no pod is retired for it.
+    onUnlinked: keep
+listener:
+  enabled: true
+  replicas: 1
+  # BUG-2829: the claims of coordinator pods keep their directory (class micold-instances).
+  volumesPersist: true
+daemonTemplates:
+  default:
+    image: micold-daemon:local
+    roles:
+      coordinator: {cpu: {requests: 500m, limits: 500m}, memory: {requests: 8Gi, limits: 8Gi}}
+      worker: {cpu: {requests: "1", limits: "1"}, memory: {requests: 2Gi, limits: 2Gi}}
+    # BUG-2829: <data>/instance-pvc/<claim>/volume, found again by a new cluster (hostdata-volumes.yaml).
+    storage: {size: 2Gi, className: micold-instances, retention: delete}
+    allowedSecrets: []
+    maxInstances: 8

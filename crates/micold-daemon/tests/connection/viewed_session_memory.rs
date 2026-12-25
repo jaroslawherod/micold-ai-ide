@@ -12,13 +12,13 @@
 
 use std::path::{Path, PathBuf};
 
-use micold_core::project::{Availability, Project};
-use micold_core::session::{Session, SessionId, SessionLocation};
-use micold_core::settings::JsonFileSettingsStore;
-use micold_core::store::{JsonFileStore, ProjectStore};
-use micold_core::workspace::Workspace;
-use micold_daemon::catalog::Catalog;
-use micold_daemon::state::DaemonState;
+use micold_core::platform::settings::JsonFileSettingsStore;
+use micold_core::sessions::session::{Session, SessionId, SessionLocation};
+use micold_core::workspaces::project::{Availability, Project};
+use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
+use micold_core::workspaces::workspace::Workspace;
+use micold_daemon::platform::catalog::Catalog;
+use micold_daemon::platform::state::DaemonState;
 use tempfile::TempDir;
 
 /// A daemon holding one project with two sessions, backed by a real store on disk.
@@ -29,11 +29,11 @@ fn daemon_with_two_sessions() -> (TempDir, DaemonState, PathBuf, SessionId, Sess
 
     let first = Session::start_new(
         SessionLocation::Default,
-        micold_core::session::AiCli::ClaudeCode,
+        micold_core::sessions::session::AiCli::ClaudeCode,
     );
     let second = Session::start_new(
         SessionLocation::Default,
-        micold_core::session::AiCli::ClaudeCode,
+        micold_core::sessions::session::AiCli::ClaudeCode,
     );
     let (first_id, second_id) = (first.id, second.id);
 
@@ -69,13 +69,15 @@ fn remembered_on_disk(dir: &TempDir, project: &Path) -> Option<SessionId> {
 #[test]
 fn viewing_a_session_records_it_for_the_next_launch() {
     let (dir, state, project, first, _) = daemon_with_two_sessions();
-    let (client, _rx) = state.register(micold_core::protocol::messages::ClientIdentity::new(
-        "test",
-        micold_core::protocol::messages::ClientInstance {
-            pid: 0,
-            nonce: "test".into(),
-        },
-    ));
+    let (client, _rx) = state.register(
+        micold_core::platform::protocol::messages::ClientIdentity::new(
+            "test",
+            micold_core::platform::protocol::messages::ClientInstance {
+                pid: 0,
+                nonce: "test".into(),
+            },
+        ),
+    );
 
     state.set_viewed(client, project.clone(), Some(first));
 
@@ -90,13 +92,15 @@ fn viewing_a_session_records_it_for_the_next_launch() {
 #[test]
 fn reporting_no_session_does_not_erase_the_memory() {
     let (dir, state, project, first, _) = daemon_with_two_sessions();
-    let (client, _rx) = state.register(micold_core::protocol::messages::ClientIdentity::new(
-        "test",
-        micold_core::protocol::messages::ClientInstance {
-            pid: 0,
-            nonce: "test".into(),
-        },
-    ));
+    let (client, _rx) = state.register(
+        micold_core::platform::protocol::messages::ClientIdentity::new(
+            "test",
+            micold_core::platform::protocol::messages::ClientInstance {
+                pid: 0,
+                nonce: "test".into(),
+            },
+        ),
+    );
     state.set_viewed(client, project.clone(), Some(first));
 
     state.set_viewed(client, project.clone(), None);
@@ -114,13 +118,15 @@ fn reporting_no_session_does_not_erase_the_memory() {
 #[test]
 fn moving_to_another_session_replaces_the_memory() {
     let (dir, state, project, first, second) = daemon_with_two_sessions();
-    let (client, _rx) = state.register(micold_core::protocol::messages::ClientIdentity::new(
-        "test",
-        micold_core::protocol::messages::ClientInstance {
-            pid: 0,
-            nonce: "test".into(),
-        },
-    ));
+    let (client, _rx) = state.register(
+        micold_core::platform::protocol::messages::ClientIdentity::new(
+            "test",
+            micold_core::platform::protocol::messages::ClientInstance {
+                pid: 0,
+                nonce: "test".into(),
+            },
+        ),
+    );
     state.set_viewed(client, project.clone(), Some(first));
 
     state.set_viewed(client, project.clone(), Some(second));
@@ -137,13 +143,15 @@ fn moving_to_another_session_replaces_the_memory() {
 #[test]
 fn a_no_session_report_for_a_project_with_no_memory_stays_no_memory() {
     let (dir, state, project, _, _) = daemon_with_two_sessions();
-    let (client, _rx) = state.register(micold_core::protocol::messages::ClientIdentity::new(
-        "test",
-        micold_core::protocol::messages::ClientInstance {
-            pid: 0,
-            nonce: "test".into(),
-        },
-    ));
+    let (client, _rx) = state.register(
+        micold_core::platform::protocol::messages::ClientIdentity::new(
+            "test",
+            micold_core::platform::protocol::messages::ClientInstance {
+                pid: 0,
+                nonce: "test".into(),
+            },
+        ),
+    );
 
     state.set_viewed(client, project.clone(), None);
 
@@ -158,20 +166,24 @@ fn a_no_session_report_for_a_project_with_no_memory_stays_no_memory() {
 #[test]
 fn a_second_client_viewing_elsewhere_does_not_disturb_the_first_projects_memory() {
     let (dir, state, project, first, _) = daemon_with_two_sessions();
-    let (client_a, _rx_a) = state.register(micold_core::protocol::messages::ClientIdentity::new(
-        "test-a",
-        micold_core::protocol::messages::ClientInstance {
-            pid: 0,
-            nonce: "test-a".into(),
-        },
-    ));
-    let (client_b, _rx_b) = state.register(micold_core::protocol::messages::ClientIdentity::new(
-        "test-b",
-        micold_core::protocol::messages::ClientInstance {
-            pid: 0,
-            nonce: "test-b".into(),
-        },
-    ));
+    let (client_a, _rx_a) = state.register(
+        micold_core::platform::protocol::messages::ClientIdentity::new(
+            "test-a",
+            micold_core::platform::protocol::messages::ClientInstance {
+                pid: 0,
+                nonce: "test-a".into(),
+            },
+        ),
+    );
+    let (client_b, _rx_b) = state.register(
+        micold_core::platform::protocol::messages::ClientIdentity::new(
+            "test-b",
+            micold_core::platform::protocol::messages::ClientInstance {
+                pid: 0,
+                nonce: "test-b".into(),
+            },
+        ),
+    );
     state.set_viewed(client_a, project.clone(), Some(first));
 
     // Two windows, as the spec's edge cases allow. The second is looking at a different project.

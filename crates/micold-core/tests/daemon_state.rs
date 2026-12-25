@@ -1,7 +1,7 @@
 //! Feature 491 (FR-007, FR-008, FR-009, SC-002): the per-daemon state machine of
 //! `contracts/client-daemon-routing.md`.
 
-use micold_core::daemons::{
+use micold_core::fleet::daemons::{
     DaemonEntry, DaemonEvent, DaemonId, DaemonName, DaemonRegistry, DaemonRuntime, DaemonState,
     DaemonStates, UNREACHABLE_AFTER_FAILURES,
 };
