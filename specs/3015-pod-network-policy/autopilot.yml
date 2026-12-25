@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-zrqqdd
 started: 2026-12-25
 phase: plan
-next_step: "Plan unit: speckit-plan for specs/3015-pod-network-policy/spec.md (spec reviewed, clarify found no open doubt)."
+next_step: "Plan written, plan review round 1 due (prompt in /tmp/scratch-3015/plan-review-prompt.txt; rebuild it from tasks/review.md if it is gone). After a clean review: tasks unit."
 prs: []
 milestones: []
 tasks:
@@ -27,6 +27,16 @@ tasks:
       - gate: spec-review
         status: run
         result: "round 1 CHANGES (F1 MAJOR, F2-F4 MINOR) fixed; round 2 CLEAN with 3 MINOR, fixed. Clarify: no questions"
+  - id: plan
+    unit: Plan 3015
+    model: opus
+    effort: high
+    executes: unit
+    state: in_progress
+    gates:
+      - gate: plan-review
+        status: pending
+        result: "round 1 due"
 decisions:
   - id: D1
     phase: spec
@@ -46,6 +56,18 @@ decisions:
     answer: "No, it stays in effect at later starts (FR-016)."
     by: agent-resolved
     evidence: "specs/3015-pod-network-policy/spec.md#Assumptions"
+  - id: D4
+    phase: plan
+    question: "Where does the local stack's owner keep the choice?"
+    answer: "In the file network-policy.yaml of the stack's data directory (R7)."
+    by: agent-resolved
+    evidence: "specs/3015-pod-network-policy/research.md#R7"
+  - id: D5
+    phase: plan
+    question: "How does helm test keep a listener running beside its test pods, and print the verdict with another sessions namespace?"
+    answer: "A Deployment as hook, an ordinary pod before and after the labelled one, and the hook-output-log-policy annotation (R5); tried on Calico."
+    by: agent-resolved
+    evidence: "specs/3015-pod-network-policy/research.md#R5"
 reviews:
   - review: spec-review
     round: 1
@@ -59,6 +81,11 @@ reviews:
     snapshot: "e491ac2d17cab2c05aa2a30bd1e1eba1e2d115d8:e65f3e25b56cdea220914aa6e25c1fb9669dadf6"
     head: e65f3e25b56cdea220914aa6e25c1fb9669dadf6
     verdict: "CLEAN: 3 MINOR (SC-001/V-003 targets, US3 scenario 4, checklist FR-020), all fixed after the review"
+  - review: plan-review
+    round: 1
+    scope: design
+    snapshot: "4c70d72efd76ffc5e36a15a307e9404427e147aa:13b7306c7f9f29c3c421e7740536866502b93ca0"
+    verdict: "pending"
 declined: []
 handover: None.
 escalation: None.
