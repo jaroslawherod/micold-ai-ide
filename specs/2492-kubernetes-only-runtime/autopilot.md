@@ -149,7 +149,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 ## Handover
 
-None.
+M8 to M10 are implemented and checked locally. Next: reviews A and B with `/tmp/scratch-2492/review-M8.md`; then fix, add the review rows, fill `@@REVIEW@@` in `/tmp/scratch-2492/pr-body`, push, and the orchestrator opens the PR.
 
 ## Open escalation
 

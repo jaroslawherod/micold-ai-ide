@@ -388,7 +388,11 @@ fn the_scan_catches_a_call_and_ignores_comments_strings_and_longer_words() {
         violations(
             "use micold_daemon::fleet::connect::x; use micold_daemon::platform::singleton::probe;"
         ),
-        [(1, "fleet::connect"), (1, "platform::singleton::")]
+        [
+            (1, "connect"),
+            (1, "fleet::connect"),
+            (1, "platform::singleton::")
+        ]
     );
     assert_eq!(
         violations("platform::singleton::acquire(&e); platform::singleton::Acquisition::Bound(b);"),
