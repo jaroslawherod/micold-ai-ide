@@ -1,9 +1,11 @@
 # Contract: the check
 
-The one documented command, in the notes, the install guide and the chart's README, the same text in all three:
+The one documented command. Here and in the install guide and the chart's README it is written for the release `micold` in the namespace
+`micold`; the notes print it with the installation's own names, `{{ .Release.Name }}` and `{{ .Release.Namespace }}`. Apart from those two
+names the text is the same in all three. No placeholder in angle brackets: a shell reads `<release>` as a redirection.
 
 ```sh
-out=$(helm test <release> -n <namespace> --timeout 1m 2>&1); rc=$?; printf '%s\n' "$out"; [ $rc = 0 ] || case $out in *"NOT RESTRICTED"": a daemon pod"*) ;; *) echo "THE TEST DID NOT WORK";; esac; (exit $rc)
+out=$(helm test micold -n micold --timeout 1m 2>&1); rc=$?; printf '%s\n' "$out"; [ $rc = 0 ] || case $out in *"NOT RESTRICTED"": a daemon pod"*) ;; *) echo "THE TEST DID NOT WORK";; esac; (exit $rc)
 ```
 
 It prints what Helm prints and keeps Helm's status. When it fails and no line says `NOT RESTRICTED: a daemon pod`, it says `THE TEST DID NOT WORK`

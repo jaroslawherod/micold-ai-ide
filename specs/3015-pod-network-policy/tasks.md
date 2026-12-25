@@ -5,8 +5,8 @@
 
 **Tests**: mandatory (Constitution I). Every render, script and stub case is written first and seen failing before the code that makes
 it pass. The cluster tests (`d1`, `d2`, `r1` to `r3`) come after that code: `d1` and `d2` are each seen failing once with the policy
-off, locally on Calico, where Docker starts; `r1` to `r3` cannot fail on kind's network in a cloud session (research R13), so their red
-is the seeded fault of their render twins.
+off, locally on Calico, where Docker starts. `r1` to `r3` cannot pass on kind's network in a cloud session, where nothing enforces the
+policy (research R13): their red is the seeded fault of their render twins, and their green comes from CI.
 
 **Rows**: a new check lands with its rows in `scripts/ci/ci-kind-checks.txt` in the same task (a `full` row names its twin in
 `scripts/tests/chart-policy.test.sh` and the seeded fault each twin saw), so `scripts/tests/e2e-inventory.test.sh` stays green.
@@ -21,7 +21,10 @@ No task: no new project, dependency or tool.
 
 - [ ] T001 Move the probe pods of `e2e/tests/policy/probe.rs` to `e2e/src/fleet/probe.rs` (export in `e2e/src/fleet/mod.rs`; adapt
   `e2e/tests/policy/main.rs`, `egress.rs`, `ingress.rs`); behaviour unchanged, the existing `policy` tests are the check (plan D6).
-- [ ] T002 Stand-ins outside the cluster (research R8): `scripts/e2e/e2e-kind-outside.sh` (sourced; `outside_up`, `outside_down`; one
+- [ ] T002 Red case first: `scripts/tests/e2e-kind-outside.test.sh` runs `outside_up` and `outside_down` with a stand-in container runtime
+  (every address and its route, TLS and the two plain ports in the server's configuration, the certificate for 203.0.113.10 signed by the
+  exported CA, nothing left after `outside_down`), and unit tests in `outside.rs` for the commands it sends into a pod. Then the
+  stand-ins outside the cluster (research R8): `scripts/e2e/e2e-kind-outside.sh` (sourced; `outside_up`, `outside_down`; one
   container on kind's network holding 203.0.113.10, 172.31.255.10, 192.168.255.10, 100.64.0.10 and 169.254.169.254, a route per address
   in the node, TLS on 443 with a throwaway CA exported as `MICOLD_E2E_OUTSIDE_CA`, plain 80 and 8443, the fake GitHub image behind it)
   and `e2e/src/fleet/outside.rs` (the addresses; one clone and one push from a pod, CA written in with `kubectl exec -i`,
@@ -80,10 +83,11 @@ when the test failed.
   and limits; the pods' script with a stand-in `nc` (passes; daemon reaches; target unreachable; reachable before and not after); the
   command taken from the notes run with a stand-in `helm` that prints a NOTES block holding the command (passes; `NOT RESTRICTED: a
   daemon pod`; a test pod does not start; does not finish). The last two must print the whole line `THE TEST DID NOT WORK`
-  (`grep -x`) and the verdict case must not; nothing else in the notes holds `NOT RESTRICTED: a daemon pod`; the command is the same
-  text in `docs/user-guide/kubernetes-install.md` and `chart/README.md` (green with T019).
-- [ ] T011 [US3] `chart/templates/tests/daemon-policy-check.yaml` (three pods from one loop) and the check's command, verbatim from the
-  contract, in `chart/templates/NOTES.txt` (target on port 8080); no `--hide-notes` (Helm 4.3.2 has none).
+  (`grep -x`) and the verdict case must not; nothing else in the notes holds `NOT RESTRICTED: a daemon pod`. The command is the one the
+  notes render for a release and a namespace of the test's own, run as it is printed; with these two names put in the place of `micold`
+  the command in `docs/user-guide/kubernetes-install.md` and `chart/README.md` is the same text (green with T019).
+- [ ] T011 [US3] `chart/templates/tests/daemon-policy-check.yaml` (three pods from one loop) and the check's command from the
+  contract, with `{{ .Release.Name }}` and `{{ .Release.Namespace }}` for its two names, in `chart/templates/NOTES.txt` (target on port 8080); no `--hide-notes` (Helm 4.3.2 has none).
 - [ ] T012 [US3] `d2` in `e2e/tests/policy/daemons.rs`: the check passes; with the policy deleted it prints
   `NOT RESTRICTED: a daemon pod`. Row `pr|policy|daemons::d2…`.
 - [ ] T013 [US3] `r3` in `e2e/tests/workers/reach.rs`: the check with the policy on, deleted, not enforced (kind's network pods away,
@@ -96,10 +100,12 @@ when the test failed.
 
 - [ ] T014 [US4] Red cases in `scripts/tests/chart-policy.test.sh` (FR-013, FR-014): warning in the notes exactly when the provisioner
   is on and `daemons.enabled` is not, none when on; values of an old release (no `networkPolicy.daemons`) render as off; on and off
-  differ only in the policy object.
+  differ only in the policy object, and so do no exception and one exception (FR-013).
 - [ ] T015 [US4] The warning with the guide's section in `chart/templates/NOTES.txt`.
 - [ ] T016 [US4] `r2` in `e2e/tests/workers/reach.rs`: off and on through `helm upgrade --reuse-values` with a coordinator and a worker
-  running: same pods and restart counts, open while off, a new connection refused within 1 minute after on (SC-003). Row
+  running: same pods and restart counts, open while off, a new connection refused within 1 minute after on (SC-003); then an
+  exception for a service of the test, added by the same `helm upgrade`: its named port opens within a minute, and again the same pods and
+  restart counts. Row
   `full|workers|reach::r2…`, twin seen failing on a label that changes the pod template with the switch.
 
 ## Phase 7: User Story 5 - The local stack is protected from the start (P3)

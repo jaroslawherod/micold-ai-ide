@@ -105,7 +105,7 @@ the end of the start.
     named fake GitHub on its port and not on another, a second service not named; nothing opens a port of a worker's pod; clone and push over TLS
     to 203.0.113.10; what the pod's own node answers (R10).
   - `r2`: off and on again through `helm upgrade --reuse-values` with a coordinator and a worker running: the same pods and restart counts,
-    open while off, refused within a minute after on.
+    open while off, refused within a minute after on; an exception added the same way opens its port and restarts nothing.
   - `r3`: the check with the policy on, deleted, not enforced (kind's network pods away for the moment, put back by a guard) and with the
     target unreachable (a policy that lets nobody in); each time the message, the exit status and the unchanged list of daemons.
 - `tests/policy/daemons.rs`, on Calico, `pr` rows:
@@ -134,9 +134,9 @@ the end of the start.
 | FR-005 | R3 | chart-policy: narrowed, extended and IPv6 `clusterCIDRs` |
 | FR-006 | D1 | W1 to W9 and r1 (clone, push), d1 (clone, push) |
 | FR-007, FR-008, FR-009 | R4 | chart-policy: each shape and each refusal; r1 (named port, other port, other service) |
-| FR-010, FR-011 | D2, D3, D7 | chart-policy: the pods' script with a stand-in `nc`, four cases; the command taken from the notes with a stand-in `helm` (passes; `NOT RESTRICTED: a daemon pod`; a test pod does not start; does not finish: both print the line `THE TEST DID NOT WORK`, although the stand-in prints a NOTES block that holds the command, as Helm 3.18+ does), the same text in guide and README; hooks rendered with the policy and the provisioner off; r3, d2 |
+| FR-010, FR-011 | D2, D3, D7 | chart-policy: the pods' script with a stand-in `nc`, four cases; the command taken from the notes with a stand-in `helm` (passes; `NOT RESTRICTED: a daemon pod`; a test pod does not start; does not finish: both print the line `THE TEST DID NOT WORK`, although the stand-in prints a NOTES block that holds the command, as Helm 3.18+ does), the same text in guide and README apart from the two names; hooks rendered with the policy and the provisioner off; r3, d2 |
 | FR-012 | D2, R2 | chart-policy: hook annotations, labels; r3: a second run, the daemons unchanged |
-| FR-013 | R2 | chart-policy: on and off differ only in the policy; r2 |
+| FR-013 | R2 | chart-policy: on and off, and with and without an exception, differ only in the policy; r2 (on, off, an exception added) |
 | FR-014 | R6, D3 | chart-policy: defaults, values of an old release, the notes |
 | FR-015, FR-016 | D5 | chart-local, helmfile and local-stack-kind suites; L26 |
 | FR-017 | D4 | helmfile suite: both entries; every row of part a runs with it |
@@ -146,7 +146,8 @@ the end of the start.
 
 ## Test strategy
 
-1. **Render and stub tests** (no cluster) carry the rules, the refusals, the notes, the check's logic and the local stack's order. They run on
+1. **Render and stub tests** (no cluster) carry the rules, the refusals, the notes, the check's logic, the local stack's order and the
+   stand-ins' setup (`scripts/tests/e2e-kind-outside.test.sh`). They run on
    every pull request that touches these files and are written first, red, for each piece.
 2. **Calico** on pull requests proves enforcement, the open 443 and the check in both directions.
 3. **kind's own network** in the full set, and on a pull request that changes the workers files or a twin of their rows, proves the same
