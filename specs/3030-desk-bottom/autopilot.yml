@@ -9,8 +9,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-ejvzl2
 started: 2026-12-25
-phase: spec
-next_step: "Run the spec review (prompt: /tmp/scratch-3030/spec-review-prompt.txt), record its verdict, then clarify FR-012"
+phase: plan
+next_step: "Plan unit: write plan.md and the design artifacts from the clarified spec"
 prs: []
 milestones: []
 tasks:
@@ -19,11 +19,21 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: spec-review
-        status: excluded
-        reason: the orchestrator dispatches the reviewer (no Agent tool in this unit)
+        status: run
+        result: "round 1 CLEAN, 3 MINOR folded in"
+  - id: clarify
+    unit: Clarify 3030
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: speckit-clarify
+        status: run
+        result: "2 rounds, no open doubt; no question for the user"
 decisions:
   - id: D1
     phase: spec
@@ -43,13 +53,19 @@ decisions:
     answer: "A mark at the bar's foot with the whole status in words on hover, focus and for screen readers (FR-010)"
     by: agent-resolved
     evidence: "apps/client/src/features/platform/shell/NavigationRail.tsx has no footer; without it the strip's content would be lost"
+  - id: D4
+    phase: clarify
+    question: Does the phone's menu button carry a mark while something waits elsewhere (FR-012)
+    answer: "Yes, a small mark following the counts the menu shows (other coordinators' rows and All sessions); nothing else in the header"
+    by: agent-resolved
+    evidence: "issue #3030 acceptance: what waits can still be seen, also on a phone; spec.md#clarifications"
 reviews:
   - review: Review spec
     round: 1
     scope: design
     snapshot: "7eef5f6f71105b83f39d83c65a7ba7138bb449da:6ea9e3ea4c0de659d83499ebf54c721609f611ab"
     head: 6ea9e3ea4c0de659d83499ebf54c721609f611ab
-    verdict: "PENDING (prompt written, the orchestrator dispatches the reviewer)"
+    verdict: "CLEAN (3 MINOR: SC-004 sizes, FR-008 low window, collapsed mark by touch; all folded into spec.md in the clarify unit)"
 declined: []
 handover: None.
 escalation: None.

@@ -19,6 +19,16 @@
 
 This feature rearranges those. It changes nothing in what the controls do.
 
+## Clarifications
+
+### Session 2026-12-25
+
+- Q: Should the phone's menu button carry a mark while something waits outside the selected coordinator? → A: Yes, a small mark and nothing else new in the header: the strip said so without a press, and what waits must still be seen on a phone. _(agent-resolved: issue #3030#Acceptance)_
+- Q: Which counts set that mark? → A: The counts the menu itself shows: another coordinator's row, and "All sessions", which counts every waiting session as the strip did. The selected coordinator's row does not, since the header's needs-you badge already shows it. _(agent-resolved: specs/2989-coordinator-desk/spec.md#FR-018; apps/client/src/features/coordination/desk/CoordinatorList.tsx)_
+- Q: What gives way when a low window or many daemons leave too little height for the status? → A: The plan usage lines, which scroll in an area of limited height; the connection and the daemon count stay in view. _(agent-resolved: spec review round 1)_
+- Q: How does a touch user read the status while the list is collapsed? → A: Pressing the mark shows the same words as hover and focus. _(agent-resolved: spec review round 1; .specify/memory/constitution.md#VI. Linux Daemons, Web Client Reach)_
+- Q: At which sizes do the press counts to another coordinator's question hold? → A: At 1440x900 and 390x844; a wide screen without the right column may take 2. _(agent-resolved: spec review round 1; docs/development/ui-design-rules.md#Coordinator desk)_
+
 ## Terms
 
 - **Main screen**: the coordinator desk in every view it has: chat, board, workers, needs you, queue, a
@@ -80,7 +90,7 @@ screen wide and on a phone (in the menu) and read the status there; no strip is 
    nor plan usage; they return with the connection, without a reload.
 6. **Given** the list is collapsed on a wide screen, **Then** a mark at its foot tells connected, not
    connected and plan warning apart by more than colour, and gives the whole status in words on hover, on
-   keyboard focus and to a screen reader.
+   keyboard focus, when pressed (also by touch) and to a screen reader.
 
 ---
 
@@ -101,6 +111,9 @@ select coordinator A and open both, on a wide screen (list open and collapsed) a
    collapsed, and leads to them.
 3. **Given** a phone with A selected, **When** the user opens the menu, **Then** the counts of scenarios 1
    and 2 are there and lead to the same places.
+4. **Given** a phone with A selected and the menu closed, **When** B has a question or a session waits as
+   counted on "All sessions", **Then** the menu button carries a mark, also said to a screen reader; **When**
+   neither is left, **Then** the mark goes without a reload.
 
 ---
 
@@ -116,7 +129,8 @@ select coordinator A and open both, on a wide screen (list open and collapsed) a
   shows in the box without a reload; plan usage and counts update on their own.
 - **Long content**: a long message scrolls inside the field and the control row stays in view; long
   coordinator, model and daemon names are cut, with the full text available; with many daemons or a low window
-  the coordinators stay reachable and the status never pushes "All sessions" out of view.
+  the coordinators stay reachable, the status never pushes "All sessions" out of view, and the plan usage
+  lines scroll within the status (FR-008).
 - **Widths**: the box follows its own width, not the window's: from 320 px up, controls that do not fit move
   into "+", and neither the row nor the page scrolls sideways, also with the longer Polish texts.
 - **Phone with something waiting**: the first waiting item and the whole message box are both in view at
@@ -151,6 +165,8 @@ select coordinator A and open both, on a wide screen (list open and collapsed) a
   unchanged.
 - **FR-008**: The coordinator list MUST show the status at its foot, under "All sessions" and set apart from
   it; on a phone at the foot of the menu. It MUST stay in view while the coordinators scroll.
+  Where the height is short, the connection and the daemon count MUST stay in view and the plan usage lines
+  MUST scroll, by pointer, touch and keyboard, in an area of limited height.
 - **FR-009**: The status MUST show the connection in words and with a mark, the number of daemons online out of
   all, and per online daemon its plan usage: window, percentage, reset time, and the warning in colour and
   words at or over the warning level. Every plan window MUST stay available as today (hover and screen
@@ -163,9 +179,10 @@ select coordinator A and open both, on a wide screen (list open and collapsed) a
 - **FR-011**: What waits for the user MUST be countable and openable from the coordinator list: per
   coordinator on its row, and for sessions on "All sessions", with the list open, collapsed, and in the phone's
   menu.
-- **FR-012**: On a phone the menu is closed most of the time. [NEEDS CLARIFICATION: should the phone's menu
-  button carry a mark while something waits outside the selected coordinator? The strip said so without a
-  press; the issue asks that it "can still be seen", yet puts the header out of scope.]
+- **FR-012**: On a phone the menu button MUST carry a small mark while the menu shows a count on another
+  coordinator's row or on "All sessions", and its name for a screen reader MUST say that something waits. The
+  count on the selected coordinator's own row MUST NOT set it; the header's needs-you badge shows that. Nothing
+  else is added to the header.
 
 **Cross-cutting**
 
@@ -174,7 +191,7 @@ select coordinator A and open both, on a wide screen (list open and collapsed) a
   dark and light themes.
 - **FR-015**: End-to-end tests MUST cover, wide and at phone width: nothing below the message box, each
   control of FR-002 used from the box, the status in the list and in the phone's menu including the plan
-  warning, and opening another coordinator's question.
+  warning, opening another coordinator's question, and the mark on the phone's menu button.
 - **FR-016**: The user guide (web client and coordinators pages) and the project's UI design rules for the
   message box and the main screen MUST describe the new layout in the same change.
 
@@ -187,8 +204,9 @@ select coordinator A and open both, on a wide screen (list open and collapsed) a
 - **SC-002**: 7 of 7 controls (attach, commands, mode, effort, model, expand, send) work by pointer and by
   keyboard alone at both sizes; each acts, or opens its choices, within two presses.
 - **SC-003**: The status is readable with 0 presses on a wide screen with the list open, and with 1 on a phone.
-- **SC-004**: Another coordinator's question is on screen within 1 press on a wide screen and 2 on a phone; the
-  list of waiting sessions within 1 and 2.
+- **SC-004**: Another coordinator's first waiting question is on screen within 1 press at 1440x900 and 2 at
+  390x844; on a wide screen without the right column, within 2. The list of waiting sessions is on screen
+  within 1 press at 1440x900 and 2 at 390x844.
 - **SC-005**: The changed screens pass the product's automated accessibility, translation-completeness,
   right-to-left and dark/light screenshot checks with no findings.
 
@@ -207,4 +225,4 @@ select coordinator A and open both, on a wide screen (list open and collapsed) a
 
 - The status strip on All sessions.
 - Any change to what the controls do.
-- The header (but see FR-012) and the right column.
+- The header (except the mark of FR-012) and the right column.
