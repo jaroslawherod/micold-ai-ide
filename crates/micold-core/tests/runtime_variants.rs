@@ -119,6 +119,12 @@ fn saved_settings_hold_no_retired_key() {
     std::fs::write(&path, r#"{"daemon":{"sandbox":{}}}"#).unwrap();
     assert_eq!(
         micold_core::platform::settings::retired_settings_refusal(&path).as_deref(),
-        Some("unsupported config: key \"daemon.sandbox\" was removed; run micold-daemon config --migrate")
+        Some(
+            format!(
+                "unsupported config: key \"daemon.sandbox\" in {0} was removed; run micold-daemon config --migrate {0}",
+                path.display()
+            )
+            .as_str()
+        )
     );
 }

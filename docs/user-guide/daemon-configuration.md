@@ -540,8 +540,9 @@ socket  = "/run/user/1000/micold/orchestrator.sock"  # optional
 
 - `enabled`: the daemon dials only when this is `true`. The default is `false`, and with the table
   absent the daemon behaves exactly as before: no task, no connection, no extra log line.
-- `socket`: the orchestrator's local socket. Absent, the daemon dials `orchestrator.sock` in its per-user
-  runtime directory.
+- `socket`: the orchestrator's local socket. Absent, the daemon dials
+  `/tmp/micold-<uid>/orchestrator.sock`. Set it when the orchestrator runs with `XDG_RUNTIME_DIR` set:
+  it then listens on `$XDG_RUNTIME_DIR/micold/orchestrator.sock`.
 
 The daemon never opens a new port for the link: it only connects out. The dial runs in the background,
 so a slow or absent orchestrator never delays a client. A lost link is dialled again by itself.
@@ -820,10 +821,11 @@ standard error and write it to the daemon's log as `fatal:`.
 | Message | What to do |
 |---|---|
 | `unsupported runtime "<kind>": Kubernetes is the only runtime (see docs/user-guide/kubernetes-daemons.md)` | The file's `daemon.kind` is `<kind>`, or there is none (`<missing>`, also when no file is found). Run the daemon [in a pod](kubernetes-daemons.md), with `kind = "kubernetes"`. |
-| `unsupported config: key "<key>" was removed; run micold-daemon config --migrate` | `settings.json` still holds a [retired key](#removing-the-settings-keys-of-the-retired-runtimes). Remove it as below. |
+| `unsupported config: key "<key>" in <path> was removed; run micold-daemon config --migrate <path>` | The `settings.json` at `<path>` still holds a [retired key](#removing-the-settings-keys-of-the-retired-runtimes). Remove it as below. |
 
 Migrate **after** the upgrade: the previous release writes the retired keys again each time it saves.
-Where the daemon runs as a process you can reach, run `micold-daemon config --migrate` and start it again.
+Where the daemon runs as a process you can reach, run the command
+the message gives and start it again.
 A pod that restarts in a loop cannot be entered with `kubectl exec`, so run the command in a pod of
 its own on the same volume:
 

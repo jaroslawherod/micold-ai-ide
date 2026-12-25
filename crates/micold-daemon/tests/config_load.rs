@@ -166,7 +166,8 @@ fn the_real_binary_refuses_a_retired_settings_key_with_exit_2_naming_it_and_the_
         assert_eq!(code, Some(2), "{settings}: {stderr}");
         assert!(
             stderr.contains(&format!(
-                "unsupported config: key \"{key}\" was removed; run micold-daemon config --migrate"
+                "unsupported config: key \"{key}\" in {0} was removed; run micold-daemon config --migrate {0}",
+                dir.path().join("settings.json").display()
             )),
             "{settings}: {stderr}"
         );
@@ -176,6 +177,53 @@ fn the_real_binary_refuses_a_retired_settings_key_with_exit_2_naming_it_and_the_
             "start-up never changes the file"
         );
     }
+}
+
+/// A daemon about to go stateless deletes its settings file, so a retired key in it stops nothing
+/// (`refuse_retired_settings`). The same file without the confirmations is refused.
+#[test]
+fn the_real_binary_starts_on_a_retired_settings_key_when_it_is_about_to_go_stateless() {
+    use micold_daemon::fleet::migration_files::{CONFIRMED, CONFIRMED_2};
+
+    let dir = tempfile::tempdir().unwrap();
+    let settings = put(
+        dir.path(),
+        "settings.json",
+        r#"{"settings_version":4,"daemon":{"sandbox":{}}}"#,
+    );
+    let config = put(
+        dir.path(),
+        "daemon.toml",
+        &config_text("t", "", "[orchestrator_link]\nenabled = true"),
+    );
+    let run = dir.path().join("run");
+    std::fs::create_dir_all(&run).unwrap();
+    let (code, stderr) = refused_start(dir.path(), None);
+    assert_eq!(code, Some(2), "not confirmed yet: {stderr}");
+
+    put(dir.path(), &format!("github/{CONFIRMED}"), "1");
+    put(dir.path(), &format!("github/{CONFIRMED_2}"), "1");
+    let mut child = Command::new(DAEMON_BIN)
+        .arg("--config")
+        .arg(&config)
+        .env("MICOLD_DATA_DIR", dir.path())
+        .env("HOME", dir.path())
+        .env("XDG_RUNTIME_DIR", &run)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut exited = None;
+    while settings.exists() && exited.is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        exited = child.try_wait().unwrap();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(exited, None, "the daemon exited instead of starting");
+    assert!(!settings.exists(), "the stateless daemon keeps no settings");
 }
 
 #[test]

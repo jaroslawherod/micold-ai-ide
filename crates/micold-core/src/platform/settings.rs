@@ -1105,8 +1105,11 @@ pub fn retired_settings_refusal(path: &Path) -> Option<String> {
     let text = std::fs::read_to_string(path).ok()?;
     let document: serde_json::Value = serde_json::from_str(&text).ok()?;
     let key = retired_keys_in(&document).into_iter().next()?;
+    // The path is in the command too: without it the command takes the default data directory's
+    // file, which is another one when `daemon.data_dir` is set.
+    let path = path.display();
     Some(format!(
-        "unsupported config: key \"{key}\" was removed; run micold-daemon config --migrate"
+        "unsupported config: key \"{key}\" in {path} was removed; run micold-daemon config --migrate {path}"
     ))
 }
 

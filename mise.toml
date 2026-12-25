@@ -38,14 +38,6 @@ ffmpeg = "8"
 # at once still means sixteen jobs, which oversubscribes RAM and stalls the
 # machine on swap I/O. Set MICOLD_NO_BUILD_LOCK=1 to bypass the lock for a
 # one-off run.
-#
-# The interactive tasks below pass --no-lock: they share the target directory,
-# but stay in the foreground for as long as you use the app, and holding the
-# build lock for that whole time would block every other worktree.
-
-[tasks.daemon]
-description = "Run the session daemon directly"
-run = "{{config_root}}/scripts/dev/build-lock.sh --no-lock cargo run -p micold-orchestrator --bin micold-daemon"
 
 [tasks.client-test]
 description = "Web client: install, lint, typecheck and Jest with coverage (#1735, FR-002)"

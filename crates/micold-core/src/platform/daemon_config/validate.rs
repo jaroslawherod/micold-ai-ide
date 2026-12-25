@@ -306,7 +306,6 @@ impl<'a> Doc<'a> {
         }
     }
 
-    /// A deserialization failure: V1 for an unknown key, otherwise a type or missing-key error.
     /// The one runtime (#2492, FR-003): `false` after a finding for a file whose `daemon.kind` is
     /// missing or names a removed runtime. Before the typed parse, so the file of a removed runtime
     /// is refused for that and not for a key only it had.
@@ -329,6 +328,7 @@ impl<'a> Doc<'a> {
         false
     }
 
+    /// A deserialization failure: V1 for an unknown key, otherwise a type or missing-key error.
     fn structural(&self, out: &mut Vec<ConfigError>, error: &toml::de::Error) {
         let message = error.message();
         let span = error.span();

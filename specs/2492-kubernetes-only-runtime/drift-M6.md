@@ -8,6 +8,14 @@ daemon start-up out of `main.rs`. These are the other files.
 |---|---|
 | .gitattributes | the 027 settings contract shows the removed `daemon` block, so it is no longer a test input but documentation (T035) |
 | .github/workflows/ci.yml | the CI job, task, map row, page and Cargo targets of the deleted `sandbox_real_*` daemon suites, as PR #3002 has them; Cargo.toml also has the renamed `pod_git_setup_without_data_dir` (T034) |
+| README.md | the removed `daemon` task is replaced by `local-stack` (review A round 1, F5) |
+| apps/client/src/features/fleet/DaemonConnections.tsx | a removed kind is shown as "runtime no longer supported" (US5 scenario 1, review B round 1, F1) |
+| apps/client/src/i18n/en.json | the text of that line (US5 scenario 1) |
+| apps/client/src/i18n/pl.json | the text of that line (US5 scenario 1) |
+| apps/client/tests/features/fleet/removedRuntime.test.tsx | the test of that line (US5 scenario 1) |
+| crates/micold-orchestrator/tests/pod_unreachable.rs | `daemon.home` applies whatever the image (review A round 1, F3) |
+| docs/user-guide/orchestrator-mode.md | the default link socket and the kinds listed (review A round 1, F4) |
+| docs/user-guide/web-client.md | the "no longer supported" line (US5 scenario 1) |
 | crates/micold-core/src/fleet/announce.rs | `RecordKind`: a stored or announced removed kind is kept by name, so one old row does not make the registry load fail (T033, FR-008) |
 | crates/micold-core/src/fleet/endpoint.rs | branches on the removed kinds and the helper with no caller left (T034) |
 | crates/micold-core/src/fleet/record.rs | `RecordKind`: a stored or announced removed kind is kept by name, so one old row does not make the registry load fail (T033, FR-008) |
@@ -140,7 +148,7 @@ daemon start-up out of `main.rs`. These are the other files.
 | scripts/tests/documentation-set.test.sh | the 027 settings contract shows the removed `daemon` block, so it is no longer a test input but documentation (T035) |
 | scripts/tests/retired-env-release.test.sh | starts the release daemon, now with a kubernetes file (T034) |
 
-`MISSING contracts/daemon-startup.md`: the contract is implemented as written and needed no change; its
+The contract `contracts/daemon-startup.md` changed in review round 1 (the refusal names the file's path); its
 "Subcommands" line belongs to M9.
 
 `MISSING crates/micold-daemon/src/main.rs`: start-up is `platform/cli.rs` since the restructure.

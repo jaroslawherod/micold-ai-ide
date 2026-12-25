@@ -1067,25 +1067,21 @@ pub(crate) fn image_reference() -> String {
     crate::platform::settings::current().image.clone()
 }
 
-/// The `HOME` a container daemon must run with: `daemon.home` when the daemon is in a container
-/// (`image` non-empty) and `HOME` is something else. sshd resets `HOME` to the image user's passwd
-/// home, so a daemon started through it sent every session's conversations, sign-ins and config
-/// into the image's ephemeral layer, lost with the container (#1459). `None`: nothing to change.
-pub fn container_home_fix(
-    image: &str,
-    micold_home: Option<&std::ffi::OsStr>,
+/// The `HOME` the daemon must run with: `daemon.home` when it is set and `HOME` is something else,
+/// so that sessions keep their conversations, sign-ins and config where the file says and not in
+/// the image's ephemeral layer (#1459). `None`: nothing to change.
+pub fn home_fix(
+    configured: Option<&std::ffi::OsStr>,
     home: Option<&std::ffi::OsStr>,
 ) -> Option<PathBuf> {
-    let wanted = micold_home.filter(|h| !h.is_empty())?;
-    (!image.is_empty() && home != Some(wanted)).then(|| PathBuf::from(wanted))
+    let wanted = configured.filter(|h| !h.is_empty())?;
+    (home != Some(wanted)).then(|| PathBuf::from(wanted))
 }
 
-/// Make this daemon's `HOME` the container's `daemon.home`, before anything reads it, so the
-/// sessions it spawns keep their data where the container mounts it ([`container_home_fix`]).
+/// Make this daemon's `HOME` the configured `daemon.home`, before anything reads it ([`home_fix`]).
 /// Call it once, at startup, before other threads exist.
-pub fn align_container_home() {
-    let fix = container_home_fix(
-        &image_reference(),
+pub fn align_home() {
+    let fix = home_fix(
         crate::platform::settings::current()
             .home
             .as_deref()
@@ -1093,7 +1089,7 @@ pub fn align_container_home() {
         std::env::var_os("HOME").as_deref(),
     );
     if let Some(home) = fix {
-        tracing::info!(home = %home.display(), "container HOME differs from daemon.home; using daemon.home");
+        tracing::info!(home = %home.display(), "HOME differs from daemon.home; using daemon.home");
         std::env::set_var("HOME", home);
     }
 }
@@ -14050,29 +14046,23 @@ mod setup_lock_tests {
 }
 
 #[cfg(test)]
-mod container_home_tests {
+mod home_fix_tests {
     use super::*;
     use std::ffi::OsStr;
 
-    /// #1459: a container daemon whose `HOME` is not `MICOLD_HOME` writes user data into the image
-    /// layer; it takes `MICOLD_HOME` instead, and only in a container.
+    /// #1459, #2492: `daemon.home` is the daemon's `HOME` whenever the file sets it; the image the
+    /// daemon runs in plays no part.
     #[test]
-    fn a_container_daemon_takes_micold_home_as_its_home() {
-        let fix = |image, micold: Option<&str>, home: Option<&str>| {
-            container_home_fix(image, micold.map(OsStr::new), home.map(OsStr::new))
+    fn a_daemon_takes_the_configured_home_as_its_home() {
+        let fix = |configured: Option<&str>, home: Option<&str>| {
+            home_fix(configured.map(OsStr::new), home.map(OsStr::new))
         };
-        assert_eq!(
-            fix("img", Some("/home/jaro"), Some("/home/node")),
-            Some(PathBuf::from("/home/jaro"))
-        );
-        assert_eq!(
-            fix("img", Some("/home/jaro"), None),
-            Some(PathBuf::from("/home/jaro"))
-        );
-        assert_eq!(fix("img", Some("/home/jaro"), Some("/home/jaro")), None);
-        assert_eq!(fix("img", None, Some("/home/node")), None);
-        assert_eq!(fix("img", Some(""), Some("/home/node")), None);
-        assert_eq!(fix("", Some("/home/jaro"), Some("/home/node")), None);
+        let wanted = Some(PathBuf::from("/home/jaro"));
+        assert_eq!(fix(Some("/home/jaro"), Some("/home/node")), wanted);
+        assert_eq!(fix(Some("/home/jaro"), None), wanted);
+        assert_eq!(fix(Some("/home/jaro"), Some("/home/jaro")), None);
+        assert_eq!(fix(None, Some("/home/node")), None);
+        assert_eq!(fix(Some(""), Some("/home/node")), None);
     }
 }
 

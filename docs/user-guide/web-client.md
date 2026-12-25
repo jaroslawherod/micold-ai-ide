@@ -1014,7 +1014,8 @@ save.
   configuration file, cannot be changed here: its script is set where it is provisioned.
 - **Daemons.** The **Connections** card at the top of the section lists every daemon the orchestrator knows, online or not, with
   its kind, protocol version and when it last answered, as a relative time ("Last seen 3 hours
-  ago"); point at it or reach it with Tab for the full date and time. **Reconnect** ends a linked daemon's link;
+  ago"); point at it or reach it with Tab for the full date and time. An entry whose kind was removed
+  (`host`, `ssh`, `container`) stays in the list and reads "runtime no longer supported". **Reconnect** ends a linked daemon's link;
   the daemon dials again by itself within a few seconds, and the row shows it offline and online
   again. **Forget** is for a daemon that is not linked: after you confirm it leaves the list and its
   projects and sessions disappear from the web client. Nothing on the daemon's machine is removed,

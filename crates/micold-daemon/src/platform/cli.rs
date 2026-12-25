@@ -177,8 +177,8 @@ fn start() -> Result<(), Fatal> {
         })
     };
     crate::platform::config_watch::keep_startup_file(file);
-    // Before the runtime has threads: a container daemon runs with the container's home (#1459).
-    crate::platform::state::align_container_home();
+    // Before the runtime has threads: the daemon runs with `daemon.home` (#1459).
+    crate::platform::state::align_home();
     // The start script (#1533) runs here: after the home is settled, before the runtime exists (so
     // `set_var` is sound) and so before anything listens (SC-004).
     if let Some((plan, time_zone_configured, home_configured)) = script {

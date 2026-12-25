@@ -455,6 +455,7 @@
   "settings.daemons.title": "Daemons",
   "settings.daemons.none": "No daemon is known.",
   "settings.daemons.details": "{kind} · protocol {version}",
+  "settings.daemons.unsupportedKind": "{kind}: runtime no longer supported",
   "settings.daemons.lastSeen": "Last seen",
   "settings.daemons.neverSeen": "Never seen",
   "settings.daemons.reconnect": "Reconnect",
