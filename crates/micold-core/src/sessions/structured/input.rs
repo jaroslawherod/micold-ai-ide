@@ -63,6 +63,8 @@ pub enum Submit {
 pub enum QueueRefusal {
     /// The entry was delivered or removed meanwhile.
     Gone,
+    /// The entry has another number of pictures than the edit was made against (#3001 R4).
+    PicturesChanged,
     /// The edit would leave the entry with nothing to send.
     Blank,
     /// The edit would make the entry a command the CLI never gets: `/model` or a terminal-only
@@ -70,10 +72,23 @@ pub enum QueueRefusal {
     Refused(UserMessageRefusal),
 }
 
+impl QueueRefusal {
+    /// The refusal's name on the wire (`OperationError.detail`, #3001): a client words it itself.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Gone => "gone",
+            Self::PicturesChanged => "pictures_changed",
+            Self::Blank => UserMessageRefusal::Blank.code(),
+            Self::Refused(why) => why.code(),
+        }
+    }
+}
+
 impl fmt::Display for QueueRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Gone => f.write_str("That message was already sent or removed"),
+            Self::PicturesChanged => f.write_str("The pictures of that message changed meanwhile"),
             Self::Blank => UserMessageRefusal::Blank.fmt(f),
             Self::Refused(why) => why.fmt(f),
         }
@@ -102,27 +117,23 @@ pub struct SessionInput {
     revision: u64,
 }
 
-impl Default for SessionInput {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl SessionInput {
-    pub fn new() -> Self {
+    /// An empty queue whose turns and entries count from `first`. The daemon gives a number no
+    /// earlier run of it reached (#3001 R5), so an id kept over a restart names nothing.
+    pub fn starting_at(first: u64) -> Self {
         Self {
             queue: VecDeque::new(),
             hold: false,
-            next_turn: 1,
-            next_entry: 1,
+            next_turn: first,
+            next_entry: first,
             revision: 0,
         }
     }
 
-    /// The queue a saved one restores (research R9): `messages` in order, with fresh ids, on hold
-    /// when there are any (Q1).
-    pub fn restored(messages: Vec<Message>) -> Self {
-        let mut input = Self::new();
+    /// The queue a saved one restores (research R9): `messages` in order, with fresh ids from `first`
+    /// ([`Self::starting_at`]), on hold when there are any (Q1).
+    pub fn restored(messages: Vec<Message>, first: u64) -> Self {
+        let mut input = Self::starting_at(first);
         for message in messages {
             let id = input.next_entry();
             input.queue.push_back(QueuedMessage {
@@ -252,6 +263,11 @@ impl SessionInput {
         }
     }
 
+    /// Whether entry `id` still waits.
+    pub fn check(&self, id: QueueEntryId) -> Result<(), QueueRefusal> {
+        self.position(id).map(drop)
+    }
+
     fn position(&self, id: QueueEntryId) -> Result<usize, QueueRefusal> {
         self.queue
             .iter()
@@ -260,14 +276,21 @@ impl SessionInput {
     }
 
     /// Replace entry `id`'s text and keep only its pictures at the indexes `keep`, in place
-    /// (FR-020); `Blank` when nothing would be left to send.
+    /// (FR-020). `expected` is how many pictures it had when the edit began: pictures only ever
+    /// leave an entry, so an equal count is an equal set, and another one is `PicturesChanged`
+    /// (#3001 R4); `None` is not checked. `Blank` when nothing would be left to send.
     pub fn edit(
         &mut self,
         id: QueueEntryId,
         text: String,
         keep: &[u32],
+        expected: Option<u32>,
     ) -> Result<(), QueueRefusal> {
         let at = self.position(id)?;
+        let pictures = self.queue[at].message.images.len();
+        if expected.is_some_and(|expected| expected as usize != pictures) {
+            return Err(QueueRefusal::PicturesChanged);
+        }
         let images: Vec<ImageAttachment> = self.queue[at]
             .message
             .images

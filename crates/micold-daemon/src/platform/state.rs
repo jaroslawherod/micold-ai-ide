@@ -119,6 +119,15 @@ type TaskSessionEnv = (
 /// At most this many SSH aliases of github.com are held (#1475).
 const MAX_SSH_GITHUB_ALIASES: usize = 256;
 
+/// A number above every input id an earlier run of this daemon gave (#3001 R5): the start time in
+/// milliseconds times 1000. Below 2^53 until the year 2255, so a JSON number carries it exactly.
+fn first_input_id() -> u64 {
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    (started.as_millis() as u64).saturating_mul(1000)
+}
+
 /// The daemon's shared, mutable runtime state.
 pub struct DaemonState {
     inner: Mutex<Inner>,
@@ -394,6 +403,9 @@ struct Inner {
     /// research R1). Made by the session's first process start, kept across its processes, and
     /// dropped with its event stream.
     structured_inputs: HashMap<SessionId, SessionInput>,
+    /// The first turn and entry id of this run's inputs (#3001 R5): its start time, so none repeats
+    /// after a restart.
+    first_input_id: u64,
     /// Where a queue's snapshots go to be saved (#941 research R9): the queue writer's channel,
     /// made with the history store; `None` without one.
     queue_saves: Option<std::sync::mpsc::Sender<QueueSnapshot>>,
@@ -1565,6 +1577,7 @@ impl DaemonState {
                 resumed: std::collections::HashSet::new(),
                 event_streams: HashMap::new(),
                 structured_inputs: HashMap::new(),
+                first_input_id: first_input_id(),
                 queue_saves: None,
                 queue_generation: 0,
                 queue_saved: HashMap::new(),
@@ -10595,14 +10608,18 @@ impl DaemonState {
                 }
                 let stream = Arc::clone(entry.insert(Arc::new(loaded)));
                 if !queue.is_empty() && !inner.structured_inputs.contains_key(&id) {
-                    let restored = SessionInput::restored(queue);
+                    let restored = SessionInput::restored(queue, inner.first_input_id);
                     // What the file holds already: saved again only after a change.
                     inner.queue_saved.insert(id, restored.revision());
                     inner.structured_inputs.insert(id, restored);
                     Self::broadcast_input(&inner, id);
                 } else if queue_damaged {
                     // Its file is replaced by the empty queue's: removed.
-                    inner.structured_inputs.entry(id).or_default();
+                    let first = inner.first_input_id;
+                    inner
+                        .structured_inputs
+                        .entry(id)
+                        .or_insert_with(|| SessionInput::starting_at(first));
                     Self::save_queue_locked(&mut inner, id);
                 }
                 stream
@@ -12333,10 +12350,11 @@ impl DaemonState {
     /// A structured process of `session` was registered: its input is made on the first start,
     /// a non-empty queue stays on hold (Q1), and every window is told.
     fn structured_process_started(inner: &mut Inner, session: SessionId) {
+        let first = inner.first_input_id;
         inner
             .structured_inputs
             .entry(session)
-            .or_default()
+            .or_insert_with(|| SessionInput::starting_at(first))
             .on_process_start();
         Self::broadcast_input(inner, session);
     }
@@ -12416,10 +12434,11 @@ impl DaemonState {
         if inner.switching.contains_key(&session) {
             // Neither the process being ended nor the one starting gets it (#943 FR-025).
             Self::refuse_app_handled(inner, session, &message.text)?;
+            let first = inner.first_input_id;
             inner
                 .structured_inputs
                 .entry(session)
-                .or_default()
+                .or_insert_with(|| SessionInput::starting_at(first))
                 .queue_held(message, client)?;
             Self::save_queue_locked(inner, session);
             Self::broadcast_input(inner, session);
@@ -12445,7 +12464,11 @@ impl DaemonState {
             None => return Err(UserMessageRefusal::NotRunning),
         };
         let running = child.is_running();
-        let input = inner.structured_inputs.entry(session).or_default();
+        let first = inner.first_input_id;
+        let input = inner
+            .structured_inputs
+            .entry(session)
+            .or_insert_with(|| SessionInput::starting_at(first));
         let mut delivery = {
             let mut turn = child.turn();
             match input.submit(message, client, !turn.is_idle(), running)? {
@@ -12613,7 +12636,8 @@ impl DaemonState {
         self.change_queue_to(session, None, change)
     }
 
-    /// Edit `entry` of `session`'s queue to `text`, keeping the pictures at `keep`, as
+    /// Edit `entry` of `session`'s queue to `text`, keeping the pictures at `keep` of the
+    /// `pictures` it had when the edit began, as
     /// [`Self::change_queue`]; an edit into `/model` or a terminal-only command is refused as a
     /// send of it is, and the entry keeps its text (#943 FR-010, FR-018).
     pub fn edit_queue(
@@ -12622,23 +12646,30 @@ impl DaemonState {
         entry: QueueEntryId,
         text: String,
         keep: &[u32],
+        pictures: Option<u32>,
     ) -> Result<((), Option<Delivery>), QueueRefusal> {
         let checked = text.clone();
-        self.change_queue_to(session, Some(&checked), |input| {
-            input.edit(entry, text, keep)
+        self.change_queue_to(session, Some((entry, &checked)), |input| {
+            input.edit(entry, text, keep, pictures)
         })
     }
 
-    /// [`Self::change_queue`], refused first when `text` is a command the CLI never gets.
+    /// [`Self::change_queue`], refused first when the edited entry no longer waits, then when its
+    /// new text is a command the CLI never gets (#3001: a sent message always says so).
     fn change_queue_to<T>(
         &self,
         session: SessionId,
-        text: Option<&str>,
+        edited: Option<(QueueEntryId, &str)>,
         change: impl FnOnce(&mut SessionInput) -> Result<T, QueueRefusal>,
     ) -> Result<(T, Option<Delivery>), QueueRefusal> {
         let mut guard = self.lock();
         let inner = &mut *guard;
-        if let Some(text) = text {
+        if let Some((entry, text)) = edited {
+            inner
+                .structured_inputs
+                .get(&session)
+                .ok_or(QueueRefusal::Gone)?
+                .check(entry)?;
             Self::refuse_app_handled(inner, session, text).map_err(QueueRefusal::Refused)?;
         }
         let input = inner
@@ -12712,7 +12743,11 @@ impl DaemonState {
             if !child.is_running() {
                 return None;
             }
-            let input = inner.structured_inputs.entry(session).or_default();
+            let first = inner.first_input_id;
+            let input = inner
+                .structured_inputs
+                .entry(session)
+                .or_insert_with(|| SessionInput::starting_at(first));
             let mut state = child.turn();
             let ask = match state.ask_interrupt(turn) {
                 InterruptOutcome::Write { ask } => Some(ask),

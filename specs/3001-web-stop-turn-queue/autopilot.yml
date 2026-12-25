@@ -12,15 +12,15 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-42w8e0
 started: 2026-12-25
-phase: tasks
-next_step: "Open the design PR"
+phase: implement
+next_step: "M1: implement T008 onward"
 prs: []
 milestones:
   - id: M1
     tasks: T001-T048
     tier: full
     deliverable: "Stop a turn, edit, take back, remove and release queued messages, and read a cut permission request in the web client"
-    state: queued
+    state: running
 tasks:
   - id: spec
     unit: Spec unit
@@ -58,6 +58,25 @@ tasks:
       - gate: rust-and-jest
         status: excluded
         reason: documents only
+  - id: M1
+    unit: Milestone M1
+    model: opus
+    effort: default
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: pending
+      - gate: jest-and-playwright-mock
+        status: run
+        result: pending
+      - gate: macos-cross-check
+        status: excluded
+        reason: no target_os arm changes
+      - gate: kind-e2e
+        status: excluded
+        reason: cannot run in a cloud thread, CI runs it
 decisions:
   - id: D1
     phase: spec

@@ -400,7 +400,8 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 130 → 131 for #2995's cut-off turn (`SessionSummary::{interrupted_at, state_since}`).
 /// 131 → 132 for #2811's session picks (`SessionCreate.effort`, `CoordinatorSessionStart` and
 /// `WorkspaceProvision` `{model, effort}`, `SessionSummary.reported_model`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 132;
+/// 132 → 133 for #3001's checked queue edit (`QueueEdit.pictures`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 133;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

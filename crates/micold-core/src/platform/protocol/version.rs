@@ -408,10 +408,16 @@
 /// `WorkspaceProvision` `{model, effort}` (other than Default only to a daemon announcing
 /// `session-picks/1`) and `SessionSummary.reported_model` (defaulted fields;
 /// `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 132;
+/// And 132 → 133 for #3001's checked queue edit: `QueueEdit.pictures` (a defaulted field: an older
+/// daemon ignores it, so the orchestrator refuses an edit of a message with pictures there, see
+/// [`QUEUE_EDIT_CHECK_PROTOCOL_VERSION`]; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 133;
 
 /// The first protocol version whose `SessionCreate` carries `model` (#1737 M2).
 pub const MODEL_AT_CREATE_PROTOCOL_VERSION: u32 = 129;
+
+/// The first protocol version whose daemon checks `QueueEdit.pictures` (#3001 R4).
+pub const QUEUE_EDIT_CHECK_PROTOCOL_VERSION: u32 = 133;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside

@@ -18,21 +18,21 @@ Short names: `core` = `crates/micold-core`, `daemon` = `crates/micold-daemon`, `
 
 ## Phase 1: Setup
 
-- [ ] T001 Merge `origin/main` and check that #2999 kept `TurnInterrupt`, `QueueEdit`, `QueueRemove`, `QueueTake`, `QueueRelease`, `PermissionInput`, `StructuredInput` and `InterruptAsked` in `crates/micold-core/src/platform/protocol/messages.rs` and `crates/micold-daemon/src/platform/server.rs`
+- [X] T001 Merge `origin/main` and check that #2999 kept `TurnInterrupt`, `QueueEdit`, `QueueRemove`, `QueueTake`, `QueueRelease`, `PermissionInput`, `StructuredInput` and `InterruptAsked` in `crates/micold-core/src/platform/protocol/messages.rs` and `crates/micold-daemon/src/platform/server.rs`
 
 ## Phase 2: Foundational (core, daemon, input relay)
 
 ### Tests
 
-- [ ] T002 [P] Failing tests in `crates/micold-core/tests/structured_input.rs`: `edit(id, text, keep, expected)` checks in the order `Gone`, `PicturesChanged`, `Blank`; `None` is not checked; `QueueRefusal::name()` is `gone`, `pictures_changed`, `blank` or the message refusal's own name; `starting_at(first)` and `restored(messages, first)` count ids of turns and entries from `first`
-- [ ] T003 [P] Failing tests in `crates/micold-core/tests/protocol_roundtrip.rs` and `tests/structured_wire.rs`: a `QueueEdit` frame without `pictures` reads as `None`; give the `ClientMsg::QueueEdit` built in `crates/micold-daemon/tests/structured_commands.rs` and `structured_effort.rs` the new field
-- [ ] T004 Failing tests in `crates/micold-daemon/tests/structured_input.rs` and `tests/structured_input_saved.rs`: `OperationError.detail` of each refused queue change; an edit of a gone entry to `/model` says `gone`; ids after a daemon restart do not repeat
+- [X] T002 [P] Failing tests in `crates/micold-core/tests/structured_input.rs`: `edit(id, text, keep, expected)` checks in the order `Gone`, `PicturesChanged`, `Blank`; `None` is not checked; `QueueRefusal::name()` is `gone`, `pictures_changed`, `blank` or the message refusal's own name; `starting_at(first)` and `restored(messages, first)` count ids of turns and entries from `first`
+- [X] T003 [P] Failing tests in `crates/micold-core/tests/protocol_roundtrip.rs` and `tests/structured_wire.rs`: a `QueueEdit` frame without `pictures` reads as `None`; give the `ClientMsg::QueueEdit` built in `crates/micold-daemon/tests/structured_commands.rs` and `structured_effort.rs` the new field
+- [X] T004 Failing tests in `crates/micold-daemon/tests/structured_input.rs` and `tests/structured_input_saved.rs`: `OperationError.detail` of each refused queue change; an edit of a gone entry to `/model` says `gone`; ids after a daemon restart do not repeat
 
 ### Implementation
 
-- [ ] T005 `SessionInput::{starting_at, restored(messages, first), edit(.., expected)}` and `QueueRefusal::{PicturesChanged, name}` in `crates/micold-core/src/sessions/structured/input.rs`
-- [ ] T006 `ClientMsg::QueueEdit.pictures: Option<u32>` (`#[serde(default)]`), protocol 133, `QUEUE_EDIT_CHECK_PROTOCOL_VERSION = 133`, `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97, in `crates/micold-core/src/platform/protocol/{messages,version}.rs` with its schema-hash expectation
-- [ ] T007 First id of a run = start time in ms × 1000 (research R5), the refusal's name in `OperationError.detail`, and the entry-gone check before the command check, in `crates/micold-daemon/src/platform/{state,server}.rs`
+- [X] T005 `SessionInput::{starting_at, restored(messages, first), edit(.., expected)}` and `QueueRefusal::{PicturesChanged, name}` in `crates/micold-core/src/sessions/structured/input.rs`
+- [X] T006 `ClientMsg::QueueEdit.pictures: Option<u32>` (`#[serde(default)]`), protocol 133, `QUEUE_EDIT_CHECK_PROTOCOL_VERSION = 133`, `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97, in `crates/micold-core/src/platform/protocol/{messages,version}.rs` with its schema-hash expectation
+- [X] T007 First id of a run = start time in ms × 1000 (research R5), the refusal's name in `OperationError.detail`, and the entry-gone check before the command check, in `crates/micold-daemon/src/platform/{state,server}.rs`
 - [ ] T008 Failing tests in `crates/micold-core/src/platform/client_api/session_input.rs` and `crates/micold-core/tests/client_api_schema.rs`: `SessionInputView`, `TurnView` tagged by `phase`, `StopView`, `QueuedView` (name and size, never bytes); the push `session_input`, `transcript_opened.{stream,input}` and `ContentEntry.interrupted`; `Debug` of these types prints lengths, never message text or picture names
 - [ ] T009 Add the types with that redacted `Debug`, the push `session_input`, `transcript_opened.{stream,input}` and `ContentEntry.interrupted` in `crates/micold-core/src/platform/client_api/{session_input,messages,mod}.rs` (no request yet: `holds::wakes` and the `ws.rs` dispatch have no wildcard, so each story adds its own); regenerate `packages/protocol/src/generated/client-api.ts` with `scripts/dev/api-types.sh`
 - [ ] T010 Failing test in `crates/micold-orchestrator/tests/orchestrator/ws_turn_queue.rs` (wire it in `tests/orchestrator/main.rs`): `transcript_opened.input` holds the input, later changes arrive as `session_input` with the open's `stream`, a reader gets both (FR-018), a terminal session is `not_structured` (FR-022)
