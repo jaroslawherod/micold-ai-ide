@@ -257,9 +257,18 @@ async fn two_failures_of_one_look_type_one_pointer() {
     let typed = stand.typed_to(&office);
     stand.listener.kill(&office.daemon);
     stand.goes_offline(&office.daemon).await;
-    stand.all_read().await;
     stand.listener.revive(&office.daemon).await;
     stand.settle().await;
+    // Its coordinator is told once that it is idle, which would come between.
+    until("it is idle", async || {
+        stand.passes(8).await;
+        let told = stand.told(&office).await;
+        told.iter().any(|(event, _)| event == "worker_idle")
+    })
+    .await;
+    // What is typed of the messages before has its time.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    stand.all_read().await;
     let before = typed();
     // As a start leaves them that lost a process and then its container.
     stand
