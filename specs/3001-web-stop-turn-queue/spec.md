@@ -173,8 +173,9 @@ check the end of the input is readable, then answer it.
 - **Stop at the moment the turn ends**: no error is shown and a later turn is never interrupted by it.
   Messages still waiting go on hold, as for any stop.
 - **Two windows edit the same message**: the last save wins, and both windows show it, except that a save
-  is refused when the message's pictures changed since that edit began: the user is told why, the typed
-  text is kept, and no picture they had dropped is ever sent.
+  is refused when the message's pictures changed since that edit began: the user is told why and the typed
+  text is kept. A refused save changes nothing: the choice of pictures made against the old set is never
+  applied to the new one, and the message stays as the other window saved it and may still be sent.
 - **Another window changes a message while it is being edited**: what the user typed stays; the list shows
   the message's new state.
 - **Two sessions at once** (Principle II): a stop, an edit or a release in one never reaches another. An
@@ -184,8 +185,9 @@ check the end of the input is readable, then answer it.
 - **An action fails** (the service does not answer): the user is told, and the waiting message, the draft
   and the typed text are kept.
 - **Taking back gets no answer**: the service may already have removed the message. When the message is
-  still in the queue, the composer is unchanged. When it is not, its text is put in the composer and the
-  user is told that it may have been sent or removed elsewhere, and names any pictures not returned.
+  still in the queue, the composer is unchanged. When it is not, its text is put in the composer, after any
+  draft typed there meanwhile, and the user is told that it may have been sent or removed elsewhere, and
+  which pictures were not returned.
 - **The background service restarts with messages waiting**: with **Save terminal history** on, they are
   shown again, on hold. With it off, the queue is empty afterwards, as the service does today, and the user
   is not told.

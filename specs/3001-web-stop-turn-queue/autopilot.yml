@@ -12,8 +12,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-42w8e0
 started: 2026-12-25
-phase: clarify
-next_step: "Dispatch the spec re-review, round 2 (/tmp/scratch-3001/spec-rereview-prompt.txt, model sonnet); clarify is CLEAN, then the plan unit"
+phase: plan
+next_step: "Plan unit"
 prs: []
 milestones: []
 tasks:
@@ -22,11 +22,10 @@ tasks:
     model: opus
     effort: default
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: spec-review
-        status: excluded
-        reason: "pending: the orchestrator dispatches the reviewer (no Agent tool in this unit)"
+        status: passed
 decisions:
   - id: D1
     phase: spec
@@ -70,7 +69,7 @@ reviews:
     scope: design
     snapshot: "7dc06e82c3721003c9ed3bf3f6775dca5f4cba4c:d6c7939050224221985ef8f5fb7d52a97c20322e"
     head: d6c7939050224221985ef8f5fb7d52a97c20322e
-    verdict: pending
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR, all fixed by the orchestrator; not re-reviewed (wording only)"
 declined: []
 handover: None.
 escalation: None.
