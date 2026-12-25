@@ -6,6 +6,7 @@ const i18next = require("eslint-plugin-i18next");
 const a11y = require("eslint-plugin-react-native-a11y");
 const hooks = require("eslint-plugin-react-hooks");
 const globals = require("globals");
+const designTokens = require("./eslint-rules/design-tokens");
 
 const PHYSICAL =
   "^(left|right|marginLeft|marginRight|paddingLeft|paddingRight|borderLeft.*|borderRight.*)$";
@@ -38,14 +39,32 @@ const colourLiterals = [
   { selector: `JSXAttribute[name.name=/${COLOUR_KEY}/][value.value=/${NAMED}/i]`, message: colourMessage },
 ];
 
+// The kit (src/ui) wraps these Paper components; a screen uses AppButton, AppTextField, AppDialog,
+// AppText, AppCard instead (#2381 M4). Other Paper imports (Menu, Icon, ...) stay allowed.
+const paperBan = {
+  paths: [
+    {
+      name: "react-native-paper",
+      importNames: ["Button", "TextInput", "Dialog", "Text", "Surface", "Card"],
+      message: "Use the kit in src/ui (AppButton, AppTextField, AppDialog, AppText, AppCard), not Paper directly (docs/development/ui-design-rules.md).",
+    },
+  ],
+};
+
 module.exports = tseslint.config(
-  { ignores: ["dist/**", "dist-mock/**", "coverage/**", ".expo/**", "node_modules/**", "src/theme/tokens.generated.ts", "*.config.js"] },
+  { ignores: ["dist/**", "dist-mock/**", "coverage/**", ".expo/**", "node_modules/**", "src/theme/tokens.generated.ts", "*.config.js", "eslint-rules/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
     files: ["src/**/*.{ts,tsx}", "app/**/*.{ts,tsx}"],
-    plugins: { i18next, "react-native-a11y": a11y, "react-hooks": hooks },
+    plugins: { i18next, "react-native-a11y": a11y, "react-hooks": hooks, "design-tokens": designTokens },
     rules: {
+      // #2381 M4: radii, spacing and type are tokens. Existing violations are baselined in
+      // eslint-suppressions.json; M5 prunes it per area (docs/development/ui-design-rules.md).
+      "design-tokens/no-raw-radius": "error",
+      "design-tokens/no-raw-spacing": "error",
+      "design-tokens/no-raw-type": "error",
+      "no-restricted-imports": ["error", paperBan],
       ...a11y.configs.all.rules,
       // A hint is optional; the rule would demand one beside every label (FR-019 asks for names).
       "react-native-a11y/has-accessibility-hint": "off",
@@ -55,9 +74,25 @@ module.exports = tseslint.config(
     },
   },
   {
+    // The kit is where Paper's components are wrapped and where type roles are mapped.
+    files: ["src/ui/**/*.{ts,tsx}"],
+    rules: { "no-restricted-imports": "off", "design-tokens/no-raw-type": "off" },
+  },
+  {
     // The theme is where colour literals live: physical layout is still restricted there.
     files: ["src/theme/**/*.{ts,tsx}"],
-    rules: { "no-restricted-syntax": ["error", ...physicalLayout] },
+    rules: {
+      "no-restricted-syntax": ["error", ...physicalLayout],
+      "no-restricted-imports": "off",
+      "design-tokens/no-raw-type": "off",
+      "design-tokens/no-raw-radius": "off",
+      "design-tokens/no-raw-spacing": "off",
+    },
+  },
+  {
+    // Font loading names the families.
+    files: ["src/platform/fonts.ts"],
+    rules: { "design-tokens/no-raw-type": "off" },
   },
   {
     // Jest mocks are hoisted CommonJS; the support files are plain Node scripts.

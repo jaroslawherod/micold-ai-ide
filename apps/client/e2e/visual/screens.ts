@@ -1,0 +1,83 @@
+// The screens the visual regression and the geometry spec cover (#2381 M4). Ported from the M0 audit
+// capture (specs/2381-ui-design-rules/audit/capture.mjs), trimmed to the states that differ in
+// structure: near-duplicates are dropped (the other five Settings sections, the tool-edge-case and
+// long-transcript transcripts, the forget-project dialog, the changes view of a root).
+// Kept: sign-in, overview (with and without a daemon), drawer, transcript with tool cards, offline banner,
+// session and composer menus, changes of a worktree, the new-session, add-project and new-worktree
+// dialogs, Settings account and appearance, the quick switcher. M5 adds a screen here when an area adds one.
+import type { Page } from "@playwright/test";
+
+export interface Screen {
+  name: string;
+  /** Extra query for the mock build; `null` = not signed in. */
+  query: string | null;
+  /** Steps after sign-in; `narrow` tells a step the navigation drawer is modal. */
+  steps: (page: Page, narrow: boolean) => Promise<void>;
+}
+
+type Mock = Record<string, (...args: unknown[]) => unknown>;
+const mock = (page: Page, fn: string, ...args: unknown[]) =>
+  page.evaluate(([f, a]) => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock[f as string]!(...(a as unknown[])), [fn, args] as const);
+const tid = (page: Page, id: string) => page.getByTestId(id);
+const openNav = async (page: Page, narrow: boolean) => {
+  if (narrow) await tid(page, "nav-toggle").click();
+};
+const openFirstSession = async (page: Page, narrow: boolean) => {
+  await openNav(page, narrow);
+  await tid(page, "session-row").first().click();
+  await tid(page, "session-title").waitFor();
+};
+
+export const screens: Screen[] = [
+  { name: "sign-in", query: null, steps: async (page) => { await page.getByRole("button", { name: /GitHub/ }).waitFor(); } },
+  { name: "overview", query: "", steps: async () => {} },
+  { name: "overview-no-daemon", query: "?mock-daemons=offline", steps: async () => {} },
+  { name: "drawer-open", query: "", steps: async (page, narrow) => { await openNav(page, narrow); } },
+  { name: "session-transcript", query: "", steps: async (page, narrow) => { await mock(page, "seedToolRun", "d1-p1-l1-s1"); await openFirstSession(page, narrow); } },
+  { name: "session-offline-banner", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await mock(page, "dropConnection"); await tid(page, "session-title").waitFor(); } },
+  { name: "session-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "session-menu").click(); } },
+  { name: "composer-menu", query: "", steps: async (page, narrow) => { await openFirstSession(page, narrow); await tid(page, "composer-menu").click(); } },
+  {
+    name: "changes-worktree",
+    query: "",
+    steps: async (page, narrow) => {
+      await openNav(page, narrow);
+      await tid(page, "sidebar-tree").getByRole("button", { name: "Show changes of feature-2" }).first().click();
+      await tid(page, "changes-view").waitFor();
+      await tid(page, "changed-file").filter({ hasText: "src/app.ts" }).click();
+    },
+  },
+  { name: "new-session-dialog", query: "", steps: async (page) => { await page.getByRole("button", { name: "New session", exact: true }).first().click(); await tid(page, "new-session-dialog").waitFor(); } },
+  { name: "add-project-dialog", query: "", steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "add-project-action").click(); await tid(page, "add-project-dialog").waitFor(); } },
+  { name: "new-worktree-dialog", query: "", steps: async (page, narrow) => { await openNav(page, narrow); await tid(page, "new-worktree-action").first().click(); await tid(page, "new-worktree-dialog").waitFor(); } },
+  ...["account", "appearance"].map((s) => ({
+    name: `settings-${s}`,
+    query: "",
+    steps: async (page: Page) => {
+      await tid(page, "settings-open").click();
+      await tid(page, "settings-page").waitFor();
+      await tid(page, `settings-section-${s}`).click();
+      await tid(page, `settings-body-${s}`).waitFor();
+    },
+  })),
+  { name: "quick-switcher", query: "", steps: async (page) => { await page.keyboard.press("Control+k"); await page.getByRole("dialog").first().waitFor(); } },
+];
+
+export const variants = [
+  { scheme: "light", width: 1280, height: 800, label: "wide-light" },
+  { scheme: "dark", width: 1280, height: 800, label: "wide-dark" },
+  { scheme: "light", width: 390, height: 800, label: "narrow-light" },
+  { scheme: "dark", width: 390, height: 800, label: "narrow-dark" },
+] as const;
+
+/** Opens `screen` in a page that already has its viewport and colour scheme; signs in unless `query` is null. */
+export async function openScreen(page: Page, screen: Screen, narrow: boolean): Promise<void> {
+  if (screen.query === null) {
+    await page.goto("/");
+  } else {
+    await page.goto(`/${screen.query}`);
+    await page.getByRole("button", { name: /GitHub/ }).click();
+    await tid(page, "overview-pane").waitFor();
+  }
+  await screen.steps(page, narrow);
+}

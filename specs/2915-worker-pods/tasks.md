@@ -223,7 +223,7 @@ kind row is seen red with the seeded fault that plan *Test strategy* names.
   `crates/micold-orchestrator/src/coordination/merge_gate.rs`,
   `crates/micold-orchestrator/tests/orchestrator/{merge_gate,worker_pods/done}.rs`, the end of kind row W2 and
   `docs/user-guide/coordinators.md`
-- [ ] T058 [US5] Run quickstart B whole (W1 to W8) and check each success criterion SC-001 to SC-009 against its test
+- [X] T058 [US5] Run quickstart B whole (W1 to W8) and check each success criterion SC-001 to SC-009 against its test
 
 ## Dependencies
 

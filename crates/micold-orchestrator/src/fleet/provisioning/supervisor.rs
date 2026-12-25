@@ -16,6 +16,9 @@ use micold_core::fleet::provisioning::{
 use micold_core::fleet::store::StoreError;
 use micold_core::platform::cancel::CancelToken;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+use tokio::task::JoinHandle;
+use tokio_util::sync::{CancellationToken, DropGuard};
+use tokio_util::task::TaskTracker;
 
 use super::{
     Availability, CreatedResource, EnrollmentMinter, Ledger, LinkOutcomeSink, Provisioner,
@@ -72,6 +75,10 @@ struct Inner {
     /// The daemons whose reinstatement holds the slot now, for one try. Taken together with the
     /// slot, so an operation that finds the slot held knows whose it is.
     trying: Mutex<HashSet<String>>,
+    /// Cancelled when the orchestrator stops serving.
+    stopped: CancellationToken,
+    /// Its tasks and its work on the store.
+    tasks: TaskTracker,
 }
 
 /// Starts, stops and removes provisioned daemons, one task each.
@@ -118,6 +125,16 @@ impl Drop for Reinstating {
 }
 
 impl Inner {
+    /// Run `task` until it ends or the orchestrator stops serving, which gives `None`.
+    fn spawn<T: Send + 'static>(
+        &self,
+        task: impl Future<Output = T> + Send + 'static,
+    ) -> JoinHandle<Option<T>> {
+        let stopped = self.stopped.clone();
+        self.tasks
+            .spawn(async move { stopped.run_until_cancelled_owned(task).await })
+    }
+
     /// Reserves the slot for a reinstatement's try, and marks it as such in the same step.
     fn reserve_for_try(&self, id: &str) -> Option<CancelToken> {
         let mut trying = self.trying.lock().unwrap_or_else(|p| p.into_inner());
@@ -179,7 +196,8 @@ impl Inner {
         work: impl FnOnce(&SqlProvisionedStore) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, StoreError> {
         let store = Arc::clone(&self.store);
-        tokio::task::spawn_blocking(move || work(&store))
+        self.tasks
+            .spawn_blocking(move || work(&store))
             .await
             .unwrap_or_else(|e| {
                 Err(StoreError::Unavailable {
@@ -335,7 +353,32 @@ impl Supervisor {
             slots: Mutex::default(),
             reinstating: Mutex::default(),
             trying: Mutex::default(),
+            stopped: CancellationToken::new(),
+            tasks: TaskTracker::new(),
         }))
+    }
+
+    /// Its tasks end where they are when the guard is dropped, as they would with the process: a
+    /// start that went on would write over what the next orchestrator stores.
+    pub fn serving_guard(&self) -> DropGuard {
+        self.0.stopped.clone().drop_guard()
+    }
+
+    /// Resolves once nothing of it runs or writes after the [`Self::serving_guard`] was dropped: work
+    /// on the store that is under way then is carried out.
+    pub async fn ended(&self) {
+        self.0.tasks.close();
+        self.0.tasks.wait().await;
+    }
+
+    /// Run [`Self::restore`] in the background.
+    pub fn restore_in_background(&self) {
+        let supervisor = self.clone();
+        self.0.spawn(async move {
+            if let Err(error) = supervisor.restore().await {
+                tracing::warn!(%error, "provisioning: restoring daemons failed");
+            }
+        });
     }
 
     /// Start daemon `id`: claim the attempt, mark it `Starting` and run the start in its own task.
@@ -346,8 +389,8 @@ impl Supervisor {
         match self.begin_start(id).await {
             Ok((provisioner, row, started_at)) => {
                 let attempt = row.attempt;
-                let inner = Arc::clone(inner);
-                tokio::spawn(run_start(inner, provisioner, row, started_at, cancel));
+                let run = run_start(Arc::clone(inner), provisioner, row, started_at, cancel);
+                inner.spawn(run);
                 Ok(attempt)
             }
             Err(refusal) => {
@@ -451,7 +494,7 @@ impl Supervisor {
             .check_transition(StateKind::Removing)
             .map_err(Refusal::NotAllowed)?;
         let done = self.begin_op(row, Op::Remove).await?;
-        Ok(done.await.unwrap_or_default())
+        Ok(done.await.ok().flatten().unwrap_or_default())
     }
 
     /// What a remove of `id` deletes, for the owner to confirm (FR-006).
@@ -507,7 +550,7 @@ impl Supervisor {
         let stopped = self.begin_op(row, Op::Stop).await?.await;
         // Start only from a clean stop: a failed stop (the pod would still be there) ends here.
         let now = self.row(id).await?;
-        if stopped.is_err() || now.state.kind() != StateKind::Stopped {
+        if !matches!(stopped, Ok(Some(_))) || now.state.kind() != StateKind::Stopped {
             return Err(Refusal::NotAllowed(TransitionError::NotAllowed {
                 from: now.state.kind(),
                 to: StateKind::Starting,
@@ -528,7 +571,7 @@ impl Supervisor {
         &self,
         mut row: ProvisionedRow,
         op: Op,
-    ) -> Result<tokio::task::JoinHandle<Vec<String>>, Refusal> {
+    ) -> Result<JoinHandle<Option<Vec<String>>>, Refusal> {
         let inner = &self.0;
         let provisioner = inner.provisioner(row.kind)?;
         inner
@@ -548,12 +591,7 @@ impl Supervisor {
             inner.release(&row.id);
             return Err(error.into());
         }
-        Ok(tokio::spawn(run_op(
-            Arc::clone(inner),
-            provisioner,
-            row,
-            op,
-        )))
+        Ok(inner.spawn(run_op(Arc::clone(inner), provisioner, row, op)))
     }
 
     /// At orchestrator start (FR-022): a start that was under way is `Failed {interrupted}` with
@@ -605,7 +643,7 @@ impl Supervisor {
                     let mut pending = inner.reinstating.lock().unwrap_or_else(|p| p.into_inner());
                     pending.insert(row.id.clone());
                     drop(pending);
-                    tokio::spawn(self.clone().reinstate(row.id));
+                    inner.spawn(self.clone().reinstate(row.id));
                 }
                 _ => {}
             }
@@ -682,7 +720,8 @@ impl Supervisor {
     async fn resume(&self, row: ProvisionedRow, op: Op) -> Result<(), Refusal> {
         let provisioner = self.0.provisioner(row.kind)?;
         self.0.reserve(&row.id).ok_or(Refusal::Busy)?;
-        tokio::spawn(run_op(Arc::clone(&self.0), provisioner, row, op));
+        self.0
+            .spawn(run_op(Arc::clone(&self.0), provisioner, row, op));
         Ok(())
     }
 }
@@ -810,7 +849,7 @@ async fn run_start(
     let _slot = SlotGuard(Arc::clone(&inner), row.id.clone());
     let began = Instant::now();
     let (tx, rx) = unbounded_channel();
-    let writer = tokio::spawn(forward(
+    let writer = inner.spawn(forward(
         Arc::clone(&inner),
         row.id.clone(),
         row.attempt,
@@ -834,7 +873,9 @@ async fn run_start(
     let _ = tx.send(Update::Done);
     let mut progress = writer
         .await
-        .unwrap_or_else(|_| Progress::new(first_step(row.kind)));
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| Progress::new(first_step(row.kind)));
     let result: Result<Started, ProvisionFailure> =
         result.unwrap_or_else(|| Err(ProvisionFailure::new(progress.step, FailureCause::Internal)));
     let (id, now) = (row.id.clone(), inner.now());

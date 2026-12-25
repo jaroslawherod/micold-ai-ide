@@ -39,3 +39,11 @@ scripts/e2e/e2e-kind-workers.sh            # rows W1 to W8; W1 to W4 with M1, W5
 3. Remove the coordinator. The dialog lists the file. Cancel: nothing changed. Confirm: no worker pod is left after a minute
    (`kubectl get daemoninstances`).
 4. Repeat step 2 at phone width, by keyboard only, and with a screen reader; as a viewer there is no *Discard*.
+
+## Results
+
+| Part | When and where | Result |
+|---|---|---|
+| A | 2026-12-24, container of the milestone units | pass; the browser tests in Chromium there, in Firefox and WebKit in CI |
+| B, W1 to W8 | 2026-12-24, CI on 4bd490e61, the head of #2975 | pass, as did the shards without the provisioner and with the backend `pod` (SC-009) |
+| C | not run | needs a person with the local stack; T047 stays open for it |
