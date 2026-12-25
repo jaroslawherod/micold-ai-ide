@@ -31,3 +31,11 @@ it("numbers the queued tasks, marks them, and says when there is none", async ()
   expect(rows[1]).toHaveTextContent(/2\..*task t1.*Blocked/);
   expect(rows[2]).toHaveTextContent(/3\..*task t2.*On hold/);
 });
+
+it("cuts a long title and gives its full text", async () => {
+  const { mock, ids } = await withCoordinators("alpha");
+  await openDesk(mock, { id: ids.alpha! });
+  const title = "A very long task title ".repeat(12).trim();
+  await push(mock, { type: "task", value: taskRow(ids.alpha!, "t1", { title }) });
+  expect(within(screen.getByTestId("desk-queue")).getByText(title).props.numberOfLines).toBe(1);
+});

@@ -1556,5 +1556,13 @@
   "desk.queue.place": "{place, number}.",
   "desk.queue.hold": "Wstrzymane",
   "desk.queue.blocked": "Zablokowane",
-  "desk.menu": "Działania: {name}"
+  "desk.menu": "Działania: {name}",
+  "desk.empty.text": "Koordynator przyjmuje cel, rozdziela pracę między pracowników i pyta cię, gdy potrzebuje decyzji.",
+  "desk.empty.readOnly": "Jesteś obserwatorem: koordynatorów tworzy ktoś, kto może wprowadzać zmiany.",
+  "desk.item.position": "1 z {count}",
+  "desk.item.openAll": "{count, plural, one {Otwórz element, który na ciebie czeka} few {Element 1 z # czekających na ciebie: otwórz wszystkie} many {Element 1 z # czekających na ciebie: otwórz wszystkie} other {Element 1 z # czekających na ciebie: otwórz wszystkie}}",
+  "desk.summary.waiting": "{count, plural, one {# czeka na ciebie} few {# czekają na ciebie} many {# czeka na ciebie} other {# czeka na ciebie}}",
+  "desk.summary.ready": "{count, plural, one {# gotowy do przeglądu} few {# gotowi do przeglądu} many {# gotowych do przeglądu} other {# gotowych do przeglądu}}",
+  "desk.summary.working": "{count, plural, one {# pracuje} few {# pracują} many {# pracuje} other {# pracuje}}",
+  "desk.view.back": "Wróć do czatu"
 }

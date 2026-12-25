@@ -30,6 +30,18 @@ it("with no coordinators shows the empty state", async () => {
   await openDesk(createMockApi(), {});
   expect(screen.getByTestId("desk-empty")).toBeTruthy();
   expect(routerCalls.replace).not.toHaveBeenCalled();
+  await press("desk-empty-new");
+  expect(screen.getByTestId("new-coordinator-dialog")).toBeTruthy();
+});
+
+it("with no coordinators a viewer reads that it is read only, has no New coordinator, and keeps All sessions", async () => {
+  const mock = createMockApi();
+  await openDesk(mock, {});
+  await act(async () => mock.control.setRole("viewer"));
+  expect(screen.getAllByTestId("coordinator-read-only")).toHaveLength(1);
+  expect(screen.queryByTestId("desk-empty-new")).toBeNull();
+  expect(screen.queryByTestId("new-coordinator-action")).toBeNull();
+  expect(screen.getByTestId("all-sessions-entry")).toBeTruthy();
 });
 
 it("without an id opens the one shown last, keeping other parameters, and writes both keys", async () => {

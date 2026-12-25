@@ -72,3 +72,11 @@ it("shows the worker its address names; a pick drops it, and another coordinator
   expect(routerCalls.push).toHaveBeenLastCalledWith({ pathname: "/coordinator", params: { id: ids.beta } });
   expect(screen.queryByTestId("child-transcript")).toBeNull();
 });
+
+it("cuts a long title and gives its full text", async () => {
+  const { mock, id } = await desk();
+  const title = "A very long task title ".repeat(12).trim();
+  await push(mock, { type: "child", value: childRow(id, "u1") }, { type: "task", value: taskRow(id, "t1", { unit: "u1", phase: "implement", title }) });
+  expect(section().getByText(title).props.numberOfLines).toBe(1);
+  expect(section().getByLabelText(`Open ${title}, working`)).toBeTruthy();
+});

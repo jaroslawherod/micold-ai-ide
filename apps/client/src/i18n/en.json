@@ -1556,5 +1556,13 @@
   "desk.queue.place": "{place, number}.",
   "desk.queue.hold": "On hold",
   "desk.queue.blocked": "Blocked",
-  "desk.menu": "Actions of {name}"
+  "desk.menu": "Actions of {name}",
+  "desk.empty.text": "A coordinator takes a goal, gives the work to workers and asks you when it needs a decision.",
+  "desk.empty.readOnly": "You are a viewer: someone who may change things creates coordinators.",
+  "desk.item.position": "1 of {count}",
+  "desk.item.openAll": "{count, plural, one {Open the item that needs you} other {Item 1 of # that need you: open them all}}",
+  "desk.summary.waiting": "{count, number} waiting for you",
+  "desk.summary.ready": "{count, number} ready for review",
+  "desk.summary.working": "{count, number} working",
+  "desk.view.back": "Back to chat"
 }

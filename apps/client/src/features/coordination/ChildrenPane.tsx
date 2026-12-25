@@ -48,7 +48,7 @@ export function ChildrenPane({
       ) : null}
       <View
         testID="children-list"
-        style={{ gap: spacing.xs, maxHeight: 480, overflow: "scroll" }}
+        style={{ gap: spacing.xs }}
       >
         {live.map((c) => (
           <ChildLine

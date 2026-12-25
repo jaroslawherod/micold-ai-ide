@@ -11,6 +11,10 @@ const OPENED = ["view", "worker", "drawer"] as const;
 
 const without = (params: Params, ...keys: readonly string[]): Params => Object.fromEntries(Object.entries(params).filter(([k]) => !keys.includes(k)));
 
+/** What the phone's and the compact desk show in the chat's place. */
+export const DESK_VIEWS = ["needs", "board", "workers", "queue"] as const;
+export type DeskViewId = (typeof DESK_VIEWS)[number];
+
 export interface DeskAddress {
   id: string | undefined;
   /** The phone's drawer is open over the desk. */
@@ -24,6 +28,12 @@ export interface DeskAddress {
   openWorker(unit: string): void;
   /** Back to where the worker was opened from. */
   closeWorker(): void;
+  view: DeskViewId | undefined;
+  /** Shows a view; in place of an open one, so that one Back is the chat. */
+  openView(view: DeskViewId): void;
+  closeView(): void;
+  /** Leaves the view and the worker, as a tab does. */
+  closeAll(): void;
   openDrawer(): void;
   closeDrawer(): void;
 }
@@ -40,8 +50,17 @@ export function useDeskAddress(): DeskAddress {
   const go = useCallback((how: "push" | "replace", next: Params) => router[how]({ pathname: "/coordinator", params: next } as never), [router]);
   const at = useCallback((id: string) => ({ ...without(now.current, ...OPENED), id }), []);
   const leave = useCallback((key: string) => (router.canGoBack() ? router.back() : go("replace", without(now.current, key))), [router, go]);
+  const view = one("view");
   return {
     id: one("id"),
+    view: DESK_VIEWS.find((v) => v === view),
+    openView: useCallback((next) => go(now.current.view || now.current.worker ? "replace" : "push", { ...without(now.current, "worker"), view: next }), [go]),
+    closeView: useCallback(() => leave("view"), [leave]),
+    closeAll: useCallback(() => {
+      const { view: v, worker: w } = now.current;
+      if (v && w) go("replace", without(now.current, "view", "worker"));
+      else if (v || w) leave(v ? "view" : "worker");
+    }, [go, leave]),
     worker: one("worker"),
     openWorker: useCallback((unit) => go(now.current.worker ? "replace" : "push", { ...now.current, worker: unit }), [go]),
     closeWorker: useCallback(() => leave("worker"), [leave]),
