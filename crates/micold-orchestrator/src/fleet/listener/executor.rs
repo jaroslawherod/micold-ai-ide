@@ -439,8 +439,8 @@ impl Executor {
                     }
                 }
                 Action::SetStatus(status) => {
-                    self.write_status(instance, status.clone()).await?;
-                    *written = Some(status);
+                    self.write_status(instance, (*status).clone()).await?;
+                    *written = Some(*status);
                 }
                 Action::RequeueAfter(after) => wait = wait.min(after),
             }

@@ -58,10 +58,11 @@ impl Stand {
         all
     }
 
-    /// The listener says `status` of `row`'s instance.
+    /// The listener says `status` of `row`'s instance from now on: written once from here, its next
+    /// look would replace one that is not `Ready`.
     fn listener_says(&self, row: &WorkerRecord, status: DaemonInstanceStatus) {
-        let name = instance_name(row.instance.as_ref().unwrap());
-        self.listener.instances.set_status(&name, status);
+        let daemon = row.instance.as_ref().unwrap();
+        self.listener.play_for(daemon, Play::Refuse(status.into()));
     }
 
     /// Wait until the evidence holds one record with `count` repeats.

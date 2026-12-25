@@ -186,7 +186,7 @@ pub enum Action {
     /// Remove the finalizer: everything is released.
     RemoveFinalizer,
     /// Write this status.
-    SetStatus(DaemonInstanceStatus),
+    SetStatus(Box<DaemonInstanceStatus>),
     /// Look again after this long.
     RequeueAfter(Duration),
 }
@@ -291,7 +291,7 @@ pub fn plan(
             next.last_transition_time = prev.last_transition_time.clone();
         }
         if status != Some(&next) {
-            out.push(Action::SetStatus(next));
+            out.push(Action::SetStatus(Box::new(next)));
         }
     };
 
@@ -876,12 +876,12 @@ mod tests {
                 Some("the volume is gone")
             );
             // A deletion of the workload that failed is made again, and nothing else is.
-            let again = plan(&s, said.as_ref(), &o);
+            let again = plan(&s, said.as_deref(), &o);
             assert_eq!(again.contains(&Action::DeleteWorkload), drops, "{again:?}");
             assert!(phase_set(&again).is_none(), "{again:?}");
             o.workload = None;
             o.pvc = false;
-            assert!(plan(&s, said.as_ref(), &o).is_empty(), "nothing after it");
+            assert!(plan(&s, said.as_deref(), &o).is_empty(), "nothing after it");
         }
         // One that was never made is made, and one whose files are still there is made again.
         let mut o = observed(&t);
@@ -1426,7 +1426,7 @@ mod tests {
 
     fn written(actions: &[Action]) -> Option<&DaemonInstanceStatus> {
         actions.iter().find_map(|a| match a {
-            Action::SetStatus(s) => Some(s),
+            Action::SetStatus(s) => Some(&**s),
             _ => None,
         })
     }
