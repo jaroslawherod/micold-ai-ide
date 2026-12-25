@@ -295,6 +295,7 @@ lost. The column's header counts such tasks beside the others, for example *1 on
 - When checks fail or a review asks for changes meanwhile, the task goes back to **Implement** after you
   resume it, with one message about what happened.
 - Where workers have pods of their own, the pod of a held worker stays, and keeps its place, until its unit is closed.
+  A worker whose worktree the coordinator deleted meanwhile does not go on when you resume its task.
 
 **Resume** lets the task go on as soon as there is room, before new tasks. Until then it says *Resumed: waits for a
 free place*. Its worker goes on in the same conversation, and is told that it was stopped.
