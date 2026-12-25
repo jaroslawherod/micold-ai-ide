@@ -21,6 +21,13 @@
 - A permission request shows its input as a preview. When the input is longer than the preview, the web
   client shows "…" and no way to read the rest, so the user answers without seeing all of it.
 
+## Clarifications
+
+### Session 2026-12-25
+
+- Q: Does choosing to stop the session, after an overdue stop, ask for a further confirmation? → A: No; choosing it is enough, and the session and its waiting messages are kept. _(agent-resolved: specs/941-structured-prompt-input/spec.md#FR-015)_
+- Q: Must releasing a queue that is on hold be covered end to end? → A: Yes, as delivered behaviour. _(agent-resolved: .specify/memory/constitution.md#I. Test-First Development)_
+
 ## Terms
 
 - **Structured session**: a session shown as a transcript with a composer. The chat of a coordinator is one.
@@ -56,8 +63,8 @@ was interrupted, send another message and check it is answered in the same sessi
 4. **Given** no turn in progress, **When** the user looks at the session, **Then** no **Stop** control
    is offered.
 5. **Given** the user pressed **Stop**, **When** the turn has not ended after 10 seconds, **Then** the
-   session says the stop has not taken effect yet and offers to stop again or to end the session; it
-   never ends the session on its own.
+   session says the stop has not taken effect yet and offers to stop again or to stop the session; it
+   never stops the session on its own.
 6. **Given** two windows showing the same turn, **When** both press **Stop**, **Then** the turn is
    interrupted once, both windows show it, and neither shows an error.
 7. **Given** a turn waiting for a permission answer, **When** the user presses **Stop**, **Then** the
@@ -124,7 +131,10 @@ check both messages are answered in order.
 4. **Given** a queue on hold, **When** the user edits, removes or takes back a message, **Then** it works
    as in story 2 and the rest stays on hold.
 5. **Given** a queue on hold after the session's agent stopped, **When** the user opens the session,
-   **Then** the queue is shown on hold.
+   **Then** the queue is shown on hold, says that it cannot be released while the agent is not running and
+   that sending a message resumes the session, and offers no **Send queued**.
+6. **Given** that session, **When** the user sends a message and the agent resumes, **Then** that message
+   is answered first, the queue stays on hold, and **Send queued** is offered and releases it.
 
 ---
 
@@ -141,7 +151,7 @@ check the end of the input is readable, then answer it.
 
 **Acceptance Scenarios**:
 
-1. **Given** a pending request whose preview is cut, **When** the user looks at the card, **Then** it says
+1. **Given** a pending request whose card shows a cut preview of its input, **When** the user looks at the card, **Then** it says
    the input is cut and offers to show all of it.
 2. **Given** that card, **When** the user opens the whole input, **Then** the complete input is shown,
    unchanged, and the request still waits for an answer.
@@ -162,7 +172,9 @@ check the end of the input is readable, then answer it.
   refuses is refused with the same reason, and the waiting message keeps its text.
 - **Stop at the moment the turn ends**: no error is shown and a later turn is never interrupted by it.
   Messages still waiting go on hold, as for any stop.
-- **Two windows edit the same message**: the last save wins, and both windows show it.
+- **Two windows edit the same message**: the last save wins, and both windows show it, except that a save
+  is refused when the message's pictures changed since that edit began: the user is told why, the typed
+  text is kept, and no picture they had dropped is ever sent.
 - **Another window changes a message while it is being edited**: what the user typed stays; the list shows
   the message's new state.
 - **Two sessions at once** (Principle II): a stop, an edit or a release in one never reaches another. An
@@ -171,8 +183,12 @@ check the end of the input is readable, then answer it.
   connection returns, the turn's state and the queue are shown as they are then, without a reload.
 - **An action fails** (the service does not answer): the user is told, and the waiting message, the draft
   and the typed text are kept.
-- **Taking back fails halfway**: the message is either still in the queue or in the composer, never gone
-  from both without the user being told.
+- **Taking back gets no answer**: the service may already have removed the message. When the message is
+  still in the queue, the composer is unchanged. When it is not, its text is put in the composer and the
+  user is told that it may have been sent or removed elsewhere, and names any pictures not returned.
+- **The background service restarts with messages waiting**: with **Save terminal history** on, they are
+  shown again, on hold. With it off, the queue is empty afterwards, as the service does today, and the user
+  is not told.
 - **Very long messages and long queues**: a waiting message shows in shortened form in the list and in full
   while edited. A long queue scrolls and does not push the composer or the transcript off the screen.
 - **Very large permission input**: it can be read to its end, and the page stays usable.
@@ -198,8 +214,9 @@ check the end of the input is readable, then answer it.
 - **FR-004**: A turn that ended because it was stopped MUST be marked in the transcript as interrupted, in
   every window and after a reload, and told apart from a turn that finished or failed.
 - **FR-005**: When a stop has not taken effect after 10 seconds the session MUST say so and offer to stop
-  again and to end the session. The session MUST NOT be ended unless the user chooses it. The notice MUST
-  clear when the turn ends.
+  again and to stop the session. Stopping the session ends its agent and keeps the session, its
+  conversation and its waiting messages, on hold; the next message resumes it. The session MUST NOT be
+  stopped unless the user chooses it. The notice MUST clear when the turn ends.
 - **FR-006**: A stop MUST affect only the turn the user saw in progress. Repeated stops, or stops from
   several windows, MUST interrupt it once. A stop for a turn that already ended MUST show no error.
 
@@ -218,14 +235,18 @@ check the end of the input is readable, then answer it.
   nothing and MUST tell the user that it was already sent or removed. After a refused edit the text the
   user typed MUST remain available to them.
 - **FR-013**: An edit that leaves nothing to send, or that makes the message a command the session cannot
-  take, MUST be refused with the reason and MUST leave the waiting message unchanged.
-- **FR-014**: While the queue is on hold, the web client MUST say so in words. While the session can take
-  messages, it MUST offer **Send queued**, which releases the queue once, however many windows press it.
+  take, MUST be refused with the reason and MUST leave the waiting message unchanged. So MUST an edit of a
+  message whose pictures changed since the edit began: a save never sends a picture its user did not keep.
+- **FR-014**: While the queue is on hold, the web client MUST say so in words; a queue whose session's
+  agent is not running is on hold. While the agent is running, it MUST offer **Send queued**, which releases
+  the queue once, however many windows press it. While the agent is not running, it MUST NOT offer it and
+  MUST say why the queue cannot be released and that sending a message resumes the session.
 
 **Permission requests**
 
-- **FR-015**: A pending permission request whose preview is cut MUST say that it is cut and MUST let the
-  user open the whole input, complete and unchanged, before answering.
+- **FR-015**: A pending permission request that shows a preview of its input, when that preview is cut,
+  MUST say that it is cut and MUST let the user open the whole input, complete and unchanged, before
+  answering. A question card shows its questions instead of a preview and is not affected.
 - **FR-016**: Opening or closing the whole input MUST NOT answer the request, remove an answer the card
   offers, or lose a note the user typed.
 - **FR-017**: When the request is no longer waiting, or its input cannot be loaded, the web client MUST
@@ -237,7 +258,8 @@ check the end of the input is readable, then answer it.
   in full. A reader MUST NOT be offered stop, edit, remove, take back or **Send queued**, and such a
   request made for a reader MUST be refused.
 - **FR-019**: While disconnected, the controls of this feature MUST be unavailable. A failed action MUST be
-  reported and MUST NOT lose a waiting message, a draft or text being edited.
+  reported and MUST NOT lose a draft, text being edited or a waiting message's text. The pictures of a
+  take-back whose answer never arrives may be lost; the user MUST be told which.
 - **FR-020**: Every action of this feature MUST affect only the session it was made in.
 - **FR-021**: The controls of this feature MUST be usable by keyboard and by a screen reader, readable in
   the light and dark themes without relying on colour alone, available in every language the client offers,
@@ -247,7 +269,7 @@ check the end of the input is readable, then answer it.
   opening a cut permission request, in the same change.
 - **FR-024**: An end-to-end test against a real background service MUST cover each of these: a stopped turn
   marked as interrupted with the next message answered in the same session; an edited message sent with its
-  new text; a removed message never sent; an edit of an already sent message refused with the user told; a
+  new text; a removed message never sent; a held queue released and its messages answered in order; an edit of an already sent message refused with the user told; a
   cut permission request opened in full and then answered.
 
 ### Key Entities
@@ -272,22 +294,28 @@ check the end of the input is readable, then answer it.
 - **SC-004**: A change to the queue shows in every connected window of the session within 1 second.
 - **SC-005**: Every attempt to edit, remove or take back a message that was already sent tells the user so;
   none fails silently.
-- **SC-006**: Every permission request whose preview is cut can be read to its last character before it is
-  answered.
+- **SC-006**: Every permission request whose card shows a cut input preview can have that input read to
+  its last character before it is answered.
 - **SC-007**: All acceptance scenarios pass on Chromium, Firefox and Safari's engine.
 
 ## Assumptions
 
 - The background service's rules for the queue, the hold and interrupting a turn stay as
   specs/941-structured-prompt-input defines them, and its rules for permission requests as
-  specs/942-structured-permission-prompts does. This feature adds no new rule for them.
+  specs/942-structured-permission-prompts does. This feature adds one rule to them: the refusal of an edit
+  made against pictures that have since changed (FR-013), because an edit names the pictures it keeps by
+  their position.
 - **Send queued** is not named in the issue. It is in scope because a stop puts waiting messages on hold,
   and without it they could never be sent from the web client.
 - The stop has no keyboard shortcut of its own; the control is reachable by keyboard. Escape already closes
   lists and dialogs in the web client, and Ctrl+C copies text there.
 - A reader may open a cut request in full because it is information of the session they already read, as the
   preview is.
-- "End the session" offered after an overdue stop is the client's existing action with its confirmation.
+- "Stop the session" offered after an overdue stop is the next step specs/941-structured-prompt-input
+  FR-015 names. The web client has no such action yet; the service already does. It is not **End session**,
+  which removes the session and its waiting messages.
+- This feature departs from 941 FR-012 in one way: the web client offers the stop control without
+  interrupt keys (next point).
 - Pictures can be dropped from a waiting message but not added. To add one, the user takes the message back.
 
 ## Out of Scope
