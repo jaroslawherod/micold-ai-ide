@@ -21,7 +21,7 @@ stacks:
     exemplar: # one per test kind, each opened and confirmed
       unit_src: crates/micold-core/src/workspaces/git.rs # `#[cfg(test)] mod failure_message_tests`, line 409
       unit: crates/micold-core/tests/workspace_lookup.rs
-      acceptance: crates/micold-daemon/tests/sandbox_real_session_start.rs
+      acceptance: crates/micold-core/tests/sandbox_real_basic_image.rs
     helpers: # reuse these instead of hand-rolling doubles or scaffolding
       - crates/micold-core/tests/support/mod.rs
       - crates/micold-daemon/tests/support/mod.rs
@@ -73,7 +73,7 @@ all — see "Missing capabilities" below for what that costs.
 - **Acceptance tests run against the real container runtime**, are named
   `sandbox_real_*`, and are gated behind the `sandbox-real-runtime` feature so the
   default suite needs no runtime installed. Exemplar:
-  `crates/micold-daemon/tests/sandbox_real_session_start.rs`.
+  `crates/micold-core/tests/sandbox_real_basic_image.rs`.
 - **Snapshots are homegrown, not `insta`.** The gates compare against committed
   fixtures and print their own regeneration command; regeneration is opt-in via
   `UPDATE_LAYOUT_SNAPSHOT=1` / `UPDATE_STYLE_SNAPSHOT=1`. Regenerating rewrites
@@ -108,17 +108,8 @@ all — see "Missing capabilities" below for what that costs.
   `failed to write … .fingerprint/…: No such file or directory` is a full disk,
   not a test failure. `mise run sweep` with `SWEEP_ARGS='--maxsize 50GB'`
   reclaims; at zero bytes free, delete `target-shared/debug/incremental` first.
-- **The acceptance suite needs a freshly built image.** `mise run test-sandbox`
-  expects `micold-daemon:dev` built from the *current* working tree
-  (`mise run image`). Against a stale image the handshake tests fail with
-  `BuildMismatch { client_build: "real-test-client", daemon_build: "micold-daemon
-  0.11.0" }` — that is the FR-022a/BUG-002 build-skew refusal working correctly,
-  not a regression. Rebuilding that image replaces a Docker tag shared with every
-  other worktree, so treat it as a shared mutation and rebuild deliberately.
-- **The daemon half of the acceptance suite is `--release`**
-  (`cargo test --release -p micold-daemon --features sandbox-real-runtime
-  sandbox_real_ --no-fail-fast -- --test-threads=1`) and was **not** run here; it
-  is a separate release build of the whole workspace.
+- **The acceptance suite needs a freshly built image.** `mise run test-sandbox` starts from
+  `micold-basic:dev`, built from the current tree with `mise run image`.
 - **The two ignored tests** in the full suite are doctests:
   `crates/micold-client/src/ui/material/form_field.rs:78` and
   `crates/micold-client/src/ui/material/ripple.rs:133`.

@@ -118,7 +118,7 @@ fn parse_line(line: &str) -> Option<AuthorizedKey> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fleet::kube::fake::FakeKeyGen;
+    use crate::fleet::kube::test_doubles::cluster::FakeKeyGen;
 
     const KEY_A: &str = "ssh-ed25519 AAAAa";
     const KEY_B: &str = "ssh-ed25519 AAAAb";

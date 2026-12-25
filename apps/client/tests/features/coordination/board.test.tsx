@@ -566,6 +566,8 @@ describe("tasks on hold and first tasks (#2956 US4)", () => {
       await press("task-first-first");
       expect(screen.getByTestId("run-first-unread")).toBeTruthy();
       expect(screen.getByTestId("run-first-submit")).toBeDisabled();
+      // It does not scroll away with the list.
+      expect(within(screen.getByTestId("run-first-body")).queryByTestId("run-first-unread")).toBeNull();
       read.mockRestore();
       await press("run-first-again");
       expect(screen.queryByTestId("run-first-unread")).toBeNull();

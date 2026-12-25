@@ -20,7 +20,7 @@ prs:
     state: ci
 milestones:
   - id: M6
-    tasks: T065-T077
+    tasks: T067-T079
     tier: full
     deliverable: list_queue shows what each worker does now, and a worker that a restart cut off in a turn is marked interrupted and told once; every change of a worker that needs a reaction wakes its coordinator
     state: running
@@ -136,7 +136,7 @@ reviews:
     scope: M6
     snapshot: "2ede8e5121c063beb2f718346982142954ddd4b6:f0c1503eed9427ade98fab27f72aeebf274198a5"
     head: f0c1503eed9427ade98fab27f72aeebf274198a5
-    verdict: "CHANGES F1 MAJOR (a turn that ends before read_inbox leaves the coordinator asleep), F2 to F4 MINOR; all fixed in the BUG record, spec.md FR-038 and T075; the final code review covers them"
+    verdict: "CHANGES F1 MAJOR (a turn that ends before read_inbox leaves the coordinator asleep), F2 to F4 MINOR; all fixed in the BUG record, spec.md FR-038 and T077; the final code review covers them"
   - review: Review A
     round: 1
     scope: M6

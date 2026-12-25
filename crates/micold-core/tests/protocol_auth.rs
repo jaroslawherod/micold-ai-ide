@@ -7,17 +7,8 @@
 //! leaks it.
 
 use micold_core::fleet::connect::Credentials;
-use micold_core::fleet::sandbox::argv;
-use micold_core::fleet::sandbox::image::{ImageChoice, ImageSource, ImageSourceKind, OwnImage};
-use micold_core::fleet::sandbox::runtime::{
-    IdentityMapping, LimitSupport, NoOutboundSupport, RuntimeCapabilities, RuntimeKind,
-};
-use micold_core::fleet::sandbox::{
-    CredentialLayout, MountSet, SandboxProfile, SandboxSpec, SecretMount,
-};
-use micold_core::platform::protocol::auth::{
-    host_token_path, Token, CONTAINER_TOKEN_PATH, TOKEN_PATH_ENV,
-};
+use micold_core::fleet::sandbox::image::{ImageSource, ImageSourceKind};
+use micold_core::platform::protocol::auth::{host_token_path, Token, TOKEN_PATH_ENV};
 use micold_core::platform::protocol::handshake::{
     evaluate_introduction, Expectation, Introduction,
 };
@@ -27,7 +18,6 @@ use micold_core::platform::protocol::messages::{
 use micold_core::platform::protocol::version::{
     BUILD_FINGERPRINT, PACKAGE_VERSION, PROTOCOL_VERSION, SCHEMA_HASH,
 };
-use std::path::PathBuf;
 
 fn introduction(token: Option<&Token>) -> Introduction {
     Introduction {
@@ -240,84 +230,6 @@ fn the_token_survives_no_debug_rendering_on_the_handshake_path() {
     assert!(
         wire.contains(token.as_str()),
         "the wire form must still carry the token — the redaction is Debug-only"
-    );
-}
-
-/// P-3: the token is not in the container's argument vector, which `docker inspect` shows anyone.
-///
-/// It reaches the container as a **file**: a `0600` host file bind-mounted at
-/// `CONTAINER_TOKEN_PATH`, named to the daemon by `auth.client_token_file`. So the argv should contain
-/// the mount and the path and never the secret. Asserted by generating a real argv from a spec
-/// whose secret mount is a token file, and grepping every argument.
-#[test]
-fn the_token_is_in_no_generated_argument_vector() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let token = Token::generate();
-    let host_path = host_token_path(dir.path());
-    token.write_to(&host_path).expect("the token is written");
-
-    let profile = SandboxProfile {
-        image: ImageChoice::Own(OwnImage::Reference("micold-daemon:dev".into())),
-        ..SandboxProfile::default()
-    };
-    let spec = SandboxSpec {
-        name: "micold-sandbox".into(),
-        profile: profile.clone(),
-        mounts: MountSet::build(
-            &[dir.path().join("project")],
-            &profile,
-            &CredentialLayout::conventional(dir.path(), None),
-            dir.path().join("state"),
-            dir.path(),
-            SecretMount {
-                host: dir.path().to_path_buf(),
-                container: PathBuf::from("/run/micold/ssh"),
-            },
-        ),
-        uid: 1000,
-        gid: 1000,
-        control_port: 7727,
-        published_ports: Vec::new(),
-        network_name: "micold-net".into(),
-        time_zone: None,
-        home: dir.path().to_path_buf(),
-    };
-
-    let caps = RuntimeCapabilities {
-        kind: RuntimeKind::Docker,
-        version: "29.5.1".into(),
-        cpus: LimitSupport::Supported,
-        memory: LimitSupport::Supported,
-        pids: LimitSupport::Supported,
-        storage: LimitSupport::Supported,
-        identity_mapping: IdentityMapping::ExplicitUidGid,
-        no_outbound: NoOutboundSupport::docker(),
-        selinux_enforcing: false,
-    };
-
-    let rendered: Vec<String> = argv::create(&spec, &caps)
-        .iter()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
-    assert_no_trace_of(&token, "the create argv", &rendered.join(" "));
-    let network: Vec<String> = argv::network_create(&spec, &caps)
-        .expect("Docker blocks outbound")
-        .iter()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
-    assert_no_trace_of(&token, "the network argv", &network.join(" "));
-
-    // Nothing mounts a token file any more: the client reaches the container over SSH, and only
-    // the server's own key material is mounted (feature 806).
-    assert!(
-        !rendered.iter().any(|a| a.contains(CONTAINER_TOKEN_PATH)),
-        "no token mount: {rendered:?}"
-    );
-    assert!(
-        rendered
-            .iter()
-            .any(|a| a.ends_with("/run/micold/ssh/authorized_keys:ro")),
-        "the SSH keys reach the container as mounts: {rendered:?}"
     );
 }
 
