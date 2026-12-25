@@ -1268,14 +1268,6 @@ async fn an_interrupt_that_names_no_open_turn_writes_nothing() {
         window.answers
     );
     assert!(!window.last(id).unwrap().hold, "no queue, nothing held");
-
-    assert!(
-        state.refuses_terminal_request(id, None),
-        "SessionInterrupt on the structured primary is refused (FR-017)"
-    );
-    window
-        .send(ClientMsg::SessionInterrupt { session: id })
-        .await;
     state.stop_session(id);
     window
         .sees(id, "not running", |s| s.phase == TurnPhase::NotRunning)

@@ -471,14 +471,14 @@ async fn a_slow_environment_does_not_hold_up_the_next_request_on_the_connection(
         .await
         .unwrap();
     client
-        .send(Frame::Control(ClientMsg::LogLocationRequest { req: 11 }))
+        .send(Frame::Control(ClientMsg::Ping { nonce: 11 }))
         .await
         .unwrap();
 
     loop {
         match client.next().await.unwrap().unwrap() {
-            Frame::Control(DaemonMsg::LogLocation { req, .. }) => {
-                assert_eq!(req, 11, "fixture check: the reply to the second request");
+            Frame::Control(DaemonMsg::Pong { nonce }) => {
+                assert_eq!(nonce, 11, "fixture check: the reply to the second request");
                 break;
             }
             Frame::Control(DaemonMsg::AiCliAvailability { .. }) => panic!(
@@ -488,7 +488,7 @@ async fn a_slow_environment_does_not_hold_up_the_next_request_on_the_connection(
             Frame::Control(DaemonMsg::CatalogChanged { .. })
             | Frame::Grid(_)
             | Frame::Routed(_) => continue,
-            other => panic!("expected LogLocation, got {other:?}"),
+            other => panic!("expected Pong, got {other:?}"),
         }
     }
 }

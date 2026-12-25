@@ -261,3 +261,53 @@ fn plain_tail_of_an_empty_terminal_is_empty() {
 
     assert_eq!(framer.plain_tail(&vt.term, 200), (Vec::new(), false));
 }
+
+/// The visible text of a full frame (rows in order), for content assertions.
+fn frame_text(frame: &micold_core::platform::protocol::grid::GridFrame) -> String {
+    let mut lines: Vec<_> = frame.lines.iter().collect();
+    lines.sort_by_key(|l| l.id.0);
+    lines
+        .iter()
+        .map(|l| l.text.trim_end().to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn a_full_frame_shows_what_came_while_nobody_framed() {
+    let rows = 24;
+    let mut vt = DrivenTerm::new(80, rows, 10_000);
+    let mut framer = Framer::new(SessionId::new());
+
+    vt.feed_lines(0, rows);
+    let _ = framer.frame(&vt.term, false, None);
+
+    // More output arrives with nobody framing it.
+    vt.feed_lines(rows, 500);
+
+    let snap = framer.frame(&vt.term, true, None);
+    assert!(snap.full, "a full frame, not a delta");
+    assert_eq!(snap.lines.len(), rows, "snapshot is the whole screen");
+
+    // The snapshot reflects the CURRENT screen — output nobody framed is present, and the
+    // stale lines are gone from the viewport.
+    let text = frame_text(&snap);
+    assert!(
+        text.contains(&format!("line{}", rows + 499)),
+        "latest output must be in the snapshot"
+    );
+    assert!(
+        !text.contains("line0\n") && !text.starts_with("line0"),
+        "the first top line should have scrolled out of the viewport"
+    );
+
+    // Scrollback is bounded: the oldest retained line never predates the retention window.
+    assert!(
+        snap.oldest_available.0 >= 0,
+        "oldest_available is a real watermark"
+    );
+    assert!(
+        snap.viewport_top.0 > snap.oldest_available.0,
+        "there is retained history behind the viewport"
+    );
+}

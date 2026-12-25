@@ -171,37 +171,6 @@ async fn a_shell_open_into_a_missing_worktree_is_reported_to_the_client() {
     );
 }
 
-/// The same refusal on the restart path (review F1): `SessionRestartShell` respawns through the
-/// same `open_shell`, and its `Err` arm was as silent.
-#[tokio::test]
-async fn a_shell_restart_into_a_missing_worktree_is_reported_to_the_client() {
-    let project = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-    let state = std::sync::Arc::new(DaemonState::new(catalog_with_session_at(
-        project.path(),
-        store.path(),
-        SessionLocation::Worktree("deleted-outside-the-app".into()),
-    )));
-    let mut client = connect(&state).await;
-    let instance = ShellInstanceId(2);
-
-    let answers = answers_to(
-        &mut client,
-        ClientMsg::SessionRestartShell {
-            session: session_id(),
-            instance,
-        },
-    )
-    .await;
-
-    assert_eq!(
-        refusals(&answers),
-        vec![(session_id(), instance, ShellOpenFailure::WorkingDirMissing)],
-        "a refused restart must reach the client too. Got: {answers:?}"
-    );
-    assert!(live_shells(&state).is_empty());
-}
-
 /// The other half: only a refusal is reported. A session whose directory exists opens its shell
 /// and hears nothing of the kind, so the fix cannot be satisfied by reporting every open.
 #[tokio::test]

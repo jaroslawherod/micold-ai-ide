@@ -520,3 +520,139 @@ fn a_session_that_ends_adds_nothing_to_its_sequence() {
         "an ended session does not await input, so its end is no attention event"
     );
 }
+
+impl Service {
+    /// A turn of `hooks` after the prompt.
+    fn turn(&self, session: SessionId, hooks: &[HookKind]) {
+        self.signal(session, HookKind::UserPromptSubmit);
+        for hook in hooks {
+            self.signal(session, *hook);
+        }
+    }
+}
+
+/// US1.1: a turn's end is counted and marks the session unread.
+#[test]
+fn a_turn_that_ends_is_counted_and_unread() {
+    let b = session_id(B);
+    let service = Service::with_sessions(&[b]);
+    service.turn(b, &[HookKind::Stop]);
+    assert_eq!(service.attention_seq(b), 1, "the turn's end is counted");
+    assert!(service.unread(b), "and marks the session unread");
+}
+
+/// US1.3: a stop for a permission is counted, and so is the end of the turn resumed after it.
+#[test]
+fn a_permission_and_the_end_of_its_turn_are_both_counted() {
+    let b = session_id(B);
+    let service = Service::with_sessions(&[b]);
+    service.turn(b, &[HookKind::PreToolUse, HookKind::Notification]);
+    assert_eq!(service.attention_seq(b), 1);
+    service.signal(b, HookKind::PreToolUse);
+    service.signal(b, HookKind::Stop);
+    assert_eq!(service.attention_seq(b), 2);
+}
+
+/// Edge Cases "A permission refused": a `Stop` right after the `Notification` adds nothing.
+#[test]
+fn a_refused_permission_ending_the_turn_adds_nothing() {
+    let b = session_id(B);
+    let service = Service::with_sessions(&[b]);
+    service.turn(b, &[HookKind::PreToolUse, HookKind::Notification]);
+    service.signal(b, HookKind::Stop);
+    assert_eq!(
+        service.attention_seq(b),
+        1,
+        "only the permission is counted"
+    );
+}
+
+/// A turn that ends in an error the CLI reports counts no attention event.
+#[test]
+fn a_turn_that_ends_in_an_error_adds_nothing() {
+    let b = session_id(B);
+    let service = Service::with_sessions(&[b]);
+    service.signal(b, HookKind::UserPromptSubmit);
+    service.note(
+        b,
+        ActivityEvent::Ended {
+            reason: "upstream request failed".into(),
+            error: true,
+        },
+    );
+    assert_eq!(service.attention_seq(b), 0);
+}
+
+/// US1.8: a repeated `Notification` or `Stop` without work in between adds nothing.
+#[test]
+fn a_repeated_stop_or_wait_without_work_adds_nothing() {
+    let b = session_id(B);
+    let service = Service::with_sessions(&[b]);
+    service.turn(b, &[HookKind::Stop]);
+    assert_eq!(service.attention_seq(b), 1);
+
+    service.signal(b, HookKind::Stop);
+    service.signal(b, HookKind::Notification);
+
+    assert_eq!(service.attention_seq(b), 1, "nothing is counted again");
+}
+
+/// FR-024, 552 FR-007: Claude Code's `SubagentStop`, posted to the hook receiver mid-turn and while
+/// paused, changes no signal, counts nothing and marks nothing unread.
+#[tokio::test]
+async fn a_helper_agent_finishing_changes_nothing() {
+    use micold_daemon::sessions::hooks::HookReceiver;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let b = session_id(B);
+    let service = Service::with_sessions(&[b]);
+    let hooks_dir = tempfile::tempdir().expect("a directory for the hook receiver");
+    let (receiver, listener) = HookReceiver::bind(hooks_dir.path().to_path_buf())
+        .await
+        .expect("the receiver binds");
+    let token = receiver.token_for(b);
+    let addr = listener.local_addr().expect("an address").to_string();
+    tokio::spawn(micold_daemon::sessions::hooks::serve(
+        listener,
+        receiver.tokens(),
+        std::sync::Arc::clone(&service.state),
+    ));
+    let subagent_stop = || async {
+        let body = r#"{"hook_event_name":"SubagentStop","agent_id":"a1","agent_type":"Explore"}"#;
+        let mut stream = tokio::net::TcpStream::connect(&addr)
+            .await
+            .expect("connect");
+        let request = format!(
+            "POST /hook/{} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            b.0,
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).await.expect("write");
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response).await.expect("read");
+        assert!(
+            String::from_utf8_lossy(&response).starts_with("HTTP/1.1 200"),
+            "the hook is accepted"
+        );
+    };
+
+    service.turn(b, &[HookKind::PreToolUse]);
+    subagent_stop().await;
+    assert_eq!(service.attention_seq(b), 0, "mid-turn: nothing counted");
+    assert!(!service.unread(b), "mid-turn: not unread");
+    // Registered and recorded (feature 552, FR-007): the run is on the session, its activity not.
+    let snapshot = service.state.catalog_snapshot();
+    assert_eq!(attention::summary(&snapshot, b).agents.len(), 1);
+
+    service.signal(b, HookKind::Notification);
+    service.signal(b, HookKind::PreToolUse);
+    subagent_stop().await;
+    assert_eq!(
+        service.attention_seq(b),
+        1,
+        "only the permission was counted"
+    );
+
+    service.signal(b, HookKind::Stop);
+    assert_eq!(service.attention_seq(b), 2, "and then the turn's end");
+}

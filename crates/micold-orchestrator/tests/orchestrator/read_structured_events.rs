@@ -16,7 +16,7 @@ use micold_core::sessions::session::{AiCli, Session, SessionId, SessionLocation}
 use micold_core::sessions::structured::StructuredEvent;
 use micold_core::sessions::terminal::LaunchMode;
 
-use super::conn::{connect, connect_and_attach, Client};
+use super::conn::{connect, Client};
 use super::history::service;
 use super::structured::{fake_stream_cli, stream_script, structured_session};
 
@@ -76,7 +76,7 @@ async fn it_returns_the_history_while_a_window_holds_the_project() {
         stream.push(line(n));
     }
 
-    let mut holder = connect_and_attach(&state, project.path()).await;
+    let mut holder = connect(&state).await;
     let mut reader = connect(&state).await;
     ask(&mut reader, project.path(), id).await;
 

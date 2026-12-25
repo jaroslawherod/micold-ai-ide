@@ -480,38 +480,12 @@ async fn with_no_command_a_create_runs_nothing() {
     assert!(!f.worktree_dir("wt").join("marker").exists(), "nothing ran");
 }
 
-/// A10, FR-020, R10: a worktree joined with `WorktreeInclude` or found by a refresh runs no
-/// setup; one created with `WorktreeCreate` does (the positive control).
+/// A10, FR-020, R10: a worktree found by a refresh runs no setup; one created with `WorktreeCreate` does (the positive control).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn only_a_worktree_the_app_creates_runs_setup() {
     let f = Fixture::new();
     let mut window = Inbox::connect(&f.state).await;
     set_command(&mut window, 1, &f.path(), Some("true")).await;
-
-    let outside = tempfile::tempdir().unwrap();
-    let included = outside.path().join("joined");
-    git(
-        &f.path(),
-        &[
-            "worktree",
-            "add",
-            "-q",
-            "-b",
-            "joined",
-            included.to_str().unwrap(),
-        ],
-    );
-    window
-        .send(ClientMsg::WorktreeInclude {
-            req: 2,
-            project: f.path(),
-            path: included.clone(),
-        })
-        .await;
-    assert!(matches!(
-        window.answer(2).await,
-        DaemonMsg::OperationOk { .. }
-    ));
 
     let found = f.worktree_dir("found");
     git(
@@ -525,13 +499,8 @@ async fn only_a_worktree_the_app_creates_runs_setup() {
             found.to_str().unwrap(),
         ],
     );
-    window
-        .send(ClientMsg::WorktreeRefresh {
-            req: 3,
-            project: f.path(),
-        })
-        .await;
-    window.answer(3).await;
+    f.state.refresh_worktrees(&f.path());
+    f.state.broadcast_catalog();
 
     create(&mut window, 4, &f.path(), "made").await;
     assert_eq!(

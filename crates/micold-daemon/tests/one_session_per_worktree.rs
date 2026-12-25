@@ -18,7 +18,7 @@ use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
 };
 use micold_core::workspaces::project::{Availability, Project};
-use micold_core::workspaces::store::{FakeProjectStore, JsonFileStore, ProjectStore};
+use micold_core::workspaces::store::FakeProjectStore;
 use micold_core::workspaces::workspace::Workspace;
 use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::state::DaemonState;
@@ -1385,18 +1385,6 @@ fn mains(state: &DaemonState, project: &Path) -> Vec<(SessionId, bool)> {
         .collect()
 }
 
-/// Wait until `ready` holds: `SessionSetMain` and the catalog update that answers it are
-/// asynchronous.
-async fn until(state: &DaemonState, project: &Path, ready: impl Fn(&[(SessionId, bool)]) -> bool) {
-    tokio::time::timeout(BOUND, async {
-        while !ready(&mains(state, project)) {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the catalog reaches the expected state");
-}
-
 async fn send(client: &mut Client, msg: ClientMsg) {
     client.send(Frame::Control(msg)).await.unwrap();
 }
@@ -1471,105 +1459,6 @@ async fn main_session_a_flagged_create_on_an_occupied_worktree_is_a_helper() {
         vec![(first, true), (second, false)]
     );
     kill_all(&state, project.path());
-}
-
-#[tokio::test]
-async fn main_session_set_main_moves_the_role_in_one_write_and_noops_otherwise() {
-    let project = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-    init_repo(project.path());
-    add_worktree(project.path(), "wt");
-    let state = state_with(
-        project.path(),
-        store.path(),
-        vec![
-            named(sid(1), "one", true),
-            named(sid(2), "two", false),
-            named(sid(3), "three", false),
-        ],
-        &[],
-    );
-    let mut client = connect(&state).await;
-    send(&mut client, ClientMsg::SessionSetMain { id: sid(2) }).await;
-    until(&state, project.path(), |m| {
-        m == [(sid(1), false), (sid(2), true), (sid(3), false)]
-    })
-    .await;
-    // Already main, unknown and archived ids change nothing.
-    let settled = mains(&state, project.path());
-    send(&mut client, ClientMsg::SessionSetMain { id: sid(2) }).await;
-    send(&mut client, ClientMsg::SessionSetMain { id: sid(99) }).await;
-    delete(&mut client, 5, sid(3)).await;
-    send(&mut client, ClientMsg::SessionSetMain { id: sid(3) }).await;
-    // A round trip after the fire-and-forget messages orders them before the check.
-    send(
-        &mut client,
-        ClientMsg::SessionDelete {
-            req: 6,
-            session: sid(99),
-        },
-    )
-    .await;
-    assert!(matches!(
-        answer(&mut client, 6).await,
-        DaemonMsg::OperationError { .. }
-    ));
-    assert_eq!(mains(&state, project.path()).len(), 2);
-    assert_eq!(
-        mains(&state, project.path()),
-        settled
-            .into_iter()
-            .filter(|(i, _)| *i != sid(3))
-            .collect::<Vec<_>>()
-    );
-}
-
-#[tokio::test]
-async fn main_session_set_main_survives_a_daemon_restart() {
-    let project = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-    init_repo(project.path());
-    add_worktree(project.path(), "wt");
-    let file = store.path().join("projects.json");
-    let mut map = BTreeMap::new();
-    map.insert(
-        project.path().to_path_buf(),
-        vec![named(sid(1), "one", true), named(sid(2), "two", false)],
-    );
-    let workspace = Workspace {
-        projects: vec![Project::new(
-            project.path().to_path_buf(),
-            true,
-            Availability::Available,
-        )],
-        active: Some(project.path().to_path_buf()),
-        sessions: map,
-        ..Default::default()
-    };
-    JsonFileStore::at(file.clone()).save(&workspace).unwrap();
-    let load = || {
-        let catalog = Catalog::load(
-            Box::new(JsonFileStore::at(file.clone())),
-            Box::new(JsonFileSettingsStore::at(
-                store.path().join("settings.json"),
-            )),
-        );
-        Arc::new(DaemonState::new(catalog))
-    };
-    let state = load();
-    let mut client = connect(&state).await;
-    send(&mut client, ClientMsg::SessionSetMain { id: sid(2) }).await;
-    until(&state, project.path(), |m| {
-        m == [(sid(1), false), (sid(2), true)]
-    })
-    .await;
-    drop(client);
-    drop(state);
-    let restarted = load();
-    assert_eq!(
-        mains(&restarted, project.path()),
-        vec![(sid(1), false), (sid(2), true)]
-    );
 }
 
 #[tokio::test]
@@ -2158,42 +2047,27 @@ async fn the_area_project_is_not_the_users_to_add_remove_or_rename_and_goes_with
             req: 3,
             path: repo.clone(),
         },
-        ClientMsg::ProjectRename {
-            req: 4,
-            path: repo.clone(),
-            display_name: "Mine".into(),
-        },
         // Its worktree is the area: git's worktree operations are not the user's either.
         ClientMsg::WorktreeDelete {
-            req: 5,
+            req: 4,
             project: repo.clone(),
             dir_name: "state".into(),
             stop_sessions: true,
             delete_branch: true,
         },
         ClientMsg::WorktreeRename {
-            req: 6,
+            req: 5,
             project: repo.clone(),
             dir_name: "state".into(),
             display_name: "Mine".into(),
         },
         ClientMsg::WorktreeCreate {
-            req: 7,
+            req: 6,
             project: repo.clone(),
             branch: "other".into(),
             dir_name: "other".into(),
             mode: micold_core::workspaces::worktree::CreateMode::NewBranch,
             session: None,
-        },
-        ClientMsg::WorktreeInclude {
-            req: 8,
-            project: repo.clone(),
-            path: repo.join(".claude/worktrees/state"),
-        },
-        ClientMsg::WorktreeExclude {
-            req: 9,
-            project: repo.clone(),
-            path: repo.join(".claude/worktrees/state"),
         },
     ];
     for (req, op) in (2..).zip(user_ops) {

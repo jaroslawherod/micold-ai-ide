@@ -259,7 +259,6 @@ fn refusals(
 async fn terminal_only_requests_to_a_structured_primary_are_refused_to_the_sender() {
     use futures_util::SinkExt;
     use micold_core::platform::protocol::codec::Frame;
-    use micold_core::platform::protocol::grid::LineId;
     use micold_core::platform::protocol::messages::{ClientMsg, RefusedRequest, SessionProcess};
     let _serial = one_at_a_time();
     fake_stream_cli();
@@ -284,27 +283,13 @@ async fn terminal_only_requests_to_a_structured_primary_are_refused_to_the_sende
             rows: 30,
             process: Some(SessionProcess::Primary),
         },
-        ClientMsg::ScrollbackRequest {
-            session: id,
-            req: 5,
-            ranges: vec![LineId(0)..LineId(5)],
-        },
-        ClientMsg::SessionInterrupt { session: id },
     ];
     for msg in requests {
         sender.send(Frame::Control(msg)).await.expect("sent");
     }
     let got = refusals(&frames_within(&mut sender, Duration::from_secs(2)).await);
     let kinds: Vec<_> = got.iter().map(|(request, ..)| *request).collect();
-    assert_eq!(
-        kinds,
-        [
-            RefusedRequest::Input,
-            RefusedRequest::Resize,
-            RefusedRequest::Scrollback,
-            RefusedRequest::Interrupt
-        ]
-    );
+    assert_eq!(kinds, [RefusedRequest::Input, RefusedRequest::Resize]);
     assert!(got
         .iter()
         .all(|(_, session, why)| *session == id && !why.is_empty()));

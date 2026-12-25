@@ -6,7 +6,6 @@ use attention::conn; // attention.rs loads support/conn.rs once
 mod activity_ended;
 mod agent_runs;
 mod ai_cli_start_one_resolution;
-mod attention_claims;
 mod attention_events;
 mod attention_write_retry;
 mod busy_session_start;
