@@ -3,11 +3,25 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 
-/** Opens the app and signs in with the mock's first provider; lands on the home route. */
-export async function signIn(page: Page): Promise<void> {
-  await page.goto("/");
+/** Signs in with the mock's first provider and stays on the coordinator desk (#2989). */
+export async function signInToDesk(page: Page, address = "/"): Promise<void> {
+  await page.goto(address);
   await page.getByRole("button", { name: /GitHub/ }).click();
+  await expect(page.getByTestId("desk")).toBeVisible();
+}
+
+/** Opens "All sessions" from the desk, on any width; lands on the Overview. */
+export async function openAllSessions(page: Page): Promise<void> {
+  const wide = (page.viewportSize()?.width ?? 1280) >= 600;
+  if (!wide) await page.getByTestId("nav-toggle").click();
+  await page.getByTestId("all-sessions-entry").or(page.getByTestId("rail-destination-all-sessions")).click();
   await expect(page.getByTestId("overview-pane")).toBeVisible();
+}
+
+/** Opens the app, signs in and opens "All sessions", the former main screen (#2989). */
+export async function signIn(page: Page): Promise<void> {
+  await signInToDesk(page);
+  await openAllSessions(page);
 }
 
 /** Pushes one change through the mock feed (`globalThis.__micoldMock`, mock builds only). */

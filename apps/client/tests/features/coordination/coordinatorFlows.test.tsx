@@ -2,7 +2,7 @@
 // Start and Remove, its route, and a project's repositories, over the mock API and its feed. The stack
 // e2e runs the same journeys on three engines; these keep each control's handler under test.
 import React from "react";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react-native";
 import { createMockApi } from "@micold/protocol/mock";
 import Coordinator from "../../../app/(app)/coordinator";
 import { CoordinatorPage } from "../../../src/features/coordination/CoordinatorPage";
@@ -148,7 +148,7 @@ describe("CoordinatorPage actions", () => {
 });
 
 describe("the coordinator route", () => {
-  it("reads its id and goes back, or home with nothing to go back to", async () => {
+  it("opens the desk on the coordinator it names", async () => {
     const mock = createMockApi();
     const { id } = await mock.api.orchestrator.createCoordinator("payments", [
       PROJECT,
@@ -157,11 +157,8 @@ describe("the coordinator route", () => {
     const { view } = renderWithApi(<Coordinator />, mock);
     await view;
     await act(async () => {});
-    expect(await screen.findByText("payments")).toBeTruthy();
-    await act(async () => {
-      fireEvent.press(screen.getAllByText("Back")[0]!);
-    });
-    expect(routerCalls.replace).toHaveBeenCalledWith("/");
+    expect(within(screen.getByTestId("desk-header")).getByText("payments")).toBeTruthy();
+    expect(routerCalls.replace).not.toHaveBeenCalled();
   });
 });
 

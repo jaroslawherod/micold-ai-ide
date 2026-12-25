@@ -69,21 +69,21 @@ so tasks that add texts are not `[P]`. Colours, sizes and spacing come from the 
 
 **Independent test**: with two coordinators, pick the second, reload; it is still selected and its chat takes a goal.
 
-- [ ] T011 [US1] Failing scenarios in `client/e2e/desk.spec.ts` (new) at 1440x900: `/` opens the desk on the
+- [X] T011 [US1] Failing scenarios in `client/e2e/desk.spec.ts` (new) at 1440x900: `/` opens the desk on the
       last coordinator with a usable composer (SC-001); pick another, reload, still selected, also after a second
       page of the same browser picked a different one (FR-001, FR-002); an unknown id opens the first; create one, it is selected; storage
       blocked: the first opens; Ctrl/Cmd+K, Alt+N, Alt+Up/Down and "?" work on the desk (FR-014). Add `signInToDesk` to `e2e/helpers.ts`, and let `signIn` open "All sessions" after it
-- [ ] T012 [US1] Failing tests in *ctests* `desk/coordinatorList.test.tsx` (US1 s5, FR-004, FR-005: name, dot and word,
+- [X] T012 [US1] Failing tests in *ctests* `desk/coordinatorList.test.tsx` (US1 s5, FR-004, FR-005: name, dot and word,
       worker count, badge, selected row marked, "New coordinator" only for who may change, created one
       selected before the snapshot lists it; long coordinator and project names cut with the full text available, also in the header) and `desk/desk.test.tsx` (US1 s1 to s4, FR-003: loading before the first
       snapshot; switching changes every part; a draft does not cross over; both keys written); in
       `tests/app/index.test.tsx` `/` is replaced by `/coordinator?id=<resolved>`, and on the desk Alt+N (with the no-daemon toast), Ctrl/Cmd+K,
       Alt+Up/Down and "?" work, each session opening at `/sessions?session=` (FR-014)
-- [ ] T013 [US1] Failing tests in *ctests* `desk/deskChat.test.tsx`: a running coordinator shows `SessionContent` with
+- [X] T013 [US1] Failing tests in *ctests* `desk/deskChat.test.tsx`: a running coordinator shows `SessionContent` with
       the composer and the "recovered" line as today, and no question above the chat in the full layout (FR-007, FR-009)
-- [ ] T014 [US1] Implement *desk* `CoordinatorList.tsx` with rail destinations, `DeskHeader.tsx` (name, state,
+- [X] T014 [US1] Implement *desk* `CoordinatorList.tsx` with rail destinations, `DeskHeader.tsx` (name, state,
       projects), `DeskChat.tsx` and `Desk.tsx` (full layout, selection, history, keyed centre) until T013 and T012's `desk/` cases are green
-- [ ] T015 [US1] Render the desk in `app/(app)/index.tsx` and `app/(app)/coordinator.tsx`, with
+- [X] T015 [US1] Render the desk in `app/(app)/index.tsx` and `app/(app)/coordinator.tsx`, with
       `useSessionActions` (a session opens at `/sessions?session=`), `StatusBar` and the connection banner;
       T011 and T012 green, T011 in Chromium
 

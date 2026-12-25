@@ -6,6 +6,7 @@ export { AppDialog, type AppDialogProps } from "./AppDialog";
 export { AppListRow, type AppListRowProps } from "./AppListRow";
 export { AppText, type AppTextProps, type TextRole, type TextTone } from "./AppText";
 export { AppTextField, type AppTextFieldProps } from "./AppTextField";
+export { CutText, type CutTextProps } from "./CutText";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { StateIndicator } from "./StateIndicator";
 export { StateMark, type StateMarkProps, type StateTone } from "./StateMark";

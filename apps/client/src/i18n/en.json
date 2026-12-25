@@ -1536,5 +1536,13 @@
   "settings.project.approval.ownerOnly": "Only an owner can change this.",
   "settings.project.approval.confirmTitle": "Merge without approval in {project}?",
   "settings.project.approval.confirmNone": "No item is in Review and ship now.",
-  "settings.project.approval.confirm": "{count, plural, one {# item is in Review and ship and would merge once its checks are green and GitHub's rules allow it: {items}.} other {# items are in Review and ship and would merge once their checks are green and GitHub's rules allow it: {items}.}}"
+  "settings.project.approval.confirm": "{count, plural, one {# item is in Review and ship and would merge once its checks are green and GitHub's rules allow it: {items}.} other {# items are in Review and ship and would merge once their checks are green and GitHub's rules allow it: {items}.}}",
+  "desk.loading": "Loading coordinators…",
+  "desk.workers": "{count, plural, one {# worker} other {# workers}}",
+  "desk.row": "{name}, {state}, {workers}",
+  "desk.rowNeeds": "{name}, {state}, {workers}, {needs}",
+  "desk.allSessions.title": "All sessions",
+  "desk.allSessions.count": "{count, plural, one {# session} other {# sessions}}",
+  "desk.allSessions.waiting": "{count, plural, one {# waits for you} other {# wait for you}}",
+  "desk.empty.title": "No coordinators yet"
 }

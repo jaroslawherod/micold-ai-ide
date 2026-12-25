@@ -27,3 +27,7 @@ export const lastShown = (): string | undefined => safeRead(browserStorage(), LA
 
 /** The coordinator shown last in this window; in a new window, in this browser. */
 export const windowChoice = (): string | undefined => safeRead(windowStorage(), WINDOW_KEY) ?? lastShown();
+
+/** Coordinators created in this window that no snapshot has listed yet: their address is not an unknown
+ * one. Module state, since the router may mount the desk afresh for each address. */
+export const createdHere = new Set<string>();

@@ -1536,5 +1536,13 @@
   "settings.project.approval.ownerOnly": "Tylko właściciel może to zmienić.",
   "settings.project.approval.confirmTitle": "Scalać bez zatwierdzenia w projekcie {project}?",
   "settings.project.approval.confirmNone": "W fazie Przegląd i wydanie nie ma teraz żadnego elementu.",
-  "settings.project.approval.confirm": "{count, plural, one {# element jest w fazie Przegląd i wydanie i zostanie scalony, gdy testy będą zielone i pozwolą na to reguły GitHuba: {items}.} few {# elementy są w fazie Przegląd i wydanie i zostaną scalone, gdy testy będą zielone i pozwolą na to reguły GitHuba: {items}.} many {# elementów jest w fazie Przegląd i wydanie i zostanie scalonych, gdy testy będą zielone i pozwolą na to reguły GitHuba: {items}.} other {# elementu jest w fazie Przegląd i wydanie i zostanie scalone, gdy testy będą zielone i pozwolą na to reguły GitHuba: {items}.}}"
+  "settings.project.approval.confirm": "{count, plural, one {# element jest w fazie Przegląd i wydanie i zostanie scalony, gdy testy będą zielone i pozwolą na to reguły GitHuba: {items}.} few {# elementy są w fazie Przegląd i wydanie i zostaną scalone, gdy testy będą zielone i pozwolą na to reguły GitHuba: {items}.} many {# elementów jest w fazie Przegląd i wydanie i zostanie scalonych, gdy testy będą zielone i pozwolą na to reguły GitHuba: {items}.} other {# elementu jest w fazie Przegląd i wydanie i zostanie scalone, gdy testy będą zielone i pozwolą na to reguły GitHuba: {items}.}}",
+  "desk.loading": "Wczytywanie koordynatorów…",
+  "desk.workers": "{count, plural, one {# pracownik} few {# pracownicy} many {# pracowników} other {# pracownika}}",
+  "desk.row": "{name}, {state}, {workers}",
+  "desk.rowNeeds": "{name}, {state}, {workers}, {needs}",
+  "desk.allSessions.title": "Wszystkie sesje",
+  "desk.allSessions.count": "{count, plural, one {# sesja} few {# sesje} many {# sesji} other {# sesji}}",
+  "desk.allSessions.waiting": "{count, plural, one {# czeka na Ciebie} few {# czekają na Ciebie} many {# czeka na Ciebie} other {# czeka na Ciebie}}",
+  "desk.empty.title": "Nie ma jeszcze koordynatorów"
 }

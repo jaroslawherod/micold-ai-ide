@@ -230,6 +230,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
   if (typeof globalThis.location !== "undefined" && new URLSearchParams(globalThis.location.search).get("mock-daemons") === "offline") {
     snap = { ...snap, daemons: snap.daemons.map((d) => ({ ...d, status: "offline" as const })) };
   }
+  // `?mock-coordinators=<name>,<name>`: running coordinators (`coord-1`, ...) that a reload finds again (#2989).
+  const seeded = (typeof globalThis.location === "undefined" ? "" : (new URLSearchParams(globalThis.location.search).get("mock-coordinators") ?? "")).split(",").filter(Boolean);
+  if (seeded.length > 0) {
+    const coordinators = seeded.map((name, i) => ({ id: `coord-${i + 1}`, name, projects: ["remote:github.com/acme-org/app"], runtime: { attempts: 0, state: "running", session: snap.sessions[i]!.id } }));
+    snap = { ...snap, coordinators };
+  }
   const log: Change[] = [];
   const feeds = new Set<(b: Change[]) => void>();
   const connListeners = new Set<(s: ConnectionState) => void>();
@@ -645,7 +651,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
     pushBatch([{ kind: "upsert", entity: { type: "project-repositories", value: { id: entry.identity, repositories: entry.repositories.map(repositoryToWire) } } }]);
     return registryCopy();
   };
-  let coordinatorSerial = 0;
+  let coordinatorSerial = seeded.length;
   const mockSelection = (projects: string[]) => {
     const set = [...new Set(projects.map((p) => p.trim()))].sort();
     if (set.some((p) => p === "")) throw new ApiError("refused", "invalid_project");

@@ -1,0 +1,45 @@
+// What the desk's address says, and the ways it changes (#2989, contracts/desk-ui.md). Picking a coordinator
+// and opening the phone's drawer are entries of their own, so the browser's Back undoes them; parameters
+// that are not the desk's own stay.
+import { useCallback, useRef } from "react";
+import { useGlobalSearchParams, useRouter } from "expo-router";
+
+type Params = Record<string, string | string[]>;
+
+/** The parameters that say what is open on one coordinator: a pick drops them. */
+const OPENED = ["view", "worker", "drawer"] as const;
+
+const without = (params: Params, ...keys: readonly string[]): Params => Object.fromEntries(Object.entries(params).filter(([k]) => !keys.includes(k)));
+
+export interface DeskAddress {
+  id: string | undefined;
+  /** The phone's drawer is open over the desk. */
+  drawer: boolean;
+  /** Shows coordinator `id`; from the open drawer in place of the drawer's entry. */
+  pick(id: string): void;
+  /** Names the coordinator the desk settled on, in place of an address that names none that exists. */
+  settle(id: string): void;
+  openDrawer(): void;
+  closeDrawer(): void;
+}
+
+export function useDeskAddress(): DeskAddress {
+  const router = useRouter();
+  const params = useGlobalSearchParams<Params>();
+  const now = useRef(params);
+  now.current = params;
+  const one = (k: string) => {
+    const v = params[k];
+    return (Array.isArray(v) ? v[0] : v) || undefined;
+  };
+  const go = useCallback((how: "push" | "replace", next: Params) => router[how]({ pathname: "/coordinator", params: next } as never), [router]);
+  const at = useCallback((id: string) => ({ ...without(now.current, ...OPENED), id }), []);
+  return {
+    id: one("id"),
+    drawer: one("drawer") === "1",
+    pick: useCallback((id) => go(now.current.drawer ? "replace" : "push", at(id)), [go, at]),
+    settle: useCallback((id) => go("replace", at(id)), [go, at]),
+    openDrawer: useCallback(() => go("push", { ...now.current, drawer: "1" }), [go]),
+    closeDrawer: useCallback(() => (router.canGoBack() ? router.back() : go("replace", without(now.current, "drawer"))), [router, go]),
+  };
+}
