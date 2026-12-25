@@ -6,7 +6,10 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use micold_core::coordination::board::{BlockCause, Full, Phase};
+use micold_core::coordination::board::{
+    BlockCause, Full, HostNeed, ItemState, Outside, Phase, Pool, Rooms, Slot,
+};
+use micold_core::coordination::coordinator_pod::{Placement, PodState};
 use micold_core::coordination::kanban::KanbanDefaults;
 use micold_core::coordination::message::{
     AnsweredBy, Insert, MessageKind, MessageState, MessageStore, NewMessage, Outcome, PrRef,
@@ -16,8 +19,11 @@ use micold_core::coordination::pr_monitor::{
     CheckLink, Ci, CiReason, Mergeable, PrDetails, PrRead, PrState, Review, ReviewLink,
 };
 use micold_core::coordination::unit::{CoordinatorId, NewUnit, UnitId, UnitState};
+use micold_core::coordination::worker_pod::{Accepted, WorkerRecord, WorkerState};
+use micold_core::fleet::facts::DaemonFacts;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::{MemoryUnitStore, StoreError, UnitStore};
+use micold_core::platform::client_api::messages::{FirstRoom, RoomKind};
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use micold_core::trackers::github::GithubRepo;
 use micold_daemon::trackers::github_http::{GhRest, NoAnswer};
@@ -26,6 +32,11 @@ use micold_orchestrator::coordination::board::{
     tell_missed, wall_ms, PlanOf, Projects,
 };
 use micold_orchestrator::coordination::board_store::{DuePlan, Loaded, Reads};
+use micold_orchestrator::coordination::coordinator_runtime_store::{
+    RuntimeRow, SqlCoordinatorRuntimeStore,
+};
+use micold_orchestrator::coordination::holds::{self, OrderedBy};
+use micold_orchestrator::coordination::host_room::{Look, Machine};
 use micold_orchestrator::coordination::messages::{
     serve as serve_message, user_answer, Caller, MessageEnv,
 };
@@ -35,10 +46,12 @@ use micold_orchestrator::coordination::plan_comment::{marker, post_due, Target};
 use micold_orchestrator::coordination::pr_monitors_store::{Registered, SqlPrStore};
 use micold_orchestrator::coordination::pr_watch::{apply_read, check_watched, PrEnv, ProjectRepos};
 use micold_orchestrator::coordination::queue::{
-    admit, auto_start_next, boot, cancel, claim, close_coordinator, emit_capacity_free, link_start,
-    remove_dependency, serve, settle, task_branch, tell_auto_start, QueueEnv,
+    admit, auto_start_next, boot, cancel, claim, close_coordinator, emit_capacity_free,
+    first_start_next, kept_host_room, link_start, remove_dependency, serve, settle, task_branch,
+    tell_auto_start, QueueEnv,
 };
-use micold_orchestrator::coordination::queue_store::SqlQueueStore;
+use micold_orchestrator::coordination::queue_store::{SqlQueueStore, StoredTask};
+use micold_orchestrator::coordination::worker_pods_store::{Cluster, Inserted, SqlWorkerPodStore};
 use micold_orchestrator::platform::store::StoreHandle;
 use micold_orchestrator::trackers::github_writes::labels;
 use micold_orchestrator::workspaces::projects_store::SqlProjectStore;
@@ -566,6 +579,7 @@ fn a_move_that_was_stored_and_not_told_is_told_at_the_next_boot() {
             registry: None,
             removed: None,
             lost: None,
+            fresh: false,
             now: w.now,
         };
         w.queue.advance(reads).unwrap();
@@ -606,7 +620,7 @@ fn a_dependent_waits_without_a_place_until_its_dependency_is_in_review() {
         let listed = w.call("c1", "list_queue", json!({})).unwrap();
         assert_eq!(
             listed["boards"][0]["phases"]["ci"],
-            json!({"n": 1, "limit": 6, "paused": 1})
+            json!({"n": 1, "limit": 6, "on_hold": 0, "paused": 1})
         );
         w.read(&one, PrState::Open, Ci::Passing);
         assert_eq!(
@@ -1036,6 +1050,7 @@ fn a_move_inside_another_call_leaves_its_pointer_to_type() {
                 registry: None,
                 removed: None,
                 lost: None,
+                fresh: false,
                 now: w.now,
             };
             w.queue.advance(reads).unwrap();
@@ -1672,6 +1687,7 @@ fn a_dependency_goes_together_with_the_mark_it_made() {
             registry: None,
             removed: None,
             lost: None,
+            fresh: false,
             now: w.now,
         };
         let gate = std::sync::Barrier::new(2);
@@ -1712,6 +1728,7 @@ fn two_edges_set_at_once_never_make_a_cycle() {
             registry: None,
             removed: None,
             lost: None,
+            fresh: false,
             now: w.now,
         };
         let refused = std::thread::scope(|s| {
@@ -2021,6 +2038,7 @@ fn a_question_closed_untold_is_told_at_the_next_boot() {
             registry: None,
             removed: None,
             lost: None,
+            fresh: false,
             now: w.now,
         };
         let done = w.queue.advance(reads).unwrap();
@@ -2095,5 +2113,840 @@ fn the_answer_to_a_report_names_what_blocks_the_item() {
         );
         assert!(next(&w).contains("closed unmerged"), "{}", next(&w));
         assert!(report_answer(&w.env(), "no-unit").unwrap().is_none());
+    });
+}
+
+// Holds and first marks in the store (#2956 FR-007).
+
+fn jaro() -> OrderedBy {
+    OrderedBy::User {
+        user: "u1".into(),
+        name: "jaro".into(),
+    }
+}
+
+impl World {
+    fn order<R>(&self, f: impl FnOnce(&mut Loaded) -> R) -> R {
+        let units = self.units.units().unwrap();
+        let reads = Reads {
+            units: &units,
+            selections: &BTreeMap::new(),
+            registry: None,
+            removed: None,
+            lost: None,
+            fresh: false,
+            now: self.now,
+        };
+        self.queue.change(reads, f).unwrap().0
+    }
+
+    fn stored(&self, task: &str) -> StoredTask {
+        self.queue.get(task).unwrap().unwrap()
+    }
+}
+
+fn slot(t: &StoredTask) -> Slot {
+    match &t.place {
+        ItemState::Open(open) => open.slot,
+        ItemState::Ended(e) => panic!("{e:?}"),
+    }
+}
+
+#[test]
+fn a_hold_a_resume_and_a_mark_are_stored_with_who_gave_them() {
+    each(|w| {
+        let (a, b) = (w.add("a", "A", None), w.add("a", "B", None));
+        w.start(&a);
+        assert_eq!(slot(&w.stored(&a)), Slot::Taken);
+        assert!(w.order(|board| board.hold(&a, &jaro(), Some(&b), 1_000)));
+        let t = w.stored(&a);
+        assert_eq!((slot(&t), t.orders), (Slot::OnHold, 1));
+        let hold = t.hold.unwrap();
+        assert_eq!((hold.at, hold.by), (1_000, jaro()));
+        assert_eq!(hold.for_task.as_deref(), Some(b.as_str()));
+        assert!(!t.hold_note.unwrap().cut_off);
+        assert!(!w.order(|board| board.hold(&a, &jaro(), None, 1_000)));
+        assert_eq!(w.stored(&a).orders, 1, "a second hold changes nothing");
+
+        assert!(w.order(|board| board.resume(&a, 1_000)));
+        let t = w.stored(&a);
+        assert_eq!(slot(&t), Slot::AfterHold { since: 1_000 });
+        assert_eq!((t.waits_since(), t.hold), (Some(1_000), None));
+
+        let coordinator = OrderedBy::Coordinator {
+            coordinator: "c1".into(),
+        };
+        w.order(|board| board.run_first(&b, &jaro(), 1_000));
+        w.order(|board| board.run_first(&a, &coordinator, 1_000));
+        let first = |id: &str| w.stored(id).first.map(|f| (f.order, f.at, f.by));
+        assert_eq!(first(&b), Some((1, 1_000, jaro())));
+        assert_eq!(first(&a), Some((2, 1_000, coordinator)));
+        assert!(w.order(|board| board.clear_first(&b)));
+        assert_eq!(first(&b), None);
+        w.order(|board| board.hold(&a, &jaro(), None, 1_000));
+        assert_eq!(first(&a), None, "a hold takes the mark away");
+    });
+}
+
+#[test]
+fn a_row_on_hold_with_a_slot_or_a_resume_is_refused() {
+    for (_, handle, _keep) in dialect_handles() {
+        let w = on(&handle, Arc::default());
+        let a = w.add("a", "A", None);
+        for broken in [
+            "on_hold_at = 5, on_hold_by = '{\"coordinator\":\"c1\"}', holds_slot = 1",
+            "on_hold_at = 5, on_hold_by = '{\"coordinator\":\"c1\"}', holds_slot = 0, resumed_at = 6",
+            "on_hold_at = NULL, holds_slot = 1, resumed_at = 6",
+        ] {
+            let sql = format!("UPDATE queue_tasks SET {broken}");
+            let done = handle.block_on(async { sqlx::query(&sql).execute(handle.pool()).await });
+            done.unwrap().unwrap();
+            assert!(w.queue.get(&a).is_err(), "{broken}");
+        }
+    }
+}
+
+#[test]
+fn a_mark_that_a_held_task_gets_is_told_once_it_goes_on() {
+    each(|mut w| {
+        let a = w.add("a", "A", None);
+        w.start(&a);
+        w.order(|board| board.hold(&a, &jaro(), None, 1_000));
+        let unit = w.stored(&a).unit.unwrap();
+        w.message(MessageKind::Question, &unit, None, vec![]);
+        w.now = 1_010;
+        w.advance();
+        assert_eq!(w.row(&a)["blocks"], json!(["question"]));
+        assert!(w.events("item_blocked").is_empty());
+        w.now = 1_020;
+        w.order(|board| board.resume(&a, 1_020));
+        assert_eq!(slot(&w.stored(&a)), Slot::AfterHold { since: 1_020 });
+    });
+}
+
+// The orders of a user and of a coordinator (#2956 FR-001, FR-011, FR-023, FR-024).
+
+fn crew() -> OrderedBy {
+    OrderedBy::Coordinator {
+        coordinator: "c1".into(),
+    }
+}
+
+impl World {
+    /// The audit log: who did what to which task.
+    fn audited(&self) -> Vec<Vec<String>> {
+        let sql = "SELECT actor, action, target FROM audit_log ORDER BY seq";
+        text_rows(&self.db, sql)
+    }
+}
+
+#[test]
+fn an_order_is_stored_with_its_event_and_its_audit_entry() {
+    each(|w| {
+        let a = w.add("a", "A", None);
+        w.start(&a);
+        assert_eq!(holds::hold(&w.env(), &jaro(), &a).unwrap().len(), 1);
+        let told = format!("task_on_hold:{a}:1");
+        assert_eq!(w.events("task_on_hold"), [(None, told)]);
+        // A hold of a held task and a resume of one that is not held say and store nothing.
+        assert_eq!(holds::hold(&w.env(), &jaro(), &a).unwrap(), []);
+        holds::resume(&w.env(), &jaro(), &a).unwrap();
+        holds::resume(&w.env(), &jaro(), &a).unwrap();
+        assert_eq!(w.events("task_on_hold").len(), 1);
+        let told = format!("task_resumed:{a}:2");
+        assert_eq!(w.events("task_resumed"), [(None, told)]);
+        // What the coordinator ordered itself is audited and not told.
+        holds::hold(&w.env(), &crew(), &a).unwrap();
+        assert_eq!(w.events("task_on_hold").len(), 1);
+        let entry = |who: &str, what: &str| vec![who.to_owned(), what.to_owned(), a.clone()];
+        let all = [
+            entry("u1", "task.hold"),
+            entry("u1", "task.resume"),
+            entry("coordinator:c1", "task.hold"),
+        ];
+        assert_eq!(w.audited(), all);
+    });
+}
+
+#[test]
+fn an_order_for_a_task_that_is_over_or_unknown_is_refused() {
+    each(|w| {
+        let a = w.add("a", "A", None);
+        cancel(&w.env(), "c1", &a).unwrap();
+        for order in [holds::hold, holds::resume] {
+            let refused = |task: &str| order(&w.env(), &jaro(), task).unwrap_err().code;
+            assert_eq!(refused(&a), "task_finished");
+            assert_eq!(refused("nope"), "not_found");
+        }
+        assert_eq!(w.audited(), Vec::<Vec<String>>::new());
+    });
+}
+
+#[test]
+fn a_hold_frees_the_phase_for_the_next_and_two_at_once_are_one_order() {
+    each(|w| {
+        w.queue.set_kanban(limits(1, 1, 1, 1));
+        let (a, b) = (w.add("a", "A", None), w.add("a", "B", None));
+        w.start(&a);
+        let refused = claim(&w.env(), "c1", &["a".to_owned()], &b, false).unwrap_err();
+        assert_eq!(refused.code, "no_capacity");
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| holds::hold(&w.env(), &jaro(), &a).unwrap());
+            }
+        });
+        assert_eq!(w.stored(&a).orders, 1);
+        assert_eq!(w.events("task_on_hold").len(), 1);
+        w.start(&b);
+        // Its place is taken: the resumed task waits, with the time it asked.
+        holds::resume(&w.env(), &jaro(), &a).unwrap();
+        assert_eq!(slot(&w.stored(&a)), Slot::AfterHold { since: 1_000 });
+        assert_eq!(slot(&w.stored(&b)), Slot::Taken);
+    });
+}
+
+// The host room of a board transaction (#2956 T016, research R5).
+
+fn facts(workers: u64, live: u64) -> DaemonFacts {
+    DaemonFacts {
+        memory: None,
+        live_workers: live,
+        live_coordinators: 0,
+        worker_cap: Some(workers),
+        memory_floor_mib: None,
+        load_limit: 1.0,
+        load1: None,
+        cores: 1,
+        git_author: false,
+    }
+}
+
+impl World {
+    /// The last look: `d1` takes `workers`, `live` run on it and `held` starts are on their way.
+    fn saw(&self, workers: u64, live: u64, held: u32) -> Look {
+        let machine = Machine {
+            facts: Some(facts(workers, live)),
+            held,
+        };
+        let look = Look {
+            machines: [("d1".to_owned(), machine)].into(),
+            takes: [("a".to_owned(), ["d1".to_owned()].into())].into(),
+            ..Look::default()
+        };
+        self.queue.saw(look.clone());
+        look
+    }
+
+    fn rooms(&self) -> Rooms {
+        let units = self.units.units().unwrap();
+        self.queue.board(&units).unwrap().board.rooms.unwrap()
+    }
+
+    fn first_room(&self, task: &str) -> FirstRoom {
+        let units = self.units.units().unwrap();
+        let board = self.queue.board(&units).unwrap();
+        holds::first_room(task, &board, &Default::default()).unwrap()
+    }
+
+    fn pod(&self, unit: &str, task: Option<&str>, state: WorkerState) {
+        let start = Accepted {
+            unit: unit.to_owned(),
+            coordinator: "c1".to_owned(),
+            project: "a".to_owned(),
+            branch: format!("feat/{unit}"),
+            worktree: unit.to_owned(),
+            task: task.map(str::to_owned),
+            start_id: format!("start-{unit}"),
+            has_prompt: true,
+        };
+        let row = WorkerRecord {
+            state,
+            ..WorkerRecord::accepted(start, 200)
+        };
+        let store = SqlWorkerPodStore::new(self.db.clone(), TenantId::default());
+        let inserted = store.insert(&row, &pods_for(9)).unwrap();
+        assert_eq!(inserted, Inserted::Done);
+    }
+}
+
+fn pods_for(limit: u32) -> Cluster {
+    Cluster {
+        limit,
+        ..Cluster::default()
+    }
+}
+
+fn d1() -> Pool {
+    Pool::Machine("d1".into())
+}
+
+#[test]
+fn the_room_of_a_machine_is_read_from_the_look_and_the_units_of_the_transaction() {
+    each(|w| {
+        w.queue.set_kanban(limits(5, 5, 6, 10));
+        let units = w.units.units().unwrap();
+        assert_eq!(w.queue.board(&units).unwrap().board.rooms, None, "no look");
+        let (one, two) = (w.add("a", "one", None), w.add("a", "two", None));
+        w.start(&one);
+        w.saw(4, 0, 1);
+        let rooms = w.rooms();
+        assert!(!rooms.fresh);
+        // The daemon has not reported the worker yet, and one more start holds a reservation.
+        assert_eq!(rooms.pools[&d1()].free, 2);
+        assert_eq!(rooms.pools[&d1()].holders, [one.clone()].into());
+        assert_eq!(rooms.needs[&one], HostNeed::Has);
+        assert_eq!(rooms.needs[&two], HostNeed::OneOf([d1()].into()));
+        // A start after the look counts at once.
+        w.start(&two);
+        assert_eq!(w.rooms().pools[&d1()].free, 1);
+        // What a user started there is not on the board.
+        w.saw(4, 4, 0);
+        let room = w.rooms().pools[&d1()].clone();
+        assert_eq!(room.free, 0);
+        assert_eq!(room.outside, [Outside::UserSessions].into());
+        // The place of a held worker comes back once its session ended.
+        w.order(|b| assert!(b.hold(&one, &jaro(), None, w.now)));
+        assert_eq!(w.rooms().pools[&d1()].leaving, 1);
+        // A machine that does not answer gives nothing, and nothing is started there.
+        let three = w.add("a", "three", None);
+        w.queue.saw(Look {
+            takes: [("a".to_owned(), ["d1".to_owned()].into())].into(),
+            ..Look::default()
+        });
+        let rooms = w.rooms();
+        assert_eq!(rooms.needs[&two], HostNeed::Unreachable);
+        assert_eq!(rooms.needs[&three], HostNeed::Unreachable);
+        assert!(rooms.pools.is_empty());
+    });
+}
+
+/// FR-019, the scenario `all_pods_taken`: a hold of a worker that runs keeps its pod, so it makes no room;
+/// one that is still starting gives its pod back.
+#[test]
+fn no_worker_that_runs_makes_room_for_a_pod() {
+    each(|w| {
+        w.queue.set_kanban(limits(5, 5, 6, 10));
+        w.projects.ensure("a", "d1", "/a").unwrap();
+        let [one, two, first] = ["1", "2", "3"].map(|t| w.add("a", t, None));
+        for task in [&one, &two] {
+            w.start(task);
+        }
+        w.queue.saw(Look {
+            own_pods: true,
+            cluster: Some(pods_for(2)),
+            ..Look::default()
+        });
+        let frees = |room: &FirstRoom| {
+            let pods = room.full.iter().map(|f| (f.room.clone(), f.short));
+            assert_eq!(pods.collect::<Vec<_>>(), [(RoomKind::Pods, 1)]);
+            let takers = room.takers.iter();
+            takers
+                .map(|t| (t.task.clone(), t.frees.clone()))
+                .collect::<BTreeMap<_, _>>()
+        };
+        w.pod("p1", Some(&one), WorkerState::Running);
+        w.pod("p2", Some(&two), WorkerState::Running);
+        let none = [(one.clone(), vec![]), (two.clone(), vec![])];
+        assert_eq!(frees(&w.first_room(&first)), none.into());
+    });
+    each(|w| {
+        w.queue.set_kanban(limits(5, 5, 6, 10));
+        w.projects.ensure("a", "d1", "/a").unwrap();
+        let [one, first] = ["1", "2"].map(|t| w.add("a", t, None));
+        w.start(&one);
+        w.queue.saw(Look {
+            own_pods: true,
+            cluster: Some(pods_for(1)),
+            ..Look::default()
+        });
+        w.pod("p1", Some(&one), WorkerState::Starting);
+        let room = w.first_room(&first);
+        assert_eq!(room.takers[0].frees, [0], "{room:?}");
+    });
+}
+
+#[test]
+fn a_resumed_task_takes_its_slot_and_its_place_together_in_the_tick_alone() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let unit = w.start(&task);
+        w.saw(1, 0, 0);
+        w.order(|b| assert!(b.hold(&task, &jaro(), None, w.now)));
+        w.units
+            .set_state(&UnitId::new(unit), UnitState::Failed)
+            .unwrap();
+        w.order(|b| assert!(b.resume(&task, 2_000)));
+        let waits = Slot::AfterHold { since: 2_000 };
+        assert_eq!(slot(&w.stored(&task)), waits);
+        advance(&w.env(), &Projects::default()).unwrap();
+        assert_eq!(slot(&w.stored(&task)), waits, "the look is not of this run");
+        let fresh = || Projects {
+            fresh: true,
+            ..Projects::default()
+        };
+        w.saw(1, 1, 0);
+        advance(&w.env(), &fresh()).unwrap();
+        assert_eq!(slot(&w.stored(&task)), waits, "the machine is full");
+        // The units of this test are not the store's: the look at the sessions is what marks it.
+        let id = &w.units.units().unwrap()[0].record.id;
+        w.units.set_state(id, UnitState::Running).unwrap();
+        w.saw(1, 0, 0);
+        advance(&w.env(), &fresh()).unwrap();
+        assert_eq!(slot(&w.stored(&task)), Slot::Taken);
+    });
+}
+
+#[test]
+fn the_places_for_pods_are_counted_from_the_rows_of_the_transaction() {
+    each(|w| {
+        w.queue.set_kanban(limits(5, 5, 6, 10));
+        w.projects.ensure("a", "d1", "/a").unwrap();
+        let [starts, runs, held, waits] = ["1", "2", "3", "4"].map(|t| w.add("a", t, None));
+        for task in [&starts, &runs, &held] {
+            w.start(task);
+        }
+        let look = |cluster| {
+            w.queue.saw(Look {
+                own_pods: true,
+                cluster,
+                ..Look::default()
+            });
+        };
+        look(None);
+        assert_eq!(
+            w.rooms().needs.get(&waits),
+            None,
+            "the cluster was not read"
+        );
+        look(Some(pods_for(6)));
+        assert_eq!(w.rooms().pools[&Pool::Pods].free, 6);
+        w.pod("p1", Some(&starts), WorkerState::Starting);
+        w.pod("p2", Some(&runs), WorkerState::Running);
+        w.pod("p3", Some(&held), WorkerState::Running);
+        w.pod("p4", None, WorkerState::Releasing);
+        w.pod("p5", None, WorkerState::Kept);
+        w.order(|b| assert!(b.hold(&held, &jaro(), None, w.now)));
+        let rooms = w.rooms();
+        assert_eq!(rooms.needs[&waits], HostNeed::OneOf([Pool::Pods].into()));
+        assert!(!rooms.coordinator_waits);
+        let pods = &rooms.pools[&Pool::Pods];
+        assert_eq!((pods.free, pods.leaving), (1, 1));
+        assert_eq!(pods.holders, [starts.clone(), runs].into());
+        assert_eq!(pods.starting, [starts].into());
+        assert_eq!(pods.outside, [Outside::KeptPods].into());
+    });
+}
+
+// Run one task first (#2956 FR-015, FR-019, FR-020, FR-023, FR-024).
+
+fn first_order(t: &StoredTask) -> Option<u64> {
+    t.first.as_ref().map(|f| f.order)
+}
+
+#[test]
+fn run_first_holds_the_picked_tasks_and_marks_the_chosen_one_in_one_step() {
+    each(|w| {
+        w.queue.set_kanban(limits(1, 5, 5, 5));
+        let [a, b, c, gone] = ["A", "B", "C", "D"].map(|t| w.add("a", t, None));
+        w.start(&a);
+        cancel(&w.env(), "c1", &gone).unwrap();
+        let picks = [a.clone(), gone.clone(), "unknown".to_owned()];
+        holds::run_first(&w.env(), &jaro(), &c, &picks).unwrap();
+        let held = w.stored(&a);
+        assert_eq!(slot(&held), Slot::OnHold);
+        assert_eq!(held.hold.unwrap().for_task.as_deref(), Some(&*c));
+        assert!(w.stored(&b).hold.is_none() && w.stored(&b).first.is_none());
+        assert_eq!(first_order(&w.stored(&c)), Some(1));
+        // Each coordinator has one message about each of its tasks, and the first names what was held.
+        let told = w.bodies("task_first", None);
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0]["task"], *c);
+        assert_eq!(told[0]["held"], json!([{"task": a, "title": "A"}]));
+        assert_eq!(w.events("task_on_hold").len(), 1);
+        let entry = |what: &str, on: &str| vec!["u1".to_owned(), what.to_owned(), on.to_owned()];
+        let audited = [entry("task.hold", &a), entry("task.first", &c)];
+        assert_eq!(w.audited(), audited);
+        let details = text_rows(&w.db, "SELECT detail FROM audit_log ORDER BY seq");
+        assert_eq!(details[0], [format!("for={c}")]);
+
+        // Marked again it is the last one marked; the coordinator hears of no order of its own.
+        holds::run_first(&w.env(), &crew(), &b, &[]).unwrap();
+        holds::run_first(&w.env(), &crew(), &c, &[]).unwrap();
+        let orders = [&b, &c].map(|t| first_order(&w.stored(t)));
+        assert_eq!(orders, [Some(2), Some(3)]);
+        assert_eq!(w.bodies("task_first", None).len(), 1);
+
+        // On a task on hold it takes the hold away.
+        holds::run_first(&w.env(), &jaro(), &a, &[]).unwrap();
+        let a = w.stored(&a);
+        assert!(a.hold.is_none() && a.first.is_some());
+    });
+}
+
+#[test]
+fn run_first_refuses_what_it_cannot_hold_and_changes_nothing() {
+    each(|w| {
+        let a = w.add("a", "A", None);
+        let b = w.add("a", "B", Some(&a));
+        let c = w.add("a", "C", Some(&b));
+        let refused = |task: &str, hold: &[String]| {
+            let refused = holds::run_first(&w.env(), &jaro(), task, hold);
+            refused.unwrap_err().code
+        };
+        assert_eq!(refused(&c, std::slice::from_ref(&a)), "held_dependency");
+        assert_eq!(refused(&c, std::slice::from_ref(&c)), "invalid_argument");
+        assert_eq!(refused(&c, &vec!["x".to_owned(); 201]), "invalid_argument");
+        assert_eq!(refused("nope", &[]), "not_found");
+        assert_eq!(w.audited(), Vec::<Vec<String>>::new());
+
+        // What cannot be stored whole is not stored at all.
+        let d = w.add("a", "D", None);
+        text_rows(&w.db, "ALTER TABLE audit_log RENAME TO gone");
+        assert_eq!(refused(&c, std::slice::from_ref(&d)), "internal");
+        text_rows(&w.db, "ALTER TABLE gone RENAME TO audit_log");
+        assert!(w.stored(&d).hold.is_none() && w.stored(&c).first.is_none());
+        assert!(w.events("task_first").is_empty());
+
+        cancel(&w.env(), "c1", &a).unwrap();
+        for order in [
+            holds::clear_first,
+            |env: &QueueEnv<'_>, by: &OrderedBy, id: &str| holds::run_first(env, by, id, &[]),
+        ] {
+            assert_eq!(
+                order(&w.env(), &jaro(), &a).unwrap_err().code,
+                "task_finished"
+            );
+        }
+    });
+}
+
+/// FR-016: the mark is the person's word that a start that failed is to be tried again.
+#[test]
+fn run_first_forgets_a_failed_start() {
+    each(|w| {
+        let a = w.add("a", "A", None);
+        let failed =
+            "UPDATE queue_tasks SET auto_start_held = 1, last_start = 'failed', start_cause = 'x'";
+        text_rows(&w.db, failed);
+        assert_eq!(w.stored(&a).start_cause.as_deref(), Some("x"));
+        holds::run_first(&w.env(), &jaro(), &a, &[]).unwrap();
+        let a = w.stored(&a);
+        assert!(!a.held && a.last_start.is_none() && a.start_cause.is_none());
+    });
+}
+
+/// FR-023: when a first task is over, or loses its mark, each coordinator hears once of its tasks that
+/// are still on hold for it.
+#[test]
+fn what_is_still_on_hold_for_a_first_task_is_told_once_it_is_over() {
+    for lose in ["clears", "holds", "ends"] {
+        each(|w| {
+            let [first, a, b, c, other] = ["F", "A", "B", "C", "O"].map(|t| w.add("a", t, None));
+            text_rows(
+                &w.db,
+                &format!("UPDATE queue_tasks SET coordinator_id = 'c2' WHERE id = '{c}'"),
+            );
+            holds::hold(&w.env(), &jaro(), &other).unwrap();
+            let picks = [a.clone(), b.clone(), c.clone()];
+            holds::run_first(&w.env(), &jaro(), &first, &picks).unwrap();
+            holds::resume(&w.env(), &jaro(), &b).unwrap();
+            assert!(w.bodies("still_on_hold", None).is_empty());
+            match lose {
+                "clears" => holds::clear_first(&w.env(), &jaro(), &first).map(|_| ()),
+                "holds" => holds::hold(&w.env(), &jaro(), &first).map(|_| ()),
+                _ => cancel(&w.env(), "c1", &first).map(|_| ()),
+            }
+            .unwrap();
+            let told = w.bodies("still_on_hold", None);
+            assert_eq!(told.len(), 1, "{lose}");
+            assert_eq!(told[0]["first"]["task"], *first);
+            assert_eq!(told[0]["tasks"][0]["task"], *a);
+            assert_eq!(told[0]["tasks"].as_array().unwrap().len(), 1);
+            let of_c2 = w.messages.list("c2").unwrap();
+            let still =
+                |m: &StoredMessage| m.message.event_type.as_deref() == Some("still_on_hold");
+            assert_eq!(of_c2.iter().filter(|(m, _)| still(m)).count(), 1);
+            advance(&w.env(), &Projects::default()).unwrap();
+            assert_eq!(w.bodies("still_on_hold", None).len(), 1);
+            assert_eq!(slot(&w.stored(&a)), Slot::OnHold, "nothing resumes it");
+            let removed = w.events("task_first_removed").len();
+            assert_eq!(removed, usize::from(lose == "clears"));
+        });
+    }
+}
+
+// Starting a first task, and the room kept for it (#2956 FR-016, FR-017).
+
+impl World {
+    /// `coordinator`'s session runs.
+    fn runs(&self, coordinator: &str) {
+        let sql = format!(
+            "INSERT INTO coordinators (tenant_id, id) SELECT tenant_id, '{coordinator}' \
+             FROM queue_tasks LIMIT 1"
+        );
+        let made = async { sqlx::query(&sql).execute(self.db.pool()).await };
+        self.db.block_on(made).unwrap().unwrap();
+        let row = RuntimeRow {
+            coordinator: coordinator.to_owned(),
+            placement: Placement::None,
+            state: PodState::Running,
+            cause: None,
+            cause_detail: None,
+            instance: None,
+            attempts: 0,
+            series_started_at: 100,
+            running_since: Some(101),
+            session: Some(format!("{coordinator}-session")),
+            last_briefing: None,
+            unlinked_since: None,
+            updated_at: 101,
+        };
+        let store = SqlCoordinatorRuntimeStore::new(self.db.clone(), TenantId::default());
+        store.put(&row).unwrap();
+    }
+
+    fn first(&self, task: &str) {
+        holds::run_first(&self.env(), &jaro(), task, &[]).unwrap();
+    }
+
+    fn next_first(&self) -> Option<String> {
+        let next = first_start_next(&self.env(), &running()).unwrap();
+        next.map(|start| start.task)
+    }
+}
+
+#[test]
+fn the_task_marked_last_starts_first_with_auto_start_off_and_past_its_wait_cap() {
+    each(|w| {
+        w.queue.set_kanban(limits(2, 2, 6, 10));
+        let [a, b, c] = ["A", "B", "C"].map(|t| w.add("a", t, None));
+        assert_eq!(w.next_first(), None, "none is marked");
+        w.first(&b);
+        w.first(&c);
+        assert_eq!(first_start_next(&w.env(), &[]).unwrap(), None);
+        assert_eq!(w.next_first().as_deref(), Some(&*c));
+        assert_eq!(next(&w), None, "auto-start is off, and leaves them out");
+        w.start(&c);
+        assert_eq!(w.next_first().as_deref(), Some(&*b));
+        // A cap on what waits in PLAN is auto-start's own rule.
+        let mut rules = auto(0);
+        rules.limits.plan = 2;
+        w.queue.set_kanban(rules);
+        assert_eq!(w.next_first().as_deref(), Some(&*b));
+        assert!(w.stored(&a).unit.is_none());
+    });
+}
+
+#[test]
+fn a_failed_start_of_a_first_task_is_told_once_and_tried_again_after_a_mark() {
+    each(|w| {
+        let a = w.add("a", "A", None);
+        w.first(&a);
+        let refused = CoordinatorCallError::new("internal", "no daemon took it");
+        for _ in 0..2 {
+            tell_auto_start(&w.env(), &w.stored(&a), Err(&refused)).unwrap();
+        }
+        let told = w.bodies("auto_start_failed", None);
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0]["first"], true);
+        assert_eq!(w.next_first(), None);
+        w.first(&a);
+        assert_eq!(w.next_first().as_deref(), Some(&*a));
+        tell_auto_start(&w.env(), &w.stored(&a), Err(&refused)).unwrap();
+        assert_eq!(w.bodies("auto_start_failed", None).len(), 2);
+        w.first(&a);
+        tell_auto_start(&w.env(), &w.stored(&a), Ok("unit-1")).unwrap();
+        assert_eq!(w.bodies("auto_started", None)[0]["first"], true);
+    });
+}
+
+/// Nobody else gets the place that a first task waits for, and nobody is told that there is one.
+#[test]
+fn a_place_that_is_kept_is_refused_and_announced_to_nobody() {
+    each(|w| {
+        w.queue.set_kanban(limits(1, 2, 6, 10));
+        w.saw(5, 0, 0);
+        let [has, first, other] = ["Has", "First", "Other"].map(|t| w.add("a", t, None));
+        w.runs("c1");
+        let unit = w.start(&has);
+        w.first(&first);
+        let start = |task: &str| claim(&w.env(), "c1", &["a".to_owned()], task, false);
+        assert_eq!(start(&other).unwrap_err().code, "no_capacity");
+        record_plan(&w.env(), &unit, "plan").unwrap();
+        let refused = start(&other).unwrap_err();
+        assert_eq!(refused.code, "kept_for_first");
+        assert!(refused.message.contains("First"), "{}", refused.message);
+        emit_capacity_free(&w.env(), &running(), true).unwrap();
+        let free = w.bodies("capacity_free", None);
+        let named = |b: &Value| {
+            b["tasks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["id"] == *other)
+        };
+        assert!(!free.iter().any(named), "{free:?}");
+        assert_eq!(
+            w.next_first().as_deref(),
+            Some(&*first),
+            "kept until it starts"
+        );
+        start(&first).unwrap();
+    });
+}
+
+#[test]
+fn the_last_place_of_a_machine_is_kept_for_a_first_task() {
+    each(|w| {
+        w.queue.set_kanban(limits(5, 5, 6, 10));
+        let [has, first] = ["Has", "First"].map(|t| w.add("a", t, None));
+        w.runs("c1");
+        w.start(&has);
+        w.saw(2, 1, 0);
+        let kept = |task: Option<&str>| kept_host_room(&w.env(), task).unwrap();
+        assert!(kept(None).is_empty());
+        w.first(&first);
+        let machine = Pool::Machine("d1".to_owned());
+        assert_eq!(kept(None).get(&machine).map(String::as_str), Some("First"));
+        assert!(kept(Some(&first)).is_empty(), "it is its own");
+        w.saw(3, 1, 0);
+        assert!(kept(None).is_empty(), "there is another place");
+    });
+}
+
+/// FR-031: the start in a pod ends with the hold, in the same transaction, and nothing else does.
+#[test]
+fn a_hold_ends_the_start_of_its_task_in_a_pod_and_of_no_other() {
+    each(|w| {
+        w.queue.set_kanban(limits(5, 5, 6, 10));
+        w.projects.ensure("a", "d1", "/a").unwrap();
+        let ids = ["A", "B"].map(|t| w.add("a", t, None));
+        let selection = ["a".to_owned()];
+        for (task, unit) in ids.iter().zip(["u1", "u2"]) {
+            claim(&w.env(), "c1", &selection, task, false).unwrap();
+            w.pod(unit, Some(task), WorkerState::Starting);
+        }
+        holds::hold(&w.env(), &jaro(), &ids[0]).unwrap();
+        let pods = SqlWorkerPodStore::new(w.db.clone(), TenantId::default());
+        let states = || ["u1", "u2"].map(|u| pods.get(u).unwrap().unwrap().state);
+        assert_eq!(states(), [WorkerState::Releasing, WorkerState::Starting]);
+        let held = w.stored(&ids[0]);
+        assert!(held.on_hold() && held.place_in(Phase::Todo));
+        let cause = "SELECT cause FROM board_moves ORDER BY seq";
+        let last = text_rows(&w.db, cause).pop().unwrap();
+        assert_eq!(last, ["held_at_start"]);
+        // On a shared machine the task keeps its phase: its start is over in seconds.
+        let c = w.add("a", "C", None);
+        claim(&w.env(), "c1", &selection, &c, false).unwrap();
+        holds::hold(&w.env(), &jaro(), &c).unwrap();
+        assert!(w.stored(&c).place_in(Phase::Plan));
+    });
+}
+
+// The coordinator's tools (contracts/agent-tools.md).
+
+#[test]
+fn a_coordinator_holds_resumes_and_marks_its_own_tasks_only() {
+    each(|w| {
+        w.queue.set_kanban(limits(1, 2, 6, 10));
+        let [a, b] = ["A", "B"].map(|t| w.add("a", t, None));
+        w.start(&a);
+        let held = w.call("c1", "hold_task", json!({"task": a})).unwrap();
+        assert_eq!(held["on_hold"]["since"], 1_000, "{held}");
+        assert_eq!(held["on_hold"]["by"], "you");
+        assert_eq!(held["waits_for_room"], false);
+        let listed = w.call("c1", "list_queue", json!({})).unwrap();
+        let phase = |name: &str| listed["boards"][0]["phases"][name].clone();
+        if listed["boards"][0].is_object() {
+            assert_eq!(
+                (&phase("plan")["n"], &phase("plan")["on_hold"]),
+                (&json!(0), &json!(1))
+            );
+        }
+        w.start(&b);
+        let back = w.call("c1", "resume_task", json!({"task": a})).unwrap();
+        assert_eq!(back["on_hold"], Value::Null);
+        assert_eq!(back["waits_for_room"], true, "{back}");
+        for event in ["task_on_hold", "task_resumed"] {
+            assert!(w.bodies(event, None).is_empty(), "its own call is no news");
+        }
+
+        let marked = w.call("c1", "run_task_first", json!({"task": a, "hold": []}));
+        assert_eq!(marked.unwrap()["task"]["first"]["place"], 1);
+        let cleared = w.call("c1", "clear_task_first", json!({"task": a}));
+        assert_eq!(cleared.unwrap()["first"], Value::Null);
+
+        for tool in [
+            "hold_task",
+            "resume_task",
+            "run_task_first",
+            "clear_task_first",
+        ] {
+            let foreign = w.call("c2", tool, json!({"task": a})).unwrap_err();
+            assert_eq!(foreign, "unknown_task", "{tool}");
+        }
+        let foreign = json!({"task": a, "hold": ["no-such-task"]});
+        let foreign = w.call("c1", "run_task_first", foreign).unwrap_err();
+        assert_eq!(foreign, "unknown_task");
+        let c = w.add("a", "C", None);
+        w.call("c1", "cancel_task", json!({"task": c})).unwrap();
+        for tool in [
+            "hold_task",
+            "resume_task",
+            "run_task_first",
+            "clear_task_first",
+        ] {
+            let over = w.call("c1", tool, json!({"task": c})).unwrap_err();
+            assert_eq!(over, "task_finished", "{tool}");
+        }
+    });
+}
+
+#[test]
+fn run_task_first_without_room_changes_nothing_and_asks_whom_to_hold() {
+    each(|w| {
+        w.queue.set_kanban(limits(2, 2, 6, 10));
+        let mine = w.add("a", "Mine", None);
+        w.start(&mine);
+        let theirs = {
+            let args = json!({"project": "a", "title": "Theirs", "brief": "go"});
+            let made = w.call("c2", "enqueue_task", args).unwrap();
+            made["id"].as_str().unwrap().to_owned()
+        };
+        w.start(&theirs);
+        let first = w.add("a", "First", None);
+        let asked = w
+            .call("c1", "run_task_first", json!({"task": first}))
+            .unwrap();
+        assert_eq!(asked["needs_choice"], true, "{asked}");
+        assert!(w.stored(&first).first.is_none());
+        let room = &asked["room"];
+        assert_eq!(room["full"][0]["room"]["phase"], "plan");
+        let tasks = room["tasks"].as_array().unwrap();
+        assert_eq!((tasks.len(), &tasks[0]["task"]), (1, &json!(mine)));
+        assert_eq!(room["tasks_of_other_coordinators"], json!({"plan": 1}));
+        assert!(!asked.to_string().contains("Theirs"));
+
+        let taken = json!({"task": first, "hold": [theirs]});
+        let taken = w.call("c1", "run_task_first", taken).unwrap_err();
+        assert_eq!(taken, "unknown_task", "not another coordinator's");
+        let chosen = json!({"task": first, "hold": [mine]});
+        let done = w.call("c1", "run_task_first", chosen).unwrap();
+        assert_eq!(done["needs_choice"], Value::Null);
+        assert_eq!(done["room"]["full"], json!([]), "{done}");
+        assert!(w.stored(&mine).on_hold());
+        // With room it asks nothing.
+        let next = w
+            .call("c1", "run_task_first", json!({"task": first}))
+            .unwrap();
+        assert_eq!(next["needs_choice"], Value::Null);
+        let lacks = w.call("c1", "list_queue", json!({})).unwrap()["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == *first)
+            .unwrap()["first"]
+            .clone();
+        assert_eq!(lacks["place"], 1);
     });
 }

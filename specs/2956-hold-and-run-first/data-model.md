@@ -1,6 +1,6 @@
 # Data model: Put tasks on hold and run one task first (#2956)
 
-Migration `0034_hold_and_first.sql`, for SQLite and PostgreSQL (the next free number when M1 starts), adds columns with defaults, so
+Migration `0035_hold_and_first.sql`, for SQLite and PostgreSQL (the next free number when M1 starts), adds columns with defaults, so
 rows of before read as "never held, no mark". All of this file is M1; M2 is open ([research R9](research.md)).
 
 ## Core types (`crates/micold-core/src/coordination/board.rs`, new module `board/room.rs`)
@@ -10,10 +10,11 @@ rows of before read as "never held, no mark". All of this file is M1; M2 is open
 | `Slot` (new, replaces `Open.holds_slot`) | `Taken`; `Paused`; `OnHold`; `AfterHold { since }` | `Open::holds_slot()` = `Taken`. `AfterHold`: resumed, waits for room |
 | `FirstMark` (new, `Item.first: Option<_>`) | `order: u64` | higher = marked later = goes first |
 | `StartState` (new, `Item.start`) | `Ready`; `Failed`; `NoSpace { next_try }` | from `queue_tasks.held`, `last_start` and `room_backoff.quiet_until`, read in the same transaction |
+| `Item`, more fields | `fast_path`, `judged`, `machine_wait` | the start phase, whether the worker has work after a resume, and the ask of a return whose machine was full are read from them |
 | `Pool` (new) | `Machine(String)`; `Pods` | where host room is counted |
 | `PoolRoom` (new) | `free: u32`, `holders: BTreeSet<task>`, `leaving: u32`, `outside: BTreeSet<Outside>`, `starting: BTreeSet<task>` | `starting`: the holders of `Pods` whose `worker_pods` row is `starting`, read from the rows under the board lock. `leaving`: places of pods or sessions that are being ended. `Outside`: `UserSessions`, `Coordinators`, `OtherWorkers`, `KeptPods`, `Unreachable` |
 | `HostNeed` (new) | `Has`; `OneOf(BTreeSet<Pool>)`; `Unreachable` | per unended item, for when it has work for its worker; an item that is not in `needs` was not looked at yet |
-| `Rooms` (new) | `fresh: bool`, `pools`, `needs: BTreeMap<task, HostNeed>`, `coordinator_waits: bool`, `quiet: bool`, `running: BTreeSet<coordinator>` | made by the watch; `Board.rooms: Option<Rooms>` is the last one in every transaction, `fresh` only in the tick's; `None` until the first look after a boot. The pool `Pods`, `coordinator_waits` and `quiet` are not taken from the look: each board transaction computes them from the rows it reads under the board lock (R5) |
+| `Rooms` (new) | `fresh: bool`, `pools`, `needs: BTreeMap<task, HostNeed>`, `coordinator_waits: bool`, `quiet_until: Option<i64>` (set while no pod is tried; *quiet* below), `running: BTreeSet<coordinator>` | made by the watch; `Board.rooms: Option<Rooms>` is the last one in every transaction, `fresh` only in the tick's; `None` until the first look after a boot. The pool `Pods`, `coordinator_waits` and `quiet` are not taken from the look: each board transaction computes them from the rows it reads under the board lock (R5) |
 | `Kind` (new) | `Phase { project, phase }`; `AllProjects`; `Host(BTreeSet<Pool>)` | a kind of room |
 | `Ask` (new, internal) | `who`, `class`, `needs: Vec<Kind>`, `takes: Vec<Kind>`, `since` | see *Asks* |
 | `Obstacle` (new) | `Dependency`, `Blocked`, `CoordinatorStopped`, `StartFailed`, `NoSpace { next_try }`, `CoordinatorFirst`, `Unreachable`, `Outside(Vec<Outside>)` | why a first task keeps no room, for display. Made by `obstacle(board, rooms, item)`, see *Keeping room* |
@@ -53,7 +54,7 @@ One per item that waits. `T` is `want.to`, or the present phase without a `want`
 | Item | Class | Needs | Takes |
 |---|---|---|---|
 | `want` is a return (`Taken`, `Paused` or `AfterHold`) | return | `T` below its bound | `T`; `AllProjects` when `T` is PLAN or IMPLEMENT and the item is not counted there now |
-| `Paused`, dependency ready | without a slot | its phase below the limit | the same |
+| `Paused`, dependency ready | without a slot | its phase below the limit | the same; with a forward `want` it also makes the row below, as today: it can move on while its phase is full |
 | `AfterHold`, no return, not BLOCKED | without a slot | `T` below the limit; `AllProjects` when `T` is PLAN or IMPLEMENT | the same |
 | `Taken`, forward `want`, not BLOCKED, dependency ready | forward | `T` below the limit | `T` |
 | first task in TODO without an `Obstacle` and not BLOCKED | start | the start phase below the limit, `AllProjects` | the same; *carried out elsewhere*: by `first_start_tick` |
@@ -96,6 +97,7 @@ It does not keep it for ever. Every refusal of `start_check` is either about roo
 | `ProjectNotAssigned` | `Blocked`: the board marks a task in TODO whose project is not in its coordinator's selection BLOCKED `project_unselected` at each look (`Facts.project_unselected`), and takes the mark away when it is assigned again |
 | `OnHold`, `UnknownTask`, `TaskRunning`, `TaskFinished` | not a first task in TODO |
 
+`Outside(kinds)` is the obstacle of a first task whose lacking room only something outside the board has.
 `obstacle` matches on `StartRefusal` with no wildcard, so a refusal that is added later has to be put in this table. What `start_check` admits and the
 start then refuses is a failed start (`StartFailed`), or, for room, tried at the next look: look and claim count with the same functions
 (`placement::room`, `Book`), so they differ only by what changed in between.
@@ -129,7 +131,7 @@ enough; with one worker still starting, picking it is enough.
 
 ## Tables
 
-### `queue_tasks`, new columns (0034)
+### `queue_tasks`, new columns (0035)
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -137,18 +139,18 @@ enough; with one worker still starting, picking it is enough.
 | `on_hold_by` | TEXT NULL | JSON `{"user": id, "name": name}` or `{"coordinator": id}` |
 | `on_hold_for` | TEXT NULL | the first task it made room for |
 | `resumed_at` | BIGINT NULL | set: `Slot::AfterHold`. Never set together with `on_hold_at` |
-| `hold_note` | TEXT NULL | JSON `{held_at, by, resumed_at, cut_off}`; from the hold until the worker was told (R7) |
+| `hold_note` | TEXT NULL | JSON `{held_at, by, resumed_at, cut_off, told}`; `told`: once the worker was told (R7), the last move and report that this covered, so that no boot tells them again |
 | `first_order` | BIGINT NULL | the order of the mark: the tenant's highest + 1, under the board's lock |
 | `first_by`, `first_at` | TEXT, BIGINT NULL | who marked it, and when |
 | `orders` | BIGINT NOT NULL DEFAULT 0 | +1 at each hold, resume, mark and removal: part of the event keys |
 
 `place()` (orch `board_store.rs`) decodes the four variants and refuses `on_hold_at` with `resumed_at` or with `holds_slot = 1`.
 
-### `units` (0034)
+### `units` (0035)
 
 No new column: `parked_at` and `brief_due` say what is needed. A worker held before it got its brief has `brief_due = 1`.
 
-### `worker_pods` (0034)
+### `worker_pods` (0035)
 
 | Column | Meaning |
 |---|---|

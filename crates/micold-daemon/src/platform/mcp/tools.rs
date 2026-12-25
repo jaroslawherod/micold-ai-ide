@@ -366,6 +366,10 @@ const MESSAGE_TOOLS: &[&str] = &[
     "reorder_task",
     "set_task_after",
     "cancel_task",
+    "hold_task",
+    "resume_task",
+    "run_task_first",
+    "clear_task_first",
     // The PR tools (#2778 M6): report_pr from a worker, the others from a coordinator.
     "report_pr",
     "record_plan",

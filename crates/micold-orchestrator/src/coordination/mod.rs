@@ -14,6 +14,8 @@ pub mod coordinator_runtime;
 pub mod coordinator_runtime_store;
 pub mod coordinators_store;
 pub mod decisions_store;
+pub mod holds;
+pub mod host_room;
 pub mod merge_gate;
 pub mod messages;
 pub mod messages_store;

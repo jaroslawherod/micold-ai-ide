@@ -16,6 +16,7 @@ import { BoardItem } from "./BoardItem";
 import { Mark } from "./Mark";
 import { projectLabel } from "./coordinatorCauseKey";
 import { DecisionDialog, type DecisionAsk } from "./DecisionDialog";
+import { RunFirstDialog } from "./RunFirstDialog";
 
 export interface BoardPaneProps {
   coordinator: string;
@@ -34,6 +35,7 @@ export function BoardPane({ coordinator, projects, onOpenChild }: BoardPaneProps
   const snapshot = useSnapshot((s) => s.snapshot);
   // Held here, not by the item: an item that changes its column is drawn anew, the dialog stays.
   const [deciding, setDeciding] = useChangingState<Deciding | null>(null);
+  const [first, setFirst] = useChangingState<TaskRow | null>(null);
   return (
     <View testID="coordinator-board" role="region" accessibilityLabel={t("board.title")} style={{ gap: spacing.md }}>
       <View style={{ gap: spacing.xs }}>
@@ -43,9 +45,10 @@ export function BoardPane({ coordinator, projects, onOpenChild }: BoardPaneProps
         <Text variant="bodySmall">{t("board.hint")}</Text>
       </View>
       {boardProjects(snapshot, coordinator, projects).map((project) => (
-        <ProjectBoardView key={project} project={project} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={(task, ask) => setDeciding({ task, ask })} />
+        <ProjectBoardView key={project} project={project} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={(task, ask) => setDeciding({ task, ask })} onRunFirst={setFirst} />
       ))}
       {deciding ? <DecisionDialog task={deciding.task} ask={deciding.ask} onDismiss={() => setDeciding(null)} /> : null}
+      {first ? <RunFirstDialog task={first} onDismiss={() => setFirst(null)} /> : null}
     </View>
   );
 }
@@ -53,9 +56,10 @@ export function BoardPane({ coordinator, projects, onOpenChild }: BoardPaneProps
 interface ProjectBoardViewProps extends Pick<BoardPaneProps, "coordinator" | "onOpenChild"> {
   project: string;
   onDecide(task: TaskRow, ask: DecisionAsk): void;
+  onRunFirst(task: TaskRow): void;
 }
 
-function ProjectBoardView({ project, coordinator, onOpenChild, onDecide }: ProjectBoardViewProps) {
+function ProjectBoardView({ project, coordinator, onOpenChild, onDecide, onRunFirst }: ProjectBoardViewProps) {
   const t = useT();
   const snapshot = useSnapshot((s) => s.snapshot);
   const phone = useWindowDimensions().width < 600;
@@ -76,13 +80,14 @@ function ProjectBoardView({ project, coordinator, onOpenChild, onDecide }: Proje
         count={c.count}
         limit={c.limit}
         paused={c.paused}
+        onHold={c.onHold}
         mark={c.mark}
         // On a phone the selector opened it already.
         foldable={c.id === "done" && !phone}
         wide={phone}
       >
         {c.items.map((task) => (
-          <BoardItem key={task.id} task={task} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={onDecide} />
+          <BoardItem key={task.id} task={task} coordinator={coordinator} onOpenChild={onOpenChild} onDecide={onDecide} onRunFirst={onRunFirst} />
         ))}
       </BoardColumn>
     );

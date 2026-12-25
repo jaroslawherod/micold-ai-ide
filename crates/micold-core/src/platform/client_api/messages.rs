@@ -870,6 +870,42 @@ pub enum RequestBody {
         /// The task's id.
         task: String,
     },
+    /// Put a task on hold (#2956 FR-001): its worker is stopped and its slot is free until a user
+    /// resumes it; answered `task`. A held task stays as it is. Refused `not_found` or
+    /// `task_finished`.
+    HoldTask {
+        /// The task's id.
+        task: String,
+    },
+    /// Take the hold of a task away (#2956 FR-011): it goes on once the room it needs is free;
+    /// answered `task`. One that is not on hold stays as it is. Refused `not_found` or
+    /// `task_finished`.
+    ResumeTask {
+        /// The task's id.
+        task: String,
+    },
+    /// Run a task before all others (#2956 FR-015, FR-019), and put the tasks of `hold` on hold to make
+    /// room for it, in one step; answered `task`. A task on hold is resumed with it, and an id of `hold`
+    /// that is over or unknown is passed over. Refused `not_found`, `task_finished`, `held_dependency`
+    /// when it comes after one of `hold`, or `invalid_argument` for itself in `hold` or over 200 ids.
+    RunTaskFirst {
+        /// The task's id.
+        task: String,
+        /// The ids of the tasks to put on hold.
+        hold: Vec<String>,
+    },
+    /// Take the mark of a task that runs first away (#2956 FR-015); answered `task`. One without the
+    /// mark stays as it is. Refused `not_found` or `task_finished`.
+    ClearTaskFirst {
+        /// The task's id.
+        task: String,
+    },
+    /// What room a task lacks to run first, and which tasks have it (#2956 FR-019); answered
+    /// `first_room`. Refused `not_found` or `task_finished`.
+    GetFirstRoom {
+        /// The task's id.
+        task: String,
+    },
     /// Take away the task that a task BLOCKED by it comes after (#2814, FR-053); answered `task`.
     /// Refused `not_found` or `not_blocked`.
     RemoveTaskDependency {
@@ -1955,6 +1991,11 @@ impl RequestBody {
             | Self::ListQueue { .. }
             | Self::ReorderQueueTask { .. }
             | Self::CancelQueueTask { .. }
+            | Self::HoldTask { .. }
+            | Self::ResumeTask { .. }
+            | Self::RunTaskFirst { .. }
+            | Self::ClearTaskFirst { .. }
+            | Self::GetFirstRoom { .. }
             | Self::RemoveTaskDependency { .. }
             | Self::DecideTask { .. }
             | Self::RetryMerge { .. }
@@ -2568,6 +2609,11 @@ pub enum ServerBody {
     Task {
         /// The task as stored now.
         task: TaskRow,
+    },
+    /// The answer to `get_first_room` (#2956).
+    FirstRoom {
+        /// What the task lacks.
+        room: FirstRoom,
     },
     /// The answer to `get_task_plan` (#2814).
     TaskPlan {
@@ -3228,6 +3274,180 @@ pub struct TaskRow {
     /// How its last start ended, while it waits in TODO after one without a worker (#2915).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_cause: Option<StartEnd>,
+    /// It is on hold until a user resumes it (#2956).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold: Option<Box<TaskHold>>,
+    /// It was resumed and waits for room since then, Unix seconds (#2956); `waiting` says for which.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_since: Option<i64>,
+    /// It runs before the tasks without this mark (#2956).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first: Option<Box<TaskFirst>>,
+}
+
+/// The mark of a [`TaskRow`] that runs first (#2956 FR-025).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskFirst {
+    /// Its order among the first tasks, 1 goes first.
+    pub place: u32,
+    /// Since when, Unix seconds.
+    pub since: i64,
+    /// Who gave it.
+    pub by: OrderedBy,
+    /// Why it does not go on, or start, yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lacks: Option<FirstLacks>,
+}
+
+/// What a task that runs first waits for (#2956 FR-018).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "cause", rename_all = "snake_case")]
+pub enum FirstLacks {
+    /// Room, which is kept for it as it gets free.
+    Room {
+        /// The kinds of room without a free place.
+        full: Vec<FullRoom>,
+        /// The tasks that have it.
+        takers: Vec<Taker>,
+    },
+    /// The task it comes after.
+    Dependency {
+        /// That one is on hold.
+        on_hold: bool,
+    },
+    /// It is BLOCKED.
+    Blocked,
+    /// Its coordinator does not run.
+    CoordinatorStopped,
+    /// Its last start failed; started by hand or marked again it is tried again.
+    StartFailed,
+    /// The cluster had no space for its worker's pod.
+    NoSpace {
+        /// When it is tried again, Unix seconds.
+        next_try: i64,
+    },
+    /// A coordinator that waits gets the next pod.
+    CoordinatorFirst,
+    /// Its worker's machine does not answer.
+    Unreachable,
+}
+
+/// A kind of room (#2956).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RoomKind {
+    /// The places of a phase of a project.
+    Phase {
+        /// The project's identity.
+        project: String,
+        /// The phase.
+        phase: crate::coordination::board::Phase,
+    },
+    /// The places in PLAN and IMPLEMENT over all projects.
+    AllProjects,
+    /// The sessions of a machine.
+    Machine,
+    /// The places for pods of workers.
+    Pods,
+}
+
+/// A kind of room without a free place (#2956 FR-019).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FullRoom {
+    /// The kind.
+    pub room: RoomKind,
+    /// The places that are taken.
+    pub count: u32,
+    /// The most there may be, where that is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// How many places have to be given back.
+    pub short: u32,
+    /// What has places and is no task on the board.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outside: Vec<crate::coordination::board::Outside>,
+}
+
+/// A task with a place of a full kind of room (#2956 FR-019).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Taker {
+    /// Its id.
+    pub task: String,
+    /// Its title.
+    pub title: String,
+    /// Its project's identity.
+    pub project: String,
+    /// Its coordinator's id.
+    pub coordinator: String,
+    /// Its phase.
+    pub phase: TaskPhase,
+    /// Its worker's session runs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub busy: bool,
+    /// It is marked first itself: a hold takes the mark away.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first: bool,
+    /// It goes on only when a person does something: answers, decides, repairs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs_person: bool,
+    /// The kinds, as indices into `full`, that a hold of it gives a place of.
+    pub frees: Vec<u32>,
+    /// Whether it can be put on hold for the chosen task, which may come after it.
+    pub pickable: bool,
+}
+
+/// The room a task lacks to run first (#2956 FR-019).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FirstRoom {
+    /// The chosen task.
+    pub task: String,
+    /// The kinds without a free place; empty when there is room.
+    pub full: Vec<FullRoom>,
+    /// Every task with a place of one of them.
+    pub takers: Vec<Taker>,
+    /// The task it comes after, while it waits for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<TaskName>,
+}
+
+/// A task as another one names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskName {
+    /// Its id.
+    pub task: String,
+    /// Its title.
+    pub title: String,
+    /// It is on hold.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_hold: bool,
+}
+
+/// The hold of a [`TaskRow`] (#2956 FR-006).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskHold {
+    /// Since when, Unix seconds.
+    pub since: i64,
+    /// Who gave it.
+    pub by: OrderedBy,
+    /// The task that was run first with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_task: Option<String>,
+    /// Its worker could not be stopped yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopping: bool,
+}
+
+/// Who put a task on hold, or made it run first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum OrderedBy {
+    /// A user.
+    User {
+        /// The name shown.
+        name: String,
+    },
+    /// The task's coordinator, on the user's word.
+    Coordinator,
 }
 
 /// What a user decides about an item in REVIEW/SHIP (#2814 FR-041).

@@ -16,6 +16,8 @@ export interface BoardColumnProps {
   count: number;
   limit?: number;
   paused: number;
+  /** The items on hold (#2956). */
+  onHold?: number;
   mark?: "full" | "over";
   foldable?: boolean;
   /** Fills the width given to it (a phone) instead of a fixed one. */
@@ -26,7 +28,7 @@ export interface BoardColumnProps {
 
 const WIDTH = 272;
 
-export function BoardColumn({ title, label, count, limit, paused, mark, foldable = false, wide = false, testID, children }: BoardColumnProps) {
+export function BoardColumn({ title, label, count, limit, paused, onHold = 0, mark, foldable = false, wide = false, testID, children }: BoardColumnProps) {
   const t = useT();
   const theme = useTheme();
   const [open, setOpen] = useState(!foldable);
@@ -58,9 +60,14 @@ export function BoardColumn({ title, label, count, limit, paused, mark, foldable
             {t("board.paused", { count: paused })}
           </Text>
         ) : null}
+        {onHold > 0 ? (
+          <Text variant="labelMedium" testID={`${testID}-on-hold`}>
+            {t("board.hold.count", { count: onHold })}
+          </Text>
+        ) : null}
       </View>
       {foldable && count > 0 ? <FoldToggle open={open} label={t(open ? "board.hide" : "board.show", { phase: title })} onToggle={() => setOpen(!open)} /> : null}
-      {count + paused === 0 ? <Text variant="bodySmall">{t("board.columnEmpty")}</Text> : open ? children : null}
+      {count + paused + onHold === 0 ? <Text variant="bodySmall">{t("board.columnEmpty")}</Text> : open ? children : null}
     </View>
   );
 }

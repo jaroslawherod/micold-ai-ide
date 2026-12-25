@@ -412,7 +412,7 @@ keyboard and with a screen reader.
   attempt and ends as in FR-013, without the silence of FR-014. A newly created coordinator that waits for the cluster's
   room does not hold up the workers of the others.
 - **FR-016**: The number of pods of a template MUST never exceed its limit, also with starts at the same moment and across an
-  orchestrator restart. The default number of places MUST be 10 (4 before), and 4 on the local stack (2 before). A number an
+  orchestrator restart. The default number of places MUST be 10 (4 before), and 8 on the local stack (2 before). A number an
   operator set stays as it is. A cluster that is smaller than its number of places is handled by FR-013 and FR-015. Pod sizes
   stay as they are (#2458).
 

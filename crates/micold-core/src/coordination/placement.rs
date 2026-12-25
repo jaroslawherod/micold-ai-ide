@@ -52,6 +52,8 @@ pub struct Room {
     pub headroom: bool,
     /// Sessions on it plus the starts in flight; the least loaded wins.
     pub load: u64,
+    /// How many more workers the gate would take (#2956 research R5); `headroom` is one or more.
+    pub places: u32,
 }
 
 /// The room of one daemon from its fresh `facts` (none: unreported or stale, which reads as room,
@@ -64,21 +66,24 @@ pub fn room(facts: Option<&DaemonFacts>, recorded: u64, held: u32) -> Room {
         return Room {
             headroom: true,
             load: recorded + u64::from(held),
+            places: u32::MAX,
         };
     };
     let workers = f.live_workers.max(recorded) + u64::from(held);
     let used = workers * WORKER_HALVES + f.live_coordinators * COORDINATOR_HALVES;
     let by_cap = f
         .capacity_halves()
-        .is_none_or(|total| used + WORKER_HALVES <= total);
+        .map_or(u64::MAX, |total| total.saturating_sub(used) / WORKER_HALVES);
     let by_memory = match (f.memory, f.memory_floor_mib) {
         (Some(m), Some(floor)) => m.available_mib >= floor,
         _ => true,
     };
     let by_load = f.load1.is_none_or(|l| l <= f.load_limit);
+    let places = if by_memory && by_load { by_cap } else { 0 };
     Room {
-        headroom: by_cap && by_memory && by_load,
+        headroom: places > 0,
         load: workers + f.live_coordinators,
+        places: u32::try_from(places).unwrap_or(u32::MAX),
     }
 }
 
@@ -218,9 +223,12 @@ mod tests {
             room(None, 2, 1),
             Room {
                 headroom: true,
-                load: 3
+                load: 3,
+                places: u32::MAX
             }
         );
+        assert_eq!(room(Some(&facts(1, 1, 4)), 0, 1).places, 2);
+        assert_eq!(room(Some(&facts(5, 1, 3)), 0, 0).places, 0);
     }
 
     #[test]
@@ -231,6 +239,7 @@ mod tests {
             available_mib: 100,
         });
         assert!(!room(Some(&low), 0, 0).headroom);
+        assert_eq!(room(Some(&low), 0, 0).places, 0);
         let mut busy = facts(0, 0, 3);
         busy.load1 = Some(9.0);
         assert!(!room(Some(&busy), 0, 0).headroom);
