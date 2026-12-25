@@ -37,12 +37,16 @@ describe("follow the bottom", () => {
     expect(scrollToEnd).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps following when the view shrinks at the same offset, as under a banner (#2989)", async () => {
-    const { hook, scrollToEnd } = await setup();
-    await act(async () => hook.onScroll(scrolled(1500)));
-    await act(async () => hook.onScroll({ nativeEvent: at(1500, 2000, 400) } as unknown as NativeSyntheticEvent<NativeScrollEvent>));
-    await act(async () => hook.onContentSizeChange());
+  // The scroll event of a view that shrank can come before its layout: same offset, no user involved.
+  it("keeps following when the view shrinks under the offset it had", async () => {
+    const { result } = await renderHook(() => useFollowBottom<Scrollable>(""));
+    const scrollToEnd = jest.fn();
+    (result.current.ref as { current: Scrollable | null }).current = { scrollToEnd };
+    await act(async () => result.current.onScroll(scrolled(1500)));
+    await act(async () => result.current.onScroll({ nativeEvent: at(1500, 2000, 400) } as unknown as NativeSyntheticEvent<NativeScrollEvent>));
+    await act(async () => result.current.onContentSizeChange());
     expect(scrollToEnd).toHaveBeenCalledTimes(1);
+    expect(result.current.away).toBe(false);
   });
 
   it("follows again after a send, while scrolled up", async () => {

@@ -9,6 +9,7 @@ import { createMockApi } from "@micold/protocol/mock";
 import Index from "../../../../app/(app)/sessions";
 import { localeStore } from "../../../../src/i18n/localeStore";
 import { PLAN_USAGE_REFRESH_MS } from "../../../../src/features/platform/navigation/PlanUsageStatus";
+import { colors } from "../../../../src/theme/tokens.generated";
 import { loadPage } from "../../../support/mockRouter";
 import { renderWithApi } from "../../../support/renderWithApi";
 
@@ -83,7 +84,7 @@ it("warns at the daemon's threshold, in words and not only in colour", async () 
   const { id } = await openWith(usage(835));
   const label = screen.getByTestId(`status-bar-plan-${id}`);
   expect(label).toHaveTextContent(/: Plan weekly: 84% · near the limit$/);
-  expect(label).toHaveStyle({ fontWeight: "bold" });
+  expect(screen.getByText(/near the limit$/)).toHaveStyle({ color: colors.light.error });
 });
 
 it("speaks Polish", async () => {
