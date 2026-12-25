@@ -180,7 +180,6 @@ fn other_writers_preserve_the_mapping() {
         [
             "composer_options_open",
             "cross_session_access",
-            "daemon",
             "daemons",
             "default_ai_cli",
             "default_prompt_template",
@@ -196,7 +195,6 @@ fn other_writers_preserve_the_mapping() {
             "issue_label_types",
             "jira_connections",
             "jira_enabled",
-            "legacy_default_daemon",
             "long_task_threshold_secs",
             "next_daemon_id",
             "notification_kinds",

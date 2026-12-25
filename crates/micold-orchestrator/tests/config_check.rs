@@ -80,7 +80,7 @@ fn a_warning_only_file_exits_zero_and_prints_the_resolved_view() {
     let file = dir.path().join("daemon.toml");
     std::fs::write(
         &file,
-        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n\
+        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n\
          [[ai.cli]]\nid = \"pi\"\nversion = \"1.2.3\"\n",
     )
     .unwrap();
@@ -110,7 +110,7 @@ fn an_invalid_file_exits_two_with_a_positioned_error_and_prints_no_view() {
     let file = dir.path().join("daemon.toml");
     std::fs::write(
         &file,
-        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\nlistne = 1\n",
+        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\nlistne = 1\n",
     )
     .unwrap();
     let output = check(&[file.to_str().unwrap()]);
@@ -134,7 +134,7 @@ fn the_resolved_view_prints_the_max_depth() {
     for (rest, shown) in [("", "3"), ("[session]\nmax_depth = 2\n", "2")] {
         std::fs::write(
             &file,
-            format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n{rest}"),
+            format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n{rest}"),
         )
         .unwrap();
         let output = check(&[file.to_str().unwrap()]);
@@ -153,7 +153,7 @@ fn every_semantic_error_is_printed() {
     let file = dir.path().join("daemon.toml");
     std::fs::write(
         &file,
-        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n[session.env]\nPATH = \"x\"\n\
+        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n[session.env]\nPATH = \"x\"\n\
          [[projects]]\npath = \"rel\"\n",
     )
     .unwrap();
@@ -215,7 +215,7 @@ fn a_secrets_content_is_never_printed() {
     std::fs::write(
         &file,
         format!(
-            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n\
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n\
              [[github.tokens]]\nname = \"a\"\ntoken_file = \"{}\"\n",
             secret.display()
         ),
@@ -265,7 +265,7 @@ fn check_text(body: &str) -> Output {
     let file = dir.path().join("daemon.toml");
     std::fs::write(
         &file,
-        format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n{body}"),
+        format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n{body}"),
     )
     .unwrap();
     check(&[file.to_str().unwrap()])
@@ -298,7 +298,7 @@ fn orchestrator_files_missing_file_exits_two_and_no_secret_is_printed() {
     let file = dir.path().join("daemon.toml");
     let body = |ca: &str| {
         format!(
-            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n\
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n\
              [orchestrator]\nurl = \"https://o\"\nca_file = \"{ca}\"\n\
              enrollment_token_file = \"{}\"\n",
             token.display()
@@ -389,7 +389,7 @@ fn the_resolved_view_shows_a_claude_provider_and_its_file_path_without_content()
     std::fs::write(
         &file,
         format!(
-            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n\
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n\
              [[ai.cli]]\nid = \"claude_code\"\nprovider = \"foundry\"\nprovider_file = '{}'\n",
             key.display()
         ),

@@ -12,7 +12,7 @@ use micold_daemon::platform::config_watch::{ConfigRuntime, Outcome, WatchMode};
 
 fn host(env_value: &str, log: &str, extra: &str) -> String {
     format!(
-        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\nlog = \"{log}\"\n\
+        "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\nlog = \"{log}\"\n\
          [session.env]\nA = \"{env_value}\"\n{extra}\n"
     )
 }
@@ -105,33 +105,44 @@ fn every_restart_key_changed_alone_sets_restart_needed_and_names_itself() {
     std::fs::write(&script, "#!/bin/sh\n").unwrap();
     let t = tmp.path().display();
     let cases: Vec<(&str, String)> = vec![
-        ("daemon.id", file_with("t", "host", "id = \"edge-1\"", "")),
-        ("daemon.name", file_with("other", "host", "", "")),
+        (
+            "daemon.id",
+            file_with("t", "kubernetes", "id = \"edge-1\"", ""),
+        ),
+        ("daemon.name", file_with("other", "kubernetes", "", "")),
         ("daemon.kind", file_with("t", "ssh", "", "")),
         (
             "daemon.data_dir",
-            file_with("t", "host", "data_dir = \"/tmp/d\"", ""),
+            file_with("t", "kubernetes", "data_dir = \"/tmp/d\"", ""),
         ),
         (
             "daemon.home",
-            file_with("t", "host", "home = \"/tmp/h\"", ""),
+            file_with("t", "kubernetes", "home = \"/tmp/h\"", ""),
         ),
         (
             "daemon.time_zone",
-            file_with("t", "host", "time_zone = \"UTC\"", ""),
+            file_with("t", "kubernetes", "time_zone = \"UTC\"", ""),
         ),
         (
             "daemon.image",
-            file_with("t", "host", "image = \"img:1\"", ""),
+            file_with("t", "kubernetes", "image = \"img:1\"", ""),
         ),
         (
             "daemon.idle_stop",
-            file_with("t", "host", "idle_stop = \"off\"", ""),
+            file_with("t", "kubernetes", "idle_stop = \"off\"", ""),
         ),
-        ("daemon.log", file_with("t", "host", "log = \"debug\"", "")),
+        (
+            "daemon.log",
+            file_with("t", "kubernetes", "log = \"debug\"", ""),
+        ),
         (
             "listen",
-            file_with("t", "host", "", &format!("[listen]\nsocket = '{t}/l.sock'")),
+            file_with(
+                "t",
+                "kubernetes",
+                "",
+                &format!("[listen]\nsocket = '{t}/l.sock'"),
+            ),
         ),
         (
             "auth",
@@ -144,11 +155,11 @@ fn every_restart_key_changed_alone_sets_restart_needed_and_names_itself() {
         ),
         (
             "ssh",
-            file_with("t", "host", "", &format!("[ssh]\ndir = '{t}'")),
+            file_with("t", "kubernetes", "", &format!("[ssh]\ndir = '{t}'")),
         ),
         (
             "storage.clone_root",
-            file_with("t", "host", "", "[storage]\nclone_root = \"/tmp/c\""),
+            file_with("t", "kubernetes", "", "[storage]\nclone_root = \"/tmp/c\""),
         ),
         (
             "startup",
@@ -161,7 +172,7 @@ fn every_restart_key_changed_alone_sets_restart_needed_and_names_itself() {
         ),
     ];
     for (key, changed) in cases {
-        let base = file_with("t", "host", "", "");
+        let base = file_with("t", "kubernetes", "", "");
         let (_dir, file, runtime) = setup(&base);
         replace(&file, &changed);
         assert_eq!(
@@ -198,8 +209,8 @@ fn live_keys_changed_do_not_set_restart_needed() {
         ("git", "[git]\nssh_to_https = true".to_string()),
     ];
     for (key, section) in live {
-        let (_dir, file, runtime) = setup(&file_with("t", "host", "", ""));
-        replace(&file, &file_with("t", "host", "", &section));
+        let (_dir, file, runtime) = setup(&file_with("t", "kubernetes", "", ""));
+        replace(&file, &file_with("t", "kubernetes", "", &section));
         assert_eq!(
             runtime.check(Instant::now()),
             Outcome::Applied,

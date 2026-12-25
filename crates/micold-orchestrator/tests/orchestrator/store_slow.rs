@@ -225,7 +225,7 @@ async fn save_lost_on_stderr(database_on_server: &PostgresDatabase) {
     std::fs::write(
         &config,
         format!(
-            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n[listen]\nsocket = \"auto\"\n\
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n[listen]\nsocket = \"auto\"\n\
              [database]\nurl_file = \"{}\"\n",
             dir.path().join("db-url").display()
         ),

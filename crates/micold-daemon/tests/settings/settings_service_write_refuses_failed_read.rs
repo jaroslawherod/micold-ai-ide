@@ -15,7 +15,6 @@
 // unix-only: the unreadable settings file is made by clearing its unix mode bits.
 #![cfg(unix)]
 
-use micold_core::fleet::sandbox::placement::PlacementKind;
 use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
 use micold_core::platform::theme::ThemePreference;
 use micold_core::workspaces::store::JsonFileStore;
@@ -34,11 +33,11 @@ fn a_service_write_over_an_unreadable_settings_file_is_refused() {
     let path = dir.path().join("settings.json");
 
     // A stored document that is unmistakably the user's, in fields this daemon does not own.
-    let mut users = Settings {
+    let users = Settings {
         theme: ThemePreference::Dark,
+        show_raw_events: true,
         ..Settings::default()
     };
-    users.daemon.placement = PlacementKind::LocalSandbox;
     JsonFileSettingsStore::at(path.clone())
         .save(&users)
         .unwrap();
@@ -65,5 +64,5 @@ fn a_service_write_over_an_unreadable_settings_file_is_refused() {
 
     let settings = JsonFileSettingsStore::at(path).load().settings;
     assert_eq!(settings.theme, ThemePreference::Dark);
-    assert_eq!(settings.daemon.placement, PlacementKind::LocalSandbox);
+    assert!(settings.show_raw_events);
 }

@@ -138,7 +138,7 @@ fn configured_args_and_env_add_to_the_clis_own_launch_and_the_api_key_never_reac
     let key_file = project.path().join("codex.key");
     std::fs::write(&key_file, "sk-codex-test\n").unwrap();
     let text = format!(
-        "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[[ai.cli]]\nid = \"codex\"\nargs = [\"--extra-flag\"]\napi_key_file = \"{}\"\nenv = {{ FOO = \"bar\" }}\n",
+        "schema = 1\n[daemon]\nname = \"d\"\nkind = \"kubernetes\"\n\n[[ai.cli]]\nid = \"codex\"\nargs = [\"--extra-flag\"]\napi_key_file = \"{}\"\nenv = {{ FOO = \"bar\" }}\n",
         key_file.display(),
     );
     let config =
@@ -217,7 +217,7 @@ fn configured_token_file_reaches_claude_code_as_oauth_token_without_the_expiry_l
     let token_file = project.path().join("claude.token");
     std::fs::write(&token_file, "sk-ant-oat-test\nexpires_at=1999999999\n").unwrap();
     let text = format!(
-        "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[[ai.cli]]\nid = \"claude_code\"\ntoken_file = \"{}\"\n",
+        "schema = 1\n[daemon]\nname = \"d\"\nkind = \"kubernetes\"\n\n[[ai.cli]]\nid = \"claude_code\"\ntoken_file = \"{}\"\n",
         token_file.display(),
     );
     let config =
@@ -287,7 +287,7 @@ fn a_disabled_cli_refuses_the_start_with_its_own_reason_not_not_on_path() {
     let (catalog, id) = catalog_with_ai_cli_session(project.path(), store.path(), AiCli::Codex);
     let state = DaemonState::new(catalog);
 
-    let text = "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[[ai.cli]]\nid = \"codex\"\nenabled = false\n";
+    let text = "schema = 1\n[daemon]\nname = \"d\"\nkind = \"kubernetes\"\n\n[[ai.cli]]\nid = \"codex\"\nenabled = false\n";
     let config =
         micold_core::platform::daemon_config::parse(text, "test.toml").expect("a valid config");
     state.set_config(Arc::new(ConfigRuntime::new(LoadedFile {
@@ -345,7 +345,7 @@ fn a_configured_model_is_claude_codes_default_launch_model() {
         catalog_with_ai_cli_session(project.path(), store.path(), AiCli::ClaudeCode);
     let state = DaemonState::new(catalog);
 
-    let text = "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[[ai.cli]]\nid = \"claude_code\"\nmodel = \"opus\"\n";
+    let text = "schema = 1\n[daemon]\nname = \"d\"\nkind = \"kubernetes\"\n\n[[ai.cli]]\nid = \"claude_code\"\nmodel = \"opus\"\n";
     let config =
         micold_core::platform::daemon_config::parse(text, "test.toml").expect("a valid config");
     state.set_config(Arc::new(ConfigRuntime::new(LoadedFile {
@@ -415,7 +415,7 @@ fn a_delivered_claude_sign_in_seeds_claude_json_without_the_api_key() {
     let sign_in = project.path().join("sign-in.json");
     std::fs::write(&sign_in, "{}").unwrap();
     let text = format!(
-        "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[[ai.cli]]\nid = \"claude_code\"\nsign_in_file = \"{}\"\n",
+        "schema = 1\n[daemon]\nname = \"d\"\nkind = \"kubernetes\"\n\n[[ai.cli]]\nid = \"claude_code\"\nsign_in_file = \"{}\"\n",
         sign_in.display(),
     );
     let config =

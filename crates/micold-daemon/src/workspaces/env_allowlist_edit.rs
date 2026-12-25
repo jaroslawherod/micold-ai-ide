@@ -121,7 +121,8 @@ pub fn write(
 mod tests {
     use super::*;
 
-    const BASE: &str = "schema = 1\n# kept comment\n[daemon]\nname = \"t\"\nkind = \"host\"\n";
+    const BASE: &str =
+        "schema = 1\n# kept comment\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n";
 
     fn config_in(dir: &Path, text: &str) -> (std::path::PathBuf, DaemonConfig) {
         let path = dir.join("daemon.toml");

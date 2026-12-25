@@ -115,7 +115,7 @@ async fn the_daemon_wide_allowlist_is_saved_in_the_daemon_configuration_and_refu
             std::fs::write(
                 &file,
                 format!(
-                    "schema = 1\n# kept\n[daemon]\nname = \"t\"\nkind = \"host\"\ndata_dir = '{}'\n",
+                    "schema = 1\n# kept\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\ndata_dir = '{}'\n",
                     home.path().join("data").display()
                 ),
             )

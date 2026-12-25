@@ -17,23 +17,10 @@ use micold_daemon::platform::settings::DaemonSettings;
 
 const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon-host");
 
-fn config_text(name: &str, kind: &str, extra_daemon: &str, rest: &str) -> String {
-    format!("schema = 1\n[daemon]\nname = \"{name}\"\nkind = \"{kind}\"\n{extra_daemon}\n{rest}\n")
-}
-
-/// A container or pod daemon must say how it listens (V3).
-const SANDBOX_LISTEN: &str =
-    "[listen]\ntcp = \"127.0.0.1:7000\"\n[auth]\nclient_token_file = \"/run/micold/secrets/token\"\n";
-
-/// The sandbox rest with a token file that exists and is owner-only, for a load that checks files.
-fn sandbox_rest(dir: &Path) -> String {
-    let token = put(dir, "token", "t\n");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&token, std::fs::Permissions::from_mode(0o600)).unwrap();
-    }
-    SANDBOX_LISTEN.replace("/run/micold/secrets/token", &token.display().to_string())
+fn config_text(name: &str, extra_daemon: &str, rest: &str) -> String {
+    format!(
+        "schema = 1\n[daemon]\nname = \"{name}\"\nkind = \"kubernetes\"\n{extra_daemon}\n{rest}\n"
+    )
 }
 
 fn put(dir: &Path, relative: &str, text: &str) -> PathBuf {
@@ -45,9 +32,8 @@ fn put(dir: &Path, relative: &str, text: &str) -> PathBuf {
 
 fn defaults(dir: &Path) -> DefaultLocations {
     DefaultLocations {
-        host: Some(dir.join("host/daemon.toml")),
-        ssh: Some(dir.join("ssh/daemon.toml")),
-        sandbox: dir.join("sandbox/daemon.toml"),
+        mounted: dir.join("mounted/daemon.toml"),
+        data_dir: Some(dir.join("data/daemon.toml")),
     }
 }
 
@@ -65,23 +51,145 @@ fn args(list: &[&str]) -> StartupArgs {
 }
 
 fn name_of(startup: &micold_daemon::platform::config_load::Startup) -> String {
-    startup.file.as_ref().unwrap().config.daemon.name.clone()
+    startup.file.config.daemon.name.clone()
 }
 
 // --- T014 ---
+
+#[test]
+fn the_mounted_file_wins_over_the_one_in_the_data_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = put(dir.path(), "data/daemon.toml", &config_text("data", "", ""));
+    let load = || load_startup(&args(&[]), &env_of(&[]), &defaults(dir.path())).unwrap();
+    assert_eq!(load().file.path, data);
+    put(
+        dir.path(),
+        "mounted/daemon.toml",
+        &config_text("mounted", "", ""),
+    );
+    assert_eq!(name_of(&load()), "mounted");
+}
+
+// --- #2492 T032: contracts/daemon-startup.md ---
+
+/// #2492, FR-003: no file names no runtime, whatever the environment says.
+#[test]
+fn no_file_is_an_unsupported_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let error = load_startup(
+        &args(&[]),
+        &env_of(&[("MICOLD_REPOS_ROOT", "/srv/clones")]),
+        &defaults(dir.path()),
+    )
+    .unwrap_err();
+    assert!(error.unsupported_runtime(), "{error}");
+    assert!(error.to_string().contains("\"<missing>\""), "{error}");
+}
+
+/// Runs the real binary with `data` as its data directory, holding `config` as `daemon.toml` when
+/// given, until it exits; its exit code and stderr. A daemon that wrongly starts is killed after
+/// 20 s and has no code.
+fn refused_start(data: &Path, config: Option<&str>) -> (Option<i32>, String) {
+    if let Some(text) = config {
+        put(data, "daemon.toml", text);
+    }
+    let run = data.join("run");
+    std::fs::create_dir_all(&run).unwrap();
+    let mut child = Command::new(DAEMON_BIN)
+        .env("MICOLD_DATA_DIR", data)
+        .env("HOME", data)
+        .env("XDG_RUNTIME_DIR", &run)
+        .env_remove("MICOLD_DAEMON_CONFIG")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while child.try_wait().unwrap().is_none() {
+        if std::time::Instant::now() > deadline {
+            child.kill().unwrap();
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        std::fs::read_dir(&run).unwrap().next().is_none(),
+        "the refused daemon left something in its runtime directory: it bound its socket"
+    );
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn the_real_binary_refuses_another_or_a_missing_runtime_with_exit_2_before_it_binds() {
+    let of = |kind: &str| format!("schema = 1\n[daemon]\nname = \"t\"\n{kind}");
+    for (config, shown) in [
+        (Some(of("kind = \"host\"\n")), "host"),
+        (Some(of("kind = \"ssh\"\n")), "ssh"),
+        (Some(of("kind = \"container\"\n")), "container"),
+        (Some(of("")), "<missing>"),
+        (None, "<missing>"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (code, stderr) = refused_start(dir.path(), config.as_deref());
+        assert_eq!(code, Some(2), "{config:?}: {stderr}");
+        assert!(
+            stderr.contains(&format!(
+                "unsupported runtime \"{shown}\": Kubernetes is the only runtime (see \
+                 docs/user-guide/kubernetes-daemons.md)"
+            )),
+            "{config:?}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn the_real_binary_refuses_a_retired_settings_key_with_exit_2_naming_it_and_the_migration() {
+    let config = config_text("t", "", "");
+    for (settings, key) in [
+        (
+            r#"{"settings_version":4,"daemon":{"sandbox":{}}}"#,
+            "daemon.sandbox",
+        ),
+        (
+            r#"{"settings_version":4,"container_name":"box"}"#,
+            "container_name",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        put(dir.path(), "settings.json", settings);
+        let (code, stderr) = refused_start(dir.path(), Some(&config));
+        assert_eq!(code, Some(2), "{settings}: {stderr}");
+        assert!(
+            stderr.contains(&format!(
+                "unsupported config: key \"{key}\" was removed; run micold-daemon config --migrate"
+            )),
+            "{settings}: {stderr}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("settings.json")).unwrap(),
+            settings,
+            "start-up never changes the file"
+        );
+    }
+}
 
 #[test]
 fn the_config_flag_wins_over_every_default_location() {
     let dir = tempfile::tempdir().unwrap();
     put(
         dir.path(),
-        "host/daemon.toml",
-        &config_text("from-default", "host", "", ""),
+        "data/daemon.toml",
+        &config_text("from-default", "", ""),
     );
     let chosen = put(
         dir.path(),
         "elsewhere/mine.toml",
-        &config_text("from-flag", "host", "", ""),
+        &config_text("from-flag", "", ""),
     );
     let startup = load_startup(
         &args(&["--config", chosen.to_str().unwrap()]),
@@ -90,111 +198,20 @@ fn the_config_flag_wins_over_every_default_location() {
     )
     .unwrap();
     assert_eq!(name_of(&startup), "from-flag");
-    assert_eq!(startup.file.unwrap().path, chosen);
+    assert_eq!(startup.file.path, chosen);
 }
 
 #[test]
-fn each_kind_reads_its_own_default_location() {
-    let dir = tempfile::tempdir().unwrap();
-    put(
-        dir.path(),
-        "host/daemon.toml",
-        &config_text("host-file", "host", "", ""),
-    );
-    put(
-        dir.path(),
-        "ssh/daemon.toml",
-        &config_text("ssh-file", "ssh", "", ""),
-    );
-    put(
-        dir.path(),
-        "sandbox/daemon.toml",
-        &config_text("container-file", "container", "", &sandbox_rest(dir.path())),
-    );
-    for (kind, expected) in [
-        ("host", "host-file"),
-        ("ssh", "ssh-file"),
-        ("container", "container-file"),
-    ] {
-        let startup = load_startup(
-            &args(&["--kind", kind]),
-            &env_of(&[]),
-            &defaults(dir.path()),
-        )
-        .unwrap();
-        assert_eq!(name_of(&startup), expected, "--kind {kind}");
-    }
-}
-
-#[test]
-fn without_a_kind_the_first_default_location_that_has_a_file_is_used() {
-    let dir = tempfile::tempdir().unwrap();
-    put(
-        dir.path(),
-        "ssh/daemon.toml",
-        &config_text("ssh-file", "ssh", "", ""),
-    );
-    let startup = load_startup(&args(&[]), &env_of(&[]), &defaults(dir.path())).unwrap();
-    assert_eq!(name_of(&startup), "ssh-file");
-    assert_eq!(startup.settings.kind, Some(Kind::Ssh));
-}
-
-#[test]
-fn a_file_of_another_kind_than_asked_for_is_refused() {
-    let dir = tempfile::tempdir().unwrap();
-    put(
-        dir.path(),
-        "ssh/daemon.toml",
-        &config_text("x", "host", "", ""),
-    );
-    let error = load_startup(
-        &args(&["--kind", "ssh"]),
-        &env_of(&[]),
-        &defaults(dir.path()),
-    )
-    .unwrap_err();
-    assert!(error.to_string().contains("daemon.kind"), "{error}");
-}
-
-#[test]
-fn no_file_is_fine_for_a_host_and_falls_back_to_the_environment() {
-    let dir = tempfile::tempdir().unwrap();
-    let startup = load_startup(
-        &args(&["--kind", "host"]),
-        &env_of(&[("MICOLD_REPOS_ROOT", "/srv/clones")]),
-        &defaults(dir.path()),
-    )
-    .unwrap();
-    assert!(startup.file.is_none());
-    assert_eq!(startup.settings.clone_root, Some("/srv/clones".into()));
-    let startup = load_startup(&args(&[]), &env_of(&[]), &defaults(dir.path())).unwrap();
-    assert!(startup.file.is_none(), "no kind and no file is a host");
-}
-
-#[test]
-fn no_file_is_fatal_for_the_other_kinds_and_the_message_names_the_place() {
-    let dir = tempfile::tempdir().unwrap();
-    for kind in ["ssh", "container", "kubernetes"] {
-        let error = load_startup(
-            &args(&["--kind", kind]),
-            &env_of(&[]),
-            &defaults(dir.path()),
-        )
-        .unwrap_err();
-        let text = error.to_string();
-        assert!(
-            text.contains("daemon.toml") && text.contains(kind),
-            "{kind}: {text}"
-        );
-    }
-}
-
-#[test]
-fn a_config_flag_naming_a_missing_file_is_fatal_for_every_kind() {
+fn a_config_flag_naming_a_missing_file_is_fatal() {
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("nope.toml");
     let error = load_startup(
-        &args(&["--config", missing.to_str().unwrap(), "--kind", "host"]),
+        &args(&[
+            "--config",
+            missing.to_str().unwrap(),
+            "--kind",
+            "kubernetes",
+        ]),
         &env_of(&[]),
         &defaults(dir.path()),
     )
@@ -227,7 +244,7 @@ fn an_invalid_file_is_fatal_and_the_message_has_file_line_and_column() {
 fn max_depth_outside_one_to_four_stops_startup_and_the_rest_loads() {
     let dir = tempfile::tempdir().unwrap();
     let load = |name: &str, rest: &str| {
-        let file = put(dir.path(), name, &config_text("t", "host", "", rest));
+        let file = put(dir.path(), name, &config_text("t", "", rest));
         load_startup(
             &args(&["--config", file.to_str().unwrap()]),
             &env_of(&[]),
@@ -240,7 +257,7 @@ fn max_depth_outside_one_to_four_stops_startup_and_the_rest_loads() {
         ("[session]\nmax_depth = 4\n", 4),
     ] {
         let startup = load("ok.toml", rest).unwrap_or_else(|e| panic!("{rest:?} loads: {e}"));
-        let file = startup.file.expect("a loaded file");
+        let file = startup.file;
         assert_eq!(file.config.session.max_depth().get(), expected, "{rest:?}");
     }
     for bad in ["0", "5"] {
@@ -292,8 +309,8 @@ fn a_nested_daemon_refuses_the_default_location_and_names_the_flag() {
     let dir = tempfile::tempdir().unwrap();
     put(
         dir.path(),
-        "host/daemon.toml",
-        &config_text("outer", "host", "", ""),
+        "data/daemon.toml",
+        &config_text("outer", "", ""),
     );
     let error = load_startup(
         &args(&[]),
@@ -304,11 +321,7 @@ fn a_nested_daemon_refuses_the_default_location_and_names_the_flag() {
     assert!(matches!(error, LoadError::Nested), "{error}");
     assert!(error.to_string().contains("--config"), "{error}");
     // With the flag it starts, whatever the variable says.
-    let own = put(
-        dir.path(),
-        "own.toml",
-        &config_text("inner", "host", "", ""),
-    );
+    let own = put(dir.path(), "own.toml", &config_text("inner", "", ""));
     let startup = load_startup(
         &args(&["--config", own.to_str().unwrap()]),
         &env_of(&[("MICOLD_DAEMON_CONFIG", "/x")]),
@@ -340,11 +353,10 @@ const FILE_SETS_EVERYTHING: &str = r#"
 schema = 1
 [daemon]
 name = "all"
-kind = "container"
+kind = "kubernetes"
 data_dir = "/file/data"
 home = "/file/home"
 time_zone = "Europe/Berlin"
-image = "file/image:1"
 idle_stop = 90
 log = "debug"
 [listen]
@@ -375,31 +387,22 @@ fn parsed(text: &str) -> micold_core::platform::daemon_config::DaemonConfig {
 
 #[test]
 fn every_value_the_file_sets_beats_the_variable_for_it() {
-    // #2492 FR-009: the same precedence for a pod's (kubernetes) file, the kind the daemon keeps.
-    for (kind, expected) in [
-        ("container", Kind::Container),
-        ("kubernetes", Kind::Kubernetes),
-    ] {
-        let text =
-            FILE_SETS_EVERYTHING.replace("kind = \"container\"", &format!("kind = \"{kind}\""));
-        let config = parsed(&text);
-        let s = DaemonSettings::resolve(Some(&config), &env_of(ENV_SETS_EVERYTHING));
-        assert_eq!(s.kind, Some(expected), "{kind}");
-        assert_eq!(s.data_dir, Some("/file/data".into()), "{kind}");
-        assert_eq!(s.home, Some("/file/home".into()), "{kind}");
-        assert_eq!(s.time_zone.as_deref(), Some("Europe/Berlin"), "{kind}");
-        assert_eq!(s.image, "file/image:1", "{kind}");
-        assert_eq!(s.idle_stop.as_deref(), Some("90s"), "{kind}");
-        assert_eq!(s.log.as_deref(), Some("debug"), "{kind}");
-        assert_eq!(s.listen_tcp.as_deref(), Some("127.0.0.1:7001"), "{kind}");
-        assert_eq!(s.token_file, Some("/file/token".into()), "{kind}");
-        assert_eq!(s.clone_root, Some("/file/repos".into()), "{kind}");
-    }
+    let config = parsed(FILE_SETS_EVERYTHING);
+    let s = DaemonSettings::resolve(Some(&config), &env_of(ENV_SETS_EVERYTHING));
+    assert_eq!(s.kind, Some(Kind::Kubernetes));
+    assert_eq!(s.data_dir, Some("/file/data".into()));
+    assert_eq!(s.home, Some("/file/home".into()));
+    assert_eq!(s.time_zone.as_deref(), Some("Europe/Berlin"));
+    assert_eq!(s.idle_stop.as_deref(), Some("90s"));
+    assert_eq!(s.log.as_deref(), Some("debug"));
+    assert_eq!(s.listen_tcp.as_deref(), Some("127.0.0.1:7001"));
+    assert_eq!(s.token_file, Some("/file/token".into()));
+    assert_eq!(s.clone_root, Some("/file/repos".into()));
 }
 
 #[test]
 fn every_value_the_file_leaves_out_comes_from_the_variable() {
-    let config = parsed(&config_text("bare", "host", "", ""));
+    let config = parsed(&config_text("bare", "", ""));
     let s = DaemonSettings::resolve(Some(&config), &env_of(ENV_SETS_EVERYTHING));
     assert_eq!(s.data_dir, Some("/env/data".into()));
     assert_eq!(s.home, Some("/env/home".into()));
@@ -423,29 +426,9 @@ fn with_no_file_the_variables_are_all_there_is() {
 }
 
 #[test]
-fn a_socket_listener_in_the_file_overrides_a_tcp_address_in_the_environment() {
-    let config = parsed(&config_text(
-        "sock",
-        "host",
-        "",
-        "[listen]\nsocket = \"auto\"\n",
-    ));
-    let s = DaemonSettings::resolve(
-        Some(&config),
-        &env_of(&[("MICOLD_LISTEN_ADDR", "0.0.0.0:9")]),
-    );
-    assert_eq!(s.listen_tcp, None);
-}
-
-#[test]
 fn the_idle_stop_words_map_to_the_notation_the_idle_rule_reads() {
     for (written, expected) in [("\"off\"", "off"), ("\"default\"", ""), ("45", "45s")] {
-        let config = parsed(&config_text(
-            "i",
-            "host",
-            &format!("idle_stop = {written}"),
-            "",
-        ));
+        let config = parsed(&config_text("i", &format!("idle_stop = {written}"), ""));
         let s = DaemonSettings::resolve(Some(&config), &env_of(&[("MICOLD_IDLE_STOP", "9s")]));
         assert_eq!(s.idle_stop.as_deref(), Some(expected), "{written}");
     }
@@ -454,29 +437,11 @@ fn the_idle_stop_words_map_to_the_notation_the_idle_rule_reads() {
 // --- T015a ---
 
 #[test]
-fn the_credential_root_follows_the_kind_whatever_the_sandbox_inference_says() {
+fn a_daemon_with_a_file_has_a_credential_root_with_no_image_token_or_pod_variable() {
     use micold_daemon::access::git_credential::credential_root_of;
-    let with = |kind: &str, extra: &str| {
-        let rest = if matches!(kind, "container" | "kubernetes") {
-            SANDBOX_LISTEN
-        } else {
-            ""
-        };
-        let config = parsed(&config_text("k", kind, extra, rest));
-        DaemonSettings::resolve(Some(&config), &env_of(&[]))
-    };
-    // A container or pod daemon has a root even with no image, token or pod variable.
-    assert!(credential_root_of(&with("container", "")).is_some());
-    assert!(credential_root_of(&with("kubernetes", "")).is_some());
-    // A host (or SSH) daemon has none, even when the inference would say sandbox.
-    let image = "image = \"x/y:1\"";
-    let host = DaemonSettings::resolve(
-        Some(&parsed(&config_text("h", "host", image, ""))),
-        &env_of(&[("MICOLD_TOKEN_PATH", "/t")]),
-    );
-    assert!(!host.image.is_empty() && host.token_file.is_some());
-    assert_eq!(credential_root_of(&host), None);
-    assert_eq!(credential_root_of(&with("ssh", "")), None);
+    let config = parsed(&config_text("k", "", ""));
+    let settings = DaemonSettings::resolve(Some(&config), &env_of(&[]));
+    assert!(credential_root_of(&settings).is_some());
 }
 
 #[test]

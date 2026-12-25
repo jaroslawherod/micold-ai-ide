@@ -389,7 +389,7 @@ mod tests {
     use super::*;
 
     const BASE: &str =
-        "# my daemon\nschema = 1\n[daemon]\nname = \"t\" # the name\nkind = \"host\"\n";
+        "# my daemon\nschema = 1\n[daemon]\nname = \"t\" # the name\nkind = \"kubernetes\"\n";
 
     fn form(source: StartupScriptSource) -> StartupScriptForm {
         StartupScriptForm {

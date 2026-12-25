@@ -19,7 +19,7 @@ fn with_startup(dir: &std::path::Path, state: &DaemonState) {
     std::fs::write(
         &file,
         format!(
-            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\ndata_dir = '{}'\n\
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\ndata_dir = '{}'\n\
              [startup]\nscript_file = '{}'\nrun = \"once_per_container\"\non_failure = \"warn\"\n",
             dir.join("data").display(),
             script.display()

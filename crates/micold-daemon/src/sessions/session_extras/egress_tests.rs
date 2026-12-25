@@ -111,7 +111,7 @@ fn an_unlisted_host_still_uses_the_proxy_and_no_proxy_is_not_a_blanket() {
 fn a_lowercase_https_proxy_and_an_empty_value_are_read_from_the_configuration() {
     let dir = tempfile::tempdir().unwrap();
     let text = |value: &str| {
-        format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n[session.env]\nhttps_proxy = \"{value}\"\nno_proxy = \"a.corp\"\n")
+        format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\n[session.env]\nhttps_proxy = \"{value}\"\nno_proxy = \"a.corp\"\n")
     };
     let load = |value: &str| {
         let file = dir.path().join("daemon.toml");
