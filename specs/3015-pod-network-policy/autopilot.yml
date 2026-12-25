@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-zrqqdd
 started: 2026-12-25
 phase: milestones
-next_step: "Unit M1: T001-T022 done and ticked. Reviews A and B of the diff are due; then their fixes, then the close unit. One PR for the whole run, opened by the orchestrator after the close unit."
+next_step: "Unit M1: T001-T022 done and ticked, review findings fixed. Review A round 2 (fix diff) is due; then the close unit. One PR for the whole run, opened by the orchestrator after the close unit."
 prs: []
 milestones:
   - id: M1
@@ -175,6 +175,24 @@ reviews:
     snapshot: "47f984c22481ffe606a66eaf4f88da1180b75c07:e14fa633443cf510ab3842596564127a4752122f"
     head: e14fa633443cf510ab3842596564127a4752122f
     verdict: "pending: dispatched by the orchestrator"
+  - review: review-A
+    round: 1
+    scope: M1
+    snapshot: "47f984c22481ffe606a66eaf4f88da1180b75c07:e14fa633443cf510ab3842596564127a4752122f"
+    head: 9fa6d7848d19ef21da0012eb32812bc17958621e
+    verdict: "CHANGES: 1 MAJOR (F1 L26 left the daemon policy deleted for the rows after it), 1 MINOR (F2 empty exceptions dropped the fake GitHub), both fixed; re-review due"
+  - review: review-B
+    round: 1
+    scope: M1
+    snapshot: "47f984c22481ffe606a66eaf4f88da1180b75c07:e14fa633443cf510ab3842596564127a4752122f"
+    head: 9fa6d7848d19ef21da0012eb32812bc17958621e
+    verdict: "CLEAN: 1 MINOR (install guide, when the notes warn), fixed, prose only"
+  - review: review-A
+    round: 2
+    scope: M1
+    snapshot: "0ac8ed924976e616e238825af91f9e9790f131c3:9fa6d7848d19ef21da0012eb32812bc17958621e"
+    head: 9fa6d7848d19ef21da0012eb32812bc17958621e
+    verdict: "pending: dispatched by the orchestrator, scoped to the fix diff"
 declined: []
 handover: None.
 escalation: None.
