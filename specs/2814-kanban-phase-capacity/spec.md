@@ -513,7 +513,9 @@ keyboard and with a screen reader; no action depends on dragging.
   install keeps such daemons. A worker that is cut off, idle or at a prompt is told only when it stays so
   for 30 seconds and nothing was sent to it in that time. A worker that is parked or on hold, or whose item waits for checks, a review,
   an approval or room, MUST NOT be told as idle. A message that asks for no reaction (`compacted`) wakes nobody. No message may keep a
-  later one from waking its reader: a wake-up that could not be typed is typed again.
+  later one from waking its reader: a wake-up that could not be typed is typed again,
+  however long the coordinator was away, and so is one that a restart of the coordinator cut off before its messages were handled. One spell of a worker being
+  idle or at a prompt is told once, whatever is typed into the session or a shell tab of it meanwhile.
 
 **Human approval**
 

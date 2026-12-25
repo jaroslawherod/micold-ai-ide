@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-tdnb7t
 started: 2026-12-25
 phase: bugfix
-next_step: "review of the widened bug patch (prompt in /tmp/scratch-2995/review-prompt.txt), then milestone M6"
+next_step: "review round 2 of the bug patch, the fixes of F2 to F7 only (prompt in /tmp/scratch-2995/review-prompt.txt), then milestone M6"
 prs: []
 milestones:
   - id: M6
@@ -60,15 +60,21 @@ decisions:
   - id: D4
     phase: bugfix
     question: Is this a feature?
-    answer: "No: SC-007 already wants every item that does not move to say why, and the issue is flow:bugfix. Widened by the user on 2026-12-25 to thirteen tasks, above the limit of ten: still one mechanism (event, pointer, outbox) in one PR, and the user asked to stay in bugfix if that holds"
+    answer: "The run stays in bugfix with one PR by an override of the orchestrator: step 5 of bugfix.md sends a patch of more than ten tasks, this one has thirteen, or of behaviour the spec never intended to the feature flow. Grounds: the user asked for this behaviour in this run, and has a standing instruction to bundle work into fewer, larger PRs. The user was not asked about the override itself"
     by: agent-resolved
-    evidence: "tasks/bugfix.md step 5"
+    evidence: "review round 1 F1; the orchestrator's instruction to this unit, 2026-12-25; tasks/bugfix.md step 5 (the ledger has no value for the orchestrator in `by`)"
   - id: D5
     phase: bugfix
     question: Which changes of a worker wake the coordinator, and by what?
     answer: "Those of FR-038, each by the stored event whose pointer is typed or parked; new events only for idle, waiting and interrupted; 30 seconds of settling"
     by: agent-resolved
     evidence: "bugs/BUG-2995.md, table What exists today; issue #2995 Scope, widened 2026-12-25"
+  - id: D6
+    phase: bugfix
+    question: What wakes a coordinator whose pointer was lost with its own restart?
+    answer: "One pointer parked when its session is seen back (relinked, another session, or a new interrupted_at) with messages outstanding; not a rule on being idle with unread messages, which would never end for one that does not acknowledge"
+    by: agent-resolved
+    evidence: "review round 1 F2, F3; coordination/queue.rs untyped, outbox.rs PARKED_SECS, micold-core coordination/message.rs needs_pointer"
 reviews: []
 declined: []
 handover: None.

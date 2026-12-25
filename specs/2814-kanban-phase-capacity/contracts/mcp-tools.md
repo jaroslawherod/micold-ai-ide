@@ -41,4 +41,4 @@ no tool takes a phase to move to (FR-007).
 | `merged_without_approval` | coordinator | task and PR | M3 |
 
 The `ci_failed` and `review_changes` copies to the worker of an item stop in M2: `returned` replaces them. The
-coordinator's copies stay. Every event to a coordinator wakes it, but `compacted`, which is only stored (BUG-2995). Units without a task keep every event of #2778.
+coordinator's copies stay. Every event to a coordinator wakes it, also after a restart of its own, but `compacted`, which is only stored (BUG-2995). Units without a task keep every event of #2778.
