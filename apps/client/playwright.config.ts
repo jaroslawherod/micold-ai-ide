@@ -9,6 +9,8 @@ const channel = process.env.PW_CHROMIUM_CHANNEL;
 
 export default defineConfig({
   testDir: "e2e",
+  // The pixel spec has its own config and baselines (playwright.visual.config.ts, #2381 M4).
+  testIgnore: [/visual\//],
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
