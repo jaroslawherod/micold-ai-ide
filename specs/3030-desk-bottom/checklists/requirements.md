@@ -31,4 +31,4 @@
 
 ## Notes
 
-- One marker is open, in FR-012 (a mark on the phone's menu button). The clarify unit closes it.
+- No marker is open: FR-012's (the mark on the phone's menu button) was closed in the clarify unit (spec.md, *Clarifications*).

@@ -42,7 +42,7 @@ What `useModeChoice`, `useEffortChoice` and `useModelChoice` return: `label` ("M
 
 ## Form of the message box
 
-`wide` when the box's measured width is at least `COMPOSER_ROW_MIN` (680), else `narrow`; until it is measured, the window's width decides.
+`wide` when the box's measured width is at least `COMPOSER_ROW_MIN` (research.md R1), else `narrow`; until it is measured, the window's width decides.
 
 ## Notes of the message box
 
@@ -50,5 +50,7 @@ What `useModeChoice`, `useEffortChoice` and `useModelChoice` return: `label` ("M
 |---|---|
 | `notes shown` | anything of the contract's *Notes* other than the status line |
 | least height | `min(content height, COMPOSER_NOTES_MIN)` (96) |
-| transcript's least height | 0 while `notes shown` or the transcript's banner shows, at any view height; else as today (96, or 40 tight) |
-| `low` | `notes shown` or the banner shows, and `transcript-view` is lower than `TRANSCRIPT_LOW_HEIGHT` (about 342): no transcript header |
+| greatest height | half of `transcript-view` (`COMPOSER_NOTES_MAX_SHARE`), or the least height if that is more; it scrolls beyond |
+| `low` | `transcript-view` is lower than `TRANSCRIPT_LOW_HEIGHT`, whatever is shown: no transcript header |
+| transcript's banner | as today; not drawn while `low` and the app-wide `connection-banner` says that the connection is lost |
+| transcript's least height | 0 while `low`, and at any view height while `notes shown` or the transcript's banner shows; else as today (96, or 40 tight) |

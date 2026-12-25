@@ -14,7 +14,8 @@ wide and centred.
 | wide | `composer-attach`, `composer-commands`, `mode-chip`, `effort-chip`, `model-chip` | `composer-expand`, `composer-send` |
 | narrow | `composer-menu` ("+"), `model-chip` | `composer-send` |
 
-- DOM and Tab order: field, then the row from start to end. Gap `spacing.xs`; no wrap.
+- DOM and Tab order: field, then the row from start to end. Gap `spacing.xs`. In the wide form the chips at the start wrap to a
+  second line when they do not fit; the end group and the narrow form never wrap.
 - Unavailable as today: attach and expand while disconnected or sending; commands also while there is text; each choice while disconnected or
   while its request runs; Send also without text. The field stays writable while disconnected.
 - Gone: `composer-bar`, `composer-pill`.
@@ -31,9 +32,11 @@ In this order, each only when it applies: failed send (`composer-failed`, alert)
 `mode-auto-unavailable` (alert), refused choice (alert), `composer-pictures`, `command-palette`, status line (disconnected text; `composer-hint`
 while the field has the focus and Enter sends).
 
-The area scrolls. It is never lower than its content or 96 px, whichever is less; what appears, and the highlighted command, is scrolled into
-view. While it holds more than the status line, or `transcript-banner` shows, the transcript has no least height, and in a low view `transcript-header` is not
-drawn. `composer-box` stays wholly in view.
+The area scrolls. It is never lower than its content or 96 px, whichever is less, and takes at most half of `transcript-view`; what
+appears, and the highlighted command, is scrolled into view. While it holds more than the status line, or `transcript-banner` shows, the
+transcript has no least height. In a low view (`TRANSCRIPT_LOW_HEIGHT`), also at rest, the transcript has none, `transcript-header` is not
+drawn, and `transcript-banner` is not drawn while `connection-banner` says that the connection is lost. `composer-box` stays wholly in
+view down to the height of research.md R3; in a lower view it scrolls in its own area.
 
 ## Status in the list (`desk-status`, `role="group"`, named `status.label`)
 

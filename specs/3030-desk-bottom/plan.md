@@ -81,10 +81,11 @@ All in `features/sessions/transcript/` unless named.
   takes `width: "100%"`, so the notes and the box span `transcript-view`, which is the pane less its padding, on the desk,
   in a worker's transcript and on `/sessions`. `COLUMN` stays on the `contentContainerStyle` of `transcript-scroll` only. The
   jump button stays centred over the text.
-- **Row** (contract, *Row*): wide form from `COMPOSER_ROW_MIN` (680, new in `theme/layout.ts`) of the box's own
+- **Row** (contract, *Row*): wide form from `COMPOSER_ROW_MIN` (new in `theme/layout.ts`, measured: R1) of the box's own
   measured width (`onLayout`; before the first layout, the window's width stands in). Below it the narrow form: "+",
-  model, Send. The field is the same element in both, so a resize keeps the text, caret and focus. Chips shrink with
-  an ellipsis (`flexShrink: 1`, `minWidth: 0`); "+", expand and Send do not.
+  model, Send. The field is the same element in both, so a resize keeps the text, caret and focus. In the
+  wide form the chips wrap to a second line where longer values or a longer language need it; a single chip is cut with an ellipsis
+  at the row's width. Expand and Send stay at the end and never wrap.
 - **Session choices**: `SessionChoiceChips.tsx` turns its three chips into hooks (`useModeChoice`,
   `useEffortChoice`, `useModelChoice`) that return the label, value, options, `onChange`, `repick`, `disabled`, the
   refusal and the dialog (bypass confirmation, model name). `Composer` calls them once and hands each to a `ChoiceChip` or
@@ -100,20 +101,24 @@ All in `features/sessions/transcript/` unless named.
   "Default" and is named "Model: Default".
 - **`SplitSendButton`, `LargeEditor`, `attachments`, `commands`, `useInputHistory`**: unchanged.
 - **Heights** (`TranscriptView.tsx`; numbers in R3): the notes and the box are two scroll areas in one column, `composer-notes`
-  with `flexShrink: 1000` and `composer-scroll` (around the box) with `flexShrink: 1`. In a low window the notes give way first and
+  with `flexShrink: 1000` and `composer-scroll` (around the box) with `flexShrink: 1`. The notes take at most half of
+  `transcript-view` (`COMPOSER_NOTES_MAX_SHARE`), or their least height if that is more. In a low window they give way first and
   scroll, the box stays whole, and only a window too low for the box itself scrolls the box. `DESK_CHAT_HEIGHT` rises from
   304 by the box's growth (about 40, set from the measured height); the removed strip gives that height back.
   `MIN_SESSION_HEIGHT` rises by the same.
 - **Least height of the notes** (FR-005, SC-007): `composer-notes` has `minHeight` = the smaller of its measured content height
   and **`COMPOSER_NOTES_MIN` (96, new in `theme/layout.ts`)**: a failed send with a three-line text, or two commands, and the
   status line. With only the status line that is the line itself, so nothing is reserved. **What yields for it** is the
-  conversation above, not the waiting item and not the box. While the notes hold more than the status line, or the transcript's
-  banner ("Connection lost") shows, the transcript's
-  own least height is 0 at any view height (in place of `TRANSCRIPT_MIN_HEIGHT` 96 or the tight 40), and, only while
-  `transcript-view` is also lower than **`TRANSCRIPT_LOW_HEIGHT` (about 342, new)**, `TranscriptHeader` is not drawn. That
-  number covers header and gap, box, gaps, notes of 96 and the "Connection lost" banner (R3); M1 confirms it by measurement.
-  The view's height comes from its parent, so this cannot flip back and forth. Header and least height return with the last
-  note and the banner; the desk's header still says the coordinator's state. The jump button is not drawn while the
+  conversation above, not the waiting item and not the box. Two rules, neither of which can flip back and forth, because the
+  view's height comes from its parent:
+  - *Low view*: while `transcript-view` is lower than **`TRANSCRIPT_LOW_HEIGHT` (new; its sum in R3, measured in M1)**, with or
+    without notes, `TranscriptHeader` is not drawn and the transcript's own least height is 0 (in place of
+    `TRANSCRIPT_MIN_HEIGHT` 96 or the tight 40). The desk's header still says the coordinator's state. In such a view the
+    transcript's "Connection lost" banner is not drawn either while the app-wide `connection-banner` says the same; any other
+    trouble (a refused transcript) keeps its banner.
+  - *At any height*: while the notes hold more than the status line, or the transcript's banner shows, the transcript's least
+    height is 0 too.
+  The jump button is not drawn while the
   transcript is lower than it, so that it covers neither banner nor header. `Composer` tells `TranscriptView` through `onNotes(shown)`.
 - **What is in view in the notes**: a notice, picture or refusal that appears is scrolled into view, and `CommandPalette` keeps its
   highlighted row in view.
@@ -188,7 +193,7 @@ Each row is written first and seen failing. No Rust changes, so no core unit tes
 | Layer | What | Covers |
 |---|---|---|
 | Jest `tests/ui/` | `ActionChip` text against name; `OverflowMenu` choices (two presses, repick, Escape, focus back); `Tooltip` press, second press, Escape, placed by height | FR-002, FR-004, FR-010 |
-| Jest `sessions/transcript/` | `composerLayout`: both forms by measured width, field kept on change of form, notes above the box, coordinator's prompt; `modeChip`, `modelChip`, `attachments`, `commandPalette`, `largeEditor`, `readOnly` adapted, each choice also from "+"; notes' least height; the transcript's least height 0 with notes at any view height, the header not drawn only in a low view with notes; `TranscriptView`: "centres the conversation and the composer in one readable column" becomes "centres the conversation at a readable width and gives the composer the whole width" | FR-001 to FR-006, FR-017 |
+| Jest `sessions/transcript/` | `composerLayout`: both forms by measured width, field kept on change of form, notes above the box, coordinator's prompt; `modeChip`, `modelChip`, `modelChipResolved`, `attachments`, `commandPalette`, `largeEditor`, `readOnly` adapted, each choice also from "+"; notes' least height; the transcript's least height 0 with notes or the banner at any view height and in a low view also at rest; the header not drawn in a low view, with or without notes; `transcript-banner` not drawn there while `connection-banner` says it; `TranscriptView`: "centres the conversation and the composer in one readable column" becomes "centres the conversation at a readable width and gives the composer the whole width" | FR-001 to FR-006, FR-017 |
 | Jest `coordination/` | `coordinatorChoices`, `coordinatorFlows`: the model and effort pickers of the coordinator's dialogs (`SessionChoicePickers`, which draw `ChoiceChip`) keep their names, options, disabled state and picks with the new anchor, and show the full label, as they give no short `text` | FR-004 |
 | Jest `coordination/desk/` | `deskStatus` (new): every state of the data model, several daemons, warning, failed reading, reconnect; `usePlanUsages`: with d1 and d2 read, d2 going keeps d1's reading and timer without a new request and a late reply for d2 changes nothing, d3 coming is read at once and alone, an empty list clears all; `coordinatorList`: footer, rail badge, `waits` rule | FR-007 to FR-012 |
 | Jest `platform/` | `planUsage`, `statusBar`, `home` unchanged and green; `NavigationRail` foot; `TopAppBar` mark | FR-007, FR-010, FR-012 |
@@ -217,12 +222,13 @@ E1 to E3 run at 1440x900 and 390x844.
 - **E12** "with a question waiting on a phone, what the message box has to say is in view", at 375x667 and 390x844 with a long
   question: in turn a failed send (`refuseNextPrompt`), a refused file, a picture and the command list with its last command
   highlighted by the arrow keys; each is wholly in view (`toBeInViewport({ ratio: 1 })`), so is `composer-box`, and the waiting item
-  keeps its place and height; with the notes gone, `transcript-header` is back
+  keeps its place and height
 - **E13** "the message box fills its pane, the text keeps its reading width", at 1440x900, 1920x1080 and 390x844, on the desk, in a
   worker's transcript and in a session from All sessions; also after the list is collapsed
-- **E14** "a full desk in a low window keeps the whole message box in view" at 1440x500: a send refused
-  (`refuseNextPrompt`), then the connection dropped, so the "Connection lost" banner shows too; `composer-box` is wholly in view
-  (`toBeInViewport({ ratio: 1 })`); also with the connection only dropped, no send refused
+- **E14** "a full desk in a low window keeps the whole message box in view" at 1440x500: first at rest, then a send refused
+  (`refuseNextPrompt`), then the connection dropped, which adds the app-wide `connection-banner` above the desk; `composer-box` is
+  wholly in view (`toBeInViewport({ ratio: 1 })`) at each step; also with the connection only dropped, no send refused. Lower
+  than what these parts need (R3) the box scrolls in its own area: that is the stated limit
 
 Extended: `rtl.spec.ts` "the coordinator desk mirrors and passes axe" (box, status, rail mark), `pseudo.spec.ts` "…the coordinator
 list, its dialog and the desk", `desk.spec.ts` "a long question at …" (the whole `composer-box` in view, no longer only the
@@ -248,7 +254,7 @@ at …" keeps the column's 720 and centring, and expects the composer as wide as
 
 One, **M1**: the whole feature, one PR (ledger D2). The box and the status are independent, but the strip can only go
 when both hold (User Stories 1 to 3 are all P1), and they share the height budget of the phone's desk. Order inside it: kit
-(`ActionChip`, `OverflowMenu`, `Tooltip`), composer, status and list, shell marks, desk without the strip, e2e, docs.
+(`ActionChip`, `OverflowMenu`, `Tooltip`), the end-to-end tests (seen failing), composer, status and list, shell marks, desk without the strip, docs.
 
 ## Project Structure
 
@@ -257,8 +263,8 @@ specs/3030-desk-bottom/   plan.md research.md data-model.md quickstart.md contra
 
 apps/client/
 ├── src/ui/                                  ActionChip.tsx (new), OverflowMenu, Tooltip, IconAction, index.ts
-├── src/theme/layout.ts                      COMPOSER_ROW_MIN, COMPOSER_NOTES_MIN, TRANSCRIPT_LOW_HEIGHT, DESK_PLAN_MAX_HEIGHT,
-│                                            DESK_PLAN_MAX_SHARE, DESK_CHAT_HEIGHT
+├── src/theme/layout.ts                      COMPOSER_ROW_MIN, COMPOSER_NOTES_MIN, COMPOSER_NOTES_MAX_SHARE, TRANSCRIPT_LOW_HEIGHT,
+│                                            DESK_PLAN_MAX_HEIGHT, DESK_PLAN_MAX_SHARE, DESK_CHAT_HEIGHT
 ├── src/features/sessions/                   SessionContent; transcript/: Composer, TranscriptView, ChoiceChip,
 │                                            SessionChoiceChips, CommandPalette (SessionChoicePickers: looks only,
 │                                            through ChoiceChip; used by NewCoordinatorDialog)
