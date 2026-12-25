@@ -161,10 +161,10 @@ impl Crew {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         last.expect("a started task");
-        let session = self.sessions().into_iter();
-        let session = session.filter(|s| !sessions.contains(s)).last().unwrap();
-        let at = self.worktrees().into_iter();
-        let at = at.filter(|w| !worktrees.contains(w)).last().unwrap();
+        let mut now = self.sessions().into_iter();
+        let session = now.find(|s| !sessions.contains(s)).unwrap();
+        let mut now = self.worktrees().into_iter();
+        let at = now.find(|w| !worktrees.contains(w)).unwrap();
         until("it is in its turn", async || {
             self.worker(&task).await["state"] == "working"
         })

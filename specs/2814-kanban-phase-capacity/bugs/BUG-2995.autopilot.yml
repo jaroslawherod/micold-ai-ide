@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-tdnb7t
 started: 2026-12-25
 phase: milestones
-next_step: "milestone M6: T071, T072, T073, T074, the rest of T065 and T075; see handover"
+next_step: "review A of the whole diff, then CI on the pull request"
 prs: []
 milestones:
   - id: M6
@@ -38,6 +38,28 @@ tasks:
       - gate: speckit-bugfix-verify
         status: run
         result: "traceable, nothing falsely ticked; seven warnings on wording and coverage, all fixed; run again on the widened patch: four faults and three warnings, all fixed"
+  - id: M6
+    unit: Milestone M6 2995
+    model: opus
+    effort: default
+    executes: unit
+    state: in-review
+    gates:
+      - gate: "clippy --workspace --all-targets -D warnings; cargo fmt --all --check"
+        status: run
+        result: clean
+      - gate: "micold-orchestrator: --lib coordination::, --test orchestrator worker_pods:: worker_news:: ws_coordinator_runtime:: coordinator_pods:: messages::"
+        status: run
+        result: "120 and 143 passed"
+      - gate: "micold-daemon --test sessions; micold-core --lib briefing, --test main role_prompt"
+        status: run
+        result: "green but worktree_delete_blocked_by_an_unremovable_path_still_archives_and_reports, which fails for root in the container"
+      - gate: "scripts/tests: e2e-inventory, e2e-images, e2e-kind, ci-plan; check-doc-set-complete"
+        status: run
+        result: green
+      - gate: "kind, the workers shard with W9"
+        status: excluded
+        reason: "no kind cluster in this session: CI of the pull request runs it. The twin of W9 saw its fault"
 decisions:
   - id: D1
     phase: bugfix
@@ -93,6 +115,12 @@ decisions:
     answer: "Every one of its inbox but compacted while one has its pointer outstanding: a later message types none while an earlier one is not acknowledged, and would never wake it"
     by: agent-resolved
     evidence: "spec.md FR-038 (no message may keep a later one from waking its reader); micold-core coordination/message.rs needs_pointer"
+  - id: D10
+    phase: milestones
+    question: What does a CLI that crashed in a turn show once the daemon has started it again?
+    answer: "Activity unknown, as after a restart of the daemon: it kept working, so list_queue said working for a worker that does nothing"
+    by: agent-resolved
+    evidence: "tests/orchestrator/worker_news.rs was red on it; crates/micold-daemon/src/platform/state.rs note_process_started"
 reviews:
   - review: Review bug patch
     round: 1
@@ -107,20 +135,7 @@ reviews:
     head: f0c1503eed9427ade98fab27f72aeebf274198a5
     verdict: "CHANGES F1 MAJOR (a turn that ends before read_inbox leaves the coordinator asleep), F2 to F4 MINOR; all fixed in the BUG record, spec.md FR-038 and T075; the final code review covers them"
 declined: []
-handover: |
-  Done and committed, not pushed: all code of T075, T069, T076, T077, T070 and T066 with unit cases (coordinator_wakes.rs, worker_state.rs,
-  unit_supervision.rs mod spells, tests/orchestrator/messages.rs). Three journeys of T065 are in worker_pods/away.rs: cut off in a turn (second
-  restart, orchestrator restart, send_session_input), idle once, a coordinator that is back gets a second pointer. Green on this code:
-  micold-orchestrator --lib coordination::, --test orchestrator with worker_pods::, ws_coordinator_runtime::, coordinator_pods::, ws_units::, messages::,
-  board::, board_sessions::, queue::, coordinator_calls::; micold-core --test main client_api schema role_prompt tool.
-  Next: T071 (briefing.rs AfterLoss running and AfterSessionEnd units; coordinator_hooks.rs, interrupted_at from the snapshot; the case beside
-  a_lost_coordinator_is_briefed_on_the_workers_that_go_on), then the rest of T065 and T075 in ws_coordinator_runtime.rs (a daemon with several workers:
-  cut off and told; failed, stopped and stuck each wake an idle coordinator once), T072 (W9), T073, T074; tick T065, T071 to T075.
-  In tests the orchestrator's clock stands still and is not the daemon's: move it with stand.passes in the until loop, as the journeys do. The stand's
-  coordinator hangs in its first turn, so its daemon holds pointers back (stdin_lines shows them only after a restart). PlayedListener::kill
-  calls persist_attention, as the played daemon runs no supervisor. An orchestrator test build takes 1 to 4 minutes.
-  Then clippy of micold-core, micold-orchestrator, micold-daemon (-D warnings, all targets), cargo fmt --check, gate and review A (code-review, medium),
-  /tmp/scratch-2995/pr-title.txt and pr-body.md. origin/main is not merged again since #2994. No PR is open.
+handover: None.
 escalation: None.
 followups:
   - "2915-worker-pods: its US5 scenario 1 and FR-034 say a restart that ends in time is not told; refer to BUG-2995 FR-037 once PR #2988 has merged"
