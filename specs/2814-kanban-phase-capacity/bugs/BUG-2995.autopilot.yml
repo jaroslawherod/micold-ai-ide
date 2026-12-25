@@ -106,7 +106,7 @@ handover: |
   T067 and T068 with the daemon half of T066 (tests/sessions/interrupted_turn.rs, supervision_restart.rs, core store.rs), protocol 131.
   SessionSummary has interrupted_at and state_since. Tests run green: micold-core --lib, --test main schema_hash and protocol_roundtrip,
   micold-daemon --test sessions, auto_resume, session_records_restore, structured_switch. mutation_semantics::worktree_delete_blocked_by_an_unremovable_path
-  fails here in the cloud container only (missing tool, not this change).
+  fails here in the cloud container only (the tests run as root, which a read-only directory does not stop).
   Next, all in crates/micold-orchestrator/src/coordination, order T075, T069, T076, T077, T070, T071, T072, T073, T074, with the
   orchestrator half of T066 and T065. Nothing of the orchestrator is written yet but the two new fields in its test summaries.
   T075: outbox.rs take_parked drops after PARKED_SECS (a worker's only from now on); queue.rs deliver_parked, board_tick, untyped (add a coordinator filter),
