@@ -21,6 +21,7 @@ export interface Scrollable {
 export function useFollowBottom<T extends Scrollable>(latest: string) {
   const ref = useRef<T>(null);
   const following = useRef(true);
+  const last = useRef<{ y: number; height: number } | null>(null);
   // `away`: the user scrolled up (show a jump control); `unread`: output arrived meanwhile (#2251).
   const [away, setAway] = useState(false);
   const [unread, setUnread] = useState(false);
@@ -28,8 +29,14 @@ export function useFollowBottom<T extends Scrollable>(latest: string) {
   const [unreadCount, setUnreadCount] = useState(0);
   const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const at = atBottom(e.nativeEvent);
-    following.current = at;
-    setAway(!at);
+    const seen = { y: e.nativeEvent.contentOffset.y, height: e.nativeEvent.layoutMeasurement.height };
+    // A view that changes height (a banner above it) reports a position short of the bottom at the
+    // offset it had: nobody scrolled, so it does not stop the following.
+    const resized = last.current !== null && seen.y === last.current.y && seen.height !== last.current.height;
+    last.current = seen;
+    if (at) following.current = true;
+    else if (!resized) following.current = false;
+    setAway(!following.current);
     if (at) {
       setUnread(false);
       setUnreadCount(0);

@@ -70,12 +70,12 @@ export const variants = [
   { scheme: "dark", width: 390, height: 800, label: "narrow-dark" },
 ] as const;
 
-/** Opens `screen` in a page that already has its viewport and colour scheme; signs in unless `query` is null. */
+/** Opens `screen`, from "All sessions", in a page that already has its viewport and colour scheme; signs in unless `query` is null. */
 export async function openScreen(page: Page, screen: Screen, narrow: boolean): Promise<void> {
   if (screen.query === null) {
     await page.goto("/");
   } else {
-    await page.goto(`/${screen.query}`);
+    await page.goto(`/sessions${screen.query}`);
     await page.getByRole("button", { name: /GitHub/ }).click();
     await tid(page, "overview-pane").waitFor();
   }

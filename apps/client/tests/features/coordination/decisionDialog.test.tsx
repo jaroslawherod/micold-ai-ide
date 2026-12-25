@@ -5,12 +5,14 @@ import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError } from "@micold/protocol";
 import type { PrRow, TaskRow } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
-import { CoordinatorPage } from "../../../src/features/coordination/CoordinatorPage";
+import { Desk } from "../../../src/features/coordination/desk/Desk";
+import { loadPage } from "../../support/mockRouter";
 import { coordinatorTabKey } from "../../../src/features/coordination/useCoordinatorTab";
-import { CoordinatorsSection } from "../../../src/features/coordination/CoordinatorsSection";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import { localeStore } from "../../../src/i18n/localeStore";
 import { renderWithApi } from "../../support/renderWithApi";
+
+jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
 
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => ({ width: 1280, height: 900, scale: 1, fontScale: 1 }) }));
 
@@ -24,10 +26,10 @@ async function mounted() {
   const { id: second } = await mock.api.orchestrator.createCoordinator("search", [PROJECT]);
   // The board is the Kanban tab: open there (the tab is kept per coordinator, #2890).
   window.localStorage.setItem(coordinatorTabKey(id), "kanban");
+  loadPage({ id }, "/coordinator");
   const { view } = renderWithApi(
     <SnapshotProvider>
-      <CoordinatorsSection />
-      <CoordinatorPage id={id} onBack={() => {}} />
+      <Desk />
     </SnapshotProvider>,
     mock,
   );
@@ -307,7 +309,6 @@ describe("what an item in review shows (#2814 FR-044, FR-046, FR-047)", () => {
 
   it("puts an overdue item under Needs you with what it waits for, and in the badge", async () => {
     const { second, item, push, press } = await mounted();
-    await press("coordinator-tab-inbox");
     await push(item("a", { review_overdue: true }), item("b"), item("o", { coordinator: second, review_overdue: true }));
     expect(screen.queryByTestId("needs-you-empty")).toBeNull();
     const card = within(screen.getByTestId("needs-you-review-a"));
@@ -318,7 +319,6 @@ describe("what an item in review shows (#2814 FR-044, FR-046, FR-047)", () => {
     await press("coordinator-tab-kanban");
     expect(screen.getByTestId("task-overdue-a")).toHaveTextContent(/Waits here longer than the reminder time$/);
     await push(item("a", { review_overdue: false }));
-    await press("coordinator-tab-inbox");
     expect(screen.queryByTestId("needs-you-review-a")).toBeNull();
     expect(screen.getByTestId("needs-you-empty")).toBeTruthy();
   });

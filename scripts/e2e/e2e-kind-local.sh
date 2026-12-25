@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Shards `local-a` to `local-d` of CI's `kube-prod-e2e` (#2657 M1, FR-014..FR-017, contracts/e2e-inventory.md): the kind-mode local stack
 # (scripts/local-stack/local-stack.sh) on the production chart, the database as CloudNativePG and daemons only as provisioned pods (#2838: no fixed daemons).
-# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e/e2e-inventory.txt): S1..S4 the script suites, L01..L26 the live
+# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e/e2e-inventory.txt): S1..S4 the script suites, L01..L27 the live
 # run, B3 seeded breakage that must make the state assertion fail. Each prints `check: <ID> ok|skip|FAILED`; the end
 # compares them with the registry rows of the part that ran. The run is split in four parts, one CI shard each, so that each
 # stays within SC-008's 25 minutes:
 #   part a (shard local-a): S1..S4, then on one cluster
-#   1. up on a new cluster (L01, SC-004 within 300 s), probe (L02), the provisioner and a coordinator (L16, L17), the db dump (L19),
+#   1. up on a new cluster (L01, SC-004 within 300 s), probe (L02), the provisioner and a coordinator (L16, L17), the desk in a browser (L26), the db dump (L19),
 #      the log collection (L13)
 #   2. a marker row, the orchestrator, web and database pods deleted, then a probe on the published ports (L07), then the daemon
-#      pods' network policy deleted and its check (L26)
+#      pods' network policy deleted and its check (L27)
 #   3. a rerun reuses the cluster (L08), a stopped node (L09)
 #   4. a cluster without the data mount (B3), down and reset (L11), the default ephemeral stack with a coordinator (L18), the
 #      phase durations (L14)
@@ -134,7 +134,7 @@ first_up() {
 row a L01 first_up || { cat "$LOG"; compare_registry "local-$PART" || true; exit 1; }
 [ "$PART" != a ] || fresh_s=$up_s
 
-# What L01's start said about the policy, taken before the next `up` overwrites $LOG; L26 reads it.
+# What L01's start said about the policy, taken before the next `up` overwrites $LOG; L27 reads it.
 restricted_said() { grep -qF "local-stack: network       daemon pods are restricted (checked)" "$LOG" || { grep "restricted" "$LOG" >&2; say "the start did not say that daemon pods are restricted" >&2; return 1; }; }
 first_said=0
 [ "$PART" != a ] || ! restricted_said || first_said=1
@@ -237,6 +237,15 @@ coordinator_runs() {
 }
 row a L17 coordinator_runs || note_rc 1
 
+# L26 (#2989): the coordinator desk in Chromium against this stack (scripts/e2e/e2e-desk-browser.mjs). The project it ticks is
+# the one L16 left in the registry. The one-time link goes through the environment, so no argument list or log holds it.
+desk_browser() {
+  local url
+  url="$(MICOLD_LOCAL_CONTEXT="$CTX" MICOLD_LOCAL_NAMESPACE="$NS" "$ROOT/scripts/local-stack/local-stack-link.sh" --url)" || return 1
+  MICOLD_DESK_URL="$url" node "$ROOT/scripts/e2e/e2e-desk-browser.mjs" 240 || { k -n "$NS" get daemoninstances -o yaml >&2 || true; return 1; }
+}
+row a L26 phase desk-browser desk_browser || note_rc 1
+
 # L19 (#2824): the db-dump CronJob really dumps. One Job from the CronJob completes (pg_dump refuses a server of another
 # major, which is how the stack broke when the operator's default image moved to Postgres 19 under an 18.7 client), the dump
 # file is there, and its header names the same major for the server it came from and for the pg_dump that wrote it. The
@@ -283,7 +292,7 @@ survive() {
 }
 row a L07 survive || note_rc 1
 
-# L26 (#3015, FR-015): the start checked that daemon pods are restricted and said so; with the policy deleted the check warns and
+# L27 (#3015, FR-015): the start checked that daemon pods are restricted and said so; with the policy deleted the check warns and
 # fails. The rerun of L08 puts the policy back, and says so again. Just before L08, so the rows above run with the policy (FR-017).
 policy_checked() {
   [ "$first_said" = 1 ] || { say "the first start did not say that daemon pods are restricted" >&2; return 1; }
@@ -292,7 +301,7 @@ policy_checked() {
   out="$("$ROOT/scripts/local-stack/local-stack-policy.sh" 2>&1)" && { say "the check passed with no policy: $out" >&2; return 1; }
   grep -qF "local-stack: WARNING: daemon pods are not restricted:" <<<"$out" || { say "the check did not warn with no policy: $out" >&2; return 1; }
 }
-row a L26 phase policy-check policy_checked || note_rc 1
+row a L27 phase policy-check policy_checked || note_rc 1
 
 # L08: a rerun reuses the cluster, at most 70 percent of L01's time (SC-006); the data is in the layout directories.
 reuse() {

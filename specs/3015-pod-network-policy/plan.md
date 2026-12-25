@@ -23,7 +23,7 @@ end-to-end tests only
 
 **Storage**: none; the local stack reads one optional file of the owner in its data directory
 
-**Testing**: `scripts/tests/*.test.sh` (render and stub tests), `crates/micold-e2e` suites `workers` and `policy` on kind, row L26 of
+**Testing**: `scripts/tests/*.test.sh` (render and stub tests), `crates/micold-e2e` suites `workers` and `policy` on kind, row L27 of
 `scripts/e2e/e2e-kind-local.sh`
 
 **Target Platform**: any Kubernetes cluster whose network enforces NetworkPolicy; kind's own network (since kind 0.24) and Calico are tested
@@ -112,7 +112,7 @@ the end of the start.
 - `tests/policy/daemons.rs`, on Calico, `pr` rows:
   - `d1`: a labelled and an ordinary pod against 203.0.113.10 on 443 and 8443, the database, another pod and the node; one clone and one push.
   - `d2`: the check passes, and says `NOT RESTRICTED` once the policy is deleted.
-- `e2e-kind-local.sh`: row L26 in part a, just before L08 so that the other rows run with the policy: the first start printed the success; the
+- `e2e-kind-local.sh`: row L27 in part a, just before L08 so that the other rows run with the policy: the first start printed the success; the
   policy is deleted and `local-stack-policy.sh` warns; the rerun of L08 brings it back and prints the success again.
 
 ### D7. Documentation
@@ -139,11 +139,11 @@ the end of the start.
 | FR-012 | D2, R2 | chart-policy: hook annotations, labels; r3: a second run, the daemons unchanged |
 | FR-013 | R2 | chart-policy: on and off, and with and without an exception, differ only in the policy; r2 (on, off, an exception added) |
 | FR-014 | R6, D3 | chart-policy: defaults, values of an old release, the notes |
-| FR-015, FR-016 | D5 | chart-local, helmfile and local-stack-kind suites; L26 |
+| FR-015, FR-016 | D5 | chart-local, helmfile and local-stack-kind suites; L27 |
 | FR-017 | D4 | helmfile suite: both entries; every row of part a runs with it |
 | FR-018, FR-019 | D7 | documentation gate and links; local-stack-docs suite for the command and the file |
 | FR-020 | D3, D7 | a search in chart-policy.test.sh that finds none of the old statements |
-| V-001 to V-006 | D6 | r1 to r3; d1 and r1; d1; `ci-kind-checks.txt`; the two chart suites; L26 |
+| V-001 to V-006 | D6 | r1 to r3; d1 and r1; d1; `ci-kind-checks.txt`; the two chart suites; L27 |
 
 ## Test strategy
 
@@ -153,10 +153,10 @@ the end of the start.
 2. **Calico** on pull requests proves enforcement, the open 443 and the check in both directions.
 3. **kind's own network** in the full set, and on a pull request that changes the workers files or a twin of their rows, proves the same
    from real daemon pods. This PR changes them, so it runs them all.
-4. **Local stack** row L26.
+4. **Local stack** row L27.
 5. No core unit, client, geometry or visual test: no such code changes.
 
-The rows of the new tests: `pr|policy|daemons::d1…`, `pr|policy|daemons::d2…`, `pr|e2e-kind-local.sh|L26`, and `full|workers|reach::r1…` to `r3…`
+The rows of the new tests: `pr|policy|daemons::d1…`, `pr|policy|daemons::d2…`, `pr|e2e-kind-local.sh|L27`, and `full|workers|reach::r1…` to `r3…`
 with renders of chart-policy.test.sh as twins, each seen failing on its seeded fault: a fixed range left out, a label that changes the
 template with the switch, and a check that passes after one failed try.
 

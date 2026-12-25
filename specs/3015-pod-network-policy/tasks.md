@@ -121,8 +121,8 @@ when the test failed.
 - [X] T018 [US5] `deploy/environments/local/micold.yaml`, `deploy/helmfile.yaml.gotmpl` (`networkPolicyFile`),
   `scripts/local-stack/local-stack-policy.sh` (new; reads `helm get values -a`), `scripts/local-stack/local-stack-kind.sh` (path, the
   exemption of `network-policy.yaml` in the look at a directory without `layout`, the call at the end), task `local-stack-policy` in
-  `mise.toml`; row L26 in `scripts/e2e/e2e-kind-local.sh` part a (first start printed the success; policy deleted, the script warns; the
-  rerun of L08 restores it) with `L26|local-a|…` in `scripts/e2e/e2e-inventory.txt` and `pr|e2e-kind-local.sh|L26`.
+  `mise.toml`; row L27 in `scripts/e2e/e2e-kind-local.sh` part a (first start printed the success; policy deleted, the script warns; the
+  rerun of L08 restores it) with `L27|local-a|…` in `scripts/e2e/e2e-inventory.txt` and `pr|e2e-kind-local.sh|L27`.
 
 ## Phase 8: Documentation
 
@@ -139,7 +139,7 @@ when the test failed.
 ## Phase 9: Polish
 
 - [X] T022 Run [quickstart.md](quickstart.md) §A, the changed scripts' suites, `cargo fmt --check` and
-  `cargo test -p micold-e2e --no-run`; §B where Docker starts; §C and L26 are CI's.
+  `cargo test -p micold-e2e --no-run`; §B where Docker starts; §C and L27 are CI's.
 
 ## Dependencies
 
@@ -165,6 +165,6 @@ PR. A unit that runs out of context hands over through the ledger.
 - **Deliverable**: an administrator turns one setting on and daemon pods reach only DNS, the orchestrator, public 443 and named
   services, can check it with one command, and the local stack has it on from the start.
 - **Satisfies**: US1 to US5; FR-001 to FR-020; SC-001 to SC-006; V-001 to V-006
-- **Verify**: [quickstart.md](quickstart.md) §A locally; §B, §C and row L26 in the PR's CI
+- **Verify**: [quickstart.md](quickstart.md) §A locally; §B, §C and row L27 in the PR's CI
 - **Depends on**: —
 - **Tier**: full

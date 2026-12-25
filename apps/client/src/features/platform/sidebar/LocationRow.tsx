@@ -247,7 +247,7 @@ export function WorktreeRowContent({
         ) : null}
       </View>
       {onOpenSetup && !stale ? (
-        <SetupTag row={row} onOpen={onOpenSetup} />
+        <SetupTag row={row} />
       ) : null}
       {review ? <ReviewBadges review={review} /> : null}
     </View>

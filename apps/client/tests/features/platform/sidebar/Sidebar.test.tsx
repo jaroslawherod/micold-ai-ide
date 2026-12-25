@@ -35,6 +35,14 @@ describe("Sidebar tree", () => {
     resetSidebarState();
   });
 
+  it("lists no coordinators: they have the desk (#2989 FR-013)", async () => {
+    const mock = createMockApi();
+    await mock.api.orchestrator.createCoordinator("alpha", ["remote:github.com/acme-org/app"]);
+    await shown(undefined, mock);
+    expect(screen.queryByTestId("coordinator-row-alpha")).toBeNull();
+    expect(screen.queryByText("alpha")).toBeNull();
+  });
+
   it("nests worktrees under their parent: 3 and 4 under feature-2, the unlisted parent's 5 under main", async () => {
     await shown();
     // Default: daemons, projects and `default` rows open; feature-2 closed.

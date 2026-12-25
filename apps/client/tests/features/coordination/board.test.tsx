@@ -8,7 +8,8 @@ import { ApiError } from "@micold/protocol";
 import type { BlockCause, FirstLacks, FirstRoom, MissingItem, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { BLOCK_KEY, boardOf, boardProjects, LACKS_KEY, mayDecide, mayRetry, movesOf, OUTSIDE_KEY, PHASE_KEY, reachedCap, stillShort, WAIT_KEY } from "../../../src/features/coordination/board";
-import { CoordinatorPage } from "../../../src/features/coordination/CoordinatorPage";
+import { Desk } from "../../../src/features/coordination/desk/Desk";
+import { loadPage } from "../../support/mockRouter";
 import { coordinatorTabKey } from "../../../src/features/coordination/useCoordinatorTab";
 import { SnapshotProvider } from "../../../src/features/platform/sidebar/SnapshotProvider";
 import en from "../../../src/i18n/en.json";
@@ -18,6 +19,8 @@ import { DAEMON_AUTHOR_DOCS_URL } from "../../../src/platform/docs";
 import { openProjectSettings } from "../../../src/features/workspaces/openProjectSettings";
 import { openExternalLink } from "../../../src/platform/openLink";
 import { renderWithApi } from "../../support/renderWithApi";
+
+jest.mock("expo-router", () => require("../../support/mockRouter").expoRouter);
 
 jest.mock("../../../src/features/workspaces/openProjectSettings", () => ({ openProjectSettings: jest.fn() }));
 jest.mock("../../../src/platform/openLink", () => ({ openExternalLink: jest.fn() }));
@@ -121,9 +124,10 @@ async function mounted() {
   const { id: second } = await mock.api.orchestrator.createCoordinator("search", [PROJECT]);
   // The board is the Kanban tab: open there (the tab is kept per coordinator, #2890).
   window.localStorage.setItem(coordinatorTabKey(id), "kanban");
+  loadPage({ id }, "/coordinator");
   const { view } = renderWithApi(
     <SnapshotProvider>
-      <CoordinatorPage id={id} onBack={() => {}} />
+      <Desk />
     </SnapshotProvider>,
     mock,
   );
@@ -313,6 +317,8 @@ describe("the board pane (#2814 US2)", () => {
   it("shows one column at a time on a phone, behind a selector with the counts", async () => {
     width(400);
     const { task, push, press } = await mounted();
+    await press("desk-menu");
+    await press("desk-open-board");
     await push(task("a", "todo", 0), task("b", "ci", 1));
     expect(screen.getByTestId("task-a")).toBeTruthy();
     expect(screen.queryByTestId("task-b")).toBeNull();

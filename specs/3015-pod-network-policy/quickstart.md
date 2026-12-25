@@ -32,7 +32,7 @@ the policy deleted.
    `git status` shows nothing.
 4. Remove the file, start again: as 1.
 
-Rows L26 and S2 of `scripts/e2e/e2e-kind-local.sh` cover 1 and 2 on a cluster and 3 with stub tools.
+Rows L27 and S2 of `scripts/e2e/e2e-kind-local.sh` cover 1 and 2 on a cluster and 3 with stub tools.
 
 ## E. An installation that did not choose
 
