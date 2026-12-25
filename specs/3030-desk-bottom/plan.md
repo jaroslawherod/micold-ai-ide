@@ -33,7 +33,7 @@ Chromium, Firefox, WebKit), one browser check against the real stack (row L26, `
 **Constraints**: theme tokens only; English and Polish; no new request, and plan usage read once a minute per
 online daemon as today; the whole message box, and what it has to say, in view at 375x667 and 390x844 with an item waiting.
 
-**Scale/Scope**: 3 new source files, about 17 changed.
+**Scale/Scope**: 3 new source files and one moved, about 25 changed.
 
 ## Constitution Check
 
@@ -94,24 +94,23 @@ All in `features/sessions/transcript/` unless named.
   shows the choices in place of the items: "+", then "Mode: Default", is two presses (FR-002). It is a second Paper `Menu`
   under its own key, so that it is measured and placed anew. Escape closes it and "+" gets the keyboard back.
 - **`src/ui/ActionChip.tsx`** (new, exported): the one chip look of R-CHIP-1 (`shape.small`, `labelMedium`,
-  `surfaceContainer`, 40 px target), with an optional icon, a visible `text` beside the full accessible `label`, and the label in a
+  `surfaceContainer`, 40 px target), with an optional icon (Attach and Commands have none: their words say it), a visible `text` beside the full accessible `label`, and the label in a
   tooltip. Attach and Commands are `ActionChip`s, and `ChoiceChip` draws its anchor with it. That also changes how
   `SessionChoicePickers` looks (model and effort in `NewCoordinatorDialog`, new and edit): it gives no `text`, so its chips keep showing
   the full label, wrap as today and shorten at the dialog's width. The phone's model chip shows
   "Default" and is named "Model: Default".
 - **`SplitSendButton`, `LargeEditor`, `attachments`, `commands`, `useInputHistory`**: unchanged.
 - **Heights** (`TranscriptView.tsx`; numbers in R3): the notes and the box are two scroll areas in one column, `composer-notes`
-  with `flexShrink: 1000` and `composer-scroll` (around the box) with `flexShrink: 1`. The notes take at most half of
+  with a very large `flexShrink` (`NOTES_SHRINK`, so that not even a fraction of a pixel is cut from the box) and `composer-scroll` (around the box) with `flexShrink: 1`. The notes take at most half of
   `transcript-view` (`COMPOSER_NOTES_MAX_SHARE`), or their least height if that is more. In a low window they give way first and
-  scroll, the box stays whole, and only a window too low for the box itself scrolls the box. `DESK_CHAT_HEIGHT` rises from
-  304 by the box's growth (about 40, set from the measured height); the removed strip gives that height back.
-  `MIN_SESSION_HEIGHT` rises by the same.
-- **Least height of the notes** (FR-005, SC-007): `composer-notes` has `minHeight` = the smaller of its measured content height
-  and **`COMPOSER_NOTES_MIN` (96, new in `theme/layout.ts`)**: a failed send with a three-line text, or two commands, and the
+  scroll, the box stays whole, and only a window too low for the box itself scrolls the box. `DESK_CHAT_HEIGHT` (304) and
+  `MIN_SESSION_HEIGHT` (600) stay: measured in M1, both hold the box, as a view that low has no header (R3).
+- **Least height of the notes** (FR-005, SC-007): `composer-notes` has `minHeight` = the smallest of its measured content height,
+  what the box leaves of the view, and **`COMPOSER_NOTES_MIN` (96, new in `theme/layout.ts`)**: a failed send with a three-line text, or two commands, and the
   status line. With only the status line that is the line itself, so nothing is reserved. **What yields for it** is the
   conversation above, not the waiting item and not the box. Two rules, neither of which can flip back and forth, because the
   view's height comes from its parent:
-  - *Low view*: while `transcript-view` is lower than **`TRANSCRIPT_LOW_HEIGHT` (new; its sum in R3, measured in M1)**, with or
+  - *Low view*: while `transcript-view` is lower than **`TRANSCRIPT_LOW_HEIGHT` (380, new; its sum in R3)**, with or
     without notes, `TranscriptHeader` is not drawn and the transcript's own least height is 0 (in place of
     `TRANSCRIPT_MIN_HEIGHT` 96 or the tight 40). The desk's header still says the coordinator's state. In such a view the
     transcript's "Connection lost" banner is not drawn either while the app-wide `connection-banner` says the same; any other
@@ -121,7 +120,7 @@ All in `features/sessions/transcript/` unless named.
   The jump button is not drawn while the
   transcript is lower than it, so that it covers neither banner nor header. `Composer` tells `TranscriptView` through `onNotes(shown)`.
 - **What is in view in the notes**: a notice, picture or refusal that appears is scrolled into view, and `CommandPalette` keeps its
-  highlighted row in view.
+  highlighted row in view. Both use `platform/reveal.ts`, moved out of `PickerRow.tsx`.
 - **Coordinator's name** (FR-006): `SessionContent` finds the coordinator whose `runtime.session` is this session in the
   snapshot and passes its name through `TranscriptView` as `coordinator`; the placeholder is then
   `composer.placeholderCoordinator`. It therefore also holds for that session opened from All sessions.
@@ -152,7 +151,7 @@ All in `features/sessions/transcript/` unless named.
 - `NavigationRail` gets an optional `foot` between the destinations and the expand control, and `ShellDrawer` an optional
   `railFoot`; only the desk passes it.
 - The mark (`desk-status-mark`, in `DeskStatus.tsx`) is an `IconAction` with one glyph per state (contract, *Mark*); `IconAction` gets
-  `tone="danger"` for two of them. Its label is the whole status in words, one line each.
+  `tone="danger"` for two of them, and `plain` (no container) for the message box's icons. Its label is the whole status in words, one line each.
 - **`src/ui/Tooltip.tsx`** gets `press`, passed on by `IconAction` as `tipOnPress`: a press keeps the tip open until a second
   press, a press elsewhere or Escape (overlay stack). The tip is placed by its measured height instead of the fixed 32 px, so
   several lines at the foot open upwards inside the window.
@@ -164,7 +163,7 @@ All in `features/sessions/transcript/` unless named.
 
 `waits` = the waiting count above is not 0, or `needsYouCounts` has a count for a coordinator other than the selected one.
 `ShellDrawer` gets `waits?: boolean`; `AppShell`, only for the modal drawer, passes it to `TopAppBar` as `navigation.mark` (Paper
-`Badge`, 8 px, no text, hidden from screen readers) and names the button `shell.nav.openWaits`. It is derived from the
+`Badge`, 8 px, no text, hidden from screen readers, drawn beside the button's element so that its name stays its own) and names the button `shell.nav.openWaits`. It is derived from the
 snapshot, so it goes with the last waiting item.
 
 ### Texts (FR-013)
@@ -264,13 +263,13 @@ specs/3030-desk-bottom/   plan.md research.md data-model.md quickstart.md contra
 apps/client/
 ├── src/ui/                                  ActionChip.tsx (new), OverflowMenu, Tooltip, IconAction, index.ts
 ├── src/theme/layout.ts                      COMPOSER_ROW_MIN, COMPOSER_NOTES_MIN, COMPOSER_NOTES_MAX_SHARE, TRANSCRIPT_LOW_HEIGHT,
-│                                            DESK_PLAN_MAX_HEIGHT, DESK_PLAN_MAX_SHARE, DESK_CHAT_HEIGHT
+│                                            DESK_PLAN_MAX_HEIGHT, DESK_PLAN_MAX_SHARE
+├── src/platform/reveal.ts                   moved from PickerRow.tsx
 ├── src/features/sessions/                   SessionContent; transcript/: Composer, TranscriptView, ChoiceChip,
 │                                            SessionChoiceChips, CommandPalette (SessionChoicePickers: looks only,
 │                                            through ChoiceChip; used by NewCoordinatorDialog)
 ├── src/features/coordination/desk/          DeskStatus.tsx (new), CoordinatorList, Desk
 ├── src/features/platform/                   navigation/PlanUsageStatus; shell/: AppShell, NavigationRail, TopAppBar
-├── app/(app)/sessions.tsx                   MIN_SESSION_HEIGHT
 ├── src/i18n/{en,pl}.json, eslint-suppressions.json (pruned)
 ├── tests/…                                  see Test strategy
 └── e2e/                                     desk-bottom.spec.ts (new), visual/screens.ts, the adapted specs

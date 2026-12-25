@@ -3,7 +3,8 @@
 The rules every screen of the micold client follows (#2381). They describe the approved look: layout
 **L1 Focus**, **theme A** (warm neutrals, one muted green accent, soft radii, relaxed spacing, a
 bundled UI font). The mockups in `specs/2381-ui-design-rules/mockups/` (`layout-1.html`) are the
-reference; where this page and a mockup disagree, the mockup wins and this page is the bug. A change
+reference; where this page and a mockup disagree, the mockup wins and this page is the bug. For the composer and
+the desk's status the reference is `specs/3030-desk-bottom/design/approved.md` instead. A change
 to the look itself needs the user's approval.
 
 Values live in the Rust token source (`crates/micold-core/src/platform/tokens/`) and reach the client as
@@ -172,7 +173,8 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
 
 ### Chips
 - **R-CHIP-1** `shape.small`, `labelMedium`, `surfaceContainer` fill. Model, Mode, Effort and Attach
-  are the same chip. A selected chip uses `primaryContainer`. Chips never wrap a single label.
+  are the same chip (`ActionChip`). A selected chip uses `primaryContainer`. Chips never wrap a single label. A chip may show less
+  than its name ("Default" for "Model: Default"); its tooltip and accessible name say the whole.
 
 ### Banners
 - **R-BANNER-1** Full width of the region, `shape.medium`, status container fill with its text role,
@@ -183,8 +185,11 @@ Colours are roles from the theme (`useTheme().colors`), never hex values outside
   icon buttons, never primary-filled.
 
 ### Composer
-- **R-COMP-1** Lives at the bottom of the centred conversation, `shape.large`, one row of controls
-  (Model, Mode, Effort, Attach as chips) and the send action; no `+` menu. Send is the one primary.
+- **R-COMP-1** One box at the foot of the session's pane and as wide as it, with nothing below: `surfaceContainerLow`, 1 px
+  `outlineVariant` (`primary` while the field has the focus), `shape.large`. The box is the field's outline (R-INPUT-1). Under the field one row of
+  controls: Attach, Commands, Mode, Effort, Model as chips, then the large editor and Send. Below `COMPOSER_ROW_MIN` of the box's
+  own width the row is `+`, Model and Send. Send is the one primary, and round: the one exception to R-SHAPE-1 and R-BTN-1. What
+  the composer has to say is above the box.
 
 ### Transcript cards
 - **R-TCARD-1** Tool cards are folded by default and show a one-line summary (`bodySmall`, mono for
@@ -203,6 +208,10 @@ The main screen (#2989) has the one persistent right column of the app. Its widt
 - **The item area** of phone and compact holds the first thing that needs the user. It scrolls inside, takes at most
   35 % of the window's height, and gives height up before the chat does (`DESK_CHAT_HEIGHT`), so that the composer is
   always whole in view. Its position mark is outside the scrolled part.
+- **The status** (connection, daemons, plan usage) is under the coordinator list, not under the page: `caption` lines, the
+  state in words. The plan lines scroll alone beyond `DESK_PLAN_MAX_HEIGHT` or `DESK_PLAN_MAX_SHARE` of the window. The collapsed
+  rail has one icon for it above the expand control, whose tooltip holds the words and stays when pressed.
+- **The phone's menu button** has a small mark, without a number, while something waits outside the coordinator in view.
 - **What has no column or tab** in a layout is a view from the overflow menu, named in the address, with a text
   button back to the chat.
 
@@ -225,6 +234,7 @@ from the caller (i18n). `tests/ui/kit.test.tsx` renders every variant in light a
 | `AppText` | all text; `role` (`title`, `heading`, `body`, `bodyStrong`, `label`, `caption`, `code`, `bodyLarge` for message text, `labelMedium`) and `tone` (`default`, `muted`, `danger`, `accent`) | R-TYPE-1..4 |
 | `AppSpan` | a run inside an `AppText`: `bold`, `italic`, `strike`, `code` or a `link`; keeps the size and colour around it | R-TYPE-3 |
 | `AppButton` | `emphasis` `primary` / `tonal` / `text` (default) / `destructive`; `compact` for the sidebar; `selected` for chip use; `loading`, `disabled` | R-BTN-1/2, R-DENS-1 |
+| `ActionChip` | the one chip: a short `text` beside its full `label`, an optional icon, 40 px target, the label as tooltip | R-CHIP-1, R-DENS-1 |
 | `AppTextField` | the one outlined field; `error` shows as text under it, replacing `helper` | R-INPUT-1 |
 | `AppCard` | flat surface; `padding` `none`/`sm`/`md`/`lg`, `gap`; `status` `error`/`warning` colours the edge of a failed or waiting item; `raised` only for floating things (menus) | R-CARD-1, R-ELEV-1/2 |
 | `AppPill` | a state in one word, with an optional icon; `tone` `neutral`/`success`/`warning`/`error` | R-SHAPE-1, R-COLOR-2/4 |

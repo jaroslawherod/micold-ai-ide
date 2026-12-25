@@ -171,7 +171,7 @@ test("the message box and the desk's status mirror and pass axe", async ({ page 
   await signInToDesk(page, "/?mock-coordinators=alpha,beta");
   const x = async (id: string) => (await page.getByTestId(id).boundingBox())!.x;
   // The rows of the list and the rail name their badge in words ("13 wait for you") where they show a number,
-  // as they did before #3030, so that one rule is left out there; the box and the top bar pass every rule.
+  // as every badge there does, so that one rule is left out there; the box and the top bar pass every rule.
   const axe = async (region: string, without: string[] = []) => {
     const result = await new AxeBuilder({ page }).include(`[data-testid="${region}"]`).disableRules(without).analyze();
     expect(result.violations.map((v) => v.id)).toEqual([]);

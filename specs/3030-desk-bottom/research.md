@@ -2,16 +2,17 @@
 
 ## R1. Which controls show in the row
 
-- **Decision**: two forms, chosen by the box's own measured width: the whole row from 680 px, else "+", model and Send.
-- **Rationale**: FR-002 names exactly two forms. The seven controls with their usual values need about 650 px in English and slightly
-  more in Polish; longer values shorten with an ellipsis. The box is as wide as its pane less 30 px of padding (R13). With the
+- **Decision**: two forms, chosen by the box's own measured width: the whole row from 600 px (`COMPOSER_ROW_MIN`), else "+", model and Send.
+- **Rationale**: FR-002 names exactly two forms. Measured in M1 (Chromium): the seven controls with their usual English
+  values fit in one line of a 610 px box with 15 to 25 px to spare; Polish ones and longer values wrap to a second line, and a single
+  value longer than the row shortens with an ellipsis. From 600 px a desktop window so keeps every control in reach without "+". The box is as wide as its pane less 30 px of padding (R13). With the
   list at its 300 px, on the desk:
 
   | Window | Pane, less the right column | Box | Form |
   |---|---|---|---|
   | 1920x1080 | 1620 − 340 | 1250 | wide |
   | 1440x900 | 1140 − 340 | 770 | wide, as the approved design draws it |
-  | 1280x800 | 980 − 340 | 610 | narrow; wide with the list collapsed |
+  | 1280x800 | 980 − 340 | 610 | wide |
   | 1024x800 | 724, no right column | 694 | wide |
   | 390x844 | 390 | 360 | narrow |
 - **Rejected**: moving controls out one by one (a different row at every width, hard to learn and to test); measuring the chips'
@@ -28,22 +29,26 @@
 
 - **Decision**: all of it above the box, in one scroll area that gives way before the box does, but not below 96 px (or its content, if
   less). For that least height the conversation's lines yield whenever notes are shown (least height 0 at any view height),
-  and its header too, only in a view lower than about 342 px.
+  and its header too, only in a view lower than 380 px (`TRANSCRIPT_LOW_HEIGHT`).
 - **Rationale**: the box is anchored to the bottom, so what grows above it never moves the row under the pointer, and the control row
   cannot be pushed out of view by pictures or the command list. FR-005 allows inside or above.
-- **Height with an item waiting** (estimates from the styles; the constants are set from the measured heights in M1). The chat has 344 px,
-  of which 20 are padding and 45 the session's header: `transcript-view` is about 279 px.
+- **Height with an item waiting** (measured in M1, Chromium). With a question waiting at 375x667 `transcript-view` is 231 px.
 
   | Part | Header drawn | Low view with notes |
   |---|---|---|
-  | transcript header and gap | 71 | 0 |
-  | box | 104 | 104 |
-  | gaps around the notes | 20 | 20 |
+  | transcript header and gap | 66 | 0 |
+  | box | 117 | 117 |
+  | gaps around the notes | 10 | 10 |
   | least transcript | 40 | 0 |
-  | left for the notes | 44: less than one banner | 155: 96 kept, 59 to the conversation |
+  | left for the notes | none | 104: a failed send (62) and the status line are whole |
 
-  With the header, box, gaps, notes of 96 and the "Connection lost" banner (about 51 px) the parts need 71 + 104 + 20 + 96 + 51 =
-  342 px: the header goes below that, confirmed by measurement in M1. The transcript's least height cannot be part of the sum:
+  With the header (56), box (117), notes of 96, the "Connection lost" banner (62 on a phone, 41 wide) and the gaps (50) the parts
+  need about 380 px: the header goes below that.
+- **`DESK_CHAT_HEIGHT` (304) and `MIN_SESSION_HEIGHT` (600) stay**: planned to rise by the box's growth, they turned out to be
+  enough, as a view that low has no header. At 1440x500 `transcript-view` is 223 px, and 182 px with the app-wide connection banner:
+  the box is whole in both.
+- **Stated limit**: the notes' least height is also at most what the box leaves of the view, so the box is whole down to a view of
+  its own height (117 px, more with a longer text or a wrapped row). Lower than that it scrolls in its own area. The transcript's least height cannot be part of the sum:
   on a full desk or a worker's transcript it is 96, not the tight 40, and any least height there would cut `composer-box`.
 - **Rejected**: pictures and the command list inside the box (then the box needs its own inner scrolling to keep the row); a fixed
   cap on the notes (flex order does it without a number); no least height (the notes shrink to a sliver on a phone with an item

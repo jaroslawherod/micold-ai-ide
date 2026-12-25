@@ -92,13 +92,21 @@ The primitives kit (`AppText`, `AppSpan`, `AppButton`, `AppTextField`, `AppCard`
 
 `features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon, home link with a `titleSmall` title, then
 the actions), the connection banner (an `AppBanner` above the screen) and the shortcut sheet;
-`features/platform/navigation/` holds the status bar (flat, `surfaceContainer`, a top border) and the quick switcher.
+`features/platform/navigation/` holds the status bar (flat, `surfaceContainer`, a top border; only on `/sessions`) and
+the quick switcher. The desk's status is `features/coordination/desk/DeskStatus.tsx`: under the coordinator list, and as a mark
+in the collapsed rail's `foot`. Both read plan usage through `usePlanUsages`, in `PlanUsageStatus.tsx`.
 
 ### Transcript and tool cards
 
-`features/sessions/transcript/TranscriptView.tsx` puts the conversation and the composer in one centred column of
-`COLUMN_WIDTH` (720 px, R-TCARD-1); the header, and the `AppBanner` that says why a transcript is disconnected or was
-refused, span the pane above it. The start and the end of a transcript stay in the conversation: opening, empty,
+`features/sessions/transcript/TranscriptView.tsx` puts the conversation in a centred column of
+`COLUMN_WIDTH` (720 px, R-TCARD-1); the composer spans the pane, as do the header and the `AppBanner` that says why a
+transcript is disconnected or was refused. The start and the end of a transcript stay in the conversation: opening, empty,
 closed. A `ToolCard` derives its fold from the call's status (a failed one is open) until the reader presses it; from
 then on their choice stands. Markdown text is `AppText`, its emphasis, code and links `AppSpan` inside it.
 `e2e/geometry.spec.ts` pins the column, `e2e/transcript-state.spec.ts` the open failed card and the banner.
+
+The composer is two scroll areas: `composer-notes`, what it has to say, above `composer-scroll` with the box. When height is
+short they give way in this order, so that the whole box stays in view: the conversation (no least height while there are notes,
+or in a view under `TRANSCRIPT_LOW_HEIGHT`, which also has no header), then the notes down to `COMPOSER_NOTES_MIN` or what the box
+leaves, then the box, which scrolls in its own area. The constants are in `src/theme/layout.ts`, with what they were
+measured from; `e2e/desk-bottom.spec.ts` E12 and E14 pin the result.

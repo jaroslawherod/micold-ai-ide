@@ -32,7 +32,7 @@ In this order, each only when it applies: failed send (`composer-failed`, alert)
 `mode-auto-unavailable` (alert), refused choice (alert), `composer-pictures`, `command-palette`, status line (disconnected text; `composer-hint`
 while the field has the focus and Enter sends).
 
-The area scrolls. It is never lower than its content or 96 px, whichever is less, and takes at most half of `transcript-view`; what
+The area scrolls. It is never lower than its content, 96 px or what the box leaves of the view, whichever is least, and takes at most half of `transcript-view`; what
 appears, and the highlighted command, is scrolled into view. While it holds more than the status line, or `transcript-banner` shows, the
 transcript has no least height. In a low view (`TRANSCRIPT_LOW_HEIGHT`), also at rest, the transcript has none, `transcript-header` is not
 drawn, and `transcript-banner` is not drawn while `connection-banner` says that the connection is lost. `composer-box` stays wholly in
@@ -63,7 +63,7 @@ elsewhere or Escape.
 | Where | Test id | Words |
 |---|---|---|
 | rail, "All sessions" | `rail-badge-all-sessions` | "All sessions, 2 wait for you" (`desk.allSessions.waiting`) |
-| phone's menu button | `nav-toggle-mark` in `nav-toggle` | `shell.nav.openWaits`: "Open navigation, something waits for you" / "Otwórz nawigację, coś na Ciebie czeka" |
+| phone's menu button | `nav-toggle-mark` beside `nav-toggle` | `shell.nav.openWaits`: "Open navigation, something waits for you" / "Otwórz nawigację, coś na Ciebie czeka" |
 
 ## Other new texts
 
