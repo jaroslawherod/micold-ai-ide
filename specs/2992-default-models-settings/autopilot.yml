@@ -73,13 +73,16 @@ tasks:
     gates:
       - gate: scoped-gate
         status: run
-        result: "clippy of core and orchestrator, check of the workspace, api-types: green; micold-core green but 4 permission tests that fail as root in this container; orchestrator lib, orchestrator and hold_and_first green (350, 1125, 7)"
+        result: "clippy of core and orchestrator, check of the workspace, api-types: green; micold-core green but 4 permission tests that fail as root in this container; orchestrator lib, orchestrator and hold_and_first green (350, 1125, 7). Again on the merge 94f4ba9ae: clippy, api-types, default_model of core green; 350, 1124, 7, and worker_news::what_happens_to_workers_on_one_daemon failed once while a browser run used the CPU (its machine was taken as unreachable), then passed 3 of 3 alone"
       - gate: jest-and-protocol-tests
         status: run
-        result: "green: client 2762, protocol 475"
+        result: "green on the merge 94f4ba9ae: client 2898, protocol 475"
       - gate: playwright-chromium
         status: run
-        result: "green: 90 (default-models, settings-layout, pseudo, coordinator specs, rtl)"
+        result: "green on the merge 94f4ba9ae: 127 (default-models, desk, settings-layout, pseudo, coordinator specs, rtl)"
+      - gate: kind-row-L26
+        status: excluded
+        reason: no kind cluster here; CI runs it, with the defaults picked in Settings
       - gate: full-gate-and-three-engines
         status: excluded
         reason: CI runs it; the container has only Chromium and little disk
@@ -180,6 +183,12 @@ decisions:
     answer: "PR 2990 is still open at the start of M1, so CoordinatorModels is placed in CoordinatorPage; 0039 is free"
     by: agent-resolved
     evidence: "gh api pulls/2990 merged=false; migrations/postgres ends at 0038"
+  - id: D17
+    phase: milestones
+    question: Which row of plan D8 holds at the review, and is migration 0039 still free?
+    answer: "PR 2990 merged first (668a81a97), so CoordinatorModels is placed in desk/DeskHeader.tsx and row L26 picks the defaults; 0039 is free"
+    by: agent-resolved
+    evidence: "merge 94f4ba9ae; git ls-tree origin/main ends at 0038"
 reviews:
   - review: Spec review
     round: 1
@@ -206,6 +215,6 @@ reviews:
     head: 159de3e7c8763644d4b752b329fe6f2f0a0bf89e
     verdict: "CLEAN (3 MINOR noted in tasks.md)"
 declined: []
-handover: "Done: T001-T031, and of T032 all but ui-review, the docs build (no mdbook here, CI) and the Firefox and WebKit runs (CI). Next: act on the first round of code review A, conformance review B and ui-review, whose prompts are in /tmp/scratch-2992/review-{a,b,ui}.md; record the verdicts with record-verdict.sh; tick T032; check PR 2990 again (plan D8; still open at the review dispatch); the PR text is in /tmp/scratch-2992/pr-title and pr-body, with the placeholders of the reviews to fill in. The PR needs the label visual-update."
+handover: "Done: T001-T031 on top of main with PR 2990 (merge 94f4ba9ae, plan D8 second row), and of T032 all but ui-review, the docs build (no mdbook here, CI) and the Firefox and WebKit runs (CI). Next: act on the first round of code review A, conformance review B and ui-review, whose prompts for the head of this commit are in /tmp/scratch-2992/review-{a,b,ui}.md; record the verdicts with record-verdict.sh; tick T032; the PR text is in /tmp/scratch-2992/pr-title and pr-body, with the placeholders of the reviews to fill in. The PR needs the label visual-update."
 escalation: None.
 followups: []
