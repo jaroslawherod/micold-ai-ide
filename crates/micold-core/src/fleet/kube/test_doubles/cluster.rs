@@ -1,5 +1,4 @@
-//! A scriptable in-memory [`Cluster`] for sequence tests (feature 686). Compiled for core tests and,
-//! through the `kube-fake` feature, for client tests.
+//! A scriptable in-memory [`Cluster`] for sequence tests (feature 686). Compiled for tests only.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Mutex;
@@ -7,8 +6,8 @@ use std::sync::Mutex;
 use futures_util::FutureExt;
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
-use super::AsyncReadWrite;
-use super::{
+use crate::fleet::kube::AsyncReadWrite;
+use crate::fleet::kube::{
     ApiFailure, Cluster, ClusterFuture, Created, EventView, ObjectKind, ObjectView, PodStatusView,
 };
 
@@ -169,11 +168,6 @@ impl FakeCluster {
     /// Events reported for `name`.
     pub fn set_events(&self, name: &str, events: Vec<EventView>) {
         self.lock().events.insert(name.into(), events);
-    }
-
-    /// The log a pod returns.
-    pub fn set_logs(&self, pod: &str, log: &str) {
-        self.lock().logs.insert(pod.into(), log.into());
     }
 
     /// What a tunnel's daemon side has already written when it opens: an SSH server's identification
