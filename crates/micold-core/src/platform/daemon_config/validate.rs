@@ -897,13 +897,6 @@ impl Checker<'_, '_> {
                     "{id}: `use_machine_sign_in` is not supported: a pod has no machine sign-in"
                 ),
             );
-            if credentials > 0 {
-                self.at(
-                    "V19",
-                    &format!("{base}.use_machine_sign_in"),
-                    format!("{id}: `use_machine_sign_in` excludes `sign_in_file`, `token_file` and `api_key_file`"),
-                );
-            }
         }
         self.provider(&base, cli);
         let own = key_variables(cli);

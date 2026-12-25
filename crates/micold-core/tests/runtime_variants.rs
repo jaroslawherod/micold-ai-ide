@@ -4,7 +4,8 @@
 
 use micold_core::fleet::daemons::{DaemonRegistry, DaemonRuntime};
 use micold_core::platform::daemon_config::Kind;
-use micold_core::platform::settings::{JsonFileSettingsStore, LoadStatus, SettingsStore};
+use micold_core::platform::settings::{JsonFileSettingsStore, SettingsStore};
+use micold_core::workspaces::store::LoadStatus;
 
 /// The kinds and runtime labels this build knows, in one place.
 fn variants() -> (Vec<&'static str>, Vec<&'static str>) {
@@ -70,7 +71,7 @@ fn a_registry_of_removed_runtimes_loads_unsupported_and_is_saved_unchanged() {
     let path = dir.path().join("settings.json");
     let document = format!(r#"{{"settings_version":4,"daemons":{SAVED},"next_daemon_id":4}}"#);
     std::fs::write(&path, document).unwrap();
-    let store = JsonFileSettingsStore::new(path.clone());
+    let store = JsonFileSettingsStore::at(path.clone());
 
     let outcome = store.load();
     assert_eq!(outcome.status, LoadStatus::Loaded);
@@ -109,7 +110,7 @@ fn a_registry_of_removed_runtimes_loads_unsupported_and_is_saved_unchanged() {
 fn saved_settings_hold_no_retired_key() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
-    let store = JsonFileSettingsStore::new(path.clone());
+    let store = JsonFileSettingsStore::at(path.clone());
     store.save(&Default::default()).unwrap();
     assert_eq!(
         micold_core::platform::settings::retired_settings_refusal(&path),
