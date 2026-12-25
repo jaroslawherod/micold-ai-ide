@@ -14,7 +14,10 @@ worktree_branch: claude/project-thread-tdnb7t
 started: 2026-12-25
 phase: done
 next_step: "handoff once PR #3012 has merged"
-prs: [3012]
+prs:
+  - pr: 3012
+    purpose: Bugfix
+    state: ci
 milestones:
   - id: M6
     tasks: T065-T077
@@ -143,8 +146,8 @@ reviews:
   - review: Review A
     round: 2
     scope: M6
-    snapshot: "6b2b0e7b93f5873a5df041a7102efa5c9aadaaf4:10f958985afa8f285cd21e6ceb599690727f2c11"
-    head: 10f958985afa8f285cd21e6ceb599690727f2c11
+    snapshot: "4b705d2366e5abaf1ae6d427e37ac732df1dd285:4c148d55404b985bc16f1066823862f85d974e20"
+    head: 4c148d55404b985bc16f1066823862f85d974e20
     verdict: CLEAN
 declined: []
 handover: None.
