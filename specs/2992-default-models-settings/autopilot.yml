@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-en96qp
 started: 2026-12-25
-phase: clarify
-next_step: review the spec changes of the clarify unit, then plan
+phase: plan
+next_step: plan review (dispatched by the orchestrator), then tasks unit
 prs: []
 milestones: []
 tasks:
@@ -31,11 +31,21 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scoped-gate
         status: excluded
         reason: spec unit changes no code; the spec review is its check and is still to be run
+  - id: P
+    unit: plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: plan unit changes no code; the plan review is its check and is still to be run
 decisions:
   - id: D1
     phase: spec
@@ -103,6 +113,24 @@ decisions:
     answer: No, only where they apply, in the coordinator view
     by: agent-resolved
     evidence: "apps/client/src/features/platform/settings/SettingsPage.tsx ViewerSettings"
+  - id: D12
+    phase: plan
+    question: How many milestones and PRs?
+    answer: One milestone M1 and one PR
+    by: agent-resolved
+    evidence: "orchestrator's plan prompt (few, larger PRs); plan.md#Milestone"
+  - id: D13
+    phase: plan
+    question: How is SC-007 met, when the three-engine browser suite runs on the mock?
+    answer: A Playwright spec on three engines and a test with a real orchestrator and daemon over sockets, tied by one shared resolution vector; kind row L26 is extended when 2990 lands first
+    by: agent-resolved
+    evidence: "research.md#R8; .specify/memory/constitution.md Principle I; apps/client/playwright.config.ts"
+  - id: D14
+    phase: plan
+    question: Who places the model lines on the coordinator desk of PR 2990?
+    answer: Whichever PR merges second; the lines are one component, CoordinatorModels, so only its placement moves
+    by: agent-resolved
+    evidence: "plan.md#D8; PR 2990 at 3c2f17c24 deletes CoordinatorPage.tsx"
 reviews:
   - review: Spec review
     round: 1
