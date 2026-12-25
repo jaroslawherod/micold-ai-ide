@@ -121,13 +121,13 @@ decisions:
     by: agent-resolved
     evidence: "specs/3015-pod-network-policy/tasks.md#Milestones"
   - id: D7
-    phase: M1
+    phase: milestones
     question: "When does a network-policy.yaml that is not valid stop the local stack's start?"
     answer: "Before anything is built or a cluster is touched: the start renders the chart with the file once. At the install it would leave a new cluster without a database, which the next start refuses."
     by: agent-resolved
     evidence: "specs/3015-pod-network-policy/contracts/local-stack.md; scripts/local-stack/local-stack-kind.sh"
   - id: D8
-    phase: M1
+    phase: milestones
     question: "What does the local stack's check say on a stack from before the setting?"
     answer: "That it is not known, with the command that updates the stack: the four lines of the contract have no fifth case."
     by: agent-resolved
