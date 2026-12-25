@@ -7,7 +7,7 @@ Paths: core = `crates/micold-core/src`, daemon = `crates/micold-daemon/src`, cli
 
 ## Phase 1: Setup
 
-- [ ] T001 Add migrations `crates/micold-daemon/migrations/postgres/0026_coordinator_choices.sql` and `crates/micold-daemon/migrations/sqlite/0026_coordinator_choices.sql`: four nullable `TEXT` columns `model`, `effort`, `worker_model`, `worker_effort` on `coordinators` (existing rows read `NULL` = "Default").
+- [ ] T001 Add migrations `crates/micold-orchestrator/migrations/postgres/0038_coordinator_choices.sql` and `crates/micold-orchestrator/migrations/sqlite/0038_coordinator_choices.sql`: four nullable `TEXT` columns `model`, `effort`, `worker_model`, `worker_effort` on `coordinators` (existing rows read `NULL` = "Default").
 - [ ] T002 [P] Raise `PROTOCOL_VERSION` 122 to 123 in `core/protocol/version.rs` with a doc line (`MIN_COMPATIBLE` stays 97); add `CAP_SESSION_PICKS = "session-picks/1"` in `core/work_order.rs` and announce it in `daemon/orchestrator_link/mod.rs`.
 
 ## Phase 2: Foundational (blocks every story)

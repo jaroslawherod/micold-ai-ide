@@ -44,7 +44,7 @@ TypeScript (React Native + Expo web client).
 `sqlx` stores), the client's `@micold/protocol` generated types, `ChoiceChip`, i18n catalogs.
 
 **Storage**: the orchestrator's `coordinators` table (PostgreSQL, and SQLite for the single-process
-stack): four nullable `TEXT` columns in migration `0026_coordinator_choices.sql` (both dialects).
+stack): four nullable `TEXT` columns in migration `0038_coordinator_choices.sql` (both dialects).
 Session picks stay in the daemon's catalog as today.
 
 **Testing**: `cargo test` (core unit tables, daemon store and service tests, protocol round-trip),
@@ -129,8 +129,8 @@ crates/micold-core/src/
 ├── protocol/version.rs             # PROTOCOL_VERSION 122 -> 123 (MIN stays 97)
 └── work_order.rs                   # CAP_SESSION_PICKS = "session-picks/1"
 crates/micold-daemon/
-├── migrations/postgres/0026_coordinator_choices.sql   # NEW
-├── migrations/sqlite/0026_coordinator_choices.sql     # NEW
+├── migrations/postgres/0038_coordinator_choices.sql   # NEW
+├── migrations/sqlite/0038_coordinator_choices.sql     # NEW
 └── src/
     ├── orchestrator/db/coordinators.rs     # read/write the 4 columns; set_choices
     ├── orchestrator/tokens.rs              # create with choices; set_coordinator_choices + audit
@@ -279,7 +279,7 @@ announcing `session-picks/1`. A protocol round-trip test covers each changed mes
 
 | Requirement | Where |
 |---|---|
-| FR-001 | D1; data-model *Coordinator choices*; migration 0026 |
+| FR-001 | D1; data-model *Coordinator choices*; migration 0038 |
 | FR-002 | D3, D8; contracts/client-api.md `create_coordinator` |
 | FR-003 | D4; contracts/link-protocol.md `CoordinatorSessionStart` |
 | FR-003a | D6; research R5 |

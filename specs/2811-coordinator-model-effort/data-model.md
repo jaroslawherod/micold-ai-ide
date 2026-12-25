@@ -15,7 +15,7 @@ Part of `CoordinatorRecord` (`crates/micold-core/src/orchestrator/coordinator.rs
   or `null` = "Default". Parsed by `CoordinatorChoices::parse`; a refused value is
   `invalid_choice` naming the field, nothing written (FR-006).
 - Storage: four nullable `TEXT` columns on `coordinators` (`model`, `effort`, `worker_model`,
-  `worker_effort`), migration `0026_coordinator_choices.sql` in `migrations/postgres/` and
+  `worker_effort`), migration `0038_coordinator_choices.sql` in `migrations/postgres/` and
   `migrations/sqlite/`. Existing rows read `NULL`: as today.
 - Writes: at create (with the record), and by `set_choices`, which replaces all four in one
   statement and returns the values before and after. Last write wins.
