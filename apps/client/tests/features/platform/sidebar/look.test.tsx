@@ -75,9 +75,8 @@ describe("sidebar look", () => {
     expect(screen.getByTestId("sidebar-legend")).toHaveTextContent("D daemon · P project · W worktree · rows under W are sessions");
   });
 
-  it("uses compact buttons for Add project and New coordinator", async () => {
+  it("uses a compact button for Add project", async () => {
     await sidebar();
     expect(styleOf("add-project-action").minHeight).toBe(BUTTON_HEIGHT_COMPACT);
-    expect(styleOf("new-coordinator-action").minHeight).toBe(BUTTON_HEIGHT_COMPACT);
   });
 });

@@ -3,7 +3,7 @@
 // keyboard with the focus given back, on a phone, for a viewer, and a worker's daemon in Settings.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { boardTask, BOARD_PROJECT, createCoordinator, openSettings, provisionMock, pushChange, signIn } from "./helpers";
+import { boardTask, BOARD_PROJECT, createCoordinator, openDeskPart, openSettings, provisionMock, pushChange, signInToDesk } from "./helpers";
 
 const work = (path: string, files_total = 1) => ({
   read: "read",
@@ -21,7 +21,7 @@ const kept = (unit: string, unsaved: Record<string, unknown>) => ({
 async function open(page: Page, tab: "kanban" | "children" | "chat"): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await signIn(page);
+  await signInToDesk(page);
   await createCoordinator(page, "pods-c");
   await page.getByTestId(`coordinator-tab-${tab}`).click();
 }
@@ -121,7 +121,9 @@ test("a worker that cannot be reached says so, is announced, and is discarded by
 test("a removal lists the work it takes, and asks before it takes it", async ({ page }) => {
   await open(page, "chat");
   await pushChange(page, kept("u1", work("src/a.rs")));
-  await page.getByTestId("coordinator-page").getByRole("button", { name: "Remove" }).focus();
+  await page.getByTestId("desk-menu").focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: "Remove" }).focus();
   await page.keyboard.press("Enter");
   const dialog = page.getByTestId("coordinator-remove-dialog");
   await page.getByTestId("coordinator-remove-dialog-confirm").click();
@@ -129,7 +131,7 @@ test("a removal lists the work it takes, and asks before it takes it", async ({ 
   expect(await violations(page, "coordinator-remove-dialog")).toEqual([]);
   await page.getByTestId("coordinator-remove-dialog-confirm").click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByText("This coordinator no longer exists.").or(page.getByTestId("overview-pane"))).toBeVisible();
+  await expect(page.getByTestId("desk-empty")).toBeVisible();
   await expect(page.getByTestId("coordinator-row-pods-c")).toHaveCount(0);
 });
 
@@ -146,7 +148,7 @@ test("a viewer sees the kept work and no way to discard it", async ({ page }) =>
 test("on a phone nothing of a kept pod or its dialog sticks out", async ({ page }) => {
   await open(page, "children");
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByTestId("coordinator-tab-children").click();
+  await openDeskPart(page, "children");
   await pushChange(page, kept("u1", work(`src/${"a_long_name_".repeat(12)}.rs`, 40)));
   await expect(page.getByTestId("kept-unsaved-u1")).toBeVisible();
   const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
@@ -161,7 +163,7 @@ test("on a phone nothing of a kept pod or its dialog sticks out", async ({ page 
 });
 
 test("a worker's daemon names its coordinator, and its removal is refused in words", async ({ page }) => {
-  await signIn(page);
+  await signInToDesk(page);
   await openSettings(page, "daemons");
   await page.getByRole("button", { name: "Add provisioned daemon" }).click();
   const add = page.getByTestId("add-daemon-dialog");

@@ -3,7 +3,7 @@
 import React from "react";
 import { StyleSheet } from "react-native";
 import { Text } from "react-native-paper";
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { NavigationRail } from "../../../../src/features/platform/shell/NavigationRail";
 import { renderWithApi } from "../../../support/renderWithApi";
 
@@ -57,5 +57,33 @@ describe("NavigationRail", () => {
     const { onExpand } = await show();
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Show navigation" })));
     expect(onExpand).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a destination's badge and names it (#2989)", async () => {
+    await renderWithApi(
+      <NavigationRail
+        label="Navigation"
+        expandLabel="Show navigation"
+        fab={null}
+        destinations={[
+          { id: "a", icon: "account-tie-outline", label: "Payments", badge: { count: 2, label: "2 items need you" }, onPress: () => {} },
+          { id: "b", icon: "account-tie-outline", label: "Search", onPress: () => {} },
+        ]}
+        onExpand={() => {}}
+      />,
+    ).view;
+    expect(screen.getByRole("button", { name: "Payments, 2 items need you" })).toBeTruthy();
+    expect(screen.getByTestId("rail-badge-a")).toHaveTextContent("2");
+    expect(screen.getByRole("button", { name: "Search" })).toBeTruthy();
+    expect(screen.queryByTestId("rail-badge-b")).toBeNull();
+  });
+
+  it("scrolls its destinations and keeps the expand control outside them", async () => {
+    await show();
+    const body = within(screen.getByTestId("rail-body"));
+    expect(body.getByTestId("rail-destination-overview")).toBeTruthy();
+    expect(body.queryByTestId("rail-expand")).toBeNull();
+    expect(body.queryByTestId("fab")).toBeNull();
+    expect(screen.getByTestId("rail-expand")).toBeTruthy();
   });
 });

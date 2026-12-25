@@ -4,7 +4,7 @@
 // phone's modal drawer opens on the right.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { createCoordinator, openSeeded, seedChildren, openDecision, seedBoard, signIn } from "./helpers";
+import { createCoordinator, openSeeded, seedChildren, openDecision, seedBoard, signIn, signInToDesk } from "./helpers";
 
 // The init script runs before the page's own document element exists in some browsers: set `dir` the
 // moment one does, ahead of the first render.
@@ -164,16 +164,16 @@ test("the subagent group line and permission card mirror and pass axe", async ({
   expect(result.violations).toEqual([]);
 });
 
-// #2778 T016: a coordinator's page under right to left keeps its regions and passes axe.
-test("the coordinator page mirrors and passes axe", async ({ page }) => {
+// #2778 T016: the coordinator desk under right to left keeps its regions and passes axe.
+test("the coordinator desk mirrors and passes axe", async ({ page }) => {
   await rtl(page);
-  await signIn(page);
+  await signInToDesk(page);
   await createCoordinator(page, "rtl-c");
   await page.getByTestId("coordinator-tab-children").click();
   await expect(page.getByTestId("coordinator-children")).toBeVisible();
   const axe = async () => {
     const result = await new AxeBuilder({ page })
-      .include('[data-testid="coordinator-page"]')
+      .include('[data-testid="desk"]')
       .withRules(["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"])
       .analyze();
     expect(result.violations.map((v) => v.id)).toEqual([]);
@@ -185,6 +185,16 @@ test("the coordinator page mirrors and passes axe", async ({ page }) => {
   // Right to left: the project chip starts the row on the right, the state follows to its left.
   expect(state!.x).toBeLessThan(chip!.x);
   await axe();
+  // #2989: the right column is at the left of the chat, and on a phone the badge and menu at the left of the name.
+  const column = (await page.getByTestId("desk-side").boundingBox())!;
+  expect(column.x).toBeLessThan((await page.getByTestId("coordinator-children").boundingBox())!.x);
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId("desk-item-area")).toBeVisible();
+  expect((await page.getByTestId("desk-needs-badge").boundingBox())!.x).toBeLessThan((await page.getByTestId("coordinator-state").boundingBox())!.x);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await axe();
+  await page.setViewportSize(size);
   // #2814: the board's columns, its items and their controls mirror too.
   await seedBoard(page);
   const up = await page.getByTestId("task-up-t3").boundingBox();

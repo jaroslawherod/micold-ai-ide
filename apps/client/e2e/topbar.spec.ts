@@ -2,7 +2,7 @@
 // browser. Neither shows a language picker; the bar holds its five items and its account menu signs
 // out; the sign-in card is centred and at most 400 px wide; a Polish browser gets a Polish sign-in.
 import { expect, test } from "@playwright/test";
-import { signIn, startInLocale } from "./helpers";
+import { signIn, signInToDesk, startInLocale } from "./helpers";
 
 test("neither the sign-in page nor the top app bar shows a language picker", async ({ page }) => {
   await page.goto("/");
@@ -74,30 +74,30 @@ test.describe("a browser set to Polish", () => {
 // BUG-2231: the Micold mark and name are one link home, from every screen with the top app bar.
 // Settings has none since #2277 M2 (FR-008): its back control leaves it (settings-layout.spec.ts).
 test.describe("the Micold home link (BUG-2231)", () => {
-  test("leaves an open session for the Overview", async ({ page }) => {
+  test("leaves an open session for the coordinator desk", async ({ page }) => {
     await signIn(page);
     await page.getByTestId("session-row").nth(0).click();
     await expect(page).toHaveURL(/session=/);
     await page.getByTestId("home-link").click();
-    await expect(page.getByTestId("overview-pane")).toBeVisible();
+    await expect(page.getByTestId("desk")).toBeVisible();
     await expect(page).not.toHaveURL(/session=/);
   });
 
-  test("leaves the Changes view for the Overview", async ({ page }) => {
+  test("leaves the Changes view for the coordinator desk", async ({ page }) => {
     await signIn(page);
     await page.getByTestId("sidebar-tree").getByRole("button", { name: "Show changes of feature-2" }).first().click();
     await expect(page.getByTestId("changes-view")).toBeVisible();
     await expect(page).toHaveURL(/changes=/);
     await page.getByTestId("home-link").click();
-    await expect(page.getByTestId("overview-pane")).toBeVisible();
+    await expect(page.getByTestId("desk")).toBeVisible();
     await expect(page).not.toHaveURL(/changes=/);
   });
 
-  test("leaves the bare Overview as it is", async ({ page }) => {
-    await signIn(page);
+  test("leaves the desk as it is", async ({ page }) => {
+    await signInToDesk(page);
     const before = page.url();
     await page.getByTestId("home-link").click();
-    await expect(page.getByTestId("overview-pane")).toBeVisible();
+    await expect(page.getByTestId("desk")).toBeVisible();
     expect(page.url()).toBe(before);
   });
 
