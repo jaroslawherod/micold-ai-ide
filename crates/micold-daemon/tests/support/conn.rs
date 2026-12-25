@@ -1,5 +1,5 @@
 //! Shared by the daemon tests that drive `serve_connection` over an in-memory duplex: open a
-//! connection, do the `Hello`/`Welcome` handshake and, optionally, attach to a project. A test that
+//! connection, do the `Hello`/`Welcome` handshake and follow a terminal's output. A test that
 //! varies the `Hello` itself (fingerprint, version mismatch) builds its own.
 #![allow(dead_code)]
 
@@ -12,7 +12,7 @@ use micold_core::platform::mcp::policy::CrossSessionAccess;
 use micold_core::platform::protocol::codec::{ClientCodec, Frame};
 use micold_core::platform::protocol::messages::OperationResult;
 use micold_core::platform::protocol::messages::{
-    ClientInstance, ClientMsg, DaemonMsg, DaemonSettings,
+    ClientInstance, ClientMsg, DaemonMsg, DaemonSettings, SessionProcess,
 };
 use micold_core::platform::protocol::version::{
     BUILD_FINGERPRINT, PACKAGE_VERSION, PROTOCOL_VERSION, SCHEMA_HASH,
@@ -22,7 +22,7 @@ use micold_core::platform::settings::{
     SettingsStore,
 };
 use micold_core::sessions::attention::NotificationKinds;
-use micold_core::sessions::session::AiCli;
+use micold_core::sessions::session::{AiCli, SessionId};
 use micold_core::workspaces::store::{JsonFileStore, ProjectStore};
 use micold_core::workspaces::workspace::Workspace;
 use micold_daemon::platform::catalog::Catalog;
@@ -199,24 +199,43 @@ pub async fn connect_with_welcome(state: &Arc<DaemonState>, build: &str) -> (Cli
     handshake(state, build, instance).await
 }
 
-/// Handshake, then attach `project`, draining the `Attached` and `CatalogChanged` it produces.
-pub async fn connect_and_attach(state: &Arc<DaemonState>, project: &Path) -> Client {
-    let mut client = connect(state).await;
+/// Follow the output of `session`'s `process` from the oldest byte its log retains.
+pub async fn open_log(client: &mut Client, session: SessionId, process: SessionProcess) {
     client
-        .send(Frame::Control(ClientMsg::Attach {
-            project: project.to_path_buf(),
-            force: false,
+        .send(Frame::Control(ClientMsg::TerminalLogOpen {
+            session,
+            process,
+            from: None,
         }))
         .await
-        .expect("the attach is sent");
-    let mut attached = false;
-    loop {
-        match client.next().await.expect("stream open").expect("a frame") {
-            Frame::Control(DaemonMsg::Attached { .. }) => attached = true,
-            Frame::Control(DaemonMsg::CatalogChanged { .. }) if attached => return client,
-            Frame::Control(_) | Frame::Grid(_) | Frame::Routed(_) => {}
+        .expect("the open is sent");
+}
+
+/// What a followed log sends `client` for `session` until it holds `needle`, within 10 s. A log
+/// opened by a new [`open_log`], and one that starts again with a new process, starts the text anew.
+pub async fn output_showing(client: &mut Client, session: SessionId, needle: &str) -> String {
+    let mut got = Vec::new();
+    let shown = async {
+        while !String::from_utf8_lossy(&got).contains(needle) {
+            match client.next().await.expect("stream open").expect("a frame") {
+                Frame::Control(
+                    DaemonMsg::TerminalLogOpened { session: s, .. }
+                    | DaemonMsg::TerminalLogReset { session: s, .. },
+                ) if s == session => got.clear(),
+                Frame::Control(DaemonMsg::TerminalLogBytes {
+                    session: s, bytes, ..
+                }) if s == session => got.extend(bytes),
+                Frame::Control(DaemonMsg::SessionRequestRefused { reason, .. }) => {
+                    panic!("the log is refused: {reason}")
+                }
+                _ => {}
+            }
         }
-    }
+    };
+    let shown = tokio::time::timeout(Duration::from_secs(10), shown).await;
+    let text = String::from_utf8_lossy(&got).into_owned();
+    assert!(shown.is_ok(), "{needle:?} never came: {text:?}");
+    text
 }
 
 /// The `OperationOk`/`OperationError` answering `req`, within 20 s.

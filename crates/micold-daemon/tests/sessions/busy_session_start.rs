@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use futures_util::{SinkExt, StreamExt};
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::keepalive::LIVENESS_DEADLINE;
-use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg};
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, SessionProcess};
 use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
 use micold_core::sessions::session::{
     AiCli, Session, SessionId, SessionLabel, SessionLocation, TerminalMode,
@@ -34,7 +34,7 @@ use micold_daemon::platform::state::DaemonState;
 use uuid::Uuid;
 
 use crate::conn;
-use conn::{connect, Client};
+use conn::{connect, open_log, Client};
 
 /// How long the environment-include script sleeps. Well short of the 60 s a user may configure —
 /// long enough that a parked loop is unambiguous, short enough to keep the suite quick.
@@ -128,21 +128,6 @@ async fn wait_until(timeout: Duration, mut cond: impl FnMut() -> bool) -> bool {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     cond()
-}
-
-/// Read frames until a full grid snapshot for `session` arrives, or `timeout` elapses.
-async fn wait_for_full_grid(client: &mut Client, timeout: Duration) -> bool {
-    tokio::time::timeout(timeout, async {
-        loop {
-            match client.next().await {
-                Some(Ok(Frame::Grid(f))) if f.full => return true,
-                Some(Ok(_)) => continue,
-                _ => return false,
-            }
-        }
-    })
-    .await
-    .unwrap_or(false)
 }
 
 /// Stop the session's process so the test leaks nothing.
@@ -276,17 +261,10 @@ async fn input_typed_during_a_slow_start_is_applied_in_order_not_dropped() {
     kill_session(&state);
 }
 
-/// The other thing the inline start provided for free: by the time `SetViewedSession` was handled,
-/// the session existed, so its grid stream could be built on the spot. With the start spawned, the
-/// client's usual back-to-back `SessionStart` + `SetViewedSession` now arrives *before* there is
-/// anything to stream — and a view request that quietly resolves to nothing is a permanently blank
-/// terminal, which is worse than the disconnect this whole fix is about.
-///
-/// The connection loop therefore records what the client asked to view and builds the stream when
-/// its own spawned start reports back (`Internal::SessionStarted`). `stream_view.rs` covers the
-/// same path incidentally, at whatever window a fast start leaves; this holds it open for seconds.
+/// The output log of a session that is still starting is refused, not left unanswered, and is served
+/// once the start is done.
 #[tokio::test]
-async fn a_view_requested_before_a_slow_start_finishes_still_streams() {
+async fn a_log_asked_for_before_a_slow_start_finishes_is_refused_and_then_served() {
     let project = tempfile::tempdir().unwrap();
     let store = tempfile::tempdir().unwrap();
     let script = slow_env_script(store.path(), SLOW_ENV);
@@ -304,18 +282,24 @@ async fn a_view_requested_before_a_slow_start_finishes_still_streams() {
         }))
         .await
         .unwrap();
-    // Immediately, exactly as the client does — no wait for the start to conclude.
-    client
-        .send(Frame::Control(ClientMsg::SetViewedSession {
-            project: project.path().to_path_buf(),
-            session: Some(session_id()),
-        }))
+    open_log(&mut client, session_id(), SessionProcess::Primary).await;
+    let refused = expect_control(&mut client, |m| {
+        matches!(m, DaemonMsg::SessionRequestRefused { .. })
+    });
+    tokio::time::timeout(LIVENESS_DEADLINE, refused)
         .await
-        .unwrap();
+        .expect("the open is answered while the session starts");
 
     assert!(
-        wait_for_full_grid(&mut client, SLOW_ENV * 3).await,
-        "the view asked for during the start must stream once the session exists"
+        wait_until(SLOW_ENV * 3, || state.live_session(session_id()).is_some()).await,
+        "the session starts"
     );
+    open_log(&mut client, session_id(), SessionProcess::Primary).await;
+    let opened = expect_control(&mut client, |m| {
+        matches!(m, DaemonMsg::TerminalLogOpened { .. })
+    });
+    tokio::time::timeout(LIVENESS_DEADLINE, opened)
+        .await
+        .expect("the log of the started session is served");
     kill_session(&state);
 }

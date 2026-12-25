@@ -19,13 +19,12 @@
 //! marked `InterruptedResumable` and persisted before anything is killed (data-model G5), the same
 //! durable situation as any other service restart.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use micold_core::platform::protocol::codec::Frame;
-use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, RefusalReason};
+use micold_core::platform::protocol::messages::DaemonMsg;
 use micold_daemon::platform::catalog::Catalog;
 use micold_daemon::platform::idle::{IdleWindow, Presence};
 use micold_daemon::platform::state::DaemonState;
@@ -223,104 +222,4 @@ async fn setting_the_cross_session_option_over_the_wire_reaches_every_client_and
         }
         assert_eq!(state.cross_session_access(), expected, "request {req}");
     }
-}
-
-#[tokio::test]
-async fn attach_is_exclusive_and_a_forced_takeover_displaces_the_holder() {
-    let state = new_state();
-    let mut a = connect_as(&state, "client-a").await;
-    let mut b = connect_as(&state, "client-b").await;
-    wait_until(|| state.client_count() == 2).await;
-
-    let project = PathBuf::from("/repo/alpha");
-
-    // A attaches first and holds the project.
-    a.send(Frame::Control(ClientMsg::Attach {
-        project: project.clone(),
-        force: false,
-    }))
-    .await
-    .unwrap();
-    match a.next().await.unwrap().unwrap() {
-        Frame::Control(DaemonMsg::Attached { project: p, .. }) => assert_eq!(p, project),
-        other => panic!("expected Attached, got {other:?}"),
-    }
-    assert!(state.is_attached(&project));
-
-    // B is refused with an actionable takeover offer, not queued (FR-023).
-    b.send(Frame::Control(ClientMsg::Attach {
-        project: project.clone(),
-        force: false,
-    }))
-    .await
-    .unwrap();
-    match b.next().await.unwrap().unwrap() {
-        Frame::Control(DaemonMsg::Refused {
-            reason:
-                RefusalReason::ProjectBusy {
-                    project: p, holder, ..
-                },
-        }) => {
-            assert_eq!(p, project);
-            assert_eq!(
-                holder.build, "client-a",
-                "the refusal must name the current holder"
-            );
-        }
-        other => panic!("expected Refused::ProjectBusy, got {other:?}"),
-    }
-
-    // B forces the takeover: B gets Attached, A is told it was Displaced (but is NOT terminated).
-    b.send(Frame::Control(ClientMsg::Attach {
-        project: project.clone(),
-        force: true,
-    }))
-    .await
-    .unwrap();
-    match b.next().await.unwrap().unwrap() {
-        Frame::Control(DaemonMsg::Attached { project: p, .. }) => assert_eq!(p, project),
-        other => panic!("expected Attached after force, got {other:?}"),
-    }
-    // A also has a targeted `CatalogChanged` queued from its own successful attach (the daemon sends
-    // the attaching client the refreshed catalog + worktrees, T053) and its run groups (feature 483)
-    // — skip past them to the Displaced.
-    loop {
-        match a.next().await.unwrap().unwrap() {
-            Frame::Control(DaemonMsg::CatalogChanged { .. })
-            | Frame::Control(DaemonMsg::RunGroupsChanged { .. }) => continue,
-            Frame::Control(DaemonMsg::Displaced { project: p, by }) => {
-                assert_eq!(p, project);
-                assert_eq!(by.build, "client-b");
-                break;
-            }
-            other => panic!("expected Displaced on the previous holder, got {other:?}"),
-        }
-    }
-
-    // The displaced client is still connected — displacement never terminates it (FR-024/T4).
-    assert_eq!(state.client_count(), 2);
-}
-
-#[tokio::test]
-async fn a_disconnect_releases_the_attachment() {
-    let state = new_state();
-    let mut a = connect_as(&state, "client-a").await;
-    let project = PathBuf::from("/repo/gamma");
-
-    a.send(Frame::Control(ClientMsg::Attach {
-        project: project.clone(),
-        force: false,
-    }))
-    .await
-    .unwrap();
-    match a.next().await.unwrap().unwrap() {
-        Frame::Control(DaemonMsg::Attached { .. }) => {}
-        other => panic!("expected Attached, got {other:?}"),
-    }
-    assert!(state.is_attached(&project));
-
-    // The connection owns the attachment, so EOF is the release signal (data-model T2) — this is
-    // what lets a crashed holder free the project without restarting the daemon.
-    drop(a);
-    wait_until(|| !state.is_attached(&project)).await;
 }

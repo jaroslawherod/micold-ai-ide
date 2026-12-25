@@ -17,7 +17,7 @@
 
 use crate::conn;
 
-use conn::{connect_and_attach, Client};
+use conn::Client;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
@@ -254,4 +254,24 @@ async fn refresh_of_a_project_that_is_no_longer_a_repository_empties_it_rather_t
         matches!(m, DaemonMsg::OperationOk { req: 4, .. })
     })
     .await;
+}
+
+/// Handshake, then attach `project`, draining the `Attached` and `CatalogChanged` it produces.
+async fn connect_and_attach(state: &std::sync::Arc<DaemonState>, project: &Path) -> Client {
+    let mut client = conn::connect(state).await;
+    client
+        .send(Frame::Control(ClientMsg::Attach {
+            project: project.to_path_buf(),
+            force: false,
+        }))
+        .await
+        .expect("the attach is sent");
+    let mut attached = false;
+    loop {
+        match client.next().await.expect("stream open").expect("a frame") {
+            Frame::Control(DaemonMsg::Attached { .. }) => attached = true,
+            Frame::Control(DaemonMsg::CatalogChanged { .. }) if attached => return client,
+            Frame::Control(_) | Frame::Grid(_) | Frame::Routed(_) => {}
+        }
+    }
 }

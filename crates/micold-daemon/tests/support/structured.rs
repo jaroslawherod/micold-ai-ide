@@ -735,21 +735,19 @@ pub struct Received {
     pub at: Instant,
 }
 
-/// A client of `state` viewing `id`'s `Primary`, as a window does with `SetViewedTerminals`.
+/// A client of `state` that follows the events of `id`, as the orchestrator does for a web page.
 pub async fn viewer(
     state: &std::sync::Arc<micold_daemon::platform::state::DaemonState>,
     project: &Path,
     id: micold_core::sessions::session::SessionId,
 ) -> crate::conn::Client {
-    use micold_core::platform::protocol::messages::{ClientMsg, SessionProcess, TerminalRef};
+    use micold_core::platform::protocol::messages::ClientMsg;
     viewing_with(
         state,
-        ClientMsg::SetViewedTerminals {
+        ClientMsg::ReadStructuredEvents {
             project: project.to_path_buf(),
-            terminals: vec![TerminalRef {
-                session: id,
-                process: SessionProcess::Primary,
-            }],
+            session: id,
+            follow: true,
         },
     )
     .await

@@ -104,27 +104,13 @@ fn catalog_with_project(project_dir: &Path, store_dir: &Path, sessions: Vec<Sess
     )
 }
 
-/// Handshake, then attach `project`, draining the `Attached` + `CatalogChanged` the attach produces
-/// so later `next()`s see only the RPC reply.
-async fn connect_and_attach(state: &std::sync::Arc<DaemonState>, project: &Path) -> Client {
-    let mut client = connect(state).await;
-    client
-        .send(Frame::Control(ClientMsg::Attach {
-            project: project.to_path_buf(),
-            force: false,
-        }))
-        .await
-        .unwrap();
-    // Attach → `Attached`, then `refresh_worktrees_and_broadcast` → `CatalogChanged`.
-    expect_control(&mut client, |m| matches!(m, DaemonMsg::Attached { .. })).await;
-    expect_control(&mut client, |m| {
-        matches!(m, DaemonMsg::CatalogChanged { .. })
-    })
-    .await;
-    client
+/// Read control frames until one matches `pred`, returning it (grid frames are skipped).
+/// A connection to `state`, which has listed the worktrees of `project`.
+async fn listed(state: &std::sync::Arc<DaemonState>, project: &Path) -> Client {
+    state.refresh_worktrees(project);
+    connect(state).await
 }
 
-/// Read control frames until one matches `pred`, returning it (grid frames are skipped).
 async fn expect_control(client: &mut Client, pred: impl Fn(&DaemonMsg) -> bool) -> DaemonMsg {
     // Bounded, and naming what arrived instead: a refusal is a reply the predicate skips, and
     // unbounded, a test that expected success waited on it forever rather than failing.
@@ -167,7 +153,7 @@ async fn worktree_create_on_a_taken_branch_with_new_branch_mode_is_refused_witho
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     client
         .send(Frame::Control(ClientMsg::WorktreeCreate {
@@ -219,7 +205,7 @@ async fn worktree_create_git_failure_reports_stderr_and_leaves_no_dir() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     // `bad..branch` passes the duplicate-branch pre-flight (it does not exist) but git rejects it as
     // an invalid ref during `worktree add` → a genuine git failure whose stderr must ride along.
@@ -264,7 +250,7 @@ async fn worktree_create_succeeds_and_propagates() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     client
         .send(Frame::Control(ClientMsg::WorktreeCreate {
@@ -357,7 +343,7 @@ async fn worktree_delete_blocked_by_an_unremovable_path_still_archives_and_repor
     std::fs::write(blocked.join("artifact.jar"), b"binary").unwrap();
     std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o555)).unwrap();
 
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::WorktreeDelete {
             req: 9,
@@ -470,7 +456,7 @@ async fn worktree_delete_with_live_session_and_no_stop_is_refused() {
         .expect("start the worktree's shell session");
     assert!(state.live_session(sid).is_some(), "session is live");
 
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::WorktreeDelete {
             req: 3,
@@ -541,7 +527,7 @@ async fn worktree_delete_with_stop_sessions_archives_and_removes() {
         .start_session(sid, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start the worktree's shell session");
 
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::WorktreeDelete {
             req: 4,
@@ -624,7 +610,7 @@ async fn worktree_delete_with_delete_branch_false_keeps_the_branch() {
         .success();
     assert!(ok, "git worktree add for the fixture failed");
 
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::WorktreeDelete {
             req: 7,
@@ -684,7 +670,7 @@ async fn project_add_makes_it_discoverable() {
     init_git_repo(project.path());
 
     let state = std::sync::Arc::new(DaemonState::new(empty_catalog(store.path())));
-    let mut client = connect(&state).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::ProjectAdd {
             req: 10,
@@ -838,7 +824,7 @@ async fn project_rename_rejects_blank_name() {
         store.path(),
         vec![],
     )));
-    let mut client = connect(&state).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::ProjectRename {
             req: 11,
@@ -881,7 +867,7 @@ async fn session_delete_archives_and_stops() {
         .expect("start the shell session");
     assert!(state.live_session(sid).is_some());
 
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::SessionDelete {
             req: 12,
@@ -924,7 +910,7 @@ async fn session_delete_unknown_id_is_not_found() {
         store.path(),
         vec![],
     )));
-    let mut client = connect(&state).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::SessionDelete {
             req: 13,
@@ -965,7 +951,7 @@ async fn project_remove_forgets_and_stops_sessions() {
         .start_session(sid, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start the shell session");
 
-    let mut client = connect(&state).await;
+    let mut client = listed(&state, project.path()).await;
     client
         .send(Frame::Control(ClientMsg::ProjectRemove {
             req: 14,
@@ -997,7 +983,7 @@ async fn project_remove_forgets_and_stops_sessions() {
 }
 
 #[tokio::test]
-async fn attach_prunes_empty_sessions_but_keeps_live_ones() {
+async fn pruning_drops_empty_sessions_but_keeps_live_ones() {
     use micold_core::sessions::provider::{AiCliProvider, ClaudeProvider};
 
     let project = tempfile::tempdir().unwrap();
@@ -1026,8 +1012,9 @@ async fn attach_prunes_empty_sessions_but_keeps_live_ones() {
         .start_session(live, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start the live session");
 
-    // Attaching brings an observer → pruning runs (FR-007a).
-    let _client = connect_and_attach(&state, project.path()).await;
+    state
+        .prune_empty_sessions(project.path())
+        .expect("the empty session is dropped");
 
     let (snapshot, _) = state.welcome_payload();
     let listed: Vec<SessionId> = snapshot
@@ -1067,7 +1054,7 @@ async fn worktree_create_can_reuse_an_existing_branch() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     client
         .send(Frame::Control(ClientMsg::WorktreeCreate {
@@ -1112,7 +1099,7 @@ async fn worktree_create_on_a_branch_held_by_the_project_checkout_is_refused() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     // The repository's own current branch.
     let current = Command::new("git")
@@ -1164,7 +1151,7 @@ async fn branch_preflight_reports_an_existing_branch_without_touching_anything()
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     client
         .send(Frame::Control(ClientMsg::BranchPreflight {
@@ -1210,7 +1197,7 @@ async fn branch_list_returns_candidates_with_block_reasons() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     client
         .send(Frame::Control(ClientMsg::BranchList {
@@ -1259,7 +1246,7 @@ async fn worktree_create_streams_its_stages_before_the_terminal_reply() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     client
         .send(Frame::Control(ClientMsg::WorktreeCreate {
@@ -1369,7 +1356,7 @@ async fn including_a_worktree_lists_it_and_touches_nothing_on_disk() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     // Not listed until asked for — that is the whole distinction inclusion draws.
     let (before, _) = state.welcome_payload();
@@ -1436,7 +1423,7 @@ async fn including_a_path_the_repository_does_not_know_is_refused() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     client
         .send(Frame::Control(ClientMsg::WorktreeInclude {
@@ -1476,7 +1463,7 @@ async fn including_and_excluding_are_both_idempotent_and_reversible() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     for req in [1u64, 2] {
         client
@@ -1559,7 +1546,7 @@ async fn a_worktree_named_through_a_symlink_is_included_and_excluded_as_itself()
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     client
         .send(Frame::Control(ClientMsg::WorktreeInclude {
@@ -1629,7 +1616,7 @@ async fn an_included_worktree_removed_from_disk_is_still_excluded_by_its_rows_pa
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     client
         .send(Frame::Control(ClientMsg::WorktreeInclude {
@@ -1683,7 +1670,7 @@ async fn repo_root_query_is_answered_for_both_a_repository_and_a_plain_directory
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     for (req, asked, expected) in [
         (1_u64, project.path().to_path_buf(), true),
@@ -1740,7 +1727,7 @@ async fn the_streamed_worktree_list_matches_local_git_discovery() {
         store.path(),
         vec![],
     )));
-    let mut client = connect_and_attach(&state, project.path()).await;
+    let mut client = listed(&state, project.path()).await;
 
     // Two, so the comparison is not satisfied by an empty list on both sides.
     for (req, branch, dir) in [(1_u64, "feature/one", "one"), (2, "feature/two", "two")] {

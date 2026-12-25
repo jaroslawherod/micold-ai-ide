@@ -23,7 +23,7 @@ use micold_daemon::platform::state::DaemonState;
 
 #[path = "support/conn.rs"]
 mod conn;
-use conn::{connect_and_attach, Client};
+use conn::Client;
 
 fn catalog_at(store_dir: &Path, project: &Path) -> Catalog {
     let projects_path = store_dir.join("projects.json");
@@ -686,4 +686,24 @@ async fn a_batch_keeps_the_most_recent_session_per_location_and_a_single_resume_
     )
     .await;
     assert_eq!(results[0].outcome, AttachOutcome::Attached);
+}
+
+/// Handshake, then attach `project`, draining the `Attached` and `CatalogChanged` it produces.
+async fn connect_and_attach(state: &std::sync::Arc<DaemonState>, project: &Path) -> Client {
+    let mut client = conn::connect(state).await;
+    client
+        .send(Frame::Control(ClientMsg::Attach {
+            project: project.to_path_buf(),
+            force: false,
+        }))
+        .await
+        .expect("the attach is sent");
+    let mut attached = false;
+    loop {
+        match client.next().await.expect("stream open").expect("a frame") {
+            Frame::Control(DaemonMsg::Attached { .. }) => attached = true,
+            Frame::Control(DaemonMsg::CatalogChanged { .. }) if attached => return client,
+            Frame::Control(_) | Frame::Grid(_) | Frame::Routed(_) => {}
+        }
+    }
 }

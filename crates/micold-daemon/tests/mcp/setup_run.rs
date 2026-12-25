@@ -902,10 +902,9 @@ async fn deleting_a_worktree_stops_its_setup_first_and_forgets_it() {
     );
 }
 
-/// A13, FR-018: a client attaching after runs ended gets one `SetupChanged` per location with a
-/// record, right after `Attached`.
+/// A13, FR-018: a client that comes after runs ended and asks for a location gets its last run.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn attaching_later_gets_each_locations_last_run() {
+async fn a_later_client_gets_each_locations_last_run() {
     let f = Fixture::new();
     let mut window = Inbox::connect(&f.state).await;
     set_command(&mut window, 1, &f.path(), Some("true")).await;
@@ -918,26 +917,16 @@ async fn attaching_later_gets_each_locations_last_run() {
     }
 
     let mut later = Inbox::connect(&f.state).await;
-    later
-        .send(ClientMsg::Attach {
-            project: f.path(),
-            force: false,
-        })
-        .await;
-    later
-        .take(BOUND, |m| {
-            matches!(m, DaemonMsg::Attached { .. }).then_some(())
-        })
-        .await
-        .expect("attached");
-    later.seen.clear();
     let mut next = Vec::new();
-    for _ in 0..2 {
+    for dir in ["a", "b"] {
+        later.send(watch(&f.path(), wt(dir))).await;
         next.push(
             later
-                .take(BOUND, |m| Some(m.clone()))
+                .take(BOUND, |m| {
+                    matches!(m, DaemonMsg::SetupChanged { .. }).then(|| m.clone())
+                })
                 .await
-                .expect("a message"),
+                .expect("the last run"),
         );
     }
     let mut places: Vec<SessionLocation> = next
@@ -951,7 +940,7 @@ async fn attaching_later_gets_each_locations_last_run() {
                 assert_eq!(summary.run.state(), &SetupState::Succeeded);
                 location.clone()
             }
-            other => panic!("a SetupChanged right after Attached, got {other:?}"),
+            other => panic!("a SetupChanged, got {other:?}"),
         })
         .collect();
     places.sort_by_key(|l| format!("{l:?}"));

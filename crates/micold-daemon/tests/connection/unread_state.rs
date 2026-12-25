@@ -243,33 +243,6 @@ async fn an_unread_session_that_works_again_stays_unread() {
     );
 }
 
-/// U88 (W2.3, FR-017): the notification's claim and grant are not a view.
-#[tokio::test]
-async fn a_claim_and_its_grant_leave_unread_as_it_was() {
-    let a = session_id(A);
-    let service = Service::with_sessions(&[a]);
-    let mut window = connect(&service.state, "window").await;
-    reports(&mut window, true, None).await;
-    service.finishes_a_turn(a);
-
-    let answers = sends(
-        &mut window,
-        ClientMsg::AttentionClaim { session: a, seq: 1 },
-    )
-    .await;
-
-    assert!(
-        answers
-            .iter()
-            .any(|msg| matches!(msg, DaemonMsg::AttentionGranted { .. })),
-        "precondition: the claim was granted, but the service sent {answers:?}"
-    );
-    assert!(
-        service.unread(a),
-        "a notification was claimed and granted, and the session is still unread"
-    );
-}
-
 /// U89, U90, A31, A35 (FR-008, US2 scenarios 18 and 22): with no window open the change sets
 /// `unread`, it stays set when the session works again, and the first snapshot a later window
 /// receives carries it.
