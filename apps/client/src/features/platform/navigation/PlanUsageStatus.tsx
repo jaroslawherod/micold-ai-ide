@@ -3,12 +3,12 @@
 // warning threshold shows in the error colour with a note, so the warning does not rest on colour
 // alone. The accessible label and the web tooltip list every window; a window past its reset is left out.
 import React, { useEffect, useState } from "react";
-import { Platform } from "react-native";
-import { Text, useTheme } from "react-native-paper";
+import { Platform, View } from "react-native";
 import type { Daemon, PlanUsage, PlanWindow } from "@micold/protocol";
 import { useApi } from "../../../platform/api/ApiProvider";
 import { useT, useTranslator } from "../../../i18n/IntlProvider";
 import type { MessageId } from "../../../i18n/catalog";
+import { AppText } from "../../../ui/AppText";
 
 /** How often the daemon is asked again. */
 export const PLAN_USAGE_REFRESH_MS = 60_000;
@@ -46,7 +46,6 @@ function usePlanUsage(daemon: Daemon["id"], active: boolean): PlanUsage | null {
 export function PlanUsageStatus({ daemon, showDaemon }: { daemon: Daemon; showDaemon: boolean }) {
   const t = useT();
   const { locale } = useTranslator();
-  const theme = useTheme();
   const usage = usePlanUsage(daemon.id, daemon.status === "online");
   if (!usage) return null;
   const nowSeconds = Date.now() / 1000;
@@ -70,14 +69,11 @@ export function PlanUsageStatus({ daemon, showDaemon }: { daemon: Daemon; showDa
   const all = windows.map(line).join("; ");
   const label = `${t("status.plan.label")}: ${showDaemon ? `${daemon.name}: ` : ""}${all}`;
   const element = (
-    <Text
-      testID={`status-bar-plan-${daemon.id}`}
-      variant="labelSmall"
-      accessibilityLabel={label}
-      style={{ color: warning ? theme.colors.error : theme.colors.onSurfaceVariant, fontWeight: warning ? "bold" : "normal" }}
-    >
-      {text}
-    </Text>
+    <View testID={`status-bar-plan-${daemon.id}`} accessible accessibilityLabel={label}>
+      <AppText role="caption" tone={warning ? "danger" : "muted"}>
+        {text}
+      </AppText>
+    </View>
   );
   // react-native-web does not pass `title` on Text, so the web tooltip is a plain element around it.
   return Platform.OS === "web" ? React.createElement("div", { title: label, style: { display: "contents" } }, element) : element;
