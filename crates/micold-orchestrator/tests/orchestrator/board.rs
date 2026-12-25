@@ -2790,3 +2790,111 @@ fn a_hold_ends_the_start_of_its_task_in_a_pod_and_of_no_other() {
         assert!(w.stored(&c).place_in(Phase::Plan));
     });
 }
+
+// The coordinator's tools (contracts/agent-tools.md).
+
+#[test]
+fn a_coordinator_holds_resumes_and_marks_its_own_tasks_only() {
+    each(|w| {
+        w.queue.set_kanban(limits(1, 2, 6, 10));
+        let [a, b] = ["A", "B"].map(|t| w.add("a", t, None));
+        w.start(&a);
+        let held = w.call("c1", "hold_task", json!({"task": a})).unwrap();
+        assert_eq!(held["on_hold"]["since"], 1_000, "{held}");
+        assert_eq!(held["on_hold"]["by"], "you");
+        assert_eq!(held["waits_for_room"], false);
+        let listed = w.call("c1", "list_queue", json!({})).unwrap();
+        let phase = |name: &str| listed["boards"][0]["phases"][name].clone();
+        if listed["boards"][0].is_object() {
+            assert_eq!(
+                (&phase("plan")["n"], &phase("plan")["on_hold"]),
+                (&json!(0), &json!(1))
+            );
+        }
+        w.start(&b);
+        let back = w.call("c1", "resume_task", json!({"task": a})).unwrap();
+        assert_eq!(back["on_hold"], Value::Null);
+        assert_eq!(back["waits_for_room"], true, "{back}");
+        for event in ["task_on_hold", "task_resumed"] {
+            assert!(w.bodies(event, None).is_empty(), "its own call is no news");
+        }
+
+        let marked = w.call("c1", "run_task_first", json!({"task": a, "hold": []}));
+        assert_eq!(marked.unwrap()["task"]["first"]["place"], 1);
+        let cleared = w.call("c1", "clear_task_first", json!({"task": a}));
+        assert_eq!(cleared.unwrap()["first"], Value::Null);
+
+        for tool in [
+            "hold_task",
+            "resume_task",
+            "run_task_first",
+            "clear_task_first",
+        ] {
+            let foreign = w.call("c2", tool, json!({"task": a})).unwrap_err();
+            assert_eq!(foreign, "unknown_task", "{tool}");
+        }
+        let foreign = json!({"task": a, "hold": ["no-such-task"]});
+        let foreign = w.call("c1", "run_task_first", foreign).unwrap_err();
+        assert_eq!(foreign, "unknown_task");
+        let c = w.add("a", "C", None);
+        w.call("c1", "cancel_task", json!({"task": c})).unwrap();
+        for tool in [
+            "hold_task",
+            "resume_task",
+            "run_task_first",
+            "clear_task_first",
+        ] {
+            let over = w.call("c1", tool, json!({"task": c})).unwrap_err();
+            assert_eq!(over, "task_finished", "{tool}");
+        }
+    });
+}
+
+#[test]
+fn run_task_first_without_room_changes_nothing_and_asks_whom_to_hold() {
+    each(|w| {
+        w.queue.set_kanban(limits(2, 2, 6, 10));
+        let mine = w.add("a", "Mine", None);
+        w.start(&mine);
+        let theirs = {
+            let args = json!({"project": "a", "title": "Theirs", "brief": "go"});
+            let made = w.call("c2", "enqueue_task", args).unwrap();
+            made["id"].as_str().unwrap().to_owned()
+        };
+        w.start(&theirs);
+        let first = w.add("a", "First", None);
+        let asked = w
+            .call("c1", "run_task_first", json!({"task": first}))
+            .unwrap();
+        assert_eq!(asked["needs_choice"], true, "{asked}");
+        assert!(w.stored(&first).first.is_none());
+        let room = &asked["room"];
+        assert_eq!(room["full"][0]["room"]["phase"], "plan");
+        let tasks = room["tasks"].as_array().unwrap();
+        assert_eq!((tasks.len(), &tasks[0]["task"]), (1, &json!(mine)));
+        assert_eq!(room["tasks_of_other_coordinators"], json!({"plan": 1}));
+        assert!(!asked.to_string().contains("Theirs"));
+
+        let taken = json!({"task": first, "hold": [theirs]});
+        let taken = w.call("c1", "run_task_first", taken).unwrap_err();
+        assert_eq!(taken, "unknown_task", "not another coordinator's");
+        let chosen = json!({"task": first, "hold": [mine]});
+        let done = w.call("c1", "run_task_first", chosen).unwrap();
+        assert_eq!(done["needs_choice"], Value::Null);
+        assert_eq!(done["room"]["full"], json!([]), "{done}");
+        assert!(w.stored(&mine).on_hold());
+        // With room it asks nothing.
+        let next = w
+            .call("c1", "run_task_first", json!({"task": first}))
+            .unwrap();
+        assert_eq!(next["needs_choice"], Value::Null);
+        let lacks = w.call("c1", "list_queue", json!({})).unwrap()["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == *first)
+            .unwrap()["first"]
+            .clone();
+        assert_eq!(lacks["place"], 1);
+    });
+}

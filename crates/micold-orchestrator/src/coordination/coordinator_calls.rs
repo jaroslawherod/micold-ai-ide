@@ -1154,6 +1154,9 @@ async fn serve_queue(
             &tool_name,
             &call_args,
         );
+        if matches!(&*tool_name, "hold_task" | "run_task_first") {
+            tokens.release_starts();
+        }
         tokens.messages_changed();
         let (value, pointers) = served?;
         deliver_pointers(&tokens, &*blocking_directory, &handle, &pointers);

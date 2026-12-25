@@ -159,7 +159,7 @@ test (`hold_and_first.rs`), it is written first in that step.
       and the same conversation goes on after the resume; a hold while the pod starts ends the start as `cancel_task` does, item in TODO,
       on hold, `HeldAtStart`, also in the clone (FR-031); on a shared machine the item is held in its phase, `link_start` types no brief and
       sets `brief_due`; a unit closed on hold with unsaved work follows #2915 FR-019
-- [ ] T033 [US2] Failing tests in `tests/orchestrator/{queue,board}.rs` and `crates/micold-core/tests/role_prompt_contract.rs` (contracts/agent-tools.md:
+- [X] T033 [US2] Failing tests in `tests/orchestrator/{queue,board}.rs` and `crates/micold-core/tests/role_prompt_contract.rs` (contracts/agent-tools.md:
       four tools, their refusals, `needs_choice`, other coordinators' tasks in `room` as counts, `hold: []`, a worker refused, `list_queue`
       fields, briefing lines), then implement core `platform/mcp/{tools,errors}.rs`, `coordinator_permissions.rs`, `briefing.rs`,
       `crates/micold-core/prompts/coordinator.md`, `crates/micold-daemon/src/platform/mcp/tools.rs`, orch `queue.rs`,

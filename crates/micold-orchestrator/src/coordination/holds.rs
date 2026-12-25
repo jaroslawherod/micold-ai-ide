@@ -7,6 +7,7 @@ use micold_core::coordination::board::{
     self, comes_after, FirstMark, Gate, Item, Kind, Lacks, MoveCause, Obstacle, Phase, Pool, Slot,
     StartState, WaitCause,
 };
+use micold_core::coordination::briefing::{orders_paragraph, HeldTask};
 use micold_core::coordination::worker_pod::{Ended, WorkerState};
 use micold_core::fleet::store::UnitStore;
 use micold_core::platform::client_api::messages::{
@@ -15,13 +16,13 @@ use micold_core::platform::client_api::messages::{
 };
 use micold_core::platform::protocol::messages::CoordinatorCallError;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::beside_store::{Beside, LastStart};
 use super::board::{change_beside, judged, Projects};
 use super::board_store::Loaded;
 use super::messages::{event, Pointer};
-use super::queue::{internal, phase_row, refusal, waiting, QueueEnv, Sessions};
+use super::queue::{internal, loaded, one_value, phase_row, refusal, waiting, QueueEnv, Sessions};
 use super::queue_store::{SqlQueueStore, StoredTask};
 use super::worker_pods_store::PodWrite;
 use crate::trackers::tokens::TokenService;
@@ -73,7 +74,7 @@ impl OrderedBy {
     }
 
     /// The name an event gives.
-    fn name(&self) -> &str {
+    pub(super) fn name(&self) -> &str {
         match self {
             Self::User { name, .. } => name,
             Self::Coordinator { .. } => "you",
@@ -596,6 +597,114 @@ pub(super) fn first_row(t: &StoredTask, loaded: &Loaded, sessions: &Sessions) ->
         by: first.by.row(),
         lacks,
     })
+}
+
+/// That mark as `list_queue` returns it to the coordinator of `t`.
+pub(super) fn first_value(t: &StoredTask, loaded: &Loaded) -> Option<Value> {
+    let row = first_row(t, loaded, &Sessions::new())?;
+    let mut lacks = json!(row.lacks);
+    if let Some(FirstLacks::Room { full, takers }) = &row.lacks {
+        lacks = room_value(full, takers, &t.task.coordinator);
+        lacks["cause"] = json!("room");
+    }
+    Some(json!({ "place": row.place, "lacks": lacks }))
+}
+
+/// What is `full` and which tasks have it, as `coordinator` reads it: the tasks of the others are a
+/// number per phase (contracts/agent-tools.md).
+fn room_value(full: &[FullRoom], takers: &[TakerRow], coordinator: &str) -> Value {
+    let (mine, others): (Vec<_>, Vec<_>) =
+        takers.iter().partition(|t| t.coordinator == coordinator);
+    let mine: Vec<Value> = mine
+        .into_iter()
+        .map(|t| {
+            json!({
+                "task": t.task,
+                "title": t.title,
+                "phase": t.phase,
+                "runs_first": t.first,
+                "needs_person": t.needs_person,
+                "frees": t.frees,
+                "can_be_held": t.pickable,
+            })
+        })
+        .collect();
+    let mut counts: BTreeMap<String, u32> = BTreeMap::new();
+    for t in others {
+        let phase = json!(t.phase);
+        *counts
+            .entry(phase.as_str().unwrap_or_default().to_owned())
+            .or_default() += 1;
+    }
+    json!({ "full": full, "tasks": mine, "tasks_of_other_coordinators": counts })
+}
+
+/// `run_task_first` of `coordinator` for its open `task`: without `hold` and without room nothing
+/// changes, and the answer asks for the choice, which is the user's. **Blocking.**
+pub(super) fn run_first_for(
+    env: &QueueEnv<'_>,
+    coordinator: &str,
+    task: &str,
+    hold: Option<&[String]>,
+) -> Result<(Value, Vec<Pointer>), CoordinatorCallError> {
+    let room = |loaded: &Loaded| {
+        let room = first_room(task, loaded, &Sessions::new())?;
+        let mut value = room_value(&room.full, &room.takers, coordinator);
+        value["after"] = json!(room.after);
+        Ok::<_, CoordinatorCallError>((room.full.is_empty(), value))
+    };
+    if hold.is_none() {
+        let (free, room) = room(&loaded(env)?)?;
+        if !free {
+            let answer = json!({
+                "task": one_value(env, task)?,
+                "needs_choice": true,
+                "room": room,
+                "next": "ask the user which of these tasks to put on hold, then call run_task_first \
+                         again with their ids in hold; hold [] marks the task without holding one",
+            });
+            return Ok((answer, Vec::new()));
+        }
+    }
+    let by = OrderedBy::Coordinator {
+        coordinator: coordinator.to_owned(),
+    };
+    let pointers = run_first(env, &by, task, hold.unwrap_or_default())?;
+    let (_, room) = room(&loaded(env)?)?;
+    Ok((
+        json!({ "task": one_value(env, task)?, "room": room }),
+        pointers,
+    ))
+}
+
+/// What a new session of `coordinator` is told of its tasks on hold and its first tasks (FR-022).
+/// **Blocking.**
+pub(super) fn briefed_orders(
+    env: &QueueEnv<'_>,
+    coordinator: &str,
+) -> Result<String, CoordinatorCallError> {
+    let mine = env.queue.list(Some(coordinator)).map_err(internal)?;
+    let open = || mine.iter().filter(|t| t.is_open());
+    let held = open().filter_map(|t| {
+        let hold = t.hold.as_ref()?;
+        Some(HeldTask {
+            id: t.task.id.clone(),
+            title: t.task.title.clone(),
+            by: hold.by.name().to_owned(),
+            since: hold.at,
+        })
+    });
+    let mut first: Vec<_> = open()
+        .filter_map(|t| Some((t.first.as_ref()?.order, t)))
+        .collect();
+    first.sort_by_key(|(order, _)| std::cmp::Reverse(*order));
+    let first = first
+        .into_iter()
+        .map(|(_, t)| (t.task.id.clone(), t.task.title.clone()));
+    Ok(orders_paragraph(
+        &held.collect::<Vec<_>>(),
+        &first.collect::<Vec<_>>(),
+    ))
 }
 
 /// What `task` lacks to run first now (FR-019). **Blocking.**

@@ -38,6 +38,10 @@ pub const QUEUE_TOOLS: &[&str] = &[
     "reorder_task",
     "set_task_after",
     "cancel_task",
+    "hold_task",
+    "resume_task",
+    "run_task_first",
+    "clear_task_first",
 ];
 
 /// What the service runs over.
@@ -214,6 +218,12 @@ pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
         "after": t.task.after,
         "position": t.task.position,
         "unit": t.unit,
+        "on_hold": t.hold.as_ref().map(|hold| json!({
+            "since": hold.at, "by": hold.by.name(), "for": hold.for_task,
+        })),
+        "waits_for_room": matches!(&t.place, ItemState::Open(o)
+            if matches!(o.slot, Slot::AfterHold { .. })),
+        "first": super::holds::first_value(t, loaded),
     })
 }
 
@@ -234,14 +244,14 @@ fn holds_slot(t: &StoredTask) -> bool {
 /// items of every phase, of every coordinator's items; the rules and the global cap.
 fn board_value(project: &str, loaded: &Loaded) -> Value {
     let held = Occupancy::of(&loaded.board);
-    let paused = |phase: Phase| {
+    let with = |phase: Phase, slot: Slot| {
         loaded
             .board
             .items
             .iter()
             .filter(|i| i.project == project)
             .filter_map(|i| i.open())
-            .filter(|o| o.phase == phase && o.slot == Slot::Paused)
+            .filter(|o| o.phase == phase && o.slot == slot)
             .count()
     };
     let phases: serde_json::Map<String, Value> = Phase::ALL
@@ -252,7 +262,8 @@ fn board_value(project: &str, loaded: &Loaded) -> Value {
                 json!({
                     "n": held.count(project, phase),
                     "limit": loaded.board.limit(project, phase),
-                    "paused": paused(phase),
+                    "paused": with(phase, Slot::Paused),
+                    "on_hold": with(phase, Slot::OnHold),
                 }),
             )
         })
@@ -432,6 +443,38 @@ pub fn serve(
             let pointers = cancel(env, coordinator, task)?;
             Ok((json!({ "task": task, "phase": "cancelled" }), pointers))
         }
+        "hold_task" | "resume_task" | "clear_task_first" => {
+            let task = required(&args, "task")?;
+            own(env, coordinator, task)?;
+            let by = super::holds::OrderedBy::Coordinator {
+                coordinator: coordinator.to_owned(),
+            };
+            let pointers = match tool {
+                "hold_task" => super::holds::hold(env, &by, task)?,
+                "resume_task" => super::holds::resume(env, &by, task)?,
+                _ => super::holds::clear_first(env, &by, task)?,
+            };
+            Ok((one_value(env, task)?, pointers))
+        }
+        "run_task_first" => {
+            let task = required(&args, "task")?;
+            own(env, coordinator, task)?;
+            let hold: Option<Vec<String>> =
+                match args.get("hold").filter(|h| !h.is_null()) {
+                    None => None,
+                    Some(hold) => Some(serde_json::from_value(hold.clone()).map_err(|_| {
+                        refusal("invalid_argument", "hold must be a list of task ids")
+                    })?),
+                };
+            for held in hold.iter().flatten() {
+                env.queue
+                    .get(held)
+                    .map_err(internal)?
+                    .filter(|t| t.task.coordinator == coordinator)
+                    .ok_or_else(|| start_refusal(&StartRefusal::UnknownTask))?;
+            }
+            super::holds::run_first_for(env, coordinator, task, hold.as_deref())
+        }
         "set_task_after" => {
             let task = required(&args, "task")?;
             let after = str_arg(&args, "after").filter(|a| !a.is_empty());
@@ -484,7 +527,18 @@ pub fn remove_dependency(
     Ok(pointers)
 }
 
-fn one_value(env: &QueueEnv<'_>, id: &str) -> Result<Value, CoordinatorCallError> {
+/// Refuses a task that is not one of `coordinator`'s, or is over.
+fn own(env: &QueueEnv<'_>, coordinator: &str, task: &str) -> Result<(), CoordinatorCallError> {
+    let t = env.queue.get(task).map_err(internal)?;
+    let refused = match t.filter(|t| t.task.coordinator == coordinator) {
+        None => StartRefusal::UnknownTask,
+        Some(t) if !t.is_open() => StartRefusal::TaskFinished,
+        Some(_) => return Ok(()),
+    };
+    Err(start_refusal(&refused))
+}
+
+pub(super) fn one_value(env: &QueueEnv<'_>, id: &str) -> Result<Value, CoordinatorCallError> {
     let loaded = loaded(env)?;
     Ok(loaded
         .task(id)
