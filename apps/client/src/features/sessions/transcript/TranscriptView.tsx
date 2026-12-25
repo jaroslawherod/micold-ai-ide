@@ -28,6 +28,7 @@ import { PermissionCard } from "./PermissionCard";
 import { formatModelId } from "./modelName";
 import { Markdown } from "./markdown";
 import { SubagentList, TranscriptHeader } from "./TranscriptHeader";
+import { TurnStrip } from "./TurnStrip";
 import { groupByRole, withoutEchoedResult } from "./groups";
 import { spawnTree, type SpawnRun } from "./spawnTree";
 import { AskCard } from "./AskCard";
@@ -75,6 +76,7 @@ function Marker({ children, testID }: { children: string; testID?: string }) {
 /** A text entry, a status line, or a muted note (thinking, a raw line collapsed behind a toggle). */
 function Entry({ entry }: { entry: ContentEntry }) {
   const t = useT();
+  const { colors } = useTheme();
   const [open, setOpen] = useState(false);
   const note = noteLabel(entry.kind);
   const truncated = entry.truncated ? (
@@ -88,6 +90,15 @@ function Entry({ entry }: { entry: ContentEntry }) {
     return (
       <View testID="transcript-entry" accessible>
         <Marker testID={entry.kind === "model_changed" ? "transcript-model-changed" : "transcript-model-refused"}>{line}</Marker>
+      </View>
+    );
+  }
+  // #3001: a turn the user stopped is neither finished nor failed; how its agent ended adds nothing.
+  if (entry.interrupted) {
+    return (
+      <View testID="transcript-entry" accessible style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+        <AppIcon name="stop-circle-outline" size={ICON_SIZE} color={colors.onSurfaceVariant} />
+        <Marker testID="transcript-interrupted">{t("transcript.interrupted")}</Marker>
       </View>
     );
   }
@@ -456,6 +467,11 @@ export function TranscriptView({ daemon, project, sessionId, model, provider, ef
         </View>
       ) : null}
       </View>
+      {state.input?.turn.phase === "busy" ? (
+        <View style={COLUMN}>
+          <TurnStrip daemon={daemon} sessionId={sessionId} input={state.input} enabled={answerable} />
+        </View>
+      ) : null}
       {/* Pictures, the command list and alerts can make the composer taller than the pane: it then
           shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
       <WhenMayChange>

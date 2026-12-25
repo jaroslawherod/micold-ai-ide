@@ -38,6 +38,11 @@ const REASONS = [
   "turn_in_progress",
   "blank_prompt",
   "app_handled",
+  // A waiting message and a cut permission request (#3001).
+  "queue_gone",
+  "queue_pictures_changed",
+  "queue_edit_outdated",
+  "prompt_closed",
   "needs_terminal",
   "not_a_terminal",
   "invalid_effort",
