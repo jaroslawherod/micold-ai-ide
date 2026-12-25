@@ -114,7 +114,8 @@ done
 
 # #3015 (FR-015): the overlay limits what daemon pods can reach, and the switch changes that one object.
 render "${PROD[@]}" "${OVERLAY[@]}" --set networkPolicy.daemons.enabled=false >"$tmp/Boff.yaml"
-extra="$(diffrender "$tmp/Boff.yaml" "$tmp/B.yaml")"
+# The listener's credential is random in every render.
+extra="$(diffrender "$tmp/Boff.yaml" "$tmp/B.yaml" | grep -v '^Secret/micold-listener-credential:')"
 [ "$extra" = NetworkPolicy/micold-daemons ] && pass "the overlay turns the daemon pods' policy on, and nothing else comes with it" || fail "the daemon pods' policy in the overlay: $(tr '\n' ' ' <<<"$extra" | head -c 300)"
 
 # Negative controls: each must produce a difference (or a render error) the allow-list refuses.
@@ -136,7 +137,9 @@ prod=deploy/environments/prod/micold.yaml
 git -C "$ROOT" cat-file -e "$base:$prod" 2>/dev/null || prod=deploy/helm/micold/ci/prod.yaml
 if git -C "$ROOT" cat-file -e "$base:$prod" 2>/dev/null; then
   mkdir -p "$tmp/base" && git -C "$ROOT" archive "$base" deploy/helm/micold "$prod" | tar -x -C "$tmp/base"
-  helm template micold "$tmp/base/deploy/helm/micold" --namespace micold -f "$tmp/base/$prod" \
+  # The hooks of `helm test` (#3015) are no part of what an install makes.
+  render "${PROD[@]}" --skip-tests >"$tmp/Anotests.yaml"
+  helm template micold "$tmp/base/deploy/helm/micold" --namespace micold --skip-tests -f "$tmp/base/$prod" \
     --set daemons.image=ghcr.io/example/micold-daemon:test >"$tmp/base.yaml" 2>&1
   # #2824 pins the CloudNativePG Cluster to the image the dump client uses (`imageName`, and its comment): the pin is the
   # fix, the same Postgres major the operator's default already runs, so those two lines are left out.
@@ -146,7 +149,7 @@ if git -C "$ROOT" cat-file -e "$base:$prod" 2>/dev/null; then
     awk '/^ *\[/ { skip = /^ *\[kanban/ } !/^    / && !/^$/ { skip = 0 } !skip' "$1" |
       grep -v -e 'checksum/config:' -e '^  imageName: "ghcr.io/cloudnative-pg/' -e '#2824: pinned'
   }
-  strip_gate "$tmp/base.yaml" >"$tmp/base.cmp"; strip_gate "$tmp/A.yaml" >"$tmp/A.cmp"
+  strip_gate "$tmp/base.yaml" >"$tmp/base.cmp"; strip_gate "$tmp/Anotests.yaml" >"$tmp/A.cmp"
   cmp -s "$tmp/base.cmp" "$tmp/A.cmp" && pass "the production render is identical to $base" || fail "the production render differs from $base: $(diff "$tmp/base.cmp" "$tmp/A.cmp" | head -10)"
 else
   echo "skip  production render against $base: not available"
