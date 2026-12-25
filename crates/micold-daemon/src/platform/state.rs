@@ -298,6 +298,9 @@ pub struct DaemonState {
     /// launched, on their way to [`Self::follow_reported_conversation`] (#943 FR-005a,
     /// provisional): a reader never takes the state's lock.
     conversation_reports: crate::sessions::plan_usage::Feed<(SessionId, uuid::Uuid)>,
+    /// The models structured sessions' CLIs report (#2811), kept by
+    /// [`DaemonState::follow_reported_model`].
+    model_reports: crate::sessions::plan_usage::Feed<(SessionId, String)>,
     /// The ends of structured sessions' turns and processes, for their waiting prompt calls (#942
     /// FR-011). Outside `Inner`: a session's stdout reader signals it, and never takes that lock.
     prompt_endings: Arc<crate::sessions::permission::Endings>,
@@ -364,6 +367,8 @@ struct Inner {
     context_tokens: Arc<Mutex<HashMap<SessionId, u64>>>,
     /// Compactions the CLI reported per session (#2891), from its `compact_boundary` events.
     compactions: Arc<Mutex<HashMap<SessionId, u32>>>,
+    /// The model each session's CLI last reported (#2811).
+    reported_models: HashMap<SessionId, String>,
     /// How many `set_permission_mode` requests per session are sent to the CLI and not yet answered
     /// (#2206 R5): a `default` report landing meanwhile is not an Auto fallback. A count, not a
     /// set, so one of two overlapping switches finishing does not open the guard for the other.
@@ -1502,6 +1507,7 @@ impl DaemonState {
                 binding_notices: HashMap::new(),
                 context_tokens: Arc::default(),
                 compactions: Arc::default(),
+                reported_models: HashMap::new(),
                 mode_switching: HashMap::new(),
                 resumed: std::collections::HashSet::new(),
                 event_streams: HashMap::new(),
@@ -1592,6 +1598,7 @@ impl DaemonState {
             model_answers: crate::sessions::plan_usage::Feed::default(),
             effort_answers: crate::sessions::plan_usage::Feed::default(),
             conversation_reports: crate::sessions::plan_usage::Feed::default(),
+            model_reports: crate::sessions::plan_usage::Feed::default(),
             prompt_endings: Arc::default(),
             input_feed: crate::sessions::plan_usage::Feed::default(),
             plan_usage_offer: Mutex::new(()),
@@ -4899,6 +4906,11 @@ impl DaemonState {
                 .ok()
                 .and_then(|m| m.get(&summary.id).copied())
                 .unwrap_or(0);
+            summary.reported_model = inner
+                .reported_models
+                .get(&summary.id)
+                .filter(|_| summary.kind == SessionKind::Structured)
+                .cloned();
             if let Some(live) = inner.sessions.get(&summary.id) {
                 // Unix seconds of the last activity change or input (#2286 M9): what the stuck
                 // rule reads. Output frames alone do not move it.
@@ -7365,6 +7377,49 @@ impl DaemonState {
         Ok(())
     }
 
+    /// Store what a new structured session starts on, before its first launch (#2811): `Default`
+    /// adds nothing. One that cannot be stored is logged and the session starts without it, and a
+    /// terminal session takes none (FR-003a, FR-004a).
+    pub fn keep_picks(&self, session: SessionId, model: &ModelChoice, effort: &EffortChoice) {
+        let structured = self
+            .lock()
+            .catalog
+            .workspace()
+            .find_session(session)
+            .is_some_and(|(_, s)| s.kind == SessionKind::Structured);
+        if !structured {
+            return;
+        }
+        if !model.is_default() {
+            if let Err(why) = self.keep_model(session, model) {
+                tracing::warn!(session = %session.0, %why, "could not store the model of a new session");
+            }
+        }
+        if !effort.is_default() {
+            if let Err(why) = self.keep_effort(session, effort) {
+                tracing::warn!(session = %session.0, %why, "could not store the effort of a new session");
+            }
+        }
+    }
+
+    /// The models CLIs report, for [`crate::platform::server::spawn_model_reports`].
+    pub fn model_reports(&self) -> &crate::sessions::plan_usage::Feed<(SessionId, String)> {
+        &self.model_reports
+    }
+
+    /// `session`'s CLI reported that it runs `model` (#2811 FR-008): every window is told when that
+    /// is another one than before.
+    pub fn follow_reported_model(&self, session: SessionId, model: String) {
+        let changed = {
+            let mut inner = self.lock();
+            inner.catalog.workspace().find_session(session).is_some()
+                && inner.reported_models.insert(session, model.clone()) != Some(model)
+        };
+        if changed {
+            self.broadcast_catalog();
+        }
+    }
+
     /// `session`'s permission mode, model and effort as the catalog holds them (#2226, FR-010).
     pub fn session_picks(
         &self,
@@ -9106,6 +9161,7 @@ impl DaemonState {
             inner.sizes.remove(&id);
             inner.env_received.remove(&id);
             inner.binding_notices.remove(&id);
+            inner.reported_models.remove(&id);
             // Same reasoning for how it ended (BUG-018): an archived session has no row to badge.
             inner.ended.remove(&id);
             // And the history its last process left (feature 041, R4).
@@ -10034,6 +10090,7 @@ impl DaemonState {
         // The conversation this run continues; an `init` naming another one (after a `/clear`) is
         // kept for every later launch (#943 FR-005a).
         let conversations = self.conversation_reports.sender();
+        let model_reports = self.model_reports.sender();
         let mut conversation = spec.resume_handle;
         let mut unknown_mode_logged = false;
         // A start the CLI answers with `authentication_failed` asks for a sign-in check; the
@@ -10092,6 +10149,13 @@ impl DaemonState {
                     }
                     _ => {}
                 }
+            }
+            if let StructuredEvent::Init {
+                model: Some(model), ..
+            }
+            | StructuredEvent::ModelChanged { model } = &event
+            {
+                let _ = model_reports.send((id, model.clone()));
             }
             // A send fails only once the service is stopping.
             match &event {

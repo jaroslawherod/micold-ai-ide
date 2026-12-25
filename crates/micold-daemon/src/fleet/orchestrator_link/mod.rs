@@ -77,6 +77,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::coordination::work_order::CAP_WORKSPACE_ACCESS,
     // It tells what of a worker's work is saved nowhere else (#2915).
     micold_core::coordination::work_order::CAP_UNSAVED_WORK,
+    // It stores the model and effort a session starts on before its first launch (#2811).
+    micold_core::coordination::work_order::CAP_SESSION_PICKS,
 ];
 
 /// The project identities a link announces: every catalog project's but a coordinator state

@@ -128,6 +128,7 @@ pub const KINDS: &[&str] = &[
     "set_project_jira_token",
     "dismiss_tracker_notice",
     "create_coordinator",
+    "set_coordinator_choices",
     "set_coordinator_projects",
     "start_coordinator_session",
     "start_coordinator",
@@ -261,6 +262,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         // User-only coordinator requests (#2451, FR-012): owner and operator, never a viewer.
         | RequestBody::CreateCoordinator { .. }
         | RequestBody::SetCoordinatorProjects { .. }
+        | RequestBody::SetCoordinatorChoices { .. }
         // The coordinator runtime (#2460): starting a session and removing are user-only writes.
         | RequestBody::StartCoordinatorSession { .. }
         | RequestBody::StartCoordinator { .. }
@@ -455,6 +457,7 @@ pub fn changes_daemon(request: &RequestBody) -> Option<Changes<'_>> {
         | RequestBody::SetProjectJiraToken { .. }
         | RequestBody::CreateCoordinator { .. }
         | RequestBody::SetCoordinatorProjects { .. }
+        | RequestBody::SetCoordinatorChoices { .. }
         | RequestBody::StartCoordinator { .. }
         | RequestBody::RemoveCoordinator { .. }
         | RequestBody::DiscardWorkerPod { .. }
@@ -565,6 +568,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "answer_question" => r#","request_id":"q","text":"yes""#,
         "dismiss_question" => r#","request_id":"q""#,
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
+        "set_coordinator_choices" => r#","coordinator":"c1","choices":{"model":"opus"}"#,
         "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
         "start_coordinator_session" => r#","coordinator":"c","daemon":"d""#,
         "discard_worker_pod" | "start_worker_session" => r#","unit":"u""#,
@@ -798,7 +802,11 @@ mod tests {
     /// `forbidden` before any handler runs and owner and operator pass; neither is a daemon's.
     #[test]
     fn the_coordinator_requests_are_writes_for_no_daemon() {
-        for kind in ["create_coordinator", "set_coordinator_projects"] {
+        for kind in [
+            "create_coordinator",
+            "set_coordinator_projects",
+            "set_coordinator_choices",
+        ] {
             let request = sample(kind);
             assert_eq!(classify(&request), Access::Write, "{kind}");
             assert_eq!(request.body.daemon(), None, "{kind}");

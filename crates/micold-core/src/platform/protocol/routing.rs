@@ -612,6 +612,8 @@ mod tests {
                 provider: crate::sessions::session::AiCli::ClaudeCode,
                 first_prompt: String::new(),
                 require_existing_area: false,
+                model: Default::default(),
+                effort: Default::default(),
             },
             ClientMsg::WorkspaceProvision {
                 req: 6,
@@ -622,6 +624,8 @@ mod tests {
                 worktrees: Vec::new(),
                 harness: "a".into(),
                 access: None,
+                model: Default::default(),
+                effort: Default::default(),
             },
             ClientMsg::WorkspaceHold {
                 req: 7,

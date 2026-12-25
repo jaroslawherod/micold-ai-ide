@@ -3088,6 +3088,7 @@ fn session_summary(
         context_tokens: None,
         last_activity_at: None,
         compactions: 0,
+        reported_model: None,
         env_received: Vec::new(),
         binding_notice: None,
         lifecycle: wire_lifecycle(session.lifecycle.clone()),

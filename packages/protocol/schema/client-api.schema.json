@@ -4003,6 +4003,17 @@
         {
           "description": "Create a coordinator with its project selection in one step; answered `coordinator` with\nits id (#2451, FR-003). User-only (owner or operator): no tool or link message carries it.\nRefused `unknown_project`, `duplicate_name`, `reserved_name`, `invalid_name`,\n`invalid_project` or `too_many_projects`.",
           "properties": {
+            "choices": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/CoordinatorChoicesWire"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What its session and its workers start on (#2811); absent, all \"Default\". Refused\n`invalid_choice` naming the field."
+            },
             "name": {
               "description": "The coordinator's name, unique per tenant; `implicit` is reserved.",
               "type": "string"
@@ -4056,6 +4067,33 @@
             "type",
             "coordinator",
             "projects"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Replace what a coordinator's session and its workers start on, all four values in one step\n(#2811); answered `coordinator`. A running session is not changed. User-only, as\n`create_coordinator`; refused `invalid_choice` naming the field, or `not_found`.",
+          "properties": {
+            "choices": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/CoordinatorChoicesWire"
+                }
+              ],
+              "description": "The values."
+            },
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "set_coordinator_choices",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator",
+            "choices"
           ],
           "type": "object"
         },
@@ -4868,9 +4906,61 @@
         }
       ]
     },
+    "CoordinatorChoicesWire": {
+      "description": "The model and effort a coordinator's own session starts on, and the default of its workers\n(#2811). Absent or `null` is \"Default\".",
+      "properties": {
+        "effort": {
+          "default": null,
+          "description": "Its own effort level.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "default": null,
+          "description": "Its own model, one of the session pickers' names.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "worker_effort": {
+          "default": null,
+          "description": "The effort level of a worker whose start names none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "worker_model": {
+          "default": null,
+          "description": "The model of a worker whose start names none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "CoordinatorRow": {
       "description": "A coordinator as a client sees it (#2451, contracts/coordinator-api.md).",
       "properties": {
+        "choices": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CoordinatorChoicesWire"
+            }
+          ],
+          "default": {
+            "effort": null,
+            "model": null,
+            "worker_effort": null,
+            "worker_model": null
+          },
+          "description": "What its session and its workers start on (#2811)."
+        },
         "id": {
           "description": "Its id.",
           "type": "string"
@@ -5009,6 +5099,20 @@
     "CoordinatorView": {
       "description": "A coordinator in the client's list and feed (#2778, FR-001, FR-007): its row and runtime, and no\ndaemon.",
       "properties": {
+        "choices": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CoordinatorChoicesWire"
+            }
+          ],
+          "default": {
+            "effort": null,
+            "model": null,
+            "worker_effort": null,
+            "worker_model": null
+          },
+          "description": "What its session and its workers start on (#2811)."
+        },
         "id": {
           "description": "Its id.",
           "type": "string"
@@ -12075,6 +12179,13 @@
         "reachable": {
           "description": "False while its daemon is offline (FR-014a).",
           "type": "boolean"
+        },
+        "reported_model": {
+          "description": "The model its CLI last reported (#2811); absent before it has. `model` stays the choice.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "start_failure": {
           "description": "Why its last start failed, in the daemon's words, while `state` is `error`: the AI CLI not\ninstalled, its folder gone, the spawn refused. Without it a failed start showed only\n\"Error\" (#2205).",
