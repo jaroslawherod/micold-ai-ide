@@ -1,0 +1,233 @@
+// The coordinator desk (#2989 US1, FR-001 to FR-005): the app's main screen, built around the coordinator
+// its address names. The list is the shell's drawer; everything else is keyed by the coordinator, so a
+// half-typed message never reaches another one. It waits for the first snapshot before it says anything.
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ScrollView, View } from "react-native";
+import { ActivityIndicator, useTheme } from "react-native-paper";
+import { useRouter } from "expo-router";
+import type { ChildRow, CoordinatorRow, CoordinatorView, SessionId } from "@micold/protocol";
+import type { MessageId } from "../../../i18n/catalog";
+import { useT } from "../../../i18n/IntlProvider";
+import { useChangingState, useMayChange } from "../../../platform/api/useMayChange";
+import { usePreferences } from "../../../platform/preferences";
+import { DESK_MIN_PANE, DESK_SIDE_MIN_PANE, DESK_SIDE_WIDTH, useLayout } from "../../../theme/layout";
+import { spacing } from "../../../theme/tokens.generated";
+import { EmptyState } from "../../../ui";
+import { StatusBar } from "../../platform/navigation/StatusBar";
+import { AppShell } from "../../platform/shell/AppShell";
+import { RAIL_WIDTH } from "../../platform/shell/NavigationRail";
+import { useSessionActions } from "../../platform/shell/useSessionActions";
+import { useSnapshot } from "../../platform/sidebar/SnapshotProvider";
+import { BoardPane } from "../BoardPane";
+import { ChildrenPane } from "../ChildrenPane";
+import { composerState } from "../coordinatorCauseKey";
+import { NewCoordinatorDialog } from "../NewCoordinatorDialog";
+import { useCoordinatorTab, type CoordinatorTab } from "../useCoordinatorTab";
+import { useCoordinatorDrawer } from "./CoordinatorList";
+import { DeskChat } from "./DeskChat";
+import { DeskHeader } from "./DeskHeader";
+import { DeskNotifiers } from "./DeskNotifiers";
+import { DeskView } from "./DeskView";
+import { ItemArea } from "./ItemArea";
+import { NeedsYou, type QuestionFocus } from "./NeedsYou";
+import { ReadOnly } from "./ReadOnly";
+import { QueueList } from "./QueueList";
+import { createdHere, lastShown, rememberShown, resolveSelection } from "./selection";
+import { useCoordinatorActions } from "./useCoordinatorActions";
+import { DESK_VIEWS, useDeskAddress, type DeskAddress, type DeskViewId } from "./useDeskAddress";
+import { WorkerList } from "./WorkerList";
+import { WorkersSummary } from "./WorkersSummary";
+import { WorkerTranscript } from "./WorkerTranscript";
+
+export function Desk() {
+  const t = useT();
+  const router = useRouter();
+  const { width, wide } = useLayout();
+  const address = useDeskAddress();
+  const { id, drawer, pick, settle, openDrawer, closeDrawer } = address;
+  const coordinators = useSnapshot((s) => (s.snapshot ? (s.snapshot.coordinators ?? NONE) : undefined));
+  const mayChange = useMayChange();
+  const [creating, setCreating] = useChangingState(false);
+  const listed = coordinators?.some((c) => c.id === id) ?? false;
+  const awaited = id !== undefined && !listed && createdHere.has(id);
+  const shown = coordinators && !awaited ? resolveSelection(coordinators, id, lastShown()) : undefined;
+  const coordinator = coordinators?.find((c) => c.id === shown);
+  useEffect(() => {
+    if (shown === undefined) return;
+    createdHere.delete(shown);
+    rememberShown(shown);
+    if (shown !== id) settle(shown);
+  }, [shown, id, settle]);
+  // Leaving the narrow layout gives the modal drawer's entry up: the standard drawer shows instead.
+  useEffect(() => {
+    if (wide && drawer) closeDrawer();
+  }, [wide, drawer, closeDrawer]);
+  const openSession = useCallback((session: SessionId) => router.push({ pathname: "/sessions", params: { session } } as never), [router]);
+  const { shell, dialogs } = useSessionActions({ onOpen: openSession, onCreated: openSession });
+  const onNew = useCallback(() => setCreating(true), [setCreating]);
+  const onCreated = useCallback(
+    (row: CoordinatorRow) => {
+      setCreating(false);
+      createdHere.add(row.id);
+      pick(row.id);
+    },
+    [pick, setCreating],
+  );
+  const list = useCoordinatorDrawer({
+    selected: shown,
+    onPick: pick,
+    onNew,
+    // From the phone's open drawer in its place, so that Back is the desk.
+    onAllSessions: () => router[drawer ? "replace" : "push"]("/sessions" as never),
+    maxWidth: width - DESK_MIN_PANE,
+    modalOpen: drawer && !wide,
+    onModalOpen: openDrawer,
+    onModalClose: closeDrawer,
+  });
+  return (
+    <>
+      <DeskNotifiers shown={coordinator} onOpenSession={openSession} />
+      <AppShell {...shell} drawer={list}>
+        <View testID="desk" style={{ flex: 1, minHeight: 0 }}>
+          {coordinator ? (
+            <Coordinator key={coordinator.id} coordinator={coordinator} address={address} />
+          ) : coordinators && !awaited ? (
+            <View style={{ flex: 1, justifyContent: "center" }}>
+              <EmptyState
+                testID="desk-empty"
+                icon="account-tie-outline"
+                title={t("desk.empty.title")}
+                text={t("desk.empty.text")}
+                action={mayChange ? { label: t("coordinator.new.action"), icon: "plus", testID: "desk-empty-new", onPress: onNew } : undefined}
+              >
+                <ReadOnly text="desk.empty.readOnly" />
+              </EmptyState>
+            </View>
+          ) : (
+            <View testID="desk-loading" style={{ flex: 1, justifyContent: "center" }}>
+              <ActivityIndicator accessibilityLabel={t("desk.loading")} />
+            </View>
+          )}
+        </View>
+        <StatusBar open={undefined} onOpenSession={openSession} />
+      </AppShell>
+      {creating ? <NewCoordinatorDialog onDismiss={() => setCreating(false)} onDone={onCreated} /> : null}
+      {dialogs}
+    </>
+  );
+}
+
+const NONE: CoordinatorView[] = [];
+
+/** The width the desk's pane has: the window less the drawer or the rail. */
+function usePaneWidth(): number {
+  const { width, wide } = useLayout();
+  const collapsed = usePreferences((s) => s.drawerCollapsed);
+  const drawer = usePreferences((s) => s.drawerWidth);
+  return wide ? width - (collapsed ? RAIL_WIDTH : Math.min(drawer, width - DESK_MIN_PANE)) : width;
+}
+
+type Layout = "phone" | "compact" | "full";
+
+/** Which views a layout has: the full desk shows them all at the side or in a tab, compact has tabs for two. */
+const VIEWS: Record<Layout, readonly DeskViewId[]> = { phone: DESK_VIEWS, compact: ["needs", "queue"], full: [] };
+const VIEW: Record<DeskViewId, { label: MessageId; icon: string }> = {
+  needs: { label: "coordinator.page.needsYou", icon: "bell-outline" },
+  board: { label: "needsYou.tabs.board", icon: "view-column-outline" },
+  workers: { label: "needsYou.tabs.children", icon: "account-group-outline" },
+  queue: { label: "desk.queue.title", icon: "format-list-numbered" },
+};
+
+function useDeskLayout(): Layout {
+  const { wide } = useLayout();
+  const full = usePaneWidth() >= DESK_SIDE_MIN_PANE;
+  return !wide ? "phone" : full ? "full" : "compact";
+}
+
+function Coordinator({ coordinator: c, address }: { coordinator: CoordinatorView; address: DeskAddress }) {
+  const t = useT();
+  const { colors } = useTheme();
+  const layout = useDeskLayout();
+  const full = layout === "full";
+  const phone = layout === "phone";
+  const [tab, setTab] = useCoordinatorTab(c.id);
+  // The question to bring into view: beside the chat by a press here, in the view "needs" by the address.
+  const [pressed, setPressed] = useState<QuestionFocus>();
+  const { question } = address;
+  const addressed = useMemo(() => (question ? { question } : undefined), [question]);
+  const actions = useCoordinatorActions(c);
+  const worker = useSnapshot((s) => (address.worker ? s.snapshot?.children?.find((x) => x.unit === address.worker && x.coordinator === c.id) : undefined));
+  const view = VIEWS[layout].find((v) => v === address.view);
+  const openTab = (next: CoordinatorTab) => {
+    if (worker || view) address.closeAll();
+    setTab(next);
+  };
+  const { openView } = address;
+  const openWorker = (child: ChildRow) => address.openWorker(child.unit);
+  const openBoard = () => (phone ? openView("board") : openTab("kanban"));
+  const needs = <NeedsYou coordinator={c.id} focus={full ? pressed : view === "needs" ? addressed : undefined} onOpenBoard={openBoard} />;
+  const queue = <QueueList coordinator={c.id} />;
+  const board = <BoardPane coordinator={c.id} projects={c.projects} onOpenChild={openWorker} />;
+  const workers = (
+    <ChildrenPane
+      coordinator={c.id}
+      onOpenChild={openWorker}
+      onOpenQuestion={(id) => (full ? setPressed({ question: id }) : openView("needs", id))}
+    />
+  );
+  // A phone has no tabs: what is not a view is the chat.
+  const chat = !worker && !view && (phone || tab === "chat");
+  const centre = worker ? (
+    <WorkerTranscript key={worker.unit} worker={worker} coordinator={c.name} onBack={address.closeWorker} />
+  ) : view ? (
+    <DeskView key={view} title={t(VIEW[view].label)} onBack={address.closeView}>
+      {{ needs, board, workers, queue }[view]}
+    </DeskView>
+  ) : chat ? (
+    <>
+      {full ? null : (
+        <>
+          <ItemArea coordinator={c.id} onOpenAll={() => openView("needs")} onOpenBoard={openBoard} />
+          <WorkersSummary coordinator={c.id} onOpen={() => (phone ? openView("workers") : openTab("children"))} />
+        </>
+      )}
+      <DeskChat coordinator={c} tight={!full} actions={actions} />
+    </>
+  ) : (
+    <ScrollView style={{ flex: 1, minHeight: 0 }} testID="coordinator-tab-body" contentContainerStyle={{ padding: spacing.md }}>
+      {tab === "children" ? workers : board}
+    </ScrollView>
+  );
+  return (
+    <>
+      <DeskHeader
+        coordinator={c}
+        tab={phone ? undefined : tab}
+        onTab={openTab}
+        onOpenNeeds={full ? undefined : () => openView("needs")}
+        sharesHeight={phone && chat}
+        menu={[...VIEWS[layout].map((v) => ({ id: `desk-open-${v}`, label: t(VIEW[v].label), icon: VIEW[v].icon, onPress: () => openView(v) })), ...actions.items]}
+        // The chat says it beside its own Start.
+        failure={chat && !composerState(c.runtime).enabled ? null : actions.failure}
+      />
+      <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
+        <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>{centre}</View>
+        {full ? (
+          <ScrollView
+            testID="desk-side"
+            role="region"
+            accessibilityLabel={t("desk.side")}
+            tabIndex={0}
+            style={{ flexGrow: 0, flexShrink: 0, width: DESK_SIDE_WIDTH, borderStartWidth: 1, borderColor: colors.outlineVariant }}
+            contentContainerStyle={{ gap: spacing.lg, padding: spacing.md }}
+          >
+            {needs}
+            <WorkerList coordinator={c.id} onOpen={address.openWorker} />
+            {queue}
+          </ScrollView>
+        ) : null}
+      </View>
+      {actions.dialogs}
+    </>
+  );
+}

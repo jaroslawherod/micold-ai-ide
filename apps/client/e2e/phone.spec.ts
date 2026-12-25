@@ -71,7 +71,7 @@ test("the modal drawer takes focus, keeps it, and Escape, the scrim and Back clo
   const open = async () => {
     await toggle.click();
     await expect(page.getByTestId("modal-drawer")).toBeVisible();
-    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-testid="overview-destination"]') || document.activeElement?.querySelector('[data-testid="overview-destination"]') !== null)).toBe(true);
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-testid="coordinators-destination"]') || document.activeElement?.querySelector('[data-testid="coordinators-destination"]') !== null)).toBe(true);
   };
   await open();
   // The FAB is under the scrim: a press there lands on the scrim, not the FAB.

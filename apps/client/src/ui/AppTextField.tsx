@@ -1,7 +1,7 @@
 // The kit's one text field (#2381 M3, R-INPUT-1): outlined, `shape.small`, `bodyMedium`, label inside,
 // the error as text under the field in the `error` role (R-COLOR-4: never colour alone).
 import React from "react";
-import { View } from "react-native";
+import { View, type TextInputProps } from "react-native";
 import { HelperText, TextInput, useTheme } from "react-native-paper";
 import { monoFamily, sansFamily } from "../platform/fonts";
 import { shape, typeScale } from "../theme/tokens.generated";
@@ -16,12 +16,13 @@ export interface AppTextFieldProps {
   multiline?: boolean;
   mono?: boolean;
   disabled?: boolean;
-  /** For a field that opens on the user's own press. */
-  autoFocus?: boolean;
   testID?: string;
+  autoFocus?: boolean;
+  onKeyPress?: TextInputProps["onKeyPress"];
+  onSubmitEditing?: TextInputProps["onSubmitEditing"];
 }
 
-export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, autoFocus, testID }: AppTextFieldProps) {
+export function AppTextField({ label, value, onChangeText, error, helper, secure, multiline, mono, disabled, testID, autoFocus, onKeyPress, onSubmitEditing }: AppTextFieldProps) {
   const { colors } = useTheme();
   const note = error ?? helper;
   return (
@@ -35,8 +36,10 @@ export function AppTextField({ label, value, onChangeText, error, helper, secure
         secureTextEntry={secure}
         multiline={multiline}
         disabled={disabled}
-        autoFocus={autoFocus}
         testID={testID}
+        autoFocus={autoFocus}
+        onKeyPress={onKeyPress}
+        onSubmitEditing={onSubmitEditing}
         accessibilityLabel={label}
         outlineStyle={{ borderRadius: shape.small }}
         outlineColor={colors.outline}

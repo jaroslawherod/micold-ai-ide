@@ -7,7 +7,7 @@ lives beside the Rust workspace as a pnpm workspace (`package.json`, `pnpm-works
 
 | Path | What it holds |
 |---|---|
-| `apps/client/app/` | expo-router routes: `sign-in`, the signed-in group `(app)/` (sidebar and Overview), the dev `spike` |
+| `apps/client/app/` | expo-router routes: `sign-in`, the signed-in group `(app)/` (`index` and `coordinator`: the coordinator desk; `sessions`: the sidebar and Overview; `settings`), the dev `spike` |
 | `apps/client/src/features/<domain>/` | the screens and components of one product domain: `sessions`, `workspaces`, `coordination`, `review`, `trackers`, `fleet`, `access`; `platform` holds the shell around them (sidebar, navigation, Overview, settings page) |
 | `apps/client/src/features/access/` | also the in-memory session store and the route guard; no token reaches web storage |
 | `apps/client/src/ui/` | the shared building blocks: only components that more than one domain uses. A component one domain uses lives in that domain |
@@ -87,6 +87,12 @@ radii, colour roles and per-component rules. Read them before changing anything 
 
 The primitives kit (`AppText`, `AppSpan`, `AppButton`, `AppTextField`, `AppCard`, `AppPill`, `AppListRow`, `AppBanner`, `AppDialog`) lives in
 `apps/client/src/ui/` and is imported from `src/ui`; see [Primitives kit](ui-design-rules.md#primitives-kit).
+
+### Shell chrome
+
+`features/platform/shell/` holds the top bar (`TopAppBar`: navigation icon, home link with a `titleSmall` title, then
+the actions), the connection banner (an `AppBanner` above the screen) and the shortcut sheet;
+`features/platform/navigation/` holds the status bar (flat, `surfaceContainer`, a top border) and the quick switcher.
 
 ### Transcript and tool cards
 
