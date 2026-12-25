@@ -753,23 +753,6 @@ pub async fn viewer(
     .await
 }
 
-/// A client of `state` viewing `id` as a single-pane window does, with `SetViewedSession`.
-pub async fn single_viewer(
-    state: &std::sync::Arc<micold_daemon::platform::state::DaemonState>,
-    project: &Path,
-    id: micold_core::sessions::session::SessionId,
-) -> crate::conn::Client {
-    use micold_core::platform::protocol::messages::ClientMsg;
-    viewing_with(
-        state,
-        ClientMsg::SetViewedSession {
-            project: project.to_path_buf(),
-            session: Some(id),
-        },
-    )
-    .await
-}
-
 /// A client of `state` that has sent `view`.
 async fn viewing_with(
     state: &std::sync::Arc<micold_daemon::platform::state::DaemonState>,

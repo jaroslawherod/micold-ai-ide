@@ -139,6 +139,6 @@ async fn an_old_settings_file_changes_none_of_the_fixed_values() {
     );
 
     for id in [claude, pi] {
-        let _ = state.live_session(id).unwrap().kill();
+        let _ = state.primary_pty(id).unwrap().kill();
     }
 }

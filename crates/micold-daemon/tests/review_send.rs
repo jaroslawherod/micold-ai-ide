@@ -12,8 +12,8 @@
 #[path = "support/mcp.rs"]
 mod mcp_support;
 
-#[path = "support/runs.rs"]
-mod runs_support;
+#[path = "support/review.rs"]
+mod review_support;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -32,7 +32,7 @@ use micold_core::sessions::session::{AiCli, SessionId, SessionLocation, Terminal
 use micold_core::sessions::terminal::LaunchMode;
 use micold_daemon::platform::state::DaemonState;
 use micold_daemon::sessions::activity::{ActivityEvent, HookKind};
-use runs_support::{install_claude, submitted, window, Client, Env, BOUND, ENV, QUIET};
+use review_support::{connect, install_claude, submitted, Client, Env, BOUND, ENV, QUIET};
 
 /// S1 and S2 in `wt`, S3 in `other`, all `claude`.
 struct Sandbox {
@@ -97,6 +97,15 @@ impl Sandbox {
 
     fn project(&self) -> PathBuf {
         self.project.path().to_path_buf()
+    }
+
+    /// Delete the sessions of the entry `wt`, so a send to it finds none to start again.
+    fn empty_wt(&self) {
+        for id in [sid(1), sid(2)] {
+            self.state.delete_session(id).unwrap();
+        }
+        // The entry is known by its folder now, no longer by a session.
+        self.state.refresh_worktrees(&self.project());
     }
 
     /// Start `id` and wait until its stand-in is reading input (bracketed paste already asked
@@ -177,7 +186,7 @@ impl Drop for Sandbox {
         let mut ids: Vec<SessionId> = (1..=3).map(sid).collect();
         ids.extend(self.inputs().into_iter().map(|(id, _)| id));
         for id in ids {
-            if let Some(pty) = self.state.live_session(id) {
+            if let Some(pty) = self.state.primary_pty(id) {
                 let _ = pty.kill();
             }
         }
@@ -327,7 +336,7 @@ fn started_any_session(result: &Result<OperationResult, (ErrorKind, String)>) ->
 }
 
 /// [`started_any_session`], asserting it is a new session, not one of the sandbox's records
-/// (which the attach prunes: they hold no conversation).
+/// ([`Sandbox::empty_wt`]).
 fn started_session(result: &Result<OperationResult, (ErrorKind, String)>) -> SessionId {
     let session = started_any_session(result);
     assert!(
@@ -376,7 +385,7 @@ async fn w6_w8_one_prompt_reaches_the_running_session_and_the_comments_become_se
     let s = Sandbox::new().await;
     let project = s.project();
     s.start(sid(1), false).await;
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
 
     add(
         &mut client,
@@ -500,7 +509,7 @@ async fn w6_a_send_with_nothing_pending_is_invalid_input() {
     let s = Sandbox::new().await;
     let project = s.project();
     s.start(sid(1), false).await;
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
     let (result, seen) = send(&mut client, 1, &project, "wt").await;
     assert_eq!(
         result.map_err(|(kind, _)| kind),
@@ -518,7 +527,7 @@ async fn w9_a_terminal_without_bracketed_paste_gets_nothing_and_the_comments_sta
     let s = Sandbox::new().await;
     let project = s.project();
     s.start(sid(1), true).await;
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
     add(
         &mut client,
         1,
@@ -552,9 +561,10 @@ async fn w9_a_terminal_without_bracketed_paste_gets_nothing_and_the_comments_sta
 async fn fr021_a_prompt_never_reaches_another_entrys_running_session() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
+    s.empty_wt();
     let project = s.project();
     s.start(sid(3), false).await;
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
     add(
         &mut client,
         1,
@@ -602,7 +612,7 @@ async fn r5_the_most_recently_active_running_session_of_the_entry_receives_it() 
     let project = s.project();
     s.start(sid(1), false).await;
     s.start(sid(2), false).await;
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
 
     add(&mut client, 1, &project, "wt", "a", 1, &["x"], "First.").await;
     let (result, _) = send(&mut client, 2, &project, "wt").await;
@@ -665,8 +675,9 @@ async fn r5_the_most_recently_active_running_session_of_the_entry_receives_it() 
 async fn us3_s1_with_no_session_running_one_starts_and_its_first_input_is_the_prompt() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
+    s.empty_wt();
     let project = s.project();
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
     let comments = add(
         &mut client,
         1,
@@ -688,7 +699,7 @@ async fn us3_s1_with_no_session_running_one_starts_and_its_first_input_is_the_pr
             .iter()
             .map(|session| session.id)
             .collect::<Vec<_>>(),
-        [new],
+        [sid(3), new],
         "the entry's own session is started and none was added (FR-001)"
     );
     let (cwd, cli) = s
@@ -715,7 +726,7 @@ async fn us3_s1_with_no_session_running_one_starts_and_its_first_input_is_the_pr
     assert!(!sending, "the send is closed");
     assert_pushed_exactly(&last, &comments, true, "the comments are sent, US3 s1");
     assert!(
-        s.state.live_session(new).is_some_and(|pty| pty.is_alive()),
+        s.state.primary_pty(new).is_some_and(|pty| pty.is_alive()),
         "the session the send started keeps running"
     );
 }
@@ -725,7 +736,7 @@ async fn us3_s1_the_default_entry_starts_its_session_in_the_project_root() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
     let comments = add(&mut client, 1, &project, "", "a", 1, &["x"], "At the root.").await;
     let expected = prompt::build(EntryKind::Default, &pending(&comments), &[]);
 
@@ -748,8 +759,7 @@ async fn r10_an_ended_session_is_started_again_and_no_second_one_is_created() {
     let s = Sandbox::new().await;
     let project = s.project();
     s.start(sid(1), false).await;
-    // Attached while S1 is live, so the attach's pruning of conversation-less sessions spares it.
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
     assert!(
         micold_daemon::workspaces::ops::stop_session(&s.state, sid(1))
             .await
@@ -768,13 +778,14 @@ async fn r10_an_ended_session_is_started_again_and_no_second_one_is_created() {
     )
     .await;
 
+    let before = s.state.sessions_for(&project).len();
     let (result, _) = send(&mut client, 2, &project, "wt").await;
     let new = started_any_session(&result);
     assert_eq!(new, sid(1), "the ended session is started again (R10)");
     s.typed_holds(new, "Again for S1.").await;
     assert_eq!(
         s.state.sessions_for(&project).len(),
-        1,
+        before,
         "no second session was created"
     );
 }
@@ -784,7 +795,7 @@ async fn us3_s2_an_ai_cli_that_cannot_start_leaves_the_comments_pending() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project();
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
     let added = add(
         &mut client,
         1,
@@ -821,7 +832,7 @@ async fn us3_s2_a_cli_that_would_ask_to_trust_the_folder_gets_nothing_typed() {
     let s = Sandbox::new().await;
     let project = s.project();
     std::fs::remove_file(s._home.path().join(".claude.json")).unwrap();
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
     let added = add(&mut client, 1, &project, "wt", "a", 1, &["x"], "Not typed.").await;
 
     let (result, seen) = send(&mut client, 2, &project, "wt").await;
@@ -853,7 +864,7 @@ async fn w9_a_session_not_ready_within_the_bound_gets_nothing_and_the_comments_s
     let project = s.project();
     s.state.set_first_prompt_bound(Duration::from_secs(1));
     s.slow(3.0);
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
     let added = add(&mut client, 1, &project, "wt", "a", 1, &["x"], "Too early.").await;
 
     let (result, seen) = send(&mut client, 2, &project, "wt").await;
@@ -882,10 +893,11 @@ async fn w9_a_session_not_ready_within_the_bound_gets_nothing_and_the_comments_s
 async fn fr018_a_second_window_sending_meanwhile_is_busy_and_the_prompt_is_typed_once() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
+    s.empty_wt();
     let project = s.project();
     s.slow(1.0);
-    let mut first = window(&s.state, &project).await;
-    let mut second = window(&s.state, &project).await;
+    let mut first = connect(&s.state).await;
+    let mut second = connect(&s.state).await;
     let comments = add(&mut first, 1, &project, "wt", "a", 1, &["x"], "Once only.").await;
     let expected = prompt::build(EntryKind::Worktree, &pending(&comments), &[]);
 
@@ -954,7 +966,7 @@ async fn w16_a_draft_whose_code_moved_is_sent_and_stored_at_its_new_lines() {
     let s = Sandbox::new().await;
     let project = s.project();
     s.start(sid(1), false).await;
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
     let quote = ["fn a() {}", "fn b() {}"];
     let comments = add(
         &mut client,
@@ -996,7 +1008,7 @@ async fn w16_the_daemon_judges_current_side_drafts_and_the_client_removed_side_o
     let s = Sandbox::new().await;
     let project = s.project();
     s.start(sid(1), false).await;
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
 
     let gone = add(
         &mut client,
@@ -1189,7 +1201,7 @@ async fn w20_mix() -> W20Mix {
     let branch = git_in(&wt, &["symbolic-ref", "--short", "HEAD"]);
     let head = git_in(&wt, &["rev-parse", "HEAD"]);
     s.start(sid(1), false).await;
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
     for n in 0..10u64 {
         let path = ["src/a.rs", "src/b.rs", "docs/c.md"][(n % 3) as usize];
         let text = format!("pr12 note {n}");
@@ -1347,7 +1359,7 @@ async fn w20_a_bad_pull_request_or_the_default_entry_or_no_draft_is_invalid_inpu
     let s = Sandbox::new().await;
     let project = s.project();
     let head = "a".repeat(40);
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
     add_pr(
         &mut client,
         1,
@@ -1389,7 +1401,7 @@ async fn w20_a_delivery_failure_leaves_the_pull_requests_comments_draft() {
     let s = Sandbox::new().await;
     let project = s.project();
     let head = git_in(&entry_dir(&project, "wt"), &["rev-parse", "HEAD"]);
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
     let added = add_pr(
         &mut client,
         1,
@@ -1425,12 +1437,13 @@ async fn w20_a_delivery_failure_leaves_the_pull_requests_comments_draft() {
 async fn w20_two_concurrent_sends_one_is_busy_and_recorded_commits_do_not_move() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
+    s.empty_wt();
     let project = s.project();
     s.slow(1.0);
     let recorded = "1".repeat(40);
     let moved = "2".repeat(40);
-    let mut first = window(&s.state, &project).await;
-    let mut second = window(&s.state, &project).await;
+    let mut first = connect(&s.state).await;
+    let mut second = connect(&s.state).await;
     add_pr(
         &mut first,
         1,
@@ -1501,7 +1514,7 @@ async fn us3_another_branch_and_a_missing_commit_add_notes_and_are_still_deliver
     git_in(&wt, &["checkout", "-q", "-b", "elsewhere"]);
     let missing = "a".repeat(40);
     s.start(sid(1), false).await;
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
     add_pr(
         &mut client,
         1,
@@ -1547,11 +1560,12 @@ async fn us3_another_branch_and_a_missing_commit_add_notes_and_are_still_deliver
 async fn us3_no_running_session_starts_one_that_receives_the_pull_request_batch() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
+    s.empty_wt();
     let project = s.project();
     let wt = entry_dir(&project, "wt");
     let head = git_in(&wt, &["rev-parse", "HEAD"]);
     git_in(&wt, &["checkout", "-q", "--detach"]);
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
     add_pr(
         &mut client,
         1,
@@ -1589,7 +1603,7 @@ async fn rm5_a_delivered_send_leaves_the_reviewed_marks() {
     let s = Sandbox::new().await;
     let project = s.project();
     s.start(sid(1), false).await;
-    let mut client = window(&s.state, &project).await;
+    let mut client = connect(&s.state).await;
 
     let change = ChangeId::parse(&"cd".repeat(20)).unwrap();
     let (result, _) = request(
@@ -1622,29 +1636,16 @@ async fn rm5_a_delivered_send_leaves_the_reviewed_marks() {
     let (result, _) = send(&mut client, 3, &project, "wt").await;
     assert!(result.is_ok(), "{result:?}");
 
-    let marks: Vec<(String, Vec<ReviewMark>)> = s
-        .state
-        .review_pushes_on_attach(&project)
-        .into_iter()
-        .filter_map(|msg| match msg {
-            DaemonMsg::ReviewChanged {
-                worktree_dir,
-                marks,
-                ..
-            } => Some((worktree_dir, marks)),
-            _ => None,
-        })
-        .collect();
+    let Ok(OperationResult::Review { marks, .. }) = s.state.review_read(&project, "wt") else {
+        panic!("the entry is read")
+    };
     assert_eq!(
         marks,
-        vec![(
-            "wt".to_owned(),
-            vec![ReviewMark {
-                scope: Scope::WorkingTree,
-                path: RelPath::from_native("src/a.rs").unwrap(),
-                change,
-            }]
-        )],
+        vec![ReviewMark {
+            scope: Scope::WorkingTree,
+            path: RelPath::from_native("src/a.rs").unwrap(),
+            change,
+        }],
         "the send left the mark (RM5)"
     );
 }

@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use mcp_support::*;
 use micold_core::platform::protocol::codec::Frame;
-use micold_core::platform::protocol::messages::{DaemonMsg, SessionProcess};
+use micold_core::platform::protocol::messages::DaemonMsg;
 use micold_core::sessions::session::{AiCli, SessionId, ShellInstanceId, TerminalMode};
 use micold_core::workspaces::worktree_parent::ParentChoice;
 use micold_daemon::platform::state::DaemonState;
@@ -452,20 +452,14 @@ async fn s1_reads_s2s_last_lines_as_plain_text() {
     s.nothing_typed().await;
 }
 
-/// U198: the primary terminal is read even while the user has a shell instance attached.
+/// U198: the primary terminal is read even while the session has a shell instance.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_primary_terminal_is_read_even_with_a_shell_instance_attached() {
+async fn the_primary_terminal_is_read_even_with_a_shell_instance_open() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let s2 = s.start_s2().await;
     let shell = ShellInstanceId(1);
     s.state.open_shell(s2, shell).expect("a shell opens");
-    assert!(
-        s.state
-            .attach_process(s2, SessionProcess::Shell(shell))
-            .is_some(),
-        "the shell instance is the attached process"
-    );
 
     let out = s
         .ok(

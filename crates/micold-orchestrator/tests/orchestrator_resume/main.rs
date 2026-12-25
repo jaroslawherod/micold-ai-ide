@@ -230,7 +230,7 @@ async fn an_orchestrator_restart_closes_the_parked_conns() {
     })
     .await;
     assert!(
-        rig.state.live_session(session).is_some(),
+        rig.state.primary_pty(session).is_some(),
         "the session runs on"
     );
     let mut again = Client::connect(&rig.orchestrator).await;
@@ -268,14 +268,14 @@ async fn a_five_minute_outage_ends_no_session_and_dials_no_faster_than_the_cap(c
         OUTAGE - GROWN
     );
     assert!(
-        rig.state.live_session(session).is_some(),
+        rig.state.primary_pty(session).is_some(),
         "the session ran through the outage"
     );
     rig.proxy.restore();
     rig.linked_within(Duration::from_secs(180)).await;
     support::record_when(&rig.orchestrator, "alpha", |r| r["health"] == "online").await;
     assert!(
-        rig.state.live_session(session).is_some(),
+        rig.state.primary_pty(session).is_some(),
         "the session runs on after the relink"
     );
 }

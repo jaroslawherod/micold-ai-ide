@@ -886,10 +886,9 @@ async fn restart_session_succeeds_when_the_folder_holds_another_session() {
     .await;
     assert!(
         d.state
-            .live_session(micold_core::sessions::session::SessionId(
+            .session_has_process(micold_core::sessions::session::SessionId(
                 uuid::Uuid::parse_str(&other).unwrap()
-            ))
-            .is_some(),
+            )),
         "the other session is untouched"
     );
 }
@@ -1212,7 +1211,7 @@ async fn a_crash_respawn_keeps_a_session_started_unbound_unbound() {
     .await;
     let _bindings = serve_tools_and_relay(&d).await;
 
-    let pty = d.state.live_session(id).expect("a PTY session");
+    let pty = d.state.primary_pty(id).expect("a PTY session");
     pty.kill().unwrap();
     eventually("the CLI exits", || !pty.is_alive()).await;
     d.state.supervise_exited_sessions();

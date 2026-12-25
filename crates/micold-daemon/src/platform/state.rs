@@ -19,9 +19,9 @@ use micold_core::platform::mcp::binding::{
 };
 use micold_core::platform::protocol::codec::Frame;
 use micold_core::platform::protocol::messages::{
-    ActivitySignal, CatalogSnapshot, ClientIdentity, ClientInstance, DaemonMsg, DaemonSettings,
-    EnvIncludeFailure, RefusalReason, SessionProcess, SessionSummary, TerminalRef, TurnPhase,
-    WindowView, WireLifecycle, WorktreeSnapshot, WorktreeStatus,
+    ActivitySignal, CatalogSnapshot, DaemonMsg, DaemonSettings, EnvIncludeFailure, SessionProcess,
+    SessionSummary, TerminalRef, TurnPhase, WindowView, WireLifecycle, WorktreeSnapshot,
+    WorktreeStatus,
 };
 use micold_core::sessions::attention::Turn;
 use micold_core::sessions::cli_reason::{AttemptDir, Place, SpawnEnv};
@@ -116,9 +116,6 @@ type TaskSessionEnv = (
     Vec<String>,
 );
 
-/// At most this many SSH aliases of github.com are held (#1475).
-const MAX_SSH_GITHUB_ALIASES: usize = 256;
-
 /// The daemon's shared, mutable runtime state.
 pub struct DaemonState {
     inner: Mutex<Inner>,
@@ -200,12 +197,6 @@ pub struct DaemonState {
     /// One setup at a time on an app-owned sandbox (#1439, contract setup-turn S2), through
     /// [`DaemonState::setup_turn`]. Fair: runs take it in the order they asked.
     setup_turn: Arc<tokio::sync::Mutex<()>>,
-    /// The diagnostics handle (log location, runtime level reload, recent-errors ring), set once at
-    /// startup by `server::run`. Absent for tests and the ephemeral catalog, which don't init logging.
-    diagnostics: std::sync::OnceLock<crate::platform::logging::Logging>,
-    /// The SSH host aliases of github.com the clients' machines resolved (#1475,
-    /// `ClientMsg::SshHostAliases`), lower-cased; empty until a client reports one.
-    ssh_github_aliases: Arc<Mutex<std::collections::BTreeSet<String>>>,
     /// The loopback hook receiver (US2, T045/T046), set once at startup by `server::run`. Absent for
     /// tests and when binding fails — activity then degrades to `Unknown` (H1), never to a wrong
     /// signal. When present, `start_session` writes each AI-CLI session a `--settings` file pointing
@@ -249,10 +240,6 @@ pub struct DaemonState {
     jira_reads: Mutex<Option<(Arc<dyn micold_core::trackers::jira::JiraSource>, PathBuf)>>,
     /// Where the stored GitHub token and its opt-in live; `None`: `<data_dir>/github` (#2061 M5d2).
     github_tokens_dir: Mutex<Option<PathBuf>>,
-    /// Every session start that has finished, whoever asked for it: each connection loop listens,
-    /// so a window already viewing a session builds its stream once the session is live, including
-    /// one an agent created (feature 034).
-    session_started: tokio::sync::broadcast::Sender<SessionId>,
     /// The shared secret this daemon requires of a client, if it was started with one (feature
     /// 027, research R1).
     ///
@@ -261,8 +248,8 @@ pub struct DaemonState {
     /// socket already proves the caller is the user — requiring a token there would break every
     /// existing installation and protect nothing that is not already protected.
     auth_token: std::sync::OnceLock<micold_core::platform::protocol::auth::Token>,
-    /// The light/dark scheme a client last reported (`ClientMsg::TerminalColorScheme`), which every
-    /// session's terminal answers `OSC 10/11/12` from (`006` FR-003a, BUG-007).
+    /// The light/dark scheme every session's terminal answers `OSC 10/11/12` from (`006` FR-003a,
+    /// BUG-007).
     terminal_colors: TerminalColors,
     /// The saved terminal histories (feature 041, data-model §5), set once at startup by
     /// `server::run`. Absent for tests that give the state none: nothing is then saved or loaded,
@@ -326,8 +313,6 @@ struct Inner {
     /// Projects added by URL whose clone is not ready (#2081).
     clones: crate::workspaces::project_clone::Clones,
     clients: HashMap<ClientId, ClientHandle>,
-    /// At most one attachment per project (data-model P2/T1).
-    attachments: HashMap<PathBuf, Attachment>,
     /// The live PTY-backed sessions the daemon is hosting, keyed by id (data-model §Session). Each
     /// carries its own [`InputReceiver`] so the append-only input contract (G2) is enforced per
     /// session, independent of which connection — or how many reconnects — drove it.
@@ -485,9 +470,6 @@ struct Inner {
     model_picks: HashMap<SessionId, ModelPicks>,
     /// Each Claude Code session's effort picks while this daemon runs (#1554 R5, Edge Cases).
     effort_picks: HashMap<SessionId, EffortPicks>,
-    /// The sessions switching kind, each with the kind it switches to (#943 R8, FR-025): set for
-    /// the whole switch, so a second request and the messages sent meanwhile see it.
-    switching: HashMap<SessionId, SessionKind>,
     /// What each connected window has in view (feature 039, W1.2). Under this lock because
     /// [`DaemonState::note_activity`] reads it in the same step as the change it judges.
     views: Views,
@@ -501,8 +483,6 @@ struct Inner {
     write_wanted: Arc<tokio::sync::Notify>,
     /// Review comments per project and entry (feature 482), read on first use.
     reviews: crate::review::comments::Reviews,
-    /// Run groups per project (feature 483), read on first use.
-    runs: crate::coordination::runs::Runs,
     /// When the attention write last failed, when it may be tried again (BUG-567).
     attention_retry: AttentionRetry,
     /// The Claude plan's usage, the newest accepted reading from any session (feature 490,
@@ -785,7 +765,6 @@ impl Proc {
 /// attached process.
 struct LiveSession {
     procs: HashMap<SessionProcess, Proc>,
-    attached: SessionProcess,
     /// The input log is **per session, not per process**: the client's `SessionInputStamper` mints
     /// one monotonic serial stream per `SessionId`, so the receiver must live at this level too —
     /// otherwise switching the attached process (a fresh per-process receiver) would classify the
@@ -1230,79 +1209,6 @@ pub const EFFORT_NOT_CLAUDE: &str = "Reasoning effort is for Claude Code session
 pub const TERMINAL_EFFORT_REFUSAL: &str =
     "Effort is changed from the structured view; the choice is used at the next launch";
 
-/// Why a switch of kind was refused (#943 contracts/wire.md *SessionSwitchKind*).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SwitchRefusal {
-    /// No session has the id.
-    NoSession,
-    /// The session runs another CLI than Claude Code (FR-019).
-    NotClaude(AiCli),
-    /// Work is in progress and the request was not confirmed (FR-021): what would end.
-    NeedsConfirmation(&'static str),
-    /// A switch to the other kind is running (FR-025).
-    SwitchInProgress,
-    /// `command` was given with a switch to structured, or is not a terminal-only command.
-    BadCommand(String),
-    /// The new kind could not be saved; nothing changed.
-    NotSaved(String),
-}
-
-impl SwitchRefusal {
-    /// The wire's kind of this refusal.
-    pub fn error_kind(&self) -> micold_core::platform::protocol::messages::ErrorKind {
-        use micold_core::platform::protocol::messages::ErrorKind;
-        match self {
-            Self::NoSession => ErrorKind::NotFound,
-            Self::NotClaude(_) | Self::SwitchInProgress => ErrorKind::Refused,
-            Self::NeedsConfirmation(_) => ErrorKind::NeedsConfirmation,
-            Self::BadCommand(_) => ErrorKind::InvalidInput,
-            Self::NotSaved(_) => ErrorKind::IoFailed,
-        }
-    }
-}
-
-impl std::fmt::Display for SwitchRefusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NoSession => f.write_str("no such session"),
-            Self::NotClaude(cli) => write!(
-                f,
-                "Only Claude Code sessions switch between the terminal and the structured view; \
-                 this one runs {}",
-                cli.provider().display_name()
-            ),
-            Self::NeedsConfirmation(why) => f.write_str(why),
-            Self::SwitchInProgress => {
-                f.write_str("The session is already switching to the other kind")
-            }
-            Self::BadCommand(why) => f.write_str(why),
-            Self::NotSaved(why) => write!(f, "the new kind could not be saved: {why}"),
-        }
-    }
-}
-
-/// How far [`DaemonState::begin_switch`] got: answered, or begun, for `ops::switch_kind` to
-/// carry out.
-pub enum KindSwitch {
-    Answered(Result<(), SwitchRefusal>),
-    Begun(BegunSwitch),
-}
-
-/// A switch of kind begun: the kind is saved and the session marked switching (#943 R8 step 3).
-#[derive(Debug, Clone)]
-pub struct BegunSwitch {
-    /// The session.
-    pub session: SessionId,
-    /// The kind it now has.
-    pub to: SessionKind,
-    /// The terminal-only command to type into the terminal once it is ready (FR-022).
-    pub command: Option<String>,
-    /// Where it runs.
-    pub cwd: PathBuf,
-    /// Its CLI.
-    pub cli: AiCli,
-}
-
 /// One structured session's model picks in this daemon run (#943 FR-015, FR-016, Edge Cases).
 #[derive(Default)]
 struct ModelPicks {
@@ -1438,18 +1344,6 @@ struct ClientHandle {
     /// `Frame::Control`) and pushed grid frames (`Frame::Grid`) so the writer task delivers them in
     /// one ordered stream — a grid delta never overtakes the control message that announced it.
     tx: mpsc::UnboundedSender<Frame<DaemonMsg>>,
-    /// Who this connection's client is: its build string *and* its window instance. The instance
-    /// is what the daemon reports back to other clients so a window can recognise itself
-    /// (`010` BUG-022); the daemon itself never compares instances — exclusivity is per
-    /// connection, and always was.
-    identity: ClientIdentity,
-    /// Which session (if any) this client is viewing per project (FR-016).
-    viewed: HashMap<PathBuf, Option<SessionId>>,
-}
-
-struct Attachment {
-    client: ClientId,
-    since: Instant,
 }
 
 /// A session [`DaemonState::record_recovered_names`] reads a name for: read under the lock, used off
@@ -1522,7 +1416,6 @@ impl DaemonState {
         let setup_store = catalog
             .setup_files()
             .map(crate::workspaces::setup::SetupStore::new);
-        let ssh_github_aliases = catalog.github_aliases();
         let setup_runs = setup_store.as_ref().map_or_else(Default::default, |store| {
             store.load(catalog.workspace().projects.iter().map(|p| p.path.clone()))
         });
@@ -1531,7 +1424,6 @@ impl DaemonState {
                 catalog,
                 clones: crate::workspaces::project_clone::Clones::default(),
                 clients: HashMap::new(),
-                attachments: HashMap::new(),
                 sessions: HashMap::new(),
                 announced_dead_shells: std::collections::HashSet::new(),
                 worktrees: HashMap::new(),
@@ -1562,13 +1454,11 @@ impl DaemonState {
                 prompts: crate::sessions::permission::PromptRegistry::default(),
                 model_picks: HashMap::new(),
                 effort_picks: HashMap::new(),
-                switching: HashMap::new(),
                 views: Views::default(),
                 scrollback: DEFAULT_SCROLLBACK_LINES,
                 attention_unsaved: false,
                 write_wanted: Arc::default(),
                 reviews: crate::review::comments::Reviews::default(),
-                runs: crate::coordination::runs::Runs::default(),
                 attention_retry: AttentionRetry::default(),
                 plan_usage: None,
                 plan_usage_reported: HashMap::new(),
@@ -1601,8 +1491,6 @@ impl DaemonState {
             setup: Mutex::new(setup_runs),
             setup_store,
             setup_turn: Arc::default(),
-            diagnostics: std::sync::OnceLock::new(),
-            ssh_github_aliases,
             hooks: std::sync::OnceLock::new(),
             config: std::sync::OnceLock::new(),
             own_author: Default::default(),
@@ -1618,7 +1506,6 @@ impl DaemonState {
             github_source: Mutex::new(None),
             jira_reads: Mutex::new(None),
             github_tokens_dir: Mutex::new(None),
-            session_started: tokio::sync::broadcast::channel(64).0,
             auth_token: std::sync::OnceLock::new(),
             terminal_colors: TerminalColors::default(),
             history_store: std::sync::OnceLock::new(),
@@ -2402,11 +2289,6 @@ impl DaemonState {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = bound;
     }
 
-    /// The scheme sessions answer colour queries for (`006` FR-003a, BUG-007). Clones share it.
-    pub fn terminal_colors(&self) -> &TerminalColors {
-        &self.terminal_colors
-    }
-
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().expect("daemon state mutex poisoned")
     }
@@ -2417,17 +2299,6 @@ impl DaemonState {
     /// out a reference into the lock would let a caller hold it across an evaluation for no gain.
     pub fn presence(&self) -> Presence {
         *self.presence.lock().expect("presence mutex poisoned")
-    }
-
-    /// Record the diagnostics handle at startup so the `LogLocation`/`RecentErrors`/`SetLogLevel`
-    /// RPCs can serve it (FR-043–046). A no-op if already set.
-    pub fn set_diagnostics(&self, logging: crate::platform::logging::Logging) {
-        let _ = self.diagnostics.set(logging);
-    }
-
-    /// The diagnostics handle, if logging was initialised (absent in tests / ephemeral catalog).
-    pub fn diagnostics(&self) -> Option<&crate::platform::logging::Logging> {
-        self.diagnostics.get()
     }
 
     /// How long `create_session` waits for a new session to be ready for its first prompt.
@@ -2783,17 +2654,6 @@ impl DaemonState {
     /// The default prompt template text (feature 1161); empty when none is set.
     pub fn default_prompt_template(&self) -> String {
         self.lock().catalog.settings_wire().default_prompt_template
-    }
-
-    /// Hear of every session start that finishes from now on (see `session_started`).
-    pub fn subscribe_session_started(&self) -> tokio::sync::broadcast::Receiver<SessionId> {
-        self.session_started.subscribe()
-    }
-
-    /// Tell every listener that `session`'s start has finished.
-    pub fn announce_session_started(&self, session: SessionId) {
-        // No listener (no window connected) is not an error.
-        let _ = self.session_started.send(session);
     }
 
     /// How long a `github_issue` call waits for the issue's details after the read starts (837
@@ -4675,8 +4535,8 @@ impl DaemonState {
     /// same branch reuses the exact same path (dir names are derived from the branch name), so a
     /// stale pre-deletion snapshot would otherwise be served forever for that path. Also called
     /// after a refused AI-CLI start (`mcp/tools.rs`), and, through
-    /// [`Self::forget_session_env`], by both manual restart controls (`ClientMsg::SessionRestart`
-    /// and `ClientMsg::SessionRestartShell`, 011 FR-007(b), BUG-442).
+    /// [`Self::forget_session_env`], by a manual restart (`ClientMsg::SessionRestart`, 011
+    /// FR-007(b), BUG-442).
     ///
     /// Removes a resolve in progress for `cwd` too, which then answers only the callers already
     /// waiting on it and caches nothing: the invalidation wins, and the next ask resolves afresh
@@ -4693,8 +4553,8 @@ impl DaemonState {
 
     /// Drop the cached environment-include resolution for `session`'s own directory, so the next
     /// spawn there re-sources the script (feature 011, FR-007(b), BUG-442): the user's manual
-    /// restart of a session's AI CLI (`ClientMsg::SessionRestart`) or of one of its terminals
-    /// (`ClientMsg::SessionRestartShell`). Only that directory: others stay cached (FR-020).
+    /// restart of a session's AI CLI (`ClientMsg::SessionRestart`). Only that directory: others stay
+    /// cached (FR-020).
     ///
     /// The directory is the one [`Self::open_shell`] and `start_session` spawn in,
     /// `SessionLocation::cwd` of the catalog entry. A session the catalog does not hold drops
@@ -4997,37 +4857,6 @@ impl DaemonState {
         snapshot
     }
 
-    /// Overlay each summary's runtime-only fields — `activity`, the live OSC-0 title, and the input
-    /// high-water mark — from the live registry (US2, T046/T047; T110/FR-028a). Durable state (the
-    /// catalog) never carries activity (H3/A4), the persisted `label` lags the terminal title, and
-    /// the `InputReceiver` lives with the session rather than the catalog, so all three are projected
-    /// here at snapshot time. A session with no live entry keeps the catalog's values (activity
-    /// `Unknown`, the persisted label, input serial `0`).
-    ///
-    /// `input_serial` is what lets a **new client process** drive a session it did not start: its
-    /// stamper is empty, so without this it would stamp `0` into a receiver already at `N` and have
-    /// every keystroke discarded as `Stale` (BUG-006).
-    /// How one client is named to another: build **and** window instance (`010` BUG-022).
-    ///
-    /// A client that has already gone is named by a placeholder whose nonce is empty, so it can
-    /// never compare equal to a live window's instance — a "who holds it" answer about a
-    /// connection that no longer exists must not read as "you do".
-    fn identify(inner: &Inner, id: ClientId) -> ClientIdentity {
-        inner
-            .clients
-            .get(&id)
-            .map(|c| c.identity.clone())
-            .unwrap_or_else(|| {
-                ClientIdentity::new(
-                    "(a client that has since disconnected)",
-                    ClientInstance {
-                        pid: 0,
-                        nonce: String::new(),
-                    },
-                )
-            })
-    }
-
     fn overlay_live_summaries(inner: &Inner, summaries: &mut [SessionSummary]) {
         for summary in summaries {
             summary.binding_notice = inner.binding_notices.get(&summary.id).cloned();
@@ -5120,10 +4949,7 @@ impl DaemonState {
 
     /// Register a client, returning its id and the receiver its writer task drains. Increments the
     /// connected-client count (FR-002).
-    pub fn register(
-        &self,
-        identity: ClientIdentity,
-    ) -> (ClientId, mpsc::UnboundedReceiver<Frame<DaemonMsg>>) {
+    pub fn register(&self) -> (ClientId, mpsc::UnboundedReceiver<Frame<DaemonMsg>>) {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::unbounded_channel();
         {
@@ -5144,14 +4970,7 @@ impl DaemonState {
                     let _ = tx.send(Frame::Control(input));
                 }
             }
-            inner.clients.insert(
-                id,
-                ClientHandle {
-                    tx,
-                    identity,
-                    viewed: HashMap::new(),
-                },
-            );
+            inner.clients.insert(id, ClientHandle { tx });
         }
         self.presence
             .lock()
@@ -5166,7 +4985,6 @@ impl DaemonState {
         {
             let mut inner = self.lock();
             inner.clients.remove(&id);
-            inner.attachments.retain(|_, att| att.client != id);
             inner.views.remove(id);
         }
         // After `inner` is released: the lock order is `setup`, then `inner`.
@@ -5213,7 +5031,6 @@ impl DaemonState {
     /// gone. Idempotent, and safe to interleave with `deregister`.
     pub fn release_attachments(&self, id: ClientId) {
         let mut inner = self.lock();
-        inner.attachments.retain(|_, att| att.client != id);
         // Its view goes with it: a stale report would keep a session "in view" until `deregister`.
         inner.views.remove(id);
     }
@@ -5328,106 +5145,6 @@ impl DaemonState {
     /// the same ordered channel the writer drains. `None` if the client has gone.
     pub fn frame_sender(&self, id: ClientId) -> Option<mpsc::UnboundedSender<Frame<DaemonMsg>>> {
         self.lock().clients.get(&id).map(|c| c.tx.clone())
-    }
-
-    /// Attach `id` to `project`. A second attach on a held project is refused with an actionable
-    /// takeover offer unless `force`, in which case the prior holder is `Displaced` (FR-023/024).
-    /// Returns the project's session summaries on success.
-    pub fn attach(
-        &self,
-        id: ClientId,
-        project: PathBuf,
-        force: bool,
-    ) -> Result<Vec<SessionSummary>, RefusalReason> {
-        let mut inner = self.lock();
-
-        if let Some(att) = inner.attachments.get(&project) {
-            if att.client != id {
-                if !force {
-                    let holder = Self::identify(&inner, att.client);
-                    return Err(RefusalReason::ProjectBusy {
-                        project,
-                        holder,
-                        since_secs: att.since.elapsed().as_secs(),
-                    });
-                }
-                // Forced takeover: notify the displaced holder, but do NOT terminate it (T4).
-                let displaced = att.client;
-                let by = Self::identify(&inner, id);
-                if let Some(prev) = inner.clients.get(&displaced) {
-                    let _ = prev.tx.send(Frame::Control(DaemonMsg::Displaced {
-                        project: project.clone(),
-                        by,
-                    }));
-                }
-            }
-        }
-
-        inner.attachments.insert(
-            project.clone(),
-            Attachment {
-                client: id,
-                since: Instant::now(),
-            },
-        );
-        let mut sessions = inner.catalog.sessions_for(&project);
-        Self::overlay_live_summaries(&inner, &mut sessions);
-        Ok(sessions)
-    }
-
-    /// Release `id`'s attachment on `project` (if it holds it).
-    pub fn detach(&self, id: ClientId, project: &Path) {
-        let mut inner = self.lock();
-        if inner.attachments.get(project).map(|a| a.client) == Some(id) {
-            inner.attachments.remove(project);
-        }
-        if let Some(client) = inner.clients.get_mut(&id) {
-            client.viewed.remove(project);
-        }
-    }
-
-    /// Record which session a client is viewing for a project (FR-016), and remember it durably
-    /// so reopening the application lands there (feature 025, FR-001).
-    ///
-    /// Two records, deliberately different in lifetime. `client.viewed` is per connection and dies
-    /// with it — it is what the daemon streams output to. The catalog's memory outlives every
-    /// process, and is what a launch reads.
-    ///
-    /// **Only a `Some` is remembered.** A report of no session does not clear the memory: the
-    /// pointer goes to nothing for reasons the user never took — closing a session, an internal
-    /// cleanup — and erasing the memory on those would silently cost them the place they would
-    /// have returned to. A memory naming a session that can no longer be shown is harmless,
-    /// because restoring declines it (feature 025, FR-005a).
-    ///
-    /// A write failure is logged rather than propagated: losing the memory for one project is not
-    /// a reason to fail the message that reports it, and the session the user is viewing is
-    /// unaffected either way.
-    pub fn set_viewed(&self, id: ClientId, project: PathBuf, session: Option<SessionId>) {
-        let mut inner = self.lock();
-        if let Some(client) = inner.clients.get_mut(&id) {
-            client.viewed.insert(project.clone(), session);
-        }
-        if let Some(session) = session {
-            if let Err(err) = inner.catalog.remember_foreground(&project, session) {
-                tracing::warn!(
-                    project = %project.display(),
-                    %err,
-                    "could not persist the last-used session for this project"
-                );
-            }
-        }
-    }
-
-    /// Store a project's pane layout (feature 484, `SetPaneLayout`). Returns whether it was
-    /// accepted: an unusable layout is logged and dropped, and the stored one stays.
-    pub fn set_pane_layout(&self, project: &Path, layout: Option<&str>) -> bool {
-        match self.lock().catalog.set_pane_layout(project, layout) {
-            Ok(_) => true,
-            Err(err) => {
-                tracing::warn!(project = %project.display(), %err, "pane layout not stored");
-                false
-            }
-        }
     }
 
     /// Apply one catalog settings change under the state lock, then push `SettingsChanged` to every
@@ -6285,120 +6002,6 @@ impl DaemonState {
         Self::broadcast_locked(inner, vec![msg]);
     }
 
-    /// The `ReviewChanged` pushes a client that has just attached to `project` is owed: one per
-    /// entry with comments or marks (feature 482, review-wire; feature 1271, RM3).
-    pub fn review_pushes_on_attach(&self, project: &Path) -> Vec<DaemonMsg> {
-        let mut inner = self.lock();
-        let inner = &mut *inner;
-        inner.reviews.pushes_on_attach(&inner.catalog, project)
-    }
-
-    /// The `RunGroupsChanged` a client that has just attached to `project` is owed (feature 483).
-    pub fn run_groups_on_attach(&self, project: &Path) -> DaemonMsg {
-        let mut inner = self.lock();
-        let inner = &mut *inner;
-        inner.runs.changed(&mut inner.catalog, project)
-    }
-
-    /// Record a new run group of `project`, written before it is held (feature 483, W5). Pushes
-    /// nothing: the caller answers first, then [`Self::broadcast_run_groups`].
-    pub fn add_run_group(
-        &self,
-        project: &Path,
-        group: micold_core::coordination::runs::RunGroup,
-    ) -> Result<(), crate::review::comments::Refusal> {
-        let mut inner = self.lock();
-        let inner = &mut *inner;
-        inner.runs.add(&mut inner.catalog, project, group)
-    }
-
-    /// A copy of run group `group` of `project` (feature 483).
-    pub fn run_group(
-        &self,
-        project: &Path,
-        group: micold_core::coordination::runs::GroupId,
-    ) -> Option<micold_core::coordination::runs::RunGroup> {
-        let mut inner = self.lock();
-        let inner = &mut *inner;
-        inner.runs.group(&mut inner.catalog, project, group)
-    }
-
-    /// Record run `number` as `group`'s winner once the base branch moved (feature 483, W3). Pushes
-    /// nothing: the caller answers first, then [`Self::broadcast_run_groups`]. `false` when nothing
-    /// changed.
-    pub fn record_pick(
-        &self,
-        project: &Path,
-        group: micold_core::coordination::runs::GroupId,
-        number: u8,
-    ) -> bool {
-        let mut inner = self.lock();
-        let inner = &mut *inner;
-        inner
-            .runs
-            .pick(&mut inner.catalog, project, group, number)
-            .is_some()
-    }
-
-    /// Dismiss run group `group` of `project`, leaving its worktrees, branches and sessions
-    /// (feature 483, W4). Pushes nothing: the caller answers first, then
-    /// [`Self::broadcast_run_groups`].
-    pub fn dismiss_run_group(
-        &self,
-        project: &Path,
-        group: micold_core::coordination::runs::GroupId,
-    ) -> Result<(), crate::review::comments::Refusal> {
-        let mut inner = self.lock();
-        let inner = &mut *inner;
-        inner.runs.dismiss(&mut inner.catalog, project, group)
-    }
-
-    /// Take the run of the deleted worktree `dir_name` out of its group, and push the project's
-    /// run groups when one changed (feature 483, W5, FR-008).
-    pub fn forget_run_worktree(&self, project: &Path, dir_name: &str) {
-        let mut inner = self.lock();
-        let inner = &mut *inner;
-        if let Some(msg) = inner
-            .runs
-            .forget_worktree(&mut inner.catalog, project, dir_name)
-        {
-            Self::broadcast_locked(inner, vec![msg]);
-        }
-    }
-
-    /// Push `project`'s run groups to every client (feature 483).
-    pub fn broadcast_run_groups(&self, project: &Path) {
-        let mut inner = self.lock();
-        let inner = &mut *inner;
-        let msg = inner.runs.changed(&mut inner.catalog, project);
-        Self::broadcast_locked(inner, vec![msg]);
-    }
-
-    /// Move a run to `status` (and record its session) when the transition is allowed, and push
-    /// the project's run groups (feature 483, W2). `false` when nothing changed: the group is no
-    /// longer held, or the transition is not allowed.
-    pub fn set_run_status(
-        &self,
-        project: &Path,
-        group: micold_core::coordination::runs::GroupId,
-        number: u8,
-        status: micold_core::coordination::runs::RunStatus,
-        session: Option<SessionId>,
-    ) -> bool {
-        let mut inner = self.lock();
-        let inner = &mut *inner;
-        match inner
-            .runs
-            .set_run(&mut inner.catalog, project, group, number, status, session)
-        {
-            Some(msg) => {
-                Self::broadcast_locked(inner, vec![msg]);
-                true
-            }
-            None => false,
-        }
-    }
-
     /// Run `f` on the setup runs under their lock, then send what it queued, still under it, so
     /// pushes leave in the order the changes were made (feature 1289). `f` does no I/O. The state
     /// lock is taken only when there is something to send.
@@ -6443,11 +6046,6 @@ impl DaemonState {
             return None;
         }
         self.offered_clis().map(|_| Arc::clone(&self.setup_turn))
-    }
-
-    /// What a client attaching to `project` is sent about its setup runs (feature 1289, FR-018).
-    pub fn setup_on_attach(&self, project: &Path) -> Vec<DaemonMsg> {
-        self.setup(|runs, _| runs.on_attach(project))
     }
 
     /// Replace `project`'s setup command (`ProjectSetupSet`, contract C1); `None` clears it. Never
@@ -7070,182 +6668,6 @@ impl DaemonState {
                 }
             }
         }
-    }
-
-    /// Begin the switch of `session` to kind `to` that `ClientMsg::SessionSwitchKind` asks for
-    /// (#943 R8 steps 1–3, contracts/wire.md): refused for another CLI than Claude Code, a
-    /// `command` that is not a terminal-only command of a switch to terminal, a switch the other
-    /// way already running and, unless `confirmed`, work in progress; answered at once when the
-    /// session already has kind `to` or a switch to `to` is running. Otherwise the new kind is
-    /// saved and broadcast, the session is marked switching and its queue held, and the switch is
-    /// [`KindSwitch::Begun`] for `ops::switch_kind`. In the caller's order of requests, so a
-    /// message sent after it is queued on hold.
-    pub fn begin_switch(
-        &self,
-        session: SessionId,
-        to: SessionKind,
-        command: Option<String>,
-        confirmed: bool,
-    ) -> KindSwitch {
-        let begun = {
-            let mut guard = self.lock();
-            let inner = &mut *guard;
-            match Self::switch_locked(inner, session, to, command, confirmed) {
-                Ok(Some(begun)) => begun,
-                Ok(None) => return KindSwitch::Answered(Ok(())),
-                Err(refusal) => return KindSwitch::Answered(Err(refusal)),
-            }
-        };
-        tracing::info!(session = %session.0, ?to, "session switching kind");
-        self.broadcast_catalog();
-        KindSwitch::Begun(begun)
-    }
-
-    /// [`Self::begin_switch`] under the state lock: `Ok(None)` when there is nothing to do.
-    fn switch_locked(
-        inner: &mut Inner,
-        session: SessionId,
-        to: SessionKind,
-        command: Option<String>,
-        confirmed: bool,
-    ) -> Result<Option<BegunSwitch>, SwitchRefusal> {
-        let (cwd, cli, kind) = inner
-            .catalog
-            .workspace()
-            .find_session(session)
-            .map(|(project, s)| (s.location.cwd(project), s.provider, s.kind))
-            .ok_or(SwitchRefusal::NoSession)?;
-        if SessionKind::Structured.check(cli).is_err() {
-            return Err(SwitchRefusal::NotClaude(cli));
-        }
-        if let Some(command) = &command {
-            Self::check_switch_command(inner, session, to, command)?;
-        }
-        match inner.switching.get(&session) {
-            Some(&running) if running == to => return Ok(None),
-            Some(_) => return Err(SwitchRefusal::SwitchInProgress),
-            None => {}
-        }
-        if kind == to && command.is_some() {
-            return Err(SwitchRefusal::BadCommand(
-                "The session already is a terminal session: type the command there".into(),
-            ));
-        }
-        if kind == to {
-            return Ok(None);
-        }
-        if !confirmed {
-            if let Some(why) = Self::work_in_progress(inner, session) {
-                return Err(SwitchRefusal::NeedsConfirmation(why));
-            }
-        }
-        inner
-            .catalog
-            .set_kind(session, to)
-            .map_err(|e| SwitchRefusal::NotSaved(e.to_string()))?;
-        inner.switching.insert(session, to);
-        if let Some(input) = inner.structured_inputs.get_mut(&session) {
-            input.on_switch();
-        }
-        Self::broadcast_input(inner, session);
-        Ok(Some(BegunSwitch {
-            session,
-            to,
-            command,
-            cwd,
-            cli,
-        }))
-    }
-
-    /// A switch's `command` is typed into a terminal, and only a terminal-only one is (FR-022), by
-    /// the command list `session`'s history holds.
-    fn check_switch_command(
-        inner: &Inner,
-        session: SessionId,
-        to: SessionKind,
-        command: &str,
-    ) -> Result<(), SwitchRefusal> {
-        use micold_core::sessions::structured::commands::{classify_draft, DraftCommand};
-        if to == SessionKind::Structured {
-            return Err(SwitchRefusal::BadCommand(
-                "Only a switch to the terminal takes a command".into(),
-            ));
-        }
-        match classify_draft(command, &Self::command_list_of(inner, session)) {
-            DraftCommand::TerminalOnly(_) => Ok(()),
-            DraftCommand::Send
-            | DraftCommand::Model(_)
-            | DraftCommand::Effort(_)
-            | DraftCommand::Shortcuts => Err(SwitchRefusal::BadCommand(
-                "The command of a switch to the terminal must be one that needs the terminal"
-                    .into(),
-            )),
-        }
-    }
-
-    /// What a switch of `session` would end (FR-021): a turn in progress, a pending permission
-    /// request, or a terminal CLI that reports it is working; `None` when nothing.
-    fn work_in_progress(inner: &Inner, session: SessionId) -> Option<&'static str> {
-        if inner.prompts.has_pending(session) {
-            return Some("A permission request is waiting; switching now withdraws it");
-        }
-        let live = inner.sessions.get(&session)?;
-        match live.procs.get(&SessionProcess::Primary)? {
-            Proc::Structured(child) if child.is_running() && !child.turn().is_idle() => {
-                Some("A turn is in progress; switching now ends it")
-            }
-            Proc::Pty { .. } if live.activity.signal() == &ActivitySignal::Working => {
-                Some("Claude Code is working; switching now ends its work")
-            }
-            _ => None,
-        }
-    }
-
-    /// Note in `session`'s event history that it switched to `to` (#943 R8, FR-023), after its
-    /// earlier process's last event: the pair of notes brackets the terminal period. A session
-    /// with no event history, in this run or saved, gets none. **Blocking**: a saved history is
-    /// read.
-    pub fn note_kind_switched(&self, session: SessionId, to: SessionKind) {
-        if let Some(stream) = self.event_stream_loading(session, false) {
-            stream.push(micold_core::sessions::structured::StructuredEvent::KindSwitched { to });
-        }
-    }
-
-    /// How a switch launches `session`'s CLI (FR-020): resuming its conversation when the CLI
-    /// recorded one, or when where it records them is unknown; a new one otherwise. **Blocking**.
-    pub fn switch_launch(&self, session: SessionId) -> LaunchMode {
-        let found = self
-            .lock()
-            .catalog
-            .workspace()
-            .find_session(session)
-            .map(|(project, s)| (s.provider, s.location.cwd(project), s.resume_handle()));
-        let Some((cli, cwd, handle)) = found else {
-            return LaunchMode::Resume;
-        };
-        let provider = cli.provider();
-        match provider.config_dir() {
-            Some(config) if !provider.has_recorded_conversation(&config, &cwd, handle) => {
-                LaunchMode::Fresh
-            }
-            _ => LaunchMode::Resume,
-        }
-    }
-
-    /// The switch of `session` is over (#943 R8 step 5): messages go out again as the queue allows,
-    /// which a queue held by the switch does not until **Send queued**. The delivery that makes,
-    /// for [`Self::deliver`].
-    pub fn switch_ended(&self, session: SessionId) -> Option<Delivery> {
-        let mut guard = self.lock();
-        let inner = &mut *guard;
-        inner.switching.remove(&session);
-        let delivery = Self::pump_locked(inner, session);
-        let activity = Self::follow_turn(inner, session, delivery.is_some(), false);
-        Self::save_queue_locked(inner, session);
-        Self::broadcast_input(inner, session);
-        drop(guard);
-        self.after_turn_activity(activity);
-        delivery
     }
 
     /// A session's CLI answered an effort change deferred past a turn (#1554 FR-005): a refused one
@@ -7947,38 +7369,6 @@ impl DaemonState {
             .collect()
     }
 
-    /// Add `hosts` to the SSH aliases of github.com a client reported (#1475); `true` when the set
-    /// grew. Added to, never replaced: two windows may each have resolved only some of them.
-    pub fn remember_ssh_github_aliases(&self, hosts: Vec<String>) -> bool {
-        let mut known = self
-            .ssh_github_aliases
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let before = known.len();
-        // Bounded: a client cannot grow the daemon's memory without limit.
-        for host in hosts {
-            if known.len() >= MAX_SSH_GITHUB_ALIASES {
-                break;
-            }
-            known.insert(host.to_ascii_lowercase());
-        }
-        let changed = known.len() != before;
-        drop(known);
-        if changed {
-            // A project row's GitHub repository may now resolve (#2126).
-            self.lock().catalog.forget_identities();
-        }
-        changed
-    }
-
-    /// The SSH aliases of github.com the clients reported (#1475).
-    pub fn ssh_github_aliases(&self) -> std::collections::BTreeSet<String> {
-        self.ssh_github_aliases
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    }
-
     /// `remotes` with each SSH alias of github.com rewritten to its `ssh://git@github.com/…` form
     /// (#1475): the aliases the client reported first, then, for a host-process daemon only, this
     /// machine's own `ssh -G`. A container daemon has no `~/.ssh` and never asks its own `ssh`.
@@ -7987,7 +7377,7 @@ impl DaemonState {
         &self,
         remotes: Vec<micold_core::workspaces::git::GitRemote>,
     ) -> Vec<micold_core::workspaces::git::GitRemote> {
-        resolve_ssh_aliases_known(&self.ssh_github_aliases(), remotes)
+        resolve_ssh_aliases(remotes)
     }
 
     /// A known project's repo path + whether it is a git repository. `None` if unknown.
@@ -8248,11 +7638,6 @@ impl DaemonState {
         }
     }
 
-    /// Start showing `path` among `project`'s worktrees, persisting it (016 BUG-002, FR-027).
-    pub fn include_worktree(&self, project: &Path, path: &Path) -> io::Result<()> {
-        self.lock().catalog.include_worktree(project, path)
-    }
-
     /// What `project` offers to attach: the stored provider sessions the catalog lacks (feature
     /// 552, FR-009). **Blocking**: it re-reads git so the list is live. Read-only toward the
     /// repository and the provider stores.
@@ -8320,277 +7705,6 @@ impl DaemonState {
                 only,
             },
         )
-    }
-
-    /// Attach `targets` under `project` (feature 582). **Blocking**: a session target reads the
-    /// provider stores.
-    ///
-    /// A session target is found again in a fresh discovery limited to its id, so a stale list
-    /// cannot attach what is gone; it then joins the catalog as an idle entry that no provider
-    /// process backs (FR-008).
-    ///
-    /// Into a location that has a session (feature 776) the item is refused with
-    /// `LocationHasSession`, naming the occupant, unless it carries `replace` (the occupant's
-    /// processes are stopped, the resumed session takes its place and its main role, FR-007) or
-    /// `allow_additional_session` (it is added beside as a helper, FR-008c); both on one item is
-    /// malformed and refused. A batch of several items catalogues only the most recent session per
-    /// location (FR-012); a single item is the user's pick and is never capped.
-    pub fn attach_apply(
-        &self,
-        project: &Path,
-        targets: &[micold_core::workspaces::attach::AttachItem],
-    ) -> io::Result<Vec<micold_core::workspaces::attach::AttachResult>> {
-        use micold_core::sessions::occupancy::{ExistingSession, Occupancy};
-        use micold_core::workspaces::attach::{
-            cap_per_location, AttachItem, AttachOutcome, AttachResult, AttachTarget, RefuseReason,
-            ResumableSession, ResumableStatus,
-        };
-
-        /// What the discovery step made of one item.
-        enum Step {
-            Settled(AttachOutcome, Option<ExistingSession>),
-            Known,
-            Candidate(ResumableSession),
-        }
-        use micold_core::sessions::occupancy::Additional;
-        let location_of = |target: &AttachTarget| match target {
-            AttachTarget::Default => SessionLocation::Default,
-            AttachTarget::Worktree { dir_name } => SessionLocation::Worktree(dir_name.clone()),
-        };
-
-        let mut steps = Vec::with_capacity(targets.len());
-        for item in targets {
-            let AttachItem::Session {
-                id,
-                replace,
-                allow_additional_session,
-            } = item;
-            if *replace && *allow_additional_session {
-                steps.push(Step::Settled(
-                    AttachOutcome::Refused(RefuseReason::Unavailable),
-                    None,
-                ));
-                continue;
-            }
-            let only: BTreeSet<Uuid> = [*id].into();
-            let (live, known) = {
-                let inner = self.lock();
-                (
-                    inner.worktrees.get(project).cloned().unwrap_or_default(),
-                    inner
-                        .catalog
-                        .known_session_ids(project)
-                        .into_iter()
-                        .collect::<BTreeSet<Uuid>>(),
-                )
-            };
-            let found = self
-                .discover_resumable_sessions(project, &live, &known, Some(&only))
-                .sessions
-                .into_iter()
-                .find(|s| s.id == *id);
-            steps.push(match found {
-                // Already in the catalog: the catalog says whether it is running.
-                None if known.contains(id) => Step::Known,
-                None => Step::Settled(AttachOutcome::Refused(RefuseReason::Unavailable), None),
-                Some(s) if matches!(s.status, ResumableStatus::Unresumable(_)) => {
-                    Step::Settled(AttachOutcome::Refused(RefuseReason::Unavailable), None)
-                }
-                Some(s) => Step::Candidate(s),
-            });
-        }
-
-        // A batch keeps the most recent candidate per location and none for an occupied one; the
-        // others stay resumable (FR-012). An item that asked for replace or keep both is explicit.
-        if targets.len() > 1 {
-            let plain = |i: usize| {
-                matches!(
-                    &targets[i],
-                    AttachItem::Session {
-                        replace: false,
-                        allow_additional_session: false,
-                        ..
-                    }
-                )
-            };
-            let candidates: Vec<(usize, AttachTarget, std::time::SystemTime)> = steps
-                .iter()
-                .enumerate()
-                .filter_map(|(i, step)| match step {
-                    Step::Candidate(s) if plain(i) => Some((i, s.target.clone(), s.last_activity)),
-                    _ => None,
-                })
-                .collect();
-            let occupied: BTreeSet<AttachTarget> = {
-                let inner = self.lock();
-                candidates
-                    .iter()
-                    .filter(|(_, t, _)| {
-                        matches!(
-                            inner.catalog.occupancy(project, &location_of(t)),
-                            Occupancy::Taken(_)
-                        )
-                    })
-                    .map(|(_, t, _)| t.clone())
-                    .collect()
-            };
-            let kept: BTreeSet<usize> =
-                cap_per_location(candidates.clone(), &occupied, |(_, t, at)| (t.clone(), *at))
-                    .into_iter()
-                    .map(|(i, _, _)| i)
-                    .collect();
-            for (i, target, _) in &candidates {
-                if kept.contains(i) {
-                    continue;
-                }
-                let existing = match self.lock().catalog.occupancy(project, &location_of(target)) {
-                    Occupancy::Taken(existing) => Some(existing),
-                    // Another candidate of this batch took the location.
-                    Occupancy::Free => candidates
-                        .iter()
-                        .find(|(k, t, _)| kept.contains(k) && t == target)
-                        .and_then(|(k, _, _)| match &steps[*k] {
-                            Step::Candidate(s) => Some(ExistingSession {
-                                id: SessionId::from_uuid(s.id),
-                                name: s.title.clone().unwrap_or_default(),
-                            }),
-                            _ => None,
-                        }),
-                };
-                steps[*i] = Step::Settled(
-                    AttachOutcome::Refused(RefuseReason::LocationHasSession),
-                    existing,
-                );
-            }
-        }
-
-        let mut results = Vec::with_capacity(targets.len());
-        for (item, step) in targets.iter().zip(steps) {
-            let AttachItem::Session {
-                id,
-                replace,
-                allow_additional_session,
-            } = item;
-            let (outcome, existing) = match step {
-                Step::Settled(outcome, existing) => (outcome, existing),
-                Step::Known => (
-                    self.lock()
-                        .catalog
-                        .attach_session(project, self.restored_stub(*id))
-                        .unwrap_or(AttachOutcome::Refused(RefuseReason::IoFailed)),
-                    None,
-                ),
-                Step::Candidate(s) => {
-                    let label = s
-                        .title
-                        .clone()
-                        .map_or(SessionLabel::Pending, SessionLabel::Derived);
-                    let session = Session::restored(
-                        SessionId::from_uuid(*id),
-                        location_of(&s.target),
-                        label,
-                        TerminalMode::AiCli,
-                        s.provider,
-                    );
-                    self.resume_into(
-                        project,
-                        session,
-                        *replace,
-                        Additional::from(*allow_additional_session),
-                    )
-                }
-            };
-            results.push(AttachResult {
-                item: item.clone(),
-                outcome,
-                existing,
-            });
-        }
-        Ok(results)
-    }
-
-    /// Put one resumed `session` into the catalog (feature 776): refused when its location has a
-    /// session, replacing it when `replace`, beside it when `additional`.
-    fn resume_into(
-        &self,
-        project: &Path,
-        session: Session,
-        replace: bool,
-        additional: micold_core::sessions::occupancy::Additional,
-    ) -> (
-        micold_core::workspaces::attach::AttachOutcome,
-        Option<micold_core::sessions::occupancy::ExistingSession>,
-    ) {
-        use micold_core::sessions::occupancy::Occupancy;
-        use micold_core::workspaces::attach::{AttachOutcome, RefuseReason};
-        let io_failed = || AttachOutcome::Refused(RefuseReason::IoFailed);
-        let leaving =
-            self.leaving(|at, s| replace && at == project && s.location == session.location);
-        let mut inner = self.lock();
-        let old = match (replace, inner.catalog.occupancy(project, &session.location)) {
-            (true, Occupancy::Taken(old)) => old,
-            _ => {
-                return inner
-                    .catalog
-                    .attach_session_as(project, session, additional)
-                    .unwrap_or((io_failed(), None));
-            }
-        };
-        // The record is archived once the new one is durable (research R7), and the old session's
-        // processes stop only then: a failed replace leaves the running session untouched. The
-        // new session starts no process here, so no two of them ever run (FR-008a).
-        let worktree = inner.catalog.session_worktree_dir(old.id);
-        let outcome = inner
-            .catalog
-            .replace_session(project, old.id, session)
-            .unwrap_or_else(|_| io_failed());
-        let ptys = if outcome == AttachOutcome::Attached {
-            Self::remove_live_by_ids(&mut inner, vec![old.id])
-        } else {
-            Vec::new()
-        };
-        drop(inner);
-        self.end_leaving(leaving, ptys);
-        if outcome == AttachOutcome::Attached {
-            self.revoke_tool_credentials(&[old.id]);
-            self.remove_pasted_images(old.id, worktree.as_deref());
-        }
-        (outcome, None)
-    }
-
-    /// A placeholder entry for [`Catalog::attach_session`] when the id is already in the catalog:
-    /// the catalog looks it up by id and never stores this.
-    fn restored_stub(&self, id: Uuid) -> Session {
-        Session::restored(
-            SessionId::from_uuid(id),
-            SessionLocation::Default,
-            SessionLabel::Pending,
-            TerminalMode::AiCli,
-            AiCli::ClaudeCode,
-        )
-    }
-
-    /// Stop showing `path` (016 BUG-002, FR-030).
-    pub fn exclude_worktree(&self, project: &Path, path: &Path) -> io::Result<()> {
-        self.lock().catalog.exclude_worktree(project, path)
-    }
-
-    /// `project`'s worktree at `path`, as the catalog snapshot now presents it (016 BUG-002).
-    ///
-    /// Read after a refresh, so it answers from live discovery rather than from what the caller
-    /// hoped: a path that was included but is no longer there simply is not here.
-    pub fn worktree_snapshot_at(
-        &self,
-        project: &Path,
-        path: &Path,
-    ) -> Option<micold_core::platform::protocol::messages::WorktreeSnapshot> {
-        self.catalog_snapshot()
-            .projects
-            .into_iter()
-            .find(|p| p.path == project)?
-            .worktrees
-            .into_iter()
-            .find(|w| w.path == path)
     }
 
     /// Discover sessions started outside this application, for every location of `project` and
@@ -9212,15 +8326,6 @@ impl DaemonState {
             .map_err(|e| format!("{}: {e}", project.path.display()))
     }
 
-    /// Record a known project as the active one (002 BUG-003). `Ok(false)` when the path is not a
-    /// known project or its folder is unavailable; nothing is persisted then.
-    pub fn activate_project(&self, path: &Path) -> io::Result<bool> {
-        self.lock().catalog.activate_project(
-            path,
-            &micold_core::workspaces::fs_scan::StdFolderScanner::new(),
-        )
-    }
-
     /// Forget a known project, dropping its discovery cache and returning its live primaries so the
     /// caller can `kill()` them outside the lock (T053, feature 014). A no-op for an unknown path.
     pub fn forget_project(&self, path: &Path) -> io::Result<Vec<Arc<PtySession>>> {
@@ -9234,19 +8339,12 @@ impl DaemonState {
             inner.worktrees.remove(path);
             // Feature 482 (W11): the catalog deleted its review file; memory forgets them too.
             inner.reviews.forget_project(path);
-            // Feature 483 (W5): and its run groups.
-            inner.runs.forget_project(path);
             let ptys = Self::remove_live_by_ids(&mut inner, ids.clone());
             (ids, ptys)
         };
         self.revoke_tool_credentials(&ids);
         self.end_vacant_locations();
         Ok(self.end_leaving(leaving, ptys))
-    }
-
-    /// Rename a project's display name (validated by the caller), persisting (T053).
-    pub fn rename_project(&self, path: &Path, name: &str) -> io::Result<()> {
-        self.lock().catalog.rename_project(path, name)
     }
 
     /// Delete (archive) a session and stop its live processes (T053). Returns the owning project
@@ -9283,22 +8381,6 @@ impl DaemonState {
                 tracing::warn!(session = %id.0, %err, "could not remove a session whose conversation is gone");
                 None
             }
-        }
-    }
-
-    /// Make `session` the main session of its location (FR-021) and push the catalog when the
-    /// record changed. A no-op for an unknown, archived or already-main id; a failed write is
-    /// logged and leaves the catalog as it was.
-    pub fn set_main(&self, session: SessionId) {
-        let changed = match self.lock().catalog.set_main(session) {
-            Ok(changed) => changed,
-            Err(err) => {
-                tracing::warn!(%session, %err, "could not persist the main session");
-                false
-            }
-        };
-        if changed {
-            self.broadcast_catalog();
         }
     }
 
@@ -9344,83 +8426,6 @@ impl DaemonState {
                 tracing::warn!(dir = %dir.display(), error = %e, "orphaned pasted images were not removed");
             }
         }
-    }
-
-    /// Prune (archive) empty sessions of `project` — those the AI CLI never recorded a conversation
-    /// for (FR-007a, T056). **Blocking**: it stats the provider's conversation store, so the caller
-    /// runs it off the async runtime. The filesystem checks happen **outside** the state lock (the
-    /// lock is taken only to gather candidates and, at the end, to archive). Live sessions are
-    /// excluded — a just-created session has no conversation yet but must not be pruned. Returns the
-    /// ids archived (empty ⇒ no write happened). The handler calls this only for an attached project,
-    /// so pruning always has an observer.
-    pub fn prune_empty_sessions(&self, project: &Path) -> io::Result<Vec<SessionId>> {
-        // 1. Candidates under the lock: non-archived and not currently live. Each carries its own
-        //    provider (feature 026) — this loop *archives* what it judges empty, so judging a mixed
-        //    set with one hoisted provider would silently archive every session of the other CLI.
-        let candidates: Vec<(SessionId, PathBuf, AiCli)> = {
-            let inner = self.lock();
-            inner
-                .catalog
-                .prunable_session_cwds(project)
-                .into_iter()
-                .filter(|(id, _, _)| !inner.sessions.contains_key(id))
-                .collect()
-        };
-        if candidates.is_empty() {
-            return Ok(Vec::new());
-        }
-        // 2. Off-lock: keep only those with NO recorded conversation, each asked of **its own**
-        //    provider. Config dirs are resolved once per provider and independently: one provider
-        //    being undeterminable must not condemn or spare the other's sessions, and an
-        //    undeterminable one still prunes nothing of its own (never drop a session on
-        //    uncertainty).
-        let mut config_dirs: HashMap<AiCli, Option<PathBuf>> = HashMap::new();
-        let empty: Vec<SessionId> = candidates
-            .into_iter()
-            .filter(|(id, cwd, which)| {
-                let provider = which.provider();
-                let config = config_dirs
-                    .entry(*which)
-                    .or_insert_with(|| provider.config_dir());
-                match config {
-                    // The session's own id, not its resume handle: a session that followed a
-                    // `/clear` recorded its own conversation before it, so it is never empty.
-                    Some(config) => {
-                        let empty = !provider.has_recorded_conversation(config, cwd, id.0);
-                        if empty {
-                            // BUG-1164: name each pruned session so a "missing session" report
-                            // can be traced.
-                            tracing::info!(
-                                session = %id.0,
-                                provider = ?which,
-                                cwd = %cwd.display(),
-                                "pruning empty session: no recorded conversation at that cwd"
-                            );
-                        }
-                        empty
-                    }
-                    None => false,
-                }
-            })
-            .map(|(id, _, _)| id)
-            .collect();
-        if empty.is_empty() {
-            return Ok(Vec::new());
-        }
-        // 3. Archive under the lock, persisting once.
-        let archived = {
-            let mut inner = self.lock();
-            let archived = inner.catalog.archive_session_ids(&empty)?;
-            // An archived session is never started again, so its carried history goes with it.
-            for id in &archived {
-                inner.carried.remove(id);
-            }
-            archived
-        };
-        self.broadcast_origin_events();
-        // An archived session no longer answers as itself (FR-011).
-        self.revoke_tool_credentials(&archived);
-        Ok(archived)
     }
 
     /// FR-006a/b: at service startup, present every session with a recorded AI-CLI conversation as
@@ -9642,17 +8647,14 @@ impl DaemonState {
         count
     }
 
-    /// The (non-archived) session summaries for a project, from durable state. Used to build the
-    /// `Attached` reply after any attach-time pruning so it reflects the pruned result.
+    /// The (non-archived) session summaries for a project, from durable state.
     ///
     /// **Not overlaid** — unlike every snapshot path, this does not run
     /// [`Self::overlay_live_summaries`], so each summary carries the catalog's defaults for the
     /// runtime-only fields: `activity` is always `Unknown`, `title` is the persisted label rather
     /// than the live OSC-0 title, and `input_serial` is `0` even for a session the daemon has been
-    /// driving for hours. Correct for what `Attached` is (an acknowledgement naming the project's
-    /// sessions), and harmless because a `CatalogChanged` built from the real snapshot follows every
-    /// `Attached` — but it means a client MUST NOT adopt these values as state. Seeding an input
-    /// counter from one would re-create BUG-006 exactly.
+    /// driving for hours. A client MUST NOT adopt these values as state: seeding an input counter from
+    /// one would re-create BUG-006 exactly.
     pub fn sessions_for(&self, project: &Path) -> Vec<SessionSummary> {
         self.lock().catalog.sessions_for(project)
     }
@@ -10385,13 +9387,6 @@ impl DaemonState {
         Some(stream)
     }
 
-    /// Whether `id` has a saved event history that a viewer would load (research R14).
-    pub fn has_saved_events(&self, id: SessionId) -> bool {
-        self.history_store
-            .get()
-            .is_some_and(|store| store.has_events(id))
-    }
-
     /// What a [`ClientMsg::ReadStructuredEvents`] of `session` in `project` is served from (#1732
     /// R9): the session's event stream (`Some`), or none yet because it never ran and saved
     /// nothing (`None`: an empty history). Takes no attachment, lock or view. **Blocking**: it may
@@ -10536,7 +9531,6 @@ impl DaemonState {
             id,
             LiveSession {
                 procs,
-                attached: SessionProcess::Primary,
                 input: InputReceiver::new(),
                 activity: Activity::new(),
                 turn: Turn::default(),
@@ -10609,7 +9603,7 @@ impl DaemonState {
             .spawn(move || {
                 let deadline = std::time::Instant::now() + BIND_WINDOW;
                 loop {
-                    if state.live_session(id).is_none() {
+                    if state.primary_pty(id).is_none() {
                         return;
                     }
                     if state.try_bind(id, provider, &config_dir, &cwd, since) {
@@ -11334,7 +10328,7 @@ impl DaemonState {
             // reported here while its spinner waited for the next drain (feature 613 CI flake on
             // `a_copilot_session_is_watched_by_its_event_log…`).
             // A spinner glyph seen since the last drain is positive `Working` evidence.
-            if let Some(proc) = live.procs.get(&live.attached) {
+            if let Some(proc) = live.procs.get(&SessionProcess::Primary) {
                 if proc.pty().is_some_and(|pty| pty.signals().take_spinner()) {
                     let before = live.activity.signal().clone();
                     live.activity.apply(ActivityEvent::SpinnerObserved);
@@ -11910,7 +10904,7 @@ impl DaemonState {
     pub fn resumes_on_message(&self, session: SessionId) -> bool {
         use micold_core::sessions::session::SessionLifecycle;
         let inner = self.lock();
-        if inner.sessions.contains_key(&session) || inner.switching.contains_key(&session) {
+        if inner.sessions.contains_key(&session) {
             return false;
         }
         inner
@@ -12036,9 +11030,6 @@ impl DaemonState {
     /// process runs and the queue is not on hold (#941 R2: called at the end of every lock section
     /// that changes the queue, the hold or the turn). The caller writes it off the lock.
     fn pump_locked(inner: &mut Inner, session: SessionId) -> Option<Delivery> {
-        if inner.switching.contains_key(&session) {
-            return None;
-        }
         let child = Arc::clone(Self::structured_primary(inner, session)?);
         if !child.is_running() {
             return None;
@@ -12096,18 +11087,6 @@ impl DaemonState {
     ) -> Result<Option<Delivery>, UserMessageRefusal> {
         let mut guard = self.lock();
         let inner = &mut *guard;
-        if inner.switching.contains_key(&session) {
-            // Neither the process being ended nor the one starting gets it (#943 FR-025).
-            Self::refuse_app_handled(inner, session, &message.text)?;
-            inner
-                .structured_inputs
-                .entry(session)
-                .or_default()
-                .queue_held(message, client)?;
-            Self::save_queue_locked(inner, session);
-            Self::broadcast_input(inner, session);
-            return Ok(None);
-        }
         let child = match inner
             .sessions
             .get(&session)
@@ -12477,9 +11456,7 @@ impl DaemonState {
         process: Option<SessionProcess>,
     ) -> bool {
         let inner = self.lock();
-        let target = process
-            .or_else(|| inner.sessions.get(&session).map(|live| live.attached))
-            .unwrap_or(SessionProcess::Primary);
+        let target = process.unwrap_or(SessionProcess::Primary);
         target == SessionProcess::Primary
             && Self::kind_of(&inner, session) == Some(SessionKind::Structured)
     }
@@ -12504,13 +11481,6 @@ impl DaemonState {
             .get(&SessionProcess::Primary)
             .and_then(Proc::terminal)
             .map(|(_, framer)| framer)
-    }
-
-    /// The *attached* process's PTY handle, if the daemon is hosting the session.
-    pub fn live_session(&self, session: SessionId) -> Option<Arc<PtySession>> {
-        let inner = self.lock();
-        let live = inner.sessions.get(&session)?;
-        live.procs.get(&live.attached).and_then(Proc::pty).cloned()
     }
 
     /// Whether the daemon hosts any process of `session`, a structured one included (a PTY count
@@ -12602,37 +11572,6 @@ impl DaemonState {
             .terminal()
     }
 
-    /// The process currently attached for `session`, if it is live.
-    pub fn attached_process(&self, session: SessionId) -> Option<SessionProcess> {
-        self.lock().sessions.get(&session).map(|l| l.attached)
-    }
-
-    /// The *attached* process's framer (used by the view-stream task and the scrollback handler).
-    pub fn session_framer(&self, session: SessionId) -> Option<Arc<Mutex<Framer>>> {
-        let inner = self.lock();
-        let live = inner.sessions.get(&session)?;
-        live.procs
-            .get(&live.attached)
-            .and_then(Proc::terminal)
-            .map(|(_, framer)| framer)
-    }
-
-    /// Attach `process` (make it the streamed + driven one). Returns the new attached process's
-    /// `(pty, framer)` so the caller can restart the view stream, or `None` if it isn't live.
-    pub fn attach_process(
-        &self,
-        session: SessionId,
-        process: SessionProcess,
-    ) -> Option<(Arc<PtySession>, Arc<Mutex<Framer>>)> {
-        let mut inner = self.lock();
-        let live = inner.sessions.get_mut(&session)?;
-        if !live.procs.contains_key(&process) {
-            return None;
-        }
-        live.attached = process;
-        live.procs.get(&process)?.terminal()
-    }
-
     /// Open (spawn) a shell instance for a session (feature 011). Idempotent — an already-open
     /// instance is a no-op. The shell shares the session's id (for its frames) but has its own PTY,
     /// input log, and framer. cwd/scrollback come from the catalog; the PTY fork happens outside the
@@ -12707,7 +11646,6 @@ impl DaemonState {
                     session,
                     LiveSession {
                         procs,
-                        attached: key,
                         input: InputReceiver::new(),
                         activity: Activity::new(),
                         turn: Turn::default(),
@@ -12726,36 +11664,6 @@ impl DaemonState {
             }
         }
         Ok(())
-    }
-
-    /// Close (kill) a session's shell instance. If it was the attached one, attachment falls back to
-    /// `Primary`; the new attached `(pty, framer)` is returned so the caller can restart the stream.
-    /// The killed process is dropped *outside* the state lock (its teardown may block).
-    pub fn close_shell(
-        &self,
-        session: SessionId,
-        instance: ShellInstanceId,
-    ) -> Option<(Arc<PtySession>, Arc<Mutex<Framer>>)> {
-        let key = SessionProcess::Shell(instance);
-        let (_removed, reattach) = {
-            let mut inner = self.lock();
-            // A closed instance can be opened again under the same id (that is what restart is), so
-            // its death must be announceable a second time (BUG-003).
-            inner.announced_dead_shells.remove(&(session, instance));
-            let live = inner.sessions.get_mut(&session)?;
-            let removed = live.procs.remove(&key);
-            let reattach = if live.attached == key {
-                live.attached = SessionProcess::Primary;
-                live.procs
-                    .get(&SessionProcess::Primary)
-                    .and_then(Proc::terminal)
-            } else {
-                None
-            };
-            (removed, reattach)
-        };
-        // `_removed` (the killed process) drops here, outside the lock.
-        reattach
     }
 
     /// Drive one input batch into a session's PTY, enforcing the append-only input contract (G2,
@@ -12869,12 +11777,12 @@ impl DaemonState {
             let mut inner = self.lock();
             inner.sessions.get_mut(&session).and_then(|live| {
                 // Classify against the *session-level* input log (matches the client's per-session
-                // stamper), then write to whichever process is attached.
+                // stamper), then write to the process addressed.
                 let outcome = live.input.accept(serial);
                 // Read *after* `accept`: a stale serial leaves the high-water mark unmoved, so this
                 // is the serial the client should have sent — the number a diagnostic needs (T113).
                 let expected = live.input.expected();
-                let target = process.unwrap_or(live.attached);
+                let target = process.unwrap_or(SessionProcess::Primary);
                 live.procs
                     .get(&target)
                     .and_then(Proc::pty)
@@ -12935,11 +11843,6 @@ impl DaemonState {
     /// mutator, and the drift would show up as a daemon stopping with a window open.
     pub fn client_count(&self) -> usize {
         self.presence().connected()
-    }
-
-    /// Whether `project` currently has an attachment (test/observability).
-    pub fn is_attached(&self, project: &Path) -> bool {
-        self.lock().attachments.contains_key(project)
     }
 }
 
@@ -13877,21 +12780,17 @@ mod home_fix_tests {
     }
 }
 
-/// `remotes` with each SSH alias of github.com in `known` (#1475) rewritten to its
-/// `ssh://git@github.com/…` form, then, for a host-process daemon only, any other alias this
-/// machine's own `ssh -G` resolves to github.com. A container daemon has no `~/.ssh` and never
-/// asks its own `ssh`. Blocking.
-pub fn resolve_ssh_aliases_known(
-    known: &std::collections::BTreeSet<String>,
+/// `remotes` with each SSH alias this machine's own `ssh -G` resolves to github.com rewritten to its
+/// `ssh://git@github.com/…` form (#1475). Only for a host-process daemon: a container daemon has no
+/// `~/.ssh` and never asks its own `ssh`. Blocking.
+pub fn resolve_ssh_aliases(
     remotes: Vec<micold_core::workspaces::git::GitRemote>,
 ) -> Vec<micold_core::workspaces::git::GitRemote> {
-    let host_ssh: micold_core::trackers::github::HostResolver<'_> =
-        &micold_core::trackers::github::ssh_resolved_hostname;
-    let fallback = crate::access::git_credential::credential_root()
-        .is_none()
-        .then_some(host_ssh);
-    let resolve = micold_core::trackers::github::known_github_aliases(known, fallback);
-    micold_core::trackers::github::resolve_ssh_aliases_with(remotes, &resolve)
+    use micold_core::trackers::github::{resolve_ssh_aliases_with, ssh_resolved_hostname};
+    if crate::access::git_credential::credential_root().is_some() {
+        return remotes;
+    }
+    resolve_ssh_aliases_with(remotes, &ssh_resolved_hostname)
 }
 
 #[cfg(test)]

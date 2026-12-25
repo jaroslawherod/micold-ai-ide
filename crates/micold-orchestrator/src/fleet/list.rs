@@ -510,7 +510,6 @@ mod hosts_tests {
                 github_repo: None,
                 clone: None,
                 area: None,
-                pane_layout: None,
             };
             let mut area = user.clone();
             area.path = "/areas/c1".into();

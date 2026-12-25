@@ -113,7 +113,7 @@ async fn expect_control(client: &mut Client, pred: impl Fn(&DaemonMsg) -> bool) 
     loop {
         match client.next().await.expect("stream open").unwrap() {
             Frame::Control(m) if pred(&m) => return m,
-            Frame::Control(_) | Frame::Grid(_) | Frame::Routed(_) => continue,
+            Frame::Control(_) | Frame::Routed(_) => continue,
         }
     }
 }
@@ -192,7 +192,7 @@ async fn a_slow_session_start_does_not_park_its_connection() {
 
     // …and the start is a real one: the session becomes live once the script finishes.
     assert!(
-        wait_until(SLOW_ENV * 3, || state.live_session(session_id()).is_some()).await,
+        wait_until(SLOW_ENV * 3, || state.primary_pty(session_id()).is_some()).await,
         "the spawned session must appear in the live registry"
     );
     kill_session(&state);
@@ -291,7 +291,7 @@ async fn a_log_asked_for_before_a_slow_start_finishes_is_refused_and_then_served
         .expect("the open is answered while the session starts");
 
     assert!(
-        wait_until(SLOW_ENV * 3, || state.live_session(session_id()).is_some()).await,
+        wait_until(SLOW_ENV * 3, || state.primary_pty(session_id()).is_some()).await,
         "the session starts"
     );
     open_log(&mut client, session_id(), SessionProcess::Primary).await;

@@ -697,7 +697,7 @@ async fn a_pick_on_a_never_started_session_sends_no_control_request() {
     let (_, kept_model, kept_effort) = s.state.session_picks(id).unwrap();
     assert_eq!((kept_model, kept_effort), (model, effort));
     assert_eq!(structured::starts(&cwd), 0, "nothing was launched");
-    assert!(s.state.live_session(id).is_none());
+    assert!(s.state.primary_pty(id).is_none());
 }
 
 /// #2225 D23: the session tools reach a structured session. `send_session_input` delivers the text

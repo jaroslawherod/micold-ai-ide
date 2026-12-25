@@ -480,31 +480,25 @@ fn the_view_report_and_the_attention_sequence_are_in_the_hashed_source() {
 }
 
 // ---------------------------------------------------------------------------------------
-// Feature 040 — one bump for the merged-branch question and the pull request switch
+// Feature 040 — the pull request switch
 // ---------------------------------------------------------------------------------------
 
-/// U58 (feature 040, contracts/reading-and-wire.md §5). The merged-branch question and the pull
-/// request switch ship together, so they cost one version: 22, the next free number after
-/// feature 039 took 21. Both are read from the text `build.rs` hashes, as above, so that 22's
-/// hash is the hash of the message set that has all of it.
+/// U58 (feature 040, contracts/reading-and-wire.md §5), read from the text `build.rs` hashes, as
+/// above. The merged-branch question that came with it is gone (#2999).
 #[test]
-fn the_merged_branch_question_and_the_pull_request_switch_cost_one_bump_to_22() {
+fn the_pull_request_switch_is_in_the_hashed_source() {
     // The number itself is pinned once, by `FEATURE_026_PROTOCOL_VERSION` above: later features
     // take later numbers (039 took 23), so this test checks only what version 22 added.
     let (messages, _grid, _envelope, _routing) = read_protocol_source();
     let hashed = canonicalize(&messages);
     for anchor in [
-        "pub struct MergedBranchQuery {",
-        "pub enum BranchContainment {",
-        "checks: Vec<MergedBranchQuery>,",
-        "answers: Vec<BranchContainment>,",
         "pr_status_enabled: Option<bool>,",
         "pub pr_status_enabled: bool,",
     ] {
         assert!(
             hashed.contains(anchor),
-            "`{anchor}` is not in messages.rs, so version 22's hash does not cover all of \
-             feature 040's wire change"
+            "`{anchor}` is not in messages.rs, so version 22's hash does not cover \
+             the pull request switch"
         );
     }
 }
@@ -577,51 +571,6 @@ fn the_area_restore_messages_are_in_the_hashed_source() {
             "`{anchor}` is not in messages.rs, so version 120's hash does not cover the area restore"
         );
     }
-}
-
-#[test]
-fn the_run_group_messages_are_in_the_hashed_source() {
-    // Feature 483 (version 36, contracts/run-group-wire.md). Read from the text `build.rs` hashes.
-    let (messages, _grid, _envelope, _routing) = read_protocol_source();
-    let messages = canonicalize(&messages);
-    for anchor in [
-        "RunGroupCreate {",
-        "providers: Vec<AiCli>,",
-        "RunGroupPick {",
-        "RunGroupDismiss {",
-        "RunGroupsChanged {",
-        "groups: Vec<RunGroup>,",
-        "RunGroupCreated {",
-        "RunPicked {",
-        "integration: Integration,",
-    ] {
-        assert!(
-            messages.contains(anchor),
-            "`{anchor}` is not in messages.rs, so version 36's hash does not cover the run groups"
-        );
-    }
-}
-
-#[test]
-fn the_pane_messages_are_in_the_hashed_source() {
-    // Feature 484 (version 37, contracts/wire.md). Read from the text `build.rs` hashes.
-    let (messages, grid, _envelope, _routing) = read_protocol_source();
-    let (messages, grid) = (canonicalize(&messages), canonicalize(&grid));
-    for anchor in [
-        "pub struct TerminalRef {",
-        "SetViewedTerminals {",
-        "terminals: Vec<TerminalRef>,",
-        "SetPaneLayout {",
-        "layout: Option<String>,",
-        "process: Option<SessionProcess>,",
-        "pub pane_layout: Option<String>,",
-    ] {
-        assert!(
-            messages.contains(anchor),
-            "`{anchor}` is not in messages.rs, so version 37's hash does not cover the panes"
-        );
-    }
-    assert!(grid.contains("pub process: SessionProcess,"));
 }
 
 #[test]

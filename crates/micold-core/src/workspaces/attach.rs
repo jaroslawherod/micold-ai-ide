@@ -106,24 +106,6 @@ impl DiscoveryReport {
     }
 }
 
-/// One thing the user or an agent asks to attach.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum AttachItem {
-    /// A stored session, by id.
-    Session {
-        /// The CLI's own id.
-        id: Uuid,
-        /// Replace the session the location already has (feature 776, FR-007): set per item, so a
-        /// confirmation covers exactly the pair it named. Absent means `false`.
-        #[serde(default)]
-        replace: bool,
-        /// Keep both: resume beside the session the location already has (feature 776, FR-015).
-        /// Absent means `false`; `replace` and this on one item is malformed. Carried only.
-        #[serde(default)]
-        allow_additional_session: bool,
-    },
-}
-
 /// Why an attach was refused. Attaching changes nothing on a refused target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RefuseReason {
@@ -161,19 +143,6 @@ pub enum AttachOutcome {
     AlreadyAttached,
     /// Nothing changed, for this reason.
     Refused(RefuseReason),
-}
-
-/// One target and what happened to it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AttachResult {
-    /// The target.
-    pub item: AttachItem,
-    /// What happened.
-    pub outcome: AttachOutcome,
-    /// For [`RefuseReason::LocationHasSession`], the session the location already has, so a
-    /// confirmation can name it (feature 776). Absent means `None`.
-    #[serde(default)]
-    pub existing: Option<crate::sessions::occupancy::ExistingSession>,
 }
 
 /// Keep one candidate per location (feature 776, FR-012): the one with the greatest activity time

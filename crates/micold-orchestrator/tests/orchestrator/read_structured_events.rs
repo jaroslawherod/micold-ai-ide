@@ -9,9 +9,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use micold_core::platform::protocol::codec::Frame;
-use micold_core::platform::protocol::messages::{
-    ClientMsg, DaemonMsg, RefusalReason, StructuredReadRefusal,
-};
+use micold_core::platform::protocol::messages::{ClientMsg, DaemonMsg, StructuredReadRefusal};
 use micold_core::sessions::session::{AiCli, Session, SessionId, SessionLocation};
 use micold_core::sessions::structured::StructuredEvent;
 use micold_core::sessions::terminal::LaunchMode;
@@ -76,7 +74,6 @@ async fn it_returns_the_history_while_a_window_holds_the_project() {
         stream.push(line(n));
     }
 
-    let mut holder = connect(&state).await;
     let mut reader = connect(&state).await;
     ask(&mut reader, project.path(), id).await;
 
@@ -110,24 +107,6 @@ async fn it_returns_the_history_while_a_window_holds_the_project() {
     })
     .await;
     assert!(more.is_err(), "a read leaves no subscription behind");
-
-    // The window still holds the project: nothing displaced it.
-    let displaced = tokio::time::timeout(Duration::from_millis(300), async {
-        loop {
-            match holder.next().await {
-                Some(Ok(Frame::Control(
-                    DaemonMsg::Displaced { .. }
-                    | DaemonMsg::Refused {
-                        reason: RefusalReason::ProjectBusy { .. },
-                    },
-                ))) => return,
-                Some(_) => {}
-                None => return,
-            }
-        }
-    })
-    .await;
-    assert!(displaced.is_err(), "the window was kicked out by a read");
     state.stop_session(id);
 }
 

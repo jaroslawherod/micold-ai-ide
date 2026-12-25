@@ -512,22 +512,6 @@ impl SetupRuns {
         self.watchers.retain(|(p, _), _| p != project);
     }
 
-    /// What a client attaching to `project` is sent (FR-018): one `SetupChanged` per location
-    /// with a record.
-    #[must_use]
-    pub fn on_attach(&self, project: &Path) -> Vec<DaemonMsg> {
-        let mut found: Vec<(&Key, &Entry)> = self
-            .runs
-            .iter()
-            .filter(|((p, _), _)| p == project)
-            .collect();
-        found.sort_by_key(|(key, _)| place(&key.1).to_owned());
-        found
-            .into_iter()
-            .map(|(key, entry)| changed(key, Some(entry.summary())))
-            .collect()
-    }
-
     /// The runs a daemon found on disk at start (FR-018, FR-019): each project's records and logs,
     /// and the stored counter. A record left `Running` is `Interrupted` now, and its rewrite comes
     /// back to be written. The next id is past both the counter and every record (data-model

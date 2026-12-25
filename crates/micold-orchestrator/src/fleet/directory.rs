@@ -6649,7 +6649,6 @@ mod tests {
             github_repo: None,
             clone: None,
             area: None,
-            pane_layout: None,
         }
     }
 

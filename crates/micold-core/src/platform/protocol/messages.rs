@@ -7,28 +7,20 @@
 //! - [`DaemonMsg`] — daemon → client. State projection is pushed unsolicited; operation results are
 //!   correlated back by `req`.
 //!
-//! Grid frames ([`crate::platform::protocol::grid::GridFrame`]) travel on the same stream under `kind = 1` and
-//! are intentionally **not** a `DaemonMsg` variant — they are lossy/convergent where control messages
-//! are ordered/lossless (messages.md §Ordering guarantees).
-//!
 //! Both binaries compile against this one definition; the `SCHEMA_HASH` guard (protocol.md §4) makes
 //! any wire-visible edit here refuse a mismatched peer.
 
 use std::fmt;
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::coordination::runs::{GroupId, Integration, RunGroup};
 use crate::coordination::work_order::WorkOrder;
 use crate::platform::memory::MemorySnapshot;
-use crate::platform::protocol::grid::{LineId, WireLine, WireStyle};
 use crate::platform::protocol::routing::{
     ConnResume, ConnectionId, ListKind, MissingDaemon, StreamEndReason,
 };
 use crate::platform::settings::{JiraBaseUrlChange, JiraConnectionChange};
-use crate::platform::theme::ColorScheme;
 use crate::review::comment::{CommentId, Move, Outcome, PrAnchor, ReviewComment, Scope};
 use crate::review::marks::{ChangeId, ReviewMark};
 use crate::review::pull_request::BranchPrState;
@@ -41,10 +33,8 @@ use crate::sessions::session::{
 use crate::sessions::structured::permission::RequestKind;
 use crate::sessions::structured::SequencedEvent;
 use crate::trackers::jira::{JiraBaseUrl, JiraConnection};
-use crate::workspaces::attach::{AttachItem, AttachResult, DiscoveryReport};
-use crate::workspaces::naming::WorktreeNaming;
 use crate::workspaces::setup::{RunId, SetupCommand, SetupRunSummary};
-use crate::workspaces::worktree::{BranchCandidate, BranchSituation, CreateMode, CreateStage};
+use crate::workspaces::worktree::{BranchCandidate, CreateMode, CreateStage};
 
 // ---------------------------------------------------------------------------------------------
 // Client → Daemon
@@ -62,7 +52,7 @@ pub enum SessionProcess {
 }
 
 /// One terminal a client can show: a session's process (feature 484). Declared here, beside
-/// [`SessionProcess`], because it is wire-visible (`SetViewedTerminals`) and `SCHEMA_HASH` covers
+/// [`SessionProcess`], because it is wire-visible and `SCHEMA_HASH` covers
 /// this file only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TerminalRef {
@@ -332,29 +322,8 @@ pub enum ClientMsg {
         /// disagreeing, while a released one was built separately and legitimately differs.
         require_fingerprint_match: bool,
     },
-    /// Attach to a project. `force = true` is a confirmed takeover, only sent after explicit user
-    /// confirmation (FR-023).
-    Attach {
-        /// Project identity path.
-        project: PathBuf,
-        /// Whether to displace the current holder.
-        force: bool,
-    },
-    /// Release a project attachment.
-    Detach {
-        /// Project identity path.
-        project: PathBuf,
-    },
     /// Clean disconnect. Does **not** stop sessions.
     Goodbye,
-    /// The client's resolved light/dark scheme (`006` FR-003a, BUG-007). Sent on every connection
-    /// before `Attach` and again whenever it changes; the daemon answers the dynamic-colour queries
-    /// (`OSC 10/11/12`) from the last one any client sent, and never acknowledges it
-    /// (`contracts/messages.md`, `contracts/protocol.md` §8 of `010`).
-    TerminalColorScheme {
-        /// The scheme the client's window is drawn in.
-        scheme: ColorScheme,
-    },
     /// What this window has in view (feature 039, W1.1). Sent once after every `Welcome` and
     /// again whenever the value changes. Not an operation: there is no `req` and no reply, and it
     /// needs no project attachment (W1.5, W1.6).
@@ -412,13 +381,6 @@ pub enum ClientMsg {
         #[serde(default)]
         allow_additional_session: bool,
     },
-    /// Make `id` the main session of its location (feature 776, FR-021): the daemon sets `main` on
-    /// it and clears it on the location's other sessions in one persisted write. Fire-and-forget:
-    /// the catalog update is the answer. A no-op for an unknown, archived or already-main id.
-    SessionSetMain {
-        /// The session to make main.
-        id: SessionId,
-    },
     /// Clear `session`'s "lost to OOM" marker (#2383, FR-011). Fire-and-forget: the catalog update
     /// is the answer. A no-op for an unknown or unflagged session.
     SessionDismissLostToOom {
@@ -435,22 +397,6 @@ pub enum ClientMsg {
         /// Target session.
         session: SessionId,
     },
-    /// Write `0x03` to the PTY master (never a real signal — protocol.md §7).
-    SessionInterrupt {
-        /// Target session.
-        session: SessionId,
-    },
-
-    // --- Shell instances (feature 011): a session hosts one primary process (AI CLI or shell) plus
-    // any number of additional Regular-terminal shell instances; exactly one is *attached* (viewed +
-    // driven) at a time. Input/grid frames stay `SessionId`-addressed and route to the attached one.
-    /// Choose which of a session's processes is attached (streamed + receives input).
-    SessionAttachProcess {
-        /// Target session.
-        session: SessionId,
-        /// Which process to attach.
-        process: SessionProcess,
-    },
     /// Open (spawn) an additional shell instance for a session (the client owns the id).
     SessionOpenShell {
         /// Target session.
@@ -458,55 +404,6 @@ pub enum ClientMsg {
         /// The new instance's id (client-allocated; unique within the session).
         instance: ShellInstanceId,
     },
-    /// Close (kill) a session's shell instance.
-    SessionCloseShell {
-        /// Target session.
-        session: SessionId,
-        /// The instance to close.
-        instance: ShellInstanceId,
-    },
-    /// Restart (kill + respawn) a session's shell instance.
-    SessionRestartShell {
-        /// Target session.
-        session: SessionId,
-        /// The instance to restart.
-        instance: ShellInstanceId,
-    },
-
-    // --- View commands ---
-    /// Choose which session receives full grid streaming; `None` means none is viewed (FR-016).
-    SetViewedSession {
-        /// Project identity path.
-        project: PathBuf,
-        /// The viewed session, or `None`.
-        session: Option<SessionId>,
-    },
-    /// Choose exactly which terminals this client streams for `project` (feature 484): up to six
-    /// `(session, process)` pairs, replacing the previous set. The first is the foreground one.
-    SetViewedTerminals {
-        /// Project identity path.
-        project: PathBuf,
-        /// The terminals shown, in pane order.
-        terminals: Vec<TerminalRef>,
-    },
-    /// Store the project's pane layout (feature 484): the JSON of the stored form, or `None` to
-    /// clear it. Invalid layouts are rejected and the stored one kept.
-    SetPaneLayout {
-        /// Project identity path.
-        project: PathBuf,
-        /// The layout JSON.
-        layout: Option<String>,
-    },
-    /// Request scrollback by `LineId` range. Advisory, never an error (protocol.md §6).
-    ScrollbackRequest {
-        /// Target session.
-        session: SessionId,
-        /// Correlation id.
-        req: u64,
-        /// The requested line-id ranges.
-        ranges: Vec<Range<LineId>>,
-    },
-
     // --- Mutating requests (correlated) ---
     /// Add a project to the catalog.
     ProjectAdd {
@@ -523,40 +420,12 @@ pub enum ClientMsg {
         /// The repository's URL, as the user gave it.
         url: String,
     },
-    /// Record that a project already in the catalog is now the active one, so it is the project
-    /// the next launch restores (002 FR-010/FR-011, BUG-003). Refused as `NotFound` when the path
-    /// is unknown or its folder is unavailable — the catalog never names such a project as last
-    /// active (FR-023).
-    ProjectActivate {
-        /// Correlation id.
-        req: u64,
-        /// Project path.
-        path: PathBuf,
-    },
     /// Remove a project from the catalog.
     ProjectRemove {
         /// Correlation id.
         req: u64,
         /// Project path.
         path: PathBuf,
-    },
-    /// Rename a project's display name.
-    ProjectRename {
-        /// Correlation id.
-        req: u64,
-        /// Project path.
-        path: PathBuf,
-        /// New display name.
-        display_name: String,
-    },
-    /// Make sure `dest` holds a clone of `url` (feature 686, FR-007): clone it when absent, fetch
-    /// when present. `dest` must lie under the daemon's `storage.clone_root`. Answered by
-    /// [`DaemonMsg::RepoCloned`] or [`DaemonMsg::RepoCloneFailed`].
-    RepoClone {
-        /// The remote's URL.
-        url: String,
-        /// The absolute POSIX path of the clone on the daemon's host.
-        dest: String,
     },
     /// Create a worktree under a project.
     WorktreeCreate {
@@ -693,19 +562,6 @@ pub enum ClientMsg {
     /// Run the Claude sign-in check now, joining one in flight (#1952, FR-011); answered with
     /// [`DaemonMsg::ClaudeState`].
     ClaudeStateRefresh,
-    /// Classify what stands between the user and a new worktree on `branch`, so the client can
-    /// offer reuse/overwrite instead of failing (feature 016, FR-001). Read-only — the daemon
-    /// mutates nothing while answering this.
-    BranchPreflight {
-        /// Correlation id.
-        req: u64,
-        /// Project path.
-        project: PathBuf,
-        /// Branch name the client derived or the user selected.
-        branch: String,
-        /// Worktree directory name that would be created, for the directory-clash check.
-        dir_name: String,
-    },
     /// Ask whether `path` is the ROOT of a git repository — the open-project gate (FR-001a) —
     /// answered by the daemon's git rather than the client's (feature 027, research R2 part 2).
     ///
@@ -726,16 +582,6 @@ pub enum ClientMsg {
     /// the existing-branch picker (feature 016, FR-011). Reads local ref storage only — the daemon
     /// never contacts a remote for this (FR-020).
     BranchList {
-        /// Correlation id.
-        req: u64,
-        /// Project path.
-        project: PathBuf,
-    },
-    /// List the project repository's own remotes and their URLs, in config order (feature 034,
-    /// FR-002), so the client can find the GitHub repository behind them. Reads local config
-    /// only; the daemon never contacts a remote for this. A non-repository is refused exactly as
-    /// [`ClientMsg::BranchList`] refuses it.
-    RemoteList {
         /// Correlation id.
         req: u64,
         /// Project path.
@@ -839,68 +685,6 @@ pub enum ClientMsg {
         /// The mapping, in order.
         entries: Vec<crate::trackers::issue_types::LabelTypeEntry>,
     },
-    /// The SSH host aliases that the user's machine resolves to github.com or ssh.github.com with
-    /// `ssh -G` (#1475), lower-cased. A container daemon has no `~/.ssh/config` to resolve them
-    /// with itself, so the client tells it. The daemon adds them to the set it already holds and
-    /// treats a remote on one of these hosts as GitHub's: the issue source, an issue-driven
-    /// `create_worktree` and the scoped credential's targets. Only compared, never run. Unanswered.
-    SshHostAliases {
-        /// The aliases of github.com, lower-cased.
-        github_hosts: Vec<String>,
-    },
-    /// Ask what `project` offers to attach: the stored provider sessions the catalog does not
-    /// hold (features 582, 552). Read-only; answered with [`DaemonMsg::AttachReport`].
-    AttachDiscover {
-        /// Correlation id.
-        req: u64,
-        /// Project path.
-        project: PathBuf,
-    },
-    /// Attach `targets` in one action (feature 582): one catalog write and one broadcast for the
-    /// whole batch. Answered with [`OperationResult::AttachApplied`].
-    AttachApply {
-        /// Correlation id.
-        req: u64,
-        /// Project path.
-        project: PathBuf,
-        /// What to attach.
-        targets: Vec<AttachItem>,
-    },
-    /// Ask, for each merged pull request's branch, whether the local branch holds commits beyond
-    /// the pull request's last commit (feature 040, FR-015, FR-017). Read-only and local: the
-    /// daemon reads refs and the object store, fetches nothing and writes nothing. At most 50
-    /// queries; a longer list is refused. A non-repository is refused exactly as
-    /// [`ClientMsg::RemoteList`] refuses it.
-    MergedBranchCheck {
-        /// Correlation id.
-        req: u64,
-        /// Project path.
-        project: PathBuf,
-        /// The branches to check, each with its pull request's last commit.
-        checks: Vec<MergedBranchQuery>,
-    },
-    /// Show a worktree the repository already knows about that lives outside the directory this
-    /// app creates its own in (016 BUG-002, FR-027). **Mutates nothing but the app's own settings**
-    /// — no git command runs, because the worktree is already registered, which is precisely why it
-    /// could block a branch. Idempotent.
-    WorktreeInclude {
-        /// Correlation id.
-        req: u64,
-        /// Project path.
-        project: PathBuf,
-        /// Absolute path of the worktree to show.
-        path: PathBuf,
-    },
-    /// Stop showing an included worktree (016 BUG-002, FR-030). Removes it from the list and leaves
-    /// it exactly as it is on disk. Idempotent.
-    WorktreeExclude {
-        /// Correlation id.
-        req: u64,
-        /// Project path.
-        project: PathBuf,
-        /// Absolute path of the worktree to stop showing.
-        path: PathBuf,
-    },
     /// Delete a worktree. `stop_sessions` MUST be true if sessions are live, else it fails (W2).
     WorktreeDelete {
         /// Correlation id.
@@ -914,25 +698,6 @@ pub enum ClientMsg {
         /// Whether to also delete the worktree's git branch (feature 013, FR-011/FR-012).
         /// `true` is today's (and the spec's) default; `false` keeps the branch.
         delete_branch: bool,
-    },
-    /// Re-read a project's worktrees from git + the filesystem, on the user's explicit request
-    /// (feature 029, FR-003). **Mutates nothing** — neither the repository nor the app's own
-    /// settings. Idempotent, and safe to send at any time a project is open.
-    ///
-    /// Correlated despite mutating nothing, for the reason [`ClientMsg::BranchList`] is and one
-    /// more that is load-bearing: the reply is the only thing that ends the refresh control's
-    /// busy state (029 FR-007), and an uncorrelated request could not.
-    ///
-    /// The refreshed listing is **not** in the reply — it arrives as the `CatalogChanged` the
-    /// daemon already broadcasts, so a refreshed listing travels the one path every other listing
-    /// travels. That is 029 FR-004's implementation, not merely its consequence: a user must not
-    /// be able to tell which trigger produced the list, and one path guarantees that where two
-    /// kept in agreement would only promise it.
-    WorktreeRefresh {
-        /// Correlation id.
-        req: u64,
-        /// Project path.
-        project: PathBuf,
     },
     /// Rename a worktree's display name.
     WorktreeRename {
@@ -1085,45 +850,6 @@ pub enum ClientMsg {
         pr: Option<PrSend>,
     },
 
-    // --- Parallel runs (feature 483, contracts/run-group-wire.md) ---
-    /// Run one prompt across several agents: one worktree and one session per provider, kept as
-    /// one group (W1). Answered `OperationOk(RunGroupCreated)` once the group is recorded; each
-    /// run then progresses on its own and is reported by [`DaemonMsg::RunGroupsChanged`] (W2).
-    RunGroupCreate {
-        /// Correlation id.
-        req: u64,
-        /// The project.
-        project: PathBuf,
-        /// Type, optional ticket and name the runs' names are derived from.
-        naming: WorktreeNaming,
-        /// The prompt every run's session receives once, as its first input.
-        prompt: String,
-        /// The local branch every run starts from.
-        base_branch: String,
-        /// One provider per run, in run order; `MIN_RUNS..=MAX_RUNS` of them.
-        providers: Vec<AiCli>,
-    },
-    /// Pick a group's run: integrate its branch into the group's base branch (W3).
-    RunGroupPick {
-        /// Correlation id.
-        req: u64,
-        /// The project.
-        project: PathBuf,
-        /// The group.
-        group: GroupId,
-        /// The run's number.
-        run: u8,
-    },
-    /// Forget a group, leaving its worktrees, branches and sessions as they are (W4).
-    RunGroupDismiss {
-        /// Correlation id.
-        req: u64,
-        /// The project.
-        project: PathBuf,
-        /// The group.
-        group: GroupId,
-    },
-
     // --- AI CLIs ---
     /// Ask which AI CLIs exist **where sessions run** (feature 027, FR-023c).
     ///
@@ -1146,32 +872,11 @@ pub enum ClientMsg {
         cwd: Option<PathBuf>,
     },
 
-    // --- Diagnostics ---
-    /// Ask where the daemon writes its log.
-    LogLocationRequest {
-        /// Correlation id.
-        req: u64,
-    },
     /// Ask for the daemon's `config` diagnostic section (#1524, contract §5).
     ConfigRequest {
         /// Correlation id.
         req: u64,
     },
-    /// Ask for the most recent daemon error entries.
-    RecentErrorsRequest {
-        /// Correlation id.
-        req: u64,
-        /// Maximum number of entries.
-        limit: u32,
-    },
-    /// Reload the runtime `EnvFilter` directives (FR-043).
-    SetLogLevel {
-        /// Correlation id.
-        req: u64,
-        /// The new `tracing` directives.
-        directives: String,
-    },
-
     // --- Agent confirmations (feature 034, FR-014) ---
     /// The user's answer to a [`DaemonMsg::ConfirmationRequested`]. The first answer for a live
     /// `id` decides; a later one, or one for an unknown `id`, is ignored.
@@ -1246,26 +951,6 @@ pub enum ClientMsg {
         /// The effort it is to run with.
         effort: crate::sessions::structured::effort::EffortChoice,
     },
-    /// Switch a Claude Code session between structured and terminal (#943 FR-019–FR-025,
-    /// contracts/wire.md *SessionSwitchKind*): its CLI process ends and starts again in kind `to`,
-    /// resuming the same conversation under the same session. Answered `OperationOk` once the new
-    /// kind's process started (or failed to resume), when the session already is of kind `to`, or
-    /// when a switch to `to` is already running; refused for another CLI, a running switch the
-    /// other way, a `command` that is not a terminal-only command of a switch to terminal, and,
-    /// unless `confirmed`, work in progress (`ErrorKind::NeedsConfirmation`).
-    SessionSwitchKind {
-        /// Correlation id.
-        req: u64,
-        /// The session.
-        session: SessionId,
-        /// The kind it is to run as.
-        to: crate::sessions::session::SessionKind,
-        /// A terminal-only command typed into the terminal once its CLI is ready (FR-022).
-        command: Option<String>,
-        /// The user confirmed ending the work in progress (FR-021).
-        confirmed: bool,
-    },
-
     // --- Structured session input (feature 941, contracts/wire.md) ---
     /// Interrupt turn `turn` of a structured session (FR-013, FR-016). No answer: an interrupt of
     /// a turn that is not open changes nothing; a terminal or unknown session, nothing.
@@ -1348,7 +1033,7 @@ pub enum ClientMsg {
         location: SessionLocation,
     },
     /// Receive the setup output of `location`: the backlog from `from_line` at once, then each
-    /// later batch, until [`ClientMsg::SetupOutputUnwatch`] or the end of the connection.
+    /// later batch, until the end of the connection.
     SetupOutputWatch {
         /// Project path.
         project: PathBuf,
@@ -1357,14 +1042,6 @@ pub enum ClientMsg {
         /// The first line index wanted.
         from_line: u64,
     },
-    /// Stop receiving the setup output of `location`. Idempotent.
-    SetupOutputUnwatch {
-        /// Project path.
-        project: PathBuf,
-        /// A worktree, or the project folder.
-        location: SessionLocation,
-    },
-
     // --- Keepalive ---
     /// Liveness probe (protocol.md §5 Liveness). Answered with [`DaemonMsg::Pong`].
     Ping {
@@ -1433,11 +1110,6 @@ pub enum ClientMsg {
         process: SessionProcess,
         /// Where the reader resumes; `None` is from the oldest retained byte.
         from: Option<TerminalLogCursor>,
-    },
-    /// Stop serving a session's output log to this connection (#2061). A no-op when none is open.
-    TerminalLogClose {
-        /// The session.
-        session: SessionId,
     },
     /// The changed files of one location of `project` against its base (#2098 FR-001): a
     /// worktree (`worktree` is its directory name) or the project root (`None`). Read-only.
@@ -1599,7 +1271,7 @@ pub enum ClientMsg {
         args: String,
     },
     /// The orchestrator asks a target daemon to serve `call` for another daemon (#1727). Answered
-    /// [`DaemonMsg::PeerServed`] or [`DaemonMsg::PeerHidden`].
+    /// [`DaemonMsg::PeerServed`].
     PeerServe {
         /// Correlation id.
         req: u64,
@@ -1783,9 +1455,7 @@ pub enum ShellOpenFailure {
     Other(String),
 }
 
-/// Why a [`ClientMsg::RepoClone`] failed, as the daemon classified git's stderr (feature 686). The
-/// client words it (`kube::clone::CloneFailure`), since only it knows the remote's name and the
-/// daemon's.
+/// Why the clone of a repository failed, as the daemon classified git's stderr (feature 686).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CloneFailureWire {
     /// The remote needs a credential the daemon does not have.
@@ -1845,19 +1515,6 @@ pub enum CloneReasonWire {
 /// A message from the daemon to a client.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DaemonMsg {
-    // --- Repository clones (feature 686) ---
-    /// The clone at `dest` is in place and current.
-    RepoCloned {
-        /// The path the request named.
-        dest: String,
-    },
-    /// The clone at `dest` could not be made; nothing is left at `dest`.
-    RepoCloneFailed {
-        /// The path the request named.
-        dest: String,
-        /// Why.
-        failure: CloneFailureWire,
-    },
     // --- Connection ---
     /// Handshake accepted.
     Welcome {
@@ -1901,21 +1558,6 @@ pub enum DaemonMsg {
     Refused {
         /// Why.
         reason: RefusalReason,
-    },
-    /// Attach accepted; the current session set for the project.
-    Attached {
-        /// Project identity path.
-        project: PathBuf,
-        /// Its sessions.
-        sessions: Vec<SessionSummary>,
-    },
-    /// This client lost a project to a takeover. MUST NOT terminate the client (FR-024).
-    Displaced {
-        /// Project identity path.
-        project: PathBuf,
-        /// Who took over. Carries the instance as well as the build so the receiver can tell a
-        /// real takeover from its own reconnect displacing its own dead connection (BUG-022).
-        by: ClientIdentity,
     },
     /// Keepalive reply.
     Pong {
@@ -2028,8 +1670,7 @@ pub enum DaemonMsg {
         settings: DaemonSettings,
     },
     /// An entry's review comments or reviewed marks changed (features 482, 1271): pushed to every
-    /// client attached to `project` after `Attached` and after every change, both lists empty once
-    /// they are gone.
+    /// client after every change, both lists empty once they are gone.
     ReviewChanged {
         /// The project.
         project: PathBuf,
@@ -2043,37 +1684,6 @@ pub enum DaemonMsg {
         /// RM3).
         marks: Vec<ReviewMark>,
     },
-    /// A project's run groups changed (feature 483): the whole list, pushed to every client
-    /// attached to `project` after `Attached` and after every change. Idempotent.
-    RunGroupsChanged {
-        /// The project.
-        project: PathBuf,
-        /// Every group of the project, oldest first.
-        groups: Vec<RunGroup>,
-    },
-
-    // --- Terminal-originated notifications ---
-    /// OSC title change.
-    SessionTitleChanged {
-        /// Which session.
-        session: SessionId,
-        /// New title, or `None` to clear.
-        title: Option<String>,
-    },
-    /// Terminal bell.
-    SessionBell {
-        /// Which session.
-        session: SessionId,
-    },
-    /// The session's process exited.
-    SessionExited {
-        /// Which session.
-        session: SessionId,
-        /// How it exited.
-        status: ExitStatus,
-        /// Whether the daemon is auto-restarting it.
-        restarting: bool,
-    },
     /// The terminal requested a clipboard write.
     ClipboardStore {
         /// Which session.
@@ -2081,8 +1691,8 @@ pub enum DaemonMsg {
         /// The content to store.
         content: String,
     },
-    /// A `SessionOpenShell` or `SessionRestartShell` was refused, so the instance does not exist
-    /// (FR-006c, BUG-592). Sent to the requesting client only: those requests have no reply
+    /// A `SessionOpenShell` was refused, so the instance does not exist
+    /// (FR-006c, BUG-592). Sent to the requesting client only: that request has no reply
     /// otherwise, and a client that opened the instance optimistically must take it back.
     ShellOpenFailed {
         /// Which session.
@@ -2093,36 +1703,6 @@ pub enum DaemonMsg {
         reason: ShellOpenFailure,
     },
 
-    // --- Scrollback ---
-    /// A chunked scrollback response (protocol.md §6).
-    ScrollbackResponse {
-        /// Which session.
-        session: SessionId,
-        /// Correlation id echoed from the request.
-        req: u64,
-        /// Oldest retained line.
-        oldest_available: LineId,
-        /// Newest retained line.
-        newest: LineId,
-        /// The returned lines — may be fewer than requested (advisory, not an error).
-        lines: Vec<WireLine>,
-        /// The interned style palette the `lines`' `StyleRun`s index into (per-response, like a
-        /// `GridFrame`'s own palette — the client resolves against it and never across responses).
-        styles: Vec<WireStyle>,
-        /// The interned hyperlink URIs the `lines`' `CellExtras` index into (per-response).
-        hyperlinks: Vec<String>,
-        /// Whether more chunks follow.
-        more: bool,
-    },
-
-    // --- Operation results ---
-    /// The answer to [`ClientMsg::AttachDiscover`] (feature 582).
-    AttachReport {
-        /// Correlation id.
-        req: u64,
-        /// What the project offers to attach.
-        report: DiscoveryReport,
-    },
     /// A mutating request succeeded.
     OperationOk {
         /// Correlation id.
@@ -2242,16 +1822,6 @@ pub enum DaemonMsg {
         text: String,
     },
 
-    // --- Diagnostics ---
-    /// Where the daemon logs.
-    LogLocation {
-        /// Correlation id.
-        req: u64,
-        /// The log file path, if it logs to a file.
-        path: Option<PathBuf>,
-        /// The active sink.
-        sink: LogSink,
-    },
     /// The daemon's `config` section; `None` when it runs without a configuration file.
     Config {
         /// Correlation id.
@@ -2264,13 +1834,6 @@ pub enum DaemonMsg {
     ConfigChanged {
         /// The new status.
         status: Option<ConfigStatus>,
-    },
-    /// Recent daemon error entries.
-    RecentErrors {
-        /// Correlation id.
-        req: u64,
-        /// The entries.
-        entries: Vec<LogEntry>,
     },
     // --- Structured sessions (feature 938) ---
     /// Events of a structured session, to a client viewing its `Primary` (contracts/wire.md,
@@ -2319,8 +1882,7 @@ pub enum DaemonMsg {
         queue: Vec<QueuedSummary>,
     },
     // --- Setup (feature 1289, contract C2) ---
-    /// A location's setup run changed state, to every client; and one per location with a record
-    /// right after `Attached`. `run: None` when the record went away.
+    /// A location's setup run changed state, to every client. `run: None` when the record went away.
     SetupChanged {
         /// Project path.
         project: PathBuf,
@@ -2425,11 +1987,6 @@ pub enum DaemonMsg {
         /// The reply or the error.
         result:
             Result<crate::platform::mcp::peer::PeerReply, crate::platform::mcp::peer::PeerError>,
-    },
-    /// A target daemon's refusal to serve peers: its `[mcp] hide_from_other_daemons` is on (#1727).
-    PeerHidden {
-        /// Correlation id.
-        req: u64,
     },
 }
 
@@ -2551,10 +2108,6 @@ pub enum RefusedRequest {
     Input,
     /// `SessionResize`: a terminal grid size.
     Resize,
-    /// `ScrollbackRequest`: terminal scrollback.
-    Scrollback,
-    /// `SessionInterrupt`: Ctrl-C to a PTY.
-    Interrupt,
     /// `TerminalLogOpen`: the process has no running PTY to read (#2061).
     TerminalLog,
 }
@@ -2685,16 +2238,6 @@ pub enum RefusalReason {
         client_build: String,
         /// Daemon build string.
         daemon_build: String,
-    },
-    /// The project already has an attached client.
-    ProjectBusy {
-        /// Project identity path.
-        project: PathBuf,
-        /// The current holder's identity — instance included, so a client refused by a
-        /// connection of its *own* that the daemon has not yet reaped can say so (BUG-022).
-        holder: ClientIdentity,
-        /// How long it has been held.
-        since_secs: u64,
     },
     /// A generic refusal with a specific reason.
     NotPermitted {
@@ -3178,9 +2721,6 @@ pub struct ProjectSnapshot {
     /// project. Before `pane_layout`, which postcard can only omit as the last field.
     #[serde(default)]
     pub area: Option<crate::workspaces::project::CoordinatorAreaTag>,
-    /// Its stored terminal-pane layout, as JSON (feature 484).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pane_layout: Option<String>,
 }
 
 /// A worktree within a [`ProjectSnapshot`].
@@ -3363,31 +2903,6 @@ pub enum ReviewEditOp {
     },
 }
 
-/// One question of [`ClientMsg::MergedBranchCheck`]: does local `branch` hold anything beyond
-/// `head`, the last commit of its merged pull request (feature 040, FR-015)? A branch name and a
-/// commit id, never a title or an address.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MergedBranchQuery {
-    /// The local branch, as the worktree listing shows it.
-    pub branch: String,
-    /// The pull request's last commit: 40 or 64 hexadecimal characters. Anything else is
-    /// answered [`BranchContainment::Unknown`] without git being run.
-    pub head: String,
-}
-
-/// Whether a local branch holds commits beyond its merged pull request (feature 040, FR-015,
-/// FR-017). A removal is suggested for `Contained` only.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum BranchContainment {
-    /// The branch's tip is the pull request's last commit or an ancestor of it.
-    Contained,
-    /// The branch has commits the pull request did not merge.
-    Beyond,
-    /// The repository cannot tell: the branch does not exist locally, the pull request's last
-    /// commit was never fetched, or git failed.
-    Unknown,
-}
-
 /// The result payload of a successful mutating request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OperationResult {
@@ -3425,30 +2940,10 @@ pub enum OperationResult {
         /// orphan, so the client must say which paths blocked it and why (usually another uid).
         leftovers: Vec<crate::workspaces::worktree::Leftover>,
     },
-    /// The classification of a branch name (feature 016, FR-001).
-    BranchPreflight {
-        /// What stands between the user and a new worktree on that name.
-        situation: BranchSituation,
-    },
     /// The repository's branches for the picker (feature 016, FR-011).
     BranchList {
         /// Every branch, ordered and annotated with any block reason.
         candidates: Vec<BranchCandidate>,
-    },
-    /// What each target of a [`ClientMsg::AttachApply`] came to (feature 582).
-    AttachApplied {
-        /// One result per requested target, in request order.
-        results: Vec<AttachResult>,
-    },
-    /// The repository's own remotes (feature 034, FR-002).
-    RemoteList {
-        /// Every remote with a URL, in config order, URLs as written.
-        remotes: Vec<crate::workspaces::git::GitRemote>,
-    },
-    /// The answers to [`ClientMsg::MergedBranchCheck`] (feature 040, FR-015).
-    MergedBranchCheck {
-        /// One answer per query, in the order of the queries.
-        answers: Vec<BranchContainment>,
     },
     /// An entry's review comments were delivered to `session` (feature 482, W8).
     ReviewSent {
@@ -3456,31 +2951,6 @@ pub enum OperationResult {
         session: SessionId,
         /// Whether the send started that session (no session was running).
         started: bool,
-    },
-    /// A worktree is now shown (016 BUG-002, FR-027). Carries it as discovery sees it, so the
-    /// client renders the daemon's answer rather than deriving a second one.
-    WorktreeIncluded {
-        /// The worktree, exactly as the catalog now lists it.
-        worktree: WorktreeSnapshot,
-    },
-    /// A worktree is no longer shown (016 BUG-002, FR-030). Nothing on disk changed.
-    WorktreeExcluded {
-        /// The path that is no longer shown.
-        path: PathBuf,
-    },
-    /// A run group was recorded (feature 483, W1); its runs progress on their own.
-    RunGroupCreated {
-        /// The new group.
-        group: GroupId,
-    },
-    /// A group's run was picked and integrated into the base branch (feature 483, W3).
-    RunPicked {
-        /// The group.
-        group: GroupId,
-        /// The picked run's number.
-        run: u8,
-        /// What the pick did to the base branch.
-        integration: Integration,
     },
     /// The answer to [`ClientMsg::RepoRootQuery`] (feature 027, research R2 part 2).
     ///
@@ -3986,17 +3456,6 @@ pub enum ErrorKind {
     NotReady,
 }
 
-/// Where the daemon writes its log.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum LogSink {
-    /// Standard error.
-    Stderr,
-    /// systemd journal.
-    Journald,
-    /// A rotating file.
-    File,
-}
-
 /// The daemon's configuration file as it is in force (#1524, data-model *ConfigStatus*): never a
 /// secret's content, only its path and whether it is readable.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -4092,20 +3551,6 @@ pub struct TokenReach {
     pub name: String,
     /// `owner/repo` or `owner/*` patterns; empty = every repository the token reaches.
     pub repos: Vec<String>,
-}
-
-/// A single log entry surfaced to the diagnostics UI. MUST NOT contain terminal content or user
-/// input (FR-047) — it references sessions by identity and state only.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LogEntry {
-    /// Wall-clock seconds since the Unix epoch.
-    pub timestamp_secs: u64,
-    /// Level (`ERROR`, `WARN`, …).
-    pub level: String,
-    /// The `tracing` target.
-    pub target: String,
-    /// The (redacted) message.
-    pub message: String,
 }
 
 /// How a process exited (a serializable stand-in for `std::process::ExitStatus`).
@@ -4296,10 +3741,6 @@ mod setup_wire_tests {
                 location: worktree(),
                 from_line: 17,
             },
-            ClientMsg::SetupOutputUnwatch {
-                project: PathBuf::from("/repo"),
-                location: SessionLocation::Default,
-            },
         ] {
             assert_eq!(
                 through_json(&msg),
@@ -4379,7 +3820,6 @@ mod terminal_log_wire_tests {
                     pos: 1200,
                 }),
             },
-            ClientMsg::TerminalLogClose { session: session() },
         ] {
             assert_eq!(through_json(&msg), msg);
         }

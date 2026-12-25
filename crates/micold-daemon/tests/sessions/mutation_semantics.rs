@@ -120,7 +120,7 @@ async fn expect_control(client: &mut Client, pred: impl Fn(&DaemonMsg) -> bool) 
             match client.next().await.expect("stream open").unwrap() {
                 Frame::Control(m) if pred(&m) => return m,
                 Frame::Control(m) => skipped.push(format!("{m:?}")),
-                Frame::Grid(_) | Frame::Routed(_) => continue,
+                Frame::Routed(_) => continue,
             }
         }
     };
@@ -397,7 +397,7 @@ async fn worktree_delete_blocked_by_an_unremovable_path_still_archives_and_repor
     // The whole point of FR-023c: the session is archived anyway, so it cannot be resurrected and
     // the row does not come back.
     assert!(
-        state.live_session(sid).is_none(),
+        state.primary_pty(sid).is_none(),
         "the worktree's session was stopped despite the leftover directory"
     );
     let (snapshot, _) = state.welcome_payload();
@@ -454,7 +454,7 @@ async fn worktree_delete_with_live_session_and_no_stop_is_refused() {
     state
         .start_session(sid, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start the worktree's shell session");
-    assert!(state.live_session(sid).is_some(), "session is live");
+    assert!(state.primary_pty(sid).is_some(), "session is live");
 
     let mut client = listed(&state, project.path()).await;
     client
@@ -483,7 +483,7 @@ async fn worktree_delete_with_live_session_and_no_stop_is_refused() {
         "worktree not removed on a refused delete"
     );
     assert!(
-        state.live_session(sid).is_some(),
+        state.primary_pty(sid).is_some(),
         "session left running on a refused delete"
     );
 }
@@ -558,7 +558,7 @@ async fn worktree_delete_with_stop_sessions_archives_and_removes() {
         "the worktree directory was removed"
     );
     assert!(
-        state.live_session(sid).is_none(),
+        state.primary_pty(sid).is_none(),
         "the worktree's session was stopped"
     );
     // Archived, not resurrectable: the durable session is filtered out of the snapshot.
@@ -718,7 +718,7 @@ async fn session_delete_archives_and_stops() {
     state
         .start_session(sid, micold_core::sessions::terminal::LaunchMode::Resume)
         .expect("start the shell session");
-    assert!(state.live_session(sid).is_some());
+    assert!(state.primary_pty(sid).is_some());
 
     let mut client = listed(&state, project.path()).await;
     client
@@ -740,7 +740,7 @@ async fn session_delete_archives_and_stops() {
             ..
         }
     ));
-    assert!(state.live_session(sid).is_none(), "the session was stopped");
+    assert!(state.primary_pty(sid).is_none(), "the session was stopped");
     let (snapshot, _) = state.welcome_payload();
     let still_listed = snapshot
         .projects
@@ -825,7 +825,7 @@ async fn project_remove_forgets_and_stops_sessions() {
         }
     ));
     assert!(
-        state.live_session(sid).is_none(),
+        state.primary_pty(sid).is_none(),
         "the project's session was stopped"
     );
     let (snapshot, _) = state.welcome_payload();
@@ -833,59 +833,6 @@ async fn project_remove_forgets_and_stops_sessions() {
         !has_project(&snapshot, project.path()),
         "the project was forgotten"
     );
-}
-
-#[tokio::test]
-async fn pruning_drops_empty_sessions_but_keeps_live_ones() {
-    use micold_core::sessions::provider::{AiCliProvider, ClaudeProvider};
-
-    let project = tempfile::tempdir().unwrap();
-    let store = tempfile::tempdir().unwrap();
-
-    // Two Default (shell) sessions: `live` will be started (excluded from pruning); `empty` stays
-    // idle with no recorded conversation → a prune candidate. Both are unnamed: a named session had
-    // a conversation and is never pruned (feature 029, FR-008).
-    let live = SessionId::from_uuid(Uuid::from_u128(0xA11E));
-    let empty = SessionId::from_uuid(Uuid::from_u128(0xE111));
-    let mk = |id| {
-        Session::restored(
-            id,
-            SessionLocation::Default,
-            SessionLabel::Pending,
-            TerminalMode::Regular,
-            AiCli::ClaudeCode,
-        )
-    };
-    let state = std::sync::Arc::new(DaemonState::new(catalog_with_project(
-        project.path(),
-        store.path(),
-        vec![mk(live), mk(empty)],
-    )));
-    state
-        .start_session(live, micold_core::sessions::terminal::LaunchMode::Resume)
-        .expect("start the live session");
-
-    state
-        .prune_empty_sessions(project.path())
-        .expect("the empty session is dropped");
-
-    let (snapshot, _) = state.welcome_payload();
-    let listed: Vec<SessionId> = snapshot
-        .projects
-        .iter()
-        .find(|p| p.path == project.path())
-        .map(|p| p.sessions.iter().map(|s| s.id).collect())
-        .unwrap_or_default();
-
-    assert!(listed.contains(&live), "a live session is never pruned");
-    // The empty session is pruned only when the provider config dir is resolvable (it always is on
-    // the CI/dev Linux hosts); guard so the test never flakes if a home dir can't be found.
-    if ClaudeProvider.config_dir().is_some() {
-        assert!(
-            !listed.contains(&empty),
-            "an idle, no-conversation session is pruned once observed"
-        );
-    }
 }
 
 // =======================================================================================
@@ -1212,7 +1159,7 @@ async fn the_streamed_worktree_list_matches_local_git_discovery() {
             Frame::Control(DaemonMsg::OperationError {
                 message, detail, ..
             }) => panic!("a worktree create failed: {message} ({detail:?})"),
-            Frame::Control(_) | Frame::Grid(_) | Frame::Routed(_) => continue,
+            Frame::Control(_) | Frame::Routed(_) => continue,
         }
     };
 

@@ -103,7 +103,7 @@ async fn answers_to(client: &mut Client, request: ClientMsg) -> Vec<DaemonMsg> {
             {
                 Frame::Control(DaemonMsg::Pong { nonce }) if nonce == NONCE => return seen,
                 Frame::Control(msg) => seen.push(msg),
-                Frame::Grid(_) | Frame::Routed(_) => {}
+                Frame::Routed(_) => {}
             }
         }
     })
@@ -166,7 +166,7 @@ async fn a_shell_open_into_a_missing_worktree_is_reported_to_the_client() {
          logged it at `warn` and told nobody, so the toggle did nothing on screen. Got: {answers:?}"
     );
     assert!(
-        live_shells(&state).is_empty() && state.live_session(session_id()).is_none(),
+        live_shells(&state).is_empty() && state.primary_pty(session_id()).is_none(),
         "and the refusal is not covering for a process that was registered anyway (FR-006c)"
     );
 }
@@ -199,5 +199,4 @@ async fn a_shell_open_in_an_existing_directory_opens_and_reports_nothing() {
         "an open that succeeded must not be reported as refused. Got: {answers:?}"
     );
     assert_eq!(live_shells(&state), vec![instance], "the instance opened");
-    let _ = state.close_shell(session_id(), instance);
 }

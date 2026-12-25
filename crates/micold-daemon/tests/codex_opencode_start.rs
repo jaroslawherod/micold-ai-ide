@@ -175,7 +175,7 @@ impl Fixture {
     fn kill_all(&self) {
         for project in self.state.catalog_snapshot().projects {
             for s in project.sessions {
-                if let Some(pty) = self.state.live_session(s.id) {
+                if let Some(pty) = self.state.primary_pty(s.id) {
                     let _ = pty.kill();
                 }
             }
@@ -314,7 +314,7 @@ async fn the_app_start_of_a_session_whose_provider_is_unavailable_fails_naming_i
         .await
         .unwrap();
         assert!(!started, "{cli:?} started with nothing on PATH");
-        assert!(f.state.live_session(sid(n)).is_none(), "{command} is live");
+        assert!(f.state.primary_pty(sid(n)).is_none(), "{command} is live");
         let lifecycle = f
             .state
             .catalog_snapshot()

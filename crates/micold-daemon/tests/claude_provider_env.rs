@@ -203,7 +203,7 @@ fn launch_env_of(entry: &str, file: &Path, cli: AiCli, bin_name: &str) -> String
         state
             .start_session(id, LaunchMode::Fresh)
             .expect("start the session");
-        let live = state.live_session(id).expect("registered");
+        let live = state.primary_pty(id).expect("registered");
         assert!(
             wait_for(&bin.join(format!("{bin_name}.env"))),
             "the stand-in must run"

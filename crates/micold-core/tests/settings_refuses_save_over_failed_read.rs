@@ -18,8 +18,6 @@
 
 #[cfg(unix)]
 use micold_core::platform::settings::{JsonFileSettingsStore, Settings, SettingsStore};
-#[cfg(unix)]
-
 /// A stored document that is unmistakably the user's, not the defaults. Only the unix test, which
 /// can make a file unreadable, stores one.
 #[cfg(unix)]

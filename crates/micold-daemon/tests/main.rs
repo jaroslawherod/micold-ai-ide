@@ -9,8 +9,8 @@
 mod history;
 #[path = "support/mcp.rs"]
 mod mcp;
-#[path = "support/runs.rs"]
-mod runs_support;
+#[path = "support/review.rs"]
+mod review_support;
 #[allow(dead_code)]
 #[path = "../../micold-core/tests/support/test_wiring.rs"]
 mod test_wiring;
@@ -28,7 +28,6 @@ mod pasted_cleanup;
 mod project_registered_before_create;
 mod relay;
 mod remote_prepare_link;
-mod run_group_persist;
 mod state_area;
 mod unsaved_work;
 mod upstream_holdings;

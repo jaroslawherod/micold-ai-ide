@@ -43,7 +43,6 @@ fn seeded_workspace(project_path: &Path) -> Workspace {
         sessions,
         worktree_names,
         included_worktrees: BTreeMap::new(),
-        foreground_by_project: BTreeMap::new(),
         ..Workspace::empty()
     }
 }
@@ -128,7 +127,6 @@ fn archived_sessions_are_excluded_from_the_snapshot() {
         sessions,
         worktree_names: BTreeMap::new(),
         included_worktrees: BTreeMap::new(),
-        foreground_by_project: BTreeMap::new(),
         ..Workspace::empty()
     };
     JsonFileStore::at(projects_path.clone())
@@ -303,80 +301,6 @@ fn catalog_with_one_session() -> (tempfile::TempDir, Catalog, PathBuf, SessionId
         Box::new(JsonFileSettingsStore::at(settings_path)),
     );
     (dir, catalog, project_path, id)
-}
-
-#[test]
-fn recording_the_viewed_session_persists_it() {
-    let (dir, mut catalog, project, id) = catalog_with_one_session();
-
-    let wrote = catalog.remember_foreground(&project, id).unwrap();
-
-    assert!(
-        wrote,
-        "a session that was not remembered before is a change, and is written"
-    );
-    let reloaded = JsonFileStore::at(dir.path().join("projects.json"))
-        .load()
-        .workspace;
-    assert_eq!(
-        reloaded.foreground_by_project.get(&project),
-        Some(&id),
-        "it has to survive the process, which is the whole point — an in-memory record is what \
-         this feature already had"
-    );
-}
-
-#[test]
-fn recording_the_same_session_again_writes_nothing() {
-    let (_dir, mut catalog, project, id) = catalog_with_one_session();
-    assert!(catalog.remember_foreground(&project, id).unwrap());
-
-    let wrote = catalog.remember_foreground(&project, id).unwrap();
-
-    assert!(
-        !wrote,
-        "attach re-sends the current session id and a session start may name the session already \
-         in front of the user. Writing on those rewrites a file holding every session record with \
-         identical content, on every reconnect (FR-001a)"
-    );
-}
-
-#[test]
-fn each_project_is_remembered_independently() {
-    let (dir, mut catalog, project, id) = catalog_with_one_session();
-    let other = PathBuf::from("/elsewhere");
-
-    catalog.remember_foreground(&project, id).unwrap();
-
-    let reloaded = JsonFileStore::at(dir.path().join("projects.json"))
-        .load()
-        .workspace;
-    assert_eq!(reloaded.foreground_by_project.get(&project), Some(&id));
-    assert_eq!(
-        reloaded.foreground_by_project.get(&other),
-        None,
-        "one project's memory is not another's (FR-008)"
-    );
-}
-
-#[test]
-fn nothing_in_the_catalog_erases_a_projects_memory() {
-    let (dir, mut catalog, project, id) = catalog_with_one_session();
-    catalog.remember_foreground(&project, id).unwrap();
-
-    // Archiving the very session the memory names — the durable half of closing it.
-    catalog.archive_worktree_sessions(&project, "").ok();
-
-    let reloaded = JsonFileStore::at(dir.path().join("projects.json"))
-        .load()
-        .workspace;
-    assert_eq!(
-        reloaded.foreground_by_project.get(&project),
-        Some(&id),
-        "the memory is replaced by another session becoming current and by nothing else. Closing \
-         the session it names leaves it in place — restoring already declines a closed session, so \
-         a stale memory costs nothing, where an erased one costs the user their place (FR-005a)"
-    );
 }
 
 /// The regression that a visual pass found and every automated test missed (feature 027, T075).
@@ -751,8 +675,16 @@ fn an_origin_that_fails_validation_leaves_the_session_top_level() {
 
 // --- Feature 551, US3: a provider-reported origin that is not yet known (T027, R4) ---------------
 
-/// A session with a chosen id, as a provider's store names it, added beside the others of `wt`.
-fn appear(catalog: &mut Catalog, project: &Path, wt: &str, id: SessionId) {
+/// A session with a chosen id, as a provider's store names it, beside the others of `wt`: stored,
+/// then read by the catalog that replaces `catalog`.
+fn appear(
+    catalog: &mut Catalog,
+    (projects, settings): (&Path, &Path),
+    project: &Path,
+    wt: &str,
+    id: SessionId,
+) {
+    let mut workspace = catalog.workspace().clone();
     let session = Session::restored(
         id,
         SessionLocation::Worktree(wt.into()),
@@ -760,9 +692,15 @@ fn appear(catalog: &mut Catalog, project: &Path, wt: &str, id: SessionId) {
         TerminalMode::AiCli,
         AiCli::Codex,
     );
-    catalog
-        .attach_session_as(project, session, Additional::Yes)
+    workspace
+        .sessions
+        .entry(project.to_path_buf())
+        .or_default()
+        .push(session);
+    JsonFileStore::at(projects.to_path_buf())
+        .save(&workspace)
         .unwrap();
+    *catalog = load_catalog(projects, settings);
 }
 
 #[test]
@@ -779,7 +717,7 @@ fn a_reported_origin_not_yet_known_is_kept_pending_and_stands_once_it_appears() 
     assert_eq!(catalog.settle_pending_origins(&project).unwrap(), 0);
 
     // The origin appears in the same worktree: the full check passes and nothing changes.
-    appear(&mut catalog, &project, "w", parent);
+    appear(&mut catalog, (&projects, &settings), &project, "w", parent);
     assert_eq!(catalog.settle_pending_origins(&project).unwrap(), 0);
     assert_eq!(origin_of(&catalog, &project, child), Some(parent));
     assert!(
@@ -798,7 +736,13 @@ fn a_pending_origin_that_fails_the_full_check_is_cleared_once_and_never_recorded
     let child = adopt_into(&mut catalog, &project, "w");
     let pending = SessionId::from_uuid(Uuid::from_u128(0xB1));
     assert!(catalog.record_origin(child, pending, true).unwrap());
-    appear(&mut catalog, &project, "other", pending);
+    appear(
+        &mut catalog,
+        (&projects, &settings),
+        &project,
+        "other",
+        pending,
+    );
 
     assert_eq!(catalog.settle_pending_origins(&project).unwrap(), 1);
     assert_eq!(origin_of(&catalog, &project, child), None);

@@ -39,7 +39,7 @@ These tools make changes, exactly as the sidebar does:
 | `create_worktree` | Creates a worktree for a branch, as the new-worktree dialog does: under `.claude/worktrees/`, named after the branch unless a name is given. By default it makes a new branch; `existing_local` checks out a branch that exists and is free, and `track_remote` tracks a remote branch. Instead of a branch, it can take a `type`, a `ticket` and a `name`, as the new-worktree form does (see below); a worktree for an issue should be created this way, or with `github_issue`, so that it carries the issue reference; a `github_issue` call also reports what blocks the issue and its other relationships (see below). With `ai_cli`, `prompt` or `structured` it also creates the worktree's one session in the same call (see below) |
 | `rename_worktree` | Gives a worktree a new name in the sidebar, as the sidebar's rename does. Its folder and branch stay as they are. The name cannot be empty, and `default` (the project folder) cannot be renamed |
 | `adopt_worktree` | Gives a worktree that has no parent, or whose parent was removed, a parent, after you allow it. Only a session in the project folder can ask. See [Giving a worktree a parent](#giving-a-worktree-a-parent-adopt_worktree) |
-| `create_session` | Creates a session in a worktree (or in `default`, the project folder) and starts it. It runs the AI CLI the assistant names, or your default AI CLI from Settings. It can also be given a first prompt to type into the new session. A worktree is bound to one session: when it already has one, the call fails with a conflict that names the worktree's main session (its name and id), says that `start_session` on that id brings it back; nothing is created. An assistant cannot ask for a second session: `allow_additional_session: true` (optional, default false) is refused by policy (`refused_by_policy`), whether or not the worktree already has a session |
+| `create_session` | Creates a session in a worktree (or in `default`, the project folder) and starts it. It runs the AI CLI the assistant names, or Claude Code when it names none. It can also be given a first prompt to type into the new session. A worktree is bound to one session: when it already has one, the call fails with a conflict that names the worktree's main session (its name and id), says that `start_session` on that id brings it back; nothing is created. An assistant cannot ask for a second session: `allow_additional_session: true` (optional, default false) is refused by policy (`refused_by_policy`), whether or not the worktree already has a session |
 | `start_session` | Starts a session that is idle, failed, or waiting to be resumed, as **Start** in the sidebar does: a session that was running when the service last stopped resumes its conversation. Every window shows it starting, then running. A session that is already starting, running or restarting is left as it is, and the result says which it is. Starting a session while another session of its worktree is starting or running fails with a conflict that names the running one (its name and id) and says to stop it first; nothing is started. `allow_additional_session: true` (optional, default false) is refused by policy for an assistant. Policy and every other check still apply |
 | `send_session_input` | Types text into another session and submits it once, as if you had typed it there and pressed Enter. See [Reading and typing into other sessions](#reading-and-typing-into-other-sessions) |
 | `report_review_comment` | Reports the outcome of one comment of a review you sent the session: applied, or answered with a reply saying why not. See [Reporting on review comments](#reporting-on-review-comments) |
@@ -65,7 +65,7 @@ A worktree's session is defined when the worktree starts. Give `create_worktree`
 of the AI CLIs `create_session` accepts), a `prompt`, or both, with either form of the call, and the
 worktree and its one session are created together:
 
-- `ai_cli`: the session's AI CLI. With only a `prompt` it is your default AI CLI from Settings.
+- `ai_cli`: the session's AI CLI. With only a `prompt` it is Claude Code.
 - `prompt`: the session's first input, typed once the CLI is ready, as for `create_session`.
 
 The result is the worktree's row plus `session` (its id), `lifecycle` and, when a `prompt` was
@@ -491,19 +491,8 @@ works on the assistant's own session. Nothing is typed into a session whose AI C
 told to trust the project folder, because the text's Enter would answer that question for you:
 the request fails and says to trust the project in that CLI first.
 
-**You decide whether assistants may do this.** Settings → Environment has **Let agents read and
-type into other sessions**
-(Settings):
-
-| Value | Reading | Typing |
-|---|---|---|
-| **Auto** (the default) | Allowed | Allowed |
-| **Confirm each send** | Allowed | Each message waits for you to allow it in an app window. If you decline, or no window is open, nothing is typed. If you do not answer within 60 seconds, the dialog stays open for 10 minutes, and a later allow types the message only when the assistant repeats the send with `confirmation_id` (see [Answering after the 60 seconds](#answering-after-the-60-seconds)); a session that changed in between asks again |
-| **Off** | Refused | Refused |
-
-A change applies to the very next request, also from sessions that are already running. A refused
-request leaves the other session untouched and tells the assistant that the option in Settings
-refused it.
+**Always allowed, and only where the session can see.** Reading and typing need no setting and ask
+you nothing. An older daemon may still ask you before each message, or refuse.
 
 **Only within the worktrees a session can see.** A session reads and types only into sessions of
 the worktrees [it can see](#which-worktrees-a-session-can-see); another one is "not found". To reach
@@ -524,9 +513,8 @@ which a restart keeps). So repeated messages reach the same session while it run
 Nothing is typed, and the request says why, when the session runs in `default` (it has no
 parent), when the parent worktree was removed, or when no session of the parent worktree is
 running (the parent worktree is named; it says "only shell sessions" when the parent has no AI CLI
-session at all). Everything else is as for `send_session_input`: the
-option above, the folder-trust check and the one submission apply in the same way, and at
-**Confirm each send** you are asked about the parent session by its name.
+session at all). Everything else is as for `send_session_input`: the folder-trust check and the one
+submission apply in the same way.
 
 ## Messages between a coordinator and its workers
 
@@ -994,11 +982,6 @@ category and the only code for it). The more specific codes are the role rules a
 A session that is not connected works exactly as before. The session service writes one line to
 its log saying why, for example `no tool server: Pi has no MCP support`.
 
-To stop connecting sessions, turn off **Let AI sessions manage worktrees and sessions** under
-Settings → Environment (Settings). It
-applies to sessions started afterwards; running sessions keep their connection, and each new session
-logs `no tool server: disabled in settings`.
-
 ## One tool server per daemon, one project across daemons
 
 Each session service (daemon) runs its own tool server over its own worktrees and sessions. Its
@@ -1015,9 +998,7 @@ orchestrator and other daemons of the same project are too, the AI sees the sess
   is empty when every daemon answered.
 - Only daemons that hold the same project (the same identity) are reached. A session of another
   project, or a prefix naming a daemon that is not of the project, is `not_found`.
-- Reading another session's output follows the same setting as on one daemon (**Let agents read and
-  type into other sessions** in Settings → Environment): when it is off, it is refused before any
-  other daemon is asked.
+- Reading another session's output needs no setting, as on one daemon.
 
 Without an orchestrator, the tools behave as before: refs carry no prefix and there is no
 `unreachable` list. Creating, stopping and deleting still act on the daemon the AI runs on. See

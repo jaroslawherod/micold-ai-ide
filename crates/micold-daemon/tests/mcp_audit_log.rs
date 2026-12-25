@@ -21,7 +21,7 @@ use std::sync::{Arc, OnceLock};
 use alacritty_terminal::term::TermMode;
 use mcp_support::*;
 use micold_core::platform::mcp::errors::ErrorCategory;
-use micold_core::platform::protocol::messages::{DaemonMsg, ReviewEditOp};
+use micold_core::platform::protocol::messages::{OperationResult, ReviewEditOp};
 use micold_core::review::Side;
 use micold_core::sessions::session::{AiCli, SessionId, TerminalMode};
 use micold_daemon::platform::state::DaemonState;
@@ -253,19 +253,13 @@ impl Fixture {
         self.await_bracketed_paste(caller).await;
         let sent = self.state.review_send(project, "b", &[], None).await;
         assert!(sent.is_ok(), "the send is delivered: {sent:?}");
-        let reference = self
-            .state
-            .review_pushes_on_attach(project)
-            .into_iter()
-            .find_map(|msg| match msg {
-                DaemonMsg::ReviewChanged {
-                    worktree_dir,
-                    comments,
-                    ..
-                } if worktree_dir == "b" => comments.first().map(|c| c.reference().to_string()),
-                _ => None,
-            })
-            .expect("the sent comment is held");
+        let reference = match self.state.review_read(project, "b") {
+            Ok(OperationResult::Review { comments, .. }) => {
+                comments.first().map(|c| c.reference().to_string())
+            }
+            _ => None,
+        }
+        .expect("the sent comment is held");
         json!({"comment": reference, "outcome": "applied", "reply": TEXT_MARKER})
     }
 

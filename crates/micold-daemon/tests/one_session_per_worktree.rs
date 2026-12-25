@@ -1576,7 +1576,7 @@ fn assert_refused(answer: DaemonMsg, existing: SessionId) {
 /// Wait until `session` has (or has not) a hosting process.
 async fn until_live(state: &DaemonState, session: SessionId, live: bool) {
     tokio::time::timeout(BOUND, async {
-        while state.live_session(session).is_some() != live {
+        while state.primary_pty(session).is_some() != live {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
@@ -1637,7 +1637,7 @@ async fn start_stop_and_restart_keep_the_one_session() {
     // Restart of a stopped session brings the same session back in a new process. A restart of a
     // running session is a start, so it is a no-op there (`start_session_gated`): the control is
     // for a stopped one.
-    let before = state.live_session(sid(1)).expect("running before the stop");
+    let before = state.primary_pty(sid(1)).expect("running before the stop");
     send(&mut client, ClientMsg::SessionStop { session: sid(1) }).await;
     until_live(&state, sid(1), false).await;
     send(
@@ -1652,7 +1652,7 @@ async fn start_stop_and_restart_keep_the_one_session() {
     // the one it ran in before the stop.
     tokio::time::timeout(BOUND, async {
         while !state
-            .live_session(sid(1))
+            .primary_pty(sid(1))
             .is_some_and(|now| !Arc::ptr_eq(&now, &before))
         {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -1764,7 +1764,7 @@ fn start_refusal_names_the_live_session_and_the_flag_lifts_it() {
         )
         .expect_err("the gated start refuses");
     assert_eq!(err.kind(), std::io::ErrorKind::WouldBlock);
-    assert!(state.live_session(sid(2)).is_none(), "nothing was spawned");
+    assert!(state.primary_pty(sid(2)).is_none(), "nothing was spawned");
     assert_eq!(record_of(&state, project.path(), sid(2)), sleeper);
 }
 
@@ -1790,7 +1790,7 @@ async fn wire_start_beside_a_running_session_needs_the_flag() {
     // it has been handled (and refused).
     send(&mut client, create(1, project.path(), "wt")).await;
     assert_refused(answer(&mut client, 1).await, sid(1));
-    assert!(state.live_session(sid(2)).is_none(), "refused: not started");
+    assert!(state.primary_pty(sid(2)).is_none(), "refused: not started");
 
     send(&mut client, start(true)).await;
     until_live(&state, sid(2), true).await;

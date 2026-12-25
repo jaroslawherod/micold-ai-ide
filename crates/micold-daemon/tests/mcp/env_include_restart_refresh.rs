@@ -209,9 +209,6 @@ async fn opening_another_shell_instance_reuses_the_cached_environment() {
         "only a restart re-sources: a second terminal in the same directory shares the first's \
          resolved environment (FR-020)"
     );
-    for instance in [ShellInstanceId(1), ShellInstanceId(2)] {
-        let _ = state.close_shell(session_id(), instance);
-    }
 }
 
 /// Starts the AI-CLI session, waits until it is live, stops it, and waits until it is `Idle`: the
@@ -238,7 +235,7 @@ async fn start_stop_then(again: ClientMsg) -> usize {
     )
     .await;
     wait_until("the first start never went live", || {
-        state.live_session(session_id()).is_some()
+        state.primary_pty(session_id()).is_some()
     })
     .await;
     assert_eq!(
@@ -255,14 +252,14 @@ async fn start_stop_then(again: ClientMsg) -> usize {
     )
     .await;
     wait_until("the stop never settled Idle", || {
-        state.live_session(session_id()).is_none()
+        state.primary_pty(session_id()).is_none()
             && matches!(lifecycle(&state, project.path()), Some(WireLifecycle::Idle))
     })
     .await;
 
     send_and_settle(&mut client, again).await;
     wait_until("the second start never went live", || {
-        state.live_session(session_id()).is_some()
+        state.primary_pty(session_id()).is_some()
     })
     .await;
     let n = runs(&include.runs);

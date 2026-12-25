@@ -653,7 +653,7 @@ fn hook_activity(
 #[tokio::test]
 async fn hook_activity_is_captured_per_session_broadcast_and_never_logged() {
     use micold_core::platform::protocol::codec::Frame;
-    use micold_core::platform::protocol::messages::{ClientIdentity, ClientInstance, DaemonMsg};
+    use micold_core::platform::protocol::messages::DaemonMsg;
     use micold_core::sessions::hook_activity::TodoStatus;
 
     let log = mcp_support::log();
@@ -667,13 +667,7 @@ async fn hook_activity_is_captured_per_session_broadcast_and_never_logged() {
         cat,
         _dirs,
     } = r;
-    let (_client, mut rx) = state.register(ClientIdentity::new(
-        "test",
-        ClientInstance {
-            pid: 0,
-            nonce: "test".into(),
-        },
-    ));
+    let (_client, mut rx) = state.register();
     assert_eq!(hook_activity(&state, id), None);
 
     let todo_body = r#"{"hook_event_name":"PostToolUse","tool_name":"TodoWrite","tool_input":{"todos":[

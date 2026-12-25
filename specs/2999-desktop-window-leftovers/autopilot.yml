@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-43moxk
 started: 2026-12-25
 phase: implement
-next_step: "M1, finish T006 (framer cases), then the rest of T007 and T008, T009"
+next_step: "M1: T023 (last sweep after the merge of main), T024 quickstart A, then the diff review"
 prs: []
 milestones:
   - id: M1
@@ -50,7 +50,7 @@ tasks:
     gates:
       - gate: scoped-gate
         status: run
-        result: targeted tests of T001 to T004 green; the scoped gate runs when the milestone is done
+        result: "T001 to T022: full suites of core, daemon and orchestrator run once; only the six root-only permission tests and one load-dependent test (mcp_start_capacity with_no_setting...) failed; clippy -D warnings and fmt clean"
       - gate: kind and kube_real suites
         status: excluded
         reason: no cluster in this environment
@@ -136,20 +136,16 @@ reviews:
     verdict: "CHANGES: 3 MAJOR, 3 MINOR (all fixed)"
 declined: []
 handover: |
-  Done: T001 to T005; T006 but its last bullet; parts of T007 and T008. No product code has changed yet.
-  T006 left: the framer cases of connection/{two_viewers,reattach_snapshot}.rs into connection/session_history.rs.
-  T007 done: busy_session_start, daemon_lifecycle, mutation_atomicity, mutation_semantics (Attach only), config_section.rs.
-  T007 left: attention_events, attention_write_retry, shell_open_refused_reported, shell_instances, one_session_per_worktree,
-  refused_mutations_are_logged, the 11 removed messages still in mutation_semantics.rs, the attention_claims cases.
-  T008 done: review_edit, setup_run (its Attach), worktree_discovery.rs (was worktree_refresh.rs), structured_lifecycle's log.
-  T008 left: structured_input, structured_effort, structured_permission, one message in structured_lifecycle, setup_run
-  (SetupOutputUnwatch), env_include_restart_refresh, mcp_confirmations. grep "ClientMsg::<name of P1>" lists what is left.
-  Helpers: conn::{open_log,output_showing}; structured::viewer follows with ReadStructuredEvents; mutation_semantics::listed
-  refreshes the worktrees, which Attach did before. attach_apply.rs has its own connect_and_attach until T019 deletes it.
-  For T017: only the Attach handler calls prune_empty_sessions (server.rs prune_empty_off_runtime), so by the Rule it goes, with
-  the test pruning_drops_empty_sessions_but_keeps_live_ones. The output log does not hold lines loaded from saved history;
-  tests of those read snapshot(). A worktree folder left on disk stays listed when .git is gone (as before).
+  Done: T001 to T022. All P1 and P2 messages, the 21 settings, the notification kinds, run groups, pane layouts, view streams,
+  attachments, the diagnostics ring and the kind switch are gone; protocol_senders runs without #[ignore] and is green.
+  Left: T023 (the sweep was run once and is clean, repeat it after a merge of main), T024 (quickstart A; no cluster here for B,
+  screenshots need a browser), then the diff review of the whole branch, and the pull request.
+  Deviations: by the Rule of Design 3 the whole pick chain went, parse_merge_tree_conflicts too (tasks.md adjusted). Also gone
+  because nothing used them: RefusedRequest::{Scrollback,Interrupt}, ThemePreference/SystemScheme/resolve and core tests/theme.rs.
+  Kept: client_api ErrorCode::ProjectBusy (public API) with its mapping in directory.rs; core Session::close_shell (dead before
+  this feature). Run-group files on disk are left alone. A session's kind can no longer change (set_kind went).
+  Worth a test: an older daemon that reports plan usage off (P4.3) is covered only by decoding.
+  A session of kind "terminal" has no Primary process, only a shell: tests ask session_has_process, not primary_pty.
   Build: CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0, else target-shared fills the disk (59 GB).
-  Two daemon tests fail as root: worktree_delete_blocked_by_an_unremovable_path..., a_service_write_over_an_unreadable_settings_file...
 escalation: None.
 followups: []

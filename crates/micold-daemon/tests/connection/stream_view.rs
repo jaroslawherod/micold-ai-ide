@@ -29,7 +29,7 @@ async fn finish(mut client: Client, state: &DaemonState, sid: SessionId) {
         .send(Frame::Control(ClientMsg::Goodbye))
         .await
         .unwrap();
-    if let Some(pty) = state.live_session(sid) {
+    if let Some(pty) = state.primary_pty(sid) {
         let _ = pty.kill();
     }
 }
@@ -194,7 +194,7 @@ async fn a_client_can_start_and_drive_a_session_from_cold_over_the_wire() {
         .await
         .unwrap();
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
-    while state.live_session(sid).is_none() {
+    while state.primary_pty(sid).is_none() {
         assert!(tokio::time::Instant::now() < deadline, "it never started");
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }

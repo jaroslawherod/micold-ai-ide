@@ -384,7 +384,6 @@ fn rust_files(dir: &Path, into: &mut Vec<PathBuf>) {
 const DECLARED_IN: &str = "protocol/messages.rs";
 
 #[test]
-#[ignore = "green when the messages of contracts/daemon-protocol.md P1 and P2 are gone (T021)"]
 fn every_message_has_a_sender_or_a_reason() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let mut files = Vec::new();

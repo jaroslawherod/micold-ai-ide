@@ -964,16 +964,13 @@ async fn w11_forgetting_a_worktree_drops_its_comments_from_memory_and_file_at_on
         !f.on_disk().entries.contains_key("feat"),
         "its comments are gone from the file (FR-020)"
     );
-    let left: Vec<(String, usize)> = state
-        .review_pushes_on_attach(&f.project())
-        .iter()
-        .filter_map(pushed)
-        .map(|p| (p.worktree_dir, p.comments.len()))
-        .collect();
+    let Ok(OperationResult::Review { comments, .. }) = state.review_read(&f.project(), "") else {
+        panic!("the Default entry is read")
+    };
     assert_eq!(
-        left,
-        vec![(String::new(), 1)],
-        "memory keeps only the Default entry's comment"
+        comments.len(),
+        1,
+        "memory keeps the Default entry's comment"
     );
     assert_eq!(
         f.on_disk().entries.get("").map(Vec::as_slice),
@@ -1038,10 +1035,6 @@ async fn a_forgotten_or_removed_worktree_takes_its_marks_with_it() {
         "forgetting pushes both lists empty"
     );
     assert!(f.on_disk().marks.is_empty(), "forgetting drops its marks");
-    assert!(
-        state.review_pushes_on_attach(&f.project()).is_empty(),
-        "and memory has none"
-    );
 
     seed_mark(&f, "feat");
     let state = f.service();
@@ -1068,10 +1061,6 @@ async fn a_forgotten_or_removed_worktree_takes_its_marks_with_it() {
         "pruning pushes both lists empty"
     );
     assert!(f.on_disk().marks.is_empty(), "pruning drops its marks");
-    assert!(
-        state.review_pushes_on_attach(&f.project()).is_empty(),
-        "and memory has none"
-    );
 }
 
 #[tokio::test]
@@ -1099,9 +1088,22 @@ async fn removing_the_project_takes_its_marks_from_memory_too() {
         matches!(answer, DaemonMsg::OperationOk { .. }),
         "the project is removed: {answer:?}"
     );
+    let (answer, _) = request(
+        &mut a,
+        98,
+        ClientMsg::ProjectAdd {
+            req: 98,
+            path: f.project(),
+        },
+    )
+    .await;
     assert!(
-        state.review_pushes_on_attach(&f.project()).is_empty(),
-        "no mark of the removed project is left in memory"
+        matches!(answer, DaemonMsg::OperationOk { .. }),
+        "{answer:?}"
+    );
+    assert!(
+        entries(&mut a, &f.project()).await.is_empty(),
+        "no mark of the removed project is left in memory: added again, it has none"
     );
 }
 

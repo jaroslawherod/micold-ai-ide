@@ -302,7 +302,6 @@ mod tests {
                     parent_dir: None,
                 }],
                 sessions: vec![],
-                pane_layout: None,
                 github_repo: None,
                 clone: None,
                 area: None,

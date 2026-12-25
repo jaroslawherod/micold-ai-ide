@@ -221,9 +221,6 @@ pub struct Catalog {
     /// Project identities read from git config, kept for [`IDENTITY_TTL`] so a snapshot does not
     /// run git for every project each time (#1723).
     identities: Mutex<std::collections::BTreeMap<PathBuf, (Instant, RemoteFacts)>>,
-    /// The SSH host aliases of github.com the user's machine resolved (#1475), shared with
-    /// [`crate::platform::state::DaemonState`], for the repository a project row names (#2126).
-    github_aliases: Arc<Mutex<std::collections::BTreeSet<String>>>,
     /// The per-session record files of a daemon that keeps no catalog on disk (#2309, FR-007).
     records: Option<crate::sessions::session_records::RecordSync>,
 }
@@ -300,17 +297,6 @@ impl Catalog {
         self.identities.lock().expect("identity cache").clear();
     }
 
-    /// The SSH host aliases of github.com this catalog resolves remotes with (#1475, #2126); the
-    /// daemon's state holds the same set.
-    pub fn github_aliases(&self) -> Arc<Mutex<std::collections::BTreeSet<String>>> {
-        Arc::clone(&self.github_aliases)
-    }
-
-    /// Forget every cached identity and repository, so the next snapshot reads git again.
-    pub fn forget_identities(&self) {
-        self.identities.lock().expect("identity cache").clear();
-    }
-
     /// The identity of project `path` (#1723, FR-008), from its local git config: the
     /// `micold.projectId` override, else its remote, else its own per-daemon identity. A project
     /// that is not a git repository, or whose config cannot be read, has no remote and no override.
@@ -348,14 +334,7 @@ impl Catalog {
         };
         let identity =
             ProjectIdentity::derive(&remotes, override_value.as_deref(), &self.daemon, path);
-        let known = self
-            .github_aliases
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let repo = match choose_remote(&crate::platform::state::resolve_ssh_aliases_known(
-            &known, remotes,
-        )) {
+        let repo = match choose_remote(&crate::platform::state::resolve_ssh_aliases(remotes)) {
             RemoteChoice::Github { repo, .. } => Some(repo),
             RemoteChoice::NoGithubRemote => None,
         };
@@ -392,7 +371,6 @@ impl Catalog {
             origin_events: Vec::new(),
             daemon: WireDaemonId::local(),
             identities: Mutex::default(),
-            github_aliases: Arc::default(),
             records: None,
         };
         catalog.fill_session_standings();
@@ -423,7 +401,6 @@ impl Catalog {
             origin_events: Vec::new(),
             daemon: WireDaemonId::local(),
             identities: Mutex::default(),
-            github_aliases: Arc::default(),
             records: None,
         }
     }
@@ -654,11 +631,6 @@ impl Catalog {
                     daemon: self.daemon.clone(),
                     identity,
                     github_repo,
-                    pane_layout: self
-                        .workspace
-                        .pane_layouts
-                        .get(&p.path)
-                        .map(micold_core::sessions::pane_layout::PaneLayout::to_json),
                     path: p.path.clone(),
                     display_name: p.display_name.clone(),
                     is_git_repo: p.is_git_repo,
@@ -886,26 +858,6 @@ impl Catalog {
             .map(|store| SetupFiles(Arc::clone(store)))
     }
 
-    /// A project's run groups (feature 483); none for the ephemeral catalog.
-    pub fn load_runs(&self, project: &Path) -> micold_core::coordination::runs::store::RunsFile {
-        self.project_store
-            .as_ref()
-            .map(|store| store.store.load_runs(project))
-            .unwrap_or_default()
-    }
-
-    /// Write a project's run groups (feature 483, W5); the ephemeral catalog keeps nothing.
-    pub fn save_runs(
-        &self,
-        project: &Path,
-        file: &micold_core::coordination::runs::store::RunsFile,
-    ) -> io::Result<()> {
-        match &self.project_store {
-            Some(store) => store.store.save_runs(project, file),
-            None => Ok(()),
-        }
-    }
-
     /// Create a new session in `project` at `worktree_dir` (empty = the project root / `Default`
     /// location), persist the catalog, and return the daemon-assigned id (FR-009). The daemon owns
     /// the id and the durable record; the client learns it via `OperationOk`/`CatalogChanged`.
@@ -1056,24 +1008,6 @@ impl Catalog {
         effort: &micold_core::sessions::structured::effort::EffortChoice,
     ) -> Result<bool, SetModeError> {
         self.change_session(id, effort.clone(), |session| &mut session.effort)
-    }
-
-    /// Switch session `id` to `kind` and persist it (#943 FR-019, FR-020): the one place a kind
-    /// changes (replaces 938 FR-002). `Ok(true)` when it changed, `Ok(false)` when it already was
-    /// `kind` (nothing written). A failed write leaves the earlier kind in place.
-    pub fn set_kind(&mut self, id: SessionId, kind: SessionKind) -> Result<bool, SetModeError> {
-        let changed = self.change_session(id, kind, |session| &mut session.kind)?;
-        // The user asked for the switch, so the turn its old process was in is not cut off
-        // (BUG-2995); nor is an agent run of it, whose stop report cannot arrive any more.
-        if changed {
-            if let Some((_, session)) = self.workspace.find_session_mut(id) {
-                session.stop_agent_runs();
-                if session.end_turn_cleanly() {
-                    self.persist_run_record(id);
-                }
-            }
-        }
-        Ok(changed)
     }
 
     /// Set the field `field` picks of session `id` to `value` and persist it: `Ok(true)` when it
@@ -1310,81 +1244,6 @@ impl Catalog {
         self.persist()
     }
 
-    /// Add `session` to `project` as it is, idle and never started (feature 582, FR-008).
-    ///
-    /// A session the catalog already holds is `AlreadyAttached`, unless it is starting, running or
-    /// restarting, which is refused: a session is resumed in one place at a time (FR-016). A
-    /// location that already has another session refuses it too (feature 776, FR-008b). The
-    /// write is rolled back when it cannot be persisted, so a retry attaches.
-    pub fn attach_session(
-        &mut self,
-        project: &Path,
-        session: Session,
-    ) -> io::Result<AttachOutcome> {
-        self.attach_session_as(project, session, Additional::No)
-            .map(|(outcome, _)| outcome)
-    }
-
-    /// [`Self::attach_session`], where `additional` says the user chose to keep both (FR-008c): the
-    /// session then joins an occupied location as a helper. Without it an occupied location
-    /// refuses with `LocationHasSession`, and the second value names the session it has. The
-    /// occupancy check and the push happen under this one `&mut self` (FR-005).
-    pub fn attach_session_as(
-        &mut self,
-        project: &Path,
-        session: Session,
-        additional: Additional,
-    ) -> io::Result<(AttachOutcome, Option<ExistingSession>)> {
-        let refused = |reason| Ok((AttachOutcome::Refused(reason), None));
-        if self.workspace.unreadable_projects.contains(project) {
-            return refused(RefuseReason::IoFailed);
-        }
-        if let Some(existing) = self
-            .workspace
-            .sessions
-            .get(project)
-            .and_then(|list| list.iter().find(|s| s.id == session.id))
-        {
-            return Ok((
-                if existing.lifecycle.is_live() {
-                    AttachOutcome::Refused(RefuseReason::AlreadyRunning)
-                } else {
-                    AttachOutcome::AlreadyAttached
-                },
-                None,
-            ));
-        }
-        if !additional.is_yes() {
-            if let Occupancy::Taken(existing) = self.occupancy(project, &session.location) {
-                return Ok((
-                    AttachOutcome::Refused(RefuseReason::LocationHasSession),
-                    Some(existing),
-                ));
-            }
-        }
-        self.push_session(project, session)?;
-        Ok((AttachOutcome::Attached, None))
-    }
-
-    /// Push `session` (main when its location is free) and persist, taking the push back when the
-    /// write fails.
-    fn push_session(&mut self, project: &Path, mut session: Session) -> io::Result<()> {
-        let list = self
-            .workspace
-            .sessions
-            .entry(project.to_path_buf())
-            .or_default();
-        claim_main_if_free(list, &mut session);
-        list.push(session);
-        if let Err(e) = self.persist() {
-            if let Some(list) = self.workspace.sessions.get_mut(project) {
-                list.pop();
-            }
-            return Err(e);
-        }
-        Ok(())
-    }
-
     /// Resume `new` in the place of `old`, the session its location has (feature 776, FR-007,
     /// research R7). `new` takes `old`'s main role. The caller has stopped `old`'s processes.
     ///
@@ -1475,110 +1334,6 @@ impl Catalog {
             .get(project)
             .cloned()
             .unwrap_or_default()
-    }
-
-    /// Start showing `path` among `project`'s worktrees, persisting it (016 BUG-002, FR-027).
-    ///
-    /// Idempotent: including what is already included writes nothing. Records a location and
-    /// nothing else — no git command runs here, and nothing on disk is touched (FR-028).
-    pub fn include_worktree(&mut self, project: &Path, path: &Path) -> io::Result<()> {
-        let entry = self
-            .workspace
-            .included_worktrees
-            .entry(project.to_path_buf())
-            .or_default();
-        if entry.iter().any(|p| p == path) {
-            return Ok(());
-        }
-        entry.push(path.to_path_buf());
-        self.persist()
-    }
-
-    /// Stop showing `path` (016 BUG-002, FR-030). Idempotent, and equally non-destructive: the
-    /// worktree stays exactly where it is, registered with git exactly as it was.
-    pub fn exclude_worktree(&mut self, project: &Path, path: &Path) -> io::Result<()> {
-        let Some(entry) = self.workspace.included_worktrees.get_mut(project) else {
-            return Ok(());
-        };
-        let before = entry.len();
-        entry.retain(|p| p != path);
-        if entry.len() == before {
-            return Ok(());
-        }
-        if entry.is_empty() {
-            self.workspace.included_worktrees.remove(project);
-        }
-        self.persist()
-    }
-
-    /// Remember which session `project` is currently showing, persisting it (feature 025, FR-001).
-    ///
-    /// Returns whether anything was written. A report naming the session already remembered is not
-    /// a change and writes nothing: attach re-sends the current id and a session start may name the
-    /// session already in front of the user, so writing unconditionally would rewrite a file
-    /// holding every one of that project's session records on every reconnect (FR-001a).
-    ///
-    /// The daemon does this because it is the store's single writer. The client holds the same
-    /// value in memory for its own run and never saves it — `store.rs` has no locking, so a
-    /// client-side write would clobber whatever the daemon had written since the client loaded.
-    ///
-    /// Note what has no method here: *forgetting*. A project's memory is replaced by another
-    /// session becoming current and by nothing else — not by the session it names being closed, nor
-    /// by the client reporting no session at all. The pointer goes to nothing for reasons the user
-    /// never took, and erasing the memory on those would silently cost them the place they would
-    /// have returned to. A memory naming a session that can no longer be shown is harmless, because
-    /// restoring already declines it (feature 008 FR-003a, feature 025 FR-005a).
-    pub fn remember_foreground(&mut self, project: &Path, session: SessionId) -> io::Result<bool> {
-        if self.workspace.foreground_by_project.get(project) == Some(&session) {
-            return Ok(false);
-        }
-        self.workspace
-            .foreground_by_project
-            .insert(project.to_path_buf(), session);
-        self.persist()?;
-        Ok(true)
-    }
-
-    /// Store `project`'s pane layout, or clear it with `None`, persisting (feature 484, FR-013).
-    ///
-    /// Returns whether anything was written. A layout this build cannot honour (the checks of
-    /// `PaneLayout::from_json`) or one for a project the catalog does not know is rejected with
-    /// `InvalidData` and the stored layout is kept: the client sends what it holds, and a bad
-    /// message must not cost the user the layout that was working. A layout equal to the stored one
-    /// writes nothing, because the client re-sends on every change and a reconnect resends its
-    /// current layout.
-    pub fn set_pane_layout(&mut self, project: &Path, layout: Option<&str>) -> io::Result<bool> {
-        if !self.workspace.projects.iter().any(|p| p.path == project) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "pane layout for an unknown project",
-            ));
-        }
-        let parsed = match layout {
-            None => None,
-            Some(json) => Some(
-                micold_core::sessions::pane_layout::PaneLayout::from_json(json).ok_or_else(
-                    || io::Error::new(io::ErrorKind::InvalidData, "unusable pane layout"),
-                )?,
-            ),
-        };
-        if self.workspace.pane_layouts.get(project) == parsed.as_ref() {
-            return Ok(false);
-        }
-        let previous = match parsed {
-            Some(l) => self.workspace.pane_layouts.insert(project.to_path_buf(), l),
-            None => self.workspace.pane_layouts.remove(project),
-        };
-        if let Err(err) = self.persist() {
-            // Keep memory and disk the same, so the client's retry of this layout is not taken
-            // for a repeat.
-            match previous {
-                Some(l) => self.workspace.pane_layouts.insert(project.to_path_buf(), l),
-                None => self.workspace.pane_layouts.remove(project),
-            };
-            return Err(err);
-        }
-        Ok(true)
     }
 
     /// Record `name` as the durable label of the session `id` names, persisting (feature 029,
@@ -2103,23 +1858,6 @@ impl Catalog {
         Ok(())
     }
 
-    /// Make an already-known project the active one and persist it as `last_active` (FR-010, 002
-    /// BUG-003). `Ok(false)` — nothing changed, nothing written — for a path that is not a known
-    /// project or whose folder is gone: availability is rescanned first, so the catalog never comes
-    /// to name as last active a project the next launch could not open (FR-023).
-    pub fn activate_project(
-        &mut self,
-        path: &Path,
-        scanner: &dyn FolderScanner,
-    ) -> io::Result<bool> {
-        self.workspace.refresh_availability(scanner);
-        if !self.workspace.activate(path) {
-            return Ok(false);
-        }
-        self.persist()?;
-        Ok(true)
-    }
-
     /// Forget a known project entirely, returning its session ids (so the caller stops any live
     /// processes) and persisting (T053, feature 014 FR-003). Unlike a worktree/session *delete*, a
     /// forgotten project is dropped, not archived — re-adding it is a fresh open, so there is no
@@ -2142,10 +1880,6 @@ impl Catalog {
             if let Err(err) = store.store.remove_reviews(path) {
                 tracing::warn!(project = %path.display(), %err, "failed to remove the review comments");
             }
-            // Feature 483 (W5): its run groups go with it.
-            if let Err(err) = store.store.remove_runs(path) {
-                tracing::warn!(project = %path.display(), %err, "failed to remove the run groups");
-            }
             // Feature 1786: its sidebar layout (user groups) goes with it.
             if let Err(err) = store.store.remove_layout(path) {
                 tracing::warn!(project = %path.display(), %err, "failed to remove the sidebar layout");
@@ -2158,15 +1892,6 @@ impl Catalog {
             }
         }
         Ok(ids)
-    }
-
-    /// Rename a project's display name (validated by the caller), persisting (T053). Path lookup is
-    /// canonicalized inside `Workspace::rename`; an unknown path is a silent no-op there.
-    pub fn rename_project(&mut self, path: &Path, name: &str) -> io::Result<()> {
-        // The handler already mapped an invalid name to InvalidInput, so the re-validation inside
-        // `rename` cannot fail here — only persistence can.
-        let _ = self.workspace.rename(path, name);
-        self.persist()
     }
 
     /// **Archive** a session by id (durable anti-resurrection marker, `Session::archive`) and
@@ -2217,43 +1942,6 @@ impl Catalog {
         }
     }
 
-    /// Make `id` the main session of its location, clearing the marker on the location's other
-    /// sessions, in one persisted write (FR-021). A no-op (nothing written) for an unknown,
-    /// archived or already-main id. Returns whether the catalog changed.
-    pub fn set_main(&mut self, id: SessionId) -> io::Result<bool> {
-        let (project, location) = match self.workspace.find_session(id) {
-            Some((project, s)) if !s.archived => (project.to_path_buf(), s.location.clone()),
-            _ => return Ok(false),
-        };
-        let project_key = project.clone();
-        let list = self.workspace.sessions.entry(project).or_default();
-        // Already main: nothing to write. A catalog without the marker derives its main as the
-        // first un-archived session; choosing that one stores the marker, so it is a write.
-        if target_marked(list, id) {
-            return Ok(false);
-        }
-        let before: Vec<(SessionId, bool)> = list
-            .iter()
-            .filter(|s| s.location == location)
-            .map(|s| (s.id, s.main))
-            .collect();
-        for s in list.iter_mut().filter(|s| s.location == location) {
-            s.main = s.id == id;
-        }
-        if let Err(err) = self.persist() {
-            // Roll back, so memory, disk and the clients' view stay one thing.
-            if let Some(list) = self.workspace.sessions.get_mut(&project_key) {
-                for s in list.iter_mut() {
-                    if let Some((_, was)) = before.iter().find(|(i, _)| *i == s.id) {
-                        s.main = *was;
-                    }
-                }
-            }
-            return Err(err);
-        }
-        Ok(true)
-    }
-
     /// The worktree directory `session` runs in, or `None` for an unknown session or one that runs
     /// in its project's root (feature 487: that is where its pasted images are kept).
     pub fn session_worktree_dir(&self, session: SessionId) -> Option<PathBuf> {
@@ -2276,66 +1964,6 @@ impl Catalog {
         dirs.sort();
         dirs.dedup();
         dirs
-    }
-
-    /// The non-archived, unnamed sessions of `project` as `(id, cwd)` pairs — the candidates for empty-session
-    /// pruning (T056). Already-archived sessions are skipped (never revived or re-counted — the
-    /// anti-resurrection invariant, main `93a0a08`). The caller checks each cwd for a recorded AI-CLI
-    /// conversation off the state lock, then archives the ones with none via `archive_session_ids`.
-    ///
-    /// A `Named` session is never a candidate (feature 029, FR-008): it had a conversation, so it is
-    /// not empty, and the AI CLI deleting its transcript must not take the row and its name off the
-    /// list.
-    ///
-    /// Nor is a `Derived` one (feature 032, data-model invariant 4): a label is derived from a turn
-    /// the user typed, so that session had a conversation too. This filter stays `Pending`-only
-    /// while the recovery passes widened to "not `Named`" (C6.2) — the two ask different questions:
-    /// recovery asks whether a better name may exist, pruning asks whether anything was ever said.
-    ///
-    /// A `Named`/`Derived` session whose conversation is found gone (store readable, no record) is
-    /// removed by the separate startup pass `DaemonState::remove_gone_sessions_at_startup`
-    /// (026 FR-008a, BUG-1852), not by pruning: the filter stays `Pending`-only.
-    pub fn prunable_session_cwds(&self, project: &Path) -> Vec<(SessionId, PathBuf, AiCli)> {
-        self.workspace
-            .sessions
-            .get(project)
-            .map(|list| {
-                list.iter()
-                    .filter(|s| !s.archived && matches!(s.label, SessionLabel::Pending))
-                    // Each candidate carries its own provider (feature 026): the caller decides
-                    // whether to *archive* it, and one hoisted provider judging a mixed set is how
-                    // every session of the other CLI comes to look empty.
-                    .map(|s| (s.id, s.location.cwd(project), s.provider))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// **Archive** (mark, not delete) the given session ids and persist once (T056). Ids not found or
-    /// already archived are skipped. Returns the ids actually newly archived — so a no-op prune never
-    /// triggers a write. Marking (not deleting) composes with the anti-resurrection invariant: the
-    /// tombstone stays, so reconciliation can't bring a pruned session back.
-    pub fn archive_session_ids(&mut self, ids: &[SessionId]) -> io::Result<Vec<SessionId>> {
-        let mut archived = Vec::new();
-        let mut touched: Vec<PathBuf> = Vec::new();
-        for &id in ids {
-            if let Some((project, session)) = self.workspace.find_session_mut(id) {
-                if !session.archived {
-                    session.archive();
-                    mark_archived_durable(&project, session);
-                    archived.push(id);
-                    touched.push(project);
-                }
-            }
-        }
-        for project in touched {
-            self.promote_after_archive(&project, &archived);
-        }
-        if !archived.is_empty() {
-            self.persist()?;
-            self.queue_removed_children(&archived);
-        }
-        Ok(archived)
     }
 
     /// Apply the restart supervision policy to a session whose child exited (US4, FR-005), mutating
@@ -2879,11 +2507,6 @@ impl PendingWrite {
     pub fn write_durable(self) -> io::Result<bool> {
         self.store.save_issued(&self.workspace, self.seq, true)
     }
-}
-
-/// Whether `id`'s record carries the stored marker (a derived main of an older catalog does not).
-fn target_marked(list: &[Session], id: SessionId) -> bool {
-    list.iter().any(|s| s.id == id && s.main)
 }
 
 /// Mark `session` main when no un-archived session of its location is listed yet (FR-020): the

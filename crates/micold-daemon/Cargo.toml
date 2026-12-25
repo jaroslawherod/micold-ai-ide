@@ -171,10 +171,6 @@ name = "claude_state_start"
 path = "tests/claude_state_start.rs"
 
 [[test]]
-name = "attach_apply"
-path = "tests/attach_apply.rs"
-
-[[test]]
 name = "change_reads"
 path = "tests/change_reads.rs"
 
@@ -225,10 +221,6 @@ path = "tests/cleared_session_restart.rs"
 [[test]]
 name = "daemon_stop"
 path = "tests/daemon_stop.rs"
-
-[[test]]
-name = "exclusivity"
-path = "tests/exclusivity.rs"
 
 [[test]]
 name = "fatal_startup_is_logged"
@@ -367,14 +359,6 @@ name = "review_send"
 path = "tests/review_send.rs"
 
 [[test]]
-name = "run_group_create"
-path = "tests/run_group_create.rs"
-
-[[test]]
-name = "run_group_pick"
-path = "tests/run_group_pick.rs"
-
-[[test]]
 name = "session_archive_durable_marker"
 path = "tests/session_archive_durable_marker.rs"
 
@@ -465,14 +449,6 @@ path = "tests/structured_saved_history.rs"
 [[test]]
 name = "structured_session"
 path = "tests/structured_session.rs"
-
-[[test]]
-name = "structured_single_view"
-path = "tests/structured_single_view.rs"
-
-[[test]]
-name = "structured_switch"
-path = "tests/structured_switch.rs"
 
 [[test]]
 name = "supervision_conversation_gone"

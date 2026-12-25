@@ -166,7 +166,7 @@ fn install_recording_cli(bin: &Path, command: &str) {
 }
 
 fn kill(state: &DaemonState, id: SessionId) {
-    if let Some(session) = state.live_session(id) {
+    if let Some(session) = state.primary_pty(id) {
         let _ = session.kill();
     }
 }
@@ -569,7 +569,7 @@ async fn a_crash_respawn_reuses_the_credential_and_rewrites_the_file() {
     std::fs::remove_file(&file).unwrap();
 
     // The CLI dies under it; supervision respawns it (`Restarting`).
-    let pty = state.live_session(id).unwrap();
+    let pty = state.primary_pty(id).unwrap();
     pty.kill().unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while pty.is_alive() {
@@ -715,7 +715,7 @@ async fn an_unwritable_binding_starts_the_session_unbound_and_says_so_once() {
 
 /// Kill `id`'s process and let supervision respawn it (`Restarting`), returning once it has exited.
 async fn crash(state: &DaemonState, id: SessionId) {
-    let pty = state.live_session(id).unwrap();
+    let pty = state.primary_pty(id).unwrap();
     pty.kill().unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while pty.is_alive() {
@@ -728,7 +728,7 @@ async fn crash(state: &DaemonState, id: SessionId) {
 /// The user quits the CLI (Ctrl-D ends the stand-in's `cat` with status 0): a clean exit, so the
 /// session stops rather than being respawned, and the next start is a new one.
 async fn quit(state: &DaemonState, id: SessionId) {
-    let pty = state.live_session(id).unwrap();
+    let pty = state.primary_pty(id).unwrap();
     pty.write_input(b"\x04").unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while pty.is_alive() {

@@ -342,7 +342,7 @@ impl Sandbox {
 
     fn kill_all(&self) {
         for id in self.session_ids() {
-            if let Some(pty) = self.state.live_session(id) {
+            if let Some(pty) = self.state.primary_pty(id) {
                 let _ = pty.kill();
             }
         }
@@ -632,10 +632,7 @@ async fn start_session_beside_a_running_one_is_a_conflict_the_flag_does_not_lift
         message.contains(&first.0.to_string()) && !message.contains("allow_additional_session"),
         "{message}"
     );
-    assert!(
-        s.state.live_session(second).is_none(),
-        "nothing was spawned"
-    );
+    assert!(s.state.primary_pty(second).is_none(), "nothing was spawned");
 
     let error = call_err_terminal(
         s.addr,
@@ -645,7 +642,7 @@ async fn start_session_beside_a_running_one_is_a_conflict_the_flag_does_not_lift
     )
     .await;
     assert_eq!(error["category"], "refused_by_policy", "{error}");
-    assert!(s.state.live_session(second).is_none(), "still not spawned");
+    assert!(s.state.primary_pty(second).is_none(), "still not spawned");
     s.kill_all();
 }
 
@@ -697,7 +694,7 @@ async fn resume_and_clear_keep_the_binding() {
         json!({"session": first.0.to_string()}),
     )
     .await;
-    assert!(s.state.live_session(first).is_some(), "it runs again");
+    assert!(s.state.primary_pty(first).is_some(), "it runs again");
     assert_eq!(bound(&s), vec![first], "the same session, no second one");
 
     // `/clear`: the CLI reports a new conversation for the same session.
@@ -1017,7 +1014,7 @@ async fn the_first_prompt_goes_to_the_primary_process_even_with_a_shell_attached
     let deadline = Instant::now() + Duration::from_secs(5);
     let id = loop {
         let new = s.session_ids().into_iter().find(|id| !before.contains(id));
-        if let Some(id) = new.filter(|id| s.state.live_session(*id).is_some()) {
+        if let Some(id) = new.filter(|id| s.state.primary_pty(*id).is_some()) {
             break id;
         }
         assert!(Instant::now() < deadline, "the new session never went live");
@@ -1025,32 +1022,10 @@ async fn the_first_prompt_goes_to_the_primary_process_even_with_a_shell_attached
     };
     let shell = micold_core::sessions::session::ShellInstanceId(1);
     s.state.open_shell(id, shell).unwrap();
-    s.state
-        .attach_process(
-            id,
-            micold_core::platform::protocol::messages::SessionProcess::Shell(shell),
-        )
-        .unwrap();
     let out = call.await.unwrap();
     assert_eq!(out["prompt_delivered"], json!(true), "{out}");
     s.settle_typed("copilot", &format!("{PROMPT}\n")).await;
     assert_eq!(s.typed("copilot"), format!("{PROMPT}\n"));
-}
-
-/// Every window's connection learns that a session an agent created has gone live, so a window
-/// already viewing it builds its stream then (U238).
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn every_connection_hears_that_an_agent_created_session_went_live() {
-    let _guard = ENV.lock().await;
-    let s = Sandbox::new().await;
-    let mut started = s.state.subscribe_session_started();
-    let out = s.ok(json!({"worktree": "b", "ai_cli": "copilot"})).await;
-    let id = Sandbox::created(&out);
-    let heard = tokio::time::timeout(Duration::from_secs(2), started.recv())
-        .await
-        .expect("announced")
-        .unwrap();
-    assert_eq!(heard, id);
 }
 
 /// A Pi session whose `session_start` never reaches the service is still ready once its output

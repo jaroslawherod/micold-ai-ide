@@ -177,7 +177,6 @@ async fn the_log_of_a_restarted_terminal_is_served_to_the_client_that_read_the_o
         let _ = p.kill();
     }
     let new = state.register_session(cat(a, (80, 24)));
-    state.announce_session_started(a);
     open_log(&mut client, a, SessionProcess::Primary).await;
     new.write_input(b"after_restart\n").unwrap();
 

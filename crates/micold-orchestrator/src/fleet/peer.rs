@@ -20,14 +20,6 @@ use serde_json::Value;
 use super::list::{converse, LIST_DEADLINE};
 use crate::platform::runtime::Shared;
 
-/// What one target daemon answered.
-enum Served {
-    /// The answer.
-    Answer(Result<PeerReply, PeerError>),
-    /// The daemon hides itself from other daemons' agents.
-    Hidden,
-}
-
 fn not_found() -> PeerError {
     PeerError {
         category: ErrorCategory::NotFound,
@@ -43,7 +35,7 @@ async fn ask(
     caller: &WireDaemonId,
     identity: &ProjectIdentity,
     call: &PeerOp,
-) -> Result<Served, MissingReason> {
+) -> Result<Result<PeerReply, PeerError>, MissingReason> {
     let req = 1;
     let request = ClientMsg::PeerServe {
         req,
@@ -52,8 +44,7 @@ async fn ask(
         call: call.clone(),
     };
     let wait = converse(shared, daemon, Some(request), move |msg| match msg {
-        DaemonMsg::PeerServed { req: r, result } if r == req => Some(Served::Answer(result)),
-        DaemonMsg::PeerHidden { req: r } if r == req => Some(Served::Hidden),
+        DaemonMsg::PeerServed { req: r, result } if r == req => Some(result),
         _ => None,
     });
     tokio::time::timeout(LIST_DEADLINE, wait)
@@ -116,13 +107,12 @@ pub async fn answer(
                 });
             }
             match ask(shared, &target.daemon, caller, identity, &call).await {
-                Ok(Served::Answer(Ok(PeerReply::Value(blob)))) => {
+                Ok(Ok(PeerReply::Value(blob))) => {
                     let mut value = blob.value();
                     qualify_rows(std::slice::from_mut(&mut value), &target.daemon, true);
                     Ok(PeerReply::Value(JsonBlob::new(&value)))
                 }
-                Ok(Served::Answer(other)) => other,
-                Ok(Served::Hidden) => Err(not_found()),
+                Ok(other) => other,
                 Err(reason) => Err(PeerError {
                     category: ErrorCategory::ServiceError,
                     message: micold_core::platform::mcp::peer::unreachable_message(
@@ -164,8 +154,7 @@ async fn list(
             reason,
         };
         match outcome {
-            Ok(Served::Hidden) => {}
-            Ok(Served::Answer(Ok(PeerReply::Rows { rows: blob, .. }))) => {
+            Ok(Ok(PeerReply::Rows { rows: blob, .. })) => {
                 let Value::Array(mut theirs) = blob.value() else {
                     continue;
                 };
@@ -173,11 +162,9 @@ async fn list(
                 rows.extend(theirs);
             }
             // A daemon that no longer holds the project has no rows of it.
-            Ok(Served::Answer(Err(e))) if e.category == ErrorCategory::NotFound => {}
-            Ok(Served::Answer(Err(e))) => {
-                unreachable.push(missing(MissingReason::Error(e.message)))
-            }
-            Ok(Served::Answer(Ok(_))) => {
+            Ok(Err(e)) if e.category == ErrorCategory::NotFound => {}
+            Ok(Err(e)) => unreachable.push(missing(MissingReason::Error(e.message))),
+            Ok(Ok(_)) => {
                 unreachable.push(missing(MissingReason::Error(
                     "unexpected answer".to_owned(),
                 )));

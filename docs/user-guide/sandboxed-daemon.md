@@ -352,8 +352,9 @@ none; a CLI you unticked after an earlier start stops being offered at the next 
 
 If a CLI fails to install, the daemon still connects and works with the others. **Settings →
 Daemons** lists the CLI by name with the installer's output under the daemon's row and in its recent
-errors, and that CLI is not offered until a later start installs it. A default AI CLI that is
-unticked or failed to install on a daemon starts nothing there and says it is not available.
+errors, and that CLI is not offered until a later start installs it. A new session that
+names no AI CLI runs Claude Code; where that is unticked or failed to install, it starts nothing and
+says it is not available.
 
 With outbound connections blocked (see [Network](#network)) the install still works: the
 application downloads the CLI's package for the container through a relay that allows only the
@@ -365,12 +366,11 @@ A session runs its AI CLI inside the container. That means the CLI comes from th
 installed on your computer is not used. The published image, and one built from this checkout, ship
 Claude Code, GitHub Copilot, Pi Coding Agent, Codex CLI and OpenCode at pinned versions. If you choose an image that
 lacks one, that CLI is not offered, and **Settings → Daemons** names it under *Image
-reference*, with the same note that appears under **Default AI CLI**. The note says the image lacks
+reference*. The note says the image lacks
 the CLI only when the environment a session starts in was applied: environment-include is on and
 the startup script succeeded. Otherwise it gives the environment-include reason (the switch is off,
 the script path is empty, or the script was not found, failed or timed out) and the setting to
-change, because a script that was not applied may be what puts the CLI on the `PATH`. See
-Settings → Default AI CLI. A session that already runs it fails to start and says to choose an image that provides
+change, because a script that was not applied may be what puts the CLI on the `PATH`. A session that already runs it fails to start and says to choose an image that provides
 it — see When a CLI isn't installed.
 
 ### The AI's tools work the same way

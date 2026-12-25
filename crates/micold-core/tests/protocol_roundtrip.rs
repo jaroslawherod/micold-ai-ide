@@ -1,18 +1,12 @@
 //! T012 — wire round-trip fidelity (contracts/messages.md, protocol.md §3).
 //!
 //! Every `ClientMsg`/`DaemonMsg` round-trips under JSON (the control plane), every grid type
-//! round-trips under `postcard` (the grid plane), and a `GridFrame` survives encode→decode
+//! round-trips under `postcard` (the framer's output), and a `GridFrame` survives encode→decode
 //! byte-identical with its wide-char spacer and zerowidth marks intact.
 
 use std::path::PathBuf;
 
 use micold_core::sessions::cli_reason::SpawnEnv;
-use micold_core::sessions::occupancy::ExistingSession;
-use micold_core::workspaces::attach::{
-    AttachItem, AttachOutcome, AttachResult, AttachTarget, DiscoveryNote, DiscoveryReport,
-    RefuseReason, ResumableSession, ResumableStatus, SkipReason, UnresumableReason,
-};
-use micold_core::workspaces::git::GitRemote;
 
 use micold_core::platform::protocol::envelope::{
     Encoding, EnvelopeError, EnvelopeHeader, Kind, HEADER_LEN,
@@ -22,10 +16,9 @@ use micold_core::platform::protocol::grid::{
     WireStyle,
 };
 use micold_core::platform::protocol::messages::{
-    ActivitySignal, BranchContainment, CatalogSnapshot, ClientIdentity, ClientInstance, ClientMsg,
-    ConfirmOperation, DaemonMsg, DaemonSettings, ErrorKind, ExitStatus, LogEntry, LogSink,
-    MergedBranchQuery, OperationResult, ProjectSnapshot, RefusalReason, SessionProcess,
-    SessionSummary, ShellOpenFailure, TerminalRef, WireLifecycle, WorktreeSnapshot, WorktreeStatus,
+    ActivitySignal, CatalogSnapshot, ClientMsg, ConfirmOperation, DaemonMsg, DaemonSettings,
+    ErrorKind, OperationResult, ProjectSnapshot, RefusalReason, SessionProcess, SessionSummary,
+    ShellOpenFailure, WireLifecycle, WorktreeSnapshot, WorktreeStatus,
 };
 use micold_core::platform::protocol::messages::{AdoptParent, SessionDefinition};
 use micold_core::platform::protocol::messages::{
@@ -38,7 +31,6 @@ use micold_core::platform::protocol::messages::{
 use micold_core::platform::protocol::messages::{
     StartupOnFailure, StartupRunPolicy, StartupScriptForm, StartupScriptSource,
 };
-use micold_core::platform::theme::ColorScheme;
 use micold_core::review::pull_request::BranchPrState;
 use micold_core::sessions::session::PermissionMode;
 use micold_core::sessions::session::{AiCli, SessionId, SessionLabel, ShellInstanceId};
@@ -135,10 +127,6 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             identity: peer_identity(),
             call: micold_core::platform::mcp::peer::PeerOp::ListResumable,
         },
-        ClientMsg::RepoClone {
-            url: "git@github.com:acme/app.git".into(),
-            dest: "/data/repos/app-1a2b3c4d".into(),
-        },
         ClientMsg::Hello {
             protocol_version: 1,
             schema_hash: [7u8; 32],
@@ -153,25 +141,11 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             client_fingerprint: "b7f3a1c9".into(),
             require_fingerprint_match: true,
         },
-        ClientMsg::Attach {
-            project: PathBuf::from("/repo"),
-            force: true,
-        },
-        ClientMsg::Detach {
-            project: PathBuf::from("/repo"),
-        },
         ClientMsg::Goodbye,
         // #2383: asking for the memory state.
         ClientMsg::MemoryRequest,
         // #1952: asking for a Claude state check.
         ClientMsg::ClaudeStateRefresh,
-        // `006` BUG-007: both schemes, so neither is the only value the codec ever sees.
-        ClientMsg::TerminalColorScheme {
-            scheme: ColorScheme::Dark,
-        },
-        ClientMsg::TerminalColorScheme {
-            scheme: ColorScheme::Light,
-        },
         // Feature 039, W1.1: a session in view, nothing in view, and a window without focus.
         ClientMsg::WindowView {
             focused: true,
@@ -209,27 +183,6 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             rows: 24,
             process: Some(SessionProcess::Primary),
         },
-        ClientMsg::SetViewedTerminals {
-            project: PathBuf::from("/p"),
-            terminals: vec![
-                TerminalRef {
-                    session: sid(),
-                    process: SessionProcess::Primary,
-                },
-                TerminalRef {
-                    session: sid(),
-                    process: SessionProcess::Shell(ShellInstanceId(1)),
-                },
-            ],
-        },
-        ClientMsg::SetPaneLayout {
-            project: PathBuf::from("/p"),
-            layout: Some("{\"layout_version\":1}".into()),
-        },
-        ClientMsg::SetPaneLayout {
-            project: PathBuf::from("/p"),
-            layout: None,
-        },
         ClientMsg::SessionStart {
             session: sid(),
             allow_additional_session: false,
@@ -248,33 +201,9 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
         },
         ClientMsg::SessionStop { session: sid() },
         ClientMsg::SessionKill { session: sid() },
-        ClientMsg::SessionInterrupt { session: sid() },
-        ClientMsg::SessionAttachProcess {
-            session: sid(),
-            process: micold_core::platform::protocol::messages::SessionProcess::Shell(
-                micold_core::sessions::session::ShellInstanceId(3),
-            ),
-        },
         ClientMsg::SessionOpenShell {
             session: sid(),
             instance: micold_core::sessions::session::ShellInstanceId(3),
-        },
-        ClientMsg::SessionCloseShell {
-            session: sid(),
-            instance: micold_core::sessions::session::ShellInstanceId(3),
-        },
-        ClientMsg::SessionRestartShell {
-            session: sid(),
-            instance: micold_core::sessions::session::ShellInstanceId(3),
-        },
-        ClientMsg::SetViewedSession {
-            project: PathBuf::from("/repo"),
-            session: Some(sid()),
-        },
-        ClientMsg::ScrollbackRequest {
-            session: sid(),
-            req: 9,
-            ranges: vec![LineId(10)..LineId(20), LineId(100)..LineId(150)],
         },
         ClientMsg::ProjectAdd {
             req: 1,
@@ -284,18 +213,9 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             req: 1,
             url: "https://github.com/o/r".into(),
         },
-        ClientMsg::ProjectActivate {
-            req: 1,
-            path: PathBuf::from("/a"),
-        },
         ClientMsg::ProjectRemove {
             req: 2,
             path: PathBuf::from("/a"),
-        },
-        ClientMsg::ProjectRename {
-            req: 3,
-            path: PathBuf::from("/a"),
-            display_name: "Alpha".into(),
         },
         ClientMsg::WorktreeCreate {
             req: 4,
@@ -337,18 +257,8 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             },
             session: None,
         },
-        ClientMsg::BranchPreflight {
-            req: 43,
-            project: PathBuf::from("/a"),
-            branch: "feat/x".into(),
-            dir_name: "feat-x".into(),
-        },
         ClientMsg::BranchList {
             req: 44,
-            project: PathBuf::from("/a"),
-        },
-        ClientMsg::RemoteList {
-            req: 45,
             project: PathBuf::from("/a"),
         },
         // #2061 M4c1: the GitHub reads, listed and searched.
@@ -505,17 +415,6 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             req: 154,
             entries: micold_core::trackers::issue_types::default_mapping(),
         },
-        // Feature 040 (FR-015): one query per merged branch, and the form with none.
-        ClientMsg::MergedBranchCheck {
-            req: 46,
-            project: PathBuf::from("/a"),
-            checks: merged_branch_queries(),
-        },
-        ClientMsg::MergedBranchCheck {
-            req: 47,
-            project: PathBuf::from("/a"),
-            checks: vec![],
-        },
         ClientMsg::WorktreeDelete {
             req: 5,
             project: PathBuf::from("/a"),
@@ -528,40 +427,6 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             project: PathBuf::from("/a"),
             dir_name: "feat-x".into(),
             display_name: "X".into(),
-        },
-        // Feature 029: the user-initiated re-read. Correlated like the read-only RPCs above,
-        // because its reply is the only thing that ends the button's busy state (029 FR-007).
-        ClientMsg::WorktreeRefresh {
-            req: 45,
-            project: PathBuf::from("/a"),
-        },
-        // #1475: the aliases of github.com the user's machine resolved, and none.
-        ClientMsg::SshHostAliases {
-            github_hosts: vec!["github-micold".into(), "gh-work".into()],
-        },
-        ClientMsg::SshHostAliases {
-            github_hosts: Vec::new(),
-        },
-        // Feature 582 (T003): the attach messages, with both item kinds on the wire.
-        ClientMsg::AttachDiscover {
-            req: 82,
-            project: PathBuf::from("/a"),
-        },
-        ClientMsg::AttachApply {
-            req: 83,
-            project: PathBuf::from("/a"),
-            targets: vec![
-                AttachItem::Session {
-                    id: Uuid::nil(),
-                    replace: true,
-                    allow_additional_session: false,
-                },
-                AttachItem::Session {
-                    id: Uuid::nil(),
-                    replace: false,
-                    allow_additional_session: true,
-                },
-            ],
         },
         ClientMsg::SessionCreate {
             req: 7,
@@ -625,13 +490,7 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             github_issues_enabled: None,
             jira_base_url: None,
         },
-        ClientMsg::LogLocationRequest { req: 10 },
         ClientMsg::ConfigRequest { req: 13 },
-        ClientMsg::RecentErrorsRequest { req: 11, limit: 20 },
-        ClientMsg::SetLogLevel {
-            req: 12,
-            directives: "micold_daemon=debug".into(),
-        },
         ClientMsg::TurnInterrupt {
             session: sid(),
             turn: micold_core::sessions::structured::TurnId(9),
@@ -745,7 +604,6 @@ fn sample_catalog() -> CatalogSnapshot {
             area: None,
             daemon: Default::default(),
             identity: Default::default(),
-            pane_layout: Some("{\"layout_version\":1}".into()),
             github_repo: micold_core::trackers::github::GithubRepo::from_remote_url(
                 "https://github.com/o/r",
             ),
@@ -888,13 +746,6 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             },
             plan_usage: Some(sample_usage_reading()),
         },
-        DaemonMsg::Refused {
-            reason: RefusalReason::ProjectBusy {
-                project: PathBuf::from("/a"),
-                holder: ClientIdentity::new("other", ClientInstance::current()),
-                since_secs: 120,
-            },
-        },
         // Feature 027's two refusals. `AuthRejected` is fieldless on purpose — a refusal that
         // described *how* wrong the token was would be an oracle for recovering it.
         DaemonMsg::Refused {
@@ -906,14 +757,6 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                 daemon_fingerprint: "0011223344556677".into(),
                 image: "micold-daemon:dev".into(),
             },
-        },
-        DaemonMsg::Attached {
-            project: PathBuf::from("/a"),
-            sessions: vec![sample_summary()],
-        },
-        DaemonMsg::Displaced {
-            project: PathBuf::from("/a"),
-            by: ClientIdentity::new("other-client", ClientInstance::current()),
         },
         DaemonMsg::Pong { nonce: 5 },
         DaemonMsg::LinkPing { nonce: 6 },
@@ -979,19 +822,6 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                 worktree_guard_enabled: false,
             },
         },
-        DaemonMsg::SessionTitleChanged {
-            session: sid(),
-            title: Some("t".into()),
-        },
-        DaemonMsg::SessionBell { session: sid() },
-        DaemonMsg::SessionExited {
-            session: sid(),
-            status: ExitStatus {
-                code: Some(1),
-                signal: None,
-            },
-            restarting: true,
-        },
         DaemonMsg::ClipboardStore {
             session: sid(),
             content: "clip".into(),
@@ -1007,40 +837,9 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             instance: ShellInstanceId(3),
             reason: ShellOpenFailure::Other("no such session in the catalog".into()),
         },
-        DaemonMsg::ScrollbackResponse {
-            session: sid(),
-            req: 9,
-            oldest_available: LineId(-5),
-            newest: LineId(100),
-            lines: vec![wide_char_line()],
-            styles: vec![],
-            hyperlinks: vec!["https://example.com".into()],
-            more: true,
-        },
         DaemonMsg::OperationOk {
             req: 7,
             result: OperationResult::SessionCreated { session: sid() },
-        },
-        // Feature 582 (T003): the discovery answer and the per-target attach results.
-        DaemonMsg::AttachReport {
-            req: 82,
-            report: DiscoveryReport {
-                sessions: vec![ResumableSession {
-                    id: Uuid::nil(),
-                    provider: AiCli::Pi,
-                    title: Some("t".into()),
-                    last_activity: std::time::UNIX_EPOCH + std::time::Duration::from_secs(5),
-                    target: AttachTarget::Worktree {
-                        dir_name: "w".into(),
-                    },
-                    status: ResumableStatus::Unresumable(UnresumableReason::NoLocation),
-                }],
-                notes: vec![DiscoveryNote {
-                    provider: None,
-                    path: Some(PathBuf::from("/x")),
-                    reason: SkipReason::SandboxStoreNotReadable,
-                }],
-            },
         },
         DaemonMsg::OperationOk {
             req: 44,
@@ -1048,53 +847,6 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                 dir_name: "feat-x".into(),
                 session: Some(sid()),
             },
-        },
-        DaemonMsg::OperationOk {
-            req: 83,
-            result: OperationResult::AttachApplied {
-                results: vec![
-                    AttachResult {
-                        item: AttachItem::Session {
-                            id: Uuid::nil(),
-                            replace: false,
-                            allow_additional_session: false,
-                        },
-                        outcome: AttachOutcome::AlreadyAttached,
-                        existing: None,
-                    },
-                    AttachResult {
-                        item: AttachItem::Session {
-                            id: Uuid::nil(),
-                            replace: false,
-                            allow_additional_session: false,
-                        },
-                        outcome: AttachOutcome::Refused(RefuseReason::LocationHasSession),
-                        existing: Some(ExistingSession {
-                            id: sid(),
-                            name: "Fix login".into(),
-                        }),
-                    },
-                ],
-            },
-        },
-        DaemonMsg::OperationOk {
-            req: 8,
-            result: OperationResult::RemoteList {
-                remotes: vec![
-                    GitRemote {
-                        name: "origin".into(),
-                        url: "git@github.com:o/r.git".into(),
-                    },
-                    GitRemote {
-                        name: "upstream".into(),
-                        url: "https://gitlab.com/u/r.git".into(),
-                    },
-                ],
-            },
-        },
-        DaemonMsg::OperationOk {
-            req: 9,
-            result: OperationResult::RemoteList { remotes: vec![] },
         },
         // #2061 M5e3: change ids, none and one.
         DaemonMsg::OperationOk {
@@ -1360,17 +1112,6 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                 issues: false,
             },
         },
-        // Feature 040 (FR-015, FR-017): every answer the daemon can give, in one reply.
-        DaemonMsg::OperationOk {
-            req: 46,
-            result: OperationResult::MergedBranchCheck {
-                answers: vec![
-                    BranchContainment::Contained,
-                    BranchContainment::Beyond,
-                    BranchContainment::Unknown,
-                ],
-            },
-        },
         DaemonMsg::OperationError {
             req: 4,
             kind: ErrorKind::GitFailed,
@@ -1527,11 +1268,6 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             reason: "directory in use".into(),
         },
         DaemonMsg::ConfirmationWithdrawn { id: 1 },
-        DaemonMsg::LogLocation {
-            req: 10,
-            path: Some(PathBuf::from("/var/log/micold/daemon.log")),
-            sink: LogSink::File,
-        },
         DaemonMsg::Config {
             req: 13,
             status: Some(config_status()),
@@ -1542,26 +1278,6 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
         },
         DaemonMsg::ConfigChanged {
             status: Some(config_status()),
-        },
-        DaemonMsg::RecentErrors {
-            req: 11,
-            entries: vec![LogEntry {
-                timestamp_secs: 1_700_000_000,
-                level: "ERROR".into(),
-                target: "micold_daemon::sessions::supervisor".into(),
-                message: "session gave up after 3 attempts".into(),
-            }],
-        },
-        DaemonMsg::RepoCloned {
-            dest: "/data/repos/app-1a2b3c4d".into(),
-        },
-        DaemonMsg::RepoCloneFailed {
-            dest: "/data/repos/app-1a2b3c4d".into(),
-            failure: micold_core::platform::protocol::messages::CloneFailureWire::Other("fatal: x".into()),
-        },
-        DaemonMsg::RepoCloneFailed {
-            dest: "/data/repos/app-1a2b3c4d".into(),
-            failure: micold_core::platform::protocol::messages::CloneFailureWire::DiskFull,
         },
         DaemonMsg::StructuredInput {
             session: sid(),
@@ -1615,7 +1331,6 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                 daemon: None,
             }),
         },
-        DaemonMsg::PeerHidden { req: 6 },
         // #1952: the Claude state, signed in and unknown.
         DaemonMsg::ClaudeState {
             report: micold_core::sessions::claude_state::ClaudeStateReport {
@@ -1669,7 +1384,6 @@ fn peer_messages_round_trip_on_the_postcard_wire_and_find_their_req() {
             DaemonMsg::PeerAnswer { .. }
                 | DaemonMsg::CoordinatorAnswer { .. }
                 | DaemonMsg::PeerServed { .. }
-                | DaemonMsg::PeerHidden { .. }
         )
     }) {
         postcard_roundtrip(msg);
@@ -2050,64 +1764,6 @@ fn the_permission_messages_round_trip() {
     }
 }
 
-/// Two merged branches and the last commit of each one's pull request (feature 040).
-fn merged_branch_queries() -> Vec<MergedBranchQuery> {
-    vec![
-        MergedBranchQuery {
-            branch: "feat/a".into(),
-            head: "1111111111111111111111111111111111111111".into(),
-        },
-        MergedBranchQuery {
-            branch: "fix/b".into(),
-            head: "2222222222222222222222222222222222222222".into(),
-        },
-    ]
-}
-
-/// U56 (feature 040, FR-015): the merged-branch question keeps its queries in order with each
-/// branch beside its head, and the reply keeps one answer per query in that order — the order is
-/// the only thing that ties an answer to its branch.
-#[test]
-fn a_merged_branch_check_and_its_answers_round_trip_in_order() {
-    let asked = ClientMsg::MergedBranchCheck {
-        req: 46,
-        project: PathBuf::from("/a"),
-        checks: merged_branch_queries(),
-    };
-    let bytes = serde_json::to_vec(&asked).unwrap();
-    match serde_json::from_slice::<ClientMsg>(&bytes).unwrap() {
-        ClientMsg::MergedBranchCheck {
-            req,
-            project,
-            checks,
-        } => {
-            assert_eq!((req, project), (46, PathBuf::from("/a")));
-            assert_eq!(checks, merged_branch_queries());
-        }
-        other => panic!("expected MergedBranchCheck, got {other:?}"),
-    }
-
-    let answers = vec![
-        BranchContainment::Beyond,
-        BranchContainment::Contained,
-        BranchContainment::Unknown,
-    ];
-    let answered = DaemonMsg::OperationOk {
-        req: 46,
-        result: OperationResult::MergedBranchCheck {
-            answers: answers.clone(),
-        },
-    };
-    let bytes = serde_json::to_vec(&answered).unwrap();
-    match serde_json::from_slice::<DaemonMsg>(&bytes).unwrap() {
-        DaemonMsg::OperationOk {
-            req: 46,
-            result: OperationResult::MergedBranchCheck { answers: back },
-        } => assert_eq!(back, answers),
-        other => panic!("expected a MergedBranchCheck result, got {other:?}"),
-    }
-}
-
 /// Feature 776, FR-006/FR-007: an older frame lacks every new field, and decodes with the old
 /// behaviour.
 #[test]
@@ -2132,18 +1788,6 @@ fn frames_without_the_feature_776_fields_decode_with_the_defaults() {
             ..
         }
     ));
-
-    let item: AttachItem =
-        serde_json::from_str(&format!(r#"{{"Session":{{"id":"{}"}}}}"#, Uuid::nil()))
-            .expect("decode Session item without replace");
-    assert_eq!(
-        item,
-        AttachItem::Session {
-            id: Uuid::nil(),
-            replace: false,
-            allow_additional_session: false,
-        }
-    );
 
     // Feature 776, amendment 2026-10-13 (v42): the explicit request is absent from an older frame
     // and decodes to the refusal.
@@ -2177,13 +1821,6 @@ fn frames_without_the_feature_776_fields_decode_with_the_defaults() {
             other => panic!("{expect}: {other:?}"),
         }
     }
-
-    let result: AttachResult = serde_json::from_str(&format!(
-        r#"{{"item":{{"Session":{{"id":"{}"}}}},"outcome":"AlreadyAttached"}}"#,
-        Uuid::nil()
-    ))
-    .expect("decode AttachResult without existing");
-    assert_eq!(result.existing, None);
 }
 
 #[test]
@@ -2623,137 +2260,6 @@ fn the_review_messages_and_the_diff_layout_round_trip_on_both_wires() {
     }
 }
 
-/// Feature 483 (contracts/run-group-wire.md): a run group with a run in every status, as the
-/// daemon pushes it.
-fn sample_run_group() -> micold_core::coordination::runs::RunGroup {
-    use micold_core::coordination::runs::{GroupId, Run, RunGroup, RunStatus, RunStep};
-    use micold_core::workspaces::naming::{ConventionalType, DerivedNames, WorktreeNaming};
-    let statuses = [
-        RunStatus::Creating,
-        RunStatus::Starting,
-        RunStatus::Prompted,
-        RunStatus::PromptNotDelivered {
-            reason: "the CLI never became ready".into(),
-        },
-        RunStatus::Failed {
-            step: RunStep::Worktree,
-            reason: "the branch exists".into(),
-        },
-        RunStatus::Failed {
-            step: RunStep::Session,
-            reason: "copilot is not installed".into(),
-        },
-        RunStatus::Picked,
-    ];
-    RunGroup {
-        id: GroupId(Uuid::from_u128(0x483)),
-        name: "login page".into(),
-        naming: WorktreeNaming {
-            type_: Some(ConventionalType::Feat),
-            ticket: Some("ABC-1".into()),
-            name: "login page".into(),
-        },
-        prompt: "Add a login page".into(),
-        base_branch: "main".into(),
-        base_commit: "0123456789abcdef0123456789abcdef01234567".into(),
-        created: std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_790_000_000),
-        runs: statuses
-            .into_iter()
-            .enumerate()
-            .map(|(i, status)| Run {
-                number: i as u8 + 1,
-                provider: if i % 2 == 0 {
-                    AiCli::ClaudeCode
-                } else {
-                    AiCli::Copilot
-                },
-                names: DerivedNames {
-                    dir_name: format!("feat-abc-1_login-page-{}", i + 1),
-                    branch: format!("feat/abc-1_login-page-{}", i + 1),
-                },
-                session: (i % 2 == 0).then(sid),
-                status,
-            })
-            .collect(),
-        winner: Some(7),
-    }
-}
-
-/// Feature 483 (T008): the run-group messages and results survive both wires.
-#[test]
-fn the_run_group_messages_round_trip_on_both_wires() {
-    use micold_core::coordination::runs::{GroupId, Integration};
-    use micold_core::workspaces::naming::{ConventionalType, WorktreeNaming};
-    let group = sample_run_group();
-    let client = vec![
-        ClientMsg::RunGroupCreate {
-            req: 60,
-            project: PathBuf::from("/a"),
-            naming: WorktreeNaming {
-                type_: Some(ConventionalType::Feat),
-                ticket: None,
-                name: "login page".into(),
-            },
-            prompt: "Add a login page".into(),
-            base_branch: "main".into(),
-            providers: vec![AiCli::ClaudeCode, AiCli::ClaudeCode, AiCli::Copilot],
-        },
-        ClientMsg::RunGroupPick {
-            req: 61,
-            project: PathBuf::from("/a"),
-            group: group.id,
-            run: 2,
-        },
-        ClientMsg::RunGroupDismiss {
-            req: 62,
-            project: PathBuf::from("/a"),
-            group: GroupId(Uuid::from_u128(1)),
-        },
-    ];
-    for msg in &client {
-        json_roundtrip(msg);
-        postcard_roundtrip(msg);
-    }
-    let daemon = vec![
-        DaemonMsg::RunGroupsChanged {
-            project: PathBuf::from("/a"),
-            groups: vec![group.clone()],
-        },
-        DaemonMsg::RunGroupsChanged {
-            project: PathBuf::from("/a"),
-            groups: vec![],
-        },
-        DaemonMsg::OperationOk {
-            req: 60,
-            result: OperationResult::RunGroupCreated { group: group.id },
-        },
-        DaemonMsg::OperationOk {
-            req: 61,
-            result: OperationResult::RunPicked {
-                group: group.id,
-                run: 2,
-                integration: Integration::FastForward {
-                    base_tip: "aaaa".into(),
-                },
-            },
-        },
-        DaemonMsg::OperationOk {
-            req: 61,
-            result: OperationResult::RunPicked {
-                group: group.id,
-                run: 3,
-                integration: Integration::MergeCommit {
-                    commit: "bbbb".into(),
-                },
-            },
-        },
-    ];
-    for msg in &daemon {
-        json_roundtrip(msg);
-        postcard_roundtrip(msg);
-    }
-}
-
 /// U89, U90, U91 (feature 041, contracts/setting.md §2): the setting reaches the window as the
 /// service holds it, `SettingsSet` carries the choice, and `None` leaves it.
 #[test]
@@ -2919,10 +2425,10 @@ fn a_session_summary_carries_its_agent_runs_and_defaults_to_none() {
     assert!(older.agents.is_empty());
 }
 
-/// Feature 776, amendment 2026-10-14 (v44): the main marker rides the catalog snapshot, an older
-/// record without it decodes `false`, and `SessionSetMain` round-trips.
+/// Feature 776, amendment 2026-10-14 (v44): the main marker rides the catalog snapshot, and an
+/// older record without it decodes `false`.
 #[test]
-fn the_main_marker_and_set_main_round_trip() {
+fn the_main_marker_round_trips() {
     use micold_core::platform::protocol::messages::{
         ActivitySignal, SessionSummary, WireLifecycle,
     };
@@ -2968,10 +2474,6 @@ fn the_main_marker_and_set_main_round_trip() {
     older.as_object_mut().expect("object").remove("main");
     let older: SessionSummary = serde_json::from_value(older).expect("decode without main");
     assert!(!older.main);
-
-    postcard_roundtrip(&ClientMsg::SessionSetMain {
-        id: SessionId::new(),
-    });
 }
 
 /// Feature 905 (W1): `paused_on_user` rides the summary, and a frame without it decodes `false`.
@@ -3070,12 +2572,6 @@ fn hook_activity_round_trips_and_defaults_to_none() {
         .remove("hook_activity");
     let older: SessionSummary = serde_json::from_value(json).expect("decode without the field");
     assert_eq!(older.hook_activity, None);
-}
-
-/// Feature 686: the pod clone messages arrived with protocol 51 (`main` was at 50).
-#[test]
-fn the_repo_clone_messages_are_protocol_51_or_later() {
-    assert!(std::hint::black_box(micold_core::platform::protocol::version::PROTOCOL_VERSION) >= 51);
 }
 
 /// Feature 1102 (W1, W2): the GitHub issues switch crosses the wire both ways, off and unchanged.
@@ -3416,36 +2912,6 @@ fn the_effort_choice_rides_the_summary_and_set_session_effort() {
         serde_json::from_str::<ClientMsg>(&bad).is_err(),
         "a level the app does not accept never reaches the daemon"
     );
-}
-
-/// #943 T043 (FR-019–FR-025): `SessionSwitchKind` rides both wires, with and without a command and
-/// confirmed or not, and its `NeedsConfirmation` refusal does too (contracts/wire.md).
-#[test]
-fn a_kind_switch_and_its_confirmation_refusal_ride_both_wires() {
-    use micold_core::sessions::session::SessionKind;
-    for (to, command, confirmed) in [
-        (SessionKind::Terminal, Some("/mcp".to_string()), false),
-        (SessionKind::Terminal, None, true),
-        (SessionKind::Structured, None, false),
-    ] {
-        let switch = ClientMsg::SessionSwitchKind {
-            req: 9,
-            session: sid(),
-            to,
-            command,
-            confirmed,
-        };
-        json_roundtrip(&switch);
-        postcard_roundtrip(&switch);
-    }
-    let refused = DaemonMsg::OperationError {
-        req: 9,
-        kind: ErrorKind::NeedsConfirmation,
-        message: "a turn is in progress; switching ends it".into(),
-        detail: None,
-    };
-    json_roundtrip(&refused);
-    postcard_roundtrip(&refused);
 }
 
 /// Feature 1271 (T018, contracts/marks-wire.md RM1, RM3): a mark set and removed, and a push

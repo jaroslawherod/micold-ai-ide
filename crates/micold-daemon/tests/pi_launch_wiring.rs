@@ -203,5 +203,5 @@ fn a_pi_session_carries_the_component() {
         !pi_home.path().join("extensions").exists(),
         "nothing is installed into the user's own Pi"
     );
-    state.live_session(on).unwrap().kill().unwrap();
+    state.primary_pty(on).unwrap().kill().unwrap();
 }

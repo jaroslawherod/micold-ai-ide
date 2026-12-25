@@ -3,8 +3,6 @@
 //! - The presence count is what decides whether the service is idle, it is fed by the real accept
 //!   loop, and **a live session is not an input to it** (feature 028 FR-006a, T007).
 //! - A catalog/settings mutation reaches a *second* connected client with no user action (FR-011).
-//! - Attach is exclusive, and a forced takeover displaces the holder without terminating it
-//!   (FR-023/024) — the routing added in T022.
 //!
 //! What the *count* does under each way a connection can end — refused, closed cleanly, dropped —
 //! lives in `presence_counting.rs` (T029/T030). This file asserts the rule read against it.
