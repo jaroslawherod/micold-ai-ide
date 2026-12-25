@@ -1506,15 +1506,12 @@ async fn serve_all(
         shared.attach_enrollment(enrollment);
     }
     let pods = provisioning.clone();
+    let _provisions = pods.as_ref().map(|pods| pods.supervisor().serving_guard());
     if let Some(service) = provisioning {
         shared.attach_provisioning(Arc::clone(&service));
         service.set_probe(Arc::new(SessionProbe(Arc::downgrade(&shared))));
         // What a restart interrupted is settled in the background.
-        tokio::spawn(async move {
-            if let Err(error) = service.supervisor().restore().await {
-                tracing::warn!(%error, "provisioning: restoring daemons failed");
-            }
-        });
+        service.supervisor().restore_in_background();
     }
     if EDGE_CONTROLLER.load(std::sync::atomic::Ordering::Relaxed) {
         // Only with `--edge-controller`: no other orchestrator calls the Kubernetes API (R6).

@@ -402,17 +402,31 @@ impl Stand {
         }
     }
 
+    /// The orchestrator stopped as a process stops: no start of it goes on or writes any more.
+    async fn stop(
+        self,
+    ) -> (
+        Arc<tempfile::TempDir>,
+        Arc<PlayedListener>,
+        Arc<FakeTemplates>,
+    ) {
+        let dir = self.api.stop().await;
+        let ended = self.service.supervisor().ended();
+        within("its starts end with it", ended).await;
+        (dir, self.listener, self.templates)
+    }
+
     /// [`Self::restart`] with `sql` run on the store in between.
     async fn restart_after(self, sql: &'static str) -> Self {
-        let dir = self.api.stop().await;
+        let (dir, listener, templates) = self.stop().await;
         run_sql(dir.path(), sql).await;
-        Self::on(dir, self.listener, self.templates).await
+        Self::on(dir, listener, templates).await
     }
 
     /// The orchestrator stopped and started again on its data; the pods live on.
     async fn restart(self) -> Self {
-        let dir = self.api.stop().await;
-        Self::on(dir, self.listener, self.templates).await
+        let (dir, listener, templates) = self.stop().await;
+        Self::on(dir, listener, templates).await
     }
 }
 
@@ -1074,15 +1088,14 @@ async fn a_start_goes_on_after_a_restart_at_every_step() {
         "DELETE FROM provision_attempts; DELETE FROM provisioned_daemons \
          WHERE id = (SELECT instance FROM worker_pods)",
     ] {
-        let listener = Arc::clone(&stand.listener);
-        let dir = stand.api.stop().await;
+        let (dir, listener, templates) = stand.stop().await;
         if sql.starts_with("DELETE") {
             let name = instance_name(first.instance.as_ref().unwrap());
             // The row can be stored before its instance is made: then there is nothing to delete.
             let _ = listener.instances.delete(&name).await;
         }
         run_sql(dir.path(), sql).await;
-        stand = Stand::on(dir, listener, stand.templates).await;
+        stand = Stand::on(dir, listener, templates).await;
         assert_eq!(stand.workers().await[0].instance, first.instance);
     }
     stand.listener.play(Play::Run);

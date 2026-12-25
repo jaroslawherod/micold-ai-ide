@@ -846,6 +846,9 @@ tasks:
       - gate: doc-set-complete
         status: run
         result: "check-doc-set-complete.sh origin/main HEAD: complete"
+      - gate: start-ends-with-orchestrator
+        status: run
+        result: "CI on #2988 failed a_start_goes_on_after_a_restart_at_every_step: a start of the stopped orchestrator went on (since M1) and wrote over the next one's row. Under load 3 of 330 runs failed before the fix, 0 of 550 after; the new supervisor test was seen red; orchestrator suite 1096 pass"
       - gate: workspace-suite
         status: excluded
         reason: "CI runs it on the pull request"
