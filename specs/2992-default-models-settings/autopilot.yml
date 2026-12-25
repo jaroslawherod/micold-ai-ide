@@ -1,0 +1,76 @@
+flow: feature
+issue: 2992
+slug: default-models-settings
+input: "#2992 Choose default models for coordinators and workers in Settings: at settings it should be allowed to select default model for coordinator and worker and that should be allowed to change at runtime"
+labels:
+  - "enhancement"
+  - "flow:feature"
+  - "area:coordinator"
+effort: default
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-en96qp
+started: 2026-12-25
+phase: spec
+next_step: dispatch the fresh spec review (rubrics/spec.md, opus, round 1), then clarify; implement only after 2811 has merged
+prs: []
+milestones: []
+tasks:
+  - id: S
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: spec unit changes no code; the spec review is its check and is still to be run
+decisions:
+  - id: D1
+    phase: spec
+    question: When is this built relative to 2811?
+    answer: After 2811 merges, on top of its design
+    by: user
+    evidence: "decision card relayed by the orchestrator (Wait for 2811, then add); issue 2992 Depends"
+  - id: D2
+    phase: spec
+    question: What do the Settings defaults cover?
+    answer: Model only, no effort; no switching of running sessions; sessions started afterwards
+    by: user
+    evidence: "relayed by the orchestrator in the spec unit prompt; issue 2992 Scope"
+  - id: D3
+    phase: spec
+    question: Does Default on one coordinator follow Settings, or mean the default of the CLI?
+    answer: It follows Settings, also for existing coordinators; no third value is added
+    by: agent-resolved
+    evidence: "issue 2992 Acceptance (with no choice of its own, runs on the matching default); specs/2811-coordinator-model-effort/data-model.md Coordinator choices (None = no choice), on the 2811 branch"
+  - id: D4
+    phase: spec
+    question: Is a session started by hand a worker for the worker default?
+    answer: No, only sessions a coordinator starts, by any start path
+    by: agent-resolved
+    evidence: "specs/2811-coordinator-model-effort/spec.md FR-004, on the 2811 branch"
+  - id: D5
+    phase: spec
+    question: Does a resumed worker take a changed default?
+    answer: No, the model is resolved once at the start and stays with the session
+    by: agent-resolved
+    evidence: "issue 2992 Acceptance (running sessions are not restarted or changed); specs/2811-coordinator-model-effort/research.md R1, on the 2811 branch"
+  - id: D6
+    phase: spec
+    question: Who may change the defaults, and is a change audited?
+    answer: Owner or operator, one audit entry for each change
+    by: agent-resolved
+    evidence: "specs/2811-coordinator-model-effort/spec.md FR-007 and FR-010, on the 2811 branch; apps/client/src/features/platform/settings/SettingsPage.tsx useMayChange"
+  - id: D7
+    phase: spec
+    question: Does the coordinator page say which model Default means?
+    answer: Yes, as a P2 story, on the coordinator page and dialog only
+    by: agent-resolved
+    evidence: "specs/2811-coordinator-model-effort/spec.md SC-005, on the 2811 branch; the main screen belongs to issue 2989"
+reviews: []
+declined: []
+handover: "Spec written. The spec unit had no Agent tool, so no reviewer has read spec.md yet: run round 1 of the spec review, act on it, then clarify."
+escalation: None.
+followups: []
