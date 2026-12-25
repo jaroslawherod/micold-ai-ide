@@ -91,6 +91,12 @@ reviews:
     snapshot: "7dc06e82c3721003c9ed3bf3f6775dca5f4cba4c:d6c7939050224221985ef8f5fb7d52a97c20322e"
     head: d6c7939050224221985ef8f5fb7d52a97c20322e
     verdict: "CHANGES: 2 MAJOR, 1 MINOR, all fixed by the orchestrator; not re-reviewed (wording only)"
+  - review: Review plan
+    round: 1
+    scope: design
+    snapshot: "2910113c32f23159e0510bb06ab2ade5500b49c3:6c1ca0f45f4b17107796951829f6d3eb07020753"
+    head: 6c1ca0f45f4b17107796951829f6d3eb07020753
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
