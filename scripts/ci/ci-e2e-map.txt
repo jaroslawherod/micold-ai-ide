@@ -133,6 +133,7 @@ scripts/e2e/e2e-kind-coordinator-area.sh|provisioning
 scripts/e2e/e2e-kind-units.sh|coordinator
 scripts/e2e/e2e-kind-workers.sh|workers
 scripts/e2e/e2e-kind-local.sh|local
+scripts/e2e/e2e-desk-browser.mjs|local
 scripts/e2e/e2e-compose.sh|compose
 scripts/local-stack/*|local
 scripts/lib/local-stack*|local
