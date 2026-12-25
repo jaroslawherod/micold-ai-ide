@@ -52,6 +52,8 @@ async function remove(name) {
 
 try {
   await page.goto(link);
+  // The page redeems the link when its one sign-in is pressed.
+  await page.getByRole("button", { name: /Local orchestrator/ }).click();
   await see(id("desk"), 60_000);
   say("signed in; the app opens on the desk");
   await create(NAMES[0]);
