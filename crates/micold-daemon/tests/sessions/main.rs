@@ -14,6 +14,7 @@ mod copilot_activity;
 mod daemon_lifecycle;
 mod daemon_singleton;
 mod diagnostics;
+mod interrupted_turn;
 mod liveness;
 mod mutation_atomicity;
 mod mutation_semantics;

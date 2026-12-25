@@ -1215,7 +1215,18 @@ impl Catalog {
     /// changes (replaces 938 FR-002). `Ok(true)` when it changed, `Ok(false)` when it already was
     /// `kind` (nothing written). A failed write leaves the earlier kind in place.
     pub fn set_kind(&mut self, id: SessionId, kind: SessionKind) -> Result<bool, SetModeError> {
-        self.change_session(id, kind, |session| &mut session.kind)
+        let changed = self.change_session(id, kind, |session| &mut session.kind)?;
+        // The user asked for the switch, so the turn its old process was in is not cut off
+        // (BUG-2995); nor is an agent run of it, whose stop report cannot arrive any more.
+        if changed {
+            if let Some((_, session)) = self.workspace.find_session_mut(id) {
+                session.stop_agent_runs();
+                if session.end_turn_cleanly() {
+                    self.persist_run_record(id);
+                }
+            }
+        }
+        Ok(changed)
     }
 
     /// Set the field `field` picks of session `id` to `value` and persist it: `Ok(true)` when it
@@ -1815,6 +1826,25 @@ impl Catalog {
             .is_some_and(|(_project, session)| {
                 micold_core::sessions::agent_run::apply_signal(&mut session.agents, signal)
             })
+    }
+
+    /// Note that a turn of session `id` began or ended ([`Session::note_turn`], BUG-2995), in
+    /// memory only, as [`Self::mark_attention`] is, and for the same reason. Returns whether it
+    /// changed something to write.
+    pub fn note_turn(&mut self, id: SessionId, open: bool) -> bool {
+        self.workspace
+            .find_session_mut(id)
+            .is_some_and(|(_project, session)| session.note_turn(open))
+    }
+
+    /// A new process of session `id` is up at `now`, in Unix seconds: the turn that is still open
+    /// was cut off ([`Session::process_started`], BUG-2995). In memory only; returns whether it
+    /// changed something to write. Called in the lock section that makes the process reachable,
+    /// before a turn of it can begin.
+    pub fn process_started(&mut self, id: SessionId, now: i64) -> bool {
+        self.workspace
+            .find_session_mut(id)
+            .is_some_and(|(_project, session)| session.process_started(now))
     }
 
     /// Session `id` came into view (feature 039, W2.2, FR-019): it is no longer unread. Returns
@@ -2479,12 +2509,12 @@ impl Catalog {
         let provider = session.provider;
         // Its process is gone, so no stop report can arrive for a run still going (feature 552,
         // FR-005); the catalog change the exit already broadcasts carries it.
-        micold_core::sessions::agent_run::stop_running(&mut session.agents);
+        session.stop_agent_runs();
         let action = supervise_exit(session, outcome);
         // A clean exit ends the run normally; a spent crash-loop budget settles it `Failed`; neither
         // is resumed by a later restart (#2383, FR-010, FR-011).
         let ended = match action {
-            SupervisionAction::Stop => session.end_run(true),
+            SupervisionAction::Stop => session.end_turn_cleanly() | session.end_run(true),
             SupervisionAction::GiveUp => session.end_run(false),
             SupervisionAction::Restart => false,
         };
@@ -2507,9 +2537,12 @@ impl Catalog {
         if !matches!(session.lifecycle, SessionLifecycle::Failed { .. }) {
             session.lifecycle = SessionLifecycle::Idle;
         }
-        micold_core::sessions::agent_run::stop_running(&mut session.agents);
+        let was_in_turn = session.in_turn;
+        session.stop_agent_runs();
+        // Its turn stays open, for the next start to mark (BUG-2995).
+        let turn = session.stop_turn() || session.in_turn != was_in_turn;
         // A user stop is not resumed after a restart, and ends the run normally (#2383, FR-010).
-        let changed = session.end_run(true);
+        let changed = session.end_run(true) | turn;
         if changed {
             self.persist_run_record(id);
         }
@@ -3075,6 +3108,8 @@ fn session_summary(
         main: session.main,
         paused_on_user: false,
         hook_activity: None,
+        interrupted_at: session.interrupted_at,
+        state_since: None,
     }
 }
 

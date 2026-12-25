@@ -9,6 +9,15 @@ use super::unit::UnitRecord;
 /// The sentence a coordinator with no selected project is briefed with (FR-021).
 pub const NO_PROJECTS: &str = "You have no projects selected yet.";
 
+/// A running unit as a briefing names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunningUnit {
+    /// Its record.
+    pub unit: UnitRecord,
+    /// A restart cut its worker off in a turn, and no turn began since (#2995 FR-037).
+    pub interrupted: bool,
+}
+
 /// What a coordinator session is told when it starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Briefing {
@@ -29,7 +38,7 @@ pub enum Briefing {
         /// Its units that were live on the lost pod.
         units: Vec<UnitRecord>,
         /// Its units whose workers run elsewhere and go on (#2915 FR-025).
-        running: Vec<UnitRecord>,
+        running: Vec<RunningUnit>,
     },
     /// A new session in the kept state area after the last one ended (FR-009).
     AfterSessionEnd {
@@ -38,7 +47,7 @@ pub enum Briefing {
         /// Its selected projects.
         projects: Vec<String>,
         /// Its live units.
-        units: Vec<UnitRecord>,
+        units: Vec<RunningUnit>,
     },
 }
 
@@ -56,7 +65,7 @@ impl Briefing {
         name: impl Into<String>,
         projects: Vec<String>,
         units: Vec<UnitRecord>,
-        running: Vec<UnitRecord>,
+        running: Vec<RunningUnit>,
     ) -> Self {
         Self::AfterLoss {
             name: name.into(),
@@ -70,7 +79,7 @@ impl Briefing {
     pub fn after_session_end(
         name: impl Into<String>,
         projects: Vec<String>,
-        units: Vec<UnitRecord>,
+        units: Vec<RunningUnit>,
     ) -> Self {
         Self::AfterSessionEnd {
             name: name.into(),
@@ -93,17 +102,17 @@ impl Briefing {
                 text.push_str(LOST);
                 if !units.is_empty() || running.is_empty() {
                     text.push_str(&units_paragraph(
-                        units,
+                        units.iter().map(|unit| (unit, false)),
                         "These units were interrupted and are now stopped:",
                     ));
                 }
                 if !running.is_empty() {
-                    text.push_str(&units_paragraph(running, RUNNING));
+                    text.push_str(&units_paragraph(live(running), RUNNING));
                 }
             }
             Self::AfterSessionEnd { units, .. } => {
                 text.push_str(ENDED);
-                text.push_str(&units_paragraph(units, "Your live units:"));
+                text.push_str(&units_paragraph(live(units), "Your live units:"));
             }
         }
         text.push_str(&projects_paragraph(projects));
@@ -158,20 +167,35 @@ not lost. Do not start them again; their questions and reports reach you:";
 const ENDED: &str = "Your previous session ended. Your state area is kept: read memory.md, \
 decisions.md and notes/ before you go on.\n\n";
 
-/// Each unit with its project, worktree, attempt and PR, under `heading`; or that there is none.
-fn units_paragraph(units: &[UnitRecord], heading: &str) -> String {
-    if units.is_empty() {
-        return "You have no live units.\n\n".to_owned();
-    }
+/// What a unit whose worker a restart cut off is named with.
+const CUT_OFF: &str = ": a restart cut off its last turn; send it on with send_session_input";
+
+/// `units`, each with whether it is interrupted.
+fn live(units: &[RunningUnit]) -> impl Iterator<Item = (&UnitRecord, bool)> {
+    units.iter().map(|live| (&live.unit, live.interrupted))
+}
+
+/// Each unit with its project, worktree, attempt and PR, and whether its turn was cut off, under
+/// `heading`; or that there is none.
+fn units_paragraph<'a>(
+    units: impl Iterator<Item = (&'a UnitRecord, bool)>,
+    heading: &str,
+) -> String {
     let mut text = format!("{heading}\n");
-    for unit in units {
+    let mut any = false;
+    for (unit, interrupted) in units {
+        any = true;
         let pr = unit.pr.map_or_else(String::new, |pr| format!(", PR #{pr}"));
         text.push_str(&format!(
-            "- {} in worktree {}, attempt {}{pr}\n",
+            "- {} in worktree {}, attempt {}{pr}{}\n",
             without_daemon(&unit.project),
             unit.worktree,
-            unit.attempt
+            unit.attempt,
+            if interrupted { CUT_OFF } else { "" }
         ));
+    }
+    if !any {
+        return "You have no live units.\n\n".to_owned();
     }
     text.push('\n');
     text
@@ -334,6 +358,29 @@ mod tests {
         }
     }
 
+    fn runs(unit: UnitRecord, interrupted: bool) -> RunningUnit {
+        RunningUnit { unit, interrupted }
+    }
+
+    /// #2995 FR-037: only the worker that a restart cut off is said to need a push.
+    #[test]
+    fn a_new_session_is_told_which_running_units_were_cut_off() {
+        let units = vec![
+            runs(unit("p", "cut", Some(7)), true),
+            runs(unit("p", "whole", None), false),
+        ];
+        let line =
+            "- p in worktree cut, attempt 2, PR #7: a restart cut off its last turn; send it on \
+                    with send_session_input\n- p in worktree whole, attempt 2\n";
+        for text in [
+            Briefing::after_loss("Release", vec![], vec![], units.clone()).render(),
+            Briefing::after_session_end("Release", vec![], units).render(),
+        ] {
+            assert!(text.contains(line), "{text}");
+            assert!(!text.to_lowercase().contains("daemon"), "{text}");
+        }
+    }
+
     #[test]
     fn the_briefing_after_a_loss_names_projects_and_each_interrupted_unit_and_no_daemon() {
         let text = Briefing::after_loss(
@@ -354,7 +401,7 @@ mod tests {
 
     #[test]
     fn the_briefing_after_a_loss_lists_workers_in_pods_as_running() {
-        let own = vec![unit("remote:github.com/o/app", "own", None)];
+        let own = vec![runs(unit("remote:github.com/o/app", "own", None), false)];
         let render =
             |stopped| Briefing::after_loss("Release", vec![], stopped, own.clone()).render();
         let text = render(vec![unit("remote:github.com/o/app", "with-me", None)]);
@@ -469,7 +516,8 @@ mod tests {
         assert!(none.contains("no live units"), "{none}");
         assert!(none.contains(NO_PROJECTS), "{none}");
         let text =
-            Briefing::after_session_end("Release", vec![], vec![unit("p", "w", None)]).render();
+            Briefing::after_session_end("Release", vec![], vec![runs(unit("p", "w", None), false)])
+                .render();
         assert!(text.contains("p in worktree w, attempt 2\n"), "{text}");
         assert!(text.contains("is kept"), "{text}");
         assert!(!text.contains("gone"), "{text}");

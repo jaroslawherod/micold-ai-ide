@@ -489,6 +489,9 @@ struct Inner {
     /// An attention event was counted in memory and is not written yet (feature 039, FR-008a);
     /// [`DaemonState::persist_attention`] writes it off the async runtime.
     attention_unsaved: bool,
+    /// Wakes the writer of the catalog for a change that must not wait for the supervisor's tick
+    /// ([`Inner::write_soon`], BUG-2995).
+    write_wanted: Arc<tokio::sync::Notify>,
     /// Review comments per project and entry (feature 482), read on first use.
     reviews: crate::review::comments::Reviews,
     /// Run groups per project (feature 483), read on first use.
@@ -512,6 +515,30 @@ struct Inner {
 }
 
 impl Inner {
+    /// The catalog holds a change that must not wait for the supervisor's tick (BUG-2995):
+    /// [`DaemonState::persist_attention`] writes it as soon as the lock is released, off the async
+    /// runtime. The tick stays the retry.
+    fn write_soon(&mut self) {
+        self.attention_unsaved = true;
+        self.write_wanted.notify_one();
+    }
+
+    /// A process of `id` is reachable from this lock section on: a turn that is still open was cut
+    /// off with the one before it (BUG-2995). First in that section, before a turn of the new
+    /// process can begin. Written whatever `was_running` says: after a restart it is true already.
+    fn note_process_started(&mut self, id: SessionId) {
+        if self.catalog.process_started(id, unix_secs()) {
+            tracing::info!(session = %id.0, "the session's process was replaced in a turn");
+            // The new process is in no turn, and no hook will say that the old one's is over.
+            if let Some(live) = self.sessions.get_mut(&id) {
+                live.activity = Activity::new();
+                live.turn = TurnClock::default();
+                live.state_since = unix_secs();
+            }
+            self.write_soon();
+        }
+    }
+
     /// The turn duration from which a finished turn is **Long task finished**: a test's override,
     /// else the stored setting (feature 613, C2, FR-025). Read on every event, so a change applies
     /// to the next turn end, one already running included (FR-013).
@@ -818,6 +845,10 @@ struct LiveSession {
     /// of its activity (feature 482, research R5). A review send goes to the entry's running
     /// session with the latest reading.
     last_active: micold_core::platform::clock::Uptime,
+    /// Since when `activity` and the pause on the user are what they are, in Unix seconds
+    /// (BUG-2995): what tells one spell of a session from the next. Input and output do not move
+    /// it, nor does a shell tab or a respawn between two turns.
+    state_since: i64,
 }
 
 /// A respawn waiting for its backoff: when it is due, and the plan `respawn_primary` takes.
@@ -1546,6 +1577,7 @@ impl DaemonState {
                 switching: HashMap::new(),
                 views: Views::default(),
                 attention_unsaved: false,
+                write_wanted: Arc::default(),
                 long_task_threshold_override: None,
                 turn_clock_ahead: std::time::Duration::ZERO,
                 reviews: crate::review::comments::Reviews::default(),
@@ -5096,6 +5128,7 @@ impl DaemonState {
                 );
                 summary.activity = live.activity.signal().clone();
                 summary.paused_on_user = live.turn.paused_on_user();
+                summary.state_since = Some(live.state_since);
                 summary.input_serial = live.input.expected();
                 summary.hook_activity =
                     (!live.hook_activity.is_empty()).then(|| live.hook_activity.clone());
@@ -5321,6 +5354,12 @@ impl DaemonState {
     pub fn has_unsaved_attention(&self) -> bool {
         let inner = self.lock();
         inner.attention_unsaved && inner.attention_retry.due(Instant::now())
+    }
+
+    /// Wakes when a change is to be written at once by [`Self::persist_attention`] rather than with
+    /// the supervisor's tick, which stays its retry (BUG-2995).
+    pub fn write_wanted(&self) -> Arc<tokio::sync::Notify> {
+        Arc::clone(&self.lock().write_wanted)
     }
 
     /// Write the attention events counted since the last write (feature 039, FR-008a).
@@ -10670,12 +10709,14 @@ impl DaemonState {
                 respawned_at: None,
                 ready: tokio::sync::watch::Sender::new(false),
                 last_active: micold_core::platform::clock::now(),
+                state_since: unix_secs(),
             },
         );
         // A fresh FSM starts at `Unknown`, so a retained `Ended` from the previous run would be
         // shadowed anyway — but only for as long as this entry lives. Dropping it here is what
         // stops the next stop-then-start from re-showing the *old* run's ending (BUG-018).
         inner.ended.remove(&id);
+        inner.note_process_started(id);
         if structured {
             Self::structured_process_started(&mut inner, id);
             // The CLI can call the prompt tool before its process is registered here: that
@@ -11207,6 +11248,7 @@ impl DaemonState {
             reason: reason.to_string(),
             error: false,
         });
+        live.state_since = unix_secs();
         let signal = live.activity.signal().clone();
         inner.ended.insert(id, signal);
     }
@@ -11297,6 +11339,14 @@ impl DaemonState {
             ActivityEvent::Hook(HookKind::UserPromptSubmit) | ActivityEvent::TurnBegan
         );
         let reported_error = matches!(event, ActivityEvent::Ended { error: true, .. });
+        // Not `Ended`: a process that goes in the middle of a turn is the cut itself.
+        let turn_open = match event {
+            ActivityEvent::Hook(HookKind::UserPromptSubmit) | ActivityEvent::TurnBegan => {
+                Some(true)
+            }
+            ActivityEvent::Hook(HookKind::Stop) | ActivityEvent::TurnEnded => Some(false),
+            _ => None,
+        };
         let before = live.activity.signal().clone();
         let event_for_turn = event.clone();
         live.activity.apply(event);
@@ -11312,6 +11362,9 @@ impl DaemonState {
         let paused_changed = live.turn.paused_on_user() != paused_before;
         if changed {
             live.last_active = micold_core::platform::clock::now();
+        }
+        if changed || paused_changed {
+            live.state_since = unix_secs();
         }
         // An attention event (feature 039, FR-001, FR-004): the session came to await input from
         // another signal while no window had it in view. Counted here, by the service, so it is
@@ -11333,6 +11386,11 @@ impl DaemonState {
                 inner.views.note_event(session, seq, kind, notify);
             }
         }
+        // Written now, not with the next tick: a stale value would report a worker that had
+        // finished as cut off by a restart, or miss one that was (BUG-2995).
+        if turn_open.is_some_and(|open| inner.catalog.note_turn(session, open)) {
+            inner.write_soon();
+        }
         // An error ending (feature 613, C8): the CLI reported an error, and the session had not
         // already ended. Sent to one window under the lock, as the grant above is decided.
         let notice = if reported_error && !matches!(before, ActivitySignal::Ended { .. }) {
@@ -11353,7 +11411,7 @@ impl DaemonState {
     ///
     /// **Never reaches the activity state machine** (FR-007): a sub-agent finishing is not the end
     /// of the origin's turn, so `note_activity` is not called. The change is written by
-    /// [`Self::persist_attention`] from the supervisor tick, as attention events are.
+    /// [`Self::persist_attention`], at once ([`Self::write_wanted`]).
     pub fn note_agent_signal(
         &self,
         session: SessionId,
@@ -11362,7 +11420,10 @@ impl DaemonState {
         let mut guard = self.lock();
         let inner = &mut *guard;
         let changed = inner.catalog.record_agent_signal(session, signal);
-        inner.attention_unsaved |= changed;
+        if changed {
+            // A run that is running is an open turn when a restart cuts it off (BUG-2995).
+            inner.write_soon();
+        }
         changed
     }
 
@@ -11537,6 +11598,7 @@ impl DaemonState {
                         // promises.
                         live.name_stale = true;
                         live.last_active = micold_core::platform::clock::now();
+                        live.state_since = unix_secs();
                     }
                 }
             }
@@ -12068,6 +12130,7 @@ impl DaemonState {
         live.respawned_at = Some(respawned_at);
         let structured = matches!(session, Proc::Structured(_));
         let old = live.procs.insert(SessionProcess::Primary, session);
+        inner.note_process_started(id);
         if structured {
             Self::structured_process_started(&mut inner, id);
         }
@@ -12910,6 +12973,7 @@ impl DaemonState {
                         respawned_at: None,
                         ready: tokio::sync::watch::Sender::new(false),
                         last_active: micold_core::platform::clock::now(),
+                        state_since: unix_secs(),
                     },
                 );
             }
@@ -13852,7 +13916,7 @@ mod offered_tests {
         );
     }
 
-    /// FR-008: the host's state directory is the container's, mounted,
+    /// FR-008, CI `sandbox_real_history`: the host's state directory is the container's, mounted,
     /// so a host daemon reads the `offered.json` the container's provisioning wrote. Its `bin`
     /// folders are under the container's state directory, not this daemon's `ai-clis`: the offer
     /// is another daemon's, and the host daemon offers and spawns as without one.
