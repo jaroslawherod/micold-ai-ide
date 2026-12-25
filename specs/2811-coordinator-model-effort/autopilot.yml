@@ -1,0 +1,100 @@
+flow: feature
+issue: 2811
+slug: coordinator-model-effort
+input: "#2811 Choose the model and effort of a coordinator and of its workers"
+labels:
+  - "enhancement"
+  - "flow:feature"
+  - "area:coordinator"
+effort: default
+model: opus
+supervised: false
+worktree_branch: feat/2811_choose-the-model-and-effort-of-a-coordinator-and
+started: 2026-12-21
+phase: milestones
+next_step: wait for design PR merge, then M1
+prs:
+  - pr: 2813
+    purpose: Design
+    state: open
+milestones:
+  - id: M1
+    tasks: all tasks of tasks.md
+    tier: full
+    deliverable: the whole feature in one PR (user instruction, no milestone split)
+    state: queued
+tasks:
+  - id: S
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: spec unit changes no code; the spec review (round 2 CLEAN) is its check
+  - id: P
+    unit: plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: plan unit changes no code; the plan review (round 2 CLEAN) is its check
+decisions:
+  - id: D1
+    phase: spec
+    question: How many milestones and PRs does the feature ship in?
+    answer: One PR, one milestone M1 covering every task; the Tasks unit cuts exactly one milestone
+    by: user
+    evidence: user instruction relayed by the coordinator during the spec unit
+  - id: D2
+    phase: clarify
+    question: Is a change of the coordinator's own model or effort applied live to its running session?
+    answer: No, stored for its next start only; the running session is changed from its own chat chips
+    by: agent-resolved
+    evidence: "issue #2811 Acceptance; apps/client/src/features/coordinators/CoordinatorPage.tsx:222"
+  - id: D3
+    phase: clarify
+    question: Does a model or effort the CLI refuses at start fail the start?
+    answer: No, a stored choice never fails a start; the daemon's existing refused-choice handling applies (FR-003a)
+    by: agent-resolved
+    evidence: "specs/1554-structured-effort-switch/spec.md FR-010a; specs/1737-web-model-picker/spec.md Clarifications"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: spec
+    snapshot: "d229ea59848f4691b58d53bb3ca5b5dfd2668b4d:9c59c64247ad77a886ff1b8b8dd7d4f90edee192"
+    head: c5ea130d9027ff3f969282280278a7451dbba4ad
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR (all fixed)"
+  - review: Spec review
+    round: 2
+    scope: spec
+    snapshot: "c5f2e8e9dfcdfa45058e81bcbef6fac311ce5bd0:c5ea130d9027ff3f969282280278a7451dbba4ad"
+    head: c5ea130d9027ff3f969282280278a7451dbba4ad
+    verdict: CLEAN
+  - review: Plan review
+    round: 1
+    scope: plan
+    snapshot: "3f339b5806ae7bf65934a5c8c1f9f19fa7f34c45:34dbc311715c8ff8c2f49699cf0c1f4a7542fd76"
+    head: 235b7cb0ca27bc57e819d52148aaa2c845b1da75
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR (all fixed)"
+  - review: Plan review
+    round: 2
+    scope: plan
+    snapshot: "2cc6e7ffb56f407c5560df22d738bdf7bd054f35:235b7cb0ca27bc57e819d52148aaa2c845b1da75"
+    head: 80d14cda67ec9eab2d079b43e7327f7b400798d3
+    verdict: "CLEAN (1 MINOR fixed, prose only)"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "a619f72f4c30d2846e07cbec87b9284275005f11:66306dc4866137fec07e3db88b0c810fd3421993"
+    head: 4c0b5355d87f5f6abf20dcced545b07b95561ce8
+    verdict: "CLEAN (3 MINOR fixed)"
+declined: []
+handover: None.
+escalation: None.
+followups: []

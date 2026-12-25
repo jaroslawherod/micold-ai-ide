@@ -2,6 +2,7 @@
 // structured session. Each names the session row's choice and sends a pick; a refused change says so and
 // why, and the chip keeps showing the row's value. Moved out of Composer.tsx unchanged, plus the Model chip.
 import { formatModelId } from "./modelName";
+import { DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LEVELS, effortLabel, modelLabel } from "./sessionChoices";
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Text } from "react-native-paper";
@@ -14,20 +15,6 @@ import { errorKeyOf } from "../../../platform/api/errors";
 import { BypassConfirmDialog } from "../BypassConfirmDialog";
 import { ModelNameDialog } from "../ModelNameDialog";
 import { modeChoice, PERMISSION_MODES, ROW_DEFAULT_MODE } from "../permissionModes";
-
-/** Claude Code's levels, least to most (micold_core::sessions::structured::effort::EFFORT_LEVELS). */
-export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
-
-const DEFAULT_EFFORT = "default";
-
-const EFFORT_LABEL: Record<(typeof EFFORT_LEVELS)[number] | typeof DEFAULT_EFFORT, MessageId> = {
-  default: "effort.default",
-  low: "effort.low",
-  medium: "effort.medium",
-  high: "effort.high",
-  xhigh: "effort.xhigh",
-  max: "effort.max",
-};
 
 /** One chip's request to the orchestrator: busy while it runs, and the reason a refusal gave (cleared by the
  * next request or by `clear`). */
@@ -76,7 +63,7 @@ export function EffortChip({ daemon, sessionId, effort, enabled }: { daemon: Dae
   // A level a later CLI reports, outside the known list, is shown by its own name.
   const known: readonly string[] = [DEFAULT_EFFORT, ...EFFORT_LEVELS];
   const values = known.includes(current) ? known : [...known, current];
-  const label = (v: string) => (Object.hasOwn(EFFORT_LABEL, v) ? t(EFFORT_LABEL[v as keyof typeof EFFORT_LABEL]) : v);
+  const label = (v: string) => effortLabel(t, v);
   return (
     <>
       <ChoiceChip testID="effort-chip" label={t("effort.current", { level: label(current) })} value={current} options={values.map((v) => ({ value: v, label: label(v) }))} onChange={choose} disabled={!enabled || busy} />
@@ -130,16 +117,8 @@ export function ModeChip({ daemon, sessionId, mode, autoUnavailable, enabled }: 
   );
 }
 
-const DEFAULT_MODEL = "default";
 /** The menu value of "Other model…"; no model name can equal it (it starts with `-`). */
 const OTHER_MODEL = "-other";
-
-const MODEL_LABEL: Record<string, MessageId> = {
-  default: "model.default",
-  sonnet: "model.sonnet",
-  opus: "model.opus",
-  haiku: "model.haiku",
-};
 
 /** A structured session's model (#2344 FR-003, #1737) as a chip: Default, the agent's reported models (else the
  * provider's shortcuts), the session's own name when it is none of them, and "Other model…" for a typed name.
@@ -160,8 +139,7 @@ export function ModelChip({ daemon, sessionId, model, models, resolved, provider
     else send(value);
   };
   const reported = new Map((models ?? []).map((m) => [m.value, m]));
-  // The version is parsed from the id; an id of another shape is shown as it is.
-  const label = (v: string) => reported.get(v)?.displayName ?? (Object.hasOwn(MODEL_LABEL, v) ? t(MODEL_LABEL[v]!) : formatModelId(v));
+  const label = (v: string) => reported.get(v)?.displayName ?? modelLabel(t, v);
   const options = [...modelValues(models, provider, current).map((v) => ({ value: v, label: label(v) })), { value: OTHER_MODEL, label: t("model.other") }];
   return (
     <>

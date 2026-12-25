@@ -14,7 +14,7 @@ import {
   type TaskPlan,
   type DecidedHead, type TaskDecision, type TaskRow, type FirstRoom,
   type PrRow,
-  type CoordinatorRow,
+  type CoordinatorChoicesWire, CoordinatorRow,
   type QuestionAnswer,
   type QuestionRow,
   type CoordinatorView,
@@ -1089,8 +1089,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return reply.coordinators;
   }
 
-  async createCoordinator(name: string, projects: string[]): Promise<CoordinatorRow> {
-    return this.coordinatorRow({ type: "create_coordinator", name, projects: [...projects] });
+  async createCoordinator(name: string, projects: string[], choices?: CoordinatorChoicesWire): Promise<CoordinatorRow> {
+    return this.coordinatorRow({ type: "create_coordinator", name, projects: [...projects], ...(choices ? { choices } : {}) });
+  }
+
+  async setCoordinatorChoices(coordinator: string, choices: CoordinatorChoicesWire): Promise<CoordinatorRow> {
+    return this.coordinatorRow({ type: "set_coordinator_choices", coordinator, choices });
   }
 
   async setCoordinatorProjects(coordinator: string, projects: string[]): Promise<CoordinatorRow> {

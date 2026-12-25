@@ -11,12 +11,14 @@ use std::sync::Arc;
 
 use micold_core::access::audit::{AuditStore, NewAuditEntry, MAX_DETAIL_BYTES};
 use micold_core::access::scoped_credential::SecretToken;
-use micold_core::coordination::coordinator::{validate_set, CoordinatorError, NewCoordinator};
+use micold_core::coordination::coordinator::{
+    validate_set, CoordinatorChoices, CoordinatorError, CoordinatorRecord, NewCoordinator,
+};
 use micold_core::coordination::unit::CoordinatorId;
 use micold_core::fleet::record::TenantId;
 use micold_core::fleet::store::{CoordinatorStore, StoreError};
 use micold_core::platform::client_api::messages::{
-    CoordinatorRow, ErrorCode, GithubTokenRow, ServerMessage,
+    CoordinatorChoicesWire, CoordinatorRow, ErrorCode, GithubTokenRow, ServerMessage,
 };
 use micold_core::platform::protocol::messages::SecretText;
 use micold_core::trackers::github_token_store::{
@@ -51,6 +53,8 @@ pub const MAPPED: &str = "token.mapped";
 pub const COORDINATOR_CREATED: &str = "coordinator.created";
 /// See [`COORDINATOR_CREATED`].
 pub const COORDINATOR_PROJECTS_SET: &str = "coordinator.projects_set";
+/// See [`COORDINATOR_CREATED`].
+pub const COORDINATOR_CHOICES_SET: &str = "coordinator.choices_set";
 
 /// Why a token request was not done.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,6 +186,10 @@ impl From<CoordinatorError> for TokenFailure {
         match error {
             CoordinatorError::Invalid(reason) => refused(reason),
             CoordinatorError::ReservedName => refused("reserved_name"),
+            CoordinatorError::InvalidChoice(field) => Self::ProjectRefused {
+                reason: "invalid_choice",
+                names: vec![field.to_owned()],
+            },
             CoordinatorError::DuplicateName => refused("duplicate_name"),
             CoordinatorError::NotFound => Self::UnknownCoordinator,
             CoordinatorError::Store(error) => Self::Store(error.to_string()),
@@ -616,8 +624,10 @@ impl TokenService {
         actor: &str,
         name: &str,
         projects: Vec<String>,
+        choices: &CoordinatorChoicesWire,
     ) -> Result<CoordinatorRow, TokenFailure> {
-        let new = NewCoordinator::new(name, projects)?;
+        let choices = CoordinatorChoices::parse(choices)?;
+        let new = NewCoordinator::new(name, projects)?.with_choices(choices);
         self.require_registered(new.projects())?;
         let record = self.coordinators.create(new, actor)?;
         self.coordinator_runtime.changes().notify_waiters();
@@ -625,7 +635,7 @@ impl TokenService {
             actor,
             COORDINATOR_CREATED,
             record.id.as_str(),
-            &change_detail(&record.projects, &[]),
+            &created_detail(&record),
         );
         // Its dedicated pod starts after the commit, in the background (#2460, FR-001).
         if let Some(hooks) = self.coordinator_hooks.get() {
@@ -686,11 +696,40 @@ impl TokenService {
             );
             self.coordinator_runtime.changes().notify_waiters();
         }
-        Ok(CoordinatorRow {
-            id: id.to_string(),
-            name: change.name,
-            projects: change.after,
-        })
+        self.coordinator_row(&id)
+    }
+
+    /// Replace what coordinator `coordinator`'s own session and its workers start on (#2811, FR-005,
+    /// FR-010): stored for the starts after it, no running session is touched. Changed values append
+    /// one audit entry after the commit; the same values append none.
+    pub fn set_coordinator_choices(
+        &self,
+        actor: &str,
+        coordinator: &str,
+        choices: &CoordinatorChoicesWire,
+    ) -> Result<CoordinatorRow, TokenFailure> {
+        let id = CoordinatorId::new(coordinator);
+        if id == CoordinatorId::implicit() {
+            return Err(CoordinatorError::ReservedName.into());
+        }
+        let choices = CoordinatorChoices::parse(choices)?;
+        let change = self.coordinators.set_choices(&id, choices)?;
+        if change.changed() {
+            let detail = format!(
+                "before={} after={}",
+                choices_detail(&change.before),
+                choices_detail(&change.after)
+            );
+            self.audit(actor, COORDINATOR_CHOICES_SET, id.as_str(), &detail);
+            self.coordinator_runtime.changes().notify_waiters();
+        }
+        self.coordinator_row(&id)
+    }
+
+    /// The row of coordinator `id` as it is stored now.
+    fn coordinator_row(&self, id: &CoordinatorId) -> Result<CoordinatorRow, TokenFailure> {
+        let record = self.coordinators.get(id)?;
+        Ok(record.ok_or(CoordinatorError::NotFound)?.into())
     }
 
     /// Every coordinator but `implicit`, by name, with its runtime and no daemon (#2778, FR-001,
@@ -714,6 +753,7 @@ impl TokenService {
                     id: record.id.to_string(),
                     name: record.name.clone(),
                     projects: record.projects.clone(),
+                    choices: (&record.choices).into(),
                     runtime: micold_core::platform::client_api::messages::CoordinatorRuntime::of(
                         &crate::coordination::coordinator_runtime::view(&record, row.as_ref()),
                     ),
@@ -762,6 +802,29 @@ impl TokenService {
             tracing::warn!(action, target, error = %error, "audit row not written");
         }
     }
+}
+
+/// The audit detail of a new coordinator: its selection, and its choices when it has any (#2811).
+fn created_detail(record: &CoordinatorRecord) -> String {
+    if record.choices == CoordinatorChoices::default() {
+        return change_detail(&record.projects, &[]);
+    }
+    let choices = choices_detail(&record.choices);
+    let projects = change_detail(&record.projects, &[]);
+    format!("choices={choices} {projects}")
+}
+
+/// The four values as an audit detail names them.
+fn choices_detail(choices: &CoordinatorChoices) -> String {
+    let wire = CoordinatorChoicesWire::from(choices);
+    [
+        ("model", wire.model),
+        ("effort", wire.effort),
+        ("worker_model", wire.worker_model),
+        ("worker_effort", wire.worker_effort),
+    ]
+    .map(|(name, value)| format!("{name}:{}", value.as_deref().unwrap_or("default")))
+    .join(",")
 }
 
 /// The audit detail of a selection change: `added=[…] removed=[…]`, each list cut to half of
@@ -1095,7 +1158,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (_db, service, trail) = coordinator_service(tmp.path(), &[A, B]);
         let row = service
-            .create_coordinator("client:owner", "api", strings(&[B, A]))
+            .create_coordinator("client:owner", "api", strings(&[B, A]), &Default::default())
             .unwrap();
         assert_eq!(
             (row.name.as_str(), row.projects.clone()),
@@ -1113,6 +1176,7 @@ mod tests {
             "client:owner",
             "other",
             strings(&[A, "remote:github.com/acme/unknown"]),
+            &Default::default(),
         );
         assert_eq!(
             refused.unwrap_err(),
@@ -1134,10 +1198,10 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (_db, service, trail) = coordinator_service(tmp.path(), &[A]);
         service
-            .create_coordinator("client:owner", "api", vec![])
+            .create_coordinator("client:owner", "api", vec![], &Default::default())
             .unwrap();
         let reason = |name: &str, projects: Vec<String>| match service
-            .create_coordinator("client:owner", name, projects)
+            .create_coordinator("client:owner", name, projects, &Default::default())
             .unwrap_err()
         {
             TokenFailure::ProjectRefused { reason, .. } => reason,
@@ -1159,7 +1223,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (_db, service, trail) = coordinator_service(tmp.path(), &[A, B, C]);
         let made = service
-            .create_coordinator("client:owner", "api", strings(&[A]))
+            .create_coordinator("client:owner", "api", strings(&[A]), &Default::default())
             .unwrap();
         service
             .set_coordinator_projects("client:operator", &made.id, strings(&[B, A]))
@@ -1216,6 +1280,31 @@ mod tests {
         assert_eq!(actions(&trail).len(), 3);
     }
 
+    /// #2811 FR-005, FR-010: changed choices are stored and audited once; the same values and a
+    /// refused value append nothing.
+    #[test]
+    fn changed_choices_are_stored_and_audited_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_db, service, trail) = coordinator_service(tmp.path(), &[A]);
+        let made = service
+            .create_coordinator("client:owner", "api", strings(&[A]), &Default::default())
+            .unwrap();
+        let wire = micold_core::platform::client_api::messages::CoordinatorChoicesWire {
+            model: Some("opus".to_owned()),
+            worker_effort: Some("low".to_owned()),
+            ..Default::default()
+        };
+        let set = |wire| service.set_coordinator_choices("client:owner", &made.id, wire);
+        assert_eq!(set(&wire).unwrap().choices, wire);
+        assert_eq!(actions(&trail).len(), 2);
+        assert_eq!(set(&wire).unwrap().choices, wire);
+        let mut refused = wire.clone();
+        refused.effort = Some("most".to_owned());
+        assert!(set(&refused).is_err());
+        assert_eq!(actions(&trail).len(), 2);
+        assert_eq!(service.coordinator_views().unwrap()[0].choices, wire);
+    }
+
     /// FR-007: a failed audit append does not fail the request; a failing store gives the
     /// store-failure variant and appends no entry.
     #[test]
@@ -1224,7 +1313,7 @@ mod tests {
         let (db, service, trail) = coordinator_service(tmp.path(), &[A]);
         exec(&db, "ALTER TABLE audit_log RENAME TO audit_log_gone");
         let made = service
-            .create_coordinator("client:owner", "api", strings(&[A]))
+            .create_coordinator("client:owner", "api", strings(&[A]), &Default::default())
             .expect("the audit failure does not fail the request");
         assert_eq!(service.coordinators.list().unwrap().len(), 1);
         exec(&db, "ALTER TABLE audit_log_gone RENAME TO audit_log");
@@ -1234,7 +1323,8 @@ mod tests {
         );
         let failed = service.set_coordinator_projects("client:owner", &made.id, vec![]);
         assert!(matches!(failed, Err(TokenFailure::Store(_))), "{failed:?}");
-        let created = service.create_coordinator("client:owner", "two", strings(&[A]));
+        let created =
+            service.create_coordinator("client:owner", "two", strings(&[A]), &Default::default());
         assert!(
             matches!(created, Err(TokenFailure::Store(_))),
             "{created:?}"

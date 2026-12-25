@@ -386,6 +386,7 @@ mod tests {
             waiting_for_memory: false,
             env_received: Vec::new(),
             binding_notice: None,
+            reported_model: None,
             start_failure: None,
             interrupted_at: None,
             paused_on_user: false,
