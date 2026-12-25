@@ -186,7 +186,7 @@ test (`hold_and_first.rs`), it is written first in that step.
 
 ## Phase 7: Documentation and checks
 
-- [ ] T040 [P] `docs/user-guide/coordinators.md` (on hold, resume, run first, what a first task waits for, a held worker's question, a held
+- [X] T040 [P] `docs/user-guide/coordinators.md` (on hold, resume, run first, what a first task waits for, a held worker's question, a held
       worker's pod keeps its place until its unit is closed) and `docs/user-guide/agent-tools.md` (four tools, refusals, messages)
 - [ ] T041 Seeded faults of plan.md *Test strategy*, each seen red and then removed (among them: a first task with an obstacle takes a
       place; a taker whose worker has run is said to free a place for a pod; `on_node`
