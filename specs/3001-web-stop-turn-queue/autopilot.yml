@@ -157,6 +157,12 @@ reviews:
     snapshot: "668a81a97a37d044af9a48e50b7fb3e1b09adf8d:9b08ff6ea8f562d68fcf71b2884d03685a14d4b0"
     head: 9b08ff6ea8f562d68fcf71b2884d03685a14d4b0
     verdict: "CHANGES, all fixed, not re-reviewed"
+  - id: D7
+    phase: tasks
+    question: "Merge the design PR on its own, or ship design and M1 in one PR?"
+    answer: "One PR: #3028 carries both; it went green on the design alone and is back in draft while M1 is built"
+    by: agent-resolved
+    evidence: "owner 2026-12-20: fewer, larger PRs to cut CI round trips"
 declined: []
 handover: |
   M1 is half through Phase 2. Done, committed locally, NOT pushed (wait until design PR 3028 is merged): T001-T011.
