@@ -169,7 +169,7 @@ Each delivery merges to `main` through one pull request; each milestone is one u
 - **Tasks**: T001–T011
 - **Deliverable**: the cluster has the `WorkerSettings` kind, worker instances refer to it, the chart renders the limits and rights.
 - **Satisfies**: US2 groundwork; FR-017, FR-019, FR-026, FR-037, FR-038
-- **Verify**: `cargo test -p micold-core daemon_instance` and `--test daemon_instance_crd`; `bash scripts/tests/chart-defaults.test.sh`; end-to-end T011
+- **Verify**: `cargo test -p micold-core daemon_instance` and `--test main daemon_instance_crd`; `bash scripts/tests/chart-listener.test.sh`; end-to-end T011
 - **Depends on**: —
 - **Tier**: full
 
